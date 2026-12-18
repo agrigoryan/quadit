@@ -34,19 +34,21 @@ type File struct {
 	PreviewURL string `json:"preview_url,omitempty"`
 }
 
-// Attachment shows a file on a task, a comment, a decision or an option.
+// Attachment shows a file in a thread: of its owner (a task, a page) when
+// it has no anchor, else on a message, a decision or an option of it.
 type Attachment struct {
-	ID          string `json:"id" db:"id"`
-	WorkspaceID string `json:"-" db:"workspace_id"`
-	FileID      string `json:"file_id" db:"file_id"`
-	SubjectType string `json:"subject_type" db:"subject_type"`
-	SubjectID   string `json:"subject_id" db:"subject_id"`
-	TaskID      string `json:"task_id,omitempty" db:"task_id,null"` // the task the subject belongs to
-	Role        string `json:"role,omitempty" db:"role"`
-	Caption     string `json:"caption,omitempty" db:"caption"`
-	Rank        string `json:"rank" db:"rank"`
-	CreatedBy   string `json:"created_by" db:"created_by"`
-	CreatedAt   int64  `json:"created_at" db:"created_at"`
-	DeletedAt   int64  `json:"deleted_at,omitempty" db:"deleted_at,null"`
-	File        *File  `json:"file,omitempty"`
+	ID          string   `json:"id" db:"id"`
+	WorkspaceID string   `json:"-" db:"workspace_id"`
+	FileID      string   `json:"file_id" db:"file_id"`
+	ThreadID    ThreadID `json:"thread_id" db:"thread_id"`
+	MessageID   string   `json:"message_id,omitempty" db:"message_id,null"`
+	DecisionID  string   `json:"decision_id,omitempty" db:"decision_id,null"`
+	OptionID    string   `json:"option_id,omitempty" db:"option_id,null"`
+	Role        string   `json:"role,omitempty" db:"role"`
+	Caption     string   `json:"caption,omitempty" db:"caption"`
+	Rank        string   `json:"rank" db:"rank"`
+	CreatedBy   string   `json:"created_by" db:"created_by"`
+	CreatedAt   int64    `json:"created_at" db:"created_at"`
+	DeletedAt   int64    `json:"deleted_at,omitempty" db:"deleted_at,null"`
+	File        *File    `json:"file,omitempty"`
 }

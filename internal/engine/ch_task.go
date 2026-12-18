@@ -87,9 +87,6 @@ func taskCreate(c *cx, a taskCreateArgs) error {
 		if parent, err = c.task("parent", a.Parent); err != nil {
 			return err
 		}
-		if err := c.notAChat(parent, "parent"); err != nil {
-			return err
-		}
 		if a.Project == "" {
 			a.Project = parent.ProjectID
 		}
@@ -152,7 +149,7 @@ func taskCreate(c *cx, a taskCreateArgs) error {
 	if err != nil {
 		return err
 	}
-	t := core.Task{ID: tid, WorkspaceID: c.ws, Kind: core.TaskOrdinary, ProjectID: project.ID, Title: title, Description: a.Description, StatusID: st.ID,
+	t := core.Task{ID: tid, WorkspaceID: c.ws, ProjectID: project.ID, Title: title, Description: a.Description, StatusID: st.ID,
 		Priority: a.Priority, WaitingOnNote: a.WaitingOnNote, ParentID: parent.ID, Estimate: estimate, DueOn: a.DueOn,
 		HandoffLimit: a.HandoffLimit, CreatedBy: c.actor.UserID, CreatedAt: c.at, UpdatedAt: c.at}
 
@@ -223,7 +220,7 @@ func taskCreate(c *cx, a taskCreateArgs) error {
 	stampStatus(&t.StartedAt, &t.CompletedAt, &t.CanceledAt, st.Category, c.at)
 	seq := c.tx.NextSeq()
 	t.CreatedSeq, t.UpdatedSeq, t.ActivitySeq = seq, seq, seq
-	if err := c.insertOwned(t); err != nil {
+	if err := c.insertOwned(&t); err != nil {
 		return err
 	}
 	for _, l := range t.LabelIDs {
@@ -348,9 +345,6 @@ func taskDelete(c *cx, a idArgs) error {
 	if err != nil {
 		return err
 	}
-	if err := c.chatIsPersons(t, "delete"); err != nil {
-		return err
-	}
 	p := newPatch()
 	p.put("deleted_at", int64(0), c.at)
 	p.set["deleted_by"] = c.actor.UserID
@@ -358,16 +352,16 @@ func taskDelete(c *cx, a idArgs) error {
 		return err
 	}
 	// Its open runs are asked to stop: there is nothing to work on.
-	if err := c.stopOpenRuns(t); err != nil {
+	if err := c.stopOpenRuns(TaskWork(t)); err != nil {
 		return err
 	}
 	return c.tx.Unindex(c.ctx, t.ID)
 }
 
-// stopOpenRuns asks task t's open runs to stop, as a person's stop does.
-func (c *cx) stopOpenRuns(t core.Task) error {
+// stopOpenRuns asks the open runs on w to stop, as a person's stop does.
+func (c *cx) stopOpenRuns(w Work) error {
 	var open []core.Run
-	if err := c.tx.List(c.ctx, &open, store.Where(store.Eq("task_id", t.ID), store.In("state", core.OpenRunStates))); err != nil {
+	if err := c.tx.List(c.ctx, &open, store.Where(store.Eq("thread_id", w.ThreadID), store.In("state", core.OpenRunStates))); err != nil {
 		return err
 	}
 	for _, run := range open {
@@ -381,9 +375,6 @@ func (c *cx) stopOpenRuns(t core.Task) error {
 func taskRestore(c *cx, a idArgs) error {
 	t, err := c.anyTask("id", a.ID)
 	if err != nil {
-		return err
-	}
-	if err := c.chatIsPersons(t, "restore"); err != nil {
 		return err
 	}
 	if t.DeletedAt == 0 {

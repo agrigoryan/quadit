@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"time"
@@ -30,13 +31,13 @@ func (e *exporter) indexTasks(rows *exportRows) {
 	for _, o := range rows.options {
 		e.optionsOf[o.DecisionID] = append(e.optionsOf[o.DecisionID], o)
 	}
-	e.decisionsOn = map[string][]core.Decision{}
+	e.decisionsOn = map[core.ThreadID][]core.Decision{}
 	for _, d := range rows.decisions {
-		e.decisionsOn[d.TaskID] = append(e.decisionsOn[d.TaskID], d)
+		e.decisionsOn[d.ThreadID] = append(e.decisionsOn[d.ThreadID], d)
 	}
-	e.commentsOn = map[string][]core.Message{}
+	e.commentsOn = map[core.ThreadID][]core.Message{}
 	for _, cm := range rows.comments {
-		e.commentsOn[cm.TaskID] = append(e.commentsOn[cm.TaskID], cm)
+		e.commentsOn[cm.ThreadID] = append(e.commentsOn[cm.ThreadID], cm)
 	}
 	fileOf := map[string]core.File{}
 	for _, f := range rows.files {
@@ -45,7 +46,8 @@ func (e *exporter) indexTasks(rows *exportRows) {
 	e.filesOn = map[string][]string{}
 	for _, a := range rows.atts {
 		if f, ok := fileOf[a.FileID]; ok {
-			e.filesOn[a.SubjectID] = append(e.filesOn[a.SubjectID], "files/"+f.ID+"/"+fileSafe(f.Name))
+			on := cmp.Or(a.OptionID, a.DecisionID, a.MessageID, string(a.ThreadID))
+			e.filesOn[on] = append(e.filesOn[on], "files/"+f.ID+"/"+fileSafe(f.Name))
 		}
 	}
 	e.keyOf = map[string]string{}
@@ -61,13 +63,13 @@ func (e *exporter) taskMarkdown(t core.Task) string {
 	var b strings.Builder
 	e.taskFields(&b, t)
 	fmt.Fprintf(&b, "---\n\n# %s\n\n%s\n", t.Title, t.Description)
-	for _, f := range e.filesOn[t.ID] {
+	for _, f := range e.filesOn[string(t.ThreadID)] {
 		fmt.Fprintf(&b, "\n- file: ../../%s", f)
 	}
-	for i, d := range e.decisionsOn[t.ID] {
+	for i, d := range e.decisionsOn[t.ThreadID] {
 		e.decisionMarkdown(&b, i+1, d)
 	}
-	for i, cm := range e.commentsOn[t.ID] {
+	for i, cm := range e.commentsOn[t.ThreadID] {
 		if i == 0 {
 			b.WriteString("\n\n## Comments\n")
 		}
@@ -76,7 +78,7 @@ func (e *exporter) taskMarkdown(t core.Task) string {
 			b.WriteString(" (result)")
 		}
 		b.WriteString("\n\n" + cm.Body + "\n")
-		if ev := cm.Evidence; ev != nil {
+		if ev := cm.Extras.Evidence; ev != nil {
 			fmt.Fprintf(&b, "\n- checked: %s\n- measured: %s\n- not verified: %s\n", ev.Checked, ev.Measured, ev.NotVerified)
 		}
 	}

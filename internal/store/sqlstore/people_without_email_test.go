@@ -48,6 +48,10 @@ func TestUpgradeLetsAPersonHaveNoEmail(t *testing.T) {
 				t.Fatalf("the owner's membership after the upgrade: %d (%v)", n, err)
 			}
 
+			// On to the newest: nothing is in the tables 51 makes again.
+			if err := st.MigrateTo(ctx, 0); err != nil {
+				t.Fatal(err)
+			}
 			_, bea, err := e.Bootstrap(ctx, engine.BootstrapArgs{OwnerName: "Bea", WorkspaceSlug: "bea", WorkspaceName: "Bea"})
 			if err != nil || bea.Email != "" {
 				t.Fatalf("a person with no email: %+v (%v)", bea, err)

@@ -109,7 +109,7 @@ func TestATaskIsMadeWithItsFilesAndLinks(t *testing.T) {
 				"links":       []M{{"url": "https://example.com/boss", "title": "Sketches"}}}).Ref
 			for _, f := range []string{sketch, notes} {
 				atts := attachedTo(f)
-				if len(atts) != 1 || atts[0].SubjectType != "task" || atts[0].SubjectID != made || atts[0].TaskID != made {
+				if len(atts) != 1 || atts[0].ThreadID != w.task(made).ThreadID || atts[0].MessageID != "" {
 					t.Fatalf("file %s is attached as %+v, want once, to the task", f, atts)
 				}
 			}

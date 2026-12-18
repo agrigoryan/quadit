@@ -30,7 +30,7 @@ const (
 // canceled), taken back when it opens again; waiting on a person, taken
 // back when it waits on an agent or on no one. The task is read as saved.
 func (c *cx) outcomeOnSave(t core.Task, p *patch) error {
-	if c.quiet || t.IsChat() {
+	if c.quiet {
 		return nil
 	}
 	status, moved := p.changes["status_id"]
@@ -92,7 +92,7 @@ func (c *cx) isPerson(userID any) (bool, error) {
 // outcomeOfQuestion tells the chats that handed task t off that decision
 // d was asked of a person on it.
 func (c *cx) outcomeOfQuestion(t core.Task, d core.Decision) error {
-	if c.quiet || t.IsChat() {
+	if c.quiet {
 		return nil
 	}
 	if person, err := c.isPerson(d.AskedID); err != nil || !person {
@@ -117,18 +117,18 @@ func (c *cx) outcomeOfRun(run core.Run) error {
 	if c.quiet {
 		return nil
 	}
-	rows, err := c.handoffsOn(run.TaskID)
-	if err != nil || len(rows) == 0 {
-		return err
-	}
 	var t core.Task
-	if found, err := store.Find(c.ctx, c.tx, &t, store.Eq("id", run.TaskID)); err != nil || !found || t.DeletedAt != 0 {
+	if found, err := store.Find(c.ctx, c.tx, &t, store.Eq("thread_id", run.ThreadID)); err != nil || !found || t.DeletedAt != 0 {
+		return err // a chat's run, or a task gone: no task handed off
+	}
+	rows, err := c.handoffsOn(t.ID)
+	if err != nil || len(rows) == 0 {
 		return err
 	}
 	switch run.State {
 	case core.RunFailed:
 		var last []core.Run
-		if err := c.tx.List(c.ctx, &last, store.Q{Where: []store.Cond{store.Eq("task_id", run.TaskID),
+		if err := c.tx.List(c.ctx, &last, store.Q{Where: []store.Cond{store.Eq("thread_id", run.ThreadID),
 			store.In("state", []string{core.RunDone, core.RunFailed})}, Order: "-updated_seq", Limit: 2}); err != nil {
 			return err
 		}
@@ -169,14 +169,14 @@ func (c *cx) leftOpen(t core.Task) (bool, error) {
 // of another task): left open, with a result, at once, once a result. A
 // result a run of the task posts is told as that run ends (outcomeOfRun).
 func (c *cx) outcomeOfResult(t core.Task) error {
-	if c.quiet || t.IsChat() {
+	if c.quiet {
 		return nil
 	}
 	rows, err := c.handoffsOn(t.ID)
 	if err != nil || len(rows) == 0 {
 		return err
 	}
-	working, err := c.tx.Count(c.ctx, "runs", store.Eq("task_id", t.ID), store.In("state", []string{core.RunClaimed, core.RunRunning}))
+	working, err := c.tx.Count(c.ctx, "runs", store.Eq("thread_id", t.ThreadID), store.In("state", []string{core.RunClaimed, core.RunRunning}))
 	if err != nil || working > 0 {
 		return err
 	}
@@ -215,7 +215,7 @@ func (c *cx) postedResult(run core.Run) (bool, error) {
 	if since < 0 {
 		return false, nil
 	}
-	n, err := c.tx.Count(c.ctx, "comments", store.Eq("task_id", run.TaskID), store.Eq("author_id", run.AgentID), store.Eq("kind", core.MessageResult),
+	n, err := c.tx.Count(c.ctx, "messages", store.Eq("thread_id", run.ThreadID), store.Eq("author_id", run.AgentID), store.Eq("kind", core.MessageResult),
 		store.Gt("created_seq", since), store.Live)
 	return n > 0, err
 }
@@ -227,7 +227,11 @@ func (c *cx) outcomeRunStarts(run core.Run) error {
 	if c.quiet {
 		return nil
 	}
-	rows, err := c.handoffsOn(run.TaskID)
+	var t core.Task
+	if found, err := store.Find(c.ctx, c.tx, &t, store.Eq("thread_id", run.ThreadID)); err != nil || !found {
+		return err // a chat's run: no task handed off
+	}
+	rows, err := c.handoffsOn(t.ID)
 	if err != nil || len(rows) == 0 {
 		return err
 	}
@@ -260,8 +264,8 @@ func (c *cx) untell(rows []core.Handoff, outcomes ...string) error {
 // projectID: both the chat's person and its agent are members, and read
 // that project, as a run of the chat would (RunMember). Otherwise nothing
 // of the task reaches the chat.
-func (c *cx) chatHears(chat core.Task, projectID string) (bool, error) {
-	members, err := store.ListIn[core.Member](c.ctx, c.tx, "user_id", []string{chat.CreatedBy, chat.AssigneeID}, store.Null("removed_at"))
+func (c *cx) chatHears(chat core.Chat, projectID string) (bool, error) {
+	members, err := store.ListIn[core.Member](c.ctx, c.tx, "user_id", []string{chat.CreatedBy, chat.AgentID}, store.Null("removed_at"))
 	if err != nil {
 		return false, err
 	}
@@ -270,7 +274,7 @@ func (c *cx) chatHears(chat core.Task, projectID string) (bool, error) {
 		switch m.UserID {
 		case chat.CreatedBy:
 			person = &members[i]
-		case chat.AssigneeID:
+		case chat.AgentID:
 			agent = &members[i]
 		}
 	}
@@ -309,8 +313,8 @@ func (c *cx) tellOutcome(t core.Task, rows []core.Handoff, o core.HandoffOutcome
 			continue
 		}
 		told = append(told, o.Outcome)
-		var chat core.Task
-		if found, err := store.Find(c.ctx, c.tx, &chat, store.Eq("id", h.ChatID)); err != nil || !found {
+		var chat core.Chat
+		if found, err := store.Find(c.ctx, c.tx, &chat, store.Eq("thread_id", h.ThreadID)); err != nil || !found {
 			if err != nil {
 				return err
 			}
@@ -325,7 +329,7 @@ func (c *cx) tellOutcome(t core.Task, rows []core.Handoff, o core.HandoffOutcome
 			}
 			continue
 		}
-		if c.run != nil && c.run.TaskID == chat.ID {
+		if c.run != nil && c.run.ThreadID == chat.ThreadID {
 			if err := c.saveHandoff(h, map[string]any{"told": told, "outcome": o.Outcome}, nil); err != nil {
 				return err
 			}
@@ -373,8 +377,8 @@ func (c *cx) outcomeTree(t core.Task, run *core.Run, o *core.HandoffOutcome) err
 // saveHandoff writes fields to hand-off h and says so on its chat; with
 // o, the event is the line that tells the chat that outcome.
 func (c *cx) saveHandoff(h core.Handoff, fields map[string]any, o *core.HandoffOutcome) error {
-	var chat core.Task
-	if err := c.tx.Get(c.ctx, &chat, store.Eq("id", h.ChatID)); err != nil {
+	var chat core.Chat
+	if err := c.tx.Get(c.ctx, &chat, store.Eq("thread_id", h.ThreadID)); err != nil {
 		return err
 	}
 	if told, ok := fields["told"].([]string); ok && len(told) == 0 {
@@ -389,24 +393,25 @@ func (c *cx) saveHandoff(h core.Handoff, fields map[string]any, o *core.HandoffO
 		return err
 	}
 	if o != nil {
-		if err := c.touchTask(chat.ID, seq); err != nil {
+		if err := c.touchWork(ChatWork(chat), seq); err != nil {
 			return err
 		}
 	}
+	key := chat.Key()
 	return c.asEngine(func() error {
-		return c.emit(event{seq: seq, typ: "handoff.updated", entity: "handoff", entityID: h.ID, place: inTask(chat),
-			data: core.EventData{Row: h, Key: &chat.Key, Outcome: o}})
+		return c.emit(event{seq: seq, typ: "handoff.updated", entity: "handoff", entityID: h.ID, place: inChat(chat),
+			data: core.EventData{Row: h, Key: &key, Outcome: o}})
 	})
 }
 
 // tellChat puts an outcome in the inbox of chat's agent, on the chat, for
 // the chat's person: its run is theirs, an agent's asking (wakeForOutcome).
-func (c *cx) tellChat(chat core.Task, h core.Handoff, o core.HandoffOutcome) error {
-	n := taskNote(chat, about{entity: "handoff", id: h.ID, text: o.Task + " " + o.Title + ": " + o.Outcome}, true)
-	key := noteKey(chat.AssigneeID, n)
+func (c *cx) tellChat(chat core.Chat, h core.Handoff, o core.HandoffOutcome) error {
+	n := taskNote(ChatWork(chat), about{entity: "handoff", id: h.ID, text: o.Task + " " + o.Title + ": " + o.Outcome}, true)
+	key := noteKey(chat.AgentID, n)
 	saved, told := c.selfNotify, c.notified[key]
 	c.selfNotify, c.notified[key] = true, false
-	err := c.notify(chat.AssigneeID, core.NoteHandoff, n)
+	err := c.notify(chat.AgentID, core.NoteHandoff, n)
 	c.selfNotify, c.notified[key] = saved, told
 	return err
 }
@@ -415,13 +420,13 @@ func (c *cx) tellChat(chat core.Task, h core.Handoff, o core.HandoffOutcome) err
 // for the chat's person and asks as an agent does; it waits, pending, for
 // the conversation's open run, past the chat's cap of outcome runs, and
 // while its person is not a current member (wantsOutcomeRun).
-func (c *cx) wakeForOutcome(agent core.Member, n *core.Notification, chat core.Task) (*core.Run, error) {
+func (c *cx) wakeForOutcome(agent core.Member, n *core.Notification, chat Work) (*core.Run, error) {
 	n.AskedBy = chat.CreatedBy
-	if chat.DeletedAt != 0 || chat.ArchivedAt != 0 || !agent.Scope.MayRead(chat.ProjectID) {
+	if !chat.IsChat() || chat.DeletedAt != 0 || chat.ArchivedAt != 0 || !agent.Scope.MayRead(chat.ProjectID) {
 		n.AskedBy = ""
 		return nil, nil
 	}
-	conv, err := c.conversation(agent.UserID, chat)
+	conv, err := c.session(agent.UserID, chat)
 	if err != nil {
 		return nil, err
 	}
@@ -429,7 +434,7 @@ func (c *cx) wakeForOutcome(agent core.Member, n *core.Notification, chat core.T
 	if err != nil || wait {
 		return nil, err
 	}
-	run := c.newRun(conv, chat.CreatedBy, true, n.Seq, n.Type, v)
+	run := c.newRun(conv, chat.ProjectID, chat.CreatedBy, true, n.Seq, n.Type, v)
 	if v.reason != "" {
 		n.RunID = run.ID
 	}
@@ -452,7 +457,7 @@ func (r runReads) decideOutcome(agent core.Member, conv core.AgentSession, asked
 		return verdict{reason: core.RunNoProgram}, false, nil
 	}
 	since, counted := store.Gte("requested_at", r.at-capWindow.Milliseconds()), store.Either(store.NotNull("claimed_at"), store.In("state", core.OpenRunStates))
-	n, err := r.db.Count(r.ctx, "runs", store.Eq("conversation_id", conv.ID), store.Eq("cause_type", core.NoteHandoff), since, counted)
+	n, err := r.db.Count(r.ctx, "runs", store.Eq("session_id", conv.ID), store.Eq("cause_type", core.NoteHandoff), since, counted)
 	if err != nil || n >= outcomeCap {
 		return verdict{}, true, err
 	}

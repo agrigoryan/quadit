@@ -158,8 +158,8 @@ func TestRestoreOneTask(t *testing.T) {
 		if n, _ := db.Count(ctx, "tasks", store.Eq("key", "SVA-1")); n != 0 {
 			t.Fatal("the task survived the purge")
 		}
-		if n, _ := db.Count(ctx, "comments"); n != 0 {
-			t.Fatal("the task's comments survived the purge")
+		if n, err := db.Count(ctx, "messages"); n != 0 || err != nil {
+			t.Fatalf("the task's %d messages survived the purge (%v)", n, err)
 		}
 		var sub core.Task
 		if err := db.Get(ctx, &sub, store.Eq("key", "SVA-2")); err != nil || sub.ParentID != "" {
@@ -174,7 +174,7 @@ func TestRestoreOneTask(t *testing.T) {
 		if err := db.Get(ctx, &task, store.Eq("id", rid)); err != nil || task.Key != "SVA-1" || task.DeletedAt != 0 {
 			t.Fatalf("restored task = %+v, %v", task, err)
 		}
-		for table, want := range map[string]int{"decisions": 1, "decision_options": 2, "comments": 1, "attachments": 1} {
+		for table, want := range map[string]int{"decisions": 1, "decision_options": 2, "messages": 1, "attachments": 1} {
 			if n, _ := db.Count(ctx, table); n != want {
 				t.Errorf("%s after restore = %d, want %d", table, n, want)
 			}
@@ -183,8 +183,8 @@ func TestRestoreOneTask(t *testing.T) {
 		if _, err := backup.RestoreItem(ctx, e, files, bytes.NewReader(archive.Bytes()), backup.Item{Workspace: "games", Kind: "task", Ref: "SVA-1"}); err != nil {
 			t.Fatal(err)
 		}
-		if n, _ := db.Count(ctx, "comments"); n != 1 {
-			t.Fatalf("a second restore duplicated rows: %d comments", n)
+		if n, _ := db.Count(ctx, "messages"); n != 1 {
+			t.Fatalf("a second restore duplicated rows: %d messages", n)
 		}
 		// A task edited since the backup is set back to how it was, and keeps
 		// what was added to it since.
@@ -205,8 +205,8 @@ func TestRestoreOneTask(t *testing.T) {
 		if err := db.Get(ctx, &back, store.Eq("key", "SVA-1")); err != nil || back.Title != was || back.Priority != task.Priority || back.UpdatedSeq <= task.UpdatedSeq-1000 {
 			t.Fatalf("an edited task after restore = %+v (title was %q), %v", back, was, err)
 		}
-		if n, _ := db.Count(ctx, "comments"); n != 2 {
-			t.Fatalf("comments after restoring an edited task = %d, want the old one and the new one", n)
+		if n, _ := db.Count(ctx, "messages"); n != 2 {
+			t.Fatalf("messages after restoring an edited task = %d, want the old one and the new one", n)
 		}
 		// A page comes back reading as it did: its text set back, and what
 		// was written since in the page's trash.
@@ -574,10 +574,10 @@ func TestAPageBroughtBackKeepsItsThreadsOnItsWords(t *testing.T) {
 		if _, err := backup.RestoreItem(ctx, e, files, bytes.NewReader(archive.Bytes()), backup.Item{Workspace: "games", Kind: "doc", Ref: page}); err != nil {
 			t.Fatal(err)
 		}
-		if cm := comment(before); cm.DetachedAt != 0 || cm.SubjectType != "doc_block" || cm.SubjectID != blocks[0].ID {
+		if cm := comment(before); cm.DetachedAt != 0 || cm.BlockID != blocks[0].ID {
 			t.Errorf("the thread from before the backup is %+v, want it on its words", cm)
 		}
-		if cm := comment(since); cm.DetachedAt == 0 || cm.SubjectType != "doc" || cm.SubjectID != page || cm.Quote != "second" {
+		if cm := comment(since); cm.DetachedAt == 0 || cm.BlockID != "" || cm.Quote != "second" {
 			t.Errorf("the thread started since the backup is %+v, want it detached, on the page", cm)
 		}
 	})
@@ -606,7 +606,7 @@ func TestRestoringOneTaskBringsNoSecretBack(t *testing.T) {
 			`{"task":"SVA-1","action":"secret.set","args":{"value":"pl"}}`: "decision.open"}
 		ids := map[string]string{}
 		for args, want := range kept {
-			d := core.Decision{ID: id.New(), WorkspaceID: ws.ID, TaskID: task.ID, Kind: core.DecisionApproval, Question: "May I?", Action: actions[args],
+			d := core.Decision{ID: id.New(), WorkspaceID: ws.ID, ThreadID: task.ThreadID, Kind: core.DecisionApproval, Question: "May I?", Action: actions[args],
 				ActionArgs: json.RawMessage(args), State: core.StateOpen, Rank: "a", CreatedBy: owner.ID, CreatedAt: 1, UpdatedAt: 1}
 			if err := db.Insert(ctx, d); err != nil {
 				t.Fatal(err)
@@ -617,7 +617,7 @@ func TestRestoringOneTaskBringsNoSecretBack(t *testing.T) {
 		if _, err := backup.Write(ctx, st, files, nil, "test", &archive); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := db.Update(ctx, "decisions", map[string]any{"question": "changed since"}, store.Eq("task_id", task.ID)); err != nil {
+		if _, err := db.Update(ctx, "decisions", map[string]any{"question": "changed since"}, store.Eq("thread_id", task.ThreadID)); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := backup.RestoreItem(ctx, e, files, bytes.NewReader(archive.Bytes()), backup.Item{Workspace: "games", Kind: "task", Ref: "SVA-1"}); err != nil {
@@ -823,7 +823,7 @@ func TestAPagePurgedComesBackWithItsCommentsFiles(t *testing.T) {
 		if _, err := backup.RestoreItem(ctx, e, files, bytes.NewReader(archive.Bytes()), backup.Item{Workspace: "games", Kind: "doc", Ref: page}); err != nil {
 			t.Fatal(err)
 		}
-		if n, _ := db.Count(ctx, "attachments", store.Eq("subject_id", comment), store.Live); n != 1 {
+		if n, _ := db.Count(ctx, "attachments", store.Eq("message_id", comment), store.Live); n != 1 {
 			t.Fatalf("the comment has %d files after the page came back", n)
 		}
 		if n, _ := db.Count(ctx, "files", store.Eq("id", f.ID), store.Live); n != 1 {

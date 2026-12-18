@@ -12,7 +12,7 @@ func init() {
 }
 
 type watchSetArgs struct {
-	Type     string `json:"type"`                              // task (default), epic, project, view, doc
+	Type     string `json:"type"`                              // task (default), chat, epic, project, view, doc
 	Subject  string `json:"subject" quadit:"required,handler"` // its id, or a task key
 	Watching *bool  `json:"watching"`
 	User     string `json:"user"` // default: the caller
@@ -74,10 +74,10 @@ func (c *cx) watchSubject(subjectType, ref string, watcher core.Member) (string,
 	switch subjectType {
 	case "task":
 		t, err := c.task("subject", ref)
-		if err == nil {
-			err = c.notAChat(t, "subject")
-		}
 		return t.ID, inTask(t), watcher.Scope.MayRead(t.ProjectID), err
+	case core.ThreadChat:
+		ch, err := c.liveChat("subject", ref)
+		return string(ch.ID), inChat(ch), watcher.Scope.MayRead(ch.ProjectID), err
 	case "epic":
 		e, err := loadLive[core.Epic](c, "epic", "subject", ref)
 		return e.ID, inProject(e.ProjectID), watcher.Scope.MayRead(e.ProjectID), err

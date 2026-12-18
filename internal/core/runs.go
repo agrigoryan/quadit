@@ -95,14 +95,6 @@ const (
 	SessionLost = "lost" // the program could not find it any more
 )
 
-// Kinds of conversation: an agent on a task, or the agent of a chat. A
-// chat's runs work in its folder itself, its main checkout, also in a
-// folder of worktrees (PlaceMain).
-const (
-	ConversationTask = "task"
-	ConversationChat = "chat"
-)
-
 // TokenRun is the kind of a run's own token (APIToken.RunID): it acts as
 // the run's agent, held to the person the run is for, while the run is
 // claimed or running.
@@ -113,21 +105,20 @@ const TokenRun = "run"
 // that grows each time the session is started afresh. It is the server's,
 // not a synced row: a run carries what a page shows of it.
 type AgentSession struct {
-	ID            string `json:"id" db:"id"`
-	WorkspaceID   string `json:"-" db:"workspace_id"`
-	Kind          string `json:"kind" db:"kind"` // ConversationTask or ConversationChat
-	TaskID        string `json:"task_id" db:"task_id"`
-	AgentID       string `json:"agent_id" db:"agent_id"`
-	ProjectID     string `json:"project_id" db:"project_id"` // the task's, as of its latest run
-	Program       string `json:"program,omitempty" db:"program"`
-	NativeSession string `json:"native_session,omitempty" db:"native_session"` // the program's own session id
-	SessionState  string `json:"session_state" db:"session_state"`             // one of the Session* states
-	RunnerID      string `json:"runner_id,omitempty" db:"runner_id,null"`      // the computer the session was made on
-	FolderLabel   string `json:"folder_label,omitempty" db:"folder_label"`
+	ID            string   `json:"id" db:"id"`
+	WorkspaceID   string   `json:"-" db:"workspace_id"`
+	ThreadID      ThreadID `json:"thread_id" db:"thread_id"` // a task's or a chat's
+	AgentID       string   `json:"agent_id" db:"agent_id"`
+	Program       string   `json:"program,omitempty" db:"program"`
+	NativeSession string   `json:"native_session,omitempty" db:"native_session"` // the program's own session id
+	SessionState  string   `json:"session_state" db:"session_state"`             // one of the Session* states
+	RunnerID      string   `json:"runner_id,omitempty" db:"runner_id,null"`      // the computer the session was made on
+	FolderLabel   string   `json:"folder_label,omitempty" db:"folder_label"`
 	// FolderMode is the mode of that folder when the session was made: a
 	// session made in place is not resumed in a worktree, nor the other
-	// way (its path differs).
-	FolderMode string `json:"folder_mode,omitempty" db:"folder_mode"`
+	// way (its path differs); core.PlaceMain for a chat's in a worktree
+	// folder's main checkout; "" until its first run starts.
+	FolderMode string `json:"folder_mode,omitempty" db:"folder_mode,null"`
 	Generation int    `json:"generation" db:"generation"`
 	CreatedAt  int64  `json:"created_at" db:"created_at"`
 	UpdatedSeq int64  `json:"updated_seq" db:"updated_seq"`
@@ -136,14 +127,14 @@ type AgentSession struct {
 // Run is one turn of a conversation, for one person (AskedBy): the
 // inbox items it carries are attached to it (Notification.RunID).
 type Run struct {
-	ID          string `json:"id" db:"id"`
-	WorkspaceID string `json:"-" db:"workspace_id"`
-	SessionID   string `json:"conversation_id" db:"conversation_id"`
-	AgentID     string `json:"agent_id" db:"agent_id"`
-	TaskID      string `json:"task_id" db:"task_id"`
-	ProjectID   string `json:"project_id" db:"project_id"`
-	State       string `json:"state" db:"state"`   // one of the Run* states
-	Reason      string `json:"reason" db:"reason"` // not_started and failed: one of the reasons
+	ID          string   `json:"id" db:"id"`
+	WorkspaceID string   `json:"-" db:"workspace_id"`
+	SessionID   string   `json:"session_id" db:"session_id"`
+	ThreadID    ThreadID `json:"thread_id" db:"thread_id"`   // its session's
+	AgentID     string   `json:"agent_id" db:"agent_id"`     // its session's
+	ProjectID   string   `json:"project_id" db:"project_id"` // where it worked
+	State       string   `json:"state" db:"state"`           // one of the Run* states
+	Reason      string   `json:"reason" db:"reason"`         // not_started and failed: one of the reasons
 	// The item that caused it: its feed position and type (0 and the type
 	// of the run it continues, for a run that continues one).
 	CauseSeq  int64  `json:"cause_seq,omitempty" db:"cause_seq"`
@@ -358,9 +349,9 @@ type RunTranscript struct {
 type RunHead struct {
 	ID              string    `db:"id"`
 	WorkspaceID     string    `db:"workspace_id"`
-	SessionID       string    `db:"conversation_id"`
+	SessionID       string    `db:"session_id"`
+	ThreadID        ThreadID  `db:"thread_id"`
 	AgentID         string    `db:"agent_id"`
-	TaskID          string    `db:"task_id"`
 	ProjectID       string    `db:"project_id"`
 	State           string    `db:"state"`
 	Reason          string    `db:"reason"`
@@ -389,7 +380,7 @@ type RunHead struct {
 
 // Run is the run h is the head of, with what it said left empty.
 func (h RunHead) Run() Run {
-	return Run{ID: h.ID, WorkspaceID: h.WorkspaceID, SessionID: h.SessionID, AgentID: h.AgentID, TaskID: h.TaskID, ProjectID: h.ProjectID,
+	return Run{ID: h.ID, WorkspaceID: h.WorkspaceID, SessionID: h.SessionID, ThreadID: h.ThreadID, AgentID: h.AgentID, ProjectID: h.ProjectID,
 		State: h.State, Reason: h.Reason, CauseSeq: h.CauseSeq, CauseType: h.CauseType, ByAgent: h.ByAgent, AskedBy: h.AskedBy, ContinuesRun: h.ContinuesRun, RetryOf: h.RetryOf, Line: h.Line,
 		RunnerID: h.RunnerID, ClaimID: h.ClaimID, ClaimedUntil: h.ClaimedUntil, Attempt: h.Attempt, Program: h.Program, RequestedAt: h.RequestedAt,
 		ClaimedAt: h.ClaimedAt, AcceptedAt: h.AcceptedAt, StopRequestedAt: h.StopRequestedAt, Forced: h.ForcedAt != 0, ForcedAt: h.ForcedAt, MachineName: h.MachineName, FolderLabel: h.FolderLabel,

@@ -114,25 +114,18 @@ func (s *Server) handleShowEpic(x *c) error {
 // on its comments.
 func (who *viewer) epicRows(ctx context.Context, epic core.Epic) (map[string]any, error) {
 	var comments []core.Message
-	if err := who.db.List(ctx, &comments, store.Q{Where: []store.Cond{store.Eq("epic_id", epic.ID), store.Live}, Order: "created_seq"}); err != nil {
+	if err := who.db.List(ctx, &comments, store.Q{Where: []store.Cond{store.Eq("thread_id", epic.ThreadID), store.Live}, Order: "created_seq"}); err != nil {
 		return nil, err
 	}
 	links, err := who.epicLinks(ctx, epic)
 	if err != nil {
 		return nil, err
 	}
-	atts := []core.Attachment{}
-	if len(comments) > 0 {
-		ids := make([]string, len(comments))
-		for i, cm := range comments {
-			ids[i] = cm.ID
-		}
-		// Matched by what they are on as well as its id: ids are the
-		// caller's to choose, and the same one may name rows of two tables.
-		if _, atts, err = who.attachments(ctx, store.Eq("subject_type", "comment"), store.In("subject_id", ids)); err != nil {
-			return nil, err
-		}
+	_, atts, err := who.attachments(ctx, store.Eq("thread_id", epic.ThreadID), store.NotNull("message_id"))
+	if err != nil {
+		return nil, err
 	}
+	atts = onLive(atts, comments)
 	return map[string]any{"epic": epic, "comments": comments, "links": links, "attachments": atts}, nil
 }
 
@@ -298,7 +291,7 @@ func (who *viewer) epicSummary(ctx context.Context, epic core.Epic) (epicSummary
 	}
 
 	var comments []core.Message
-	if err := who.db.List(ctx, &comments, store.Q{Where: []store.Cond{store.Eq("epic_id", epic.ID), store.Live}, Order: "-created_seq", Limit: epicLastComments}); err != nil {
+	if err := who.db.List(ctx, &comments, store.Q{Where: []store.Cond{store.Eq("thread_id", epic.ThreadID), store.Live}, Order: "-created_seq", Limit: epicLastComments}); err != nil {
 		return epicSummary{}, err
 	}
 	for _, cm := range slices.Backward(comments) {

@@ -127,6 +127,13 @@ func (s *Server) handleReadFeed(x *c) error {
 		}
 		f.ScopeType, f.ScopeID = "task", t.ID
 	}
+	if ref := v.Get("chat"); ref != "" {
+		ch, err := x.chatByRef(x.ctx(), x.actor.Run, ref)
+		if err != nil {
+			return err
+		}
+		f.ScopeType, f.ScopeID = core.ThreadChat, string(ch.ID)
+	}
 	if ref := v.Get("doc"); ref != "" {
 		d, err := x.docByID(x.ctx(), ref)
 		if err != nil {

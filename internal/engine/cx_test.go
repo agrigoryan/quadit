@@ -39,6 +39,12 @@ func addTasks(t *testing.T, w *world, projectKey string, n int, set func(i int, 
 			if set != nil {
 				set(i, &task)
 			}
+			// Its thread first, of an id of its own (core.Owner).
+			th := core.Thread{ID: core.ThreadID(id.New()), ProjectID: task.ProjectID, Kind: core.ThreadTask, CreatedAt: 1}
+			if err := tx.Insert(ctx, th); err != nil {
+				return err
+			}
+			task.ThreadID = th.ID
 			if err := tx.Insert(ctx, task); err != nil {
 				return err
 			}

@@ -118,7 +118,11 @@ func TestAnItemIsSentOnlyToWhoMayStillSeeIt(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, ws := range wss {
-			if found, err := store.Find(ctx, st.In(ws.ID), &item, store.Eq("user_id", coder), store.Eq("epic_id", epic)); err != nil {
+			var e core.Epic
+			if found, err := store.Find(ctx, st.In(ws.ID), &e, store.Eq("id", epic)); err != nil || !found {
+				continue
+			}
+			if found, err := store.Find(ctx, st.In(ws.ID), &item, store.Eq("user_id", coder), store.Eq("thread_id", e.ThreadID)); err != nil {
 				t.Fatal(err)
 			} else if found {
 				wsID = ws.ID

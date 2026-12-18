@@ -153,7 +153,7 @@ link.remove -id others wrong: invalid [id] id is required
 comment.create {}: invalid [body] a comment needs text
 comment.create -body: invalid [body] a comment needs text
 comment.create -body others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
-comment.create -task: invalid [task] a task is required: give its key (SVA-12) or id
+comment.create -task: invalid [task] say where the comment goes: task, chat, doc or epic
 comment.create -task others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
 comment.update {}: invalid [id] id is required
 comment.update -body: ok
@@ -162,10 +162,10 @@ comment.update -id others wrong: invalid [id] id is required
 comment.delete {}: invalid [id] id is required
 comment.delete -id: invalid [id] id is required
 comment.delete -id others wrong: invalid [id] id is required
-attachment.add {}: invalid [task] say what the file is shown on: task, comment, decision, option or doc
+attachment.add {}: invalid [task] say what the file is shown on: task, chat, comment, decision, option or doc
 attachment.add -file: invalid [file] file is required
 attachment.add -file others wrong: not_found [option] option "zz" does not exist in this workspace
-attachment.add -task: invalid [task] say what the file is shown on: task, comment, decision, option or doc
+attachment.add -task: invalid [task] say what the file is shown on: task, chat, comment, decision, option or doc
 attachment.add -task others wrong: not_found [option] option "zz" does not exist in this workspace
 attachment.remove {}: invalid [id] id is required
 attachment.remove -id: invalid [id] id is required
@@ -184,12 +184,12 @@ emoji.delete -id others wrong: invalid [id] id is required
 emoji.restore {}: invalid [id] id is required
 emoji.restore -id: invalid [id] id is required
 emoji.restore -id others wrong: invalid [id] id is required
-decision.open {}: invalid [task] a task is required: give its key (SVA-12) or id
+decision.open {}: invalid [task] task is required (or chat)
 decision.open -ask: ok
 decision.open -options: ok
 decision.open -question: invalid [question] a decision needs a question
 decision.open -question others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
-decision.open -task: invalid [task] a task is required: give its key (SVA-12) or id
+decision.open -task: invalid [task] task is required (or chat)
 decision.open -task others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
 decision.update {}: invalid [id] id is required
 decision.update -details: ok
@@ -229,11 +229,11 @@ run.stop -id others wrong: invalid [id] id is required
 run.retry {}: invalid [id] id is required
 run.retry -id: invalid [id] id is required
 run.retry -id others wrong: invalid [id] id is required
-conversation.fresh {}: invalid [task] task is required
-conversation.fresh -agent: invalid [agent] agent is required
-conversation.fresh -agent others wrong: invalid [agent] agent is required
-conversation.fresh -task: invalid [task] task is required
-conversation.fresh -task others wrong: invalid [task] task is required
+conversation.fresh {}: invalid [task] a task is required (with its agent), or a chat
+conversation.fresh -agent: invalid [agent] the agent is required: whose session on SVA-1 starts afresh
+conversation.fresh -agent others wrong: invalid [chat] name a task with its agent, or a chat: not both
+conversation.fresh -task: invalid [task] a task is required (with its agent), or a chat
+conversation.fresh -task others wrong: invalid [chat] "zz" is not a chat: use its key (C-7) or id
 chat.create {}: invalid [message] a chat starts with a message
 chat.create -agent: not_found [agent] member "" does not exist in this workspace
 chat.create -agent others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
@@ -241,6 +241,16 @@ chat.create -message: invalid [message] a chat starts with a message
 chat.create -message others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
 chat.create -project: invalid [project] a project is required: give its key (SVA) or id
 chat.create -project others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
+chat.update {}: invalid [chat] "" is not a chat: use its key (C-7) or id
+chat.update -chat: invalid [chat] "" is not a chat: use its key (C-7) or id
+chat.update -chat others wrong: invalid [chat] "" is not a chat: use its key (C-7) or id
+chat.update -title: ok
+chat.delete {}: invalid [chat] "" is not a chat: use its key (C-7) or id
+chat.delete -chat: invalid [chat] "" is not a chat: use its key (C-7) or id
+chat.delete -chat others wrong: invalid [chat] "" is not a chat: use its key (C-7) or id
+chat.restore {}: invalid [chat] "" is not a chat: use its key (C-7) or id
+chat.restore -chat: invalid [chat] "" is not a chat: use its key (C-7) or id
+chat.restore -chat others wrong: invalid [chat] "" is not a chat: use its key (C-7) or id
 task.move {}: invalid [id] a task is required: give its key (SVA-12) or id
 task.move -id: invalid [id] a task is required: give its key (SVA-12) or id
 task.move -id others wrong: invalid [id] a task is required: give its key (SVA-12) or id

@@ -57,8 +57,8 @@ func TestAnEpicIsKeptToItsProject(t *testing.T) {
 			w.refused(engine.CodeNotFound, ops, "link.set", M{"epic": combat, "kind": "url", "url": "https://example.com"})
 			// Two epics are called Plan; the one the agent may read is the one it means.
 			cm := w.do(ops, "comment.create", M{"epic": "Plan", "body": "Keys rotate monthly."}).Ref
-			if got := w.comment(cm); got.EpicID != opsPlan {
-				t.Errorf("the comment went to epic %s, want OPS's Plan", got.EpicID)
+			if got := w.comment(cm); got.ThreadID != w.threadOf(opsPlan) {
+				t.Errorf("the comment went to thread %s, want OPS's Plan's", got.ThreadID)
 			}
 			w.refused(engine.CodeInvalid, w.owner.ID, "comment.create", M{"epic": "Plan", "body": "Which?"})
 		})

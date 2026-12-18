@@ -3,7 +3,6 @@
 package engine
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -47,7 +46,7 @@ func notificationRead(c *cx, a notificationReadArgs) error {
 		if err != nil {
 			return err
 		}
-		conds = append(conds, store.Eq("task_id", t.ID))
+		conds = append(conds, store.Eq("thread_id", t.ThreadID))
 	case a.All:
 	default:
 		return invalid("ids", "say which items: ids, task, or all")
@@ -94,20 +93,17 @@ func (c *cx) runsOwnItems(conds []store.Cond) ([]store.Cond, error) {
 	if err := c.tx.List(c.ctx, &rows, store.Where(conds...)); err != nil {
 		return nil, err
 	}
-	var taskIDs []string
+	var threads []core.ThreadID
 	for _, n := range rows {
-		taskIDs = append(taskIDs, n.TaskID)
+		threads = append(threads, n.ThreadID)
 	}
-	var tasks []core.Task
-	if len(taskIDs) > 0 {
-		if err := c.tx.List(c.ctx, &tasks, store.Where(store.In("id", taskIDs))); err != nil {
-			return nil, err
-		}
+	works, err := WorksOf(c.ctx, c.tx, threads)
+	if err != nil {
+		return nil, err
 	}
 	var ids []string
 	for _, n := range rows {
-		i := slices.IndexFunc(tasks, func(t core.Task) bool { return t.ID == n.TaskID })
-		if i >= 0 && c.mayWriteIn(tasks[i].ProjectID) == nil {
+		if w, ok := works[n.ThreadID]; ok && c.mayWriteIn(w.ProjectID) == nil {
 			ids = append(ids, n.ID)
 		}
 	}
@@ -146,19 +142,19 @@ func (c *cx) markInbox(userID string, conds []store.Cond, set map[string]any) er
 	return c.emit(event{seq: c.tx.NextSeq(), typ: "notification.updated", entity: "notification", entityID: ids[0], place: inWorkspace(c.ws), audience: userID, data: core.EventData{IDs: ids, Changes: changes}})
 }
 
-// readWrittenOn marks read the actor's own unread inbox items of the task
-// taskID at or before the feed position upTo, for a write of theirs on the
+// readWrittenOn marks read the actor's own unread inbox items of the
+// thread th (a task's, a chat's) at or before the feed position upTo, for a write of theirs on the
 // task (a comment, a reply, a result, an answer): acting on a task is
 // having read what was there. Only a change its actor applies in person
 // does: what the engine writes in a member's name (a rule, a sync, a job,
 // all through System) reads nothing of theirs.
-func (c *cx) readWrittenOn(taskID string, upTo int64) error {
+func (c *cx) readWrittenOn(th core.ThreadID, upTo int64) error {
 	// A quiet change brings history in (an import): nothing of its
 	// writer's was read by it.
 	if c.system || c.quiet {
 		return nil
 	}
-	conds := []store.Cond{store.Eq("task_id", taskID), store.Lte("seq", upTo), store.Null("read_at")}
+	conds := []store.Cond{store.Eq("thread_id", th), store.Lte("seq", upTo), store.Null("read_at")}
 	// A run reads only what its person asked (runsOwnItems): another
 	// person's request stays unread.
 	if c.run != nil {
@@ -206,10 +202,7 @@ func notifyMember(c *cx, a notifyArgs) error {
 		if err := c.mayWriteIn(t.ProjectID); err != nil {
 			return err
 		}
-		if err := c.notAChat(t, "task"); err != nil {
-			return err
-		}
-		n.TaskID, n.EntityType, n.EntityID, n.Title, n.Snippet = t.ID, "task", t.ID, t.Key+" "+t.Title, a.Message
+		n.ThreadID, n.EntityType, n.EntityID, n.Title, n.Snippet = t.ThreadID, "task", t.ID, t.Key+" "+t.Title, a.Message
 	}
 	if c.system {
 		// A rule may tell the very member whose change set it off.

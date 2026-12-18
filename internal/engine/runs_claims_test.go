@@ -366,7 +366,7 @@ func TestStopIsObeyed(t *testing.T) {
 func (w *world) commentsOn(key string) []core.Message {
 	w.t.Helper()
 	var cms []core.Message
-	if err := w.db().List(w.ctx(), &cms, store.Where(store.Eq("task_id", w.task(key).ID))); err != nil {
+	if err := w.db().List(w.ctx(), &cms, store.Where(store.Eq("thread_id", w.work(key).ThreadID))); err != nil {
 		w.t.Fatal(err)
 	}
 	return cms

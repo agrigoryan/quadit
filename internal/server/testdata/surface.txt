@@ -39,6 +39,9 @@ api GET /api/v1/w/{workspace}/agents/{id}/settings
 api GET /api/v1/w/{workspace}/audit
 api GET /api/v1/w/{workspace}/bootstrap
 api GET /api/v1/w/{workspace}/chats
+api GET /api/v1/w/{workspace}/chats/{ref}
+api GET /api/v1/w/{workspace}/chats/{ref}/run-outlook
+api GET /api/v1/w/{workspace}/chats/{ref}/runs
 api GET /api/v1/w/{workspace}/cursors/{name}
 api GET /api/v1/w/{workspace}/cycles/{id}/chart
 api GET /api/v1/w/{workspace}/dashboard
@@ -197,6 +200,8 @@ change agent.update arg scope optional
 change attachment.add
 change attachment.add arg caption
 change attachment.add arg caption optional
+change attachment.add arg chat
+change attachment.add arg chat optional
 change attachment.add arg comment
 change attachment.add arg comment optional
 change attachment.add arg decision
@@ -226,12 +231,24 @@ change chat.create arg message
 change chat.create arg project
 change chat.create arg title
 change chat.create arg title optional
+change chat.delete
+change chat.delete arg chat
+change chat.restore
+change chat.restore arg chat
+change chat.update
+change chat.update arg archived
+change chat.update arg archived optional
+change chat.update arg chat
+change chat.update arg title
+change chat.update arg title optional
 change comment.create
 change comment.create arg attachments
 change comment.create arg attachments optional
 change comment.create arg block
 change comment.create arg block optional
 change comment.create arg body
+change comment.create arg chat
+change comment.create arg chat optional
 change comment.create arg decision
 change comment.create arg decision optional
 change comment.create arg doc
@@ -274,7 +291,11 @@ change comment.update arg resolved
 change comment.update arg resolved optional
 change conversation.fresh
 change conversation.fresh arg agent
+change conversation.fresh arg agent optional
+change conversation.fresh arg chat
+change conversation.fresh arg chat optional
 change conversation.fresh arg task
+change conversation.fresh arg task optional
 change cycle.create
 change cycle.create arg ends_on
 change cycle.create arg id
@@ -336,6 +357,8 @@ change decision.open arg args
 change decision.open arg args optional
 change decision.open arg ask
 change decision.open arg ask optional
+change decision.open arg chat
+change decision.open arg chat optional
 change decision.open arg details
 change decision.open arg details optional
 change decision.open arg id
@@ -350,6 +373,7 @@ change decision.open arg recommendation optional
 change decision.open arg recommended
 change decision.open arg recommended optional
 change decision.open arg task
+change decision.open arg task optional
 change decision.pick
 change decision.pick arg id
 change decision.pick arg note

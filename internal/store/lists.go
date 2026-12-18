@@ -26,6 +26,18 @@ func Distinct(ids []string) []string {
 	return out
 }
 
+// Strings is ids of a named type (core.ThreadID) as strings.
+func Strings[ID ~string](ids []ID) []string {
+	if s, ok := any(ids).([]string); ok {
+		return s
+	}
+	out := make([]string, len(ids))
+	for i, v := range ids {
+		out[i] = string(v)
+	}
+	return out
+}
+
 // Chunks is the distinct ids, in lists of at most ChunkSize.
 func Chunks(ids []string) [][]string {
 	return slices.Collect(slices.Chunk(Distinct(ids), ChunkSize))
@@ -44,9 +56,9 @@ type updater interface {
 // ListIn lists the rows of T whose col is one of ids and that match where,
 // a chunk of distinct ids at a time: each row once, in no set order. No
 // ids reads nothing.
-func ListIn[T any](ctx context.Context, db lister, col string, ids []string, where ...Cond) ([]T, error) {
+func ListIn[T any, ID ~string](ctx context.Context, db lister, col string, ids []ID, where ...Cond) ([]T, error) {
 	var out []T
-	for _, chunk := range Chunks(ids) {
+	for _, chunk := range Chunks(Strings(ids)) {
 		var rows []T
 		if err := db.List(ctx, &rows, Where(append(slices.Clip(where), In(col, chunk))...)); err != nil {
 			return nil, err

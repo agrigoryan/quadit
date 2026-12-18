@@ -168,7 +168,7 @@ func TestAThreadOutlivesItsFirstComment(t *testing.T) {
 			return cm
 		}
 		head, rest := comment(first), comment(second)
-		if head.ParentID != "" || head.SubjectID != block.ID || head.ResolvedAt == 0 {
+		if head.ParentID != "" || head.BlockID != block.ID || head.ResolvedAt == 0 {
 			t.Errorf("the first reply does not head the thread on its block, resolved: %+v", head)
 		}
 		if rest.ParentID != first {
@@ -202,7 +202,7 @@ func TestAThreadGoesOnAfterItsBlockIsGone(t *testing.T) {
 		if err := w.db().Get(context.Background(), &cm, store.Eq("id", reply)); err != nil {
 			t.Fatal(err)
 		}
-		if cm.ParentID != root || cm.SubjectType != "doc_block" || cm.SubjectID != block.ID || cm.DocID != page {
+		if cm.ParentID != root || cm.BlockID != block.ID || cm.ThreadID != w.threadOf(page) {
 			t.Errorf("the reply is not in the thread on the gone block: %+v", cm)
 		}
 		w.refused(engine.CodeNotFound, w.owner.ID, "comment.create", M{"doc": page, "block": block.ID, "body": "A new one"})

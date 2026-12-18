@@ -173,9 +173,9 @@ func TestARunStaysInItsPersonsProjects(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, n := range items {
-			mine := n.AskedBy == mia && n.TaskID == w.task(key).ID
+			mine := n.AskedBy == mia && n.ThreadID == w.task(key).ThreadID
 			if archived := n.ArchivedAt != 0; archived != mine {
-				t.Errorf("archive all in Mia's run: item %s of %s on %s archived %v", n.Type, n.AskedBy, n.TaskID, archived)
+				t.Errorf("archive all in Mia's run: item %s of %s on %s archived %v", n.Type, n.AskedBy, n.ThreadID, archived)
 			}
 		}
 	})

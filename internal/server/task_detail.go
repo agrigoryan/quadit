@@ -49,7 +49,7 @@ func (who *viewer) buildTaskDetail(ctx context.Context, t core.Task, maxChars in
 
 	// Its decisions, with their files.
 	var decisions []core.Decision
-	if err := who.db.List(ctx, &decisions, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID), store.Live}, Order: "rank"}); err != nil {
+	if err := who.db.List(ctx, &decisions, store.Q{Where: []store.Cond{store.Eq("thread_id", t.ThreadID), store.Live}, Order: "rank"}); err != nil {
 		return d, err
 	}
 	if d.Decisions, err = who.decisionViewsWithFiles(ctx, decisions); err != nil {
@@ -58,11 +58,11 @@ func (who *viewer) buildTaskDetail(ctx context.Context, t core.Task, maxChars in
 
 	// Every file in the task, by what it is attached to; the task's own go
 	// on the task, the comments' on their comments.
-	files, _, err := who.attachments(ctx, store.Eq("task_id", t.ID))
+	files, _, err := who.attachments(ctx, store.Eq("thread_id", t.ThreadID))
 	if err != nil {
 		return d, err
 	}
-	d.Attachments = files[t.ID]
+	d.Attachments = files[string(t.ThreadID)]
 
 	// Its comments, each with its files, where it sits ("option 2 of
 	// decision 1"), and cut at half of maxChars.
@@ -74,12 +74,12 @@ func (who *viewer) buildTaskDetail(ctx context.Context, t core.Task, maxChars in
 		}
 	}
 	var comments []core.Message
-	if err := who.db.List(ctx, &comments, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID), store.Live}, Order: "created_seq"}); err != nil {
+	if err := who.db.List(ctx, &comments, store.Q{Where: []store.Cond{store.Eq("thread_id", t.ThreadID), store.Live}, Order: "created_seq"}); err != nil {
 		return d, err
 	}
 	for _, cm := range comments {
-		v := commentView{ID: cm.ID, Seq: cm.CreatedSeq, By: names.handle(cm.AuthorID), At: formatTime(cm.CreatedAt), On: where[cm.SubjectID],
-			ReplyTo: cm.ParentID, Evidence: cm.Evidence, Attachments: files[cm.ID], Edited: cm.EditedAt != 0}
+		v := commentView{ID: cm.ID, Seq: cm.CreatedSeq, By: names.handle(cm.AuthorID), At: formatTime(cm.CreatedAt), On: where[cmp.Or(cm.OptionID, cm.DecisionID)],
+			ReplyTo: cm.ParentID, Evidence: cm.Extras.Evidence, Attachments: files[cm.ID], Edited: cm.EditedAt != 0}
 		if cm.Kind != core.MessagePlain {
 			v.Kind = cm.Kind
 		}
@@ -316,7 +316,7 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 	var links []core.TaskLink
 	var watchers []core.Watcher
 	var runs []core.Run
-	if err := who.db.List(ctx, &comments, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID), store.Live}, Order: "created_seq"}); err != nil {
+	if err := who.db.List(ctx, &comments, store.Q{Where: []store.Cond{store.Eq("thread_id", t.ThreadID), store.Live}, Order: "created_seq"}); err != nil {
 		return nil, err
 	}
 	if err := who.db.List(ctx, &links, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID), store.Live}, Order: "created_at,id"}); err != nil {
@@ -327,11 +327,11 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 	}
 	// Its open runs, however many and old (each with its Stop), and the
 	// newest taskRunsShown of those that ended.
-	if err := who.db.List(ctx, &runs, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID), store.In("state", core.OpenRunStates)}, Order: "-requested_at,id"}); err != nil {
+	if err := who.db.List(ctx, &runs, store.Q{Where: []store.Cond{store.Eq("thread_id", t.ThreadID), store.In("state", core.OpenRunStates)}, Order: "-requested_at,id"}); err != nil {
 		return nil, err
 	}
 	var ended []core.Run
-	if err := who.db.List(ctx, &ended, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID), store.NotIn("state", core.OpenRunStates)}, Order: "-requested_at,id",
+	if err := who.db.List(ctx, &ended, store.Q{Where: []store.Cond{store.Eq("thread_id", t.ThreadID), store.NotIn("state", core.OpenRunStates)}, Order: "-requested_at,id",
 		Limit: taskRunsShown}); err != nil {
 		return nil, err
 	}
@@ -351,11 +351,11 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 		}
 	}
 	retryable := append([]string{}, slices.Sorted(maps.Keys(retry))...)
-	rows, err := who.queuedComments(ctx, t, comments)
+	rows, err := who.queuedMessages(ctx, engine.TaskWork(t), comments)
 	if err != nil {
 		return nil, err
 	}
-	_, atts, err := who.attachments(ctx, store.Eq("task_id", t.ID))
+	_, atts, err := who.attachments(ctx, store.Eq("thread_id", t.ThreadID))
 	if err != nil {
 		return nil, err
 	}
@@ -363,7 +363,7 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 	// in other tasks, in comments. Each says what it is called.
 	targets := []string{t.ID}
 	var decisions []core.Decision
-	if err := who.db.List(ctx, &decisions, store.Where(store.Eq("task_id", t.ID), store.Live)); err != nil {
+	if err := who.db.List(ctx, &decisions, store.Where(store.Eq("thread_id", t.ThreadID), store.Live)); err != nil {
 		return nil, err
 	}
 	for _, decision := range decisions {
@@ -403,9 +403,9 @@ type commentRow struct {
 	QueuedFor []string `json:"queued_for,omitempty"`
 }
 
-// queuedComments is the task's comments as its rows give them.
-func (who *viewer) queuedComments(ctx context.Context, t core.Task, comments []core.Message) ([]commentRow, error) {
-	queued, err := engine.QueuedFor(ctx, who.db, t, who.now().UnixMilli())
+// queuedMessages is the messages of a task or a chat as its rows give them.
+func (who *viewer) queuedMessages(ctx context.Context, work engine.Work, comments []core.Message) ([]commentRow, error) {
+	queued, err := engine.QueuedFor(ctx, who.db, work, who.now().UnixMilli())
 	if err != nil {
 		return nil, err
 	}
@@ -466,7 +466,7 @@ func (s *Server) handleTaskRuns(x *c) error {
 	}
 	runs := []core.Run{}
 	if len(ids) > 0 {
-		if err := x.db.List(x.ctx(), &runs, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID), store.In("id", ids)}, Order: "-requested_at,id"}); err != nil {
+		if err := x.db.List(x.ctx(), &runs, store.Q{Where: []store.Cond{store.Eq("thread_id", t.ThreadID), store.In("id", ids)}, Order: "-requested_at,id"}); err != nil {
 			return err
 		}
 	}

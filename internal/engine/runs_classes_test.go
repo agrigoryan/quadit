@@ -27,6 +27,7 @@ const (
 	retriesRuns = "an agent does not ask a run again: a person who may write the task does"
 	freshens    = "an agent does not start a new session: a person who may write the task does"
 	chats       = "agents make no chats: a chat is a person's, with an agent"
+	keepsChats  = "a chat is its person's to keep: no agent renames, archives, deletes or restores one"
 )
 
 // refusedFor is what a run's token is told for each reason: the refusal
@@ -38,6 +39,7 @@ var refusedFor = map[string]string{
 	retriesRuns: "forbidden [] an agent cannot retry a run; a person who may write the task can",
 	freshens:    "forbidden [] an agent cannot start a new session; a person who may write the task can",
 	chats:       "forbidden [] agents make no chats: a chat is a person's, with an agent",
+	keepsChats:  "forbidden [] an agent cannot make %s: a chat is its person's to keep",
 }
 
 // runClasses classes every registered change type for runs: "" says a run
@@ -46,7 +48,7 @@ var refusedFor = map[string]string{
 var runClasses = map[string]string{
 	"agent.create": administers, "agent.update": administers,
 	"attachment.add": "", "attachment.remove": "", "attachment.restore": "",
-	"chat.create":    chats,
+	"chat.create": chats, "chat.update": keepsChats, "chat.delete": keepsChats, "chat.restore": keepsChats,
 	"comment.create": "", "comment.delete": "", "comment.update": "",
 	"conversation.fresh": freshens,
 	"cycle.create":       "", "cycle.delete": "", "cycle.restore": "", "cycle.update": "",

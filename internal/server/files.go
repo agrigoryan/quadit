@@ -893,10 +893,10 @@ func (s *Server) handleServeFile(x *c) error {
 // the viewer uploaded them. Beyond
 // that a viewer with no limit sees every file of the workspace, and one
 // limited to some projects sees a file that is its own, or attached to a
-// task of a project it may read, or to a page it may see (its own upload
-// only while it is attached to nothing). A file on a
-// comment on a page is the page's (engine.AttachmentPage). When what decides it
-// cannot be read, the answer is no.
+// thread it may read (readableThreads: a task's, chat's or epic's by its
+// project, a page's while it may see the page; its own upload only while
+// it is attached to nothing). When what decides it cannot be read, the
+// answer is no.
 func (who *viewer) canSeeFile(ctx context.Context, f core.File) bool {
 	var emoji core.CustomEmoji
 	if there, err := store.Find(ctx, who.db, &emoji, store.Eq("file_id", f.ID), store.Live); err == nil && there {
@@ -918,35 +918,10 @@ func (who *viewer) canSeeFile(ctx context.Context, f core.File) bool {
 	if !who.limited() || f.UploadedBy == me && len(atts) == 0 {
 		return true
 	}
-	for _, a := range atts {
-		if a.TaskID != "" {
-			var t core.Task
-			if who.db.Get(ctx, &t, store.Eq("id", a.TaskID)) == nil && who.canProject(t.ProjectID) {
-				return true
-			}
-			continue
-		}
-		if d, there, err := engine.AttachmentPage(ctx, who.db, a); err == nil && there && who.canProject(d.ProjectID) {
-			return true
-		}
-		if e, there, err := attachmentEpic(ctx, who.db, a); err == nil && there && who.canProject(e.ProjectID) {
-			return true
-		}
+	threads := make([]core.ThreadID, len(atts))
+	for i, a := range atts {
+		threads[i] = a.ThreadID
 	}
-	return false
-}
-
-// attachmentEpic finds the epic an attachment on a comment on an epic is
-// shown on. there is false when it is on no such comment, or the epic is
-// gone for good.
-func attachmentEpic(ctx context.Context, db store.DB, a core.Attachment) (epic core.Epic, there bool, err error) {
-	if a.SubjectType != "comment" {
-		return epic, false, nil
-	}
-	var comment core.Message
-	if there, err := store.Find(ctx, db, &comment, store.Eq("id", a.SubjectID)); err != nil || !there || comment.EpicID == "" {
-		return epic, false, err
-	}
-	there, err = store.Find(ctx, db, &epic, store.Eq("id", comment.EpicID))
-	return epic, there, err
+	mayRead := who.readableThreads(ctx, threads)
+	return slices.ContainsFunc(threads, mayRead)
 }

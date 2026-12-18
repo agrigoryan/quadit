@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -226,9 +227,10 @@ func (r runReads) asksStillAll(runs []core.Run) (map[string]bool, error) {
 	if len(runs) == 0 {
 		return out, nil
 	}
-	var lines, taskIDs []string
+	var lines []string
+	var threads []core.ThreadID
 	for _, run := range runs {
-		lines, taskIDs = append(lines, core.LineOf(run)), append(taskIDs, run.TaskID)
+		lines, threads = append(lines, core.LineOf(run)), append(threads, run.ThreadID)
 	}
 	byLine, err := r.lineItems(lines)
 	if err != nil {
@@ -241,27 +243,27 @@ func (r runReads) asksStillAll(runs []core.Run) (map[string]bool, error) {
 	// The items still pending on the runs' tasks: of agents only (an item
 	// is for a person only when it asks an agent to work), of the runs'
 	// agents kept below.
-	waiting, err := store.ListIn[core.Notification](r.ctx, r.db, "task_id", taskIDs, store.Null("run_id"), store.NotNull("asked_by"))
+	waiting, err := store.ListIn[core.Notification](r.ctx, r.db, "thread_id", threads, store.Null("run_id"), store.NotNull("asked_by"))
 	if err != nil {
 		return nil, err
 	}
-	tasks, err := store.ListIn[core.Task](r.ctx, r.db, "id", taskIDs)
+	works, err := WorksOf(r.ctx, r.db, threads)
 	if err != nil {
 		return nil, err
 	}
-	facts, err := r.readAskFacts(append(slices.Clone(carried), waiting...), tasks)
+	facts, err := r.readAskFacts(append(slices.Clone(carried), waiting...), slices.Collect(maps.Values(works)))
 	if err != nil {
 		return nil, err
 	}
 	for _, run := range runs {
 		items := slices.Clone(byLine[core.LineOf(run)])
 		for _, n := range waiting {
-			if n.UserID == run.AgentID && n.TaskID == run.TaskID && n.AskedBy == run.AskedBy {
+			if n.UserID == run.AgentID && n.ThreadID == run.ThreadID && n.AskedBy == run.AskedBy {
 				items = append(items, n)
 			}
 		}
-		if i := slices.IndexFunc(tasks, func(t core.Task) bool { return t.ID == run.TaskID }); i >= 0 {
-			out[run.ID] = len(facts.asking(items, tasks[i], run.ProjectID)) > 0
+		if w, ok := works[run.ThreadID]; ok {
+			out[run.ID] = len(facts.asking(items, w, run.ProjectID)) > 0
 		}
 	}
 	return out, nil
@@ -398,7 +400,20 @@ func (c *cx) endComputerRuns(runnerID string) error {
 // that was to go on in a session made in that folder: no computer can
 // resume it now, and any with a folder for the project takes it afresh.
 func FolderRemoved(ctx context.Context, tx store.Tx, workspaceID, runnerID, projectID string, now time.Time) error {
-	return engineCx(ctx, tx, workspaceID, "run.expire", now).afreshContinuations(store.Eq("runner_id", runnerID), store.Eq("project_id", projectID))
+	// The sessions are the runs': a session is of a thread, which moves
+	// between projects with its task.
+	var waiting []core.RunHead
+	if err := tx.List(ctx, &waiting, store.Where(store.Eq("project_id", projectID), store.Eq("state", core.RunRequested), store.NotNull("continues_run"))); err != nil {
+		return err
+	}
+	if len(waiting) == 0 {
+		return nil
+	}
+	var convIDs []string
+	for _, run := range waiting {
+		convIDs = append(convIDs, run.SessionID)
+	}
+	return engineCx(ctx, tx, workspaceID, "run.expire", now).afreshContinuations(store.In("id", convIDs), store.Eq("runner_id", runnerID))
 }
 
 // FolderReplaced starts afresh, in the write (tx) that replaces computer
@@ -453,7 +468,7 @@ func (c *cx) afreshContinuations(where ...store.Cond) error {
 	for i, cv := range convs {
 		ids[i] = cv.ID
 	}
-	waiting, err := store.ListIn[core.Run](c.ctx, c.tx, "conversation_id", ids, store.Eq("state", core.RunRequested), store.NotNull("continues_run"))
+	waiting, err := store.ListIn[core.Run](c.ctx, c.tx, "session_id", ids, store.Eq("state", core.RunRequested), store.NotNull("continues_run"))
 	if err != nil {
 		return err
 	}
@@ -485,12 +500,12 @@ func (e *Engine) reconsiderOutcomes(ctx context.Context, workspaceID string) err
 	seen := map[string]bool{}
 	var failed []error
 	for _, n := range items {
-		if seen[n.UserID+"|"+n.TaskID] {
+		if seen[n.UserID+"|"+string(n.ThreadID)] {
 			continue
 		}
-		seen[n.UserID+"|"+n.TaskID] = true
+		seen[n.UserID+"|"+string(n.ThreadID)] = true
 		var conv core.AgentSession
-		if found, err := store.Find(ctx, db, &conv, store.Eq("agent_id", n.UserID), store.Eq("task_id", n.TaskID)); err != nil || !found {
+		if found, err := store.Find(ctx, db, &conv, store.Eq("agent_id", n.UserID), store.Eq("thread_id", n.ThreadID)); err != nil || !found {
 			failed = append(failed, err)
 			continue
 		}
@@ -524,7 +539,7 @@ func (c *cx) reconsider(convID string) error {
 		return err
 	}
 	var last []core.Run
-	if err := c.tx.List(c.ctx, &last, store.Q{Where: []store.Cond{store.Eq("conversation_id", conv.ID), store.In("state", core.EndedRunStates)},
+	if err := c.tx.List(c.ctx, &last, store.Q{Where: []store.Cond{store.Eq("session_id", conv.ID), store.In("state", core.EndedRunStates)},
 		Order: "-ended_at,id", Limit: 1}); err != nil {
 		return err
 	}

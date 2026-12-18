@@ -35,7 +35,9 @@ func TestAPageSharedInOneWorkspaceOpensNoEventOfAnother(t *testing.T) {
 		must(s.Insert(ctx, core.Event{WorkspaceID: wss[0], Seq: 1, At: 1, ActorID: owner, ChangeID: id.New(), Type: "doc.updated",
 			EntityType: "doc", EntityID: page, ScopeType: "doc", ScopeID: page, AudienceID: owner}))
 		// In the second, a page with its id is shared with the reader.
-		must(s.Insert(ctx, core.Doc{ID: page, WorkspaceID: wss[1], Kind: "page", Title: "Shared", OwnerID: owner, SharedWith: []string{reader},
+		th := core.Thread{ID: core.ThreadID(id.New()), WorkspaceID: wss[1], Kind: core.ThreadDoc, CreatedAt: 1}
+		must(s.Insert(ctx, th))
+		must(s.Insert(ctx, core.Doc{ID: page, WorkspaceID: wss[1], ThreadID: th.ID, Kind: "page", Title: "Shared", OwnerID: owner, SharedWith: []string{reader},
 			Rank: "a", CreatedBy: owner, CreatedAt: 1, UpdatedAt: 1}))
 
 		all, err := s.Events(ctx, store.EventFilter{Viewer: reader})
@@ -69,7 +71,9 @@ func TestAPageMadeAgainWithAnOldIdOpensNoEventOfTheOldOne(t *testing.T) {
 				EntityType: "doc", EntityID: page, ScopeType: "doc", ScopeID: page, AudienceID: audience}))
 		}
 		// The old page (seq 1) is gone; the new one is made at seq 5.
-		must(s.Insert(ctx, core.Doc{ID: page, WorkspaceID: ws, Kind: "page", Title: "Shared", OwnerID: owner, SharedWith: []string{reader},
+		th := core.Thread{ID: core.ThreadID(id.New()), WorkspaceID: ws, Kind: core.ThreadDoc, CreatedAt: 1}
+		must(s.Insert(ctx, th))
+		must(s.Insert(ctx, core.Doc{ID: page, WorkspaceID: ws, ThreadID: th.ID, Kind: "page", Title: "Shared", OwnerID: owner, SharedWith: []string{reader},
 			Rank: "a", CreatedBy: owner, CreatedAt: 1, UpdatedAt: 1, CreatedSeq: 5}))
 		for name, db := range map[string]store.DB{"unbound": s, "bound": s.In(ws)} {
 			evs, err := db.Events(ctx, store.EventFilter{Viewer: reader})

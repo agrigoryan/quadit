@@ -257,16 +257,27 @@ func (s *Server) jobNotify(ctx context.Context, j core.Job) error {
 		return err
 	}
 	link := s.cfg.BaseURL + "/" + ws.Slug + "/inbox"
-	if n.TaskID != "" {
+	var th core.Thread
+	var page core.Doc
+	if n.ThreadID != "" {
+		if _, err := store.Find(ctx, db, &th, store.Eq("id", n.ThreadID)); err != nil {
+			return err
+		}
+	}
+	switch th.Kind {
+	case core.ThreadTask:
 		link = s.cfg.BaseURL + "/" + ws.Slug + "/task/" + strings.SplitN(n.Title, " ", 2)[0]
-	} else if n.DocID != "" {
-		link = s.cfg.BaseURL + "/" + ws.Slug + "/docs/" + n.DocID
+	case core.ThreadDoc:
+		if _, err := store.Find(ctx, db, &page, store.Eq("thread_id", th.ID)); err != nil {
+			return err
+		}
+		link = s.cfg.BaseURL + "/" + ws.Slug + "/docs/" + page.ID
 	}
 	title := core.NoteHeadline(n.Type, actor.Name, n.Title)
 
 	// Tell by push and by mail, as the person chose.
 	if prefs.Push == nil || *prefs.Push {
-		sent, err := s.pushTo(ctx, u.ID, pushMessage{Title: title, Body: n.Snippet, URL: strings.TrimPrefix(link, s.cfg.BaseURL), Tag: n.TaskID + n.DocID}, p.PushedTo)
+		sent, err := s.pushTo(ctx, u.ID, pushMessage{Title: title, Body: n.Snippet, URL: strings.TrimPrefix(link, s.cfg.BaseURL), Tag: string(n.ThreadID)}, p.PushedTo)
 		if err != nil {
 			s.log.Warn("push", "err", err)
 		}

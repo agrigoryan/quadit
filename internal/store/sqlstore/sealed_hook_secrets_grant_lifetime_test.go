@@ -3,19 +3,13 @@ package sqlstore_test
 import (
 	"context"
 	"encoding/json"
-	"log/slog"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/id"
-	"github.com/agrigoryan/quadit/internal/reposync"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/store/sqlstore"
 )
@@ -196,110 +190,6 @@ func TestUpgradeEndsTokensWhoseMakerHasLeft(t *testing.T) {
 	}
 }
 
-// TestUpgradeBlanksTheSecretsAnApprovalKept: before version 37 an approval
-// kept the secrets of the change it was for, its events carried them, and
-// the audit log kept those whose names were not written in lower case. The
-// upgrade blanks each, in whatever case, and leaves the other arguments,
-// those of other changes and an empty secret as they were.
-func TestUpgradeBlanksTheSecretsAnApprovalKept(t *testing.T) {
-	for _, d := range []sqlstore.Dialect{sqlstore.SQLite, sqlstore.Postgres} {
-		t.Run(d.Name, func(t *testing.T) {
-			ctx := context.Background()
-			st := openWritableAt(t, d, 36)
-			e := engine.New(st, nil)
-			ws, owner, err := e.Bootstrap(ctx, engine.BootstrapArgs{OwnerName: "Aram", OwnerEmail: "aram@example.com", OwnerHandle: "aram", WorkspaceSlug: "games", WorkspaceName: "Games"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			must := func(err error) {
-				t.Helper()
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			actor := engine.Actor{UserID: owner.ID}
-			apply := func(typ string, args string) string {
-				res, err := e.Apply(ctx, ws.ID, actor, engine.Change{ID: id.New(), Type: typ, Args: json.RawMessage(args)})
-				must(err)
-				return res.Ref
-			}
-			apply("project.create", `{"key": "SVA", "name": "Samurai vs Alien"}`)
-			task := apply("task.create", `{"project": "SVA", "title": "Deploy"}`)
-			db := st.In(ws.ID)
-			seq := int64(1_000_000)
-			kept := map[string]string{
-				`{"name":"K","value":"v4lue","hosts":["a.example.com"]}`:                      `{"name":"K","value":"•••","hosts":["a.example.com"]}`,
-				`{"name":"K","Value":"v4lue","env":true,"n":2}`:                               `{"name":"K","Value":"•••","env":true,"n":2}`,
-				`{"name":"out","url":"https://example.com/h","SECRET":"whsec","events":null}`: `{"name":"out","url":"https://example.com/h","SECRET":"•••","events":null}`,
-				`{"name":"K","value":""}`:                                                     `{"name":"K","value":""}`,
-				`{"id":"SVA-1","secret":"not one"}`:                                           `{"id":"SVA-1","secret":"not one"}`,
-				`{"task":"SVA-1","action":"secret.set","args":{"name":"K","value":"nested"}}`: `"•••"`,
-				`{"name":"out","url":"https://example.com/h","ſecret":"whsec"}`:               `{"name":"out","url":"https://example.com/h","ſecret":"•••"}`,
-			}
-			actions := map[string]string{
-				`{"name":"K","value":"v4lue","hosts":["a.example.com"]}`:                      "secret.set",
-				`{"name":"K","Value":"v4lue","env":true,"n":2}`:                               "secret.set",
-				`{"name":"out","url":"https://example.com/h","SECRET":"whsec","events":null}`: "webhook.create",
-				`{"name":"K","value":""}`:                                                     "secret.set",
-				`{"id":"SVA-1","secret":"not one"}`:                                           "task.delete",
-				`{"task":"SVA-1","action":"secret.set","args":{"name":"K","value":"nested"}}`: "decision.open",
-				`{"name":"out","url":"https://example.com/h","ſecret":"whsec"}`:               "webhook.create",
-			}
-			decisions, events := map[string]string{}, map[int64]string{}
-			for args, want := range kept {
-				dec := core.Decision{ID: id.New(), WorkspaceID: ws.ID, TaskID: task, Kind: core.DecisionApproval, Question: "May I?", Action: actions[args],
-					ActionArgs: json.RawMessage(args), State: core.StateOpen, Rank: "a", CreatedBy: owner.ID, CreatedAt: 1, UpdatedAt: 1}
-				must(db.Insert(ctx, dec))
-				decisions[dec.ID] = want
-				seq++
-				data, _ := json.Marshal(map[string]any{"row": map[string]any{"id": dec.ID, "action": dec.Action, "action_args": json.RawMessage(args)}})
-				must(db.Insert(ctx, core.Event{WorkspaceID: ws.ID, Seq: seq, At: 1, ActorID: owner.ID, ChangeID: id.New(), Type: "decision.opened",
-					EntityType: "decision", EntityID: dec.ID, ScopeType: "task", ScopeID: task, Data: data}))
-				events[seq] = want
-			}
-			audits := map[string]string{}
-			audit := func(action, data, want string) {
-				a := core.AuditEntry{ID: id.New(), At: 1, WorkspaceID: ws.ID, ActorID: owner.ID, Action: action, Data: json.RawMessage(data)}
-				must(st.Insert(ctx, a))
-				audits[a.ID] = want
-			}
-			audit("webhook.create", `{"name":"out","Secret":"whsec","url":"https://example.com/h"}`, `{"name":"out","Secret":"•••","url":"https://example.com/h"}`)
-			audit("secret.set", `{"name":"K","VALUE":"v4lue"}`, `{"name":"K","VALUE":"•••"}`)
-			audit("setting.changed", `{"Value":true}`, `{"Value":true}`)
-			audit("integration.create", `{"kind":"github","toKen":"gh-plain"}`, `{"kind":"github","toKen":"•••"}`)
-
-			upgrade(t, st)
-
-			check := func(t *testing.T) {
-				t.Helper()
-				for did, want := range decisions {
-					var dec core.Decision
-					must(db.Get(ctx, &dec, store.Eq("id", did)))
-					sameJSONAs(t, dec.ActionArgs, want)
-				}
-				for s, want := range events {
-					var ev core.Event
-					must(db.Get(ctx, &ev, store.Eq("seq", s)))
-					var data struct {
-						Row struct {
-							ActionArgs json.RawMessage `json:"action_args"`
-						} `json:"row"`
-					}
-					must(json.Unmarshal(ev.Data, &data))
-					sameJSONAs(t, data.Row.ActionArgs, want)
-				}
-				for aid, want := range audits {
-					var a core.AuditEntry
-					must(st.Get(ctx, &a, store.Eq("id", aid)))
-					sameJSONAs(t, a.Data, want)
-				}
-			}
-			check(t)
-
-		})
-	}
-}
-
 // TestUpgradeMarksTheMetricsTokenPlainAndBlanksItsRecord: before version 37
 // the metrics token was stored plain, and the audit log kept it as set. The
 // upgrade marks it plain, for the server to seal when it starts, and blanks
@@ -333,82 +223,6 @@ func TestUpgradeMarksTheMetricsTokenPlainAndBlanksItsRecord(t *testing.T) {
 				var a core.AuditEntry
 				must(st.Get(ctx, &a, store.Eq("id", aid)))
 				sameJSONAs(t, a.Data, want)
-			}
-		})
-	}
-}
-
-// TestUpgradeKeepsAnInstallAdminsSourceSyncing: a repository source now
-// syncs only while whoever last set it runs the install. The upgrade takes
-// its maker as that: the install admin's own source, a folder on the
-// server's disk, syncs on with nothing done; one made by someone who does
-// not run the install stops, saying an install admin must save it again.
-func TestUpgradeKeepsAnInstallAdminsSourceSyncing(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git is not installed")
-	}
-	tmp := t.TempDir()
-	origin := filepath.Join(tmp, "origin.git")
-	work := filepath.Join(tmp, "work")
-	git := func(dir string, args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=T", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=T", "GIT_COMMITTER_EMAIL=t@example.com")
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
-		}
-	}
-	git(tmp, "init", "--quiet", "--bare", "-b", "main", origin)
-	git(tmp, "clone", "--quiet", origin, work)
-	if err := os.WriteFile(filepath.Join(work, "a.md"), []byte("# A\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	git(work, "add", "--all")
-	git(work, "commit", "--quiet", "-m", "a")
-	git(work, "push", "--quiet", "origin", "HEAD:main")
-
-	for _, d := range []sqlstore.Dialect{sqlstore.SQLite, sqlstore.Postgres} {
-		t.Run(d.Name, func(t *testing.T) {
-			ctx := context.Background()
-			st := openWritableAt(t, d, 36)
-			must := func(err error) {
-				t.Helper()
-				if err != nil {
-					t.Fatal(err)
-				}
-			}
-			e := engine.New(st, nil)
-			ws, owner, err := e.Bootstrap(ctx, engine.BootstrapArgs{OwnerName: "Aram", OwnerEmail: "aram@example.com", OwnerHandle: "aram", WorkspaceSlug: "games", WorkspaceName: "Games"})
-			must(err)
-			_, err = st.Update(ctx, "users", map[string]any{"is_admin": true}, store.Eq("id", owner.ID))
-			must(err)
-			bea := core.User{ID: id.New(), Kind: core.KindPerson, Name: "Bea", Email: "bea@example.com", CreatedAt: 1, UpdatedAt: 1}
-			must(st.Insert(ctx, bea))
-			made := func(title string) string {
-				t.Helper()
-				res, err := e.Apply(ctx, ws.ID, engine.Actor{UserID: owner.ID, InstallAdmin: true}, engine.Change{ID: id.New(), Type: "source.create",
-					Args: json.RawMessage(`{"title": "` + title + `", "repo": "` + filepath.ToSlash(origin) + `"}`)})
-				must(err)
-				return res.Ref
-			}
-			own, beas := made("Handbook"), made("Notes")
-			_, err = st.Update(ctx, "doc_sources", map[string]any{"created_by": bea.ID}, store.Eq("id", beas))
-			must(err)
-
-			upgrade(t, st)
-
-			syncer := &reposync.Syncer{Store: st, Engine: e, Log: slog.New(slog.DiscardHandler), DataDir: t.TempDir()}
-			for src, stops := range map[string]bool{own: false, beas: true} {
-				var row core.DocSource
-				must(st.In(ws.ID).Get(ctx, &row, store.Eq("id", src)))
-				_, err := syncer.Sync(ctx, row)
-				switch {
-				case !stops && err != nil:
-					t.Errorf("the install admin's source does not sync after the upgrade: %v", err)
-				case stops && (err == nil || !strings.Contains(err.Error(), "an install admin must save it again")):
-					t.Errorf("a source made by someone who does not run the install syncs, or says %v", err)
-				}
 			}
 		})
 	}

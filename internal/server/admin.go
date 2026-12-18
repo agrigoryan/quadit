@@ -291,7 +291,7 @@ func (s *Server) handleListWorkspaces(x *c) error {
 		if out[i].Members, err = s.st.Count(ctx, "members", store.Eq("workspace_id", ws.ID), store.Null("removed_at")); err != nil {
 			return err
 		}
-		if out[i].Tasks, err = s.st.Count(ctx, "tasks", store.Eq("workspace_id", ws.ID), store.Live, store.Ne("kind", string(core.TaskChat))); err != nil {
+		if out[i].Tasks, err = s.st.Count(ctx, "tasks", store.Eq("workspace_id", ws.ID), store.Live); err != nil {
 			return err
 		}
 	}
@@ -384,6 +384,9 @@ func (s *Server) handleShowInstallHealth(x *c) error {
 		{"webhooks_failing", "webhooks", []store.Cond{store.Live, store.Gt("failures", 0)}},
 		{"sources_failing", "doc_sources", []store.Cond{store.Live, store.Ne("last_error", "")}},
 		{"integrations_failing", "integrations", []store.Cond{store.Live, store.Ne("last_error", "")}},
+		// A thread left behind by its owner: the purge takes both, so any
+		// is a fault (engine.OrphanThreads).
+		{"threads_without_owner", "threads", []store.Cond{store.Unowned()}},
 	}
 	for _, count := range counts {
 		n, err := s.st.Count(ctx, count.table, count.where...)

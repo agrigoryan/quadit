@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
-	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -226,6 +225,19 @@ func onTask[T any](taskOf func(T) string) rule[T] {
 	}
 }
 
+// onThread is the rule of a kind whose rows are in a thread: a row is
+// seen by whoever may read what is in it (readableThreads).
+func onThread[T any](threadOf func(T) core.ThreadID) rule[T] {
+	return func(ctx context.Context, who *viewer, rows []T) []T {
+		threads := make([]core.ThreadID, len(rows))
+		for i, row := range rows {
+			threads[i] = threadOf(row)
+		}
+		mayRead := who.readableThreads(ctx, threads)
+		return keep(rows, func(row T) bool { return mayRead(threadOf(row)) })
+	}
+}
+
 // onEpic is the rule of a kind whose rows hang on an epic: a row is seen by
 // whoever may read the epic's project. An epic that cannot be read counts
 // as in no project the viewer may read.
@@ -284,10 +296,11 @@ var rowKinds = []rowKind{
 		listed("rank").copied(toEveryone(live("rank"))).exported(live("")),
 	kindOf("cycles", ofProject(func(cy core.Cycle) string { return cy.ProjectID })).
 		listed("starts_on").copied(toEveryone(live("starts_on"))).exported(live("")),
-	kindOf("decisions", onTask(func(d core.Decision) string { return d.TaskID })).
+	kindOf("decisions", onThread(func(d core.Decision) core.ThreadID { return d.ThreadID })).
 		copied(toEveryone(live("created_seq"))).exported(live("created_seq")),
 	exportOnly[core.Option]("decision_options", live("rank")),
-	exportOnly[core.Message]("comments", live("created_seq")),
+	exportOnly[core.Thread]("threads", store.Q{Order: "created_at,id"}),
+	exportOnly[core.Message]("messages", live("created_seq")),
 	kindOf("relations", rule[core.Relation](visibleRelations)).
 		listedBy(relationsQuery).copied(toEveryone(store.Q{})).exported(store.Q{}),
 	kindOf("links", rule[core.TaskLink](visibleLinks)).
@@ -314,7 +327,7 @@ var rowKinds = []rowKind{
 		listed("name").copied(toEveryone(live(""))),
 	kindOf("claims", onTask(func(cl core.ResourceClaim) string { return cl.TaskID })).
 		listed("requested_at", store.Ne("state", core.ClaimReleased)).copied(toEveryone(store.Where(store.Ne("state", core.ClaimReleased)))),
-	copiedAlways(kindOf("runs", onTask(func(r core.Run) string { return r.TaskID })).
+	copiedAlways(kindOf("runs", onThread(func(r core.Run) core.ThreadID { return r.ThreadID })).
 		listed("-requested_at,id").copied(func(who *viewer) store.Q {
 		return store.Q{Where: []store.Cond{store.Gte("requested_at", who.now().Add(-copyRunsFor).UnixMilli()), store.NotIn("state", core.OpenRunStates)},
 			Order: "-requested_at,id", Limit: copyLatest}
@@ -323,10 +336,9 @@ var rowKinds = []rowKind{
 	}, mergeRuns),
 	kindOf("worktrees", rule[core.Worktree](visibleWorktrees)).
 		listed("created_at,id").copied(toEveryone(store.Where(store.Null("removed_at")))),
-	// A chat is a task's row of kind chat, in a collection of its own: no
-	// list of tasks holds one. Its runs, decisions and files are in theirs.
-	kindOf("chats", ofProject(func(t core.Task) string { return t.ProjectID })).
-		copied(toEveryone(store.Q{Where: []store.Cond{store.Eq("kind", string(core.TaskChat)), store.Live}, Order: "created_seq"})),
+	// A chat's runs, decisions and files are in theirs.
+	kindOf("chats", ofProject(func(ch core.Chat) string { return ch.ProjectID })).
+		copied(toEveryone(store.Q{Where: []store.Cond{store.Live}, Order: "created_seq"})).exported(store.Q{Order: "created_seq"}),
 	kindOf("handoffs", rule[core.Handoff](visibleHandoffs)).
 		copied(toEveryone(store.Q{Order: "created_at,id"})).exported(store.Q{Order: "created_at,id"}),
 	kindOf("notifications", rule[core.Notification](visibleNotifications)).
@@ -363,12 +375,13 @@ func visibleHandoffs(ctx context.Context, who *viewer, rows []core.Handoff) []co
 	if !who.limited() {
 		return rows
 	}
-	ids := make([]string, 0, 2*len(rows))
+	ids := make([]string, 0, len(rows))
+	threads := make([]core.ThreadID, 0, len(rows))
 	for _, h := range rows {
-		ids = append(ids, h.ChatID, h.TaskID)
+		ids, threads = append(ids, h.TaskID), append(threads, h.ThreadID)
 	}
-	mayRead := who.readableTasks(ctx, ids)
-	return keep(rows, func(h core.Handoff) bool { return mayRead(h.ChatID) && mayRead(h.TaskID) })
+	mayRead, mayReadChat := who.readableTasks(ctx, ids), who.readableThreads(ctx, threads)
+	return keep(rows, func(h core.Handoff) bool { return mayReadChat(h.ThreadID) && mayRead(h.TaskID) })
 }
 
 // Members.
@@ -478,8 +491,8 @@ func withoutHiddenEnds(r core.Relation, mayRead func(taskID string) bool) core.R
 // A member's own rows.
 
 // visibleNotifications is the rule of inbox items. One is seen by the
-// member it is for, and only while they may read what it is about: a task
-// or an epic of a project they may read, a page they may see. So a token made for some
+// member it is for, and only while they may read the thread it is about
+// (readableThreads); one about no thread, always. So a token made for some
 // projects shows its member's inbox of those projects alone, and an item
 // about a task of a project the member was since kept out of is not shown.
 func visibleNotifications(ctx context.Context, who *viewer, notes []core.Notification) []core.Notification {
@@ -487,22 +500,12 @@ func visibleNotifications(ctx context.Context, who *viewer, notes []core.Notific
 	if !who.limited() {
 		return notes
 	}
-	ids := make([]string, len(notes))
+	threads := make([]core.ThreadID, len(notes))
 	for i, n := range notes {
-		ids[i] = n.TaskID
+		threads[i] = n.ThreadID
 	}
-	mayRead := who.readableTasks(ctx, ids)
-	return keep(notes, func(n core.Notification) bool {
-		if n.TaskID != "" && !mayRead(n.TaskID) {
-			return false
-		}
-		var epic core.Epic
-		if n.EpicID != "" && (who.db.Get(ctx, &epic, store.Eq("id", n.EpicID)) != nil || !who.canProject(epic.ProjectID)) {
-			return false
-		}
-		var page core.Doc
-		return n.DocID == "" || who.db.Get(ctx, &page, store.Eq("id", n.DocID)) == nil && who.canSeeDoc(page)
-	})
+	mayRead := who.readableThreads(ctx, threads)
+	return keep(notes, func(n core.Notification) bool { return n.ThreadID == "" || mayRead(n.ThreadID) })
 }
 
 // visibleWatchers is the rule of what members watch. A row is seen by the
@@ -609,24 +612,16 @@ func visibleWorktrees(ctx context.Context, who *viewer, trees []core.Worktree) [
 
 // Attachments.
 
-// visibleAttachments is the rule of attachments. One on a task (on the
-// task itself, or on a comment, a decision or an option of it) is seen by
-// whoever may read the task's project; one on a comment on an epic, by
-// whoever may read the epic's; one on a page, or on a comment on a page,
-// by whoever may see the page. A task, an epic or a page that cannot be
-// read hides what is on it, and so does being on none.
+// visibleAttachments is the rule of attachments: one is seen by whoever
+// may read what is in its thread (readableThreads): a task's, a chat's or
+// an epic's by its project, a page's while they may see the page.
 func visibleAttachments(ctx context.Context, who *viewer, atts []core.Attachment) []core.Attachment {
-	return keep(atts, func(a core.Attachment) bool {
-		if a.TaskID != "" {
-			var t core.Task
-			return who.db.Get(ctx, &t, store.Eq("id", a.TaskID)) == nil && who.canProject(t.ProjectID)
-		}
-		if e, there, err := attachmentEpic(ctx, who.db, a); err != nil || there {
-			return err == nil && who.canProject(e.ProjectID)
-		}
-		page, there, err := engine.AttachmentPage(ctx, who.db, a)
-		return err == nil && there && who.canSeeDoc(page)
-	})
+	threads := make([]core.ThreadID, len(atts))
+	for i, a := range atts {
+		threads[i] = a.ThreadID
+	}
+	mayRead := who.readableThreads(ctx, threads)
+	return keep(atts, func(a core.Attachment) bool { return mayRead(a.ThreadID) })
 }
 
 // fillAttachments gives each attachment its file, with its address.
@@ -663,7 +658,7 @@ func attachmentsQuery(x *c) (store.Q, error) {
 		if err != nil {
 			return store.Q{}, err
 		}
-		conds = append(conds, store.Eq("task_id", t.ID))
+		conds = append(conds, store.Eq("thread_id", t.ThreadID))
 	}
 	return store.Q{Where: conds, Order: "-created_at", Limit: 1000}, nil
 }

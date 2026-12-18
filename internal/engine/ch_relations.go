@@ -34,12 +34,6 @@ func relationAdd(c *cx, a relationArgs) error {
 	if err != nil {
 		return err
 	}
-	if err := c.notAChat(t, "task"); err != nil {
-		return err
-	}
-	if err := c.notAChat(o, "other"); err != nil {
-		return err
-	}
 	if t.ID == o.ID {
 		return invalid("other", "a task cannot relate to itself")
 	}

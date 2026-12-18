@@ -3,7 +3,6 @@
 package engine
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -162,37 +161,7 @@ func statusDelete(c *cx, a statusDeleteArgs) error {
 			return err
 		}
 	}
-	if err := c.moveChatsOff(st, pr); err != nil {
-		return err
-	}
 	return c.trash(target{table: "statuses", entity: "status", id: st.ID, place: inProject(pr.ID)})
-}
-
-// moveChatsOff moves the chats in status st, being deleted, to the
-// project's first other open status: a chat's status is never shown, and
-// what it says of the chat goes by archiving.
-func (c *cx) moveChatsOff(st core.Status, pr core.Project) error {
-	all, err := c.statuses(pr.ID)
-	if err != nil {
-		return err
-	}
-	i := slices.IndexFunc(all, func(s core.Status) bool { return s.ID != st.ID && core.OpenCategory(s.Category) })
-	if i < 0 {
-		i = slices.IndexFunc(all, func(s core.Status) bool { return s.ID != st.ID })
-	}
-	if i < 0 {
-		return nil
-	}
-	for _, f := range []store.TaskFilter{{Chats: true, StatusIDs: []string{st.ID}, Archived: true}, {Chats: true, StatusIDs: []string{st.ID}, InTrash: true}} {
-		if err := c.eachTask(f, func(t core.Task) error {
-			tp := newPatch()
-			c.setStatus(tp, &t, all[i])
-			return c.saveOther(t, tp, core.EventData{})
-		}); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // moveOffStatus moves the n tasks the filters select, those of a status

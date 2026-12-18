@@ -34,9 +34,6 @@ func taskMove(c *cx, a taskMoveArgs) error {
 	if err != nil {
 		return err
 	}
-	if err := c.notAChat(t, "id"); err != nil {
-		return err
-	}
 	// The task must be the actor's to reach where it is, not only where it
 	// goes: a task of a project out of reach moves nowhere.
 	if err := c.mayWriteIn(t.ProjectID); err != nil {
@@ -114,14 +111,12 @@ func taskMove(c *cx, a taskMoveArgs) error {
 // running. What a run a person asked to stop carried stays settled with
 // it, as the stop left it; so does what an earlier move let go.
 func (c *cx) moveRuns(t core.Task) error {
-	if _, err := c.tx.Update(c.ctx, "conversations", map[string]any{"project_id": t.ProjectID, "updated_seq": c.tx.Seq()}, store.Eq("task_id", t.ID)); err != nil {
-		return err
-	}
-	if err := c.giveUpSession(store.Eq("task_id", t.ID)); err != nil {
+	// The sessions are of the thread, whose project followed the task's.
+	if err := c.giveUpSession(store.Eq("thread_id", t.ThreadID)); err != nil {
 		return err
 	}
 	var open []core.Run
-	if err := c.tx.List(c.ctx, &open, store.Where(store.Eq("task_id", t.ID), store.In("state", core.OpenRunStates))); err != nil {
+	if err := c.tx.List(c.ctx, &open, store.Where(store.Eq("thread_id", t.ThreadID), store.In("state", core.OpenRunStates))); err != nil {
 		return err
 	}
 	var lines []string
@@ -239,7 +234,7 @@ func (c *cx) checkPeopleCanFollow(t core.Task, to core.Project) error {
 	add(t.AssigneeID, "assignee")
 	add(t.WaitingOnID, "waiting_on")
 	var open []core.Decision
-	if err := c.tx.List(c.ctx, &open, store.Where(store.Eq("task_id", t.ID), store.Eq("state", core.StateOpen), store.Live)); err != nil {
+	if err := c.tx.List(c.ctx, &open, store.Where(store.Eq("thread_id", t.ThreadID), store.Eq("state", core.StateOpen), store.Live)); err != nil {
 		return err
 	}
 	for _, d := range open {

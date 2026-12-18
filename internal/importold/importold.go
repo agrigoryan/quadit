@@ -66,18 +66,25 @@ type Import struct {
 	// removed and approvals closed at it.
 	now int64
 
-	chosen            map[string]string  // workspace id -> slug, of the workspaces that come
-	people            map[string]bool    // ids of the people and agents that come
-	withoutSecondStep map[string]bool    // people whose two-step secret does not come
-	historyOnly       map[string]bool    // people who come for what they did, unable to sign in
-	clearWait         map[string]bool    // tasks waiting on an answer to a question no longer open
-	taskKeys          map[string]string  // task id -> key
-	openTask          map[string]bool    // task id -> it is neither done nor canceled, nor in the trash
-	helpers           map[string]bool    // agents made by an agent for one task, which come removed
-	handles           map[string]string  // user id -> handle
-	seq               map[string]float64 // workspace id -> its sequence
-	who               map[string]string  // user id -> how the report names them
-	ready             map[string]bool    // storage keys of the files all of which was stored, and of their previews
+	chosen            map[string]string // workspace id -> slug, of the workspaces that come
+	people            map[string]bool   // ids of the people and agents that come
+	withoutSecondStep map[string]bool   // people whose two-step secret does not come
+	historyOnly       map[string]bool   // people who come for what they did, unable to sign in
+	clearWait         map[string]bool   // tasks waiting on an answer to a question no longer open
+	optionDecision    map[string]string // option id -> its decision's id
+
+	// Of one pass: the thread each owner (task, epic, page) comes with, by
+	// the owner's id; the threads of decisions and comments, by their ids;
+	// and the threads made for the table being taken, to load before it.
+	threadOf   map[string]core.ThreadID
+	newThreads []map[string]any
+	taskKeys   map[string]string  // task id -> key
+	openTask   map[string]bool    // task id -> it is neither done nor canceled, nor in the trash
+	helpers    map[string]bool    // agents made by an agent for one task, which come removed
+	handles    map[string]string  // user id -> handle
+	seq        map[string]float64 // workspace id -> its sequence
+	who        map[string]string  // user id -> how the report names them
+	ready      map[string]bool    // storage keys of the files all of which was stored, and of their previews
 
 	// slugTaken names the workspaces in the trash that come with a slug
 	// another took.
@@ -161,7 +168,7 @@ func (im *Import) plan(slugs []string) error {
 	im.chosen, im.people, im.withoutSecondStep, im.clearWait = map[string]string{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	im.taskKeys, im.who, im.historyOnly = map[string]string{}, map[string]string{}, map[string]bool{}
 	im.helpers, im.openTask, im.handles, im.seq = map[string]bool{}, map[string]bool{}, map[string]string{}, map[string]float64{}
-	im.ready = map[string]bool{}
+	im.ready, im.optionDecision = map[string]bool{}, map[string]string{}
 	var all []oldWorkspace                                   // in the archive's order
 	admins, unopened := map[string]bool{}, map[string]bool{} // unopened: a finished two-step sign-in whose secret does not open
 	var everyone []string
@@ -210,6 +217,8 @@ func (im *Import) plan(slugs []string) error {
 				im.taskKeys[id] = str(row, "key")
 				im.openTask[id] = !closedCategory[str(row, "status_id")] && row["deleted_at"] == nil
 				waits[id] = [2]string{str(row, "waiting_on_id"), str(row, "waiting_on_note")}
+			case "decision_options":
+				im.optionDecision[id] = str(row, "decision_id")
 			case "decisions":
 				// Open after the import: not an approval (closed), nor asked of
 				// a helper (members come before decisions).
@@ -363,12 +372,20 @@ func (im *Import) pass(table func(name string, rows []map[string]any) error, fil
 		im.report.Rows[slug] = map[string]int{}
 	}
 	im.report.Rows[""] = map[string]int{}
+	im.threadOf = map[string]core.ThreadID{}
 	err := im.archive.Read(func(name string, rows []map[string]any) error {
+		im.newThreads = nil
 		kept, err := im.take(name, rows)
 		if err != nil || len(kept) == 0 {
 			return err
 		}
-		return table(name, kept)
+		// An owner's thread is in before it: the key is checked at once.
+		if len(im.newThreads) > 0 {
+			if err := table("threads", im.newThreads); err != nil {
+				return err
+			}
+		}
+		return table(cmp.Or(renamed[name], name), kept)
 	}, func(key string, body io.Reader) error {
 		wsID, _, _ := strings.Cut(key, "/")
 		slug := im.chosen[wsID]
@@ -442,7 +459,7 @@ func (im *Import) take(table string, rows []map[string]any) ([]map[string]any, e
 		return nil, fmt.Errorf("%w: it holds rows of %s, a table Quadit 0.12.1 did not have", ErrNotOld, table)
 	}
 	global := true
-	if t, ok := store.TableNamed(table); ok {
+	if t, ok := store.TableNamed(cmp.Or(renamed[table], table)); ok {
 		global = t.Global
 	}
 	var kept []map[string]any
@@ -464,7 +481,7 @@ func (im *Import) take(table string, rows []map[string]any) ([]map[string]any, e
 		if !global {
 			where = im.chosen[ws]
 		}
-		im.report.Rows[where][table]++
+		im.report.Rows[where][cmp.Or(renamed[table], table)]++
 	}
 	return kept, nil
 }

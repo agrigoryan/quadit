@@ -57,7 +57,7 @@ const (
 // chatClaim fills what out, the claim of run on chat, carries for a chat:
 // the work in progress, and the history when the session starts fresh.
 // handed are the items out hands.
-func (c *cx) chatClaim(out *Claim, run core.Run, chat core.Task, handed []core.Notification) error {
+func (c *cx) chatClaim(out *Claim, run core.Run, chat core.Chat, handed []core.Notification) error {
 	var err error
 	if out.Work, out.WorkMore, err = c.workInProgress(run, chat); err != nil {
 		return err
@@ -74,7 +74,7 @@ func (c *cx) chatClaim(out *Claim, run core.Run, chat core.Task, handed []core.N
 // the project's other tasks given to agents that are open or have an
 // open run, latest active first; at most claimWorkMost, and whether more
 // were left out. A chat is not work.
-func (c *cx) workInProgress(run core.Run, chat core.Task) ([]WorkItem, bool, error) {
+func (c *cx) workInProgress(run core.Run, chat core.Chat) ([]WorkItem, bool, error) {
 	members, err := store.ListIn[core.Member](c.ctx, c.tx, "user_id", []string{run.AskedBy, run.AgentID}, store.Null("removed_at"))
 	if err != nil {
 		return nil, false, err
@@ -93,7 +93,7 @@ func (c *cx) workInProgress(run core.Run, chat core.Task) ([]WorkItem, bool, err
 	}
 	reader := RunMember(*agent, *person)
 	var rows []core.Handoff
-	if err := c.tx.List(c.ctx, &rows, store.Q{Where: []store.Cond{store.Eq("chat_id", chat.ID)}, Order: "-created_at,id"}); err != nil {
+	if err := c.tx.List(c.ctx, &rows, store.Q{Where: []store.Cond{store.Eq("thread_id", chat.ThreadID)}, Order: "-created_at,id"}); err != nil {
 		return nil, false, err
 	}
 	fromChat := map[string]bool{}
@@ -106,14 +106,24 @@ func (c *cx) workInProgress(run core.Run, chat core.Task) ([]WorkItem, bool, err
 	if err := c.tx.List(c.ctx, &open, store.Where(store.Eq("project_id", chat.ProjectID), store.In("state", core.OpenRunStates))); err != nil {
 		return nil, false, err
 	}
-	runState := map[string]string{}
+	threadState := map[core.ThreadID]string{}
+	var threads []core.ThreadID
 	for _, r := range open {
 		if r.State == core.RunRequested {
-			runState[r.TaskID] = cmp.Or(runState[r.TaskID], WorkQueued)
+			threadState[r.ThreadID] = cmp.Or(threadState[r.ThreadID], WorkQueued)
 		} else {
-			runState[r.TaskID] = WorkWorking
+			threadState[r.ThreadID] = WorkWorking
 		}
-		ids = append(ids, r.TaskID)
+		threads = append(threads, r.ThreadID)
+	}
+	runState := map[string]string{}
+	working, err := store.ListIn[core.Task](c.ctx, c.tx, "thread_id", threads)
+	if err != nil {
+		return nil, false, err
+	}
+	for _, t := range working {
+		runState[t.ID] = threadState[t.ThreadID]
+		ids = append(ids, t.ID)
 	}
 	agentIDs, err := c.agentIDs()
 	if err != nil {
@@ -131,13 +141,13 @@ func (c *cx) workInProgress(run core.Run, chat core.Task) ([]WorkItem, bool, err
 	}
 	var assigned []core.Task
 	if err := c.tx.List(c.ctx, &assigned, store.Where(store.Eq("project_id", chat.ProjectID), store.In("status_id", openIDs),
-		store.In("assignee_id", agentIDs), store.Live, store.Ne("kind", string(core.TaskChat)))); err != nil {
+		store.In("assignee_id", agentIDs), store.Live)); err != nil {
 		return nil, false, err
 	}
 	for _, t := range assigned {
 		ids = append(ids, t.ID)
 	}
-	tasks, err := store.ListIn[core.Task](c.ctx, c.tx, "id", ids, store.Live, store.Ne("kind", string(core.TaskChat)))
+	tasks, err := store.ListIn[core.Task](c.ctx, c.tx, "id", ids, store.Live)
 	if err != nil {
 		return nil, false, err
 	}
@@ -224,7 +234,7 @@ func (c *cx) agentIDs() ([]string, error) {
 // chatHistory is chat's messages a fresh session is handed: the latest
 // claimHistoryMost of them that are not in handed, oldest first, and
 // whether older ones were left out.
-func (c *cx) chatHistory(chat core.Task, handed []core.Notification) ([]HistoryItem, bool, error) {
+func (c *cx) chatHistory(chat core.Chat, handed []core.Notification) ([]HistoryItem, bool, error) {
 	inItems := map[string]bool{}
 	for _, n := range handed {
 		if n.EntityType == "comment" {
@@ -232,7 +242,7 @@ func (c *cx) chatHistory(chat core.Task, handed []core.Notification) ([]HistoryI
 		}
 	}
 	var comments []core.Message
-	if err := c.tx.List(c.ctx, &comments, store.Q{Where: []store.Cond{store.Eq("task_id", chat.ID), store.Eq("subject_type", "task"), store.Live},
+	if err := c.tx.List(c.ctx, &comments, store.Q{Where: []store.Cond{store.Eq("thread_id", chat.ThreadID), store.Null("decision_id"), store.Live},
 		Order: "-created_seq,id", Limit: claimHistoryMost + len(inItems) + 1}); err != nil {
 		return nil, false, err
 	}
@@ -254,8 +264,17 @@ func (c *cx) chatHistory(chat core.Task, handed []core.Notification) ([]HistoryI
 	}
 	out := make([]HistoryItem, len(comments))
 	for i, cm := range comments {
-		out[i] = HistoryItem{ID: cm.ID, Seq: cm.CreatedSeq, Type: cmp.Or(cm.Kind, core.MessagePlain), Author: handleOf[cm.AuthorID],
-			Text: handedText(auth.BlankTokens(cm.Body), chat.Key)}
+		out[i] = HistoryItem{ID: cm.ID, Seq: cm.CreatedSeq, Type: noteTypeOf(cm), Author: handleOf[cm.AuthorID],
+			Text: handedText(auth.BlankTokens(cm.Body), chat.Key())}
 	}
 	return out, more, nil
+}
+
+// noteTypeOf is the item type a message is handed as: a result's, or a
+// comment's.
+func noteTypeOf(cm core.Message) string {
+	if cm.Kind == core.MessageResult {
+		return core.NoteResult
+	}
+	return core.NoteComment
 }

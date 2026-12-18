@@ -164,7 +164,7 @@ func (c *cx) writeMarks(d core.Doc, ed *editor) error {
 // thread now (heir), or takes it off the page's words when nobody does.
 func (c *cx) rethread(cm core.Message, heir string) error {
 	var d core.Doc
-	if there, err := store.Find(c.ctx, c.tx, &d, store.Eq("id", cm.DocID), store.Live); !there {
+	if there, err := store.Find(c.ctx, c.tx, &d, store.Eq("thread_id", cm.ThreadID), store.Live); !there {
 		return err // a page in the trash keeps its words as they are
 	}
 	rows, err := LoadBlocks(cxLister{c}, d.ID)
@@ -312,7 +312,7 @@ func (c *cx) settleMarks(d core.Doc, ed *editor) error {
 // wordThreads is a page's live threads on words, by id.
 func (c *cx) wordThreads(d core.Doc) (map[string]core.Message, error) {
 	var roots []core.Message
-	if err := c.tx.List(c.ctx, &roots, store.Where(store.Eq("doc_id", d.ID), store.Null("parent_id"), store.NotNull("quote"), store.Live)); err != nil {
+	if err := c.tx.List(c.ctx, &roots, store.Where(store.Eq("thread_id", d.ThreadID), store.Null("parent_id"), store.NotNull("quote"), store.Live)); err != nil {
 		return nil, err
 	}
 	threads := map[string]core.Message{}
@@ -347,14 +347,12 @@ func (c *cx) placeThreads(d core.Doc, ed *editor, threads []core.Message) error 
 		p := newPatch()
 		switch {
 		case on != "":
-			p.put("subject_type", cm.SubjectType, "doc_block")
-			p.put("subject_id", cm.SubjectID, on)
+			p.putRef("block_id", cm.BlockID, on)
 			if cm.DetachedAt != 0 {
 				p.put("detached_at", cm.DetachedAt, int64(0))
 			}
 		case cm.DetachedAt == 0:
-			p.put("subject_type", cm.SubjectType, "doc")
-			p.put("subject_id", cm.SubjectID, d.ID)
+			p.putRef("block_id", cm.BlockID, "")
 			p.put("detached_at", int64(0), c.at)
 			stays := "open"
 			if cm.ResolvedAt != 0 {

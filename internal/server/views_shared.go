@@ -4,11 +4,13 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"net/url"
 	"strings"
 
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -76,7 +78,8 @@ func (who *viewer) attachments(ctx context.Context, conds ...store.Cond) (map[st
 	for i, a := range atts {
 		f := byID[a.FileID]
 		atts[i].File = &f
-		out[a.SubjectID] = append(out[a.SubjectID], attachmentView{ID: a.ID, Name: f.Name, Type: f.ContentType, Size: f.Size, URL: f.URL,
+		on := cmp.Or(a.OptionID, a.DecisionID, a.MessageID, string(a.ThreadID))
+		out[on] = append(out[on], attachmentView{ID: a.ID, Name: f.Name, Type: f.ContentType, Size: f.Size, URL: f.URL,
 			Preview: f.PreviewURL, Role: a.Role, Caption: a.Caption})
 	}
 	return out, atts, nil
@@ -104,14 +107,10 @@ func (who *viewer) decisionViewsOf(ctx context.Context, decisions []core.Decisio
 		return nil, err
 	}
 	ids := make([]string, len(decisions))
-	onTask := map[string]bool{}
+	var threads []core.ThreadID
 	for i, decision := range decisions {
 		ids[i] = decision.ID
-		onTask[decision.TaskID] = true
-	}
-	var taskIDs []string
-	for taskID := range onTask {
-		taskIDs = append(taskIDs, taskID)
+		threads = append(threads, decision.ThreadID)
 	}
 	var options []core.Option
 	if err := who.db.List(ctx, &options, store.Q{Where: []store.Cond{store.In("decision_id", ids), store.Live}, Order: "rank"}); err != nil {
@@ -123,14 +122,10 @@ func (who *viewer) decisionViewsOf(ctx context.Context, decisions []core.Decisio
 	files := map[string][]attachmentView{}
 	comments := map[string]int{}
 	if withFiles {
-		subjects := append([]string(nil), ids...)
-		for _, option := range options {
-			subjects = append(subjects, option.ID)
-		}
-		if files, _, err = who.attachments(ctx, store.In("subject_id", subjects)); err != nil {
+		if files, _, err = who.attachments(ctx, store.In("decision_id", ids)); err != nil {
 			return nil, err
 		}
-		counts, err := who.db.Tally(ctx, "comments", []string{"subject_id"}, store.In("task_id", taskIDs), store.Eq("subject_type", "decision_option"), store.Live)
+		counts, err := who.db.Tally(ctx, "messages", []string{"option_id"}, store.In("decision_id", ids), store.NotNull("option_id"), store.Live)
 		if err != nil {
 			return nil, err
 		}
@@ -139,21 +134,18 @@ func (who *viewer) decisionViewsOf(ctx context.Context, decisions []core.Decisio
 		}
 	}
 
-	keys := map[string]string{} // task key by task id, a chat's among them
-	chats := map[string]bool{}
-	tasks, err := store.ListIn[core.Task](ctx, who.db, "id", taskIDs, store.Live)
+	// The task or chat of each, by its thread.
+	works, err := engine.WorksOf(ctx, who.db, threads, store.Live)
 	if err != nil {
 		return nil, err
 	}
-	for _, t := range tasks {
-		keys[t.ID], chats[t.ID] = t.Key, t.IsChat()
-	}
 
-	ordinal := map[string]int{}
+	ordinal := map[core.ThreadID]int{}
 	out := make([]decisionView, len(decisions))
 	for i, d := range decisions {
-		ordinal[d.TaskID]++
-		v := decisionView{N: ordinal[d.TaskID], ID: d.ID, Task: keys[d.TaskID], TaskID: d.TaskID, Chat: chats[d.TaskID], DeletedAt: d.DeletedAt, Kind: d.Kind, Question: d.Question, Details: d.Details, Action: d.Action,
+		ordinal[d.ThreadID]++
+		w := works[d.ThreadID]
+		v := decisionView{N: ordinal[d.ThreadID], ID: d.ID, Task: w.Key, TaskID: w.ID, Chat: w.IsChat(), DeletedAt: d.DeletedAt, Kind: d.Kind, Question: d.Question, Details: d.Details, Action: d.Action,
 			State: d.State, By: names.handle(d.CreatedBy), Asked: names.handle(d.AskedID), Recommendation: d.Recommendation, Outcome: d.Outcome,
 			Note: d.OutcomeNote, DecidedBy: names.handle(d.DecidedBy), DecidedAt: formatTime(d.DecidedAt), UnclearNote: d.UnclearNote, AskedAt: formatTime(d.CreatedAt),
 			Attachments: files[d.ID]}
@@ -174,4 +166,20 @@ func (who *viewer) decisionViewsOf(ctx context.Context, decisions []core.Decisio
 		out[i] = v
 	}
 	return out, nil
+}
+
+// onLive keeps of atts, the files of a thread, those on the owner itself
+// and those on a message of comments, the thread's live ones.
+func onLive(atts []core.Attachment, comments []core.Message) []core.Attachment {
+	live := map[string]bool{}
+	for _, cm := range comments {
+		live[cm.ID] = true
+	}
+	out := []core.Attachment{}
+	for _, a := range atts {
+		if a.MessageID == "" || live[a.MessageID] {
+			out = append(out, a)
+		}
+	}
+	return out
 }

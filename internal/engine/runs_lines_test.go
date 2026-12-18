@@ -68,7 +68,7 @@ func TestAContinuationStartedAfreshCarriesItsWholeLine(t *testing.T) {
 		again := w.claim(laptop)
 		w.accept(laptop, again)
 		w.limited(laptop, again)
-		if _, err := w.db().Update(w.ctx(), "conversations", map[string]any{"session_state": core.SessionLost}, store.Eq("agent_id", alpha)); err != nil {
+		if _, err := w.db().Update(w.ctx(), "agent_sessions", map[string]any{"session_state": core.SessionLost}, store.Eq("agent_id", alpha)); err != nil {
 			t.Fatal(err)
 		}
 		k.pass(5 * time.Hour)
@@ -148,7 +148,7 @@ func TestALongLineStillAsksWhatItsFirstRunCarried(t *testing.T) {
 		if r := w.run(last.ID); r.State != core.RunRequested {
 			t.Fatalf("the 56th run of a line, by the clock: %s %s", r.State, r.Reason)
 		}
-		if _, err := w.db().Update(w.ctx(), "conversations", map[string]any{"session_state": core.SessionLost}, store.Eq("agent_id", alpha)); err != nil {
+		if _, err := w.db().Update(w.ctx(), "agent_sessions", map[string]any{"session_state": core.SessionLost}, store.Eq("agent_id", alpha)); err != nil {
 			t.Fatal(err)
 		}
 		fresh := w.claim(laptop)
@@ -194,7 +194,7 @@ func TestAnAnswerSettledSinceIsNotDeliveredAgain(t *testing.T) {
 		if _, err := w.db().Update(w.ctx(), "decisions", map[string]any{"state": core.StateNotNeeded}, store.Eq("id", res.Ref)); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := w.db().Update(w.ctx(), "conversations", map[string]any{"session_state": core.SessionLost}, store.Eq("agent_id", alpha)); err != nil {
+		if _, err := w.db().Update(w.ctx(), "agent_sessions", map[string]any{"session_state": core.SessionLost}, store.Eq("agent_id", alpha)); err != nil {
 			t.Fatal(err)
 		}
 		k.pass(5 * time.Hour)

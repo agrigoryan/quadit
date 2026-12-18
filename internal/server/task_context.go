@@ -179,15 +179,15 @@ func (pack *contextPack) recentDecisions() error {
 	}
 	var recent []core.Decision
 	for _, decision := range picked {
-		if decision.TaskID == t.ID || len(recent) >= packRecentDecisions {
+		if decision.ThreadID == t.ThreadID || len(recent) >= packRecentDecisions {
 			continue
 		}
 		var asker core.Task // the task the decision was asked on
-		there, err := store.Find(ctx, who.db, &asker, store.Eq("id", decision.TaskID))
+		there, err := store.Find(ctx, who.db, &asker, store.Eq("thread_id", decision.ThreadID))
 		if err != nil {
 			return err
 		}
-		if !there || asker.IsChat() { // a chat's questions are the chat's, not the project's work
+		if !there { // a chat's questions are the chat's, not the project's work
 			continue
 		}
 		if asker.ProjectID == t.ProjectID {
@@ -248,6 +248,7 @@ type namedRef struct {
 // namedRefs' to decide.)
 func (who *viewer) seenMentioned(ctx context.Context, refs []core.Ref) []core.Ref {
 	mayRead := who.readableTasks(ctx, nil) // a task's mentions are few
+	mayReadThread := who.readableThreads(ctx, nil)
 	return keep(refs, func(ref core.Ref) bool {
 		switch ref.ToType {
 		case "member":
@@ -256,7 +257,7 @@ func (who *viewer) seenMentioned(ctx context.Context, refs []core.Ref) []core.Re
 			return !who.limited() || mayRead(ref.ToID)
 		case "decision":
 			var decision core.Decision
-			return !who.limited() || who.db.Get(ctx, &decision, store.Eq("id", ref.ToID)) == nil && mayRead(decision.TaskID)
+			return !who.limited() || who.db.Get(ctx, &decision, store.Eq("id", ref.ToID)) == nil && mayReadThread(decision.ThreadID)
 		case "doc":
 			var page core.Doc
 			return who.db.Get(ctx, &page, store.Eq("id", ref.ToID)) == nil && who.canSeeDoc(page)
@@ -297,7 +298,17 @@ func (who *viewer) namedRefs(ctx context.Context, refs []core.Ref) ([]namedRef, 
 			if !who.canProject(t.ProjectID) {
 				continue
 			}
-			named.Title, named.Key, named.Chat = t.Title, t.Key, t.IsChat()
+			named.Title, named.Key = t.Title, t.Key
+		case "chat":
+			var ch core.Chat
+			there, err := store.Find(ctx, who.db, &ch, store.Eq("id", ref.FromScopeID), store.Live)
+			if err != nil {
+				return nil, err
+			}
+			if !there || !who.canProject(ch.ProjectID) {
+				continue
+			}
+			named.Title, named.Key, named.Chat = ch.Title, ch.Key(), true
 		case "epic":
 			var e core.Epic
 			there, err := store.Find(ctx, who.db, &e, store.Eq("id", ref.FromScopeID), store.Live)

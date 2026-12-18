@@ -100,7 +100,7 @@ func TestAPageCommentTellsOnlyThoseWhoMaySeeThePage(t *testing.T) {
 		plain := w.do(me, "doc.create", M{"title": "Handbook", "markdown": "how we work\n"}).Ref
 		told := func(userID, docID string) bool {
 			for _, n := range w.inbox(userID) {
-				if n.DocID == docID {
+				if n.ThreadID == w.threadOf(docID) {
 					return true
 				}
 			}

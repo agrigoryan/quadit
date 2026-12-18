@@ -49,7 +49,7 @@ func TestMarkdownMentionsInAPageAreMentions(t *testing.T) {
 			t.Fatalf("the page does not reference @bea: %v %+v", err, refs)
 		}
 		var notes []core.Notification
-		if err := w.db().List(context.Background(), &notes, store.Where(store.Eq("user_id", bea), store.Eq("doc_id", page))); err != nil || len(notes) != 1 {
+		if err := w.db().List(context.Background(), &notes, store.Where(store.Eq("user_id", bea), store.Eq("thread_id", w.threadOf(page)))); err != nil || len(notes) != 1 {
 			t.Fatalf("@bea is not told of the mention: %v %+v", err, notes)
 		}
 

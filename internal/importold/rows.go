@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/id"
 )
 
 // inChosen says whether a row of a workspace's table is of a workspace
@@ -116,6 +117,7 @@ func taskRow(im *Import, row map[string]any) bool {
 	if !im.inChosen(row) {
 		return false
 	}
+	im.ownThread("tasks", row)
 	id := str(row, "id")
 	if str(row, "lease_holder_id") != "" {
 		im.report.LeasesLetGo = append(im.report.LeasesLetGo, im.taskKeys[id])
@@ -153,13 +155,22 @@ func decisionRow(im *Import, row map[string]any) bool {
 	if !im.inChosen(row) {
 		return false
 	}
+	task := str(row, "task_id")
+	th := im.threadOf[task]
+	if th == "" {
+		im.report.NotCarried["decisions"]++
+		return false
+	}
+	row["thread_id"] = string(th)
+	delete(row, "task_id")
+	im.inThread(str(row, "id"), th)
 	if str(row, "state") != core.StateOpen {
 		return true
 	}
 	if asked := str(row, "asked_id"); im.helpers[asked] {
 		// Nobody answers for a helper that comes removed.
 		closeQuestion(im, row, helperClosedNote)
-		im.report.Approvals = append(im.report.Approvals, fmt.Sprintf("%s %q in %s, asked of %s", im.taskKeys[str(row, "task_id")], str(row, "question"),
+		im.report.Approvals = append(im.report.Approvals, fmt.Sprintf("%s %q in %s, asked of %s", im.taskKeys[task], str(row, "question"),
 			im.chosen[str(row, "workspace_id")], im.handle(asked)))
 		return true
 	}
@@ -167,7 +178,7 @@ func decisionRow(im *Import, row map[string]any) bool {
 		return true
 	}
 	closeQuestion(im, row, approvalClosedNote)
-	im.report.Approvals = append(im.report.Approvals, fmt.Sprintf("%s %q in %s", im.taskKeys[str(row, "task_id")], str(row, "question"), im.chosen[str(row, "workspace_id")]))
+	im.report.Approvals = append(im.report.Approvals, fmt.Sprintf("%s %q in %s", im.taskKeys[task], str(row, "question"), im.chosen[str(row, "workspace_id")]))
 	return true
 }
 
@@ -187,13 +198,103 @@ func closeQuestion(im *Import, row map[string]any, note string) {
 // handle is how the report names a member: "@handle".
 func (im *Import) handle(userID string) string { return "@" + cmp.Or(im.handles[userID], userID) }
 
-// commentRow: a comment no longer names the session of the old runner it
-// was posted from.
+// commentRow: a comment comes as a message in the thread of its task,
+// page or epic, on what it was on there (a decision, an option, a block:
+// its anchor); a plain one is of kind plain, and a result keeps its
+// evidence in its extras. It no longer names the session of the old
+// runner it was posted from. One on nothing that comes does not come.
 func commentRow(im *Import, row map[string]any) bool {
 	if !im.inChosen(row) {
 		return false
 	}
-	delete(row, "session_id")
+	th := im.threadOf[cmp.Or(str(row, "task_id"), str(row, "doc_id"), str(row, "epic_id"))]
+	if th == "" {
+		im.report.NotCarried["comments"]++
+		return false
+	}
+	row["thread_id"] = string(th)
+	switch on := str(row, "subject_id"); str(row, "subject_type") {
+	case "decision":
+		row["decision_id"] = on
+	case "decision_option":
+		row["decision_id"], row["option_id"] = im.optionDecision[on], on
+	case "doc_block":
+		row["block_id"] = on
+	}
+	if k := str(row, "kind"); k == "" || k == "comment" {
+		row["kind"] = core.MessagePlain
+	}
+	if ev := row["evidence"]; ev != nil {
+		row["extras"] = map[string]any{"evidence": ev}
+	}
+	for _, col := range []string{"task_id", "doc_id", "epic_id", "subject_type", "subject_id", "session_id", "evidence"} {
+		delete(row, col)
+	}
+	im.inThread(str(row, "id"), th)
+	return true
+}
+
+// inThread says the row of id came in thread th.
+func (im *Import) inThread(id string, th core.ThreadID) {
+	if im.threadOf == nil {
+		im.threadOf = map[string]core.ThreadID{}
+	}
+	im.threadOf[id] = th
+}
+
+// epicRow, taskRow, docRow: each owner comes with a thread of its own, of
+// a fresh id (ownThread).
+func epicRow(im *Import, row map[string]any) bool {
+	return im.inChosen(row) && im.ownThread("epics", row)
+}
+
+func docRow(im *Import, row map[string]any) bool {
+	return im.inChosen(row) && im.ownThread("docs", row)
+}
+
+// ownThread makes the thread of an owner row of table, to load before it,
+// and says so in the row.
+func (im *Import) ownThread(table string, row map[string]any) bool {
+	th := core.ThreadID(id.New())
+	thread := map[string]any{"id": string(th), "workspace_id": row["workspace_id"], "kind": owners[table], "created_at": row["created_at"]}
+	if p := str(row, "project_id"); p != "" {
+		thread["project_id"] = p
+	}
+	im.newThreads = append(im.newThreads, thread)
+	im.inThread(str(row, "id"), th)
+	row["thread_id"] = string(th)
+	return true
+}
+
+// attachmentRow: a file comes into the thread of what it was on, on its
+// anchor there: a comment's (now a message), a decision or an option; on
+// a task or a page itself, with none. One on nothing that comes does not
+// come.
+func attachmentRow(im *Import, row map[string]any) bool {
+	if !im.inChosen(row) {
+		return false
+	}
+	on := str(row, "subject_id")
+	var th core.ThreadID
+	switch str(row, "subject_type") {
+	case "comment":
+		th, row["message_id"] = im.threadOf[on], on
+	case "decision":
+		th, row["decision_id"] = im.threadOf[on], on
+	case "decision_option":
+		d := im.optionDecision[on]
+		th, row["decision_id"], row["option_id"] = im.threadOf[d], d, on
+	default: // a task, a page or an epic itself
+		th = im.threadOf[on]
+	}
+	if th == "" {
+		im.report.NotCarried["attachments"]++
+		return false
+	}
+	row["thread_id"] = string(th)
+	for _, col := range []string{"subject_type", "subject_id", "task_id"} {
+		delete(row, col)
+	}
 	return true
 }
 

@@ -48,23 +48,18 @@ func (e *exporter) load() (*exportRows, error) {
 		r.tables = append(r.tables, exportTable{kind.name, rows})
 		byName[kind.name] = rows
 	}
-	r.decisions, r.options, r.comments = byName["decisions"].([]core.Decision), byName["decision_options"].([]core.Option), byName["comments"].([]core.Message)
+	r.decisions, r.options, r.comments = byName["decisions"].([]core.Decision), byName["decision_options"].([]core.Option), byName["messages"].([]core.Message)
 	r.atts, r.files = byName["attachments"].([]core.Attachment), byName["files"].([]core.File)
 	r.docs, r.blocks = byName["docs"].([]core.Doc), byName["blocks"].([]core.Block)
 	var err error
 	if r.tasks, err = e.everyTaskByKey(store.TaskFilter{}); err != nil {
 		return nil, err
 	}
-	// The chats, apart: a file of tasks never holds one.
-	chats, err := e.everyTaskByKey(store.TaskFilter{Chats: true})
-	if err != nil {
-		return nil, err
-	}
 	evs, err := e.everyEvent()
 	if err != nil {
 		return nil, err
 	}
-	r.tables = append(r.tables, exportTable{"tasks", r.tasks}, exportTable{"chats", chats}, exportTable{"events", evs})
+	r.tables = append(r.tables, exportTable{"tasks", r.tasks}, exportTable{"events", evs})
 	return r, nil
 }
 

@@ -259,24 +259,18 @@ func newSettings(old *core.ProjectSettings, s core.ProjectSettings) (core.Projec
 	return s, nil
 }
 
-// rekeyTasks gives a project's tasks and chats, the trash included, keys under the
+// rekeyTasks gives a project's tasks, the trash included, keys under the
 // project's new key. Task keys follow the project key. The old keys stop
-// resolving.
+// resolving. A chat's key is the workspace's: it stays.
 func (c *cx) rekeyTasks(pr core.Project) error {
 	rekey := func(t core.Task) error {
 		_, err := c.tx.Update(c.ctx, "tasks", map[string]any{"key": pr.Key + "-" + strconv.Itoa(t.Number)}, store.Eq("id", t.ID))
 		return err
 	}
-	// Its chats too: a chat's key is a task key of the project.
-	for _, chats := range []bool{false, true} {
-		if err := c.eachTask(store.TaskFilter{Chats: chats, ProjectIDs: []string{pr.ID}, Archived: true}, rekey); err != nil {
-			return err
-		}
-		if err := c.eachTask(store.TaskFilter{Chats: chats, ProjectIDs: []string{pr.ID}, InTrash: true}, rekey); err != nil {
-			return err
-		}
+	if err := c.eachTask(store.TaskFilter{ProjectIDs: []string{pr.ID}, Archived: true}, rekey); err != nil {
+		return err
 	}
-	return nil
+	return c.eachTask(store.TaskFilter{ProjectIDs: []string{pr.ID}, InTrash: true}, rekey)
 }
 
 func projectDelete(c *cx, a memberRefArgs) error {

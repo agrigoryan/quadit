@@ -2,7 +2,10 @@ package importold
 
 import (
 	"bytes"
+	"cmp"
+	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -42,6 +45,7 @@ func planned(sealed bool) *Import {
 		who:     map[string]string{ada: "Ada (ada@example.com)"},
 		persons: map[string]bool{}, withPassword: map[string]bool{}, withPasskey: map[string]bool{},
 		withTOTP: map[string]bool{}, withIdentity: map[string]bool{}, turnedOff: map[string]bool{}, admin: map[string]bool{},
+		optionDecision: map[string]string{"o-1": "d-1"}, threadOf: map[string]core.ThreadID{"t-1": "th-1", "d-1": "th-1", "c-1": "th-1"},
 		report: Report{NotCarried: map[string]int{}}}
 }
 
@@ -134,6 +138,11 @@ func TestEachChangedTableHasItsRule(t *testing.T) {
 		if waits["waiting_on_id"] != ada {
 			t.Errorf("a wait on an open question went: %v", waits)
 		}
+		// Each with a thread of its own, of a fresh id, to load before it.
+		if len(im.newThreads) != 2 || held["thread_id"] == "" || held["thread_id"] == waits["thread_id"] || held["thread_id"] == "t-1" ||
+			im.newThreads[0]["id"] != held["thread_id"] || im.newThreads[0]["kind"] != core.ThreadTask || im.threadOf["t-1"] != core.ThreadID(str(held, "thread_id")) {
+			t.Errorf("the tasks' threads: %v, %v, %v", held, waits, im.newThreads)
+		}
 	})
 
 	t.Run("decisions", func(t *testing.T) {
@@ -149,6 +158,12 @@ func TestEachChangedTableHasItsRule(t *testing.T) {
 		if approval["state"] != core.StateNotNeeded || approval["outcome_note"] != approvalClosedNote || approval["decided_at"] != now || approval["unclear_note"] != nil || approval["action"] != "task.delete" {
 			t.Errorf("the open approval: %v", approval)
 		}
+		if approval["thread_id"] != "th-1" || approval["task_id"] != nil {
+			t.Errorf("the decision is not in its task's thread: %v", approval)
+		}
+		if decisionRow(im, M{"id": "d-9", "workspace_id": games, "task_id": "t-9", "kind": "choice", "state": "open"}) {
+			t.Error("a decision on a task that does not come came")
+		}
 		if choice["state"] != "open" || answered["state"] != "picked" || answered["outcome"] != "approved" {
 			t.Errorf("the others changed: %v, %v", choice, answered)
 		}
@@ -158,9 +173,41 @@ func TestEachChangedTableHasItsRule(t *testing.T) {
 	})
 
 	t.Run("comments", func(t *testing.T) {
-		row := M{"id": "c-1", "workspace_id": games, "session_id": "s-1", "body": "done"}
-		if !commentRow(planned(true), row) || row["session_id"] != nil || row["body"] != "done" {
+		im := planned(true)
+		row := M{"id": "c-2", "workspace_id": games, "session_id": "s-1", "body": "done", "task_id": "t-1", "subject_type": "decision_option", "subject_id": "o-1",
+			"kind": "result", "evidence": M{"verified": "go test"}}
+		if !commentRow(im, row) || row["session_id"] != nil || row["body"] != "done" || row["thread_id"] != "th-1" ||
+			row["decision_id"] != "d-1" || row["option_id"] != "o-1" || row["kind"] != "result" || row["task_id"] != nil || row["subject_type"] != nil ||
+			row["evidence"] != nil || !reflect.DeepEqual(row["extras"], map[string]any{"evidence": M{"verified": "go test"}}) {
 			t.Errorf("the comment: %v", row)
+		}
+		plain := M{"id": "c-3", "workspace_id": games, "task_id": "t-1", "subject_type": "task", "subject_id": "t-1", "kind": "comment"}
+		if !commentRow(im, plain) || plain["kind"] != core.MessagePlain || plain["decision_id"] != nil || plain["extras"] != nil {
+			t.Errorf("a plain comment: %v", plain)
+		}
+		if commentRow(im, M{"id": "c-4", "workspace_id": games, "doc_id": "p-9", "subject_type": "doc", "subject_id": "p-9"}) {
+			t.Error("a comment on a page that does not come came")
+		}
+	})
+
+	t.Run("attachments", func(t *testing.T) {
+		im := planned(true)
+		for _, tc := range []struct {
+			row  M
+			want M
+		}{
+			{M{"id": "a-1", "workspace_id": games, "subject_type": "comment", "subject_id": "c-1", "task_id": "t-1"}, M{"thread_id": "th-1", "message_id": "c-1"}},
+			{M{"id": "a-2", "workspace_id": games, "subject_type": "decision_option", "subject_id": "o-1"}, M{"thread_id": "th-1", "decision_id": "d-1", "option_id": "o-1"}},
+			{M{"id": "a-3", "workspace_id": games, "subject_type": "task", "subject_id": "t-1", "task_id": "t-1"}, M{"thread_id": "th-1"}},
+		} {
+			if !attachmentRow(im, tc.row) {
+				t.Fatalf("did not come: %v", tc.row)
+			}
+			for _, col := range []string{"thread_id", "message_id", "decision_id", "option_id", "subject_type", "subject_id", "task_id"} {
+				if fmt.Sprint(tc.row[col]) != fmt.Sprint(tc.want[col]) {
+					t.Errorf("%s: %s is %v, want %v", tc.row["id"], col, tc.row[col], tc.want[col])
+				}
+			}
 		}
 	})
 
@@ -342,14 +389,19 @@ func TestEveryTableIsNamed(t *testing.T) {
 			named[table] = append(named[table], list)
 		}
 	}
+	// A table renamed is named by the name 0.12.1 gave it.
+	oldName := map[string]string{}
+	for old, now := range renamed {
+		oldName[now] = old
+	}
 	for _, tb := range store.Tables() {
-		if len(named[tb.Name]) != 1 {
-			t.Errorf("%s is named in %v: name it once", tb.Name, named[tb.Name])
+		if name := cmp.Or(oldName[tb.Name], tb.Name); len(named[name]) != 1 {
+			t.Errorf("%s is named in %v: name it once", name, named[name])
 		}
 	}
 	onlyOld := []string{"connect_codes", "listeners", "agent_sessions"}
 	for table, in := range named {
-		if _, ok := store.TableNamed(table); !ok && (!slices.Contains(onlyOld, table) || !slices.Equal(in, []string{"notCarried"})) {
+		if _, ok := store.TableNamed(cmp.Or(renamed[table], table)); !ok && (!slices.Contains(onlyOld, table) || !slices.Equal(in, []string{"notCarried"})) {
 			t.Errorf("%s (in %v) is no table of this version's", table, in)
 		}
 	}

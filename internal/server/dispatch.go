@@ -93,9 +93,6 @@ func (s *Server) dispatch(ctx context.Context, ws core.Workspace) (int64, error)
 	if err := db.List(ctx, &l.viewWatchers, store.Where(store.Eq("subject_type", "view"))); err != nil {
 		return 0, err
 	}
-	if l.chats, err = chatsOf(ctx, db, evs); err != nil {
-		return 0, err
-	}
 	// Webhooks mirror the feed, history too: its payload says quiet. The
 	// batch's deliveries are queued in one write: one each would be a
 	// commit for every event a webhook wants, which on a slow disk holds
@@ -173,26 +170,12 @@ type listeners struct {
 	hooks        []core.Webhook
 	rules        []core.Rule
 	viewWatchers []core.Watcher // saved views someone watches: a task that comes into one is news for them
-	// chats are the chats the batch's events are in, by id: a chat's
-	// events go to no webhook and set off no rule.
-	chats map[string]bool
 }
 
-// inChat reports whether an event is a chat's own or in one.
+// inChat reports whether an event is a chat's own or in one: a chat's
+// events go to no webhook and set off no rule.
 func (l listeners) inChat(ev core.Event) bool {
-	return ev.EntityType == "chat" || ev.ScopeType == "task" && l.chats[ev.ScopeID]
-}
-
-// chatsOf reads which tasks the events are in are chats.
-func chatsOf(ctx context.Context, db store.DB, evs []core.Event) (map[string]bool, error) {
-	var ids []string
-	for _, ev := range evs {
-		if ev.ScopeType == "task" {
-			ids = append(ids, ev.ScopeID)
-		}
-	}
-	who := &viewer{db: db}
-	return who.chatsAmong(ctx, ids)
+	return ev.EntityType == "chat" || ev.ScopeType == "chat"
 }
 
 // isNews says whether an event is something happening now, which rules,

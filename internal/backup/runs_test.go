@@ -145,8 +145,12 @@ func TestARestoreBringsBackNoRunUnderWay(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		var task core.Task
+		if err := src.In(ws.ID).Get(ctx, &task, store.Eq("id", rid)); err != nil {
+			t.Fatal(err)
+		}
 		var cms []core.Message
-		if err := src.In(ws.ID).List(ctx, &cms, store.Where(store.Eq("task_id", rid))); err != nil {
+		if err := src.In(ws.ID).List(ctx, &cms, store.Where(store.Eq("thread_id", task.ThreadID))); err != nil {
 			t.Fatal(err)
 		}
 		if len(cms) != 1 || cms[0].RunID != "" {

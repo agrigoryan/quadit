@@ -36,8 +36,7 @@ func TestRowsMadeInTheSameMillisecondComeInOneOrder(t *testing.T) {
 		if err := db.Get(ctx, &sva, store.Eq("id", task)); err != nil {
 			t.Fatal(err)
 		}
-		conv := core.AgentSession{ID: id.New(), WorkspaceID: wsID, Kind: core.ConversationTask, TaskID: task, AgentID: owner, ProjectID: sva.ProjectID,
-			SessionState: core.SessionNone, CreatedAt: at}
+		conv := core.AgentSession{ID: id.New(), WorkspaceID: wsID, ThreadID: sva.ThreadID, AgentID: owner, SessionState: core.SessionNone, CreatedAt: at}
 		if err := db.Insert(ctx, conv); err != nil {
 			t.Fatal(err)
 		}
@@ -45,7 +44,7 @@ func TestRowsMadeInTheSameMillisecondComeInOneOrder(t *testing.T) {
 			for _, row := range []any{
 				core.APIToken{ID: rowID, WorkspaceID: wsID, UserID: owner, Name: "t", TokenHash: rowID, Prefix: "qd_", Kind: core.TokenAPI, CreatedBy: owner, CreatedAt: at},
 				core.TaskLink{ID: rowID, WorkspaceID: wsID, TaskID: task, Kind: core.LinkURL, URL: fmt.Sprintf("https://example.com/%d", i), CreatedBy: owner, CreatedAt: at, UpdatedAt: at},
-				core.Run{ID: rowID, WorkspaceID: wsID, SessionID: conv.ID, AgentID: owner, TaskID: task, ProjectID: sva.ProjectID, State: core.RunDone,
+				core.Run{ID: rowID, WorkspaceID: wsID, SessionID: conv.ID, ThreadID: sva.ThreadID, AgentID: owner, ProjectID: sva.ProjectID, State: core.RunDone,
 					Attempt: 1, RequestedAt: at, EndedAt: at},
 				core.Ref{WorkspaceID: wsID, FromType: "block", FromID: rowID, FromScopeType: "doc", FromScopeID: from, ToType: "doc", ToID: target},
 			} {

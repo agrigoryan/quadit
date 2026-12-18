@@ -32,6 +32,7 @@ type runFixture struct {
 	st                   store.Store
 	s                    *site
 	key, beaKey, opsKey  string
+	chat                 string // the owner's chat with @alpha, which no run of the fixture's is in
 	epic, cycle, doc     string
 	database, version    string
 	file, opsFile        string
@@ -77,7 +78,17 @@ func newRunFixture(t *testing.T) *runFixture {
 		t.Fatalf("the runs: %+v %+v", f.ownerRun, f.beaRun)
 	}
 	f.ownerToken, f.beaToken = f.ownerRun.Claim.Token, f.beaRun.Claim.Token
+	f.chat = s.change(t, s.owner, "", "chat.create", M{"project": "SVA", "agent": "@alpha", "message": "Plan the arena"})["key"].(string)
 	return f
+}
+
+// ownChatOnly are the routes of a chat a run's token opens for its own
+// chat alone: walked with the fixture's chat, which its runs are not in,
+// they answer as if it were not there.
+var ownChatOnly = map[string]bool{
+	"GET /api/v1/w/{workspace}/chats/{ref}":             true,
+	"GET /api/v1/w/{workspace}/chats/{ref}/runs":        true,
+	"GET /api/v1/w/{workspace}/chats/{ref}/run-outlook": true,
 }
 
 // opens are the routes a run's token may reach, written out here, apart
@@ -97,6 +108,10 @@ func (f *runFixture) opens() []runRoute {
 		{"GET " + ws + "/tasks/{ref}", w + "/tasks/" + f.key},
 		{"GET " + ws + "/tasks/{ref}/context", w + "/tasks/" + f.key + "/context"},
 		{"GET " + ws + "/tasks/{ref}/runs", w + "/tasks/" + f.key + "/runs?ids=x"},
+		// A chat's reads, its own chat's alone (ownChatOnly).
+		{"GET " + ws + "/chats/{ref}", w + "/chats/" + f.chat},
+		{"GET " + ws + "/chats/{ref}/runs", w + "/chats/" + f.chat + "/runs?ids=x"},
+		{"GET " + ws + "/chats/{ref}/run-outlook", w + "/chats/" + f.chat + "/run-outlook?agent=@alpha"},
 		{"GET " + ws + "/decisions", w + "/decisions"},
 		{"GET " + ws + "/epics/{ref}", w + "/epics/" + f.epic},
 		{"GET " + ws + "/epics/{ref}/activity", w + "/epics/" + f.epic + "/activity"},
@@ -190,6 +205,10 @@ func TestARunTokenOpensOnlyAnAgentsRoutes(t *testing.T) {
 			switch {
 			case status == 0:
 				t.Errorf("%s did not answer: %s", route, body)
+			case ownChatOnly[route]:
+				if status != 404 {
+					t.Errorf("%s, read with the token of a run not in the chat, answers %d: %.300s", route, status, body)
+				}
 			case open && (status == 401 || status >= 500 || runRefusal(status, body)):
 				t.Errorf("%s, a run's route, answers its token %d: %.300s", route, status, body)
 			case open && method == "get" && status != 200:

@@ -419,14 +419,7 @@ func holdTo(m core.Member, part, typ string, h handler, scope *core.Scope) error
 // events, so that sending it again is answered and not applied twice.
 func (b *batch) remember(c *cx, ch Change, hash string) (*Result, error) {
 	res := &Result{ChangeID: ch.ID, Type: ch.Type, Events: c.events, Ref: c.ref, Key: c.key, Warnings: c.warnings}
-	if c.key != "" {
-		var t core.Task
-		there, err := store.Find(c.ctx, c.tx, &t, store.Eq("key", c.key), store.Eq("kind", string(core.TaskChat)))
-		if err != nil {
-			return nil, err
-		}
-		res.Chat = there
-	}
+	_, res.Chat = core.ChatNumber(c.key)
 	applied := core.AppliedChange{WorkspaceID: c.ws, ID: ch.ID, ActorID: b.member.UserID, Type: ch.Type, ArgsHash: hash, CreatedAt: b.now, Ref: c.ref, Key: c.key}
 	if len(c.events) > 0 {
 		applied.FirstSeq = c.events[0].Seq
@@ -498,11 +491,11 @@ func (c *cx) checkApproval() error {
 		if _, err := c.tx.Update(c.ctx, "decisions", map[string]any{"action_used_at": c.at, "updated_seq": seq}, store.Eq("id", approval.ID)); err != nil {
 			return err
 		}
-		var t core.Task
-		if err := c.tx.Get(c.ctx, &t, store.Eq("id", approval.TaskID)); err != nil {
+		t, err := c.work(approval.ThreadID)
+		if err != nil {
 			return err
 		}
-		return c.emit(event{seq: seq, typ: "decision.updated", entity: "decision", entityID: approval.ID, place: inTask(t), data: core.EventData{ID: approval.ID, Changes: map[string]core.FieldChange{"action_used_at": {To: c.at}}}})
+		return c.emit(event{seq: seq, typ: "decision.updated", entity: "decision", entityID: approval.ID, place: t.place(), data: core.EventData{ID: approval.ID, Changes: map[string]core.FieldChange{"action_used_at": {To: c.at}}}})
 	}
 	return need
 }

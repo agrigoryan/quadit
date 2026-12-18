@@ -23,11 +23,11 @@ func TestADatabaseFromBeforeTheOldestSchemaIsRefused(t *testing.T) {
 	s := newTestServer(t)
 	ctx := context.Background()
 	name := s.database()
-	old, err := OpenAt(ctx, s.url(name), store.OldestSchema-1)
+	old, err := OpenAt(ctx, s.url(name), store.ReleasedSchema)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := old.Insert(ctx, core.Workspace{ID: id.New(), Slug: "games", Name: "Games", CreatedAt: 1, UpdatedAt: 1}); err != nil {
+	if err := insertWorkspace(ctx, old); err != nil {
 		t.Fatal(err)
 	}
 	old.Close()
@@ -41,15 +41,15 @@ func TestADatabaseFromBeforeTheOldestSchemaIsRefused(t *testing.T) {
 	if all := s.databases(name); len(all) != 1 {
 		t.Errorf("a copy was made: %v", all)
 	}
-	if got := s.column(name, `SELECT COALESCE(MAX(version), 0)::text FROM schema_migrations`); !slices.Equal(got, []string{fmt.Sprint(store.OldestSchema - 1)}) {
-		t.Errorf("the database is at version %v, want %d", got, store.OldestSchema-1)
+	if got := s.column(name, `SELECT COALESCE(MAX(version), 0)::text FROM schema_migrations`); !slices.Equal(got, []string{fmt.Sprint(store.ReleasedSchema)}) {
+		t.Errorf("the database is at version %v, want %d", got, store.ReleasedSchema)
 	}
 	if got := s.column(name, `SELECT slug FROM workspaces`); !slices.Equal(got, []string{"games"}) {
 		t.Errorf("its data: %v", got)
 	}
 
 	// The migration itself refuses it, from the version it starts from.
-	old, err = OpenAt(ctx, s.url(name), store.OldestSchema-1)
+	old, err = OpenAt(ctx, s.url(name), store.ReleasedSchema)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestADatabaseFromBeforeTheOldestSchemaIsRefused(t *testing.T) {
 	if err := old.Upgrade(ctx); !errors.Is(err, store.ErrOldDatabase) {
 		t.Fatalf("upgrading it: %v", err)
 	}
-	if v, _ := old.SchemaVersion(ctx); v != store.OldestSchema-1 {
+	if v, _ := old.SchemaVersion(ctx); v != store.ReleasedSchema {
 		t.Fatalf("the upgrade moved it to version %d", v)
 	}
 }
@@ -115,11 +115,11 @@ func TestUpgradeAndBack(t *testing.T) {
 	}
 	_, latest, _ = old.Pending(ctx)
 	old.Close()
+	skipWithoutAnUpgrade(t, latest)
 	if old, err = OpenAt(ctx, dbURL, latest-1); err != nil {
 		t.Fatal(err)
 	}
-	ws := core.Workspace{ID: id.New(), Slug: "games", Name: "Games", CreatedAt: 1, UpdatedAt: 1}
-	if err := old.Insert(ctx, ws); err != nil {
+	if err := insertWorkspace(ctx, old); err != nil {
 		t.Fatal(err)
 	}
 	old.Close()
@@ -189,5 +189,23 @@ func TestConnectionsAreKeptForTheNextBurst(t *testing.T) {
 	}
 	if s := db.Stats(); s.Idle != idleConns || s.MaxOpenConnections != 0 {
 		t.Fatalf("%d kept idle, open limit %d", s.Idle, s.MaxOpenConnections)
+	}
+}
+
+// insertWorkspace writes a workspace in the columns every schema version
+// has, to a database at a version older than today's rows.
+func insertWorkspace(ctx context.Context, db interface {
+	Exec(context.Context, string) error
+}) error {
+	return db.Exec(ctx, "INSERT INTO workspaces (id, slug, name, created_at, updated_at) VALUES ('"+id.New()+"', 'games', 'Games', 1, 1)")
+}
+
+// skipWithoutAnUpgrade skips a test of an upgrade until this binary
+// upgrades from a version older than its newest: version 51 recreated what
+// is said on a task, and the versions before it were never released.
+func skipWithoutAnUpgrade(t *testing.T, latest int) {
+	t.Helper()
+	if latest-1 < store.OldestSchema {
+		t.Skipf("no version this Quadit upgrades from is older than the newest (%d): it upgrades from %d on", latest, store.OldestSchema)
 	}
 }

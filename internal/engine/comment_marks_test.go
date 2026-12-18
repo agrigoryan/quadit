@@ -75,7 +75,7 @@ func TestAThreadOnWordsMarksThem(t *testing.T) {
 				t.Errorf("events %v, want the comment and the block", types)
 			}
 			cm := w.comment(res.Ref)
-			if cm.Quote != "three phases" || cm.SubjectType != "doc_block" || cm.SubjectID != first {
+			if cm.Quote != "three phases" || cm.BlockID != first {
 				t.Errorf("comment %+v, want on block %s quoting the words", cm, first)
 			}
 			if got := w.markedOn(page, cm.ID); !slices.Equal(got, []string{first + ": three phases"}) {
@@ -115,7 +115,7 @@ func TestAThreadOnWordsMarksThem(t *testing.T) {
 			if got := w.markedOn(page, cm); !slices.Equal(got, []string{first + ": phases.", second + ": Then"}) {
 				t.Errorf("marked %v", got)
 			}
-			if c := w.comment(cm); c.SubjectID != first || c.Quote != "phases.\nThen" {
+			if c := w.comment(cm); c.BlockID != first || c.Quote != "phases.\nThen" {
 				t.Errorf("comment %+v", c)
 			}
 		})
@@ -187,7 +187,7 @@ func TestAnEditKeepsTheMarkers(t *testing.T) {
 			marked := w.blocksOf(page)[0].Content
 			warnings := save(t, page, block, plainContent("The boss is gone."))
 			cm := w.comment(thread)
-			if cm.DetachedAt == 0 || cm.SubjectType != "doc" || cm.SubjectID != page || cm.ResolvedAt != 0 || cm.Quote != "three phases" {
+			if cm.DetachedAt == 0 || cm.BlockID != "" || cm.ResolvedAt != 0 || cm.Quote != "three phases" {
 				t.Errorf("comment %+v, want it open on the page with its quote", cm)
 			}
 			if len(warnings) != 1 || !strings.Contains(warnings[0], thread) || !strings.Contains(warnings[0], "three phases") {
@@ -195,14 +195,14 @@ func TestAnEditKeepsTheMarkers(t *testing.T) {
 			}
 			save(t, page, block, marked)
 			cm = w.comment(thread)
-			if cm.DetachedAt != 0 || cm.SubjectType != "doc_block" || cm.SubjectID != block {
+			if cm.DetachedAt != 0 || cm.BlockID != block {
 				t.Errorf("comment %+v, want it on its block again", cm)
 			}
 		})
 		t.Run("a block taken out detaches its threads", func(t *testing.T) {
 			page, block, thread := start(t)
 			w.do(w.owner.ID, "doc.edit", M{"doc": page, "ops": []M{{"op": "delete", "id": block}}})
-			if cm := w.comment(thread); cm.DetachedAt == 0 || cm.SubjectType != "doc" {
+			if cm := w.comment(thread); cm.DetachedAt == 0 || cm.BlockID != "" {
 				t.Errorf("comment %+v, want it detached", cm)
 			}
 		})
@@ -216,7 +216,7 @@ func TestAnEditKeepsTheMarkers(t *testing.T) {
 			if got := w.markedOn(page, thread); !slices.Equal(got, []string{other + ": three phases"}) {
 				t.Errorf("marked %v", got)
 			}
-			if cm := w.comment(thread); cm.SubjectID != other || cm.DetachedAt != 0 {
+			if cm := w.comment(thread); cm.BlockID != other || cm.DetachedAt != 0 {
 				t.Errorf("comment %+v, want it on the block the words went to", cm)
 			}
 		})
@@ -231,7 +231,7 @@ func TestAnEditKeepsTheMarkers(t *testing.T) {
 			if got := w.markedOn(page, thread); !slices.Equal(got, []string{now + ": three phases"}) {
 				t.Errorf("a rewritten paragraph: marked %v", got)
 			}
-			if cm := w.comment(thread); cm.SubjectID != now || cm.DetachedAt != 0 {
+			if cm := w.comment(thread); cm.BlockID != now || cm.DetachedAt != 0 {
 				t.Errorf("comment %+v, want it on the new paragraph", cm)
 			}
 		})
@@ -258,7 +258,7 @@ func TestAnEditKeepsTheMarkers(t *testing.T) {
 			if got := w.markedOn(page, reply); !slices.Equal(got, []string{block + ": boss"}) {
 				t.Errorf("the reply heading the thread now is on %v", got)
 			}
-			if cm := w.comment(reply); cm.Quote != "boss" || cm.SubjectID != block {
+			if cm := w.comment(reply); cm.Quote != "boss" || cm.BlockID != block {
 				t.Errorf("the new head %+v, want the thread's words", cm)
 			}
 		})
@@ -352,7 +352,7 @@ func TestThreadsThroughSplitsAndMerges(t *testing.T) {
 			if got := w.markedOn(page, thread); !slices.Equal(got, []string{block + ": three", blocks[1].ID + ":  phases"}) {
 				t.Errorf("marked %v", got)
 			}
-			if cm := w.comment(thread); cm.SubjectID != block || cm.DetachedAt != 0 {
+			if cm := w.comment(thread); cm.BlockID != block || cm.DetachedAt != 0 {
 				t.Errorf("comment %+v, want it on the first half", cm)
 			}
 		})
@@ -390,7 +390,7 @@ func TestThreadsThroughSplitsAndMerges(t *testing.T) {
 				if got := w.markedOn(page, thread); !slices.Equal(got, want) {
 					t.Errorf("marked %v, want %v", got, want)
 				}
-				if cm := w.comment(thread); cm.SubjectID != block || cm.DetachedAt != 0 {
+				if cm := w.comment(thread); cm.BlockID != block || cm.DetachedAt != 0 {
 					t.Errorf("comment %+v, want it on the joined block", cm)
 				}
 			})
@@ -442,7 +442,7 @@ func TestASpanPlacesOnlyThisPagesThreads(t *testing.T) {
 		if got := w.markedOn(other, foreign); !slices.Equal(got, []string{otherBlock + ": Lights"}) {
 			t.Errorf("another page's thread is on %v there", got)
 		}
-		if cm := w.comment(foreign); cm.DocID != other || cm.SubjectID != otherBlock || cm.DetachedAt != 0 {
+		if cm := w.comment(foreign); cm.ThreadID != w.threadOf(other) || cm.BlockID != otherBlock || cm.DetachedAt != 0 {
 			t.Errorf("another page's thread %+v, want it as it was", cm)
 		}
 	})

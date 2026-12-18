@@ -441,7 +441,7 @@ func TestABlockThatClosesACircleIsRefused(t *testing.T) {
 		w.do(w.owner.ID, "relation.add", M{"task": "SVA-1", "type": "blocks", "other": "SVA-2"})
 
 		artist := w.agent("artist")
-		o, err := engine.RunOutlook(w.ctx(), w.db(), w.member(artist), w.owner.ID, false, w.task("SVA-2"), w.e.Now())
+		o, err := engine.RunOutlook(w.ctx(), w.db(), w.member(artist), w.owner.ID, false, engine.TaskWork(w.task("SVA-2")), w.e.Now())
 		if err != nil || o.Outlook != core.WaitsBlocked || o.Task == "" || o.Cause != core.BlockedOpen {
 			t.Fatalf("the outlook of a blocked task: %+v, %v", o, err)
 		}

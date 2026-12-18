@@ -56,15 +56,12 @@ func runStop(c *cx, a runStopArgs) error {
 		return e
 	}
 	// What the actor may reach is asked before anything names the task.
-	var t core.Task
-	if err := c.tx.Get(c.ctx, &t, store.Eq("id", run.TaskID)); err != nil {
+	// A run of a task or a chat in the trash is stopped all the same.
+	t, err := c.work(run.ThreadID)
+	if err != nil {
 		return err
 	}
 	if err := c.mayWriteIn(t.ProjectID); err != nil {
-		return err
-	}
-	// A run of a task in the trash is stopped all the same.
-	if _, err := c.anyTask("id", t.ID); err != nil {
 		return err
 	}
 	c.ref = run.ID
@@ -130,9 +127,9 @@ func (c *cx) stopRun(run core.Run, force bool) error {
 
 // personsRun finds the run a person's change names, after what the actor
 // may reach; an agent changes no run.
-func (c *cx) personsRun(field, runID, what string) (core.Run, core.Task, error) {
+func (c *cx) personsRun(field, runID, what string) (core.Run, Work, error) {
 	var run core.Run
-	var t core.Task
+	var t Work
 	if c.actor.Kind == core.KindAgent {
 		return run, t, forbidden("an agent cannot %s; a person who may write the task can", what)
 	}
@@ -145,7 +142,8 @@ func (c *cx) personsRun(field, runID, what string) (core.Run, core.Task, error) 
 	}
 	// A run of a project the actor may not read is answered as not there.
 	if there {
-		if err := c.tx.Get(c.ctx, &t, store.Eq("id", run.TaskID)); err != nil {
+		var err error
+		if t, err = c.work(run.ThreadID); err != nil {
 			return run, t, err
 		}
 		there = c.system || c.scope.MayRead(t.ProjectID)
@@ -153,7 +151,7 @@ func (c *cx) personsRun(field, runID, what string) (core.Run, core.Task, error) 
 	if !there {
 		e := notFound("run", runID)
 		e.Field = field
-		return core.Run{}, core.Task{}, e
+		return core.Run{}, Work{}, e
 	}
 	return run, t, c.mayWriteIn(t.ProjectID)
 }
@@ -190,7 +188,7 @@ func runRetry(c *cx, a runRetryArgs) error {
 	if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
 		return err
 	}
-	again := c.newRun(conv, run.AskedBy, false, carried[0].Seq, carried[0].Type, verdict{})
+	again := c.newRun(conv, run.ProjectID, run.AskedBy, false, carried[0].Seq, carried[0].Type, verdict{})
 	again.RetryOf = run.ID
 	if err := c.openRun(again); err != nil {
 		return err
@@ -224,7 +222,7 @@ func (r runReads) retryWhy(run core.Run, asker core.Member) (string, []core.Noti
 		return "only the person this run was for asks it again: write to the agent instead", nil, nil
 	}
 	var latest []core.RunHead
-	if err := r.db.List(r.ctx, &latest, store.Q{Where: []store.Cond{store.Eq("conversation_id", run.SessionID)}, Order: "-requested_at,-id", Limit: 1}); err != nil {
+	if err := r.db.List(r.ctx, &latest, store.Q{Where: []store.Cond{store.Eq("session_id", run.SessionID)}, Order: "-requested_at,-id", Limit: 1}); err != nil {
 		return "", nil, err
 	}
 	if len(latest) == 1 && latest[0].ID != run.ID {
@@ -253,12 +251,12 @@ func (r runReads) retryWhy(run core.Run, asker core.Member) (string, []core.Noti
 		given = append(given, store.Eq("run_id", run.ID))
 	}
 	var items []core.Notification
-	if err := r.db.List(r.ctx, &items, store.Q{Where: []store.Cond{store.Eq("user_id", run.AgentID), store.Eq("task_id", run.TaskID),
+	if err := r.db.List(r.ctx, &items, store.Q{Where: []store.Cond{store.Eq("user_id", run.AgentID), store.Eq("thread_id", run.ThreadID),
 		store.Either(given...)}, Order: "seq"}); err != nil {
 		return "", nil, err
 	}
 	items = slices.DeleteFunc(items, func(n core.Notification) bool { return n.Seq != causeSeq && n.AskedBy != asker.UserID })
-	asking, err := r.stillAsking(items, st.tasks[run.TaskID], run.ProjectID)
+	asking, err := r.stillAsking(items, st.tasks[run.ThreadID], run.ProjectID)
 	if err != nil {
 		return "", nil, err
 	}
@@ -314,49 +312,74 @@ func RunsToRetry(ctx context.Context, db store.DB, asker core.Member, runs []cor
 }
 
 type conversationFreshArgs struct {
-	Task  string `json:"task" quadit:"required"`  // the task, by key or id
-	Agent string `json:"agent" quadit:"required"` // the agent, by @handle or id
+	Task  string `json:"task"`  // the task, by key or id
+	Agent string `json:"agent"` // the agent on the task, by @handle or id
+	Chat  string `json:"chat"`  // or the chat, by key (C-7) or id: its agent's
 }
 
-// conversationFresh makes an agent's conversation on a task give up its
-// program's session (giveUpSession): its next run starts a new one, which
-// knows nothing of what the earlier said. It is a person's to ask, one who
-// may write the task, while nothing of the conversation is open; the feed
-// says so on the task, where the next run's work begins anew. A
-// conversation not yet begun, or whose session was given up already, has
-// no session to give up: nothing is done.
+// conversationFresh makes an agent's session on a task, or a chat's,
+// give up its program's session (giveUpSession): its next run starts a
+// new one, which knows nothing of what the earlier said. It is a person's
+// to ask, one who may write there, while nothing of the session is open;
+// the feed says so on the task or the chat, where the next run's work
+// begins anew. A session not yet begun, or given up already, has no
+// program's session to give up: nothing is done.
 func conversationFresh(c *cx, a conversationFreshArgs) error {
 	if c.actor.Kind == core.KindAgent {
 		return forbidden("an agent cannot start a new session; a person who may write the task can")
 	}
-	t, err := c.task("task", a.Task)
-	if t.ID != "" && !c.system && !c.scope.MayRead(t.ProjectID) {
-		// A task of a project the actor may not read is answered as not there.
-		e := notFound("task", a.Task)
-		e.Field, err = "task", e
+	var w Work
+	var agent core.Member
+	switch {
+	case a.Chat != "" && a.Task != "":
+		return invalid("chat", "name a task with its agent, or a chat: not both")
+	case a.Chat != "":
+		ch, err := c.liveChat("chat", a.Chat)
+		if err != nil {
+			return err
+		}
+		if err := c.mayWriteIn(ch.ProjectID); err != nil {
+			return err
+		}
+		w = ChatWork(ch)
+		if agent, err = c.memberRef("agent", ch.AgentID); err != nil {
+			return err
+		}
+	case a.Task == "":
+		return invalid("task", "a task is required (with its agent), or a chat")
+	default:
+		t, err := c.task("task", a.Task)
+		if t.ID != "" && !c.system && !c.scope.MayRead(t.ProjectID) {
+			// A task of a project the actor may not read is answered as not there.
+			e := notFound("task", a.Task)
+			e.Field, err = "task", e
+		}
+		if err != nil {
+			return err
+		}
+		if err := c.mayWriteIn(t.ProjectID); err != nil {
+			return err
+		}
+		if a.Agent == "" {
+			return invalid("agent", "the agent is required: whose session on %s starts afresh", t.Key)
+		}
+		if agent, err = c.memberRef("agent", a.Agent); err != nil {
+			return err
+		}
+		if agent.Kind != core.KindAgent {
+			return invalid("agent", "@%s is a person; a session is an agent's", agent.Handle)
+		}
+		w = TaskWork(t)
 	}
-	if err != nil {
-		return err
-	}
-	if err := c.mayWriteIn(t.ProjectID); err != nil {
-		return err
-	}
-	agent, err := c.memberRef("agent", a.Agent)
-	if err != nil {
-		return err
-	}
-	if agent.Kind != core.KindAgent {
-		return invalid("agent", "@%s is a person; a conversation is an agent's", agent.Handle)
-	}
-	c.key = t.Key
+	c.key = w.Key
 	var conv core.AgentSession
-	there, err := store.Find(c.ctx, c.tx, &conv, store.Eq("task_id", t.ID), store.Eq("agent_id", agent.UserID))
+	there, err := store.Find(c.ctx, c.tx, &conv, store.Eq("thread_id", w.ThreadID), store.Eq("agent_id", agent.UserID))
 	if err != nil || !there {
 		return err
 	}
 	c.ref = conv.ID
 	if open, err := c.reads().hasOpenRun(conv.ID); err != nil || open {
-		return cmpErr(err, conflictErr("@%s has a run open on %s: stop it first, then start a new session", agent.Handle, t.Key))
+		return cmpErr(err, conflictErr("@%s has a run open on %s: stop it first, then start a new session", agent.Handle, w.Key))
 	}
 	// A session already given up, or never made, has nothing to give up.
 	if conv.SessionState == core.SessionNone && conv.NativeSession == "" {
@@ -365,6 +388,6 @@ func conversationFresh(c *cx, a conversationFreshArgs) error {
 	if err := c.giveUpSession(store.Eq("id", conv.ID)); err != nil {
 		return err
 	}
-	return c.emit(event{seq: c.tx.NextSeq(), typ: "conversation.fresh", entity: "conversation", entityID: conv.ID, place: inTask(t),
+	return c.emit(event{seq: c.tx.NextSeq(), typ: "conversation.fresh", entity: "conversation", entityID: conv.ID, place: w.place(),
 		data: core.EventData{ID: conv.ID, AgentID: agent.UserID}})
 }

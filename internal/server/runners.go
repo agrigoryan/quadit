@@ -14,6 +14,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -208,7 +209,15 @@ func (who *viewer) sessionsIn(ctx context.Context, asked withSessions, runners [
 	if len(taskIDs) == 0 {
 		return out, nil
 	}
-	convs, err := store.ListIn[core.AgentSession](ctx, who.db, "task_id", taskIDs, store.In("runner_id", ownIDs),
+	tasks, err := store.ListIn[core.Task](ctx, who.db, "id", taskIDs)
+	if err != nil {
+		return nil, err
+	}
+	taskOn := map[core.ThreadID]string{}
+	for _, t := range tasks {
+		taskOn[t.ThreadID] = t.ID
+	}
+	convs, err := store.ListIn[core.AgentSession](ctx, who.db, "thread_id", slices.Collect(maps.Keys(taskOn)), store.In("runner_id", ownIDs),
 		store.Eq("folder_mode", core.FolderWorktree), store.Eq("session_state", core.SessionOK))
 	if err != nil {
 		return nil, err
@@ -218,7 +227,7 @@ func (who *viewer) sessionsIn(ctx context.Context, asked withSessions, runners [
 	})
 	for _, conv := range convs {
 		if conv.NativeSession != "" {
-			at := [2]string{conv.RunnerID, conv.TaskID}
+			at := [2]string{conv.RunnerID, taskOn[conv.ThreadID]}
 			out[at] = append(out[at], sessionView{AgentID: conv.AgentID, Program: conv.Program, Session: conv.NativeSession, Generation: conv.Generation})
 		}
 	}

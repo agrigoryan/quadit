@@ -41,7 +41,7 @@ func TestCommentsOnAnEpic(t *testing.T) {
 			if !ok {
 				t.Fatalf("not told of the comment")
 			}
-			if n.Type != typ || n.Addressed != addressed || n.EpicID != epic || n.Title != "Combat" || n.TaskID != "" {
+			if n.Type != typ || n.Addressed != addressed || n.ThreadID != w.threadOf(epic) || n.Title != "Combat" {
 				t.Errorf("told %+v, want %s addressed %v about the epic", n, typ, addressed)
 			}
 		}
@@ -56,7 +56,7 @@ func TestCommentsOnAnEpic(t *testing.T) {
 			res := w.do(w.owner.ID, "comment.create", M{"epic": "Combat", "body": "@bob and @coder: the plan is attached", "attachments": []M{{"file": file.ID}}})
 			first = res.Ref
 			cm := w.comment(first)
-			if cm.EpicID != epic || cm.SubjectType != "epic" || cm.SubjectID != epic || cm.TaskID != "" || cm.DocID != "" {
+			if cm.ThreadID != w.threadOf(epic) || cm.DecisionID != "" || cm.BlockID != "" {
 				t.Fatalf("the comment is %+v", cm)
 			}
 			told(t, bob, first, core.NoteMentioned, true)
@@ -75,16 +75,16 @@ func TestCommentsOnAnEpic(t *testing.T) {
 				t.Fatalf("the comment's event is %+v", created)
 			}
 			var atts []core.Attachment
-			if err := w.db().List(ctx, &atts, store.Where(store.Eq("subject_id", first))); err != nil {
+			if err := w.db().List(ctx, &atts, store.Where(store.Eq("message_id", first))); err != nil {
 				t.Fatal(err)
 			}
-			if len(atts) != 1 || atts[0].FileID != file.ID || atts[0].TaskID != "" {
+			if len(atts) != 1 || atts[0].FileID != file.ID || atts[0].ThreadID != w.threadOf(epic) {
 				t.Errorf("the comment's files are %+v", atts)
 			}
 		})
 		t.Run("a reply answers the thread and stays on the epic", func(t *testing.T) {
 			reply := w.do(bob, "comment.create", M{"parent": first, "body": "Looks right."}).Ref
-			if cm := w.comment(reply); cm.EpicID != epic || cm.ParentID != first || cm.SubjectType != "epic" {
+			if cm := w.comment(reply); cm.ThreadID != w.threadOf(epic) || cm.ParentID != first {
 				t.Fatalf("the reply is %+v", cm)
 			}
 			told(t, w.owner.ID, reply, core.NoteReplied, true)

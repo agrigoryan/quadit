@@ -129,11 +129,11 @@ type exporter struct {
 	zw      *zip.Writer
 
 	// What tasks/ is written from, by indexTasks.
-	optionsOf   map[string][]core.Option   // a decision's options
-	decisionsOn map[string][]core.Decision // a task's decisions, in the order data/ holds them
-	commentsOn  map[string][]core.Message  // a task's comments, in the order data/ holds them
-	filesOn     map[string][]string        // where in the archive the files on a task or an option are
-	keyOf       map[string]string          // a task's key, by its id
+	optionsOf   map[string][]core.Option          // a decision's options
+	decisionsOn map[core.ThreadID][]core.Decision // a task's decisions, by its thread, in the order data/ holds them
+	commentsOn  map[core.ThreadID][]core.Message  // a task's comments, by its thread, in the order data/ holds them
+	filesOn     map[string][]string               // where in the archive the files on a task (by its thread) or an option are
+	keyOf       map[string]string                 // a task's key, by its id
 }
 
 // addTextFile writes one file of text into the archive.

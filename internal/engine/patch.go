@@ -151,6 +151,9 @@ func (c *cx) save(p *patch, row target) error {
 	if n != 1 {
 		return notFound(row.entity, row.id)
 	}
+	if err := c.followProject(row.table, row.id, p); err != nil {
+		return err
+	}
 	data := row.extra
 	data.ID, data.Changes = row.id, p.changes
 	return c.emit(event{seq: seq, typ: row.entity + ".updated", entity: row.entity, entityID: row.id, place: row.place, audience: row.audience, data: data})

@@ -95,20 +95,21 @@ func (who *viewer) startingCopy(ctx context.Context, part string) (map[string]an
 		return nil, err
 	}
 	brought := map[string]bool{}
+	threads := map[core.ThreadID]bool{}
 	for _, t := range tasks {
-		brought[t.ID] = true
+		brought[t.ID], threads[t.ThreadID] = true, true
 	}
 	// A chat's decisions, and the files on them, come with it.
-	if chats, ok := rows["chats"].([]core.Task); ok {
-		for _, t := range chats {
-			brought[t.ID] = true
+	if chats, ok := rows["chats"].([]core.Chat); ok {
+		for _, ch := range chats {
+			threads[ch.ThreadID] = true
 		}
 	}
 	rows["tasks"] = tasks
 
 	// The files on the decisions of those tasks and on their options, so a
 	// list can show a decision's pictures without opening its task.
-	if rows["attachments"], err = who.decisionFiles(ctx, brought); err != nil {
+	if rows["attachments"], err = who.decisionFiles(ctx, threads); err != nil {
 		return nil, err
 	}
 
@@ -121,7 +122,7 @@ func (who *viewer) startingCopy(ctx context.Context, part string) (map[string]an
 	for _, option := range options {
 		optionsOf[option.DecisionID] = append(optionsOf[option.DecisionID], option)
 	}
-	decisions := keep(rows["decisions"].([]core.Decision), func(decision core.Decision) bool { return brought[decision.TaskID] })
+	decisions := keep(rows["decisions"].([]core.Decision), func(decision core.Decision) bool { return threads[decision.ThreadID] })
 	for i := range decisions {
 		decisions[i].Options = optionsOf[decisions[i].ID]
 	}
@@ -144,12 +145,12 @@ var restKinds = []string{"decisions", "relations"}
 
 // decisionFiles reads the files on the decisions of the tasks given and on
 // their options, each with where it is served from, relative to the server.
-func (who *viewer) decisionFiles(ctx context.Context, tasks map[string]bool) ([]core.Attachment, error) {
+func (who *viewer) decisionFiles(ctx context.Context, threads map[core.ThreadID]bool) ([]core.Attachment, error) {
 	var atts []core.Attachment
-	if err := who.db.List(ctx, &atts, store.Q{Where: []store.Cond{store.In("subject_type", []string{"decision", "decision_option"}), store.Live}, Order: "rank"}); err != nil {
+	if err := who.db.List(ctx, &atts, store.Q{Where: []store.Cond{store.NotNull("decision_id"), store.Live}, Order: "rank"}); err != nil {
 		return nil, err
 	}
-	atts = keep(atts, func(a core.Attachment) bool { return tasks[a.TaskID] })
+	atts = keep(atts, func(a core.Attachment) bool { return threads[a.ThreadID] })
 	if len(atts) == 0 {
 		return atts, nil
 	}

@@ -160,19 +160,19 @@ func (who *viewer) decisionsInProjects(ctx context.Context, decisions []core.Dec
 	if len(projectIDs) == 0 && !who.limited() {
 		return decisions, nil
 	}
-	var taskIDs []string
+	var threads []core.ThreadID
 	for _, decision := range decisions {
-		taskIDs = append(taskIDs, decision.TaskID)
+		threads = append(threads, decision.ThreadID)
 	}
-	tasks, err := store.ListIn[core.Task](ctx, who.db, "id", taskIDs, store.Live)
+	tasks, err := store.ListIn[core.Task](ctx, who.db, "thread_id", threads, store.Live)
 	if err != nil {
 		return nil, err
 	}
-	okTask := map[string]bool{}
+	okTask := map[core.ThreadID]bool{}
 	for _, t := range tasks {
-		okTask[t.ID] = who.canProject(t.ProjectID) && (len(projectIDs) == 0 || slices.Contains(projectIDs, t.ProjectID))
+		okTask[t.ThreadID] = who.canProject(t.ProjectID) && (len(projectIDs) == 0 || slices.Contains(projectIDs, t.ProjectID))
 	}
-	return keep(decisions, func(decision core.Decision) bool { return okTask[decision.TaskID] }), nil
+	return keep(decisions, func(decision core.Decision) bool { return okTask[decision.ThreadID] }), nil
 }
 
 // decisionLogLine is one decision of the log as a line of text.

@@ -18,7 +18,7 @@ func TestTrashedChatsAreListedWithTrash(t *testing.T) {
 		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
 		gone, _ := s.change(t, s.owner, "", "chat.create", M{"project": "SVA", "agent": "@artist", "message": "Plan the arena"})["key"].(string)
 		kept, _ := s.change(t, s.owner, "", "chat.create", M{"project": "SVA", "agent": "@artist", "message": "Plan the boss"})["key"].(string)
-		s.change(t, s.owner, "", "task.delete", M{"id": gone})
+		s.change(t, s.owner, "", "chat.delete", M{"chat": gone})
 		keys := func(path string) []string {
 			var out struct {
 				Chats []struct {
@@ -40,12 +40,13 @@ func TestTrashedChatsAreListedWithTrash(t *testing.T) {
 		}
 		var raw struct {
 			Chats []struct {
-				Kind      string `json:"kind"`
+				Key       string `json:"key"`
+				ThreadID  string `json:"thread_id"`
 				DeletedAt int64  `json:"deleted_at"`
 			} `json:"chats"`
 		}
 		s.call(t, s.owner, "", "GET", w+"/chats?trash=1&raw=1", nil, 200, &raw)
-		if len(raw.Chats) != 1 || raw.Chats[0].Kind != "chat" || raw.Chats[0].DeletedAt == 0 {
+		if len(raw.Chats) != 1 || raw.Chats[0].Key != gone || raw.Chats[0].ThreadID == "" || raw.Chats[0].DeletedAt == 0 {
 			t.Fatalf("raw: %+v", raw.Chats)
 		}
 	})

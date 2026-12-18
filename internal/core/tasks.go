@@ -19,25 +19,26 @@ var EpicStates = []string{EpicPlanned, EpicActive, EpicPaused, EpicDone, EpicCan
 
 // Epic is a body of work in a project that tasks belong to.
 type Epic struct {
-	ID          string `json:"id" db:"id"`
-	WorkspaceID string `json:"-" db:"workspace_id"`
-	ProjectID   string `json:"project_id" db:"project_id"`
-	Name        string `json:"name" db:"name"`
-	Description string `json:"description,omitempty" db:"description"`
-	State       string `json:"state" db:"state"`                    // one of EpicStates
-	Priority    int    `json:"priority" db:"priority"`              // 0 none, 1 urgent … 4 low, as a task's
-	LeadID      string `json:"lead_id,omitempty" db:"lead_id,null"` // the member who leads it
-	Color       string `json:"color,omitempty" db:"color"`
-	Icon        string `json:"icon,omitempty" db:"icon"`
-	StartOn     string `json:"start_on,omitempty" db:"start_on,null"`
-	TargetOn    string `json:"target_on,omitempty" db:"target_on,null"`
-	Rank        string `json:"rank" db:"rank"`
-	CreatedBy   string `json:"created_by" db:"created_by"`
-	CreatedAt   int64  `json:"created_at" db:"created_at"`
-	UpdatedAt   int64  `json:"updated_at" db:"updated_at"`
-	UpdatedSeq  int64  `json:"updated_seq" db:"updated_seq"`
-	CompletedAt int64  `json:"completed_at,omitempty" db:"completed_at,null"`
-	DeletedAt   int64  `json:"deleted_at,omitempty" db:"deleted_at,null"`
+	ID          string   `json:"id" db:"id"`
+	WorkspaceID string   `json:"-" db:"workspace_id"`
+	ThreadID    ThreadID `json:"thread_id" db:"thread_id"`
+	ProjectID   string   `json:"project_id" db:"project_id"`
+	Name        string   `json:"name" db:"name"`
+	Description string   `json:"description,omitempty" db:"description"`
+	State       string   `json:"state" db:"state"`                    // one of EpicStates
+	Priority    int      `json:"priority" db:"priority"`              // 0 none, 1 urgent … 4 low, as a task's
+	LeadID      string   `json:"lead_id,omitempty" db:"lead_id,null"` // the member who leads it
+	Color       string   `json:"color,omitempty" db:"color"`
+	Icon        string   `json:"icon,omitempty" db:"icon"`
+	StartOn     string   `json:"start_on,omitempty" db:"start_on,null"`
+	TargetOn    string   `json:"target_on,omitempty" db:"target_on,null"`
+	Rank        string   `json:"rank" db:"rank"`
+	CreatedBy   string   `json:"created_by" db:"created_by"`
+	CreatedAt   int64    `json:"created_at" db:"created_at"`
+	UpdatedAt   int64    `json:"updated_at" db:"updated_at"`
+	UpdatedSeq  int64    `json:"updated_seq" db:"updated_seq"`
+	CompletedAt int64    `json:"completed_at,omitempty" db:"completed_at,null"`
+	DeletedAt   int64    `json:"deleted_at,omitempty" db:"deleted_at,null"`
 }
 
 // Milestone is a stage of an epic, with a date it aims for.

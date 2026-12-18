@@ -37,8 +37,25 @@ func Each(t *testing.T, fn func(t *testing.T, st store.Store)) {
 // in for an older binary's database.
 func EachAt(t *testing.T, version int, fn func(t *testing.T, st store.Store)) {
 	t.Helper()
-	t.Run("sqlite", func(t *testing.T) { fn(t, sqliteAt(t, version)) })
-	t.Run("postgres", func(t *testing.T) { fn(t, postgresAt(t, version)) })
+	t.Run("sqlite", func(t *testing.T) { fn(t, ownedThreads(t, version, sqliteAt(t, version))) })
+	t.Run("postgres", func(t *testing.T) { fn(t, ownedThreads(t, version, postgresAt(t, version))) })
+}
+
+// ownedThreads checks, when the test is over, that every thread of st has
+// its owner: a thread left behind is a fault no constraint catches (the
+// purge removes both). Only at the newest schema, which has threads.
+func ownedThreads(t *testing.T, version int, st store.Store) store.Store {
+	if version != 0 {
+		return st
+	}
+	t.Cleanup(func() {
+		if n, err := st.Count(context.Background(), "threads", store.Unowned()); err != nil {
+			t.Errorf("counting the threads without an owner: %v", err)
+		} else if n > 0 {
+			t.Errorf("%d threads are left without an owner", n)
+		}
+	})
+	return st
 }
 
 // Postgres opens a fresh Postgres database (a schema of its own), and

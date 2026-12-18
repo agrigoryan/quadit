@@ -62,8 +62,8 @@ type dashboardScope struct {
 	// covers is the viewer kept to the projects the dashboard covers: what
 	// it may see is what the dashboard shows.
 	covers  *viewer
-	tasks   []core.Task     // every task it covers, archived ones too
-	covered map[string]bool // the ids of those tasks
+	tasks   []core.Task            // every task it covers, archived ones too
+	covered map[core.ThreadID]bool // the threads of those tasks
 }
 
 // dashboard builds the dashboard of the projects the viewer may read, or of
@@ -89,9 +89,9 @@ func (who *viewer) dashboard(ctx context.Context, projectRef string) (dashboard,
 	if err != nil {
 		return dashboard{}, err
 	}
-	covered := make(map[string]bool, len(tasks))
+	covered := make(map[core.ThreadID]bool, len(tasks))
 	for _, t := range tasks {
-		covered[t.ID] = true
+		covered[t.ThreadID] = true
 	}
 	scope := dashboardScope{oneProject: projectRef != "", names: names, now: who.now(), covers: &covers, tasks: tasks, covered: covered}
 
@@ -156,7 +156,7 @@ func (who *viewer) waitingOnMe(ctx context.Context, scope dashboardScope) ([]tas
 	}
 	// Only questions on the tasks the dashboard covers: one narrowed to a
 	// project leaves out what is asked on another's.
-	asked = keep(asked, func(question core.Decision) bool { return scope.covered[question.TaskID] })
+	asked = keep(asked, func(question core.Decision) bool { return scope.covered[question.ThreadID] })
 	questions, err := who.decisionViews(ctx, asked)
 	return tasks, questions, err
 }
@@ -168,7 +168,7 @@ func (who *viewer) recentDecisions(ctx context.Context, scope dashboardScope) ([
 	if err := who.db.List(ctx, &picked, store.Q{Where: []store.Cond{store.In("state", []string{core.StatePicked, core.StateSentBack}), store.Live}, Order: "-updated_seq", Limit: 60}); err != nil {
 		return nil, nil, err
 	}
-	picked = keep(picked, func(decision core.Decision) bool { return scope.covered[decision.TaskID] })
+	picked = keep(picked, func(decision core.Decision) bool { return scope.covered[decision.ThreadID] })
 	if len(picked) > dashboardDecisions {
 		picked = picked[:dashboardDecisions]
 	}

@@ -31,7 +31,8 @@ type optionArgs struct {
 
 type decisionOpenArgs struct {
 	ID       string       `json:"id"`
-	Task     string       `json:"task" quadit:"required,handler"`
+	Task     string       `json:"task"` // or chat: one of the two
+	Chat     string       `json:"chat"`
 	Kind     string       `json:"kind"` // choice (default when options are given) or approval
 	Question string       `json:"question" quadit:"required,handler"`
 	Details  string       `json:"details"`
@@ -54,14 +55,15 @@ func (c *cx) loadOptions(d *core.Decision) error {
 	return c.tx.List(c.ctx, &d.Options, store.Q{Where: []store.Cond{store.Eq("decision_id", d.ID), store.Live}, Order: "rank"})
 }
 
-// decisionOpen asks a question on a task: a choice between options, or an
-// approval. The one asked is told, and the task waits on them.
+// decisionOpen asks a question on a task or in a chat: a choice between
+// options, or an approval. The one asked is told, and a task waits on
+// them.
 func decisionOpen(c *cx, a decisionOpenArgs) error {
 	did, err := newID("id", a.ID)
 	if err != nil {
 		return err
 	}
-	t, err := c.task("task", a.Task)
+	t, err := c.taskOrChat(a.Task, a.Chat)
 	if err != nil {
 		return err
 	}
@@ -81,7 +83,7 @@ func decisionOpen(c *cx, a decisionOpenArgs) error {
 	if err != nil {
 		return err
 	}
-	d := core.Decision{ID: did, WorkspaceID: c.ws, TaskID: t.ID, Kind: kind, Question: strings.TrimSpace(a.Question), Details: a.Details,
+	d := core.Decision{ID: did, WorkspaceID: c.ws, ThreadID: t.ThreadID, Kind: kind, Question: strings.TrimSpace(a.Question), Details: a.Details,
 		Action: a.Action, ActionArgs: actionArgs, State: core.StateOpen, AskedID: asked, Recommendation: a.Recommendation,
 		CreatedBy: c.actor.UserID, CreatedAt: c.at, UpdatedAt: c.at}
 	if err := c.newOptions(&d, a); err != nil {
@@ -147,17 +149,17 @@ func decisionKind(a decisionOpenArgs) (string, error) {
 // agent that names nobody, the person the task is worked for (asked_by),
 // which must be a person. Either is held to personOnTask's rule (one who
 // cannot read the task's project is not asked), and neither is the asker.
-func (c *cx) askedOf(a decisionOpenArgs, kind string, t core.Task) (string, error) {
+func (c *cx) askedOf(a decisionOpenArgs, kind string, t Work) (string, error) {
 	asked := ""
 	if a.Ask != "" {
 		var err error
-		if asked, err = c.personOnTask("ask", a.Ask, t); err != nil {
+		if asked, err = c.personOnTask("ask", a.Ask, core.Task{ProjectID: t.ProjectID}); err != nil {
 			return "", err
 		}
 	} else if c.actor.Kind == core.KindAgent && c.run != nil {
 		// In a run, nobody named is the person the run is for.
 		var err error
-		if asked, err = c.personOnTask("ask", c.run.AskedBy, t); err != nil {
+		if asked, err = c.personOnTask("ask", c.run.AskedBy, core.Task{ProjectID: t.ProjectID}); err != nil {
 			return "", err
 		}
 	} else if c.actor.Kind == core.KindAgent {
@@ -171,7 +173,7 @@ func (c *cx) askedOf(a decisionOpenArgs, kind string, t core.Task) (string, erro
 		if agent {
 			return "", invalid("ask", "%s was not given to you by a person, so there is no one to ask by default: name who to ask with ask", t.Key)
 		}
-		if asked, err = c.personOnTask("ask", t.AskedBy, t); err != nil {
+		if asked, err = c.personOnTask("ask", t.AskedBy, core.Task{ProjectID: t.ProjectID}); err != nil {
 			return "", err
 		}
 	}
@@ -229,9 +231,9 @@ func (c *cx) newOptions(d *core.Decision, a decisionOpenArgs) error {
 
 // insertDecision writes a new decision with its options and their files,
 // and says so in the task's feed and to search.
-func (c *cx) insertDecision(d *core.Decision, t core.Task, a decisionOpenArgs) error {
+func (c *cx) insertDecision(d *core.Decision, t Work, a decisionOpenArgs) error {
 	// Decisions keep the order they were asked in.
-	n, err := c.tx.Count(c.ctx, "decisions", store.Eq("task_id", t.ID))
+	n, err := c.tx.Count(c.ctx, "decisions", store.Eq("thread_id", t.ThreadID))
 	if err != nil {
 		return err
 	}
@@ -247,42 +249,76 @@ func (c *cx) insertDecision(d *core.Decision, t core.Task, a decisionOpenArgs) e
 			return alreadyInUse(err, "option id", o.ID)
 		}
 		for _, aa := range a.Options[i].Attachments {
-			at, err := c.attach(aa, "decision_option", o.ID, t)
+			at, err := c.attach(aa, core.Attachment{ThreadID: t.ThreadID, DecisionID: d.ID, OptionID: o.ID})
 			if err != nil {
 				return err
 			}
 			atts = append(atts, at)
 		}
 	}
-	if err := c.touchTask(t.ID, seq); err != nil {
+	if err := c.touchWork(t, seq); err != nil {
 		return err
 	}
 	data := core.EventData{Row: *d, Key: &t.Key, Attachments: atts}
 	c.ref, c.key = d.ID, t.Key
-	if err := c.emit(event{seq: seq, typ: "decision.opened", entity: "decision", entityID: d.ID, place: inTask(t), data: data}); err != nil {
+	if err := c.emit(event{seq: seq, typ: "decision.opened", entity: "decision", entityID: d.ID, place: t.place(), data: data}); err != nil {
 		return err
 	}
-	if err := c.watch(c.actor.UserID, "task", t.ID); err != nil {
+	if err := c.watch(c.actor.UserID, t.Kind(), t.ID); err != nil {
 		return err
+	}
+	return c.indexDecision(*d, t)
+}
+
+// indexDecision puts decision d of t into search; one in a chat is not
+// searched for.
+func (c *cx) indexDecision(d core.Decision, t Work) error {
+	if t.IsChat() {
+		return nil
 	}
 	return c.index(store.SearchDoc{Kind: "decision", EntityID: d.ID, ScopeType: "task", ScopeID: t.ID, ProjectID: t.ProjectID, Title: d.Question, Body: decisionText(d.Details, d.Options)})
 }
 
+// taskOrChat loads the live task or chat a change names: one of the two.
+func (c *cx) taskOrChat(task, chat string) (Work, error) {
+	switch {
+	case task != "" && chat != "":
+		return Work{}, invalid("chat", "give task or chat, not both")
+	case chat != "":
+		ch, err := c.liveChat("chat", chat)
+		return ChatWork(ch), err
+	case task == "":
+		return Work{}, invalid("task", "task is required (or chat)")
+	}
+	t, err := c.task("task", task)
+	return TaskWork(t), err
+}
+
+// waitOn sets whom task t waits on (setWaitingOn); a chat waits on no one.
+func (c *cx) waitOn(t Work, userID, note string) error {
+	if t.Task == nil {
+		return nil
+	}
+	return c.setWaitingOn(*t.Task, userID, note)
+}
+
 // putQuestion puts a new decision to the one who should answer it: they
 // follow the task, are told, and the task waits on them.
-func (c *cx) putQuestion(d core.Decision, t core.Task) error {
+func (c *cx) putQuestion(d core.Decision, t Work) error {
 	asked := d.AskedID
-	if err := c.watch(asked, "task", t.ID); err != nil {
+	if err := c.watch(asked, t.Kind(), t.ID); err != nil {
 		return err
 	}
 	if err := c.notifyTask(asked, core.NoteAsked, t, about{entity: "decision", id: d.ID, text: d.Question}); err != nil {
 		return err
 	}
-	if err := c.outcomeOfQuestion(t, d); err != nil {
-		return err
+	if t.Task != nil {
+		if err := c.outcomeOfQuestion(*t.Task, d); err != nil {
+			return err
+		}
 	}
 	// On a closed task the question still reaches the inbox (setWaitingOn).
-	return c.setWaitingOn(t, asked, "answer: "+snippet(d.Question, 80))
+	return c.waitOn(t, asked, "answer: "+snippet(d.Question, 80))
 }
 
 type decisionUpdateArgs struct {
@@ -293,27 +329,27 @@ type decisionUpdateArgs struct {
 	Recommended    Opt[string] `json:"recommended"` // an option id
 }
 
-// decisionTask loads a decision, named by its id or by its task ("SVA-7",
-// "SVA-7#2"), and the task it is on.
-func (c *cx) decisionTask(ref string) (core.Decision, core.Task, error) {
+// decisionTask loads a decision, named by its id or by its task or chat
+// ("SVA-7", "SVA-7#2", "C-3#1"), and the task or chat it is on.
+func (c *cx) decisionTask(ref string) (core.Decision, Work, error) {
 	if ref != "" && !looksLikeID(ref) {
 		// By its task: "SVA-7" is that task's one open decision, "SVA-7#2"
 		// its second decision in the order they were asked.
 		id, err := c.decisionOnTask(ref)
 		if err != nil {
-			return core.Decision{}, core.Task{}, err
+			return core.Decision{}, Work{}, err
 		}
 		ref = id
 	}
 	d, err := loadLive[core.Decision](c, "decision", "id", ref)
 	if err != nil {
-		return d, core.Task{}, err
+		return d, Work{}, err
 	}
 	if err := c.loadOptions(&d); err != nil {
-		return d, core.Task{}, err
+		return d, Work{}, err
 	}
-	t, err := c.task("id", d.TaskID)
-	return d, t, err
+	o, err := c.readableOwner("id", d.ThreadID)
+	return d, o.work, err
 }
 
 // decisionUpdate changes an open decision, by the one who asked it.
@@ -343,10 +379,10 @@ func decisionUpdate(c *cx, a decisionUpdateArgs) error {
 	if !p.empty() {
 		p.set["updated_at"] = c.at
 	}
-	if err := c.save(p, target{table: "decisions", entity: "decision", id: d.ID, place: inTask(t), extra: core.EventData{Key: &t.Key}}); err != nil {
+	if err := c.save(p, target{table: "decisions", entity: "decision", id: d.ID, place: t.place(), extra: core.EventData{Key: &t.Key}}); err != nil {
 		return err
 	}
-	return c.touchTask(t.ID, c.tx.Seq())
+	return c.touchWork(t, c.tx.Seq())
 }
 
 type decisionPickArgs struct {
@@ -396,11 +432,11 @@ func decisionPick(c *cx, a decisionPickArgs) error {
 		return err
 	}
 	d.State, d.PickedOptionID, d.Outcome, d.OutcomeNote, d.DecidedBy, d.DecidedAt, d.UpdatedSeq, d.UnclearNote = state, optionID, outcome, a.Note, c.actor.UserID, c.at, seq, ""
-	if err := c.touchTask(t.ID, seq); err != nil {
+	if err := c.touchWork(t, seq); err != nil {
 		return err
 	}
 	c.ref, c.key = d.ID, t.Key
-	if err := c.emit(event{seq: seq, typ: "decision.picked", entity: "decision", entityID: d.ID, place: inTask(t), data: core.EventData{Row: d, Key: &t.Key}}); err != nil {
+	if err := c.emit(event{seq: seq, typ: "decision.picked", entity: "decision", entityID: d.ID, place: t.place(), data: core.EventData{Row: d, Key: &t.Key}}); err != nil {
 		return err
 	}
 	// Answered, the question asks nothing of anyone any more; and the one
@@ -408,10 +444,10 @@ func decisionPick(c *cx, a decisionPickArgs) error {
 	if err := c.readQuestion(d); err != nil {
 		return err
 	}
-	if err := c.readWrittenOn(t.ID, before); err != nil {
+	if err := c.readWrittenOn(t.ThreadID, before); err != nil {
 		return err
 	}
-	if err := c.watch(c.actor.UserID, "task", t.ID); err != nil {
+	if err := c.watch(c.actor.UserID, t.Kind(), t.ID); err != nil {
 		return err
 	}
 	text := answerText(d)
@@ -425,11 +461,11 @@ func decisionPick(c *cx, a decisionPickArgs) error {
 		return err
 	}
 	// Other open questions on the task keep it with whoever must answer them.
-	if n, err := c.tx.Count(c.ctx, "decisions", store.Eq("task_id", t.ID), store.Eq("state", core.StateOpen), store.Live,
+	if n, err := c.tx.Count(c.ctx, "decisions", store.Eq("thread_id", t.ThreadID), store.Eq("state", core.StateOpen), store.Live,
 		store.Eq("asked_id", c.actor.UserID)); err != nil || n > 0 {
 		return err
 	}
-	return c.setWaitingOn(t, d.CreatedBy, "answered: "+snippet(text, 80))
+	return c.waitOn(t, d.CreatedBy, "answered: "+snippet(text, 80))
 }
 
 // answerText is a question's answer in words: the option picked, or the
@@ -614,20 +650,20 @@ func decisionUnclear(c *cx, a decisionUnclearArgs) error {
 	}
 	prev := core.Answer{PickedOptionID: d.PickedOptionID, Outcome: d.Outcome, OutcomeNote: d.OutcomeNote, DecidedBy: d.DecidedBy}
 	d.State, d.UnclearNote, d.AskedID, d.PickedOptionID, d.Outcome, d.OutcomeNote, d.DecidedBy, d.DecidedAt, d.UpdatedSeq = core.StateOpen, a.Note, answerer, "", "", "", "", 0, seq
-	if err := c.touchTask(t.ID, seq); err != nil {
+	if err := c.touchWork(t, seq); err != nil {
 		return err
 	}
 	c.ref, c.key = d.ID, t.Key
-	if err := c.emit(event{seq: seq, typ: "decision.unclear", entity: "decision", entityID: d.ID, place: inTask(t), data: core.EventData{Row: d, Key: &t.Key, Previous: &prev}}); err != nil {
+	if err := c.emit(event{seq: seq, typ: "decision.unclear", entity: "decision", entityID: d.ID, place: t.place(), data: core.EventData{Row: d, Key: &t.Key, Previous: &prev}}); err != nil {
 		return err
 	}
 	if err := c.notifyTask(answerer, core.NoteUnclear, t, about{entity: "decision", id: d.ID, text: a.Note}); err != nil {
 		return err
 	}
-	if err := c.readWrittenOn(t.ID, before); err != nil {
+	if err := c.readWrittenOn(t.ThreadID, before); err != nil {
 		return err
 	}
-	return c.setWaitingOn(t, answerer, "unclear: "+snippet(a.Note, 80))
+	return c.waitOn(t, answerer, "unclear: "+snippet(a.Note, 80))
 }
 
 type decisionCloseArgs struct {
@@ -676,14 +712,14 @@ func decisionClose(c *cx, a decisionCloseArgs) error {
 			return err
 		}
 	}
-	if err := c.readWrittenOn(t.ID, before); err != nil {
+	if err := c.readWrittenOn(t.ThreadID, before); err != nil {
 		return err
 	}
 	// The wait this question set goes with it; any other stays.
-	if waitedOn == "" || t.WaitingOnID != waitedOn || t.WaitingOnNote != waitNote {
+	if t.Task == nil || waitedOn == "" || t.Task.WaitingOnID != waitedOn || t.Task.WaitingOnNote != waitNote {
 		return nil
 	}
-	return c.setWaitingOn(t, "", "")
+	return c.setWaitingOn(*t.Task, "", "")
 }
 
 // mayClose says whether the actor may close a question: the member who
@@ -701,7 +737,7 @@ func (c *cx) mayClose(d core.Decision) error {
 // of someone are read. It has no answer (outcome). A note replaces what an
 // answer that sent it back said (outcome_note); with none, those words stay
 // as the reason.
-func (c *cx) closeQuestion(d *core.Decision, t core.Task, note string) error {
+func (c *cx) closeQuestion(d *core.Decision, t Work, note string) error {
 	seq := c.tx.NextSeq()
 	if note != "" {
 		d.OutcomeNote = note
@@ -712,11 +748,11 @@ func (c *cx) closeQuestion(d *core.Decision, t core.Task, note string) error {
 		return err
 	}
 	d.State, d.Outcome, d.DecidedBy, d.DecidedAt, d.UnclearNote, d.UpdatedAt, d.UpdatedSeq = core.StateNotNeeded, "", c.actor.UserID, c.at, "", c.at, seq
-	if err := c.touchTask(t.ID, seq); err != nil {
+	if err := c.touchWork(t, seq); err != nil {
 		return err
 	}
 	c.ref, c.key = d.ID, t.Key
-	if err := c.emit(event{seq: seq, typ: "decision.closed", entity: "decision", entityID: d.ID, place: inTask(t), data: core.EventData{Row: *d, Key: &t.Key}}); err != nil {
+	if err := c.emit(event{seq: seq, typ: "decision.closed", entity: "decision", entityID: d.ID, place: t.place(), data: core.EventData{Row: *d, Key: &t.Key}}); err != nil {
 		return err
 	}
 	return c.readQuestion(*d)
@@ -724,8 +760,8 @@ func (c *cx) closeQuestion(d *core.Decision, t core.Task, note string) error {
 
 // settleQuestions closes as no longer needed the questions of task t in
 // the states given whose asker is askedBy ("" for any).
-func (c *cx) settleQuestions(t core.Task, states []string, askedBy string) error {
-	conds := []store.Cond{store.Eq("task_id", t.ID), store.In("state", states), store.Live}
+func (c *cx) settleQuestions(t Work, states []string, askedBy string) error {
+	conds := []store.Cond{store.Eq("thread_id", t.ThreadID), store.In("state", states), store.Live}
 	if askedBy != "" {
 		conds = append(conds, store.Eq("created_by", askedBy))
 	}
@@ -751,12 +787,12 @@ func (c *cx) settleQuestions(t core.Task, states []string, askedBy string) error
 // canceled status: its open and sent-back questions are no longer needed.
 // (setStatus clears whom it waits on.)
 func (c *cx) settleClosedTask(t core.Task) error {
-	return c.settleQuestions(t, []string{core.StateOpen, core.StateSentBack}, "")
+	return c.settleQuestions(TaskWork(t), []string{core.StateOpen, core.StateSentBack}, "")
 }
 
-// settleSentBack settles the actor's questions on task t whose answer was
+// settleSentBack settles the actor's questions on task or chat t whose answer was
 // sent back to them, once they move on: they ask again, or post a result.
-func (c *cx) settleSentBack(t core.Task) error {
+func (c *cx) settleSentBack(t Work) error {
 	return c.settleQuestions(t, []string{core.StateSentBack}, c.actor.UserID)
 }
 
@@ -771,14 +807,14 @@ func decisionDelete(c *cx, a idArgs) error {
 	if err := c.tx.Unindex(c.ctx, d.ID); err != nil {
 		return err
 	}
-	if err := c.trash(target{table: "decisions", entity: "decision", id: d.ID, place: inTask(t), extra: core.EventData{Key: &t.Key}}); err != nil {
+	if err := c.trash(target{table: "decisions", entity: "decision", id: d.ID, place: t.place(), extra: core.EventData{Key: &t.Key}}); err != nil {
 		return err
 	}
 	// Taken back, the question asks nothing of anyone any more.
 	if err := c.readQuestion(d); err != nil {
 		return err
 	}
-	return c.touchTask(t.ID, c.tx.Seq())
+	return c.touchWork(t, c.tx.Seq())
 }
 
 // decisionRestore takes a decision back out of the trash, as it was.
@@ -790,8 +826,16 @@ func decisionRestore(c *cx, a idArgs) error {
 	if err := c.tx.Get(c.ctx, &d, store.Eq("id", a.ID)); err != nil {
 		return missing(err, "decision", a.ID)
 	}
-	t, err := c.anyTask("id", d.TaskID)
+	o, err := c.ownerOf(d.ThreadID)
 	if err != nil {
+		return err
+	}
+	t := o.work
+	if t.IsChat() {
+		if _, err := c.anyChat("id", t.ID); err != nil {
+			return err
+		}
+	} else if _, err := c.anyTask("id", t.ID); err != nil {
 		return err
 	}
 	c.ref, c.key = d.ID, t.Key
@@ -799,7 +843,7 @@ func decisionRestore(c *cx, a idArgs) error {
 		return nil // not in the trash: nothing to do
 	}
 	if t.DeletedAt != 0 {
-		return conflictErr("%s is in the trash; restore the task first", t.Key)
+		return conflictErr("%s is in the trash; restore the %s first", t.Key, t.Kind())
 	}
 	if d.CreatedBy != c.actor.UserID && !c.actor.Role.AtLeast(core.RoleAdmin) {
 		return forbidden("only the one who asked, or an admin, can restore a decision")
@@ -812,14 +856,14 @@ func decisionRestore(c *cx, a idArgs) error {
 	if err := c.loadOptions(&d); err != nil {
 		return err
 	}
-	if err := c.index(store.SearchDoc{Kind: "decision", EntityID: d.ID, ScopeType: "task", ScopeID: t.ID, ProjectID: t.ProjectID, Title: d.Question, Body: decisionText(d.Details, d.Options)}); err != nil {
+	if err := c.indexDecision(d, t); err != nil {
 		return err
 	}
-	if err := c.touchTask(t.ID, seq); err != nil {
+	if err := c.touchWork(t, seq); err != nil {
 		return err
 	}
 	// The whole decision goes out again: a copy that dropped it has it back.
-	return c.emit(event{seq: seq, typ: "decision.restored", entity: "decision", entityID: d.ID, place: inTask(t), data: core.EventData{Row: d, Key: &t.Key}})
+	return c.emit(event{seq: seq, typ: "decision.restored", entity: "decision", entityID: d.ID, place: t.place(), data: core.EventData{Row: d, Key: &t.Key}})
 }
 
 func hasOption(d core.Decision, optionID string) bool {
@@ -839,15 +883,26 @@ func optionIDs(d core.Decision) []string {
 	return out
 }
 
-// decisionOnTask resolves "KEY" or "KEY#N" to a decision's id.
+// decisionOnTask resolves "KEY" or "KEY#N" to a decision's id, KEY a
+// task's or a chat's (C-3).
 func (c *cx) decisionOnTask(ref string) (string, error) {
 	key, nth, numbered := strings.Cut(ref, "#")
-	t, err := c.task("id", key)
-	if err != nil {
-		return "", err
+	var t Work
+	if _, chat := core.ChatNumber(key); chat {
+		ch, err := c.liveChat("id", key)
+		if err != nil {
+			return "", err
+		}
+		t = ChatWork(ch)
+	} else {
+		task, err := c.task("id", key)
+		if err != nil {
+			return "", err
+		}
+		t = TaskWork(task)
 	}
 	var ds []core.Decision
-	if err := c.tx.List(c.ctx, &ds, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID), store.Live}, Order: "created_at"}); err != nil {
+	if err := c.tx.List(c.ctx, &ds, store.Q{Where: []store.Cond{store.Eq("thread_id", t.ThreadID), store.Live}, Order: "created_at"}); err != nil {
 		return "", err
 	}
 	if numbered {

@@ -30,7 +30,11 @@ func TestAPageOfAnyTitleLength(t *testing.T) {
 		}
 		title := base64.StdEncoding.EncodeToString(raw)
 		page := id.New()
-		if err := s.Insert(ctx, core.Doc{ID: page, WorkspaceID: ws, Kind: "page", Title: title, Rank: "a", CreatedBy: me, CreatedAt: 1, UpdatedAt: 1}); err != nil {
+		th := core.Thread{ID: core.ThreadID(id.New()), WorkspaceID: ws, Kind: core.ThreadDoc, CreatedAt: 1}
+		if err := s.Insert(ctx, th); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Insert(ctx, core.Doc{ID: page, WorkspaceID: ws, ThreadID: th.ID, Kind: "page", Title: title, Rank: "a", CreatedBy: me, CreatedAt: 1, UpdatedAt: 1}); err != nil {
 			t.Fatal(err)
 		}
 		var found []core.Doc

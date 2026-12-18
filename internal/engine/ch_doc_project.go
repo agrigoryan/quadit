@@ -40,7 +40,10 @@ func (c *cx) moveSubPages(root core.Doc, toProject string) error {
 	change := map[string]core.FieldChange{"project_id": {From: nullIfEmpty(root.ProjectID), To: nullIfEmpty(toProject)}}
 	for _, d := range below {
 		seq := c.tx.NextSeq()
-		if _, err := c.tx.Update(c.ctx, "docs", map[string]any{"project_id": toProject, "updated_seq": seq}, store.Eq("id", d.ID)); err != nil {
+		if _, err := c.tx.Update(c.ctx, "docs", map[string]any{"project_id": nullIfEmpty(toProject), "updated_seq": seq}, store.Eq("id", d.ID)); err != nil {
+			return err
+		}
+		if err := c.setThreadProject(d.ThreadID, toProject); err != nil {
 			return err
 		}
 		if err := c.emit(event{seq: seq, typ: "doc.updated", entity: "doc", entityID: d.ID, place: inDoc(d), audience: docAudience(d), data: core.EventData{ID: d.ID, Changes: change}}); err != nil {

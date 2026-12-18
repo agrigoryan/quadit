@@ -88,6 +88,7 @@ type Workspace struct {
 	Icon          string          `json:"icon,omitempty" db:"icon"`
 	Seq           int64           `json:"seq" db:"seq"`          // the last event's number
 	DispatchedSeq int64           `json:"-" db:"dispatched_seq"` // the last event handed to webhooks and rules
+	ChatCounter   int64           `json:"-" db:"chat_counter"`   // the last chat number given (C-<number>)
 	Settings      json.RawMessage `json:"settings,omitempty" db:"settings,json"`
 	CreatedAt     int64           `json:"created_at" db:"created_at"`
 	UpdatedAt     int64           `json:"-" db:"updated_at"`
@@ -323,12 +324,9 @@ type Label struct {
 
 // Task is one piece of work in a project.
 type Task struct {
-	ID          string `json:"id" db:"id"`
-	WorkspaceID string `json:"-" db:"workspace_id"`
-	// Kind is TaskChat for a chat, an agent's conversation with its person
-	// above the project's tasks; a task otherwise ("" or TaskOrdinary). It
-	// is in the JSON only for a chat.
-	Kind          TaskKind `json:"kind,omitzero" db:"kind"`
+	ID            string   `json:"id" db:"id"`
+	WorkspaceID   string   `json:"-" db:"workspace_id"`
+	ThreadID      ThreadID `json:"thread_id" db:"thread_id"`
 	ProjectID     string   `json:"project_id" db:"project_id"`
 	Number        int      `json:"number" db:"number"`
 	Key           string   `json:"key" db:"key"` // project key + number, e.g. SVA-12
@@ -359,35 +357,22 @@ type Task struct {
 	HandoffLimit int    `json:"handoff_limit,omitempty" db:"handoff_limit,null"`
 	Rank         string `json:"rank" db:"rank"`
 	DueOn        string `json:"due_on,omitempty" db:"due_on,null"`
-	CreatedBy    string `json:"created_by" db:"created_by"`
-	CreatedAt    int64  `json:"created_at" db:"created_at"`
-	UpdatedAt    int64  `json:"updated_at" db:"updated_at"`
-	StartedAt    int64  `json:"started_at,omitempty" db:"started_at,null"`
-	CompletedAt  int64  `json:"completed_at,omitempty" db:"completed_at,null"`
-	CanceledAt   int64  `json:"canceled_at,omitempty" db:"canceled_at,null"`
-	CreatedSeq   int64  `json:"created_seq" db:"created_seq"`
-	UpdatedSeq   int64  `json:"updated_seq" db:"updated_seq"`
-	ActivitySeq  int64  `json:"activity_seq" db:"activity_seq"` // the last event on it or on what is in it
-	ArchivedAt   int64  `json:"archived_at,omitempty" db:"archived_at,null"`
-	DeletedAt    int64  `json:"deleted_at,omitempty" db:"deleted_at,null"`
-	DeletedBy    string `json:"-" db:"deleted_by,null"`
+	// Extras is what a task keeps that is not worth a column yet: never
+	// filtered, joined, sorted or checked by the server's SQL.
+	Extras      TaskExtras `json:"extras,omitzero" db:"extras,json"`
+	CreatedBy   string     `json:"created_by" db:"created_by"`
+	CreatedAt   int64      `json:"created_at" db:"created_at"`
+	UpdatedAt   int64      `json:"updated_at" db:"updated_at"`
+	StartedAt   int64      `json:"started_at,omitempty" db:"started_at,null"`
+	CompletedAt int64      `json:"completed_at,omitempty" db:"completed_at,null"`
+	CanceledAt  int64      `json:"canceled_at,omitempty" db:"canceled_at,null"`
+	CreatedSeq  int64      `json:"created_seq" db:"created_seq"`
+	UpdatedSeq  int64      `json:"updated_seq" db:"updated_seq"`
+	ActivitySeq int64      `json:"activity_seq" db:"activity_seq"` // the last event on it or on what is in it
+	ArchivedAt  int64      `json:"archived_at,omitempty" db:"archived_at,null"`
+	DeletedAt   int64      `json:"deleted_at,omitempty" db:"deleted_at,null"`
+	DeletedBy   string     `json:"-" db:"deleted_by,null"`
 }
-
-// TaskKind is what a row of tasks is: a task, or a chat.
-type TaskKind string
-
-// Task kinds. A row stored before kinds were, or made with none, is a task.
-const (
-	TaskOrdinary TaskKind = "task"
-	TaskChat     TaskKind = "chat"
-)
-
-// IsZero reports a task's kind, which its JSON leaves out: only a chat
-// says its kind.
-func (k TaskKind) IsZero() bool { return k != TaskChat }
-
-// IsChat reports whether the row is a chat, not a task.
-func (t Task) IsChat() bool { return t.Kind == TaskChat }
 
 // ChatTitleMax is the most letters of a chat's title, made from its first
 // message's first line.
@@ -445,7 +430,7 @@ type HandoffOutcome struct {
 type Handoff struct {
 	ID          string   `json:"id" db:"id"`
 	WorkspaceID string   `json:"-" db:"workspace_id"`
-	ChatID      string   `json:"chat_id" db:"chat_id"`
+	ThreadID    ThreadID `json:"thread_id" db:"thread_id"` // the thread that handed it off: a chat's
 	TaskID      string   `json:"task_id" db:"task_id"`
 	RunID       string   `json:"run_id,omitempty" db:"run_id,null"`
 	How         string   `json:"how" db:"how"`
@@ -483,37 +468,40 @@ type Evidence struct {
 	NotVerified string `json:"not_verified,omitempty"`
 }
 
-// Comment kinds.
+// Message kinds.
 const (
-	MessagePlain  = "comment"
+	MessagePlain  = "plain"
 	MessageResult = "result" // the report of what was done, with its evidence
 )
 
-// Message is a comment on a task, a decision, a page or an epic.
+// Message is a message in a thread: a comment on a task, an epic or a
+// page, or a message of a chat. What it is on inside its thread is an
+// anchor: a decision of the thread (DecisionID), an option of that
+// decision (OptionID too), or a block of the page (BlockID, with the words
+// it started on, Quote). A reply (ParentID) carries its root's anchor.
 type Message struct {
-	ID          string    `json:"id" db:"id"`
-	WorkspaceID string    `json:"-" db:"workspace_id"`
-	TaskID      string    `json:"task_id,omitempty" db:"task_id,null"`
-	DocID       string    `json:"doc_id,omitempty" db:"doc_id,null"`
-	EpicID      string    `json:"epic_id,omitempty" db:"epic_id,null"` // a comment on an epic, with SubjectType "epic"
-	SubjectType string    `json:"subject_type" db:"subject_type"`
-	SubjectID   string    `json:"subject_id" db:"subject_id"`
-	Kind        string    `json:"kind" db:"kind"` // MessagePlain or MessageResult
-	Evidence    *Evidence `json:"evidence,omitempty" db:"evidence,json"`
-	ResolvedAt  int64     `json:"resolved_at,omitempty" db:"resolved_at,null"`
-	ParentID    string    `json:"parent_id,omitempty" db:"parent_id,null"`
-	AuthorID    string    `json:"author_id" db:"author_id"`
-	Body        string    `json:"body" db:"body"`
+	ID          string   `json:"id" db:"id"`
+	WorkspaceID string   `json:"-" db:"workspace_id"`
+	ThreadID    ThreadID `json:"thread_id" db:"thread_id"`
+	ParentID    string   `json:"parent_id,omitempty" db:"parent_id,null"`
+	DecisionID  string   `json:"decision_id,omitempty" db:"decision_id,null"`
+	OptionID    string   `json:"option_id,omitempty" db:"option_id,null"`
+	BlockID     string   `json:"block_id,omitempty" db:"block_id,null"`
 	// Quote is the words of a page a thread was started on, which carry
 	// its marker in the page's text (internal/md, comments.go). DetachedAt
 	// is when an edit took those words out of the page: the thread then
-	// stands for the page as a whole (SubjectType "doc"), and an edit that
-	// brings the marker back (an undo) puts it on its words again.
-	Quote      string `json:"quote,omitempty" db:"quote,null"`
-	DetachedAt int64  `json:"detached_at,omitempty" db:"detached_at,null"`
-	// RunID is the run whose reply this comment is: its program's last
+	// stands for the page as a whole (no BlockID), and an edit that brings
+	// the marker back (an undo) puts it on its words again.
+	Quote      string        `json:"quote,omitempty" db:"quote,null"`
+	DetachedAt int64         `json:"detached_at,omitempty" db:"detached_at,null"`
+	ResolvedAt int64         `json:"resolved_at,omitempty" db:"resolved_at,null"`
+	Kind       string        `json:"kind" db:"kind"` // MessagePlain or MessageResult
+	Extras     MessageExtras `json:"extras,omitzero" db:"extras,json"`
+	// RunID is the run whose reply this message is: its program's last
 	// message, posted by the server when the run ended done.
 	RunID      string `json:"run_id,omitempty" db:"run_id,null"`
+	AuthorID   string `json:"author_id" db:"author_id"`
+	Body       string `json:"body" db:"body"`
 	CreatedAt  int64  `json:"created_at" db:"created_at"`
 	EditedAt   int64  `json:"edited_at,omitempty" db:"edited_at,null"`
 	CreatedSeq int64  `json:"created_seq" db:"created_seq"`
@@ -541,15 +529,16 @@ const (
 	OutcomeDeclined    = "declined"
 )
 
-// Decision is a question inside a task, its options and its answer.
+// Decision is a question in a task's or a chat's thread, its options and
+// its answer.
 type Decision struct {
-	ID          string `json:"id" db:"id"`
-	WorkspaceID string `json:"-" db:"workspace_id"`
-	TaskID      string `json:"task_id" db:"task_id"`
-	Kind        string `json:"kind" db:"kind"`
-	Question    string `json:"question" db:"question"`
-	Details     string `json:"details,omitempty" db:"details"`
-	Action      string `json:"action,omitempty" db:"action"`
+	ID          string   `json:"id" db:"id"`
+	WorkspaceID string   `json:"-" db:"workspace_id"`
+	ThreadID    ThreadID `json:"thread_id" db:"thread_id"`
+	Kind        string   `json:"kind" db:"kind"`
+	Question    string   `json:"question" db:"question"`
+	Details     string   `json:"details,omitempty" db:"details"`
+	Action      string   `json:"action,omitempty" db:"action"`
 	// ActionArgs are the arguments of the change an approval is for; the
 	// approval covers that change and no other. ActionUsedAt is when it ran.
 	ActionArgs          json.RawMessage `json:"action_args,omitempty" db:"action_args,json"`

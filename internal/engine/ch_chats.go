@@ -1,23 +1,26 @@
-// chat.create, and what a chat refuses: a chat is a task of kind chat
-// (core.TaskChat), an agent's conversation with its person about a
-// project, above the project's tasks. It has the task's conversation,
-// runs, transcript, replies, decisions, files and links as they are; it
-// is never a task to work on, list or plan.
+// chat.create, chat.update, chat.delete, chat.restore: a chat is an
+// agent's conversation with its person about a project, above the
+// project's tasks, in a table of its own (core.Chat), keyed C-<number>. It
+// has a thread like a task's: messages, its agent's runs and transcript,
+// replies, decisions, files on its messages. It is never a task to work
+// on, list or plan.
 
 package engine
 
 import (
-	"strconv"
+	"context"
 	"strings"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
-	"github.com/agrigoryan/quadit/internal/rank"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
 func init() {
 	register("chat.create", core.RoleMember, chatCreate)
+	register("chat.update", core.RoleMember, chatUpdate)
+	register("chat.delete", core.RoleMember, chatDelete)
+	register("chat.restore", core.RoleMember, chatRestore)
 }
 
 type chatCreateArgs struct {
@@ -36,14 +39,14 @@ type chatCreateArgs struct {
 // ReasonChat refuses a change a chat does not take: it is not a task.
 const ReasonChat = "chat"
 
-// chatCreate makes a chat: the row, given to its agent with no item of
-// that, and the message as its first comment, which wakes the agent as a
-// person's comment to it does.
+// chatCreate makes a chat: the row with its thread, numbered by the
+// workspace, and the message as its first, which wakes the agent as a
+// person's message to it does.
 func chatCreate(c *cx, a chatCreateArgs) error {
 	if c.run != nil || c.actor.Kind == core.KindAgent {
 		return forbidden("agents make no chats: a chat is a person's, with an agent")
 	}
-	tid, err := newID("id", a.ID)
+	cid, err := newID("id", a.ID)
 	if err != nil {
 		return err
 	}
@@ -78,32 +81,24 @@ func chatCreate(c *cx, a chatCreateArgs) error {
 	if title == "" {
 		title = chatTitle(message)
 	}
-	st, err := c.firstOpenStatus(project)
+	n, err := c.tx.Incr(c.ctx, "workspaces", "chat_counter", 1, store.Eq("id", c.ws))
 	if err != nil {
 		return err
 	}
-	t := core.Task{ID: tid, WorkspaceID: c.ws, Kind: core.TaskChat, ProjectID: project.ID, Title: title, StatusID: st.ID,
-		AssigneeID: agent.UserID, AskedBy: c.actor.UserID, CreatedBy: c.actor.UserID, CreatedAt: c.at, UpdatedAt: c.at}
-	if t.Number, err = c.newTaskNumber(project, 0); err != nil {
-		return err
-	}
-	t.Key = project.Key + "-" + strconv.Itoa(t.Number)
-	t.Rank = rank.ForNumber(t.Number)
-	stampStatus(&t.StartedAt, &t.CompletedAt, &t.CanceledAt, st.Category, c.at)
 	seq := c.tx.NextSeq()
-	t.CreatedSeq, t.UpdatedSeq, t.ActivitySeq = seq, seq, seq
-	if err := c.insertOwned(t); err != nil {
+	ch := core.Chat{ID: core.ChatID(cid), WorkspaceID: c.ws, ProjectID: project.ID, Number: n, Title: title, AgentID: agent.UserID,
+		CreatedBy: c.actor.UserID, CreatedAt: c.at, CreatedSeq: seq, UpdatedSeq: seq, ActivitySeq: seq}
+	if err := c.insertOwned(&ch); err != nil {
 		return err
 	}
-	c.chatIDs()[t.ID] = true
-	if err := c.created(seq, "chat", t.ID, inTask(t), t); err != nil {
+	if err := c.created(seq, "chat", string(ch.ID), inChat(ch), ch); err != nil {
 		return err
 	}
-	c.key = t.Key
-	if err := c.watch(t.CreatedBy, "task", t.ID); err != nil {
+	c.key = ch.Key()
+	if err := c.watch(ch.CreatedBy, core.ThreadChat, string(ch.ID)); err != nil {
 		return err
 	}
-	first := map[string]any{"id": id.New(), "task": t.ID, "body": message}
+	first := map[string]any{"id": id.New(), "chat": string(ch.ID), "body": message}
 	if len(a.Files) > 0 {
 		files := make([]attachArgs, len(a.Files))
 		for i, f := range a.Files {
@@ -114,7 +109,7 @@ func chatCreate(c *cx, a chatCreateArgs) error {
 	if err := c.applyNested("comment.create", first); err != nil {
 		return err
 	}
-	c.ref, c.key = t.ID, t.Key
+	c.ref, c.key = string(ch.ID), ch.Key()
 	return nil
 }
 
@@ -132,115 +127,205 @@ func chatTitle(message string) string {
 	return "Chat"
 }
 
-// firstOpenStatus is the status a chat stays in: the project's first that
-// is neither done nor canceled. A chat's status is never shown.
-func (c *cx) firstOpenStatus(project core.Project) (core.Status, error) {
-	all, err := c.statuses(project.ID)
-	if err != nil {
-		return core.Status{}, err
-	}
-	for _, s := range all {
-		if core.OpenCategory(s.Category) {
-			return s, nil
-		}
-	}
-	return core.Status{}, conflictErr("project %s has no open status for a chat to be in", project.Key)
+type chatUpdateArgs struct {
+	Chat     string      `json:"chat" quadit:"required,handler"`
+	Title    Opt[string] `json:"title"`
+	Archived Opt[bool]   `json:"archived"`
 }
 
-// notAChat refuses a change a chat does not take, of field when it is one
-// field of it. A caller who may not reach the chat's project is told
-// that, as of any task there, before anything that says it is a chat.
-func (c *cx) notAChat(t core.Task, field string) error {
-	if !t.IsChat() {
-		return nil
-	}
-	if err := c.mayWriteIn(t.ProjectID); err != nil {
+// chatUpdate renames a chat or archives it (or takes it out of the
+// archive). An archived chat starts nothing: its open runs are asked to
+// stop, what they were to carry settled with them.
+func chatUpdate(c *cx, a chatUpdateArgs) error {
+	ch, err := c.liveChat("chat", a.Chat)
+	if err != nil {
 		return err
 	}
-	e := &Error{Code: CodeConflict, Field: field, Reason: ReasonChat,
-		Message: t.Key + " is a chat: on a chat only its title, archiving, the trash, comments, decisions, files, reactions and links change"}
-	return e
-}
-
-// chatIDs is the chats this change has met, by id, read once each.
-func (c *cx) chatIDs() map[string]bool {
-	if c.chats == nil {
-		c.chats = map[string]bool{}
-	}
-	return c.chats
-}
-
-// isChat reports whether the task with this id is a chat.
-func (c *cx) isChat(taskID string) (bool, error) {
-	if taskID == "" {
-		return false, nil
-	}
-	seen := c.chatIDs()
-	if chat, ok := seen[taskID]; ok {
-		return chat, nil
-	}
-	var t core.Task
-	there, err := store.Find(c.ctx, c.tx, &t, store.Eq("id", taskID))
-	if err != nil {
-		return false, err
-	}
-	seen[taskID] = there && t.IsChat()
-	return seen[taskID], nil
-}
-
-// taskEntity is the entity a task's own events are of: a chat's are a
-// chat's, so that its row travels apart from the tasks.
-func taskEntity(t core.Task) string {
-	if t.IsChat() {
-		return "chat"
-	}
-	return "task"
-}
-
-// chatTakes refuses a task.update of a chat that changes more than its
-// title and whether it is archived, and an agent's renaming or archiving
-// of one; a caller who may not reach its project is told that first.
-func (c *cx) chatTakes(t core.Task, a taskUpdateArgs) error {
-	if !t.IsChat() {
-		return nil
-	}
-	if err := c.mayWriteIn(t.ProjectID); err != nil {
+	if err := c.chatIsPersons(ch); err != nil {
 		return err
 	}
-	for _, f := range []struct {
-		name string
-		set  bool
-	}{{"description", a.Description.Set}, {"status", a.Status.Set}, {"priority", a.Priority.Set}, {"assignee", a.Assignee.Set},
-		{"waiting_on", a.WaitingOn.Set || a.WaitingOnNote.Set}, {"parent", a.Parent.Set}, {"epic", a.Epic.Set}, {"milestone", a.Milestone.Set},
-		{"cycle", a.Cycle.Set}, {"estimate", a.Estimate.Set}, {"due_on", a.DueOn.Set}, {"rank", a.Rank.Set},
-		{"labels", a.Labels.Set || len(a.AddLabels) > 0 || len(a.RemoveLabels) > 0}, {"handoff_limit", a.HandoffLimit.Set}} {
-		if f.set {
-			return c.notAChat(t, f.name)
-		}
-	}
+	p := newPatch()
 	if a.Title.Set {
-		if err := c.chatIsPersons(t, "rename"); err != nil {
-			return err
+		title := strings.TrimSpace(a.Title.V)
+		if a.Title.Null || title == "" {
+			return invalid("title", "a chat has a title")
+		}
+		if len([]rune(title)) > core.ChatTitleMax {
+			return invalid("title", "a chat's title is at most %d characters", core.ChatTitleMax)
+		}
+		p.put("title", ch.Title, title)
+	}
+	archiving := false
+	if a.Archived.Set {
+		was, now := ch.ArchivedAt != 0, a.Archived.V && !a.Archived.Null
+		switch {
+		case now && !was:
+			p.put("archived_at", ch.ArchivedAt, c.at)
+			archiving = true
+		case !now && was:
+			p.put("archived_at", ch.ArchivedAt, int64(0))
+			p.set["archived_at"] = nil
 		}
 	}
-	if a.Archived.Set {
-		return c.chatIsPersons(t, "archive")
+	if err := c.saveChat(ch, p, core.EventData{}); err != nil {
+		return err
+	}
+	if archiving {
+		return c.stopOpenRuns(ChatWork(ch))
 	}
 	return nil
+}
+
+type chatArgs struct {
+	Chat string `json:"chat" quadit:"required,handler"`
+}
+
+func chatDelete(c *cx, a chatArgs) error {
+	ch, err := c.liveChat("chat", a.Chat)
+	if err != nil {
+		return err
+	}
+	if err := c.chatIsPersons(ch); err != nil {
+		return err
+	}
+	p := newPatch()
+	p.put("deleted_at", int64(0), c.at)
+	p.set["deleted_by"] = c.actor.UserID
+	if err := c.saveChat(ch, p, core.EventData{Deleted: true}); err != nil {
+		return err
+	}
+	// Its open runs are asked to stop: there is nobody to answer.
+	return c.stopOpenRuns(ChatWork(ch))
+}
+
+func chatRestore(c *cx, a chatArgs) error {
+	ch, err := c.anyChat("chat", a.Chat)
+	if err != nil {
+		return err
+	}
+	if err := c.chatIsPersons(ch); err != nil {
+		return err
+	}
+	if ch.DeletedAt == 0 {
+		c.ref, c.key = string(ch.ID), ch.Key()
+		return nil // not in the trash: nothing to do
+	}
+	p := newPatch()
+	p.put("deleted_at", ch.DeletedAt, int64(0))
+	p.set["deleted_at"], p.set["deleted_by"] = nil, nil
+	return c.saveChat(ch, p, core.EventData{Restored: true})
+}
+
+// saveChat writes a chat patch and emits chat.updated with the changes:
+// chat.deleted into the trash, chat.restored with the whole row out of it.
+// A chat's own fields changing counts as activity in it.
+func (c *cx) saveChat(ch core.Chat, p *patch, extra core.EventData) error {
+	c.ref, c.key = string(ch.ID), ch.Key()
+	if p.empty() {
+		return nil
+	}
+	seq := c.tx.NextSeq()
+	p.set["updated_seq"], p.set["activity_seq"] = seq, seq
+	if _, err := c.tx.Update(c.ctx, "chats", p.set, store.Eq("id", ch.ID)); err != nil {
+		return err
+	}
+	data := extra
+	key := ch.Key()
+	data.ID, data.Key, data.Changes = string(ch.ID), &key, p.changes
+	if data.Restored {
+		var now core.Chat
+		if err := c.tx.Get(c.ctx, &now, store.Eq("id", ch.ID)); err != nil {
+			return err
+		}
+		data.Row = now
+	}
+	typ := "chat.updated"
+	switch {
+	case data.Deleted:
+		typ = "chat.deleted"
+	case data.Restored:
+		typ = "chat.restored"
+	}
+	return c.emit(event{seq: seq, typ: typ, entity: "chat", entityID: string(ch.ID), place: inChat(ch), data: data})
+}
+
+// touchWork records that something happened inside a task or a chat.
+func (c *cx) touchWork(w Work, seq int64) error {
+	if w.IsChat() {
+		_, err := c.tx.Update(c.ctx, "chats", map[string]any{"activity_seq": seq}, store.Eq("id", w.ID))
+		return err
+	}
+	return c.touchTask(w.ID, seq)
 }
 
 // chatIsPersons refuses an agent's (a run's) renaming, archiving,
 // deleting or restoring of a chat: that is for people. A caller who may
 // not reach the chat's project is told that first.
-func (c *cx) chatIsPersons(t core.Task, what string) error {
-	if !t.IsChat() {
-		return nil
-	}
-	if err := c.mayWriteIn(t.ProjectID); err != nil {
+func (c *cx) chatIsPersons(ch core.Chat) error {
+	if err := c.mayWriteIn(ch.ProjectID); err != nil {
 		return err
 	}
 	if c.run != nil || c.actor.Kind == core.KindAgent {
-		return forbidden("agents do not %s a chat: that is for its person", what)
+		return forbidden("an agent cannot make %s: a chat is its person's to keep", c.change.Type)
 	}
 	return nil
+}
+
+// anyChat loads a chat by id or key (C-7, in any case), in the trash or
+// not. A chat of a project the caller may not read is not found.
+func (c *cx) anyChat(field, ref string) (core.Chat, error) {
+	ch, err := findChat(c.ctx, c.tx, field, ref)
+	if err == nil && !c.actor.Scope.MayRead(ch.ProjectID) {
+		e := notFound("chat", ref)
+		e.Field = field
+		return ch, e
+	}
+	return ch, err
+}
+
+// findChat loads a chat by its key (C-7, in any case) or id, in the trash
+// or not; field names the argument in a refusal.
+func findChat(ctx context.Context, db store.DB, field, ref string) (core.Chat, error) {
+	var ch core.Chat
+	var cond store.Cond
+	if n, ok := core.ChatNumber(ref); ok {
+		cond = store.Eq("number", n)
+	} else if isID(ref) {
+		cond = store.Eq("id", ref)
+	} else {
+		return ch, invalid(field, "%q is not a chat: use its key (C-7) or id", ref)
+	}
+	there, err := store.Find(ctx, db, &ch, cond)
+	if err != nil {
+		return ch, err
+	}
+	if !there {
+		e := notFound("chat", ref)
+		e.Field = field
+		return ch, e
+	}
+	return ch, nil
+}
+
+// liveChat loads a chat that is not in the trash.
+func (c *cx) liveChat(field, ref string) (core.Chat, error) {
+	ch, err := c.anyChat(field, ref)
+	if err != nil {
+		return ch, err
+	}
+	if ch.DeletedAt != 0 {
+		return ch, conflictErr("chat %s is in the trash; restore it first", ch.Key())
+	}
+	return ch, nil
+}
+
+// notAChatRef refuses a chat's key given where a task is asked for,
+// naming the argument a chat goes in.
+func notAChatRef(field, ref string) *Error {
+	if _, ok := core.ChatNumber(ref); !ok {
+		return nil
+	}
+	e := invalid(field, "%s is a chat, not a task: send it as chat", strings.ToUpper(strings.TrimSpace(ref)))
+	e.Reason = ReasonChat
+	return e
 }

@@ -37,9 +37,6 @@ func taskTake(c *cx, a taskTakeArgs) error {
 	if err != nil {
 		return err
 	}
-	if err := c.notAChat(t, "id"); err != nil {
-		return err
-	}
 	if a.Minutes <= 0 {
 		a.Minutes = defaultLeaseMinutes
 	}
@@ -123,9 +120,6 @@ func (c *cx) markStarted(p *patch, t *core.Task, pr core.Project, cur core.Statu
 func taskRelease(c *cx, a idArgs) error {
 	t, err := c.task("id", a.ID)
 	if err != nil {
-		return err
-	}
-	if err := c.notAChat(t, "id"); err != nil {
 		return err
 	}
 	if t.LeaseHolderID == "" {

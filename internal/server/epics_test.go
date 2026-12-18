@@ -153,7 +153,7 @@ func TestTheEpicPageRows(t *testing.T) {
 			Attachments []core.Attachment
 		}
 		s.call(t, s.owner, "", "GET", w+"/epics/"+epic+"?raw=1", nil, 200, &rows)
-		if rows.Epic.ID != epic || len(rows.Comments) != 2 || rows.Comments[1].ParentID != first || rows.Comments[0].EpicID != epic {
+		if rows.Epic.ID != epic || len(rows.Comments) != 2 || rows.Comments[1].ParentID != first || rows.Comments[0].ThreadID != rows.Epic.ThreadID {
 			t.Errorf("epic %s, comments %+v", rows.Epic.ID, rows.Comments)
 		}
 		if len(rows.Links) != 1 || rows.Links[0].EpicID != epic || rows.Links[0].TaskID != "" {

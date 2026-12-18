@@ -63,7 +63,10 @@ func TestRequiredArgumentsAreTheOnesRefused(t *testing.T) {
 	sometimes := map[string]string{
 		"task.create project":      "or the parent's project",
 		"task.create title":        "or the template's title",
-		"comment.create task":      "or doc, epic, block, decision or option",
+		"comment.create task":      "or chat, doc, epic, block, decision or option",
+		"decision.open task":       "or chat",
+		"conversation.fresh task":  "or chat",
+		"conversation.fresh agent": "a chat's is its own agent",
 		"link.set task":            "or epic",
 		"attachment.add task":      "or comment, decision, option or doc",
 		"decision.pick option":     "not when the outcome sends the question back",
@@ -384,6 +387,9 @@ func missingScenario(t *testing.T, st store.Store) *probes {
 	do("run.stop", M{"id": again})
 	do("conversation.fresh", M{"task": "SVA-1", "agent": "@artist"})
 	do("chat.create", M{"project": "SVA", "agent": "@artist", "message": "Plan the boss fight"})
+	do("chat.update", M{"chat": "C-1", "title": "The boss fight"})
+	do("chat.delete", M{"chat": "C-1"})
+	do("chat.restore", M{"chat": "C-1"})
 	do("task.move", M{"id": "SVA-3", "project": "OPS"})
 	do("task.delete", M{"id": "SVA-2"})
 	do("task.restore", M{"id": "SVA-2"})

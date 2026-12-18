@@ -980,19 +980,19 @@ func TestTheStartingCopyFillsItsLatestWithWhatTheCallerMaySee(t *testing.T) {
 		agent := s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Busy", "handle": "busy"})["ref"].(string)
 		convs := map[string]core.AgentSession{}
 		for _, task := range []core.Task{sva1.Task, ops1.Task} {
-			convs[task.ID] = core.AgentSession{ID: id.New(), Kind: core.ConversationTask, TaskID: task.ID, AgentID: agent, ProjectID: task.ProjectID,
-				SessionState: core.SessionNone, CreatedAt: 1}
+			convs[task.ID] = core.AgentSession{ID: id.New(), ThreadID: task.ThreadID, AgentID: agent, SessionState: core.SessionNone, CreatedAt: 1}
 			if err := db.Insert(ctx, convs[task.ID]); err != nil {
 				t.Fatal(err)
 			}
 		}
 		// One of SVA, then more of OPS than the copy brings, each newer.
+		projectOf := map[string]string{sva1.Task.ID: sva1.Task.ProjectID, ops1.Task.ID: ops1.Task.ProjectID}
 		for i, taskID := range append([]string{sva1.Task.ID}, slices.Repeat([]string{ops1.Task.ID}, 301)...) {
 			at := time.Now().UnixMilli() + int64(i)
 			conv := convs[taskID]
 			for _, row := range []any{
-				core.Notification{ID: id.New(), UserID: me.Me.UserID, Seq: int64(1000 + i), Type: core.NoteComment, ActorID: agent, TaskID: taskID, CreatedAt: at},
-				core.Run{ID: id.New(), SessionID: conv.ID, AgentID: agent, TaskID: taskID, ProjectID: conv.ProjectID, State: core.RunDone, Attempt: 1,
+				core.Notification{ID: id.New(), UserID: me.Me.UserID, Seq: int64(1000 + i), Type: core.NoteComment, ActorID: agent, ThreadID: conv.ThreadID, CreatedAt: at},
+				core.Run{ID: id.New(), SessionID: conv.ID, ThreadID: conv.ThreadID, AgentID: agent, ProjectID: projectOf[taskID], State: core.RunDone, Attempt: 1,
 					RequestedAt: at, EndedAt: at},
 			} {
 				if err := db.Insert(ctx, row); err != nil {
@@ -1006,10 +1006,10 @@ func TestTheStartingCopyFillsItsLatestWithWhatTheCallerMaySee(t *testing.T) {
 				Runs          []core.Run
 			}
 			s.call(t, nil, token, "GET", w+"/bootstrap", nil, 200, &got)
-			if who == "an admin's token limited to SVA" && !slices.ContainsFunc(got.Notifications, func(n core.Notification) bool { return n.TaskID == sva1.Task.ID }) {
+			if who == "an admin's token limited to SVA" && !slices.ContainsFunc(got.Notifications, func(n core.Notification) bool { return n.ThreadID == sva1.Task.ThreadID }) {
 				t.Errorf("%s is not given its inbox item of SVA among the latest it may see (%d given)", who, len(got.Notifications))
 			}
-			if !slices.ContainsFunc(got.Runs, func(run core.Run) bool { return run.TaskID == sva1.Task.ID }) {
+			if !slices.ContainsFunc(got.Runs, func(run core.Run) bool { return run.ThreadID == sva1.Task.ThreadID }) {
 				t.Errorf("%s is not given the run on SVA-1 among the latest it may see (%d given)", who, len(got.Runs))
 			}
 		}

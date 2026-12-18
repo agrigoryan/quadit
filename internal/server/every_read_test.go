@@ -637,7 +637,7 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 		runs := w + "/runner/runs/" + c.Claim.Run.ID
 		s.call(t, nil, desk, "POST", runs+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New(), "place": M{"mode": "main"}}, 200, nil)
 		as(c.Claim.Token, "task handed off", "task.create", M{"project": "SVA", "title": "Second boss: the arena", "assignee": "@bea"})
-		as(c.Claim.Token, "decision chat", "decision.open", M{"task": rw.id("chat"), "question": "One boss or two?", "ask": "@bea",
+		as(c.Claim.Token, "decision chat", "decision.open", M{"chat": rw.id("chat"), "question": "One boss or two?", "ask": "@bea",
 			"options": []M{{"label": "One"}, {"label": "Two"}}})
 		s.call(t, nil, desk, "POST", runs+"/end", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "state": "done",
 			"final": "Split in two: the arena is handed to Bea; one question is yours."}, 200, nil)
@@ -664,7 +664,7 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 		runs := w + "/runner/runs/" + c.Claim.Run.ID
 		s.call(t, nil, studio, "POST", runs+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New()}, 200, nil)
 		as(c.Claim.Token, "task handed across", "task.create", M{"project": "SVA", "title": "Second boss: the night sky", "assignee": "@bea"})
-		as(c.Claim.Token, "decision chat OPS", "decision.open", M{"task": rw.id("chat OPS"), "question": "Night or day?", "ask": "@aram",
+		as(c.Claim.Token, "decision chat OPS", "decision.open", M{"chat": rw.id("chat OPS"), "question": "Night or day?", "ask": "@aram",
 			"options": []M{{"label": "Night"}, {"label": "Day"}}})
 		s.call(t, nil, studio, "POST", runs+"/end", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "state": "done",
 			"final": "The night sky is the artist's."}, 200, nil)
@@ -836,10 +836,14 @@ func (rw *richWorkspace) reads() []read {
 	add(inWS("/tasks/{ref}", "/tasks/"+id("task SVA-1"), "/tasks/"+id("task OPS-1"), "/tasks/SVA-1?since=150", "/tasks/OPS-1?since=0&compact=1", "/tasks/SVA-1?since=0&format=text",
 		"/tasks/SVA-1?max_chars=10", "/tasks/SVA-1?full=1&format=text", "/tasks/NOPE-1", "/tasks/SVA-999", "/tasks/nonsense")...)
 	add(inWS("/tasks/{ref}/runs", "/tasks/SVA-1/runs?ids=nope", "/tasks/OPS-1/runs?ids=nope", "/tasks/NOPE-1/runs?ids=nope")...)
-	// The chat's own page is the task's: asked for by its key, it says it is a chat.
+	// A chat's own reads; asked for as a task, it says it is a chat.
 	chat := id("chat key")
-	add(inWS("/tasks/{ref}", "/tasks/"+chat, "/tasks/"+chat+"?format=text", "/tasks/"+id("chat"))...)
-	add(inWS("/tasks/{ref}/runs", "/tasks/"+chat+"/runs?ids="+id("run chat"))...)
+	add(inWS("/tasks/{ref}", "/tasks/"+chat)...)
+	add(inWS("/chats/{ref}", "/chats/"+chat, "/chats/"+chat+"?format=text", "/chats/"+strings.ToLower(chat), "/chats/"+id("chat"), "/chats/"+chat+"?raw=1",
+		"/chats/"+chat+"?since=0&compact=1", "/chats/C-999", "/chats/nonsense")...)
+	add(inWS("/chats/{ref}/runs", "/chats/"+chat+"/runs?ids="+id("run chat"), "/chats/"+chat+"/runs?ids=nope")...)
+	add(inWS("/chats/{ref}/run-outlook", "/chats/"+chat+"/run-outlook?agent=@artist")...)
+	add(inWS("/events", "/events?chat="+chat+"&after=0&compact=1")...)
 	add(inWS("/tasks/{ref}/run-outlook", "/tasks/SVA-1/run-outlook?agent=@artist", "/tasks/OPS-1/run-outlook?agent=@ops", "/tasks/SVA-1/run-outlook?agent=@nobody")...)
 	add(inWS("/projects/{key}/run-outlook", "/projects/SVA/run-outlook?agent=@artist", "/projects/OPS/run-outlook?agent=@ops", "/projects/NOPE/run-outlook?agent=@artist")...)
 	// A run's transcript, whole and in pages; its live stream ends with the run.
@@ -946,7 +950,8 @@ func (rw *richWorkspace) reads() []read {
 var chatShows = map[string]chatPlaces{
 	"GET /api/v1/w/{ws}/events": {"the feed: a copy follows a chat's events as it does a task's", []string{"events[]", "events[].entity_id", "events[].scope_id",
 		"events[].data.key", "events[].data.row.id", "events[].data.row.key", "events[].data.row.title", "events[].data.row.body", "events[].data.row.task_id",
-		"events[].data.row.chat_id", "events[].data.row.subject_id", "events[].data.row.snippet"}},
+		"events[].data.row.chat_id", "events[].data.row.subject_id", "events[].data.row.snippet",
+		"error.message"}}, // chat=C-7 refused to a run not in that chat names what was asked
 	"GET /api/v1/w/{ws}/events/stream": {"the live feed, as the feed", nil},
 	"GET /api/v1/w/{ws}/bootstrap": {"the starting copy: chats come in their own collection, and their runs, decisions, items, followers and hand-offs name them",
 		[]string{"chats[].id", "chats[].key", "chats[].title", "runs[].task_id", "decisions[].task_id", "handoffs[].chat_id", "notifications[].task_id",
@@ -956,8 +961,8 @@ var chatShows = map[string]chatPlaces{
 	"GET /api/v1/w/{ws}/chats":     {"the chats' own list", []string{"chats[].id", "chats[].key", "chats[].title"}},
 	"export data/chats.json":       {"the export keeps the chats apart", nil},
 	"export data/handoffs.json":    {"and their hand-offs", nil},
-	"export data/comments.json":    {"a chat's messages are comments, each of its task", nil},
-	"export data/decisions.json":   {"a chat's questions are decisions, each of its task", nil},
+	"export data/messages.json":    {"what is said in a chat is messages, in its thread", nil},
+	"export data/decisions.json":   {"a chat's questions are decisions, in its thread", nil},
 	"export data/events.json":      {"the whole feed", nil},
 }
 
@@ -974,9 +979,11 @@ var chatLists = map[string]string{
 	"/list/runs": "a chat's runs are runs, each of its task",
 }
 
-// chatOwn are the routes of one task, which name a chat when it is the one asked for.
+// chatOwn are the routes of one chat, which name it, and of one task,
+// which name a chat when it is the one asked for (to say it is a chat).
 var chatOwn = map[string]bool{"GET /api/v1/w/{ws}/tasks/{ref}": true, "GET /api/v1/w/{ws}/tasks/{ref}/runs": true,
-	"GET /api/v1/w/{ws}/tasks/{ref}/run-outlook": true, "GET /api/v1/w/{ws}/tasks/{ref}/context": true}
+	"GET /api/v1/w/{ws}/tasks/{ref}/run-outlook": true, "GET /api/v1/w/{ws}/tasks/{ref}/context": true,
+	"GET /api/v1/w/{ws}/chats/{ref}": true, "GET /api/v1/w/{ws}/chats/{ref}/runs": true, "GET /api/v1/w/{ws}/chats/{ref}/run-outlook": true}
 
 // readsOPS are the callers who may read OPS, where the owner's chat is:
 // the one-project callers, and a run's token on SVA, may not.
@@ -1021,7 +1028,9 @@ func (rw *richWorkspace) aChatShowsOnlyAsAChat(who, route, path string, raw []by
 			rw.t.Errorf("as %s, %s names the chat %s of a project it may not read: %s", who, rw.n.text(path), m.key, named.Find(raw))
 			continue
 		}
-		if chatOwn[route] && (strings.Contains(path, "/tasks/"+m.key) || strings.Contains(path, "/tasks/"+m.id)) {
+		if chatOwn[route] && slices.ContainsFunc([]string{"/tasks/", "/chats/"}, func(in string) bool {
+			return strings.Contains(strings.ToUpper(path), strings.ToUpper(in+m.key)) || strings.Contains(path, in+m.id)
+		}) {
 			continue
 		}
 		if list, _, _ := strings.Cut(strings.TrimPrefix(path, w), "?"); route == "GET /api/v1/w/{ws}/list/{collection}" && chatLists[list] != "" {

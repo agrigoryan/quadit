@@ -24,16 +24,14 @@ var notRowKinds = map[string]string{
 	"runners":         "GET /runners, to the person who owns the computer and to admins, and PUT /runner to the computer itself",
 	"accounts":        "with their computer (GET /runners)",
 	"runner_folders":  "with their computer (GET /runners)",
-	"conversations":   "never read out: what a claim answers of the program's session (POST /runner/claim)",
+	"agent_sessions":  "never read out: what a claim answers of the program's session (POST /runner/claim)",
 	"run_items":       "GET /runs/{id}/items and its stream, to whoever may read the run's task",
 	"run_transcripts": "GET /runs/{id}/items and its stream, with the run's items",
 }
 
 // kindsOfPartOfATable are the row kinds of some of a table's rows, which
 // say nothing of where the rest are read.
-var kindsOfPartOfATable = map[string]string{
-	"chats": "the tasks of kind chat: tasks are read as tasks (notRowKinds)",
-}
+var kindsOfPartOfATable = map[string]string{}
 
 // TestEveryWorkspaceTableIsARowKindOrSaysWhereItIsRead holds the list of
 // row kinds to the tables there are: a new table of a workspace is given a

@@ -57,7 +57,7 @@ const (
 	transcriptPageChunk   = 16
 )
 
-// readableRun is the run runID when the viewer may read its task (as of
+// readableRun is the run runID when the viewer may read its thread (as of
 // now, in the trash or not); one they may not is not found, as one that is
 // not there.
 func (who *viewer) readableRun(ctx context.Context, runID string) (core.Run, error) {
@@ -70,9 +70,9 @@ func (who *viewer) readableRun(ctx context.Context, runID string) (core.Run, err
 	if err != nil || !there {
 		return run, cmp.Or(err, gone)
 	}
-	var t core.Task
-	there, err = store.Find(ctx, who.db, &t, store.Eq("id", run.TaskID))
-	if err != nil || !there || !who.canProject(t.ProjectID) {
+	var th core.Thread
+	there, err = store.Find(ctx, who.db, &th, store.Eq("id", run.ThreadID))
+	if err != nil || !there || !who.canProject(th.ProjectID) {
 		return run, cmp.Or(err, gone)
 	}
 	return run, nil

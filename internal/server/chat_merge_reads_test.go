@@ -3,6 +3,7 @@ package server_test
 import (
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/agrigoryan/quadit/internal/store"
@@ -53,6 +54,12 @@ func TestAChatRunReadsWhatItsMergeChecks(t *testing.T) {
 			s.call(t, hc, token, "GET", w+"/tasks/"+key, nil, 200, &out)
 			return out
 		}
+		readChat := func(key string) shown {
+			t.Helper()
+			var out shown
+			s.call(t, nil, token, "GET", w+"/chats/"+key, nil, 200, &out)
+			return out
+		}
 		type wanted struct {
 			category string
 			chats    []string
@@ -69,13 +76,19 @@ func TestAChatRunReadsWhatItsMergeChecks(t *testing.T) {
 
 		// With merge: ask, the run asks its person on its chat, and reads
 		// the answer there.
-		asked := s.change(t, nil, token, "decision.open", M{"task": chat, "kind": "approval", "question": "Merge " + made + "'s branch into main, and push to origin?"})["ref"].(string)
-		if d := read(nil, token, chat).Decisions; len(d) != 1 || d[0].ID != asked || d[0].Kind != "approval" || d[0].State != "open" {
+		asked := s.change(t, nil, token, "decision.open", M{"chat": chat, "kind": "approval", "question": "Merge " + made + "'s branch into main, and push to origin?"})["ref"].(string)
+		if d := readChat(chat).Decisions; len(d) != 1 || d[0].ID != asked || d[0].Kind != "approval" || d[0].State != "open" {
 			t.Fatalf("the approval asked: %+v", d)
 		}
 		s.change(t, s.owner, "", "decision.pick", M{"id": asked, "outcome": "approved"})
-		if d := read(nil, token, chat).Decisions; len(d) != 1 || d[0].State == "open" || d[0].Outcome != "approved" || d[0].DecidedBy != "@aram" {
+		if d := readChat(strings.ToLower(chat)).Decisions; len(d) != 1 || d[0].State == "open" || d[0].Outcome != "approved" || d[0].DecidedBy != "@aram" {
 			t.Fatalf("the approval answered: %+v", d)
 		}
+		// The run's token reads its own chat alone, however the other is named.
+		another := s.change(t, s.owner, "", "chat.create", M{"project": "SVA", "agent": "@alpha", "message": "Plan the lights"})
+		for _, ref := range []string{another["key"].(string), another["ref"].(string)} {
+			s.call(t, nil, token, "GET", w+"/chats/"+ref, nil, 404, nil)
+		}
+		s.call(t, s.owner, "", "GET", w+"/chats/"+another["key"].(string), nil, 200, nil)
 	})
 }

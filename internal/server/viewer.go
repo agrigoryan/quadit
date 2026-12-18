@@ -81,6 +81,52 @@ func (who *viewer) canProject(projectID string) bool {
 // a task by its id: whether it is of a project the viewer may read. The
 // tasks of ids, those the rows name, are read at once, a page of ids per
 // read; another is read when it is asked of. Each task is read once. A
+// readableThreads answers, for each of the threads ids, whether the viewer
+// may read what is in it: one of a task, a chat or an epic by its
+// project; one of a page while they may see the page. A thread not there
+// is not. One not among ids is read when asked of.
+func (who *viewer) readableThreads(ctx context.Context, ids []core.ThreadID) func(core.ThreadID) bool {
+	may := map[core.ThreadID]bool{}
+	ids = slices.Compact(slices.Sorted(slices.Values(ids)))
+	for page := range slices.Chunk(ids, taskIDsPerRead) {
+		threads, err := store.ListIn[core.Thread](ctx, who.db, "id", page)
+		if err != nil {
+			break
+		}
+		var ofPages []core.ThreadID
+		for _, th := range threads {
+			if th.Kind == core.ThreadDoc {
+				ofPages = append(ofPages, th.ID)
+				continue
+			}
+			may[th.ID] = who.canProject(th.ProjectID)
+		}
+		docs, err := store.ListIn[core.Doc](ctx, who.db, "thread_id", ofPages)
+		if err != nil {
+			break
+		}
+		for _, d := range docs {
+			may[d.ThreadID] = who.canSeeDoc(d)
+		}
+	}
+	return func(th core.ThreadID) bool {
+		readable, asked := may[th]
+		if !asked {
+			var thread core.Thread
+			var page core.Doc
+			switch {
+			case who.db.Get(ctx, &thread, store.Eq("id", th)) != nil:
+			case thread.Kind != core.ThreadDoc:
+				readable = who.canProject(thread.ProjectID)
+			default:
+				readable = who.db.Get(ctx, &page, store.Eq("thread_id", th)) == nil && who.canSeeDoc(page)
+			}
+			may[th] = readable
+		}
+		return readable
+	}
+}
+
 // task that cannot be read is one the viewer may not.
 func (who *viewer) readableTasks(ctx context.Context, ids []string) func(taskID string) bool {
 	may := map[string]bool{}

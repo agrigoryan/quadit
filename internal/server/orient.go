@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -165,7 +166,7 @@ type inboxItem struct {
 	// answered, found unclear.
 	Decision string `json:"decision,omitempty"`
 	noteRefs
-	taskID string // the task it is on, "" for none
+	chat bool // it is about a chat
 }
 
 // line is the item on one line of text.
@@ -209,9 +210,16 @@ func (who *viewer) inboxItems(ctx context.Context, query inboxQuery) ([]inboxIte
 func (who *viewer) inboxItem(ctx context.Context, note core.Notification, names *nameLookup) inboxItem {
 	item := inboxItem{ID: note.ID, Seq: note.Seq, Type: note.Type, By: names.handle(note.ActorID), ByAgent: names.members[note.ActorID].Kind == core.KindAgent,
 		Title: note.Title, Snippet: note.Snippet, At: formatTime(note.CreatedAt), Read: note.ReadAt != 0, noteRefs: who.refsOf(ctx, note)}
-	if note.TaskID != "" {
-		item.Task, _, _ = strings.Cut(note.Title, " ") // a task's notification is titled with its key first
-		item.taskID = note.TaskID
+	if note.ThreadID != "" {
+		var th core.Thread
+		if who.db.Get(ctx, &th, store.Eq("id", note.ThreadID)) == nil {
+			switch th.Kind {
+			case core.ThreadTask:
+				item.Task, _, _ = strings.Cut(note.Title, " ") // a task's notification is titled with its key first
+			case core.ThreadChat:
+				item.chat = true
+			}
+		}
 	}
 	if note.EntityType == "decision" {
 		item.Decision = note.EntityID
@@ -302,7 +310,18 @@ func (s *Server) handleShowMyWork(x *c) error {
 	if err := x.db.List(ctx, &asked, store.Q{Where: []store.Cond{store.Eq("asked_id", me), store.Eq("state", core.StateOpen), store.Live}, Order: "created_seq"}); err != nil {
 		return err
 	}
-	asked = onTask(func(d core.Decision) string { return d.TaskID })(ctx, &x.viewer, asked)
+	asked = onThread(func(d core.Decision) core.ThreadID { return d.ThreadID })(ctx, &x.viewer, asked)
+	// What is said and asked in a chat is the inbox's, not work: a chat
+	// is not a task.
+	threads := make([]core.ThreadID, len(asked))
+	for i, d := range asked {
+		threads[i] = d.ThreadID
+	}
+	onTasks, err := engine.WorksOf(ctx, x.db, threads)
+	if err != nil {
+		return err
+	}
+	asked = keep(asked, func(d core.Decision) bool { return !onTasks[d.ThreadID].IsChat() })
 	askedViews, err := x.decisionViews(x.ctx(), asked)
 	if err != nil {
 		return err
@@ -311,21 +330,7 @@ func (s *Server) handleShowMyWork(x *c) error {
 	if err != nil {
 		return err
 	}
-	// What is said and asked in a chat is the inbox's, not work: a chat
-	// is not a task.
-	onIDs := make([]string, 0, len(asked)+len(inbox))
-	for _, d := range asked {
-		onIDs = append(onIDs, d.TaskID)
-	}
-	for _, item := range inbox {
-		onIDs = append(onIDs, item.taskID)
-	}
-	chats, err := x.chatsAmong(ctx, onIDs)
-	if err != nil {
-		return err
-	}
-	askedViews = keep(askedViews, func(d decisionView) bool { return !chats[d.TaskID] })
-	inbox = keep(inbox, func(item inboxItem) bool { return !chats[item.taskID] })
+	inbox = keep(inbox, func(item inboxItem) bool { return !item.chat })
 	var ws core.Workspace
 	if err := s.st.Get(ctx, &ws, store.Eq("id", x.ws.ID)); err != nil {
 		return err

@@ -40,7 +40,7 @@ func (s *Store) migrate(ctx context.Context, upTo, oldest int) error {
 		return fmt.Errorf("migrate: %w", err)
 	}
 	if current > 0 && current < oldest {
-		return fmt.Errorf("the database is at schema version %d: %w", current, store.ErrOldDatabase)
+		return fmt.Errorf("the database is at schema version %d: %w", current, store.TooOld(int64(current)))
 	}
 	target := latest
 	if upTo > 0 && upTo < latest {

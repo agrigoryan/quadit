@@ -117,14 +117,11 @@ func stopRequested() *Error {
 		Message: "this run was asked to stop: stop the program and end the run stopped"}
 }
 
-// runPlace is where a run's events belong: its task, as it is now.
+// runPlace is where a run's events belong: its task or its chat, as it
+// is now.
 func (c *cx) runPlace(run core.Run) (place, error) {
-	var t core.Task
-	there, err := store.Find(c.ctx, c.tx, &t, store.Eq("id", run.TaskID))
-	if err != nil || !there {
-		return place{scopeType: "task", scopeID: run.TaskID, projectID: run.ProjectID}, err
-	}
-	return inTask(t), nil
+	w, err := c.work(run.ThreadID)
+	return w.place(), err
 }
 
 // move writes p to the run while it is in one of the states from, tells
@@ -182,11 +179,12 @@ func (c *cx) openRun(run core.Run) error {
 	})
 }
 
-// newRun is a run of a conversation for askedBy, caused by an item of
-// type causeType at causeSeq, as the wake rule's verdict v says: requested,
-// or not_started with its reason (ended as it is made).
-func (c *cx) newRun(conv core.AgentSession, askedBy string, byAgent bool, causeSeq int64, causeType string, v verdict) core.Run {
-	run := core.Run{ID: id.New(), WorkspaceID: c.ws, SessionID: conv.ID, AgentID: conv.AgentID, TaskID: conv.TaskID, ProjectID: conv.ProjectID,
+// newRun is a run of a session, in project projectID (its work's, now),
+// for askedBy, caused by an item of type causeType at causeSeq, as the
+// wake rule's verdict v says: requested, or not_started with its reason
+// (ended as it is made). Its thread and agent are the session's, for good.
+func (c *cx) newRun(conv core.AgentSession, projectID, askedBy string, byAgent bool, causeSeq int64, causeType string, v verdict) core.Run {
+	run := core.Run{ID: id.New(), WorkspaceID: c.ws, SessionID: conv.ID, ThreadID: conv.ThreadID, AgentID: conv.AgentID, ProjectID: projectID,
 		State: core.RunRequested, CauseSeq: causeSeq, CauseType: causeType, ByAgent: byAgent, AskedBy: askedBy, Attempt: 1, RequestedAt: c.at}
 	run.Line = run.ID
 	if v.reason != "" {
@@ -195,29 +193,17 @@ func (c *cx) newRun(conv core.AgentSession, askedBy string, byAgent bool, causeS
 	return run
 }
 
-// conversation is the agent's conversation on task t, made when it has
-// none. It follows the task to another project: its next run is made
-// there.
-func (c *cx) conversation(agentID string, t core.Task) (core.AgentSession, error) {
+// session is the agent's session in the thread of w, made when it has
+// none. Its runs are made in w's project as it is then.
+func (c *cx) session(agentID string, w Work) (core.AgentSession, error) {
 	var conv core.AgentSession
-	there, err := store.Find(c.ctx, c.tx, &conv, store.Eq("task_id", t.ID), store.Eq("agent_id", agentID))
-	if err != nil {
+	there, err := store.Find(c.ctx, c.tx, &conv, store.Eq("thread_id", w.ThreadID), store.Eq("agent_id", agentID))
+	if err != nil || there {
 		return conv, err
 	}
-	if !there {
-		kind := core.ConversationTask
-		if t.IsChat() {
-			kind = core.ConversationChat
-		}
-		conv = core.AgentSession{ID: id.New(), WorkspaceID: c.ws, Kind: kind, TaskID: t.ID, AgentID: agentID, ProjectID: t.ProjectID,
-			SessionState: core.SessionNone, CreatedAt: c.at, UpdatedSeq: c.tx.Seq()}
-		return conv, c.tx.Insert(c.ctx, conv)
-	}
-	if conv.ProjectID != t.ProjectID {
-		conv.ProjectID = t.ProjectID
-		_, err = c.tx.Update(c.ctx, "conversations", map[string]any{"project_id": t.ProjectID, "updated_seq": c.tx.Seq()}, store.Eq("id", conv.ID))
-	}
-	return conv, err
+	conv = core.AgentSession{ID: id.New(), WorkspaceID: c.ws, ThreadID: w.ThreadID, AgentID: agentID,
+		SessionState: core.SessionNone, CreatedAt: c.at, UpdatedSeq: c.tx.Seq()}
+	return conv, c.tx.Insert(c.ctx, conv)
 }
 
 // runReads is what the queue's reads need, inside a change or outside
@@ -234,13 +220,13 @@ func (c *cx) reads() runReads { return runReads{ctx: c.ctx, db: c.tx, at: c.at} 
 // hasOpenRun says whether the conversation has an open run.
 func (r runReads) hasOpenRun(convID string) (bool, error) {
 	var run core.Run
-	return store.Find(r.ctx, r.db, &run, store.Eq("conversation_id", convID), store.In("state", core.OpenRunStates))
+	return store.Find(r.ctx, r.db, &run, store.Eq("session_id", convID), store.In("state", core.OpenRunStates))
 }
 
 // pending is the conversation's pending items, oldest first, of askedBy
 // alone when it is given.
 func pending(c *cx, conv core.AgentSession, askedBy string) ([]core.Notification, error) {
-	conds := []store.Cond{store.Eq("user_id", conv.AgentID), store.Eq("task_id", conv.TaskID), store.Null("run_id"), store.NotNull("asked_by")}
+	conds := []store.Cond{store.Eq("user_id", conv.AgentID), store.Eq("thread_id", conv.ThreadID), store.Null("run_id"), store.NotNull("asked_by")}
 	if askedBy != "" {
 		conds = append(conds, store.Eq("asked_by", askedBy))
 	}
@@ -255,12 +241,12 @@ func pending(c *cx, conv core.AgentSession, askedBy string) ([]core.Notification
 // run not claimed yet) and that still asks (stillAsking). A run's claim
 // hands it out as the comment is then, so an edit until then is what the
 // agent reads; deleting it, it asks nothing.
-func QueuedFor(ctx context.Context, db store.DB, t core.Task, now int64) (map[string][]string, error) {
-	return runReads{ctx: ctx, db: db, at: now}.queued(t, store.Eq("task_id", t.ID))
+func QueuedFor(ctx context.Context, db store.DB, t Work, now int64) (map[string][]string, error) {
+	return runReads{ctx: ctx, db: db, at: now}.queued(t, store.Eq("thread_id", t.ThreadID))
 }
 
 // queued is QueuedFor of the comments where selects, on task t.
-func (r runReads) queued(t core.Task, where ...store.Cond) (map[string][]string, error) {
+func (r runReads) queued(t Work, where ...store.Cond) (map[string][]string, error) {
 	var items []core.Notification
 	if err := r.db.List(r.ctx, &items, store.Q{Where: append([]store.Cond{store.NotNull("asked_by"), store.Eq("entity_type", "comment")}, where...),
 		Order: "seq"}); err != nil {
@@ -340,11 +326,11 @@ func (c *cx) carry(items []core.Notification, runID string) error {
 // item asks (askFacts.asks), its person is still a current member, and
 // the task is open (asking). It is used at a claim, at a run's end and in
 // the reads.
-func (r runReads) stillAsking(items []core.Notification, t core.Task, projectID string) ([]core.Notification, error) {
+func (r runReads) stillAsking(items []core.Notification, t Work, projectID string) ([]core.Notification, error) {
 	if len(items) == 0 || t.DeletedAt != 0 || t.ProjectID != projectID {
 		return nil, nil
 	}
-	f, err := r.readAskFacts(items, []core.Task{t})
+	f, err := r.readAskFacts(items, []Work{t})
 	if err != nil {
 		return nil, err
 	}
@@ -366,11 +352,13 @@ type askFacts struct {
 }
 
 // readAskFacts reads the askFacts of items on tasks, in a few reads.
-func (r runReads) readAskFacts(items []core.Notification, tasks []core.Task) (askFacts, error) {
+func (r runReads) readAskFacts(items []core.Notification, tasks []Work) (askFacts, error) {
 	f := askFacts{openStatus: map[string]bool{}, live: map[string]bool{}, open: map[string]string{}, stands: map[string]bool{}, mentions: map[string]bool{}}
 	var statusIDs, comments, mentioning, decisions, askers []string
 	for _, t := range tasks {
-		statusIDs = append(statusIDs, t.StatusID)
+		if t.StatusID != "" {
+			statusIDs = append(statusIDs, t.StatusID)
+		}
 	}
 	for _, n := range items {
 		if n.EntityType == "comment" {
@@ -438,9 +426,9 @@ func (r runReads) readAskFacts(items []core.Notification, tasks []core.Task) (as
 // still does (an
 // edit that takes the mention out takes the ask with it). Whether the task is open is asked of the
 // run, not of the item (asking): a task closed and opened again asks again.
-func (f askFacts) asks(n core.Notification, agentID string, t core.Task) bool {
+func (f askFacts) asks(n core.Notification, agentID string, t Work) bool {
 	switch {
-	case n.TaskID != t.ID || n.ArchivedAt != 0 || n.ActorID == agentID && !selfAssigned(n) && n.Type != core.NoteHandoff:
+	case n.ThreadID != t.ThreadID || n.ArchivedAt != 0 || n.ActorID == agentID && !selfAssigned(n) && n.Type != core.NoteHandoff:
 	case !slices.Contains(wakingTypes, n.Type) || !n.Addressed:
 	case n.Type == core.NoteAssigned && (t.AssigneeID != agentID || t.AskedBy != n.AskedBy):
 	case (n.Type == core.NoteAsked || n.Type == core.NoteUnclear) && f.open[n.EntityID] != agentID:
@@ -458,7 +446,7 @@ func (f askFacts) asks(n core.Notification, agentID string, t core.Task) bool {
 // agent for a run in project projectID (stillAsking), by f: the task is in
 // that project, open and not in the trash, each item asks (asks) and its
 // person is still a current member.
-func (f askFacts) asking(items []core.Notification, t core.Task, projectID string) []core.Notification {
+func (f askFacts) asking(items []core.Notification, t Work, projectID string) []core.Notification {
 	if t.DeletedAt != 0 || t.ProjectID != projectID || !f.isOpen(t) {
 		return nil
 	}
@@ -473,7 +461,7 @@ func (f askFacts) asking(items []core.Notification, t core.Task, projectID strin
 
 // isOpen says whether task t is open, by f: a task by its status's
 // category; a chat, whose status is never shown, while it is not archived.
-func (f askFacts) isOpen(t core.Task) bool {
+func (f askFacts) isOpen(t Work) bool {
 	if t.IsChat() {
 		return t.ArchivedAt == 0
 	}
@@ -523,7 +511,7 @@ func (r runReads) goOn(run core.Run) (bool, error) {
 type standing struct {
 	wsLive   bool
 	projects map[string]bool
-	tasks    map[string]core.Task
+	tasks    map[core.ThreadID]Work // by thread
 	current  map[string]bool
 	members  map[string]core.Member
 	blocks   map[string]blocker
@@ -531,13 +519,14 @@ type standing struct {
 
 // readStanding reads the standing of runs, in a few reads.
 func (r runReads) readStanding(runs []core.Run) (standing, error) {
-	st := standing{projects: map[string]bool{}, tasks: map[string]core.Task{}, current: map[string]bool{}, members: map[string]core.Member{}}
+	st := standing{projects: map[string]bool{}, tasks: map[core.ThreadID]Work{}, current: map[string]bool{}, members: map[string]core.Member{}}
 	if len(runs) == 0 {
 		return st, nil
 	}
-	var projects, tasks, people []string
+	var projects, people []string
+	var threads []core.ThreadID
 	for _, run := range runs {
-		projects, tasks = append(projects, run.ProjectID), append(tasks, run.TaskID)
+		projects, threads = append(projects, run.ProjectID), append(threads, run.ThreadID)
 		people = append(people, run.AgentID)
 		if run.AskedBy != "" {
 			people = append(people, run.AskedBy)
@@ -555,12 +544,8 @@ func (r runReads) readStanding(runs []core.Run) (standing, error) {
 	for _, p := range ps {
 		st.projects[p.ID] = true
 	}
-	ts, err := store.ListIn[core.Task](r.ctx, r.db, "id", tasks, store.Live)
-	if err != nil {
+	if st.tasks, err = WorksOf(r.ctx, r.db, threads, store.Live); err != nil {
 		return st, err
-	}
-	for _, t := range ts {
-		st.tasks[t.ID] = t
 	}
 	members, err := store.ListIn[core.Member](r.ctx, r.db, "user_id", people, store.Null("removed_at"))
 	if err != nil {
@@ -591,7 +576,7 @@ func (r runReads) readStanding(runs []core.Run) (standing, error) {
 func (st standing) why(run core.Run) string {
 	switch {
 	case st.goOn(run):
-		if _, blocked := st.blocks[run.TaskID]; blocked {
+		if _, blocked := st.blocks[st.tasks[run.ThreadID].ID]; blocked {
 			return core.WaitsBlocked
 		}
 		return ""
@@ -607,7 +592,7 @@ func (st standing) why(run core.Run) string {
 
 // goOn says whether run may go on, by st (runReads.goOn).
 func (st standing) goOn(run core.Run) bool {
-	t, live := st.tasks[run.TaskID]
+	t, live := st.tasks[run.ThreadID]
 	if !st.wsLive || !st.projects[run.ProjectID] || !live || t.ProjectID != run.ProjectID || !st.current[run.AgentID] || !st.current[run.AskedBy] ||
 		t.IsChat() && t.ArchivedAt != 0 {
 		return false
@@ -720,7 +705,7 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 		if _, err := c.tx.Update(c.ctx, "notifications", map[string]any{"run_id": nil}, store.Eq("run_id", run.ID)); err != nil {
 			return true, err
 		}
-		next := c.newRun(conv, run.AskedBy, run.ByAgent, 0, run.CauseType, verdict{})
+		next := c.newRun(conv, run.ProjectID, run.AskedBy, run.ByAgent, 0, run.CauseType, verdict{})
 		next.ContinuesRun, next.Line = run.ContinuesRun, core.LineOf(*run)
 		return true, c.openContinuation(conv, next)
 	}
@@ -745,7 +730,7 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 		}
 	}
 	if goesOn && accepted {
-		next := c.newRun(conv, run.AskedBy, run.ByAgent, 0, run.CauseType, verdict{})
+		next := c.newRun(conv, run.ProjectID, run.AskedBy, run.ByAgent, 0, run.CauseType, verdict{})
 		next.ContinuesRun, next.Line = run.ID, core.LineOf(*run)
 		return true, c.openContinuation(conv, next)
 	}
@@ -804,7 +789,11 @@ func (c *cx) tied(conv core.AgentSession, projectID string) (bool, error) {
 	if tied, err := store.Find(c.ctx, c.tx, &agent, store.Eq("user_id", conv.AgentID)); err != nil || !tied {
 		return false, err
 	}
-	if !resumable(conv, conv.RunnerID, folder.Label, placeMode(conv, folder.Mode), agent.Program) {
+	var thread core.Thread
+	if err := c.tx.Get(c.ctx, &thread, store.Eq("id", conv.ThreadID)); err != nil {
+		return false, err
+	}
+	if !resumable(conv, conv.RunnerID, folder.Label, placeMode(thread.Kind == core.ThreadChat, folder.Mode), agent.Program) {
 		return false, nil
 	}
 	var r core.Runner
@@ -849,8 +838,8 @@ func (c *cx) startNext(conv core.AgentSession, ended core.Run) error {
 	if err != nil {
 		return err
 	}
-	var t core.Task
-	if err := c.tx.Get(c.ctx, &t, store.Eq("id", conv.TaskID)); err != nil {
+	t, err := c.work(conv.ThreadID)
+	if err != nil {
 		return err
 	}
 	for {
@@ -892,9 +881,6 @@ func (c *cx) startNext(conv core.AgentSession, ended core.Run) error {
 		if err != nil {
 			return err
 		}
-		if conv, err = c.conversation(conv.AgentID, t); err != nil {
-			return err
-		}
 		var v verdict
 		if head.Type == core.NoteHandoff {
 			// An outcome's run is an agent's asking, under the chat's cap.
@@ -905,7 +891,7 @@ func (c *cx) startNext(conv core.AgentSession, ended core.Run) error {
 		} else if v, err = c.reads().decide(agent, conv, head.AskedBy, byAgent); err != nil || v.open {
 			return err
 		}
-		run := c.newRun(conv, head.AskedBy, byAgent, head.Seq, head.Type, v)
+		run := c.newRun(conv, t.ProjectID, head.AskedBy, byAgent, head.Seq, head.Type, v)
 		if err := c.openRun(run); err != nil {
 			return err
 		}

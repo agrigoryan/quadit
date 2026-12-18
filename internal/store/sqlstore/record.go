@@ -381,6 +381,15 @@ func (w *clause) addCond(m *meta, cond store.Cond) error {
 		w.parts = append(w.parts, "("+strings.Join(choices, " OR ")+")")
 		return nil
 	}
+	if cond.Op == "unowned" {
+		if m.table.Name != "threads" {
+			return fmt.Errorf("store: only threads have owners, not %s", m.table.Name)
+		}
+		for _, owners := range []string{"tasks", "chats", "epics", "docs"} {
+			w.add("NOT EXISTS (SELECT 1 FROM " + owners + " o WHERE o.thread_id = threads.id)")
+		}
+		return nil
+	}
 	f, ok := m.byCol[cond.Col]
 	if !ok {
 		return fmt.Errorf("store: table %s has no column %q", m.table.Name, cond.Col)

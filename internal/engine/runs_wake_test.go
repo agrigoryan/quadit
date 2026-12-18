@@ -42,7 +42,7 @@ func TestACapSaysWhenItLifts(t *testing.T) {
 		if last := r[len(r)-1]; last.Reason != core.RunCapped || last.ResetsAt != now-4000+hour+1 {
 			t.Fatalf("past the cap on the task: %+v, want it to lift at %d", last, now-4000+hour+1)
 		}
-		o, err := engine.RunOutlook(w.ctx(), w.db(), w.member(beta), mia, true, w.task("SVA-1"), w.e.Now())
+		o, err := engine.RunOutlook(w.ctx(), w.db(), w.member(beta), mia, true, engine.TaskWork(w.task("SVA-1")), w.e.Now())
 		if err != nil || o.Outlook != core.RunCapped || o.Until != now-4000+hour+1 {
 			t.Fatalf("the outlook past the cap: %+v, %v", o, err)
 		}
@@ -60,12 +60,12 @@ func TestACapSaysWhenItLifts(t *testing.T) {
 		// A millisecond before the time said, the cap on the task still
 		// holds; at the time said, an agent's words start beta.
 		k.pass(time.Duration(now-4000+hour-w.e.Now()) * time.Millisecond)
-		o, err = engine.RunOutlook(w.ctx(), w.db(), w.member(beta), mia, true, w.task("SVA-1"), w.e.Now())
+		o, err = engine.RunOutlook(w.ctx(), w.db(), w.member(beta), mia, true, engine.TaskWork(w.task("SVA-1")), w.e.Now())
 		if err != nil || o.Outlook != core.RunCapped {
 			t.Fatalf("a millisecond before the cap lifts: %+v, %v", o, err)
 		}
 		k.pass(time.Millisecond)
-		o, err = engine.RunOutlook(w.ctx(), w.db(), w.member(beta), mia, true, w.task("SVA-1"), w.e.Now())
+		o, err = engine.RunOutlook(w.ctx(), w.db(), w.member(beta), mia, true, engine.TaskWork(w.task("SVA-1")), w.e.Now())
 		if err != nil || o.Outlook == core.RunCapped {
 			t.Fatalf("at the time the cap lifts: %+v, %v", o, err)
 		}
@@ -85,7 +85,7 @@ func TestACapReadAfterItsRunsStoppedCounting(t *testing.T) {
 		beta := w.agent("beta")
 		w.do(mia, "task.create", M{"project": "SVA", "title": "Port a level"})
 		w.ownRunsOf(beta, "SVA-1", 12, 1)
-		o, err := engine.RunOutlook(w.ctx(), w.db(), w.member(beta), mia, true, w.task("SVA-1"), w.e.Now())
+		o, err := engine.RunOutlook(w.ctx(), w.db(), w.member(beta), mia, true, engine.TaskWork(w.task("SVA-1")), w.e.Now())
 		if err != nil || o.Outlook != core.RunCapped {
 			t.Fatalf("past both caps: %+v, %v", o, err)
 		}
@@ -99,7 +99,7 @@ func TestACapReadAfterItsRunsStoppedCounting(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		o, err = engine.RunOutlook(w.ctx(), w.db(), w.member(beta), mia, true, w.task("SVA-1"), w.e.Now())
+		o, err = engine.RunOutlook(w.ctx(), w.db(), w.member(beta), mia, true, engine.TaskWork(w.task("SVA-1")), w.e.Now())
 		if err != nil || o.Outlook == core.RunCapped || o.Until != 0 {
 			t.Fatalf("with three runs counting: %+v, %v", o, err)
 		}

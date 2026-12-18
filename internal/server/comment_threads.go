@@ -43,7 +43,7 @@ type threadComment struct {
 // whose first comment was deleted went with it.
 func (who *viewer) pageThreads(ctx context.Context, page core.Doc) ([]threadView, error) {
 	var comments []core.Message
-	if err := who.db.List(ctx, &comments, store.Q{Where: []store.Cond{store.Eq("doc_id", page.ID), store.Live}, Order: "created_seq"}); err != nil {
+	if err := who.db.List(ctx, &comments, store.Q{Where: []store.Cond{store.Eq("thread_id", page.ThreadID), store.Live}, Order: "created_seq"}); err != nil {
 		return nil, err
 	}
 	names, err := who.names(ctx)
@@ -52,8 +52,8 @@ func (who *viewer) pageThreads(ctx context.Context, page core.Doc) ([]threadView
 	}
 	var blockIDs []string
 	for _, cm := range comments {
-		if cm.ParentID == "" && cm.SubjectType == "doc_block" {
-			blockIDs = append(blockIDs, cm.SubjectID)
+		if cm.ParentID == "" && cm.BlockID != "" {
+			blockIDs = append(blockIDs, cm.BlockID)
 		}
 	}
 	// The blocks taken out of the page since are read too: their text says
@@ -82,9 +82,9 @@ func (who *viewer) pageThreads(ctx context.Context, page core.Doc) ([]threadView
 		switch {
 		case cm.DetachedAt != 0:
 			th.Detached, th.Quote = true, oneLine(cm.Quote, quoteChars)
-		case cm.SubjectType == "doc_block":
-			b, there := blockByID[cm.SubjectID]
-			th.Block, th.Quote, th.Removed = cm.SubjectID, oneLine(b.Plain, quoteChars), !there || b.DeletedAt != 0
+		case cm.BlockID != "":
+			b, there := blockByID[cm.BlockID]
+			th.Block, th.Quote, th.Removed = cm.BlockID, oneLine(b.Plain, quoteChars), !there || b.DeletedAt != 0
 			if cm.Quote != "" {
 				// The words as they read now: what was typed among them since is theirs.
 				th.Words, th.Quote = true, oneLine(cmp.Or(strings.Join(md.Marked(b.Content, cm.ID), " … "), cm.Quote), quoteChars)
@@ -212,7 +212,18 @@ type noteRefs struct {
 // refsOf finds an inbox item's refs. A comment deleted since, or one that
 // cannot be read, is left out: the item is told without it.
 func (who *viewer) refsOf(ctx context.Context, n core.Notification) noteRefs {
-	refs := noteRefs{Page: n.DocID, Epic: n.EpicID}
+	var refs noteRefs
+	var th core.Thread
+	var page core.Doc
+	if n.ThreadID != "" && who.foundForLine(ctx, &th, store.Eq("id", n.ThreadID)) {
+		var epic core.Epic
+		switch {
+		case th.Kind == core.ThreadDoc && who.foundForLine(ctx, &page, store.Eq("thread_id", th.ID)):
+			refs.Page = page.ID
+		case th.Kind == core.ThreadEpic && who.foundForLine(ctx, &epic, store.Eq("thread_id", th.ID)):
+			refs.Epic = epic.ID
+		}
+	}
 	var cm core.Message
 	if n.EntityType != "comment" || !who.foundForLine(ctx, &cm, store.Eq("id", n.EntityID), store.Live) {
 		return refs
@@ -232,7 +243,7 @@ func (who *viewer) refsOf(ctx context.Context, n core.Notification) noteRefs {
 	switch {
 	case first.Quote != "":
 		refs.Quote = oneLine(first.Quote, quoteChars)
-	case first.SubjectType == "doc_block" && who.foundForLine(ctx, &b, store.Eq("id", first.SubjectID), store.Eq("doc_id", first.DocID)):
+	case first.BlockID != "" && page.ID != "" && who.foundForLine(ctx, &b, store.Eq("id", first.BlockID), store.Eq("doc_id", page.ID)):
 		refs.Quote = oneLine(b.Plain, quoteChars)
 	}
 	return refs

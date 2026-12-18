@@ -1,4 +1,5 @@
-// attachment.*: files on tasks, comments, decisions and pages.
+// attachment.*: files in threads: on tasks, chats' messages, comments,
+// decisions and pages.
 
 package engine
 
@@ -24,8 +25,11 @@ type attachArgs struct {
 	File    string `json:"file" quadit:"required,handler"`
 	Role    string `json:"role"` // "", before, after
 	Caption string `json:"caption"`
-	// One of these says what the file is shown on.
+	// What the file is shown on: a task, a chat (on a message of it only),
+	// a page; or a comment, a decision or an option, which say their
+	// thread themselves.
 	Task     string `json:"task"`
+	Chat     string `json:"chat"`
 	Comment  string `json:"comment"`
 	Decision string `json:"decision"`
 	Option   string `json:"option"`
@@ -69,9 +73,9 @@ func (c *cx) attachable(ref string) (core.File, error) {
 	return f, nil
 }
 
-// attach links an uploaded file to a subject (see attachable for which
-// files). task may be zero for docs.
-func (c *cx) attach(a attachArgs, subjectType, subjectID string, t core.Task) (core.Attachment, error) {
+// attach links an uploaded file (see attachable for which files) into
+// the thread on says, on the anchor it says, if any.
+func (c *cx) attach(a attachArgs, on core.Attachment) (core.Attachment, error) {
 	var at core.Attachment
 	aid, err := newID("attachments.id", a.ID)
 	if err != nil {
@@ -84,11 +88,11 @@ func (c *cx) attach(a attachArgs, subjectType, subjectID string, t core.Task) (c
 	if !slices.Contains([]string{"", "before", "after"}, a.Role) {
 		return at, oneOf("role", "role", a.Role, []string{"before", "after"})
 	}
-	rk, err := nextRank[core.Attachment](c, store.Eq("subject_id", subjectID))
+	rk, err := nextRank[core.Attachment](c, store.Eq("thread_id", on.ThreadID))
 	if err != nil {
 		return at, err
 	}
-	at = core.Attachment{ID: aid, WorkspaceID: c.ws, FileID: f.ID, SubjectType: subjectType, SubjectID: subjectID, TaskID: t.ID,
+	at = core.Attachment{ID: aid, WorkspaceID: c.ws, FileID: f.ID, ThreadID: on.ThreadID, MessageID: on.MessageID, DecisionID: on.DecisionID, OptionID: on.OptionID,
 		Role: a.Role, Caption: a.Caption, Rank: rk, CreatedBy: c.actor.UserID, CreatedAt: c.at}
 	if err := c.tx.Insert(c.ctx, at); err != nil {
 		return at, alreadyInUse(err, "id", aid)
@@ -104,75 +108,80 @@ func (c *cx) attach(a attachArgs, subjectType, subjectID string, t core.Task) (c
 }
 
 // attachmentAdd attaches an uploaded file to an option, a decision, a
-// comment, a page or a task.
+// comment, a page or a task. An anchor (comment, decision, option) says
+// its thread; an owner named with it must be that thread's. In a chat a
+// file is on a message.
 func attachmentAdd(c *cx, a attachArgs) error {
-	var t core.Task
-	var subjectType, subjectID string
-	var err error
+	var on core.Attachment
+	field := ""
 	switch {
 	case a.Option != "":
 		o, err := loadLive[core.Option](c, "option", "option", a.Option)
 		if err != nil {
 			return err
 		}
-		decision, err := loadLive[core.Decision](c, "decision", "option", o.DecisionID)
+		d, err := loadLive[core.Decision](c, "decision", "option", o.DecisionID)
 		if err != nil {
 			return err
 		}
-		subjectType, subjectID, a.Task = "decision_option", o.ID, decision.TaskID
+		on.ThreadID, on.DecisionID, on.OptionID, field = d.ThreadID, d.ID, o.ID, "option"
 	case a.Decision != "":
-		decision, err := loadLive[core.Decision](c, "decision", "decision", a.Decision)
+		d, err := loadLive[core.Decision](c, "decision", "decision", a.Decision)
 		if err != nil {
 			return err
 		}
-		subjectType, subjectID, a.Task = "decision", decision.ID, decision.TaskID
+		on.ThreadID, on.DecisionID, field = d.ThreadID, d.ID, "decision"
 	case a.Comment != "":
 		cm, err := loadLive[core.Message](c, "comment", "comment", a.Comment)
 		if err != nil {
 			return err
 		}
-		if cm.DocID != "" {
-			// A comment on a page someone else keeps private is not there.
-			if _, err := c.loadDoc("comment", cm.DocID); err != nil {
-				return err
-			}
-		}
-		subjectType, subjectID, a.Task = "comment", cm.ID, cm.TaskID
-	case a.Doc != "":
-		doc, err := c.loadDoc("doc", a.Doc)
-		if err != nil {
-			return err
-		}
-		subjectType, subjectID = "doc", doc.ID
+		on.ThreadID, on.MessageID, field = cm.ThreadID, cm.ID, "comment"
+	}
+	var o owner
+	var err error
+	switch {
 	case a.Task != "":
+		var t core.Task
+		t, err = c.task("task", a.Task)
+		o = owner{kind: core.ThreadTask, work: TaskWork(t)}
+	case a.Chat != "":
+		var ch core.Chat
+		ch, err = c.liveChat("chat", a.Chat)
+		o = owner{kind: core.ThreadChat, work: ChatWork(ch)}
+	case a.Doc != "":
+		var d core.Doc
+		d, err = c.loadDoc("doc", a.Doc)
+		o = owner{kind: core.ThreadDoc, doc: d}
+	case on.ThreadID != "":
+		o, err = c.readableOwner(field, on.ThreadID)
 	default:
-		return invalid("task", "say what the file is shown on: task, comment, decision, option or doc")
+		return invalid("task", "say what the file is shown on: task, chat, comment, decision, option or doc")
 	}
-	if a.Task != "" {
-		if t, err = c.task("task", a.Task); err != nil {
-			return err
-		}
-		if subjectType == "" {
-			subjectType, subjectID = "task", t.ID
-		}
+	if err != nil {
+		return err
 	}
-	at, err := c.attach(a, subjectType, subjectID, t)
+	if on.ThreadID != "" && on.ThreadID != o.thread() {
+		e := notFound(field, map[string]string{"option": a.Option, "decision": a.Decision, "comment": a.Comment}[field])
+		e.Field = field
+		return e
+	}
+	if o.kind == core.ThreadChat && on.ThreadID == "" {
+		return invalid("chat", "a file in a chat is on a message: attach it to one (quadit comment %s ... file=PATH)", o.work.Key)
+	}
+	on.ThreadID = o.thread()
+	at, err := c.attach(a, on)
 	if err != nil {
 		return err
 	}
 	seq := c.tx.NextSeq()
 	c.ref = at.ID
-	if t.ID != "" {
-		if err := c.touchTask(t.ID, seq); err != nil {
+	if o.kind == core.ThreadTask || o.kind == core.ThreadChat {
+		if err := c.touchWork(o.work, seq); err != nil {
 			return err
 		}
-		return c.emit(event{seq: seq, typ: "attachment.created", entity: "attachment", entityID: at.ID, place: inTask(t), data: core.EventData{Row: at, Key: &t.Key}})
 	}
-	where, audience, err := c.placeOf(at)
-	if err != nil {
-		return err
-	}
-	return c.emit(event{seq: seq, typ: "attachment.created", entity: "attachment", entityID: at.ID, place: where, audience: audience, data: core.EventData{Row: at}})
+	return c.emit(event{seq: seq, typ: "attachment.created", entity: "attachment", entityID: at.ID, place: o.place(), audience: o.audience(), data: core.EventData{Row: at, Key: o.key()}})
 }
 
 // runMayShow says whether a run may show its agent's upload fileID
@@ -189,51 +198,30 @@ func (c *cx) runMayShow(fileID string) (bool, error) {
 		return true, nil
 	}
 	for _, a := range atts {
-		if a.TaskID != "" {
-			var t core.Task
-			there, err := store.Find(c.ctx, c.tx, &t, store.Eq("id", a.TaskID))
-			if err != nil {
-				return false, err
-			}
-			if there && c.reach.MayRead(t.ProjectID) {
-				return true, nil
-			}
-			continue
-		}
-		d, there, err := AttachmentPage(c.ctx, c.tx, a)
+		o, err := c.ownerOf(a.ThreadID)
 		if err != nil {
 			return false, err
 		}
-		if there && d.ProjectID != "" && c.reach.MayRead(d.ProjectID) {
+		projectID := ""
+		switch o.kind {
+		case core.ThreadTask, core.ThreadChat:
+			projectID = o.work.ProjectID
+		case core.ThreadEpic:
+			projectID = o.epic.ProjectID
+		case core.ThreadDoc:
+			projectID = o.doc.ProjectID
+		}
+		if projectID != "" && c.reach.MayRead(projectID) {
 			return true, nil
 		}
 	}
 	return false, nil
 }
 
-// placeOf is where the events of an attachment on no task belong: the epic
-// of the comment it is on, or the page it is shown on (the page itself, or
-// the page of the comment it is on), and then only those who may see the
-// page (audience) see them.
-func (c *cx) placeOf(at core.Attachment) (where place, audience string, err error) {
-	docID := at.SubjectID
-	if at.SubjectType == "comment" {
-		var cm core.Message
-		if err := c.tx.Get(c.ctx, &cm, store.Eq("id", at.SubjectID)); err != nil {
-			return where, "", err
-		}
-		if cm.EpicID != "" {
-			var e core.Epic
-			err := c.tx.Get(c.ctx, &e, store.Eq("id", cm.EpicID))
-			return inEpic(e), "", err
-		}
-		docID = cm.DocID
-	}
-	var d core.Doc
-	if err := c.tx.Get(c.ctx, &d, store.Eq("id", docID)); err != nil {
-		return where, "", err
-	}
-	return inDoc(d), docAudience(d), nil
+// placeOf is where the events of an attachment belong: its thread's
+// owner, with that owner's audience (a private page's) and key.
+func (c *cx) placeOf(at core.Attachment) (owner, error) {
+	return c.ownerOf(at.ThreadID)
 }
 
 // attachmentRemove puts an attachment in the trash; its file stays until the
@@ -255,18 +243,11 @@ func attachmentRemove(c *cx, a idArgs) error {
 			return err
 		}
 	}
-	if at.TaskID != "" {
-		var t core.Task
-		if err := c.tx.Get(c.ctx, &t, store.Eq("id", at.TaskID)); err != nil {
-			return err
-		}
-		return c.trash(target{table: "attachments", entity: "attachment", id: at.ID, place: inTask(t)})
-	}
-	where, audience, err := c.placeOf(at)
+	o, err := c.placeOf(at)
 	if err != nil {
 		return err
 	}
-	return c.trash(target{table: "attachments", entity: "attachment", id: at.ID, place: where, audience: audience})
+	return c.trash(target{table: "attachments", entity: "attachment", id: at.ID, place: o.place(), audience: o.audience()})
 }
 
 // attachmentRestore puts a removed file back where it was, within the 30
@@ -311,21 +292,16 @@ func attachmentRestore(c *cx, a idArgs) error {
 		return err
 	}
 	at.DeletedAt, at.File = 0, &f
-	var where place
-	var audience string
-	if at.TaskID != "" {
-		var t core.Task
-		if err := c.tx.Get(c.ctx, &t, store.Eq("id", at.TaskID)); err != nil {
-			return err
-		}
-		where = inTask(t)
-		if err := c.touchTask(t.ID, seq); err != nil {
-			return err
-		}
-	} else if where, audience, err = c.placeOf(at); err != nil {
+	o, err := c.placeOf(at)
+	if err != nil {
 		return err
 	}
-	return c.emit(event{seq: seq, typ: "attachment.restored", entity: "attachment", entityID: at.ID, place: where, audience: audience, data: core.EventData{Row: at}})
+	if o.kind == core.ThreadTask || o.kind == core.ThreadChat {
+		if err := c.touchWork(o.work, seq); err != nil {
+			return err
+		}
+	}
+	return c.emit(event{seq: seq, typ: "attachment.restored", entity: "attachment", entityID: at.ID, place: o.place(), audience: o.audience(), data: core.EventData{Row: at}})
 }
 
 // fileUses counts where a file is shown: its attachments out of the
@@ -376,22 +352,12 @@ func (c *cx) templatesHolding(fileID string) (int, error) {
 	return n, nil
 }
 
-// AttachmentPage finds the page an attachment on no task is shown on: the
-// page itself, or the page of the comment it is on. there is false when it
-// is on neither, or the page is gone for good.
+// AttachmentPage finds the page an attachment is shown in: the page
+// whose thread it is in (on the page itself, or on a comment of it).
+// there is false when its thread is no page's, or the page is gone for
+// good.
 func AttachmentPage(ctx context.Context, db store.DB, a core.Attachment) (page core.Doc, there bool, err error) {
-	pageID := a.SubjectID
-	if a.SubjectType == "comment" {
-		var comment core.Message
-		if there, err := store.Find(ctx, db, &comment, store.Eq("id", a.SubjectID)); err != nil || !there {
-			return page, false, err
-		}
-		pageID = comment.DocID
-	}
-	if pageID == "" {
-		return page, false, nil
-	}
-	there, err = store.Find(ctx, db, &page, store.Eq("id", pageID))
+	there, err = store.Find(ctx, db, &page, store.Eq("thread_id", a.ThreadID))
 	return page, there, err
 }
 
@@ -399,11 +365,9 @@ func AttachmentPage(ctx context.Context, db store.DB, a core.Attachment) (page c
 // page the user cannot see, or on one that cannot be read.
 func FileOnHiddenPage(ctx context.Context, db store.DB, atts []core.Attachment, userID string) bool {
 	for _, a := range atts {
-		if a.TaskID == "" && a.SubjectID != "" {
-			d, there, err := AttachmentPage(ctx, db, a)
-			if err != nil || (there && !CanSeeDoc(d, userID)) {
-				return true // a page that cannot be read is taken to be one the user cannot see
-			}
+		d, there, err := AttachmentPage(ctx, db, a)
+		if err != nil || (there && !CanSeeDoc(d, userID)) {
+			return true // a page that cannot be read is taken to be one the user cannot see
 		}
 	}
 	return false

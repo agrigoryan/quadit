@@ -81,7 +81,7 @@ func epicCreate(c *cx, a epicCreateArgs) error {
 	if e.State == core.EpicDone {
 		e.CompletedAt = c.at
 	}
-	if err := c.insertOwned(e); err != nil {
+	if err := c.insertOwned(&e); err != nil {
 		return err
 	}
 	if err := c.watch(c.actor.UserID, "epic", e.ID); err != nil {
@@ -233,7 +233,7 @@ func epicRestore(c *cx, a idArgs) error {
 // epicComments are the live comments on an epic.
 func (c *cx) epicComments(e core.Epic) ([]core.Message, error) {
 	var comments []core.Message
-	err := c.tx.List(c.ctx, &comments, store.Where(store.Eq("epic_id", e.ID), store.Live))
+	err := c.tx.List(c.ctx, &comments, store.Where(store.Eq("thread_id", e.ThreadID), store.Live))
 	return comments, err
 }
 
@@ -263,7 +263,7 @@ func (c *cx) tellEpicChanged(e core.Epic, changes map[string]core.FieldChange) e
 	if len(said) == 0 {
 		return nil
 	}
-	return c.notifyEpicWatchers(core.NoteEpicChanged, epicNote(e, "epic", e.ID, strings.Join(said, "; ")))
+	return c.notifyEpicWatchers(core.NoteEpicChanged, e, epicNote(e, "epic", e.ID, strings.Join(said, "; ")))
 }
 
 // newsValue is how an epic's field reads in what its watchers are told: a
@@ -291,5 +291,5 @@ func orNone(v any) string {
 // epicNote is the inbox item of something in an epic: the entity (the epic,
 // a milestone, a comment) and the text to show from it.
 func epicNote(e core.Epic, entity, entityID, text string) core.Notification {
-	return core.Notification{EpicID: e.ID, EntityType: entity, EntityID: entityID, Title: e.Name, Snippet: text}
+	return core.Notification{ThreadID: e.ThreadID, EntityType: entity, EntityID: entityID, Title: e.Name, Snippet: text}
 }

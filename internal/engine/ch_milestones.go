@@ -56,7 +56,7 @@ func milestoneCreate(c *cx, a milestoneCreateArgs) error {
 	if err := c.created(seq, "milestone", m.ID, inEpic(e), m); err != nil {
 		return err
 	}
-	return c.notifyEpicWatchers(core.NoteEpicChanged, epicNote(e, "milestone", m.ID, "Milestone added: "+milestoneLabel(m)))
+	return c.notifyEpicWatchers(core.NoteEpicChanged, e, epicNote(e, "milestone", m.ID, "Milestone added: "+milestoneLabel(m)))
 }
 
 // milestoneLabel is a milestone as its epic's watchers are told of it: its
@@ -108,7 +108,7 @@ func milestoneUpdate(c *cx, a milestoneUpdateArgs) error {
 	if !ok {
 		return nil
 	}
-	return c.notifyEpicWatchers(core.NoteEpicChanged, epicNote(e, "milestone", m.ID, "Milestone "+m.Name+": "+orNone(moved.From)+" → "+orNone(moved.To)))
+	return c.notifyEpicWatchers(core.NoteEpicChanged, e, epicNote(e, "milestone", m.ID, "Milestone "+m.Name+": "+orNone(moved.From)+" → "+orNone(moved.To)))
 }
 
 func milestoneDelete(c *cx, a idArgs) error {
@@ -127,7 +127,7 @@ func milestoneDelete(c *cx, a idArgs) error {
 	if err := c.trash(target{table: "milestones", entity: "milestone", id: m.ID, place: inEpic(e)}); err != nil {
 		return err
 	}
-	return c.notifyEpicWatchers(core.NoteEpicChanged, epicNote(e, "milestone", m.ID, "Milestone removed: "+m.Name))
+	return c.notifyEpicWatchers(core.NoteEpicChanged, e, epicNote(e, "milestone", m.ID, "Milestone removed: "+m.Name))
 }
 
 // milestoneRestore takes a milestone back out of the trash, once its epic

@@ -151,13 +151,6 @@ func TestUpgradeMakesWaitingStatusesStarted(t *testing.T) {
 						t.Errorf("after the upgrade:\n got  %+v\n want %+v", now, was)
 					}
 				}
-				var task core.Task
-				if err := db.Get(ctx, &task, store.Eq("key", "SVA-1")); err != nil {
-					t.Fatal(err)
-				}
-				if task.StatusID != waiting.ID {
-					t.Errorf("SVA-1 moved to %s", task.StatusID)
-				}
 			})
 			sameJSON := func(t *testing.T, what string, got json.RawMessage, want string) {
 				t.Helper()

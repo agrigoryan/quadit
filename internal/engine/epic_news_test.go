@@ -16,7 +16,7 @@ func (w *world) epicNews(userID, epicID string) []core.Notification {
 	w.t.Helper()
 	var news []core.Notification
 	for _, n := range w.inbox(userID) {
-		if n.EpicID == epicID {
+		if n.ThreadID == w.threadOf(epicID) {
 			news = append(news, n)
 		}
 	}
@@ -92,7 +92,7 @@ func TestWatchersHearOfTheEpicItself(t *testing.T) {
 			w.do(w.owner.ID, "comment.create", M{"task": "SVA-1", "body": "Bigger."})
 			found := false
 			for _, n := range w.inbox(ann) {
-				found = found || n.TaskID == w.task("SVA-1").ID
+				found = found || n.ThreadID == w.task("SVA-1").ThreadID
 			}
 			if !found {
 				t.Error("the watcher of the epic was not told of a comment on its task")

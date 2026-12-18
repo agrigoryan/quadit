@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -270,7 +271,11 @@ func TestAFileOnAPageThatCannotBeReadIsNotShown(t *testing.T) {
 	s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@artist"}, 201, &tok)
 	s.call(t, nil, tok.Token, "GET", w+"/files/"+file.ID, nil, 200, nil)
 
-	fired := st.faults.arm(fault{op: "get", table: "docs", times: 1, match: idIs(page)})
+	// The page is found by its thread, which the file's attachment is in.
+	byThread := func(_ map[string]any, where []store.Cond) bool {
+		return slices.ContainsFunc(where, func(c store.Cond) bool { return c.Col == "thread_id" })
+	}
+	fired := st.faults.arm(fault{op: "get", table: "docs", times: 1, match: byThread})
 	s.call(t, nil, tok.Token, "GET", w+"/files/"+file.ID, nil, 404, nil)
 	if fired() != 1 {
 		t.Fatalf("the fault fired %d times", fired())

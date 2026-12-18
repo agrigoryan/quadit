@@ -46,7 +46,9 @@ func (r runReads) readBlocks(st *standing, runs []core.Run) error {
 	st.blocks = map[string]blocker{}
 	var taskIDs []string
 	for _, run := range runs {
-		taskIDs = append(taskIDs, run.TaskID)
+		if w := st.tasks[run.ThreadID]; w.Task != nil {
+			taskIDs = append(taskIDs, w.ID)
+		}
 	}
 	rels, err := store.ListIn[core.Relation](r.ctx, r.db, "related_task_id", taskIDs, store.Eq("type", core.RelBlocks))
 	if err != nil || len(rels) == 0 {
@@ -76,14 +78,14 @@ func (r runReads) readBlocks(st *standing, runs []core.Run) error {
 	}
 	blocking := map[string]core.Task{}
 	cause := map[string]string{}
-	var done []string // closed blockers, waited for while their work may not be in
+	var done []core.Task // closed blockers, waited for while their work may not be in
 	for _, b := range blockers {
 		switch cat := category[b.StatusID]; {
 		case cat == core.CatCanceled:
 		case b.DeletedAt == 0 && core.OpenCategory(cat):
 			blocking[b.ID], cause[b.ID] = b, core.BlockedOpen
 		default: // closed: done, or in the trash
-			done = append(done, b.ID)
+			done = append(done, b)
 		}
 	}
 	waited, err := r.notMerged(done)
@@ -141,17 +143,23 @@ func (r runReads) readBlocks(st *standing, runs []core.Run) error {
 // core.BlockedCauses but open), and the computer it is waited on.
 type waited struct{ cause, computer string }
 
-// notMerged is, of the closed tasks ids, those whose work may not be in
+// notMerged is, of the closed tasks, by id, those whose work may not be in
 // their base yet, each with why and the computer it waits for ("" for
 // none): a run of it at work (working), else a worktree that holds commits
 // not in its base (not_merged), else one that has not told what it holds
 // since a run took it (not_known).
-func (r runReads) notMerged(ids []string) (map[string]waited, error) {
+func (r runReads) notMerged(tasks []core.Task) (map[string]waited, error) {
 	out := map[string]waited{}
-	if len(ids) == 0 {
+	if len(tasks) == 0 {
 		return out, nil
 	}
-	open, err := store.ListIn[core.RunHead](r.ctx, r.db, "task_id", ids, store.In("state", []string{core.RunClaimed, core.RunRunning}))
+	var ids []string
+	var threads []core.ThreadID
+	taskOf := map[core.ThreadID]string{}
+	for _, t := range tasks {
+		ids, threads, taskOf[t.ThreadID] = append(ids, t.ID), append(threads, t.ThreadID), t.ID
+	}
+	open, err := store.ListIn[core.RunHead](r.ctx, r.db, "thread_id", threads, store.In("state", []string{core.RunClaimed, core.RunRunning}))
 	if err != nil {
 		return nil, err
 	}
@@ -159,8 +167,8 @@ func (r runReads) notMerged(ids []string) (map[string]waited, error) {
 		return cmp.Or(cmp.Compare(a.RequestedAt, b.RequestedAt), cmp.Compare(a.ID, b.ID))
 	})
 	for _, run := range open {
-		if _, has := out[run.TaskID]; !has {
-			out[run.TaskID] = waited{core.BlockedWorking, run.RunnerID}
+		if _, has := out[taskOf[run.ThreadID]]; !has {
+			out[taskOf[run.ThreadID]] = waited{core.BlockedWorking, run.RunnerID}
 		}
 	}
 	trees, err := store.ListIn[core.Worktree](r.ctx, r.db, "task_id", ids, store.Null("removed_at"))

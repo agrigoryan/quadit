@@ -104,6 +104,60 @@ func (w *world) task(ref string) core.Task {
 	return t
 }
 
+// chatRow is the chat of a key (C-7) or an id.
+func (w *world) chatRow(ref string) core.Chat {
+	w.t.Helper()
+	var ch core.Chat
+	cond := store.Eq("id", ref)
+	if n, ok := core.ChatNumber(ref); ok {
+		cond = store.Eq("number", n)
+	}
+	if err := w.db().Get(context.Background(), &ch, cond); err != nil {
+		w.t.Fatalf("chat %s: %v", ref, err)
+	}
+	return ch
+}
+
+// work is the task or the chat of a key or an id.
+func (w *world) work(ref string) engine.Work {
+	w.t.Helper()
+	if _, ok := core.ChatNumber(ref); ok {
+		return engine.ChatWork(w.chatRow(ref))
+	}
+	var ch core.Chat
+	if len(ref) == 36 && w.db().Get(context.Background(), &ch, store.Eq("id", ref)) == nil {
+		return engine.ChatWork(ch)
+	}
+	return engine.TaskWork(w.task(ref))
+}
+
+// workOn is the task or the chat on thread th.
+func (w *world) workOn(th core.ThreadID) engine.Work {
+	w.t.Helper()
+	work, ok, err := engine.WorkOf(context.Background(), w.db(), th)
+	if err != nil || !ok {
+		w.t.Fatalf("the work on thread %s: %v (there: %v)", th, err, ok)
+	}
+	return work
+}
+
+// threadOf is the thread of a task or a chat (by key or id), a page or an
+// epic (by id).
+func (w *world) threadOf(ref string) core.ThreadID {
+	w.t.Helper()
+	if len(ref) == 36 {
+		var d core.Doc
+		if w.db().Get(context.Background(), &d, store.Eq("id", ref)) == nil {
+			return d.ThreadID
+		}
+		var e core.Epic
+		if w.db().Get(context.Background(), &e, store.Eq("id", ref)) == nil {
+			return e.ThreadID
+		}
+	}
+	return w.work(ref).ThreadID
+}
+
 func (w *world) inbox(userID string) []core.Notification {
 	w.t.Helper()
 	var ns []core.Notification

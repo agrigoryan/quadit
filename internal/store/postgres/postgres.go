@@ -73,7 +73,7 @@ func OpenAt(ctx context.Context, url string, upTo int) (*sqlstore.Store, error) 
 	}
 	if upTo == 0 && cur > 0 && cur < store.OldestSchema {
 		_ = db.Close() // the refusal is what matters
-		return nil, fmt.Errorf("postgres: the database is at schema version %d: %w", cur, store.ErrOldDatabase)
+		return nil, fmt.Errorf("postgres: the database is at schema version %d: %w", cur, store.TooOld(int64(cur)))
 	}
 	if cur > 0 && cur < latest && upTo == 0 {
 		// The copy needs the database to itself for a moment. A connection

@@ -14,6 +14,8 @@ var notForListeners = map[string]string{
 	"watcher.deleted": "addressed to the watcher alone: no webhook or rule is given it",
 	"chat.created":    "a chat's events go to no webhook and set off no rule (dispatch: inChat)",
 	"chat.updated":    "a chat's events go to no webhook and set off no rule (dispatch: inChat)",
+	"chat.deleted":    "a chat's events go to no webhook and set off no rule (dispatch: inChat)",
+	"chat.restored":   "a chat's events go to no webhook and set off no rule (dispatch: inChat)",
 	"handoff.created": "a chat's events go to no webhook and set off no rule (dispatch: inChat)",
 	"handoff.updated": "a chat's events go to no webhook and set off no rule (dispatch: inChat)",
 }

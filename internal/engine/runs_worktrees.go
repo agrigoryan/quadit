@@ -27,9 +27,9 @@ import (
 )
 
 // claimPlace is how run, claimed by the computer of o, works in its
-// folder for task t (ClaimPlace).
-func (c *cx) claimPlace(run core.Run, o offer, t core.Task, conv core.AgentSession) (ClaimPlace, error) {
-	place := ClaimPlace{Mode: placeMode(conv, o.modes[run.ProjectID]), Siblings: []Sibling{}}
+// folder for its task or chat t (ClaimPlace).
+func (c *cx) claimPlace(run core.Run, o offer, t Work) (ClaimPlace, error) {
+	place := ClaimPlace{Mode: placeMode(t.IsChat(), o.modes[run.ProjectID]), Siblings: []Sibling{}}
 	if place.Mode != core.FolderWorktree {
 		return place, nil
 	}
@@ -48,44 +48,55 @@ func (c *cx) claimPlace(run core.Run, o offer, t core.Task, conv core.AgentSessi
 		place.Branch, place.Base = own[0].Branch, cmp.Or(own[0].Base, place.Base)
 	}
 	var err error
-	place.Siblings, err = c.siblings(run, o.runner.ID)
+	place.Siblings, err = c.siblings(run, o.runner.ID, t.ID)
 	return place, err
 }
 
 // siblings are the other open tasks of run's project that others work on
 // now (Sibling): those with a live worktree of the project on any
 // computer, and those with an open run, the latest active first, at most
-// siblingsMost, each title cut to siblingTitleMost letters.
-func (c *cx) siblings(run core.Run, runnerID string) ([]Sibling, error) {
+// siblingsMost, each title cut to siblingTitleMost letters. taskID is the
+// run's own task (its chat's id, which is no task).
+func (c *cx) siblings(run core.Run, runnerID, taskID string) ([]Sibling, error) {
 	var live []core.Worktree
-	if err := c.tx.List(c.ctx, &live, store.Where(store.Eq("project_id", run.ProjectID), store.Null("removed_at"), store.Ne("task_id", run.TaskID))); err != nil {
+	if err := c.tx.List(c.ctx, &live, store.Where(store.Eq("project_id", run.ProjectID), store.Null("removed_at"), store.Ne("task_id", taskID))); err != nil {
 		return nil, err
 	}
 	var open []core.RunHead
 	if err := c.tx.List(c.ctx, &open, store.Q{Where: []store.Cond{store.Eq("project_id", run.ProjectID), store.In("state", core.OpenRunStates),
-		store.Ne("task_id", run.TaskID)}, Order: "-requested_at,id"}); err != nil {
+		store.Ne("thread_id", run.ThreadID)}, Order: "-requested_at,id"}); err != nil {
 		return nil, err
 	}
 	ids := map[string]bool{}
 	for _, w := range live {
 		ids[w.TaskID] = true
 	}
-	agentOf := map[string]string{} // task → the agent its latest open run is of
+	agentOf := map[core.ThreadID]string{} // thread → the agent its latest open run is of
+	var threads []core.ThreadID
 	for _, r := range open {
-		ids[r.TaskID] = true
-		if agentOf[r.TaskID] == "" {
-			agentOf[r.TaskID] = r.AgentID
+		threads = append(threads, r.ThreadID)
+		if agentOf[r.ThreadID] == "" {
+			agentOf[r.ThreadID] = r.AgentID
 		}
 	}
-	if len(ids) == 0 {
+	if len(ids) == 0 && len(threads) == 0 {
 		return []Sibling{}, nil
 	}
 	// Those of the project now: a task moved away is not a sibling, nor
-	// is a chat.
-	tasks, err := store.ListIn[core.Task](c.ctx, c.tx, "id", sortedKeys(ids), store.Eq("project_id", run.ProjectID), store.Live,
-		store.Ne("kind", string(core.TaskChat)))
+	// is a chat (no task is on a chat's thread).
+	tasks, err := store.ListIn[core.Task](c.ctx, c.tx, "id", sortedKeys(ids), store.Eq("project_id", run.ProjectID), store.Live)
 	if err != nil {
 		return nil, err
+	}
+	byThread, err := store.ListIn[core.Task](c.ctx, c.tx, "thread_id", threads, store.Eq("project_id", run.ProjectID), store.Live)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range byThread {
+		if !ids[t.ID] {
+			ids[t.ID] = true
+			tasks = append(tasks, t)
+		}
 	}
 	statuses, err := store.ListIn[core.Status](c.ctx, c.tx, "project_id", []string{run.ProjectID})
 	if err != nil {
@@ -114,10 +125,10 @@ func (c *cx) siblings(run core.Run, runnerID string) ([]Sibling, error) {
 	}
 	var people []string
 	for _, t := range tasks {
-		if agentOf[t.ID] == "" && t.AssigneeID != "" {
-			agentOf[t.ID] = t.AssigneeID
+		if agentOf[t.ThreadID] == "" && t.AssigneeID != "" {
+			agentOf[t.ThreadID] = t.AssigneeID
 		}
-		people = append(people, agentOf[t.ID])
+		people = append(people, agentOf[t.ThreadID])
 	}
 	members, err := store.ListIn[core.Member](c.ctx, c.tx, "user_id", people)
 	if err != nil {
@@ -131,7 +142,7 @@ func (c *cx) siblings(run core.Run, runnerID string) ([]Sibling, error) {
 	}
 	out := make([]Sibling, len(tasks))
 	for i, t := range tasks {
-		out[i] = Sibling{Key: t.Key, Title: cutRunes(t.Title, siblingTitleMost), Agent: handleOf[agentOf[t.ID]], Branch: branchOf[t.ID]}
+		out[i] = Sibling{Key: t.Key, Title: cutRunes(t.Title, siblingTitleMost), Agent: handleOf[agentOf[t.ThreadID]], Branch: branchOf[t.ID]}
 	}
 	return out, nil
 }
@@ -304,7 +315,7 @@ func (c *cx) acceptPlace(run core.Run, place *AcceptPlace, p *patch) (string, er
 		return place.Mode, nil
 	}
 	var t core.Task
-	if err := c.tx.Get(c.ctx, &t, store.Eq("id", run.TaskID)); err != nil {
+	if err := c.tx.Get(c.ctx, &t, store.Eq("thread_id", run.ThreadID)); err != nil {
 		return "", err
 	}
 	reaches, err := c.ownerReaches(run.RunnerID, t.ProjectID)
@@ -323,7 +334,7 @@ func (c *cx) acceptPlace(run core.Run, place *AcceptPlace, p *patch) (string, er
 	if i < 0 && len(mine) > 0 {
 		i = 0
 	}
-	w, there := core.Worktree{ID: id.New(), WorkspaceID: c.ws, RunnerID: run.RunnerID, TaskID: run.TaskID, CreatedAt: c.at}, i >= 0
+	w, there := core.Worktree{ID: id.New(), WorkspaceID: c.ws, RunnerID: run.RunnerID, TaskID: t.ID, CreatedAt: c.at}, i >= 0
 	if there {
 		w = mine[i]
 	}
@@ -451,7 +462,7 @@ func (c *cx) endTree(run core.Run, tree *RunTree) error {
 		return nil
 	}
 	var t core.Task
-	if err := c.tx.Get(c.ctx, &t, store.Eq("id", run.TaskID)); err != nil {
+	if err := c.tx.Get(c.ctx, &t, store.Eq("thread_id", run.ThreadID)); err != nil {
 		return err
 	}
 	reaches, err := c.ownerReaches(run.RunnerID, t.ProjectID)
@@ -725,10 +736,12 @@ func (e *Engine) SweepWorktrees(ctx context.Context, workspaceID, runnerID strin
 			return err
 		}
 		taskOf := map[string]core.Task{}
+		taskOn := map[core.ThreadID]string{}
 		var statusIDs []string
+		var threads []core.ThreadID
 		for _, t := range tasks {
-			taskOf[t.ID] = t
-			statusIDs = append(statusIDs, t.StatusID)
+			taskOf[t.ID], taskOn[t.ThreadID] = t, t.ID
+			statusIDs, threads = append(statusIDs, t.StatusID), append(threads, t.ThreadID)
 		}
 		statuses, err := store.ListIn[core.Status](c.ctx, c.tx, "id", statusIDs)
 		if err != nil {
@@ -745,12 +758,13 @@ func (e *Engine) SweepWorktrees(ctx context.Context, workspaceID, runnerID strin
 		// Whether a run of each task was claimed here in a worktree folder:
 		// what lets a worktree the server does not know be taken.
 		var runs []core.RunHead
-		if err := c.tx.List(c.ctx, &runs, store.Where(store.Eq("runner_id", r.ID), store.In("task_id", taskIDs))); err != nil {
+		if err := c.tx.List(c.ctx, &runs, store.Where(store.Eq("runner_id", r.ID), store.In("thread_id", threads))); err != nil {
 			return err
 		}
 		claimedHere := map[string]bool{}
 		for _, run := range runs {
-			claimedHere[run.TaskID] = claimedHere[run.TaskID] || core.ModeOf(run.Place) == core.FolderWorktree
+			task := taskOn[run.ThreadID]
+			claimedHere[task] = claimedHere[task] || core.ModeOf(run.Place) == core.FolderWorktree
 		}
 
 		for _, h := range held {

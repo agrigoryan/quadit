@@ -274,7 +274,7 @@ func TestGitHubLinksNoChat(t *testing.T) {
 			"config": M{"repo": "acme/game", "api_url": gh.URL, "on_open": "started", "comment_back": true}})["ref"].(string)
 		s.call(t, s.owner, "", "POST", w+"/integrations/"+in+"/sync", nil, 200, nil)
 		var d struct{ Links []struct{ Kind string } }
-		s.call(t, s.owner, "", "GET", w+"/tasks/"+chat, nil, 200, &d)
+		s.call(t, s.owner, "", "GET", w+"/list/links", nil, 200, &d)
 		mu.Lock()
 		defer mu.Unlock()
 		if len(d.Links) != 0 || len(comments) != 0 {

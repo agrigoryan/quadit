@@ -55,6 +55,9 @@ func (r *Resolver) Project(ref string) (core.Project, error) { return r.project(
 // Task finds a task by its key (SVA-12) or id, in the trash or not.
 func (r *Resolver) Task(ref string) (core.Task, error) { return r.anyTask("task", ref) }
 
+// Chat finds a chat by its key (C-7) or id, in the trash or not.
+func (r *Resolver) Chat(ref string) (core.Chat, error) { return findChat(r.ctx, r.db, "chat", ref) }
+
 // Member finds a member by id, @handle or "me"; field names the argument in
 // a refusal.
 func (r *Resolver) Member(field, ref string) (core.Member, error) { return r.memberRef(field, ref) }
@@ -107,6 +110,9 @@ func (r *Resolver) anyTask(field, ref string) (core.Task, error) {
 	var t core.Task
 	if ref == "" {
 		return t, invalid(field, "a task is required: give its key (SVA-12) or id")
+	}
+	if e := notAChatRef(field, ref); e != nil {
+		return t, e
 	}
 	var cond store.Cond
 	switch {

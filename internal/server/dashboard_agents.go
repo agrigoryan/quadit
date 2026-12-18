@@ -64,7 +64,7 @@ type agentWork struct {
 	names *nameLookup
 	now   time.Time
 	tasks []core.Task
-	keyOf map[string]core.Task // the same tasks, by id
+	keyOf map[core.ThreadID]core.Task // the same tasks, by thread
 	runs  []core.Run
 	asked []core.Decision
 	// keys are the keys of the projects the agents are seen in; nil when
@@ -75,7 +75,7 @@ type agentWork struct {
 // agentWork reads it, for the open tasks given, in the projects given (or
 // the whole workspace).
 func (who *viewer) agentWork(ctx context.Context, tasks []core.Task, names *nameLookup, projects []string) (*agentWork, error) {
-	w := &agentWork{who: who, ctx: ctx, names: names, now: who.now(), tasks: tasks, keyOf: map[string]core.Task{}}
+	w := &agentWork{who: who, ctx: ctx, names: names, now: who.now(), tasks: tasks, keyOf: map[core.ThreadID]core.Task{}}
 	// A run a computer has claimed or runs is work under way.
 	if err := who.db.List(ctx, &w.runs, store.Q{Where: []store.Cond{store.In("state", []string{core.RunClaimed, core.RunRunning})}}); err != nil {
 		return nil, err
@@ -83,7 +83,7 @@ func (who *viewer) agentWork(ctx context.Context, tasks []core.Task, names *name
 	slices.SortFunc(w.runs, func(a, b core.Run) int {
 		return cmp.Or(cmp.Compare(b.ClaimedAt, a.ClaimedAt), cmp.Compare(a.ID, b.ID))
 	})
-	w.runs = onTask(func(run core.Run) string { return run.TaskID })(ctx, who, w.runs)
+	w.runs = onThread(func(run core.Run) core.ThreadID { return run.ThreadID })(ctx, who, w.runs)
 	if len(projects) > 0 {
 		w.keys = map[string]bool{}
 		for _, projectID := range projects {
@@ -92,7 +92,7 @@ func (who *viewer) agentWork(ctx context.Context, tasks []core.Task, names *name
 		w.runs = keep(w.runs, func(run core.Run) bool { return slices.Contains(projects, run.ProjectID) })
 	}
 	for _, t := range tasks {
-		w.keyOf[t.ID] = t
+		w.keyOf[t.ThreadID] = t
 	}
 	// Open questions asked of someone wait on them too, even when the task
 	// itself names another.
@@ -147,7 +147,7 @@ func (w *agentWork) stateOf(m core.Member) agentState {
 	// Open questions asked of it wait on it too, on tasks that do not
 	// already.
 	for _, question := range w.asked {
-		if t, ok := w.keyOf[question.TaskID]; ok && question.AskedID == m.UserID && t.WaitingOnID != m.UserID {
+		if t, ok := w.keyOf[question.ThreadID]; ok && question.AskedID == m.UserID && t.WaitingOnID != m.UserID {
 			a.Queue++
 		}
 	}
@@ -156,7 +156,7 @@ func (w *agentWork) stateOf(m core.Member) agentState {
 	for _, run := range w.runs {
 		if run.AgentID == m.UserID {
 			a.State, a.Since = "working", formatTime(run.ClaimedAt)
-			if t, ok := w.keyOf[run.TaskID]; ok {
+			if t, ok := w.keyOf[run.ThreadID]; ok {
 				a.Task, a.Doing = t.Key, t.Title
 			}
 			break
@@ -228,7 +228,7 @@ func (who *viewer) runsWaiting(ctx context.Context) (map[string]engine.WaitsFor,
 	if err := who.db.List(ctx, &runs, store.Where(store.Eq("state", core.RunRequested))); err != nil {
 		return nil, err
 	}
-	runs = onTask(func(run core.Run) string { return run.TaskID })(ctx, who, runs)
+	runs = onThread(func(run core.Run) core.ThreadID { return run.ThreadID })(ctx, who, runs)
 	waits, err := engine.RunsWaitFor(ctx, who.db, runs, who.now().UnixMilli())
 	return who.seenWaits(waits), err
 }

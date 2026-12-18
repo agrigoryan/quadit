@@ -175,7 +175,7 @@ func (c *cx) newDocRank(d *core.Doc, given string) error {
 func (c *cx) insertDoc(d core.Doc, a docCreateArgs) error {
 	seq := c.tx.NextSeq()
 	d.CreatedSeq, d.UpdatedSeq, d.ContentSeq = seq, seq, seq
-	if err := c.insertOwned(d); err != nil {
+	if err := c.insertOwned(&d); err != nil {
 		return err
 	}
 	blocks := a.Blocks
@@ -225,7 +225,7 @@ func (c *cx) afterDocText(d core.Doc, ed *editor) error {
 		if !CanSeeDoc(d, m.UserID) || d.Generated != "" {
 			continue
 		}
-		if err := c.notify(m.UserID, core.NoteMentioned, core.Notification{DocID: d.ID, EntityType: "doc", EntityID: d.ID, Title: d.Title, Snippet: snippet(text, 200), Addressed: true}); err != nil {
+		if err := c.notify(m.UserID, core.NoteMentioned, core.Notification{ThreadID: d.ThreadID, EntityType: "doc", EntityID: d.ID, Title: d.Title, Snippet: snippet(text, 200), Addressed: true}); err != nil {
 			return err
 		}
 	}
@@ -313,7 +313,7 @@ func docUpdate(c *cx, a docUpdateArgs) error {
 			return err
 		}
 		moved = toProject != d.ProjectID
-		p.put("project_id", d.ProjectID, toProject)
+		p.putRef("project_id", d.ProjectID, toProject)
 	}
 
 	// Who sees it: its owner alone, or everyone again, and who it is
@@ -356,6 +356,9 @@ func docUpdate(c *cx, a docUpdateArgs) error {
 	seq := c.tx.NextSeq()
 	p.set["updated_seq"], p.set["updated_at"], p.set["updated_by"] = seq, c.at, c.actor.UserID
 	if _, err := c.tx.Update(c.ctx, "docs", p.set, store.Eq("id", d.ID)); err != nil {
+		return err
+	}
+	if err := c.followProject("docs", d.ID, p); err != nil {
 		return err
 	}
 	if err := c.tellReaders(seq, was, d, p.changes); err != nil {
@@ -459,7 +462,7 @@ func (c *cx) reindexDoc(d core.Doc) error {
 	if err := c.afterDocText(d, newEditor(c, d, rows)); err != nil {
 		return err
 	}
-	return c.indexComments("doc_id", d.ID, func(cm core.Message) store.SearchDoc { return docCommentEntry(d, cm) })
+	return c.indexComments(d.ThreadID, func(cm core.Message) store.SearchDoc { return docCommentEntry(d, cm) })
 }
 
 // subtree returns a page and every page under it.

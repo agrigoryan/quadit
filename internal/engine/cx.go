@@ -66,9 +66,6 @@ type cx struct {
 	// while its decision is opened: the template holds them, so whoever
 	// uses it may attach them (attachable).
 	templateFiles map[string]bool
-	// chats are the tasks this change found to be chats or not, by id
-	// (isChat).
-	chats map[string]bool
 }
 
 // warn tells the caller, with the change's answer, of something the change
@@ -189,16 +186,6 @@ func (c *cx) emit(e event) error {
 func (c *cx) created(seq int64, entity, entityID string, where place, row any) error {
 	c.ref = entityID
 	return c.emit(event{seq: seq, typ: entity + ".created", entity: entity, entityID: entityID, place: where, data: core.EventData{Row: row}})
-}
-
-// insertOwned writes a new owner (a task, a chat, an epic, a page) in
-// the change's transaction; an id already taken is refused as in use.
-// It is the one place an owner is made.
-func (c *cx) insertOwned(o core.Owner) error {
-	if err := c.tx.Insert(c.ctx, o); err != nil {
-		return alreadyInUse(err, "id", o.RowID())
-	}
-	return nil
 }
 
 // newID returns given if the caller made an id, else a fresh one.

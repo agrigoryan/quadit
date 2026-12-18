@@ -68,9 +68,9 @@ func (s *site) askedFiles(t *testing.T, token, key string) (question []string, o
 	}
 	s.call(t, nil, token, "GET", "/api/v1/w/-/events?task="+key+"&limit=500", nil, 200, &page)
 	type att struct {
-		SubjectType string `json:"subject_type"`
-		SubjectID   string `json:"subject_id"`
-		File        struct {
+		DecisionID string `json:"decision_id"`
+		OptionID   string `json:"option_id"`
+		File       struct {
 			Name string `json:"name"`
 		} `json:"file"`
 	}
@@ -84,10 +84,10 @@ func (s *site) askedFiles(t *testing.T, token, key string) (question []string, o
 		switch ev.Type {
 		case "decision.opened":
 			for _, a := range d.Attachments {
-				onOption[a.SubjectID] = append(onOption[a.SubjectID], a.File.Name)
+				onOption[a.OptionID] = append(onOption[a.OptionID], a.File.Name)
 			}
 		case "attachment.created":
-			if d.Row.SubjectType == "decision" {
+			if d.Row.DecisionID != "" && d.Row.OptionID == "" {
 				question = append(question, d.Row.File.Name)
 			}
 		}

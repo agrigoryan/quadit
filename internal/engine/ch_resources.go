@@ -152,8 +152,18 @@ func (c *cx) promote(r core.Resource, live []core.ResourceClaim) error {
 	if err := c.setClaim(next, map[string]any{"state": core.ClaimHolding, "acquired_at": c.at, "lease_until": c.at + defaultLeaseMinutes*msPerMinute}, "acquired"); err != nil {
 		return err
 	}
-	return c.notify(next.UserID, core.NoteWaitingOn, core.Notification{EntityType: "resource", EntityID: r.ID, TaskID: next.TaskID,
-		Title: r.Name + " is yours now", Snippet: next.Note, Addressed: true})
+	n := core.Notification{EntityType: "resource", EntityID: r.ID, Title: r.Name + " is yours now", Snippet: next.Note, Addressed: true}
+	if next.TaskID != "" {
+		var t core.Task
+		there, err := store.Find(c.ctx, c.tx, &t, store.Eq("id", next.TaskID))
+		if err != nil {
+			return err
+		}
+		if there {
+			n.ThreadID = t.ThreadID
+		}
+	}
+	return c.notify(next.UserID, core.NoteWaitingOn, n)
 }
 
 // resourceAcquire asks for a shared resource. The answer says whether the
@@ -191,9 +201,6 @@ func resourceAcquire(c *cx, a resourceAcquireArgs) error {
 	if a.Task != "" {
 		t, err := c.task("task", a.Task)
 		if err != nil {
-			return err
-		}
-		if err := c.notAChat(t, "task"); err != nil {
 			return err
 		}
 		cl.TaskID = t.ID

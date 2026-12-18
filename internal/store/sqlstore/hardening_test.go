@@ -99,7 +99,9 @@ func fillTasks(t *testing.T, s *Store, n int) string {
 		if i%3 == 0 {
 			due = fmt.Sprintf("2026-12-%02d", 1+i%4)
 		}
-		must(db.Insert(ctx, core.Task{ID: id.New(), WorkspaceID: ws, ProjectID: projects[p], Number: i/2 + 1,
+		th := core.Thread{ID: core.ThreadID(id.New()), WorkspaceID: ws, ProjectID: projects[p], Kind: core.ThreadTask, CreatedAt: 1}
+		must(db.Insert(ctx, th))
+		must(db.Insert(ctx, core.Task{ID: id.New(), WorkspaceID: ws, ThreadID: th.ID, ProjectID: projects[p], Number: i/2 + 1,
 			Key: fmt.Sprintf("P%d-%d", p, i/2+1), Title: "task", StatusID: statuses[p], Priority: i % 5,
 			Rank: string(rune('a' + i%4)), DueOn: due, CreatedBy: me, CreatedAt: 1, UpdatedAt: 1,
 			CreatedSeq: int64(i + 1), UpdatedSeq: int64(i % 7), ActivitySeq: int64(i % 11)}))

@@ -4,12 +4,14 @@
 
 package importold
 
+import "github.com/agrigoryan/quadit/internal/core"
+
 // asTheyAre are the tables of a workspace whose rows are the same in this
 // version: a row comes as it was when its workspace comes.
 var asTheyAre = []string{
-	"projects", "statuses", "labels", "epics", "milestones", "cycles", "task_labels", "task_relations",
-	"decision_options", "docs", "doc_blocks", "doc_versions", "db_properties", "db_views", "doc_sources",
-	"views", "watchers", "task_links", "refs", "templates", "preferences", "files", "attachments",
+	"projects", "statuses", "labels", "milestones", "cycles", "task_labels", "task_relations",
+	"decision_options", "doc_blocks", "doc_versions", "db_properties", "db_views", "doc_sources",
+	"views", "watchers", "task_links", "refs", "templates", "preferences", "files",
 	"custom_emoji", "rules", "resources", "task_keys",
 	// What answers a change sent again: a browser that sent one just before
 	// the backup and never heard back sends it again after.
@@ -23,9 +25,12 @@ var rules = map[string]func(im *Import, row map[string]any) bool{
 	"workspaces":      workspaceRow,
 	"users":           userRow,
 	"members":         memberRow,
+	"epics":           epicRow,
 	"tasks":           taskRow,
+	"docs":            docRow,
 	"decisions":       decisionRow,
-	"comments":        commentRow,
+	"comments":        commentRow, // into messages (renamed)
+	"attachments":     attachmentRow,
 	"identities":      identityRow,
 	"passkeys":        passkeyRow,
 	"recovery_codes":  recoveryCodeRow,
@@ -44,13 +49,24 @@ var rules = map[string]func(im *Import, row map[string]any) bool{
 // connected with, and what the server kept for itself.
 var notCarried = []string{
 	"events", "notifications", "cursors", "api_tokens", "connect_codes", "listeners",
+	// 0.12.1's agent_sessions (what a listening agent was connected
+	// with) is not this version's table of the same name (an agent's
+	// session in a thread): its rows never come.
 	"agent_sessions", "sessions", "one_time_tokens", "invites", "rate_counters", "push_subscriptions",
 	"oauth_clients", "jobs", "doc_presence", "backups", "webhook_deliveries",
 }
 
 // newSinceOld are the tables this version has that Quadit 0.12.1 did not:
 // an old archive has no rows of them.
-var newSinceOld = []string{"runners", "accounts", "runner_folders", "conversations", "runs", "run_items", "run_transcripts", "worktrees", "handoffs"}
+var newSinceOld = []string{"threads", "chats", "runners", "accounts", "runner_folders", "runs", "run_items", "run_transcripts", "worktrees", "handoffs"}
+
+// renamed are the tables of Quadit 0.12.1 whose rows load into a table of
+// another name in this version.
+var renamed = map[string]string{"comments": "messages"}
+
+// owners are the tables whose rows own a thread, by the thread's kind:
+// each row comes with a thread of its own, loaded just before it.
+var owners = map[string]string{"epics": core.ThreadEpic, "tasks": core.ThreadTask, "docs": core.ThreadDoc}
 
 // oldSealedSettings are the fields Quadit 0.12.1 sealed with the install's
 // secret in each setting that held one, by setting and path ("" for a

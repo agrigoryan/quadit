@@ -79,16 +79,16 @@ type Notification struct {
 	Seq         int64  `json:"seq" db:"seq"`
 	Type        string `json:"type" db:"type"`
 	ActorID     string `json:"actor_id" db:"actor_id"`
-	TaskID      string `json:"task_id,omitempty" db:"task_id,null"`
-	DocID       string `json:"doc_id,omitempty" db:"doc_id,null"`
-	EpicID      string `json:"epic_id,omitempty" db:"epic_id,null"`
-	EntityType  string `json:"entity_type,omitempty" db:"entity_type"`
-	EntityID    string `json:"entity_id,omitempty" db:"entity_id,null"`
-	Title       string `json:"title,omitempty" db:"title"`
-	Snippet     string `json:"snippet,omitempty" db:"snippet"`
-	CreatedAt   int64  `json:"created_at" db:"created_at"`
-	ReadAt      int64  `json:"read_at,omitempty" db:"read_at,null"`
-	ArchivedAt  int64  `json:"archived_at,omitempty" db:"archived_at,null"`
+	// ThreadID is the thread it is about: a task's, a chat's, a page's or
+	// an epic's; none for a message to a member about nothing in one.
+	ThreadID   ThreadID `json:"thread_id,omitempty" db:"thread_id,null"`
+	EntityType string   `json:"entity_type,omitempty" db:"entity_type"`
+	EntityID   string   `json:"entity_id,omitempty" db:"entity_id,null"`
+	Title      string   `json:"title,omitempty" db:"title"`
+	Snippet    string   `json:"snippet,omitempty" db:"snippet"`
+	CreatedAt  int64    `json:"created_at" db:"created_at"`
+	ReadAt     int64    `json:"read_at,omitempty" db:"read_at,null"`
+	ArchivedAt int64    `json:"archived_at,omitempty" db:"archived_at,null"`
 	// Addressed is whether the change that made this item was for this member
 	// itself (it was assigned, handed, mentioned, asked, answered, the comment
 	// was on a task that is its own, or it asked in the thread), not heard only

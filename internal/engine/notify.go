@@ -37,28 +37,16 @@ func (c *cx) notify(userID, typ string, n core.Notification) error {
 	// epic it is about, so that a feed kept to other projects (a token made
 	// for them) leaves it out.
 	where := inWorkspace(c.ws)
-	var t core.Task
-	switch {
-	case n.TaskID != "":
-		if err := c.tx.Get(c.ctx, &t, store.Eq("id", n.TaskID)); err != nil {
+	var on owner
+	if n.ThreadID != "" {
+		var err error
+		if on, err = c.ownerOf(n.ThreadID); err != nil {
 			return err
 		}
-		where = inTask(t)
-	case n.DocID != "":
-		var d core.Doc
-		if err := c.tx.Get(c.ctx, &d, store.Eq("id", n.DocID)); err != nil {
-			return err
-		}
-		if !CanSeeDoc(d, userID) {
+		if on.kind == core.ThreadDoc && !CanSeeDoc(on.doc, userID) {
 			return nil // a private page not shared with them: not even its title
 		}
-		where = inDoc(d)
-	case n.EpicID != "":
-		var e core.Epic
-		if err := c.tx.Get(c.ctx, &e, store.Eq("id", n.EpicID)); err != nil {
-			return err
-		}
-		where = inEpic(e)
+		where = on.place()
 	}
 	if !m.Scope.MayRead(where.projectID) {
 		return nil
@@ -71,7 +59,7 @@ func (c *cx) notify(userID, typ string, n core.Notification) error {
 	var start *core.Run
 	if m.Kind == core.KindAgent {
 		var err error
-		if start, err = c.wakeFor(m, &n, t); err != nil {
+		if start, err = c.wakeFor(m, &n, on.work); err != nil {
 			return err
 		}
 	}
@@ -93,7 +81,7 @@ func (c *cx) notify(userID, typ string, n core.Notification) error {
 // noteKey is what notify keeps a member to one item by in a change: the
 // member and what the item is in.
 func noteKey(userID string, n core.Notification) string {
-	return userID + "|" + n.TaskID + n.DocID + n.EpicID
+	return userID + "|" + string(n.ThreadID)
 }
 
 // toldLater runs fn with the members given told nothing of task t by it:
@@ -101,7 +89,7 @@ func noteKey(userID string, n core.Notification) string {
 func (c *cx) toldLater(t core.Task, userIDs []string, fn func() error) error {
 	var held []string
 	for _, userID := range userIDs {
-		if key := noteKey(userID, core.Notification{TaskID: t.ID}); userID != "" && !c.notified[key] {
+		if key := noteKey(userID, core.Notification{ThreadID: t.ThreadID}); userID != "" && !c.notified[key] {
 			c.notified[key] = true
 			held = append(held, key)
 		}
@@ -164,8 +152,8 @@ func (c *cx) takeBackNews() error {
 	return nil
 }
 
-// about is what in a task a notification is about: a comment, a decision,
-// or the task itself, with the text to show from it.
+// about is what in a task or a chat a notification is about: a message, a
+// decision, or the task itself, with the text to show from it.
 type about struct {
 	entity, id, text string
 }
@@ -173,24 +161,25 @@ type about struct {
 // notifyTask notifies a member about something in a task that is for them
 // (Notification.Addressed): they were assigned, handed, mentioned, asked,
 // answered, or the task is theirs.
-func (c *cx) notifyTask(userID, typ string, t core.Task, what about) error {
+func (c *cx) notifyTask(userID, typ string, t Work, what about) error {
 	return c.notify(userID, typ, taskNote(t, what, true))
 }
 
-// taskNote is the inbox item of something in a task.
-func taskNote(t core.Task, what about, addressed bool) core.Notification {
-	return core.Notification{TaskID: t.ID, EntityType: what.entity, EntityID: what.id, Title: t.Key + " " + t.Title, Snippet: what.text, Addressed: addressed}
+// taskNote is the inbox item of something in a task or a chat.
+func taskNote(t Work, what about, addressed bool) core.Notification {
+	return core.Notification{ThreadID: t.ThreadID, EntityType: what.entity, EntityID: what.id, Title: t.Key + " " + t.Title, Snippet: what.text, Addressed: addressed}
 }
 
 // notifyWatchers notifies everyone watching a task, as followers: their
 // items are not addressed to them. Called after the members a change is
 // for, so that one who is both keeps the addressed item (notify keeps the
 // first per member and subject).
-func (c *cx) notifyWatchers(t core.Task, typ string, what about) error {
-	// Watching a task's epic or its project is watching the task.
+func (c *cx) notifyWatchers(t Work, typ string, what about) error {
+	// Watching a task's epic or its project is watching the task; watching
+	// a project is watching its chats.
 	subjects := []string{t.ID, t.ProjectID}
-	if t.EpicID != "" {
-		subjects = append(subjects, t.EpicID)
+	if t.Task != nil && t.Task.EpicID != "" {
+		subjects = append(subjects, t.Task.EpicID)
 	}
 	var ws []core.Watcher
 	if err := c.tx.List(c.ctx, &ws, store.Where(store.In("subject_id", subjects))); err != nil {
@@ -205,12 +194,12 @@ func (c *cx) notifyWatchers(t core.Task, typ string, what about) error {
 }
 
 // notifyEpicWatchers tells everyone watching an epic, as followers, of
-// something in the epic itself (n, with its EpicID set): a change to it or
-// a milestone, a comment on it. Watching its project is not watching it:
+// something in epic e itself (n, on its thread): a change to it or a
+// milestone, a comment on it. Watching its project is not watching it:
 // that hears of the project's tasks.
-func (c *cx) notifyEpicWatchers(typ string, n core.Notification) error {
+func (c *cx) notifyEpicWatchers(typ string, e core.Epic, n core.Notification) error {
 	var ws []core.Watcher
-	if err := c.tx.List(c.ctx, &ws, store.Where(store.Eq("subject_id", n.EpicID))); err != nil {
+	if err := c.tx.List(c.ctx, &ws, store.Where(store.Eq("subject_id", e.ID))); err != nil {
 		return err
 	}
 	n.Addressed = false
@@ -478,10 +467,8 @@ func (l *linker) save(old []core.Ref) error {
 // index puts text in the full-text index.
 func (c *cx) index(entry store.SearchDoc) error {
 	// A chat is not searched for, nor what is said in it.
-	if entry.ScopeType == "task" {
-		if chat, err := c.isChat(entry.ScopeID); err != nil || chat {
-			return err
-		}
+	if entry.ScopeType == core.ThreadChat {
+		return nil
 	}
 	return c.tx.Index(c.ctx, entry)
 }

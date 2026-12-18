@@ -96,6 +96,10 @@ func (o *Options) registerFlags(fs *flag.FlagSet) {
 // which this version neither upgrades nor restores (store.OldestSchema).
 const comingFromOld = `upgrade it to 0.12.1 if it is older and make a backup with 0.12.1, then start with a fresh data folder and run "quadit import-old" with that backup`
 
+// comingFromUnreleased is what to do with the data of a build that was
+// never released (schema versions 39 to 50): it is not carried.
+const comingFromUnreleased = `start with a fresh data folder and import-old your 0.12.1 backup`
+
 // Open opens the database and everything beside it. A database of Quadit
 // 0.12 or earlier is refused, saying what to do instead.
 func (o *Options) Open(ctx context.Context) (store.Store, *auth.Sealer, error) {
@@ -115,6 +119,9 @@ func (o *Options) Open(ctx context.Context) (store.Store, *auth.Sealer, error) {
 	}
 	if errors.Is(err, store.ErrOldDatabase) {
 		return nil, nil, fmt.Errorf("%w: %s", err, comingFromOld)
+	}
+	if errors.Is(err, store.ErrUnreleasedDatabase) {
+		return nil, nil, fmt.Errorf("%w: %s", err, comingFromUnreleased)
 	}
 	if err != nil {
 		return nil, nil, err

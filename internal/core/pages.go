@@ -33,6 +33,7 @@ const (
 type Doc struct {
 	ID          string          `json:"id" db:"id"`
 	WorkspaceID string          `json:"-" db:"workspace_id"`
+	ThreadID    ThreadID        `json:"thread_id" db:"thread_id"`
 	ParentID    string          `json:"parent_id,omitempty" db:"parent_id,null"`
 	Kind        string          `json:"kind" db:"kind"`
 	Title       string          `json:"title" db:"title"`

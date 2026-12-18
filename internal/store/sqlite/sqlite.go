@@ -231,7 +231,7 @@ func OpenAt(ctx context.Context, path string, upTo int) (*sqlstore.Store, error)
 	}
 	if upTo == 0 && cur > 0 && cur < store.OldestSchema {
 		_ = db.Close() // the refusal is what matters
-		return nil, fmt.Errorf("sqlite: %s is at schema version %d: %w", path, cur, store.ErrOldDatabase)
+		return nil, fmt.Errorf("sqlite: %s is at schema version %d: %w", path, cur, store.TooOld(int64(cur)))
 	}
 	// Only a database this binary takes has its stale copies cleared.
 	removeStaleCopies(path)

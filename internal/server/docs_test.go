@@ -474,10 +474,13 @@ func TestAPageBringsTheFilesOfItsComments(t *testing.T) {
 		s.change(t, s.owner, "", "comment.create", M{"doc": other, "body": "elsewhere", "attachments": []M{{"file": upload("other.txt")}}})
 
 		var got struct {
+			Doc struct {
+				ThreadID string `json:"thread_id"`
+			}
 			Attachments []struct {
-				SubjectType string `json:"subject_type"`
-				SubjectID   string `json:"subject_id"`
-				File        struct{ Name, URL string }
+				ThreadID  string `json:"thread_id"`
+				MessageID string `json:"message_id"`
+				File      struct{ Name, URL string }
 			}
 		}
 		s.call(t, s.owner, "", "GET", w+"/docs/"+page, nil, 200, &got)
@@ -486,9 +489,16 @@ func TestAPageBringsTheFilesOfItsComments(t *testing.T) {
 			if a.File.URL == "" {
 				t.Errorf("%s comes without its address", a.File.Name)
 			}
-			on[a.File.Name] = a.SubjectType + " " + a.SubjectID
+			switch {
+			case a.ThreadID != got.Doc.ThreadID:
+				on[a.File.Name] = "another thread"
+			case a.MessageID != "":
+				on[a.File.Name] = "comment " + a.MessageID
+			default:
+				on[a.File.Name] = "doc"
+			}
 		}
-		want := map[string]string{"cover.txt": "doc " + page, "sketch.png": "comment " + root, "answer.txt": "comment " + reply}
+		want := map[string]string{"cover.txt": "doc", "sketch.png": "comment " + root, "answer.txt": "comment " + reply}
 		if fmt.Sprint(on) != fmt.Sprint(want) {
 			t.Fatalf("the page brings the files %v, want %v", on, want)
 		}

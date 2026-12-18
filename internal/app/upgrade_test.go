@@ -26,6 +26,7 @@ import (
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/store/postgres"
 	"github.com/agrigoryan/quadit/internal/store/sqlite"
+	"github.com/agrigoryan/quadit/internal/store/sqlstore"
 )
 
 // releasedVersion is the schema version installs are upgraded from in
@@ -65,26 +66,30 @@ func TestADataFolderOfQuadit012IsRefused(t *testing.T) {
 	ctx := context.Background()
 	const says = `this is from Quadit 0.12 or earlier: upgrade it to 0.12.1 if it is older and make a backup with 0.12.1, then start with a fresh data folder and run "quadit import-old" with that backup`
 
-	dir := t.TempDir()
-	path := filepath.Join(dir, "quadit.sqlite")
-	old, err := sqlite.OpenAt(ctx, path, store.OldestSchema-1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	old.Close()
-	if st, _, err := (&Options{Data: dir}).Open(ctx); !errors.Is(err, store.ErrOldDatabase) || !strings.Contains(err.Error(), says) {
-		if st != nil {
-			st.Close()
+	// Quadit 0.12.1's, and one of a build between it and the oldest this
+	// binary takes, which was never released.
+	for version, refusal := range map[int]error{store.ReleasedSchema: store.ErrOldDatabase, store.OldestSchema - 1: store.ErrUnreleasedDatabase} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "quadit.sqlite")
+		old, err := sqlite.OpenAt(ctx, path, version)
+		if err != nil {
+			t.Fatal(err)
 		}
-		t.Fatalf("opening it: %v", err)
+		old.Close()
+		if st, _, err := (&Options{Data: dir}).Open(ctx); !errors.Is(err, refusal) || refusal == store.ErrOldDatabase && !strings.Contains(err.Error(), says) {
+			if st != nil {
+				st.Close()
+			}
+			t.Fatalf("opening one at version %d: %v", version, err)
+		}
+		if old, err = sqlite.OpenAt(ctx, path, version); err != nil {
+			t.Fatal(err)
+		}
+		if v, _ := old.SchemaVersion(ctx); v != version {
+			t.Errorf("the refused database is at version %d, was %d", v, version)
+		}
+		old.Close()
 	}
-	if old, err = sqlite.OpenAt(ctx, path, store.OldestSchema-1); err != nil {
-		t.Fatal(err)
-	}
-	if v, _ := old.SchemaVersion(ctx); v != store.OldestSchema-1 {
-		t.Errorf("the refused database is at version %d", v)
-	}
-	old.Close()
 
 	t.Run("restore one task", func(t *testing.T) {
 		stderr := pipeAsStderr(t)
@@ -102,6 +107,21 @@ func TestADataFolderOfQuadit012IsRefused(t *testing.T) {
 			t.Fatalf("exit %d: %s", code, said)
 		}
 	})
+}
+
+// newestSchema is the schema version this binary migrates to.
+func newestSchema(t *testing.T) int {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "empty.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_, latest, err := sqlstore.New(db, sqlstore.SQLite).Pending(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return latest
 }
 
 // postgresDatabase makes an empty database of its own on the test server,
@@ -427,7 +447,11 @@ func upgradeAndUse(t *testing.T, dir, db string) {
 	}
 	st.Close()
 
-	// quadit upgrade --undo puts the database back as the older version had it.
+	// quadit upgrade --undo puts the database back as the older version had
+	// it, once there is an older version to go back to.
+	if releasedVersion == newestSchema(t) {
+		return
+	}
 	stdoutOf(t, func() { code = Upgrade([]string{"--undo", "--data", dir, "--db", db}, "test") })
 	if code != 0 {
 		t.Fatalf("quadit upgrade --undo: exit %d", code)

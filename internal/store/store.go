@@ -108,13 +108,32 @@ var ErrNoListen = errors.New("this database does not carry news between servers"
 // database it upgrades, an archive it restores. Version 39 dropped what
 // the agents of before kept (listening, connect codes, helpers, the person
 // who answered for an agent); the data of Quadit 0.12 and earlier comes in
-// through quadit import-old instead.
-const OldestSchema = 39
+// through quadit import-old instead. Version 51 made threads the middle of
+// every timeline, carrying nothing: versions 39 to 50 were never released.
+const OldestSchema = 51
+
+// ReleasedSchema is the schema version of the last release before
+// OldestSchema, Quadit 0.12.1: a later version below OldestSchema is a
+// build that was never released.
+const ReleasedSchema = 38
 
 // ErrOldDatabase is the refusal to open a database at a schema version
 // before OldestSchema, which this Quadit does not upgrade. Nothing in it
 // is changed.
 var ErrOldDatabase = errors.New("this is from Quadit 0.12 or earlier")
+
+// ErrUnreleasedDatabase is the refusal of a database at a schema version
+// after ReleasedSchema and before OldestSchema. Nothing in it is changed.
+var ErrUnreleasedDatabase = errors.New("this database is from a build of Quadit that was never released")
+
+// TooOld is the refusal of a database at schema version v, before
+// OldestSchema.
+func TooOld(v int64) error {
+	if v > ReleasedSchema {
+		return ErrUnreleasedDatabase
+	}
+	return ErrOldDatabase
+}
 
 // Listener is a store that hears of writes made through other servers.
 type Listener interface {
@@ -152,15 +171,19 @@ func Lt(col string, v any) Cond { return Cond{col, "<", v} }
 func Lte(col string, v any) Cond { return Cond{col, "<=", v} }
 
 // In is col IN (vals). An empty list selects nothing.
-func In(col string, vals []string) Cond { return Cond{col, "in", vals} }
+func In[ID ~string](col string, vals []ID) Cond { return Cond{col, "in", Strings(vals)} }
 
 // NotIn is col NOT IN (v). An empty list leaves every row in.
-func NotIn(col string, v []string) Cond { return Cond{col, "notin", v} }
+func NotIn[ID ~string](col string, v []ID) Cond { return Cond{col, "notin", Strings(v)} }
 
 // InAnyCase is col IN (vals), each compared in lower case as the database
 // lowers text: SQLite knows the case of ASCII letters only, Postgres of
 // every letter. An empty list selects nothing.
 func InAnyCase(col string, vals []string) Cond { return Cond{col, "inanycase", vals} }
+
+// Unowned selects the threads no owner row is on (a task, a chat, an
+// epic or a page): a condition on the table threads alone.
+func Unowned() Cond { return Cond{"", "unowned", nil} }
 
 // Null is col IS NULL.
 func Null(col string) Cond { return Cond{col, "null", nil} }
@@ -356,10 +379,7 @@ type Loader interface {
 }
 
 // TaskFilter selects tasks. Conditions combine with AND; inside a list, OR.
-// A chat (core.TaskChat) is never among the tasks: Chats selects chats
-// alone instead.
 type TaskFilter struct {
-	Chats       bool
 	IDs         []string
 	Keys        []string
 	ProjectIDs  []string

@@ -307,7 +307,7 @@ func settle(row map[string]any, interrupted map[string]string) {
 	if str(row, "run_id") != "" || str(row, "asked_by") == "" {
 		return
 	}
-	if run, ok := interrupted[str(row, "user_id")+"/"+str(row, "task_id")]; ok {
+	if run, ok := interrupted[str(row, "user_id")+"/"+str(row, "thread_id")]; ok {
 		row["run_id"] = run
 	}
 }
@@ -549,7 +549,7 @@ func (c *consistency) check(members map[string]Entry, missing []string) error {
 
 // selfRefs are the columns that point at another row of the same table.
 // Rows are loaded parents first.
-var selfRefs = map[string][]string{"users": {"created_by"}, "tasks": {"parent_id"}, "docs": {"parent_id"}, "comments": {"parent_id"}}
+var selfRefs = map[string][]string{"users": {"created_by"}, "tasks": {"parent_id"}, "docs": {"parent_id"}, "messages": {"parent_id"}}
 
 // parentsFirst orders rows so that each comes after the row its cols point
 // at, when that row is among them.
@@ -835,7 +835,8 @@ func load(ctx context.Context, l store.Loader, name string, body io.Reader, inte
 				revokeRunToken(row, now)
 			case "runs":
 				if interrupt(row, now) {
-					interrupted[str(row, "agent_id")+"/"+str(row, "task_id")] = str(row, "id")
+					// By its session: its agent in its thread.
+					interrupted[str(row, "agent_id")+"/"+str(row, "thread_id")] = str(row, "id")
 				}
 			case "notifications":
 				settle(row, interrupted)
@@ -889,7 +890,7 @@ func RestoreItem(ctx context.Context, eng *engine.Engine, files blob.Store, r io
 		return "", err
 	}
 	ir := &itemRestore{ctx: ctx, st: st, files: files, it: it,
-		decisions: map[string]bool{}, comments: map[string]bool{}, keys: map[string]bool{}, pending: map[string]map[string]any{}}
+		decisions: map[string]bool{}, threads: map[string]map[string]any{}, keys: map[string]bool{}, pending: map[string]map[string]any{}}
 	if _, err := read(r, ir.member); err != nil {
 		return "", err
 	}
@@ -950,27 +951,27 @@ var itemTable = map[string]string{"task": "tasks", "doc": "docs"}
 var partOf = map[string]map[string][]string{
 	"task": {
 		"task_labels": {"task_id"},
-		"decisions":   {"task_id"},
-		"comments":    {"task_id"},
+		"decisions":   {"thread_id"},
+		"messages":    {"thread_id"},
 		"task_links":  {"task_id"},
-		"attachments": {"task_id", "subject_id"},
+		"attachments": {"thread_id"},
 	},
 	"doc": {
-		"comments":      {"doc_id"},
+		"messages":      {"thread_id"},
 		"task_links":    {"doc_id"},
 		"doc_blocks":    {"doc_id"},
 		"doc_versions":  {"doc_id"},
 		"db_properties": {"database_id"},
 		"db_views":      {"database_id"},
-		"attachments":   {"subject_id"},
+		"attachments":   {"thread_id"},
 	},
 }
 
 // restoredTables are the tables whose rows bringing back an item of a
-// kind may write: the item's own, its parts', the options of a task's
-// decisions, and the files its attachments show.
+// kind may write: the item's own and its thread's, its parts', the
+// options of a task's decisions, and the files its attachments show.
 func restoredTables(kind string) []string {
-	out := []string{itemTable[kind], "files"}
+	out := []string{itemTable[kind], "threads", "files"}
 	if kind == "task" {
 		out = append(out, "decision_options")
 	}
@@ -993,9 +994,11 @@ type itemRestore struct {
 	rootID string // the task's or page's id, once its row is read
 
 	item      archived                  // the task's or page's own row
+	thread    *archived                 // the item's thread's row, set back before it
+	threadID  string                    // the item's thread, once its row is read
+	threads   map[string]map[string]any // the workspace's thread rows, until the item is read
 	parts     []archived                // the rows that are parts of it, in archive order
 	decisions map[string]bool           // the task's decisions, by id
-	comments  map[string]bool           // the item's comments, by id
 	keys      map[string]bool           // the stored files to bring back
 	put       []string                  // those of them the archive held, put back
 	blocks    []string                  // the page's blocks in the archive
@@ -1077,6 +1080,12 @@ func (ir *itemRestore) row(table string, row map[string]any) {
 			row["deleted_by"] = nil
 		}
 		ir.item = archived{table, row, []store.Cond{store.Eq("id", ir.rootID)}}
+		ir.threadID = str(row, "thread_id")
+		if th, ok := ir.threads[ir.threadID]; ok {
+			ir.thread = &archived{"threads", th, []store.Cond{store.Eq("id", ir.threadID)}}
+		}
+	case table == "threads": // threads come before their owners in the archive
+		ir.threads[str(row, "id")] = row
 	case ir.rootID != "": // nothing can be a part before the item is found
 		ir.part(table, row)
 	}
@@ -1120,8 +1129,6 @@ func (ir *itemRestore) part(table string, row map[string]any) {
 	case "decisions":
 		ir.decisions[id] = true
 		keepNoSecret(row)
-	case "comments":
-		ir.comments[id] = true
 	case "doc_blocks":
 		ir.blocks = append(ir.blocks, id)
 	case "attachments":
@@ -1158,19 +1165,14 @@ func keepNoSecret(row map[string]any) {
 }
 
 // isPart says whether a row of one of the partOf tables belongs to the
-// item. An attachment on one of its comments does: on a page's, it names
-// only the comment (comments come before attachments in the archive). An
-// attachment's subject is matched with its type: ids are the client's, so
-// a task may have the id of a page or of a comment.
+// item: by the item's id, or what is in its thread by the thread's.
 func (ir *itemRestore) isPart(table string, row map[string]any) bool {
-	if table == "attachments" && str(row, "subject_type") == "comment" && ir.comments[str(row, "subject_id")] {
-		return true
-	}
 	for _, col := range partOf[ir.it.Kind][table] {
-		if col == "subject_id" && str(row, "subject_type") != ir.it.Kind {
-			continue
+		want := ir.rootID
+		if col == "thread_id" {
+			want = ir.threadID
 		}
-		if str(row, col) == ir.rootID {
+		if want != "" && str(row, col) == want {
 			return true
 		}
 	}
@@ -1191,10 +1193,14 @@ func (ir *itemRestore) setBack(tx store.Tx) error {
 			ir.item.row["parent_id"] = nil // its parent is gone for good
 		}
 	}
-	for _, a := range append([]archived{ir.item}, ir.parts...) {
+	all := append([]archived{ir.item}, ir.parts...)
+	if ir.thread != nil {
+		all = append([]archived{*ir.thread}, all...) // the thread before its owner
+	}
+	for _, a := range all {
 		// A run's reply whose run is gone (its task was purged) is a
 		// comment like another.
-		if run := str(a.row, "run_id"); a.table == "comments" && run != "" {
+		if run := str(a.row, "run_id"); a.table == "messages" && run != "" {
 			n, err := tx.Count(ir.ctx, "runs", store.Eq("id", run))
 			if err != nil {
 				return err

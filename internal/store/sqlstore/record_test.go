@@ -336,6 +336,11 @@ func TestAPointerFieldKeepsItsZeroApartFromNone(t *testing.T) {
 		// Written whole, and read again into a row that held a value.
 		made := tasks[0]
 		made.ID, made.Number, made.Key, made.Estimate = id.New(), 99, "P0-99", &zero
+		th := core.Thread{ID: core.ThreadID(id.New()), WorkspaceID: made.WorkspaceID, ProjectID: made.ProjectID, Kind: core.ThreadTask, CreatedAt: 1}
+		if err := db.Insert(ctx, th); err != nil {
+			t.Fatal(err)
+		}
+		made.ThreadID = th.ID
 		if err := db.Insert(ctx, made); err != nil {
 			t.Fatal(err)
 		}

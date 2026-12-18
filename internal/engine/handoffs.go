@@ -34,54 +34,52 @@ func (c *cx) countTaskMade() error {
 // chat's). A task handed off by a chat once stays so: the first row
 // stands.
 func (c *cx) handOff(t core.Task, how string) error {
-	if c.run == nil || t.IsChat() || c.origin != "" || c.system {
+	if c.run == nil || c.origin != "" || c.system {
 		return nil
 	}
-	chats := []string{}
-	chat, err := c.isChat(c.run.TaskID)
+	from, err := c.work(c.run.ThreadID)
 	if err != nil {
 		return err
 	}
+	var chats []core.ThreadID
 	switch {
-	case chat:
-		chats = append(chats, c.run.TaskID)
+	case from.IsChat():
+		chats = append(chats, from.ThreadID)
 	case how == core.HandoffCreated:
 		var rows []core.Handoff
-		if err := c.tx.List(c.ctx, &rows, store.Where(store.Eq("task_id", c.run.TaskID))); err != nil {
+		if err := c.tx.List(c.ctx, &rows, store.Where(store.Eq("task_id", from.ID))); err != nil {
 			return err
 		}
 		for _, h := range rows {
 			if direct, err := c.directHandoff(h); err != nil {
 				return err
 			} else if direct {
-				chats = append(chats, h.ChatID)
+				chats = append(chats, h.ThreadID)
 			}
 		}
 	}
-	for _, chatID := range chats {
-		if chatID == t.ID {
-			continue
-		}
-		there, err := store.Find(c.ctx, c.tx, &core.Handoff{}, store.Eq("chat_id", chatID), store.Eq("task_id", t.ID))
+	for _, thread := range chats {
+		there, err := store.Find(c.ctx, c.tx, &core.Handoff{}, store.Eq("thread_id", thread), store.Eq("task_id", t.ID))
 		if err != nil || there {
 			if err != nil {
 				return err
 			}
 			continue
 		}
-		var ch core.Task
-		if err := c.tx.Get(c.ctx, &ch, store.Eq("id", chatID)); err != nil {
+		var ch core.Chat
+		if err := c.tx.Get(c.ctx, &ch, store.Eq("thread_id", thread)); err != nil {
 			return err
 		}
 		seq := c.tx.NextSeq()
-		h := core.Handoff{ID: id.New(), WorkspaceID: c.ws, ChatID: chatID, TaskID: t.ID, RunID: c.run.ID, How: how, CreatedAt: c.at, UpdatedSeq: seq}
+		h := core.Handoff{ID: id.New(), WorkspaceID: c.ws, ThreadID: thread, TaskID: t.ID, RunID: c.run.ID, How: how, CreatedAt: c.at, UpdatedSeq: seq}
 		if err := c.tx.Insert(c.ctx, h); err != nil {
 			return err
 		}
 		// The row is the engine's bookkeeping, written whatever the run
 		// reaches: a worker in another project hands on the chat's row.
+		key := ch.Key()
 		if err := c.asEngine(func() error {
-			return c.emit(event{seq: seq, typ: "handoff.created", entity: "handoff", entityID: h.ID, place: inTask(ch), data: core.EventData{Row: h, Key: &ch.Key, OtherKey: t.Key}})
+			return c.emit(event{seq: seq, typ: "handoff.created", entity: "handoff", entityID: h.ID, place: inChat(ch), data: core.EventData{Row: h, Key: &key, OtherKey: t.Key}})
 		}); err != nil {
 			return err
 		}
@@ -97,7 +95,7 @@ func (c *cx) directHandoff(h core.Handoff) (bool, error) {
 	}
 	var run core.Run
 	found, err := store.Find(c.ctx, c.tx, &run, store.Eq("id", h.RunID))
-	return found && run.TaskID == h.ChatID, err
+	return found && run.ThreadID == h.ThreadID, err
 }
 
 // wakesItself reports whether the change's assignment of task t to its
@@ -107,7 +105,7 @@ func (c *cx) directHandoff(h core.Handoff) (bool, error) {
 // agent hands work to itself). Outside a run, on the run's own task, by
 // taking the task: nothing starts.
 func (c *cx) wakesItself(t core.Task, assignee string) bool {
-	return assignee == c.actor.UserID && c.actor.Kind == core.KindAgent && c.run != nil && t.ID != c.run.TaskID &&
+	return assignee == c.actor.UserID && c.actor.Kind == core.KindAgent && c.run != nil && t.ThreadID != c.run.ThreadID &&
 		c.origin == "" && !c.system && c.change.Type != "task.take"
 }
 

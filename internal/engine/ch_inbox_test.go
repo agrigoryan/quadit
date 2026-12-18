@@ -83,7 +83,7 @@ func (w *world) unreadOf(userID, taskID string) []string {
 	w.t.Helper()
 	var out []string
 	for _, n := range w.inbox(userID) {
-		if n.ReadAt == 0 && (taskID == "" || n.TaskID == taskID) {
+		if n.ReadAt == 0 && (taskID == "" || n.ThreadID == w.task(taskID).ThreadID) {
 			out = append(out, n.Type)
 		}
 	}

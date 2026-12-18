@@ -135,7 +135,8 @@ func TestEmptyingTheTrash(t *testing.T) {
 				t.Fatal(err)
 			}
 			storageKey := f.StorageKey
-			if n := w.rows("notifications", store.Eq("doc_id", page), store.Eq("user_id", bob)); n == 0 {
+			thread := w.threadOf(page)
+			if n := w.rows("notifications", store.Eq("thread_id", thread), store.Eq("user_id", bob)); n == 0 {
 				t.Fatal("bob was not told of the mention")
 			}
 			w.do(w.owner.ID, "doc.delete", M{"id": page})
@@ -143,10 +144,10 @@ func TestEmptyingTheTrash(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if n := w.rows("attachments", store.Eq("subject_id", comment)); n != 0 {
+			if n := w.rows("attachments", store.Eq("message_id", comment)); n != 0 {
 				t.Fatalf("%d attachments of the page's comment are left", n)
 			}
-			if n := w.rows("notifications", store.Eq("doc_id", page)); n != 0 {
+			if n := w.rows("notifications", store.Eq("thread_id", thread)); n != 0 {
 				t.Fatalf("%d inbox items of the page are left", n)
 			}
 			// The file nothing shows any more went to the trash, which was
@@ -388,9 +389,10 @@ func TestReindexingAWorkspace(t *testing.T) {
 		task := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Zebra crossing"}).Ref
 		// More comments than a page, with words of their own.
 		const n = 1100
+		th := w.task(task).ThreadID
 		err := st.Write(ctx, w.ws.ID, func(tx store.Tx) error {
 			for i := range n {
-				cm := core.Message{ID: id.New(), TaskID: task, SubjectType: "task", SubjectID: task, Kind: core.MessagePlain, AuthorID: w.owner.ID,
+				cm := core.Message{ID: id.New(), ThreadID: th, Kind: core.MessagePlain, AuthorID: w.owner.ID,
 					Body: fmt.Sprintf("remark%d", i), CreatedAt: w.e.Now()}
 				if err := tx.Insert(ctx, cm); err != nil {
 					return err

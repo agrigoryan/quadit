@@ -180,7 +180,7 @@ func (e *Engine) AcceptRun(ctx context.Context, workspaceID string, rep Report, 
 		if err := c.outcomeRunStarts(run); err != nil {
 			return err
 		}
-		_, err = c.tx.Update(c.ctx, "conversations", map[string]any{"native_session": programSession, "session_state": core.SessionOK,
+		_, err = c.tx.Update(c.ctx, "agent_sessions", map[string]any{"native_session": programSession, "session_state": core.SessionOK,
 			"runner_id": run.RunnerID, "folder_label": run.FolderLabel, "folder_mode": mode, "program": run.Program, "generation": generation,
 			"updated_seq": c.tx.Seq()}, store.Eq("id", conv.ID))
 		return err
@@ -267,7 +267,7 @@ func (e *Engine) EndRun(ctx context.Context, workspaceID string, rep Report, end
 			return err
 		}
 		if end.SessionState == core.SessionLost {
-			if _, err := c.tx.Update(c.ctx, "conversations", map[string]any{"session_state": core.SessionLost, "updated_seq": c.tx.Seq()},
+			if _, err := c.tx.Update(c.ctx, "agent_sessions", map[string]any{"session_state": core.SessionLost, "updated_seq": c.tx.Seq()},
 				store.Eq("id", run.SessionID)); err != nil {
 				return err
 			}
@@ -392,8 +392,7 @@ func (c *cx) mustGoOn(run core.Run) error {
 // hold. One that path refuses is not posted, and the run's last message
 // stays on it as its summary. A task in the trash, or gone, gets none.
 func (c *cx) reply(run core.Run, final string) error {
-	var t core.Task
-	there, err := store.Find(c.ctx, c.tx, &t, store.Eq("id", run.TaskID), store.Live)
+	t, there, err := WorkOf(c.ctx, c.tx, run.ThreadID, store.Live)
 	if err != nil || !there {
 		return err
 	}
@@ -415,7 +414,7 @@ func (c *cx) reply(run core.Run, final string) error {
 		return err
 	}
 	cm := core.Message{ID: id.New(), WorkspaceID: c.ws, Kind: core.MessagePlain, AuthorID: run.AgentID, Body: final, CreatedAt: c.at, RunID: run.ID}
-	return rc.taskComment(cm, commentCreateArgs{Task: t.ID, Body: final})
+	return rc.workMessage(cm, t, commentCreateArgs{Body: final})
 }
 
 // holdAccount holds the account a run used after a usage limit: until the

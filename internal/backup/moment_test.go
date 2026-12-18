@@ -455,7 +455,7 @@ func TestAFailedRestoreLeavesNothingAndCanRunAgain(t *testing.T) {
 
 		t.Run("a table that cannot be loaded", func(t *testing.T) {
 			dst, dstFiles := fresh(t, st)
-			if _, err := backup.Restore(ctx, &failingLoad{Store: dst, table: "comments"}, dstFiles, nil, bytes.NewReader(good)); !errors.Is(err, errFault) {
+			if _, err := backup.Restore(ctx, &failingLoad{Store: dst, table: "messages"}, dstFiles, nil, bytes.NewReader(good)); !errors.Is(err, errFault) {
 				t.Fatalf("a restore whose load fails = %v, want the load's error", err)
 			}
 			emptyAfterwards(t, dst, dstFiles)

@@ -48,7 +48,7 @@ var wakingTypes = []string{core.NoteAssigned, core.NoteMentioned, core.NoteWaiti
 // it, attaches it to the run that says why (n.RunID). It returns the run
 // to write once the item is written: that run, a requested one, or nil
 // when the item asks nothing or stays pending.
-func (c *cx) wakeFor(agent core.Member, n *core.Notification, t core.Task) (*core.Run, error) {
+func (c *cx) wakeFor(agent core.Member, n *core.Notification, t Work) (*core.Run, error) {
 	if n.Type == core.NoteHandoff {
 		return c.wakeForOutcome(agent, n, t)
 	}
@@ -58,7 +58,7 @@ func (c *cx) wakeFor(agent core.Member, n *core.Notification, t core.Task) (*cor
 		n.AskedBy = ""
 		return nil, err
 	}
-	conv, err := c.conversation(agent.UserID, t)
+	conv, err := c.session(agent.UserID, t)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +66,7 @@ func (c *cx) wakeFor(agent core.Member, n *core.Notification, t core.Task) (*cor
 	if err != nil || v.open {
 		return nil, err
 	}
-	run := c.newRun(conv, askedBy, byAgent, n.Seq, n.Type, v)
+	run := c.newRun(conv, t.ProjectID, askedBy, byAgent, n.Seq, n.Type, v)
 	if v.reason != "" {
 		n.RunID = run.ID
 	}
@@ -95,16 +95,16 @@ func (c *cx) asking() (askedBy string, byAgent, inPerson bool) {
 // waking is rows 1 to 5: whether item n, for agent, on task t, asks it to
 // work: what it is about still stands, as a claim asks it (askFacts.asks),
 // and it was made in person.
-func (c *cx) waking(agent core.Member, n core.Notification, t core.Task, inPerson bool) (bool, error) {
+func (c *cx) waking(agent core.Member, n core.Notification, t Work, inPerson bool) (bool, error) {
 	switch {
-	case n.TaskID == "" || t.ID != n.TaskID:
+	case n.ThreadID == "" || t.ThreadID != n.ThreadID:
 		return false, nil
 	case t.DeletedAt != 0 || !agent.Scope.MayRead(t.ProjectID) || !inPerson:
 		return false, nil
 	case t.IsChat() && t.ArchivedAt != 0: // an archived chat starts nothing
 		return false, nil
 	}
-	f, err := c.reads().readAskFacts([]core.Notification{n}, []core.Task{t})
+	f, err := c.reads().readAskFacts([]core.Notification{n}, []Work{t})
 	if err != nil {
 		return false, err
 	}
@@ -154,7 +154,7 @@ func (r runReads) capReached(conv core.AgentSession) (verdict, error) {
 	for _, limit := range []struct {
 		where []store.Cond
 		most  int
-	}{{append(slices.Clip(counted), store.Eq("task_id", conv.TaskID)), capOnTask}, {counted, capOfAgent}} {
+	}{{append(slices.Clip(counted), store.Eq("thread_id", conv.ThreadID)), capOnTask}, {counted, capOfAgent}} {
 		// The cap holds while its most-th newest run is in the window, and
 		// lifts when that run leaves it: one read, so that runs leaving the
 		// count meanwhile cannot make it say something else.
@@ -172,7 +172,7 @@ func (r runReads) capReached(conv core.AgentSession) (verdict, error) {
 		return verdict{reason: core.RunCapped, lifts: lifts}, nil
 	}
 	var last []core.Run
-	if err := r.db.List(r.ctx, &last, store.Q{Where: []store.Cond{store.Eq("agent_id", conv.AgentID), store.Eq("task_id", conv.TaskID),
+	if err := r.db.List(r.ctx, &last, store.Q{Where: []store.Cond{store.Eq("session_id", conv.ID),
 		store.In("state", core.EndedRunStates), store.Gte("ended_at", r.at-capWindow.Milliseconds())}, Order: "-ended_at,id", Limit: 2}); err != nil {
 		return verdict{}, err
 	}

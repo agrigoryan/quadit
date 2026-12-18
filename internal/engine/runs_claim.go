@@ -230,7 +230,7 @@ func (e *Engine) ClaimRun(ctx context.Context, workspaceID, runnerID string, sta
 				// session lost, the agent's program or this folder changed)
 				// starts afresh, as an ordinary request with what it carried.
 				if run.ContinuesRun != "" && look.conv.RunnerID == o.runner.ID &&
-					!resumable(look.conv, o.runner.ID, o.folders[run.ProjectID], placeMode(look.conv, o.modes[run.ProjectID]), look.agent.Program) {
+					!resumable(look.conv, o.runner.ID, o.folders[run.ProjectID], placeMode(look.chat, o.modes[run.ProjectID]), look.agent.Program) {
 					if !st.goOn(run) {
 						continue
 					}
@@ -270,10 +270,11 @@ func (e *Engine) ClaimRun(ctx context.Context, workspaceID, runnerID string, sta
 }
 
 // look is what a claim and a read need besides the run: its agent as it
-// is now and its conversation.
+// is now, its session, and whether that is a chat's.
 type look struct {
 	agent core.Member
 	conv  core.AgentSession
+	chat  bool
 }
 
 // readLooks reads the agents and conversations of runs, by run.
@@ -283,8 +284,18 @@ func (r runReads) readLooks(runs []core.Run) (map[string]look, error) {
 		return out, nil
 	}
 	var agentIDs, convIDs []string
+	var threadIDs []core.ThreadID
 	for _, run := range runs {
 		agentIDs, convIDs = append(agentIDs, run.AgentID), append(convIDs, run.SessionID)
+		threadIDs = append(threadIDs, run.ThreadID)
+	}
+	threads, err := store.ListIn[core.Thread](r.ctx, r.db, "id", threadIDs)
+	if err != nil {
+		return nil, err
+	}
+	chat := map[core.ThreadID]bool{}
+	for _, th := range threads {
+		chat[th.ID] = th.Kind == core.ThreadChat
 	}
 	agents, err := store.ListIn[core.Member](r.ctx, r.db, "user_id", agentIDs)
 	if err != nil {
@@ -303,7 +314,7 @@ func (r runReads) readLooks(runs []core.Run) (map[string]look, error) {
 		convOf[cv.ID] = cv
 	}
 	for _, run := range runs {
-		out[run.ID] = look{agent: agentOf[run.AgentID], conv: convOf[run.SessionID]}
+		out[run.ID] = look{agent: agentOf[run.AgentID], conv: convOf[run.SessionID], chat: chat[run.ThreadID]}
 	}
 	return out, nil
 }
@@ -328,7 +339,7 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 	p.put("program", run.Program, program)
 	p.put("machine_name", run.MachineName, o.runner.Name)
 	p.set["folder_label"] = o.folders[run.ProjectID] // the owner's business, not the feed's
-	p.put("place", run.Place, &core.RunPlace{Mode: placeMode(l.conv, o.modes[run.ProjectID])})
+	p.put("place", run.Place, &core.RunPlace{Mode: placeMode(l.chat, o.modes[run.ProjectID])})
 	if moved, err := c.move(run, []string{core.RunRequested}, p); err != nil || !moved {
 		return nil, err
 	}
@@ -343,8 +354,8 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 	if err := c.tx.List(c.ctx, &given, store.Q{Where: []store.Cond{store.Eq("run_id", run.ID)}, Order: "seq"}); err != nil {
 		return nil, err
 	}
-	var t core.Task
-	if err := c.tx.Get(c.ctx, &t, store.Eq("id", run.TaskID)); err != nil {
+	t, err := c.work(run.ThreadID)
+	if err != nil {
 		return nil, err
 	}
 	asking, err := c.reads().stillAsking(slices.Concat(given, mine), t, run.ProjectID)
@@ -444,7 +455,7 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 	}
 
 	out := &Claim{Token: token, Folder: run.FolderLabel, ContinuesRun: run.ContinuesRun, Items: []ClaimItem{}, ItemsLeft: left + len(held)}
-	if out.Place, err = c.claimPlace(*run, o, t, l.conv); err != nil {
+	if out.Place, err = c.claimPlace(*run, o, t); err != nil {
 		return nil, err
 	}
 	out.Run.ID, out.Run.Attempt, out.Run.ClaimID, out.Run.ClaimedUntil = run.ID, run.Attempt, claimID, run.ClaimedUntil
@@ -457,7 +468,7 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 		return nil, err
 	}
 	out.Task.ID, out.Task.Key, out.Task.Title, out.Task.Project, out.Task.ProjectID = t.ID, t.Key, t.Title, project.Key, project.ID
-	out.Task.Kind = cmp.Or(string(t.Kind), string(core.TaskOrdinary))
+	out.Task.Kind = t.Kind()
 	if out.NextOrdinal, err = nextOrdinal(c.ctx, c.tx, run.ID); err != nil {
 		return nil, err
 	}
@@ -468,7 +479,7 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 		out.Conversation.NativeSession = conv.NativeSession
 	}
 	var before []core.Run
-	if err := c.tx.List(c.ctx, &before, store.Q{Where: []store.Cond{store.Eq("conversation_id", conv.ID), store.In("state", core.EndedRunStates)},
+	if err := c.tx.List(c.ctx, &before, store.Q{Where: []store.Cond{store.Eq("session_id", conv.ID), store.In("state", core.EndedRunStates)},
 		Order: "-ended_at,id", Limit: 1}); err != nil {
 		return nil, err
 	}
@@ -488,7 +499,7 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 		handed := slices.DeleteFunc(slices.Clone(asking), func(n core.Notification) bool {
 			return !slices.ContainsFunc(items, func(i ClaimItem) bool { return i.ID == n.ID })
 		})
-		if err := c.chatClaim(out, *run, t, handed); err != nil {
+		if err := c.chatClaim(out, *run, *t.Chat, handed); err != nil {
 			return nil, err
 		}
 	}
@@ -657,7 +668,7 @@ func (c *cx) afresh(run *core.Run) error {
 // program's session: the next run of each starts a new one, on any
 // computer.
 func (c *cx) giveUpSession(where ...store.Cond) error {
-	_, err := c.tx.Update(c.ctx, "conversations", map[string]any{"native_session": "", "session_state": core.SessionNone, "runner_id": nil,
+	_, err := c.tx.Update(c.ctx, "agent_sessions", map[string]any{"native_session": "", "session_state": core.SessionNone, "runner_id": nil,
 		"folder_label": "", "updated_seq": c.tx.Seq()}, where...)
 	return err
 }
@@ -688,15 +699,15 @@ type offer struct {
 	// worktree, by label, the tasks.
 	busy      map[string]bool
 	busyMain  map[string]bool
-	busyTasks map[string]map[string]bool
+	busyTasks map[string]map[core.ThreadID]bool // by folder, the threads of tasks at work there
 }
 
-// placeMode is where a run of conversation conv works in a folder of
-// mode: a chat's in the folder of worktrees itself (core.PlaceMain), any
-// other in the folder's mode.
-func placeMode(conv core.AgentSession, mode string) string {
+// placeMode is where a run works in a folder of mode: a chat's in the
+// folder of worktrees itself (core.PlaceMain), any other in the folder's
+// mode.
+func placeMode(chat bool, mode string) string {
 	mode = cmp.Or(mode, core.FolderInPlace)
-	if conv.Kind == core.ConversationChat && mode == core.FolderWorktree {
+	if chat && mode == core.FolderWorktree {
 		return core.PlaceMain
 	}
 	return mode
@@ -711,16 +722,16 @@ func placeMode(conv core.AgentSession, mode string) string {
 // folder's own lock, as a run in place does: it waits for another run
 // there, a chat's or one in place, and for nothing else; tasks go on in
 // their worktrees beside it.
-func (o offer) placeBusy(run core.Run, conv core.AgentSession) bool {
+func (o offer) placeBusy(run core.Run, chat bool) bool {
 	label := o.folders[run.ProjectID]
 	if o.busy[label] || o.busyMain[label] && o.modes[run.ProjectID] != core.FolderWorktree {
 		return true
 	}
 	switch {
-	case placeMode(conv, o.modes[run.ProjectID]) == core.PlaceMain:
+	case placeMode(chat, o.modes[run.ProjectID]) == core.PlaceMain:
 		return o.busyMain[label]
 	case o.modes[run.ProjectID] == core.FolderWorktree:
-		return o.busyTasks[label][run.TaskID]
+		return o.busyTasks[label][run.ThreadID]
 	}
 	return len(o.busyTasks[label]) > 0
 }
@@ -758,7 +769,7 @@ func (o offer) why(run core.Run, l look, st standing, now int64) string {
 		return core.WaitsAccountHeld
 	case o.open >= o.runner.Parallel:
 		return core.WaitsBusy
-	case o.placeBusy(run, l.conv):
+	case o.placeBusy(run, l.chat):
 		return core.WaitsFolderBusy
 	// Last: offline is said only of a computer that would take the run as
 	// soon as it is online.
@@ -811,7 +822,7 @@ func (r runReads) readOffers(runners []core.Runner) ([]offer, error) {
 	out := make([]offer, len(runners))
 	for i, runner := range runners {
 		o := offer{runner: runner, online: RunnerOnline(runner.SeenAt, r.at), folders: map[string]string{}, modes: map[string]string{}, bases: map[string]string{},
-			accounts: map[string]core.Account{}, busy: map[string]bool{}, busyMain: map[string]bool{}, busyTasks: map[string]map[string]bool{}}
+			accounts: map[string]core.Account{}, busy: map[string]bool{}, busyMain: map[string]bool{}, busyTasks: map[string]map[core.ThreadID]bool{}}
 		if owner, stands := ownerOf[runner.OwnerID]; stands {
 			for _, f := range foldersOf[runner.ID] {
 				if mayWorkIn(owner, f.ProjectID) {
@@ -834,9 +845,9 @@ func (r runReads) readOffers(runners []core.Runner) ([]offer, error) {
 				continue
 			}
 			if o.busyTasks[run.FolderLabel] == nil {
-				o.busyTasks[run.FolderLabel] = map[string]bool{}
+				o.busyTasks[run.FolderLabel] = map[core.ThreadID]bool{}
 			}
-			o.busyTasks[run.FolderLabel][run.TaskID] = true
+			o.busyTasks[run.FolderLabel][run.ThreadID] = true
 		}
 		out[i] = o
 	}
@@ -895,7 +906,7 @@ func (w WaitsFor) TaskProject() string { return w.taskProject }
 func (st standing) waitsOn(run core.Run) WaitsFor {
 	w := WaitsFor{Reason: st.why(run)}
 	if w.Reason == core.WaitsBlocked {
-		b := st.blocks[run.TaskID]
+		b := st.blocks[st.tasks[run.ThreadID].ID]
 		w.Task, w.Cause, w.Computer, w.ComputerID, w.taskProject = b.key, b.cause, b.computer, b.computerID, b.projectID
 	}
 	return w
@@ -938,7 +949,7 @@ func waitsFor(offers []offer, run core.Run, l look, st standing, asking bool, no
 		}
 		rank, best = r, WaitsFor{Reason: why, Computer: o.runner.Name}
 		if why == "" {
-			best.mode = placeMode(l.conv, o.modes[run.ProjectID])
+			best.mode = placeMode(l.chat, o.modes[run.ProjectID])
 		}
 		if why == core.WaitsAccountHeld {
 			best.Until = o.accounts[l.agent.Program].HeldUntil
@@ -1078,16 +1089,22 @@ var Outlooks = []string{OutlookStarts, OutlookQueued, OutlookNone, OutlookTaskCl
 // agent on task t, for askedBy ("" for nobody: an agent outside any run),
 // an agent asking or not, by the wake rule's rows (decide) and the
 // computers of askedBy (offer.why).
-func RunOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, t core.Task, now int64) (Outlook, error) {
+func RunOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, t Work, now int64) (Outlook, error) {
 	if !agent.Scope.MayRead(t.ProjectID) || t.DeletedAt != 0 {
 		return Outlook{Outlook: OutlookNone}, nil
 	}
-	var status core.Status
-	if err := db.Get(ctx, &status, store.Eq("id", t.StatusID)); err != nil {
-		return Outlook{}, err
-	}
-	if !core.OpenCategory(status.Category) {
-		return Outlook{Outlook: OutlookTaskClosed}, nil
+	if t.IsChat() {
+		if t.ArchivedAt != 0 {
+			return Outlook{Outlook: OutlookTaskClosed}, nil
+		}
+	} else {
+		var status core.Status
+		if err := db.Get(ctx, &status, store.Eq("id", t.StatusID)); err != nil {
+			return Outlook{}, err
+		}
+		if !core.OpenCategory(status.Category) {
+			return Outlook{Outlook: OutlookTaskClosed}, nil
+		}
 	}
 	return runOutlook(ctx, db, agent, askedBy, byAgent, t, true, now)
 }
@@ -1110,21 +1127,20 @@ func NewTaskOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy
 	if err != nil || !core.OpenCategory(first.Category) {
 		return Outlook{Outlook: OutlookTaskClosed}, err
 	}
-	t := core.Task{ID: id.New(), WorkspaceID: p.WorkspaceID, Kind: core.TaskOrdinary, ProjectID: p.ID, StatusID: first.ID}
+	t := TaskWork(core.Task{ID: id.New(), ThreadID: core.ThreadID(id.New()), WorkspaceID: p.WorkspaceID, ProjectID: p.ID, StatusID: first.ID})
 	return runOutlook(ctx, db, agent, askedBy, byAgent, t, false, now)
 }
 
 // runOutlook is RunOutlook past the task's own state; t is made or not.
-func runOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, t core.Task, made bool, now int64) (Outlook, error) {
+func runOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, t Work, made bool, now int64) (Outlook, error) {
 	r := runReads{ctx: ctx, db: db, at: now}
-	conv := core.AgentSession{TaskID: t.ID, AgentID: agent.UserID, ProjectID: t.ProjectID}
+	conv := core.AgentSession{ThreadID: t.ThreadID, AgentID: agent.UserID}
 	if made {
-		if _, err := store.Find(ctx, db, &conv, store.Eq("task_id", t.ID), store.Eq("agent_id", agent.UserID)); err != nil {
+		if _, err := store.Find(ctx, db, &conv, store.Eq("thread_id", t.ThreadID), store.Eq("agent_id", agent.UserID)); err != nil {
 			return Outlook{}, err
 		}
 	}
-	conv.ProjectID = t.ProjectID
-	run := core.Run{WorkspaceID: t.WorkspaceID, AskedBy: askedBy, AgentID: agent.UserID, TaskID: t.ID, ProjectID: t.ProjectID}
+	run := core.Run{WorkspaceID: t.WorkspaceID, AskedBy: askedBy, AgentID: agent.UserID, ThreadID: t.ThreadID, ProjectID: t.ProjectID}
 	st, err := r.readStanding([]core.Run{run})
 	if err != nil {
 		return Outlook{}, err
@@ -1134,7 +1150,7 @@ func runOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy str
 	}
 	if !made {
 		// The task would stand as it is made.
-		st.tasks[t.ID] = t
+		st.tasks[t.ThreadID] = t
 	}
 	// Whether the asker may give the agent work comes before anything
 	// that would start or queue; a task that blocks this one, after

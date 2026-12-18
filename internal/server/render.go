@@ -29,20 +29,18 @@ var priorityNames = []string{"", "urgent", "high", "medium", "low"}
 
 // taskView is a task the way it is listed.
 type taskView struct {
-	// Kind is said only of a chat ("chat"), whose page is the task's.
-	Kind          core.TaskKind `json:"kind,omitzero"`
-	Key           string        `json:"key"`
-	Title         string        `json:"title"`
-	Status        string        `json:"status"`
-	Category      string        `json:"category,omitempty"`
-	Priority      string        `json:"priority,omitempty"`
-	Assignee      string        `json:"assignee,omitempty"`
-	WaitingOn     string        `json:"waiting_on,omitempty"`
-	WaitingOnNote string        `json:"waiting_on_note,omitempty"`
-	HeldBy        string        `json:"held_by,omitempty"`
-	Labels        []string      `json:"labels,omitempty"`
-	Epic          string        `json:"epic,omitempty"`
-	Milestone     string        `json:"milestone,omitempty"`
+	Key           string   `json:"key"`
+	Title         string   `json:"title"`
+	Status        string   `json:"status"`
+	Category      string   `json:"category,omitempty"`
+	Priority      string   `json:"priority,omitempty"`
+	Assignee      string   `json:"assignee,omitempty"`
+	WaitingOn     string   `json:"waiting_on,omitempty"`
+	WaitingOnNote string   `json:"waiting_on_note,omitempty"`
+	HeldBy        string   `json:"held_by,omitempty"`
+	Labels        []string `json:"labels,omitempty"`
+	Epic          string   `json:"epic,omitempty"`
+	Milestone     string   `json:"milestone,omitempty"`
 	// HandoffLimit is how many times the task may pass from agent to agent.
 	HandoffLimit int    `json:"handoff_limit,omitempty"`
 	Cycle        int    `json:"cycle,omitempty"`
@@ -126,14 +124,10 @@ func (who *viewer) taskViews(ctx context.Context, tasks []core.Task) ([]taskView
 	out := make([]taskView, len(tasks))
 	for i, t := range tasks {
 		status := names.statuses[t.StatusID]
-		v := taskView{Kind: t.Kind, Key: t.Key, Title: t.Title, Status: status.Name, Category: status.Category, Assignee: names.handle(t.AssigneeID),
+		v := taskView{Key: t.Key, Title: t.Title, Status: status.Name, Category: status.Category, Assignee: names.handle(t.AssigneeID),
 			WaitingOn: waitsOn(names, t), WaitingOnNote: t.WaitingOnNote, Labels: names.labelNames(t.LabelIDs),
 			Epic: names.epics[t.EpicID].Name, Milestone: names.milestones[t.MilestoneID], HandoffLimit: t.HandoffLimit, Cycle: names.cycles[t.CycleID].Number, Parent: parentKey[t.ParentID], DueOn: t.DueOn,
 			Estimate: t.Estimate, Seq: t.ActivitySeq, UpdatedSeq: t.UpdatedSeq, Trashed: t.DeletedAt != 0, Archived: t.ArchivedAt != 0}
-		if t.IsChat() {
-			// A chat's status is never shown: it has none of its own.
-			v.Status, v.Category = "", ""
-		}
 		if t.Priority > 0 && t.Priority < len(priorityNames) {
 			v.Priority = priorityNames[t.Priority]
 		}
@@ -195,18 +189,18 @@ func (who *viewer) fromChats(ctx context.Context, tasks []core.Task, views []tas
 	slices.SortFunc(handoffs, func(a, b core.Handoff) int {
 		return cmp.Or(cmp.Compare(a.CreatedAt, b.CreatedAt), strings.Compare(a.ID, b.ID))
 	})
-	chatIDs := make([]string, len(handoffs))
+	threads := make([]core.ThreadID, len(handoffs))
 	for i, h := range handoffs {
-		chatIDs[i] = h.ChatID
+		threads[i] = h.ThreadID
 	}
-	chats, err := store.ListIn[core.Task](ctx, who.db, "id", chatIDs)
+	chats, err := store.ListIn[core.Chat](ctx, who.db, "thread_id", threads)
 	if err != nil {
 		return err
 	}
-	keyOf := map[string]string{}
+	keyOf := map[core.ThreadID]string{}
 	for _, c := range chats {
-		if c.IsChat() && c.DeletedAt == 0 && who.canProject(c.ProjectID) {
-			keyOf[c.ID] = c.Key
+		if c.DeletedAt == 0 && who.canProject(c.ProjectID) {
+			keyOf[c.ThreadID] = c.Key()
 		}
 	}
 	at := map[string]int{}
@@ -214,7 +208,7 @@ func (who *viewer) fromChats(ctx context.Context, tasks []core.Task, views []tas
 		at[t.ID] = i
 	}
 	for _, h := range handoffs {
-		if key := keyOf[h.ChatID]; key != "" {
+		if key := keyOf[h.ThreadID]; key != "" {
 			v := &views[at[h.TaskID]]
 			v.FromChats = append(v.FromChats, key)
 		}
@@ -524,11 +518,7 @@ func (d taskDetail) text() string {
 	var b strings.Builder
 	t := d.Task
 	fmt.Fprintf(&b, "%s  %s\n", t.Key, t.Title)
-	if t.Kind == core.TaskChat {
-		fmt.Fprintf(&b, "chat with %s", t.Assignee)
-	} else {
-		fmt.Fprintf(&b, "status: %s", t.Status)
-	}
+	fmt.Fprintf(&b, "status: %s", t.Status)
 	if t.Archived {
 		b.WriteString(" (archived)")
 	}
@@ -538,7 +528,7 @@ func (d taskDetail) text() string {
 	if t.Priority != "" {
 		b.WriteString("   priority: " + t.Priority)
 	}
-	if t.Assignee != "" && t.Kind != core.TaskChat {
+	if t.Assignee != "" {
 		b.WriteString("   assignee: " + t.Assignee)
 	}
 	if t.WaitingOn != "" {
@@ -669,13 +659,13 @@ func (who *viewer) eventLine(ctx context.Context, ev core.Event, names *nameLook
 			kind = "RESULT"
 		}
 		on := ""
-		switch cm.SubjectType {
-		case "decision_option":
+		switch {
+		case cm.OptionID != "":
 			on = " on an option"
-		case "decision":
+		case cm.DecisionID != "":
 			on = " on a decision"
-		case "epic":
-			on = "on epic " + names.epics[cm.EpicID].Name // a comment on an epic has no task key before it
+		case ev.ScopeType == "epic":
+			on = "on epic " + names.epics[ev.ScopeID].Name // a comment on an epic has no task key before it
 		}
 		what = fmt.Sprintf("%s %s%s: %s  (id=%s)", kind, key, on, oneLine(cm.Body, 240), cm.ID)
 	case "decision.opened", "decision.picked", "decision.unclear":

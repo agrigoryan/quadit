@@ -24,238 +24,243 @@ status.updated {"changes":{"color":{"from":null,"to":"#123456"}},"id":"#19"}
 label.created {"row":{"id":"#20","project_id":"#4","name":"art","updated_seq":24}}
 label.updated {"changes":{"color":{"from":null,"to":"#ff0000"}},"id":"#20"}
 label.created {"row":{"id":"#21","project_id":"#4","name":"sound","updated_seq":26}}
-epic.created {"row":{"id":"#22","project_id":"#4","name":"Combat","state":"planned","priority":0,"rank":"00000000sg","created_by":"#5","created_at":1767603617000,"updated_at":1767603617000,"updated_seq":27}}
+epic.created {"row":{"id":"#22","thread_id":"#23","project_id":"#4","name":"Combat","state":"planned","priority":0,"rank":"00000000sg","created_by":"#5","created_at":1767603617000,"updated_at":1767603617000,"updated_seq":27}}
 epic.updated {"changes":{"state":{"from":"planned","to":"active"}},"id":"#22"}
-milestone.created {"row":{"id":"#23","epic_id":"#22","name":"Alpha","rank":"00000000sg","created_at":1767603619000,"updated_seq":29}}
-milestone.updated {"changes":{"description":{"from":null,"to":"first playable"}},"id":"#23"}
-cycle.created {"row":{"id":"#24","project_id":"#4","number":3,"name":"Later","starts_on":"2026-06-01","ends_on":"2026-06-07","created_at":1767603621000,"updated_seq":31}}
-cycle.updated {"changes":{"name":{"from":"Later","to":"Much later"}},"id":"#24"}
-template.created {"row":{"id":"#25","project_id":"#4","name":"Bug","title":"Bug: ","created_at":1767603623000,"updated_seq":33}}
-template.updated {"changes":{"description":{"from":null,"to":"what broke"}},"id":"#25"}
-view.created {"row":{"id":"#26","project_id":"#4","name":"Mine","slug":"mine","owner_id":"#5","shared":true,"query":{"assignee":["me"]},"layout":"list","rank":"00000000sg","created_at":1767603625000,"updated_seq":35}}
-view.updated {"changes":{"description":{"from":null,"to":"my tasks"}},"id":"#26"}
-preference.created {"row":{"id":"#27","project_id":"#4","body":"Prefer small commits","created_by":"#5","created_at":1767603627000,"updated_seq":37}}
-preference.updated {"changes":{"body":{"from":"Prefer small commits","to":"Prefer small, clear commits"}},"id":"#27"}
-task.created {"row":{"id":"#28","project_id":"#4","number":1,"key":"SVA-1","title":"Explosion effect","status_id":"#7","priority":0,"assignee_id":"#2","asked_by":"#5","epic_id":"#22","milestone_id":"#23","cycle_id":"#11","label_ids":["#20","#21"],"rank":"00000000sg","created_by":"#5","created_at":1767603629000,"updated_at":1767603629000,"created_seq":39,"updated_seq":39,"activity_seq":39}}
-notification.created {"row":{"id":"#29","user_id":"#2","seq":40,"type":"assigned","actor_id":"#5","task_id":"#28","entity_type":"task","entity_id":"#28","title":"SVA-1 Explosion effect","created_at":1767603629000,"addressed":true,"asked_by":"#5"}}
-run.created {"row":{"id":"#30","conversation_id":"#31","agent_id":"#2","task_id":"#28","project_id":"#4","state":"requested","reason":"","cause_seq":40,"cause_type":"assigned","by_agent":false,"asked_by":"#5","generation":0,"attempt":1,"changes":0,"requested_at":1767603629000,"updated_seq":41}}
-task.created {"row":{"id":"#32","project_id":"#4","number":2,"key":"SVA-2","title":"Sword sound","status_id":"#7","priority":0,"waiting_on_id":"#2","waiting_on_note":"pick one","rank":"00000001kw","created_by":"#5","created_at":1767603630000,"updated_at":1767603630000,"created_seq":42,"updated_seq":42,"activity_seq":42}}
-notification.created {"row":{"id":"#33","user_id":"#2","seq":43,"type":"waiting_on","actor_id":"#5","task_id":"#32","entity_type":"task","entity_id":"#32","title":"SVA-2 Sword sound","snippet":"pick one","created_at":1767603630000,"addressed":true,"asked_by":"#5"}}
-run.created {"row":{"id":"#34","conversation_id":"#35","agent_id":"#2","task_id":"#32","project_id":"#4","state":"requested","reason":"","cause_seq":43,"cause_type":"waiting_on","by_agent":false,"asked_by":"#5","generation":0,"attempt":1,"changes":0,"requested_at":1767603630000,"updated_seq":44}}
-task.created {"row":{"id":"#36","project_id":"#4","number":3,"key":"SVA-3","title":"Bug: Title screen","description":"what broke","status_id":"#7","priority":0,"rank":"00000002dc","created_by":"#5","created_at":1767603631000,"updated_at":1767603631000,"created_seq":45,"updated_seq":45,"activity_seq":45}}
-task.updated {"changes":{"due_on":{"from":null,"to":"2026-02-01"},"priority":{"from":0,"to":2},"title":{"from":"Explosion effect","to":"Big explosion"}},"id":"#28","key":"SVA-1"}
-task.updated {"changes":{"waiting_on_id":{"from":"#2","to":null}},"id":"#32","key":"SVA-2"}
-task.updated {"changes":{"lease_holder_id":{"from":null,"to":"#2"},"lease_until":{"from":0,"to":1767605434000},"started_at":{"from":0,"to":1767603634000},"status_id":{"from":"#7","to":"#8"}},"id":"#28","key":"SVA-1"}
-task.updated {"changes":{"lease_holder_id":{"from":"#2","to":null},"lease_until":{"from":1767605434000,"to":0}},"id":"#28","key":"SVA-1"}
-watcher.deleted {"gone":true,"id":"#32","user_id":"#5"}
-watcher.created {"row":{"user_id":"#5","subject_type":"task","subject_id":"#32","created_at":1767603637000}}
-relation.created {"key":"SVA-1","other_key":"SVA-2","row":{"id":"#37","task_id":"#28","related_task_id":"#32","type":"blocks","created_by":"#5","created_at":1767603638000}}
-task.related {"id":"#32","key":"SVA-2","other_id":"#28","other_key":"SVA-1","relation":"#37","removed":false,"type":"blocks"}
-relation.deleted {"gone":true,"id":"#37"}
-task.related {"id":"#32","key":"SVA-2","other_id":"#28","other_key":"SVA-1","relation":"#37","removed":true,"type":"blocks"}
-link.created {"key":"SVA-1","row":{"id":"#38","task_id":"#28","kind":"pr","url":"https://example.com/pr/1","title":"Explosions","repo":"a/b","ref":"1","created_by":"#5","created_at":1767603640000,"updated_at":1767603640000,"updated_seq":56}}
-link.updated {"changes":{"state":{"from":null,"to":"merged"}},"id":"#38","key":"SVA-1","kind":"pr","ref":"1"}
-link.created {"key":"SVA-1","row":{"id":"#39","task_id":"#28","kind":"url","url":"https://example.com/notes","created_by":"#5","created_at":1767603642000,"updated_at":1767603642000,"updated_seq":58}}
-link.updated {"changes":{"title":{"from":null,"to":"Notes"}},"id":"#39","key":"SVA-1","kind":"url","ref":""}
-link.deleted {"changes":{"deleted_at":{"from":null,"to":1767603644000}},"id":"#38"}
-comment.created {"attachments":[{"id":"#40","file_id":"#41","subject_type":"comment","subject_id":"#42","task_id":"#28","rank":"00000000sg","created_by":"#5","created_at":1767603646000,"file":{"id":"#41","name":"a.png","content_type":"image/png","size":3,"state":"ready","uploaded_by":"#5","created_at":1767603645000,"url":"/f/#41/a.png"}}],"key":"SVA-1","row":{"id":"#42","task_id":"#28","subject_type":"task","subject_id":"#28","kind":"comment","author_id":"#5","body":"Looks good","created_at":1767603646000,"created_seq":61,"updated_seq":61}}
-notification.created {"row":{"id":"#43","user_id":"#2","seq":62,"type":"comment","actor_id":"#5","task_id":"#28","entity_type":"comment","entity_id":"#42","title":"SVA-1 Big explosion","snippet":"Looks good","created_at":1767603646000,"addressed":true,"asked_by":"#5"}}
-comment.updated {"changes":{"body":{"from":"Looks good","to":"Looks very good"},"edited_at":{"from":0,"to":1767603647000}},"id":"#42","key":"SVA-1"}
-comment.updated {"changes":{"resolved_at":{"from":0,"to":1767603648000}},"id":"#42","key":"SVA-1"}
-comment.deleted {"changes":{"deleted_at":{"from":null,"to":1767603649000}},"id":"#42","key":"SVA-1"}
-attachment.created {"key":"SVA-1","row":{"id":"#44","file_id":"#45","subject_type":"task","subject_id":"#28","task_id":"#28","caption":"first try","rank":"00000000sg","created_by":"#5","created_at":1767603651000,"file":{"id":"#45","name":"b.png","content_type":"image/png","size":3,"state":"ready","uploaded_by":"#5","created_at":1767603650000,"url":"/f/#45/b.png"}}}
-attachment.deleted {"changes":{"deleted_at":{"from":null,"to":1767603652000}},"id":"#44"}
-attachment.restored {"row":{"id":"#44","file_id":"#45","subject_type":"task","subject_id":"#28","task_id":"#28","caption":"first try","rank":"00000000sg","created_by":"#5","created_at":1767603651000,"file":{"id":"#45","name":"b.png","content_type":"image/png","size":3,"state":"ready","uploaded_by":"#5","created_at":1767603650000}}}
-emoji.created {"row":{"id":"#46","name":"boss","file_id":"#47","created_by":"#5","created_at":1767603655000,"updated_seq":69}}
-emoji.deleted {"changes":{"deleted_at":{"from":null,"to":1767603656000}},"id":"#46"}
-emoji.restored {"row":{"id":"#46","name":"boss","file_id":"#47","created_by":"#5","created_at":1767603655000,"updated_seq":71}}
-decision.opened {"attachments":[{"id":"#48","file_id":"#49","subject_type":"decision_option","subject_id":"#50","task_id":"#28","rank":"00000000sg","created_by":"#5","created_at":1767603659000,"file":{"id":"#49","name":"c.png","content_type":"image/png","size":3,"state":"ready","uploaded_by":"#5","created_at":1767603658000,"url":"/f/#49/c.png"}}],"key":"SVA-1","row":{"id":"#51","task_id":"#28","kind":"choice","question":"Which one?","state":"open","asked_id":"#2","recommended_option_id":"#50","rank":"00000000sg","created_by":"#5","created_at":1767603659000,"updated_at":1767603659000,"updated_seq":72,"options":[{"id":"#50","decision_id":"#51","label":"A","rank":"00000000sg"},{"id":"#52","decision_id":"#51","label":"B","rank":"00000001kw"}]}}
-notification.created {"row":{"id":"#53","user_id":"#2","seq":73,"type":"decision_asked","actor_id":"#5","task_id":"#28","entity_type":"decision","entity_id":"#51","title":"SVA-1 Big explosion","snippet":"Which one?","created_at":1767603659000,"addressed":true,"asked_by":"#5"}}
-task.updated {"changes":{"waiting_on_id":{"from":null,"to":"#2"},"waiting_on_note":{"from":null,"to":"answer: Which one?"}},"id":"#28","key":"SVA-1"}
-decision.updated {"changes":{"details":{"from":null,"to":"both are fine"}},"id":"#51","key":"SVA-1"}
-decision.picked {"key":"SVA-1","row":{"id":"#51","task_id":"#28","kind":"choice","question":"Which one?","details":"both are fine","state":"picked","asked_id":"#2","recommended_option_id":"#50","picked_option_id":"#50","outcome":"with_changes","outcome_note":"A it is","decided_by":"#2","decided_at":1767603661000,"rank":"00000000sg","created_by":"#5","created_at":1767603659000,"updated_at":1767603660000,"updated_seq":76,"options":[{"id":"#50","decision_id":"#51","label":"A","rank":"00000000sg"},{"id":"#52","decision_id":"#51","label":"B","rank":"00000001kw"}]}}
-notification.updated {"changes":{"read_at":{"from":null,"to":1767603661000}},"ids":["#53"]}
-notification.updated {"changes":{"read_at":{"from":null,"to":1767603661000}},"ids":["#29","#43"]}
-notification.created {"row":{"id":"#54","user_id":"#5","seq":79,"type":"picked","actor_id":"#2","task_id":"#28","entity_type":"decision","entity_id":"#51","title":"SVA-1 Big explosion","snippet":"A: A it is","created_at":1767603661000,"addressed":true}}
-task.updated {"changes":{"waiting_on_id":{"from":"#2","to":"#5"},"waiting_on_note":{"from":"answer: Which one?","to":"answered: A: A it is"}},"id":"#28","key":"SVA-1"}
-decision.unclear {"key":"SVA-1","previous":{"decided_by":"#2","outcome":"with_changes","outcome_note":"A it is","picked_option_id":"#50"},"row":{"id":"#51","task_id":"#28","kind":"choice","question":"Which one?","details":"both are fine","state":"open","asked_id":"#2","unclear_note":"which A?","recommended_option_id":"#50","rank":"00000000sg","created_by":"#5","created_at":1767603659000,"updated_at":1767603661000,"updated_seq":81,"options":[{"id":"#50","decision_id":"#51","label":"A","rank":"00000000sg"},{"id":"#52","decision_id":"#51","label":"B","rank":"00000001kw"}]}}
-notification.created {"row":{"id":"#55","user_id":"#2","seq":82,"type":"unclear","actor_id":"#5","task_id":"#28","entity_type":"decision","entity_id":"#51","title":"SVA-1 Big explosion","snippet":"which A?","created_at":1767603662000,"addressed":true,"asked_by":"#5"}}
-notification.updated {"changes":{"read_at":{"from":null,"to":1767603662000}},"ids":["#54"]}
-task.updated {"changes":{"waiting_on_id":{"from":"#5","to":"#2"},"waiting_on_note":{"from":"answered: A: A it is","to":"unclear: which A?"}},"id":"#28","key":"SVA-1"}
-decision.deleted {"changes":{"deleted_at":{"from":null,"to":1767603663000}},"id":"#51","key":"SVA-1"}
-notification.updated {"changes":{"read_at":{"from":null,"to":1767603663000}},"ids":["#55"]}
-decision.restored {"key":"SVA-1","row":{"id":"#51","task_id":"#28","kind":"choice","question":"Which one?","details":"both are fine","state":"open","asked_id":"#2","unclear_note":"which A?","recommended_option_id":"#50","rank":"00000000sg","created_by":"#5","created_at":1767603659000,"updated_at":1767603662000,"updated_seq":87,"options":[{"id":"#50","decision_id":"#51","label":"A","rank":"00000000sg"},{"id":"#52","decision_id":"#51","label":"B","rank":"00000001kw"}]}}
-decision.opened {"key":"SVA-1","row":{"id":"#56","task_id":"#28","kind":"choice","question":"Which sky?","state":"open","asked_id":"#2","rank":"00000001kw","created_by":"#5","created_at":1767603665000,"updated_at":1767603665000,"updated_seq":88,"options":[{"id":"#57","decision_id":"#56","label":"Day","rank":"00000000sg"},{"id":"#58","decision_id":"#56","label":"Night","rank":"00000001kw"}]}}
-notification.created {"row":{"id":"#59","user_id":"#2","seq":89,"type":"decision_asked","actor_id":"#5","task_id":"#28","entity_type":"decision","entity_id":"#56","title":"SVA-1 Big explosion","snippet":"Which sky?","created_at":1767603665000,"addressed":true,"asked_by":"#5"}}
-task.updated {"changes":{"waiting_on_note":{"from":"unclear: which A?","to":"answer: Which sky?"}},"id":"#28","key":"SVA-1"}
-decision.closed {"key":"SVA-1","row":{"id":"#56","task_id":"#28","kind":"choice","question":"Which sky?","state":"not_needed","asked_id":"#2","outcome_note":"settled in the comments","decided_by":"#2","decided_at":1767603666000,"rank":"00000001kw","created_by":"#5","created_at":1767603665000,"updated_at":1767603666000,"updated_seq":91,"options":[{"id":"#57","decision_id":"#56","label":"Day","rank":"00000000sg"},{"id":"#58","decision_id":"#56","label":"Night","rank":"00000001kw"}]}}
-notification.updated {"changes":{"read_at":{"from":null,"to":1767603666000}},"ids":["#59"]}
-notification.created {"row":{"id":"#60","user_id":"#5","seq":93,"type":"not_needed","actor_id":"#2","task_id":"#28","entity_type":"decision","entity_id":"#56","title":"SVA-1 Big explosion","snippet":"no longer needed: settled in the comments","created_at":1767603666000,"addressed":true}}
-task.updated {"changes":{"waiting_on_id":{"from":"#2","to":null},"waiting_on_note":{"from":"answer: Which sky?","to":null}},"id":"#28","key":"SVA-1"}
-notification.created {"row":{"id":"#61","user_id":"#2","seq":95,"type":"mentioned","actor_id":"#5","task_id":"#28","entity_type":"task","entity_id":"#28","title":"SVA-1 Big explosion","snippet":"have a look","created_at":1767603667000,"addressed":true,"asked_by":"#5"}}
-notification.updated {"changes":{"read_at":{"from":null,"to":1767603668000}},"ids":["#33","#61"]}
-run.updated {"changes":{"claimed_at":{"from":0,"to":1767603672000},"machine_name":{"from":null,"to":"Studio"},"place":{"from":null,"to":{"mode":"worktree"}},"program":{"from":null,"to":"claude"},"runner_id":{"from":null,"to":"#62"},"state":{"from":"requested","to":"claimed"}},"id":"#30"}
-worktree.updated {"key":"SVA-1","row":{"id":"#63","runner_id":"#62","project_id":"#4","task_id":"#28","branch":"quadit/SVA-1-explosions","base":"main","base_commit":"1a2b3c4","ahead":0,"behind":0,"dirty":0,"pushed":false,"merged":false,"created_at":1767603673000,"updated_seq":98}}
-run.updated {"changes":{"accepted_at":{"from":0,"to":1767603673000},"place":{"from":{"mode":"worktree"},"to":{"mode":"worktree","branch":"quadit/SVA-1-explosions","base":"main"}},"state":{"from":"claimed","to":"running"}},"id":"#30"}
-run.updated {"changes":{"ended_at":{"from":0,"to":1767603674000},"state":{"from":"running","to":"done"},"summary":{"from":null,"to":"It explodes now."}},"id":"#30"}
-worktree.updated {"key":"SVA-1","row":{"id":"#63","runner_id":"#62","project_id":"#4","task_id":"#28","branch":"quadit/SVA-1-explosions","base":"main","base_commit":"1a2b3c4","head":"5d6e7f8","ahead":1,"behind":0,"dirty":2,"pushed":false,"merged":false,"told_at":1767603674000,"created_at":1767603673000,"updated_seq":101}}
-link.created {"key":"SVA-1","row":{"id":"#64","task_id":"#28","kind":"branch","title":"quadit/SVA-1-explosions","ref":"quadit/SVA-1-explosions","state":"open","data":{"ahead":1,"base":"main","worktree":"#63"},"created_by":"#2","created_at":1767603674000,"updated_at":1767603674000,"updated_seq":102}}
-comment.created {"key":"SVA-1","row":{"id":"#65","task_id":"#28","subject_type":"task","subject_id":"#28","kind":"comment","author_id":"#2","body":"It explodes now.","run_id":"#30","created_at":1767603674000,"created_seq":103,"updated_seq":103}}
-notification.created {"row":{"id":"#66","user_id":"#5","seq":104,"type":"comment","actor_id":"#2","task_id":"#28","entity_type":"comment","entity_id":"#65","title":"SVA-1 Big explosion","snippet":"It explodes now.","created_at":1767603674000,"addressed":true}}
-worktree.updated {"key":"SVA-1","row":{"id":"#63","runner_id":"#62","project_id":"#4","task_id":"#28","branch":"quadit/SVA-1-explosions","base":"main","base_commit":"1a2b3c4","head":"5d6e7f8","ahead":0,"behind":0,"dirty":0,"pushed":true,"merged":true,"bytes":4096,"told_at":1767603675000,"created_at":1767603673000,"updated_seq":105}}
-link.updated {"changes":{"state":{"from":"open","to":"merged"}},"id":"#64","key":"SVA-1","kind":"branch","ref":"quadit/SVA-1-explosions"}
-worktree.updated {"key":"SVA-1","row":{"id":"#63","runner_id":"#62","project_id":"#4","task_id":"#28","branch":"quadit/SVA-1-explosions","base":"main","base_commit":"1a2b3c4","head":"5d6e7f8","ahead":0,"behind":0,"dirty":0,"pushed":true,"merged":true,"bytes":4096,"told_at":1767603675000,"created_at":1767603673000,"removed_at":1767603676000,"updated_seq":107}}
-comment.created {"key":"SVA-1","row":{"id":"#67","task_id":"#28","subject_type":"task","subject_id":"#28","kind":"comment","author_id":"#5","body":"@artist louder, please","created_at":1767603677000,"created_seq":108,"updated_seq":108}}
-notification.created {"row":{"id":"#68","user_id":"#2","seq":109,"type":"mentioned","actor_id":"#5","task_id":"#28","entity_type":"comment","entity_id":"#67","title":"SVA-1 Big explosion","snippet":"@artist louder, please","created_at":1767603677000,"addressed":true,"asked_by":"#5"}}
-run.created {"row":{"id":"#69","conversation_id":"#31","agent_id":"#2","task_id":"#28","project_id":"#4","state":"requested","reason":"","cause_seq":109,"cause_type":"mentioned","by_agent":false,"asked_by":"#5","generation":0,"attempt":1,"changes":0,"requested_at":1767603677000,"updated_seq":110}}
-notification.updated {"changes":{"read_at":{"from":null,"to":1767603677000}},"ids":["#60","#66"]}
-run.updated {"changes":{"ended_at":{"from":0,"to":1767603678000},"state":{"from":"requested","to":"stopped"},"stop_confirmed":{"from":null,"to":false},"stop_requested_at":{"from":0,"to":1767603678000},"stop_requested_by":{"from":null,"to":"#5"}},"id":"#34"}
-run.updated {"changes":{"ended_at":{"from":0,"to":1767603679000},"state":{"from":"requested","to":"stopped"},"stop_confirmed":{"from":null,"to":false},"stop_requested_at":{"from":0,"to":1767603679000},"stop_requested_by":{"from":null,"to":"#5"}},"id":"#69"}
-run.created {"row":{"id":"#70","conversation_id":"#31","agent_id":"#2","task_id":"#28","project_id":"#4","state":"requested","reason":"","cause_seq":109,"cause_type":"mentioned","by_agent":false,"asked_by":"#5","retry_of":"#69","generation":0,"attempt":1,"changes":0,"requested_at":1767603680000,"updated_seq":114}}
-run.updated {"changes":{"ended_at":{"from":0,"to":1767603681000},"state":{"from":"requested","to":"stopped"},"stop_confirmed":{"from":null,"to":false},"stop_requested_at":{"from":0,"to":1767603681000},"stop_requested_by":{"from":null,"to":"#5"}},"id":"#70"}
-conversation.fresh {"agent_id":"#2","id":"#31"}
-task.updated {"changes":{"key":{"from":"SVA-3","to":"OPS-1"},"number":{"from":3,"to":1},"project_id":{"from":"#4","to":"#13"},"status_id":{"from":"#7","to":"#15"}},"from_project_id":"#4","id":"#36","key":"OPS-1","moved_from":"SVA-3"}
-task.moved_out {"gone":true,"id":"#36","key":"SVA-3"}
-task.updated {"changes":{"deleted_at":{"from":0,"to":1767603684000}},"deleted":true,"id":"#32","key":"SVA-2"}
-task.updated {"changes":{"deleted_at":{"from":1767603684000,"to":0}},"id":"#32","key":"SVA-2","restored":true,"row":{"id":"#32","project_id":"#4","number":2,"key":"SVA-2","title":"Sword sound","status_id":"#7","priority":0,"waiting_on_note":"pick one","rank":"00000001kw","created_by":"#5","created_at":1767603630000,"updated_at":1767603685000,"created_seq":42,"updated_seq":120,"activity_seq":120}}
-task.updated {"changes":{"completed_at":{"from":0,"to":1767603686000},"started_at":{"from":0,"to":1767603686000},"status_id":{"from":"#7","to":"#9"},"waiting_on_note":{"from":"pick one","to":null}},"id":"#32","key":"SVA-2"}
-rule.created {"row":{"id":"#71","name":"Ping","active":true,"match":{"event_types":["task.updated"]},"action":{"kind":"notify","user_id":"#5","message":"x"},"created_by":"#5","created_at":1767603687000,"updated_seq":122}}
-rule.updated {"changes":{"action":{"from":null,"to":{"kind":"notify","user_id":"#5","message":"y"}},"match":{"from":null,"to":{"event_types":["task.updated"]}},"name":{"from":"Ping","to":"Ping me"}},"id":"#71"}
-task.updated {"changes":{"priority":{"from":2,"to":1}},"id":"#28","key":"SVA-1","rule":"#71"}
-task.created {"quiet":true,"row":{"id":"#72","project_id":"#4","number":4,"key":"SVA-4","title":"Imported","status_id":"#7","priority":0,"assignee_id":"#2","asked_by":"#5","rank":"000000035s","created_by":"#5","created_at":1767603690000,"updated_at":1767603690000,"created_seq":125,"updated_seq":125,"activity_seq":125}}
-task.updated {"changes":{"cycle_id":{"from":"#11","to":"#12"}},"id":"#28","key":"SVA-1","rolled_over":true}
+milestone.created {"row":{"id":"#24","epic_id":"#22","name":"Alpha","rank":"00000000sg","created_at":1767603619000,"updated_seq":29}}
+milestone.updated {"changes":{"description":{"from":null,"to":"first playable"}},"id":"#24"}
+cycle.created {"row":{"id":"#25","project_id":"#4","number":3,"name":"Later","starts_on":"2026-06-01","ends_on":"2026-06-07","created_at":1767603621000,"updated_seq":31}}
+cycle.updated {"changes":{"name":{"from":"Later","to":"Much later"}},"id":"#25"}
+template.created {"row":{"id":"#26","project_id":"#4","name":"Bug","title":"Bug: ","created_at":1767603623000,"updated_seq":33}}
+template.updated {"changes":{"description":{"from":null,"to":"what broke"}},"id":"#26"}
+view.created {"row":{"id":"#27","project_id":"#4","name":"Mine","slug":"mine","owner_id":"#5","shared":true,"query":{"assignee":["me"]},"layout":"list","rank":"00000000sg","created_at":1767603625000,"updated_seq":35}}
+view.updated {"changes":{"description":{"from":null,"to":"my tasks"}},"id":"#27"}
+preference.created {"row":{"id":"#28","project_id":"#4","body":"Prefer small commits","created_by":"#5","created_at":1767603627000,"updated_seq":37}}
+preference.updated {"changes":{"body":{"from":"Prefer small commits","to":"Prefer small, clear commits"}},"id":"#28"}
+task.created {"row":{"id":"#29","thread_id":"#30","project_id":"#4","number":1,"key":"SVA-1","title":"Explosion effect","status_id":"#7","priority":0,"assignee_id":"#2","asked_by":"#5","epic_id":"#22","milestone_id":"#24","cycle_id":"#11","label_ids":["#20","#21"],"rank":"00000000sg","created_by":"#5","created_at":1767603629000,"updated_at":1767603629000,"created_seq":39,"updated_seq":39,"activity_seq":39}}
+notification.created {"row":{"id":"#31","user_id":"#2","seq":40,"type":"assigned","actor_id":"#5","thread_id":"#30","entity_type":"task","entity_id":"#29","title":"SVA-1 Explosion effect","created_at":1767603629000,"addressed":true,"asked_by":"#5"}}
+run.created {"row":{"id":"#32","session_id":"#33","thread_id":"#30","agent_id":"#2","project_id":"#4","state":"requested","reason":"","cause_seq":40,"cause_type":"assigned","by_agent":false,"asked_by":"#5","generation":0,"attempt":1,"changes":0,"requested_at":1767603629000,"updated_seq":41}}
+task.created {"row":{"id":"#34","thread_id":"#35","project_id":"#4","number":2,"key":"SVA-2","title":"Sword sound","status_id":"#7","priority":0,"waiting_on_id":"#2","waiting_on_note":"pick one","rank":"00000001kw","created_by":"#5","created_at":1767603630000,"updated_at":1767603630000,"created_seq":42,"updated_seq":42,"activity_seq":42}}
+notification.created {"row":{"id":"#36","user_id":"#2","seq":43,"type":"waiting_on","actor_id":"#5","thread_id":"#35","entity_type":"task","entity_id":"#34","title":"SVA-2 Sword sound","snippet":"pick one","created_at":1767603630000,"addressed":true,"asked_by":"#5"}}
+run.created {"row":{"id":"#37","session_id":"#38","thread_id":"#35","agent_id":"#2","project_id":"#4","state":"requested","reason":"","cause_seq":43,"cause_type":"waiting_on","by_agent":false,"asked_by":"#5","generation":0,"attempt":1,"changes":0,"requested_at":1767603630000,"updated_seq":44}}
+task.created {"row":{"id":"#39","thread_id":"#40","project_id":"#4","number":3,"key":"SVA-3","title":"Bug: Title screen","description":"what broke","status_id":"#7","priority":0,"rank":"00000002dc","created_by":"#5","created_at":1767603631000,"updated_at":1767603631000,"created_seq":45,"updated_seq":45,"activity_seq":45}}
+task.updated {"changes":{"due_on":{"from":null,"to":"2026-02-01"},"priority":{"from":0,"to":2},"title":{"from":"Explosion effect","to":"Big explosion"}},"id":"#29","key":"SVA-1"}
+task.updated {"changes":{"waiting_on_id":{"from":"#2","to":null}},"id":"#34","key":"SVA-2"}
+task.updated {"changes":{"lease_holder_id":{"from":null,"to":"#2"},"lease_until":{"from":0,"to":1767605434000},"started_at":{"from":0,"to":1767603634000},"status_id":{"from":"#7","to":"#8"}},"id":"#29","key":"SVA-1"}
+task.updated {"changes":{"lease_holder_id":{"from":"#2","to":null},"lease_until":{"from":1767605434000,"to":0}},"id":"#29","key":"SVA-1"}
+watcher.deleted {"gone":true,"id":"#34","user_id":"#5"}
+watcher.created {"row":{"user_id":"#5","subject_type":"task","subject_id":"#34","created_at":1767603637000}}
+relation.created {"key":"SVA-1","other_key":"SVA-2","row":{"id":"#41","task_id":"#29","related_task_id":"#34","type":"blocks","created_by":"#5","created_at":1767603638000}}
+task.related {"id":"#34","key":"SVA-2","other_id":"#29","other_key":"SVA-1","relation":"#41","removed":false,"type":"blocks"}
+relation.deleted {"gone":true,"id":"#41"}
+task.related {"id":"#34","key":"SVA-2","other_id":"#29","other_key":"SVA-1","relation":"#41","removed":true,"type":"blocks"}
+link.created {"key":"SVA-1","row":{"id":"#42","task_id":"#29","kind":"pr","url":"https://example.com/pr/1","title":"Explosions","repo":"a/b","ref":"1","created_by":"#5","created_at":1767603640000,"updated_at":1767603640000,"updated_seq":56}}
+link.updated {"changes":{"state":{"from":null,"to":"merged"}},"id":"#42","key":"SVA-1","kind":"pr","ref":"1"}
+link.created {"key":"SVA-1","row":{"id":"#43","task_id":"#29","kind":"url","url":"https://example.com/notes","created_by":"#5","created_at":1767603642000,"updated_at":1767603642000,"updated_seq":58}}
+link.updated {"changes":{"title":{"from":null,"to":"Notes"}},"id":"#43","key":"SVA-1","kind":"url","ref":""}
+link.deleted {"changes":{"deleted_at":{"from":null,"to":1767603644000}},"id":"#42"}
+comment.created {"attachments":[{"id":"#44","file_id":"#45","thread_id":"#30","message_id":"#46","rank":"00000000sg","created_by":"#5","created_at":1767603646000,"file":{"id":"#45","name":"a.png","content_type":"image/png","size":3,"state":"ready","uploaded_by":"#5","created_at":1767603645000,"url":"/f/#45/a.png"}}],"key":"SVA-1","row":{"id":"#46","thread_id":"#30","kind":"plain","author_id":"#5","body":"Looks good","created_at":1767603646000,"created_seq":61,"updated_seq":61}}
+notification.created {"row":{"id":"#47","user_id":"#2","seq":62,"type":"comment","actor_id":"#5","thread_id":"#30","entity_type":"comment","entity_id":"#46","title":"SVA-1 Big explosion","snippet":"Looks good","created_at":1767603646000,"addressed":true,"asked_by":"#5"}}
+comment.updated {"changes":{"body":{"from":"Looks good","to":"Looks very good"},"edited_at":{"from":0,"to":1767603647000}},"id":"#46","key":"SVA-1"}
+comment.updated {"changes":{"resolved_at":{"from":0,"to":1767603648000}},"id":"#46","key":"SVA-1"}
+comment.deleted {"changes":{"deleted_at":{"from":null,"to":1767603649000}},"id":"#46","key":"SVA-1"}
+attachment.created {"key":"SVA-1","row":{"id":"#48","file_id":"#49","thread_id":"#30","caption":"first try","rank":"i","created_by":"#5","created_at":1767603651000,"file":{"id":"#49","name":"b.png","content_type":"image/png","size":3,"state":"ready","uploaded_by":"#5","created_at":1767603650000,"url":"/f/#49/b.png"}}}
+attachment.deleted {"changes":{"deleted_at":{"from":null,"to":1767603652000}},"id":"#48"}
+attachment.restored {"row":{"id":"#48","file_id":"#49","thread_id":"#30","caption":"first try","rank":"i","created_by":"#5","created_at":1767603651000,"file":{"id":"#49","name":"b.png","content_type":"image/png","size":3,"state":"ready","uploaded_by":"#5","created_at":1767603650000}}}
+emoji.created {"row":{"id":"#50","name":"boss","file_id":"#51","created_by":"#5","created_at":1767603655000,"updated_seq":69}}
+emoji.deleted {"changes":{"deleted_at":{"from":null,"to":1767603656000}},"id":"#50"}
+emoji.restored {"row":{"id":"#50","name":"boss","file_id":"#51","created_by":"#5","created_at":1767603655000,"updated_seq":71}}
+decision.opened {"attachments":[{"id":"#52","file_id":"#53","thread_id":"#30","decision_id":"#54","option_id":"#55","rank":"r","created_by":"#5","created_at":1767603659000,"file":{"id":"#53","name":"c.png","content_type":"image/png","size":3,"state":"ready","uploaded_by":"#5","created_at":1767603658000,"url":"/f/#53/c.png"}}],"key":"SVA-1","row":{"id":"#54","thread_id":"#30","kind":"choice","question":"Which one?","state":"open","asked_id":"#2","recommended_option_id":"#55","rank":"00000000sg","created_by":"#5","created_at":1767603659000,"updated_at":1767603659000,"updated_seq":72,"options":[{"id":"#55","decision_id":"#54","label":"A","rank":"00000000sg"},{"id":"#56","decision_id":"#54","label":"B","rank":"00000001kw"}]}}
+notification.created {"row":{"id":"#57","user_id":"#2","seq":73,"type":"decision_asked","actor_id":"#5","thread_id":"#30","entity_type":"decision","entity_id":"#54","title":"SVA-1 Big explosion","snippet":"Which one?","created_at":1767603659000,"addressed":true,"asked_by":"#5"}}
+task.updated {"changes":{"waiting_on_id":{"from":null,"to":"#2"},"waiting_on_note":{"from":null,"to":"answer: Which one?"}},"id":"#29","key":"SVA-1"}
+decision.updated {"changes":{"details":{"from":null,"to":"both are fine"}},"id":"#54","key":"SVA-1"}
+decision.picked {"key":"SVA-1","row":{"id":"#54","thread_id":"#30","kind":"choice","question":"Which one?","details":"both are fine","state":"picked","asked_id":"#2","recommended_option_id":"#55","picked_option_id":"#55","outcome":"with_changes","outcome_note":"A it is","decided_by":"#2","decided_at":1767603661000,"rank":"00000000sg","created_by":"#5","created_at":1767603659000,"updated_at":1767603660000,"updated_seq":76,"options":[{"id":"#55","decision_id":"#54","label":"A","rank":"00000000sg"},{"id":"#56","decision_id":"#54","label":"B","rank":"00000001kw"}]}}
+notification.updated {"changes":{"read_at":{"from":null,"to":1767603661000}},"ids":["#57"]}
+notification.updated {"changes":{"read_at":{"from":null,"to":1767603661000}},"ids":["#31","#47"]}
+notification.created {"row":{"id":"#58","user_id":"#5","seq":79,"type":"picked","actor_id":"#2","thread_id":"#30","entity_type":"decision","entity_id":"#54","title":"SVA-1 Big explosion","snippet":"A: A it is","created_at":1767603661000,"addressed":true}}
+task.updated {"changes":{"waiting_on_id":{"from":"#2","to":"#5"},"waiting_on_note":{"from":"answer: Which one?","to":"answered: A: A it is"}},"id":"#29","key":"SVA-1"}
+decision.unclear {"key":"SVA-1","previous":{"decided_by":"#2","outcome":"with_changes","outcome_note":"A it is","picked_option_id":"#55"},"row":{"id":"#54","thread_id":"#30","kind":"choice","question":"Which one?","details":"both are fine","state":"open","asked_id":"#2","unclear_note":"which A?","recommended_option_id":"#55","rank":"00000000sg","created_by":"#5","created_at":1767603659000,"updated_at":1767603661000,"updated_seq":81,"options":[{"id":"#55","decision_id":"#54","label":"A","rank":"00000000sg"},{"id":"#56","decision_id":"#54","label":"B","rank":"00000001kw"}]}}
+notification.created {"row":{"id":"#59","user_id":"#2","seq":82,"type":"unclear","actor_id":"#5","thread_id":"#30","entity_type":"decision","entity_id":"#54","title":"SVA-1 Big explosion","snippet":"which A?","created_at":1767603662000,"addressed":true,"asked_by":"#5"}}
+notification.updated {"changes":{"read_at":{"from":null,"to":1767603662000}},"ids":["#58"]}
+task.updated {"changes":{"waiting_on_id":{"from":"#5","to":"#2"},"waiting_on_note":{"from":"answered: A: A it is","to":"unclear: which A?"}},"id":"#29","key":"SVA-1"}
+decision.deleted {"changes":{"deleted_at":{"from":null,"to":1767603663000}},"id":"#54","key":"SVA-1"}
+notification.updated {"changes":{"read_at":{"from":null,"to":1767603663000}},"ids":["#59"]}
+decision.restored {"key":"SVA-1","row":{"id":"#54","thread_id":"#30","kind":"choice","question":"Which one?","details":"both are fine","state":"open","asked_id":"#2","unclear_note":"which A?","recommended_option_id":"#55","rank":"00000000sg","created_by":"#5","created_at":1767603659000,"updated_at":1767603662000,"updated_seq":87,"options":[{"id":"#55","decision_id":"#54","label":"A","rank":"00000000sg"},{"id":"#56","decision_id":"#54","label":"B","rank":"00000001kw"}]}}
+decision.opened {"key":"SVA-1","row":{"id":"#60","thread_id":"#30","kind":"choice","question":"Which sky?","state":"open","asked_id":"#2","rank":"00000001kw","created_by":"#5","created_at":1767603665000,"updated_at":1767603665000,"updated_seq":88,"options":[{"id":"#61","decision_id":"#60","label":"Day","rank":"00000000sg"},{"id":"#62","decision_id":"#60","label":"Night","rank":"00000001kw"}]}}
+notification.created {"row":{"id":"#63","user_id":"#2","seq":89,"type":"decision_asked","actor_id":"#5","thread_id":"#30","entity_type":"decision","entity_id":"#60","title":"SVA-1 Big explosion","snippet":"Which sky?","created_at":1767603665000,"addressed":true,"asked_by":"#5"}}
+task.updated {"changes":{"waiting_on_note":{"from":"unclear: which A?","to":"answer: Which sky?"}},"id":"#29","key":"SVA-1"}
+decision.closed {"key":"SVA-1","row":{"id":"#60","thread_id":"#30","kind":"choice","question":"Which sky?","state":"not_needed","asked_id":"#2","outcome_note":"settled in the comments","decided_by":"#2","decided_at":1767603666000,"rank":"00000001kw","created_by":"#5","created_at":1767603665000,"updated_at":1767603666000,"updated_seq":91,"options":[{"id":"#61","decision_id":"#60","label":"Day","rank":"00000000sg"},{"id":"#62","decision_id":"#60","label":"Night","rank":"00000001kw"}]}}
+notification.updated {"changes":{"read_at":{"from":null,"to":1767603666000}},"ids":["#63"]}
+notification.created {"row":{"id":"#64","user_id":"#5","seq":93,"type":"not_needed","actor_id":"#2","thread_id":"#30","entity_type":"decision","entity_id":"#60","title":"SVA-1 Big explosion","snippet":"no longer needed: settled in the comments","created_at":1767603666000,"addressed":true}}
+task.updated {"changes":{"waiting_on_id":{"from":"#2","to":null},"waiting_on_note":{"from":"answer: Which sky?","to":null}},"id":"#29","key":"SVA-1"}
+notification.created {"row":{"id":"#65","user_id":"#2","seq":95,"type":"mentioned","actor_id":"#5","thread_id":"#30","entity_type":"task","entity_id":"#29","title":"SVA-1 Big explosion","snippet":"have a look","created_at":1767603667000,"addressed":true,"asked_by":"#5"}}
+notification.updated {"changes":{"read_at":{"from":null,"to":1767603668000}},"ids":["#36","#65"]}
+run.updated {"changes":{"claimed_at":{"from":0,"to":1767603672000},"machine_name":{"from":null,"to":"Studio"},"place":{"from":null,"to":{"mode":"worktree"}},"program":{"from":null,"to":"claude"},"runner_id":{"from":null,"to":"#66"},"state":{"from":"requested","to":"claimed"}},"id":"#32"}
+worktree.updated {"key":"SVA-1","row":{"id":"#67","runner_id":"#66","project_id":"#4","task_id":"#29","branch":"quadit/SVA-1-explosions","base":"main","base_commit":"1a2b3c4","ahead":0,"behind":0,"dirty":0,"pushed":false,"merged":false,"created_at":1767603673000,"updated_seq":98}}
+run.updated {"changes":{"accepted_at":{"from":0,"to":1767603673000},"place":{"from":{"mode":"worktree"},"to":{"mode":"worktree","branch":"quadit/SVA-1-explosions","base":"main"}},"state":{"from":"claimed","to":"running"}},"id":"#32"}
+run.updated {"changes":{"ended_at":{"from":0,"to":1767603674000},"state":{"from":"running","to":"done"},"summary":{"from":null,"to":"It explodes now."}},"id":"#32"}
+worktree.updated {"key":"SVA-1","row":{"id":"#67","runner_id":"#66","project_id":"#4","task_id":"#29","branch":"quadit/SVA-1-explosions","base":"main","base_commit":"1a2b3c4","head":"5d6e7f8","ahead":1,"behind":0,"dirty":2,"pushed":false,"merged":false,"told_at":1767603674000,"created_at":1767603673000,"updated_seq":101}}
+link.created {"key":"SVA-1","row":{"id":"#68","task_id":"#29","kind":"branch","title":"quadit/SVA-1-explosions","ref":"quadit/SVA-1-explosions","state":"open","data":{"ahead":1,"base":"main","worktree":"#67"},"created_by":"#2","created_at":1767603674000,"updated_at":1767603674000,"updated_seq":102}}
+comment.created {"key":"SVA-1","row":{"id":"#69","thread_id":"#30","kind":"plain","run_id":"#32","author_id":"#2","body":"It explodes now.","created_at":1767603674000,"created_seq":103,"updated_seq":103}}
+notification.created {"row":{"id":"#70","user_id":"#5","seq":104,"type":"comment","actor_id":"#2","thread_id":"#30","entity_type":"comment","entity_id":"#69","title":"SVA-1 Big explosion","snippet":"It explodes now.","created_at":1767603674000,"addressed":true}}
+worktree.updated {"key":"SVA-1","row":{"id":"#67","runner_id":"#66","project_id":"#4","task_id":"#29","branch":"quadit/SVA-1-explosions","base":"main","base_commit":"1a2b3c4","head":"5d6e7f8","ahead":0,"behind":0,"dirty":0,"pushed":true,"merged":true,"bytes":4096,"told_at":1767603675000,"created_at":1767603673000,"updated_seq":105}}
+link.updated {"changes":{"state":{"from":"open","to":"merged"}},"id":"#68","key":"SVA-1","kind":"branch","ref":"quadit/SVA-1-explosions"}
+worktree.updated {"key":"SVA-1","row":{"id":"#67","runner_id":"#66","project_id":"#4","task_id":"#29","branch":"quadit/SVA-1-explosions","base":"main","base_commit":"1a2b3c4","head":"5d6e7f8","ahead":0,"behind":0,"dirty":0,"pushed":true,"merged":true,"bytes":4096,"told_at":1767603675000,"created_at":1767603673000,"removed_at":1767603676000,"updated_seq":107}}
+comment.created {"key":"SVA-1","row":{"id":"#71","thread_id":"#30","kind":"plain","author_id":"#5","body":"@artist louder, please","created_at":1767603677000,"created_seq":108,"updated_seq":108}}
+notification.created {"row":{"id":"#72","user_id":"#2","seq":109,"type":"mentioned","actor_id":"#5","thread_id":"#30","entity_type":"comment","entity_id":"#71","title":"SVA-1 Big explosion","snippet":"@artist louder, please","created_at":1767603677000,"addressed":true,"asked_by":"#5"}}
+run.created {"row":{"id":"#73","session_id":"#33","thread_id":"#30","agent_id":"#2","project_id":"#4","state":"requested","reason":"","cause_seq":109,"cause_type":"mentioned","by_agent":false,"asked_by":"#5","generation":0,"attempt":1,"changes":0,"requested_at":1767603677000,"updated_seq":110}}
+notification.updated {"changes":{"read_at":{"from":null,"to":1767603677000}},"ids":["#64","#70"]}
+run.updated {"changes":{"ended_at":{"from":0,"to":1767603678000},"state":{"from":"requested","to":"stopped"},"stop_confirmed":{"from":null,"to":false},"stop_requested_at":{"from":0,"to":1767603678000},"stop_requested_by":{"from":null,"to":"#5"}},"id":"#37"}
+run.updated {"changes":{"ended_at":{"from":0,"to":1767603679000},"state":{"from":"requested","to":"stopped"},"stop_confirmed":{"from":null,"to":false},"stop_requested_at":{"from":0,"to":1767603679000},"stop_requested_by":{"from":null,"to":"#5"}},"id":"#73"}
+run.created {"row":{"id":"#74","session_id":"#33","thread_id":"#30","agent_id":"#2","project_id":"#4","state":"requested","reason":"","cause_seq":109,"cause_type":"mentioned","by_agent":false,"asked_by":"#5","retry_of":"#73","generation":0,"attempt":1,"changes":0,"requested_at":1767603680000,"updated_seq":114}}
+run.updated {"changes":{"ended_at":{"from":0,"to":1767603681000},"state":{"from":"requested","to":"stopped"},"stop_confirmed":{"from":null,"to":false},"stop_requested_at":{"from":0,"to":1767603681000},"stop_requested_by":{"from":null,"to":"#5"}},"id":"#74"}
+conversation.fresh {"agent_id":"#2","id":"#33"}
+task.updated {"changes":{"key":{"from":"SVA-3","to":"OPS-1"},"number":{"from":3,"to":1},"project_id":{"from":"#4","to":"#13"},"status_id":{"from":"#7","to":"#15"}},"from_project_id":"#4","id":"#39","key":"OPS-1","moved_from":"SVA-3"}
+task.moved_out {"gone":true,"id":"#39","key":"SVA-3"}
+task.updated {"changes":{"deleted_at":{"from":0,"to":1767603684000}},"deleted":true,"id":"#34","key":"SVA-2"}
+task.updated {"changes":{"deleted_at":{"from":1767603684000,"to":0}},"id":"#34","key":"SVA-2","restored":true,"row":{"id":"#34","thread_id":"#35","project_id":"#4","number":2,"key":"SVA-2","title":"Sword sound","status_id":"#7","priority":0,"waiting_on_note":"pick one","rank":"00000001kw","created_by":"#5","created_at":1767603630000,"updated_at":1767603685000,"created_seq":42,"updated_seq":120,"activity_seq":120}}
+task.updated {"changes":{"completed_at":{"from":0,"to":1767603686000},"started_at":{"from":0,"to":1767603686000},"status_id":{"from":"#7","to":"#9"},"waiting_on_note":{"from":"pick one","to":null}},"id":"#34","key":"SVA-2"}
+rule.created {"row":{"id":"#75","name":"Ping","active":true,"match":{"event_types":["task.updated"]},"action":{"kind":"notify","user_id":"#5","message":"x"},"created_by":"#5","created_at":1767603687000,"updated_seq":122}}
+rule.updated {"changes":{"action":{"from":null,"to":{"kind":"notify","user_id":"#5","message":"y"}},"match":{"from":null,"to":{"event_types":["task.updated"]}},"name":{"from":"Ping","to":"Ping me"}},"id":"#75"}
+task.updated {"changes":{"priority":{"from":2,"to":1}},"id":"#29","key":"SVA-1","rule":"#75"}
+task.created {"quiet":true,"row":{"id":"#76","thread_id":"#77","project_id":"#4","number":4,"key":"SVA-4","title":"Imported","status_id":"#7","priority":0,"assignee_id":"#2","asked_by":"#5","rank":"000000035s","created_by":"#5","created_at":1767603690000,"updated_at":1767603690000,"created_seq":125,"updated_seq":125,"activity_seq":125}}
+task.updated {"changes":{"cycle_id":{"from":"#11","to":"#12"}},"id":"#29","key":"SVA-1","rolled_over":true}
 cycle.updated {"changes":{"closed_at":{"from":0,"to":1768294892000}},"id":"#11","rolled":1}
-task.updated {"changes":{"cycle_id":{"from":"#12","to":null}},"id":"#28","key":"SVA-1"}
+task.updated {"changes":{"cycle_id":{"from":"#12","to":null}},"id":"#29","key":"SVA-1"}
 cycle.updated {"changes":{"closed_at":{"from":0,"to":1768899695000}},"id":"#12","rolled":0}
-resource.created {"row":{"id":"#73","name":"gpu","created_at":1768899696000,"updated_seq":130}}
-claim.created {"resource":"gpu","row":{"id":"#74","resource_id":"#73","user_id":"#5","task_id":"#28","state":"holding","requested_at":1768899697000,"acquired_at":1768899697000,"lease_until":1768901497000}}
-claim.created {"resource":"gpu","row":{"id":"#75","resource_id":"#73","user_id":"#2","state":"waiting","requested_at":1768899698000}}
-claim.updated {"changes":{"released_at":{"from":null,"to":1768899699000},"state":{"from":null,"to":"released"}},"id":"#74","resource_id":"#73","task_id":"#28","user_id":"#5","why":"released"}
-claim.updated {"changes":{"acquired_at":{"from":null,"to":1768899699000},"lease_until":{"from":null,"to":1768901499000},"state":{"from":null,"to":"holding"}},"id":"#75","resource_id":"#73","task_id":"","user_id":"#2","why":"acquired"}
-notification.created {"row":{"id":"#76","user_id":"#2","seq":135,"type":"waiting_on","actor_id":"#5","entity_type":"resource","entity_id":"#73","title":"gpu is yours now","created_at":1768899699000,"addressed":true}}
-claim.updated {"changes":{"released_at":{"from":null,"to":1768986101000},"state":{"from":null,"to":"released"}},"id":"#75","resource_id":"#73","task_id":"","user_id":"#2","why":"expired"}
-resource.deleted {"changes":{"deleted_at":{"from":null,"to":1768986102000}},"id":"#73"}
-webhook.created {"row":{"id":"#77","name":"out","url":"https://example.com/hook","active":true,"failures":0,"created_by":"#5","created_at":1768986103000,"updated_seq":138}}
-webhook.updated {"changes":{"active":{"from":true,"to":false}},"id":"#77"}
-webhook.deleted {"changes":{"deleted_at":{"from":null,"to":1768986105000}},"id":"#77"}
-integration.created {"row":{"id":"#78","kind":"github","name":"gh","active":true,"created_by":"#5","created_at":1768986106000,"updated_seq":141,"has_secret":false}}
-integration.updated {"changes":{"active":{"from":true,"to":false}},"id":"#78"}
-integration.deleted {"changes":{"deleted_at":{"from":null,"to":1768986108000}},"id":"#78"}
-secret.created {"row":{"id":"#79","name":"TOKEN","env":false,"created_by":"#5","created_at":1768986109000,"updated_at":1768986109000,"updated_seq":144}}
-secret.updated {"changes":{"description":{"from":null,"to":"for builds"},"updated_at":{"from":1768986109000,"to":1768986110000}},"id":"#79"}
-secret.deleted {"changes":{"deleted_at":{"from":null,"to":1768986112000}},"id":"#79","name":"TOKEN"}
-doc.created {"blocks":[{"id":"#80","doc_id":"#81","rank":"00000000sg","type":"heading","props":{"level":1},"content":[{"type":"text","text":"Plan"}],"created_by":"#5","updated_by":"#5","created_seq":147,"updated_seq":147},{"id":"#82","doc_id":"#81","rank":"00000001kw","type":"paragraph","content":[{"type":"text","text":"First para."}],"created_by":"#5","updated_by":"#5","created_seq":147,"updated_seq":147}],"row":{"id":"#81","kind":"page","title":"Plan","project_id":"#4","rank":"00000000sg","created_by":"#5","created_at":1768986113000,"updated_by":"#5","updated_at":1768986113000,"created_seq":147,"updated_seq":147,"content_seq":147}}
-doc.created {"row":{"id":"#83","kind":"page","title":"Empty","rank":"i","created_by":"#5","created_at":1768986114000,"updated_by":"#5","updated_at":1768986114000,"created_seq":148,"updated_seq":148,"content_seq":148}}
-doc.edited {"blocks":[{"id":"#84","doc_id":"#81","rank":"i","type":"paragraph","content":"Second para.","created_by":"#5","updated_by":"#5","created_seq":149,"updated_seq":149}],"changes":{"content_seq":{"from":null,"to":149},"updated_at":{"from":null,"to":1768986115000},"updated_by":{"from":null,"to":"#5"}},"deleted":null,"id":"#81"}
-doc.edited {"blocks":null,"changes":{"content_seq":{"from":null,"to":150},"updated_at":{"from":null,"to":1768986116000},"updated_by":{"from":null,"to":"#5"}},"deleted":["#84"],"id":"#81"}
-version.created {"row":{"id":"#85","doc_id":"#81","seq":151,"label":"v1","title":"Plan","created_by":"#5","created_at":1768986117000}}
-doc.edited {"blocks":[{"id":"#86","doc_id":"#81","rank":"i","type":"paragraph","content":[{"type":"text","text":"All new."}],"created_by":"#5","updated_by":"#5","created_seq":152,"updated_seq":152}],"changes":{"content_seq":{"from":null,"to":152},"updated_at":{"from":null,"to":1768986118000},"updated_by":{"from":null,"to":"#5"}},"deleted":["#82"],"id":"#81"}
-doc.edited {"blocks":[{"id":"#80","doc_id":"#81","rank":"00000000sg","type":"heading","props":{"level":1},"content":[{"type":"text","text":"Plan"}],"created_by":"#5","updated_by":"#5","created_seq":147,"updated_seq":153},{"id":"#82","doc_id":"#81","rank":"00000001kw","type":"paragraph","content":[{"type":"text","text":"First para."}],"created_by":"#5","updated_by":"#5","created_seq":147,"updated_seq":153}],"changes":{"content_seq":{"from":null,"to":153},"updated_at":{"from":null,"to":1768986119000}},"deleted":["#86"],"id":"#81","reverted_to":"#85"}
-doc.updated {"changes":{"title":{"from":"Plan","to":"The plan"}},"id":"#81"}
-comment.created {"row":{"id":"#87","doc_id":"#81","subject_type":"doc","subject_id":"#81","kind":"comment","author_id":"#5","body":"on the page","created_at":1768986121000,"created_seq":155,"updated_seq":155}}
-comment.created {"row":{"id":"#88","doc_id":"#81","subject_type":"doc","subject_id":"#81","kind":"comment","author_id":"#5","body":"another","created_at":1768986122000,"created_seq":156,"updated_seq":156}}
-comment.updated {"changes":{"resolved_at":{"from":0,"to":1768986123000}},"id":"#88","key":""}
-comment.deleted {"changes":{"deleted_at":{"from":null,"to":1768986124000}},"id":"#88","key":""}
-attachment.created {"row":{"id":"#89","file_id":"#90","subject_type":"doc","subject_id":"#81","rank":"00000000sg","created_by":"#5","created_at":1768986126000,"file":{"id":"#90","name":"d.png","content_type":"image/png","size":3,"state":"ready","uploaded_by":"#5","created_at":1768986125000,"url":"/f/#90/d.png"}}}
-doc.created {"row":{"id":"#91","kind":"page","title":"Mine","owner_id":"#5","rank":"r","created_by":"#5","created_at":1768986127000,"updated_by":"#5","updated_at":1768986127000,"created_seq":160,"updated_seq":160,"content_seq":160}}
-doc.updated {"changes":{"shared_with":{"from":null,"to":["#2"]}},"id":"#91","row":{"id":"#91","kind":"page","title":"Mine","owner_id":"#5","shared_with":["#2"],"rank":"r","created_by":"#5","created_at":1768986127000,"updated_by":"#5","updated_at":1768986128000,"created_seq":160,"updated_seq":161,"content_seq":160}}
-doc.updated {"changes":{"shared_with":{"from":["#2"],"to":null}},"id":"#91"}
-doc.unshared {"gone":true,"id":"#91"}
-doc.created {"row":{"id":"#92","parent_id":"#81","kind":"page","title":"Details","project_id":"#4","rank":"00000000sg","created_by":"#5","created_at":1768986130000,"updated_by":"#5","updated_at":1768986130000,"created_seq":164,"updated_seq":164,"content_seq":164}}
-doc.updated {"changes":{"project_id":{"from":"#4","to":"#13"}},"id":"#81"}
-doc.updated {"row":{"id":"#81","kind":"page","title":"The plan","project_id":"#13","rank":"00000000sg","created_by":"#5","created_at":1768986113000,"updated_by":"#5","updated_at":1768986131000,"created_seq":147,"updated_seq":165,"content_seq":153}}
-doc.updated {"changes":{"project_id":{"from":"#4","to":"#13"}},"id":"#92"}
-doc.updated {"row":{"id":"#92","parent_id":"#81","kind":"page","title":"Details","project_id":"#13","rank":"00000000sg","created_by":"#5","created_at":1768986130000,"updated_by":"#5","updated_at":1768986130000,"created_seq":164,"updated_seq":167,"content_seq":164}}
-doc.created {"row":{"id":"#93","kind":"database","title":"Assets","rank":"v","created_by":"#5","created_at":1768986132000,"updated_by":"#5","updated_at":1768986132000,"created_seq":169,"updated_seq":169,"content_seq":169}}
-property.created {"row":{"id":"#94","database_id":"#93","name":"Kind","type":"select","rank":"00000000sg","updated_seq":170}}
-property.updated {"changes":{"name":{"from":"Kind","to":"Sort"}},"id":"#94"}
-doc.created {"row":{"id":"#95","parent_id":"#93","kind":"row","title":"Sword","rank":"00000000sg","created_by":"#5","created_at":1768986135000,"updated_by":"#5","updated_at":1768986135000,"created_seq":172,"updated_seq":172,"content_seq":172}}
-property.updated {"changes":{"config":{"from":null,"to":{"options":[{"color":"gray","name":"blade"}]}}},"id":"#94"}
-doc.updated {"changes":{"props":{"from":null,"to":{"#94":"blade"}}},"id":"#95"}
-property.updated {"changes":{"config":{"from":{"options":[{"color":"gray","name":"blade"}]},"to":{"options":[{"color":"gray","name":"edge"}]}}},"id":"#94"}
-doc.updated {"changes":{"props":{"from":null,"to":{"#94":"edge"}}},"id":"#95"}
-dbview.created {"row":{"id":"#96","database_id":"#93","name":"Board","type":"board","rank":"00000000sg","updated_seq":177}}
-dbview.updated {"changes":{"name":{"from":"Board","to":"Kanban"}},"id":"#96"}
-dbview.deleted {"changes":{"deleted_at":{"from":null,"to":1768986140000}},"id":"#96"}
-property.deleted {"changes":{"deleted_at":{"from":null,"to":1768986141000}},"id":"#94"}
-doc.created {"row":{"id":"#97","kind":"page","title":"Docs","icon":"git","props":null,"rank":"x","created_by":"#5","created_at":1768986142000,"updated_by":"#5","updated_at":1768986142000,"created_seq":181,"updated_seq":181,"content_seq":181}}
-source.created {"row":{"id":"#98","root_doc_id":"#97","repo":"/tmp/nowhere","authority":"repo","write_mode":"commit","created_by":"#5","set_by":"#5","created_at":1768986142000,"updated_seq":182}}
-source.updated {"changes":{"branch":{"from":null,"to":"main"}},"id":"#98"}
-source.deleted {"changes":{"deleted_at":{"from":null,"to":1768986144000}},"id":"#98"}
-doc.deleted {"changes":{"deleted_at":{"from":null,"to":1768986145000}},"id":"#91"}
-doc.deleted {"changes":{"deleted_at":{"from":null,"to":1768986146000}},"id":"#95"}
-doc.restored {"changes":{"deleted_at":{"from":null,"to":null}},"row":{"id":"#95","parent_id":"#93","kind":"row","title":"Sword","props":{"#94":"edge"},"rank":"00000000sg","created_by":"#5","created_at":1768986135000,"updated_by":"#5","updated_at":1768986136000,"created_seq":172,"updated_seq":187,"content_seq":172}}
-task.updated {"changes":{"label_ids":{"from":["#20","#21"],"to":["#20"]}},"id":"#28","key":"SVA-1"}
+resource.created {"row":{"id":"#78","name":"gpu","created_at":1768899696000,"updated_seq":130}}
+claim.created {"resource":"gpu","row":{"id":"#79","resource_id":"#78","user_id":"#5","task_id":"#29","state":"holding","requested_at":1768899697000,"acquired_at":1768899697000,"lease_until":1768901497000}}
+claim.created {"resource":"gpu","row":{"id":"#80","resource_id":"#78","user_id":"#2","state":"waiting","requested_at":1768899698000}}
+claim.updated {"changes":{"released_at":{"from":null,"to":1768899699000},"state":{"from":null,"to":"released"}},"id":"#79","resource_id":"#78","task_id":"#29","user_id":"#5","why":"released"}
+claim.updated {"changes":{"acquired_at":{"from":null,"to":1768899699000},"lease_until":{"from":null,"to":1768901499000},"state":{"from":null,"to":"holding"}},"id":"#80","resource_id":"#78","task_id":"","user_id":"#2","why":"acquired"}
+notification.created {"row":{"id":"#81","user_id":"#2","seq":135,"type":"waiting_on","actor_id":"#5","entity_type":"resource","entity_id":"#78","title":"gpu is yours now","created_at":1768899699000,"addressed":true}}
+claim.updated {"changes":{"released_at":{"from":null,"to":1768986101000},"state":{"from":null,"to":"released"}},"id":"#80","resource_id":"#78","task_id":"","user_id":"#2","why":"expired"}
+resource.deleted {"changes":{"deleted_at":{"from":null,"to":1768986102000}},"id":"#78"}
+webhook.created {"row":{"id":"#82","name":"out","url":"https://example.com/hook","active":true,"failures":0,"created_by":"#5","created_at":1768986103000,"updated_seq":138}}
+webhook.updated {"changes":{"active":{"from":true,"to":false}},"id":"#82"}
+webhook.deleted {"changes":{"deleted_at":{"from":null,"to":1768986105000}},"id":"#82"}
+integration.created {"row":{"id":"#83","kind":"github","name":"gh","active":true,"created_by":"#5","created_at":1768986106000,"updated_seq":141,"has_secret":false}}
+integration.updated {"changes":{"active":{"from":true,"to":false}},"id":"#83"}
+integration.deleted {"changes":{"deleted_at":{"from":null,"to":1768986108000}},"id":"#83"}
+secret.created {"row":{"id":"#84","name":"TOKEN","env":false,"created_by":"#5","created_at":1768986109000,"updated_at":1768986109000,"updated_seq":144}}
+secret.updated {"changes":{"description":{"from":null,"to":"for builds"},"updated_at":{"from":1768986109000,"to":1768986110000}},"id":"#84"}
+secret.deleted {"changes":{"deleted_at":{"from":null,"to":1768986112000}},"id":"#84","name":"TOKEN"}
+doc.created {"blocks":[{"id":"#85","doc_id":"#86","rank":"00000000sg","type":"heading","props":{"level":1},"content":[{"type":"text","text":"Plan"}],"created_by":"#5","updated_by":"#5","created_seq":147,"updated_seq":147},{"id":"#87","doc_id":"#86","rank":"00000001kw","type":"paragraph","content":[{"type":"text","text":"First para."}],"created_by":"#5","updated_by":"#5","created_seq":147,"updated_seq":147}],"row":{"id":"#86","thread_id":"#88","kind":"page","title":"Plan","project_id":"#4","rank":"00000000sg","created_by":"#5","created_at":1768986113000,"updated_by":"#5","updated_at":1768986113000,"created_seq":147,"updated_seq":147,"content_seq":147}}
+doc.created {"row":{"id":"#89","thread_id":"#90","kind":"page","title":"Empty","rank":"i","created_by":"#5","created_at":1768986114000,"updated_by":"#5","updated_at":1768986114000,"created_seq":148,"updated_seq":148,"content_seq":148}}
+doc.edited {"blocks":[{"id":"#91","doc_id":"#86","rank":"i","type":"paragraph","content":"Second para.","created_by":"#5","updated_by":"#5","created_seq":149,"updated_seq":149}],"changes":{"content_seq":{"from":null,"to":149},"updated_at":{"from":null,"to":1768986115000},"updated_by":{"from":null,"to":"#5"}},"deleted":null,"id":"#86"}
+doc.edited {"blocks":null,"changes":{"content_seq":{"from":null,"to":150},"updated_at":{"from":null,"to":1768986116000},"updated_by":{"from":null,"to":"#5"}},"deleted":["#91"],"id":"#86"}
+version.created {"row":{"id":"#92","doc_id":"#86","seq":151,"label":"v1","title":"Plan","created_by":"#5","created_at":1768986117000}}
+doc.edited {"blocks":[{"id":"#93","doc_id":"#86","rank":"i","type":"paragraph","content":[{"type":"text","text":"All new."}],"created_by":"#5","updated_by":"#5","created_seq":152,"updated_seq":152}],"changes":{"content_seq":{"from":null,"to":152},"updated_at":{"from":null,"to":1768986118000},"updated_by":{"from":null,"to":"#5"}},"deleted":["#87"],"id":"#86"}
+doc.edited {"blocks":[{"id":"#85","doc_id":"#86","rank":"00000000sg","type":"heading","props":{"level":1},"content":[{"type":"text","text":"Plan"}],"created_by":"#5","updated_by":"#5","created_seq":147,"updated_seq":153},{"id":"#87","doc_id":"#86","rank":"00000001kw","type":"paragraph","content":[{"type":"text","text":"First para."}],"created_by":"#5","updated_by":"#5","created_seq":147,"updated_seq":153}],"changes":{"content_seq":{"from":null,"to":153},"updated_at":{"from":null,"to":1768986119000}},"deleted":["#93"],"id":"#86","reverted_to":"#92"}
+doc.updated {"changes":{"title":{"from":"Plan","to":"The plan"}},"id":"#86"}
+comment.created {"row":{"id":"#94","thread_id":"#88","kind":"plain","author_id":"#5","body":"on the page","created_at":1768986121000,"created_seq":155,"updated_seq":155}}
+comment.created {"row":{"id":"#95","thread_id":"#88","kind":"plain","author_id":"#5","body":"another","created_at":1768986122000,"created_seq":156,"updated_seq":156}}
+comment.updated {"changes":{"resolved_at":{"from":0,"to":1768986123000}},"id":"#95","key":""}
+comment.deleted {"changes":{"deleted_at":{"from":null,"to":1768986124000}},"id":"#95","key":""}
+attachment.created {"key":"","row":{"id":"#96","file_id":"#97","thread_id":"#88","rank":"00000000sg","created_by":"#5","created_at":1768986126000,"file":{"id":"#97","name":"d.png","content_type":"image/png","size":3,"state":"ready","uploaded_by":"#5","created_at":1768986125000,"url":"/f/#97/d.png"}}}
+doc.created {"row":{"id":"#98","thread_id":"#99","kind":"page","title":"Mine","owner_id":"#5","rank":"r","created_by":"#5","created_at":1768986127000,"updated_by":"#5","updated_at":1768986127000,"created_seq":160,"updated_seq":160,"content_seq":160}}
+doc.updated {"changes":{"shared_with":{"from":null,"to":["#2"]}},"id":"#98","row":{"id":"#98","thread_id":"#99","kind":"page","title":"Mine","owner_id":"#5","shared_with":["#2"],"rank":"r","created_by":"#5","created_at":1768986127000,"updated_by":"#5","updated_at":1768986128000,"created_seq":160,"updated_seq":161,"content_seq":160}}
+doc.updated {"changes":{"shared_with":{"from":["#2"],"to":null}},"id":"#98"}
+doc.unshared {"gone":true,"id":"#98"}
+doc.created {"row":{"id":"#100","thread_id":"#101","parent_id":"#86","kind":"page","title":"Details","project_id":"#4","rank":"00000000sg","created_by":"#5","created_at":1768986130000,"updated_by":"#5","updated_at":1768986130000,"created_seq":164,"updated_seq":164,"content_seq":164}}
+doc.updated {"changes":{"project_id":{"from":"#4","to":"#13"}},"id":"#86"}
+doc.updated {"row":{"id":"#86","thread_id":"#88","kind":"page","title":"The plan","project_id":"#13","rank":"00000000sg","created_by":"#5","created_at":1768986113000,"updated_by":"#5","updated_at":1768986131000,"created_seq":147,"updated_seq":165,"content_seq":153}}
+doc.updated {"changes":{"project_id":{"from":"#4","to":"#13"}},"id":"#100"}
+doc.updated {"row":{"id":"#100","thread_id":"#101","parent_id":"#86","kind":"page","title":"Details","project_id":"#13","rank":"00000000sg","created_by":"#5","created_at":1768986130000,"updated_by":"#5","updated_at":1768986130000,"created_seq":164,"updated_seq":167,"content_seq":164}}
+doc.created {"row":{"id":"#102","thread_id":"#103","kind":"database","title":"Assets","rank":"v","created_by":"#5","created_at":1768986132000,"updated_by":"#5","updated_at":1768986132000,"created_seq":169,"updated_seq":169,"content_seq":169}}
+property.created {"row":{"id":"#104","database_id":"#102","name":"Kind","type":"select","rank":"00000000sg","updated_seq":170}}
+property.updated {"changes":{"name":{"from":"Kind","to":"Sort"}},"id":"#104"}
+doc.created {"row":{"id":"#105","thread_id":"#106","parent_id":"#102","kind":"row","title":"Sword","rank":"00000000sg","created_by":"#5","created_at":1768986135000,"updated_by":"#5","updated_at":1768986135000,"created_seq":172,"updated_seq":172,"content_seq":172}}
+property.updated {"changes":{"config":{"from":null,"to":{"options":[{"color":"gray","name":"blade"}]}}},"id":"#104"}
+doc.updated {"changes":{"props":{"from":null,"to":{"#104":"blade"}}},"id":"#105"}
+property.updated {"changes":{"config":{"from":{"options":[{"color":"gray","name":"blade"}]},"to":{"options":[{"color":"gray","name":"edge"}]}}},"id":"#104"}
+doc.updated {"changes":{"props":{"from":null,"to":{"#104":"edge"}}},"id":"#105"}
+dbview.created {"row":{"id":"#107","database_id":"#102","name":"Board","type":"board","rank":"00000000sg","updated_seq":177}}
+dbview.updated {"changes":{"name":{"from":"Board","to":"Kanban"}},"id":"#107"}
+dbview.deleted {"changes":{"deleted_at":{"from":null,"to":1768986140000}},"id":"#107"}
+property.deleted {"changes":{"deleted_at":{"from":null,"to":1768986141000}},"id":"#104"}
+doc.created {"row":{"id":"#108","thread_id":"#109","kind":"page","title":"Docs","icon":"git","props":null,"rank":"x","created_by":"#5","created_at":1768986142000,"updated_by":"#5","updated_at":1768986142000,"created_seq":181,"updated_seq":181,"content_seq":181}}
+source.created {"row":{"id":"#110","root_doc_id":"#108","repo":"/tmp/nowhere","authority":"repo","write_mode":"commit","created_by":"#5","set_by":"#5","created_at":1768986142000,"updated_seq":182}}
+source.updated {"changes":{"branch":{"from":null,"to":"main"}},"id":"#110"}
+source.deleted {"changes":{"deleted_at":{"from":null,"to":1768986144000}},"id":"#110"}
+doc.deleted {"changes":{"deleted_at":{"from":null,"to":1768986145000}},"id":"#98"}
+doc.deleted {"changes":{"deleted_at":{"from":null,"to":1768986146000}},"id":"#105"}
+doc.restored {"changes":{"deleted_at":{"from":null,"to":null}},"row":{"id":"#105","thread_id":"#106","parent_id":"#102","kind":"row","title":"Sword","props":{"#104":"edge"},"rank":"00000000sg","created_by":"#5","created_at":1768986135000,"updated_by":"#5","updated_at":1768986136000,"created_seq":172,"updated_seq":187,"content_seq":172}}
+task.updated {"changes":{"label_ids":{"from":["#20","#21"],"to":["#20"]}},"id":"#29","key":"SVA-1"}
 label.deleted {"changes":{"deleted_at":{"from":null,"to":1768986148000}},"id":"#21"}
-task.updated {"changes":{"milestone_id":{"from":"#23","to":null}},"id":"#28","key":"SVA-1"}
-milestone.deleted {"changes":{"deleted_at":{"from":null,"to":1768986149000}},"id":"#23"}
-task.updated {"changes":{"epic_id":{"from":"#22","to":null}},"id":"#28","key":"SVA-1"}
+task.updated {"changes":{"milestone_id":{"from":"#24","to":null}},"id":"#29","key":"SVA-1"}
+milestone.deleted {"changes":{"deleted_at":{"from":null,"to":1768986149000}},"id":"#24"}
+task.updated {"changes":{"epic_id":{"from":"#22","to":null}},"id":"#29","key":"SVA-1"}
 epic.deleted {"changes":{"deleted_at":{"from":null,"to":1768986150000}},"id":"#22"}
 status.deleted {"changes":{"deleted_at":{"from":null,"to":1768986151000}},"id":"#19"}
-cycle.deleted {"changes":{"deleted_at":{"from":null,"to":1768986152000}},"id":"#24"}
-template.deleted {"changes":{"deleted_at":{"from":null,"to":1768986153000}},"id":"#25"}
-view.deleted {"changes":{"deleted_at":{"from":null,"to":1768986154000}},"id":"#26"}
-preference.deleted {"changes":{"deleted_at":{"from":null,"to":1768986155000}},"id":"#27"}
-rule.deleted {"changes":{"deleted_at":{"from":null,"to":1768986156000}},"id":"#71"}
-project.created {"row":{"id":"#99","workspace_id":"#1","key":"GS","name":"Getting started","rank":"r","created_by":"#5","created_at":1768986157000,"updated_seq":200}}
-status.created {"row":{"id":"#100","project_id":"#99","name":"Backlog","color":"#9ca3af","category":"backlog","rank":"00000000sg","updated_seq":201}}
-status.created {"row":{"id":"#101","project_id":"#99","name":"Todo","color":"#6b7280","category":"unstarted","rank":"00000001kw","is_default":true,"updated_seq":202}}
-status.created {"row":{"id":"#102","project_id":"#99","name":"In Progress","color":"#f59e0b","category":"started","rank":"00000002dc","updated_seq":203}}
-status.created {"row":{"id":"#103","project_id":"#99","name":"Done","color":"#10b981","category":"done","rank":"000000035s","updated_seq":204}}
-status.created {"row":{"id":"#104","project_id":"#99","name":"Canceled","color":"#ef4444","category":"canceled","rank":"00000003y8","updated_seq":205}}
-label.created {"row":{"id":"#105","project_id":"#99","name":"Sample","color":"#9a6bff","updated_seq":206}}
-task.created {"row":{"id":"#106","project_id":"#99","number":1,"key":"GS-1","title":"Open this task and leave a comment","status_id":"#101","priority":0,"assignee_id":"#5","label_ids":["#105"],"rank":"00000000sg","created_by":"#5","created_at":1768986157000,"updated_at":1768986157000,"created_seq":207,"updated_seq":207,"activity_seq":207}}
-task.created {"row":{"id":"#107","project_id":"#99","number":2,"key":"GS-2","title":"Write a page in Docs about what you are working on","status_id":"#101","priority":0,"assignee_id":"#5","label_ids":["#105"],"rank":"00000001kw","created_by":"#5","created_at":1768986157000,"updated_at":1768986157000,"created_seq":208,"updated_seq":208,"activity_seq":208}}
-task.created {"row":{"id":"#108","project_id":"#99","number":3,"key":"GS-3","title":"Say hello and tell Aram what you can do","status_id":"#101","priority":0,"assignee_id":"#2","asked_by":"#5","label_ids":["#105"],"rank":"00000002dc","created_by":"#5","created_at":1768986157000,"updated_at":1768986157000,"created_seq":209,"updated_seq":209,"activity_seq":209}}
-notification.created {"row":{"id":"#109","user_id":"#2","seq":210,"type":"assigned","actor_id":"#5","task_id":"#108","entity_type":"task","entity_id":"#108","title":"GS-3 Say hello and tell Aram what you can do","created_at":1768986157000,"addressed":true,"asked_by":"#5"}}
-run.created {"row":{"id":"#110","conversation_id":"#111","agent_id":"#2","task_id":"#108","project_id":"#99","state":"requested","reason":"","cause_seq":210,"cause_type":"assigned","by_agent":false,"asked_by":"#5","generation":0,"attempt":1,"changes":0,"requested_at":1768986157000,"updated_seq":211}}
-project.updated {"changes":{"samples":{"from":null,"to":["#106","#107","#108"]}},"id":"#99"}
-task.updated {"changes":{"deleted_at":{"from":0,"to":1768986158000}},"deleted":true,"id":"#106","key":"GS-1"}
-task.updated {"changes":{"deleted_at":{"from":0,"to":1768986158000}},"deleted":true,"id":"#107","key":"GS-2"}
-task.updated {"changes":{"deleted_at":{"from":0,"to":1768986158000}},"deleted":true,"id":"#108","key":"GS-3"}
-run.updated {"changes":{"ended_at":{"from":0,"to":1768986158000},"state":{"from":"requested","to":"stopped"},"stop_confirmed":{"from":null,"to":false},"stop_requested_at":{"from":0,"to":1768986158000},"stop_requested_by":{"from":null,"to":"#5"}},"id":"#110"}
-project.deleted {"changes":{"deleted_at":{"from":null,"to":1768986158000}},"id":"#99","key":"GS"}
+cycle.deleted {"changes":{"deleted_at":{"from":null,"to":1768986152000}},"id":"#25"}
+template.deleted {"changes":{"deleted_at":{"from":null,"to":1768986153000}},"id":"#26"}
+view.deleted {"changes":{"deleted_at":{"from":null,"to":1768986154000}},"id":"#27"}
+preference.deleted {"changes":{"deleted_at":{"from":null,"to":1768986155000}},"id":"#28"}
+rule.deleted {"changes":{"deleted_at":{"from":null,"to":1768986156000}},"id":"#75"}
+project.created {"row":{"id":"#111","workspace_id":"#1","key":"GS","name":"Getting started","rank":"r","created_by":"#5","created_at":1768986157000,"updated_seq":200}}
+status.created {"row":{"id":"#112","project_id":"#111","name":"Backlog","color":"#9ca3af","category":"backlog","rank":"00000000sg","updated_seq":201}}
+status.created {"row":{"id":"#113","project_id":"#111","name":"Todo","color":"#6b7280","category":"unstarted","rank":"00000001kw","is_default":true,"updated_seq":202}}
+status.created {"row":{"id":"#114","project_id":"#111","name":"In Progress","color":"#f59e0b","category":"started","rank":"00000002dc","updated_seq":203}}
+status.created {"row":{"id":"#115","project_id":"#111","name":"Done","color":"#10b981","category":"done","rank":"000000035s","updated_seq":204}}
+status.created {"row":{"id":"#116","project_id":"#111","name":"Canceled","color":"#ef4444","category":"canceled","rank":"00000003y8","updated_seq":205}}
+label.created {"row":{"id":"#117","project_id":"#111","name":"Sample","color":"#9a6bff","updated_seq":206}}
+task.created {"row":{"id":"#118","thread_id":"#119","project_id":"#111","number":1,"key":"GS-1","title":"Open this task and leave a comment","status_id":"#113","priority":0,"assignee_id":"#5","label_ids":["#117"],"rank":"00000000sg","created_by":"#5","created_at":1768986157000,"updated_at":1768986157000,"created_seq":207,"updated_seq":207,"activity_seq":207}}
+task.created {"row":{"id":"#120","thread_id":"#121","project_id":"#111","number":2,"key":"GS-2","title":"Write a page in Docs about what you are working on","status_id":"#113","priority":0,"assignee_id":"#5","label_ids":["#117"],"rank":"00000001kw","created_by":"#5","created_at":1768986157000,"updated_at":1768986157000,"created_seq":208,"updated_seq":208,"activity_seq":208}}
+task.created {"row":{"id":"#122","thread_id":"#123","project_id":"#111","number":3,"key":"GS-3","title":"Say hello and tell Aram what you can do","status_id":"#113","priority":0,"assignee_id":"#2","asked_by":"#5","label_ids":["#117"],"rank":"00000002dc","created_by":"#5","created_at":1768986157000,"updated_at":1768986157000,"created_seq":209,"updated_seq":209,"activity_seq":209}}
+notification.created {"row":{"id":"#124","user_id":"#2","seq":210,"type":"assigned","actor_id":"#5","thread_id":"#123","entity_type":"task","entity_id":"#122","title":"GS-3 Say hello and tell Aram what you can do","created_at":1768986157000,"addressed":true,"asked_by":"#5"}}
+run.created {"row":{"id":"#125","session_id":"#126","thread_id":"#123","agent_id":"#2","project_id":"#111","state":"requested","reason":"","cause_seq":210,"cause_type":"assigned","by_agent":false,"asked_by":"#5","generation":0,"attempt":1,"changes":0,"requested_at":1768986157000,"updated_seq":211}}
+project.updated {"changes":{"samples":{"from":null,"to":["#118","#120","#122"]}},"id":"#111"}
+task.updated {"changes":{"deleted_at":{"from":0,"to":1768986158000}},"deleted":true,"id":"#118","key":"GS-1"}
+task.updated {"changes":{"deleted_at":{"from":0,"to":1768986158000}},"deleted":true,"id":"#120","key":"GS-2"}
+task.updated {"changes":{"deleted_at":{"from":0,"to":1768986158000}},"deleted":true,"id":"#122","key":"GS-3"}
+run.updated {"changes":{"ended_at":{"from":0,"to":1768986158000},"state":{"from":"requested","to":"stopped"},"stop_confirmed":{"from":null,"to":false},"stop_requested_at":{"from":0,"to":1768986158000},"stop_requested_by":{"from":null,"to":"#5"}},"id":"#125"}
+project.deleted {"changes":{"deleted_at":{"from":null,"to":1768986158000}},"id":"#111","key":"GS"}
 project.deleted {"changes":{"deleted_at":{"from":null,"to":1768986159000}},"id":"#13","key":"OPS"}
-task.created {"row":{"id":"#112","project_id":"#4","number":5,"key":"SVA-5","title":"Restored","status_id":"#7","priority":0,"rank":"00000003y8","created_by":"#5","created_at":1768986160000,"updated_at":1768986160000,"created_seq":219,"updated_seq":219,"activity_seq":219}}
-task.created {"row":{"id":"#113","project_id":"#4","number":6,"key":"SVA-6","title":"Thrown away","status_id":"#7","priority":0,"rank":"00000004qo","created_by":"#5","created_at":1768986161000,"updated_at":1768986161000,"created_seq":220,"updated_seq":220,"activity_seq":220}}
-task.updated {"changes":{"deleted_at":{"from":0,"to":1768986162000}},"deleted":true,"id":"#113","key":"SVA-6"}
-task.restored {"from_backup":true,"key":"SVA-5","row":{"id":"#112","project_id":"#4","number":5,"key":"SVA-5","title":"Restored","status_id":"#7","priority":0,"rank":"00000003y8","created_by":"#5","created_at":1768986160000,"updated_at":1768986160000,"created_seq":219,"updated_seq":222,"activity_seq":222}}
-doc.restored {"from_backup":true,"row":{"id":"#81","kind":"page","title":"The plan","project_id":"#13","rank":"00000000sg","created_by":"#5","created_at":1768986113000,"updated_by":"#5","updated_at":1768986131000,"created_seq":147,"updated_seq":223,"content_seq":224}}
-doc.edited {"blocks":[{"id":"#80","doc_id":"#81","rank":"00000000sg","type":"heading","props":{"level":1},"content":[{"type":"text","text":"Plan"}],"created_by":"#5","updated_by":"#5","created_seq":147,"updated_seq":224},{"id":"#82","doc_id":"#81","rank":"00000001kw","type":"paragraph","content":[{"type":"text","text":"First para."}],"created_by":"#5","updated_by":"#5","created_seq":147,"updated_seq":224}],"changes":{"content_seq":{"from":null,"to":224}},"deleted":["#84","#86"],"from_backup":true,"id":"#81"}
-task.deleted {"gone":true,"id":"#106"}
-task.deleted {"gone":true,"id":"#107"}
-task.deleted {"gone":true,"id":"#108"}
-task.deleted {"gone":true,"id":"#113"}
-doc.deleted {"gone":true,"id":"#91"}
-notification.updated {"changes":{"archived_at":{"from":null,"to":1774170168000},"read_at":{"from":null,"to":1774170168000}},"ids":["#29","#33","#43","#53","#55","#59","#61","#68","#76"]}
-notification.updated {"changes":{"archived_at":{"from":null,"to":0}},"ids":["#29","#33","#43","#53","#55","#59","#61","#68","#76"]}
-epic.created {"row":{"id":"#114","project_id":"#4","name":"Stealth","state":"planned","priority":0,"rank":"i","created_by":"#5","created_at":1774170170000,"updated_at":1774170170000,"updated_seq":232}}
-milestone.created {"row":{"id":"#115","epic_id":"#114","name":"Beta","rank":"00000000sg","created_at":1774170171000,"updated_seq":233}}
-cycle.created {"row":{"id":"#116","project_id":"#4","number":4,"starts_on":"2027-01-04","ends_on":"2027-01-10","created_at":1774170172000,"updated_seq":234}}
-epic.deleted {"changes":{"deleted_at":{"from":null,"to":1774170173000}},"id":"#114"}
-milestone.deleted {"changes":{"deleted_at":{"from":null,"to":1774170174000}},"id":"#115"}
-cycle.deleted {"changes":{"deleted_at":{"from":null,"to":1774170175000}},"id":"#116"}
-epic.restored {"row":{"id":"#114","project_id":"#4","name":"Stealth","state":"planned","priority":0,"rank":"i","created_by":"#5","created_at":1774170170000,"updated_at":1774170170000,"updated_seq":238}}
-milestone.restored {"row":{"id":"#115","epic_id":"#114","name":"Beta","rank":"00000000sg","created_at":1774170171000,"updated_seq":239}}
-cycle.restored {"row":{"id":"#116","project_id":"#4","number":4,"starts_on":"2027-01-04","ends_on":"2027-01-10","created_at":1774170172000,"updated_seq":240}}
-task.created {"row":{"id":"#117","project_id":"#4","number":7,"key":"SVA-7","title":"Made by mistake","status_id":"#7","priority":0,"assignee_id":"#2","asked_by":"#5","rank":"00000005j4","created_by":"#5","created_at":1774170179000,"updated_at":1774170179000,"created_seq":241,"updated_seq":241,"activity_seq":241}}
-notification.created {"row":{"id":"#118","user_id":"#2","seq":242,"type":"assigned","actor_id":"#5","task_id":"#117","entity_type":"task","entity_id":"#117","title":"SVA-7 Made by mistake","created_at":1774170179000,"addressed":true,"asked_by":"#5"}}
-run.created {"row":{"id":"#119","conversation_id":"#120","agent_id":"#2","task_id":"#117","project_id":"#4","state":"requested","reason":"","cause_seq":242,"cause_type":"assigned","by_agent":false,"asked_by":"#5","generation":0,"attempt":1,"changes":0,"requested_at":1774170179000,"updated_seq":243}}
-notification.deleted {"gone":true,"id":"#118","undoes":"#121"}
-task.updated {"changes":{"deleted_at":{"from":0,"to":1774170180000}},"deleted":true,"id":"#117","key":"SVA-7","undoes":"#121"}
-run.updated {"changes":{"ended_at":{"from":0,"to":1774170180000},"state":{"from":"requested","to":"stopped"},"stop_confirmed":{"from":null,"to":false},"stop_requested_at":{"from":0,"to":1774170180000},"stop_requested_by":{"from":null,"to":"#5"}},"id":"#119","undoes":"#121"}
-doc.created {"blocks":[{"id":"#122","doc_id":"#123","rank":"00000000sg","type":"paragraph","content":[{"type":"text","text":"The boss has three phases."}],"created_by":"#5","updated_by":"#5","created_seq":247,"updated_seq":247}],"row":{"id":"#123","kind":"page","title":"Notes","rank":"y","created_by":"#5","created_at":1774170181000,"updated_by":"#5","updated_at":1774170181000,"created_seq":247,"updated_seq":247,"content_seq":247}}
-comment.created {"row":{"id":"#124","doc_id":"#123","subject_type":"doc_block","subject_id":"#122","kind":"comment","author_id":"#5","body":"Four?","quote":"three phases","created_at":1774170182000,"created_seq":248,"updated_seq":248}}
-doc.edited {"blocks":[{"id":"#122","doc_id":"#123","rank":"00000000sg","type":"paragraph","content":[{"type":"text","text":"The boss has "},{"type":"text","text":"three phases","styles":{"comment":"#124"}},{"type":"text","text":"."}],"created_by":"#5","updated_by":"#5","created_seq":247,"updated_seq":249}],"changes":{"content_seq":{"from":null,"to":249}},"deleted":null,"id":"#123"}
-comment.updated {"changes":{"detached_at":{"from":0,"to":1774170183000},"subject_id":{"from":"#122","to":"#123"},"subject_type":{"from":"doc_block","to":"doc"}},"id":"#124","key":""}
-doc.edited {"blocks":[{"id":"#122","doc_id":"#123","rank":"00000000sg","type":"paragraph","content":"The boss is gone.","created_by":"#5","updated_by":"#5","created_seq":247,"updated_seq":251}],"changes":{"content_seq":{"from":null,"to":251},"updated_at":{"from":null,"to":1774170183000},"updated_by":{"from":null,"to":"#5"}},"deleted":null,"id":"#123"}
-comment.updated {"changes":{"detached_at":{"from":1774170183000,"to":0},"subject_id":{"from":"#123","to":"#122"},"subject_type":{"from":"doc","to":"doc_block"}},"id":"#124","key":""}
-doc.edited {"blocks":[{"id":"#122","doc_id":"#123","rank":"00000000sg","type":"paragraph","content":[{"type":"text","text":"The boss has "},{"type":"text","text":"three phases","styles":{"comment":"#124"}},{"type":"text","text":"."}],"created_by":"#5","updated_by":"#5","created_seq":247,"updated_seq":253}],"changes":{"content_seq":{"from":null,"to":253},"updated_at":{"from":null,"to":1774170184000},"updated_by":{"from":null,"to":"#5"}},"deleted":null,"id":"#123"}
-comment.deleted {"changes":{"deleted_at":{"from":null,"to":1774170185000}},"id":"#124","key":""}
-doc.edited {"blocks":[{"id":"#122","doc_id":"#123","rank":"00000000sg","type":"paragraph","content":[{"type":"text","text":"The boss has three phases."}],"created_by":"#5","updated_by":"#5","created_seq":247,"updated_seq":255}],"changes":{"content_seq":{"from":null,"to":255}},"deleted":null,"id":"#123"}
-chat.created {"row":{"id":"#125","kind":"chat","project_id":"#4","number":8,"key":"SVA-8","title":"Plan the boss fight","status_id":"#6","priority":0,"assignee_id":"#2","asked_by":"#5","rank":"00000006bk","created_by":"#5","created_at":1774170186000,"updated_at":1774170186000,"created_seq":256,"updated_seq":256,"activity_seq":256}}
-comment.created {"key":"SVA-8","row":{"id":"#126","task_id":"#125","subject_type":"task","subject_id":"#125","kind":"comment","author_id":"#5","body":"Plan the boss fight\nin two parts","created_at":1774170186000,"created_seq":257,"updated_seq":257}}
-notification.created {"row":{"id":"#127","user_id":"#2","seq":258,"type":"comment","actor_id":"#5","task_id":"#125","entity_type":"comment","entity_id":"#126","title":"SVA-8 Plan the boss fight","snippet":"Plan the boss fight in two parts","created_at":1774170186000,"addressed":true,"asked_by":"#5"}}
-run.created {"row":{"id":"#128","conversation_id":"#129","agent_id":"#2","task_id":"#125","project_id":"#4","state":"requested","reason":"","cause_seq":258,"cause_type":"comment","by_agent":false,"asked_by":"#5","generation":0,"attempt":1,"changes":0,"requested_at":1774170186000,"updated_seq":259}}
-chat.updated {"changes":{"title":{"from":"Plan the boss fight","to":"The boss fight"}},"id":"#125","key":"SVA-8"}
+task.created {"row":{"id":"#127","thread_id":"#128","project_id":"#4","number":5,"key":"SVA-5","title":"Restored","status_id":"#7","priority":0,"rank":"00000003y8","created_by":"#5","created_at":1768986160000,"updated_at":1768986160000,"created_seq":219,"updated_seq":219,"activity_seq":219}}
+task.created {"row":{"id":"#129","thread_id":"#130","project_id":"#4","number":6,"key":"SVA-6","title":"Thrown away","status_id":"#7","priority":0,"rank":"00000004qo","created_by":"#5","created_at":1768986161000,"updated_at":1768986161000,"created_seq":220,"updated_seq":220,"activity_seq":220}}
+task.updated {"changes":{"deleted_at":{"from":0,"to":1768986162000}},"deleted":true,"id":"#129","key":"SVA-6"}
+task.restored {"from_backup":true,"key":"SVA-5","row":{"id":"#127","thread_id":"#128","project_id":"#4","number":5,"key":"SVA-5","title":"Restored","status_id":"#7","priority":0,"rank":"00000003y8","created_by":"#5","created_at":1768986160000,"updated_at":1768986160000,"created_seq":219,"updated_seq":222,"activity_seq":222}}
+doc.restored {"from_backup":true,"row":{"id":"#86","thread_id":"#88","kind":"page","title":"The plan","project_id":"#13","rank":"00000000sg","created_by":"#5","created_at":1768986113000,"updated_by":"#5","updated_at":1768986131000,"created_seq":147,"updated_seq":223,"content_seq":224}}
+doc.edited {"blocks":[{"id":"#85","doc_id":"#86","rank":"00000000sg","type":"heading","props":{"level":1},"content":[{"type":"text","text":"Plan"}],"created_by":"#5","updated_by":"#5","created_seq":147,"updated_seq":224},{"id":"#87","doc_id":"#86","rank":"00000001kw","type":"paragraph","content":[{"type":"text","text":"First para."}],"created_by":"#5","updated_by":"#5","created_seq":147,"updated_seq":224}],"changes":{"content_seq":{"from":null,"to":224}},"deleted":["#91","#93"],"from_backup":true,"id":"#86"}
+task.deleted {"gone":true,"id":"#118"}
+task.deleted {"gone":true,"id":"#120"}
+task.deleted {"gone":true,"id":"#122"}
+task.deleted {"gone":true,"id":"#129"}
+doc.deleted {"gone":true,"id":"#98"}
+notification.updated {"changes":{"archived_at":{"from":null,"to":1774170168000},"read_at":{"from":null,"to":1774170168000}},"ids":["#31","#36","#47","#57","#59","#63","#65","#72","#81"]}
+notification.updated {"changes":{"archived_at":{"from":null,"to":0}},"ids":["#31","#36","#47","#57","#59","#63","#65","#72","#81"]}
+epic.created {"row":{"id":"#131","thread_id":"#132","project_id":"#4","name":"Stealth","state":"planned","priority":0,"rank":"i","created_by":"#5","created_at":1774170170000,"updated_at":1774170170000,"updated_seq":232}}
+milestone.created {"row":{"id":"#133","epic_id":"#131","name":"Beta","rank":"00000000sg","created_at":1774170171000,"updated_seq":233}}
+cycle.created {"row":{"id":"#134","project_id":"#4","number":4,"starts_on":"2027-01-04","ends_on":"2027-01-10","created_at":1774170172000,"updated_seq":234}}
+epic.deleted {"changes":{"deleted_at":{"from":null,"to":1774170173000}},"id":"#131"}
+milestone.deleted {"changes":{"deleted_at":{"from":null,"to":1774170174000}},"id":"#133"}
+cycle.deleted {"changes":{"deleted_at":{"from":null,"to":1774170175000}},"id":"#134"}
+epic.restored {"row":{"id":"#131","thread_id":"#132","project_id":"#4","name":"Stealth","state":"planned","priority":0,"rank":"i","created_by":"#5","created_at":1774170170000,"updated_at":1774170170000,"updated_seq":238}}
+milestone.restored {"row":{"id":"#133","epic_id":"#131","name":"Beta","rank":"00000000sg","created_at":1774170171000,"updated_seq":239}}
+cycle.restored {"row":{"id":"#134","project_id":"#4","number":4,"starts_on":"2027-01-04","ends_on":"2027-01-10","created_at":1774170172000,"updated_seq":240}}
+task.created {"row":{"id":"#135","thread_id":"#136","project_id":"#4","number":7,"key":"SVA-7","title":"Made by mistake","status_id":"#7","priority":0,"assignee_id":"#2","asked_by":"#5","rank":"00000005j4","created_by":"#5","created_at":1774170179000,"updated_at":1774170179000,"created_seq":241,"updated_seq":241,"activity_seq":241}}
+notification.created {"row":{"id":"#137","user_id":"#2","seq":242,"type":"assigned","actor_id":"#5","thread_id":"#136","entity_type":"task","entity_id":"#135","title":"SVA-7 Made by mistake","created_at":1774170179000,"addressed":true,"asked_by":"#5"}}
+run.created {"row":{"id":"#138","session_id":"#139","thread_id":"#136","agent_id":"#2","project_id":"#4","state":"requested","reason":"","cause_seq":242,"cause_type":"assigned","by_agent":false,"asked_by":"#5","generation":0,"attempt":1,"changes":0,"requested_at":1774170179000,"updated_seq":243}}
+notification.deleted {"gone":true,"id":"#137","undoes":"#140"}
+task.updated {"changes":{"deleted_at":{"from":0,"to":1774170180000}},"deleted":true,"id":"#135","key":"SVA-7","undoes":"#140"}
+run.updated {"changes":{"ended_at":{"from":0,"to":1774170180000},"state":{"from":"requested","to":"stopped"},"stop_confirmed":{"from":null,"to":false},"stop_requested_at":{"from":0,"to":1774170180000},"stop_requested_by":{"from":null,"to":"#5"}},"id":"#138","undoes":"#140"}
+doc.created {"blocks":[{"id":"#141","doc_id":"#142","rank":"00000000sg","type":"paragraph","content":[{"type":"text","text":"The boss has three phases."}],"created_by":"#5","updated_by":"#5","created_seq":247,"updated_seq":247}],"row":{"id":"#142","thread_id":"#143","kind":"page","title":"Notes","rank":"y","created_by":"#5","created_at":1774170181000,"updated_by":"#5","updated_at":1774170181000,"created_seq":247,"updated_seq":247,"content_seq":247}}
+comment.created {"row":{"id":"#144","thread_id":"#143","block_id":"#141","quote":"three phases","kind":"plain","author_id":"#5","body":"Four?","created_at":1774170182000,"created_seq":248,"updated_seq":248}}
+doc.edited {"blocks":[{"id":"#141","doc_id":"#142","rank":"00000000sg","type":"paragraph","content":[{"type":"text","text":"The boss has "},{"type":"text","text":"three phases","styles":{"comment":"#144"}},{"type":"text","text":"."}],"created_by":"#5","updated_by":"#5","created_seq":247,"updated_seq":249}],"changes":{"content_seq":{"from":null,"to":249}},"deleted":null,"id":"#142"}
+comment.updated {"changes":{"block_id":{"from":"#141","to":null},"detached_at":{"from":0,"to":1774170183000}},"id":"#144","key":""}
+doc.edited {"blocks":[{"id":"#141","doc_id":"#142","rank":"00000000sg","type":"paragraph","content":"The boss is gone.","created_by":"#5","updated_by":"#5","created_seq":247,"updated_seq":251}],"changes":{"content_seq":{"from":null,"to":251},"updated_at":{"from":null,"to":1774170183000},"updated_by":{"from":null,"to":"#5"}},"deleted":null,"id":"#142"}
+comment.updated {"changes":{"block_id":{"from":null,"to":"#141"},"detached_at":{"from":1774170183000,"to":0}},"id":"#144","key":""}
+doc.edited {"blocks":[{"id":"#141","doc_id":"#142","rank":"00000000sg","type":"paragraph","content":[{"type":"text","text":"The boss has "},{"type":"text","text":"three phases","styles":{"comment":"#144"}},{"type":"text","text":"."}],"created_by":"#5","updated_by":"#5","created_seq":247,"updated_seq":253}],"changes":{"content_seq":{"from":null,"to":253},"updated_at":{"from":null,"to":1774170184000},"updated_by":{"from":null,"to":"#5"}},"deleted":null,"id":"#142"}
+comment.deleted {"changes":{"deleted_at":{"from":null,"to":1774170185000}},"id":"#144","key":""}
+doc.edited {"blocks":[{"id":"#141","doc_id":"#142","rank":"00000000sg","type":"paragraph","content":[{"type":"text","text":"The boss has three phases."}],"created_by":"#5","updated_by":"#5","created_seq":247,"updated_seq":255}],"changes":{"content_seq":{"from":null,"to":255}},"deleted":null,"id":"#142"}
+chat.created {"row":{"id":"#145","thread_id":"#146","project_id":"#4","number":1,"title":"Plan the boss fight","agent_id":"#2","created_by":"#5","created_at":1774170186000,"created_seq":256,"updated_seq":256,"activity_seq":256,"key":"C-1"}}
+comment.created {"key":"C-1","row":{"id":"#147","thread_id":"#146","kind":"plain","author_id":"#5","body":"Plan the boss fight\nin two parts","created_at":1774170186000,"created_seq":257,"updated_seq":257}}
+notification.created {"row":{"id":"#148","user_id":"#2","seq":258,"type":"comment","actor_id":"#5","thread_id":"#146","entity_type":"comment","entity_id":"#147","title":"C-1 Plan the boss fight","snippet":"Plan the boss fight in two parts","created_at":1774170186000,"addressed":true,"asked_by":"#5"}}
+run.created {"row":{"id":"#149","session_id":"#150","thread_id":"#146","agent_id":"#2","project_id":"#4","state":"requested","reason":"","cause_seq":258,"cause_type":"comment","by_agent":false,"asked_by":"#5","generation":0,"attempt":1,"changes":0,"requested_at":1774170186000,"updated_seq":259}}
+chat.updated {"changes":{"title":{"from":"Plan the boss fight","to":"The boss fight"}},"id":"#145","key":"C-1"}
+comment.created {"key":"C-1","row":{"id":"#151","thread_id":"#146","kind":"plain","author_id":"#5","body":"And the arena","created_at":1774170188000,"created_seq":261,"updated_seq":261}}
+notification.created {"row":{"id":"#152","user_id":"#2","seq":262,"type":"comment","actor_id":"#5","thread_id":"#146","entity_type":"comment","entity_id":"#151","title":"C-1 The boss fight","snippet":"And the arena","created_at":1774170188000,"addressed":true,"asked_by":"#5"}}
+chat.deleted {"changes":{"deleted_at":{"from":0,"to":1774170189000}},"deleted":true,"id":"#145","key":"C-1"}
+run.updated {"changes":{"ended_at":{"from":0,"to":1774170189000},"state":{"from":"requested","to":"stopped"},"stop_confirmed":{"from":null,"to":false},"stop_requested_at":{"from":0,"to":1774170189000},"stop_requested_by":{"from":null,"to":"#5"}},"id":"#149"}
+chat.restored {"changes":{"deleted_at":{"from":1774170189000,"to":0}},"id":"#145","key":"C-1","restored":true,"row":{"id":"#145","thread_id":"#146","project_id":"#4","number":1,"title":"The boss fight","agent_id":"#2","created_by":"#5","created_at":1774170186000,"created_seq":256,"updated_seq":265,"activity_seq":265,"key":"C-1"}}
 workspace.deleted {"gone":true,"id":"#1","slug":"events"}

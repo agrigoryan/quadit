@@ -151,7 +151,7 @@ func TestAMovedTasksRunsStopAndAskAgain(t *testing.T) {
 		if err := w.db().Get(w.ctx(), &conv, store.Eq("agent_id", alpha)); err != nil {
 			t.Fatal(err)
 		}
-		if conv.ProjectID == opsID || conv.SessionState == core.SessionOK || conv.NativeSession != "" {
+		if conv.SessionState == core.SessionOK || conv.NativeSession != "" {
 			t.Fatalf("the conversation of a task moved: %+v", conv)
 		}
 		w.renew(ops, c)
@@ -259,7 +259,7 @@ func TestAContinuationThatCannotResumeStartsAfresh(t *testing.T) {
 		// Its session lost, on the same computer.
 		w.accept(desk, fresh)
 		w.limited(desk, fresh)
-		if _, err := w.db().Update(w.ctx(), "conversations", map[string]any{"session_state": core.SessionLost}, store.Eq("agent_id", alpha)); err != nil {
+		if _, err := w.db().Update(w.ctx(), "agent_sessions", map[string]any{"session_state": core.SessionLost}, store.Eq("agent_id", alpha)); err != nil {
 			t.Fatal(err)
 		}
 		k.pass(5 * time.Hour)

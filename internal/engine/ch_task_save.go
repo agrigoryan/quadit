@@ -27,7 +27,7 @@ func (c *cx) afterTaskPeople(t core.Task, newAssignee, newWaitingOn string, give
 		if given.entity == "comment" {
 			what = given
 		}
-		return c.notifyTask(newWaitingOn, core.NoteWaitingOn, t, what)
+		return c.notifyTask(newWaitingOn, core.NoteWaitingOn, TaskWork(t), what)
 	}
 	if given.entity != "comment" {
 		if err := waits(); err != nil {
@@ -41,7 +41,7 @@ func (c *cx) afterTaskPeople(t core.Task, newAssignee, newWaitingOn string, give
 		// An agent's own assignment in a run, of another task: it is told.
 		saved := c.selfNotify
 		c.selfNotify = saved || c.wakesItself(t, newAssignee)
-		err := c.notifyTask(newAssignee, core.NoteAssigned, t, given)
+		err := c.notifyTask(newAssignee, core.NoteAssigned, TaskWork(t), given)
 		c.selfNotify = saved
 		if err != nil {
 			return err
@@ -64,7 +64,7 @@ func (c *cx) afterTaskText(t core.Task) error {
 		if err := c.watch(m.UserID, "task", t.ID); err != nil {
 			return err
 		}
-		if err := c.notifyTask(m.UserID, core.NoteMentioned, t, about{entity: "task", id: t.ID, text: t.Description}); err != nil {
+		if err := c.notifyTask(m.UserID, core.NoteMentioned, TaskWork(t), about{entity: "task", id: t.ID, text: t.Description}); err != nil {
 			return err
 		}
 	}
@@ -181,8 +181,10 @@ func (c *cx) saveTask(t core.Task, p *patch, extra core.EventData) error {
 		}
 		data.Row = now
 	}
-	entity := taskEntity(t)
-	if err := c.emit(event{seq: seq, typ: entity + ".updated", entity: entity, entityID: t.ID, place: inTask(t), data: data}); err != nil {
+	if err := c.followProject("tasks", t.ID, p); err != nil {
+		return err
+	}
+	if err := c.emit(event{seq: seq, typ: "task.updated", entity: "task", entityID: t.ID, place: inTask(t), data: data}); err != nil {
 		return err
 	}
 	return c.outcomeOnSave(t, p)
@@ -207,9 +209,6 @@ func (c *cx) saveOther(t core.Task, p *patch, extra core.EventData) error {
 // setWaitingOutside makes a task wait on an outside event, as part of
 // another change.
 func (c *cx) setWaitingOutside(t core.Task, note string) error {
-	if t.IsChat() {
-		return nil // a chat waits on no one
-	}
 	p := newPatch()
 	p.put("waiting_on_id", t.WaitingOnID, "")
 	p.put("waiting_on_note", t.WaitingOnNote, note)
@@ -223,9 +222,6 @@ func (c *cx) setWaitingOutside(t core.Task, note string) error {
 // setWaitingOn hands a task to userID ("" = nobody) as part of another
 // change, and says so in the feed.
 func (c *cx) setWaitingOn(t core.Task, userID, note string) error {
-	if t.IsChat() {
-		return nil // a chat waits on no one: its questions are told all the same
-	}
 	// A closed task waits on nobody: a hand-off on one (an answer, a
 	// result handing it back) changes nothing.
 	if userID != "" {

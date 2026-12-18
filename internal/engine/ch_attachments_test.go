@@ -23,9 +23,9 @@ func TestWhoMayAttachAFile(t *testing.T) {
 		admin := w.do(w.owner.ID, "agent.create", M{"program": "claude", "name": "Importer", "handle": "importer", "role": "admin"}).Ref
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Boss design"})
-		attachedOn := func(subjectID string) int {
+		attachedOn := func(optionID string) int {
 			t.Helper()
-			n, err := w.db().Count(ctx, "attachments", store.Eq("subject_id", subjectID), store.Live)
+			n, err := w.db().Count(ctx, "attachments", store.Eq("option_id", optionID), store.Live)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -54,7 +54,7 @@ func TestWhoMayAttachAFile(t *testing.T) {
 				"question": "Which look?", "options": []M{{"label": "This one", "attachments": []M{{"file": image}}}, {"label": "Another"}}}}}).Ref
 			made := w.do(bob, "task.create", M{"project": "SVA", "title": "Boss look", "template": "Review"}).Ref
 			var asked core.Decision
-			if err := w.db().Get(ctx, &asked, store.Eq("task_id", made)); err != nil {
+			if err := w.db().Get(ctx, &asked, store.Eq("thread_id", w.task(made).ThreadID)); err != nil {
 				t.Fatal(err)
 			}
 			var options []core.Option

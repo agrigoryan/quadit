@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/store/postgres"
 	"github.com/agrigoryan/quadit/internal/store/sqlite"
 	"github.com/agrigoryan/quadit/internal/store/sqlstore"
@@ -117,6 +118,9 @@ func TestUndoUpgradeGivesTheNameBackWhenTheCopyIsInUse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if latest-1 < store.OldestSchema {
+		t.Skipf("no version this Quadit upgrades from is older than the newest (%d): it upgrades from %d on", latest, store.OldestSchema)
+	}
 	name := fmt.Sprintf("quadit_undo_%d", time.Now().UnixNano())
 	if _, err := admin.Exec(`CREATE DATABASE ` + name); err != nil {
 		t.Fatal(err)
@@ -192,6 +196,9 @@ func upgradedSQLite(t *testing.T) (path string, latest int) {
 	defer empty.Close()
 	if _, latest, err = sqlstore.New(empty, sqlstore.SQLite).Pending(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if latest-1 < store.OldestSchema {
+		t.Skipf("no version this Quadit upgrades from is older than the newest (%d): it upgrades from %d on", latest, store.OldestSchema)
 	}
 	path = filepath.Join(t.TempDir(), "quadit.sqlite")
 	old, err := sqlite.OpenAt(ctx, path, latest-1)

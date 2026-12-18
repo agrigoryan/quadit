@@ -351,12 +351,12 @@ func (w *world) ownRunsOf(agent, key string, n, changes int) {
 	t := w.task(key)
 	err := w.st.Write(w.ctx(), w.ws.ID, func(tx store.Tx) error {
 		var conv core.AgentSession
-		there, err := store.Find(w.ctx(), tx, &conv, store.Eq("task_id", t.ID), store.Eq("agent_id", agent))
+		there, err := store.Find(w.ctx(), tx, &conv, store.Eq("thread_id", t.ThreadID), store.Eq("agent_id", agent))
 		if err != nil {
 			return err
 		}
 		if !there {
-			conv = core.AgentSession{ID: id.New(), WorkspaceID: w.ws.ID, Kind: core.ConversationTask, TaskID: t.ID, AgentID: agent, ProjectID: t.ProjectID,
+			conv = core.AgentSession{ID: id.New(), WorkspaceID: w.ws.ID, ThreadID: t.ThreadID, AgentID: agent,
 				SessionState: core.SessionNone, CreatedAt: w.e.Now()}
 			if err := tx.Insert(w.ctx(), conv); err != nil {
 				return err
@@ -364,7 +364,7 @@ func (w *world) ownRunsOf(agent, key string, n, changes int) {
 		}
 		for i := range n {
 			now := w.e.Now() - int64(n-i)*1000
-			if err := tx.Insert(w.ctx(), core.Run{ID: id.New(), WorkspaceID: w.ws.ID, SessionID: conv.ID, AgentID: agent, TaskID: t.ID, ProjectID: t.ProjectID,
+			if err := tx.Insert(w.ctx(), core.Run{ID: id.New(), WorkspaceID: w.ws.ID, SessionID: conv.ID, ThreadID: t.ThreadID, AgentID: agent, ProjectID: t.ProjectID,
 				State: core.RunDone, ByAgent: true, AskedBy: w.owner.ID, Attempt: 1, Changes: changes, RequestedAt: now, ClaimedAt: now, EndedAt: now}); err != nil {
 				return err
 			}

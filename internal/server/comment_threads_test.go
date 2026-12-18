@@ -383,7 +383,7 @@ func TestAnInboxItemQuotesOnlyItsOwnPage(t *testing.T) {
 		}
 		s.call(t, s.owner, "", "GET", w+"/docs/"+secret, nil, 200, &page)
 		db := st.In(siteWorkspaceID(t, st))
-		if _, err := db.Update(context.Background(), "comments", map[string]any{"subject_type": "doc_block", "subject_id": page.Blocks[0].ID}, store.Eq("id", p.onPage)); err != nil {
+		if _, err := db.Update(context.Background(), "messages", map[string]any{"block_id": page.Blocks[0].ID}, store.Eq("id", p.onPage)); err != nil {
 			t.Fatal(err)
 		}
 		s.change(t, nil, p.agent, "comment.create", M{"parent": p.onPage, "body": "Me?"})

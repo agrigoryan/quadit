@@ -16,7 +16,7 @@ import (
 // queuedFor is which agents each comment on the task waits for.
 func (w *world) queuedFor(key string) map[string][]string {
 	w.t.Helper()
-	q, err := engine.QueuedFor(w.ctx(), w.db(), w.task(key), w.e.Now())
+	q, err := engine.QueuedFor(w.ctx(), w.db(), w.work(key), w.e.Now())
 	if err != nil {
 		w.t.Fatal(err)
 	}

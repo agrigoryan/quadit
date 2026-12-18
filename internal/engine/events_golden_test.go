@@ -423,10 +423,13 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 	do("doc.edit", M{"doc": notes, "ops": []M{{"op": "update", "id": words.ID, "content": words.Content}}})
 	do("comment.delete", M{"id": onWords})
 
-	// A chat: its own row travels as a chat's, what is said in it as a
-	// task's comments.
+	// A chat: its own row travels as a chat's, what is said in it in its
+	// thread, its events in the chat.
 	chat := do("chat.create", M{"project": "SVA", "agent": "@artist", "message": "Plan the boss fight\nin two parts"})
-	do("task.update", M{"id": chat.Ref, "title": "The boss fight"})
+	do("chat.update", M{"chat": chat.Key, "title": "The boss fight"})
+	do("comment.create", M{"chat": chat.Key, "body": "And the arena"})
+	do("chat.delete", M{"chat": chat.Key})
+	do("chat.restore", M{"chat": chat.Key})
 
 	do("workspace.delete", M{"confirm": "events"})
 
@@ -536,7 +539,7 @@ func eventRuns(t *testing.T, e *Engine, st store.Store, ws, owner, artist string
 		t.Fatal(err)
 	}
 	var latest []core.Run
-	if err := st.In(ws).List(ctx, &latest, store.Q{Where: []store.Cond{store.Eq("agent_id", artist), store.Eq("task_id", sva1.ID)},
+	if err := st.In(ws).List(ctx, &latest, store.Q{Where: []store.Cond{store.Eq("agent_id", artist), store.Eq("thread_id", sva1.ThreadID)},
 		Order: "-requested_at,-id", Limit: 1}); err != nil || len(latest) != 1 {
 		t.Fatalf("the latest run on SVA-1: %v, %v", latest, err)
 	}

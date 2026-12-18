@@ -23,12 +23,12 @@ import (
 func TestADatabaseFromBeforeTheOldestSchemaIsRefused(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "quadit.sqlite")
-	old, err := OpenAt(ctx, path, store.OldestSchema-1)
+	old, err := OpenAt(ctx, path, store.ReleasedSchema)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, latest, _ := old.Pending(ctx)
-	if err := old.Insert(ctx, core.Workspace{ID: id.New(), Slug: "games", Name: "Games", CreatedAt: 1, UpdatedAt: 1}); err != nil {
+	if err := insertWorkspace(ctx, old); err != nil {
 		t.Fatal(err)
 	}
 	old.Close()
@@ -51,13 +51,13 @@ func TestADatabaseFromBeforeTheOldestSchemaIsRefused(t *testing.T) {
 	if _, err := os.Stat(stale); err != nil {
 		t.Fatalf("the refusal cleared the folder first: %v", err)
 	}
-	old, err = OpenAt(ctx, path, store.OldestSchema-1)
+	old, err = OpenAt(ctx, path, store.ReleasedSchema)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer old.Close()
-	if v, _ := old.SchemaVersion(ctx); v != store.OldestSchema-1 {
-		t.Fatalf("the database is at version %d, want %d", v, store.OldestSchema-1)
+	if v, _ := old.SchemaVersion(ctx); v != store.ReleasedSchema {
+		t.Fatalf("the database is at version %d, want %d", v, store.ReleasedSchema)
 	}
 	if n, err := old.Count(ctx, "workspaces"); err != nil || n != 1 {
 		t.Fatalf("its data: %d workspaces, %v", n, err)
@@ -68,7 +68,7 @@ func TestADatabaseFromBeforeTheOldestSchemaIsRefused(t *testing.T) {
 	if err := old.Upgrade(ctx); !errors.Is(err, store.ErrOldDatabase) {
 		t.Fatalf("upgrading it: %v", err)
 	}
-	if v, _ := old.SchemaVersion(ctx); v != store.OldestSchema-1 {
+	if v, _ := old.SchemaVersion(ctx); v != store.ReleasedSchema {
 		t.Fatalf("the upgrade moved it to version %d", v)
 	}
 }
@@ -105,7 +105,8 @@ func TestADatabaseAndItsCopyAreTheirOwnersAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, latest, _ := old.Pending(ctx)
-	if err := old.Insert(ctx, core.Workspace{ID: id.New(), Slug: "games", Name: "Games", CreatedAt: 1, UpdatedAt: 1}); err != nil {
+	skipWithoutAnUpgrade(t, latest)
+	if err := insertWorkspace(ctx, old); err != nil {
 		t.Fatal(err)
 	}
 	files, _ := os.ReadDir(dir)
@@ -173,10 +174,11 @@ func upgradeAndBack(t *testing.T, path string) {
 	}
 	_, latest, _ := old.Pending(ctx)
 	old.Close()
+	skipWithoutAnUpgrade(t, latest)
 	if old, err = OpenAt(ctx, path, latest-1); err != nil {
 		t.Fatal(err)
 	}
-	if err := old.Insert(ctx, core.Workspace{ID: id.New(), Slug: "games", Name: "Games", CreatedAt: 1, UpdatedAt: 1}); err != nil {
+	if err := insertWorkspace(ctx, old); err != nil {
 		t.Fatal(err)
 	}
 	old.Close()
@@ -229,7 +231,8 @@ func TestACopyCutShortIsMadeAgain(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, latest, _ := old.Pending(ctx)
-			if err := old.Insert(ctx, core.Workspace{ID: id.New(), Slug: "games", Name: "Games", CreatedAt: 1, UpdatedAt: 1}); err != nil {
+			skipWithoutAnUpgrade(t, latest)
+			if err := insertWorkspace(ctx, old); err != nil {
 				t.Fatal(err)
 			}
 			old.Close()
@@ -352,7 +355,7 @@ func TestALateCopyDoesNotReplaceAGoodOne(t *testing.T) {
 	if err := st.Exec(ctx, "VACUUM INTO '"+snapshot+"'"); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.Insert(ctx, core.Workspace{ID: id.New(), Slug: "games", Name: "Games", CreatedAt: 1, UpdatedAt: 1}); err != nil {
+	if err := insertWorkspace(ctx, st); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Exec(ctx, "VACUUM INTO '"+late+"'"); err != nil {
@@ -371,5 +374,23 @@ func TestALateCopyDoesNotReplaceAGoodOne(t *testing.T) {
 	}
 	if _, err := os.Stat(late); !os.IsNotExist(err) {
 		t.Fatalf("the late copy is left: %v", err)
+	}
+}
+
+// insertWorkspace writes a workspace in the columns every schema version
+// has, to a database at a version older than today's rows.
+func insertWorkspace(ctx context.Context, db interface {
+	Exec(context.Context, string) error
+}) error {
+	return db.Exec(ctx, "INSERT INTO workspaces (id, slug, name, created_at, updated_at) VALUES ('"+id.New()+"', 'games', 'Games', 1, 1)")
+}
+
+// skipWithoutAnUpgrade skips a test of an upgrade until this binary
+// upgrades from a version older than its newest: version 51 recreated what
+// is said on a task, and the versions before it were never released.
+func skipWithoutAnUpgrade(t *testing.T, latest int) {
+	t.Helper()
+	if latest-1 < store.OldestSchema {
+		t.Skipf("no version this Quadit upgrades from is older than the newest (%d): it upgrades from %d on", latest, store.OldestSchema)
 	}
 }

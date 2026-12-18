@@ -4,6 +4,13 @@
 
 package core
 
+import (
+	"encoding/json"
+	"reflect"
+	"strconv"
+	"strings"
+)
+
 // ThreadID is a thread's id. It is never an owner's id: a value of this
 // type comes from a thread row or an owner's ThreadID, so that an owner's
 // id cannot stand in for its thread's by mistake.
@@ -20,6 +27,18 @@ const (
 	ThreadDoc  = "doc"
 )
 
+// Thread is the timeline of one owner. Kind says which table the owner is
+// in; ProjectID is the owner's ("" for a page with none), kept with it by
+// the database. It is the server's: no read shows the row, only its id on
+// the owner and on what hangs on it.
+type Thread struct {
+	ID          ThreadID `json:"id" db:"id"`
+	WorkspaceID string   `json:"-" db:"workspace_id"`
+	ProjectID   string   `json:"project_id,omitempty" db:"project_id,null"`
+	Kind        string   `json:"kind" db:"kind"`
+	CreatedAt   int64    `json:"created_at" db:"created_at"`
+}
+
 // Owner is a row that owns a thread: made together with it, by one
 // function (the engine's insertOwned).
 type Owner interface {
@@ -30,14 +49,160 @@ type Owner interface {
 	// ProjectOf is the owner's project, "" for a page with none: its
 	// thread's copy.
 	ProjectOf() string
+	// SetThread gives the owner its thread, before it is written.
+	SetThread(ThreadID)
 }
 
-func (t Task) RowID() string     { return t.ID }
-func (Task) ThreadKind() string  { return ThreadTask }
-func (t Task) ProjectOf() string { return t.ProjectID }
-func (e Epic) RowID() string     { return e.ID }
-func (Epic) ThreadKind() string  { return ThreadEpic }
-func (e Epic) ProjectOf() string { return e.ProjectID }
-func (d Doc) RowID() string      { return d.ID }
-func (Doc) ThreadKind() string   { return ThreadDoc }
-func (d Doc) ProjectOf() string  { return d.ProjectID }
+func (t *Task) RowID() string         { return t.ID }
+func (*Task) ThreadKind() string      { return ThreadTask }
+func (t *Task) ProjectOf() string     { return t.ProjectID }
+func (t *Task) SetThread(id ThreadID) { t.ThreadID = id }
+func (c *Chat) RowID() string         { return string(c.ID) }
+func (*Chat) ThreadKind() string      { return ThreadChat }
+func (c *Chat) ProjectOf() string     { return c.ProjectID }
+func (c *Chat) SetThread(id ThreadID) { c.ThreadID = id }
+func (e *Epic) RowID() string         { return e.ID }
+func (*Epic) ThreadKind() string      { return ThreadEpic }
+func (e *Epic) ProjectOf() string     { return e.ProjectID }
+func (e *Epic) SetThread(id ThreadID) { e.ThreadID = id }
+func (d *Doc) RowID() string          { return d.ID }
+func (*Doc) ThreadKind() string       { return ThreadDoc }
+func (d *Doc) ProjectOf() string      { return d.ProjectID }
+func (d *Doc) SetThread(id ThreadID)  { d.ThreadID = id }
+
+// ChatKeyPrefix starts a chat's key: C-<number>, numbered by its
+// workspace.
+const ChatKeyPrefix = "C-"
+
+// ChatKey is the key of the chat numbered n.
+func ChatKey(n int64) string { return ChatKeyPrefix + strconv.FormatInt(n, 10) }
+
+// ChatNumber is the number of a chat's key, false when key is not one.
+func ChatNumber(key string) (int64, bool) {
+	rest, ok := strings.CutPrefix(strings.ToUpper(strings.TrimSpace(key)), ChatKeyPrefix)
+	if !ok || rest == "" || rest[0] == '0' {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(rest, 10, 64)
+	return n, err == nil && n > 0
+}
+
+// Chat is an agent's conversation with its person about a project, above
+// the project's tasks: never a task to work on, list or plan. Its agent
+// answers every message, for good; its person (CreatedBy) is the one it
+// works for.
+type Chat struct {
+	ID          ChatID   `json:"id" db:"id"`
+	WorkspaceID string   `json:"-" db:"workspace_id"`
+	ThreadID    ThreadID `json:"thread_id" db:"thread_id"`
+	ProjectID   string   `json:"project_id" db:"project_id"`
+	Number      int64    `json:"number" db:"number"`
+	Title       string   `json:"title" db:"title"`
+	AgentID     string   `json:"agent_id" db:"agent_id"`
+	CreatedBy   string   `json:"created_by" db:"created_by"`
+	// Extras is what a chat keeps that is not worth a column yet: never
+	// filtered, joined, sorted or checked by the server's SQL.
+	Extras      ChatExtras `json:"extras,omitzero" db:"extras,json"`
+	CreatedAt   int64      `json:"created_at" db:"created_at"`
+	CreatedSeq  int64      `json:"created_seq" db:"created_seq"`
+	UpdatedSeq  int64      `json:"updated_seq" db:"updated_seq"`
+	ActivitySeq int64      `json:"activity_seq" db:"activity_seq"` // the last event on it or in it
+	ArchivedAt  int64      `json:"archived_at,omitempty" db:"archived_at,null"`
+	DeletedAt   int64      `json:"deleted_at,omitempty" db:"deleted_at,null"`
+	DeletedBy   string     `json:"-" db:"deleted_by,null"`
+}
+
+// Key is the chat's key, C-<number>.
+func (c Chat) Key() string { return ChatKey(c.Number) }
+
+// MarshalJSON writes the chat with its key.
+func (c Chat) MarshalJSON() ([]byte, error) {
+	type row Chat
+	return json.Marshal(struct {
+		row
+		Key string `json:"key"`
+	}{row(c), c.Key()})
+}
+
+// TaskExtras is a task's extras. It names no key yet; keys it does not
+// name are kept as they are.
+type TaskExtras struct {
+	Other map[string]json.RawMessage `json:"-"`
+}
+
+// ChatExtras is a chat's extras. It names no key yet; keys it does not
+// name are kept as they are.
+type ChatExtras struct {
+	Other map[string]json.RawMessage `json:"-"`
+}
+
+// MessageExtras is a message's extras: a result's evidence. Keys it does
+// not name are kept as they are.
+type MessageExtras struct {
+	Evidence *Evidence                  `json:"evidence,omitempty"`
+	Other    map[string]json.RawMessage `json:"-"`
+}
+
+func (x TaskExtras) MarshalJSON() ([]byte, error)     { return marshalExtras(x, x.Other) }
+func (x *TaskExtras) UnmarshalJSON(b []byte) error    { return unmarshalExtras(b, x, &x.Other) }
+func (x ChatExtras) MarshalJSON() ([]byte, error)     { return marshalExtras(x, x.Other) }
+func (x *ChatExtras) UnmarshalJSON(b []byte) error    { return unmarshalExtras(b, x, &x.Other) }
+func (x MessageExtras) MarshalJSON() ([]byte, error)  { return marshalExtras(x, x.Other) }
+func (x *MessageExtras) UnmarshalJSON(b []byte) error { return unmarshalExtras(b, x, &x.Other) }
+
+// marshalExtras writes extras as one object: the keys its struct names,
+// then the others it keeps (a key named wins).
+func marshalExtras(known any, other map[string]json.RawMessage) ([]byte, error) {
+	out := map[string]json.RawMessage{}
+	for k, v := range other {
+		out[k] = v
+	}
+	v := reflect.ValueOf(known)
+	for i := range v.NumField() {
+		f := v.Type().Field(i)
+		name, opts, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if name == "-" || name == "" {
+			continue
+		}
+		if strings.Contains(opts, "omitempty") && v.Field(i).IsZero() {
+			delete(out, name)
+			continue
+		}
+		raw, err := json.Marshal(v.Field(i).Interface())
+		if err != nil {
+			return nil, err
+		}
+		out[name] = raw
+	}
+	return json.Marshal(out)
+}
+
+// unmarshalExtras reads extras into the struct x points to, keeping every
+// key it does not name in other.
+func unmarshalExtras(b []byte, x any, other *map[string]json.RawMessage) error {
+	var all map[string]json.RawMessage
+	if err := json.Unmarshal(b, &all); err != nil {
+		return err
+	}
+	v := reflect.ValueOf(x).Elem()
+	v.SetZero()
+	for i := range v.NumField() {
+		f := v.Type().Field(i)
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		if name == "-" || name == "" {
+			continue
+		}
+		raw, ok := all[name]
+		if !ok {
+			continue
+		}
+		if err := json.Unmarshal(raw, v.Field(i).Addr().Interface()); err != nil {
+			return err
+		}
+		delete(all, name)
+	}
+	if len(all) > 0 {
+		*other = all
+	}
+	return nil
+}

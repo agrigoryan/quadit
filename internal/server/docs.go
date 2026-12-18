@@ -256,7 +256,7 @@ func (who *viewer) pageAnswer(ctx context.Context, page core.Doc, blocks []core.
 	}
 	out["children"] = children
 	var comments []core.Message
-	if err := who.db.List(ctx, &comments, store.Q{Where: []store.Cond{store.Eq("doc_id", page.ID), store.Live}, Order: "created_seq"}); err != nil {
+	if err := who.db.List(ctx, &comments, store.Q{Where: []store.Cond{store.Eq("thread_id", page.ThreadID), store.Live}, Order: "created_seq"}); err != nil {
 		return nil, err
 	}
 	out["comments"] = comments
@@ -276,24 +276,12 @@ func (who *viewer) pageAnswer(ctx context.Context, page core.Doc, blocks []core.
 		return nil, err
 	}
 	out["mentioned_in"], out["mentions"] = back, who.seenMentioned(ctx, fwd)
-	// The files on the page and on its comments: its threads show theirs. Matched by what they are on
-	// as well as its id: ids are the caller's to choose, and the same one may name rows of two tables.
-	_, atts, err := who.attachments(ctx, store.Eq("subject_type", "doc"), store.Eq("subject_id", page.ID))
+	// The files on the page and on its comments: its threads show theirs.
+	_, atts, err := who.attachments(ctx, store.Eq("thread_id", page.ThreadID))
 	if err != nil {
 		return nil, err
 	}
-	if len(comments) > 0 {
-		ids := make([]string, len(comments))
-		for i, cm := range comments {
-			ids[i] = cm.ID
-		}
-		_, onComments, err := who.attachments(ctx, store.Eq("subject_type", "comment"), store.In("subject_id", ids))
-		if err != nil {
-			return nil, err
-		}
-		atts = append(atts, onComments...)
-	}
-	out["attachments"] = atts
+	out["attachments"] = onLive(atts, comments)
 	if page.SourceID != "" {
 		var source core.DocSource
 		there, err := store.Find(ctx, who.db, &source, store.Eq("id", page.SourceID))
@@ -463,11 +451,11 @@ func (who *viewer) generatedPage(ctx context.Context, page core.Doc) (string, er
 			return "", err
 		}
 		projectOf := map[string]string{}
-		var taskIDs []string
+		var threads []core.ThreadID
 		for _, decision := range decisions {
-			taskIDs = append(taskIDs, decision.TaskID)
+			threads = append(threads, decision.ThreadID)
 		}
-		tasks, err := who.db.Tasks(ctx, store.TaskFilter{IDs: taskIDs, Archived: true, Limit: maxTasksByID})
+		tasks, err := store.ListIn[core.Task](ctx, who.db, "thread_id", threads)
 		if err != nil {
 			return "", err
 		}

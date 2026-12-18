@@ -78,6 +78,22 @@ func liveByID[T any](r *reindex, tx store.Tx, ids []string, idOf func(T) string)
 	return out, nil
 }
 
+// liveByThread is the live rows of T on the threads given, by thread.
+func liveByThread[T any](r *reindex, tx store.Tx, threads []core.ThreadID, threadOf func(T) core.ThreadID) (map[core.ThreadID]T, error) {
+	out := map[core.ThreadID]T{}
+	if len(threads) == 0 {
+		return out, nil
+	}
+	var rows []T
+	if err := tx.List(r.ctx, &rows, store.Where(store.In("thread_id", threads), store.Live)); err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[threadOf(row)] = row
+	}
+	return out, nil
+}
+
 // indexTasks indexes every task, the archived ones too.
 func (r *reindex) indexTasks() error {
 	f := store.TaskFilter{Archived: true, Limit: reindexPage}
@@ -134,32 +150,32 @@ func writePlain(b *strings.Builder, blocks []md.Block) {
 // indexComments indexes the comments on live tasks, pages and epics.
 func (r *reindex) indexComments() error {
 	return reindexPages(r, func(cm core.Message) string { return cm.ID }, func(tx store.Tx, comments []core.Message) error {
-		var taskIDs, docIDs, epicIDs []string
+		var threads []core.ThreadID
 		for _, cm := range comments {
-			taskIDs, docIDs, epicIDs = appendSet(taskIDs, cm.TaskID), appendSet(docIDs, cm.DocID), appendSet(epicIDs, cm.EpicID)
+			if !slices.Contains(threads, cm.ThreadID) {
+				threads = append(threads, cm.ThreadID)
+			}
 		}
-		tasks, err := liveByID(r, tx, taskIDs, func(t core.Task) string { return t.ID })
+		// A chat is not searched for, nor what is said in it.
+		tasks, err := liveByThread(r, tx, threads, func(t core.Task) core.ThreadID { return t.ThreadID })
 		if err != nil {
 			return err
 		}
-		docs, err := liveByID(r, tx, docIDs, func(d core.Doc) string { return d.ID })
+		docs, err := liveByThread(r, tx, threads, func(d core.Doc) core.ThreadID { return d.ThreadID })
 		if err != nil {
 			return err
 		}
-		epics, err := liveByID(r, tx, epicIDs, func(e core.Epic) string { return e.ID })
+		epics, err := liveByThread(r, tx, threads, func(e core.Epic) core.ThreadID { return e.ThreadID })
 		if err != nil {
 			return err
 		}
 		for _, cm := range comments {
 			var sd store.SearchDoc
-			if t, ok := tasks[cm.TaskID]; ok {
-				if t.IsChat() {
-					continue // a chat is not searched for, nor what is said in it
-				}
+			if t, ok := tasks[cm.ThreadID]; ok {
 				sd = taskCommentEntry(t, cm)
-			} else if d, ok := docs[cm.DocID]; ok {
+			} else if d, ok := docs[cm.ThreadID]; ok {
 				sd = docCommentEntry(d, cm)
-			} else if e, ok := epics[cm.EpicID]; ok {
+			} else if e, ok := epics[cm.ThreadID]; ok {
 				sd = epicCommentEntry(e, cm)
 			} else {
 				continue
@@ -185,12 +201,12 @@ func appendSet(ids []string, id string) []string {
 func (r *reindex) indexDecisions() error {
 	return reindexPages(r, func(d core.Decision) string { return d.ID }, func(tx store.Tx, decisions []core.Decision) error {
 		ids := make([]string, len(decisions))
-		var taskIDs []string
+		var threads []core.ThreadID
 		for i, d := range decisions {
 			ids[i] = d.ID
-			taskIDs = appendSet(taskIDs, d.TaskID)
+			threads = append(threads, d.ThreadID)
 		}
-		tasks, err := liveByID(r, tx, taskIDs, func(t core.Task) string { return t.ID })
+		tasks, err := liveByThread(r, tx, threads, func(t core.Task) core.ThreadID { return t.ThreadID })
 		if err != nil {
 			return err
 		}
@@ -203,9 +219,9 @@ func (r *reindex) indexDecisions() error {
 			optsOf[o.DecisionID] = append(optsOf[o.DecisionID], o)
 		}
 		for _, decision := range decisions {
-			t, ok := tasks[decision.TaskID]
-			if !ok || t.IsChat() {
-				continue
+			t, ok := tasks[decision.ThreadID]
+			if !ok {
+				continue // a chat's: not searched for
 			}
 			if err := tx.Index(r.ctx, store.SearchDoc{Kind: "decision", EntityID: decision.ID, ScopeType: "task", ScopeID: t.ID, ProjectID: t.ProjectID,
 				Title: decision.Question, Body: decisionText(decision.Details, optsOf[decision.ID])}); err != nil {
@@ -324,7 +340,7 @@ func (e *Engine) purgeTrashOf(ctx context.Context, workspaceID string, cutoff in
 		run := &purge{ctx: ctx, cutoff: cutoff, left: purgeBatch}
 		err := e.System(ctx, workspaceID, owner.UserID, func(s *Sys) error {
 			run.c = s.c
-			for _, step := range []func() error{run.tasks, run.docs, run.files} {
+			for _, step := range []func() error{run.tasks, run.chats, run.docs, run.files} {
 				if err := step(); err != nil {
 					return err
 				}
@@ -420,45 +436,104 @@ func (run *purge) attachments(cond store.Cond) error {
 	return nil
 }
 
-// tasks removes tasks and chats trashed before the cutoff with everything
-// on them, the hand-offs of either among it.
+// tasks removes tasks trashed before the cutoff with everything on them,
+// the hand-offs of each among it.
 func (run *purge) tasks() error {
-	for _, chats := range []bool{false, true} {
-		err := run.tasksOf(store.TaskFilter{InTrash: true, Chats: chats})
-		if errors.Is(err, errBatchFull) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
+	err := run.tasksOf(store.TaskFilter{InTrash: true})
+	if errors.Is(err, errBatchFull) {
+		return nil
 	}
-	return nil
+	return err
 }
 
-// handoffs removes the hand-offs task t is either end of, and the inbox
-// items they made, saying so on their chats.
-func (run *purge) handoffs(t core.Task) error {
+// handoffs removes the hand-offs that match, and the inbox items they
+// made, saying so on their chats.
+func (run *purge) handoffs(cond store.Cond) error {
 	tx := run.c.tx
 	var rows []core.Handoff
-	if err := tx.List(run.ctx, &rows, store.Where(store.Either(store.Eq("chat_id", t.ID), store.Eq("task_id", t.ID)))); err != nil {
+	if err := tx.List(run.ctx, &rows, store.Where(cond)); err != nil {
 		return err
 	}
 	for _, h := range rows {
 		if err := run.delete(rowsOf{"notifications", store.Eq("entity_id", h.ID)}, rowsOf{"handoffs", store.Eq("id", h.ID)}); err != nil {
 			return err
 		}
-		var chat core.Task
-		if found, err := store.Find(run.ctx, tx, &chat, store.Eq("id", h.ChatID)); err != nil || !found {
+		var chat core.Chat
+		if found, err := store.Find(run.ctx, tx, &chat, store.Eq("thread_id", h.ThreadID)); err != nil || !found {
 			if err != nil {
 				return err
 			}
 			continue
 		}
-		if err := run.c.emitDeleted("handoff", h.ID, inTask(chat)); err != nil {
+		if err := run.c.emitDeleted("handoff", h.ID, inChat(chat)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// thread removes what is said on thread th: its runs (their tokens,
+// transcripts and the records of their reports with them; what they
+// wrote elsewhere stays, no longer of a run), sessions, decisions,
+// messages, the files shown there, its inbox items and the hand-offs it
+// is a chat's end of. Its owner and the thread row stay, for the caller.
+// It returns the ids search held of what it said.
+func (run *purge) thread(th core.ThreadID) ([]string, error) {
+	tx := run.c.tx
+	var runs []core.Run
+	if err := tx.List(run.ctx, &runs, store.Where(store.Eq("thread_id", th))); err != nil {
+		return nil, err
+	}
+	if len(runs) > 0 {
+		ids := make([]string, len(runs))
+		for i, r := range runs {
+			ids[i] = r.ID
+		}
+		if err := run.delete(rowsOf{"api_tokens", store.In("run_id", ids)}, rowsOf{"changes", store.In("ref", ids)},
+			rowsOf{"run_items", store.In("run_id", ids)}, rowsOf{"run_transcripts", store.In("run_id", ids)}); err != nil {
+			return nil, err
+		}
+		for _, col := range []struct{ table, col string }{{"messages", "run_id"}, {"handoffs", "run_id"}, {"notifications", "run_id"},
+			{"runs", "continues_run"}, {"runs", "retry_of"}} {
+			if _, err := tx.Update(run.ctx, col.table, map[string]any{col.col: nil}, store.In(col.col, ids), store.Ne("thread_id", th)); err != nil {
+				return nil, err
+			}
+		}
+	}
+	var ds []core.Decision
+	if err := tx.List(run.ctx, &ds, store.Where(store.Eq("thread_id", th))); err != nil {
+		return nil, err
+	}
+	var messages []core.Message
+	if err := tx.List(run.ctx, &messages, store.Where(store.Eq("thread_id", th))); err != nil {
+		return nil, err
+	}
+	var said []string
+	for _, d := range ds {
+		said = append(said, d.ID)
+	}
+	for _, cm := range messages {
+		said = append(said, cm.ID)
+	}
+	if err := run.attachments(store.Eq("thread_id", th)); err != nil {
+		return nil, err
+	}
+	if err := run.handoffs(store.Eq("thread_id", th)); err != nil {
+		return nil, err
+	}
+	if err := run.delete(rowsOf{"notifications", store.Eq("thread_id", th)}, rowsOf{"messages", store.Eq("thread_id", th)}); err != nil {
+		return nil, err
+	}
+	for _, d := range ds {
+		if _, err := tx.Update(run.ctx, "decisions", map[string]any{"recommended_option_id": nil, "picked_option_id": nil}, store.Eq("id", d.ID)); err != nil {
+			return nil, err
+		}
+		if err := run.delete(rowsOf{"decision_options", store.Eq("decision_id", d.ID)}); err != nil {
+			return nil, err
+		}
+	}
+	err := run.delete(rowsOf{"decisions", store.Eq("thread_id", th)}, rowsOf{"runs", store.Eq("thread_id", th)}, rowsOf{"agent_sessions", store.Eq("thread_id", th)})
+	return said, err
 }
 
 // tasksOf removes the tasks f selects, trashed before the cutoff.
@@ -471,66 +546,61 @@ func (run *purge) tasksOf(f store.TaskFilter) error {
 		if run.left == 0 {
 			return errBatchFull
 		}
-		var ds []core.Decision
-		if err := tx.List(run.ctx, &ds, store.Where(store.Eq("task_id", t.ID))); err != nil {
+		said, err := run.thread(t.ThreadID)
+		if err != nil {
 			return err
 		}
-		// Its runs' tokens, transcripts and the records of their reports go
-		// with them.
-		var runs []core.Run
-		if err := tx.List(run.ctx, &runs, store.Where(store.Eq("task_id", t.ID))); err != nil {
-			return err
-		}
-		if len(runs) > 0 {
-			ids := make([]string, len(runs))
-			for i, r := range runs {
-				ids[i] = r.ID
-			}
-			if err := run.delete(rowsOf{"api_tokens", store.In("run_id", ids)}, rowsOf{"changes", store.In("ref", ids)},
-				rowsOf{"run_items", store.In("run_id", ids)}, rowsOf{"run_transcripts", store.In("run_id", ids)}); err != nil {
-				return err
-			}
-		}
-		var comments []core.Message
-		if err := tx.List(run.ctx, &comments, store.Where(store.Eq("task_id", t.ID))); err != nil {
-			return err
-		}
-		said := []string{t.ID}
-		for _, decision := range ds {
-			if err := run.delete(rowsOf{"decision_options", store.Eq("decision_id", decision.ID)}); err != nil {
-				return err
-			}
-			said = append(said, decision.ID)
-		}
-		for _, cm := range comments {
-			said = append(said, cm.ID)
-		}
-		if err := run.unindex(said); err != nil {
+		if err := run.unindex(append(said, t.ID)); err != nil {
 			return err
 		}
 		if _, err := tx.Update(run.ctx, "tasks", map[string]any{"parent_id": ""}, store.Eq("parent_id", t.ID)); err != nil {
 			return err
 		}
-		// Its attachments, those on its comments too, carry its id.
-		if err := run.attachments(store.Eq("task_id", t.ID)); err != nil {
+		if err := run.handoffs(store.Eq("task_id", t.ID)); err != nil {
 			return err
 		}
-		if err := run.handoffs(t); err != nil {
+		if err := run.delete(rowsOf{"task_labels", store.Eq("task_id", t.ID)}, rowsOf{"task_relations", store.Eq("task_id", t.ID)}, rowsOf{"task_relations", store.Eq("related_task_id", t.ID)},
+			rowsOf{"task_links", store.Eq("task_id", t.ID)}, rowsOf{"watchers", store.Eq("subject_id", t.ID)}, rowsOf{"worktrees", store.Eq("task_id", t.ID)},
+			rowsOf{"refs", store.Eq("from_scope_id", t.ID)}, rowsOf{"refs", store.Eq("to_id", t.ID)}, rowsOf{"tasks", store.Eq("id", t.ID)},
+			rowsOf{"threads", store.Eq("id", t.ThreadID)}); err != nil {
 			return err
 		}
-		if err := run.delete(rowsOf{"decisions", store.Eq("task_id", t.ID)}, rowsOf{"comments", store.Eq("task_id", t.ID)},
-			rowsOf{"task_labels", store.Eq("task_id", t.ID)}, rowsOf{"task_relations", store.Eq("task_id", t.ID)}, rowsOf{"task_relations", store.Eq("related_task_id", t.ID)},
-			rowsOf{"task_links", store.Eq("task_id", t.ID)}, rowsOf{"watchers", store.Eq("subject_id", t.ID)}, rowsOf{"notifications", store.Eq("task_id", t.ID)},
-			rowsOf{"runs", store.Eq("task_id", t.ID)}, rowsOf{"conversations", store.Eq("task_id", t.ID)}, rowsOf{"worktrees", store.Eq("task_id", t.ID)},
-			rowsOf{"refs", store.Eq("from_scope_id", t.ID)}, rowsOf{"refs", store.Eq("to_id", t.ID)}, rowsOf{"tasks", store.Eq("id", t.ID)}); err != nil {
-			return err
-		}
-		if err := run.c.emitDeleted(taskEntity(t), t.ID, inTask(t)); err != nil {
+		if err := run.c.emitDeleted("task", t.ID, inTask(t)); err != nil {
 			return err
 		}
 		run.removed()
 		return nil
 	})
+}
+
+// chats removes chats trashed before the cutoff with everything said in
+// them.
+func (run *purge) chats() error {
+	if run.left == 0 {
+		return nil
+	}
+	var chats []core.Chat
+	if err := run.c.tx.List(run.ctx, &chats, store.Q{Where: []store.Cond{store.NotNull("deleted_at"), store.Lte("deleted_at", run.cutoff)}, Order: "id", Limit: run.left}); err != nil {
+		return err
+	}
+	for _, ch := range chats {
+		said, err := run.thread(ch.ThreadID)
+		if err != nil {
+			return err
+		}
+		if err := run.unindex(said); err != nil {
+			return err
+		}
+		if err := run.delete(rowsOf{"watchers", store.Eq("subject_id", ch.ID)}, rowsOf{"refs", store.Eq("from_scope_id", ch.ID)}, rowsOf{"refs", store.Eq("to_id", ch.ID)},
+			rowsOf{"chats", store.Eq("id", ch.ID)}, rowsOf{"threads", store.Eq("id", ch.ThreadID)}); err != nil {
+			return err
+		}
+		if err := run.c.emitDeleted("chat", string(ch.ID), inChat(ch)); err != nil {
+			return err
+		}
+		run.removed()
+	}
+	return nil
 }
 
 // docs removes pages trashed before the cutoff with everything in them.
@@ -547,19 +617,13 @@ func (run *purge) docs() error {
 		if _, err := tx.Update(run.ctx, "docs", map[string]any{"parent_id": ""}, store.Eq("parent_id", doc.ID)); err != nil {
 			return err
 		}
-		// The files shown on the page, and on its comments.
-		var comments []core.Message
-		if err := tx.List(run.ctx, &comments, store.Where(store.Eq("doc_id", doc.ID))); err != nil {
+		// The files shown on the page and in its thread, the thread's
+		// messages and runs with them.
+		said, err := run.thread(doc.ThreadID)
+		if err != nil {
 			return err
 		}
-		subjects := []string{doc.ID}
-		for _, cm := range comments {
-			subjects = append(subjects, cm.ID)
-		}
-		if err := run.attachments(store.In("subject_id", subjects)); err != nil {
-			return err
-		}
-		if err := run.unindex(subjects); err != nil {
+		if err := run.unindex(append(said, doc.ID)); err != nil {
 			return err
 		}
 		// A repository whose files the page mirrored is mirrored nowhere
@@ -581,10 +645,11 @@ func (run *purge) docs() error {
 				return err
 			}
 		}
-		if err := run.delete(rowsOf{"doc_blocks", store.Eq("doc_id", doc.ID)}, rowsOf{"doc_versions", store.Eq("doc_id", doc.ID)}, rowsOf{"comments", store.Eq("doc_id", doc.ID)},
+		if err := run.delete(rowsOf{"doc_blocks", store.Eq("doc_id", doc.ID)}, rowsOf{"doc_versions", store.Eq("doc_id", doc.ID)},
 			rowsOf{"db_properties", store.Eq("database_id", doc.ID)}, rowsOf{"db_views", store.Eq("database_id", doc.ID)},
-			rowsOf{"watchers", store.Eq("subject_id", doc.ID)}, rowsOf{"notifications", store.Eq("doc_id", doc.ID)},
-			rowsOf{"refs", store.Eq("from_scope_id", doc.ID)}, rowsOf{"refs", store.Eq("to_id", doc.ID)}, rowsOf{"docs", store.Eq("id", doc.ID)}); err != nil {
+			rowsOf{"watchers", store.Eq("subject_id", doc.ID)},
+			rowsOf{"refs", store.Eq("from_scope_id", doc.ID)}, rowsOf{"refs", store.Eq("to_id", doc.ID)}, rowsOf{"docs", store.Eq("id", doc.ID)},
+			rowsOf{"threads", store.Eq("id", doc.ThreadID)}); err != nil {
 			return err
 		}
 		if err := run.c.emit(event{seq: tx.NextSeq(), typ: "doc.deleted", entity: "doc", entityID: doc.ID, place: inDoc(doc), audience: docAudience(doc), data: core.EventData{ID: doc.ID, Gone: true}}); err != nil {
@@ -758,7 +823,7 @@ func (e *Engine) RestoreFromBackup(ctx context.Context, workspaceID, kind, id st
 			if err := tx.Get(ctx, &t, store.Eq("id", id)); err != nil {
 				return err
 			}
-			if err := sys.c.emit(event{seq: tx.NextSeq(), typ: taskEntity(t) + ".restored", entity: taskEntity(t), entityID: t.ID, place: inTask(t),
+			if err := sys.c.emit(event{seq: tx.NextSeq(), typ: "task.restored", entity: "task", entityID: t.ID, place: inTask(t),
 				data: core.EventData{Row: t, Key: &t.Key, FromBackup: true}}); err != nil {
 				return err
 			}
@@ -817,7 +882,7 @@ func (e *Engine) RestoreFromBackup(ctx context.Context, workspaceID, kind, id st
 		if err := sys.c.afterDocText(doc, ed); err != nil {
 			return err
 		}
-		return sys.c.indexComments("doc_id", doc.ID, func(cm core.Message) store.SearchDoc { return docCommentEntry(doc, cm) })
+		return sys.c.indexComments(doc.ThreadID, func(cm core.Message) store.SearchDoc { return docCommentEntry(doc, cm) })
 	})
 }
 
@@ -828,11 +893,11 @@ func (c *cx) reindexTask(t core.Task) error {
 		Title: t.Key + " " + t.Title, Body: t.Description}); err != nil {
 		return err
 	}
-	if err := c.indexComments("task_id", t.ID, func(cm core.Message) store.SearchDoc { return taskCommentEntry(t, cm) }); err != nil {
+	if err := c.indexComments(t.ThreadID, func(cm core.Message) store.SearchDoc { return taskCommentEntry(t, cm) }); err != nil {
 		return err
 	}
 	var decisions []core.Decision
-	if err := c.tx.List(c.ctx, &decisions, store.Where(store.Eq("task_id", t.ID))); err != nil {
+	if err := c.tx.List(c.ctx, &decisions, store.Where(store.Eq("thread_id", t.ThreadID))); err != nil {
 		return err
 	}
 	for _, d := range decisions {
@@ -853,12 +918,12 @@ func (c *cx) reindexTask(t core.Task) error {
 	return nil
 }
 
-// indexComments puts the comments whose col is id (a task's, a page's) in
+// indexComments puts the comments in thread th (a task's, a page's) in
 // search as they are now, each as entry makes it: those in the trash are
 // taken out.
-func (c *cx) indexComments(col, id string, entry func(core.Message) store.SearchDoc) error {
+func (c *cx) indexComments(th core.ThreadID, entry func(core.Message) store.SearchDoc) error {
 	var comments []core.Message
-	if err := c.tx.List(c.ctx, &comments, store.Where(store.Eq(col, id))); err != nil {
+	if err := c.tx.List(c.ctx, &comments, store.Where(store.Eq("thread_id", th))); err != nil {
 		return err
 	}
 	for _, cm := range comments {
