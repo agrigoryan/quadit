@@ -345,7 +345,13 @@ function useStepChats(chat: Chat) {
 function ChatBody({ chat }: { chat: Chat }) {
   const status = useTaskDetail(chat.id);
   useRevealFromHash(chat.id);
-  useReadWhenSeen({ chatId: chat.id, threadId: chat.thread_id, ready: status === "ready" && !chat.deleted_at });
+  // A chat being read reads its agent's replies as they come, while the tab is shown.
+  useReadWhenSeen({
+    chatId: chat.id,
+    threadId: chat.thread_id,
+    ready: status === "ready" && !chat.deleted_at,
+    live: true,
+  });
   // The title is the header's, editable there: the top bar says only that this is a chat.
   usePageTitle(chat.title, t("chats.nav"));
   const drop = useFileDrop(chatOwner(chat));

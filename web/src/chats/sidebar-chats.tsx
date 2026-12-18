@@ -1,12 +1,11 @@
 // The sidebar's "Chats", under Inbox and My work: the reader's own chats,
-// grouped by what they need: "Needs you" (a question waits on the reader, or
-// an item of it in their inbox is unread), "Working" (its agent is at work,
+// grouped by what they need: "Needs you" (a question or an approval waits
+// on the reader), "Working" (its agent is at work,
 // or starting: a run asked for, or a chat sent from here whose row has not
 // come), then "Recent" by last activity; at most
 // eight in all, then "New chat" (for one who may start one) and "All
-// chats". A row: the agent's avatar, the title (in medium weight when
-// something happened since the reader last had it open), and at its right
-// one mark. A row changes group only as its state changes, and nothing
+// chats". A row: the agent's avatar, the title (in medium weight, with a
+// small dot, when it holds something unread), and at its right one mark. A row changes group only as its state changes, and nothing
 // moves while the pointer is over the list. Folded to icons, only New chat
 // and All chats.
 
@@ -30,7 +29,9 @@ const row =
 
 /** The mark at a row's right, in words for those who cannot see its colour. */
 export function MarkWord({ mark }: { mark: ChatMark }) {
-  if (!mark || mark === "unread") return null;
+  if (!mark) return null;
+  // Unread: the title in medium weight, and a small dot; the words are in the row's name.
+  if (mark === "unread") return <span aria-hidden className="mr-1 size-1.5 shrink-0 rounded-full bg-ink-2" />;
   return (
     <span
       className={cx(

@@ -4,12 +4,12 @@
 // waits in a background tab; the task's items up to the newest there was when
 // the moment began; quietly, with nothing to undo and nothing said if refused.
 
-import { renderHook } from "@testing-library/react";
+import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/data/api";
 import { SEEN_AFTER_MS, useReadWhenSeen } from "@/data/inbox-read";
 import { clearOutbox } from "@/data/mutate";
-import { clearStore, getState, loadBootstrap } from "@/data/store";
+import { clearStore, getState, loadBootstrap, useStore } from "@/data/store";
 import { clearUndo, nextUndo } from "@/data/undo";
 import { useToasts } from "@/lib/toast";
 import type { Member, Notification, User, Workspace } from "@/types/core";
@@ -158,6 +158,48 @@ describe("useReadWhenSeen", () => {
     renderHook(() => useReadWhenSeen({ chatId: "c1", threadId: "th-c1", ready: true }));
     await vi.advanceTimersByTimeAsync(SEEN_AFTER_MS);
     expect(sent).toEqual([{ type: "notification.read", args: { ids: ["n8"] } }]);
+  });
+
+  it("reads a chat's items that come while it is open and shown, as they come; not while the tab is hidden", async () => {
+    const arrive = (n: Notification) =>
+      act(() =>
+        useStore.setState((st) => ({
+          collections: { ...st.collections, notifications: { ...st.collections.notifications, [n.id]: n } },
+        })),
+      );
+    renderHook(() => useReadWhenSeen({ chatId: "c1", threadId: "th-c1", ready: true, live: true }));
+    await vi.advanceTimersByTimeAsync(SEEN_AFTER_MS);
+    expect(sent).toEqual([{ type: "notification.read", args: { ids: ["n8"] } }]);
+    // The feed brings n8 read; then the agent's reply comes while the chat is read.
+    arrive(item("n8", { thread_id: "th-c1", seq: 4, read_at: 5 }));
+    arrive(item("n10", { thread_id: "th-c1", seq: 11 }));
+    await vi.advanceTimersByTimeAsync(SEEN_AFTER_MS);
+    expect(sent.at(-1)).toEqual({ type: "notification.read", args: { ids: ["n10"] } });
+    // In a hidden tab, one that comes stays unread until the chat is looked at.
+    const before = sent.length;
+    visible(false);
+    arrive(item("n11", { thread_id: "th-c1", seq: 12 }));
+    await vi.advanceTimersByTimeAsync(SEEN_AFTER_MS * 3);
+    expect(sent.length).toBe(before);
+    visible(true);
+    await vi.advanceTimersByTimeAsync(SEEN_AFTER_MS);
+    expect(sent.at(-1)?.args.ids).toContain("n11");
+  });
+
+  it("without live, a task's items that come while it is open wait for it to be opened again", async () => {
+    renderHook(() => useReadWhenSeen({ taskId: "t1", threadId: "th1", ready: true }));
+    await vi.advanceTimersByTimeAsync(SEEN_AFTER_MS);
+    const before = sent.length;
+    act(() =>
+      useStore.setState((st) => ({
+        collections: {
+          ...st.collections,
+          notifications: { ...st.collections.notifications, n12: item("n12", { thread_id: "th1", seq: 13 }) },
+        },
+      })),
+    );
+    await vi.advanceTimersByTimeAsync(SEEN_AFTER_MS * 2);
+    expect(sent.length).toBe(before);
   });
 
   it("reads a page's items by their ids", async () => {

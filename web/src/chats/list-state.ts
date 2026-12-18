@@ -1,10 +1,11 @@
 // Where each chat stands, for the lists of chats: one mark by a fixed
-// priority. "needs": it needs the reader (a question in it waits on them,
-// or an item of it in their inbox is unread); "working": a run of it is at
+// priority. "needs": a question or an approval in it waits open on the
+// reader (an ordinary reply needs nobody: it is unread); "working": a run of it is at
 // work; "starting": a run of it is asked for, not yet taken by a computer;
 // "failed": its last run failed, or the server stopped it (no person
-// did); "unread": something happened in it since the reader last had it
-// open (in this browser); otherwise nothing. And the sidebar's groups: those
+// did); "unread": an item of it in the reader's inbox is unread, or
+// something happened in it since the reader last had it open (in this
+// browser); otherwise nothing. And the sidebar's groups: those
 // that need the reader, those at work or starting, then the rest by last
 // activity.
 
@@ -38,11 +39,12 @@ const failed = (run: Run | undefined) =>
   run?.state === "failed" || (run?.state === "stopped" && !run.stop_requested_by);
 
 export function chatMark(chat: Chat, facts: MarkFacts): ChatMark {
-  if (facts.asked.has(chat.thread_id) || facts.unreadItems.has(chat.thread_id)) return "needs";
+  if (facts.asked.has(chat.thread_id)) return "needs";
   const run = facts.lastRun.get(chat.thread_id);
   if (live(run)) return "working";
   if (run?.state === "requested") return "starting";
   if (failed(run)) return "failed";
+  if (facts.unreadItems.has(chat.thread_id)) return "unread";
   const seen = facts.seen[chat.id];
   // A chat never opened here is not counted as unread: nothing is known of what the reader saw elsewhere.
   if (seen !== undefined && chat.activity_seq > seen) return "unread";

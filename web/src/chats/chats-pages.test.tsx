@@ -203,7 +203,7 @@ describe("the sidebar's Chats", () => {
     expect(screen.getByRole("link", { name: "All chats" }).getAttribute("href")).toBe("/acme/chats");
   });
 
-  it("marks each chat once: needs you, working, failed, unread, by that order", () => {
+  it("marks each chat once: needs you (a question only), working, failed, unread, by that order", () => {
     markChatSeen("c5", 2);
     markChatSeen("c6", 6);
     load({
@@ -223,7 +223,6 @@ describe("the sidebar's Chats", () => {
     at("/acme/my-work", <SidebarChats slug="acme" collapsed={false} />);
     expect(sidebar().slice(0, 9)).toEqual([
       "# Needs you",
-      "Chat 2",
       "Chat 1",
       "# Working",
       "Chat 3",
@@ -231,10 +230,13 @@ describe("the sidebar's Chats", () => {
       "Chat 6",
       "Chat 5",
       "Chat 4",
+      "Chat 2",
     ]);
     const row = (name: string) => screen.getByRole("link", { name });
     expect(row("Chat 1, Needs you")).toHaveTextContent(/Needs you$/);
-    expect(row("Chat 2, Needs you")).toBeTruthy();
+    // An unread reply in the inbox: unread, the title in medium weight, nothing louder.
+    expect(row("Chat 2, New since you looked").querySelector(".font-medium")).toBeTruthy();
+    expect(row("Chat 2, New since you looked")).not.toHaveTextContent(/Needs you/);
     expect(row("Chat 3, Working")).toHaveTextContent(/Working$/);
     expect(row("Chat 4, Failed")).toHaveTextContent(/Failed$/);
     // Moved since it was last open here: its title in medium weight, said in words to those who cannot see it.

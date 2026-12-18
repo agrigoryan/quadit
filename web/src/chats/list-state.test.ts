@@ -20,10 +20,16 @@ const facts = (over: Partial<MarkFacts> = {}): MarkFacts => ({
 describe("chatMark", () => {
   const a = chat("a", 10);
 
-  it("needs the reader when a question waits on them or an item of it is unread, above all else", () => {
+  it("needs the reader only when a question or an approval waits on them, above all else", () => {
     const working = new Map([["t-a", run("t-a", "running", 1)]]);
     expect(chatMark(a, facts({ asked: new Set(["t-a"]), lastRun: working }))).toBe("needs");
-    expect(chatMark(a, facts({ unreadItems: new Set(["t-a"]) }))).toBe("needs");
+  });
+
+  it("is unread, nothing louder, when an item of it in the reader's inbox is unread (an ordinary reply)", () => {
+    expect(chatMark(a, facts({ unreadItems: new Set(["t-a"]) }))).toBe("unread");
+    // At work, it says so first.
+    const working = new Map([["t-a", run("t-a", "running", 1)]]);
+    expect(chatMark(a, facts({ unreadItems: new Set(["t-a"]), lastRun: working }))).toBe("working");
   });
 
   it("is working while its newest run is claimed or running", () => {
