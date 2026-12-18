@@ -81,8 +81,8 @@ func epicCreate(c *cx, a epicCreateArgs) error {
 	if e.State == core.EpicDone {
 		e.CompletedAt = c.at
 	}
-	if err := c.tx.Insert(c.ctx, e); err != nil {
-		return alreadyInUse(err, "id", eid)
+	if err := c.insertOwned(e); err != nil {
+		return err
 	}
 	if err := c.watch(c.actor.UserID, "epic", e.ID); err != nil {
 		return err

@@ -175,8 +175,8 @@ func (c *cx) newDocRank(d *core.Doc, given string) error {
 func (c *cx) insertDoc(d core.Doc, a docCreateArgs) error {
 	seq := c.tx.NextSeq()
 	d.CreatedSeq, d.UpdatedSeq, d.ContentSeq = seq, seq, seq
-	if err := c.tx.Insert(c.ctx, d); err != nil {
-		return alreadyInUse(err, "id", d.ID)
+	if err := c.insertOwned(d); err != nil {
+		return err
 	}
 	blocks := a.Blocks
 	if len(blocks) == 0 && a.Markdown != "" {

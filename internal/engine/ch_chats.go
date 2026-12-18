@@ -92,8 +92,8 @@ func chatCreate(c *cx, a chatCreateArgs) error {
 	stampStatus(&t.StartedAt, &t.CompletedAt, &t.CanceledAt, st.Category, c.at)
 	seq := c.tx.NextSeq()
 	t.CreatedSeq, t.UpdatedSeq, t.ActivitySeq = seq, seq, seq
-	if err := c.tx.Insert(c.ctx, t); err != nil {
-		return alreadyInUse(err, "id", t.ID)
+	if err := c.insertOwned(t); err != nil {
+		return err
 	}
 	c.chatIDs()[t.ID] = true
 	if err := c.created(seq, "chat", t.ID, inTask(t), t); err != nil {

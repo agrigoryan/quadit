@@ -136,14 +136,14 @@ type AgentSession struct {
 // Run is one turn of a conversation, for one person (AskedBy): the
 // inbox items it carries are attached to it (Notification.RunID).
 type Run struct {
-	ID             string `json:"id" db:"id"`
-	WorkspaceID    string `json:"-" db:"workspace_id"`
-	SessionID string `json:"conversation_id" db:"conversation_id"`
-	AgentID        string `json:"agent_id" db:"agent_id"`
-	TaskID         string `json:"task_id" db:"task_id"`
-	ProjectID      string `json:"project_id" db:"project_id"`
-	State          string `json:"state" db:"state"`   // one of the Run* states
-	Reason         string `json:"reason" db:"reason"` // not_started and failed: one of the reasons
+	ID          string `json:"id" db:"id"`
+	WorkspaceID string `json:"-" db:"workspace_id"`
+	SessionID   string `json:"conversation_id" db:"conversation_id"`
+	AgentID     string `json:"agent_id" db:"agent_id"`
+	TaskID      string `json:"task_id" db:"task_id"`
+	ProjectID   string `json:"project_id" db:"project_id"`
+	State       string `json:"state" db:"state"`   // one of the Run* states
+	Reason      string `json:"reason" db:"reason"` // not_started and failed: one of the reasons
 	// The item that caused it: its feed position and type (0 and the type
 	// of the run it continues, for a run that continues one).
 	CauseSeq  int64  `json:"cause_seq,omitempty" db:"cause_seq"`
@@ -358,7 +358,7 @@ type RunTranscript struct {
 type RunHead struct {
 	ID              string    `db:"id"`
 	WorkspaceID     string    `db:"workspace_id"`
-	SessionID  string    `db:"conversation_id"`
+	SessionID       string    `db:"conversation_id"`
 	AgentID         string    `db:"agent_id"`
 	TaskID          string    `db:"task_id"`
 	ProjectID       string    `db:"project_id"`

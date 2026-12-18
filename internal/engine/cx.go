@@ -191,6 +191,16 @@ func (c *cx) created(seq int64, entity, entityID string, where place, row any) e
 	return c.emit(event{seq: seq, typ: entity + ".created", entity: entity, entityID: entityID, place: where, data: core.EventData{Row: row}})
 }
 
+// insertOwned writes a new owner (a task, a chat, an epic, a page) in
+// the change's transaction; an id already taken is refused as in use.
+// It is the one place an owner is made.
+func (c *cx) insertOwned(o core.Owner) error {
+	if err := c.tx.Insert(c.ctx, o); err != nil {
+		return alreadyInUse(err, "id", o.RowID())
+	}
+	return nil
+}
+
 // newID returns given if the caller made an id, else a fresh one.
 func newID(field, given string) (string, error) {
 	if given == "" {

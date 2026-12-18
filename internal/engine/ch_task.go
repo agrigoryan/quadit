@@ -223,8 +223,8 @@ func taskCreate(c *cx, a taskCreateArgs) error {
 	stampStatus(&t.StartedAt, &t.CompletedAt, &t.CanceledAt, st.Category, c.at)
 	seq := c.tx.NextSeq()
 	t.CreatedSeq, t.UpdatedSeq, t.ActivitySeq = seq, seq, seq
-	if err := c.tx.Insert(c.ctx, t); err != nil {
-		return alreadyInUse(err, "id", t.ID)
+	if err := c.insertOwned(t); err != nil {
+		return err
 	}
 	for _, l := range t.LabelIDs {
 		if err := c.tx.Insert(c.ctx, core.TaskLabel{TaskID: t.ID, LabelID: l, WorkspaceID: c.ws}); err != nil {
