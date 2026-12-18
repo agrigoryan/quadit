@@ -190,3 +190,35 @@ func sources(t *testing.T, e *engine.Engine, st store.Store, ws string, do func(
 	do("project.source.set", M{"project": "SVA", "expect": nil, "path": "/src/scenario/SVA", "mode": core.FolderInPlace})
 	do("project.source.clear", M{"project": "SRC", "expect": M{"id": src.ID, "rev": 1}, "abandon": []string{}})
 }
+
+// TestASourceInAnotherProjectsRepositoryConflicts (S24): a worktree
+// source whose first check finds a repository another project's ready
+// source has conflicts with it, pinned to nothing: the repository is
+// pinned with the folder, on a ready check alone.
+func TestASourceInAnotherProjectsRepositoryConflicts(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st)
+		sw.do(sw.owner.ID, "project.create", M{"key": "GAL", "name": "Galaxy"})
+		set := func(key, path string, facts seam.SourceFacts) core.ProjectSource {
+			t.Helper()
+			res := sw.do(sw.owner.ID, "project.source.set", M{"project": key, "expect": nil, "path": path, "mode": "worktree"})
+			sw.serve(res.Ref, seam.Answer{State: seam.AnswerDone, Body: json.RawMessage(`{"state":"ready","default_branch":"main"}`)})
+			s, _ := sw.source(key)
+			ref, err := sw.r.SourceBegin(sw.fence(), s.ID)
+			sw.ok("source begin", err)
+			sw.ok("checked", sw.r.SourceChecked(ref, facts))
+			s, _ = sw.source(key)
+			return s
+		}
+		if s := set("SVA", "/src/sva", seam.SourceFacts{Path: []string{"/", "src", "sva"}, FolderID: "1:2", Common: "/src/sva/.git", CommonID: "1:3",
+			BaseRef: "refs/heads/main", State: core.SourceReady}); s.State != core.SourceReady {
+			t.Fatalf("the first: %+v", s)
+		}
+		s := set("GAL", "/src/gal", seam.SourceFacts{Path: []string{"/", "src", "gal"}, FolderID: "5:5", Common: "/src/sva/.git", CommonID: "1:3",
+			BaseRef: "refs/heads/main", State: core.SourceReady})
+		if s.State != core.SourceConflict || s.Identity != "" || s.CommonID != "" || s.ConflictWith == "" {
+			t.Fatalf("the second, in the first's repository: %+v", s)
+		}
+	})
+}

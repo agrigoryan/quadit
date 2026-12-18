@@ -361,10 +361,12 @@ func (r *Runner) sourceChecked(ref seam.SourceRef, f seam.SourceFacts) error {
 		}
 		set["state"] = state
 		if state == core.SourceReady || !pinned {
-			set["canonical"], set["common_dir"], set["common_id"], set["base_ref"] = canonical, f.Common, f.CommonID, f.BaseRef
+			set["canonical"], set["common_dir"], set["base_ref"] = canonical, f.Common, f.BaseRef
 		}
+		// The folder and its repository are pinned together, by the first
+		// ready check alone (the CHECK: no repository without a folder).
 		if state == core.SourceReady && !pinned {
-			set["identity"] = f.FolderID
+			set["identity"], set["common_id"] = f.FolderID, f.CommonID
 		}
 		if state == core.SourceChanged {
 			delete(set, "canonical")
