@@ -150,12 +150,12 @@ func findBaseRef(ctx context.Context, g GitCall, asked string) (Base, error) {
 				return Base{Name: name, Ref: "refs/remotes/origin/" + name, Commit: c}, nil
 			}
 		}
-		return Base{}, errors.New("origin has no default branch here (origin/HEAD, origin/main or origin/master): quadit runner add with --base BRANCH chooses one")
+		return Base{}, errors.New("origin has no default branch here (origin/HEAD, origin/main or origin/master): name a base branch in the project's source")
 	}
 	head, err := g.Line(ctx, "symbolic-ref", "-q", "HEAD")
 	name, ok := strings.CutPrefix(head, "refs/heads/")
 	if err != nil || !ok || !ValidBase(name) {
-		return Base{}, errors.New("the repository has no remote and its main checkout is on no branch: quadit runner add with --base BRANCH chooses one")
+		return Base{}, errors.New("the repository has no remote and its main checkout is on no branch: name a base branch in the project's source")
 	}
 	c, ok := commitOf(head)
 	if !ok {

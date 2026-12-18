@@ -323,3 +323,19 @@ func TestAnUnreadableRecordsQuarantineClearsOnceItIsReadOrGone(t *testing.T) {
 		t.Fatalf("removed %+v", a)
 	}
 }
+
+// A folder inside Quadit's own data folder, or one that holds it, is
+// inside_data.
+func TestASourceInsideTheDataFolderIsInsideData(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude", working)
+	w.serving(t)
+	for _, path := range []string{w.dir, filepath.Dir(filepath.Dir(w.dir))} {
+		a := w.ask(t, seam.RequestSourceSet, seam.SourceArgs{Source: "s-data", Path: path, Mode: wire.ModeInPlace})
+		var f seam.SourceFacts
+		bodyOf(t, a, &f)
+		if f.State != "inside_data" {
+			t.Fatalf("%s: %+v", path, f)
+		}
+	}
+}

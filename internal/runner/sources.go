@@ -24,6 +24,7 @@ const (
 	sourceNotTop        = "not_top"
 	sourceBaseMissing   = "base_missing"
 	sourceUnreadable    = "unreadable"
+	sourceInsideData    = "inside_data"
 	sourceUnknown       = "unknown"
 	sourceCheckWithin   = 30 * time.Second
 	sourceOwner         = "source"
@@ -55,7 +56,7 @@ func (r *Runner) inspectSource(ctx context.Context, path, mode, base string) sea
 	}
 	canon = filepath.Clean(canon)
 	if data, err := filepath.EvalSymlinks(filepath.Dir(r.d.Dir)); err == nil && (canon == data || place.WithinRoot(data, canon) || place.WithinRoot(canon, data)) {
-		f.State, f.Words = sourceUnreadable, "it is inside Quadit's own data folder, or holds it"
+		f.State, f.Words = sourceInsideData, "it is inside Quadit's own data folder, or holds it"
 		return f
 	}
 	f.Path = pathComponents(canon)
