@@ -255,7 +255,7 @@ func (s *Server) handleShowSource(x *c) error {
 		return err
 	}
 	admin := x.projectAdmin(p.ID)
-	out, err := s.eng.ReadProjectSource(x.ctx(), x.ws.ID, p.ID, admin, x.canProject)
+	out, err := s.eng.ReadProjectSource(x.ctx(), x.ws.ID, p.ID, admin, x.isInstallAdmin(), x.canProject)
 	if err != nil {
 		return err
 	}
@@ -284,7 +284,7 @@ func (s *Server) sourceChange(x *c, typ string, body map[string]any) error {
 		}
 		return x.json(http.StatusAccepted, map[string]any{"request": engine.ViewRequest(q)})
 	}
-	out, err := s.eng.ReadProjectSource(x.ctx(), x.ws.ID, p.ID, true, x.canProject)
+	out, err := s.eng.ReadProjectSource(x.ctx(), x.ws.ID, p.ID, true, x.isInstallAdmin(), x.canProject)
 	if err != nil {
 		return err
 	}

@@ -221,6 +221,39 @@ func (r *Runner) answerSource(c *cx, q core.HostRequest, a seam.Answer) error {
 			return r.answered(c.tx, q, seam.AnswerRefused, "path_taken", nil)
 		}
 	}
+	// Canonical folder check (C19am): for a caller who is not an install
+	// admin, both the asked path and the holder's canonical path must lie
+	// inside the workspace's roots (catches symlinks out and roots removed
+	// while the request waited).
+	installAdmin := args.ByInstallAdmin && q.AskedBy != ""
+	if installAdmin {
+		ok, err := IsInstallAdmin(c.ctx, c.tx, q.AskedBy)
+		if err != nil {
+			return err
+		}
+		installAdmin = ok
+	}
+	if !installAdmin {
+		var wa core.WorkspaceAgents
+		if _, err := store.Find(c.ctx, c.tx, &wa); err != nil {
+			return err
+		}
+		outside := !core.PathInRoots(args.Path, wa.Roots)
+		if !outside && (q.Kind == core.RequestSourceSet || q.Kind == core.RequestSourceRepin) {
+			var facts seam.SourceFacts
+			if json.Unmarshal(a.Body, &facts) == nil && len(facts.Path) > 0 {
+				if canon := filepath.Join(facts.Path...); !core.CanonicalInRoots(canon, wa.Roots) {
+					outside = true
+				}
+			}
+		}
+		if !outside && q.Kind == core.RequestSourceClear && there && s.Canonical != "" && !core.CanonicalInRoots(s.Canonical, wa.Roots) {
+			outside = true
+		}
+		if outside {
+			return r.answered(c.tx, q, seam.AnswerRefused, CodeOutsideRoots, nil)
+		}
+	}
 	if q.AskedBy != "" {
 		if err := c.as(q.AskedBy); err != nil {
 			return err
@@ -351,14 +384,39 @@ func (r *Runner) sourceChecked(ref seam.SourceRef, f seam.SourceFacts) error {
 		case s.Identity != "" && f.FolderID != s.Identity, s.CommonID != "" && f.CommonID != s.CommonID:
 			state, set["state_words"] = core.SourceChanged, "the folder or its repository is not the one first found here: re-pin it, or set another"
 		default:
-			others, err := c.tx.Install().SourceOverlap(c.ctx, canonical, f.CommonID, s.ID)
-			if err != nil {
-				return err
+			// An unpinned source set by a non-install-admin whose canonical
+			// path leaves the workspace's roots (e.g. a symlink created after
+			// an initially-missing set) must not become ready.
+			if !pinned && canonical != "" {
+				byAdmin, err := IsInstallAdmin(c.ctx, c.tx, s.SetBy)
+				if err != nil {
+					return err
+				}
+				if !byAdmin {
+					var wa core.WorkspaceAgents
+					if _, err := store.Find(c.ctx, c.tx, &wa); err != nil {
+						return err
+					}
+					if !core.CanonicalInRoots(canonical, wa.Roots) {
+						state, set["state_words"] = core.SourceUnreadable, "the folder's real path leaves the folders this workspace may use"
+					}
+				}
 			}
-			if other, yields := yieldsTo(s, others); yields {
-				state, set["conflict_with"], set["state_words"] = core.SourceConflict, other, "another project's source is in this folder, or holds it, or is inside it"
+			if state == core.SourceReady {
+				others, err := c.tx.Install().SourceOverlap(c.ctx, canonical, f.CommonID, s.ID)
+				if err != nil {
+					return err
+				}
+				if other, yields := yieldsTo(s, others); yields {
+					state, set["conflict_with"], set["state_words"] = core.SourceConflict, other, "another project's source is in this folder, or holds it, or is inside it"
+				}
 			}
 		}
+		mi := ""
+		if state == core.SourceReady && s.Mode == core.FolderWorktree && (f.MergeIdentity == "repository" || f.MergeIdentity == "quadit") {
+			mi = f.MergeIdentity
+		}
+		set["merge_identity"] = mi
 		set["state"] = state
 		if state == core.SourceReady || !pinned {
 			set["canonical"], set["common_dir"], set["base_ref"] = canonical, f.Common, f.BaseRef

@@ -353,7 +353,7 @@ var statusOf = map[string]int{
 	engine.CodeHolderAlive: 409, engine.CodeHoldChanged: 409, engine.CodeSourceChanging: 409,
 	engine.CodeTreeBusy: 409, engine.CodeTreeUnknown: 409, engine.CodeTreeForeign: 409, engine.CodeTreeLost: 409,
 	engine.CodeMergeUnresolved: 409, engine.CodeRequestReused: 409, engine.CodeWorktreeLive: 409,
-	engine.CodeAgentsElsewhere: 409,
+	engine.CodeAgentsElsewhere: 409, engine.CodeOutsideRoots: 403,
 }
 
 // c is one request with who is asking: the request context every handler
@@ -962,6 +962,7 @@ func (s *Server) enter(ctx context.Context, x *c, ws core.Workspace) error {
 	// what the caller may read to those of them the membership allows.
 	x.actor = engine.Actor{UserID: x.user.ID, ReadOnly: slices.Contains(strings.Fields(scopes), "read"), Projects: scopeProjects(scopes),
 		InstallAdmin: x.isInstallAdmin()}
+	x.viewer.installAdmin = x.actor.InstallAdmin
 	x.limitTo(x.actor.Projects)
 	x.readOnly = x.actor.ReadOnly
 	if err := x.holdToRun(ctx); err != nil {

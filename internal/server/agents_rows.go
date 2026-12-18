@@ -101,7 +101,7 @@ func viewSources(ctx context.Context, who *viewer, sources []core.ProjectSource)
 	}
 	out := make([]engine.SourceView, len(sources))
 	for i, s := range sources {
-		if out[i], err = engine.SourceFor(ctx, who.db, s, binding, who.projectAdmin(s.ProjectID), who.canProject); err != nil {
+		if out[i], err = engine.SourceFor(ctx, who.db, s, binding, who.projectAdmin(s.ProjectID), who.installAdmin, who.canProject); err != nil {
 			return nil, err
 		}
 	}

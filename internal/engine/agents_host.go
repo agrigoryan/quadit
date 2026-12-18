@@ -32,6 +32,10 @@ const (
 	// CodeAgentsElsewhere: another server runs the agents, not this one
 	// (a run's call, or what this server would do as their holder).
 	CodeAgentsElsewhere = "agents_elsewhere"
+	// CodeOutsideRoots: a workspace admin who is not an install admin
+	// tried to set, change, repin or clear a project's source outside the
+	// folders the install admin gave the workspace.
+	CodeOutsideRoots = "outside_roots"
 )
 
 // agentsUnboundWords are agents_unbound's, wherever it is answered.

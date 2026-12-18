@@ -247,3 +247,127 @@ func TestWorkspaceOffHoldsOperationsQueuedButLetsRunningFinish(t *testing.T) {
 		}))
 	})
 }
+
+// TestSourceRootsAndMergeIdentity: a workspace admin who is not an install
+// admin may set, change, repin or clear a source only inside the
+// workspace's roots (both asked path and the holder's canonical path from
+// the check); policy-only changes need no root check; removing a root flags
+// existing sources outside_roots for install admins alone; merge_identity
+// is stored on project_sources and shown on SourceView to every reader.
+func TestSourceRootsAndMergeIdentity(t *testing.T) {
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st)
+		// Add a workspace admin who is NOT an install admin.
+		wsAdmin := sw.person("wsadmin")
+		sw.do(sw.owner.ID, "member.update", M{"id": wsAdmin, "role": "admin"})
+		setRoots := func(roots []string) {
+			t.Helper()
+			if err := sw.st.Write(sw.ctx(), sw.ws.ID, func(tx store.Tx) error {
+				_, err := tx.Update(sw.ctx(), "workspace_agents", map[string]any{"roots": roots}, store.Eq("workspace_id", sw.ws.ID))
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		// Empty roots: workspace admin is refused outside_roots.
+		sw.refused(engine.CodeOutsideRoots, wsAdmin, "project.source.set", M{
+			"project": "SVA", "expect": nil, "path": testdb.OSPath("/srv/acme/app"), "mode": "worktree",
+		})
+
+		// Give /srv/acme as a root: outside path refused naming root; inside accepted.
+		root := testdb.OSPath("/srv/acme")
+		setRoots([]string{root})
+		e := sw.refused(engine.CodeOutsideRoots, wsAdmin, "project.source.set", M{
+			"project": "SVA", "expect": nil, "path": testdb.OSPath("/srv/other/app"), "mode": "worktree",
+		})
+		if e.Message == "" || !contains(e.Message, root) {
+			t.Fatalf("outside_roots message must name roots (%s): %q", root, e.Message)
+		}
+
+		// Symlink out: asked path is inside /srv/acme, but holder's canonical path leaves it -> request refused outside_roots.
+		res := sw.do(wsAdmin, "project.source.set", M{
+			"project": "SVA", "expect": nil, "path": testdb.OSPath("/srv/acme/link"), "mode": "worktree",
+		})
+		body, _ := json.Marshal(seam.SourceFacts{
+			Path: testdb.OSPathParts("/etc/secret"), State: core.SourceReady, DefaultBranch: "main",
+		})
+		sw.serve(res.Ref, seam.Answer{State: seam.AnswerDone, Body: body})
+		q, _, err := sw.e.HostRequest(sw.ctx(), res.Ref)
+		sw.ok("request", err)
+		if q.State != core.RequestRefused || q.Reason != engine.CodeOutsideRoots {
+			t.Fatalf("symlink out must fail request with outside_roots, got %+v", q)
+		}
+		if _, there := sw.source("SVA"); there {
+			t.Fatalf("source must not be created when canonical path left roots")
+		}
+
+		// Valid folder inside /srv/acme: accepted and checked with merge_identity = "quadit".
+		appPath := testdb.OSPath("/srv/acme/app")
+		res = sw.do(wsAdmin, "project.source.set", M{
+			"project": "SVA", "expect": nil, "path": appPath, "mode": "worktree",
+		})
+		body, _ = json.Marshal(seam.SourceFacts{
+			Path: testdb.OSPathParts("/srv/acme/app"), State: core.SourceReady, DefaultBranch: "main",
+		})
+		sw.serve(res.Ref, seam.Answer{State: seam.AnswerDone, Body: body})
+		s, there := sw.source("SVA")
+		if !there || s.Path != appPath {
+			t.Fatalf("expected source at %s, got %+v (there=%v)", appPath, s, there)
+		}
+		ref, err := sw.r.SourceBegin(sw.fence(), s.ID)
+		sw.ok("begin", err)
+		sw.ok("checked", sw.r.SourceChecked(ref, seam.SourceFacts{
+			Path: testdb.OSPathParts("/srv/acme/app"), FolderID: "1:2",
+			Common: testdb.OSPath("/srv/acme/app/.git"), CommonID: "1:3",
+			BaseRef: "refs/heads/main", MergeIdentity: "quadit", State: core.SourceReady,
+		}))
+		// Every reader sees merge_identity; outside_roots is false while inside roots.
+		readMember, err := sw.e.ReadProjectSource(sw.ctx(), sw.ws.ID, sw.projectID("SVA"), false, false, nil)
+		sw.ok("read member", err)
+		if readMember.Source.MergeIdentity != "quadit" || readMember.Source.OutsideRoots {
+			t.Fatalf("member read: %+v", readMember.Source)
+		}
+		readAdmin, err := sw.e.ReadProjectSource(sw.ctx(), sw.ws.ID, sw.projectID("SVA"), true, true, nil)
+		sw.ok("read install admin", err)
+		if readAdmin.Source.MergeIdentity != "quadit" || readAdmin.Source.OutsideRoots {
+			t.Fatalf("install admin read: %+v", readAdmin.Source)
+		}
+
+		// Install admin removes the root: existing source stays ready, shows outside_roots to install admin only,
+		// policy-only change by wsAdmin still works, clear by wsAdmin is refused outside_roots.
+		setRoots([]string{testdb.OSPath("/srv/other")})
+		readMember, err = sw.e.ReadProjectSource(sw.ctx(), sw.ws.ID, sw.projectID("SVA"), false, false, nil)
+		sw.ok("read member after root removal", err)
+		if readMember.Source.OutsideRoots {
+			t.Fatalf("non-install-admin must not see outside_roots flag: %+v", readMember.Source)
+		}
+		readAdmin, err = sw.e.ReadProjectSource(sw.ctx(), sw.ws.ID, sw.projectID("SVA"), true, true, nil)
+		sw.ok("read install admin after root removal", err)
+		if !readAdmin.Source.OutsideRoots {
+			t.Fatalf("install admin must see outside_roots=true: %+v", readAdmin.Source)
+		}
+		s, _ = sw.source("SVA")
+		sw.do(wsAdmin, "project.source.set", M{
+			"project": "SVA", "expect": M{"id": s.ID, "rev": s.Rev},
+			"path": appPath, "mode": "worktree", "merge": "ask",
+		})
+		s, _ = sw.source("SVA")
+		sw.refused(engine.CodeOutsideRoots, wsAdmin, "project.source.clear", M{
+			"project": "SVA", "expect": M{"id": s.ID, "rev": s.Rev},
+		})
+		// Install admin can still clear it.
+		sw.asAdmin("project.source.clear", M{
+			"project": "SVA", "expect": M{"id": s.ID, "rev": s.Rev},
+		})
+	})
+}
+
+func contains(s, sub string) bool {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return true
+		}
+	}
+	return false
+}

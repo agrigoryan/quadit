@@ -46,6 +46,8 @@ type SourceView struct {
 	RetiredWhy    *string `json:"retired_why"`
 	Canonical     string  `json:"canonical,omitempty"`
 	BaseRef       string  `json:"base_ref,omitempty"`
+	MergeIdentity string  `json:"merge_identity,omitempty"`
+	OutsideRoots  bool    `json:"outside_roots,omitempty"`
 	UpdatedSeq    int64   `json:"updated_seq"`
 }
 
@@ -65,11 +67,12 @@ func ViewSource(s core.ProjectSource, binding int64, admin bool) SourceView {
 		UpdatedSeq: s.UpdatedSeq}
 	if s.Mode == core.FolderWorktree {
 		v.Base, v.Merge, v.Push = strOrNil(s.Base), strOrNil(s.MergePolicy), strOrNil(s.PushPolicy)
+		v.MergeIdentity = s.MergeIdentity
 	}
 	if s.RetiredAt == 0 {
 		v.Checking = s.AnsweredSeq < s.AskedSeq || binding > 0 && s.CheckedBinding != binding
 		if s.CheckedBinding != binding && s.State != core.SourceUnchecked {
-			v.State, v.StateWords, v.CheckedAt = core.SourceUnchecked, "", nil
+			v.State, v.StateWords, v.CheckedAt, v.MergeIdentity = core.SourceUnchecked, "", nil, ""
 		}
 	}
 	if v.State == core.SourceConflict {
@@ -85,11 +88,50 @@ func ViewSource(s core.ProjectSource, binding int64, admin bool) SourceView {
 // the other source's project.
 const conflictElsewhere = "overlaps another source on the machine that runs the agents"
 
+// SourceOutsideRoots reports whether a live source lies outside the
+// workspace's allowed folders (roots). When roots is non-empty, both Path
+// and (if checked) Canonical must lie inside roots; when roots is empty
+// (install-admin-only mode), a source set by an install admin is not
+// flagged, while one set by a workspace admin (whose roots were all later
+// removed) is.
+func SourceOutsideRoots(ctx context.Context, db store.DB, s core.ProjectSource, roots []string) (bool, error) {
+	if s.RetiredAt != 0 {
+		return false, nil
+	}
+	if len(roots) > 0 {
+		if !core.PathInRoots(s.Path, roots) {
+			return true, nil
+		}
+		if s.Canonical != "" && !core.CanonicalInRoots(s.Canonical, roots) {
+			return true, nil
+		}
+		return false, nil
+	}
+	if s.SetBy == "" {
+		return false, nil
+	}
+	byAdmin, err := IsInstallAdmin(ctx, db, s.SetBy)
+	if err != nil {
+		return false, err
+	}
+	return !byAdmin, nil
+}
+
 // SourceFor is s as a reader sees it (3.9): ViewSource, with a conflict's
 // words naming the other source's project when reads says the reader
-// reads it.
-func SourceFor(ctx context.Context, db store.DB, s core.ProjectSource, binding int64, admin bool, reads func(projectID string) bool) (SourceView, error) {
+// reads it, and outside_roots for install admins.
+func SourceFor(ctx context.Context, db store.DB, s core.ProjectSource, binding int64, admin, installAdmin bool, reads func(projectID string) bool) (SourceView, error) {
 	v := ViewSource(s, binding, admin)
+	if installAdmin && s.RetiredAt == 0 {
+		var wa core.WorkspaceAgents
+		if _, err := store.Find(ctx, db, &wa, store.Eq("workspace_id", s.WorkspaceID)); err != nil {
+			return v, err
+		}
+		var err error
+		if v.OutsideRoots, err = SourceOutsideRoots(ctx, db, s, wa.Roots); err != nil {
+			return v, err
+		}
+	}
 	if v.State != core.SourceConflict || s.ConflictWith == "" {
 		return v, nil
 	}
@@ -144,11 +186,41 @@ type sourceCheckArgs struct {
 // (seam.SourceArgs), and what the engine completes it with.
 type SourceRequestArgs struct {
 	seam.SourceArgs
-	Project string        `json:"project"`
-	Expect  *SourceExpect `json:"expect"`
-	Merge   string        `json:"merge,omitempty"`
-	Push    string        `json:"push,omitempty"`
-	Abandon []string      `json:"abandon,omitempty"`
+	Project        string        `json:"project"`
+	Expect         *SourceExpect `json:"expect"`
+	Merge          string        `json:"merge,omitempty"`
+	Push           string        `json:"push,omitempty"`
+	Abandon        []string      `json:"abandon,omitempty"`
+	ByInstallAdmin bool          `json:"by_install_admin,omitempty"`
+}
+
+// outsideRootsError is the refusal when a workspace admin who is not an
+// install admin asks for a source folder outside the workspace's roots.
+func outsideRootsError(roots []string) error {
+	if len(roots) == 0 {
+		return &Error{Code: CodeOutsideRoots, Message: "only an install admin can set this project's folder: this workspace has no allowed folders"}
+	}
+	return &Error{Code: CodeOutsideRoots, Message: "the folder is outside the folders this workspace may use: " + strings.Join(roots, ", ")}
+}
+
+// checkSourceRoot enforces the workspace's allowed folders (roots) for a
+// caller who is not an install admin. canonical, if non-empty, is checked
+// too.
+func (c *cx) checkSourceRoot(path, canonical string) error {
+	if c.installAdmin {
+		return nil
+	}
+	var wa core.WorkspaceAgents
+	if _, err := store.Find(c.ctx, c.tx, &wa); err != nil {
+		return err
+	}
+	if !core.PathInRoots(path, wa.Roots) {
+		return outsideRootsError(wa.Roots)
+	}
+	if canonical != "" && !core.CanonicalInRoots(canonical, wa.Roots) {
+		return outsideRootsError(wa.Roots)
+	}
+	return nil
 }
 
 // sourceOf is a project's live source, read for the write.
@@ -294,12 +366,15 @@ func sourceSet(c *cx, a sourceSetArgs) error {
 		}
 	}
 	if there && s.Path == a.Path && s.Mode == a.Mode {
-		// Policy only: written at once, the state kept.
+		// Policy only: written at once, the state kept. No root check.
 		if a.Mode == core.FolderWorktree {
 			a.Base = cmp.Or(a.Base, s.Base) // none sent: the one it has
 		}
 		set := map[string]any{"base": nullable(a.Base), "merge_policy": nullable(a.Merge), "push_policy": nullable(a.Push), "rev": s.Rev + 1}
 		return c.sourceUpdated(s, set)
+	}
+	if err := c.checkSourceRoot(a.Path, ""); err != nil {
+		return err
 	}
 	if !there || s.Path != a.Path {
 		if taken, err := c.tx.Install().PathTaken(c.ctx, a.Path); err != nil || taken {
@@ -307,7 +382,7 @@ func sourceSet(c *cx, a sourceSetArgs) error {
 		}
 	}
 	args := SourceRequestArgs{SourceArgs: seam.SourceArgs{Path: a.Path, Mode: a.Mode, Base: a.Base}, Project: p.ID, Expect: a.Expect,
-		Merge: a.Merge, Push: a.Push}
+		Merge: a.Merge, Push: a.Push, ByInstallAdmin: c.installAdmin}
 	if there {
 		trees, err := c.placeFree(s, a.Abandon)
 		if err != nil {
@@ -341,12 +416,15 @@ func (c *cx) sourceEnd(kind string, a sourceEndArgs) error {
 	if kind == core.RequestSourceRepin && s.State != core.SourceChanged {
 		return invalid("expect", "a source is re-pinned when its folder changed (state changed); this one is %s", s.State)
 	}
+	if err := c.checkSourceRoot(s.Path, s.Canonical); err != nil {
+		return err
+	}
 	trees, err := c.placeFree(s, a.Abandon)
 	if err != nil {
 		return err
 	}
 	args := SourceRequestArgs{SourceArgs: seam.SourceArgs{Source: s.ID, Path: s.Path, Mode: s.Mode, Base: s.Base, Main: s.Path, Trees: trees},
-		Project: p.ID, Expect: a.Expect, Merge: s.MergePolicy, Push: s.PushPolicy, Abandon: trees}
+		Project: p.ID, Expect: a.Expect, Merge: s.MergePolicy, Push: s.PushPolicy, Abandon: trees, ByInstallAdmin: c.installAdmin}
 	return c.askSource(p.ID, kind, args)
 }
 
@@ -435,8 +513,8 @@ type SourceTreeView struct {
 }
 
 // ReadProjectSource reads a project's source for its page; admin adds
-// what only its admins see.
-func (e *Engine) ReadProjectSource(ctx context.Context, workspaceID, projectID string, admin bool, reads func(projectID string) bool) (ReadSource, error) {
+// what only its admins see, installAdmin adds outside_roots.
+func (e *Engine) ReadProjectSource(ctx context.Context, workspaceID, projectID string, admin, installAdmin bool, reads func(projectID string) bool) (ReadSource, error) {
 	out := ReadSource{Worktrees: []SourceTreeView{}}
 	db, in := e.st.In(workspaceID), e.st.Install()
 	err := func() error {
@@ -458,7 +536,7 @@ func (e *Engine) ReadProjectSource(ctx context.Context, workspaceID, projectID s
 		if !there {
 			return nil
 		}
-		v, err := SourceFor(ctx, db, s, hold.Binding, admin, reads)
+		v, err := SourceFor(ctx, db, s, hold.Binding, admin, installAdmin, reads)
 		if err != nil {
 			return err
 		}

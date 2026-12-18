@@ -35,7 +35,8 @@ type viewer struct {
 	projects []string
 	// readOnly is a viewer whose credential may only read: it is offered
 	// nothing to do (a run to ask again).
-	readOnly bool
+	readOnly     bool
+	installAdmin bool
 	// runThread is, for a run's credential, its run's thread, and runChat
 	// the id of the chat that thread is, if it is one: of chats, such a
 	// viewer sees that one alone (seesChat). Both are "" for any other.

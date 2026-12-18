@@ -52,7 +52,7 @@ func TestASourcesTreesNameOnlyTasksInReach(t *testing.T) {
 		sw.do(sw.owner.ID, "project.create", M{"key": "GAL", "name": "Galaxy"})
 		sw.do(sw.owner.ID, "task.move", M{"id": key, "project": "GAL"})
 		for _, all := range []bool{true, false} {
-			read, err := sw.e.ReadProjectSource(sw.ctx(), sw.ws.ID, sva, true, func(p string) bool { return all || p == sva })
+			read, err := sw.e.ReadProjectSource(sw.ctx(), sw.ws.ID, sva, true, false, func(p string) bool { return all || p == sva })
 			sw.ok("the source", err)
 			if len(read.Worktrees) != 1 {
 				t.Fatalf("the trees: %+v", read.Worktrees)

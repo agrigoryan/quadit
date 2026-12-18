@@ -3,6 +3,7 @@ package engine_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -31,6 +32,27 @@ func (sw *seamWorld) serve(requestID string, a seam.Answer) {
 	sw.ok("answer", sw.r.Answer(sw.fence(), requestID, a))
 }
 
+func (sw *seamWorld) asAdmin(typ string, args M) *engine.Result {
+	sw.t.Helper()
+	res, err := sw.e.Apply(sw.ctx(), sw.ws.ID, engine.Actor{UserID: sw.owner.ID, InstallAdmin: true}, engine.Change{
+		ID: id.New(), Type: typ, Args: jsonArgs(args),
+	})
+	sw.ok(typ, err)
+	return res
+}
+
+func (sw *seamWorld) asAdminRefused(code, typ string, args M) *engine.Error {
+	sw.t.Helper()
+	_, err := sw.e.Apply(sw.ctx(), sw.ws.ID, engine.Actor{UserID: sw.owner.ID, InstallAdmin: true}, engine.Change{
+		ID: id.New(), Type: typ, Args: jsonArgs(args),
+	})
+	var e *engine.Error
+	if !errors.As(err, &e) || e.Code != code {
+		sw.t.Fatalf("%s: want %s, got %v", typ, code, err)
+	}
+	return e
+}
+
 // TestASourceIsSetThroughTheHolder: a project with no source is set by a
 // request the holder answers; the new source is unchecked until its
 // check, then ready; a policy change is written at once; a write against
@@ -41,14 +63,14 @@ func TestASourceIsSetThroughTheHolder(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		sw := held(t, st)
 		sw.k.pass(engine.HoldQuiet + time.Second)
-		res := sw.do(sw.owner.ID, "project.source.set", M{"project": "SVA", "expect": nil, "path": testdb.OSPath("/src/sva"), "mode": "worktree"})
+		res := sw.asAdmin("project.source.set", M{"project": "SVA", "expect": nil, "path": testdb.OSPath("/src/sva"), "mode": "worktree"})
 		if res.Key != "request" {
 			t.Fatalf("a change of place: %+v", res)
 		}
 		if _, there := sw.source("SVA"); there {
 			t.Fatal("the source was set before the holder answered")
 		}
-		sw.refused(engine.CodeSourceChanging, sw.owner.ID, "project.source.set", M{"project": "SVA", "expect": nil, "path": testdb.OSPath("/src/other"), "mode": "in_place"})
+		sw.asAdminRefused(engine.CodeSourceChanging, "project.source.set", M{"project": "SVA", "expect": nil, "path": testdb.OSPath("/src/other"), "mode": "in_place"})
 		work := sw.pending()
 		if len(work.Requests) != 1 || work.Requests[0].ID != res.Ref || work.Requests[0].Kind != core.RequestSourceSet {
 			t.Fatalf("pending requests: %+v", work.Requests)
@@ -123,15 +145,15 @@ func TestASourceIsSetThroughTheHolder(t *testing.T) {
 		sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
 		g := sw.grant()
 		move := M{"project": "SVA", "expect": M{"id": s.ID, "rev": s.Rev}, "path": testdb.OSPath("/src/sva2"), "mode": "worktree"}
-		if e := sw.refused(engine.CodeInUse, sw.owner.ID, "project.source.set", move); e.Counts == nil {
+		if e := sw.asAdminRefused(engine.CodeInUse, "project.source.set", move); e.Counts == nil {
 			t.Fatal("in_use counts nothing")
 		}
 		sw.ok("abandon", sw.r.Abandon(sw.fence(), g.Ref.ClaimID))
-		if e := sw.refused(engine.CodeWorktreesLive, sw.owner.ID, "project.source.set", move); len(e.Trees) != 1 {
+		if e := sw.asAdminRefused(engine.CodeWorktreesLive, "project.source.set", move); len(e.Trees) != 1 {
 			t.Fatalf("worktrees_live: %+v", e)
 		}
 		move["abandon"] = []string{g.Tree.ID}
-		res = sw.do(sw.owner.ID, "project.source.set", move)
+		res = sw.asAdmin("project.source.set", move)
 		sw.serve(res.Ref, seam.Answer{State: seam.AnswerDone})
 		n, _ := sw.source("SVA")
 		var old core.ProjectSource
@@ -143,7 +165,7 @@ func TestASourceIsSetThroughTheHolder(t *testing.T) {
 		}
 
 		// A clear refused in_use by the holder with no row: elsewhere.
-		res = sw.do(sw.owner.ID, "project.source.clear", M{"project": "SVA", "expect": M{"id": n.ID, "rev": n.Rev}})
+		res = sw.asAdmin("project.source.clear", M{"project": "SVA", "expect": M{"id": n.ID, "rev": n.Rev}})
 		sw.serve(res.Ref, seam.Answer{State: seam.AnswerRefused, Reason: seam.AnswerInUse})
 		q, _, _ = sw.e.HostRequest(sw.ctx(), res.Ref)
 		if q.State != core.RequestRefused || q.Reason != seam.AnswerInUse || string(q.Answer) == "" {
@@ -202,7 +224,7 @@ func TestASourceInAnotherProjectsRepositoryConflicts(t *testing.T) {
 		sw.do(sw.owner.ID, "project.create", M{"key": "GAL", "name": "Galaxy"})
 		set := func(key, path string, facts seam.SourceFacts) core.ProjectSource {
 			t.Helper()
-			res := sw.do(sw.owner.ID, "project.source.set", M{"project": key, "expect": nil, "path": path, "mode": "worktree"})
+			res := sw.asAdmin("project.source.set", M{"project": key, "expect": nil, "path": path, "mode": "worktree"})
 			sw.serve(res.Ref, seam.Answer{State: seam.AnswerDone, Body: json.RawMessage(`{"state":"ready","default_branch":"main"}`)})
 			s, _ := sw.source(key)
 			ref, err := sw.r.SourceBegin(sw.fence(), s.ID)
