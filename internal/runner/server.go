@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"regexp"
 	"time"
+
+	"github.com/agrigoryan/quadit/internal/id"
 )
 
 // Server is everything a runner asks of Quadit. The HTTP implementation
@@ -209,15 +211,24 @@ type Claim struct {
 
 // ClaimOwner is the task or the chat a run works on, as its claim says it.
 type ClaimOwner struct {
-	ID         string `json:"id"` // what a task's worktree is told by (none from a server that does not say it)
-	Key        string `json:"key"`
-	Title      string `json:"title"`
-	ProjectKey string `json:"project"`
-	ProjectID  string `json:"project_id"` // what the computer's folder is found by
+	ID    string `json:"id"` // what a task's worktree is told by (none from a server that does not say it)
+	Key   string `json:"key"`
+	Title string `json:"title"`
+	// ProjectKey and ProjectID are the project's; a chat of no project
+	// (C18f) says neither: it works in a folder of its own (Anywhere).
+	ProjectKey string `json:"project,omitempty"`
+	ProjectID  string `json:"project_id,omitempty"` // what the computer's folder is found by
 }
 
 // IsChat is whether the run is a chat's.
 func (c *Claim) IsChat() bool { return c.Chat != ClaimOwner{} }
+
+// Anywhere is whether the run is a chat's of no project (C18c): it works
+// in a folder of its own, with every project folder of this computer
+// open to it, and takes no project folder's turn.
+func (c *Claim) Anywhere() bool {
+	return c.IsChat() && c.Chat.ProjectID == "" && c.Chat.ProjectKey == ""
+}
 
 // Owner is the task or the chat the run works on.
 func (c *Claim) Owner() ClaimOwner {
@@ -241,6 +252,9 @@ func (c *Claim) checkOwner() string {
 		return fmt.Sprintf("the chat's key %q is not C-N", c.Chat.Key)
 	case !c.IsChat() && (c.Task.Key == "" || chatKeyForm.MatchString(c.Task.Key)):
 		return fmt.Sprintf("the task's key %q is not a task's", c.Task.Key)
+	case c.Anywhere() && !id.Valid(c.Chat.ID):
+		return "the claim of a chat of no project says no chat id, which its folder is kept by"
+	case c.Anywhere():
 	case c.Owner().ProjectID == "":
 		return "the claim names no project"
 	}
@@ -421,6 +435,10 @@ type Ended struct {
 // folder (with /), and its lines added and removed (0 and 0 for a binary
 // file).
 type FileChange struct {
+	// Project is the key of the project whose folder the file is in, for
+	// a chat of no project (C18d), which works in every project folder
+	// of the computer; none for a run in one project's folder.
+	Project string `json:"project,omitempty"`
 	Path    string `json:"path"`
 	Added   int    `json:"added"`
 	Removed int    `json:"removed"`
