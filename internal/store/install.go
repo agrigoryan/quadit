@@ -47,6 +47,9 @@ type Install interface {
 	// OpenQuarantines lists the open quarantines that keep one of the
 	// sources or trees, and every open one of everything.
 	OpenQuarantines(ctx context.Context, sources, trees []string) ([]core.Quarantine, error)
+	// QuarantinedPlaces are the places of every open quarantine, and
+	// whether one of them keeps everything.
+	QuarantinedPlaces(ctx context.Context) (places []core.QuarantinePlace, everything bool, err error)
 	// OpenSourceRequest is the open source_* request of a project under
 	// binding, if one is open (one at most).
 	OpenSourceRequest(ctx context.Context, projectID string, binding int64) (core.HostRequest, bool, error)

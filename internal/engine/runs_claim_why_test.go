@@ -88,6 +88,24 @@ func (w *world) tree(_ host, key string, ahead int, merged bool, removed bool) {
 	}
 }
 
+// quarantine opens a quarantine that keeps the source of the project with
+// key, or everything.
+func (w *world) quarantine(_ host, key string, everything bool) {
+	w.t.Helper()
+	q := core.Quarantine{ID: id.New(), Binding: 1, Record: id.New(), Words: "not gone", Everything: everything, Since: w.e.Now()}
+	var places []core.QuarantinePlace
+	if key != "" {
+		var src core.ProjectSource
+		if err := w.db().Get(w.ctx(), &src, store.Eq("project_id", w.projectID(key)), store.Null("retired_at")); err != nil {
+			w.t.Fatal(err)
+		}
+		places = append(places, core.QuarantinePlace{QuarantineID: q.ID, N: 1, Path: src.Path, SourceID: src.ID})
+	}
+	if _, err := w.db().Install().Quarantine(w.ctx(), q, places); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
 // hold holds the account of the agents' claude for d from now.
 func (w *world) hold(_ host, d time.Duration) {
 	w.t.Helper()
@@ -224,9 +242,18 @@ func TestWhyARunWaits(t *testing.T) {
 		}},
 		{name: "a task that blocks it is in the trash, its worktree holding commits", before: func(w *world, s *waitScene) {
 			w.do(s.mia, "relation.add", M{"task": "SVA-2", "type": "blocks", "other": "SVA-1"})
-			w.tree(w.ready("SVA"), "SVA-2", 2, false, false)
+			// As data from before a live tree held its task out of the trash.
 			w.do(s.mia, "task.delete", M{"id": "SVA-2"})
+			w.tree(w.ready("SVA"), "SVA-2", 2, false, false)
 		}, want: core.WaitsBlocked, cause: core.BlockedNotMerged},
+		{name: "a quarantine keeps its source", before: func(w *world, s *waitScene) {
+			w.quarantine(w.ready("SVA"), "SVA", false)
+		}, want: core.WaitsSourceBusy},
+		{name: "in a worktree source, a quarantine of everything keeps it", before: func(w *world, s *waitScene) {
+			r := w.ready("SVA")
+			w.worktrees(r, "SVA")
+			w.quarantine(r, "", true)
+		}, want: core.WaitsTreeBusy},
 		{name: "blocked comes before every reason of the install", before: func(w *world, s *waitScene) {
 			w.do(s.mia, "relation.add", M{"task": "OPS-1", "type": "blocks", "other": "SVA-1"})
 		}, want: core.WaitsBlocked},

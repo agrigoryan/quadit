@@ -41,7 +41,11 @@ type offer struct {
 	// accepted; ops, the open operations, by source.
 	trees map[string][]core.Worktree
 	ops   map[string][]core.Operation
-	open  int
+	// quarantined are the sources and trees an open quarantine keeps;
+	// everything, one keeps them all.
+	quarantined map[string]bool
+	everything  bool
+	open        int
 	// The places its open runs work in: busy, the sources a run works in
 	// in place; busyMain, those a chat's run works in the main checkout
 	// of; busyTasks, of those it works in in a worktree, by source, the
@@ -135,7 +139,8 @@ func (o offer) why(run core.Run, l look, st standing, now int64) string {
 // its place, as the grant finds it (placeOf, treeOf): in a worktree, a
 // live tree of another binding or source, one not known to be as made,
 // one an operation is open on, or a lost one no one accepted; in a main
-// checkout, a merge into it open or unresolved.
+// checkout, a merge into it open or unresolved; and anywhere, a quarantine
+// that keeps the tree or the source.
 func (o offer) treeWhy(run core.Run, chat bool, st standing) string {
 	src := o.sources[run.ProjectID]
 	switch placeMode(chat, src.Mode) {
@@ -146,18 +151,20 @@ func (o offer) treeWhy(run core.Run, chat bool, st standing) string {
 			foreign := live.Binding != o.binding || live.SourceID != src.ID
 			switch {
 			case foreign && live.Disk == core.DiskNone:
-				return ""
+				// Abandoned by the grant, which makes a new one.
 			case foreign:
 				return core.WaitsTreeForeign
 			case live.Disk != core.DiskNone && live.Disk != core.DiskMade:
 				return core.WaitsTreeUnknown
-			case slices.ContainsFunc(o.ops[src.ID], func(op core.Operation) bool { return op.WorktreeID == live.ID }):
+			case slices.ContainsFunc(o.ops[src.ID], func(op core.Operation) bool { return op.WorktreeID == live.ID }),
+				o.quarantined[live.ID]:
 				return core.WaitsTreeBusy
 			}
-			return ""
-		}
-		if len(trees) > 0 {
+		} else if len(trees) > 0 {
 			return core.WaitsTreeLost
+		}
+		if o.everything || o.quarantined[src.ID] {
+			return core.WaitsTreeBusy
 		}
 	case core.PlaceMain:
 		for _, op := range o.ops[src.ID] {
@@ -169,6 +176,9 @@ func (o offer) treeWhy(run core.Run, chat bool, st standing) string {
 				return core.WaitsSourceBusy
 			}
 		}
+	}
+	if o.everything || o.quarantined[src.ID] {
+		return core.WaitsSourceBusy // a quarantine keeps the source
 	}
 	return ""
 }
@@ -232,6 +242,18 @@ func (r runReads) readOffer() (offer, error) {
 	var ops []core.Operation
 	if err := r.db.List(r.ctx, &ops, store.Where(store.In("state", core.OpenOpStates))); err != nil {
 		return o, err
+	}
+	places, everything, err := r.db.Install().QuarantinedPlaces(r.ctx)
+	if err != nil {
+		return o, err
+	}
+	o.quarantined, o.everything = map[string]bool{}, everything
+	for _, p := range places {
+		for _, id := range []string{p.SourceID, p.WorktreeID} {
+			if id != "" {
+				o.quarantined[id] = true
+			}
+		}
 	}
 	o.ops = map[string][]core.Operation{}
 	for _, op := range ops {

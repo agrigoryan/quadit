@@ -445,6 +445,16 @@ func (in install) AnswerRequest(ctx context.Context, id string, fence int64, sta
 	return n == 1, err
 }
 
+func (in install) QuarantinedPlaces(ctx context.Context) ([]core.QuarantinePlace, bool, error) {
+	var n int
+	if err := in.r.row(ctx, `SELECT COUNT(*) FROM quarantines WHERE cleared_at IS NULL AND everything`).Scan(&n); err != nil {
+		return nil, false, err
+	}
+	places, err := list[core.QuarantinePlace](ctx, in, "p", `FROM quarantine_places p JOIN quarantines q ON q.id = p.quarantine_id
+		WHERE q.cleared_at IS NULL ORDER BY p.quarantine_id, p.n`)
+	return places, n > 0, err
+}
+
 func (in install) Quarantines(ctx context.Context) ([]core.Quarantine, error) {
 	return list[core.Quarantine](ctx, in, "", "FROM quarantines WHERE cleared_at IS NULL ORDER BY since, id")
 }
