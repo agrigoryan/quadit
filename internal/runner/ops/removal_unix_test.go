@@ -64,7 +64,7 @@ func TestARegisteredTreeIsMovedVerifiedRemovedAndItsBranchDeleted(t *testing.T) 
 
 // Something at risk ends needs_confirmation, naming the inventory, with
 // nothing touched; the confirming removal acts; one that finds another
-// digest ends digest_changed. #17: tracked files deleted from the folder
+// digest ends digest_changed before any intent step. #17: tracked files deleted from the folder
 // go with it once confirmed.
 func TestARemovalAtRiskNeedsConfirmationAndAChangedOneIsRefused(t *testing.T) {
 	t.Parallel()
@@ -86,10 +86,18 @@ func TestARemovalAtRiskNeedsConfirmationAndAChangedOneIsRefused(t *testing.T) {
 	changed := &seamtest.Engine{}
 	m := r.removal(changed)
 	m.Op, m.Confirms = "op2", facts.Inventory
-	if out, _ := m.Run(context.Background()); out.State != seam.OpFailed || out.Reason != seam.ReasonDigestChanged {
-		t.Fatalf("%+v", out)
+	out, err := m.Run(context.Background())
+	fresh, _ := changed.StepFacts("op2", seam.StepInspected)
+	if err != nil || out.State != seam.OpFailed || out.Reason != seam.ReasonDigestChanged || fresh.Inventory == nil ||
+		fresh.Inventory.Digest == facts.Inventory.Digest || out.Inventory != fresh.Inventory.ID {
+		t.Fatalf("%+v, %v", out, err)
 	}
-	if !there(r.tree) {
+	// Ended by the runner itself, before any intent step: the fresh
+	// inspection alone is written, and nothing is touched.
+	if got := changed.Steps("op2"); !slices.Equal(got, []seam.StepName{seam.StepInspected}) {
+		t.Fatalf("steps %v", got)
+	}
+	if !there(filepath.Join(r.tree, "new.txt")) || !r.branchThere() || there(filepath.Join(r.in.RemovedDir, "t1")) {
 		t.Fatal("a changed tree was acted on")
 	}
 
