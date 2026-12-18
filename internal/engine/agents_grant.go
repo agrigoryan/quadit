@@ -590,9 +590,8 @@ func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, pl grantPlace, 
 // first, a new one made (disk none, nothing on disk yet), or the live one.
 func (r *Runner) grantTree(c *cx, run core.Run, t Work, pl grantPlace) (*core.Worktree, error) {
 	if pl.abandon != nil {
-		if _, err := c.tx.Update(c.ctx, "worktrees", map[string]any{"end_state": core.TreeAbandoned, "ended_at": c.at,
-			"end_words": "never made under this binding", "updated_seq": c.tx.NextSeq()},
-			store.Eq("id", pl.abandon.ID), store.Eq("end_state", ""), store.Eq("disk", core.DiskNone)); err != nil {
+		if _, err := c.setTree(pl.abandon.ID, map[string]any{"end_state": core.TreeAbandoned, "ended_at": c.at,
+			"end_words": "never made under this binding"}, store.Eq("end_state", ""), store.Eq("disk", core.DiskNone)); err != nil {
 			return nil, err
 		}
 	}
@@ -614,7 +613,10 @@ func (r *Runner) grantTree(c *cx, run core.Run, t Work, pl grantPlace) (*core.Wo
 	tree := core.Worktree{ID: pl.newTree, WorkspaceID: run.WorkspaceID, ProjectID: pl.src.ProjectID, SourceID: pl.src.ID, SourceRev: pl.src.Rev,
 		Binding: r.h.Binding(), TaskID: t.ID, Generation: generation + 1, Slot: slot, AgentID: run.AgentID, Branch: branchFor(t.Key, pl.newTree),
 		Base: cmp.Or(pl.src.Base, pl.src.BaseRef, "main"), Setup: core.SetupNone, Disk: core.DiskNone, CreatedAt: c.at, UpdatedSeq: c.tx.NextSeq()}
-	return &tree, c.tx.Insert(c.ctx, tree)
+	if err := c.tx.Insert(c.ctx, tree); err != nil {
+		return nil, err
+	}
+	return &tree, c.treeChanged(tree.ID, true)
 }
 
 // freeSlot is the lowest slot no live tree of the source holds.

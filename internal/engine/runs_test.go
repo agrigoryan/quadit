@@ -64,6 +64,13 @@ func (w *world) ready(projects ...string) host {
 	return host{}
 }
 
+// heldLongSince takes the agents' hold on w's database (agentsHold): its
+// bind is long past, so no quiet is left for a read to say.
+func (w *world) heldLongSince() {
+	w.t.Helper()
+	w.agentsHold()
+}
+
 // holds are the agents' holds the tests took, one per database: the
 // worlds made on one database share it, under one host, so that a test
 // after another on the same database takes it again as the same machine.
@@ -93,7 +100,10 @@ func holdOn(t *testing.T, e *engine.Engine, st store.Store) *engine.Hold {
 	on.mu.Lock()
 	defer on.mu.Unlock()
 	if on.h == nil {
-		h, err := e.TakeHold(context.Background(), engine.HoldOptions{Host: on.host, Quiet: -1})
+		// Taken as an hour ago: its quiet, which reads say, is long past.
+		back := engine.New(st, nil)
+		back.SetClock(func() time.Time { return time.Now().Add(-time.Hour) })
+		h, err := back.TakeHold(context.Background(), engine.HoldOptions{Host: on.host, Quiet: -1})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -233,7 +233,7 @@ func (c *cx) insertOp(op core.Operation, m *core.OperationMerge) error {
 		}
 	}
 	c.answerOp(op)
-	return nil
+	return c.opChanged(op.ID, true)
 }
 
 // worktreeInspect asks the host to look at a worktree again (3.11): a
@@ -333,8 +333,8 @@ func worktreeRemove(c *cx, a worktreeRemoveArgs) error {
 		return err
 	}
 	if tree.Live() && tree.Disk == core.DiskNone {
-		_, err := c.tx.Update(c.ctx, "worktrees", map[string]any{"end_state": core.TreeRemoved, "ended_at": c.at, "ended_by": c.actor.UserID,
-			"updated_seq": c.tx.NextSeq()}, store.Eq("id", tree.ID), store.Eq("end_state", ""))
+		_, err := c.setTree(tree.ID, map[string]any{"end_state": core.TreeRemoved, "ended_at": c.at, "ended_by": c.actor.UserID},
+			store.Eq("end_state", ""))
 		c.ref, c.key = tree.ID, seam.Removed
 		if err == nil {
 			err = c.closeMergeDecisions(store.Eq("worktree_id", tree.ID), "tree_ended")
@@ -389,12 +389,11 @@ func worktreeAbandon(c *cx, a worktreeAbandonArgs) error {
 	if err := c.treeOpen(tree.ID); err != nil {
 		return err
 	}
-	set := map[string]any{"end_state": core.TreeAbandoned, "ended_at": c.at, "ended_by": c.actor.UserID, "end_words": strings.TrimSpace(a.Words),
-		"updated_seq": c.tx.NextSeq()}
+	set := map[string]any{"end_state": core.TreeAbandoned, "ended_at": c.at, "ended_by": c.actor.UserID, "end_words": strings.TrimSpace(a.Words)}
 	if tree.Disk == core.DiskMaking {
 		set["disk"] = core.DiskUnknown
 	}
-	if _, err := c.tx.Update(c.ctx, "worktrees", set, store.Eq("id", tree.ID), store.Eq("end_state", "")); err != nil {
+	if _, err := c.setTree(tree.ID, set, store.Eq("end_state", "")); err != nil {
 		return err
 	}
 	c.ref, c.key = tree.ID, "worktree"
@@ -417,8 +416,7 @@ func worktreeAcceptLoss(c *cx, a struct {
 	if tree.EndedBy != "" {
 		return nil
 	}
-	_, err = c.tx.Update(c.ctx, "worktrees", map[string]any{"ended_by": c.actor.UserID, "updated_seq": c.tx.NextSeq()}, store.Eq("id", tree.ID),
-		store.Null("ended_by"))
+	_, err = c.setTree(tree.ID, map[string]any{"ended_by": c.actor.UserID}, store.Null("ended_by"))
 	return err
 }
 
@@ -565,8 +563,8 @@ func (r *Runner) answerOpClose(c *cx, q core.HostRequest, a seam.Answer) error {
 			return err
 		}
 		if tree.Live() && tree.OpenedAt != 0 {
-			if _, err := c.tx.Update(c.ctx, "worktrees", map[string]any{"end_state": core.TreeMerged, "ended_at": c.at, "end_words": "found merged",
-				"updated_seq": c.tx.NextSeq()}, store.Eq("id", tree.ID), store.Eq("end_state", "")); err != nil {
+			if _, err := c.setTree(tree.ID, map[string]any{"end_state": core.TreeMerged, "ended_at": c.at, "end_words": "found merged"},
+				store.Eq("end_state", "")); err != nil {
 				return err
 			}
 			if err := c.closeMergeDecisions(store.Eq("worktree_id", tree.ID), "tree_ended"); err != nil {

@@ -35,6 +35,9 @@ type rowKind struct {
 	// fill, when the kind has one, fills in what a row is shown with and is
 	// not stored: what a member last did, a file's address.
 	fill func(ctx context.Context, who *viewer, rows any) error
+	// view, when the kind has one, makes the rows read, kept and filled
+	// into what the viewer is shown of them: its projection (3.9).
+	view func(ctx context.Context, who *viewer, rows any) (any, error)
 
 	// list is how /list/{name} lists the kind; nil when it does not.
 	list *listing
@@ -73,6 +76,9 @@ func (k rowKind) read(ctx context.Context, who *viewer, q store.Q) (any, error) 
 			return nil, err
 		}
 	}
+	if k.view != nil {
+		return k.view(ctx, who, rows)
+	}
 	return rows, nil
 }
 
@@ -102,6 +108,9 @@ func (k rowKind) readUpToLimit(ctx context.Context, who *viewer, q store.Q) (any
 		if err := k.fill(ctx, who, rows); err != nil {
 			return nil, err
 		}
+	}
+	if k.view != nil {
+		return k.view(ctx, who, rows)
 	}
 	return rows, nil
 }
@@ -148,6 +157,19 @@ func allRows[T any](ctx context.Context, db store.DB, q store.Q) (any, error) {
 // filled is a kind whose rows are filled in by fill after they are read.
 func filled[T any](k rowKind, fill func(ctx context.Context, who *viewer, rows []T) error) rowKind {
 	k.fill = func(ctx context.Context, who *viewer, rows any) error { return fill(ctx, who, rows.([]T)) }
+	return k
+}
+
+// viewed is a kind shown through its projection: each list of rows read,
+// kept and filled is made into what the viewer sees of it by view.
+func viewed[T, V any](k rowKind, view func(ctx context.Context, who *viewer, rows []T) ([]V, error)) rowKind {
+	k.view = func(ctx context.Context, who *viewer, rows any) (any, error) {
+		out, err := view(ctx, who, rows.([]T))
+		if out == nil {
+			out = []V{}
+		}
+		return out, err
+	}
 	return k
 }
 
@@ -335,8 +357,12 @@ var rowKinds = []rowKind{
 	}), func(*viewer) store.Q {
 		return store.Q{Where: []store.Cond{store.In("state", core.OpenRunStates)}, Order: "-requested_at,id"}
 	}, mergeRuns),
-	kindOf("worktrees", rule[core.Worktree](visibleWorktrees)).
-		listed("created_at,id").copied(toEveryone(store.Where(store.Eq("end_state", "")))),
+	viewed(kindOf("worktrees", rule[core.Worktree](visibleWorktrees)).
+		listed("created_at,id").copied(toEveryone(store.Q{Order: "created_at,id"})), viewTrees),
+	viewed(kindOf("operations", rule[core.Operation](visibleOperations)).
+		listed("-created_at,id").copied(toEveryone(store.Q{Order: "-created_at,id", Limit: copyLatest})), viewOperations),
+	viewed(kindOf("project_sources", ofProject(func(s core.ProjectSource) string { return s.ProjectID })).
+		listed("set_at,id").copied(toEveryone(store.Where(store.Null("retired_at")))), viewSources),
 	// A chat's runs, decisions and files are in theirs.
 	kindOf("chats", ifViewer((*viewer).seesChat)).
 		copied(toEveryone(store.Q{Where: []store.Cond{store.Live}, Order: "created_seq"})).exported(store.Q{Order: "created_seq"}),

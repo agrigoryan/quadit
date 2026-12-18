@@ -34,7 +34,14 @@ type offer struct {
 	// source_* request under it.
 	binding  int64
 	changing map[string]bool
-	open     int
+	// holder is the host that holds the agents ("" none) since boundAt.
+	holder  string
+	boundAt int64
+	// trees are, by task, its live trees and its lost ones no one
+	// accepted; ops, the open operations, by source.
+	trees map[string][]core.Worktree
+	ops   map[string][]core.Operation
+	open  int
 	// The places its open runs work in: busy, the sources a run works in
 	// in place; busyMain, those a chat's run works in the main checkout
 	// of; busyTasks, of those it works in in a worktree, by source, the
@@ -103,6 +110,10 @@ func (o offer) why(run core.Run, l look, st standing, now int64) string {
 		return core.WaitsSourceChanging
 	case !o.settings.Enabled:
 		return core.WaitsAgentsOff
+	case o.holder == "":
+		return core.WaitsAgentsElsewhere
+	case now < o.boundAt+HoldQuiet.Milliseconds():
+		return core.WaitsQuiet
 	case !o.programs[program].Found:
 		return core.WaitsNotInstalled
 	case !o.logins[program].SignedIn || o.accounts[program].ID == "":
@@ -114,7 +125,52 @@ func (o offer) why(run core.Run, l look, st standing, now int64) string {
 	case o.open >= o.settings.Parallel:
 		return core.WaitsBusy
 	}
-	return o.placeBusy(run, l.chat)
+	if why := o.placeBusy(run, l.chat); why != "" {
+		return why
+	}
+	return o.treeWhy(run, l.chat, st)
+}
+
+// treeWhy says what of the agents' trees and operations keeps run from
+// its place, as the grant finds it (placeOf, treeOf): in a worktree, a
+// live tree of another binding or source, one not known to be as made,
+// one an operation is open on, or a lost one no one accepted; in a main
+// checkout, a merge into it open or unresolved.
+func (o offer) treeWhy(run core.Run, chat bool, st standing) string {
+	src := o.sources[run.ProjectID]
+	switch placeMode(chat, src.Mode) {
+	case core.FolderWorktree:
+		trees := o.trees[st.tasks[run.ThreadID].ID]
+		if i := slices.IndexFunc(trees, core.Worktree.Live); i >= 0 {
+			live := trees[i]
+			foreign := live.Binding != o.binding || live.SourceID != src.ID
+			switch {
+			case foreign && live.Disk == core.DiskNone:
+				return ""
+			case foreign:
+				return core.WaitsTreeForeign
+			case live.Disk != core.DiskNone && live.Disk != core.DiskMade:
+				return core.WaitsTreeUnknown
+			case slices.ContainsFunc(o.ops[src.ID], func(op core.Operation) bool { return op.WorktreeID == live.ID }):
+				return core.WaitsTreeBusy
+			}
+			return ""
+		}
+		if len(trees) > 0 {
+			return core.WaitsTreeLost
+		}
+	case core.PlaceMain:
+		for _, op := range o.ops[src.ID] {
+			switch {
+			case op.Kind != core.OpMerge:
+			case op.State == core.OpUnresolved:
+				return core.WaitsMergeUnresolved
+			default:
+				return core.WaitsSourceBusy
+			}
+		}
+	}
+	return ""
 }
 
 // readOffer reads what the install offers the runs of this workspace.
@@ -157,7 +213,29 @@ func (r runReads) readOffer() (offer, error) {
 	}
 	o.changing = map[string]bool{}
 	if hold.HostID != "" {
-		o.binding = hold.Binding
+		o.binding, o.holder, o.boundAt = hold.Binding, hold.HostID, hold.BoundAt
+	}
+	// Each task's live trees and its lost ones no one accepted, the
+	// latest first; and the open operations.
+	var live, lost []core.Worktree
+	if err := r.db.List(r.ctx, &live, store.Q{Where: []store.Cond{store.Eq("end_state", "")}, Order: "-generation,id"}); err != nil {
+		return o, err
+	}
+	if err := r.db.List(r.ctx, &lost, store.Q{Where: []store.Cond{store.Eq("end_state", core.TreeLost), store.Null("ended_by")},
+		Order: "-generation,id"}); err != nil {
+		return o, err
+	}
+	o.trees = map[string][]core.Worktree{}
+	for _, t := range append(live, lost...) {
+		o.trees[t.TaskID] = append(o.trees[t.TaskID], t)
+	}
+	var ops []core.Operation
+	if err := r.db.List(r.ctx, &ops, store.Where(store.In("state", core.OpenOpStates))); err != nil {
+		return o, err
+	}
+	o.ops = map[string][]core.Operation{}
+	for _, op := range ops {
+		o.ops[op.SourceID] = append(o.ops[op.SourceID], op)
 	}
 	for _, s := range sources {
 		o.sources[s.ProjectID] = s
@@ -207,10 +285,13 @@ func mayWorkIn(m core.Member, projectID string) bool {
 // The blocking task's key is for that task's project's readers alone: a
 // read shows it only to them (TaskProject).
 type WaitsFor struct {
-	Reason      string `json:"reason"`
-	Task        string `json:"task,omitempty"`
-	Cause       string `json:"cause,omitempty"`
-	Until       int64  `json:"until,omitempty"`
+	Reason string `json:"reason"`
+	Task   string `json:"task,omitempty"`
+	Cause  string `json:"cause,omitempty"`
+	Until  int64  `json:"until,omitempty"`
+	// Busy is, for busy, how many runs are open and how many the agents
+	// take at once.
+	Busy        *Busy `json:"busy,omitempty"`
 	taskProject string
 	// mode is the source's mode, when the agents would take it now
 	// (Reason ""): the outlook says where it would start.
@@ -249,8 +330,16 @@ func waitsFor(o offer, run core.Run, l look, st standing, asking bool, now int64
 		w.mode = placeMode(l.chat, o.sources[run.ProjectID].Mode)
 	case core.WaitsAccountHeld:
 		w.Until = o.accounts[l.agent.Program].HeldUntil
+	case core.WaitsBusy:
+		w.Busy = &Busy{Running: o.open, Parallel: o.settings.Parallel}
 	}
 	return w
+}
+
+// Busy is a busy wait's counts.
+type Busy struct {
+	Running  int `json:"running"`
+	Parallel int `json:"parallel"`
 }
 
 // RunsWaitFor says, of each requested run given, why the agents have not

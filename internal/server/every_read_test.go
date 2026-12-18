@@ -917,7 +917,7 @@ func (rw *richWorkspace) reads() []read {
 	for _, name := range []string{"statuses", "labels", "epics", "cycles", "templates", "preferences", "webhooks", "integrations", "views", "members"} {
 		add(inWS("/list/{collection}", "/list/"+name+"?project=SVA", "/list/"+name+"?project=OPS")...)
 	}
-	for _, name := range []string{"claims", "runs", "worktrees", "relations", "attachments", "links", "labels"} {
+	for _, name := range []string{"claims", "runs", "worktrees", "operations", "relations", "attachments", "links", "labels"} {
 		add(inWS("/list/{collection}", "/list/"+name+"?task=SVA-1", "/list/"+name+"?task=OPS-1")...)
 	}
 	add(inWS("/list/{collection}", "/list/nope", "/list/milestones?epic="+id("epic Boss fight"), "/list/milestones?epic="+id("epic Hardening"), "/list/milestones?epic="+id("epic Scrapped"),
@@ -1130,7 +1130,7 @@ var notRecorded = map[string]string{
 // collectionNames are the lists /list/{collection} has, in the order they
 // are asked; everyGetRouteWasCalled holds them to the ones the server has.
 var collectionNames = []string{"members", "projects", "statuses", "labels", "epics", "milestones", "cycles", "templates", "preferences", "resources", "secrets", "claims",
-	"runs", "worktrees", "relations", "attachments", "links", "webhooks", "deliveries", "rules", "integrations", "views", "emoji"}
+	"runs", "worktrees", "operations", "project_sources", "relations", "attachments", "links", "webhooks", "deliveries", "rules", "integrations", "views", "emoji"}
 
 func dayOffset(n int) string { return time.Now().UTC().AddDate(0, 0, n).Format("2006-01-02") }
 

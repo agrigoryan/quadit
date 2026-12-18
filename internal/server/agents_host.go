@@ -213,7 +213,18 @@ func (s *Server) handleShowAgentsHost(x *c) error {
 	for _, l := range a.Logins {
 		logins = append(logins, login{l.Program, l.SignedIn, l.HeldUntil})
 	}
-	return x.ok(map[string]any{"enabled": a.Enabled, "paused": a.Paused, "parallel": a.Parallel, "programs": programs, "logins": logins})
+	// Where the agents run, as a member may know it: here, on another
+	// machine (agents_elsewhere), or nowhere yet.
+	where := "none"
+	switch host := s.agentsHost(); {
+	case a.Hold.HostID == nil:
+	case host.Holding() || *a.Hold.HostID == host.HostID():
+		where = "here"
+	default:
+		where = engine.CodeAgentsElsewhere
+	}
+	return x.ok(map[string]any{"enabled": a.Enabled, "paused": a.Paused, "parallel": a.Parallel, "programs": programs, "logins": logins,
+		"where": where})
 }
 
 // sourceProject is the project of a source route, readable by the caller.
@@ -234,7 +245,7 @@ func (s *Server) handleShowSource(x *c) error {
 		return err
 	}
 	admin := x.admin() == nil
-	out, err := s.eng.ReadProjectSource(x.ctx(), x.ws.ID, p.ID, admin)
+	out, err := s.eng.ReadProjectSource(x.ctx(), x.ws.ID, p.ID, admin, x.canProject)
 	if err != nil {
 		return err
 	}
@@ -263,7 +274,7 @@ func (s *Server) sourceChange(x *c, typ string, body map[string]any) error {
 		}
 		return x.json(http.StatusAccepted, map[string]any{"request": engine.ViewRequest(q)})
 	}
-	out, err := s.eng.ReadProjectSource(x.ctx(), x.ws.ID, p.ID, true)
+	out, err := s.eng.ReadProjectSource(x.ctx(), x.ws.ID, p.ID, true, x.canProject)
 	if err != nil {
 		return err
 	}

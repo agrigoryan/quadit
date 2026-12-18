@@ -24,15 +24,26 @@ type OpFacts struct {
 	Steps     []core.OperationStep
 	// Inventory is a removal's inventory, if one was taken.
 	Inventory *core.Inventory
+	// Foreign says the operation is of another binding than the hold's.
+	Foreign bool
 }
 
 // OperationFacts reads an operation of a workspace.
 func (e *Engine) OperationFacts(ctx context.Context, workspaceID, opID string) (OpFacts, bool, error) {
-	db := e.st.In(workspaceID)
+	return opFactsIn(ctx, e.st.In(workspaceID), opID)
+}
+
+// opFactsIn reads an operation's facts in db.
+func opFactsIn(ctx context.Context, db store.DB, opID string) (OpFacts, bool, error) {
 	var f OpFacts
 	if there, err := store.Find(ctx, db, &f.Op, store.Eq("id", opID)); err != nil || !there {
 		return f, false, err
 	}
+	hold, err := heldBy(ctx, db.Install())
+	if err != nil {
+		return f, false, err
+	}
+	f.Foreign = f.Op.Binding != hold.Binding
 	var tree core.Worktree
 	if err := db.Get(ctx, &tree, store.Eq("id", f.Op.WorktreeID)); err != nil {
 		return f, false, err
@@ -73,12 +84,19 @@ type OperationSight struct {
 
 // OperationView is an operation as 3.9 projects it.
 type OperationView struct {
-	ID          string          `json:"id"`
-	Kind        string          `json:"kind"`
-	TaskID      *string         `json:"task_id"`
-	WorktreeID  string          `json:"worktree_id"`
-	State       string          `json:"state"`
-	Outcome     string          `json:"outcome"`
+	ID         string  `json:"id"`
+	Kind       string  `json:"kind"`
+	TaskID     *string `json:"task_id"`
+	WorktreeID string  `json:"worktree_id"`
+	SourceID   string  `json:"source_id"`
+	State      string  `json:"state"`
+	Step       string  `json:"step,omitempty"`
+	Outcome    string  `json:"outcome"`
+	// Origin is said with the asker: a person's to every reader, an
+	// agent's or an approval's to its origin's readers.
+	Origin      string          `json:"origin,omitempty"`
+	EndedBy     *string         `json:"ended_by"`
+	Foreign     bool            `json:"foreign"`
 	Result      json.RawMessage `json:"result"`
 	InventoryID *string         `json:"inventory_id"`
 	// AskedBy is a person's removal's asker to every reader; a merge's to
@@ -177,8 +195,9 @@ func atRiskOf(inv *core.Inventory) *atRisk {
 // ViewOperation projects an operation for a reader with sight.
 func ViewOperation(f OpFacts, sight OperationSight) OperationView {
 	op := f.Op
-	v := OperationView{ID: op.ID, Kind: op.Kind, TaskID: strPtr(op.TaskID), WorktreeID: op.WorktreeID, State: op.State, Outcome: op.Outcome,
-		InventoryID: strPtr(op.InventoryID), CreatedAt: op.CreatedAt, StartedAt: intPtr(op.StartedAt), EndedAt: intPtr(op.EndedAt), UpdatedSeq: op.UpdatedSeq}
+	v := OperationView{ID: op.ID, Kind: op.Kind, TaskID: strPtr(op.TaskID), WorktreeID: op.WorktreeID, SourceID: op.SourceID, State: op.State,
+		Step: op.Step, Outcome: op.Outcome, EndedBy: strPtr(op.EndedBy), Foreign: f.Foreign, InventoryID: strPtr(op.InventoryID),
+		CreatedAt: op.CreatedAt, StartedAt: intPtr(op.StartedAt), EndedAt: intPtr(op.EndedAt), UpdatedSeq: op.UpdatedSeq}
 	var res opResult
 	_ = json.Unmarshal(op.Result, &res)
 	pub := publicResult{Why: res.Reason, Paths: res.Paths, Inventory: res.Inventory, AtRisk: atRiskOf(f.Inventory), NoDecision: res.NoDecision,
@@ -199,11 +218,12 @@ func ViewOperation(f OpFacts, sight OperationSight) OperationView {
 	}
 	v.Result, _ = json.Marshal(pub)
 	switch {
-	case op.Origin == core.OpByPerson:
-		v.AskedBy = strPtr(op.AskedBy)
+	case op.Origin == core.OpByPerson || op.Origin == core.OpBySystem:
+		v.AskedBy, v.Origin = strPtr(op.AskedBy), op.Origin
 	case f.Merge != nil && sight.Origin:
 		m := f.Merge
 		v.AskedBy, v.Ask, v.ChatThreadID, v.RunID, v.DecisionID = strPtr(op.AskedBy), &m.Ask, strPtr(string(m.ChatThreadID)), strPtr(m.RunID), strPtr(m.DecisionID)
+		v.Origin = op.Origin
 	case f.Merge != nil:
 		v.ByAgent = op.Origin == core.OpByRun
 	}
@@ -306,4 +326,176 @@ func fillMerge(ctx context.Context, db store.DB, d *core.Decision) error {
 	}
 	d.Merge = m
 	return nil
+}
+
+// TreeView is a worktree as 3.9 projects it: every column but the
+// binding, which reads as foreign; the folder's path for its project's
+// admins alone, filled by who reads it.
+type TreeView struct {
+	core.Worktree
+	Foreign bool   `json:"foreign"`
+	Path    string `json:"path,omitempty"`
+}
+
+// ViewTree is t as its task's readers see it, binding the hold's.
+func ViewTree(t core.Worktree, binding int64) TreeView {
+	return TreeView{Worktree: t, Foreign: t.Binding != binding}
+}
+
+// treeChanged puts a worktree's row, as it is now, in the feed: created
+// or updated, at its own row version, in its task.
+func (c *cx) treeChanged(treeID string, created bool) error {
+	var t core.Worktree
+	if err := c.tx.Get(c.ctx, &t, store.Eq("id", treeID)); err != nil {
+		return err
+	}
+	hold, err := heldBy(c.ctx, c.tx.Install())
+	if err != nil {
+		return err
+	}
+	where, err := c.taskPlace(t.TaskID, t.ProjectID)
+	if err != nil {
+		return err
+	}
+	if err := c.actorOr(t.AgentID); err != nil {
+		return err
+	}
+	return c.emit(event{seq: t.UpdatedSeq, typ: "worktree." + createdOr(created), entity: "worktree", entityID: t.ID, place: where,
+		data: core.EventData{Row: ViewTree(t, hold.Binding)}})
+}
+
+// opChanged puts an operation's row, as every reader of its task sees it,
+// in the feed: created or updated, at its own row version, in its task.
+func (c *cx) opChanged(opID string, created bool) error {
+	f, _, err := opFactsIn(c.ctx, c.tx, opID)
+	if err != nil {
+		return err
+	}
+	where, err := c.taskPlace(f.Op.TaskID, f.ProjectID)
+	if err != nil {
+		return err
+	}
+	var tree core.Worktree
+	if err := c.tx.Get(c.ctx, &tree, store.Eq("id", f.Op.WorktreeID)); err != nil {
+		return err
+	}
+	if err := c.actorOr(cmp.Or(f.Op.AskedBy, tree.AgentID)); err != nil {
+		return err
+	}
+	return c.emit(event{seq: f.Op.UpdatedSeq, typ: "operation." + createdOr(created), entity: "operation", entityID: opID, place: where,
+		data: core.EventData{Row: ViewOperation(f, OperationSight{})}})
+}
+
+// taskPlace is the place of a task's event, by its id; of the project's
+// when the task is gone.
+func (c *cx) taskPlace(taskID, projectID string) (place, error) {
+	if taskID == "" {
+		return inProject(projectID), nil
+	}
+	var t core.Task
+	there, err := store.Find(c.ctx, c.tx, &t, store.Eq("id", taskID))
+	if err != nil || !there {
+		return inProject(projectID), err
+	}
+	return inTask(t), nil
+}
+
+// actorOr makes userID the actor of an engine write that has none yet:
+// the holder's own observations and recovery, which no member sent.
+func (c *cx) actorOr(userID string) error {
+	if c.actor.UserID != "" || userID == "" {
+		return nil
+	}
+	return c.as(userID)
+}
+
+func createdOr(created bool) string {
+	if created {
+		return "created"
+	}
+	return "updated"
+}
+
+// setTree writes a worktree's columns while it is as conds say, at a new
+// row version, and puts it in the feed when it changed; n is how many
+// rows did (0 or 1).
+func (c *cx) setTree(treeID string, set map[string]any, conds ...store.Cond) (int64, error) {
+	set["updated_seq"] = c.tx.NextSeq()
+	n, err := c.tx.Update(c.ctx, "worktrees", set, append([]store.Cond{store.Eq("id", treeID)}, conds...)...)
+	if err != nil || n == 0 {
+		return n, err
+	}
+	return n, c.treeChanged(treeID, false)
+}
+
+// OpFactsOf reads the facts of many operations of db's workspace at once,
+// in their order: for a list of their rows.
+func OpFactsOf(ctx context.Context, db store.DB, ops []core.Operation) ([]OpFacts, error) {
+	out := make([]OpFacts, len(ops))
+	if len(ops) == 0 {
+		return out, nil
+	}
+	binding, err := HeldBinding(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	ids, trees, invs := make([]string, len(ops)), make([]string, len(ops)), []string{}
+	for i, op := range ops {
+		ids[i], trees[i] = op.ID, op.WorktreeID
+		if op.InventoryID != "" {
+			invs = append(invs, op.InventoryID)
+		}
+	}
+	var (
+		ts      []core.Worktree
+		merges  []core.OperationMerge
+		steps   []core.OperationStep
+		removes []core.Inventory
+	)
+	if err := db.List(ctx, &ts, store.Q{Where: []store.Cond{store.In("id", trees)}}); err != nil {
+		return nil, err
+	}
+	if err := db.List(ctx, &merges, store.Q{Where: []store.Cond{store.In("operation_id", ids)}}); err != nil {
+		return nil, err
+	}
+	if err := db.List(ctx, &steps, store.Q{Where: []store.Cond{store.In("operation_id", ids)}, Order: "n"}); err != nil {
+		return nil, err
+	}
+	if err := db.List(ctx, &removes, store.Q{Where: []store.Cond{store.In("operation_id", ids)}}); err != nil {
+		return nil, err
+	}
+	if len(invs) > 0 {
+		var named []core.Inventory
+		if err := db.List(ctx, &named, store.Q{Where: []store.Cond{store.In("id", invs)}}); err != nil {
+			return nil, err
+		}
+		removes = append(named, removes...)
+	}
+	project := map[string]string{}
+	for _, t := range ts {
+		project[t.ID] = t.ProjectID
+	}
+	for i, op := range ops {
+		f := OpFacts{Op: op, ProjectID: project[op.WorktreeID], Foreign: op.Binding != binding}
+		for j := range merges {
+			if merges[j].OperationID == op.ID {
+				f.Merge = &merges[j]
+			}
+		}
+		for _, s := range steps {
+			if s.OperationID == op.ID {
+				f.Steps = append(f.Steps, s)
+			}
+		}
+		if op.Kind == core.OpRemove {
+			for j := range removes {
+				if inv := removes[j]; op.InventoryID != "" && inv.ID == op.InventoryID || op.InventoryID == "" && inv.OperationID == op.ID {
+					f.Inventory = &removes[j]
+					break
+				}
+			}
+		}
+		out[i] = f
+	}
+	return out, nil
 }

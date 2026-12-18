@@ -109,3 +109,32 @@ func TestTheHostsAnswersAreKeptByKind(t *testing.T) {
 		sw.refused(engine.CodeForbidden, sw.person("pat"), "worktree.inspect", M{"worktree": g.Tree.ID})
 	})
 }
+
+// TestATrashWaitsForTheAgents: a workspace's trash is refused in_use, with
+// counts, while a claim of the hold's binding is unreaped; with nothing
+// held, its requested runs end not_started workspace_deleted.
+func TestATrashWaitsForTheAgents(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		sw.k.pass(engine.HoldQuiet + time.Second)
+		sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+		g := sw.grant()
+		e := sw.refused(engine.CodeInUse, sw.owner.ID, "workspace.delete", M{"confirm": sw.ws.Slug})
+		if use, ok := e.Counts.(store.InUse); !ok || use.Runs != 1 {
+			t.Fatalf("in_use counts: %+v", e.Counts)
+		}
+		sw.install("runs", map[string]any{"reaped_at": sw.e.Now(), "state": core.RunFailed, "reason": core.RunInterrupted,
+			"ended_at": sw.e.Now()}, store.Eq("id", g.Ref.Run))
+		sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the gate", "assignee": "@alpha"})
+		var asked []core.Run
+		sw.ok("runs", sw.db().List(sw.ctx(), &asked, store.Q{Where: []store.Cond{store.Eq("state", core.RunRequested)}}))
+		if len(asked) != 1 {
+			t.Fatalf("requested: %d", len(asked))
+		}
+		sw.do(sw.owner.ID, "workspace.delete", M{"confirm": sw.ws.Slug})
+		if r := sw.run(asked[0].ID); r.State != core.RunNotStarted || r.Reason != core.RunWorkspaceDeleted {
+			t.Fatalf("the requested run: %s %s", r.State, r.Reason)
+		}
+	})
+}

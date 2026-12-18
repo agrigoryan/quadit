@@ -19,6 +19,9 @@ var notForListeners = map[string]string{
 	"handoff.created":        "a chat's events go to no webhook and set off no rule (dispatch: inChat)",
 	"handoff.updated":        "a chat's events go to no webhook and set off no rule (dispatch: inChat)",
 	"project_source.updated": "a project's source is this machine's folder, for the people of the workspace and its holder: not yet offered to webhooks and rules",
+	"operation.created":      "the agents' work on a task's worktree, for the task's readers' pages: not yet offered to webhooks and rules",
+	"operation.updated":      "the agents' work on a task's worktree, for the task's readers' pages: not yet offered to webhooks and rules",
+	"worktree.updated":       "a task's worktree on the machine that runs the agents, for the task's readers' pages: not yet offered to webhooks and rules",
 }
 
 // TestEventTypesAreTheOnesTheEngineWrites holds the list of event types

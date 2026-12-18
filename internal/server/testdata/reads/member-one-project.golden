@@ -507,7 +507,8 @@ surface: 7.0 (within 7.x nothing is removed or renamed)
    "program": "codex",
    "version": "1.0"
   }
- ]
+ ],
+ "where": "agents_elsewhere"
 }
 
 === GET /api/v1/w/games/projects/SVA/source
@@ -5340,6 +5341,41 @@ seq: 332
    "at": 1700000000000,
    "change_id": "<id #223>",
    "data": {
+    "row": {
+     "agent_id": "<@artist>",
+     "ahead": 0,
+     "base": "main",
+     "behind": 0,
+     "branch": "quadit/SVA-1-<tree>",
+     "created_at": 1700000000000,
+     "dirty": 0,
+     "disk": "none",
+     "foreign": false,
+     "generation": 1,
+     "id": "<worktree quadit/SVA-1-boss>",
+     "project_id": "<project SVA>",
+     "setup": "none",
+     "slot": 1,
+     "source_id": "<id #163>",
+     "source_rev": 1,
+     "task_id": "<task SVA-1>",
+     "untracked": 0,
+     "updated_seq": 250
+    }
+   },
+   "entity_id": "<worktree quadit/SVA-1-boss>",
+   "entity_type": "worktree",
+   "project_id": "<project SVA>",
+   "scope_id": "<task SVA-1>",
+   "scope_type": "task",
+   "seq": 250,
+   "type": "worktree.created"
+  },
+  {
+   "actor_id": "<@artist>",
+   "at": 1700000000000,
+   "change_id": "<id #223>",
+   "data": {
     "changes": {
      "claimed_at": {
       "from": 0,
@@ -5635,6 +5671,7 @@ seq: 332
 #175 <minute> @aram attachment.created SVA-1
 #177 <minute> @aram attachment.created SVA-1
 #178 <minute> @aram attachment.deleted moved to trash
+#250 <minute> @artist worktree.created
 #251 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; place: none -> base main; branch quadit/SVA-1-<tree>; mode worktree; program: none -> claude; state: requested -> claimed
 #252 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running
 #253 <minute> @artist run.updated ended_at: 0 -> 1700000000000; files: none -> [{"added":0,"path":"art/boss.png","removed":0}]; model: none -> opus; state: running -> done; summary: none -> Two phases drawn.; usage: none -> input tokens 1500; model opus; output tokens 400; turns 3
@@ -12715,6 +12752,41 @@ doc  doc <id #247>  Vault — Third shelf.
    "at": 1700000000000,
    "change_id": "<id #223>",
    "data": {
+    "row": {
+     "agent_id": "<@artist>",
+     "ahead": 0,
+     "base": "main",
+     "behind": 0,
+     "branch": "quadit/SVA-1-<tree>",
+     "created_at": 1700000000000,
+     "dirty": 0,
+     "disk": "none",
+     "foreign": false,
+     "generation": 1,
+     "id": "<worktree quadit/SVA-1-boss>",
+     "project_id": "<project SVA>",
+     "setup": "none",
+     "slot": 1,
+     "source_id": "<id #163>",
+     "source_rev": 1,
+     "task_id": "<task SVA-1>",
+     "untracked": 0,
+     "updated_seq": 250
+    }
+   },
+   "entity_id": "<worktree quadit/SVA-1-boss>",
+   "entity_type": "worktree",
+   "project_id": "<project SVA>",
+   "scope_id": "<task SVA-1>",
+   "scope_type": "task",
+   "seq": 250,
+   "type": "worktree.created"
+  },
+  {
+   "actor_id": "<@artist>",
+   "at": 1700000000000,
+   "change_id": "<id #223>",
+   "data": {
     "changes": {
      "claimed_at": {
       "from": 0,
@@ -14165,6 +14237,7 @@ doc  doc <id #247>  Vault — Third shelf.
 #245 <minute> @aram resource.created "old-box"
 #246 <minute> @aram resource.deleted moved to trash
 #247 <minute> @artist claim: took gpu for SVA-1: rendering the boss
+#250 <minute> @artist worktree.created
 #251 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; place: none -> base main; branch quadit/SVA-1-<tree>; mode worktree; program: none -> claude; state: requested -> claimed
 #252 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running
 #253 <minute> @artist run.updated ended_at: 0 -> 1700000000000; files: none -> [{"added":0,"path":"art/boss.png","removed":0}]; model: none -> opus; state: running -> done; summary: none -> Two phases drawn.; usage: none -> input tokens 1500; model opus; output tokens 400; turns 3
@@ -14350,6 +14423,7 @@ seq: 332
   "#245 <minute> @aram resource.created \"old-box\"",
   "#246 <minute> @aram resource.deleted moved to trash",
   "#247 <minute> @artist claim: took gpu for SVA-1: rendering the boss",
+  "#250 <minute> @artist worktree.created",
   "#251 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; place: none -> base main; branch quadit/SVA-1-<tree>; mode worktree; program: none -> claude; state: requested -> claimed",
   "#252 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
   "#253 <minute> @artist run.updated ended_at: 0 -> 1700000000000; files: none -> [{\"added\":0,\"path\":\"art/boss.png\",\"removed\":0}]; model: none -> opus; state: running -> done; summary: none -> Two phases drawn.; usage: none -> input tokens 1500; model opus; output tokens 400; turns 3",
@@ -15211,6 +15285,7 @@ seq: 332
   "#175 <minute> @aram attachment.created SVA-1",
   "#177 <minute> @aram attachment.created SVA-1",
   "#178 <minute> @aram attachment.deleted moved to trash",
+  "#250 <minute> @artist worktree.created",
   "#251 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; place: none -> base main; branch quadit/SVA-1-<tree>; mode worktree; program: none -> claude; state: requested -> claimed",
   "#252 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
   "#253 <minute> @artist run.updated ended_at: 0 -> 1700000000000; files: none -> [{\"added\":0,\"path\":\"art/boss.png\",\"removed\":0}]; model: none -> opus; state: running -> done; summary: none -> Two phases drawn.; usage: none -> input tokens 1500; model opus; output tokens 400; turns 3",
@@ -15495,6 +15570,7 @@ seq: 332
   "#175 <minute> @aram attachment.created SVA-1",
   "#177 <minute> @aram attachment.created SVA-1",
   "#178 <minute> @aram attachment.deleted moved to trash",
+  "#250 <minute> @artist worktree.created",
   "#251 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; place: none -> base main; branch quadit/SVA-1-<tree>; mode worktree; program: none -> claude; state: requested -> claimed",
   "#252 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
   "#253 <minute> @artist run.updated ended_at: 0 -> 1700000000000; files: none -> [{\"added\":0,\"path\":\"art/boss.png\",\"removed\":0}]; model: none -> opus; state: running -> done; summary: none -> Two phases drawn.; usage: none -> input tokens 1500; model opus; output tokens 400; turns 3",
@@ -15565,6 +15641,7 @@ seq: 332
   "#175 <minute> @aram attachment.created SVA-1",
   "#177 <minute> @aram attachment.created SVA-1",
   "#178 <minute> @aram attachment.deleted moved to trash",
+  "#250 <minute> @artist worktree.created",
   "#251 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; place: none -> base main; branch quadit/SVA-1-<tree>; mode worktree; program: none -> claude; state: requested -> claimed",
   "#252 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
   "#253 <minute> @artist run.updated ended_at: 0 -> 1700000000000; files: none -> [{\"added\":0,\"path\":\"art/boss.png\",\"removed\":0}]; model: none -> opus; state: running -> done; summary: none -> Two phases drawn.; usage: none -> input tokens 1500; model opus; output tokens 400; turns 3",
@@ -15639,6 +15716,7 @@ seq: 332
   "#175 <minute> @aram attachment.created SVA-1",
   "#177 <minute> @aram attachment.created SVA-1",
   "#178 <minute> @aram attachment.deleted moved to trash",
+  "#250 <minute> @artist worktree.created",
   "#251 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; place: none -> base main; branch quadit/SVA-1-<tree>; mode worktree; program: none -> claude; state: requested -> claimed",
   "#252 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
   "#253 <minute> @artist run.updated ended_at: 0 -> 1700000000000; files: none -> [{\"added\":0,\"path\":\"art/boss.png\",\"removed\":0}]; model: none -> opus; state: running -> done; summary: none -> Two phases drawn.; usage: none -> input tokens 1500; model opus; output tokens 400; turns 3",
@@ -15845,6 +15923,7 @@ seq: 332
   "#245 <minute> @aram resource.created \"old-box\"",
   "#246 <minute> @aram resource.deleted moved to trash",
   "#247 <minute> @artist claim: took gpu for SVA-1: rendering the boss",
+  "#250 <minute> @artist worktree.created",
   "#251 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; place: none -> base main; branch quadit/SVA-1-<tree>; mode worktree; program: none -> claude; state: requested -> claimed",
   "#252 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
   "#253 <minute> @artist run.updated ended_at: 0 -> 1700000000000; files: none -> [{\"added\":0,\"path\":\"art/boss.png\",\"removed\":0}]; model: none -> opus; state: running -> done; summary: none -> Two phases drawn.; usage: none -> input tokens 1500; model opus; output tokens 400; turns 3",
@@ -16842,6 +16921,7 @@ seq: 332
    "user_id": "<@bea>"
   }
  ],
+ "operations": [],
  "preferences": [
   {
    "body": "Write short.",
@@ -16860,6 +16940,26 @@ seq: 332
    ],
    "project_id": "<project SVA>",
    "updated_seq": 75
+  }
+ ],
+ "project_sources": [
+  {
+   "base": "main",
+   "checked_at": 1,
+   "checking": false,
+   "id": "<id #163>",
+   "merge": "ask",
+   "mode": "worktree",
+   "path": "/src/SVA",
+   "project_id": "<project SVA>",
+   "push": "never",
+   "retired_at": null,
+   "retired_why": null,
+   "rev": 1,
+   "set_at": 1,
+   "set_by": "<@aram>",
+   "state": "ready",
+   "updated_seq": 0
   }
  ],
  "projects": [
@@ -17376,6 +17476,7 @@ seq: 332
    "created_at": 1700000000000,
    "dirty": 1,
    "disk": "made",
+   "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/SVA-1-boss>",
    "opened_at": 1700000000000,
@@ -18285,6 +18386,7 @@ seq: 332
    "user_id": "<@bea>"
   }
  ],
+ "operations": [],
  "part": "open",
  "preferences": [
   {
@@ -18304,6 +18406,26 @@ seq: 332
    ],
    "project_id": "<project SVA>",
    "updated_seq": 75
+  }
+ ],
+ "project_sources": [
+  {
+   "base": "main",
+   "checked_at": 1,
+   "checking": false,
+   "id": "<id #163>",
+   "merge": "ask",
+   "mode": "worktree",
+   "path": "/src/SVA",
+   "project_id": "<project SVA>",
+   "push": "never",
+   "retired_at": null,
+   "retired_why": null,
+   "rev": 1,
+   "set_at": 1,
+   "set_by": "<@aram>",
+   "state": "ready",
+   "updated_seq": 0
   }
  ],
  "projects": [
@@ -18734,6 +18856,7 @@ seq: 332
    "created_at": 1700000000000,
    "dirty": 1,
    "disk": "made",
+   "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/SVA-1-boss>",
    "opened_at": 1700000000000,
@@ -19110,12 +19233,18 @@ seq: 332
    "title": "SVA-2 Explosion effect"
   }
  ],
+ "operations": [],
  "preferences": [
   {
    "id": "<preference short>"
   },
   {
    "id": "<preference rings>"
+  }
+ ],
+ "project_sources": [
+  {
+   "id": "<id #163>"
   }
  ],
  "projects": [
@@ -19672,7 +19801,9 @@ seq: 332
    "user_id": "<@bea>"
   }
  ],
+ "operations": [],
  "preferences": [],
+ "project_sources": [],
  "projects": [],
  "relations": [
   {
@@ -20035,6 +20166,7 @@ seq: 332
    "created_at": 1700000000000,
    "dirty": 1,
    "disk": "made",
+   "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/SVA-1-boss>",
    "opened_at": 1700000000000,
@@ -21003,6 +21135,7 @@ done  id=<run done>
    "created_at": 1700000000000,
    "dirty": 1,
    "disk": "made",
+   "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/SVA-1-boss>",
    "opened_at": 1700000000000,
@@ -21038,6 +21171,7 @@ task=<task SVA-1>  id=<worktree quadit/SVA-1-boss>
    "created_at": 1700000000000,
    "dirty": 1,
    "disk": "made",
+   "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/SVA-1-boss>",
    "opened_at": 1700000000000,
@@ -21051,6 +21185,76 @@ task=<task SVA-1>  id=<worktree quadit/SVA-1-boss>
    "task_id": "<task SVA-1>",
    "untracked": 0,
    "updated_seq": 250
+  }
+ ]
+}
+
+=== GET /api/v1/w/games/list/operations
+200
+{
+ "operations": []
+}
+
+=== GET /api/v1/w/games/list/operations?format=text
+200
+nothing
+
+=== GET /api/v1/w/games/list/operations?trash=1
+200
+{
+ "operations": []
+}
+
+=== GET /api/v1/w/games/list/project_sources
+200
+{
+ "project_sources": [
+  {
+   "base": "main",
+   "checked_at": 1,
+   "checking": false,
+   "id": "<id #163>",
+   "merge": "ask",
+   "mode": "worktree",
+   "path": "/src/SVA",
+   "project_id": "<project SVA>",
+   "push": "never",
+   "retired_at": null,
+   "retired_why": null,
+   "rev": 1,
+   "set_at": 1,
+   "set_by": "<@aram>",
+   "state": "ready",
+   "updated_seq": 0
+  }
+ ]
+}
+
+=== GET /api/v1/w/games/list/project_sources?format=text
+200
+ready  id=<id #163>
+
+=== GET /api/v1/w/games/list/project_sources?trash=1
+200
+{
+ "project_sources": [
+  {
+   "base": "main",
+   "checked_at": 1,
+   "checking": false,
+   "id": "<id #163>",
+   "merge": "ask",
+   "mode": "worktree",
+   "path": "/src/SVA",
+   "project_id": "<project SVA>",
+   "push": "never",
+   "retired_at": null,
+   "retired_why": null,
+   "rev": 1,
+   "set_at": 1,
+   "set_by": "<@aram>",
+   "state": "ready",
+   "updated_seq": 0
   }
  ]
 }
@@ -22248,6 +22452,7 @@ nothing
    "created_at": 1700000000000,
    "dirty": 1,
    "disk": "made",
+   "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/SVA-1-boss>",
    "opened_at": 1700000000000,
@@ -22269,6 +22474,18 @@ nothing
 200
 {
  "worktrees": []
+}
+
+=== GET /api/v1/w/games/list/operations?task=SVA-1
+200
+{
+ "operations": []
+}
+
+=== GET /api/v1/w/games/list/operations?task=OPS-1
+200
+{
+ "operations": []
 }
 
 === GET /api/v1/w/games/list/relations?task=SVA-1
@@ -22474,7 +22691,9 @@ nothing
    "links",
    "members",
    "milestones",
+   "operations",
    "preferences",
+   "project_sources",
    "projects",
    "relations",
    "resources",
@@ -27439,6 +27658,9 @@ data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #483>","data":{"
 
 id: 247
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #484>","data":{"resource":"gpu","row":{"acquired_at":1700000000000,"id":"<claim gpu artist>","lease_until":1700000000000,"note":"rendering the boss","requested_at":1700000000000,"resource_id":"<resource gpu>","state":"holding","task_id":"<task SVA-1>","user_id":"<@artist>"}},"entity_id":"<claim gpu artist>","entity_type":"claim","project_id":"<project SVA>","scope_id":"<id #161>","scope_type":"workspace","seq":247,"type":"claim.created"}
+
+id: 250
+data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #223>","data":{"row":{"agent_id":"<@artist>","ahead":0,"base":"main","behind":0,"branch":"quadit/SVA-1-<tree>","created_at":1700000000000,"dirty":0,"disk":"none","foreign":false,"generation":1,"id":"<worktree quadit/SVA-1-boss>","project_id":"<project SVA>","setup":"none","slot":1,"source_id":"<id #163>","source_rev":1,"task_id":"<task SVA-1>","untracked":0,"updated_seq":250}},"entity_id":"<worktree quadit/SVA-1-boss>","entity_type":"worktree","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":250,"type":"worktree.created"}
 
 id: 251
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #223>","data":{"changes":{"claimed_at":{"from":0,"to":1700000000000},"place":{"from":null,"to":{"base":"main","branch":"quadit/SVA-1-<tree>","mode":"worktree"}},"program":{"from":null,"to":"claude"},"state":{"from":"requested","to":"claimed"}},"id":"<run done>"},"entity_id":"<run done>","entity_type":"run","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":251,"type":"run.updated"}

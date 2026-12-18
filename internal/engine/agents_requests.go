@@ -228,11 +228,11 @@ func (r *Runner) answerSource(c *cx, q core.HostRequest, a seam.Answer) error {
 			return err
 		}
 		set := map[string]any{"end_state": core.TreeAbandoned, "ended_at": c.at, "ended_by": nullable(q.AskedBy),
-			"end_words": "abandoned with the change of its project's source", "updated_seq": c.tx.NextSeq()}
+			"end_words": "abandoned with the change of its project's source"}
 		if w.Disk == core.DiskMaking {
 			set["disk"] = core.DiskUnknown
 		}
-		if _, err := c.tx.Update(c.ctx, "worktrees", set, store.Eq("id", t), store.Eq("end_state", "")); err != nil {
+		if _, err := c.setTree(t, set, store.Eq("end_state", "")); err != nil {
 			return err
 		}
 	}

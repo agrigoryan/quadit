@@ -235,6 +235,9 @@ func missingScenario(t *testing.T, st store.Store) *probes {
 		}
 		return uuidLike.ReplaceAllString(fmt.Sprintf("%s [%s] %s", ee.Code, ee.Field, ee.Message), "<id>")
 	}
+	// beforeApply, by change type, readies the world for its request once
+	// its refusals were tried.
+	beforeApply := map[string]func(){}
 	as := func(actor, typ string, args map[string]any) *engine.Result {
 		t.Helper()
 		if _, done := p.sent[typ]; !done {
@@ -262,6 +265,9 @@ func missingScenario(t *testing.T, st store.Store) *probes {
 				}
 				p.lines = append(p.lines, typ+" -"+name+" others wrong: "+refusal(actor, typ, wrong))
 			}
+		}
+		if hook := beforeApply[typ]; hook != nil {
+			hook()
 		}
 		raw, _ := json.Marshal(args)
 		// A credential of the actor's own, not narrowed: a source on this
@@ -448,6 +454,19 @@ func missingScenario(t *testing.T, st store.Store) *probes {
 	do("samples.add", M{"agent": "@artist"})
 	do("samples.remove", M{})
 	do("project.delete", M{"id": "OPS"})
+	// The workspace goes to the trash once the agents hold nothing of it:
+	// the claims still open (the run probe's among them, once it was
+	// tried) end, reaped.
+	beforeApply["workspace.delete"] = func() {
+		now := e.Now()
+		if err := st.Write(ctx, ws.ID, func(tx store.Tx) error {
+			_, err := tx.Update(ctx, "runs", map[string]any{"state": core.RunFailed, "reason": core.RunInterrupted, "ended_at": now, "reaped_at": now},
+				store.NotNull("claimed_at"), store.Null("reaped_at"), store.In("state", []string{core.RunClaimed, core.RunRunning}))
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	do("workspace.delete", M{"confirm": ws.Slug})
 
 	for _, typ := range engine.ChangeTypes() {

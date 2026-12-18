@@ -303,9 +303,8 @@ func (r *Runner) End(ref seam.ClaimRef, e seam.Ended) error {
 			if there, err := store.Find(c.ctx, c.tx, &own, store.Eq("run_id", run.ID), store.Eq("role", core.SourceOwn)); err != nil {
 				return err
 			} else if there && own.WorktreeID != "" {
-				if _, err := c.tx.Update(c.ctx, "worktrees", map[string]any{"run_head": e.Tree.Head, "run_head_at": c.at, "seen_head": e.Tree.Head,
-					"ahead": max(e.Tree.Ahead, 0), "behind": max(e.Tree.Behind, 0), "dirty": max(e.Tree.Dirty, 0), "seen_at": c.at,
-					"updated_seq": c.tx.NextSeq()}, store.Eq("id", own.WorktreeID)); err != nil {
+				if _, err := c.setTree(own.WorktreeID, map[string]any{"run_head": e.Tree.Head, "run_head_at": c.at, "seen_head": e.Tree.Head,
+					"ahead": max(e.Tree.Ahead, 0), "behind": max(e.Tree.Behind, 0), "dirty": max(e.Tree.Dirty, 0), "seen_at": c.at}); err != nil {
 					return err
 				}
 			}
@@ -363,7 +362,7 @@ func (r *Runner) WorktreeStep(ref seam.ClaimRef, tree string, from, to seam.Disk
 		if err != nil {
 			return err
 		}
-		set := map[string]any{"updated_seq": c.tx.NextSeq()}
+		set := map[string]any{}
 		switch {
 		case from == seam.DiskNone && to == seam.DiskMaking, from == seam.DiskMaking && to == seam.DiskMade:
 			if facts.Branch != "" && facts.Branch != w.Branch {
@@ -386,8 +385,7 @@ func (r *Runner) WorktreeStep(ref seam.ClaimRef, tree string, from, to seam.Disk
 		default:
 			return refused("bad_args", "a claim's tree goes none to making to made")
 		}
-		n, err := c.tx.Update(c.ctx, "worktrees", set, store.Eq("id", tree), store.Eq("disk", string(from)), store.Eq("end_state", ""),
-			store.Eq("binding", r.h.Binding()))
+		n, err := c.setTree(tree, set, store.Eq("disk", string(from)), store.Eq("end_state", ""), store.Eq("binding", r.h.Binding()))
 		if err == nil && n == 0 {
 			return refused("stale", "the tree is not %s", from)
 		}
@@ -429,8 +427,7 @@ func (r *Runner) BranchTaken(ref seam.ClaimRef, tree, name string) (string, erro
 				break
 			}
 		}
-		if _, err := c.tx.Update(c.ctx, "worktrees", map[string]any{"branch": branch, "disk": core.DiskNone, "updated_seq": c.tx.NextSeq()},
-			store.Eq("id", tree), store.Eq("branch", name)); err != nil {
+		if _, err := c.setTree(tree, map[string]any{"branch": branch, "disk": core.DiskNone}, store.Eq("branch", name)); err != nil {
 			return err
 		}
 		if run.Place != nil {
@@ -482,14 +479,14 @@ func (r *Runner) Observed(fence seam.Fence, tree string, version int64, facts se
 			return refused(core.WaitsTreeBusy, "a claim or an operation owns the tree")
 		}
 		disk = diskOf(facts, w)
-		set := map[string]any{"disk": string(disk), "updated_seq": c.tx.NextSeq()}
+		set := map[string]any{"disk": string(disk)}
 		switch {
 		case disk == seam.DiskMade && w.OpenedAt == 0:
 			set["opened_at"] = c.at
 		case disk == seam.DiskGone && w.Live() && w.OpenedAt != 0:
 			set["end_state"], set["ended_at"], set["end_words"] = core.TreeLost, c.at, cmp.Or(facts.Why, "its folder, registration and branch are gone")
 		}
-		_, err := c.tx.Update(c.ctx, "worktrees", set, store.Eq("id", tree), store.Eq("updated_seq", version))
+		_, err := c.setTree(tree, set, store.Eq("updated_seq", version))
 		return err
 	})
 	return disk, seamErr(err)

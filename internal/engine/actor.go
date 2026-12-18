@@ -80,6 +80,13 @@ func RunReach(ctx context.Context, db store.DB, runID, agentID, tokenID string, 
 	if !there {
 		return run, asker, forbidden("this run's token works only while its run is under way, and it has ended, was stopped or was claimed again")
 	}
+	// The claim is the hold's as it is now (P2): a run of an earlier fence
+	// is no longer the agents' own, wherever they run now.
+	if hold, err := heldBy(ctx, db.Install()); err != nil {
+		return run, asker, err
+	} else if hold.Fence != run.Fence || hold.Binding != run.Binding {
+		return run, asker, &Error{Code: CodeAgentsElsewhere, Message: "the agents that ran this run stopped or moved: its token works no longer"}
+	}
 	present, err := store.Find(ctx, db, &asker, store.Eq("user_id", run.AskedBy), store.Null("removed_at"), store.Null("suspended_at"))
 	if err != nil {
 		return run, asker, err

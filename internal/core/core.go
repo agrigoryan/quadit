@@ -528,8 +528,6 @@ const (
 	OutcomeDeclined    = "declined"
 )
 
-// Decision is a question in a task's or a chat's thread, its options and
-// its answer.
 // MergeAsked is what a merge decision asks and how it was answered:
 // the task, its branch at head into base, whether the merge would push;
 // the link's answer (queued, declined, expired, tree_busy, changed_since,
@@ -546,6 +544,8 @@ type MergeAsked struct {
 	OperationID string `json:"operation_id,omitempty"`
 }
 
+// Decision is a question in a task's or a chat's thread, its options and
+// its answer.
 type Decision struct {
 	ID          string   `json:"id" db:"id"`
 	WorkspaceID string   `json:"-" db:"workspace_id"`

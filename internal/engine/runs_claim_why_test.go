@@ -279,6 +279,7 @@ func TestWhyARunWaits(t *testing.T) {
 				}
 				artist := w.agent("artist")
 				w.agent("coder")
+				w.heldLongSince()
 				if tc.before != nil {
 					tc.before(w, s)
 				}

@@ -575,7 +575,10 @@ func (c *cx) setOp(op *core.Operation, set map[string]any, conds ...store.Cond) 
 	if n == 0 {
 		return &Error{Code: CodeConflict, Reason: "changed_since", Message: "the operation changed meanwhile: read it again"}
 	}
-	return c.tx.Get(c.ctx, op, store.Eq("id", op.ID))
+	if err := c.tx.Get(c.ctx, op, store.Eq("id", op.ID)); err != nil {
+		return err
+	}
+	return c.opChanged(op.ID, false)
 }
 
 // startCleanup makes and starts a clean-up of a tree still due (3.7): a
@@ -610,7 +613,10 @@ func (r *Runner) startCleanup(s seam.OpStart) error {
 			WorktreeID: tree.ID, TaskID: tree.TaskID, Binding: r.h.Binding(), State: core.OpRunning, RequestID: s.ID,
 			Intent:    intentOf(map[string]any{"kind": "cleanup", "tree": tree.ID, "version": s.Version, "request_id": s.ID}),
 			CreatedAt: c.at, StartedAt: c.at, UpdatedSeq: c.tx.NextSeq()}
-		return c.tx.Insert(c.ctx, op)
+		if err := c.tx.Insert(c.ctx, op); err != nil {
+			return err
+		}
+		return c.opChanged(op.ID, true)
 	}))
 }
 
@@ -840,8 +846,7 @@ func (c *cx) finish(op *core.Operation, o seam.Outcome) error {
 	if len(treeSet) == 0 {
 		return nil
 	}
-	treeSet["updated_seq"] = c.tx.NextSeq()
-	if _, err := c.tx.Update(c.ctx, "worktrees", treeSet, store.Eq("id", tree.ID)); err != nil {
+	if _, err := c.setTree(tree.ID, treeSet); err != nil {
 		return err
 	}
 	if _, ended := treeSet["end_state"]; ended {

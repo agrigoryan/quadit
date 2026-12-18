@@ -73,12 +73,42 @@ func ViewSource(s core.ProjectSource, binding int64, admin bool) SourceView {
 		}
 	}
 	if v.State == core.SourceConflict {
-		v.ConflictWords = "another project's source is in this folder, or holds it, or is inside it"
+		v.ConflictWords = conflictElsewhere
 	}
 	if admin {
 		v.Canonical, v.BaseRef = s.Canonical, s.BaseRef
 	}
 	return v
+}
+
+// conflictElsewhere is a conflict's words to a reader who does not read
+// the other source's project.
+const conflictElsewhere = "overlaps another source on this computer"
+
+// SourceFor is s as a reader sees it (3.9): ViewSource, with a conflict's
+// words naming the other source's project when reads says the reader
+// reads it.
+func SourceFor(ctx context.Context, db store.DB, s core.ProjectSource, binding int64, admin bool, reads func(projectID string) bool) (SourceView, error) {
+	v := ViewSource(s, binding, admin)
+	if v.State != core.SourceConflict || s.ConflictWith == "" {
+		return v, nil
+	}
+	var other core.ProjectSource
+	if there, err := store.Find(ctx, db, &other, store.Eq("id", s.ConflictWith)); err != nil || !there || !reads(other.ProjectID) {
+		return v, err
+	}
+	var p core.Project
+	if there, err := store.Find(ctx, db, &p, store.Eq("id", other.ProjectID)); err != nil || !there {
+		return v, err
+	}
+	v.ConflictWords = "overlaps project " + p.Key + "'s source"
+	return v, nil
+}
+
+// HeldBinding is the hold's binding: 0 before any machine held the agents.
+func HeldBinding(ctx context.Context, db store.DB) (int64, error) {
+	hold, err := heldBy(ctx, db.Install())
+	return hold.Binding, err
 }
 
 // SourceExpect is the source a person's write was made against: its id
@@ -396,7 +426,7 @@ type SourceTreeView struct {
 
 // ReadProjectSource reads a project's source for its page; admin adds
 // what only its admins see.
-func (e *Engine) ReadProjectSource(ctx context.Context, workspaceID, projectID string, admin bool) (ReadSource, error) {
+func (e *Engine) ReadProjectSource(ctx context.Context, workspaceID, projectID string, admin bool, reads func(projectID string) bool) (ReadSource, error) {
 	out := ReadSource{Worktrees: []SourceTreeView{}}
 	db, in := e.st.In(workspaceID), e.st.Install()
 	err := func() error {
@@ -418,7 +448,10 @@ func (e *Engine) ReadProjectSource(ctx context.Context, workspaceID, projectID s
 		if !there {
 			return nil
 		}
-		v := ViewSource(s, hold.Binding, admin)
+		v, err := SourceFor(ctx, db, s, hold.Binding, admin, reads)
+		if err != nil {
+			return err
+		}
 		out.Source, out.Raw = &v, s
 		var trees []core.Worktree
 		if err := db.List(ctx, &trees, store.Q{Where: []store.Cond{store.Eq("source_id", s.ID)}, Order: "-created_at", Limit: 200}); err != nil {

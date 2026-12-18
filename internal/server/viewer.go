@@ -52,6 +52,9 @@ type viewer struct {
 	// clock is the time of the queue of runs (Server.now); nil is the
 	// wall clock.
 	clock func() time.Time
+	// agentsDir is the agents' folder on this machine while this server
+	// holds them, for a tree's path; "" otherwise.
+	agentsDir func() string
 }
 
 // now is the time a read says of runs and computers by (Config.Clock).
@@ -69,7 +72,7 @@ func (who *viewer) now() time.Time {
 // of text a webhook is sent), and not to be asked for what is one member's
 // own, since the feed's filter takes no member to mean every member.
 func (s *Server) viewerFor(ws core.Workspace, member core.Member) *viewer {
-	who := &viewer{ws: ws, member: member, db: s.st.In(ws.ID), st: s.st, baseURL: s.cfg.BaseURL, log: s.log, clock: s.now}
+	who := &viewer{ws: ws, member: member, db: s.st.In(ws.ID), st: s.st, baseURL: s.cfg.BaseURL, log: s.log, clock: s.now, agentsDir: s.agentsDir}
 	if member.Scope != nil {
 		who.projects = member.Scope.Projects
 	}

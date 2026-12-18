@@ -549,7 +549,8 @@ surface: 7.0 (within 7.x nothing is removed or renamed)
    "program": "codex",
    "version": "1.0"
   }
- ]
+ ],
+ "where": "agents_elsewhere"
 }
 
 === GET /api/v1/w/games/projects/SVA/source
@@ -663,12 +664,16 @@ surface: 7.0 (within 7.x nothing is removed or renamed)
   "decision_id": null,
   "diagnostics": "",
   "ended_at": null,
+  "ended_by": null,
+  "foreign": false,
   "id": "<operation removal>",
   "inventory_id": null,
   "kind": "remove",
+  "origin": "person",
   "outcome": "",
   "result": {},
   "run_id": null,
+  "source_id": "<id #164>",
   "started_at": null,
   "state": "queued",
   "task_id": "<task OPS-1>",
@@ -688,12 +693,16 @@ surface: 7.0 (within 7.x nothing is removed or renamed)
   "decision_id": null,
   "diagnostics": "",
   "ended_at": null,
+  "ended_by": null,
+  "foreign": false,
   "id": "<operation removal>",
   "inventory_id": null,
   "kind": "remove",
+  "origin": "person",
   "outcome": "",
   "result": {},
   "run_id": null,
+  "source_id": "<id #164>",
   "started_at": null,
   "state": "queued",
   "task_id": "<task OPS-1>",
@@ -7154,6 +7163,41 @@ seq: 332
    "at": 1700000000000,
    "change_id": "<id #223>",
    "data": {
+    "row": {
+     "agent_id": "<@artist>",
+     "ahead": 0,
+     "base": "main",
+     "behind": 0,
+     "branch": "quadit/SVA-1-<tree>",
+     "created_at": 1700000000000,
+     "dirty": 0,
+     "disk": "none",
+     "foreign": false,
+     "generation": 1,
+     "id": "<worktree quadit/SVA-1-boss>",
+     "project_id": "<project SVA>",
+     "setup": "none",
+     "slot": 1,
+     "source_id": "<id #163>",
+     "source_rev": 1,
+     "task_id": "<task SVA-1>",
+     "untracked": 0,
+     "updated_seq": 250
+    }
+   },
+   "entity_id": "<worktree quadit/SVA-1-boss>",
+   "entity_type": "worktree",
+   "project_id": "<project SVA>",
+   "scope_id": "<task SVA-1>",
+   "scope_type": "task",
+   "seq": 250,
+   "type": "worktree.created"
+  },
+  {
+   "actor_id": "<@artist>",
+   "at": 1700000000000,
+   "change_id": "<id #223>",
+   "data": {
     "changes": {
      "claimed_at": {
       "from": 0,
@@ -7433,6 +7477,7 @@ seq: 332
   "#176 <minute> @aram attachment.created OPS-1",
   "#179 <minute> @aram attachment.created OPS-1",
   "#180 <minute> @aram attachment.deleted moved to trash",
+  "#258 <minute> @ops worktree.created",
   "#259 <minute> @ops run.updated claimed_at: 0 -> 1700000000000; place: none -> base main; branch quadit/OPS-1-<tree>; mode worktree; program: none -> claude; state: requested -> claimed",
   "#260 <minute> @ops run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
   "#279 <minute> @ops task.updated OPS-1 priority: urgent -> high"
@@ -7472,6 +7517,7 @@ seq: 332
 #175 <minute> @aram attachment.created SVA-1
 #177 <minute> @aram attachment.created SVA-1
 #178 <minute> @aram attachment.deleted moved to trash
+#250 <minute> @artist worktree.created
 #251 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; place: none -> base main; branch quadit/SVA-1-<tree>; mode worktree; program: none -> claude; state: requested -> claimed
 #252 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running
 #253 <minute> @artist run.updated ended_at: 0 -> 1700000000000; files: none -> [{"added":0,"path":"art/boss.png","removed":0}]; model: none -> opus; state: running -> done; summary: none -> Two phases drawn.; usage: none -> input tokens 1500; model opus; output tokens 400; turns 3
@@ -18236,6 +18282,41 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "at": 1700000000000,
    "change_id": "<id #223>",
    "data": {
+    "row": {
+     "agent_id": "<@artist>",
+     "ahead": 0,
+     "base": "main",
+     "behind": 0,
+     "branch": "quadit/SVA-1-<tree>",
+     "created_at": 1700000000000,
+     "dirty": 0,
+     "disk": "none",
+     "foreign": false,
+     "generation": 1,
+     "id": "<worktree quadit/SVA-1-boss>",
+     "project_id": "<project SVA>",
+     "setup": "none",
+     "slot": 1,
+     "source_id": "<id #163>",
+     "source_rev": 1,
+     "task_id": "<task SVA-1>",
+     "untracked": 0,
+     "updated_seq": 250
+    }
+   },
+   "entity_id": "<worktree quadit/SVA-1-boss>",
+   "entity_type": "worktree",
+   "project_id": "<project SVA>",
+   "scope_id": "<task SVA-1>",
+   "scope_type": "task",
+   "seq": 250,
+   "type": "worktree.created"
+  },
+  {
+   "actor_id": "<@artist>",
+   "at": 1700000000000,
+   "change_id": "<id #223>",
+   "data": {
     "changes": {
      "claimed_at": {
       "from": 0,
@@ -18399,6 +18480,41 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "scope_type": "task",
    "seq": 255,
    "type": "notification.created"
+  },
+  {
+   "actor_id": "<@ops>",
+   "at": 1700000000000,
+   "change_id": "<id #487>",
+   "data": {
+    "row": {
+     "agent_id": "<@ops>",
+     "ahead": 0,
+     "base": "main",
+     "behind": 0,
+     "branch": "quadit/OPS-1-<tree>",
+     "created_at": 1700000000000,
+     "dirty": 0,
+     "disk": "none",
+     "foreign": false,
+     "generation": 1,
+     "id": "<worktree quadit/OPS-1-deploy>",
+     "project_id": "<project OPS>",
+     "setup": "none",
+     "slot": 1,
+     "source_id": "<id #164>",
+     "source_rev": 1,
+     "task_id": "<task OPS-1>",
+     "untracked": 0,
+     "updated_seq": 258
+    }
+   },
+   "entity_id": "<worktree quadit/OPS-1-deploy>",
+   "entity_type": "worktree",
+   "project_id": "<project OPS>",
+   "scope_id": "<task OPS-1>",
+   "scope_type": "task",
+   "seq": 258,
+   "type": "worktree.created"
   },
   {
    "actor_id": "<@ops>",
@@ -20143,11 +20259,13 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
 #247 <minute> @artist claim: took gpu for SVA-1: rendering the boss
 #248 <minute> @ops claim: took staging for OPS-1
 #249 <minute> @ops claim: waits for gpu for OPS-2: after the artist
+#250 <minute> @artist worktree.created
 #251 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; place: none -> base main; branch quadit/SVA-1-<tree>; mode worktree; program: none -> claude; state: requested -> claimed
 #252 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running
 #253 <minute> @artist run.updated ended_at: 0 -> 1700000000000; files: none -> [{"added":0,"path":"art/boss.png","removed":0}]; model: none -> opus; state: running -> done; summary: none -> Two phases drawn.; usage: none -> input tokens 1500; model opus; output tokens 400; turns 3
 #254 <minute> @artist comment SVA-1: Two phases drawn.  (id=<id #171>)
 #255 <minute> @artist inbox comment: SVA-1 Boss design — Two phases drawn.  (comment <id #171>, thread <id #171>)
+#258 <minute> @ops worktree.created
 #259 <minute> @ops run.updated claimed_at: 0 -> 1700000000000; place: none -> base main; branch quadit/OPS-1-<tree>; mode worktree; program: none -> claude; state: requested -> claimed
 #260 <minute> @ops run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running
 #261 <minute> @artist task.updated SVA-1 lease_holder: none -> @artist; status: Todo -> In Progress
@@ -20435,11 +20553,13 @@ seq: 332
   "#247 <minute> @artist claim: took gpu for SVA-1: rendering the boss",
   "#248 <minute> @ops claim: took staging for OPS-1",
   "#249 <minute> @ops claim: waits for gpu for OPS-2: after the artist",
+  "#250 <minute> @artist worktree.created",
   "#251 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; place: none -> base main; branch quadit/SVA-1-<tree>; mode worktree; program: none -> claude; state: requested -> claimed",
   "#252 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
   "#253 <minute> @artist run.updated ended_at: 0 -> 1700000000000; files: none -> [{\"added\":0,\"path\":\"art/boss.png\",\"removed\":0}]; model: none -> opus; state: running -> done; summary: none -> Two phases drawn.; usage: none -> input tokens 1500; model opus; output tokens 400; turns 3",
   "#254 <minute> @artist comment SVA-1: Two phases drawn.  (id=<id #171>)",
   "#255 <minute> @artist inbox comment: SVA-1 Boss design — Two phases drawn.  (comment <id #171>, thread <id #171>)",
+  "#258 <minute> @ops worktree.created",
   "#259 <minute> @ops run.updated claimed_at: 0 -> 1700000000000; place: none -> base main; branch quadit/OPS-1-<tree>; mode worktree; program: none -> claude; state: requested -> claimed",
   "#260 <minute> @ops run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
   "#261 <minute> @artist task.updated SVA-1 lease_holder: none -> @artist; status: Todo -> In Progress",
@@ -21413,6 +21533,7 @@ seq: 332
   "#175 <minute> @aram attachment.created SVA-1",
   "#177 <minute> @aram attachment.created SVA-1",
   "#178 <minute> @aram attachment.deleted moved to trash",
+  "#250 <minute> @artist worktree.created",
   "#251 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; place: none -> base main; branch quadit/SVA-1-<tree>; mode worktree; program: none -> claude; state: requested -> claimed",
   "#252 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
   "#253 <minute> @artist run.updated ended_at: 0 -> 1700000000000; files: none -> [{\"added\":0,\"path\":\"art/boss.png\",\"removed\":0}]; model: none -> opus; state: running -> done; summary: none -> Two phases drawn.; usage: none -> input tokens 1500; model opus; output tokens 400; turns 3",
@@ -21449,6 +21570,7 @@ seq: 332
   "#176 <minute> @aram attachment.created OPS-1",
   "#179 <minute> @aram attachment.created OPS-1",
   "#180 <minute> @aram attachment.deleted moved to trash",
+  "#258 <minute> @ops worktree.created",
   "#259 <minute> @ops run.updated claimed_at: 0 -> 1700000000000; place: none -> base main; branch quadit/OPS-1-<tree>; mode worktree; program: none -> claude; state: requested -> claimed",
   "#260 <minute> @ops run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
   "#279 <minute> @ops task.updated OPS-1 priority: urgent -> high"
@@ -21940,11 +22062,13 @@ seq: 332
   "#178 <minute> @aram attachment.deleted moved to trash",
   "#179 <minute> @aram attachment.created OPS-1",
   "#180 <minute> @aram attachment.deleted moved to trash",
+  "#250 <minute> @artist worktree.created",
   "#251 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; place: none -> base main; branch quadit/SVA-1-<tree>; mode worktree; program: none -> claude; state: requested -> claimed",
   "#252 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
   "#253 <minute> @artist run.updated ended_at: 0 -> 1700000000000; files: none -> [{\"added\":0,\"path\":\"art/boss.png\",\"removed\":0}]; model: none -> opus; state: running -> done; summary: none -> Two phases drawn.; usage: none -> input tokens 1500; model opus; output tokens 400; turns 3",
   "#254 <minute> @artist comment SVA-1: Two phases drawn.  (id=<id #171>)",
   "#255 <minute> @artist inbox comment: SVA-1 Boss design — Two phases drawn.  (comment <id #171>, thread <id #171>)",
+  "#258 <minute> @ops worktree.created",
   "#259 <minute> @ops run.updated claimed_at: 0 -> 1700000000000; place: none -> base main; branch quadit/OPS-1-<tree>; mode worktree; program: none -> claude; state: requested -> claimed",
   "#260 <minute> @ops run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
   "#261 <minute> @artist task.updated SVA-1 lease_holder: none -> @artist; status: Todo -> In Progress",
@@ -22003,6 +22127,7 @@ seq: 332
   "#175 <minute> @aram attachment.created SVA-1",
   "#177 <minute> @aram attachment.created SVA-1",
   "#178 <minute> @aram attachment.deleted moved to trash",
+  "#250 <minute> @artist worktree.created",
   "#251 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; place: none -> base main; branch quadit/SVA-1-<tree>; mode worktree; program: none -> claude; state: requested -> claimed",
   "#252 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
   "#253 <minute> @artist run.updated ended_at: 0 -> 1700000000000; files: none -> [{\"added\":0,\"path\":\"art/boss.png\",\"removed\":0}]; model: none -> opus; state: running -> done; summary: none -> Two phases drawn.; usage: none -> input tokens 1500; model opus; output tokens 400; turns 3",
@@ -22055,6 +22180,7 @@ seq: 332
   "#176 <minute> @aram attachment.created OPS-1",
   "#179 <minute> @aram attachment.created OPS-1",
   "#180 <minute> @aram attachment.deleted moved to trash",
+  "#258 <minute> @ops worktree.created",
   "#259 <minute> @ops run.updated claimed_at: 0 -> 1700000000000; place: none -> base main; branch quadit/OPS-1-<tree>; mode worktree; program: none -> claude; state: requested -> claimed",
   "#260 <minute> @ops run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
   "#279 <minute> @ops task.updated OPS-1 priority: urgent -> high"
@@ -22103,6 +22229,7 @@ seq: 332
   "#175 <minute> @aram attachment.created SVA-1",
   "#177 <minute> @aram attachment.created SVA-1",
   "#178 <minute> @aram attachment.deleted moved to trash",
+  "#250 <minute> @artist worktree.created",
   "#251 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; place: none -> base main; branch quadit/SVA-1-<tree>; mode worktree; program: none -> claude; state: requested -> claimed",
   "#252 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
   "#253 <minute> @artist run.updated ended_at: 0 -> 1700000000000; files: none -> [{\"added\":0,\"path\":\"art/boss.png\",\"removed\":0}]; model: none -> opus; state: running -> done; summary: none -> Two phases drawn.; usage: none -> input tokens 1500; model opus; output tokens 400; turns 3",
@@ -22141,6 +22268,7 @@ seq: 332
   "#176 <minute> @aram attachment.created OPS-1",
   "#179 <minute> @aram attachment.created OPS-1",
   "#180 <minute> @aram attachment.deleted moved to trash",
+  "#258 <minute> @ops worktree.created",
   "#259 <minute> @ops run.updated claimed_at: 0 -> 1700000000000; place: none -> base main; branch quadit/OPS-1-<tree>; mode worktree; program: none -> claude; state: requested -> claimed",
   "#260 <minute> @ops run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
   "#279 <minute> @ops task.updated OPS-1 priority: urgent -> high"
@@ -22172,6 +22300,7 @@ seq: 332
   "#176 <minute> @aram attachment.created OPS-1",
   "#179 <minute> @aram attachment.created OPS-1",
   "#180 <minute> @aram attachment.deleted moved to trash",
+  "#258 <minute> @ops worktree.created",
   "#259 <minute> @ops run.updated claimed_at: 0 -> 1700000000000; place: none -> base main; branch quadit/OPS-1-<tree>; mode worktree; program: none -> claude; state: requested -> claimed",
   "#260 <minute> @ops run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
   "#279 <minute> @ops task.updated OPS-1 priority: urgent -> high"
@@ -22218,6 +22347,7 @@ seq: 332
   "#176 <minute> @aram attachment.created OPS-1",
   "#179 <minute> @aram attachment.created OPS-1",
   "#180 <minute> @aram attachment.deleted moved to trash",
+  "#258 <minute> @ops worktree.created",
   "#259 <minute> @ops run.updated claimed_at: 0 -> 1700000000000; place: none -> base main; branch quadit/OPS-1-<tree>; mode worktree; program: none -> claude; state: requested -> claimed",
   "#260 <minute> @ops run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
   "#279 <minute> @ops task.updated OPS-1 priority: urgent -> high"
@@ -23678,6 +23808,31 @@ seq: 332
    "user_id": "<@aram>"
   }
  ],
+ "operations": [
+  {
+   "ask": null,
+   "asked_by": "<@aram>",
+   "chat_thread_id": null,
+   "created_at": 1700000000000,
+   "decision_id": null,
+   "ended_at": null,
+   "ended_by": null,
+   "foreign": false,
+   "id": "<operation removal>",
+   "inventory_id": null,
+   "kind": "remove",
+   "origin": "person",
+   "outcome": "",
+   "result": {},
+   "run_id": null,
+   "source_id": "<id #164>",
+   "started_at": null,
+   "state": "queued",
+   "task_id": "<task OPS-1>",
+   "updated_seq": 1,
+   "worktree_id": "<worktree quadit/OPS-1-deploy>"
+  }
+ ],
  "preferences": [
   {
    "body": "Write short.",
@@ -23713,6 +23868,48 @@ seq: 332
    "project_id": "<project OPS>",
    "retired_at": 1700000000000,
    "updated_seq": 78
+  }
+ ],
+ "project_sources": [
+  {
+   "base": "main",
+   "base_ref": "refs/heads/main",
+   "canonical": "/src/OPS",
+   "checked_at": 1,
+   "checking": false,
+   "id": "<id #164>",
+   "merge": "ask",
+   "mode": "worktree",
+   "path": "/src/OPS",
+   "project_id": "<project OPS>",
+   "push": "never",
+   "retired_at": null,
+   "retired_why": null,
+   "rev": 1,
+   "set_at": 1,
+   "set_by": "<@aram>",
+   "state": "ready",
+   "updated_seq": 0
+  },
+  {
+   "base": "main",
+   "base_ref": "refs/heads/main",
+   "canonical": "/src/SVA",
+   "checked_at": 1,
+   "checking": false,
+   "id": "<id #163>",
+   "merge": "ask",
+   "mode": "worktree",
+   "path": "/src/SVA",
+   "project_id": "<project SVA>",
+   "push": "never",
+   "retired_at": null,
+   "retired_why": null,
+   "rev": 1,
+   "set_at": 1,
+   "set_by": "<@aram>",
+   "state": "ready",
+   "updated_seq": 0
   }
  ],
  "projects": [
@@ -24911,6 +25108,7 @@ seq: 332
    "created_at": 1700000000000,
    "dirty": 1,
    "disk": "made",
+   "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/SVA-1-boss>",
    "opened_at": 1700000000000,
@@ -24934,6 +25132,7 @@ seq: 332
    "created_at": 1700000000000,
    "dirty": 0,
    "disk": "made",
+   "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/OPS-1-deploy>",
    "opened_at": 1700000000000,
@@ -26140,6 +26339,31 @@ seq: 332
    "user_id": "<@aram>"
   }
  ],
+ "operations": [
+  {
+   "ask": null,
+   "asked_by": "<@aram>",
+   "chat_thread_id": null,
+   "created_at": 1700000000000,
+   "decision_id": null,
+   "ended_at": null,
+   "ended_by": null,
+   "foreign": false,
+   "id": "<operation removal>",
+   "inventory_id": null,
+   "kind": "remove",
+   "origin": "person",
+   "outcome": "",
+   "result": {},
+   "run_id": null,
+   "source_id": "<id #164>",
+   "started_at": null,
+   "state": "queued",
+   "task_id": "<task OPS-1>",
+   "updated_seq": 1,
+   "worktree_id": "<worktree quadit/OPS-1-deploy>"
+  }
+ ],
  "part": "open",
  "preferences": [
   {
@@ -26176,6 +26400,48 @@ seq: 332
    "project_id": "<project OPS>",
    "retired_at": 1700000000000,
    "updated_seq": 78
+  }
+ ],
+ "project_sources": [
+  {
+   "base": "main",
+   "base_ref": "refs/heads/main",
+   "canonical": "/src/OPS",
+   "checked_at": 1,
+   "checking": false,
+   "id": "<id #164>",
+   "merge": "ask",
+   "mode": "worktree",
+   "path": "/src/OPS",
+   "project_id": "<project OPS>",
+   "push": "never",
+   "retired_at": null,
+   "retired_why": null,
+   "rev": 1,
+   "set_at": 1,
+   "set_by": "<@aram>",
+   "state": "ready",
+   "updated_seq": 0
+  },
+  {
+   "base": "main",
+   "base_ref": "refs/heads/main",
+   "canonical": "/src/SVA",
+   "checked_at": 1,
+   "checking": false,
+   "id": "<id #163>",
+   "merge": "ask",
+   "mode": "worktree",
+   "path": "/src/SVA",
+   "project_id": "<project SVA>",
+   "push": "never",
+   "retired_at": null,
+   "retired_why": null,
+   "rev": 1,
+   "set_at": 1,
+   "set_by": "<@aram>",
+   "state": "ready",
+   "updated_seq": 0
   }
  ],
  "projects": [
@@ -27259,6 +27525,7 @@ seq: 332
    "created_at": 1700000000000,
    "dirty": 1,
    "disk": "made",
+   "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/SVA-1-boss>",
    "opened_at": 1700000000000,
@@ -27282,6 +27549,7 @@ seq: 332
    "created_at": 1700000000000,
    "dirty": 0,
    "disk": "made",
+   "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/OPS-1-deploy>",
    "opened_at": 1700000000000,
@@ -27755,6 +28023,11 @@ seq: 332
    "title": "SVA-1 Boss design"
   }
  ],
+ "operations": [
+  {
+   "id": "<operation removal>"
+  }
+ ],
  "preferences": [
   {
    "id": "<preference short>"
@@ -27767,6 +28040,14 @@ seq: 332
   },
   {
    "id": "<preference retired>"
+  }
+ ],
+ "project_sources": [
+  {
+   "id": "<id #164>"
+  },
+  {
+   "id": "<id #163>"
   }
  ],
  "projects": [
@@ -28663,7 +28944,9 @@ seq: 332
    "user_id": "<@aram>"
   }
  ],
+ "operations": [],
  "preferences": [],
+ "project_sources": [],
  "projects": [],
  "relations": [
   {
@@ -29384,6 +29667,7 @@ seq: 332
    "created_at": 1700000000000,
    "dirty": 1,
    "disk": "made",
+   "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/SVA-1-boss>",
    "opened_at": 1700000000000,
@@ -29407,6 +29691,7 @@ seq: 332
    "created_at": 1700000000000,
    "dirty": 0,
    "disk": "made",
+   "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/OPS-1-deploy>",
    "opened_at": 1700000000000,
@@ -30954,6 +31239,7 @@ done  id=<run done>
    "created_at": 1700000000000,
    "dirty": 1,
    "disk": "made",
+   "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/SVA-1-boss>",
    "opened_at": 1700000000000,
@@ -30977,6 +31263,7 @@ done  id=<run done>
    "created_at": 1700000000000,
    "dirty": 0,
    "disk": "made",
+   "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/OPS-1-deploy>",
    "opened_at": 1700000000000,
@@ -31013,6 +31300,7 @@ task=<task OPS-1>  id=<worktree quadit/OPS-1-deploy>
    "created_at": 1700000000000,
    "dirty": 1,
    "disk": "made",
+   "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/SVA-1-boss>",
    "opened_at": 1700000000000,
@@ -31036,6 +31324,7 @@ task=<task OPS-1>  id=<worktree quadit/OPS-1-deploy>
    "created_at": 1700000000000,
    "dirty": 0,
    "disk": "made",
+   "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/OPS-1-deploy>",
    "opened_at": 1700000000000,
@@ -31049,6 +31338,169 @@ task=<task OPS-1>  id=<worktree quadit/OPS-1-deploy>
    "task_id": "<task OPS-1>",
    "untracked": 0,
    "updated_seq": 258
+  }
+ ]
+}
+
+=== GET /api/v1/w/games/list/operations
+200
+{
+ "operations": [
+  {
+   "ask": null,
+   "asked_by": "<@aram>",
+   "chat_thread_id": null,
+   "created_at": 1700000000000,
+   "decision_id": null,
+   "ended_at": null,
+   "ended_by": null,
+   "foreign": false,
+   "id": "<operation removal>",
+   "inventory_id": null,
+   "kind": "remove",
+   "origin": "person",
+   "outcome": "",
+   "result": {},
+   "run_id": null,
+   "source_id": "<id #164>",
+   "started_at": null,
+   "state": "queued",
+   "task_id": "<task OPS-1>",
+   "updated_seq": 1,
+   "worktree_id": "<worktree quadit/OPS-1-deploy>"
+  }
+ ]
+}
+
+=== GET /api/v1/w/games/list/operations?format=text
+200
+remove  queued  task=<task OPS-1>  id=<operation removal>
+
+=== GET /api/v1/w/games/list/operations?trash=1
+200
+{
+ "operations": [
+  {
+   "ask": null,
+   "asked_by": "<@aram>",
+   "chat_thread_id": null,
+   "created_at": 1700000000000,
+   "decision_id": null,
+   "ended_at": null,
+   "ended_by": null,
+   "foreign": false,
+   "id": "<operation removal>",
+   "inventory_id": null,
+   "kind": "remove",
+   "origin": "person",
+   "outcome": "",
+   "result": {},
+   "run_id": null,
+   "source_id": "<id #164>",
+   "started_at": null,
+   "state": "queued",
+   "task_id": "<task OPS-1>",
+   "updated_seq": 1,
+   "worktree_id": "<worktree quadit/OPS-1-deploy>"
+  }
+ ]
+}
+
+=== GET /api/v1/w/games/list/project_sources
+200
+{
+ "project_sources": [
+  {
+   "base": "main",
+   "base_ref": "refs/heads/main",
+   "canonical": "/src/SVA",
+   "checked_at": 1,
+   "checking": false,
+   "id": "<id #163>",
+   "merge": "ask",
+   "mode": "worktree",
+   "path": "/src/SVA",
+   "project_id": "<project SVA>",
+   "push": "never",
+   "retired_at": null,
+   "retired_why": null,
+   "rev": 1,
+   "set_at": 1,
+   "set_by": "<@aram>",
+   "state": "ready",
+   "updated_seq": 0
+  },
+  {
+   "base": "main",
+   "base_ref": "refs/heads/main",
+   "canonical": "/src/OPS",
+   "checked_at": 1,
+   "checking": false,
+   "id": "<id #164>",
+   "merge": "ask",
+   "mode": "worktree",
+   "path": "/src/OPS",
+   "project_id": "<project OPS>",
+   "push": "never",
+   "retired_at": null,
+   "retired_why": null,
+   "rev": 1,
+   "set_at": 1,
+   "set_by": "<@aram>",
+   "state": "ready",
+   "updated_seq": 0
+  }
+ ]
+}
+
+=== GET /api/v1/w/games/list/project_sources?format=text
+200
+ready  id=<id #163>
+ready  id=<id #164>
+
+=== GET /api/v1/w/games/list/project_sources?trash=1
+200
+{
+ "project_sources": [
+  {
+   "base": "main",
+   "base_ref": "refs/heads/main",
+   "canonical": "/src/SVA",
+   "checked_at": 1,
+   "checking": false,
+   "id": "<id #163>",
+   "merge": "ask",
+   "mode": "worktree",
+   "path": "/src/SVA",
+   "project_id": "<project SVA>",
+   "push": "never",
+   "retired_at": null,
+   "retired_why": null,
+   "rev": 1,
+   "set_at": 1,
+   "set_by": "<@aram>",
+   "state": "ready",
+   "updated_seq": 0
+  },
+  {
+   "base": "main",
+   "base_ref": "refs/heads/main",
+   "canonical": "/src/OPS",
+   "checked_at": 1,
+   "checking": false,
+   "id": "<id #164>",
+   "merge": "ask",
+   "mode": "worktree",
+   "path": "/src/OPS",
+   "project_id": "<project OPS>",
+   "push": "never",
+   "retired_at": null,
+   "retired_why": null,
+   "rev": 1,
+   "set_at": 1,
+   "set_by": "<@aram>",
+   "state": "ready",
+   "updated_seq": 0
   }
  ]
 }
@@ -32859,6 +33311,7 @@ nothing
    "created_at": 1700000000000,
    "dirty": 1,
    "disk": "made",
+   "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/SVA-1-boss>",
    "opened_at": 1700000000000,
@@ -32889,6 +33342,7 @@ nothing
    "created_at": 1700000000000,
    "dirty": 0,
    "disk": "made",
+   "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/OPS-1-deploy>",
    "opened_at": 1700000000000,
@@ -32902,6 +33356,42 @@ nothing
    "task_id": "<task OPS-1>",
    "untracked": 0,
    "updated_seq": 258
+  }
+ ]
+}
+
+=== GET /api/v1/w/games/list/operations?task=SVA-1
+200
+{
+ "operations": []
+}
+
+=== GET /api/v1/w/games/list/operations?task=OPS-1
+200
+{
+ "operations": [
+  {
+   "ask": null,
+   "asked_by": "<@aram>",
+   "chat_thread_id": null,
+   "created_at": 1700000000000,
+   "decision_id": null,
+   "ended_at": null,
+   "ended_by": null,
+   "foreign": false,
+   "id": "<operation removal>",
+   "inventory_id": null,
+   "kind": "remove",
+   "origin": "person",
+   "outcome": "",
+   "result": {},
+   "run_id": null,
+   "source_id": "<id #164>",
+   "started_at": null,
+   "state": "queued",
+   "task_id": "<task OPS-1>",
+   "updated_seq": 1,
+   "worktree_id": "<worktree quadit/OPS-1-deploy>"
   }
  ]
 }
@@ -33200,7 +33690,9 @@ nothing
    "links",
    "members",
    "milestones",
+   "operations",
    "preferences",
+   "project_sources",
    "projects",
    "relations",
    "resources",
@@ -40211,6 +40703,9 @@ data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #485>","data":{"r
 id: 249
 data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #486>","data":{"resource":"gpu","row":{"id":"<claim gpu ops>","note":"after the artist","requested_at":1700000000000,"resource_id":"<resource gpu>","state":"waiting","task_id":"<task OPS-2>","user_id":"<@ops>"}},"entity_id":"<claim gpu ops>","entity_type":"claim","project_id":"<project OPS>","scope_id":"<id #161>","scope_type":"workspace","seq":249,"type":"claim.created"}
 
+id: 250
+data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #223>","data":{"row":{"agent_id":"<@artist>","ahead":0,"base":"main","behind":0,"branch":"quadit/SVA-1-<tree>","created_at":1700000000000,"dirty":0,"disk":"none","foreign":false,"generation":1,"id":"<worktree quadit/SVA-1-boss>","project_id":"<project SVA>","setup":"none","slot":1,"source_id":"<id #163>","source_rev":1,"task_id":"<task SVA-1>","untracked":0,"updated_seq":250}},"entity_id":"<worktree quadit/SVA-1-boss>","entity_type":"worktree","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":250,"type":"worktree.created"}
+
 id: 251
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #223>","data":{"changes":{"claimed_at":{"from":0,"to":1700000000000},"place":{"from":null,"to":{"base":"main","branch":"quadit/SVA-1-<tree>","mode":"worktree"}},"program":{"from":null,"to":"claude"},"state":{"from":"requested","to":"claimed"}},"id":"<run done>"},"entity_id":"<run done>","entity_type":"run","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":251,"type":"run.updated"}
 
@@ -40225,6 +40720,9 @@ data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #226>","data":
 
 id: 255
 data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #226>","data":{"row":{"actor_id":"<@artist>","addressed":true,"created_at":1700000000000,"entity_id":"<id #171>","entity_type":"message","id":"<id #170>","seq":255,"snippet":"Two phases drawn.","thread_id":"<id #165>","title":"SVA-1 Boss design","type":"comment","user_id":"<@aram>"}},"entity_id":"<id #170>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":255,"type":"notification.created"}
+
+id: 258
+data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #487>","data":{"row":{"agent_id":"<@ops>","ahead":0,"base":"main","behind":0,"branch":"quadit/OPS-1-<tree>","created_at":1700000000000,"dirty":0,"disk":"none","foreign":false,"generation":1,"id":"<worktree quadit/OPS-1-deploy>","project_id":"<project OPS>","setup":"none","slot":1,"source_id":"<id #164>","source_rev":1,"task_id":"<task OPS-1>","untracked":0,"updated_seq":258}},"entity_id":"<worktree quadit/OPS-1-deploy>","entity_type":"worktree","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":258,"type":"worktree.created"}
 
 id: 259
 data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #487>","data":{"changes":{"claimed_at":{"from":0,"to":1700000000000},"place":{"from":null,"to":{"base":"main","branch":"quadit/OPS-1-<tree>","mode":"worktree"}},"program":{"from":null,"to":"claude"},"state":{"from":"requested","to":"claimed"}},"id":"<run running>"},"entity_id":"<run running>","entity_type":"run","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":259,"type":"run.updated"}
@@ -50464,6 +50962,41 @@ Nothing here needs this product to be read.
   "at": 1700000000000,
   "change_id": "<id #223>",
   "data": {
+   "row": {
+    "agent_id": "<@artist>",
+    "ahead": 0,
+    "base": "main",
+    "behind": 0,
+    "branch": "quadit/SVA-1-<tree>",
+    "created_at": 1700000000000,
+    "dirty": 0,
+    "disk": "none",
+    "foreign": false,
+    "generation": 1,
+    "id": "<worktree quadit/SVA-1-boss>",
+    "project_id": "<project SVA>",
+    "setup": "none",
+    "slot": 1,
+    "source_id": "<id #163>",
+    "source_rev": 1,
+    "task_id": "<task SVA-1>",
+    "untracked": 0,
+    "updated_seq": 250
+   }
+  },
+  "entity_id": "<worktree quadit/SVA-1-boss>",
+  "entity_type": "worktree",
+  "project_id": "<project SVA>",
+  "scope_id": "<task SVA-1>",
+  "scope_type": "task",
+  "seq": 250,
+  "type": "worktree.created"
+ },
+ {
+  "actor_id": "<@artist>",
+  "at": 1700000000000,
+  "change_id": "<id #223>",
+  "data": {
    "changes": {
     "claimed_at": {
      "from": 0,
@@ -50678,6 +51211,41 @@ Nothing here needs this product to be read.
   "scope_type": "workspace",
   "seq": 257,
   "type": "notification.updated"
+ },
+ {
+  "actor_id": "<@ops>",
+  "at": 1700000000000,
+  "change_id": "<id #487>",
+  "data": {
+   "row": {
+    "agent_id": "<@ops>",
+    "ahead": 0,
+    "base": "main",
+    "behind": 0,
+    "branch": "quadit/OPS-1-<tree>",
+    "created_at": 1700000000000,
+    "dirty": 0,
+    "disk": "none",
+    "foreign": false,
+    "generation": 1,
+    "id": "<worktree quadit/OPS-1-deploy>",
+    "project_id": "<project OPS>",
+    "setup": "none",
+    "slot": 1,
+    "source_id": "<id #164>",
+    "source_rev": 1,
+    "task_id": "<task OPS-1>",
+    "untracked": 0,
+    "updated_seq": 258
+   }
+  },
+  "entity_id": "<worktree quadit/OPS-1-deploy>",
+  "entity_type": "worktree",
+  "project_id": "<project OPS>",
+  "scope_id": "<task OPS-1>",
+  "scope_type": "task",
+  "seq": 258,
+  "type": "worktree.created"
  },
  {
   "actor_id": "<@ops>",

@@ -18,13 +18,14 @@ import (
 
 // The refusals of the agents' host (4).
 const (
-	CodeInUse          = "in_use"
-	CodeSourceChanged  = "source_changed"
-	CodeWorktreesLive  = "worktrees_live"
-	CodeAgentsUnbound  = "agents_unbound"
-	CodeHolderAlive    = "holder_alive"
-	CodeHoldChanged    = "hold_changed"
-	CodeSourceChanging = "source_changing"
+	CodeInUse           = "in_use"
+	CodeSourceChanged   = "source_changed"
+	CodeWorktreesLive   = "worktrees_live"
+	CodeAgentsUnbound   = "agents_unbound"
+	CodeHolderAlive     = "holder_alive"
+	CodeHoldChanged     = "hold_changed"
+	CodeSourceChanging  = "source_changing"
+	CodeAgentsElsewhere = "agents_elsewhere"
 )
 
 // requestsShown is how many requests the admin's read lists.

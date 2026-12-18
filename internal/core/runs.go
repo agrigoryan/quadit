@@ -29,11 +29,12 @@ var EndedRunStates = []string{RunDone, RunFailed, RunStopped}
 // Why a run did not start or failed (Run.Reason).
 const (
 	// not_started
-	RunNoAsker       = "no_asker"        // the item was made by an agent outside any run: nobody it is for
-	RunNoProgram     = "no_program"      // the agent has no program chosen
-	RunCapped        = "run_cap"         // too many runs an agent asked for in the last hour (ResetsAt)
-	RunNoProgress    = "no_progress"     // the agent's last two runs on the task changed nothing
-	RunNoLongerAsked = "no_longer_asked" // when a computer took it, nothing it carried still asked anything
+	RunNoAsker          = "no_asker"          // the item was made by an agent outside any run: nobody it is for
+	RunNoProgram        = "no_program"        // the agent has no program chosen
+	RunCapped           = "run_cap"           // too many runs an agent asked for in the last hour (ResetsAt)
+	RunNoProgress       = "no_progress"       // the agent's last two runs on the task changed nothing
+	RunNoLongerAsked    = "no_longer_asked"   // when a computer took it, nothing it carried still asked anything
+	RunWorkspaceDeleted = "workspace_deleted" // its workspace went to the trash before it started
 	// failed
 	RunStartFailed  = "start_failed"  // it could not be started, three times
 	RunProgramError = "program_error" // the program failed after it began to work
@@ -65,8 +66,7 @@ const (
 	WaitsSourceBusy     = "source_busy"      // another run works in the source's folder itself
 	WaitsTreeBusy       = "tree_busy"        // another run works in the task's worktree
 
-	// The host's own reasons (design note v3.2, 3.4), which the grant
-	// meets; the reads say them once the pages do.
+	// The host's own reasons (design note v3.2, 3.4).
 	WaitsSourceChanging  = "source_changing"  // the project's source is being changed (an open source_* request)
 	WaitsAgentsElsewhere = "agents_elsewhere" // another server holds the agents
 	WaitsQuiet           = "quiet"            // the 30 s after a rebind or a restore
@@ -98,9 +98,10 @@ var BlockedCauses = []string{BlockedOpen, BlockedWorking, BlockedNotMerged, Bloc
 // app has words for each: cmd/webtypes writes them out for it.
 var (
 	RunStates    = []string{RunRequested, RunClaimed, RunRunning, RunDone, RunFailed, RunStopped, RunNotStarted}
-	RunReasons   = []string{RunNoAsker, RunNoProgram, RunCapped, RunNoProgress, RunNoLongerAsked, RunStartFailed, RunProgramError, RunIdle, RunTimeLimit, RunInterrupted, RunUsageLimit, RunNotSignedIn}
-	WaitsReasons = []string{WaitsAgentOff, WaitsNoProgram, WaitsNoLongerAsked, WaitsBlocked, WaitsNoSource, WaitsSourceNotReady, WaitsAgentsOff,
-		WaitsNotInstalled, WaitsNotSignedIn, WaitsPaused, WaitsAccountHeld, WaitsBusy, WaitsSourceBusy, WaitsTreeBusy}
+	RunReasons   = []string{RunNoAsker, RunNoProgram, RunCapped, RunNoProgress, RunNoLongerAsked, RunStartFailed, RunProgramError, RunIdle, RunTimeLimit, RunInterrupted, RunUsageLimit, RunNotSignedIn, RunWorkspaceDeleted}
+	WaitsReasons = []string{WaitsAgentOff, WaitsNoProgram, WaitsNoLongerAsked, WaitsBlocked, WaitsNoSource, WaitsSourceNotReady,
+		WaitsSourceChanging, WaitsAgentsOff, WaitsAgentsElsewhere, WaitsQuiet, WaitsNotInstalled, WaitsNotSignedIn, WaitsPaused, WaitsAccountHeld,
+		WaitsBusy, WaitsSourceBusy, WaitsTreeBusy, WaitsTreeUnknown, WaitsTreeForeign, WaitsTreeLost, WaitsMergeUnresolved}
 )
 
 // ClaimGiveUp is a claim given up (Run.ClaimEnd): its run goes back to

@@ -35,7 +35,9 @@ func (s *site) readyAgents(t *testing.T, projects ...string) *agents {
 	t.Helper()
 	ws := siteWorkspaceID(t, s.st)
 	testdb.Agents(t, s.st, ws, projects...)
-	return &agents{s: s, ws: ws}
+	a := &agents{s: s, ws: ws}
+	a.runner(t) // the agents are held: no read says they are elsewhere
+	return a
 }
 
 // holds are the agents' holds the tests took, one per database, under
@@ -78,7 +80,11 @@ func (a *agents) runner(t *testing.T) *runner {
 	on.mu.Lock()
 	defer on.mu.Unlock()
 	if on.h == nil {
-		h, err := e.TakeHold(context.Background(), engine.HoldOptions{Host: on.host, Quiet: -1})
+		// Taken as an hour before the site's time: its quiet, which reads
+		// say, is long past.
+		back := engine.New(a.s.st, nil)
+		back.SetClock(func() time.Time { return time.UnixMilli(e.Now()).Add(-time.Hour) })
+		h, err := back.TakeHold(context.Background(), engine.HoldOptions{Host: on.host, Quiet: -1})
 		if err != nil {
 			t.Fatal(err)
 		}
