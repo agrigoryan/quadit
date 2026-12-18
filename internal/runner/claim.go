@@ -384,7 +384,7 @@ func (c *claim) begun() bool {
 func (c *claim) waitForQuietSession(session string) (ending, bool) {
 	r := c.r
 	mark := c.g.Session.Mark
-	path, ok := c.prog.SessionFile(c.home, session, c.place.folder)
+	path, ok := c.prog.SessionFile(c.r.env, c.home, session, c.place.folder)
 	if !ok || mark == nil {
 		return ending{}, true
 	}
@@ -730,7 +730,7 @@ func (c *claim) sessionMark(session string) *wire.SessionMark {
 	if session == "" || c.prog == nil || c.place == nil {
 		return nil
 	}
-	file, ok := c.prog.SessionFile(c.home, session, c.place.folder)
+	file, ok := c.prog.SessionFile(c.r.env, c.home, session, c.place.folder)
 	if !ok {
 		return nil
 	}

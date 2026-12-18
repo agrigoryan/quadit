@@ -21,7 +21,7 @@ import (
 // (`codex exec` says errors only unless told). Its provider's come by
 // place.ProviderVar; a cloud's (Bedrock, Vertex) only when the pass list
 // names them (place.CloudVar).
-var programNames = []string{"TERM", "NO_COLOR", "RUST_LOG"}
+var programNames = []string{"TERM", "NO_COLOR", "RUST_LOG", "USER", "LOGNAME"}
 
 // claudeKept are the CLAUDE_CODE_ variables a run keeps: the person's
 // choice of provider and its sign-in, and their own token of a plan. The
@@ -32,14 +32,17 @@ var claudeKept = []string{"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "
 	"CLAUDE_CODE_SKIP_BEDROCK_AUTH", "CLAUDE_CODE_SKIP_VERTEX_AUTH", "CLAUDE_CODE_SKIP_FOUNDRY_AUTH", "CLAUDE_CODE_OAUTH_TOKEN"}
 
 // envKept is whether a program gets the variable name (EnvName) of the
-// runner's environment: never its homes (set by ProgramHome, §10); one of
+// runner's environment: its homes (homeSet) exactly as the server has
+// them, whatever the pass list says (§10: Claude Code keys its keychain
+// entry by CLAUDE_CONFIG_DIR when it is set, even to its default folder,
+// so one set by the runner signs it out); one of
 // claudeKept; a provider's but another Claude Code session's; a cloud's
 // only when pass names it; else what a setup script gets (place.ScriptKept,
 // pass included) or one of programNames.
 func envKept(name string, pass []string) bool {
 	switch {
 	case slices.Contains(homeSet, name):
-		return false
+		return true
 	case slices.Contains(claudeKept, name):
 		return true
 	case name == "CLAUDECODE", strings.HasPrefix(name, "CLAUDE_CODE_"):
@@ -94,22 +97,27 @@ func WithHome(env []string, home string) []string {
 	return out
 }
 
-// homeSet are the variables ProgramHome sets from the run's home.
+// homeSet are the variables that name the programs' own folders: never
+// set by the runner, given to a program and its probe as the server's
+// environment has them (unset stays unset), never to a script, a hook or
+// git (they are a provider's, place.ProviderVar).
 var homeSet = []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME"}
 
-// ProgramHome is a program's env with its home (WithHome) and the
-// programs' own folders under it: CLAUDE_CONFIG_DIR and CODEX_HOME set
-// from home, whatever the base had (§10: never passed through), so the
-// session a run looks for is where its program keeps it.
-func ProgramHome(env []string, home string) []string {
-	if home == "" {
-		return env
+// ProgramHome is a program's env with its home (WithHome). The programs'
+// own folders are not set (homeSet): a program finds them as it would
+// in the person's shell, and the runner reads them the same way
+// (ClaudeHome, CodexHome).
+func ProgramHome(env []string, home string) []string { return WithHome(env, home) }
+
+// envValue is the value of name in env (EnvName compares), "" when unset.
+func envValue(env []string, name string) string {
+	value := ""
+	for _, kv := range env {
+		if n, v, ok := strings.Cut(kv, "="); ok && system.EnvName(n) == name {
+			value = v // the last wins, as a program's lookup takes it
+		}
 	}
-	out := slices.DeleteFunc(WithHome(env, home), func(kv string) bool {
-		name, _, _ := strings.Cut(kv, "=")
-		return slices.Contains(homeSet, system.EnvName(name))
-	})
-	return append(out, "CLAUDE_CONFIG_DIR="+ClaudeHome(home), "CODEX_HOME="+CodexHome(home))
+	return value
 }
 
 // FamilyValues are the values env gives a program of a provider's or a

@@ -576,6 +576,12 @@ func (c *claim) programEnv() []string {
 	return append(agent.ProgramHome(agent.ProgramEnv(r.env, r.d.PassEnv, r.d.Quadit, c.vars()), c.home), c.prog.Env()...)
 }
 
+// probeEnv is the environment a program is probed in: a program's, of no
+// run, with the runner's home.
+func (r *Runner) probeEnv() []string {
+	return agent.ProgramHome(agent.ProgramEnv(r.env, r.d.PassEnv, r.d.Quadit, nil), r.d.Home)
+}
+
 // scriptEnv is the environment of a worktree's setup (§10): the base as
 // place.ScriptEnv keeps it (never a provider's key or sign-in), the run's
 // variables and the run's home. The caller adds the worktree's.

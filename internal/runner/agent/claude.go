@@ -264,10 +264,15 @@ func (ClaudeCode) KeyInEnv(env []string) (string, bool) {
 	return "", false
 }
 
-// ClaudeHome is where Claude Code keeps its settings and sessions, of
-// the program's home chosen for the run: the runner sets
-// CLAUDE_CONFIG_DIR to it (ProgramHome), never passes one through.
-func ClaudeHome(home string) string { return filepath.Join(home, ".claude") }
+// ClaudeHome is where Claude Code keeps its settings and sessions: the
+// CLAUDE_CONFIG_DIR of env (the server's, which its programs get as it
+// is), else .claude under the program's home.
+func ClaudeHome(env []string, home string) string {
+	if dir := envValue(env, "CLAUDE_CONFIG_DIR"); dir != "" {
+		return dir
+	}
+	return filepath.Join(home, ".claude")
+}
 
 // ClaudeProjectName is the name Claude Code gives the folder it keeps a
 // project's sessions in, from the project folder's path: every UTF-16 unit
@@ -299,8 +304,8 @@ func ClaudeProjectName(folder string) string {
 
 // SessionFile is the file Claude Code keeps session in, for the folder
 // the run works in: under the project's folder of its home.
-func (ClaudeCode) SessionFile(home, session, folder string) (string, bool) {
-	path := filepath.Join(ClaudeHome(home), "projects", ClaudeProjectName(folder), session+".jsonl")
+func (ClaudeCode) SessionFile(env []string, home, session, folder string) (string, bool) {
+	path := filepath.Join(ClaudeHome(env, home), "projects", ClaudeProjectName(folder), session+".jsonl")
 	if st, err := os.Stat(path); err == nil && st.Mode().IsRegular() {
 		return path, true
 	}

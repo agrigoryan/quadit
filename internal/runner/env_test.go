@@ -42,15 +42,15 @@ func TestNoProviderOrCloudValueReachesAScriptWhateverIsPassed(t *testing.T) {
 }
 
 // R3 (§10, Q7): a program gets its provider's; a cloud's only when the
-// pass list names it; its homes never from the server's.
+// pass list names it; its homes as the server has them.
 func TestAProgramGetsACloudsSignInOnlyWhenPassed(t *testing.T) {
 	t.Parallel()
 	got := names(agent.ProgramEnv(serverEnv, nil, "", nil))
-	if !slices.Equal(got, []string{"PATH", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "JAVA_HOME"}) {
+	if !slices.Equal(got, []string{"PATH", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "JAVA_HOME"}) {
 		t.Fatalf("a program gets %v", got)
 	}
 	got = names(agent.ProgramEnv(serverEnv, []string{"AWS_*", "GOOGLE_APPLICATION_CREDENTIALS", "CLOUD_ML_REGION"}, "", nil))
-	want := []string{"PATH", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "AWS_SECRET_ACCESS_KEY", "AWS_REGION", "GOOGLE_APPLICATION_CREDENTIALS", "CLOUD_ML_REGION", "JAVA_HOME"}
+	want := []string{"PATH", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "AWS_SECRET_ACCESS_KEY", "AWS_REGION", "GOOGLE_APPLICATION_CREDENTIALS", "CLOUD_ML_REGION", "JAVA_HOME"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("a program passed a cloud's gets %v", got)
 	}
@@ -117,4 +117,82 @@ func TestPassedValuesThatLookSecretAreMaskedAndTheRestAreNot(t *testing.T) {
 	if !strings.Contains(end.Final, "s="+short) || !strings.Contains(end.Final, "p="+plain) {
 		t.Fatalf("a value that is no secret was masked: %q", end.Final)
 	}
+}
+
+// The programs' own folders are never set by the runner: Claude Code keys
+// its keychain entry by CLAUDE_CONFIG_DIR when it is set, even to its
+// default folder, so one the runner set signed it out. Each program, its
+// run and its probe, gets them as the server's environment has them
+// (unset stays unset); a script never does; USER and LOGNAME reach the
+// program (Claude Code's keychain asks for them too). The runner reads its
+// session files where the program keeps them.
+func TestTheProgramsHomesAreTheServersOwnUnsetOrSet(t *testing.T) {
+	t.Parallel()
+	base := []string{"PATH=/usr/bin:/bin", "HOME=/Users/ann", "USER=ann", "LOGNAME=ann"}
+	for _, prog := range []agent.Program{agent.ClaudeCode{}, agent.Codex{}} {
+		for _, set := range []bool{false, true} {
+			env := slices.Clone(base)
+			if set {
+				env = append(env, "CLAUDE_CONFIG_DIR=/Users/ann/.claude", "CODEX_HOME=/Users/ann/.codex")
+			}
+			r := &Runner{env: env, d: Deps{Home: "/Users/ann"}}
+			for what, got := range map[string][]string{
+				"run":   append(agent.ProgramHome(agent.ProgramEnv(env, nil, "", nil), "/Users/ann"), prog.Env()...),
+				"probe": r.probeEnv(),
+			} {
+				for _, name := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME"} {
+					want := ""
+					if set {
+						want = valueOf(env, name)
+					}
+					if have := valueOf(got, name); have != want || !set && slices.ContainsFunc(got, func(kv string) bool { return strings.HasPrefix(kv, name+"=") }) {
+						t.Errorf("%s %s (set %v): %s=%q", prog.Name(), what, set, name, have)
+					}
+				}
+				if valueOf(got, "USER") != "ann" || valueOf(got, "LOGNAME") != "ann" || valueOf(got, "HOME") != "/Users/ann" {
+					t.Errorf("%s %s: %q", prog.Name(), what, got)
+				}
+			}
+			if script := place.ScriptEnv(env, []string{"CLAUDE_*", "CODEX_*"}, ""); valueOf(script, "CLAUDE_CONFIG_DIR") != "" || valueOf(script, "CODEX_HOME") != "" {
+				t.Errorf("a script gets a program's home: %q", script)
+			}
+		}
+	}
+	other := []string{"CLAUDE_CONFIG_DIR=/elsewhere/claude", "CODEX_HOME=/elsewhere/codex"}
+	if agent.ClaudeHome(other, "/Users/ann") != "/elsewhere/claude" || agent.ClaudeHome(nil, "/Users/ann") != filepath.Join("/Users/ann", ".claude") ||
+		agent.CodexHome(other, "/Users/ann") != "/elsewhere/codex" || agent.CodexHome(nil, "/Users/ann") != filepath.Join("/Users/ann", ".codex") {
+		t.Fatal("the runner reads the programs' folders elsewhere than they keep them")
+	}
+}
+
+// A started program sees the server's own CLAUDE_CONFIG_DIR, or none, and
+// USER and LOGNAME.
+func TestAStartedProgramSeesTheServersHomesAsTheyAre(t *testing.T) {
+	t.Parallel()
+	for _, set := range []bool{false, true} {
+		w := newWorld(t, "claude", working)
+		w.env = append(w.env, "USER=ann", "LOGNAME=ann")
+		dir := filepath.Join(w.home, ".claude")
+		if set {
+			w.env = append(w.env, "CLAUDE_CONFIG_DIR="+dir)
+		}
+		w.request(w.grant("SVA-12"))
+		w.serve()
+		w.waitFor(t, "the start", func() bool { return len(w.starts()) > 0 })
+		start := w.starts()[0]
+		got, there := start.Env["CLAUDE_CONFIG_DIR"]
+		if there != set || set && got != dir || start.Env["USER"] != "ann" || start.Env["LOGNAME"] != "ann" {
+			t.Fatalf("set %v: %v", set, start.Env)
+		}
+	}
+}
+
+func valueOf(env []string, name string) string {
+	v := ""
+	for _, kv := range env {
+		if n, value, ok := strings.Cut(kv, "="); ok && n == name {
+			v = value
+		}
+	}
+	return v
 }

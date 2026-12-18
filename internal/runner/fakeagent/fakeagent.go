@@ -91,7 +91,7 @@ type Record struct {
 	Argv  []string          `json:"argv"`
 	Dir   string            `json:"dir"`
 	Stdin string            `json:"stdin"`
-	Env   map[string]string `json:"env"` // QUADIT_*, CLAUDECODE, CLAUDE_CODE_*, ELECTRON_*
+	Env   map[string]string `json:"env"` // QUADIT_*, CLAUDECODE, CLAUDE_CODE_*, ELECTRON_*, the homes, USER, LOGNAME
 	PID   int               `json:"pid"`
 	// Started is the kernel's start of the process PID, and ChildStarted
 	// of Child's: a test signals a pid only when it is still that process.
@@ -431,7 +431,8 @@ func seenEnv() map[string]string {
 	env := map[string]string{}
 	for _, kv := range os.Environ() {
 		name, value, _ := strings.Cut(kv, "=")
-		if name == "CLAUDECODE" || strings.HasPrefix(name, "CLAUDE_CODE_") || strings.HasPrefix(name, "QUADIT_") || strings.HasPrefix(name, "ELECTRON_") {
+		if name == "CLAUDECODE" || strings.HasPrefix(name, "CLAUDE_CODE_") || strings.HasPrefix(name, "QUADIT_") || strings.HasPrefix(name, "ELECTRON_") ||
+			name == "CLAUDE_CONFIG_DIR" || name == "CODEX_HOME" || name == "USER" || name == "LOGNAME" || name == "HOME" {
 			env[name] = value
 		}
 	}

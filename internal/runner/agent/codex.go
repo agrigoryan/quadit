@@ -187,15 +187,20 @@ func (Codex) KeyInEnv(env []string) (string, bool) {
 	return "", false
 }
 
-// CodexHome is where Codex keeps its settings and sessions, of the
-// program's home chosen for the run: the runner sets CODEX_HOME to it
-// (ProgramHome), never passes one through.
-func CodexHome(home string) string { return filepath.Join(home, ".codex") }
+// CodexHome is where Codex keeps its settings and sessions: the
+// CODEX_HOME of env (the server's, which its programs get as it is),
+// else .codex under the program's home.
+func CodexHome(env []string, home string) string {
+	if dir := envValue(env, "CODEX_HOME"); dir != "" {
+		return dir
+	}
+	return filepath.Join(home, ".codex")
+}
 
 // SessionFile is Codex's file of session: sessions/YYYY/MM/DD/rollout-…-
 // <session>.jsonl, looked for by listing each folder, never by a pattern,
 // so a home whose path holds [ or * is read as it is.
-func (Codex) SessionFile(home, session, _ string) (string, bool) {
+func (Codex) SessionFile(env []string, home, session, _ string) (string, bool) {
 	if !id.Valid(session) {
 		return "", false
 	}
@@ -210,7 +215,7 @@ func (Codex) SessionFile(home, session, _ string) (string, bool) {
 		}
 		return out
 	}
-	for _, year := range dirs(filepath.Join(CodexHome(home), "sessions")) {
+	for _, year := range dirs(filepath.Join(CodexHome(env, home), "sessions")) {
 		for _, month := range dirs(year) {
 			for _, day := range dirs(month) {
 				entries, _ := os.ReadDir(day)

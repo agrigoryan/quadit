@@ -597,8 +597,7 @@ func (r *Runner) goSafe(what string, f func()) {
 // probe finds the agent programs and probes each, in probe/ (§2.2), and
 // tells the engine what it found.
 func (r *Runner) probe(ctx context.Context) {
-	env := agent.ProgramHome(agent.ProgramEnv(r.env, r.d.PassEnv, r.d.Quadit, nil), r.d.Home)
-	found := agent.FindPrograms(ctx, r.d.Programs, agent.Prober{Env: env, Dir: r.path(dirProbe), Within: r.t.probeWithin, Groups: r.groups, Owner: "probe"})
+	found := agent.FindPrograms(ctx, r.d.Programs, agent.Prober{Env: r.probeEnv(), Dir: r.path(dirProbe), Within: r.t.probeWithin, Groups: r.groups, Owner: "probe"})
 	r.mu.Lock()
 	r.programs = map[string]wire.ProgramFound{}
 	for _, p := range found {

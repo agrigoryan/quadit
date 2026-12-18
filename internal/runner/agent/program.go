@@ -56,8 +56,9 @@ type Program interface {
 	// before its login, or a provider billed by rules not known here),
 	// and whether it decides one.
 	KeyInEnv(env []string) (string, bool)
-	// SessionFile is the file the program keeps that session in, if found.
-	SessionFile(home, session, folder string) (string, bool)
+	// SessionFile is the file the program keeps that session in, if found:
+	// under its own folder as env (the server's) and home name it.
+	SessionFile(env []string, home, session, folder string) (string, bool)
 }
 
 // knownPrograms are the programs a runner starts, by their

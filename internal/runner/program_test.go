@@ -625,16 +625,16 @@ func TestASessionFileIsFoundWhereEachProgramKeepsIt(t *testing.T) {
 		_ = os.MkdirAll(filepath.Dir(path), 0o700)
 		_ = os.WriteFile(path, []byte("{}\n"), 0o600)
 	}
-	if got, ok := (agent.ClaudeCode{}).SessionFile(home, session, folder); !ok || got != claude {
+	if got, ok := (agent.ClaudeCode{}).SessionFile(nil, home, session, folder); !ok || got != claude {
 		t.Fatalf("Claude Code's session: %q %v", got, ok)
 	}
-	if _, ok := (agent.ClaudeCode{}).SessionFile(home, session, filepath.Join(home, "devel", "site")); ok {
+	if _, ok := (agent.ClaudeCode{}).SessionFile(nil, home, session, filepath.Join(home, "devel", "site")); ok {
 		t.Fatal("Claude Code's session was found under another folder")
 	}
-	if got, ok := (agent.Codex{}).SessionFile(home, session, folder); !ok || got != codexFile {
+	if got, ok := (agent.Codex{}).SessionFile(nil, home, session, folder); !ok || got != codexFile {
 		t.Fatalf("Codex's session: %q %v", got, ok)
 	}
-	if _, ok := (agent.Codex{}).SessionFile(home, "0199ffff-0000-7000-8000-00000000dead", folder); ok {
+	if _, ok := (agent.Codex{}).SessionFile(nil, home, "0199ffff-0000-7000-8000-00000000dead", folder); ok {
 		t.Fatal("a session that is not there was found")
 	}
 }
@@ -718,7 +718,7 @@ func TestStateIsReadAsItIsWhatever(t *testing.T) {
 	if err := os.WriteFile(codexFile, []byte("{}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := (agent.Codex{}).SessionFile(base, session, ""); !ok || got != codexFile {
+	if got, ok := (agent.Codex{}).SessionFile(nil, base, session, ""); !ok || got != codexFile {
 		t.Fatalf("Codex's session under %s: %q %v", base, got, ok)
 	}
 }
