@@ -374,6 +374,8 @@ func Serve(args []string, version string) int {
 			return 1
 		}
 		cfg.Agents = ag
+	} else {
+		cfg.Agents = server.NoAgents()
 	}
 	srv := server.New(ctx, cfg, st, files, sealer)
 	if web := WebHandler(); web != nil {

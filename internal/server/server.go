@@ -148,7 +148,9 @@ type Config struct {
 	AppKey string
 	// Agents is this process's part in the install's agents: its
 	// machine's host id, whether it may hold them and holds them, and the
-	// rebind (internal/app). nil: a server that holds none.
+	// rebind (internal/app); NoAgents for one that may never hold them.
+	// nil: an embedded server, which holds none and leaves a run's token
+	// to the fence alone.
 	Agents AgentsHost
 }
 
@@ -347,6 +349,7 @@ var statusOf = map[string]int{
 	engine.CodeHolderAlive: 409, engine.CodeHoldChanged: 409, engine.CodeSourceChanging: 409,
 	engine.CodeTreeBusy: 409, engine.CodeTreeUnknown: 409, engine.CodeTreeForeign: 409, engine.CodeTreeLost: 409,
 	engine.CodeMergeUnresolved: 409, engine.CodeRequestReused: 409, engine.CodeWorktreeLive: 409,
+	engine.CodeAgentsElsewhere: 409,
 }
 
 // c is one request with who is asking: the request context every handler

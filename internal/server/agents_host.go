@@ -66,6 +66,11 @@ func (s *Server) agentsHost() AgentsHost {
 
 type noAgents struct{}
 
+// NoAgents is the part of a server that may never hold the agents (one on
+// Postgres not told to): it holds nothing, and answers a run's calls
+// agents_elsewhere.
+func NoAgents() AgentsHost { return noAgents{} }
+
 func (noAgents) HostID() string { return "" }
 func (noAgents) CanHold() bool  { return false }
 func (noAgents) Holding() bool  { return false }

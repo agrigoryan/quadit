@@ -16,6 +16,7 @@ import (
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/server"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -463,6 +464,20 @@ func TestARunsTokenIsNoTokenOfTheList(t *testing.T) {
 	}
 	s.call(t, s.owner, "", "DELETE", w+"/tokens/"+stored.ID, nil, 403, nil)
 	s.call(t, nil, f.ownerToken, "GET", w+"/me", nil, 200, nil)
+}
+
+// TestARunsTokenIsTheHoldersOnly: a server that may never hold the agents
+// answers a run's token agents_elsewhere, on every route; the holder's
+// own server serves it.
+func TestARunsTokenIsTheHoldersOnly(t *testing.T) {
+	t.Parallel()
+	f := newRunFixture(t)
+	other := startSite(t, f.st, nil, func(cfg *server.Config) { cfg.Agents = server.NoAgents() })
+	status, body := other.send(t, nil, f.ownerToken, "GET", w+"/me")
+	if status != 409 || !strings.Contains(body, "agents_elsewhere") {
+		t.Fatalf("a run's token on a server that does not hold the agents: %d %s", status, body)
+	}
+	f.s.call(t, nil, f.ownerToken, "GET", w+"/me", nil, 200, nil)
 }
 
 // TestAnUploadsPartIsItsUploadersOnly: the next part of an upload is

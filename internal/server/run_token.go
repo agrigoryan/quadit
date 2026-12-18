@@ -60,6 +60,12 @@ func (x *c) holdToRun(ctx context.Context) error {
 	if x.token == nil || x.token.Kind != core.TokenRun {
 		return nil
 	}
+	// A run's calls are the holder's: its QUADIT_URL is the holder's own
+	// (design note v3.2, 3.11). A server given no part in the agents (an
+	// embedded one) leaves it to the fence (engine.RunReach).
+	if x.s.cfg.Agents != nil && !x.s.cfg.Agents.Holding() {
+		return &engine.Error{Code: engine.CodeAgentsElsewhere, Message: "this server does not run the agents: a run's calls go to the one that does"}
+	}
 	run, asker, err := engine.RunReach(ctx, x.db, x.token.RunID, x.user.ID, x.token.ID, x.s.now().UnixMilli())
 	if err != nil {
 		return err
