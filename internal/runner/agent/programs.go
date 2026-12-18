@@ -116,7 +116,7 @@ func probe(ctx context.Context, path string, args, env []string, within time.Dur
 	}
 	cmd.Env, cmd.Stdout, cmd.Stderr = env, out, out
 	cmd.WaitDelay = time.Second // what it left holding its output is stopped below
-	group, err := system.StartGroup(cmd)
+	group, err := system.StartGroup(cmd, false)
 	if err != nil {
 		return -1, nil, err
 	}

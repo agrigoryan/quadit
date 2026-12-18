@@ -125,8 +125,10 @@ type ProcessGroup struct {
 }
 
 // StartGroup starts cmd in a job object of its own, and lets it run.
-func StartGroup(cmd *exec.Cmd) (*ProcessGroup, error) {
-	g, err := StartHeld(cmd, nil, "")
+// session (git's on macOS and Linux) changes nothing here: a child of the
+// runner has no console of its own to ask on either way.
+func StartGroup(cmd *exec.Cmd, session bool) (*ProcessGroup, error) {
+	g, err := StartHeld(cmd, nil, "", session)
 	if err == nil {
 		err = g.Run()
 	}
@@ -147,9 +149,9 @@ func StartGroup(cmd *exec.Cmd) (*ProcessGroup, error) {
 // no window, so a runner with no console of its own (the desktop app's)
 // opens no window for it, and Ctrl-C in the terminal of a runner started
 // by hand reaches the runner, which stops it, not the program. On Windows
-// the job, not a lock it inherits, ends what it started: lock is not
-// passed on.
-func StartHeld(cmd *exec.Cmd, _ *os.File, identity string) (*ProcessGroup, error) {
+// the job, not a file it inherits, ends what it started: inherit is not
+// passed on (the known gap until children are made inside their job).
+func StartHeld(cmd *exec.Cmd, _ []*os.File, identity string, _ bool) (*ProcessGroup, error) {
 	// The folder (when given), checked once more right before the process
 	// is made in it, and held so from the check through the start: it can
 	// be neither renamed nor removed meanwhile.

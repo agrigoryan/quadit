@@ -57,15 +57,23 @@ type ProcessGroup struct {
 	gate     *os.File // the launcher's gate, until run lets the program go
 	Back     *os.File // what the launcher says back (LaunchSaid)
 	Verified bool     // the leader was the process recorded when the group was first signaled
+	own      bool     // this process's child, not reaped yet: its pid, and so the group's id, is its own
 }
 
-// StartGroup starts cmd at once as the leader of a group of its own.
-func StartGroup(cmd *exec.Cmd) (*ProcessGroup, error) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+// StartGroup starts cmd at once as the leader of a group of its own; with
+// session, of a session of its own (git's: no terminal to ask on), which
+// is a group of its own too. The caller says which: one replaces the
+// other.
+func StartGroup(cmd *exec.Cmd, session bool) (*ProcessGroup, error) {
+	if session {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	} else {
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	}
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	g := &ProcessGroup{Pgid: cmd.Process.Pid}
+	g := &ProcessGroup{Pgid: cmd.Process.Pid, own: true}
 	start, err := ProcessStart(g.Pgid)
 	if err != nil {
 		_ = cmd.Process.Kill() // the runner's own child, not reaped: its pid is still its own
@@ -81,7 +89,7 @@ func StartGroup(cmd *exec.Cmd) (*ProcessGroup, error) {
 // starts nothing (a quadit replaced while a runner serves may be another).
 const (
 	LaunchArg     = "__quadit-launch"
-	LaunchVersion = "1"
+	LaunchVersion = "2"
 )
 
 // StartHeld starts cmd as the leader of a group of its own, held: what
@@ -89,10 +97,11 @@ const (
 // becomes the program (exec, which keeps the pid and the start), so the
 // group can be written down before the program runs; run lets it. A
 // runner that ends before then closes the gate, and the launcher ends
-// without starting anything. lock, when given, is inherited by the
-// program and everything it starts: the folder stays locked while any of
-// them lives.
-func StartHeld(cmd *exec.Cmd, lock *os.File, identity string) (*ProcessGroup, error) {
+// without starting anything. inherit (lock files, a group's hold file) is
+// inherited by the program and everything it starts, from fd 5 on: what
+// it locks stays locked while any of them keeps it. session is
+// StartGroup's.
+func StartHeld(cmd *exec.Cmd, inherit []*os.File, identity string, session bool) (*ProcessGroup, error) {
 	launcher, err := os.Executable()
 	if err != nil {
 		return nil, fmt.Errorf("quadit cannot find itself: %w", err)
@@ -114,8 +123,8 @@ func StartHeld(cmd *exec.Cmd, lock *os.File, identity string) (*ProcessGroup, er
 	defer backWrite.Close()
 	cmd.Args = append([]string{launcher, LaunchArg, LaunchVersion, identity, cmd.Path}, cmd.Args[1:]...)
 	cmd.Path = image
-	cmd.ExtraFiles = []*os.File{gateRead, lock, backWrite} // fd 3, 4 (none: no lock), 5
-	g, err := StartGroup(cmd)
+	cmd.ExtraFiles = append([]*os.File{gateRead, backWrite}, inherit...) // fd 3, 4, then 5 on
+	g, err := StartGroup(cmd, session)
 	if err != nil {
 		gateWrite.Close()
 		backRead.Close()
@@ -168,6 +177,7 @@ func (g *ProcessGroup) Run() error {
 // Launch is quadit as a launcher (StartHeld): with its first argument
 // LaunchArg it waits on its gate (fd 3), then becomes the program its
 // next arguments name, and never returns; otherwise it returns at once.
+// What it says back goes to fd 4; fd 5 on are the program's to inherit.
 // Its main calls it before anything else.
 func Launch() {
 	if len(os.Args) < 2 || os.Args[1] != LaunchArg {
@@ -178,7 +188,7 @@ func Launch() {
 		os.Exit(126)
 	}
 	identity, program := os.Args[3], os.Args[4]
-	gate, back := os.NewFile(3, "gate"), os.NewFile(5, "back")
+	gate, back := os.NewFile(3, "gate"), os.NewFile(4, "back")
 	var b [1]byte
 	if n, _ := gate.Read(b[:]); n != 1 {
 		os.Exit(1) // the runner ended before the program was written down: nothing starts
@@ -192,7 +202,7 @@ func Launch() {
 		os.Exit(1)
 	}
 	if back != nil {
-		syscall.CloseOnExec(5) // closed as it becomes the program: the runner reads nothing
+		syscall.CloseOnExec(4) // closed as it becomes the program: the runner reads nothing
 	}
 	err := syscall.Exec(program, os.Args[4:], os.Environ())
 	fmt.Fprintf(os.Stderr, "quadit could not start %s: %v\n", program, err)
@@ -215,17 +225,25 @@ func (g *ProcessGroup) Started() string { return g.start }
 // Check is whose process the group's leader is now.
 func (g *ProcessGroup) Check() ProcessCheck { return CheckProcess(g.Pgid, g.start) }
 
-// Signal sends sig to every process of the group, when its leader is
-// still the process recorded; it says whether it did.
+// Signal sends sig to every process of the group, when the group can be
+// told to be the one recorded; it says whether it did. A group this
+// process started and has not reaped is its own: once its leader was
+// checked, it goes by its members (its id is no other's while the leader
+// is unreaped). A group a person looked at (StuckGroup) goes by its
+// members too. Any other (LeftGroup) is checked by its leader's pid and
+// start right before every signal, and is never signaled once its leader
+// is gone: its members are then left, never taken for gone (Gone).
 func (g *ProcessGroup) Signal(sig groupSignal) bool {
-	if g.Verified {
+	switch {
+	case g.Verified:
 		if n, err := GroupLive(g.Pgid); err != nil || n == 0 {
 			return false // gone, or not to be told: alive says which
 		}
-	} else if g.Check() != ProcessOurs {
+	case g.Check() != ProcessOurs:
 		return false
+	case g.own:
+		g.Verified = true
 	}
-	g.Verified = true
 	s := map[groupSignal]syscall.Signal{SigInterrupt: syscall.SIGINT, SigTerminate: syscall.SIGTERM, SigKill: syscall.SIGKILL}[sig]
 	_ = syscall.Kill(-g.Pgid, s) // a group already gone has nothing to stop
 	return true
@@ -243,25 +261,15 @@ func StuckGroup(pid int, start string) *ProcessGroup {
 	return g
 }
 
-// Alive reports whether any process of the group is left that has not
-// ended. Before the first signal the group is the leader's: one that is
-// no longer the process recorded is no group a runner can tell. After
-// it, the group is its members; members that cannot be read are taken as
-// left, never as gone.
-func (g *ProcessGroup) Alive() bool {
-	if !g.Verified && g.Check() != ProcessOurs {
-		return false
-	}
-	n, err := GroupLive(g.Pgid)
-	return err != nil || n > 0 // not known: taken as left
-}
+// Alive reports whether any process is left in the group's id that has
+// not ended. Members that cannot be read are taken as left, never as
+// gone; so is a group whose id another group has taken since (it is not
+// empty either way).
+func (g *ProcessGroup) Alive() bool { return !g.gone() }
 
-// gone reports whether the group surely has nothing left: what a ladder
-// whose signal could not go asks.
+// gone reports whether the group surely has nothing left: no process of
+// its id that has not ended, whatever its leader is now.
 func (g *ProcessGroup) gone() bool {
-	if !g.Verified {
-		return g.Check() == ProcessAbsent
-	}
 	n, err := GroupLive(g.Pgid)
 	return err == nil && n == 0
 }

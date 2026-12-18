@@ -27,7 +27,7 @@ func fakeInGroup(t *testing.T, script []fakeagent.Step) (group *system.ProcessGr
 	}
 	cmd = exec.Command(exe)
 	cmd.Env = append(os.Environ(), "FAKEAGENT=claude", "FAKEAGENT_SCRIPTS="+scripts, "FAKEAGENT_RECORD="+record)
-	group, err = system.StartGroup(cmd)
+	group, err = system.StartGroup(cmd, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,8 +149,12 @@ func TestAGroupLeftBehindIsRecognizedByItsStartNotItsID(t *testing.T) {
 		t.Fatalf("the start %q, recorded %q: %v", started, group.Started(), err)
 	}
 	other := system.LeftGroup(group.ID(), started+"0")
-	if other.Check() != system.ProcessOthers || other.Signal(system.SigKill) || other.Alive() {
+	if other.Check() != system.ProcessOthers || other.Signal(system.SigKill) {
 		t.Fatal("a program with another start was taken as the one left")
+	}
+	// Its id still has a process: never taken for gone, though not ours to signal.
+	if !other.Alive() {
+		t.Fatal("a group id with a live process was taken for gone")
 	}
 	if !alive(cmd.Process.Pid) {
 		t.Fatal("a program with another start was signaled")
@@ -205,7 +209,7 @@ func TestAGroupIsStoppedWholeAfterItsLeaderEnded(t *testing.T) {
 	}
 	cmd := exec.Command(exe)
 	cmd.Env = append(os.Environ(), "FAKEAGENT=claude", "FAKEAGENT_SCRIPTS="+scripts, "FAKEAGENT_RECORD="+record)
-	group, err := system.StartGroup(cmd)
+	group, err := system.StartGroup(cmd, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +253,7 @@ func TestAProgramHeldRunsOnlyOnceLetGoAndIsTheProcessRecorded(t *testing.T) {
 		cmd := exec.Command(exe, "--print")
 		cmd.Env = append(os.Environ(), "FAKEAGENT=claude", "FAKEAGENT_SCRIPTS="+scripts, "FAKEAGENT_RECORD="+record)
 		cmd.Dir = dir
-		group, err := system.StartHeld(cmd, nil, identityOf(t, dir))
+		group, err := system.StartHeld(cmd, nil, identityOf(t, dir), false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -309,7 +313,7 @@ func TestTheFolderStaysLockedWhileAnythingTheProgramStartedLives(t *testing.T) {
 	cmd := exec.Command(exe)
 	cmd.Env = append(os.Environ(), "FAKEAGENT=claude", "FAKEAGENT_SCRIPTS="+scripts, "FAKEAGENT_RECORD="+record)
 	cmd.Dir = dir
-	group, err := system.StartHeld(cmd, lock, identityOf(t, dir))
+	group, err := system.StartHeld(cmd, []*os.File{lock}, identityOf(t, dir), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,7 +339,10 @@ func TestTheFolderStaysLockedWhileAnythingTheProgramStartedLives(t *testing.T) {
 	eventually(t, "the folder let go", func() bool { return system.TryLock(again) == nil })
 }
 
-func TestOnceTheLeaderIsGoneTheLadderGoesByItsGroup(t *testing.T) {
+// A group left by an earlier server is signaled only while its leader is
+// the one recorded: once the leader is gone, what is left of its group is
+// left (a quarantine), until a person looks (StuckGroup).
+func TestOnceALeftLeaderIsGoneItsGroupIsLeftUntilAPersonLooks(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("a job ends whole on Windows")
@@ -346,10 +353,17 @@ func TestOnceTheLeaderIsGoneTheLadderGoesByItsGroup(t *testing.T) {
 	eventually(t, "child", func() bool { return child(record) != 0 })
 	left := system.LeftGroup(group.ID(), group.Started())
 	l := system.Ladders{Infra: []system.LadderStep{{Sig: system.SigTerminate, Within: 300 * time.Millisecond}, {Sig: system.SigKill, Within: time.Second}}, Poll: 10 * time.Millisecond}
-	if !l.Ladder(left, l.Infra, nil) {
-		t.Fatal("the ladder says the group is left")
+	if l.Ladder(left, l.Infra, nil) {
+		t.Fatal("a group with its child left was taken for gone")
 	}
 	<-exited
+	if !alive(child(record)) {
+		t.Fatal("the child was signaled once the leader was gone")
+	}
+	looked := system.StuckGroup(group.ID(), group.Started())
+	if !l.Ladder(looked, l.Infra, nil) {
+		t.Fatal("the group a person looked at was not stopped by its members")
+	}
 	if alive(child(record)) || groupLeft(cmd.Process.Pid) {
 		t.Fatal("the child that passed SIGTERM over still runs")
 	}

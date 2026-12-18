@@ -131,7 +131,7 @@ func TestAProgramsJobEndsWhatItStartedWhenLetGo(t *testing.T) {
 	}
 	cmd := exec.Command(exe)
 	cmd.Env = append(os.Environ(), "FAKEAGENT=claude", "FAKEAGENT_SCRIPTS="+scripts, "FAKEAGENT_RECORD="+record)
-	group, err := system.StartGroup(cmd)
+	group, err := system.StartGroup(cmd, false)
 	if err != nil {
 		t.Fatal(err)
 	}

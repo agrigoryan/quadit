@@ -77,7 +77,7 @@ func (r *run) attempt(ctx context.Context, spec agent.RunSpec, prompt string, n 
 	}
 	// The program is started held: its group is written down before it
 	// runs, and one that cannot be written down never runs.
-	group, err := system.StartHeld(cmd, r.lock, r.startID)
+	group, err := system.StartHeld(cmd, inherited(r.lock), r.startID, false)
 	pipes.started()
 	if errors.Is(err, system.ErrFolderMoved) {
 		return agent.Outcome{Kind: agent.OutcomeFailed, Detail: err.Error()}, endedFolderMoved, nil
@@ -437,4 +437,13 @@ func closeFiles(files ...*os.File) {
 			_ = f.Close()
 		}
 	}
+}
+
+// inherited is the folder's lock as the files a program inherits: none
+// when the run holds no lock.
+func inherited(lock *os.File) []*os.File {
+	if lock == nil {
+		return nil
+	}
+	return []*os.File{lock}
 }

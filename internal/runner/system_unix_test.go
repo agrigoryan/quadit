@@ -66,7 +66,7 @@ func launch(t *testing.T, folder string, args ...string) (said string, ran bool)
 	}
 	cmd := exec.Command(exe, append(append([]string{system.LaunchArg}, args...), "/usr/bin/touch", marker)...)
 	cmd.Dir = folder
-	cmd.ExtraFiles = []*os.File{gateRead, nil, backWrite} // fd 3, (4: no lock), 5
+	cmd.ExtraFiles = []*os.File{gateRead, backWrite} // fd 3, 4
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

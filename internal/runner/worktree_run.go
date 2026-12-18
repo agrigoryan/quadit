@@ -544,7 +544,7 @@ func (r *run) runSetup(prep context.Context, rec place.WorktreeRecord, setup str
 	out := &place.TailBuffer{Most: 16 << 10}
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.WaitDelay = 2 * time.Second // what it left holding its output does not hold the run
-	group, err := system.StartHeld(cmd, r.lock, id)
+	group, err := system.StartHeld(cmd, inherited(r.lock), id, false)
 	if err != nil {
 		return "", fmt.Errorf("it could not be started: %w", err)
 	}
