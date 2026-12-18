@@ -53,18 +53,26 @@ const stepsOf = (items: readonly TranscriptItem[]) =>
   items.filter((item) => !item.parent && (item.kind === "tool" || item.kind === "subagent")).length;
 
 /** The fold's line: what the run is or did, for how long. */
-function foldWords(run: Run, now: number, stage: string | undefined, thinking: boolean): string {
+/**
+ * The fold's words. Starting is only a run no computer has taken yet, as the
+ * lists say it; one taken is at work: preparing or resuming while its
+ * computer says so and it has written nothing, else working (or thinking).
+ */
+export function foldWords(run: Run, now: number, stage: string | undefined, thinking: boolean, rows: boolean): string {
   const ms = workedMs(run, now);
   const duration = ms !== null && ms >= 1000 ? lengthOfMs(ms) : null;
+  const working = () => {
+    if (thinking) return t("transcript.stage.thinking");
+    return duration ? t("chats.turn.working", { duration }) : t("transcript.stage.working");
+  };
   switch (run.state) {
-    // Asked for, no computer has taken it yet: said as the list says it.
     case "requested":
       return t("chats.turn.starting");
     case "claimed":
-      return t(`transcript.stage.${stage && stage !== "working" ? stage : "starting"}` as "transcript.stage.starting");
+      if (!rows && (stage === "preparing" || stage === "resuming")) return t(`transcript.stage.${stage}`);
+      return working();
     case "running":
-      if (thinking) return t("transcript.stage.thinking");
-      return duration ? t("chats.turn.working", { duration }) : t("transcript.stage.working");
+      return working();
     case "failed":
       return duration ? t("chats.turn.failedAfter", { duration }) : t("chats.turn.failed");
     case "stopped":
@@ -129,9 +137,15 @@ function RunFold({ run, reply, waits, now, retryable, readOnly, children }: RunP
   const spoken = last?.kind === "text" && (!reply || sameWords(last.item.body ?? "", reply.body)) ? last : undefined;
   const entries = useMemo(() => (spoken ? all.filter((entry) => entry !== spoken) : all), [all, spoken]);
   const stage = stageOf(run, transcript);
+  // Rows come before the run's own row says it runs: with any, it is at work.
+  const rows = transcript.items.length > 0;
   const thinking = useMemo(
-    () => thinkingNow(run, { items: transcript.items, ended: transcript.ended }),
-    [run, transcript.items, transcript.ended],
+    () =>
+      thinkingNow(run.state === "claimed" && rows ? { ...run, state: "running" } : run, {
+        items: transcript.items,
+        ended: transcript.ended,
+      }),
+    [run, rows, transcript.items, transcript.ended],
   );
   const plan = useMemo(
     () => (live && !transcript.ended ? planOf(transcript.items) : undefined),
@@ -139,12 +153,12 @@ function RunFold({ run, reply, waits, now, retryable, readOnly, children }: RunP
   );
   const doing = doingNow(plan);
   const steps = transcript.state === "ready" || live ? stepsOf(transcript.items) : 0;
-  const words = [foldWords(run, now, stage, thinking), steps > 0 ? t("chats.turn.steps", { n: steps }) : ""]
+  const words = [foldWords(run, now, stage, thinking, rows), steps > 0 ? t("chats.turn.steps", { n: steps }) : ""]
     .filter(Boolean)
     .join(" · ");
   const program = programName(run.program || agent?.program);
   const computer = run.machine_name || t("agents.run.theComputer");
-  const note = run.state === "claimed" ? startingNote(stage) : null;
+  const note = run.state === "claimed" && !rows ? startingNote(stage) : null;
   const reason = run.state === "failed" || run.state === "not_started" ? reasonWords(run, agent) : null;
 
   // Its last words, or its summary when its transcript holds none, said as the turn's reply.

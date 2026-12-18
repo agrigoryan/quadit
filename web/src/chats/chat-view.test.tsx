@@ -243,6 +243,28 @@ describe("a chat's conversation", () => {
     expect(within(log).queryByText(/created this/)).toBeNull();
   });
 
+  it("says a run a computer has taken is working once rows come, not starting", async () => {
+    const server = fakeTranscripts();
+    // A run of its own: transcripts read by earlier tests stay held by run id.
+    open({ runs: [run({ id: "r-taken", state: "claimed", ended_at: undefined })], messages: [message("m1", 1)] });
+    const turn = screen.getByRole("article", { name: "Ada's turn" });
+    // Taken, nothing written yet: at work, not Starting (that is a run no computer has taken).
+    expect(within(turn).getByRole("button", { name: /^Working/ })).toBeInTheDocument();
+    await waitFor(() => expect(server.streams).toHaveLength(1));
+    act(() => server.streams[0]?.send("items", page([], { ended: false, stage: "preparing", rev: 1 })));
+    expect(await within(turn).findByRole("button", { name: /^Preparing/ })).toBeInTheDocument();
+    act(() =>
+      server.streams[0]?.send(
+        "items",
+        page([{ ordinal: 1, rev: 2, kind: "text", state: "ok", body: "Looking at the floor plan." }], { ended: false }),
+      ),
+    );
+    expect(await within(turn).findByText("Looking at the floor plan.")).toBeInTheDocument();
+    // Rows under it, though its row still says claimed and its computer said preparing: working.
+    expect(within(turn).getByRole("button", { name: /^Working/ })).toBeInTheDocument();
+    expect(within(turn).queryByRole("button", { name: /^(Starting|Preparing)/ })).toBeNull();
+  });
+
   it("says a failed run in its line, and keeps it open on why", () => {
     open({ runs: [run({ state: "failed", reason: "program_error" })], messages: [message("m1", 1)] });
     const turn = screen.getByRole("article", { name: "Ada's turn" });
