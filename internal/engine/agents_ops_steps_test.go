@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
 )
 
@@ -100,5 +101,14 @@ func TestAnOperationsStepsAndEndsNeedTheirEvidence(t *testing.T) {
 	}
 	if why := removal(nil).stepRefusal(seam.StepInspected, seam.StepDeletingBefore, seam.StepFacts{}); why == nil {
 		t.Error("a folder's removal deleting a branch first")
+	}
+
+	// An inventory's id is a UUID, as every reader sees it.
+	fresh := opEvidence{op: core.Operation{Kind: core.OpRemove}}
+	for invID, ok := range map[string]bool{id.New(): true, strings.Repeat("ab", 16): false} {
+		why := fresh.stepRefusal(seam.StepNone, seam.StepInspected, seam.StepFacts{Inventory: &seam.InventoryRecord{ID: invID, Mode: "tree", Digest: "d"}})
+		if (why == nil) != ok {
+			t.Errorf("an inventory of id %s: %v", invID, why)
+		}
 	}
 }

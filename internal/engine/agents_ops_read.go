@@ -324,7 +324,7 @@ func ViewOperation(f OpFacts, sight OperationSight) OperationView {
 		for _, s := range f.Steps {
 			step := OpStepView{N: s.N, Step: s.Step, At: s.At}
 			if sight.Host {
-				step.Data = withInventoryUUID(s.Data)
+				step.Data = s.Data
 				if !sight.Admin {
 					step.Data = withoutPushURL(step.Data)
 				}
@@ -336,27 +336,6 @@ func ViewOperation(f OpFacts, sight OperationSight) OperationView {
 		v.Inventory = viewInventory(f.Own)
 	}
 	return v
-}
-
-// withInventoryUUID is a step's facts with its inventory's id as every
-// other place a reader sees it gives it: a UUID (the runner's is bare hex).
-func withInventoryUUID(data json.RawMessage) json.RawMessage {
-	var facts map[string]json.RawMessage
-	if json.Unmarshal(data, &facts) != nil || facts["inventory"] == nil {
-		return data
-	}
-	var inv map[string]json.RawMessage
-	var was string
-	if json.Unmarshal(facts["inventory"], &inv) != nil || json.Unmarshal(inv["id"], &was) != nil || inventoryID(was) == was {
-		return data
-	}
-	inv["id"], _ = json.Marshal(inventoryID(was))
-	facts["inventory"], _ = json.Marshal(inv)
-	out, err := json.Marshal(facts)
-	if err != nil {
-		return data
-	}
-	return out
 }
 
 // withoutPushURL is a step's facts without a push's remote address, which

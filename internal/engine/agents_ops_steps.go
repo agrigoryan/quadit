@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/store"
 )
@@ -141,8 +142,8 @@ func (ev opEvidence) stepRefusal(from, to seam.StepName, f seam.StepFacts) *seam
 			return bad("the push's proof")
 		}
 	case seam.StepInspected:
-		if inv := f.Inventory; inv != nil && (inv.ID == "" || inv.Digest == "" || !slices.Contains([]string{"tree", "folder", "admin_dir", "branch"}, inv.Mode)) {
-			return bad("an inventory with its id, digest and mode")
+		if inv := f.Inventory; inv != nil && (!id.Valid(inv.ID) || inv.Digest == "" || !slices.Contains([]string{"tree", "folder", "admin_dir", "branch"}, inv.Mode)) {
+			return bad("an inventory with its id (a UUID), digest and mode")
 		}
 	case seam.StepVerified:
 		v, inv := f.Verified, ev.own

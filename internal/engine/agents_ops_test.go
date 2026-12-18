@@ -228,7 +228,7 @@ func TestAMergeIsAskedApprovedAndMerged(t *testing.T) {
 		clean := id.New()
 		ms.ok("the clean-up", ms.r.Start(ms.fence(), seam.OpStart{ID: clean, Kind: seam.OpCleanup, Tree: ms.tree, Version: work.Cleanups[0].Version}))
 		branch := ms.worktree().Branch
-		inv := &seam.InventoryRecord{ID: strings.Repeat("ab", 16), Mode: "tree", Digest: strings.Repeat("c", 64), FolderID: "f1", AdminID: "a1",
+		inv := &seam.InventoryRecord{ID: id.New(), Mode: "tree", Digest: strings.Repeat("c", 64), FolderID: "f1", AdminID: "a1",
 			Branch: branch, OID: headH1, AtRisk: true, Facts: []byte(`{"dirty":1}`)}
 		ms.ok("inspected", ms.r.Step(ms.fence(), clean, seam.StepNone, seam.StepInspected, seam.StepFacts{Inventory: inv}))
 		if no, _ := seam.AsRefused(ms.r.Step(ms.fence(), clean, seam.StepInspected, seam.StepMovingBefore, seam.StepFacts{})); no == nil ||
@@ -254,7 +254,7 @@ func TestAMergeIsAskedApprovedAndMerged(t *testing.T) {
 		}
 		ms.ok("start", ms.r.Start(ms.fence(), seam.OpStart{ID: removal, Kind: seam.OpRemoval, Tree: ms.tree, Version: q.Version}))
 		again := *inv
-		again.ID = strings.Repeat("cd", 16)
+		again.ID = id.New()
 		ms.ok("inspected", ms.r.Step(ms.fence(), removal, seam.StepNone, seam.StepInspected, seam.StepFacts{Inventory: &again}))
 		refusedStep := func(why string, from, to seam.StepName, f seam.StepFacts) {
 			t.Helper()
@@ -353,7 +353,7 @@ func TestAPersonRemovesAbandonsAndClosesTrees(t *testing.T) {
 		q := ms.queued(second)
 		ms.ok("start", ms.r.Start(ms.fence(), seam.OpStart{ID: second, Kind: seam.OpRemoval, Tree: ms.tree, Version: q.Version}))
 		ms.ok("inspected", ms.r.Step(ms.fence(), second, seam.StepNone, seam.StepInspected, seam.StepFacts{Inventory: &seam.InventoryRecord{
-			ID: strings.Repeat("ef", 16), Mode: "tree", Digest: strings.Repeat("d", 64), Facts: []byte(`{}`)}}))
+			ID: id.New(), Mode: "tree", Digest: strings.Repeat("d", 64), Facts: []byte(`{}`)}}))
 		ms.ok("moving", ms.r.Step(ms.fence(), second, seam.StepInspected, seam.StepMovingBefore, seam.StepFacts{}))
 		ms.ok("unresolved", ms.r.Finish(ms.fence(), second, seam.Outcome{State: seam.OpUnresolved, Reason: "act_failed", Words: "the move failed"}))
 		if tree := ms.worktree(); tree.Disk != core.DiskUnknown {

@@ -76,14 +76,9 @@ func intentOf(args any) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// The runner's inventory ids and digests are bare hex; the row keeps a
-// UUID and "sha256:<hex>". Both go back to the runner as it made them.
-func inventoryID(runner string) string {
-	if id.Valid(runner) || len(runner) != 32 {
-		return runner
-	}
-	return strings.ToLower(runner[:8] + "-" + runner[8:12] + "-" + runner[12:16] + "-" + runner[16:20] + "-" + runner[20:])
-}
+// The runner's inventory digests are bare hex; the row keeps
+// "sha256:<hex>", and it goes back to the runner as it made it. Its ids
+// are UUIDs, kept as they are.
 
 func rowDigest(d string) string {
 	if strings.HasPrefix(d, "sha256:") {
@@ -791,7 +786,7 @@ func (c *cx) writeInventory(op core.Operation, rec seam.InventoryRecord, binding
 	if err != nil {
 		return err
 	}
-	return c.tx.Insert(c.ctx, core.Inventory{ID: inventoryID(rec.ID), WorkspaceID: op.WorkspaceID, OperationID: op.ID, Kind: core.OpRemove,
+	return c.tx.Insert(c.ctx, core.Inventory{ID: rec.ID, WorkspaceID: op.WorkspaceID, OperationID: op.ID, Kind: core.OpRemove,
 		WorktreeID: op.WorktreeID, Binding: binding, Mode: rec.Mode, Digest: rowDigest(rec.Digest), Facts: facts, At: c.at})
 }
 
@@ -828,7 +823,10 @@ func (c *cx) finish(op *core.Operation, o seam.Outcome) error {
 		res.PushedCommits = o.PushedCommits
 	}
 	if o.Inventory != "" {
-		res.Inventory = inventoryID(o.Inventory)
+		if !id.Valid(o.Inventory) {
+			return refused("bad_args", "the inventory %q is no UUID", o.Inventory)
+		}
+		res.Inventory = o.Inventory
 	}
 	set := map[string]any{"state": string(o.State), "diagnostics": cutText(o.Words, diagnosticsMost)}
 	switch o.State {
