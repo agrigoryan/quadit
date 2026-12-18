@@ -104,6 +104,9 @@ func holdOn(t *testing.T, e *engine.Engine, st store.Store) *engine.Hold {
 		back := engine.New(st, nil)
 		back.SetClock(func() time.Time { return time.Now().Add(-time.Hour) })
 		h, err := back.TakeHold(context.Background(), engine.HoldOptions{Host: on.host, Quiet: -1})
+		if err == nil {
+			err = h.Open(context.Background()) // its pass ended
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -157,6 +160,9 @@ func (w *world) rebind() {
 	old.Close()
 	on.host = id.New()
 	h, err := w.e.RebindHold(w.ctx(), engine.HoldOptions{Host: on.host, Quiet: -1}, old.Host(), old.Fence())
+	if err == nil {
+		err = h.Open(w.ctx())
+	}
 	on.h = h
 	on.mu.Unlock()
 	if err != nil {

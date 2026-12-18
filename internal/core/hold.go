@@ -14,6 +14,9 @@ type AgentHold struct {
 	Binding int64  `json:"binding" db:"binding"`
 	TakenAt int64  `json:"taken_at,omitempty" db:"taken_at,null"`
 	BoundAt int64  `json:"bound_at,omitempty" db:"bound_at,null"`
+	// OpenedFence is the fence whose holder ended its recovery pass and
+	// admits work; another than Fence: the pass is still running.
+	OpenedFence int64 `json:"opened_fence,omitempty" db:"opened_fence"`
 }
 
 // Quarantine is a group of a claim or an operation the holder could not

@@ -94,9 +94,7 @@ func TestARunGoesThroughTheSeam(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		sw := held(t, st, "SVA")
 		key := sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
-		sw.noGrant(core.WaitsQuiet)
-		sw.k.pass(engine.HoldQuiet + time.Second)
-
+		// The install's first take: no quiet.
 		g := sw.grant()
 		if g.Task.Key != key || g.Ref.Fence != sw.fence() || g.Attempt != 1 || !auth.IsAPIToken(g.Token) || len(g.Items) != 1 ||
 			len(g.Sources) != 1 || !g.Sources[0].Main || g.Sources[0].Project != "SVA" || g.Tree != nil || g.Session.Resume || g.Workspace != sw.ws.ID {

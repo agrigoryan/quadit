@@ -69,7 +69,7 @@ const (
 	// The host's own reasons (design note v3.2, 3.4).
 	WaitsSourceChanging  = "source_changing"  // the project's source is being changed (an open source_* request)
 	WaitsAgentsElsewhere = "agents_elsewhere" // another server holds the agents
-	WaitsQuiet           = "quiet"            // the 30 s after a rebind or a restore
+	WaitsQuiet           = "quiet"            // the agents were just taken: their recovery pass, and the 30 s after a rebind or a restore
 	WaitsTreeUnknown     = "tree_unknown"     // the task's worktree is not known to be as Quadit made it
 	WaitsTreeForeign     = "tree_foreign"     // the task's worktree is of another binding
 	WaitsTreeLost        = "tree_lost"        // the task's worktree was lost, and no one accepted the loss

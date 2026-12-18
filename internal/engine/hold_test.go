@@ -29,8 +29,8 @@ func (p *passes) Recover(_ context.Context, h *engine.Hold) error {
 }
 
 // TestTheHoldIsTakenFencedAndRebound: the first take binds this machine
-// (fence 1, binding 1) and runs the pass; nothing is admitted for 30 s
-// after; another machine takes nothing; a take again on this machine
+// (fence 1, binding 1) and runs the pass, with no quiet (no one held them
+// before); another machine takes nothing; a take again on this machine
 // raises the fence, and the old hold's fenced writes are refused and lose
 // it; a rebind moves the hold under a new binding, and a stale one is
 // refused.
@@ -48,8 +48,8 @@ func TestTheHoldIsTakenFencedAndRebound(t *testing.T) {
 			t.Fatalf("the first take: fence %d, binding %d, passes %d", h.Fence(), h.Binding(), len(p.holds))
 		}
 		now := time.Now()
-		if h.Admitting(now) || !h.Admitting(now.Add(engine.HoldQuiet+time.Second)) {
-			t.Error("the quiet after the hold is bound")
+		if !h.Admitting(now) {
+			t.Error("the install's first take waits a quiet")
 		}
 		wrote := false
 		if err := h.Write(ctx, w.ws.ID, func(store.Tx) error { wrote = true; return nil }); err != nil || !wrote {
@@ -98,6 +98,9 @@ func TestTheHoldIsTakenFencedAndRebound(t *testing.T) {
 		}
 		if h.Fence() != 2 || h.Binding() != 1 {
 			t.Fatalf("a take again: fence %d, binding %d", h.Fence(), h.Binding())
+		}
+		if !h.Admitting(time.Now()) {
+			t.Error("a restart under the same binding waits a quiet")
 		}
 		if err := h.Scan(ctx); err != nil {
 			t.Fatalf("the scan of the holder: %v", err)

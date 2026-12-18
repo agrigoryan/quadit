@@ -23,7 +23,8 @@ type Install interface {
 	// every fenced write does before it compares the fence.
 	HoldRead(ctx context.Context, share bool) (core.AgentHold, error)
 	// HoldTake is the take of host (3.1): a hold never taken is taken and
-	// bound (fence and binding + 1, taken_at and bound_at now); a hold of
+	// bound (fence and binding + 1, taken_at now; bound_at now after a
+	// restore, 0 for the install's first binding, which has no quiet); a hold of
 	// host already is taken again (fence + 1, taken_at now). The hold is
 	// locked FOR UPDATE first. Another host's hold is not taken: false,
 	// and the hold as it is.
@@ -33,6 +34,10 @@ type Install interface {
 	// bound_at now. A hold that moved since it was seen is not rebound:
 	// false, and the hold as it is.
 	HoldRebind(ctx context.Context, seenHost string, seenFence int64, host string, now int64) (core.AgentHold, bool, error)
+	// HoldOpened says the holder at fence ended its recovery pass and
+	// admits work (opened_fence = fence); a hold taken again since is
+	// left as it is.
+	HoldOpened(ctx context.Context, fence int64) error
 	// LockAccount reads an account FOR UPDATE: the usage-limit hold is
 	// serialized on its row.
 	LockAccount(ctx context.Context, id string) (core.Account, error)

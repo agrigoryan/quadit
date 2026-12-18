@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -319,6 +320,16 @@ func restoredAgents(t *testing.T, dst store.Store) {
 	hold, err := dst.Install().HoldRead(ctx, false)
 	if err != nil || hold.Binding != 2 || hold.HostID != "" || hold.BoundAt != 0 {
 		t.Errorf("the hold after a full restore: %+v (%v)", hold, err)
+	}
+	// The first take after a restore is bound then: its quiet applies.
+	if err := dst.Atomic(ctx, func(db store.DB) error {
+		took, there, err := db.Install().HoldTake(ctx, id.New(), 77)
+		if err == nil && (!there || took.Binding != 3 || took.BoundAt != 77) {
+			err = fmt.Errorf("the first take after a restore: %+v %v", took, there)
+		}
+		return err
+	}); err != nil {
+		t.Error(err)
 	}
 	if n, err := dst.Count(ctx, "programs", store.NotNull("checked_at")); err != nil || n != 0 {
 		t.Errorf("programs observed after a full restore: %d (%v)", n, err)

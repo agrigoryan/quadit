@@ -54,6 +54,11 @@ func (r *Runner) Grant(fence seam.Fence, claimID string) (*seam.Grant, seam.Wait
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// The runner asks for grants only once its recovery pass ended: the
+	// reads say quiet until this hold says so.
+	if err := r.h.Open(r.ctx); err != nil {
+		return nil, seam.Wait{}, seamErr(err)
+	}
 	if w, waits, err := r.installWait(r.e.st.In("")); err != nil || waits {
 		return nil, w, seamErr(err)
 	}

@@ -116,15 +116,30 @@ func TestTheHoldIsTakenOnceByOneHostAndRebound(t *testing.T) {
 			}
 			return hold, took
 		}
-		if h, took := take(host1, 10); !took || h != (core.AgentHold{HostID: host1, Fence: 1, Binding: 1, TakenAt: 10, BoundAt: 10}) {
+		// The install's first binding has no quiet: bound_at 0.
+		if h, took := take(host1, 10); !took || h != (core.AgentHold{HostID: host1, Fence: 1, Binding: 1, TakenAt: 10}) {
 			t.Fatalf("the first take: %+v %v", h, took)
 		}
+		opened := func(fence int64) {
+			t.Helper()
+			if err := s.Atomic(ctx, func(db store.DB) error { return db.Install().HoldOpened(ctx, fence) }); err != nil {
+				t.Fatal(err)
+			}
+		}
+		opened(1)
 		if h, took := take(host2, 11); took || h.HostID != host1 || h.Fence != 1 {
 			t.Fatalf("another host's take: %+v %v", h, took)
 		}
-		if h, took := take(host1, 12); !took || h != (core.AgentHold{HostID: host1, Fence: 2, Binding: 1, TakenAt: 12, BoundAt: 10}) {
+		// A restart: the pass opens again, still no quiet.
+		if h, took := take(host1, 12); !took || h != (core.AgentHold{HostID: host1, Fence: 2, Binding: 1, TakenAt: 12, OpenedFence: 1}) {
 			t.Fatalf("a take again on the same host: %+v %v", h, took)
 		}
+		if opened(1); true {
+			if h, err := in.HoldRead(ctx, false); err != nil || h.OpenedFence != 1 {
+				t.Fatalf("an open of a fence taken again since: %+v %v", h, err)
+			}
+		}
+		opened(2)
 		rebind := func(seenHost string, seenFence int64, host string, now int64) (core.AgentHold, bool) {
 			t.Helper()
 			var hold core.AgentHold
@@ -140,7 +155,7 @@ func TestTheHoldIsTakenOnceByOneHostAndRebound(t *testing.T) {
 		if h, took := rebind(host1, 1, host2, 13); took || h.Fence != 2 {
 			t.Fatalf("a rebind of a hold seen before it moved: %+v %v", h, took)
 		}
-		if h, took := rebind(host1, 2, host2, 14); !took || h != (core.AgentHold{HostID: host2, Fence: 3, Binding: 2, TakenAt: 14, BoundAt: 14}) {
+		if h, took := rebind(host1, 2, host2, 14); !took || h != (core.AgentHold{HostID: host2, Fence: 3, Binding: 2, TakenAt: 14, BoundAt: 14, OpenedFence: 2}) {
 			t.Fatalf("the rebind: %+v %v", h, took)
 		}
 		if h, took := take(host1, 15); took || h.HostID != host2 {

@@ -85,6 +85,9 @@ func (a *agents) runner(t *testing.T) *runner {
 		back := engine.New(a.s.st, nil)
 		back.SetClock(func() time.Time { return time.UnixMilli(e.Now()).Add(-time.Hour) })
 		h, err := back.TakeHold(context.Background(), engine.HoldOptions{Host: on.host, Quiet: -1})
+		if err == nil {
+			err = h.Open(context.Background()) // its pass ended
+		}
 		if err != nil {
 			t.Fatal(err)
 		}

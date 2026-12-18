@@ -116,15 +116,26 @@ func (in install) HoldTake(ctx context.Context, host string, now int64) (core.Ag
 	var res sql.Result
 	switch hold.HostID {
 	case "":
-		// The first take binds.
+		// The first take binds. Of an install never bound, it is neither
+		// a rebind nor a restore: bound_at 0, no quiet (no earlier holder
+		// may still be acting). After a restore, the quiet counts from it.
+		bound := now
+		if hold.Binding == 0 {
+			bound = 0
+		}
 		res, err = in.r.exec(ctx, `UPDATE agent_hold SET host_id = ?, fence = fence + 1, binding = binding + 1, taken_at = ?, bound_at = ?
-			WHERE id = 1 AND host_id IS NULL`, host, now, now)
+			WHERE id = 1 AND host_id IS NULL`, host, now, bound)
 	case host:
 		res, err = in.r.exec(ctx, `UPDATE agent_hold SET fence = fence + 1, taken_at = ? WHERE id = 1 AND host_id = ?`, now, host)
 	default:
 		return hold, false, nil
 	}
 	return in.afterHoldWrite(ctx, hold, res, err)
+}
+
+func (in install) HoldOpened(ctx context.Context, fence int64) error {
+	_, err := in.r.exec(ctx, `UPDATE agent_hold SET opened_fence = fence WHERE id = 1 AND fence = ?`, fence)
+	return err
 }
 
 func (in install) HoldRebind(ctx context.Context, seenHost string, seenFence int64, host string, now int64) (core.AgentHold, bool, error) {

@@ -70,6 +70,7 @@ type Hold struct {
 
 	mu        sync.Mutex
 	recovered bool
+	opened    bool // opened_fence written: the reads know admission opened
 	lost      chan struct{}
 	why       error
 	stop      context.CancelFunc
@@ -240,6 +241,25 @@ func (h *Hold) Admitting(now time.Time) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.recovered && h.why == nil && now.UnixMilli() >= h.boundAt+h.quiet.Milliseconds()
+}
+
+// Open writes, once, that this hold's runner ended its pass and admits
+// work (opened_fence), so the reads stop saying quiet for the pass. The
+// runner's first Grant calls it (it asks for none before).
+func (h *Hold) Open(ctx context.Context) error {
+	h.mu.Lock()
+	opened := h.opened
+	h.mu.Unlock()
+	if opened {
+		return nil
+	}
+	if err := h.Install(ctx, func(db store.DB) error { return db.Install().HoldOpened(ctx, h.fence) }); err != nil {
+		return err
+	}
+	h.mu.Lock()
+	h.opened = true
+	h.mu.Unlock()
+	return nil
 }
 
 // Close lets the hold go: the watch stops and the lock's connection is

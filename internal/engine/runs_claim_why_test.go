@@ -37,6 +37,35 @@ func (w *world) install(table string, fields map[string]any, where ...store.Cond
 	}
 }
 
+// retake takes the hold again as a restart of its process does (fence + 1)
+// or, rebind, moves it to another host now; opened, its pass is over.
+func (w *world) retake(rebind, opened bool) {
+	w.t.Helper()
+	ctx := w.ctx()
+	var hold core.AgentHold
+	if err := w.st.Atomic(ctx, func(db store.DB) (err error) {
+		in := db.Install()
+		hold, err = in.HoldRead(ctx, true)
+		if err != nil {
+			return err
+		}
+		if rebind {
+			hold, _, err = in.HoldRebind(ctx, hold.HostID, hold.Fence, id.New(), time.Now().UnixMilli())
+		} else {
+			hold, _, err = in.HoldTake(ctx, hold.HostID, time.Now().UnixMilli())
+		}
+		if err != nil || !opened {
+			return err
+		}
+		return in.HoldOpened(ctx, hold.Fence)
+	}); err != nil {
+		w.t.Fatal(err)
+	}
+	if rebind { // the sources checked under the new binding
+		w.install("project_sources", map[string]any{"checked_binding": hold.Binding})
+	}
+}
+
 // worktrees makes the source of the project with key a source of
 // worktrees, found ready.
 func (w *world) worktrees(_ host, key string) {
@@ -129,6 +158,9 @@ func TestWhyARunWaits(t *testing.T) {
 		until bool
 		// cause is why a task blocks it (blocked: open when not said).
 		cause string
+		// read: only the read is checked (the hold was taken again
+		// behind the test's; the grant's side is TestOnlyARebindWaitsAQuiet).
+		read bool
 	}{
 		{name: "the agents take it", before: func(w *world, s *waitScene) { w.ready("SVA") }},
 		{name: "no source", want: core.WaitsNoSource},
@@ -290,6 +322,20 @@ func TestWhyARunWaits(t *testing.T) {
 			w.hold(r, time.Hour)
 		}, want: core.WaitsPaused},
 		{name: "a hold past is no hold", before: func(w *world, s *waitScene) { w.hold(w.ready("SVA"), -time.Minute) }},
+
+		// The hold just taken: a restart's pass, a rebind's quiet.
+		{name: "a restart whose recovery pass is not over", before: func(w *world, s *waitScene) {
+			w.ready("SVA")
+			w.retake(false, false)
+		}, want: core.WaitsQuiet, read: true},
+		{name: "a restart whose pass is over", before: func(w *world, s *waitScene) {
+			w.ready("SVA")
+			w.retake(false, true)
+		}, read: true},
+		{name: "a rebind's quiet, its pass over", before: func(w *world, s *waitScene) {
+			w.ready("SVA")
+			w.retake(true, true)
+		}, want: core.WaitsQuiet, read: true},
 	}
 	// Each case on a database of its own: the agents' grant is the
 	// install's, across workspaces.
@@ -331,6 +377,9 @@ func TestWhyARunWaits(t *testing.T) {
 					t.Fatalf("blocked: %+v; want cause %s", got, want)
 				}
 
+				if tc.read {
+					return
+				}
 				// The agents claim: they do not take the run while, read as
 				// they claim, something keeps it, and once nothing does, they
 				// have taken it.

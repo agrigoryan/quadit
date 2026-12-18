@@ -37,6 +37,9 @@ type offer struct {
 	// holder is the host that holds the agents ("" none) since boundAt.
 	holder  string
 	boundAt int64
+	// opened: the holder ended its recovery pass (opened_fence is its
+	// fence); until then nothing is admitted, and the reads say quiet.
+	opened bool
 	// trees are, by task, its live trees and its lost ones no one
 	// accepted; ops, the open operations, by source.
 	trees map[string][]core.Worktree
@@ -116,7 +119,7 @@ func (o offer) why(run core.Run, l look, st standing, now int64) string {
 		return core.WaitsAgentsOff
 	case o.holder == "":
 		return core.WaitsAgentsElsewhere
-	case now < o.boundAt+HoldQuiet.Milliseconds():
+	case !o.opened || now < o.boundAt+HoldQuiet.Milliseconds():
 		return core.WaitsQuiet
 	case !o.programs[program].Found:
 		return core.WaitsNotInstalled
@@ -223,7 +226,7 @@ func (r runReads) readOffer() (offer, error) {
 	}
 	o.changing = map[string]bool{}
 	if hold.HostID != "" {
-		o.binding, o.holder, o.boundAt = hold.Binding, hold.HostID, hold.BoundAt
+		o.binding, o.holder, o.boundAt, o.opened = hold.Binding, hold.HostID, hold.BoundAt, hold.OpenedFence == hold.Fence
 	}
 	// Each task's live trees and its lost ones no one accepted, the
 	// latest first; and the open operations.

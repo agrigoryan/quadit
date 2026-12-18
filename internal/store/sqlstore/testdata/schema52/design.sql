@@ -62,7 +62,8 @@ CREATE TABLE agent_hold (
     fence      {{BIGINT}} NOT NULL DEFAULT 0 CHECK (fence >= 0),     -- + 1 at every take
     binding    {{BIGINT}} NOT NULL DEFAULT 0 CHECK (binding >= 0),   -- + 1 at every rebind and every restore
     taken_at   {{TS}},
-    bound_at   {{TS}},                              -- the last rebind or restore: nothing is admitted for 30 s after it
+    bound_at   {{TS}},                              -- the last rebind or restore: nothing is admitted for 30 s after it; 0: the install's first binding, no quiet
+    opened_fence {{BIGINT}} NOT NULL DEFAULT 0 CHECK (opened_fence <= fence), -- the fence whose holder ended its recovery pass; another: the pass still runs
     CHECK ((host_id IS NULL) = (fence = 0)),
     CHECK (host_id IS NULL OR binding >= 1),            -- the binding advances with no host too (a restore, H14)
     CHECK ((host_id IS NULL) = (taken_at IS NULL)),
