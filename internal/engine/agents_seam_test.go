@@ -154,8 +154,8 @@ func TestTheRunnerIsWokenWhenAGrantMayFollow(t *testing.T) {
 // source, items and token; it prepares, launches, is accepted, writes its
 // transcript and its session's list, and ends; the scan lists it ending
 // until it is reaped. A fence that is not the hold's is refused as
-// seam.ErrFence by every method, and so is the fence of a hold taken
-// again.
+// seam.ErrFence by a method of each kind, and so is the fence of a hold
+// taken again (the row's comparison: TestTheHoldsRowFencesALiveHandle).
 func TestARunGoesThroughTheSeam(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -214,8 +214,19 @@ func TestARunGoesThroughTheSeam(t *testing.T) {
 		// A fence not the hold's, and the hold taken again.
 		wrong := ref
 		wrong.Fence++
-		if err := sw.r.Preparing(wrong); !errors.Is(err, seam.ErrFence) {
-			t.Fatalf("another fence: %v", err)
+		for name, call := range map[string]func() error{
+			"preparing": func() error { return sw.r.Preparing(wrong) },
+			"items":     func() error { return sw.r.Items(wrong, seam.ItemsWrite{Items: []wire.RunItem{}}) },
+			"end":       func() error { return sw.r.End(wrong, end) },
+			"reaped":    func() error { return sw.r.Reaped(wrong.Fence, ref.ClaimID) },
+			"grant":     func() error { _, _, err := sw.r.Grant(wrong.Fence, id.New()); return err },
+			"pending":   func() error { _, err := sw.r.Pending(wrong.Fence); return err },
+			"probe":     func() error { _, err := sw.r.ProbeBegin(wrong.Fence); return err },
+			"settle":    func() error { return sw.r.Settle(wrong.Fence) },
+		} {
+			if err := call(); !errors.Is(err, seam.ErrFence) {
+				t.Fatalf("another fence, %s: %v", name, err)
+			}
 		}
 		old := sw.r
 		sw.take()
@@ -403,4 +414,69 @@ func TestATreeKeepsItsSlot(t *testing.T) {
 			t.Fatalf("the third tree's slot: %d", third.Slot)
 		}
 	})
+}
+
+// TestTheHoldsRowFencesALiveHandle (S19, S33): a handle still live in its
+// process whose row has moved on, by its fence (another take) or by its
+// binding alone (a restore, which keeps host and fence), is refused by the row at its next write, a
+// workspace's, the install's or a transcript's, and by its scan, each as
+// seam.ErrFence, and is lost by it.
+func TestTheHoldsRowFencesALiveHandle(t *testing.T) {
+	t.Parallel()
+	writes := []struct {
+		name  string
+		write func(sw *seamWorld, ref seam.ClaimRef) error
+	}{
+		{"a workspace's", func(sw *seamWorld, ref seam.ClaimRef) error {
+			return sw.r.End(ref, seam.Ended{ID: id.New(), State: wire.StateDone, Final: "Drawn."})
+		}},
+		{"the install's", func(sw *seamWorld, ref seam.ClaimRef) error {
+			_, err := sw.r.ProbeBegin(ref.Fence)
+			return err
+		}},
+		{"a transcript's", func(sw *seamWorld, ref seam.ClaimRef) error {
+			return sw.r.Items(ref, seam.ItemsWrite{Items: []wire.RunItem{{Ordinal: 1, Kind: wire.ItemText, State: wire.ItemOK, Body: "Drawing."}}})
+		}},
+		{"the scan's", func(sw *seamWorld, ref seam.ClaimRef) error {
+			_, err := sw.r.Pending(ref.Fence)
+			return err
+		}},
+	}
+	for _, moved := range []string{"fence", "binding"} {
+		for _, w := range writes {
+			testdb.Each(t, func(t *testing.T, st store.Store) {
+				sw := held(t, st, "SVA")
+				sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+				g := sw.grant()
+				sw.ok("preparing", sw.r.Preparing(g.Ref))
+				sw.ok("launched", sw.r.Launched(g.Ref))
+				_, err := sw.r.Accept(g.Ref, seam.Accepted{ID: id.New(), ProgramSession: id.New(), Fresh: true, SessionGen: g.Session.Generation})
+				sw.ok("accept", err)
+				// The row moves on; the handle does not know.
+				// (a take of the same host in another process; a restore)
+				if moved == "fence" {
+					err = sw.st.Atomic(sw.ctx(), func(db store.DB) error {
+						_, _, err := db.Install().HoldTake(sw.ctx(), sw.host, func() int64 { return sw.e.Now() })
+						return err
+					})
+				} else {
+					err = sw.st.Restore(sw.ctx(), func(l store.Loader) error { return l.BindPastLoaded(sw.ctx(), sw.e.Now()) })
+				}
+				sw.ok("the row moved on", err)
+				if row, err := sw.st.Install().HoldRead(sw.ctx(), false); err != nil || row.HostID != sw.host ||
+					(row.Fence == sw.h.Fence()) == (moved == "fence") || (row.Binding == sw.h.Binding()) == (moved == "binding") {
+					t.Fatalf("the row: %+v %v", row, err)
+				}
+				if sw.h.Why() != nil {
+					t.Fatal("the handle lost before it wrote")
+				}
+				if err := w.write(sw, g.Ref); !errors.Is(err, seam.ErrFence) {
+					t.Fatalf("%s moved, %s write: %v", moved, w.name, err)
+				}
+				if sw.h.Why() == nil {
+					t.Fatalf("%s moved, %s write: the handle is not lost", moved, w.name)
+				}
+			})
+		}
+	}
 }

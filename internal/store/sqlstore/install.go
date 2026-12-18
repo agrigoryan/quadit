@@ -105,7 +105,7 @@ func (in install) HoldRead(ctx context.Context, share bool) (core.AgentHold, err
 	return in.readHold(ctx, "")
 }
 
-func (in install) HoldTake(ctx context.Context, host string, now int64) (core.AgentHold, bool, error) {
+func (in install) HoldTake(ctx context.Context, host string, clock func() int64) (core.AgentHold, bool, error) {
 	if !looksUUID(host) {
 		return core.AgentHold{}, false, fmt.Errorf("store: %q is no host's id", host)
 	}
@@ -113,6 +113,7 @@ func (in install) HoldTake(ctx context.Context, host string, now int64) (core.Ag
 	if err != nil {
 		return hold, false, err
 	}
+	now := clock() // the lock held: the time of the binding itself
 	var res sql.Result
 	switch hold.HostID {
 	case "":
@@ -138,7 +139,7 @@ func (in install) HoldOpened(ctx context.Context, fence int64) error {
 	return err
 }
 
-func (in install) HoldRebind(ctx context.Context, seenHost string, seenFence int64, host string, now int64) (core.AgentHold, bool, error) {
+func (in install) HoldRebind(ctx context.Context, seenHost string, seenFence int64, host string, clock func() int64) (core.AgentHold, bool, error) {
 	if !looksUUID(host) || !looksUUID(seenHost) {
 		return core.AgentHold{}, false, errors.New("store: a rebind names the host seen and its own")
 	}
@@ -146,6 +147,7 @@ func (in install) HoldRebind(ctx context.Context, seenHost string, seenFence int
 	if err != nil {
 		return hold, false, err
 	}
+	now := clock() // the lock held: the quiet counts from the binding
 	res, err := in.r.exec(ctx, `UPDATE agent_hold SET host_id = ?, fence = fence + 1, binding = binding + 1, taken_at = ?, bound_at = ?
 		WHERE id = 1 AND host_id = ? AND fence = ?`, host, now, now, seenHost, seenFence)
 	return in.afterHoldWrite(ctx, hold, res, err)

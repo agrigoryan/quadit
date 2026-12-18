@@ -323,7 +323,7 @@ func restoredAgents(t *testing.T, dst store.Store) {
 	}
 	// The first take after a restore is bound then: its quiet applies.
 	if err := dst.Atomic(ctx, func(db store.DB) error {
-		took, there, err := db.Install().HoldTake(ctx, id.New(), 77)
+		took, there, err := db.Install().HoldTake(ctx, id.New(), func() int64 { return 77 })
 		if err == nil && (!there || took.Binding != 3 || took.BoundAt != 77) {
 			err = fmt.Errorf("the first take after a restore: %+v %v", took, there)
 		}

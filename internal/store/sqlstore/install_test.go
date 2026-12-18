@@ -5,7 +5,9 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/store"
@@ -23,7 +25,7 @@ func installRows(t *testing.T, s *Store) {
 		if err := db.Install().EnsureInstallRows(ctx, true, 1); err != nil {
 			return err
 		}
-		_, took, err := db.Install().HoldTake(ctx, host1, 1)
+		_, took, err := db.Install().HoldTake(ctx, host1, func() int64 { return 1 })
 		if err == nil && !took {
 			err = errors.New("the first take took nothing")
 		}
@@ -109,7 +111,7 @@ func TestTheHoldIsTakenOnceByOneHostAndRebound(t *testing.T) {
 			var hold core.AgentHold
 			var took bool
 			if err := s.Atomic(ctx, func(db store.DB) (err error) {
-				hold, took, err = db.Install().HoldTake(ctx, host, now)
+				hold, took, err = db.Install().HoldTake(ctx, host, func() int64 { return now })
 				return err
 			}); err != nil {
 				t.Fatal(err)
@@ -145,7 +147,7 @@ func TestTheHoldIsTakenOnceByOneHostAndRebound(t *testing.T) {
 			var hold core.AgentHold
 			var took bool
 			if err := s.Atomic(ctx, func(db store.DB) (err error) {
-				hold, took, err = db.Install().HoldRebind(ctx, seenHost, seenFence, host, now)
+				hold, took, err = db.Install().HoldRebind(ctx, seenHost, seenFence, host, func() int64 { return now })
 				return err
 			}); err != nil {
 				t.Fatal(err)
@@ -172,6 +174,64 @@ func TestTheHoldIsTakenOnceByOneHostAndRebound(t *testing.T) {
 			return err
 		}); err != nil {
 			t.Fatal(err)
+		}
+	})
+}
+
+// TestARebindsQuietCountsFromItsBinding (S20): a rebind that waits for the
+// hold's row behind another write reads its time once it has the row, so
+// the wait takes none of its quiet.
+func TestARebindsQuietCountsFromItsBinding(t *testing.T) {
+	eachDB(t, func(t *testing.T, s *Store) {
+		ctx := context.Background()
+		var now atomic.Int64
+		now.Store(10)
+		clock := func() int64 { return now.Load() }
+		if err := s.Atomic(ctx, func(db store.DB) error {
+			if err := db.Install().EnsureInstallRows(ctx, false, 1); err != nil {
+				return err
+			}
+			_, _, err := db.Install().HoldTake(ctx, host1, clock)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		locked, release := make(chan struct{}), make(chan struct{})
+		blocker := make(chan error, 1)
+		go func() {
+			blocker <- s.Atomic(ctx, func(db store.DB) error {
+				if _, err := db.Install().HoldRead(ctx, true); err != nil {
+					return err
+				}
+				if _, err := db.Install().(install).r.exec(ctx, `UPDATE agent_hold SET taken_at = taken_at WHERE id = 1`); err != nil {
+					return err
+				}
+				close(locked)
+				<-release
+				return nil
+			})
+		}()
+		<-locked
+		rebound := make(chan core.AgentHold, 1)
+		go func() {
+			var h core.AgentHold
+			err := s.Atomic(ctx, func(db store.DB) (err error) {
+				h, _, err = db.Install().HoldRebind(ctx, host1, 1, host2, clock)
+				return err
+			})
+			if err != nil {
+				t.Error(err)
+			}
+			rebound <- h
+		}()
+		time.Sleep(100 * time.Millisecond) // the rebind waits for the row
+		now.Store(40)                      // a long wait, as long as a quiet
+		close(release)
+		if err := <-blocker; err != nil {
+			t.Fatal(err)
+		}
+		if h := <-rebound; h.Binding != 2 || h.BoundAt != 40 || h.TakenAt != 40 {
+			t.Fatalf("the rebind's times: %+v", h)
 		}
 	})
 }

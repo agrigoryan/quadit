@@ -26,14 +26,15 @@ type Install interface {
 	// bound (fence and binding + 1, taken_at now; bound_at now after a
 	// restore, 0 for the install's first binding, which has no quiet); a hold of
 	// host already is taken again (fence + 1, taken_at now). The hold is
-	// locked FOR UPDATE first. Another host's hold is not taken: false,
-	// and the hold as it is.
-	HoldTake(ctx context.Context, host string, now int64) (core.AgentHold, bool, error)
+	// locked FOR UPDATE first, and now read once it is: a wait for the
+	// lock takes none of the quiet. Another host's hold is not taken:
+	// false, and the hold as it is.
+	HoldTake(ctx context.Context, host string, now func() int64) (core.AgentHold, bool, error)
 	// HoldRebind is "run agents here" (3.1): the hold of seenHost at
 	// seenFence becomes host's, fence and binding + 1, taken_at and
-	// bound_at now. A hold that moved since it was seen is not rebound:
-	// false, and the hold as it is.
-	HoldRebind(ctx context.Context, seenHost string, seenFence int64, host string, now int64) (core.AgentHold, bool, error)
+	// bound_at now, read once the hold is locked FOR UPDATE. A hold that
+	// moved since it was seen is not rebound: false, and the hold as it is.
+	HoldRebind(ctx context.Context, seenHost string, seenFence int64, host string, now func() int64) (core.AgentHold, bool, error)
 	// HoldOpened says the holder at fence ended its recovery pass and
 	// admits work (opened_fence = fence); a hold taken again since is
 	// left as it is.

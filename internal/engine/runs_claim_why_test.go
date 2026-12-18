@@ -50,9 +50,9 @@ func (w *world) retake(rebind, opened bool) {
 			return err
 		}
 		if rebind {
-			hold, _, err = in.HoldRebind(ctx, hold.HostID, hold.Fence, id.New(), time.Now().UnixMilli())
+			hold, _, err = in.HoldRebind(ctx, hold.HostID, hold.Fence, id.New(), func() int64 { return time.Now().UnixMilli() })
 		} else {
-			hold, _, err = in.HoldTake(ctx, hold.HostID, time.Now().UnixMilli())
+			hold, _, err = in.HoldTake(ctx, hold.HostID, func() int64 { return time.Now().UnixMilli() })
 		}
 		if err != nil || !opened {
 			return err

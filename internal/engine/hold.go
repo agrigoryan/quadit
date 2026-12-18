@@ -93,7 +93,7 @@ func (e *Engine) TakeHold(ctx context.Context, o HoldOptions) (*Hold, error) {
 	if seen.HostID != "" && seen.HostID != o.Host {
 		return nil, ErrHeldElsewhere
 	}
-	return e.holdWith(ctx, o, func(in store.Install, now int64) (core.AgentHold, bool, error) { return in.HoldTake(ctx, o.Host, now) },
+	return e.holdWith(ctx, o, func(in store.Install, now func() int64) (core.AgentHold, bool, error) { return in.HoldTake(ctx, o.Host, now) },
 		ErrHeldElsewhere)
 }
 
@@ -105,7 +105,7 @@ func (e *Engine) RebindHold(ctx context.Context, o HoldOptions, seenHost string,
 	if err := e.ensureHold(ctx); err != nil {
 		return nil, err
 	}
-	return e.holdWith(ctx, o, func(in store.Install, now int64) (core.AgentHold, bool, error) {
+	return e.holdWith(ctx, o, func(in store.Install, now func() int64) (core.AgentHold, bool, error) {
 		return in.HoldRebind(ctx, seenHost, seenFence, o.Host, now)
 	}, ErrHoldChanged)
 }
@@ -120,7 +120,7 @@ func (e *Engine) ensureHold(ctx context.Context) error {
 
 // holdWith takes the lock, then the hold by write (one install write, the
 // hold locked alone), then runs the pass and starts the watch.
-func (e *Engine) holdWith(ctx context.Context, o HoldOptions, write func(store.Install, int64) (core.AgentHold, bool, error), refused error) (*Hold, error) {
+func (e *Engine) holdWith(ctx context.Context, o HoldOptions, write func(store.Install, func() int64) (core.AgentHold, bool, error), refused error) (*Hold, error) {
 	lock, taken, err := e.st.HoldLock(ctx)
 	if err != nil {
 		return nil, err
@@ -131,7 +131,7 @@ func (e *Engine) holdWith(ctx context.Context, o HoldOptions, write func(store.I
 	var hold core.AgentHold
 	var took bool
 	err = e.st.Atomic(ctx, func(db store.DB) (err error) {
-		hold, took, err = write(db.Install(), e.now().UnixMilli())
+		hold, took, err = write(db.Install(), func() int64 { return e.now().UnixMilli() })
 		return err
 	})
 	if err == nil && !took {
@@ -279,19 +279,26 @@ func (h *Hold) Close() {
 	_ = h.lock.Close() // nothing is left to do with an error closing the lock
 }
 
-// Fenced compares the hold's fence with the row's, read FOR SHARE, in the
-// write's own transaction db: every agent-side write calls it first. A
-// fence other than its own is ErrNotHolder, and the hold is lost.
+// same compares the hold's row with this handle: host, fence and binding
+// all (a restore moves the binding alone). Any other is ErrNotHolder, and
+// the hold is lost.
+func (h *Hold) same(row core.AgentHold) error {
+	if row.Fence != h.fence || row.HostID != h.host || row.Binding != h.binding {
+		h.Lose(ErrNotHolder)
+		return ErrNotHolder
+	}
+	return nil
+}
+
+// Fenced compares the hold with the row, read FOR SHARE, in the write's
+// own transaction db: every agent-side write calls it first. A row other
+// than its own is ErrNotHolder, and the hold is lost.
 func (h *Hold) Fenced(ctx context.Context, db store.DB) error {
 	row, err := db.Install().HoldRead(ctx, true)
 	if err != nil {
 		return err
 	}
-	if row.Fence != h.fence || row.HostID != h.host {
-		h.Lose(ErrNotHolder)
-		return ErrNotHolder
-	}
-	return nil
+	return h.same(row)
 }
 
 // Write is a fenced write to a workspace: fn runs after the fence is
@@ -323,9 +330,5 @@ func (h *Hold) Scan(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if row.Fence != h.fence || row.HostID != h.host {
-		h.Lose(ErrNotHolder)
-		return ErrNotHolder
-	}
-	return nil
+	return h.same(row)
 }

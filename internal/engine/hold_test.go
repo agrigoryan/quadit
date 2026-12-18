@@ -143,7 +143,7 @@ func TestAFenceReadByAnotherTakeIsLost(t *testing.T) {
 		}
 		defer h.Close()
 		if err := st.Atomic(ctx, func(db store.DB) error {
-			_, _, err := db.Install().HoldTake(ctx, here, 5)
+			_, _, err := db.Install().HoldTake(ctx, here, func() int64 { return 5 })
 			return err
 		}); err != nil {
 			t.Fatal(err)
