@@ -4,6 +4,7 @@ package engine
 
 import (
 	"encoding/json"
+	"errors"
 	"strconv"
 	"strings"
 
@@ -837,20 +838,19 @@ func decisionRestore(c *cx, a idArgs) error {
 		return invalid("id", "id is required")
 	}
 	if err := c.tx.Get(c.ctx, &d, store.Eq("id", a.ID)); err != nil {
-		return missing(err, "decision", a.ID)
+		if e, ok := errors.AsType[*Error](missing(err, "decision", a.ID)); ok {
+			e.Field = "id"
+			return e
+		}
+		return err
 	}
-	o, err := c.ownerOf(d.ThreadID)
+	// Out of reach is as not there, in the decision's words: nothing of
+	// its task or chat is named.
+	o, err := c.ownerInReach(d.ThreadID, "decision", a.ID)
 	if err != nil {
 		return err
 	}
 	t := o.work
-	if t.IsChat() {
-		if _, err := c.anyChat("id", t.ID); err != nil {
-			return err
-		}
-	} else if _, err := c.anyTask("id", t.ID); err != nil {
-		return err
-	}
 	c.ref, c.key = d.ID, t.Key
 	if d.DeletedAt == 0 {
 		return nil // not in the trash: nothing to do

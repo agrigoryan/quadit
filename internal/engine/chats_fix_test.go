@@ -672,9 +672,9 @@ func TestAResultIsToldHoweverTheRunEnds(t *testing.T) {
 }
 
 // TestARunTouchesNoMessageOrFileOfAnotherChat: a run on a task that knows
-// the id of a message or a file in a chat that is not its own may not
-// resolve, edit, delete, remove or restore it: it is told it is not there,
-// in the words of an id never made.
+// the id of a message, a file or a decision in a chat that is not its own
+// may not resolve, edit, delete, remove or restore it: it is told it is not
+// there, in the words of an id never made, naming no chat.
 func TestARunTouchesNoMessageOrFileOfAnotherChat(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -685,6 +685,8 @@ func TestARunTouchesNoMessageOrFileOfAnotherChat(t *testing.T) {
 		att := w.do(o.mia, "attachment.add", M{"file": file, "chat": o.chat, "message": said}).Ref
 		gone := w.do(o.mia, "attachment.add", M{"file": w.uploaded(o.mia, "old.txt", "text/plain", 10), "chat": o.chat, "message": said}).Ref
 		w.do(o.mia, "attachment.remove", M{"id": gone})
+		dec := w.do(o.mia, "decision.open", M{"chat": o.chat, "kind": core.DecisionApproval, "question": "Three phases?"}).Ref
+		w.do(o.mia, "decision.delete", M{"id": dec})
 		c := o.claimOf("SVA-1")
 		words := func(err error, ref string) string {
 			e, ok := errors.AsType[*engine.Error](err)
@@ -703,13 +705,15 @@ func TestARunTouchesNoMessageOrFileOfAnotherChat(t *testing.T) {
 			{"message.delete", said, M{}},
 			{"attachment.remove", att, M{}},
 			{"attachment.restore", gone, M{}},
+			{"decision.restore", dec, M{}},
 		} {
 			hidden, missing := M{"id": a.ref}, M{"id": id.New()}
 			maps.Copy(hidden, a.arg)
 			maps.Copy(missing, a.arg)
 			_, errHidden := w.asRun(o.beta, c.Run.ID, a.typ, hidden)
 			_, errMissing := w.asRun(o.beta, c.Run.ID, a.typ, missing)
-			if got, want := words(errHidden, a.ref), words(errMissing, missing["id"].(string)); got != want || !strings.HasPrefix(got, engine.CodeNotFound) {
+			if got, want := words(errHidden, a.ref), words(errMissing, missing["id"].(string)); got != want || !strings.HasPrefix(got, engine.CodeNotFound) ||
+				strings.Contains(got, o.chat) || strings.Contains(got, string(w.chatRow(o.chat).ID)) {
 				t.Errorf("%s %v from another run: %q, want as for an id never made: %q", a.typ, a.arg, got, want)
 			}
 		}
