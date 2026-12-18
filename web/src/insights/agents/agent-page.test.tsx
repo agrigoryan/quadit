@@ -117,7 +117,7 @@ describe("an agent's page", () => {
       requested_at: 1,
       claimed_at: 1,
     } as Run;
-    show(mia, { runs: [run, { ...run, id: "r2", state: "done", ended_at: 2 } as Run] });
+    show(mia, { runs: [run, { ...run, id: "r2", state: "done", ended_at: 2 }] });
     const running = screen.getByRole("region", { name: /Running now/ });
     expect(within(running).getByRole("link", { name: /SVA-2/ })).toBeTruthy();
     expect(within(running).getAllByRole("button", { name: /Stop/ })).toHaveLength(1);
