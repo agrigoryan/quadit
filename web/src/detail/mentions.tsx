@@ -26,7 +26,7 @@ export interface Mention {
   key?: string;
   /** The question that is mentioned, when it is not the task as a whole. */
   decisionId?: string;
-  /** The task it is in is a chat: named by its title, opening the chat. */
+  /** It is in a chat: named by its title, opening the chat. */
   chat?: boolean;
 }
 
@@ -35,12 +35,14 @@ function read(refs: MentionRef[], taskId: string): Mention[] {
   const seen = new Set<string>();
   const list: Mention[] = [];
   for (const ref of refs) {
-    const kind = ref.from_scope_type === "doc" ? "doc" : ref.from_scope_type === "task" ? "task" : null;
+    const chat = ref.from_scope_type === "chat";
+    // A chat that names the task is listed among the tasks that do, opening the chat.
+    const kind = ref.from_scope_type === "doc" ? "doc" : ref.from_scope_type === "task" || chat ? "task" : null;
     const decisionId = ref.to_type === "decision" ? ref.to_id : undefined;
     const once = `${decisionId ?? ""}:${ref.from_scope_id}`;
     if (!kind || ref.from_scope_id === taskId || seen.has(once)) continue;
     seen.add(once);
-    list.push({ kind, id: ref.from_scope_id, title: ref.title ?? "", key: ref.key, decisionId, chat: ref.chat });
+    list.push({ kind, id: ref.from_scope_id, title: ref.title ?? "", key: ref.key ?? ref.chat, decisionId, chat });
   }
   return list;
 }

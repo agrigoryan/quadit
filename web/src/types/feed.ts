@@ -45,8 +45,6 @@ export interface ChangeResult {
   ref?: string;
   key?: string;
   duplicate?: boolean;
-  /** The change was on a chat (its key is a chat's, not a task's). */
-  chat?: boolean;
   events?: FeedEvent[];
   /** What the change did that its sender may not have meant, such as taking out the words a comment thread was on. */
   warnings?: string[];

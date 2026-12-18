@@ -60,9 +60,9 @@ type Result struct {
 	// its short name when it has one (SVA-12).
 	Ref string `json:"ref,omitempty"`
 	Key string `json:"key,omitempty"`
-	// Chat says Key is a chat's: what was done was done in a chat, which
-	// is not shown as what a member last did to a task.
-	Chat   bool         `json:"chat,omitempty"`
+	// Chat says Key is a chat's (C-7, which says so itself on the wire):
+	// what was done in a chat is not shown as what a member last did.
+	Chat   bool         `json:"-"`
 	Events []core.Event `json:"events,omitempty"`
 	// Warnings say what the change did that the caller may not have meant:
 	// a page's edit that took away the words a comment thread was on.

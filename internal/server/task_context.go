@@ -206,7 +206,7 @@ func (pack *contextPack) recentDecisions() error {
 			if view.PickedLabel != "" {
 				answer = view.PickedLabel
 			}
-			fmt.Fprintf(&pack.text, "%s %q -> %s", view.Task, oneLine(view.Question, 100), answer)
+			fmt.Fprintf(&pack.text, "%s %q -> %s", view.owner(), oneLine(view.Question, 100), answer)
 			if view.Note != "" {
 				pack.text.WriteString(": " + oneLine(view.Note, 160))
 			}
@@ -233,12 +233,12 @@ func (pack *contextPack) docs() error {
 // namedRef is one mention with what the mentioning thing is called.
 type namedRef struct {
 	core.Ref
-	// Title is the page's title, the task's, or the epic's name; Key the
-	// task's key, when the mention is in a task or one of its comments.
+	// Title is the page's title, the task's or the chat's, or the epic's
+	// name; Key the task's key, when the mention is in a task or one of
+	// its comments, and Chat the chat's, when it is in a chat.
 	Title string `json:"title,omitempty"`
 	Key   string `json:"key,omitempty"`
-	// Chat says the task the mention is in is a chat.
-	Chat bool `json:"chat,omitempty"`
+	Chat  string `json:"chat,omitempty"`
 }
 
 // seenMentioned keeps, of mentions, those whose mentioned end the viewer
@@ -308,7 +308,7 @@ func (who *viewer) namedRefs(ctx context.Context, refs []core.Ref) ([]namedRef, 
 			if !there || !who.canProject(ch.ProjectID) {
 				continue
 			}
-			named.Title, named.Key, named.Chat = ch.Title, ch.Key(), true
+			named.Title, named.Chat = ch.Title, ch.Key()
 		case "epic":
 			var e core.Epic
 			there, err := store.Find(ctx, who.db, &e, store.Eq("id", ref.FromScopeID), store.Live)

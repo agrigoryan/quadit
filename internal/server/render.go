@@ -289,6 +289,9 @@ type attachmentView struct {
 	Caption string `json:"caption,omitempty"`
 }
 
+// owner is the key of what the decision was asked on: a task's or a chat's.
+func (v decisionView) owner() string { return cmp.Or(v.Task, v.Chat) }
+
 // optionView is one option of a decision, numbered from 1.
 type optionView struct {
 	N           int              `json:"n"`
@@ -302,19 +305,22 @@ type optionView struct {
 // decisionView is a decision the way it is shown: numbered within its task,
 // people by handle, its options with theirs.
 type decisionView struct {
-	N         int    `json:"n"`
-	ID        string `json:"id"`
-	Task      string `json:"task,omitempty"`
-	TaskID    string `json:"task_id,omitempty"`
-	Chat      bool   `json:"chat,omitempty"` // asked on a chat
-	DeletedAt int64  `json:"deleted_at,omitempty"`
-	Kind      string `json:"kind"`
-	Question  string `json:"question"`
-	Details   string `json:"details,omitempty"`
-	Action    string `json:"action,omitempty"`
-	State     string `json:"state"`
-	By        string `json:"by"`
-	Asked     string `json:"asked,omitempty"`
+	N  int    `json:"n"`
+	ID string `json:"id"`
+	// Task or Chat is the key of what it was asked on (exactly one), and
+	// TaskID the task's id; ThreadID is the thread either way.
+	Task      string        `json:"task,omitempty"`
+	TaskID    string        `json:"task_id,omitempty"`
+	Chat      string        `json:"chat,omitempty"`
+	ThreadID  core.ThreadID `json:"thread_id"`
+	DeletedAt int64         `json:"deleted_at,omitempty"`
+	Kind      string        `json:"kind"`
+	Question  string        `json:"question"`
+	Details   string        `json:"details,omitempty"`
+	Action    string        `json:"action,omitempty"`
+	State     string        `json:"state"`
+	By        string        `json:"by"`
+	Asked     string        `json:"asked,omitempty"`
 	// Files on the question itself, shown with it before the options.
 	Attachments    []attachmentView `json:"attachments,omitempty"`
 	Options        []optionView     `json:"options,omitempty"`

@@ -344,7 +344,7 @@ func (s *Server) handleShowMyWork(x *c) error {
 		if len(askedViews) > 0 {
 			fmt.Fprintf(&b, "== questions asked of you (%d)\n", len(askedViews))
 			for _, decision := range askedViews {
-				fmt.Fprintf(&b, "%s  %s  (id=%s)\n", decision.Task, oneLine(decision.Question, 140), decision.ID)
+				fmt.Fprintf(&b, "%s  %s  (id=%s)\n", decision.owner(), oneLine(decision.Question, 140), decision.ID)
 			}
 		}
 		fmt.Fprintf(&b, "== assigned to you (%d)\n%s", len(assignedViews), lines(assignedViews, taskView.line, "nothing"))

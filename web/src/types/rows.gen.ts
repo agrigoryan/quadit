@@ -656,7 +656,6 @@ export interface Result {
   duplicate?: boolean;
   ref?: string;
   key?: string;
-  chat?: boolean;
   events?: Event[];
   warnings?: string[];
 }

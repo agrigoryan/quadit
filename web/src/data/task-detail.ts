@@ -27,8 +27,8 @@ export interface MentionRef {
   title?: string;
   /** The task's key, when the mention is in a task or one of its comments. */
   key?: string;
-  /** The task the mention is in is a chat. */
-  chat?: boolean;
+  /** The chat's key, when the mention is in a chat (then there is no `key`). */
+  chat?: string;
 }
 
 interface RawTask {

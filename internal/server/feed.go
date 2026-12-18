@@ -23,7 +23,7 @@ import (
 
 // feedParams are the feed's own URL parameters; any other parameter is a
 // task filter, so the feed can be narrowed exactly like a task query.
-var feedParams = []string{"after", "before", "cursor", "ack", "wait", "limit", "types", "task", "doc", "mine", "others", "compact", "inbox"}
+var feedParams = []string{"after", "before", "cursor", "ack", "wait", "limit", "types", "task", "chat", "doc", "mine", "others", "compact", "inbox"}
 
 // eventPage is one answer of the feed: the events, the position to read on
 // from, and whether more are already there.

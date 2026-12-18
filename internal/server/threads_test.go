@@ -2,10 +2,12 @@ package server_test
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
 
@@ -76,4 +78,42 @@ func TestAThreadSaysWhoseItIs(t *testing.T) {
 	}
 	s.call(t, nil, run.Claim.Token, "GET", w+"/threads/"+own, nil, 200, nil)
 	s.call(t, nil, run.Claim.Token, "GET", w+"/threads/"+notOwn, nil, 404, nil)
+}
+
+// TestAChatsHistoryIsReadInTheFeed: events?chat= gives a chat's events
+// alone, by its key in any case or its id; a chat that is not there is 404.
+func TestAChatsHistoryIsReadInTheFeed(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Alpha", "handle": "alpha", "role": "admin"})
+		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Draw the boss"})
+		s.change(t, s.owner, "", "message.create", M{"task": "SVA-1", "body": "On the task"})
+		made := s.change(t, s.owner, "", "chat.create", M{"project": "SVA", "agent": "@alpha", "message": "Plan the arena"})
+		chat := made["key"].(string)
+		s.change(t, s.owner, "", "message.create", M{"chat": chat, "body": "And the music"})
+		type page struct {
+			Events []struct {
+				Type      string
+				ScopeType string `json:"scope_type"`
+				ScopeID   string `json:"scope_id"`
+			}
+		}
+		for _, ref := range []string{chat, strings.ToLower(chat), made["ref"].(string)} {
+			var got page
+			s.call(t, s.owner, "", "GET", w+"/events?after=0&chat="+ref, nil, 200, &got)
+			var types []string
+			for _, ev := range got.Events {
+				if ev.ScopeType != "chat" || ev.ScopeID != made["ref"] {
+					t.Errorf("chat=%s gives an event of %s %s", ref, ev.ScopeType, ev.ScopeID)
+				}
+				types = append(types, ev.Type)
+			}
+			if !slices.Contains(types, "chat.created") || strings.Count(strings.Join(types, " "), "message.created") != 2 {
+				t.Errorf("chat=%s: %v", ref, types)
+			}
+		}
+		s.call(t, s.owner, "", "GET", w+"/events?after=0&chat=C-99", nil, 404, nil)
+	})
 }

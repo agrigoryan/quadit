@@ -974,7 +974,7 @@ var chatShows = map[string]chatPlaces{
 		[]string{"chats[].id", "chats[].key", "chats[].title", "runs[].task_id", "decisions[].task_id", "handoffs[].chat_id", "notifications[].task_id",
 			"notifications[].title", "notifications[].snippet", "watchers[].subject_id"}},
 	"GET /api/v1/w/{ws}/inbox":        {"an item on a chat (a message, a decision asked) opens the chat", []string{"inbox[].chat", "inbox[].title", "inbox[].snippet"}},
-	"GET /api/v1/w/{ws}/decisions":    {"a decision asked in a chat is a person's to answer, wherever decisions are listed", []string{"decisions[].task", "decisions[].task_id"}},
+	"GET /api/v1/w/{ws}/decisions":    {"a decision asked in a chat is a person's to answer, wherever decisions are listed", []string{"decisions[].chat"}},
 	"GET /api/v1/w/{ws}/chats":        {"the chats' own list", []string{"chats[].id", "chats[].key", "chats[].title"}},
 	"GET /api/v1/w/{ws}/threads/{id}": {"a chat's thread is the chat's", []string{"chat."}},
 	"export data/chats.json":          {"the export keeps the chats apart", nil},

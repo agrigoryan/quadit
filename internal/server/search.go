@@ -164,15 +164,15 @@ func (who *viewer) decisionsInProjects(ctx context.Context, decisions []core.Dec
 	for _, decision := range decisions {
 		threads = append(threads, decision.ThreadID)
 	}
-	tasks, err := store.ListIn[core.Task](ctx, who.db, "thread_id", threads, store.Live)
+	// A decision is on a task or a chat: either is the project's.
+	works, err := engine.WorksOf(ctx, who.db, threads, store.Live)
 	if err != nil {
 		return nil, err
 	}
-	okTask := map[core.ThreadID]bool{}
-	for _, t := range tasks {
-		okTask[t.ThreadID] = who.canProject(t.ProjectID) && (len(projectIDs) == 0 || slices.Contains(projectIDs, t.ProjectID))
-	}
-	return keep(decisions, func(decision core.Decision) bool { return okTask[decision.ThreadID] }), nil
+	return keep(decisions, func(decision core.Decision) bool {
+		w, ok := works[decision.ThreadID]
+		return ok && who.canProject(w.ProjectID) && (len(projectIDs) == 0 || slices.Contains(projectIDs, w.ProjectID))
+	}), nil
 }
 
 // decisionLogLine is one decision of the log as a line of text.
@@ -192,7 +192,7 @@ func decisionLogLine(d decisionView) string {
 		at = d.AskedAt
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s  %s  %q -> %s", at, d.Task, oneLine(d.Question, 100), ans)
+	fmt.Fprintf(&b, "%s  %s  %q -> %s", at, d.owner(), oneLine(d.Question, 100), ans)
 	if d.Note != "" {
 		b.WriteString(": " + oneLine(d.Note, 200))
 	}

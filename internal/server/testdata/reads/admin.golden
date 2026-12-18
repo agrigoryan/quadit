@@ -167,7 +167,7 @@ milestone.create (member): id, epic (required), name (required), description, ta
 milestone.delete (member): id (required)
 milestone.restore (member): id (required)
 milestone.update (member): id (required), name, description, target_on, rank
-notification.read (member): ids, task, all, addressed, up_to, unread, archive, unarchive
+notification.read (member): ids, task, chat, all, addressed, up_to, unread, archive, unarchive
 notify (member): user (required), task, message (required)
 preference.create (admin): id, body (required), project, decision, labels
 preference.delete (admin): id (required)
@@ -546,12 +546,12 @@ rule: Write short.
    "n": 1,
    "options": [
     {
-     "id": "<id #162>",
+     "id": "<id #163>",
      "label": "Three",
      "n": 1
     },
     {
-     "id": "<id #163>",
+     "id": "<id #164>",
      "label": "Four",
      "n": 2
     }
@@ -559,7 +559,8 @@ rule: Write short.
    "question": "How many phases?",
    "state": "open",
    "task": "SVA-1",
-   "task_id": "<task SVA-1>"
+   "task_id": "<task SVA-1>",
+   "thread_id": "<id #162>"
   }
  ],
  "assigned": [
@@ -588,7 +589,7 @@ rule: Write short.
    "by": "@artist",
    "by_agent": true,
    "comment": "<comment SVA-1 for the webhook>",
-   "id": "<id #164>",
+   "id": "<id #165>",
    "seq": 288,
    "snippet": "Phase three is drawn.",
    "task": "SVA-1",
@@ -600,7 +601,7 @@ rule: Write short.
    "at": "<minute>",
    "by": "@artist",
    "by_agent": true,
-   "id": "<id #165>",
+   "id": "<id #166>",
    "seq": 282,
    "snippet": "in your view \"Art bugs\"",
    "task": "SVA-6",
@@ -611,12 +612,12 @@ rule: Write short.
    "at": "<minute>",
    "by": "@artist",
    "by_agent": true,
-   "comment": "<id #167>",
-   "id": "<id #166>",
+   "comment": "<id #168>",
+   "id": "<id #167>",
    "seq": 257,
    "snippet": "Two phases drawn.",
    "task": "SVA-1",
-   "thread": "<id #167>",
+   "thread": "<id #168>",
    "title": "SVA-1 Boss design",
    "type": "comment"
   },
@@ -625,7 +626,7 @@ rule: Write short.
    "by": "@ops",
    "by_agent": true,
    "comment": "<comment OPS-1 ops>",
-   "id": "<id #168>",
+   "id": "<id #169>",
    "seq": 165,
    "snippet": "Rotated the first ten.",
    "task": "OPS-1",
@@ -673,7 +674,7 @@ OPS-1  [Todo]  !high  @aram  waits on @cy  Rotate keys  #infra
 == unread inbox (4)
 #288 <minute> @artist comment: SVA-1 Boss design — Phase three is drawn.  (comment <comment SVA-1 for the webhook>, thread <comment SVA-1 for the webhook>)
 #282 <minute> @artist waiting_on: SVA-6 Review me — in your view "Art bugs"
-#257 <minute> @artist comment: SVA-1 Boss design — Two phases drawn.  (comment <id #167>, thread <id #167>)
+#257 <minute> @artist comment: SVA-1 Boss design — Two phases drawn.  (comment <id #168>, thread <id #168>)
 #165 <minute> @ops comment: OPS-1 Rotate keys — Rotated the first ten.  (comment <comment OPS-1 ops>, thread <comment OPS-1 ops>)
 seq: 337
 
@@ -686,7 +687,7 @@ seq: 337
    "by": "@artist",
    "by_agent": true,
    "comment": "<comment SVA-1 for the webhook>",
-   "id": "<id #164>",
+   "id": "<id #165>",
    "seq": 288,
    "snippet": "Phase three is drawn.",
    "task": "SVA-1",
@@ -698,7 +699,7 @@ seq: 337
    "at": "<minute>",
    "by": "@artist",
    "by_agent": true,
-   "id": "<id #165>",
+   "id": "<id #166>",
    "seq": 282,
    "snippet": "in your view \"Art bugs\"",
    "task": "SVA-6",
@@ -709,12 +710,12 @@ seq: 337
    "at": "<minute>",
    "by": "@artist",
    "by_agent": true,
-   "comment": "<id #167>",
-   "id": "<id #166>",
+   "comment": "<id #168>",
+   "id": "<id #167>",
    "seq": 257,
    "snippet": "Two phases drawn.",
    "task": "SVA-1",
-   "thread": "<id #167>",
+   "thread": "<id #168>",
    "title": "SVA-1 Boss design",
    "type": "comment"
   },
@@ -723,7 +724,7 @@ seq: 337
    "by": "@ops",
    "by_agent": true,
    "comment": "<comment OPS-1 ops>",
-   "id": "<id #168>",
+   "id": "<id #169>",
    "seq": 165,
    "snippet": "Rotated the first ten.",
    "task": "OPS-1",
@@ -743,12 +744,12 @@ seq: 337
    "by": "@ops",
    "by_agent": true,
    "chat": "C-2",
-   "comment": "<id #170>",
-   "id": "<id #169>",
+   "comment": "<id #171>",
+   "id": "<id #170>",
    "read": true,
    "seq": 322,
    "snippet": "The night sky is the artist's.",
-   "thread": "<id #170>",
+   "thread": "<id #171>",
    "title": "C-2 Nightshift zqopstitle",
    "type": "comment"
   },
@@ -758,7 +759,7 @@ seq: 337
    "by_agent": true,
    "chat": "C-2",
    "decision": "<decision chat OPS>",
-   "id": "<id #171>",
+   "id": "<id #172>",
    "read": true,
    "seq": 319,
    "snippet": "Night or day?",
@@ -770,7 +771,7 @@ seq: 337
    "by": "@artist",
    "by_agent": true,
    "comment": "<comment SVA-1 for the webhook>",
-   "id": "<id #164>",
+   "id": "<id #165>",
    "seq": 288,
    "snippet": "Phase three is drawn.",
    "task": "SVA-1",
@@ -782,7 +783,7 @@ seq: 337
    "at": "<minute>",
    "by": "@artist",
    "by_agent": true,
-   "id": "<id #165>",
+   "id": "<id #166>",
    "seq": 282,
    "snippet": "in your view \"Art bugs\"",
    "task": "SVA-6",
@@ -793,12 +794,12 @@ seq: 337
    "at": "<minute>",
    "by": "@artist",
    "by_agent": true,
-   "comment": "<id #167>",
-   "id": "<id #166>",
+   "comment": "<id #168>",
+   "id": "<id #167>",
    "seq": 257,
    "snippet": "Two phases drawn.",
    "task": "SVA-1",
-   "thread": "<id #167>",
+   "thread": "<id #168>",
    "title": "SVA-1 Boss design",
    "type": "comment"
   },
@@ -807,7 +808,7 @@ seq: 337
    "by": "@ops",
    "by_agent": true,
    "comment": "<comment OPS-1 ops>",
-   "id": "<id #168>",
+   "id": "<id #169>",
    "seq": 165,
    "snippet": "Rotated the first ten.",
    "task": "OPS-1",
@@ -820,7 +821,7 @@ seq: 337
    "by": "@artist",
    "by_agent": true,
    "comment": "<comment SVA-1 result>",
-   "id": "<id #172>",
+   "id": "<id #173>",
    "read": true,
    "seq": 158,
    "snippet": "Drew the burst.",
@@ -834,7 +835,7 @@ seq: 337
    "by": "@ops",
    "by_agent": true,
    "decision": "<decision OPS-1 vault>",
-   "id": "<id #173>",
+   "id": "<id #174>",
    "read": true,
    "seq": 140,
    "snippet": "Which vault?",
@@ -847,7 +848,7 @@ seq: 337
    "by": "@artist",
    "by_agent": true,
    "decision": "<decision SVA-1 phases>",
-   "id": "<id #174>",
+   "id": "<id #175>",
    "read": true,
    "seq": 134,
    "snippet": "How many phases?",
@@ -860,7 +861,7 @@ seq: 337
    "by": "@artist",
    "by_agent": true,
    "decision": "<decision SVA-1 explosion>",
-   "id": "<id #175>",
+   "id": "<id #176>",
    "read": true,
    "seq": 127,
    "snippet": "Which explosion?",
@@ -873,11 +874,11 @@ seq: 337
 
 === GET /api/v1/w/games/inbox?format=text&all=1
 200
-#322 <minute> @ops comment: C-2 Nightshift zqopstitle — The night sky is the artist's.  (comment <id #170>, thread <id #170>)
+#322 <minute> @ops comment: C-2 Nightshift zqopstitle — The night sky is the artist's.  (comment <id #171>, thread <id #171>)
 #319 <minute> @ops decision_asked: C-2 Nightshift zqopstitle — Night or day?
 #288 <minute> @artist comment: SVA-1 Boss design — Phase three is drawn.  (comment <comment SVA-1 for the webhook>, thread <comment SVA-1 for the webhook>)
 #282 <minute> @artist waiting_on: SVA-6 Review me — in your view "Art bugs"
-#257 <minute> @artist comment: SVA-1 Boss design — Two phases drawn.  (comment <id #167>, thread <id #167>)
+#257 <minute> @artist comment: SVA-1 Boss design — Two phases drawn.  (comment <id #168>, thread <id #168>)
 #165 <minute> @ops comment: OPS-1 Rotate keys — Rotated the first ten.  (comment <comment OPS-1 ops>, thread <comment OPS-1 ops>)
 #158 <minute> @artist result: SVA-1 Boss design — Drew the burst.  (comment <comment SVA-1 result>, thread <comment SVA-1 result>)
 #140 <minute> @ops decision_asked: OPS-1 Rotate keys — Which vault?
@@ -893,7 +894,7 @@ seq: 337
    "by": "@artist",
    "by_agent": true,
    "comment": "<comment SVA-1 for the webhook>",
-   "id": "<id #164>",
+   "id": "<id #165>",
    "seq": 288,
    "snippet": "Phase three is drawn.",
    "task": "SVA-1",
@@ -905,7 +906,7 @@ seq: 337
    "at": "<minute>",
    "by": "@artist",
    "by_agent": true,
-   "id": "<id #165>",
+   "id": "<id #166>",
    "seq": 282,
    "snippet": "in your view \"Art bugs\"",
    "task": "SVA-6",
@@ -1421,7 +1422,7 @@ SVA-8  [Done]  @bea  Second boss: the night sky
    "rank": "00000000sg",
    "started_at": 1700000000000,
    "status_id": "<id #177>",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "title": "Boss design",
    "updated_at": 1700000000000,
    "updated_seq": 266,
@@ -3192,30 +3193,90 @@ OPS-5  [Done]  Patch the kernel
 }
 
 === GET /api/v1/w/games/tasks?has_open_decision=1
-500
+200
 {
- "error": {
-  "code": "internal",
-  "message": "something went wrong on the server; the log has the details"
- }
+ "tasks": [
+  {
+   "assignee": "@artist",
+   "due_on": "<day+5>",
+   "held_by": "@artist",
+   "key": "SVA-1",
+   "labels": [
+    "art",
+    "bug"
+   ],
+   "priority": "high",
+   "seq": 287,
+   "status": "In Progress",
+   "title": "Boss design",
+   "waiting_on": "@aram"
+  },
+  {
+   "assignee": "@aram",
+   "key": "OPS-1",
+   "labels": [
+    "infra"
+   ],
+   "priority": "high",
+   "seq": 284,
+   "status": "Todo",
+   "title": "Rotate keys",
+   "waiting_on": "@cy"
+  },
+  {
+   "assignee": "@bea",
+   "key": "SVA-2",
+   "labels": [
+    "art"
+   ],
+   "parent": "SVA-1",
+   "seq": 138,
+   "status": "Todo",
+   "title": "Explosion effect",
+   "waiting_on": "@bea"
+  }
+ ]
 }
 
 === GET /api/v1/w/games/tasks?asked=me
-500
+200
 {
- "error": {
-  "code": "internal",
-  "message": "something went wrong on the server; the log has the details"
- }
+ "tasks": [
+  {
+   "assignee": "@artist",
+   "due_on": "<day+5>",
+   "held_by": "@artist",
+   "key": "SVA-1",
+   "labels": [
+    "art",
+    "bug"
+   ],
+   "priority": "high",
+   "seq": 287,
+   "status": "In Progress",
+   "title": "Boss design",
+   "waiting_on": "@aram"
+  }
+ ]
 }
 
 === GET /api/v1/w/games/tasks?asked=@cy
-500
+200
 {
- "error": {
-  "code": "internal",
-  "message": "something went wrong on the server; the log has the details"
- }
+ "tasks": [
+  {
+   "assignee": "@aram",
+   "key": "OPS-1",
+   "labels": [
+    "infra"
+   ],
+   "priority": "high",
+   "seq": 284,
+   "status": "Todo",
+   "title": "Rotate keys",
+   "waiting_on": "@cy"
+  }
+ ]
 }
 
 === GET /api/v1/w/games/tasks?changed_since=1
@@ -4585,7 +4646,8 @@ ARC-1  [Todo]  In an archived project
    "recommended": 1,
    "state": "picked",
    "task": "SVA-1",
-   "task_id": "<task SVA-1>"
+   "task_id": "<task SVA-1>",
+   "thread_id": "<id #162>"
   },
   {
    "asked": "@aram",
@@ -4596,12 +4658,12 @@ ARC-1  [Todo]  In an archived project
    "n": 2,
    "options": [
     {
-     "id": "<id #162>",
+     "id": "<id #163>",
      "label": "Three",
      "n": 1
     },
     {
-     "id": "<id #163>",
+     "id": "<id #164>",
      "label": "Four",
      "n": 2
     }
@@ -4609,7 +4671,8 @@ ARC-1  [Todo]  In an archived project
    "question": "How many phases?",
    "state": "open",
    "task": "SVA-1",
-   "task_id": "<task SVA-1>"
+   "task_id": "<task SVA-1>",
+   "thread_id": "<id #162>"
   }
  ],
  "links": [
@@ -4671,7 +4734,7 @@ ARC-1  [Todo]  In an archived project
    "at": "<minute>",
    "body": "Two phases drawn.",
    "by": "@artist",
-   "id": "<id #167>",
+   "id": "<id #168>",
    "seq": 256
   },
   {
@@ -4793,7 +4856,7 @@ How many phases?
     measured: 12 frames
     not verified: on a phone
     file: burst.txt http://quadit.test/f/<file burst.txt>/burst.txt
-[#256 @artist <minute> id=<id #167>]: Two phases drawn.
+[#256 @artist <minute> id=<id #168>]: Two phases drawn.
 [#287 @artist <minute> id=<comment SVA-1 for the webhook>]: Phase three is drawn.
 
 === GET /api/v1/w/games/tasks/SVA-1?raw=1
@@ -4820,7 +4883,7 @@ How many phases?
    "message_id": "<comment SVA-1 result>",
    "rank": "00000000sg",
    "role": "after",
-   "thread_id": "<id #176>"
+   "thread_id": "<id #162>"
   },
   {
    "caption": "the notes",
@@ -4841,7 +4904,7 @@ How many phases?
    "file_id": "<file notes.txt>",
    "id": "<attachment SVA-1>",
    "rank": "i",
-   "thread_id": "<id #176>"
+   "thread_id": "<id #162>"
   },
   {
    "created_at": 1700000000000,
@@ -4863,7 +4926,7 @@ How many phases?
    "id": "<attachment option>",
    "option_id": "<id #194>",
    "rank": "r",
-   "thread_id": "<id #176>"
+   "thread_id": "<id #162>"
   }
  ],
  "links": [
@@ -4929,7 +4992,7 @@ How many phases?
    "created_seq": 154,
    "id": "<comment SVA-1 owner>",
    "kind": "plain",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "updated_seq": 154
   },
   {
@@ -4946,7 +5009,7 @@ How many phases?
    },
    "id": "<comment SVA-1 result>",
    "kind": "result",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "updated_seq": 157
   },
   {
@@ -4954,10 +5017,10 @@ How many phases?
    "body": "Two phases drawn.",
    "created_at": 1700000000000,
    "created_seq": 256,
-   "id": "<id #167>",
+   "id": "<id #168>",
    "kind": "plain",
    "run_id": "<run done>",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "updated_seq": 256
   },
   {
@@ -4967,7 +5030,7 @@ How many phases?
    "created_seq": 287,
    "id": "<comment SVA-1 for the webhook>",
    "kind": "plain",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "updated_seq": 287
   }
  ],
@@ -5026,7 +5089,7 @@ How many phases?
    "session_id": "<id #198>",
    "state": "done",
    "summary": "Two phases drawn.",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "updated_seq": 253,
    "usage": {
     "input_tokens": 1500,
@@ -5064,7 +5127,7 @@ How many phases?
   "rank": "00000000sg",
   "started_at": 1700000000000,
   "status_id": "<id #177>",
-  "thread_id": "<id #176>",
+  "thread_id": "<id #162>",
   "title": "Boss design",
   "updated_at": 1700000000000,
   "updated_seq": 266,
@@ -5129,7 +5192,8 @@ How many phases?
    "question": "Which vault?",
    "state": "picked",
    "task": "OPS-1",
-   "task_id": "<task OPS-1>"
+   "task_id": "<task OPS-1>",
+   "thread_id": "<id #178>"
   },
   {
    "asked": "@cy",
@@ -5162,7 +5226,8 @@ How many phases?
    "question": "Which night?",
    "state": "open",
    "task": "OPS-1",
-   "task_id": "<task OPS-1>"
+   "task_id": "<task OPS-1>",
+   "thread_id": "<id #178>"
   }
  ],
  "links": [
@@ -5520,7 +5585,8 @@ file: nights.txt http://quadit.test/f/<file nights.txt>/nights.txt
    "question": "Which color?",
    "state": "open",
    "task": "SVA-2",
-   "task_id": "<task SVA-2>"
+   "task_id": "<task SVA-2>",
+   "thread_id": "<id #180>"
   }
  ],
  "pages": [
@@ -6268,7 +6334,8 @@ seq: 337
    "recommended": 1,
    "state": "picked",
    "task": "SVA-1",
-   "task_id": "<task SVA-1>"
+   "task_id": "<task SVA-1>",
+   "thread_id": "<id #162>"
   },
   {
    "asked": "@aram",
@@ -6279,12 +6346,12 @@ seq: 337
    "n": 2,
    "options": [
     {
-     "id": "<id #162>",
+     "id": "<id #163>",
      "label": "Three",
      "n": 1
     },
     {
-     "id": "<id #163>",
+     "id": "<id #164>",
      "label": "Four",
      "n": 2
     }
@@ -6292,7 +6359,8 @@ seq: 337
    "question": "How many phases?",
    "state": "open",
    "task": "SVA-1",
-   "task_id": "<task SVA-1>"
+   "task_id": "<task SVA-1>",
+   "thread_id": "<id #162>"
   }
  ],
  "links": [
@@ -6354,7 +6422,7 @@ seq: 337
    "at": "<minute>",
    "body": "Two phases drawn.",
    "by": "@artist",
-   "id": "<id #167>",
+   "id": "<id #168>",
    "seq": 256
   },
   {
@@ -6482,7 +6550,8 @@ seq: 337
    "question": "Which vault?",
    "state": "picked",
    "task": "OPS-1",
-   "task_id": "<task OPS-1>"
+   "task_id": "<task OPS-1>",
+   "thread_id": "<id #178>"
   },
   {
    "asked": "@cy",
@@ -6515,7 +6584,8 @@ seq: 337
    "question": "Which night?",
    "state": "open",
    "task": "OPS-1",
-   "task_id": "<task OPS-1>"
+   "task_id": "<task OPS-1>",
+   "thread_id": "<id #178>"
   }
  ],
  "links": [
@@ -6654,7 +6724,7 @@ seq: 337
      "created_seq": 154,
      "id": "<comment SVA-1 owner>",
      "kind": "plain",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "updated_seq": 154
     }
    },
@@ -6692,7 +6762,7 @@ seq: 337
       "message_id": "<comment SVA-1 result>",
       "rank": "00000000sg",
       "role": "after",
-      "thread_id": "<id #176>"
+      "thread_id": "<id #162>"
      }
     ],
     "key": "SVA-1",
@@ -6710,7 +6780,7 @@ seq: 337
      },
      "id": "<comment SVA-1 result>",
      "kind": "result",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "updated_seq": 157
     }
    },
@@ -6734,16 +6804,16 @@ seq: 337
      "created_at": 1700000000000,
      "entity_id": "<comment SVA-1 result>",
      "entity_type": "message",
-     "id": "<id #172>",
+     "id": "<id #173>",
      "seq": 158,
      "snippet": "Drew the burst.",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "title": "SVA-1 Boss design",
      "type": "result",
      "user_id": "<@aram>"
     }
    },
-   "entity_id": "<id #172>",
+   "entity_id": "<id #173>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -6786,7 +6856,7 @@ seq: 337
      "created_seq": 168,
      "id": "<comment removed>",
      "kind": "plain",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "updated_seq": 168
     }
    },
@@ -6845,7 +6915,7 @@ seq: 337
      "file_id": "<file notes.txt>",
      "id": "<attachment SVA-1>",
      "rank": "i",
-     "thread_id": "<id #176>"
+     "thread_id": "<id #162>"
     }
    },
    "entity_id": "<attachment SVA-1>",
@@ -6882,7 +6952,7 @@ seq: 337
      "id": "<attachment option>",
      "option_id": "<id #194>",
      "rank": "r",
-     "thread_id": "<id #176>"
+     "thread_id": "<id #162>"
     }
    },
    "entity_id": "<attachment option>",
@@ -6917,7 +6987,7 @@ seq: 337
      "file_id": "<file gone.txt>",
      "id": "<attachment removed>",
      "rank": "v",
-     "thread_id": "<id #176>"
+     "thread_id": "<id #162>"
     }
    },
    "entity_id": "<attachment removed>",
@@ -7186,14 +7256,14 @@ seq: 337
      "body": "Two phases drawn.",
      "created_at": 1700000000000,
      "created_seq": 256,
-     "id": "<id #167>",
+     "id": "<id #168>",
      "kind": "plain",
      "run_id": "<run done>",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "updated_seq": 256
     }
    },
-   "entity_id": "<id #167>",
+   "entity_id": "<id #168>",
    "entity_type": "message",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -7211,18 +7281,18 @@ seq: 337
      "actor_id": "<@artist>",
      "addressed": true,
      "created_at": 1700000000000,
-     "entity_id": "<id #167>",
+     "entity_id": "<id #168>",
      "entity_type": "message",
-     "id": "<id #166>",
+     "id": "<id #167>",
      "seq": 257,
      "snippet": "Two phases drawn.",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "title": "SVA-1 Boss design",
      "type": "comment",
      "user_id": "<@aram>"
     }
    },
-   "entity_id": "<id #166>",
+   "entity_id": "<id #167>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -7311,7 +7381,7 @@ seq: 337
      "created_seq": 287,
      "id": "<comment SVA-1 for the webhook>",
      "kind": "plain",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "updated_seq": 287
     }
    },
@@ -7334,16 +7404,16 @@ seq: 337
      "created_at": 1700000000000,
      "entity_id": "<comment SVA-1 for the webhook>",
      "entity_type": "message",
-     "id": "<id #164>",
+     "id": "<id #165>",
      "seq": 288,
      "snippet": "Phase three is drawn.",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "title": "SVA-1 Boss design",
      "type": "comment",
      "user_id": "<@aram>"
     }
    },
-   "entity_id": "<id #164>",
+   "entity_id": "<id #165>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -7427,8 +7497,8 @@ seq: 337
 #253 <minute> @artist run.updated ended_at: 0 -> 1700000000000; files: none -> [{"added":0,"path":"art/boss.png","removed":0}]; model: none -> opus; state: running -> done; summary: none -> Two phases drawn.; usage: none -> input tokens 1500; model opus; output tokens 400; turns 3
 #254 <minute> @artist worktree.updated SVA-1
 #255 <minute> @artist link.created SVA-1
-#256 <minute> @artist comment SVA-1: Two phases drawn.  (id=<id #167>)
-#257 <minute> @artist inbox comment: SVA-1 Boss design — Two phases drawn.  (comment <id #167>, thread <id #167>)
+#256 <minute> @artist comment SVA-1: Two phases drawn.  (id=<id #168>)
+#257 <minute> @artist inbox comment: SVA-1 Boss design — Two phases drawn.  (comment <id #168>, thread <id #168>)
 #263 <minute> @aram worktree.updated SVA-1
 #266 <minute> @artist task.updated SVA-1 lease_holder: none -> @artist; status: Todo -> In Progress
 #287 <minute> @artist comment SVA-1: Phase three is drawn.  (id=<comment SVA-1 for the webhook>)
@@ -7489,7 +7559,8 @@ seq: 287
    "recommended": 1,
    "state": "picked",
    "task": "SVA-1",
-   "task_id": "<task SVA-1>"
+   "task_id": "<task SVA-1>",
+   "thread_id": "<id #162>"
   },
   {
    "asked": "@aram",
@@ -7500,12 +7571,12 @@ seq: 287
    "n": 2,
    "options": [
     {
-     "id": "<id #162>",
+     "id": "<id #163>",
      "label": "Three",
      "n": 1
     },
     {
-     "id": "<id #163>",
+     "id": "<id #164>",
      "label": "Four",
      "n": 2
     }
@@ -7513,7 +7584,8 @@ seq: 287
    "question": "How many phases?",
    "state": "open",
    "task": "SVA-1",
-   "task_id": "<task SVA-1>"
+   "task_id": "<task SVA-1>",
+   "thread_id": "<id #162>"
   }
  ],
  "links": [
@@ -7577,7 +7649,7 @@ seq: 287
    "at": "<minute>",
    "body": "Two p",
    "by": "@artist",
-   "id": "<id #167>",
+   "id": "<id #168>",
    "seq": 256,
    "truncated": true
   },
@@ -7702,7 +7774,7 @@ How many phases?
     measured: 12 frames
     not verified: on a phone
     file: burst.txt http://quadit.test/f/<file burst.txt>/burst.txt
-[#256 @artist <minute> id=<id #167>]: Two phases drawn.
+[#256 @artist <minute> id=<id #168>]: Two phases drawn.
 [#287 @artist <minute> id=<comment SVA-1 for the webhook>]: Phase three is drawn.
 
 === GET /api/v1/w/games/tasks/NOPE-1
@@ -7792,7 +7864,7 @@ How many phases?
    "asked": "@bea",
    "asked_at": "<minute>",
    "by": "@artist",
-   "chat": true,
+   "chat": "C-1",
    "decided_at": "<minute>",
    "decided_by": "@bea",
    "id": "<decision chat>",
@@ -7815,8 +7887,7 @@ How many phases?
    "picked_label": "Two",
    "question": "One boss or two?",
    "state": "picked",
-   "task": "C-1",
-   "task_id": "<chat>"
+   "thread_id": "<id #230>"
   }
  ],
  "handoffs": [
@@ -7900,7 +7971,7 @@ answer: as_is by @bea at <minute>
    "asked": "@bea",
    "asked_at": "<minute>",
    "by": "@artist",
-   "chat": true,
+   "chat": "C-1",
    "decided_at": "<minute>",
    "decided_by": "@bea",
    "id": "<decision chat>",
@@ -7923,8 +7994,7 @@ answer: as_is by @bea at <minute>
    "picked_label": "Two",
    "question": "One boss or two?",
    "state": "picked",
-   "task": "C-1",
-   "task_id": "<chat>"
+   "thread_id": "<id #230>"
   }
  ],
  "handoffs": [
@@ -7994,7 +8064,7 @@ answer: as_is by @bea at <minute>
    "asked": "@bea",
    "asked_at": "<minute>",
    "by": "@artist",
-   "chat": true,
+   "chat": "C-1",
    "decided_at": "<minute>",
    "decided_by": "@bea",
    "id": "<decision chat>",
@@ -8017,8 +8087,7 @@ answer: as_is by @bea at <minute>
    "picked_label": "Two",
    "question": "One boss or two?",
    "state": "picked",
-   "task": "C-1",
-   "task_id": "<chat>"
+   "thread_id": "<id #230>"
   }
  ],
  "handoffs": [
@@ -8284,7 +8353,7 @@ answer: as_is by @bea at <minute>
  "outlook": "queued"
 }
 
-=== GET /api/v1/w/games/threads/<id #176>
+=== GET /api/v1/w/games/threads/<id #162>
 200
 {
  "kind": "task",
@@ -8316,7 +8385,7 @@ answer: as_is by @bea at <minute>
   "rank": "00000000sg",
   "started_at": 1700000000000,
   "status_id": "<id #177>",
-  "thread_id": "<id #176>",
+  "thread_id": "<id #162>",
   "title": "Boss design",
   "updated_at": 1700000000000,
   "updated_seq": 266,
@@ -8460,46 +8529,24 @@ answer: as_is by @bea at <minute>
 }
 
 === GET /api/v1/w/games/events?chat=C-1&after=0&compact=1
-400
+200
 {
- "error": {
-  "allowed": [
-   "project",
-   "assignee",
-   "creator",
-   "status",
-   "category",
-   "open",
-   "waiting_on",
-   "held_by",
-   "label",
-   "epic",
-   "cycle",
-   "milestone",
-   "priority",
-   "estimate",
-   "due_before",
-   "due_after",
-   "mentions",
-   "watching",
-   "has_open_decision",
-   "asked",
-   "changed_since",
-   "updated_since",
-   "parent",
-   "top_level",
-   "q",
-   "keys",
-   "trash",
-   "archived",
-   "sort",
-   "limit",
-   "offset"
-  ],
-  "code": "invalid",
-  "field": "chat",
-  "message": "unknown parameter \"chat\""
- }
+ "events": [
+  "#290 <minute> @bea chat.created \"C-1\"",
+  "#291 <minute> @bea comment C-1: Plan the second boss; split it up.  (id=<id #231>)",
+  "#293 <minute> @bea run.created",
+  "#294 <minute> @artist run.updated claimed_at: 0 -> 1700000000000; machine_name: none -> Computer 7d1e; place: none -> mode main; program: none -> claude; runner: none -> <id #238>; state: requested -> claimed",
+  "#295 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
+  "#297 <minute> @artist handoff.created C-1 handed off SVA-7",
+  "#299 <minute> @artist decision.opened C-1 \"One boss or two?\" [1) One  2) Two] asked @bea  (id=<decision chat>)",
+  "#301 <minute> @artist run.updated ended_at: 0 -> 1700000000000; state: running -> done; summary: none -> Split in two: the arena is handed to Bea; one question is yours.",
+  "#302 <minute> @artist comment C-1: Split in two: the arena is handed to Bea; one question is yours.  (id=<id #232>)",
+  "#306 <minute> @bea C-1: SVA-7 was closed by @bea",
+  "#308 <minute> @bea run.created",
+  "#324 <minute> @bea decision.picked C-1 \"One boss or two?\" -> 2) Two (as_is)  (id=<decision chat>)"
+ ],
+ "more": false,
+ "seq": 337
 }
 
 === GET /api/v1/w/games/tasks/SVA-1/run-outlook?agent=@artist
@@ -8839,7 +8886,8 @@ data: {}
     "recommended": 1,
     "state": "picked",
     "task": "SVA-1",
-    "task_id": "<task SVA-1>"
+    "task_id": "<task SVA-1>",
+    "thread_id": "<id #162>"
    },
    {
     "asked": "@aram",
@@ -8850,12 +8898,12 @@ data: {}
     "n": 2,
     "options": [
      {
-      "id": "<id #162>",
+      "id": "<id #163>",
       "label": "Three",
       "n": 1
      },
      {
-      "id": "<id #163>",
+      "id": "<id #164>",
       "label": "Four",
       "n": 2
      }
@@ -8863,7 +8911,8 @@ data: {}
     "question": "How many phases?",
     "state": "open",
     "task": "SVA-1",
-    "task_id": "<task SVA-1>"
+    "task_id": "<task SVA-1>",
+    "thread_id": "<id #162>"
    }
   ],
   "links": [
@@ -8925,7 +8974,7 @@ data: {}
     "at": "<minute>",
     "body": "Two phases drawn.",
     "by": "@artist",
-    "id": "<id #167>",
+    "id": "<id #168>",
     "seq": 256
    },
    {
@@ -9047,7 +9096,7 @@ How many phases?
     measured: 12 frames
     not verified: on a phone
     file: burst.txt http://quadit.test/f/<file burst.txt>/burst.txt
-[#256 @artist <minute> id=<id #167>]: Two phases drawn.
+[#256 @artist <minute> id=<id #168>]: Two phases drawn.
 [#287 @artist <minute> id=<comment SVA-1 for the webhook>]: Phase three is drawn.
 === epic: Boss fight (planned, target <day+30>)
 The last level.
@@ -9135,7 +9184,8 @@ Quarter one  (doc <doc Plans sub-page>)
    "recommended": 1,
    "state": "picked",
    "task": "SVA-1",
-   "task_id": "<task SVA-1>"
+   "task_id": "<task SVA-1>",
+   "thread_id": "<id #162>"
   }
  ],
  "standing_preferences": [
@@ -9166,7 +9216,8 @@ Quarter one  (doc <doc Plans sub-page>)
     "question": "Which color?",
     "state": "open",
     "task": "SVA-2",
-    "task_id": "<task SVA-2>"
+    "task_id": "<task SVA-2>",
+    "thread_id": "<id #180>"
    }
   ],
   "pages": [
@@ -9300,7 +9351,8 @@ For Bea  (doc <doc For Bea>)
    "question": "Which vault?",
    "state": "picked",
    "task": "OPS-1",
-   "task_id": "<task OPS-1>"
+   "task_id": "<task OPS-1>",
+   "thread_id": "<id #178>"
   }
  ],
  "standing_preferences": [
@@ -9407,7 +9459,8 @@ OPS-1 "Which vault?" -> Ours
    "recommended": 1,
    "state": "picked",
    "task": "SVA-1",
-   "task_id": "<task SVA-1>"
+   "task_id": "<task SVA-1>",
+   "thread_id": "<id #162>"
   }
  ],
  "standing_preferences": [
@@ -9486,7 +9539,8 @@ OPS-1 "Which vault?" -> Ours
    "recommended": 1,
    "state": "picked",
    "task": "SVA-1",
-   "task_id": "<task SVA-1>"
+   "task_id": "<task SVA-1>",
+   "thread_id": "<id #162>"
   }
  ],
  "standing_preferences": [
@@ -9562,7 +9616,8 @@ OPS-1 "Which vault?" -> Ours
    "recommended": 1,
    "state": "picked",
    "task": "SVA-1",
-   "task_id": "<task SVA-1>"
+   "task_id": "<task SVA-1>",
+   "thread_id": "<id #162>"
   }
  ],
  "standing_preferences": [
@@ -9652,7 +9707,8 @@ OPS runbook  (doc <doc OPS runbook>)
    "question": "Which vault?",
    "state": "picked",
    "task": "OPS-1",
-   "task_id": "<task OPS-1>"
+   "task_id": "<task OPS-1>",
+   "thread_id": "<id #178>"
   }
  ],
  "standing_preferences": [
@@ -9800,7 +9856,7 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "asked": "@aram",
    "asked_at": "<minute>",
    "by": "@ops",
-   "chat": true,
+   "chat": "C-2",
    "decided_at": "<minute>",
    "decided_by": "@aram",
    "id": "<decision chat OPS>",
@@ -9823,14 +9879,13 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "picked_label": "Night",
    "question": "Night or day?",
    "state": "picked",
-   "task": "C-2",
-   "task_id": "<chat OPS>"
+   "thread_id": "<id #242>"
   },
   {
    "asked": "@bea",
    "asked_at": "<minute>",
    "by": "@artist",
-   "chat": true,
+   "chat": "C-1",
    "decided_at": "<minute>",
    "decided_by": "@bea",
    "id": "<decision chat>",
@@ -9853,8 +9908,7 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "picked_label": "Two",
    "question": "One boss or two?",
    "state": "picked",
-   "task": "C-1",
-   "task_id": "<chat>"
+   "thread_id": "<id #230>"
   },
   {
    "asked": "@aram",
@@ -9884,7 +9938,8 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "question": "Which vault?",
    "state": "picked",
    "task": "OPS-1",
-   "task_id": "<task OPS-1>"
+   "task_id": "<task OPS-1>",
+   "thread_id": "<id #178>"
   },
   {
    "asked": "@aram",
@@ -9926,7 +9981,8 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "recommended": 1,
    "state": "picked",
    "task": "SVA-1",
-   "task_id": "<task SVA-1>"
+   "task_id": "<task SVA-1>",
+   "thread_id": "<id #162>"
   }
  ]
 }
@@ -9947,7 +10003,7 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "asked": "@aram",
    "asked_at": "<minute>",
    "by": "@ops",
-   "chat": true,
+   "chat": "C-2",
    "decided_at": "<minute>",
    "decided_by": "@aram",
    "id": "<decision chat OPS>",
@@ -9970,14 +10026,13 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "picked_label": "Night",
    "question": "Night or day?",
    "state": "picked",
-   "task": "C-2",
-   "task_id": "<chat OPS>"
+   "thread_id": "<id #242>"
   },
   {
    "asked": "@bea",
    "asked_at": "<minute>",
    "by": "@artist",
-   "chat": true,
+   "chat": "C-1",
    "decided_at": "<minute>",
    "decided_by": "@bea",
    "id": "<decision chat>",
@@ -10000,8 +10055,7 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "picked_label": "Two",
    "question": "One boss or two?",
    "state": "picked",
-   "task": "C-1",
-   "task_id": "<chat>"
+   "thread_id": "<id #230>"
   },
   {
    "asked": "@cy",
@@ -10034,7 +10088,8 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "question": "Which night?",
    "state": "open",
    "task": "OPS-1",
-   "task_id": "<task OPS-1>"
+   "task_id": "<task OPS-1>",
+   "thread_id": "<id #178>"
   },
   {
    "asked": "@aram",
@@ -10064,7 +10119,8 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "question": "Which vault?",
    "state": "picked",
    "task": "OPS-1",
-   "task_id": "<task OPS-1>"
+   "task_id": "<task OPS-1>",
+   "thread_id": "<id #178>"
   },
   {
    "asked": "@bea",
@@ -10088,7 +10144,8 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "question": "Which color?",
    "state": "open",
    "task": "SVA-2",
-   "task_id": "<task SVA-2>"
+   "task_id": "<task SVA-2>",
+   "thread_id": "<id #180>"
   },
   {
    "asked": "@aram",
@@ -10099,12 +10156,12 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "n": 1,
    "options": [
     {
-     "id": "<id #162>",
+     "id": "<id #163>",
      "label": "Three",
      "n": 1
     },
     {
-     "id": "<id #163>",
+     "id": "<id #164>",
      "label": "Four",
      "n": 2
     }
@@ -10112,7 +10169,8 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "question": "How many phases?",
    "state": "open",
    "task": "SVA-1",
-   "task_id": "<task SVA-1>"
+   "task_id": "<task SVA-1>",
+   "thread_id": "<id #162>"
   },
   {
    "asked": "@aram",
@@ -10154,7 +10212,8 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "recommended": 1,
    "state": "picked",
    "task": "SVA-1",
-   "task_id": "<task SVA-1>"
+   "task_id": "<task SVA-1>",
+   "thread_id": "<id #162>"
   }
  ]
 }
@@ -10194,7 +10253,8 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "question": "Which night?",
    "state": "open",
    "task": "OPS-1",
-   "task_id": "<task OPS-1>"
+   "task_id": "<task OPS-1>",
+   "thread_id": "<id #178>"
   },
   {
    "asked": "@bea",
@@ -10218,7 +10278,8 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "question": "Which color?",
    "state": "open",
    "task": "SVA-2",
-   "task_id": "<task SVA-2>"
+   "task_id": "<task SVA-2>",
+   "thread_id": "<id #180>"
   },
   {
    "asked": "@aram",
@@ -10229,12 +10290,12 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "n": 1,
    "options": [
     {
-     "id": "<id #162>",
+     "id": "<id #163>",
      "label": "Three",
      "n": 1
     },
     {
-     "id": "<id #163>",
+     "id": "<id #164>",
      "label": "Four",
      "n": 2
     }
@@ -10242,7 +10303,8 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "question": "How many phases?",
    "state": "open",
    "task": "SVA-1",
-   "task_id": "<task SVA-1>"
+   "task_id": "<task SVA-1>",
+   "thread_id": "<id #162>"
   }
  ]
 }
@@ -10255,7 +10317,7 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "asked": "@aram",
    "asked_at": "<minute>",
    "by": "@ops",
-   "chat": true,
+   "chat": "C-2",
    "decided_at": "<minute>",
    "decided_by": "@aram",
    "id": "<decision chat OPS>",
@@ -10278,14 +10340,13 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "picked_label": "Night",
    "question": "Night or day?",
    "state": "picked",
-   "task": "C-2",
-   "task_id": "<chat OPS>"
+   "thread_id": "<id #242>"
   },
   {
    "asked": "@bea",
    "asked_at": "<minute>",
    "by": "@artist",
-   "chat": true,
+   "chat": "C-1",
    "decided_at": "<minute>",
    "decided_by": "@bea",
    "id": "<decision chat>",
@@ -10308,8 +10369,7 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "picked_label": "Two",
    "question": "One boss or two?",
    "state": "picked",
-   "task": "C-1",
-   "task_id": "<chat>"
+   "thread_id": "<id #230>"
   },
   {
    "asked": "@aram",
@@ -10339,7 +10399,8 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "question": "Which vault?",
    "state": "picked",
    "task": "OPS-1",
-   "task_id": "<task OPS-1>"
+   "task_id": "<task OPS-1>",
+   "thread_id": "<id #178>"
   },
   {
    "asked": "@aram",
@@ -10381,7 +10442,8 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "recommended": 1,
    "state": "picked",
    "task": "SVA-1",
-   "task_id": "<task SVA-1>"
+   "task_id": "<task SVA-1>",
+   "thread_id": "<id #162>"
   }
  ]
 }
@@ -10430,7 +10492,8 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "question": "Also by mistake?",
    "state": "open",
    "task": "OPS-2",
-   "task_id": "<task OPS-2>"
+   "task_id": "<task OPS-2>",
+   "thread_id": "<id #182>"
   },
   {
    "asked_at": "<minute>",
@@ -10454,7 +10517,8 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "question": "Asked by mistake?",
    "state": "open",
    "task": "SVA-1",
-   "task_id": "<task SVA-1>"
+   "task_id": "<task SVA-1>",
+   "thread_id": "<id #162>"
   }
  ]
 }
@@ -10463,6 +10527,35 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
 200
 {
  "decisions": [
+  {
+   "asked": "@bea",
+   "asked_at": "<minute>",
+   "by": "@artist",
+   "chat": "C-1",
+   "decided_at": "<minute>",
+   "decided_by": "@bea",
+   "id": "<decision chat>",
+   "kind": "choice",
+   "n": 1,
+   "options": [
+    {
+     "id": "<id #233>",
+     "label": "One",
+     "n": 1
+    },
+    {
+     "id": "<id #234>",
+     "label": "Two",
+     "n": 2
+    }
+   ],
+   "outcome": "as_is",
+   "picked": 2,
+   "picked_label": "Two",
+   "question": "One boss or two?",
+   "state": "picked",
+   "thread_id": "<id #230>"
+  },
   {
    "asked": "@aram",
    "asked_at": "<minute>",
@@ -10503,7 +10596,8 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "recommended": 1,
    "state": "picked",
    "task": "SVA-1",
-   "task_id": "<task SVA-1>"
+   "task_id": "<task SVA-1>",
+   "thread_id": "<id #162>"
   }
  ]
 }
@@ -10512,6 +10606,35 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
 200
 {
  "decisions": [
+  {
+   "asked": "@aram",
+   "asked_at": "<minute>",
+   "by": "@ops",
+   "chat": "C-2",
+   "decided_at": "<minute>",
+   "decided_by": "@aram",
+   "id": "<decision chat OPS>",
+   "kind": "choice",
+   "n": 1,
+   "options": [
+    {
+     "id": "<id #243>",
+     "label": "Night",
+     "n": 1
+    },
+    {
+     "id": "<id #244>",
+     "label": "Day",
+     "n": 2
+    }
+   ],
+   "outcome": "as_is",
+   "picked": 1,
+   "picked_label": "Night",
+   "question": "Night or day?",
+   "state": "picked",
+   "thread_id": "<id #242>"
+  },
   {
    "asked": "@aram",
    "asked_at": "<minute>",
@@ -10540,7 +10663,8 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "question": "Which vault?",
    "state": "picked",
    "task": "OPS-1",
-   "task_id": "<task OPS-1>"
+   "task_id": "<task OPS-1>",
+   "thread_id": "<id #178>"
   }
  ]
 }
@@ -10569,7 +10693,7 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "asked": "@aram",
    "asked_at": "<minute>",
    "by": "@ops",
-   "chat": true,
+   "chat": "C-2",
    "decided_at": "<minute>",
    "decided_by": "@aram",
    "id": "<decision chat OPS>",
@@ -10592,8 +10716,7 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "picked_label": "Night",
    "question": "Night or day?",
    "state": "picked",
-   "task": "C-2",
-   "task_id": "<chat OPS>"
+   "thread_id": "<id #242>"
   },
   {
    "asked": "@aram",
@@ -10623,7 +10746,8 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "question": "Which vault?",
    "state": "picked",
    "task": "OPS-1",
-   "task_id": "<task OPS-1>"
+   "task_id": "<task OPS-1>",
+   "thread_id": "<id #178>"
   },
   {
    "asked": "@aram",
@@ -10665,7 +10789,8 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "recommended": 1,
    "state": "picked",
    "task": "SVA-1",
-   "task_id": "<task SVA-1>"
+   "task_id": "<task SVA-1>",
+   "thread_id": "<id #162>"
   }
  ]
 }
@@ -10708,7 +10833,8 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "question": "Which vault?",
    "state": "picked",
    "task": "OPS-1",
-   "task_id": "<task OPS-1>"
+   "task_id": "<task OPS-1>",
+   "thread_id": "<id #178>"
   }
  ]
 }
@@ -10721,7 +10847,7 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "asked": "@aram",
    "asked_at": "<minute>",
    "by": "@ops",
-   "chat": true,
+   "chat": "C-2",
    "decided_at": "<minute>",
    "decided_by": "@aram",
    "id": "<decision chat OPS>",
@@ -10744,14 +10870,13 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "picked_label": "Night",
    "question": "Night or day?",
    "state": "picked",
-   "task": "C-2",
-   "task_id": "<chat OPS>"
+   "thread_id": "<id #242>"
   },
   {
    "asked": "@bea",
    "asked_at": "<minute>",
    "by": "@artist",
-   "chat": true,
+   "chat": "C-1",
    "decided_at": "<minute>",
    "decided_by": "@bea",
    "id": "<decision chat>",
@@ -10774,8 +10899,7 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "picked_label": "Two",
    "question": "One boss or two?",
    "state": "picked",
-   "task": "C-1",
-   "task_id": "<chat>"
+   "thread_id": "<id #230>"
   },
   {
    "asked": "@cy",
@@ -10808,7 +10932,8 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "question": "Which night?",
    "state": "open",
    "task": "OPS-1",
-   "task_id": "<task OPS-1>"
+   "task_id": "<task OPS-1>",
+   "thread_id": "<id #178>"
   },
   {
    "asked": "@aram",
@@ -10838,7 +10963,8 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "question": "Which vault?",
    "state": "picked",
    "task": "OPS-1",
-   "task_id": "<task OPS-1>"
+   "task_id": "<task OPS-1>",
+   "thread_id": "<id #178>"
   },
   {
    "asked": "@bea",
@@ -10862,7 +10988,8 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "question": "Which color?",
    "state": "open",
    "task": "SVA-2",
-   "task_id": "<task SVA-2>"
+   "task_id": "<task SVA-2>",
+   "thread_id": "<id #180>"
   },
   {
    "asked": "@aram",
@@ -10873,12 +11000,12 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "n": 1,
    "options": [
     {
-     "id": "<id #162>",
+     "id": "<id #163>",
      "label": "Three",
      "n": 1
     },
     {
-     "id": "<id #163>",
+     "id": "<id #164>",
      "label": "Four",
      "n": 2
     }
@@ -10886,7 +11013,8 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "question": "How many phases?",
    "state": "open",
    "task": "SVA-1",
-   "task_id": "<task SVA-1>"
+   "task_id": "<task SVA-1>",
+   "thread_id": "<id #162>"
   },
   {
    "asked": "@aram",
@@ -10928,7 +11056,8 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "recommended": 1,
    "state": "picked",
    "task": "SVA-1",
-   "task_id": "<task SVA-1>"
+   "task_id": "<task SVA-1>",
+   "thread_id": "<id #162>"
   }
  ]
 }
@@ -10941,7 +11070,7 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "asked": "@bea",
    "asked_at": "<minute>",
    "by": "@artist",
-   "chat": true,
+   "chat": "C-1",
    "decided_at": "<minute>",
    "decided_by": "@bea",
    "id": "<decision chat>",
@@ -10964,8 +11093,7 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "picked_label": "Two",
    "question": "One boss or two?",
    "state": "picked",
-   "task": "C-1",
-   "task_id": "<chat>"
+   "thread_id": "<id #230>"
   }
  ]
 }
@@ -11038,7 +11166,7 @@ C-1  Plan the second boss; split it up.  @artist with @bea  [queued]
    "url": "http://quadit.test/games/task/SVA-1"
   },
   {
-   "entity_id": "<id #167>",
+   "entity_id": "<id #168>",
    "kind": "message",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -11283,7 +11411,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
    "url": "http://quadit.test/games/docs/<doc SVA design>"
   },
   {
-   "entity_id": "<id #167>",
+   "entity_id": "<id #168>",
    "kind": "message",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -13528,7 +13656,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "project_id": "<project SVA>",
      "rank": "00000000sg",
      "status_id": "<id #181>",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "title": "Boss design",
      "updated_at": 1700000000000,
      "updated_seq": 81,
@@ -13563,7 +13691,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "requested_at": 1700000000000,
      "session_id": "<id #198>",
      "state": "requested",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "updated_seq": 83
     }
    },
@@ -14597,7 +14725,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "rank": "00000000sg",
      "recommended_option_id": "<id #194>",
      "state": "open",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "updated_at": 1700000000000,
      "updated_seq": 126
     }
@@ -14622,16 +14750,16 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "created_at": 1700000000000,
      "entity_id": "<decision SVA-1 explosion>",
      "entity_type": "decision",
-     "id": "<id #175>",
+     "id": "<id #176>",
      "seq": 127,
      "snippet": "Which explosion?",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "title": "SVA-1 Boss design",
      "type": "decision_asked",
      "user_id": "<@aram>"
     }
    },
-   "entity_id": "<id #175>",
+   "entity_id": "<id #176>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -14698,7 +14826,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "rank": "00000000sg",
      "recommended_option_id": "<id #194>",
      "state": "picked",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "updated_at": 1700000000000,
      "updated_seq": 129
     }
@@ -14724,10 +14852,10 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      }
     },
     "ids": [
-     "<id #175>"
+     "<id #176>"
     ]
    },
-   "entity_id": "<id #175>",
+   "entity_id": "<id #176>",
    "entity_type": "notification",
    "scope_id": "<id #160>",
    "scope_type": "workspace",
@@ -14775,13 +14903,13 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "options": [
       {
        "decision_id": "<decision SVA-1 phases>",
-       "id": "<id #162>",
+       "id": "<id #163>",
        "label": "Three",
        "rank": "00000000sg"
       },
       {
        "decision_id": "<decision SVA-1 phases>",
-       "id": "<id #163>",
+       "id": "<id #164>",
        "label": "Four",
        "rank": "00000001kw"
       }
@@ -14789,7 +14917,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "question": "How many phases?",
      "rank": "00000001kw",
      "state": "open",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "updated_at": 1700000000000,
      "updated_seq": 133
     }
@@ -14814,16 +14942,16 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "created_at": 1700000000000,
      "entity_id": "<decision SVA-1 phases>",
      "entity_type": "decision",
-     "id": "<id #174>",
+     "id": "<id #175>",
      "seq": 134,
      "snippet": "How many phases?",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "title": "SVA-1 Boss design",
      "type": "decision_asked",
      "user_id": "<@aram>"
     }
    },
-   "entity_id": "<id #174>",
+   "entity_id": "<id #175>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -14979,7 +15107,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "created_at": 1700000000000,
      "entity_id": "<decision OPS-1 vault>",
      "entity_type": "decision",
-     "id": "<id #173>",
+     "id": "<id #174>",
      "seq": 140,
      "snippet": "Which vault?",
      "thread_id": "<id #178>",
@@ -14988,7 +15116,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "user_id": "<@aram>"
     }
    },
-   "entity_id": "<id #173>",
+   "entity_id": "<id #174>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-1>",
@@ -15081,10 +15209,10 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      }
     },
     "ids": [
-     "<id #173>"
+     "<id #174>"
     ]
    },
-   "entity_id": "<id #173>",
+   "entity_id": "<id #174>",
    "entity_type": "notification",
    "scope_id": "<id #160>",
    "scope_type": "workspace",
@@ -15245,7 +15373,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "question": "Asked by mistake?",
      "rank": "00000002dc",
      "state": "open",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "updated_at": 1700000000000,
      "updated_seq": 150
     }
@@ -15356,7 +15484,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "created_seq": 154,
      "id": "<comment SVA-1 owner>",
      "kind": "plain",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "updated_seq": 154
     }
    },
@@ -15381,10 +15509,10 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      }
     },
     "ids": [
-     "<id #174>"
+     "<id #175>"
     ]
    },
-   "entity_id": "<id #174>",
+   "entity_id": "<id #175>",
    "entity_type": "notification",
    "scope_id": "<id #160>",
    "scope_type": "workspace",
@@ -15417,7 +15545,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
       "message_id": "<comment SVA-1 result>",
       "rank": "00000000sg",
       "role": "after",
-      "thread_id": "<id #176>"
+      "thread_id": "<id #162>"
      }
     ],
     "key": "SVA-1",
@@ -15435,7 +15563,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      },
      "id": "<comment SVA-1 result>",
      "kind": "result",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "updated_seq": 157
     }
    },
@@ -15459,16 +15587,16 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "created_at": 1700000000000,
      "entity_id": "<comment SVA-1 result>",
      "entity_type": "message",
-     "id": "<id #172>",
+     "id": "<id #173>",
      "seq": 158,
      "snippet": "Drew the burst.",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "title": "SVA-1 Boss design",
      "type": "result",
      "user_id": "<@aram>"
     }
    },
-   "entity_id": "<id #172>",
+   "entity_id": "<id #173>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -15561,7 +15689,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "created_at": 1700000000000,
      "entity_id": "<comment OPS-1 ops>",
      "entity_type": "message",
-     "id": "<id #168>",
+     "id": "<id #169>",
      "seq": 165,
      "snippet": "Rotated the first ten.",
      "thread_id": "<id #178>",
@@ -15570,7 +15698,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "user_id": "<@aram>"
     }
    },
-   "entity_id": "<id #168>",
+   "entity_id": "<id #169>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-1>",
@@ -15591,7 +15719,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "created_seq": 168,
      "id": "<comment removed>",
      "kind": "plain",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "updated_seq": 168
     }
    },
@@ -15616,10 +15744,10 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      }
     },
     "ids": [
-     "<id #172>"
+     "<id #173>"
     ]
    },
-   "entity_id": "<id #172>",
+   "entity_id": "<id #173>",
    "entity_type": "notification",
    "scope_id": "<id #160>",
    "scope_type": "workspace",
@@ -15673,7 +15801,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "file_id": "<file notes.txt>",
      "id": "<attachment SVA-1>",
      "rank": "i",
-     "thread_id": "<id #176>"
+     "thread_id": "<id #162>"
     }
    },
    "entity_id": "<attachment SVA-1>",
@@ -15745,7 +15873,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "id": "<attachment option>",
      "option_id": "<id #194>",
      "rank": "r",
-     "thread_id": "<id #176>"
+     "thread_id": "<id #162>"
     }
    },
    "entity_id": "<attachment option>",
@@ -15816,7 +15944,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "file_id": "<file gone.txt>",
      "id": "<attachment removed>",
      "rank": "v",
-     "thread_id": "<id #176>"
+     "thread_id": "<id #162>"
     }
    },
    "entity_id": "<attachment removed>",
@@ -18368,14 +18496,14 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "body": "Two phases drawn.",
      "created_at": 1700000000000,
      "created_seq": 256,
-     "id": "<id #167>",
+     "id": "<id #168>",
      "kind": "plain",
      "run_id": "<run done>",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "updated_seq": 256
     }
    },
-   "entity_id": "<id #167>",
+   "entity_id": "<id #168>",
    "entity_type": "message",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -18393,18 +18521,18 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "actor_id": "<@artist>",
      "addressed": true,
      "created_at": 1700000000000,
-     "entity_id": "<id #167>",
+     "entity_id": "<id #168>",
      "entity_type": "message",
-     "id": "<id #166>",
+     "id": "<id #167>",
      "seq": 257,
      "snippet": "Two phases drawn.",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "title": "SVA-1 Boss design",
      "type": "comment",
      "user_id": "<@aram>"
     }
    },
-   "entity_id": "<id #166>",
+   "entity_id": "<id #167>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -18940,7 +19068,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "created_at": 1700000000000,
      "entity_id": "<task SVA-6>",
      "entity_type": "task",
-     "id": "<id #165>",
+     "id": "<id #166>",
      "seq": 282,
      "snippet": "in your view \"Art bugs\"",
      "thread_id": "<id #187>",
@@ -18949,7 +19077,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "user_id": "<@aram>"
     }
    },
-   "entity_id": "<id #165>",
+   "entity_id": "<id #166>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-6>",
@@ -19018,7 +19146,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "created_seq": 287,
      "id": "<comment SVA-1 for the webhook>",
      "kind": "plain",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "updated_seq": 287
     }
    },
@@ -19041,16 +19169,16 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "created_at": 1700000000000,
      "entity_id": "<comment SVA-1 for the webhook>",
      "entity_type": "message",
-     "id": "<id #164>",
+     "id": "<id #165>",
      "seq": 288,
      "snippet": "Phase three is drawn.",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "title": "SVA-1 Boss design",
      "type": "comment",
      "user_id": "<@aram>"
     }
    },
-   "entity_id": "<id #164>",
+   "entity_id": "<id #165>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -19727,7 +19855,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "created_at": 1700000000000,
      "entity_id": "<decision chat OPS>",
      "entity_type": "decision",
-     "id": "<id #171>",
+     "id": "<id #172>",
      "seq": 319,
      "snippet": "Night or day?",
      "thread_id": "<id #242>",
@@ -19736,7 +19864,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "user_id": "<@aram>"
     }
    },
-   "entity_id": "<id #171>",
+   "entity_id": "<id #172>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<chat OPS>",
@@ -19784,14 +19912,14 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "body": "The night sky is the artist's.",
      "created_at": 1700000000000,
      "created_seq": 321,
-     "id": "<id #170>",
+     "id": "<id #171>",
      "kind": "plain",
      "run_id": "<id #515>",
      "thread_id": "<id #242>",
      "updated_seq": 321
     }
    },
-   "entity_id": "<id #170>",
+   "entity_id": "<id #171>",
    "entity_type": "message",
    "project_id": "<project OPS>",
    "scope_id": "<chat OPS>",
@@ -19809,9 +19937,9 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "actor_id": "<@ops>",
      "addressed": true,
      "created_at": 1700000000000,
-     "entity_id": "<id #170>",
+     "entity_id": "<id #171>",
      "entity_type": "message",
-     "id": "<id #169>",
+     "id": "<id #170>",
      "seq": 322,
      "snippet": "The night sky is the artist's.",
      "thread_id": "<id #242>",
@@ -19820,7 +19948,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "user_id": "<@aram>"
     }
    },
-   "entity_id": "<id #169>",
+   "entity_id": "<id #170>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<chat OPS>",
@@ -19933,10 +20061,10 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      }
     },
     "ids": [
-     "<id #171>"
+     "<id #172>"
     ]
    },
-   "entity_id": "<id #171>",
+   "entity_id": "<id #172>",
    "entity_type": "notification",
    "scope_id": "<id #160>",
    "scope_type": "workspace",
@@ -19956,10 +20084,10 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      }
     },
     "ids": [
-     "<id #169>"
+     "<id #170>"
     ]
    },
-   "entity_id": "<id #169>",
+   "entity_id": "<id #170>",
    "entity_type": "notification",
    "scope_id": "<id #160>",
    "scope_type": "workspace",
@@ -20324,8 +20452,8 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
 #253 <minute> @artist run.updated ended_at: 0 -> 1700000000000; files: none -> [{"added":0,"path":"art/boss.png","removed":0}]; model: none -> opus; state: running -> done; summary: none -> Two phases drawn.; usage: none -> input tokens 1500; model opus; output tokens 400; turns 3
 #254 <minute> @artist worktree.updated SVA-1
 #255 <minute> @artist link.created SVA-1
-#256 <minute> @artist comment SVA-1: Two phases drawn.  (id=<id #167>)
-#257 <minute> @artist inbox comment: SVA-1 Boss design — Two phases drawn.  (comment <id #167>, thread <id #167>)
+#256 <minute> @artist comment SVA-1: Two phases drawn.  (id=<id #168>)
+#257 <minute> @artist inbox comment: SVA-1 Boss design — Two phases drawn.  (comment <id #168>, thread <id #168>)
 #260 <minute> @ops run.updated claimed_at: 0 -> 1700000000000; machine_name: none -> Computer 3f9c; place: none -> mode worktree; program: none -> claude; runner: none -> <id #199>; state: requested -> claimed
 #261 <minute> @ops worktree.updated OPS-1
 #262 <minute> @ops run.updated accepted_at: 0 -> 1700000000000; place: mode worktree -> base main; branch quadit/OPS-1-deploy; mode worktree; state: claimed -> running
@@ -20372,8 +20500,8 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
 #318 <minute> @ops decision.opened C-2 "Night or day?" [1) Night  2) Day] asked @aram  (id=<decision chat OPS>)
 #319 <minute> @ops inbox decision_asked: C-2 Nightshift zqopstitle — Night or day?
 #320 <minute> @ops run.updated ended_at: 0 -> 1700000000000; state: running -> done; summary: none -> The night sky is the artist's.
-#321 <minute> @ops comment C-2: The night sky is the artist's.  (id=<id #170>)
-#322 <minute> @ops inbox comment: C-2 Nightshift zqopstitle — The night sky is the artist's.  (comment <id #170>, thread <id #170>)
+#321 <minute> @ops comment C-2: The night sky is the artist's.  (id=<id #171>)
+#322 <minute> @ops inbox comment: C-2 Nightshift zqopstitle — The night sky is the artist's.  (comment <id #171>, thread <id #171>)
 #324 <minute> @bea decision.picked C-1 "One boss or two?" -> 2) Two (as_is)  (id=<decision chat>)
 #328 <minute> @aram decision.picked C-2 "Night or day?" -> 1) Night (as_is)  (id=<decision chat OPS>)
 #329 <minute> @aram notification.updated read_at: none -> 1700000000000
@@ -20623,8 +20751,8 @@ seq: 337
   "#253 <minute> @artist run.updated ended_at: 0 -> 1700000000000; files: none -> [{\"added\":0,\"path\":\"art/boss.png\",\"removed\":0}]; model: none -> opus; state: running -> done; summary: none -> Two phases drawn.; usage: none -> input tokens 1500; model opus; output tokens 400; turns 3",
   "#254 <minute> @artist worktree.updated SVA-1",
   "#255 <minute> @artist link.created SVA-1",
-  "#256 <minute> @artist comment SVA-1: Two phases drawn.  (id=<id #167>)",
-  "#257 <minute> @artist inbox comment: SVA-1 Boss design — Two phases drawn.  (comment <id #167>, thread <id #167>)",
+  "#256 <minute> @artist comment SVA-1: Two phases drawn.  (id=<id #168>)",
+  "#257 <minute> @artist inbox comment: SVA-1 Boss design — Two phases drawn.  (comment <id #168>, thread <id #168>)",
   "#260 <minute> @ops run.updated claimed_at: 0 -> 1700000000000; machine_name: none -> Computer 3f9c; place: none -> mode worktree; program: none -> claude; runner: none -> <id #199>; state: requested -> claimed",
   "#261 <minute> @ops worktree.updated OPS-1",
   "#262 <minute> @ops run.updated accepted_at: 0 -> 1700000000000; place: mode worktree -> base main; branch quadit/OPS-1-deploy; mode worktree; state: claimed -> running",
@@ -20671,8 +20799,8 @@ seq: 337
   "#318 <minute> @ops decision.opened C-2 \"Night or day?\" [1) Night  2) Day] asked @aram  (id=<decision chat OPS>)",
   "#319 <minute> @ops inbox decision_asked: C-2 Nightshift zqopstitle — Night or day?",
   "#320 <minute> @ops run.updated ended_at: 0 -> 1700000000000; state: running -> done; summary: none -> The night sky is the artist's.",
-  "#321 <minute> @ops comment C-2: The night sky is the artist's.  (id=<id #170>)",
-  "#322 <minute> @ops inbox comment: C-2 Nightshift zqopstitle — The night sky is the artist's.  (comment <id #170>, thread <id #170>)",
+  "#321 <minute> @ops comment C-2: The night sky is the artist's.  (id=<id #171>)",
+  "#322 <minute> @ops inbox comment: C-2 Nightshift zqopstitle — The night sky is the artist's.  (comment <id #171>, thread <id #171>)",
   "#324 <minute> @bea decision.picked C-1 \"One boss or two?\" -> 2) Two (as_is)  (id=<decision chat>)",
   "#328 <minute> @aram decision.picked C-2 \"Night or day?\" -> 1) Night (as_is)  (id=<decision chat OPS>)",
   "#329 <minute> @aram notification.updated read_at: none -> 1700000000000",
@@ -20857,16 +20985,16 @@ seq: 337
      "created_at": 1700000000000,
      "entity_id": "<decision SVA-1 explosion>",
      "entity_type": "decision",
-     "id": "<id #175>",
+     "id": "<id #176>",
      "seq": 127,
      "snippet": "Which explosion?",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "title": "SVA-1 Boss design",
      "type": "decision_asked",
      "user_id": "<@aram>"
     }
    },
-   "entity_id": "<id #175>",
+   "entity_id": "<id #176>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -20887,10 +21015,10 @@ seq: 337
      }
     },
     "ids": [
-     "<id #175>"
+     "<id #176>"
     ]
    },
-   "entity_id": "<id #175>",
+   "entity_id": "<id #176>",
    "entity_type": "notification",
    "scope_id": "<id #160>",
    "scope_type": "workspace",
@@ -20909,16 +21037,16 @@ seq: 337
      "created_at": 1700000000000,
      "entity_id": "<decision SVA-1 phases>",
      "entity_type": "decision",
-     "id": "<id #174>",
+     "id": "<id #175>",
      "seq": 134,
      "snippet": "How many phases?",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "title": "SVA-1 Boss design",
      "type": "decision_asked",
      "user_id": "<@aram>"
     }
    },
-   "entity_id": "<id #174>",
+   "entity_id": "<id #175>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -20938,7 +21066,7 @@ seq: 337
      "created_at": 1700000000000,
      "entity_id": "<decision OPS-1 vault>",
      "entity_type": "decision",
-     "id": "<id #173>",
+     "id": "<id #174>",
      "seq": 140,
      "snippet": "Which vault?",
      "thread_id": "<id #178>",
@@ -20947,7 +21075,7 @@ seq: 337
      "user_id": "<@aram>"
     }
    },
-   "entity_id": "<id #173>",
+   "entity_id": "<id #174>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-1>",
@@ -20968,10 +21096,10 @@ seq: 337
      }
     },
     "ids": [
-     "<id #173>"
+     "<id #174>"
     ]
    },
-   "entity_id": "<id #173>",
+   "entity_id": "<id #174>",
    "entity_type": "notification",
    "scope_id": "<id #160>",
    "scope_type": "workspace",
@@ -20991,10 +21119,10 @@ seq: 337
      }
     },
     "ids": [
-     "<id #174>"
+     "<id #175>"
     ]
    },
-   "entity_id": "<id #174>",
+   "entity_id": "<id #175>",
    "entity_type": "notification",
    "scope_id": "<id #160>",
    "scope_type": "workspace",
@@ -21013,16 +21141,16 @@ seq: 337
      "created_at": 1700000000000,
      "entity_id": "<comment SVA-1 result>",
      "entity_type": "message",
-     "id": "<id #172>",
+     "id": "<id #173>",
      "seq": 158,
      "snippet": "Drew the burst.",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "title": "SVA-1 Boss design",
      "type": "result",
      "user_id": "<@aram>"
     }
    },
-   "entity_id": "<id #172>",
+   "entity_id": "<id #173>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -21041,7 +21169,7 @@ seq: 337
      "created_at": 1700000000000,
      "entity_id": "<comment OPS-1 ops>",
      "entity_type": "message",
-     "id": "<id #168>",
+     "id": "<id #169>",
      "seq": 165,
      "snippet": "Rotated the first ten.",
      "thread_id": "<id #178>",
@@ -21050,7 +21178,7 @@ seq: 337
      "user_id": "<@aram>"
     }
    },
-   "entity_id": "<id #168>",
+   "entity_id": "<id #169>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<task OPS-1>",
@@ -21071,10 +21199,10 @@ seq: 337
      }
     },
     "ids": [
-     "<id #172>"
+     "<id #173>"
     ]
    },
-   "entity_id": "<id #172>",
+   "entity_id": "<id #173>",
    "entity_type": "notification",
    "scope_id": "<id #160>",
    "scope_type": "workspace",
@@ -21305,18 +21433,18 @@ seq: 337
      "actor_id": "<@artist>",
      "addressed": true,
      "created_at": 1700000000000,
-     "entity_id": "<id #167>",
+     "entity_id": "<id #168>",
      "entity_type": "message",
-     "id": "<id #166>",
+     "id": "<id #167>",
      "seq": 257,
      "snippet": "Two phases drawn.",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "title": "SVA-1 Boss design",
      "type": "comment",
      "user_id": "<@aram>"
     }
    },
-   "entity_id": "<id #166>",
+   "entity_id": "<id #167>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -21357,7 +21485,7 @@ seq: 337
      "created_at": 1700000000000,
      "entity_id": "<task SVA-6>",
      "entity_type": "task",
-     "id": "<id #165>",
+     "id": "<id #166>",
      "seq": 282,
      "snippet": "in your view \"Art bugs\"",
      "thread_id": "<id #187>",
@@ -21366,7 +21494,7 @@ seq: 337
      "user_id": "<@aram>"
     }
    },
-   "entity_id": "<id #165>",
+   "entity_id": "<id #166>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-6>",
@@ -21385,16 +21513,16 @@ seq: 337
      "created_at": 1700000000000,
      "entity_id": "<comment SVA-1 for the webhook>",
      "entity_type": "message",
-     "id": "<id #164>",
+     "id": "<id #165>",
      "seq": 288,
      "snippet": "Phase three is drawn.",
-     "thread_id": "<id #176>",
+     "thread_id": "<id #162>",
      "title": "SVA-1 Boss design",
      "type": "comment",
      "user_id": "<@aram>"
     }
    },
-   "entity_id": "<id #164>",
+   "entity_id": "<id #165>",
    "entity_type": "notification",
    "project_id": "<project SVA>",
    "scope_id": "<task SVA-1>",
@@ -21414,7 +21542,7 @@ seq: 337
      "created_at": 1700000000000,
      "entity_id": "<decision chat OPS>",
      "entity_type": "decision",
-     "id": "<id #171>",
+     "id": "<id #172>",
      "seq": 319,
      "snippet": "Night or day?",
      "thread_id": "<id #242>",
@@ -21423,7 +21551,7 @@ seq: 337
      "user_id": "<@aram>"
     }
    },
-   "entity_id": "<id #171>",
+   "entity_id": "<id #172>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<chat OPS>",
@@ -21441,9 +21569,9 @@ seq: 337
      "actor_id": "<@ops>",
      "addressed": true,
      "created_at": 1700000000000,
-     "entity_id": "<id #170>",
+     "entity_id": "<id #171>",
      "entity_type": "message",
-     "id": "<id #169>",
+     "id": "<id #170>",
      "seq": 322,
      "snippet": "The night sky is the artist's.",
      "thread_id": "<id #242>",
@@ -21452,7 +21580,7 @@ seq: 337
      "user_id": "<@aram>"
     }
    },
-   "entity_id": "<id #169>",
+   "entity_id": "<id #170>",
    "entity_type": "notification",
    "project_id": "<project OPS>",
    "scope_id": "<chat OPS>",
@@ -21473,10 +21601,10 @@ seq: 337
      }
     },
     "ids": [
-     "<id #171>"
+     "<id #172>"
     ]
    },
-   "entity_id": "<id #171>",
+   "entity_id": "<id #172>",
    "entity_type": "notification",
    "scope_id": "<id #160>",
    "scope_type": "workspace",
@@ -21496,10 +21624,10 @@ seq: 337
      }
     },
     "ids": [
-     "<id #169>"
+     "<id #170>"
     ]
    },
-   "entity_id": "<id #169>",
+   "entity_id": "<id #170>",
    "entity_type": "notification",
    "scope_id": "<id #160>",
    "scope_type": "workspace",
@@ -21527,12 +21655,12 @@ seq: 337
 #190 <minute> @aram doc.created "OPS secrets"
 #217 <minute> @aram attachment.created
 #236 <minute> @aram view.created "Mine"
-#257 <minute> @artist inbox comment: SVA-1 Boss design — Two phases drawn.  (comment <id #167>, thread <id #167>)
+#257 <minute> @artist inbox comment: SVA-1 Boss design — Two phases drawn.  (comment <id #168>, thread <id #168>)
 #277 <minute> @aram watcher.created
 #282 <minute> @artist inbox waiting_on: SVA-6 Review me — in your view "Art bugs"
 #288 <minute> @artist inbox comment: SVA-1 Boss design — Phase three is drawn.  (comment <comment SVA-1 for the webhook>, thread <comment SVA-1 for the webhook>)
 #319 <minute> @ops inbox decision_asked: C-2 Nightshift zqopstitle — Night or day?
-#322 <minute> @ops inbox comment: C-2 Nightshift zqopstitle — The night sky is the artist's.  (comment <id #170>, thread <id #170>)
+#322 <minute> @ops inbox comment: C-2 Nightshift zqopstitle — The night sky is the artist's.  (comment <id #171>, thread <id #171>)
 #329 <minute> @aram notification.updated read_at: none -> 1700000000000
 #330 <minute> @aram notification.updated read_at: none -> 1700000000000
 seq: 337
@@ -21556,14 +21684,14 @@ seq: 337
   "#218 <minute> @aram comment : Is this still how we work?  (id=<comment Handbook>)",
   "#219 <minute> @aram comment : The cellar floods.  (id=<comment OPS runbook>)",
   "#227 <minute> @aram comment : Phase one first.  (id=<comment Week one>)",
-  "#256 <minute> @artist comment SVA-1: Two phases drawn.  (id=<id #167>)",
+  "#256 <minute> @artist comment SVA-1: Two phases drawn.  (id=<id #168>)",
   "#287 <minute> @artist comment SVA-1: Phase three is drawn.  (id=<comment SVA-1 for the webhook>)",
   "#291 <minute> @bea comment C-1: Plan the second boss; split it up.  (id=<id #231>)",
   "#299 <minute> @artist decision.opened C-1 \"One boss or two?\" [1) One  2) Two] asked @bea  (id=<decision chat>)",
   "#302 <minute> @artist comment C-1: Split in two: the arena is handed to Bea; one question is yours.  (id=<id #232>)",
   "#310 <minute> @aram comment C-2: Watch the zqopswords at night.  (id=<id #514>)",
   "#318 <minute> @ops decision.opened C-2 \"Night or day?\" [1) Night  2) Day] asked @aram  (id=<decision chat OPS>)",
-  "#321 <minute> @ops comment C-2: The night sky is the artist's.  (id=<id #170>)"
+  "#321 <minute> @ops comment C-2: The night sky is the artist's.  (id=<id #171>)"
  ],
  "more": false,
  "seq": 337
@@ -21608,8 +21736,8 @@ seq: 337
   "#253 <minute> @artist run.updated ended_at: 0 -> 1700000000000; files: none -> [{\"added\":0,\"path\":\"art/boss.png\",\"removed\":0}]; model: none -> opus; state: running -> done; summary: none -> Two phases drawn.; usage: none -> input tokens 1500; model opus; output tokens 400; turns 3",
   "#254 <minute> @artist worktree.updated SVA-1",
   "#255 <minute> @artist link.created SVA-1",
-  "#256 <minute> @artist comment SVA-1: Two phases drawn.  (id=<id #167>)",
-  "#257 <minute> @artist inbox comment: SVA-1 Boss design — Two phases drawn.  (comment <id #167>, thread <id #167>)",
+  "#256 <minute> @artist comment SVA-1: Two phases drawn.  (id=<id #168>)",
+  "#257 <minute> @artist inbox comment: SVA-1 Boss design — Two phases drawn.  (comment <id #168>, thread <id #168>)",
   "#263 <minute> @aram worktree.updated SVA-1",
   "#266 <minute> @artist task.updated SVA-1 lease_holder: none -> @artist; status: Todo -> In Progress",
   "#287 <minute> @artist comment SVA-1: Phase three is drawn.  (id=<comment SVA-1 for the webhook>)",
@@ -22142,8 +22270,8 @@ seq: 337
   "#253 <minute> @artist run.updated ended_at: 0 -> 1700000000000; files: none -> [{\"added\":0,\"path\":\"art/boss.png\",\"removed\":0}]; model: none -> opus; state: running -> done; summary: none -> Two phases drawn.; usage: none -> input tokens 1500; model opus; output tokens 400; turns 3",
   "#254 <minute> @artist worktree.updated SVA-1",
   "#255 <minute> @artist link.created SVA-1",
-  "#256 <minute> @artist comment SVA-1: Two phases drawn.  (id=<id #167>)",
-  "#257 <minute> @artist inbox comment: SVA-1 Boss design — Two phases drawn.  (comment <id #167>, thread <id #167>)",
+  "#256 <minute> @artist comment SVA-1: Two phases drawn.  (id=<id #168>)",
+  "#257 <minute> @artist inbox comment: SVA-1 Boss design — Two phases drawn.  (comment <id #168>, thread <id #168>)",
   "#260 <minute> @ops run.updated claimed_at: 0 -> 1700000000000; machine_name: none -> Computer 3f9c; place: none -> mode worktree; program: none -> claude; runner: none -> <id #199>; state: requested -> claimed",
   "#261 <minute> @ops worktree.updated OPS-1",
   "#262 <minute> @ops run.updated accepted_at: 0 -> 1700000000000; place: mode worktree -> base main; branch quadit/OPS-1-deploy; mode worktree; state: claimed -> running",
@@ -22212,8 +22340,8 @@ seq: 337
   "#253 <minute> @artist run.updated ended_at: 0 -> 1700000000000; files: none -> [{\"added\":0,\"path\":\"art/boss.png\",\"removed\":0}]; model: none -> opus; state: running -> done; summary: none -> Two phases drawn.; usage: none -> input tokens 1500; model opus; output tokens 400; turns 3",
   "#254 <minute> @artist worktree.updated SVA-1",
   "#255 <minute> @artist link.created SVA-1",
-  "#256 <minute> @artist comment SVA-1: Two phases drawn.  (id=<id #167>)",
-  "#257 <minute> @artist inbox comment: SVA-1 Boss design — Two phases drawn.  (comment <id #167>, thread <id #167>)",
+  "#256 <minute> @artist comment SVA-1: Two phases drawn.  (id=<id #168>)",
+  "#257 <minute> @artist inbox comment: SVA-1 Boss design — Two phases drawn.  (comment <id #168>, thread <id #168>)",
   "#263 <minute> @aram worktree.updated SVA-1",
   "#266 <minute> @artist task.updated SVA-1 lease_holder: none -> @artist; status: Todo -> In Progress",
   "#281 <minute> @artist task.updated SVA-6 label: none -> art",
@@ -22319,8 +22447,8 @@ seq: 337
   "#253 <minute> @artist run.updated ended_at: 0 -> 1700000000000; files: none -> [{\"added\":0,\"path\":\"art/boss.png\",\"removed\":0}]; model: none -> opus; state: running -> done; summary: none -> Two phases drawn.; usage: none -> input tokens 1500; model opus; output tokens 400; turns 3",
   "#254 <minute> @artist worktree.updated SVA-1",
   "#255 <minute> @artist link.created SVA-1",
-  "#256 <minute> @artist comment SVA-1: Two phases drawn.  (id=<id #167>)",
-  "#257 <minute> @artist inbox comment: SVA-1 Boss design — Two phases drawn.  (comment <id #167>, thread <id #167>)",
+  "#256 <minute> @artist comment SVA-1: Two phases drawn.  (id=<id #168>)",
+  "#257 <minute> @artist inbox comment: SVA-1 Boss design — Two phases drawn.  (comment <id #168>, thread <id #168>)",
   "#263 <minute> @aram worktree.updated SVA-1",
   "#266 <minute> @artist task.updated SVA-1 lease_holder: none -> @artist; status: Todo -> In Progress",
   "#281 <minute> @artist task.updated SVA-6 label: none -> art",
@@ -22757,7 +22885,7 @@ seq: 337
    "id": "<attachment option>",
    "option_id": "<id #194>",
    "rank": "r",
-   "thread_id": "<id #176>"
+   "thread_id": "<id #162>"
   }
  ],
  "chats": [
@@ -22884,7 +23012,7 @@ seq: 337
    "rank": "00000000sg",
    "recommended_option_id": "<id #194>",
    "state": "picked",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "updated_at": 1700000000000,
    "updated_seq": 129
   },
@@ -22897,13 +23025,13 @@ seq: 337
    "options": [
     {
      "decision_id": "<decision SVA-1 phases>",
-     "id": "<id #162>",
+     "id": "<id #163>",
      "label": "Three",
      "rank": "00000000sg"
     },
     {
      "decision_id": "<decision SVA-1 phases>",
-     "id": "<id #163>",
+     "id": "<id #164>",
      "label": "Four",
      "rank": "00000001kw"
     }
@@ -22911,7 +23039,7 @@ seq: 337
    "question": "How many phases?",
    "rank": "00000001kw",
    "state": "open",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "updated_at": 1700000000000,
    "updated_seq": 133
   },
@@ -23760,9 +23888,9 @@ seq: 337
    "actor_id": "<@ops>",
    "addressed": true,
    "created_at": 1700000000000,
-   "entity_id": "<id #170>",
+   "entity_id": "<id #171>",
    "entity_type": "message",
-   "id": "<id #169>",
+   "id": "<id #170>",
    "read_at": 1700000000000,
    "seq": 322,
    "snippet": "The night sky is the artist's.",
@@ -23777,7 +23905,7 @@ seq: 337
    "created_at": 1700000000000,
    "entity_id": "<decision chat OPS>",
    "entity_type": "decision",
-   "id": "<id #171>",
+   "id": "<id #172>",
    "read_at": 1700000000000,
    "seq": 319,
    "snippet": "Night or day?",
@@ -23791,10 +23919,10 @@ seq: 337
    "created_at": 1700000000000,
    "entity_id": "<comment SVA-1 for the webhook>",
    "entity_type": "message",
-   "id": "<id #164>",
+   "id": "<id #165>",
    "seq": 288,
    "snippet": "Phase three is drawn.",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "title": "SVA-1 Boss design",
    "type": "comment",
    "user_id": "<@aram>"
@@ -23805,7 +23933,7 @@ seq: 337
    "created_at": 1700000000000,
    "entity_id": "<task SVA-6>",
    "entity_type": "task",
-   "id": "<id #165>",
+   "id": "<id #166>",
    "seq": 282,
    "snippet": "in your view \"Art bugs\"",
    "thread_id": "<id #187>",
@@ -23817,12 +23945,12 @@ seq: 337
    "actor_id": "<@artist>",
    "addressed": true,
    "created_at": 1700000000000,
-   "entity_id": "<id #167>",
+   "entity_id": "<id #168>",
    "entity_type": "message",
-   "id": "<id #166>",
+   "id": "<id #167>",
    "seq": 257,
    "snippet": "Two phases drawn.",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "title": "SVA-1 Boss design",
    "type": "comment",
    "user_id": "<@aram>"
@@ -23832,7 +23960,7 @@ seq: 337
    "created_at": 1700000000000,
    "entity_id": "<comment OPS-1 ops>",
    "entity_type": "message",
-   "id": "<id #168>",
+   "id": "<id #169>",
    "seq": 165,
    "snippet": "Rotated the first ten.",
    "thread_id": "<id #178>",
@@ -23846,11 +23974,11 @@ seq: 337
    "created_at": 1700000000000,
    "entity_id": "<comment SVA-1 result>",
    "entity_type": "message",
-   "id": "<id #172>",
+   "id": "<id #173>",
    "read_at": 1700000000000,
    "seq": 158,
    "snippet": "Drew the burst.",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "title": "SVA-1 Boss design",
    "type": "result",
    "user_id": "<@aram>"
@@ -23861,7 +23989,7 @@ seq: 337
    "created_at": 1700000000000,
    "entity_id": "<decision OPS-1 vault>",
    "entity_type": "decision",
-   "id": "<id #173>",
+   "id": "<id #174>",
    "read_at": 1700000000000,
    "seq": 140,
    "snippet": "Which vault?",
@@ -23876,11 +24004,11 @@ seq: 337
    "created_at": 1700000000000,
    "entity_id": "<decision SVA-1 phases>",
    "entity_type": "decision",
-   "id": "<id #174>",
+   "id": "<id #175>",
    "read_at": 1700000000000,
    "seq": 134,
    "snippet": "How many phases?",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "title": "SVA-1 Boss design",
    "type": "decision_asked",
    "user_id": "<@aram>"
@@ -23891,11 +24019,11 @@ seq: 337
    "created_at": 1700000000000,
    "entity_id": "<decision SVA-1 explosion>",
    "entity_type": "decision",
-   "id": "<id #175>",
+   "id": "<id #176>",
    "read_at": 1700000000000,
    "seq": 127,
    "snippet": "Which explosion?",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "title": "SVA-1 Boss design",
    "type": "decision_asked",
    "user_id": "<@aram>"
@@ -24199,7 +24327,7 @@ seq: 337
    "session_id": "<id #198>",
    "state": "done",
    "summary": "Two phases drawn.",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "updated_seq": 253,
    "usage": {
     "input_tokens": 1500,
@@ -24479,7 +24607,7 @@ seq: 337
    "rank": "00000000sg",
    "started_at": 1700000000000,
    "status_id": "<id #177>",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "title": "Boss design",
    "updated_at": 1700000000000,
    "updated_seq": 266,
@@ -25212,7 +25340,7 @@ seq: 337
    "id": "<attachment option>",
    "option_id": "<id #194>",
    "rank": "r",
-   "thread_id": "<id #176>"
+   "thread_id": "<id #162>"
   }
  ],
  "chats": [
@@ -25339,7 +25467,7 @@ seq: 337
    "rank": "00000000sg",
    "recommended_option_id": "<id #194>",
    "state": "picked",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "updated_at": 1700000000000,
    "updated_seq": 129
   },
@@ -25352,13 +25480,13 @@ seq: 337
    "options": [
     {
      "decision_id": "<decision SVA-1 phases>",
-     "id": "<id #162>",
+     "id": "<id #163>",
      "label": "Three",
      "rank": "00000000sg"
     },
     {
      "decision_id": "<decision SVA-1 phases>",
-     "id": "<id #163>",
+     "id": "<id #164>",
      "label": "Four",
      "rank": "00000001kw"
     }
@@ -25366,7 +25494,7 @@ seq: 337
    "question": "How many phases?",
    "rank": "00000001kw",
    "state": "open",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "updated_at": 1700000000000,
    "updated_seq": 133
   },
@@ -26215,9 +26343,9 @@ seq: 337
    "actor_id": "<@ops>",
    "addressed": true,
    "created_at": 1700000000000,
-   "entity_id": "<id #170>",
+   "entity_id": "<id #171>",
    "entity_type": "message",
-   "id": "<id #169>",
+   "id": "<id #170>",
    "read_at": 1700000000000,
    "seq": 322,
    "snippet": "The night sky is the artist's.",
@@ -26232,7 +26360,7 @@ seq: 337
    "created_at": 1700000000000,
    "entity_id": "<decision chat OPS>",
    "entity_type": "decision",
-   "id": "<id #171>",
+   "id": "<id #172>",
    "read_at": 1700000000000,
    "seq": 319,
    "snippet": "Night or day?",
@@ -26246,10 +26374,10 @@ seq: 337
    "created_at": 1700000000000,
    "entity_id": "<comment SVA-1 for the webhook>",
    "entity_type": "message",
-   "id": "<id #164>",
+   "id": "<id #165>",
    "seq": 288,
    "snippet": "Phase three is drawn.",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "title": "SVA-1 Boss design",
    "type": "comment",
    "user_id": "<@aram>"
@@ -26260,7 +26388,7 @@ seq: 337
    "created_at": 1700000000000,
    "entity_id": "<task SVA-6>",
    "entity_type": "task",
-   "id": "<id #165>",
+   "id": "<id #166>",
    "seq": 282,
    "snippet": "in your view \"Art bugs\"",
    "thread_id": "<id #187>",
@@ -26272,12 +26400,12 @@ seq: 337
    "actor_id": "<@artist>",
    "addressed": true,
    "created_at": 1700000000000,
-   "entity_id": "<id #167>",
+   "entity_id": "<id #168>",
    "entity_type": "message",
-   "id": "<id #166>",
+   "id": "<id #167>",
    "seq": 257,
    "snippet": "Two phases drawn.",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "title": "SVA-1 Boss design",
    "type": "comment",
    "user_id": "<@aram>"
@@ -26287,7 +26415,7 @@ seq: 337
    "created_at": 1700000000000,
    "entity_id": "<comment OPS-1 ops>",
    "entity_type": "message",
-   "id": "<id #168>",
+   "id": "<id #169>",
    "seq": 165,
    "snippet": "Rotated the first ten.",
    "thread_id": "<id #178>",
@@ -26301,11 +26429,11 @@ seq: 337
    "created_at": 1700000000000,
    "entity_id": "<comment SVA-1 result>",
    "entity_type": "message",
-   "id": "<id #172>",
+   "id": "<id #173>",
    "read_at": 1700000000000,
    "seq": 158,
    "snippet": "Drew the burst.",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "title": "SVA-1 Boss design",
    "type": "result",
    "user_id": "<@aram>"
@@ -26316,7 +26444,7 @@ seq: 337
    "created_at": 1700000000000,
    "entity_id": "<decision OPS-1 vault>",
    "entity_type": "decision",
-   "id": "<id #173>",
+   "id": "<id #174>",
    "read_at": 1700000000000,
    "seq": 140,
    "snippet": "Which vault?",
@@ -26331,11 +26459,11 @@ seq: 337
    "created_at": 1700000000000,
    "entity_id": "<decision SVA-1 phases>",
    "entity_type": "decision",
-   "id": "<id #174>",
+   "id": "<id #175>",
    "read_at": 1700000000000,
    "seq": 134,
    "snippet": "How many phases?",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "title": "SVA-1 Boss design",
    "type": "decision_asked",
    "user_id": "<@aram>"
@@ -26346,11 +26474,11 @@ seq: 337
    "created_at": 1700000000000,
    "entity_id": "<decision SVA-1 explosion>",
    "entity_type": "decision",
-   "id": "<id #175>",
+   "id": "<id #176>",
    "read_at": 1700000000000,
    "seq": 127,
    "snippet": "Which explosion?",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "title": "SVA-1 Boss design",
    "type": "decision_asked",
    "user_id": "<@aram>"
@@ -26656,7 +26784,7 @@ seq: 337
    "session_id": "<id #198>",
    "state": "done",
    "summary": "Two phases drawn.",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "updated_seq": 253,
    "usage": {
     "input_tokens": 1500,
@@ -26936,7 +27064,7 @@ seq: 337
    "rank": "00000000sg",
    "started_at": 1700000000000,
    "status_id": "<id #177>",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "title": "Boss design",
    "updated_at": 1700000000000,
    "updated_seq": 266,
@@ -27924,43 +28052,43 @@ seq: 337
  ],
  "notifications": [
   {
-   "id": "<id #169>",
+   "id": "<id #170>",
    "title": "C-2 Nightshift zqopstitle"
-  },
-  {
-   "id": "<id #171>",
-   "title": "C-2 Nightshift zqopstitle"
-  },
-  {
-   "id": "<id #164>",
-   "title": "SVA-1 Boss design"
-  },
-  {
-   "id": "<id #165>",
-   "title": "SVA-6 Review me"
-  },
-  {
-   "id": "<id #166>",
-   "title": "SVA-1 Boss design"
-  },
-  {
-   "id": "<id #168>",
-   "title": "OPS-1 Rotate keys"
   },
   {
    "id": "<id #172>",
+   "title": "C-2 Nightshift zqopstitle"
+  },
+  {
+   "id": "<id #165>",
    "title": "SVA-1 Boss design"
   },
   {
-   "id": "<id #173>",
+   "id": "<id #166>",
+   "title": "SVA-6 Review me"
+  },
+  {
+   "id": "<id #167>",
+   "title": "SVA-1 Boss design"
+  },
+  {
+   "id": "<id #169>",
    "title": "OPS-1 Rotate keys"
   },
   {
-   "id": "<id #174>",
+   "id": "<id #173>",
    "title": "SVA-1 Boss design"
   },
   {
+   "id": "<id #174>",
+   "title": "OPS-1 Rotate keys"
+  },
+  {
    "id": "<id #175>",
+   "title": "SVA-1 Boss design"
+  },
+  {
+   "id": "<id #176>",
    "title": "SVA-1 Boss design"
   }
  ],
@@ -28371,7 +28499,7 @@ seq: 337
    "id": "<attachment option>",
    "option_id": "<id #194>",
    "rank": "r",
-   "thread_id": "<id #176>"
+   "thread_id": "<id #162>"
   }
  ],
  "chats": [
@@ -28803,9 +28931,9 @@ seq: 337
    "actor_id": "<@ops>",
    "addressed": true,
    "created_at": 1700000000000,
-   "entity_id": "<id #170>",
+   "entity_id": "<id #171>",
    "entity_type": "message",
-   "id": "<id #169>",
+   "id": "<id #170>",
    "read_at": 1700000000000,
    "seq": 322,
    "snippet": "The night sky is the artist's.",
@@ -28820,7 +28948,7 @@ seq: 337
    "created_at": 1700000000000,
    "entity_id": "<decision chat OPS>",
    "entity_type": "decision",
-   "id": "<id #171>",
+   "id": "<id #172>",
    "read_at": 1700000000000,
    "seq": 319,
    "snippet": "Night or day?",
@@ -28834,10 +28962,10 @@ seq: 337
    "created_at": 1700000000000,
    "entity_id": "<comment SVA-1 for the webhook>",
    "entity_type": "message",
-   "id": "<id #164>",
+   "id": "<id #165>",
    "seq": 288,
    "snippet": "Phase three is drawn.",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "title": "SVA-1 Boss design",
    "type": "comment",
    "user_id": "<@aram>"
@@ -28848,7 +28976,7 @@ seq: 337
    "created_at": 1700000000000,
    "entity_id": "<task SVA-6>",
    "entity_type": "task",
-   "id": "<id #165>",
+   "id": "<id #166>",
    "seq": 282,
    "snippet": "in your view \"Art bugs\"",
    "thread_id": "<id #187>",
@@ -28860,12 +28988,12 @@ seq: 337
    "actor_id": "<@artist>",
    "addressed": true,
    "created_at": 1700000000000,
-   "entity_id": "<id #167>",
+   "entity_id": "<id #168>",
    "entity_type": "message",
-   "id": "<id #166>",
+   "id": "<id #167>",
    "seq": 257,
    "snippet": "Two phases drawn.",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "title": "SVA-1 Boss design",
    "type": "comment",
    "user_id": "<@aram>"
@@ -29078,7 +29206,7 @@ seq: 337
    "session_id": "<id #198>",
    "state": "done",
    "summary": "Two phases drawn.",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "updated_seq": 253,
    "usage": {
     "input_tokens": 1500,
@@ -29119,7 +29247,7 @@ seq: 337
    "rank": "00000000sg",
    "started_at": 1700000000000,
    "status_id": "<id #177>",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "title": "Boss design",
    "updated_at": 1700000000000,
    "updated_seq": 266,
@@ -30946,7 +31074,7 @@ waiting  task=<task OPS-2>  resource=<resource gpu>  user=<@ops>  id=<claim gpu 
    "session_id": "<id #198>",
    "state": "done",
    "summary": "Two phases drawn.",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "updated_seq": 253,
    "usage": {
     "input_tokens": 1500,
@@ -31145,7 +31273,7 @@ done  id=<run done>
    "session_id": "<id #198>",
    "state": "done",
    "summary": "Two phases drawn.",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "updated_seq": 253,
    "usage": {
     "input_tokens": 1500,
@@ -31462,7 +31590,7 @@ duplicates  task=<task OPS-2>  related_task=<task SVA-3>  id=<relation OPS-2 dup
    "id": "<attachment option>",
    "option_id": "<id #194>",
    "rank": "r",
-   "thread_id": "<id #176>"
+   "thread_id": "<id #162>"
   },
   {
    "created_at": 1700000000000,
@@ -31503,7 +31631,7 @@ duplicates  task=<task OPS-2>  related_task=<task SVA-3>  id=<relation OPS-2 dup
    "file_id": "<file notes.txt>",
    "id": "<attachment SVA-1>",
    "rank": "i",
-   "thread_id": "<id #176>"
+   "thread_id": "<id #162>"
   },
   {
    "created_at": 1700000000000,
@@ -31525,7 +31653,7 @@ duplicates  task=<task OPS-2>  related_task=<task SVA-3>  id=<relation OPS-2 dup
    "message_id": "<comment SVA-1 result>",
    "rank": "00000000sg",
    "role": "after",
-   "thread_id": "<id #176>"
+   "thread_id": "<id #162>"
   }
  ]
 }
@@ -31588,7 +31716,7 @@ burst.txt  after  file=<file burst.txt>  id=<id #196>
    "file_id": "<file gone.txt>",
    "id": "<attachment removed>",
    "rank": "v",
-   "thread_id": "<id #176>"
+   "thread_id": "<id #162>"
   }
  ]
 }
@@ -32895,7 +33023,7 @@ nothing
    "session_id": "<id #198>",
    "state": "done",
    "summary": "Two phases drawn.",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "updated_seq": 253,
    "usage": {
     "input_tokens": 1500,
@@ -33084,7 +33212,7 @@ nothing
    "session_id": "<id #198>",
    "state": "done",
    "summary": "Two phases drawn.",
-   "thread_id": "<id #176>",
+   "thread_id": "<id #162>",
    "updated_seq": 253,
    "usage": {
     "input_tokens": 1500,
@@ -33218,7 +33346,7 @@ nothing
    "id": "<attachment option>",
    "option_id": "<id #194>",
    "rank": "r",
-   "thread_id": "<id #176>"
+   "thread_id": "<id #162>"
   },
   {
    "caption": "the notes",
@@ -33239,7 +33367,7 @@ nothing
    "file_id": "<file notes.txt>",
    "id": "<attachment SVA-1>",
    "rank": "i",
-   "thread_id": "<id #176>"
+   "thread_id": "<id #162>"
   },
   {
    "created_at": 1700000000000,
@@ -33261,7 +33389,7 @@ nothing
    "message_id": "<comment SVA-1 result>",
    "rank": "00000000sg",
    "role": "after",
-   "thread_id": "<id #176>"
+   "thread_id": "<id #162>"
   }
  ]
 }
@@ -37167,12 +37295,12 @@ Reds and golds.
    "n": 1,
    "options": [
     {
-     "id": "<id #162>",
+     "id": "<id #163>",
      "label": "Three",
      "n": 1
     },
     {
-     "id": "<id #163>",
+     "id": "<id #164>",
      "label": "Four",
      "n": 2
     }
@@ -37180,7 +37308,8 @@ Reds and golds.
    "question": "How many phases?",
    "state": "open",
    "task": "SVA-1",
-   "task_id": "<task SVA-1>"
+   "task_id": "<task SVA-1>",
+   "thread_id": "<id #162>"
   }
  ],
  "epics": [
@@ -37454,7 +37583,8 @@ Reds and golds.
    "question": "Which vault?",
    "state": "picked",
    "task": "OPS-1",
-   "task_id": "<task OPS-1>"
+   "task_id": "<task OPS-1>",
+   "thread_id": "<id #178>"
   },
   {
    "asked": "@aram",
@@ -37487,7 +37617,8 @@ Reds and golds.
    "recommended": 1,
    "state": "picked",
    "task": "SVA-1",
-   "task_id": "<task SVA-1>"
+   "task_id": "<task SVA-1>",
+   "thread_id": "<id #162>"
   }
  ],
  "waiting_on_me": [
@@ -37577,12 +37708,12 @@ ARC Todo: 1
    "n": 1,
    "options": [
     {
-     "id": "<id #162>",
+     "id": "<id #163>",
      "label": "Three",
      "n": 1
     },
     {
-     "id": "<id #163>",
+     "id": "<id #164>",
      "label": "Four",
      "n": 2
     }
@@ -37590,7 +37721,8 @@ ARC Todo: 1
    "question": "How many phases?",
    "state": "open",
    "task": "SVA-1",
-   "task_id": "<task SVA-1>"
+   "task_id": "<task SVA-1>",
+   "thread_id": "<id #162>"
   }
  ],
  "epics": [
@@ -37784,7 +37916,8 @@ ARC Todo: 1
    "recommended": 1,
    "state": "picked",
    "task": "SVA-1",
-   "task_id": "<task SVA-1>"
+   "task_id": "<task SVA-1>",
+   "thread_id": "<id #162>"
   }
  ],
  "waiting_on_me": [
@@ -38028,7 +38161,8 @@ SVA Done: 3
    "question": "Which vault?",
    "state": "picked",
    "task": "OPS-1",
-   "task_id": "<task OPS-1>"
+   "task_id": "<task OPS-1>",
+   "thread_id": "<id #178>"
   }
  ],
  "waiting_on_me": []
@@ -40256,10 +40390,10 @@ id: 80
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #324>","data":{"changes":{"deleted_at":{"from":null,"to":1700000000000}},"id":"<preference gone>"},"entity_id":"<preference gone>","entity_type":"preference","scope_id":"<id #160>","scope_type":"workspace","seq":80,"type":"preference.deleted"}
 
 id: 81
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #325>","data":{"row":{"activity_seq":81,"asked_by":"<@aram>","assignee_id":"<@artist>","created_at":1700000000000,"created_by":"<@aram>","created_seq":81,"cycle_id":"<cycle SVA now>","description":"Four phases.\n\nThe last one flies. See OPS-1.","due_on":"<day+5>","epic_id":"<epic Boss fight>","estimate":3,"handoff_limit":2,"id":"<task SVA-1>","key":"SVA-1","label_ids":["<label art>","<label bug>"],"milestone_id":"<milestone Alpha>","number":1,"priority":2,"project_id":"<project SVA>","rank":"00000000sg","status_id":"<id #181>","thread_id":"<id #176>","title":"Boss design","updated_at":1700000000000,"updated_seq":81,"waiting_on_id":"<@aram>"}},"entity_id":"<task SVA-1>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":81,"type":"task.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #325>","data":{"row":{"activity_seq":81,"asked_by":"<@aram>","assignee_id":"<@artist>","created_at":1700000000000,"created_by":"<@aram>","created_seq":81,"cycle_id":"<cycle SVA now>","description":"Four phases.\n\nThe last one flies. See OPS-1.","due_on":"<day+5>","epic_id":"<epic Boss fight>","estimate":3,"handoff_limit":2,"id":"<task SVA-1>","key":"SVA-1","label_ids":["<label art>","<label bug>"],"milestone_id":"<milestone Alpha>","number":1,"priority":2,"project_id":"<project SVA>","rank":"00000000sg","status_id":"<id #181>","thread_id":"<id #162>","title":"Boss design","updated_at":1700000000000,"updated_seq":81,"waiting_on_id":"<@aram>"}},"entity_id":"<task SVA-1>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":81,"type":"task.created"}
 
 id: 83
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #325>","data":{"row":{"agent_id":"<@artist>","asked_by":"<@aram>","attempt":1,"by_agent":false,"cause_seq":82,"cause_type":"assigned","changes":0,"generation":0,"id":"<run done>","project_id":"<project SVA>","reason":"","requested_at":1700000000000,"session_id":"<id #198>","state":"requested","thread_id":"<id #176>","updated_seq":83}},"entity_id":"<run done>","entity_type":"run","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":83,"type":"run.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #325>","data":{"row":{"agent_id":"<@artist>","asked_by":"<@aram>","attempt":1,"by_agent":false,"cause_seq":82,"cause_type":"assigned","changes":0,"generation":0,"id":"<run done>","project_id":"<project SVA>","reason":"","requested_at":1700000000000,"session_id":"<id #198>","state":"requested","thread_id":"<id #162>","updated_seq":83}},"entity_id":"<run done>","entity_type":"run","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":83,"type":"run.created"}
 
 id: 84
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #326>","data":{"row":{"activity_seq":84,"assignee_id":"<@aram>","created_at":1700000000000,"created_by":"<@aram>","created_seq":84,"cycle_id":"<cycle OPS now>","description":"Every key in the vault.","epic_id":"<epic Hardening>","id":"<task OPS-1>","key":"OPS-1","label_ids":["<label infra>"],"milestone_id":"<milestone Audit>","number":1,"priority":1,"project_id":"<project OPS>","rank":"00000000sg","status_id":"<id #179>","thread_id":"<id #178>","title":"Rotate keys","updated_at":1700000000000,"updated_seq":84}},"entity_id":"<task OPS-1>","entity_type":"task","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":84,"type":"task.created"}
@@ -40373,28 +40507,28 @@ id: 125
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #355>","data":{"changes":{"deleted_at":{"from":null,"to":1700000000000}},"id":"<link removed>"},"entity_id":"<link removed>","entity_type":"link","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":125,"type":"link.deleted"}
 
 id: 126
-data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #356>","data":{"key":"SVA-1","row":{"asked_id":"<@aram>","created_at":1700000000000,"created_by":"<@artist>","details":"It is seen from far away.","id":"<decision SVA-1 explosion>","kind":"choice","options":[{"decision_id":"<decision SVA-1 explosion>","description":"one clean ring","id":"<id #194>","label":"Ring","rank":"00000000sg"},{"decision_id":"<decision SVA-1 explosion>","id":"<id #195>","label":"Burst","rank":"00000001kw"}],"question":"Which explosion?","rank":"00000000sg","recommended_option_id":"<id #194>","state":"open","thread_id":"<id #176>","updated_at":1700000000000,"updated_seq":126}},"entity_id":"<decision SVA-1 explosion>","entity_type":"decision","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":126,"type":"decision.opened"}
+data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #356>","data":{"key":"SVA-1","row":{"asked_id":"<@aram>","created_at":1700000000000,"created_by":"<@artist>","details":"It is seen from far away.","id":"<decision SVA-1 explosion>","kind":"choice","options":[{"decision_id":"<decision SVA-1 explosion>","description":"one clean ring","id":"<id #194>","label":"Ring","rank":"00000000sg"},{"decision_id":"<decision SVA-1 explosion>","id":"<id #195>","label":"Burst","rank":"00000001kw"}],"question":"Which explosion?","rank":"00000000sg","recommended_option_id":"<id #194>","state":"open","thread_id":"<id #162>","updated_at":1700000000000,"updated_seq":126}},"entity_id":"<decision SVA-1 explosion>","entity_type":"decision","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":126,"type":"decision.opened"}
 
 id: 127
-data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #356>","data":{"row":{"actor_id":"<@artist>","addressed":true,"created_at":1700000000000,"entity_id":"<decision SVA-1 explosion>","entity_type":"decision","id":"<id #175>","seq":127,"snippet":"Which explosion?","thread_id":"<id #176>","title":"SVA-1 Boss design","type":"decision_asked","user_id":"<@aram>"}},"entity_id":"<id #175>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":127,"type":"notification.created"}
+data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #356>","data":{"row":{"actor_id":"<@artist>","addressed":true,"created_at":1700000000000,"entity_id":"<decision SVA-1 explosion>","entity_type":"decision","id":"<id #176>","seq":127,"snippet":"Which explosion?","thread_id":"<id #162>","title":"SVA-1 Boss design","type":"decision_asked","user_id":"<@aram>"}},"entity_id":"<id #176>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":127,"type":"notification.created"}
 
 id: 128
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #356>","data":{"changes":{"waiting_on_note":{"from":null,"to":"answer: Which explosion?"}},"id":"<task SVA-1>","key":"SVA-1"},"entity_id":"<task SVA-1>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":128,"type":"task.updated"}
 
 id: 129
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #357>","data":{"key":"SVA-1","row":{"asked_id":"<@aram>","created_at":1700000000000,"created_by":"<@artist>","decided_at":1700000000000,"decided_by":"<@aram>","details":"It is seen from far away.","id":"<decision SVA-1 explosion>","kind":"choice","options":[{"decision_id":"<decision SVA-1 explosion>","description":"one clean ring","id":"<id #194>","label":"Ring","rank":"00000000sg"},{"decision_id":"<decision SVA-1 explosion>","id":"<id #195>","label":"Burst","rank":"00000001kw"}],"outcome":"with_changes","outcome_note":"reads better small","picked_option_id":"<id #195>","question":"Which explosion?","rank":"00000000sg","recommended_option_id":"<id #194>","state":"picked","thread_id":"<id #176>","updated_at":1700000000000,"updated_seq":129}},"entity_id":"<decision SVA-1 explosion>","entity_type":"decision","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":129,"type":"decision.picked"}
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #357>","data":{"key":"SVA-1","row":{"asked_id":"<@aram>","created_at":1700000000000,"created_by":"<@artist>","decided_at":1700000000000,"decided_by":"<@aram>","details":"It is seen from far away.","id":"<decision SVA-1 explosion>","kind":"choice","options":[{"decision_id":"<decision SVA-1 explosion>","description":"one clean ring","id":"<id #194>","label":"Ring","rank":"00000000sg"},{"decision_id":"<decision SVA-1 explosion>","id":"<id #195>","label":"Burst","rank":"00000001kw"}],"outcome":"with_changes","outcome_note":"reads better small","picked_option_id":"<id #195>","question":"Which explosion?","rank":"00000000sg","recommended_option_id":"<id #194>","state":"picked","thread_id":"<id #162>","updated_at":1700000000000,"updated_seq":129}},"entity_id":"<decision SVA-1 explosion>","entity_type":"decision","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":129,"type":"decision.picked"}
 
 id: 130
-data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #357>","data":{"changes":{"read_at":{"from":null,"to":1700000000000}},"ids":["<id #175>"]},"entity_id":"<id #175>","entity_type":"notification","scope_id":"<id #160>","scope_type":"workspace","seq":130,"type":"notification.updated"}
+data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #357>","data":{"changes":{"read_at":{"from":null,"to":1700000000000}},"ids":["<id #176>"]},"entity_id":"<id #176>","entity_type":"notification","scope_id":"<id #160>","scope_type":"workspace","seq":130,"type":"notification.updated"}
 
 id: 132
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #357>","data":{"changes":{"waiting_on_id":{"from":"<@aram>","to":"<@artist>"},"waiting_on_note":{"from":"answer: Which explosion?","to":"answered: Burst: reads better small"}},"id":"<task SVA-1>","key":"SVA-1"},"entity_id":"<task SVA-1>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":132,"type":"task.updated"}
 
 id: 133
-data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #358>","data":{"key":"SVA-1","row":{"asked_id":"<@aram>","created_at":1700000000000,"created_by":"<@artist>","id":"<decision SVA-1 phases>","kind":"choice","options":[{"decision_id":"<decision SVA-1 phases>","id":"<id #162>","label":"Three","rank":"00000000sg"},{"decision_id":"<decision SVA-1 phases>","id":"<id #163>","label":"Four","rank":"00000001kw"}],"question":"How many phases?","rank":"00000001kw","state":"open","thread_id":"<id #176>","updated_at":1700000000000,"updated_seq":133}},"entity_id":"<decision SVA-1 phases>","entity_type":"decision","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":133,"type":"decision.opened"}
+data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #358>","data":{"key":"SVA-1","row":{"asked_id":"<@aram>","created_at":1700000000000,"created_by":"<@artist>","id":"<decision SVA-1 phases>","kind":"choice","options":[{"decision_id":"<decision SVA-1 phases>","id":"<id #163>","label":"Three","rank":"00000000sg"},{"decision_id":"<decision SVA-1 phases>","id":"<id #164>","label":"Four","rank":"00000001kw"}],"question":"How many phases?","rank":"00000001kw","state":"open","thread_id":"<id #162>","updated_at":1700000000000,"updated_seq":133}},"entity_id":"<decision SVA-1 phases>","entity_type":"decision","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":133,"type":"decision.opened"}
 
 id: 134
-data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #358>","data":{"row":{"actor_id":"<@artist>","addressed":true,"created_at":1700000000000,"entity_id":"<decision SVA-1 phases>","entity_type":"decision","id":"<id #174>","seq":134,"snippet":"How many phases?","thread_id":"<id #176>","title":"SVA-1 Boss design","type":"decision_asked","user_id":"<@aram>"}},"entity_id":"<id #174>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":134,"type":"notification.created"}
+data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #358>","data":{"row":{"actor_id":"<@artist>","addressed":true,"created_at":1700000000000,"entity_id":"<decision SVA-1 phases>","entity_type":"decision","id":"<id #175>","seq":134,"snippet":"How many phases?","thread_id":"<id #162>","title":"SVA-1 Boss design","type":"decision_asked","user_id":"<@aram>"}},"entity_id":"<id #175>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":134,"type":"notification.created"}
 
 id: 135
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #358>","data":{"changes":{"waiting_on_id":{"from":"<@artist>","to":"<@aram>"},"waiting_on_note":{"from":"answered: Burst: reads better small","to":"answer: How many phases?"}},"id":"<task SVA-1>","key":"SVA-1"},"entity_id":"<task SVA-1>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":135,"type":"task.updated"}
@@ -40409,7 +40543,7 @@ id: 139
 data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #360>","data":{"key":"OPS-1","row":{"asked_id":"<@aram>","created_at":1700000000000,"created_by":"<@ops>","id":"<decision OPS-1 vault>","kind":"choice","options":[{"decision_id":"<decision OPS-1 vault>","id":"<id #200>","label":"Ours","rank":"00000000sg"},{"decision_id":"<decision OPS-1 vault>","id":"<id #201>","label":"Theirs","rank":"00000001kw"}],"question":"Which vault?","rank":"00000000sg","state":"open","thread_id":"<id #178>","updated_at":1700000000000,"updated_seq":139}},"entity_id":"<decision OPS-1 vault>","entity_type":"decision","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":139,"type":"decision.opened"}
 
 id: 140
-data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #360>","data":{"row":{"actor_id":"<@ops>","addressed":true,"created_at":1700000000000,"entity_id":"<decision OPS-1 vault>","entity_type":"decision","id":"<id #173>","seq":140,"snippet":"Which vault?","thread_id":"<id #178>","title":"OPS-1 Rotate keys","type":"decision_asked","user_id":"<@aram>"}},"entity_id":"<id #173>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":140,"type":"notification.created"}
+data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #360>","data":{"row":{"actor_id":"<@ops>","addressed":true,"created_at":1700000000000,"entity_id":"<decision OPS-1 vault>","entity_type":"decision","id":"<id #174>","seq":140,"snippet":"Which vault?","thread_id":"<id #178>","title":"OPS-1 Rotate keys","type":"decision_asked","user_id":"<@aram>"}},"entity_id":"<id #174>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":140,"type":"notification.created"}
 
 id: 141
 data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #360>","data":{"changes":{"waiting_on_id":{"from":null,"to":"<@aram>"},"waiting_on_note":{"from":null,"to":"answer: Which vault?"}},"id":"<task OPS-1>","key":"OPS-1"},"entity_id":"<task OPS-1>","entity_type":"task","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":141,"type":"task.updated"}
@@ -40418,7 +40552,7 @@ id: 142
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #361>","data":{"key":"OPS-1","row":{"asked_id":"<@aram>","created_at":1700000000000,"created_by":"<@ops>","decided_at":1700000000000,"decided_by":"<@aram>","id":"<decision OPS-1 vault>","kind":"choice","options":[{"decision_id":"<decision OPS-1 vault>","id":"<id #200>","label":"Ours","rank":"00000000sg"},{"decision_id":"<decision OPS-1 vault>","id":"<id #201>","label":"Theirs","rank":"00000001kw"}],"outcome":"as_is","picked_option_id":"<id #200>","question":"Which vault?","rank":"00000000sg","state":"picked","thread_id":"<id #178>","updated_at":1700000000000,"updated_seq":142}},"entity_id":"<decision OPS-1 vault>","entity_type":"decision","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":142,"type":"decision.picked"}
 
 id: 143
-data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #361>","data":{"changes":{"read_at":{"from":null,"to":1700000000000}},"ids":["<id #173>"]},"entity_id":"<id #173>","entity_type":"notification","scope_id":"<id #160>","scope_type":"workspace","seq":143,"type":"notification.updated"}
+data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #361>","data":{"changes":{"read_at":{"from":null,"to":1700000000000}},"ids":["<id #174>"]},"entity_id":"<id #174>","entity_type":"notification","scope_id":"<id #160>","scope_type":"workspace","seq":143,"type":"notification.updated"}
 
 id: 145
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #361>","data":{"row":{"agent_id":"<@ops>","asked_by":"<@aram>","attempt":1,"by_agent":false,"cause_seq":144,"cause_type":"picked","changes":0,"generation":0,"id":"<run running>","project_id":"<project OPS>","reason":"","requested_at":1700000000000,"session_id":"<id #205>","state":"requested","thread_id":"<id #178>","updated_seq":145}},"entity_id":"<run running>","entity_type":"run","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":145,"type":"run.created"}
@@ -40433,7 +40567,7 @@ id: 149
 data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #362>","data":{"changes":{"waiting_on_id":{"from":"<@ops>","to":"<@cy>"},"waiting_on_note":{"from":"answered: Ours","to":"answer: Which night?"}},"id":"<task OPS-1>","key":"OPS-1"},"entity_id":"<task OPS-1>","entity_type":"task","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":149,"type":"task.updated"}
 
 id: 150
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #363>","data":{"key":"SVA-1","row":{"created_at":1700000000000,"created_by":"<@aram>","id":"<decision removed>","kind":"choice","options":[{"decision_id":"<decision removed>","id":"<id #247>","label":"Yes","rank":"00000000sg"},{"decision_id":"<decision removed>","id":"<id #248>","label":"No","rank":"00000001kw"}],"question":"Asked by mistake?","rank":"00000002dc","state":"open","thread_id":"<id #176>","updated_at":1700000000000,"updated_seq":150}},"entity_id":"<decision removed>","entity_type":"decision","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":150,"type":"decision.opened"}
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #363>","data":{"key":"SVA-1","row":{"created_at":1700000000000,"created_by":"<@aram>","id":"<decision removed>","kind":"choice","options":[{"decision_id":"<decision removed>","id":"<id #247>","label":"Yes","rank":"00000000sg"},{"decision_id":"<decision removed>","id":"<id #248>","label":"No","rank":"00000001kw"}],"question":"Asked by mistake?","rank":"00000002dc","state":"open","thread_id":"<id #162>","updated_at":1700000000000,"updated_seq":150}},"entity_id":"<decision removed>","entity_type":"decision","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":150,"type":"decision.opened"}
 
 id: 151
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #214>","data":{"changes":{"deleted_at":{"from":null,"to":1700000000000}},"id":"<decision removed>","key":"SVA-1"},"entity_id":"<decision removed>","entity_type":"decision","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":151,"type":"decision.deleted"}
@@ -40445,16 +40579,16 @@ id: 153
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #365>","data":{"changes":{"deleted_at":{"from":null,"to":1700000000000}},"id":"<decision OPS removed>","key":"OPS-2"},"entity_id":"<decision OPS removed>","entity_type":"decision","project_id":"<project OPS>","scope_id":"<task OPS-2>","scope_type":"task","seq":153,"type":"decision.deleted"}
 
 id: 154
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #215>","data":{"key":"SVA-1","row":{"author_id":"<@aram>","body":"@bea no rings please.","created_at":1700000000000,"created_seq":154,"id":"<comment SVA-1 owner>","kind":"plain","thread_id":"<id #176>","updated_seq":154}},"entity_id":"<comment SVA-1 owner>","entity_type":"message","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":154,"type":"message.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #215>","data":{"key":"SVA-1","row":{"author_id":"<@aram>","body":"@bea no rings please.","created_at":1700000000000,"created_seq":154,"id":"<comment SVA-1 owner>","kind":"plain","thread_id":"<id #162>","updated_seq":154}},"entity_id":"<comment SVA-1 owner>","entity_type":"message","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":154,"type":"message.created"}
 
 id: 156
-data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #215>","data":{"changes":{"read_at":{"from":null,"to":1700000000000}},"ids":["<id #174>"]},"entity_id":"<id #174>","entity_type":"notification","scope_id":"<id #160>","scope_type":"workspace","seq":156,"type":"notification.updated"}
+data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #215>","data":{"changes":{"read_at":{"from":null,"to":1700000000000}},"ids":["<id #175>"]},"entity_id":"<id #175>","entity_type":"notification","scope_id":"<id #160>","scope_type":"workspace","seq":156,"type":"notification.updated"}
 
 id: 157
-data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #216>","data":{"attachments":[{"created_at":1700000000000,"created_by":"<@artist>","file":{"content_type":"text/plain; charset=utf-8","created_at":1700000000000,"id":"<file burst.txt>","name":"burst.txt","received":7,"sha256":"a46aedb8774401126bfb41d83796be3fca39150bf2aa3db46bacfed57b017eb3","size":7,"state":"ready","uploaded_by":"<@artist>","url":"/f/<file burst.txt>/burst.txt"},"file_id":"<file burst.txt>","id":"<id #196>","message_id":"<comment SVA-1 result>","rank":"00000000sg","role":"after","thread_id":"<id #176>"}],"key":"SVA-1","row":{"author_id":"<@artist>","body":"Drew the burst.","created_at":1700000000000,"created_seq":157,"extras":{"evidence":{"checked":"at 1x and 2x","measured":"12 frames","not_verified":"on a phone"}},"id":"<comment SVA-1 result>","kind":"result","thread_id":"<id #176>","updated_seq":157}},"entity_id":"<comment SVA-1 result>","entity_type":"message","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":157,"type":"message.created"}
+data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #216>","data":{"attachments":[{"created_at":1700000000000,"created_by":"<@artist>","file":{"content_type":"text/plain; charset=utf-8","created_at":1700000000000,"id":"<file burst.txt>","name":"burst.txt","received":7,"sha256":"a46aedb8774401126bfb41d83796be3fca39150bf2aa3db46bacfed57b017eb3","size":7,"state":"ready","uploaded_by":"<@artist>","url":"/f/<file burst.txt>/burst.txt"},"file_id":"<file burst.txt>","id":"<id #196>","message_id":"<comment SVA-1 result>","rank":"00000000sg","role":"after","thread_id":"<id #162>"}],"key":"SVA-1","row":{"author_id":"<@artist>","body":"Drew the burst.","created_at":1700000000000,"created_seq":157,"extras":{"evidence":{"checked":"at 1x and 2x","measured":"12 frames","not_verified":"on a phone"}},"id":"<comment SVA-1 result>","kind":"result","thread_id":"<id #162>","updated_seq":157}},"entity_id":"<comment SVA-1 result>","entity_type":"message","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":157,"type":"message.created"}
 
 id: 158
-data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #216>","data":{"row":{"actor_id":"<@artist>","addressed":true,"created_at":1700000000000,"entity_id":"<comment SVA-1 result>","entity_type":"message","id":"<id #172>","seq":158,"snippet":"Drew the burst.","thread_id":"<id #176>","title":"SVA-1 Boss design","type":"result","user_id":"<@aram>"}},"entity_id":"<id #172>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":158,"type":"notification.created"}
+data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #216>","data":{"row":{"actor_id":"<@artist>","addressed":true,"created_at":1700000000000,"entity_id":"<comment SVA-1 result>","entity_type":"message","id":"<id #173>","seq":158,"snippet":"Drew the burst.","thread_id":"<id #162>","title":"SVA-1 Boss design","type":"result","user_id":"<@aram>"}},"entity_id":"<id #173>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":158,"type":"notification.created"}
 
 id: 159
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #216>","data":{"changes":{"waiting_on_note":{"from":"answer: How many phases?","to":"review the result"}},"id":"<task SVA-1>","key":"SVA-1"},"entity_id":"<task SVA-1>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":159,"type":"task.updated"}
@@ -40466,31 +40600,31 @@ id: 164
 data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #367>","data":{"key":"OPS-1","row":{"author_id":"<@ops>","body":"Rotated the first ten.","created_at":1700000000000,"created_seq":164,"decision_id":"<decision OPS-1 vault>","id":"<comment OPS-1 ops>","kind":"plain","option_id":"<id #200>","thread_id":"<id #178>","updated_seq":164}},"entity_id":"<comment OPS-1 ops>","entity_type":"message","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":164,"type":"message.created"}
 
 id: 165
-data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #367>","data":{"row":{"actor_id":"<@ops>","created_at":1700000000000,"entity_id":"<comment OPS-1 ops>","entity_type":"message","id":"<id #168>","seq":165,"snippet":"Rotated the first ten.","thread_id":"<id #178>","title":"OPS-1 Rotate keys","type":"comment","user_id":"<@aram>"}},"entity_id":"<id #168>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":165,"type":"notification.created"}
+data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #367>","data":{"row":{"actor_id":"<@ops>","created_at":1700000000000,"entity_id":"<comment OPS-1 ops>","entity_type":"message","id":"<id #169>","seq":165,"snippet":"Rotated the first ten.","thread_id":"<id #178>","title":"OPS-1 Rotate keys","type":"comment","user_id":"<@aram>"}},"entity_id":"<id #169>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":165,"type":"notification.created"}
 
 id: 168
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #217>","data":{"key":"SVA-1","row":{"author_id":"<@aram>","body":"Said by mistake.","created_at":1700000000000,"created_seq":168,"id":"<comment removed>","kind":"plain","thread_id":"<id #176>","updated_seq":168}},"entity_id":"<comment removed>","entity_type":"message","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":168,"type":"message.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #217>","data":{"key":"SVA-1","row":{"author_id":"<@aram>","body":"Said by mistake.","created_at":1700000000000,"created_seq":168,"id":"<comment removed>","kind":"plain","thread_id":"<id #162>","updated_seq":168}},"entity_id":"<comment removed>","entity_type":"message","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":168,"type":"message.created"}
 
 id: 171
-data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #217>","data":{"changes":{"read_at":{"from":null,"to":1700000000000}},"ids":["<id #172>"]},"entity_id":"<id #172>","entity_type":"notification","scope_id":"<id #160>","scope_type":"workspace","seq":171,"type":"notification.updated"}
+data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #217>","data":{"changes":{"read_at":{"from":null,"to":1700000000000}},"ids":["<id #173>"]},"entity_id":"<id #173>","entity_type":"notification","scope_id":"<id #160>","scope_type":"workspace","seq":171,"type":"notification.updated"}
 
 id: 172
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #218>","data":{"changes":{"deleted_at":{"from":null,"to":1700000000000}},"id":"<comment removed>","key":"SVA-1"},"entity_id":"<comment removed>","entity_type":"message","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":172,"type":"message.deleted"}
 
 id: 173
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #219>","data":{"key":"SVA-1","row":{"caption":"the notes","created_at":1700000000000,"created_by":"<@aram>","file":{"content_type":"text/plain; charset=utf-8","created_at":1700000000000,"id":"<file notes.txt>","name":"notes.txt","received":17,"sha256":"e66a0ed04abecdc808a1d8f7c43260d1fa8053346be28dfa91bcbc146a667441","size":17,"state":"ready","uploaded_by":"<@aram>","url":"/f/<file notes.txt>/notes.txt"},"file_id":"<file notes.txt>","id":"<attachment SVA-1>","rank":"i","thread_id":"<id #176>"}},"entity_id":"<attachment SVA-1>","entity_type":"attachment","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":173,"type":"attachment.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #219>","data":{"key":"SVA-1","row":{"caption":"the notes","created_at":1700000000000,"created_by":"<@aram>","file":{"content_type":"text/plain; charset=utf-8","created_at":1700000000000,"id":"<file notes.txt>","name":"notes.txt","received":17,"sha256":"e66a0ed04abecdc808a1d8f7c43260d1fa8053346be28dfa91bcbc146a667441","size":17,"state":"ready","uploaded_by":"<@aram>","url":"/f/<file notes.txt>/notes.txt"},"file_id":"<file notes.txt>","id":"<attachment SVA-1>","rank":"i","thread_id":"<id #162>"}},"entity_id":"<attachment SVA-1>","entity_type":"attachment","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":173,"type":"attachment.created"}
 
 id: 174
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #368>","data":{"key":"OPS-1","row":{"created_at":1700000000000,"created_by":"<@aram>","file":{"content_type":"text/plain; charset=utf-8","created_at":1700000000000,"id":"<file vault.txt>","name":"vault.txt","received":18,"sha256":"6d905cddc00035bf57a6834cc102f762f819fde8b1e0bd06d8d11d1ee9fc32be","size":18,"state":"ready","uploaded_by":"<@aram>","url":"/f/<file vault.txt>/vault.txt"},"file_id":"<file vault.txt>","id":"<attachment OPS-1>","rank":"00000000sg","thread_id":"<id #178>"}},"entity_id":"<attachment OPS-1>","entity_type":"attachment","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":174,"type":"attachment.created"}
 
 id: 175
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #220>","data":{"key":"SVA-1","row":{"created_at":1700000000000,"created_by":"<@aram>","decision_id":"<decision SVA-1 explosion>","file":{"content_type":"text/plain; charset=utf-8","created_at":1700000000000,"id":"<file ring.txt>","name":"ring.txt","received":6,"sha256":"44dfc24b1fe888d95800e9d656f960fc627b064e460d372bbd367b3dbf81bafa","size":6,"state":"ready","uploaded_by":"<@aram>","url":"/f/<file ring.txt>/ring.txt"},"file_id":"<file ring.txt>","id":"<attachment option>","option_id":"<id #194>","rank":"r","thread_id":"<id #176>"}},"entity_id":"<attachment option>","entity_type":"attachment","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":175,"type":"attachment.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #220>","data":{"key":"SVA-1","row":{"created_at":1700000000000,"created_by":"<@aram>","decision_id":"<decision SVA-1 explosion>","file":{"content_type":"text/plain; charset=utf-8","created_at":1700000000000,"id":"<file ring.txt>","name":"ring.txt","received":6,"sha256":"44dfc24b1fe888d95800e9d656f960fc627b064e460d372bbd367b3dbf81bafa","size":6,"state":"ready","uploaded_by":"<@aram>","url":"/f/<file ring.txt>/ring.txt"},"file_id":"<file ring.txt>","id":"<attachment option>","option_id":"<id #194>","rank":"r","thread_id":"<id #162>"}},"entity_id":"<attachment option>","entity_type":"attachment","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":175,"type":"attachment.created"}
 
 id: 176
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #369>","data":{"key":"OPS-1","row":{"created_at":1700000000000,"created_by":"<@aram>","decision_id":"<decision OPS-1 window>","file":{"content_type":"text/plain; charset=utf-8","created_at":1700000000000,"id":"<file nights.txt>","name":"nights.txt","received":10,"sha256":"4e29c6ca1191ba97037978b2668282a8abf4de3ec19fc8593a40af2ed0ff4865","size":10,"state":"ready","uploaded_by":"<@aram>","url":"/f/<file nights.txt>/nights.txt"},"file_id":"<file nights.txt>","id":"<attachment OPS decision>","rank":"i","thread_id":"<id #178>"}},"entity_id":"<attachment OPS decision>","entity_type":"attachment","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":176,"type":"attachment.created"}
 
 id: 177
-data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #221>","data":{"key":"SVA-1","row":{"created_at":1700000000000,"created_by":"<@aram>","file":{"content_type":"text/plain; charset=utf-8","created_at":1700000000000,"id":"<file gone.txt>","name":"gone.txt","received":9,"sha256":"4b0849f6cc6a6d61a60a24d4e6515e845b00cbd977182f4bae480869e7fa4331","size":9,"state":"ready","uploaded_by":"<@aram>","url":"/f/<file gone.txt>/gone.txt"},"file_id":"<file gone.txt>","id":"<attachment removed>","rank":"v","thread_id":"<id #176>"}},"entity_id":"<attachment removed>","entity_type":"attachment","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":177,"type":"attachment.created"}
+data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #221>","data":{"key":"SVA-1","row":{"created_at":1700000000000,"created_by":"<@aram>","file":{"content_type":"text/plain; charset=utf-8","created_at":1700000000000,"id":"<file gone.txt>","name":"gone.txt","received":9,"sha256":"4b0849f6cc6a6d61a60a24d4e6515e845b00cbd977182f4bae480869e7fa4331","size":9,"state":"ready","uploaded_by":"<@aram>","url":"/f/<file gone.txt>/gone.txt"},"file_id":"<file gone.txt>","id":"<attachment removed>","rank":"v","thread_id":"<id #162>"}},"entity_id":"<attachment removed>","entity_type":"attachment","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":177,"type":"attachment.created"}
 
 id: 178
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #222>","data":{"changes":{"deleted_at":{"from":null,"to":1700000000000}},"id":"<attachment removed>"},"entity_id":"<attachment removed>","entity_type":"attachment","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":178,"type":"attachment.deleted"}
@@ -40721,10 +40855,10 @@ id: 255
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #225>","data":{"key":"SVA-1","row":{"created_at":1700000000000,"created_by":"<@artist>","data":{"ahead":2,"base":"main","worktree":"<worktree quadit/SVA-1-boss>"},"id":"<id #197>","kind":"branch","ref":"quadit/SVA-1-boss","state":"open","task_id":"<task SVA-1>","title":"quadit/SVA-1-boss","updated_at":1700000000000,"updated_seq":255}},"entity_id":"<id #197>","entity_type":"link","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":255,"type":"link.created"}
 
 id: 256
-data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #226>","data":{"key":"SVA-1","row":{"author_id":"<@artist>","body":"Two phases drawn.","created_at":1700000000000,"created_seq":256,"id":"<id #167>","kind":"plain","run_id":"<run done>","thread_id":"<id #176>","updated_seq":256}},"entity_id":"<id #167>","entity_type":"message","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":256,"type":"message.created"}
+data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #226>","data":{"key":"SVA-1","row":{"author_id":"<@artist>","body":"Two phases drawn.","created_at":1700000000000,"created_seq":256,"id":"<id #168>","kind":"plain","run_id":"<run done>","thread_id":"<id #162>","updated_seq":256}},"entity_id":"<id #168>","entity_type":"message","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":256,"type":"message.created"}
 
 id: 257
-data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #226>","data":{"row":{"actor_id":"<@artist>","addressed":true,"created_at":1700000000000,"entity_id":"<id #167>","entity_type":"message","id":"<id #166>","seq":257,"snippet":"Two phases drawn.","thread_id":"<id #176>","title":"SVA-1 Boss design","type":"comment","user_id":"<@aram>"}},"entity_id":"<id #166>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":257,"type":"notification.created"}
+data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #226>","data":{"row":{"actor_id":"<@artist>","addressed":true,"created_at":1700000000000,"entity_id":"<id #168>","entity_type":"message","id":"<id #167>","seq":257,"snippet":"Two phases drawn.","thread_id":"<id #162>","title":"SVA-1 Boss design","type":"comment","user_id":"<@aram>"}},"entity_id":"<id #167>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":257,"type":"notification.created"}
 
 id: 260
 data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #489>","data":{"changes":{"claimed_at":{"from":0,"to":1700000000000},"machine_name":{"from":null,"to":"Computer 3f9c"},"place":{"from":null,"to":{"mode":"worktree"}},"program":{"from":null,"to":"claude"},"runner_id":{"from":null,"to":"<id #199>"},"state":{"from":"requested","to":"claimed"}},"id":"<run running>"},"entity_id":"<run running>","entity_type":"run","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":260,"type":"run.updated"}
@@ -40781,7 +40915,7 @@ id: 281
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #501>","data":{"changes":{"label_ids":{"from":null,"to":["<label art>"]}},"id":"<task SVA-6>","key":"SVA-6"},"entity_id":"<task SVA-6>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task SVA-6>","scope_type":"task","seq":281,"type":"task.updated"}
 
 id: 282
-data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #502>","data":{"row":{"actor_id":"<@artist>","addressed":true,"created_at":1700000000000,"entity_id":"<task SVA-6>","entity_type":"task","id":"<id #165>","seq":282,"snippet":"in your view \"Art bugs\"","thread_id":"<id #187>","title":"SVA-6 Review me","type":"waiting_on","user_id":"<@aram>"}},"entity_id":"<id #165>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-6>","scope_type":"task","seq":282,"type":"notification.created"}
+data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #502>","data":{"row":{"actor_id":"<@artist>","addressed":true,"created_at":1700000000000,"entity_id":"<task SVA-6>","entity_type":"task","id":"<id #166>","seq":282,"snippet":"in your view \"Art bugs\"","thread_id":"<id #187>","title":"SVA-6 Review me","type":"waiting_on","user_id":"<@aram>"}},"entity_id":"<id #166>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-6>","scope_type":"task","seq":282,"type":"notification.created"}
 
 id: 284
 data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #503>","data":{"changes":{"priority":{"from":1,"to":2}},"id":"<task OPS-1>","key":"OPS-1"},"entity_id":"<task OPS-1>","entity_type":"task","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":284,"type":"task.updated"}
@@ -40790,10 +40924,10 @@ id: 286
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #504>","data":{"row":{"active":true,"created_at":1700000000000,"created_by":"<@aram>","event_types":["message.created"],"failures":0,"id":"<webhook comments>","name":"comments","updated_seq":286,"url":"http://receiver.test/comments"}},"entity_id":"<webhook comments>","entity_type":"webhook","scope_id":"<id #160>","scope_type":"workspace","seq":286,"type":"webhook.created"}
 
 id: 287
-data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #229>","data":{"key":"SVA-1","row":{"author_id":"<@artist>","body":"Phase three is drawn.","created_at":1700000000000,"created_seq":287,"id":"<comment SVA-1 for the webhook>","kind":"plain","thread_id":"<id #176>","updated_seq":287}},"entity_id":"<comment SVA-1 for the webhook>","entity_type":"message","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":287,"type":"message.created"}
+data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #229>","data":{"key":"SVA-1","row":{"author_id":"<@artist>","body":"Phase three is drawn.","created_at":1700000000000,"created_seq":287,"id":"<comment SVA-1 for the webhook>","kind":"plain","thread_id":"<id #162>","updated_seq":287}},"entity_id":"<comment SVA-1 for the webhook>","entity_type":"message","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":287,"type":"message.created"}
 
 id: 288
-data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #229>","data":{"row":{"actor_id":"<@artist>","created_at":1700000000000,"entity_id":"<comment SVA-1 for the webhook>","entity_type":"message","id":"<id #164>","seq":288,"snippet":"Phase three is drawn.","thread_id":"<id #176>","title":"SVA-1 Boss design","type":"comment","user_id":"<@aram>"}},"entity_id":"<id #164>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":288,"type":"notification.created"}
+data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #229>","data":{"row":{"actor_id":"<@artist>","created_at":1700000000000,"entity_id":"<comment SVA-1 for the webhook>","entity_type":"message","id":"<id #165>","seq":288,"snippet":"Phase three is drawn.","thread_id":"<id #162>","title":"SVA-1 Boss design","type":"comment","user_id":"<@aram>"}},"entity_id":"<id #165>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":288,"type":"notification.created"}
 
 id: 290
 data: {"actor_id":"<@bea>","at":1700000000000,"change_id":"<id #505>","data":{"row":{"activity_seq":290,"agent_id":"<@artist>","created_at":1700000000000,"created_by":"<@bea>","created_seq":290,"id":"<chat>","key":"C-1","number":1,"project_id":"<project SVA>","thread_id":"<id #230>","title":"Plan the second boss; split it up.","updated_seq":290}},"entity_id":"<chat>","entity_type":"chat","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"chat","seq":290,"type":"chat.created"}
@@ -40859,16 +40993,16 @@ id: 318
 data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #522>","data":{"key":"C-2","row":{"asked_id":"<@aram>","created_at":1700000000000,"created_by":"<@ops>","id":"<decision chat OPS>","kind":"choice","options":[{"decision_id":"<decision chat OPS>","id":"<id #243>","label":"Night","rank":"00000000sg"},{"decision_id":"<decision chat OPS>","id":"<id #244>","label":"Day","rank":"00000001kw"}],"question":"Night or day?","rank":"00000000sg","state":"open","thread_id":"<id #242>","updated_at":1700000000000,"updated_seq":318}},"entity_id":"<decision chat OPS>","entity_type":"decision","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"chat","seq":318,"type":"decision.opened"}
 
 id: 319
-data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #522>","data":{"row":{"actor_id":"<@ops>","addressed":true,"created_at":1700000000000,"entity_id":"<decision chat OPS>","entity_type":"decision","id":"<id #171>","seq":319,"snippet":"Night or day?","thread_id":"<id #242>","title":"C-2 Nightshift zqopstitle","type":"decision_asked","user_id":"<@aram>"}},"entity_id":"<id #171>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"chat","seq":319,"type":"notification.created"}
+data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #522>","data":{"row":{"actor_id":"<@ops>","addressed":true,"created_at":1700000000000,"entity_id":"<decision chat OPS>","entity_type":"decision","id":"<id #172>","seq":319,"snippet":"Night or day?","thread_id":"<id #242>","title":"C-2 Nightshift zqopstitle","type":"decision_asked","user_id":"<@aram>"}},"entity_id":"<id #172>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"chat","seq":319,"type":"notification.created"}
 
 id: 320
 data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #523>","data":{"changes":{"ended_at":{"from":0,"to":1700000000000},"state":{"from":"running","to":"done"},"summary":{"from":null,"to":"The night sky is the artist's."}},"id":"<id #515>"},"entity_id":"<id #515>","entity_type":"run","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"chat","seq":320,"type":"run.updated"}
 
 id: 321
-data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #524>","data":{"key":"C-2","row":{"author_id":"<@ops>","body":"The night sky is the artist's.","created_at":1700000000000,"created_seq":321,"id":"<id #170>","kind":"plain","run_id":"<id #515>","thread_id":"<id #242>","updated_seq":321}},"entity_id":"<id #170>","entity_type":"message","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"chat","seq":321,"type":"message.created"}
+data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #524>","data":{"key":"C-2","row":{"author_id":"<@ops>","body":"The night sky is the artist's.","created_at":1700000000000,"created_seq":321,"id":"<id #171>","kind":"plain","run_id":"<id #515>","thread_id":"<id #242>","updated_seq":321}},"entity_id":"<id #171>","entity_type":"message","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"chat","seq":321,"type":"message.created"}
 
 id: 322
-data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #524>","data":{"row":{"actor_id":"<@ops>","addressed":true,"created_at":1700000000000,"entity_id":"<id #170>","entity_type":"message","id":"<id #169>","seq":322,"snippet":"The night sky is the artist's.","thread_id":"<id #242>","title":"C-2 Nightshift zqopstitle","type":"comment","user_id":"<@aram>"}},"entity_id":"<id #169>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"chat","seq":322,"type":"notification.created"}
+data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #524>","data":{"row":{"actor_id":"<@ops>","addressed":true,"created_at":1700000000000,"entity_id":"<id #171>","entity_type":"message","id":"<id #170>","seq":322,"snippet":"The night sky is the artist's.","thread_id":"<id #242>","title":"C-2 Nightshift zqopstitle","type":"comment","user_id":"<@aram>"}},"entity_id":"<id #170>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"chat","seq":322,"type":"notification.created"}
 
 id: 324
 data: {"actor_id":"<@bea>","at":1700000000000,"change_id":"<id #525>","data":{"key":"C-1","row":{"asked_id":"<@bea>","created_at":1700000000000,"created_by":"<@artist>","decided_at":1700000000000,"decided_by":"<@bea>","id":"<decision chat>","kind":"choice","options":[{"decision_id":"<decision chat>","id":"<id #233>","label":"One","rank":"00000000sg"},{"decision_id":"<decision chat>","id":"<id #234>","label":"Two","rank":"00000001kw"}],"outcome":"as_is","picked_option_id":"<id #234>","question":"One boss or two?","rank":"00000000sg","state":"picked","thread_id":"<id #230>","updated_at":1700000000000,"updated_seq":324}},"entity_id":"<decision chat>","entity_type":"decision","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"chat","seq":324,"type":"decision.picked"}
@@ -40877,10 +41011,10 @@ id: 328
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #526>","data":{"key":"C-2","row":{"asked_id":"<@aram>","created_at":1700000000000,"created_by":"<@ops>","decided_at":1700000000000,"decided_by":"<@aram>","id":"<decision chat OPS>","kind":"choice","options":[{"decision_id":"<decision chat OPS>","id":"<id #243>","label":"Night","rank":"00000000sg"},{"decision_id":"<decision chat OPS>","id":"<id #244>","label":"Day","rank":"00000001kw"}],"outcome":"as_is","picked_option_id":"<id #243>","question":"Night or day?","rank":"00000000sg","state":"picked","thread_id":"<id #242>","updated_at":1700000000000,"updated_seq":328}},"entity_id":"<decision chat OPS>","entity_type":"decision","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"chat","seq":328,"type":"decision.picked"}
 
 id: 329
-data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #526>","data":{"changes":{"read_at":{"from":null,"to":1700000000000}},"ids":["<id #171>"]},"entity_id":"<id #171>","entity_type":"notification","scope_id":"<id #160>","scope_type":"workspace","seq":329,"type":"notification.updated"}
+data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #526>","data":{"changes":{"read_at":{"from":null,"to":1700000000000}},"ids":["<id #172>"]},"entity_id":"<id #172>","entity_type":"notification","scope_id":"<id #160>","scope_type":"workspace","seq":329,"type":"notification.updated"}
 
 id: 330
-data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #526>","data":{"changes":{"read_at":{"from":null,"to":1700000000000}},"ids":["<id #169>"]},"entity_id":"<id #169>","entity_type":"notification","scope_id":"<id #160>","scope_type":"workspace","seq":330,"type":"notification.updated"}
+data: {"actor_id":"<@aram>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #526>","data":{"changes":{"read_at":{"from":null,"to":1700000000000}},"ids":["<id #170>"]},"entity_id":"<id #170>","entity_type":"notification","scope_id":"<id #160>","scope_type":"workspace","seq":330,"type":"notification.updated"}
 
 id: 332
 data: {"actor_id":"<@aram>","at":1700000000000,"change_id":"<id #526>","data":{"row":{"agent_id":"<@ops>","asked_by":"<@aram>","attempt":1,"by_agent":false,"cause_seq":331,"cause_type":"picked","changes":0,"generation":0,"id":"<id #527>","project_id":"<project OPS>","reason":"","requested_at":1700000000000,"session_id":"<id #516>","state":"requested","thread_id":"<id #242>","updated_seq":332}},"entity_id":"<id #527>","entity_type":"run","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"chat","seq":332,"type":"run.created"}
@@ -41557,7 +41691,7 @@ Nothing here needs this product to be read.
   "rank": "00000000sg",
   "recommended_option_id": "<id #194>",
   "state": "picked",
-  "thread_id": "<id #176>",
+  "thread_id": "<id #162>",
   "updated_at": 1700000000000,
   "updated_seq": 129
  },
@@ -41570,7 +41704,7 @@ Nothing here needs this product to be read.
   "question": "How many phases?",
   "rank": "00000001kw",
   "state": "open",
-  "thread_id": "<id #176>",
+  "thread_id": "<id #162>",
   "updated_at": 1700000000000,
   "updated_seq": 133
  },
@@ -41665,7 +41799,7 @@ Nothing here needs this product to be read.
  },
  {
   "decision_id": "<decision SVA-1 phases>",
-  "id": "<id #162>",
+  "id": "<id #163>",
   "label": "Three",
   "rank": "00000000sg"
  },
@@ -41719,7 +41853,7 @@ Nothing here needs this product to be read.
  },
  {
   "decision_id": "<decision SVA-1 phases>",
-  "id": "<id #163>",
+  "id": "<id #164>",
   "label": "Four",
   "rank": "00000001kw"
  },
@@ -41808,7 +41942,7 @@ Nothing here needs this product to be read.
  },
  {
   "created_at": 1700000000000,
-  "id": "<id #176>",
+  "id": "<id #162>",
   "kind": "task",
   "project_id": "<project SVA>"
  },
@@ -42089,7 +42223,7 @@ Nothing here needs this product to be read.
   "created_seq": 154,
   "id": "<comment SVA-1 owner>",
   "kind": "plain",
-  "thread_id": "<id #176>",
+  "thread_id": "<id #162>",
   "updated_seq": 154
  },
  {
@@ -42106,7 +42240,7 @@ Nothing here needs this product to be read.
   },
   "id": "<comment SVA-1 result>",
   "kind": "result",
-  "thread_id": "<id #176>",
+  "thread_id": "<id #162>",
   "updated_seq": 157
  },
  {
@@ -42166,10 +42300,10 @@ Nothing here needs this product to be read.
   "body": "Two phases drawn.",
   "created_at": 1700000000000,
   "created_seq": 256,
-  "id": "<id #167>",
+  "id": "<id #168>",
   "kind": "plain",
   "run_id": "<run done>",
-  "thread_id": "<id #176>",
+  "thread_id": "<id #162>",
   "updated_seq": 256
  },
  {
@@ -42179,7 +42313,7 @@ Nothing here needs this product to be read.
   "created_seq": 287,
   "id": "<comment SVA-1 for the webhook>",
   "kind": "plain",
-  "thread_id": "<id #176>",
+  "thread_id": "<id #162>",
   "updated_seq": 287
  },
  {
@@ -42218,7 +42352,7 @@ Nothing here needs this product to be read.
   "body": "The night sky is the artist's.",
   "created_at": 1700000000000,
   "created_seq": 321,
-  "id": "<id #170>",
+  "id": "<id #171>",
   "kind": "plain",
   "run_id": "<id #515>",
   "thread_id": "<id #242>",
@@ -42339,7 +42473,7 @@ Nothing here needs this product to be read.
   "message_id": "<comment SVA-1 result>",
   "rank": "00000000sg",
   "role": "after",
-  "thread_id": "<id #176>"
+  "thread_id": "<id #162>"
  },
  {
   "caption": "the notes",
@@ -42348,7 +42482,7 @@ Nothing here needs this product to be read.
   "file_id": "<file notes.txt>",
   "id": "<attachment SVA-1>",
   "rank": "i",
-  "thread_id": "<id #176>"
+  "thread_id": "<id #162>"
  },
  {
   "created_at": 1700000000000,
@@ -42366,7 +42500,7 @@ Nothing here needs this product to be read.
   "id": "<attachment option>",
   "option_id": "<id #194>",
   "rank": "r",
-  "thread_id": "<id #176>"
+  "thread_id": "<id #162>"
  },
  {
   "created_at": 1700000000000,
@@ -43632,7 +43766,7 @@ Nothing here needs this product to be read.
   "rank": "00000000sg",
   "started_at": 1700000000000,
   "status_id": "<id #177>",
-  "thread_id": "<id #176>",
+  "thread_id": "<id #162>",
   "title": "Boss design",
   "updated_at": 1700000000000,
   "updated_seq": 266,
@@ -45819,7 +45953,7 @@ Nothing here needs this product to be read.
     "project_id": "<project SVA>",
     "rank": "00000000sg",
     "status_id": "<id #181>",
-    "thread_id": "<id #176>",
+    "thread_id": "<id #162>",
     "title": "Boss design",
     "updated_at": 1700000000000,
     "updated_seq": 81,
@@ -45849,7 +45983,7 @@ Nothing here needs this product to be read.
     "entity_type": "task",
     "id": "<id #561>",
     "seq": 82,
-    "thread_id": "<id #176>",
+    "thread_id": "<id #162>",
     "title": "SVA-1 Boss design",
     "type": "assigned",
     "user_id": "<@artist>"
@@ -45883,7 +46017,7 @@ Nothing here needs this product to be read.
     "requested_at": 1700000000000,
     "session_id": "<id #198>",
     "state": "requested",
-    "thread_id": "<id #176>",
+    "thread_id": "<id #162>",
     "updated_seq": 83
    }
   },
@@ -47059,7 +47193,7 @@ Nothing here needs this product to be read.
     "rank": "00000000sg",
     "recommended_option_id": "<id #194>",
     "state": "open",
-    "thread_id": "<id #176>",
+    "thread_id": "<id #162>",
     "updated_at": 1700000000000,
     "updated_seq": 126
    }
@@ -47084,16 +47218,16 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<decision SVA-1 explosion>",
     "entity_type": "decision",
-    "id": "<id #175>",
+    "id": "<id #176>",
     "seq": 127,
     "snippet": "Which explosion?",
-    "thread_id": "<id #176>",
+    "thread_id": "<id #162>",
     "title": "SVA-1 Boss design",
     "type": "decision_asked",
     "user_id": "<@aram>"
    }
   },
-  "entity_id": "<id #175>",
+  "entity_id": "<id #176>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -47160,7 +47294,7 @@ Nothing here needs this product to be read.
     "rank": "00000000sg",
     "recommended_option_id": "<id #194>",
     "state": "picked",
-    "thread_id": "<id #176>",
+    "thread_id": "<id #162>",
     "updated_at": 1700000000000,
     "updated_seq": 129
    }
@@ -47186,10 +47320,10 @@ Nothing here needs this product to be read.
     }
    },
    "ids": [
-    "<id #175>"
+    "<id #176>"
    ]
   },
-  "entity_id": "<id #175>",
+  "entity_id": "<id #176>",
   "entity_type": "notification",
   "scope_id": "<id #160>",
   "scope_type": "workspace",
@@ -47212,7 +47346,7 @@ Nothing here needs this product to be read.
     "id": "<id #567>",
     "seq": 131,
     "snippet": "Burst: reads better small",
-    "thread_id": "<id #176>",
+    "thread_id": "<id #162>",
     "title": "SVA-1 Boss design",
     "type": "picked",
     "user_id": "<@artist>"
@@ -47267,13 +47401,13 @@ Nothing here needs this product to be read.
     "options": [
      {
       "decision_id": "<decision SVA-1 phases>",
-      "id": "<id #162>",
+      "id": "<id #163>",
       "label": "Three",
       "rank": "00000000sg"
      },
      {
       "decision_id": "<decision SVA-1 phases>",
-      "id": "<id #163>",
+      "id": "<id #164>",
       "label": "Four",
       "rank": "00000001kw"
      }
@@ -47281,7 +47415,7 @@ Nothing here needs this product to be read.
     "question": "How many phases?",
     "rank": "00000001kw",
     "state": "open",
-    "thread_id": "<id #176>",
+    "thread_id": "<id #162>",
     "updated_at": 1700000000000,
     "updated_seq": 133
    }
@@ -47306,16 +47440,16 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<decision SVA-1 phases>",
     "entity_type": "decision",
-    "id": "<id #174>",
+    "id": "<id #175>",
     "seq": 134,
     "snippet": "How many phases?",
-    "thread_id": "<id #176>",
+    "thread_id": "<id #162>",
     "title": "SVA-1 Boss design",
     "type": "decision_asked",
     "user_id": "<@aram>"
    }
   },
-  "entity_id": "<id #174>",
+  "entity_id": "<id #175>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -47500,7 +47634,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<decision OPS-1 vault>",
     "entity_type": "decision",
-    "id": "<id #173>",
+    "id": "<id #174>",
     "seq": 140,
     "snippet": "Which vault?",
     "thread_id": "<id #178>",
@@ -47509,7 +47643,7 @@ Nothing here needs this product to be read.
     "user_id": "<@aram>"
    }
   },
-  "entity_id": "<id #173>",
+  "entity_id": "<id #174>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<task OPS-1>",
@@ -47602,10 +47736,10 @@ Nothing here needs this product to be read.
     }
    },
    "ids": [
-    "<id #173>"
+    "<id #174>"
    ]
   },
-  "entity_id": "<id #173>",
+  "entity_id": "<id #174>",
   "entity_type": "notification",
   "scope_id": "<id #160>",
   "scope_type": "workspace",
@@ -47825,7 +47959,7 @@ Nothing here needs this product to be read.
     "question": "Asked by mistake?",
     "rank": "00000002dc",
     "state": "open",
-    "thread_id": "<id #176>",
+    "thread_id": "<id #162>",
     "updated_at": 1700000000000,
     "updated_seq": 150
    }
@@ -47936,7 +48070,7 @@ Nothing here needs this product to be read.
     "created_seq": 154,
     "id": "<comment SVA-1 owner>",
     "kind": "plain",
-    "thread_id": "<id #176>",
+    "thread_id": "<id #162>",
     "updated_seq": 154
    }
   },
@@ -47963,7 +48097,7 @@ Nothing here needs this product to be read.
     "id": "<id #571>",
     "seq": 155,
     "snippet": "@bea no rings please.",
-    "thread_id": "<id #176>",
+    "thread_id": "<id #162>",
     "title": "SVA-1 Boss design",
     "type": "mentioned",
     "user_id": "<@bea>"
@@ -47990,10 +48124,10 @@ Nothing here needs this product to be read.
     }
    },
    "ids": [
-    "<id #174>"
+    "<id #175>"
    ]
   },
-  "entity_id": "<id #174>",
+  "entity_id": "<id #175>",
   "entity_type": "notification",
   "scope_id": "<id #160>",
   "scope_type": "workspace",
@@ -48026,7 +48160,7 @@ Nothing here needs this product to be read.
      "message_id": "<comment SVA-1 result>",
      "rank": "00000000sg",
      "role": "after",
-     "thread_id": "<id #176>"
+     "thread_id": "<id #162>"
     }
    ],
    "key": "SVA-1",
@@ -48044,7 +48178,7 @@ Nothing here needs this product to be read.
     },
     "id": "<comment SVA-1 result>",
     "kind": "result",
-    "thread_id": "<id #176>",
+    "thread_id": "<id #162>",
     "updated_seq": 157
    }
   },
@@ -48068,16 +48202,16 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<comment SVA-1 result>",
     "entity_type": "message",
-    "id": "<id #172>",
+    "id": "<id #173>",
     "seq": 158,
     "snippet": "Drew the burst.",
-    "thread_id": "<id #176>",
+    "thread_id": "<id #162>",
     "title": "SVA-1 Boss design",
     "type": "result",
     "user_id": "<@aram>"
    }
   },
-  "entity_id": "<id #172>",
+  "entity_id": "<id #173>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -48121,7 +48255,7 @@ Nothing here needs this product to be read.
     "id": "<id #572>",
     "seq": 160,
     "snippet": "Drew the burst.",
-    "thread_id": "<id #176>",
+    "thread_id": "<id #162>",
     "title": "SVA-1 Boss design",
     "type": "result",
     "user_id": "<@bea>"
@@ -48251,7 +48385,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<comment OPS-1 ops>",
     "entity_type": "message",
-    "id": "<id #168>",
+    "id": "<id #169>",
     "seq": 165,
     "snippet": "Rotated the first ten.",
     "thread_id": "<id #178>",
@@ -48260,7 +48394,7 @@ Nothing here needs this product to be read.
     "user_id": "<@aram>"
    }
   },
-  "entity_id": "<id #168>",
+  "entity_id": "<id #169>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<task OPS-1>",
@@ -48332,7 +48466,7 @@ Nothing here needs this product to be read.
     "created_seq": 168,
     "id": "<comment removed>",
     "kind": "plain",
-    "thread_id": "<id #176>",
+    "thread_id": "<id #162>",
     "updated_seq": 168
    }
   },
@@ -48360,7 +48494,7 @@ Nothing here needs this product to be read.
     "id": "<id #575>",
     "seq": 169,
     "snippet": "Said by mistake.",
-    "thread_id": "<id #176>",
+    "thread_id": "<id #162>",
     "title": "SVA-1 Boss design",
     "type": "comment",
     "user_id": "<@artist>"
@@ -48388,7 +48522,7 @@ Nothing here needs this product to be read.
     "id": "<id #576>",
     "seq": 170,
     "snippet": "Said by mistake.",
-    "thread_id": "<id #176>",
+    "thread_id": "<id #162>",
     "title": "SVA-1 Boss design",
     "type": "comment",
     "user_id": "<@bea>"
@@ -48415,10 +48549,10 @@ Nothing here needs this product to be read.
     }
    },
    "ids": [
-    "<id #172>"
+    "<id #173>"
    ]
   },
-  "entity_id": "<id #172>",
+  "entity_id": "<id #173>",
   "entity_type": "notification",
   "scope_id": "<id #160>",
   "scope_type": "workspace",
@@ -48472,7 +48606,7 @@ Nothing here needs this product to be read.
     "file_id": "<file notes.txt>",
     "id": "<attachment SVA-1>",
     "rank": "i",
-    "thread_id": "<id #176>"
+    "thread_id": "<id #162>"
    }
   },
   "entity_id": "<attachment SVA-1>",
@@ -48544,7 +48678,7 @@ Nothing here needs this product to be read.
     "id": "<attachment option>",
     "option_id": "<id #194>",
     "rank": "r",
-    "thread_id": "<id #176>"
+    "thread_id": "<id #162>"
    }
   },
   "entity_id": "<attachment option>",
@@ -48615,7 +48749,7 @@ Nothing here needs this product to be read.
     "file_id": "<file gone.txt>",
     "id": "<attachment removed>",
     "rank": "v",
-    "thread_id": "<id #176>"
+    "thread_id": "<id #162>"
    }
   },
   "entity_id": "<attachment removed>",
@@ -51242,14 +51376,14 @@ Nothing here needs this product to be read.
     "body": "Two phases drawn.",
     "created_at": 1700000000000,
     "created_seq": 256,
-    "id": "<id #167>",
+    "id": "<id #168>",
     "kind": "plain",
     "run_id": "<run done>",
-    "thread_id": "<id #176>",
+    "thread_id": "<id #162>",
     "updated_seq": 256
    }
   },
-  "entity_id": "<id #167>",
+  "entity_id": "<id #168>",
   "entity_type": "message",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -51267,18 +51401,18 @@ Nothing here needs this product to be read.
     "actor_id": "<@artist>",
     "addressed": true,
     "created_at": 1700000000000,
-    "entity_id": "<id #167>",
+    "entity_id": "<id #168>",
     "entity_type": "message",
-    "id": "<id #166>",
+    "id": "<id #167>",
     "seq": 257,
     "snippet": "Two phases drawn.",
-    "thread_id": "<id #176>",
+    "thread_id": "<id #162>",
     "title": "SVA-1 Boss design",
     "type": "comment",
     "user_id": "<@aram>"
    }
   },
-  "entity_id": "<id #166>",
+  "entity_id": "<id #167>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -51295,12 +51429,12 @@ Nothing here needs this product to be read.
    "row": {
     "actor_id": "<@artist>",
     "created_at": 1700000000000,
-    "entity_id": "<id #167>",
+    "entity_id": "<id #168>",
     "entity_type": "message",
     "id": "<id #579>",
     "seq": 258,
     "snippet": "Two phases drawn.",
-    "thread_id": "<id #176>",
+    "thread_id": "<id #162>",
     "title": "SVA-1 Boss design",
     "type": "comment",
     "user_id": "<@bea>"
@@ -51949,7 +52083,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<task SVA-6>",
     "entity_type": "task",
-    "id": "<id #165>",
+    "id": "<id #166>",
     "seq": 282,
     "snippet": "in your view \"Art bugs\"",
     "thread_id": "<id #187>",
@@ -51958,7 +52092,7 @@ Nothing here needs this product to be read.
     "user_id": "<@aram>"
    }
   },
-  "entity_id": "<id #165>",
+  "entity_id": "<id #166>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-6>",
@@ -52085,7 +52219,7 @@ Nothing here needs this product to be read.
     "created_seq": 287,
     "id": "<comment SVA-1 for the webhook>",
     "kind": "plain",
-    "thread_id": "<id #176>",
+    "thread_id": "<id #162>",
     "updated_seq": 287
    }
   },
@@ -52108,16 +52242,16 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<comment SVA-1 for the webhook>",
     "entity_type": "message",
-    "id": "<id #164>",
+    "id": "<id #165>",
     "seq": 288,
     "snippet": "Phase three is drawn.",
-    "thread_id": "<id #176>",
+    "thread_id": "<id #162>",
     "title": "SVA-1 Boss design",
     "type": "comment",
     "user_id": "<@aram>"
    }
   },
-  "entity_id": "<id #164>",
+  "entity_id": "<id #165>",
   "entity_type": "notification",
   "project_id": "<project SVA>",
   "scope_id": "<task SVA-1>",
@@ -52139,7 +52273,7 @@ Nothing here needs this product to be read.
     "id": "<id #588>",
     "seq": 289,
     "snippet": "Phase three is drawn.",
-    "thread_id": "<id #176>",
+    "thread_id": "<id #162>",
     "title": "SVA-1 Boss design",
     "type": "comment",
     "user_id": "<@bea>"
@@ -53049,7 +53183,7 @@ Nothing here needs this product to be read.
     "created_at": 1700000000000,
     "entity_id": "<decision chat OPS>",
     "entity_type": "decision",
-    "id": "<id #171>",
+    "id": "<id #172>",
     "seq": 319,
     "snippet": "Night or day?",
     "thread_id": "<id #242>",
@@ -53058,7 +53192,7 @@ Nothing here needs this product to be read.
     "user_id": "<@aram>"
    }
   },
-  "entity_id": "<id #171>",
+  "entity_id": "<id #172>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<chat OPS>",
@@ -53106,14 +53240,14 @@ Nothing here needs this product to be read.
     "body": "The night sky is the artist's.",
     "created_at": 1700000000000,
     "created_seq": 321,
-    "id": "<id #170>",
+    "id": "<id #171>",
     "kind": "plain",
     "run_id": "<id #515>",
     "thread_id": "<id #242>",
     "updated_seq": 321
    }
   },
-  "entity_id": "<id #170>",
+  "entity_id": "<id #171>",
   "entity_type": "message",
   "project_id": "<project OPS>",
   "scope_id": "<chat OPS>",
@@ -53131,9 +53265,9 @@ Nothing here needs this product to be read.
     "actor_id": "<@ops>",
     "addressed": true,
     "created_at": 1700000000000,
-    "entity_id": "<id #170>",
+    "entity_id": "<id #171>",
     "entity_type": "message",
-    "id": "<id #169>",
+    "id": "<id #170>",
     "seq": 322,
     "snippet": "The night sky is the artist's.",
     "thread_id": "<id #242>",
@@ -53142,7 +53276,7 @@ Nothing here needs this product to be read.
     "user_id": "<@aram>"
    }
   },
-  "entity_id": "<id #169>",
+  "entity_id": "<id #170>",
   "entity_type": "notification",
   "project_id": "<project OPS>",
   "scope_id": "<chat OPS>",
@@ -53354,10 +53488,10 @@ Nothing here needs this product to be read.
     }
    },
    "ids": [
-    "<id #171>"
+    "<id #172>"
    ]
   },
-  "entity_id": "<id #171>",
+  "entity_id": "<id #172>",
   "entity_type": "notification",
   "scope_id": "<id #160>",
   "scope_type": "workspace",
@@ -53377,10 +53511,10 @@ Nothing here needs this product to be read.
     }
    },
    "ids": [
-    "<id #169>"
+    "<id #170>"
    ]
   },
-  "entity_id": "<id #169>",
+  "entity_id": "<id #170>",
   "entity_type": "notification",
   "scope_id": "<id #160>",
   "scope_type": "workspace",
@@ -54034,7 +54168,7 @@ Where we go next.
     "created_seq": 287,
     "id": "<comment SVA-1 for the webhook>",
     "kind": "plain",
-    "thread_id": "<id #176>",
+    "thread_id": "<id #162>",
     "updated_seq": 287
    }
   },
