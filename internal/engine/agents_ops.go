@@ -161,7 +161,8 @@ func (c *cx) opGuard(op core.Operation, m *core.OperationMerge, binding int64) (
 		return refuseOp("source_not_ready", "the project's source is not ready here"), nil
 	case m.MayPush && src.PushPolicy != core.PushAfterMerge:
 		return refuseOp("changed_since", "the project no longer pushes after a merge"), nil
-	case op.Origin == core.OpByRun && !m.Ask && src.MergePolicy == core.MergeAsk:
+	case op.Origin == core.OpByRun && !m.Ask && src.MergePolicy == core.MergeAsk,
+		op.Origin == core.OpBySystem && src.MergePolicy != core.MergeAuto:
 		return refuseOp("changed_since", "the project now asks before a merge"), nil
 	}
 	if busy, err := c.treeBusy(tree.ID); err != nil || busy {
@@ -218,6 +219,17 @@ func (c *cx) taskGuard(op core.Operation, m core.OperationMerge) (*opRefusal, er
 	}
 	if st.Category != core.CatDone {
 		return refuseOp("not_done", "%s is not done", t.Key), nil
+	}
+	if op.Origin == core.OpBySystem {
+		// A merge by itself (C19ai): of a task no chat handed off, while no
+		// run of it is open.
+		if n, err := c.tx.Count(c.ctx, "handoffs", store.Eq("task_id", t.ID)); err != nil || n > 0 {
+			return refuseOp("changed_since", "a chat handed %s off since: its chat merges it", t.Key), err
+		}
+		if n, err := c.tx.Count(c.ctx, "runs", store.Eq("thread_id", t.ThreadID), store.In("state", core.OpenRunStates)); err != nil || n > 0 {
+			return refuseOp("tree_busy", "a run of %s is open", t.Key), err
+		}
+		return nil, nil
 	}
 	if m.ChatThreadID == "" {
 		return refuseOp("not_handed_off", "the chat that asked is gone"), nil
@@ -560,8 +572,11 @@ func (c *cx) refuseStart(op *core.Operation, no *opRefusal) error {
 		return c.setOp(op, map[string]any{"state": core.OpCanceled, "outcome": "run_ended", "diagnostics": no.words, "ended_at": c.at},
 			store.Eq("state", core.OpQueued))
 	}
-	return c.setOp(op, map[string]any{"state": core.OpFailed, "outcome": opOutcome(op.Kind, no.reason), "result": json.RawMessage(res),
-		"diagnostics": no.words, "started_at": c.at, "ended_at": c.at}, store.Eq("state", core.OpQueued))
+	if err := c.setOp(op, map[string]any{"state": core.OpFailed, "outcome": opOutcome(op.Kind, no.reason), "result": json.RawMessage(res),
+		"diagnostics": no.words, "started_at": c.at, "ended_at": c.at}, store.Eq("state", core.OpQueued)); err != nil {
+		return err
+	}
+	return c.tellMerge(*op, no.reason, nil)
 }
 
 // setOp writes an operation's columns while it is as conds say, with a
@@ -829,6 +844,9 @@ func (c *cx) finish(op *core.Operation, o seam.Outcome) error {
 	}
 	set["result"] = json.RawMessage(raw)
 	if err := c.setOp(op, set, store.Eq("state", core.OpRunning)); err != nil {
+		return err
+	}
+	if err := c.tellMerge(*op, o.Reason, o.Paths); err != nil {
 		return err
 	}
 	treeSet := map[string]any{}

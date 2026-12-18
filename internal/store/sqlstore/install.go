@@ -267,8 +267,12 @@ func (in install) Pending(ctx context.Context, binding int64, lapse store.Lapse)
 		ORDER BY s.set_at, s.id`, binding); err != nil {
 		return p, err
 	}
-	if p.Operations, err = list[core.Operation](ctx, in, "", "FROM operations WHERE binding = ? AND state = ? ORDER BY created_at, id",
-		binding, core.OpQueued); err != nil {
+	// A merge by itself waits for its run's claim to be reaped: queued as
+	// the run ended, its tree is still the claim's until then.
+	if p.Operations, err = list[core.Operation](ctx, in, "o", `FROM operations o WHERE o.binding = ? AND o.state = ?
+		AND NOT (o.origin = ? AND o.kind = ? AND EXISTS (SELECT 1 FROM run_sources x JOIN runs r ON r.id = x.run_id AND r.claim_id = x.claim_id
+			WHERE x.worktree_id = o.worktree_id AND r.reaped_at IS NULL))
+		ORDER BY o.created_at, o.id`, binding, core.OpQueued, core.OpBySystem, core.OpMerge); err != nil {
 		return p, err
 	}
 	// A clean-up is due on a merged tree that is made (an unknown one

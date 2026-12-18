@@ -84,6 +84,14 @@ func (s *Server) opView(x *c, f engine.OpFacts) (engine.OperationView, bool, err
 		// A person's merge has no chat: its asker and the project's
 		// admins read its diagnostics.
 		sight.Diagnostics = true
+	case f.Op.Origin == core.OpBySystem && f.Op.Kind == core.OpMerge:
+		// A merge by itself (C19ai): the person its run was for, and the
+		// project's admins.
+		asker, err := engine.MergeFor(x.ctx(), x.db, f.Op)
+		if err != nil {
+			return engine.OperationView{}, false, err
+		}
+		sight.Diagnostics = asker == x.user.ID || x.admin() == nil
 	}
 	return engine.ViewOperation(f, sight), true, nil
 }

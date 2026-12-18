@@ -367,7 +367,7 @@ CREATE TABLE operations (
     UNIQUE (id, workspace_id),
     UNIQUE (id, kind, worktree_id, workspace_id),
     UNIQUE (id, kind, origin, worktree_id, source_id, workspace_id),
-    CHECK (kind = 'merge' AND origin IN ('run', 'approval', 'person') OR kind = 'remove' AND origin IN ('person', 'system')),
+    CHECK (kind = 'merge' AND origin IN ('run', 'approval', 'person', 'system') OR kind = 'remove' AND origin IN ('person', 'system')),
     CHECK ((origin = 'system') = (asked_by IS NULL)),
     CHECK ((state IN ('queued', 'running', 'unresolved')) = (ended_at IS NULL)),
     CHECK (state NOT IN ('queued', 'canceled') OR (step = '' AND steps = 0 AND started_at IS NULL)),
@@ -436,7 +436,7 @@ ALTER TABLE operations ADD FOREIGN KEY (inventory_id, worktree_id, workspace_id)
 CREATE TABLE operation_merges (
     operation_id    {{ID}} PRIMARY KEY,
     kind            TEXT NOT NULL DEFAULT 'merge' CHECK (kind = 'merge'),
-    origin          TEXT NOT NULL CHECK (origin IN ('run', 'approval', 'person')),
+    origin          TEXT NOT NULL CHECK (origin IN ('run', 'approval', 'person', 'system')),
     workspace_id    {{ID}} NOT NULL,
     worktree_id     {{ID}} NOT NULL,
     source_id       {{ID}} NOT NULL,
@@ -459,7 +459,7 @@ CREATE TABLE operation_merges (
     CHECK (chat_thread_id IS NOT NULL OR (run_id IS NULL AND decision_id IS NULL)),
     CHECK (chat_thread_id IS NULL OR origin <> 'run' OR (run_id IS NOT NULL AND decision_id IS NULL)),
     CHECK (chat_thread_id IS NULL OR origin <> 'approval' OR (decision_id IS NOT NULL AND run_id IS NULL)),
-    CHECK (origin <> 'person' OR (chat_thread_id IS NULL AND run_id IS NULL AND decision_id IS NULL))
+    CHECK (origin NOT IN ('person', 'system') OR (chat_thread_id IS NULL AND run_id IS NULL AND decision_id IS NULL))
 );
 CREATE INDEX operation_merges_run ON operation_merges (run_id) WHERE run_id IS NOT NULL;
 CREATE INDEX operation_merges_chat ON operation_merges (chat_thread_id) WHERE chat_thread_id IS NOT NULL;

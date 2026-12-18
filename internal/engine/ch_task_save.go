@@ -187,6 +187,9 @@ func (c *cx) saveTask(t core.Task, p *patch, extra core.EventData) error {
 	if err := c.emit(event{seq: seq, typ: "task.updated", entity: "task", entityID: t.ID, place: inTask(t), data: data}); err != nil {
 		return err
 	}
+	if err := c.doneBySave(t, p); err != nil {
+		return err
+	}
 	return c.outcomeOnSave(t, p)
 }
 

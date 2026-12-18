@@ -136,7 +136,8 @@ type Pending struct {
 	// Sources are the live sources, of workspaces not trashed, whose check
 	// is due: never checked under this binding, or asked again since.
 	Sources []core.ProjectSource
-	// Operations are the queued operations, oldest first.
+	// Operations are the queued operations, oldest first; a merge by
+	// itself once no claim not reaped holds its tree.
 	Operations []core.Operation
 	// Cleanups are the trees whose clean-up is due: ended merged, made,
 	// nothing that owns them (no unreaped claim, no open operation), and

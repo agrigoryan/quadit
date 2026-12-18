@@ -309,6 +309,17 @@ func (r *Runner) End(ref seam.ClaimRef, e seam.Ended) error {
 				}
 			}
 		}
+		if run.State == core.RunDone {
+			// A task's run done: its task merged by itself (C19ai).
+			var t core.Task
+			if there, err := store.Find(c.ctx, c.tx, &t, store.Eq("thread_id", run.ThreadID), store.Live); err != nil {
+				return err
+			} else if there {
+				if err := c.mergeWhenDone(t, run); err != nil {
+					return err
+				}
+			}
+		}
 		set := map[string]any{}
 		if e.Plan != nil {
 			plan, err := json.Marshal(e.Plan)
