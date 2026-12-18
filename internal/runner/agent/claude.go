@@ -187,8 +187,18 @@ func (ClaudeCode) Logged(line []byte) []byte {
 	return fmt.Appendf(nil, `{"type":"stream_event","event":{"type":"content_block_delta","index":%d,"delta":{"type":%s,"bytes":%d}}}`, l.Event.Index, quoted, size)
 }
 
-// Env turns the task tools on (TaskCreate, TaskUpdate, …): the plan.
+// Env turns the task tools on (TaskCreate, TaskUpdate, …): the plan. Set
+// by the runner on purpose: its reader makes the run's to-do list of
+// them.
 func (ClaudeCode) Env() []string { return []string{"CLAUDE_CODE_ENABLE_TODO_TOOLS=1"} }
+
+// Keeps Anthropic's own (ANTHROPIC_), CLAUDE_CONFIG_DIR as the server has
+// it, and the person's choice of provider and sign-in (claudeKept). Any
+// other CLAUDE_ name (CLAUDE_EFFORT, CLAUDE_PID, CLAUDE_AGENT_SDK_…) is of
+// the Claude Code session the server may have been started from.
+func (ClaudeCode) Keeps(name string) bool {
+	return strings.HasPrefix(name, "ANTHROPIC_") || name == "CLAUDE_CONFIG_DIR" || slices.Contains(claudeKept, name)
+}
 
 // Reader reads the stream of a run of spec, its to-do list going on from
 // the one the session left.

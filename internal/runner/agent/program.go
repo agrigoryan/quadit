@@ -38,6 +38,11 @@ type Program interface {
 	// Env is what a run's environment adds for the program: switches its
 	// reader reads the output of.
 	Env() []string
+	// Keeps is whether the variable name (EnvName) of the server's
+	// environment is of this program's own provider and reaches it
+	// unasked: another provider's, or a name of its family not named
+	// here, reaches it only when the pass list names it.
+	Keeps(name string) bool
 	// Logged is what the run's log keeps of a line of its output.
 	Logged(line []byte) []byte
 	// Reader reads one attempt's standard output, a line at a time.

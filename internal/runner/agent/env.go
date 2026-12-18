@@ -31,25 +31,20 @@ var programNames = []string{"TERM", "NO_COLOR", "RUST_LOG", "USER", "LOGNAME"}
 var claudeKept = []string{"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
 	"CLAUDE_CODE_SKIP_BEDROCK_AUTH", "CLAUDE_CODE_SKIP_VERTEX_AUTH", "CLAUDE_CODE_SKIP_FOUNDRY_AUTH", "CLAUDE_CODE_OAUTH_TOKEN"}
 
-// envKept is whether a program gets the variable name (EnvName) of the
-// runner's environment: its homes (homeSet) exactly as the server has
-// them, whatever the pass list says (§10: Claude Code keys its keychain
-// entry by CLAUDE_CONFIG_DIR when it is set, even to its default folder,
-// so one set by the runner signs it out); one of
-// claudeKept; a provider's but another Claude Code session's; a cloud's
-// only when pass names it; else what a setup script gets (place.ScriptKept,
-// pass included) or one of programNames.
-func envKept(name string, pass []string) bool {
+// envKept is whether prog gets the variable name (EnvName) of the
+// runner's environment: its own provider's (prog.Keeps: its home exactly
+// as the server has it, §10: Claude Code keys its keychain entry by
+// CLAUDE_CONFIG_DIR when it is set, even to its default folder, so one
+// set by the runner signs it out); another provider's, any other name of
+// a provider's family (another Claude Code session's CLAUDE_EFFORT,
+// CLAUDE_PID, …; CLAUDECODE) or a cloud's only when pass names it; else
+// what a setup script gets (place.ScriptKept, pass included) or one of
+// programNames.
+func envKept(prog Program, name string, pass []string) bool {
 	switch {
-	case slices.Contains(homeSet, name):
+	case prog.Keeps(name):
 		return true
-	case slices.Contains(claudeKept, name):
-		return true
-	case name == "CLAUDECODE", strings.HasPrefix(name, "CLAUDE_CODE_"):
-		return false
-	case place.ProviderVar(name):
-		return true
-	case place.CloudVar(name):
+	case name == "CLAUDECODE", place.ProviderVar(name), place.CloudVar(name):
 		return place.PassNamed(name, pass)
 	}
 	return place.ScriptKept(name, pass) || slices.Contains(programNames, name)
@@ -59,8 +54,8 @@ func envKept(name string, pass []string) bool {
 // runner's own (base), what envKept keeps; then the run's own (vars); and
 // the folder of this quadit binary first in PATH, so that the quadit a
 // program's shell runs is this one.
-func ProgramEnv(base, pass []string, quadit string, vars *RunVars) []string {
-	env := place.KeepEnv(base, func(name string) bool { return envKept(name, pass) }, quadit)
+func ProgramEnv(prog Program, base, pass []string, quadit string, vars *RunVars) []string {
+	env := place.KeepEnv(base, func(name string) bool { return envKept(prog, name, pass) }, quadit)
 	return append(env, vars.Env()...)
 }
 

@@ -45,12 +45,12 @@ func TestNoProviderOrCloudValueReachesAScriptWhateverIsPassed(t *testing.T) {
 // pass list names it; its homes as the server has them.
 func TestAProgramGetsACloudsSignInOnlyWhenPassed(t *testing.T) {
 	t.Parallel()
-	got := names(agent.ProgramEnv(serverEnv, nil, "", nil))
-	if !slices.Equal(got, []string{"PATH", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "JAVA_HOME"}) {
+	got := names(agent.ProgramEnv(agent.ClaudeCode{}, serverEnv, nil, "", nil))
+	if !slices.Equal(got, []string{"PATH", "ANTHROPIC_API_KEY", "CLAUDE_CONFIG_DIR", "JAVA_HOME"}) {
 		t.Fatalf("a program gets %v", got)
 	}
-	got = names(agent.ProgramEnv(serverEnv, []string{"AWS_*", "GOOGLE_APPLICATION_CREDENTIALS", "CLOUD_ML_REGION"}, "", nil))
-	want := []string{"PATH", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "AWS_SECRET_ACCESS_KEY", "AWS_REGION", "GOOGLE_APPLICATION_CREDENTIALS", "CLOUD_ML_REGION", "JAVA_HOME"}
+	got = names(agent.ProgramEnv(agent.ClaudeCode{}, serverEnv, []string{"AWS_*", "GOOGLE_APPLICATION_CREDENTIALS", "CLOUD_ML_REGION"}, "", nil))
+	want := []string{"PATH", "ANTHROPIC_API_KEY", "CLAUDE_CONFIG_DIR", "AWS_SECRET_ACCESS_KEY", "AWS_REGION", "GOOGLE_APPLICATION_CREDENTIALS", "CLOUD_ML_REGION", "JAVA_HOME"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("a program passed a cloud's gets %v", got)
 	}
@@ -137,15 +137,16 @@ func TestTheProgramsHomesAreTheServersOwnUnsetOrSet(t *testing.T) {
 			}
 			r := &Runner{env: env, d: Deps{Home: "/Users/ann"}}
 			for what, got := range map[string][]string{
-				"run":   append(agent.ProgramHome(agent.ProgramEnv(env, nil, "", nil), "/Users/ann"), prog.Env()...),
-				"probe": r.probeEnv(),
+				"run":   append(agent.ProgramHome(agent.ProgramEnv(prog, env, nil, "", nil), "/Users/ann"), prog.Env()...),
+				"probe": r.probeEnv(prog),
 			} {
 				for _, name := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME"} {
+					own := prog.Keeps(name) // its own home alone
 					want := ""
-					if set {
+					if set && own {
 						want = valueOf(env, name)
 					}
-					if have := valueOf(got, name); have != want || !set && slices.ContainsFunc(got, func(kv string) bool { return strings.HasPrefix(kv, name+"=") }) {
+					if have := valueOf(got, name); have != want || want == "" && slices.ContainsFunc(got, func(kv string) bool { return strings.HasPrefix(kv, name+"=") }) {
 						t.Errorf("%s %s (set %v): %s=%q", prog.Name(), what, set, name, have)
 					}
 				}
@@ -195,4 +196,35 @@ func valueOf(env []string, name string) string {
 		}
 	}
 	return v
+}
+
+// A program gets its own provider's alone: another provider's key, or a
+// name of a provider's family not on its keep list (another Claude Code
+// session's CLAUDE_EFFORT, CLAUDE_PID, …, which the server inherits when
+// started from one), reaches it only when the pass list names it.
+func TestAProgramGetsItsOwnProvidersVariablesAlone(t *testing.T) {
+	t.Parallel()
+	server := []string{"PATH=/usr/bin", "ANTHROPIC_API_KEY=sk-ant", "ANTHROPIC_BASE_URL=https://gw", "OPENAI_API_KEY=sk-oai", "OPENAI_BASE_URL=https://px",
+		"CLAUDE_CONFIG_DIR=/c", "CODEX_HOME=/x", "CODEX_API_KEY=ck", "CODEX_ACCESS_TOKEN=ct", "CODEX_SANDBOX=seatbelt",
+		"CLAUDE_EFFORT=max", "CLAUDE_PID=42", "CLAUDE_AGENT_SDK_VERSION=1", "CLAUDE_AGENT_SDK_MCP_NO_PREFIX=1", "CLAUDE_PREVIEW_CLASSIFIER_FLOOR=1",
+		"CLAUDE_CODE_USE_BEDROCK=1", "CLAUDE_CODE_ENTRYPOINT=cli", "CLAUDECODE=1", "USER=ann"}
+	for _, c := range []struct {
+		prog agent.Program
+		pass []string
+		want []string
+	}{
+		{agent.ClaudeCode{}, nil, []string{"PATH", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_USE_BEDROCK", "USER"}},
+		{agent.Codex{}, nil, []string{"PATH", "OPENAI_API_KEY", "OPENAI_BASE_URL", "CODEX_HOME", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "USER"}},
+		{agent.ClaudeCode{}, []string{"OPENAI_API_KEY", "CLAUDE_EFFORT"}, []string{"PATH", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "OPENAI_API_KEY",
+			"CLAUDE_CONFIG_DIR", "CLAUDE_EFFORT", "CLAUDE_CODE_USE_BEDROCK", "USER"}},
+		{agent.Codex{}, []string{"ANTHROPIC_*", "CODEX_SANDBOX"}, []string{"PATH", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "OPENAI_API_KEY", "OPENAI_BASE_URL",
+			"CODEX_HOME", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "CODEX_SANDBOX", "USER"}},
+	} {
+		if got := names(agent.ProgramEnv(c.prog, server, c.pass, "", nil)); !slices.Equal(got, c.want) {
+			t.Errorf("%s passed %q gets %v", c.prog.Name(), c.pass, got)
+		}
+	}
+	if got := (agent.ClaudeCode{}).Env(); !slices.Equal(got, []string{"CLAUDE_CODE_ENABLE_TODO_TOOLS=1"}) {
+		t.Fatalf("Claude Code's own switch: %q", got)
+	}
 }

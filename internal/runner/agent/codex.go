@@ -87,6 +87,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -126,6 +127,15 @@ func (Codex) Command(spec RunSpec) []string {
 
 // Env is nothing more: Codex is given only the runner's environment.
 func (Codex) Env() []string { return nil }
+
+// codexKept are the CODEX_ names Codex documents that a run keeps: its
+// folder as the server has it, and its own key and token.
+var codexKept = []string{"CODEX_HOME", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"}
+
+// Keeps OpenAI's own (OPENAI_) and codexKept.
+func (Codex) Keeps(name string) bool {
+	return strings.HasPrefix(name, "OPENAI_") || slices.Contains(codexKept, name)
+}
 
 // Logged is a line of its output as the log keeps it: as it is.
 func (Codex) Logged(line []byte) []byte { return line }

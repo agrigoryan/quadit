@@ -573,13 +573,13 @@ func (c *claim) vars() *agent.RunVars {
 // programs' own folders under it, and the program's own.
 func (c *claim) programEnv() []string {
 	r := c.r
-	return append(agent.ProgramHome(agent.ProgramEnv(r.env, r.d.PassEnv, r.d.Quadit, c.vars()), c.home), c.prog.Env()...)
+	return append(agent.ProgramHome(agent.ProgramEnv(c.prog, r.env, r.d.PassEnv, r.d.Quadit, c.vars()), c.home), c.prog.Env()...)
 }
 
-// probeEnv is the environment a program is probed in: a program's, of no
+// probeEnv is the environment prog is probed in: its program's, of no
 // run, with the runner's home.
-func (r *Runner) probeEnv() []string {
-	return agent.ProgramHome(agent.ProgramEnv(r.env, r.d.PassEnv, r.d.Quadit, nil), r.d.Home)
+func (r *Runner) probeEnv(prog agent.Program) []string {
+	return agent.ProgramHome(agent.ProgramEnv(prog, r.env, r.d.PassEnv, r.d.Quadit, nil), r.d.Home)
 }
 
 // scriptEnv is the environment of a worktree's setup (§10): the base as

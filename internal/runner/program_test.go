@@ -578,7 +578,7 @@ func TestAKeyOrAProviderInTheRunsEnvironmentIsNeverASubscription(t *testing.T) {
 	}
 	// The provider chosen stays in the run's environment; another Claude
 	// Code session's variables do not.
-	env := agent.ProgramEnv([]string{"PATH=/usr/bin", "CLAUDE_CODE_USE_BEDROCK=1", "CLAUDE_CODE_SKIP_BEDROCK_AUTH=1", "CLAUDE_CODE_OAUTH_TOKEN=t", "CLAUDE_CODE_ENTRYPOINT=cli", "CLAUDE_CODE_SSE_PORT=1", "CLAUDECODE=1"}, nil, "", nil)
+	env := agent.ProgramEnv(agent.ClaudeCode{}, []string{"PATH=/usr/bin", "CLAUDE_CODE_USE_BEDROCK=1", "CLAUDE_CODE_SKIP_BEDROCK_AUTH=1", "CLAUDE_CODE_OAUTH_TOKEN=t", "CLAUDE_CODE_ENTRYPOINT=cli", "CLAUDE_CODE_SSE_PORT=1", "CLAUDECODE=1"}, nil, "", nil)
 	if want := []string{"PATH=/usr/bin", "CLAUDE_CODE_USE_BEDROCK=1", "CLAUDE_CODE_SKIP_BEDROCK_AUTH=1", "CLAUDE_CODE_OAUTH_TOKEN=t"}; !slices.Equal(env, want) {
 		t.Fatalf("the run's environment: %q", env)
 	}
@@ -596,7 +596,9 @@ func TestTheSignInKindIsThatOfTheEnvironmentTheProgramIsStartedWith(t *testing.T
 		if err != nil {
 			t.Fatal(err)
 		}
-		found := agent.FindPrograms(t.Context(), d.Programs, agent.Prober{Env: agent.ProgramHome(agent.ProgramEnv(env, d.PassEnv, d.Quadit, nil), d.Home),
+		found := agent.FindPrograms(t.Context(), d.Programs, agent.Prober{Env: func(p agent.Program) []string {
+			return agent.ProgramHome(agent.ProgramEnv(p, env, d.PassEnv, d.Quadit, nil), d.Home)
+		},
 			Dir: t.TempDir(), Within: time.Minute, Groups: groups, Owner: "probe"})
 		if len(found) != 1 || !found[0].SignedIn {
 			t.Fatalf("found %+v", found)

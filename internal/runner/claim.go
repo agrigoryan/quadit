@@ -247,12 +247,13 @@ func (c *claim) live(ctx context.Context) ending {
 		return failed(wire.ReasonStartFailed, fmt.Sprintf("%s is not on %s.", name, r.d.Machine), name+" is not on this computer")
 	}
 	c.prog, c.path = prog, found.Path
-	// Every provider's and cloud's value its program will get, and every
-	// value the pass list lets through that is likely a secret, is masked
-	// before anything of the claim runs: its setup's output included. A
-	// value shorter than masker.MinValue is never registered (it would
-	// shred the logs).
-	for _, v := range append(agent.FamilyValues(c.programEnv()), place.PassedSecrets(r.env, r.d.PassEnv)...) {
+	// Every provider's and cloud's value of the server's environment
+	// (another provider's too: it may come out of anything the run
+	// reads), and every value the pass list lets through that is likely a
+	// secret, is masked before anything of the claim runs: its setup's
+	// output included. A value shorter than masker.MinValue is never
+	// registered (it would shred the logs).
+	for _, v := range append(agent.FamilyValues(append(slices.Clone(r.env), c.programEnv()...)), place.PassedSecrets(r.env, r.d.PassEnv)...) {
 		if len(v) >= masker.MinValue {
 			_ = r.d.Masker.Register(v, masker.Secret)
 		}
