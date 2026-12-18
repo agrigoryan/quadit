@@ -39,7 +39,9 @@ func (r *repo) recovering(kind seam.OpKind, steps []Step) Recovering {
 
 func wantClass(t *testing.T, got Classified, state seam.OpState, outcome string, evidence bool) {
 	t.Helper()
-	if got.Outcome.State != state || got.Outcome.Outcome != outcome || (got.Recovered != nil) != evidence {
+	// A done merge that did not push says why, by its code.
+	why := map[string]string{seam.MergedNotPushed: seam.NotPushedInterrupted, seam.MergedPushUnknown: seam.NotPushedUnknown}[outcome]
+	if got.Outcome.State != state || got.Outcome.Outcome != outcome || (got.Recovered != nil) != evidence || state == seam.OpDone && got.Outcome.Reason != why {
 		t.Fatalf("want %s %s (evidence %v): %+v %+v", state, outcome, evidence, got.Outcome, got.Recovered)
 	}
 }

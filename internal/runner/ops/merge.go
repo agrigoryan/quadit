@@ -374,7 +374,7 @@ func (m *merging) merge(ctx context.Context) error {
 		// The last durable step is merging:before: what recovery would
 		// prove from the tip, said now (H19, H23).
 		if result.Trailer == m.Op {
-			o := m.notPushed(err.Error())
+			o := m.notPushed(seam.NotPushedInterrupted, err.Error())
 			o.Recovered = &seam.Recovered{Merged: result}
 			return &errStop{out: o}
 		}
@@ -446,9 +446,19 @@ func (m *merging) asWas(ctx context.Context) bool {
 	return head == "refs/heads/"+m.Base && tip == m.before && err == nil && len(status) == 0 && busyErr == nil && busy == ""
 }
 
-// notPushed is the merge done and nothing published.
-func (m *merging) notPushed(words string) seam.Outcome {
-	o := seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed, Words: m.Mask(words), Merged: m.result}
+// unread is the merge not pushed for something of origin's or of the
+// range that could not be read: out of time when the merge's time ran
+// out meanwhile (a read is cut to what is left of it).
+func (m *merging) unread(words string) seam.Outcome {
+	if m.spent() {
+		return m.notPushed(seam.NotPushedOutOfTime, words)
+	}
+	return m.notPushed(seam.NotPushedUnreadable, words)
+}
+
+// notPushed is the merge done and nothing published, why as its code.
+func (m *merging) notPushed(code, words string) seam.Outcome {
+	o := seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed, Reason: code, Words: m.Mask(words), Merged: m.result}
 	if m.result != nil && m.result.Trailer != m.Op {
 		o.Words = strings.TrimPrefix(o.Words+"; trailer: missing", "; ")
 	}
@@ -467,48 +477,50 @@ func (m *merging) push() (seam.Outcome, error) {
 func (m *merging) pushing() (seam.Outcome, error) {
 	result := m.result.OID
 	if !m.Push {
-		return m.notPushed(""), nil
+		return m.notPushed(seam.NotPushedNever, ""), nil
 	}
 	if stopped := m.ctx.Done(); isDone(stopped) {
-		return m.notPushed("not pushed: the holder stopped before the push"), nil
+		return m.notPushed(seam.NotPushedInterrupted, "not pushed: the holder stopped before the push"), nil
 	}
 	if m.spent() {
-		return m.notPushed("the merge's 30 minutes are spent: not pushed"), nil
+		return m.notPushed(seam.NotPushedOutOfTime, "the merge's 30 minutes are spent: not pushed"), nil
 	}
-	url, why := m.where()
+	url, code, why := m.where()
 	if why != "" {
-		return m.notPushed("not pushed: " + why), nil
+		return m.notPushed(code, "not pushed: "+why), nil
 	}
 	if err := m.fetch(); err != nil {
-		return m.notPushed("not pushed: origin's " + m.Base + " could not be fetched: " + place.GitWords(err)), nil
+		return m.unread("not pushed: origin's " + m.Base + " could not be fetched: " + place.GitWords(err)), nil
 	}
 	g := m.git()
 	expected, err := g.Line(m.ctx, "rev-parse", "--verify", "-q", "refs/remotes/origin/"+m.Base+"^{commit}")
 	if err != nil {
-		return m.notPushed("not pushed: origin has no branch " + m.Base + " (" + place.GitWords(err) + ")"), nil
+		return m.unread("not pushed: origin has no branch " + m.Base + " (" + place.GitWords(err) + ")"), nil
 	}
 	// Origin holding the result already, itself or in its history: no push
 	// (its hooks included) is made again.
 	there, err := g.Ancestor(m.ctx, result, expected)
 	if err != nil {
-		return m.notPushed("not pushed: whether origin holds the result cannot be read: " + place.GitWords(err)), nil
+		return m.unread("not pushed: whether origin holds the result cannot be read: " + place.GitWords(err)), nil
 	}
 	if there {
 		return m.alreadyThere(url, expected, result)
 	}
 	ff, err := g.Ancestor(m.ctx, expected, result)
 	if err != nil {
-		return m.notPushed("not pushed: whether the push is a fast-forward cannot be read: " + place.GitWords(err)), nil
+		return m.unread("not pushed: whether the push is a fast-forward cannot be read: " + place.GitWords(err)), nil
 	}
 	if !ff {
-		return m.notPushed("not pushed: origin's " + m.Base + " is not in the result's history (not a fast-forward)"), nil
+		return m.notPushed(seam.NotPushedOriginMoved, "not pushed: origin's "+m.Base+" is not in the result's history (not a fast-forward)"), nil
 	}
-	carried, why := m.ranged(expected, result)
+	carried, ahead, code, why := m.ranged(expected, result)
 	if why != "" {
-		return m.notPushed("not pushed: " + why), nil
+		o := m.notPushed(code, "not pushed: "+why)
+		o.BaseAhead = ahead
+		return o, nil
 	}
 	if m.spent() { // again, right before the intent: the fetch and the range took time
-		return m.notPushed("the merge's 30 minutes are spent: not pushed"), nil
+		return m.notPushed(seam.NotPushedOutOfTime, "the merge's 30 minutes are spent: not pushed"), nil
 	}
 	intent := &seam.PushIntent{URL: url, Base: m.Base, Expected: expected, Result: result, Commits: carried}
 	if err := m.write(seam.StepPushingBefore, seam.StepFacts{Push: intent}); err != nil {
@@ -516,17 +528,17 @@ func (m *merging) pushing() (seam.Outcome, error) {
 			return seam.Outcome{}, err
 		}
 		// merged is the last durable step: nothing was pushed (H23).
-		return m.notPushed("not pushed: " + err.Error()), nil
+		return m.notPushed(seam.NotPushedInterrupted, "not pushed: "+err.Error()), nil
 	}
 	out, _, pushErr := m.persons(PushWithin, true).RunCode(m.ctx, "push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no",
 		"--force-with-lease=refs/heads/"+m.Base+":"+expected, url, result+":refs/heads/"+m.Base)
 	flag, words := porcelain(out, "refs/heads/"+m.Base)
 	switch {
 	case flag == '!':
-		return m.notPushed("the push was refused: " + cmp.Or(words, errWords(pushErr))), nil
+		return m.notPushed(seam.NotPushedRefused, "the push was refused: "+cmp.Or(words, errWords(pushErr))), nil
 	case pushErr != nil || strings.IndexByte(" +*=", flag) < 0:
 		// Admitted and not proven (H23).
-		return seam.Outcome{State: seam.OpDone, Outcome: seam.MergedPushUnknown, Words: m.Mask(cmp.Or(words, errWords(pushErr))), Merged: m.result}, nil
+		return seam.Outcome{State: seam.OpDone, Outcome: seam.MergedPushUnknown, Reason: seam.NotPushedUnknown, Words: m.Mask(cmp.Or(words, errWords(pushErr))), Merged: m.result}, nil
 	}
 	pushed := &seam.PushResult{Already: flag == '='}
 	if err := m.fetch(); err != nil {
@@ -557,7 +569,7 @@ func (m *merging) alreadyThere(url, expected, result string) (seam.Outcome, erro
 		if errors.Is(err, seam.ErrFence) {
 			return seam.Outcome{}, err
 		}
-		return m.notPushed("not pushed: " + err.Error()), nil
+		return m.notPushed(seam.NotPushedInterrupted, "not pushed: "+err.Error()), nil
 	}
 	o := seam.Outcome{State: seam.OpDone, Outcome: seam.MergedPushed, Merged: m.result, Words: "origin's " + m.Base + " holds it already", PushedCommits: new(0)}
 	if err := m.write(seam.StepPushed, seam.StepFacts{Pushed: &seam.PushResult{Already: true}}); err != nil {
@@ -569,19 +581,19 @@ func (m *merging) alreadyThere(url, expected, result string) (seam.Outcome, erro
 	return o, nil
 }
 
-// where is the URL a push goes to, or why it may not (pushWhere): one
-// URL, the same for fetch and push; no push refspec or mirror; the base
-// following origin's, or nothing.
-func (m *merging) where() (string, string) {
+// where is the URL a push goes to, or why it may not (pushWhere), as a
+// code and words: one URL, the same for fetch and push; no push refspec
+// or mirror; the base following origin's, or nothing.
+func (m *merging) where() (url, code, words string) {
 	g := m.git()
 	fetch, err1 := g.Run(m.ctx, "remote", "get-url", "--all", "origin")
 	push, err2 := g.Run(m.ctx, "remote", "get-url", "--push", "--all", "origin")
 	fetchURLs, pushURLs := strings.Fields(string(fetch)), strings.Fields(string(push))
 	switch {
 	case err1 != nil || err2 != nil:
-		return "", "the repository has no remote origin, or its addresses cannot be read"
+		return "", seam.NotPushedNoRemote, "the repository has no remote origin, or its addresses cannot be read"
 	case len(fetchURLs) != 1 || len(pushURLs) != 1 || fetchURLs[0] != pushURLs[0]:
-		return "", "origin pushes elsewhere than it fetches from, or to several places"
+		return "", seam.NotPushedDestination, "origin pushes elsewhere than it fetches from, or to several places"
 	}
 	// Each setting read by git's exit: 1 is its proven absence; a setting
 	// there, even with no value, is there; any other end is no answer.
@@ -595,46 +607,52 @@ func (m *merging) where() (string, string) {
 		}
 		return "", false, key + " cannot be read: " + place.GitWords(err)
 	}
-	if _, there, bad := read("remote.origin.push"); bad != "" || there {
-		return "", cmp.Or(bad, "origin has a push setting of its own (remote.origin.push)")
+	if _, there, bad := read("remote.origin.push"); bad != "" {
+		return "", seam.NotPushedUnreadable, bad
+	} else if there {
+		return "", seam.NotPushedDestination, "origin has a push setting of its own (remote.origin.push)"
 	}
-	if _, there, bad := read("remote.origin.mirror"); bad != "" || there {
-		return "", cmp.Or(bad, "origin is a mirror (remote.origin.mirror)")
+	if _, there, bad := read("remote.origin.mirror"); bad != "" {
+		return "", seam.NotPushedUnreadable, bad
+	} else if there {
+		return "", seam.NotPushedDestination, "origin is a mirror (remote.origin.mirror)"
 	}
 	remote, hasRemote, bad := read("branch." + m.Base + ".remote")
 	if bad != "" {
-		return "", bad
+		return "", seam.NotPushedUnreadable, bad
 	}
 	merge, hasMerge, bad := read("branch." + m.Base + ".merge")
 	if bad != "" {
-		return "", bad
+		return "", seam.NotPushedUnreadable, bad
 	}
 	if hasRemote && remote != "origin" || hasMerge && merge != "refs/heads/"+m.Base {
-		return "", fmt.Sprintf("%s follows %s of %s, not origin's", m.Base, cmp.Or(merge, "a branch"), cmp.Or(remote, "a remote"))
+		return "", seam.NotPushedDestination, fmt.Sprintf("%s follows %s of %s, not origin's", m.Base, cmp.Or(merge, "a branch"), cmp.Or(remote, "a remote"))
 	}
 	if place.CredentialURL(pushURLs[0]) {
 		// The URL goes into the push's durable intent: a token in it would
 		// be written down. A credential helper keeps it instead.
-		return "", "origin's address carries a credential (user:token@): Quadit records the address it pushes to, so it does not push there"
+		return "", seam.NotPushedDestination, "origin's address carries a credential (user:token@): Quadit records the address it pushes to, so it does not push there"
 	}
-	return pushURLs[0], ""
+	return pushURLs[0], "", ""
 }
 
 // ranged is how many commits a push would publish (expected..result),
-// and why it may not, "" when it may: read to one past the most, and each commit a done merge's (C8d):
+// and why it may not, "" when it may, as a code and words, with how many
+// commits no merge made (base_ahead): read to one past the most, and each
+// commit a done merge's (C8d):
 // in its base_commit..head and its before..result, or its own merge
 // commit, for each merge whose result is in this result's history, this
 // one included.
-func (m *merging) ranged(expected, result string) (int, string) {
+func (m *merging) ranged(expected, result string) (carried, ahead int, code, why string) {
 	most := cmp.Or(m.MaxRange, MaxRange)
 	g := m.git()
 	out, err := g.Run(m.ctx, "rev-list", fmt.Sprintf("--max-count=%d", most+1), expected+".."+result)
 	if err != nil {
-		return 0, "what it would publish cannot be read: " + place.GitWords(err)
+		return 0, 0, seam.NotPushedUnreadable, "what it would publish cannot be read: " + place.GitWords(err)
 	}
 	commits := strings.Fields(string(out))
 	if len(commits) > most {
-		return 0, fmt.Sprintf("too many commits to check (more than %d)", most)
+		return 0, 0, seam.NotPushedBaseAhead, fmt.Sprintf("too many commits to check (more than %d)", most)
 	}
 	revs := func(from, to string) (map[string]bool, error) {
 		out, err := g.Run(m.ctx, "rev-list", from+".."+to)
@@ -649,18 +667,18 @@ func (m *merging) ranged(expected, result string) (int, string) {
 	for _, e := range merges {
 		in, err := g.Ancestor(m.ctx, e.Result, result)
 		if err != nil {
-			return 0, "what it would publish cannot be read: " + place.GitWords(err)
+			return 0, 0, seam.NotPushedUnreadable, "what it would publish cannot be read: " + place.GitWords(err)
 		}
 		if e.BaseCommit == "" || !in {
 			continue
 		}
 		made, err := revs(e.BaseCommit, e.Head)
 		if err != nil {
-			return 0, "what it would publish cannot be read: " + place.GitWords(err)
+			return 0, 0, seam.NotPushedUnreadable, "what it would publish cannot be read: " + place.GitWords(err)
 		}
 		added, err := revs(e.Before, e.Result)
 		if err != nil {
-			return 0, "what it would publish cannot be read: " + place.GitWords(err)
+			return 0, 0, seam.NotPushedUnreadable, "what it would publish cannot be read: " + place.GitWords(err)
 		}
 		for c := range made {
 			if added[c] {
@@ -678,9 +696,25 @@ func (m *merging) ranged(expected, result string) (int, string) {
 		}
 	}
 	if len(foreign) > 0 {
-		return 0, fmt.Sprintf("%s has %d commits no merge made (%s), and a push would publish them", m.Base, len(foreign), strings.Join(foreign[:min(len(foreign), 3)], ", "))
+		return 0, len(foreign), seam.NotPushedBaseAhead, fmt.Sprintf("%s has %s no merge made (%s), and a push would publish %s", m.Base, Commits(len(foreign)),
+			strings.Join(foreign[:min(len(foreign), 3)], ", "), pick(len(foreign) == 1, "it", "them"))
 	}
-	return len(commits), ""
+	return len(commits), 0, "", ""
+}
+
+// Commits is n commits in words: "1 commit", "2 commits".
+func Commits(n int) string {
+	if n == 1 {
+		return "1 commit"
+	}
+	return strconv.Itoa(n) + " commits"
+}
+
+func pick(first bool, a, b string) string {
+	if first {
+		return a
+	}
+	return b
 }
 
 // porcelain reads push --porcelain's line for ref: its flag, and its

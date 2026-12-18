@@ -104,7 +104,7 @@ func TestAValuelessMirrorStopsThePush(t *testing.T) {
 	f.Close()
 	e := &seamtest.Engine{}
 	out := r.runMerge(r.merge(e, true))
-	if out.Outcome != seam.MergedNotPushed || !strings.Contains(out.Words, "mirror") || slices.Contains(e.Steps("op1"), seam.StepPushingBefore) {
+	if out.Outcome != seam.MergedNotPushed || out.Reason != seam.NotPushedDestination || !strings.Contains(out.Words, "mirror") || slices.Contains(e.Steps("op1"), seam.StepPushingBefore) {
 		t.Fatalf("%+v", out)
 	}
 }
@@ -165,7 +165,7 @@ func TestNoIntentIsWrittenOnceTheTimeIsSpent(t *testing.T) {
 		return start
 	}
 	out := r.runMerge(m)
-	if slices.Contains(e.Steps("op1"), seam.StepPushingBefore) || out.Outcome != seam.MergedNotPushed {
+	if slices.Contains(e.Steps("op1"), seam.StepPushingBefore) || out.Outcome != seam.MergedNotPushed || out.Reason != seam.NotPushedOutOfTime {
 		t.Fatalf("%+v %v", out, e.Steps("op1"))
 	}
 }

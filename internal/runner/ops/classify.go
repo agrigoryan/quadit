@@ -77,7 +77,7 @@ func (r Recovering) removal(last seam.StepName) Classified {
 func (r Recovering) merge(ctx context.Context, last seam.StepName) Classified {
 	switch last {
 	case seam.StepMerged:
-		return Classified{Outcome: seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed, Merged: r.facts(seam.StepMerged).Merged}}
+		return Classified{Outcome: seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed, Reason: seam.NotPushedInterrupted, Merged: r.facts(seam.StepMerged).Merged}}
 	case seam.StepPushed:
 		return Classified{Outcome: seam.Outcome{State: seam.OpDone, Outcome: seam.MergedPushed, Merged: r.facts(seam.StepMerged).Merged, PushedCommits: r.carried()}}
 	case seam.StepMergingBefore:
@@ -112,7 +112,7 @@ func (r Recovering) mergingBefore(ctx context.Context) Classified {
 	}
 	countMerged(ctx, g, tip)
 	ev := &seam.Recovered{Merged: tip}
-	return Classified{Outcome: seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed, Merged: tip, Recovered: ev}, Recovered: ev}
+	return Classified{Outcome: seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed, Reason: seam.NotPushedInterrupted, Merged: tip, Recovered: ev}, Recovered: ev}
 }
 
 // pushingBefore: the remote's base names the result or a descendant (a
@@ -121,7 +121,7 @@ func (r Recovering) mergingBefore(ctx context.Context) Classified {
 func (r Recovering) pushingBefore(ctx context.Context) Classified {
 	merged := r.facts(seam.StepMerged).Merged
 	intent := r.facts(seam.StepPushingBefore).Push
-	unknown := Classified{Outcome: seam.Outcome{State: seam.OpDone, Outcome: seam.MergedPushUnknown, Merged: merged}}
+	unknown := Classified{Outcome: seam.Outcome{State: seam.OpDone, Outcome: seam.MergedPushUnknown, Reason: seam.NotPushedUnknown, Merged: merged}}
 	if intent == nil {
 		return unknown
 	}

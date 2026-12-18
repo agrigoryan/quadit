@@ -669,19 +669,40 @@ const (
 	ReasonDigestChanged     = "digest_changed"
 )
 
+// Why a merge that merged did not push: a done merged_not_pushed's or
+// merged_push_unknown's Reason, always given (the engine's
+// core.NotPushedWhys, the same words).
+const (
+	NotPushedNever       = "push_never"        // the merge may not push (the source's push, or the merge asked)
+	NotPushedNoRemote    = "no_remote"         // the repository has no origin, or its address cannot be read
+	NotPushedBaseAhead   = "base_ahead"        // a push would publish commits no merge made (Outcome.BaseAhead), or more than can be checked
+	NotPushedDestination = "destination"       // origin's settings send a push elsewhere than Quadit pushes to
+	NotPushedOriginMoved = "origin_moved"      // origin's base is not in the result's history
+	NotPushedUnreadable  = "origin_unreadable" // origin, or what a push would publish, could not be fetched or read
+	NotPushedRefused     = "push_refused"      // origin, or a hook, refused the push
+	NotPushedOutOfTime   = "out_of_time"       // the merge's time ran out before the push
+	NotPushedInterrupted = "interrupted"       // the push was not tried: the holder stopped, or a step could not be written
+	NotPushedUnknown     = "push_unknown"      // the push was made and is not proven
+)
+
 // Outcome is how an operation ended.
 type Outcome struct {
-	State     OpState      `json:"state"`
-	Outcome   string       `json:"outcome,omitempty"` // a done operation's
-	Reason    string       `json:"reason,omitempty"`  // a failed or unresolved one's
-	Words     string       `json:"words,omitempty"`   // masked
+	State   OpState `json:"state"`
+	Outcome string  `json:"outcome,omitempty"` // a done operation's
+	// Reason is a failed or unresolved one's, and a done merge's that did
+	// not push (NotPushed…).
+	Reason    string       `json:"reason,omitempty"`
+	Words     string       `json:"words,omitempty"` // masked
 	Inventory string       `json:"inventory,omitempty"`
 	Merged    *MergeResult `json:"merged,omitempty"`
 	// PushedCommits is how many commits a merged_pushed one's push carried
 	// (0: origin held them already); nil when nothing was pushed.
-	PushedCommits *int       `json:"pushed_commits,omitempty"`
-	Paths         []string   `json:"paths,omitempty"` // a conflict's, a dirty checkout's
-	Recovered     *Recovered `json:"recovered,omitempty"`
+	PushedCommits *int `json:"pushed_commits,omitempty"`
+	// BaseAhead is how many commits no merge made a push would have
+	// published (base_ahead); 0 when more than can be checked.
+	BaseAhead int        `json:"base_ahead,omitempty"`
+	Paths     []string   `json:"paths,omitempty"` // a conflict's, a dirty checkout's
+	Recovered *Recovered `json:"recovered,omitempty"`
 }
 
 // QuarantineRow is a group that could not be reaped, with the places it

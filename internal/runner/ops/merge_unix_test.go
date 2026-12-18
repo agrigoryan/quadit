@@ -100,7 +100,7 @@ func TestAMergeIsCheckedMergedAndPushed(t *testing.T) {
 	// Not pushed: the count of the merge alone.
 	r2 := newRepo(t)
 	r2.commitIn(r2.tree, "task.txt", "task\n")
-	if out := r2.runMerge(r2.merge(&seamtest.Engine{}, false)); out.Outcome != seam.MergedNotPushed || out.Merged.Commits != 1 || out.PushedCommits != nil {
+	if out := r2.runMerge(r2.merge(&seamtest.Engine{}, false)); out.Outcome != seam.MergedNotPushed || out.Reason != seam.NotPushedNever || out.Merged.Commits != 1 || out.PushedCommits != nil {
 		t.Fatalf("%+v %+v", out, out.Merged)
 	}
 }
@@ -231,7 +231,7 @@ func TestATrailerAHookDroppedIsSaidMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := r.runMerge(r.merge(&seamtest.Engine{}, false))
-	if out.Outcome != seam.MergedNotPushed || out.Merged.Trailer != "" || !strings.Contains(out.Words, "trailer: missing") {
+	if out.Outcome != seam.MergedNotPushed || out.Reason != seam.NotPushedNever || out.Merged.Trailer != "" || !strings.Contains(out.Words, "trailer: missing") {
 		t.Fatalf("%+v", out)
 	}
 }
@@ -278,7 +278,7 @@ func TestAPushTheLeaseRefusesIsMergedNotPushed(t *testing.T) {
 		return nil
 	}}
 	out := r.runMerge(r.merge(e, true))
-	if out.State != seam.OpDone || out.Outcome != seam.MergedNotPushed || !strings.Contains(out.Words, "stale info") {
+	if out.State != seam.OpDone || out.Outcome != seam.MergedNotPushed || out.Reason != seam.NotPushedRefused || !strings.Contains(out.Words, "stale info") {
 		t.Fatalf("%+v", out)
 	}
 	if r.tip(origin, "main") != r.tip(other, "main") {
@@ -327,7 +327,8 @@ func TestAPushWouldPublishOnlyTheMergesCommits(t *testing.T) {
 	r.commitIn(r.tree, "task.txt", "task\n")
 	r.commitIn(r.main, "person.txt", "the person's, not pushed\n")
 	out := r.runMerge(r.merge(&seamtest.Engine{}, true))
-	if out.Outcome != seam.MergedNotPushed || !strings.Contains(out.Words, "no merge made") {
+	if out.Outcome != seam.MergedNotPushed || out.Reason != seam.NotPushedBaseAhead || out.BaseAhead != 1 || !strings.Contains(out.Words, "main has 1 commit no merge made") ||
+		!strings.Contains(out.Words, "would publish it") {
 		t.Fatalf("%+v", out)
 	}
 
@@ -337,7 +338,7 @@ func TestAPushWouldPublishOnlyTheMergesCommits(t *testing.T) {
 	r2.commitIn(r2.tree, "b.txt", "b\n")
 	m := r2.merge(&seamtest.Engine{}, true)
 	m.MaxRange = 2
-	if out := r2.runMerge(m); out.Outcome != seam.MergedNotPushed || !strings.Contains(out.Words, "too many commits") {
+	if out := r2.runMerge(m); out.Outcome != seam.MergedNotPushed || out.Reason != seam.NotPushedBaseAhead || out.BaseAhead != 0 || !strings.Contains(out.Words, "too many commits") {
 		t.Fatalf("%+v", out)
 	}
 	if r2.tip(origin2, "main") == r2.tip(r2.main, "main") {
@@ -366,7 +367,7 @@ func TestASpentBudgetStopsTheMerge(t *testing.T) {
 		}
 		return start
 	}
-	if out := r.runMerge(m); out.Outcome != seam.MergedNotPushed {
+	if out := r.runMerge(m); out.Outcome != seam.MergedNotPushed || out.Reason != seam.NotPushedOutOfTime {
 		t.Fatalf("%+v", out)
 	}
 }
@@ -406,8 +407,8 @@ func TestEachMergeStepNotTakenStopsItThere(t *testing.T) {
 	want := map[seam.StepName]seam.Outcome{
 		seam.StepChecked:       {State: seam.OpFailed, Reason: seam.ReasonInterrupted},
 		seam.StepMergingBefore: {State: seam.OpFailed, Reason: seam.ReasonInterrupted},
-		seam.StepMerged:        {State: seam.OpDone, Outcome: seam.MergedNotPushed},
-		seam.StepPushingBefore: {State: seam.OpDone, Outcome: seam.MergedNotPushed},
+		seam.StepMerged:        {State: seam.OpDone, Outcome: seam.MergedNotPushed, Reason: seam.NotPushedInterrupted},
+		seam.StepPushingBefore: {State: seam.OpDone, Outcome: seam.MergedNotPushed, Reason: seam.NotPushedInterrupted},
 		seam.StepPushed:        {State: seam.OpDone, Outcome: seam.MergedPushed},
 	}
 	for i, at := range fullMerge {
@@ -480,7 +481,7 @@ func TestAnOriginWithACredentialInItsAddressIsNotPushedTo(t *testing.T) {
 	r.commitIn(r.tree, "task.txt", "task\n")
 	e := &seamtest.Engine{}
 	out := r.runMerge(r.merge(e, true))
-	if out.Outcome != seam.MergedNotPushed || !strings.Contains(out.Words, "carries a credential") || strings.Contains(out.Words, "ghp_") {
+	if out.Outcome != seam.MergedNotPushed || out.Reason != seam.NotPushedDestination || !strings.Contains(out.Words, "carries a credential") || strings.Contains(out.Words, "ghp_") {
 		t.Fatalf("%+v", out)
 	}
 	if slices.Contains(e.Steps("op1"), seam.StepPushingBefore) {
