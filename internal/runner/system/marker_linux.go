@@ -12,7 +12,8 @@ import (
 // MarkedProcesses are the processes of this user that carry the marker
 // of the group id (/proc/<pid>/environ). A process whose environment
 // cannot be read is skipped only when it is gone, another user's, or
-// made itself not to be read (not dumpable: root's then).
+// made itself non-dumpable: its /proc entry is root's, so the marker
+// proof does not see it (a declared limit).
 func MarkedProcesses(id string) ([]HeldBy, error) {
 	entries, err := os.ReadDir("/proc")
 	if err != nil {
