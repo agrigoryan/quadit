@@ -111,6 +111,27 @@ describe("ServerList.control", () => {
   });
 });
 
+describe("ServerList.remove", () => {
+  it("asks about the agents before removing the server on this computer, and keeps it when the person cancels", async () => {
+    let answer = false;
+    const { list, store, controlled, stopsAsked } = setUp(
+      [{ ok: true, workspace: "personal" }],
+      undefined,
+      () => answer,
+    );
+    await list.setUpHere("Lou Local");
+    const id = list.localServer()?.id ?? "";
+    await list.remove(id);
+    expect(stopsAsked).toEqual(["remove"]);
+    expect(controlled).toEqual([]);
+    expect(store.get(id)).toBeDefined();
+    answer = true;
+    await list.remove(id);
+    expect(controlled).toEqual(["stop"]);
+    expect(store.get(id)).toBeUndefined();
+  });
+});
+
 describe("ServerList.setUpHere", () => {
   it("adds the server on this computer and makes its owner through its window's own session, showing no window itself", async () => {
     const { list, store, shown, ownerAsked, windowFetches } = setUp([{ ok: true, workspace: "personal" }]);

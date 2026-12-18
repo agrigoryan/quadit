@@ -10,21 +10,24 @@
 // Cancel lifts the pause. With no server here, or one that does not answer
 // in time, the app quits as before, without asking.
 //
-// Stopping or restarting the server on this computer (the server list, the
-// menu) stops its runs and operations as well: it goes the same way, the
-// question saying Stop or Restart instead of Quit.
+// Stopping, restarting or removing the server on this computer (the server
+// list, the menu) stops its runs and operations as well: it goes the same
+// way, the question saying Stop, Restart or Remove instead of Quit.
 
 import type { Clock } from "@/main/child-process";
 import type { AgentsNow, AgentsStep } from "@/main/local-server";
 
-/** What stops the server's agents: the app quitting, or the person stopping or restarting the server on this computer. */
-export type AgentsEnd = "quit" | "stop" | "restart";
+/** What stops the server's agents: the app quitting, or the person stopping, restarting or removing the server on this computer. */
+export type AgentsEnd = "quit" | "stop" | "restart" | "remove";
+
+/** What the person does to the server on this computer that stops its agents. */
+export type LocalEnd = Exclude<AgentsEnd, "quit">;
 
 export interface QuitAgentsParts {
   /** Asks the server on this computer (LocalServer.agents); null when there is none running, or no good answer in time. */
   agents: (step: AgentsStep) => Promise<AgentsNow | null>;
   /**
-   * Asks the person whether to go on with `end` (quit, stop or restart),
+   * Asks the person whether to go on with `end` (quit, stop, restart or remove),
    * with `now` under way: true to go on (agentsQuestion has the words). It
    * must not hold up the event loop: the pause is renewed meanwhile.
    */
@@ -46,8 +49,8 @@ export class QuitAgents {
     return this.mayEnd("quit");
   }
 
-  /** Whether the server on this computer may be stopped or restarted now, as mayQuit. Never throws. */
-  mayStop(control: "stop" | "restart"): Promise<boolean> {
+  /** Whether the server on this computer may be stopped, restarted or removed now, as mayQuit. Never throws. */
+  mayStop(control: LocalEnd): Promise<boolean> {
     return this.mayEnd(control);
   }
 
@@ -129,6 +132,12 @@ const ENDS: Record<AgentsEnd, { message: (what: string) => string; button: strin
     message: (what) => `Restart the server and stop ${what}?`,
     button: "Restart",
     stops: "Restarting the server stops",
+    reason: "",
+  },
+  remove: {
+    message: (what) => `Remove the server on this computer and stop ${what}?`,
+    button: "Remove",
+    stops: "Removing the server stops",
     reason: "",
   },
 };

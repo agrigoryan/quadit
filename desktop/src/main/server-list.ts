@@ -14,6 +14,7 @@ import type { AppPages } from "@/main/app-pages";
 import type { LocalServer } from "@/main/local-server";
 import { serverOrigin, transportOf } from "@/main/origins";
 import { type Fetch, probe } from "@/main/probe";
+import type { LocalEnd } from "@/main/quit-agents";
 import type { Requests } from "@/main/requests";
 import type { ServerChecks } from "@/main/server-checks";
 import type { ServerWindows } from "@/main/server-windows";
@@ -52,11 +53,11 @@ export interface ServerListSetup {
   /** The server the app runs on this computer. */
   local: Local;
   /**
-   * Whether the server on this computer may be stopped or restarted now:
+   * Whether the server on this computer may be stopped, restarted or removed now:
    * its agents paused, and the person asked while some are at work
    * (QuitAgents.mayStop). False: the person cancelled, and nothing is done.
    */
-  mayStop(control: "stop" | "restart"): Promise<boolean>;
+  mayStop(control: LocalEnd): Promise<boolean>;
 }
 
 export class ServerList {
@@ -77,14 +78,7 @@ export class ServerList {
       checkServer: (_sender, id) => this.check(String(id)),
       addServer: (_sender, address, name, allowInsecure) =>
         this.add(String(address), String(name ?? ""), allowInsecure === true),
-      removeServer: async (_sender, id) => {
-        const server = store.get(String(id));
-        if (!server) return;
-        // Its data stays; the person can run it again and have it back.
-        if (this.isLocal(server)) await setup.local.stop();
-        await windows.forget(server);
-        store.remove(server.id);
-      },
+      removeServer: (_sender, id) => this.remove(String(id)),
       openServer: (_sender, id) => windows.show(String(id)),
       signIn: (_sender, id) => {
         if (store.get(String(id))) setup.signIn(String(id));
@@ -149,6 +143,22 @@ export class ServerList {
     const owner = await local.setUpOwner(this.windows.fetcher(server.id), name.trim());
     if (!owner.ok) return owner;
     return { ok: true, serverId: server.id, workspace: owner.workspace };
+  }
+
+  /**
+   * Removes a server from the list. The server on this computer stops, so its
+   * agents are asked about first, as Stop does (mayStop); its data stays, and
+   * the person can run it again and have it back.
+   */
+  async remove(id: string) {
+    const server = this.store.get(id);
+    if (!server) return;
+    if (this.isLocal(server)) {
+      if (!(await this.setup.mayStop("remove"))) return;
+      await this.setup.local.stop();
+    }
+    await this.windows.forget(server);
+    this.store.remove(server.id);
   }
 
   /** Starts, stops or restarts the server on this computer; stopping and restarting ask about its agents first (mayStop). */

@@ -211,7 +211,7 @@ describe("agentsQuestion", () => {
     expect(agentsQuestion(stand(0, 3), "quit").message).toBe("Quit and stop 3 operations?");
   });
 
-  it("says Stop or Restart instead of Quit for the server on this computer", () => {
+  it("says Stop, Restart or Remove instead of Quit for the server on this computer", () => {
     expect(agentsQuestion(stand(2, 1), "stop")).toEqual({
       message: "Stop the server and 2 agent runs and 1 operation?",
       detail:
@@ -225,6 +225,13 @@ describe("agentsQuestion", () => {
         "1 operation is under way in the server on this computer. Restarting the server stops it. " +
         "Nothing new starts while you decide.",
       button: "Restart",
+    });
+    expect(agentsQuestion(stand(1, 0), "remove")).toEqual({
+      message: "Remove the server on this computer and stop 1 agent run?",
+      detail:
+        "1 agent run is under way in the server on this computer. Removing the server stops it. " +
+        "Nothing new starts while you decide.",
+      button: "Remove",
     });
   });
 });
