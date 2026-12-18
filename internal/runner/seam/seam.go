@@ -506,6 +506,11 @@ type SourceFacts struct {
 	// (refs/remotes/origin/HEAD), else the branch the checkout is on, else
 	// main.
 	DefaultBranch string `json:"default_branch,omitempty"`
+	// MergeIdentity is whose a merge commit Quadit makes there is
+	// (worktree mode, C19an): "repository", git's own identity for it, or
+	// "quadit", Quadit <quadit@localhost>, when git has none; "" when it
+	// could not be read.
+	MergeIdentity string `json:"merge_identity,omitempty"`
 	State         string `json:"state"` // ready, missing, not_a_folder, …
 	Words         string `json:"words,omitempty"`
 }

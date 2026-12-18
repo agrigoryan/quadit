@@ -500,3 +500,37 @@ func TestAnOriginWithACredentialInItsAddressIsNotPushedTo(t *testing.T) {
 		t.Fatal("a push intent was written with the credential in it")
 	}
 }
+
+// C19an: a merge commit is the repository's own identity's when git has
+// one for it; on a machine where git has none, Quadit's, given for that
+// one command (the merge does not fail for want of one).
+func TestAMergeCommitIsByTheRepositorysIdentityElseQuadits(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, config, want string
+	}{
+		{"none", "", "Quadit <quadit@localhost>"},
+		{"the repository's", "Pat", "Pat <pat@example.com>"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := newRepo(t)
+			r.commitIn(r.tree, "task.txt", "task\n")
+			if c.config != "" {
+				r.git(r.main, "config", "user.name", c.config)
+				r.git(r.main, "config", "user.email", "pat@example.com")
+			}
+			m := r.merge(&seamtest.Engine{}, false)
+			bare := append(slices.DeleteFunc(slices.Clone(r.env), func(kv string) bool {
+				return strings.HasPrefix(kv, "GIT_AUTHOR_") || strings.HasPrefix(kv, "GIT_COMMITTER_") || strings.HasPrefix(kv, "EMAIL=")
+			}), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+			m.Env, m.HooksEnv = bare, bare
+			if out := r.runMerge(m); out.State != seam.OpDone || out.Outcome != seam.MergedNotPushed {
+				t.Fatalf("%+v", out)
+			}
+			if got := r.git(r.main, "log", "-1", "--format=%an <%ae>|%cn <%ce>", "main"); got != c.want+"|"+c.want {
+				t.Fatalf("the merge commit is by %q", got)
+			}
+		})
+	}
+}

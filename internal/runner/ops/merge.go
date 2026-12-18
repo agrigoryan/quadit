@@ -82,12 +82,13 @@ type Merge struct {
 type merging struct {
 	*Merge
 	stepper
-	ctx     context.Context
-	before  string
-	preview string
-	result  *seam.MergeResult
-	fetched error        // the fetch before the merge, when it may push
-	reads   place.GitRun // Git, its reads counted
+	ctx      context.Context
+	before   string
+	preview  string
+	result   *seam.MergeResult
+	fetched  error        // the fetch before the merge, when it may push
+	reads    place.GitRun // Git, its reads counted
+	identity string       // whose the merge commit is (place.MergeIdentity)
 }
 
 // Run runs the merge and gives its outcome. The error is seam.ErrFence
@@ -150,6 +151,13 @@ func (m *merging) run() (seam.Outcome, error) {
 	if err := m.physical(); err != nil {
 		return seam.Outcome{}, err
 	}
+	// Whose the merge commit is: the repository's own identity, or
+	// Quadit's when git has none for it (C19an), read before the intent.
+	identity, err := place.MergeIdentity(m.ctx, m.git())
+	if err != nil {
+		return seam.Outcome{}, m.refuse(ReasonUnreadable, "who the merge commit is by cannot be read: %s", place.GitWords(err))
+	}
+	m.identity = identity
 	if m.spent() { // again, right before the intent: the checks took time
 		return failed(seam.ReasonOutOfTime, "the merge's 30 minutes are spent"), nil
 	}
@@ -360,9 +368,10 @@ func (m *merging) previewed() error {
 	return nil
 }
 
-// merge runs the merge with the person's hooks and reads what it made.
+// merge runs the merge with the person's hooks and reads what it made:
+// as the identity read before its intent (C19an).
 func (m *merging) merge(ctx context.Context) error {
-	_, mergeErr := m.persons(MergeWithin, false).Run(ctx, "merge", "--no-ff", "--no-overwrite-ignore", "--commit", "--no-squash", "--no-autostash", "--no-edit",
+	_, mergeErr := place.WithIdentity(m.persons(MergeWithin, false), m.identity).Run(ctx, "merge", "--no-ff", "--no-overwrite-ignore", "--commit", "--no-squash", "--no-autostash", "--no-edit",
 		"-m", fmt.Sprintf("Merge %s (%s)", m.Key, m.Branch), "-m", mergeTrailer+": "+m.Op, m.Head)
 	ctx = context.WithoutCancel(ctx)
 	if mergeErr != nil {

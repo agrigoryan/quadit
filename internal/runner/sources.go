@@ -107,6 +107,7 @@ func (r *Runner) inspectSource(ctx context.Context, path, mode, base string) sea
 	if mode == wire.ModeWorktree {
 		f.HeadBranch, _ = g.Line(ctx, "symbolic-ref", "-q", "--short", "HEAD") // detached: none
 		f.DefaultBranch = defaultBranch(ctx, g, f.HeadBranch)
+		f.MergeIdentity, _ = place.MergeIdentity(ctx, g) // not read: said as none
 		if base == "" || !wire.BaseForm.MatchString(base) {
 			f.State, f.Words = sourceBaseMissing, "no base branch is named"
 			return f
