@@ -150,6 +150,7 @@ export const worktrees = {
     "It merges the work as the task's last run left it, on the machine that runs the agents. How it ends shows here.",
   "trees.merging": "Merging…",
   "trees.askedBy": "asked by {name}",
+  "trees.byQuadit": "by Quadit, when the task finished",
   "trees.cancel": "Cancel",
   "trees.cancelLabel": "Cancel the waiting merge or removal",
   "trees.removeAgain": "Remove again",

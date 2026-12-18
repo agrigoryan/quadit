@@ -108,7 +108,7 @@ export interface OperationResult {
 export type Operation = {
   id: string;
   kind: OperationKind;
-  /** run (a chat's agent), approval (a person's yes), person (a person's merge or removal), system (the clean-up after a merge). */
+  /** run (a chat's agent), approval (a person's yes), person (a person's merge or removal), system (a direct task's merge when its agent finished, policy auto; the clean-up after a merge). */
   origin?: "run" | "approval" | "person" | "system";
   task_id?: string | null;
   worktree_id: string;

@@ -42,16 +42,17 @@ export const sourceStrings = {
   "source.push.never": "Never push",
 
   "source.isolation.worktree":
-    "Each task's agent works in its own worktree, on a branch made from {base}, apart from the others. A chat's agent works in the main checkout of {path}, and {merge}.",
+    "Each task's agent works in its own worktree, on a branch made from {base}, apart from the others. A chat's agent works in the main checkout of {path}. {merge}",
   "source.isolation.in_place":
     "Every agent works in {path} itself, one run at a time, on what is checked out there: they share its files with each other and with anyone else who works in it.",
   "source.isolation.merge.auto.after_merge":
-    "merges the tasks' finished branches into {base} by itself, then pushes {base} to origin if only the tasks' work would go",
-  "source.isolation.merge.auto.never": "merges the tasks' finished branches into {base} by itself; it never pushes",
+    "Into {base}, a chat's agent merges what it handed off without asking, and a task you assign directly merges when its agent finishes; then {base} is pushed to origin if only the tasks' work would go.",
+  "source.isolation.merge.auto.never":
+    "Into {base}, a chat's agent merges what it handed off without asking, and a task you assign directly merges when its agent finishes; nothing is pushed.",
   "source.isolation.merge.ask.after_merge":
-    "merges the tasks' finished branches into {base} once a person approves, then pushes {base} to origin if only the tasks' work would go",
+    "Before merging into {base}, a chat's agent asks you first, and a task you assign directly waits for your Merge; then {base} is pushed to origin if only the tasks' work would go.",
   "source.isolation.merge.ask.never":
-    "merges the tasks' finished branches into {base} once a person approves; it never pushes",
+    "Before merging into {base}, a chat's agent asks you first, and a task you assign directly waits for your Merge; nothing is pushed.",
   "source.defaultBase": "the default branch",
 
   "source.state.unchecked": "Not checked yet",

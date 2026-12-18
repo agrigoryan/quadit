@@ -180,6 +180,17 @@ describe("a task's worktrees", () => {
     expect(screen.getByText(/Merging · asked by Ann/)).toBeInTheDocument();
   });
 
+  it("says Quadit merged a direct task when it finished, and its outcome in the merge's words", () => {
+    show([tree()], [op({ kind: "merge", origin: "system", state: "running" })], member);
+    expect(screen.getByText("Merging · by Quadit, when the task finished")).toBeInTheDocument();
+    cleanup();
+    const done = op({ kind: "merge", origin: "system", state: "done", outcome: "merged_pushed", ended_at: now });
+    show([tree({ end_state: "merged" })], [done], member);
+    expect(
+      screen.getByText("Merged into main and pushed to origin · by Quadit, when the task finished"),
+    ).toBeInTheDocument();
+  });
+
   it("removes one by its id, asked first, and says why it was refused", async () => {
     show([tree()]);
     const bodies = posted(`${W}/worktrees/w1/remove`, refuse(409, "busy", "tree_busy"));

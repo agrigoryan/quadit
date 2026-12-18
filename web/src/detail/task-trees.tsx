@@ -204,10 +204,12 @@ function Unresolved({ op, admin }: { op: Operation; admin: boolean }) {
 
 type Asking = "merge" | "remove" | "abandon" | "accept" | null;
 
-/** How an operation stands, and for a person's, who asked it. */
+/** How an operation stands, and who asked it: a person's by name; Quadit's merge of a direct task when it finished. */
 function standsWords(op: Operation, base: string): string {
   const words = operationWords(op, base);
-  return op.origin === "person" && op.asked_by ? `${words} · ${t("trees.askedBy", { name: who(op.asked_by) })}` : words;
+  if (op.origin === "person" && op.asked_by) return `${words} · ${t("trees.askedBy", { name: who(op.asked_by) })}`;
+  if (op.origin === "system" && op.kind === "merge") return `${words} · ${t("trees.byQuadit")}`;
+  return words;
 }
 
 /**
