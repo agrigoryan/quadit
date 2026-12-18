@@ -191,6 +191,7 @@ CREATE TABLE worktrees (
     binding          {{BIGINT}} NOT NULL CHECK (binding >= 1),
     task_id          {{ID}},                     -- NULL once the task is purged (ended trees only)
     generation       {{INT}} NOT NULL CHECK (generation >= 1),
+    slot             {{INT}} NOT NULL DEFAULT 1 CHECK (slot >= 1),   -- its number among its source's live trees, for its life (QUADIT_SLOT)
     agent_id         {{ID}} NOT NULL REFERENCES users (id),
     branch           TEXT NOT NULL CHECK (branch <> ''),
     base             TEXT NOT NULL CHECK (base <> ''),
@@ -226,6 +227,7 @@ CREATE TABLE worktrees (
     CHECK ((run_head = '') = (run_head_at IS NULL))
 );
 CREATE UNIQUE INDEX worktrees_live ON worktrees (task_id) WHERE end_state = '';
+CREATE UNIQUE INDEX worktrees_slot ON worktrees (source_id, slot) WHERE end_state = '';
 CREATE UNIQUE INDEX worktrees_generation ON worktrees (task_id, generation);
 CREATE UNIQUE INDEX worktrees_branch ON worktrees (source_id, branch);
 CREATE INDEX worktrees_task ON worktrees (workspace_id, task_id, generation);
@@ -373,7 +375,7 @@ CREATE TABLE operations (
     UNIQUE (id, workspace_id),
     UNIQUE (id, kind, worktree_id, workspace_id),
     UNIQUE (id, kind, origin, worktree_id, source_id, workspace_id),
-    CHECK ((kind = 'merge') = (origin IN ('run', 'approval'))),
+    CHECK (kind = 'merge' AND origin IN ('run', 'approval', 'person') OR kind = 'remove' AND origin IN ('person', 'system')),
     CHECK ((origin = 'system') = (asked_by IS NULL)),
     CHECK ((state IN ('queued', 'running', 'unresolved')) = (ended_at IS NULL)),
     CHECK (state NOT IN ('queued', 'canceled') OR (step = '' AND steps = 0 AND started_at IS NULL)),
@@ -442,7 +444,7 @@ CREATE TABLE inventories (
 CREATE TABLE operation_merges (
     operation_id    {{ID}} PRIMARY KEY,
     kind            TEXT NOT NULL DEFAULT 'merge' CHECK (kind = 'merge'),
-    origin          TEXT NOT NULL CHECK (origin IN ('run', 'approval')),
+    origin          TEXT NOT NULL CHECK (origin IN ('run', 'approval', 'person')),
     workspace_id    {{ID}} NOT NULL,
     worktree_id     {{ID}} NOT NULL,
     source_id       {{ID}} NOT NULL,
@@ -467,7 +469,8 @@ CREATE TABLE operation_merges (
     CHECK (NOT ask OR origin = 'run'),
     CHECK (chat_thread_id IS NOT NULL OR (run_id IS NULL AND decision_id IS NULL)),
     CHECK (chat_thread_id IS NULL OR origin <> 'run' OR (run_id IS NOT NULL AND decision_id IS NULL)),
-    CHECK (chat_thread_id IS NULL OR origin <> 'approval' OR (decision_id IS NOT NULL AND run_id IS NULL))
+    CHECK (chat_thread_id IS NULL OR origin <> 'approval' OR (decision_id IS NOT NULL AND run_id IS NULL)),
+    CHECK (origin <> 'person' OR (chat_thread_id IS NULL AND run_id IS NULL AND decision_id IS NULL))
 );
 CREATE INDEX operation_merges_run ON operation_merges (run_id) WHERE run_id IS NOT NULL;
 CREATE INDEX operation_merges_chat ON operation_merges (chat_thread_id) WHERE chat_thread_id IS NOT NULL;

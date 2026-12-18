@@ -315,7 +315,7 @@ UPDATE runs SET state = 'claimed', claim_id = $611, fence = (SELECT fence FROM a
 ok grant: at the current fence, after the quiet, within capacity (this binding's unreaped claims plus this one at most parallel), no open source request on the project; the generation snapshotted after the invalidations; the tree allocated under this binding; the claim's run_sources
 UPDATE runs SET state = 'claimed', claim_id = $611, fence = (SELECT fence FROM agent_hold WHERE id = 1), binding = (SELECT binding FROM agent_hold WHERE id = 1), session_gen = (SELECT generation FROM agent_sessions WHERE id = $501), claimed_at = 100, account_id = $101, login_seq = 4 WHERE id = $601 AND state = 'requested' AND (SELECT fence FROM agent_hold WHERE id = 1) = 2 AND (SELECT bound_at FROM agent_hold WHERE id = 1) + 30 <= 100 AND (SELECT count(*) FROM runs u WHERE u.binding = (SELECT binding FROM agent_hold WHERE id = 1) AND u.claimed_at IS NOT NULL AND u.reaped_at IS NULL) + 1 <= (SELECT parallel FROM agent_settings WHERE id = 1) AND NOT EXISTS (SELECT 1 FROM host_requests q WHERE q.project_id = $c1 AND q.state = 'open' AND q.binding = (SELECT binding FROM agent_hold WHERE id = 1));
 ?rows 1
-INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, created_at, updated_seq) VALUES ($701, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e1, 1, $b2, 'quadit/G-1-3f2a9c1b7e04', 'main', 100, 1);
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, created_at, updated_seq, slot) VALUES ($701, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e1, 1, $b2, 'quadit/G-1-3f2a9c1b7e04', 'main', 100, 1, (SELECT COALESCE(MAX(slot), 0) + 1 FROM worktrees WHERE source_id = $301 AND end_state = ''));
 INSERT INTO run_sources (run_id, claim_id, workspace_id, source_id, project_id, rev, role, worktree_id) VALUES ($601, $611, $a1, $301, $c1, 1, 'own', $701);
 
 ok grant: a write at an old fence changes nothing
@@ -375,7 +375,7 @@ UPDATE runs SET accepted_at = NULL WHERE id = $601;
 ok second task granted: claim 612, tree 702 allocated
 UPDATE runs SET state = 'claimed', claim_id = $612, fence = (SELECT fence FROM agent_hold WHERE id = 1), binding = (SELECT binding FROM agent_hold WHERE id = 1), session_gen = 0, claimed_at = 105, account_id = $101, login_seq = 6 WHERE id = $602 AND state = 'requested' AND (SELECT count(*) FROM runs u WHERE u.binding = (SELECT binding FROM agent_hold WHERE id = 1) AND u.claimed_at IS NOT NULL AND u.reaped_at IS NULL) + 1 <= (SELECT parallel FROM agent_settings WHERE id = 1);
 ?rows 1
-INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, created_at, updated_seq) VALUES ($702, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e2, 1, $b2, 'quadit/G-2-0c4d1e2f3a5b', 'main', 105, 1);
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, created_at, updated_seq, slot) VALUES ($702, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e2, 1, $b2, 'quadit/G-2-0c4d1e2f3a5b', 'main', 105, 1, (SELECT COALESCE(MAX(slot), 0) + 1 FROM worktrees WHERE source_id = $301 AND end_state = ''));
 INSERT INTO run_sources (run_id, claim_id, workspace_id, source_id, project_id, rev, role, worktree_id) VALUES ($602, $612, $a1, $301, $c1, 1, 'own', $702);
 
 ok capacity: parallel 2 and two unreaped claims of this binding: a third grant changes nothing
@@ -501,20 +501,20 @@ UPDATE worktrees SET disk = 'made', opened_at = COALESCE(opened_at, 120), seen_h
 ?eq SELECT disk FROM worktrees WHERE id = $702 => made
 
 ok Observed: anything else (an error, a timeout, a half-made tree) gives unknown; a later complete observation gives made again
-INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, base_oid, disk, run_head, run_head_at, created_at, opened_at, updated_seq) VALUES ($703, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e3, 1, $b2, 'quadit/G-3-77aa00bb11cc', 'main', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'made', 'cccccccccccccccccccccccccccccccccccccccc', 121, 121, 121, 1);
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, base_oid, disk, run_head, run_head_at, created_at, opened_at, updated_seq, slot) VALUES ($703, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e3, 1, $b2, 'quadit/G-3-77aa00bb11cc', 'main', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'made', 'cccccccccccccccccccccccccccccccccccccccc', 121, 121, 121, 1, (SELECT COALESCE(MAX(slot), 0) + 1 FROM worktrees WHERE source_id = $301 AND end_state = ''));
 UPDATE worktrees SET disk = 'unknown', seen_words = 'git worktree list timed out', seen_at = 122, updated_seq = 2 WHERE id = $703 AND updated_seq = 1 AND binding = (SELECT binding FROM agent_hold WHERE id = 1) AND NOT EXISTS (SELECT 1 FROM run_sources x JOIN runs r ON r.id = x.run_id AND r.claim_id = x.claim_id WHERE x.worktree_id = $703 AND r.reaped_at IS NULL) AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.worktree_id = $703 AND o.state IN ('queued', 'running', 'unresolved'));
 ?rows 1
 UPDATE worktrees SET disk = 'made', seen_words = '', seen_at = 123, updated_seq = 3 WHERE id = $703 AND updated_seq = 2 AND binding = (SELECT binding FROM agent_hold WHERE id = 1);
 ?rows 1
 
 ok Observed: a live made tree, all proven absent: gone, and the tree ends lost (wait tree_lost)
-INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, base_oid, disk, created_at, opened_at, updated_seq) VALUES ($705, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e4, 1, $b2, 'quadit/G-4-55aa66bb77cc', 'main', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'made', 124, 124, 1);
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, base_oid, disk, created_at, opened_at, updated_seq, slot) VALUES ($705, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e4, 1, $b2, 'quadit/G-4-55aa66bb77cc', 'main', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'made', 124, 124, 1, (SELECT COALESCE(MAX(slot), 0) + 1 FROM worktrees WHERE source_id = $301 AND end_state = ''));
 UPDATE worktrees SET disk = 'gone', end_state = CASE WHEN end_state = '' AND disk = 'made' THEN 'lost' ELSE end_state END, ended_at = CASE WHEN end_state = '' AND disk = 'made' THEN 125 ELSE ended_at END, updated_seq = 2 WHERE id = $705 AND updated_seq = 1 AND binding = (SELECT binding FROM agent_hold WHERE id = 1);
 ?rows 1
 ?eq SELECT end_state || '/' || disk FROM worktrees WHERE id = $705 => lost/gone
 
 ok Observed: a making tree never opened, all proven absent: none (the next claim makes it again)
-INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, base_oid, disk, created_at, updated_seq) VALUES ($706, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e5, 1, $b2, 'quadit/G-5-1a2b3c4d5e6f', 'main', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'making', 126, 1);
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, base_oid, disk, created_at, updated_seq, slot) VALUES ($706, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e5, 1, $b2, 'quadit/G-5-1a2b3c4d5e6f', 'main', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'making', 126, 1, (SELECT COALESCE(MAX(slot), 0) + 1 FROM worktrees WHERE source_id = $301 AND end_state = ''));
 UPDATE worktrees SET disk = 'none', updated_seq = 2 WHERE id = $706 AND updated_seq = 1 AND binding = (SELECT binding FROM agent_hold WHERE id = 1) AND (disk = 'making' OR opened_at IS NULL);
 ?rows 1
 
@@ -538,13 +538,13 @@ fail a live tree without its task
 UPDATE worktrees SET task_id = NULL WHERE id = $702;
 
 fail a second live tree of one task
-INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, created_at, updated_seq) VALUES ($794, $a1, $c1, $301, 1, 1, $e2, 2, $b2, 'quadit/y', 'main', 127, 1);
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, created_at, updated_seq, slot) VALUES ($794, $a1, $c1, $301, 1, 1, $e2, 2, $b2, 'quadit/y', 'main', 127, 1, (SELECT COALESCE(MAX(slot), 0) + 1 FROM worktrees WHERE source_id = $301 AND end_state = ''));
 
 fail a reused branch name of a source
-INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, created_at, updated_seq) VALUES ($793, $a1, $c1, $301, 1, 1, $e4, 2, $b2, 'quadit/G-2-0c4d1e2f3a5b', 'main', 127, 1);
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, created_at, updated_seq, slot) VALUES ($793, $a1, $c1, $301, 1, 1, $e4, 2, $b2, 'quadit/G-2-0c4d1e2f3a5b', 'main', 127, 1, (SELECT COALESCE(MAX(slot), 0) + 1 FROM worktrees WHERE source_id = $301 AND end_state = ''));
 
 fail a tree under no binding
-INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, created_at, updated_seq) VALUES ($793, $a1, $c1, $301, 1, 0, $e4, 2, $b2, 'quadit/z', 'main', 127, 1);
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, created_at, updated_seq, slot) VALUES ($793, $a1, $c1, $301, 1, 0, $e4, 2, $b2, 'quadit/z', 'main', 127, 1, (SELECT COALESCE(MAX(slot), 0) + 1 FROM worktrees WHERE source_id = $301 AND end_state = ''));
 
 fail a disk state that is cut (moved_out)
 UPDATE worktrees SET disk = 'moved_out' WHERE id = $702;
@@ -561,8 +561,16 @@ fail a merge whose child names another origin
 INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, created_at, updated_seq) VALUES ($802, $a1, 'merge', 'run', $301, $702, $e2, 1, $b2, $902, 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', 130, 1);
 INSERT INTO operation_merges (operation_id, origin, workspace_id, worktree_id, source_id, source_rev, branch, head, base, may_push, ask, chat_thread_id, decision_id) VALUES ($802, 'approval', $a1, $702, $301, 1, 'quadit/G-2-0c4d1e2f3a5b', 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', 'main', TRUE, FALSE, $d3, $499);
 
-fail a merge from a person
+fail a person's merge whose child names a chat and a run (C19ah: a person's merge has no origin but the person)
 INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, created_at, updated_seq) VALUES ($802, $a1, 'merge', 'person', $301, $702, $e2, 1, $b1, $902, 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', 130, 1);
+INSERT INTO operation_merges (operation_id, origin, workspace_id, worktree_id, source_id, source_rev, branch, head, base, may_push, ask, chat_thread_id, run_id) VALUES ($802, 'person', $a1, $702, $301, 1, 'quadit/G-2-0c4d1e2f3a5b', 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', 'main', TRUE, FALSE, $d3, $605);
+
+fail a person's merge that asks
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, created_at, updated_seq) VALUES ($802, $a1, 'merge', 'person', $301, $702, $e2, 1, $b1, $902, 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', 130, 1);
+INSERT INTO operation_merges (operation_id, origin, workspace_id, worktree_id, source_id, source_rev, branch, head, base, may_push, ask) VALUES ($802, 'person', $a1, $702, $301, 1, 'quadit/G-2-0c4d1e2f3a5b', 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', 'main', TRUE, TRUE);
+
+fail a removal asked by a run
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, created_at, updated_seq) VALUES ($802, $a1, 'remove', 'run', $301, $702, $e2, 1, $b2, $902, 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', 130, 1);
 
 ok Start (fenced; this binding; no unresolved merge on the source; the tree live and made), then each step and its record, compare-and-set on the step before
 UPDATE operations SET state = 'running', started_at = 131 WHERE id = $801 AND state = 'queued' AND binding = (SELECT binding FROM agent_hold WHERE id = 1) AND (SELECT fence FROM agent_hold WHERE id = 1) = 2 AND NOT EXISTS (SELECT 1 FROM operations u WHERE u.source_id = $301 AND u.kind = 'merge' AND u.state = 'unresolved') AND EXISTS (SELECT 1 FROM worktrees w WHERE w.id = $701 AND w.end_state = '' AND w.disk = 'made' AND w.binding = (SELECT binding FROM agent_hold WHERE id = 1));
@@ -938,7 +946,7 @@ UPDATE worktrees SET end_state = 'abandoned', ended_at = 240, end_words = 'never
 ?rows 1
 UPDATE runs SET state = 'claimed', claim_id = $617, fence = (SELECT fence FROM agent_hold WHERE id = 1), binding = (SELECT binding FROM agent_hold WHERE id = 1), session_gen = (SELECT generation FROM agent_sessions WHERE id = $505), claimed_at = 240, account_id = $101, login_seq = 11 WHERE id = $607 AND state = 'requested' AND (SELECT bound_at FROM agent_hold WHERE id = 1) + 30 <= 240;
 ?rows 1
-INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, created_at, updated_seq) VALUES ($707, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e5, 2, $b2, 'quadit/G-5-9f8e7d6c5b4a', 'main', 240, 1);
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, created_at, updated_seq, slot) VALUES ($707, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e5, 2, $b2, 'quadit/G-5-9f8e7d6c5b4a', 'main', 240, 1, (SELECT COALESCE(MAX(slot), 0) + 1 FROM worktrees WHERE source_id = $301 AND end_state = ''));
 INSERT INTO run_sources (run_id, claim_id, workspace_id, source_id, project_id, rev, role, worktree_id) VALUES ($607, $617, $a1, $301, $c1, 1, 'own', $707);
 ?eq SELECT count(*) FROM agent_sessions WHERE id = $505 AND session_state = 'ok' AND binding = (SELECT binding FROM agent_hold WHERE id = 1) => 0
 
@@ -1032,34 +1040,34 @@ UPDATE runs SET reaped_at = 413 WHERE claim_id = $634 AND launched_at IS NULL AN
 ?eq SELECT state FROM runs WHERE id = $624 => stopped
 
 fail H8 (the old abandon): a person abandons a tree left making, keeping making
-INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, created_at, updated_seq) VALUES ($710, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e6, 1, $b2, 'quadit/G-6-aa0000000001', 'main', 'making', 413, 1);
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, created_at, updated_seq, slot) VALUES ($710, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e6, 1, $b2, 'quadit/G-6-aa0000000001', 'main', 'making', 413, 1, (SELECT COALESCE(MAX(slot), 0) + 1 FROM worktrees WHERE source_id = $301 AND end_state = ''));
 UPDATE worktrees SET end_state = 'abandoned', ended_by = $b1, ended_at = 414, updated_seq = 2 WHERE id = $710 AND end_state = '';
 
 ok H8: abandoning a making tree sets disk unknown in the same write (current or foreign alike)
-INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, created_at, updated_seq) VALUES ($710, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e6, 1, $b2, 'quadit/G-6-aa0000000001', 'main', 'making', 413, 1);
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, created_at, updated_seq, slot) VALUES ($710, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e6, 1, $b2, 'quadit/G-6-aa0000000001', 'main', 'making', 413, 1, (SELECT COALESCE(MAX(slot), 0) + 1 FROM worktrees WHERE source_id = $301 AND end_state = ''));
 UPDATE worktrees SET end_state = 'abandoned', ended_by = $b1, ended_at = 414, disk = CASE WHEN disk = 'making' THEN 'unknown' ELSE disk END, end_words = 'was making', updated_seq = 2 WHERE id = $710 AND end_state = '';
 ?rows 1
 ?eq SELECT end_state || '/' || disk FROM worktrees WHERE id = $710 => abandoned/unknown
 
 fail H12 (the old Observed): a recovered making tree proven made with no opened_at; its merge's Finish is then refused
-INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, created_at, updated_seq) VALUES ($711, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e6, 2, $b2, 'quadit/G-6-aa0000000002', 'main', 'making', 415, 1);
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, created_at, updated_seq, slot) VALUES ($711, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e6, 2, $b2, 'quadit/G-6-aa0000000002', 'main', 'making', 415, 1, (SELECT COALESCE(MAX(slot), 0) + 1 FROM worktrees WHERE source_id = $301 AND end_state = ''));
 UPDATE worktrees SET disk = 'made', updated_seq = 2 WHERE id = $711 AND updated_seq = 1 AND binding = (SELECT binding FROM agent_hold WHERE id = 1) AND end_state <> 'lost';
 UPDATE worktrees SET end_state = 'merged', ended_at = 417, updated_seq = 3 WHERE id = $711;
 
 ok H12: Observed proving made writes opened_at = COALESCE(opened_at, now); the merge's Finish can then end it merged
-INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, created_at, updated_seq) VALUES ($711, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e6, 2, $b2, 'quadit/G-6-aa0000000002', 'main', 'making', 415, 1);
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, created_at, updated_seq, slot) VALUES ($711, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e6, 2, $b2, 'quadit/G-6-aa0000000002', 'main', 'making', 415, 1, (SELECT COALESCE(MAX(slot), 0) + 1 FROM worktrees WHERE source_id = $301 AND end_state = ''));
 UPDATE worktrees SET disk = 'made', opened_at = COALESCE(opened_at, 416), updated_seq = 2 WHERE id = $711 AND updated_seq = 1 AND binding = (SELECT binding FROM agent_hold WHERE id = 1) AND end_state <> 'lost';
 ?rows 1
 UPDATE worktrees SET end_state = 'merged', ended_at = 417, updated_seq = 3 WHERE id = $711;
 ?rows 1
 
 fail H13 (the old inspect): an inspection that times out writes unknown on a lost tree
-INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, opened_at, created_at, updated_seq) VALUES ($712, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e8, 1, $b2, 'quadit/G-1-aa0000000003', 'main', 'made', 418, 418, 1);
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, opened_at, created_at, updated_seq, slot) VALUES ($712, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e8, 1, $b2, 'quadit/G-1-aa0000000003', 'main', 'made', 418, 418, 1, (SELECT COALESCE(MAX(slot), 0) + 1 FROM worktrees WHERE source_id = $301 AND end_state = ''));
 UPDATE worktrees SET disk = 'gone', end_state = 'lost', ended_at = 419, updated_seq = 2 WHERE id = $712 AND updated_seq = 1;
 UPDATE worktrees SET disk = 'unknown', updated_seq = 3 WHERE id = $712 AND updated_seq = 2;
 
 ok H13: a lost tree is final: Observed skips it; "inspect again" answers with the facts only
-INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, opened_at, created_at, updated_seq) VALUES ($712, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e8, 1, $b2, 'quadit/G-1-aa0000000003', 'main', 'made', 418, 418, 1);
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, opened_at, created_at, updated_seq, slot) VALUES ($712, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e8, 1, $b2, 'quadit/G-1-aa0000000003', 'main', 'made', 418, 418, 1, (SELECT COALESCE(MAX(slot), 0) + 1 FROM worktrees WHERE source_id = $301 AND end_state = ''));
 UPDATE worktrees SET disk = 'gone', end_state = 'lost', ended_at = 419, updated_seq = 2 WHERE id = $712 AND updated_seq = 1 AND binding = (SELECT binding FROM agent_hold WHERE id = 1) AND end_state <> 'lost';
 ?rows 1
 INSERT INTO host_requests (id, kind, args, asked_by, workspace_id, binding, asked_at) VALUES ($220, 'tree_inspect', '{"worktree_id": "712"}', $b1, $a1, (SELECT binding FROM agent_hold WHERE id = 1), 420);
@@ -1072,12 +1080,12 @@ UPDATE host_requests SET state = 'done', answer = '{"lost": true, "facts": {"fol
 ?eq SELECT end_state || '/' || disk || '/' || updated_seq FROM worktrees WHERE id = $712 => lost/gone/2
 
 fail H16 (the old Start refusal): a queued removal whose source changed, ended failed with no started_at
-INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, opened_at, created_at, updated_seq) VALUES ($713, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e6, 3, $b2, 'quadit/G-6-aa0000000004', 'main', 'unknown', 421, 421, 1);
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, opened_at, created_at, updated_seq, slot) VALUES ($713, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e6, 3, $b2, 'quadit/G-6-aa0000000004', 'main', 'unknown', 421, 421, 1, (SELECT COALESCE(MAX(slot), 0) + 1 FROM worktrees WHERE source_id = $301 AND end_state = ''));
 INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, created_at, updated_seq) VALUES ($830, $a1, 'remove', 'person', $301, $713, $e6, (SELECT binding FROM agent_hold WHERE id = 1), $b1, $930, 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 422, 1);
 UPDATE operations SET state = 'failed', outcome = 'changed_since', ended_at = 423 WHERE id = $830 AND state = 'queued';
 
 ok H16: a rejected Start writes started_at and ended_at together with failed; a queued cancel writes neither
-INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, opened_at, created_at, updated_seq) VALUES ($713, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e6, 3, $b2, 'quadit/G-6-aa0000000004', 'main', 'unknown', 421, 421, 1);
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, opened_at, created_at, updated_seq, slot) VALUES ($713, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e6, 3, $b2, 'quadit/G-6-aa0000000004', 'main', 'unknown', 421, 421, 1, (SELECT COALESCE(MAX(slot), 0) + 1 FROM worktrees WHERE source_id = $301 AND end_state = ''));
 INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, created_at, updated_seq) VALUES ($830, $a1, 'remove', 'person', $301, $713, $e6, (SELECT binding FROM agent_hold WHERE id = 1), $b1, $930, 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 422, 1);
 UPDATE operations SET state = 'failed', outcome = 'changed_since', started_at = 423, ended_at = 423 WHERE id = $830 AND state = 'queued';
 ?rows 1
@@ -1105,7 +1113,7 @@ UPDATE worktrees SET disk = 'unknown', updated_seq = 2 WHERE id = $713;
 ?rows 1
 
 ok H23: a merge shut down at pushing:before (the push admitted, not proven) ends done merged_push_unknown, never out_of_time; the tree merged
-INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, opened_at, run_head, run_head_at, created_at, updated_seq) VALUES ($714, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e8, 2, $b2, 'quadit/G-1-aa0000000005', 'main', 'made', 428, 'dddddddddddddddddddddddddddddddddddddddd', 428, 428, 1);
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, opened_at, run_head, run_head_at, created_at, updated_seq, slot) VALUES ($714, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e8, 2, $b2, 'quadit/G-1-aa0000000005', 'main', 'made', 428, 'dddddddddddddddddddddddddddddddddddddddd', 428, 428, 1, (SELECT COALESCE(MAX(slot), 0) + 1 FROM worktrees WHERE source_id = $301 AND end_state = ''));
 INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, state, step, steps, started_at, created_at, updated_seq) VALUES ($832, $a1, 'merge', 'run', $301, $714, $e8, (SELECT binding FROM agent_hold WHERE id = 1), $b2, $932, 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', 'running', 'pushing:before', 4, 429, 429, 1);
 UPDATE operations SET state = 'failed', outcome = 'out_of_time', ended_at = 430 WHERE id = $832 AND state = 'running' AND step IN ('', 'inspected', 'checked');
 ?rows 0
@@ -1125,12 +1133,12 @@ UPDATE host_requests SET state = 'refused', reason = 'in_use', answer = '{"runs"
 
 ok H15 setup: the chat's run (thread d9) asks a merge of task 2's tree; its decision and link; then a merge of task 3's tree on the same source is left unresolved
 INSERT INTO runs (id, workspace_id, session_id, thread_id, agent_id, project_id, state, claim_id, fence, binding, claimed_at, preparing_at, launched_at, accepted_at, account_id, login_seq, requested_at, updated_seq) VALUES ($625, $a1, $512, $d9, $b2, $c1, 'running', $635, (SELECT fence FROM agent_hold WHERE id = 1), (SELECT binding FROM agent_hold WHERE id = 1), 434, 434, 434, 435, $101, 24, 433, 1);
-INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, opened_at, run_head, run_head_at, created_at, updated_seq) VALUES ($715, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e2, 2, $b2, 'quadit/G-2-aa0000000006', 'main', 'made', 434, 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 434, 434, 1);
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, opened_at, run_head, run_head_at, created_at, updated_seq, slot) VALUES ($715, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e2, 2, $b2, 'quadit/G-2-aa0000000006', 'main', 'made', 434, 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 434, 434, 1, (SELECT COALESCE(MAX(slot), 0) + 1 FROM worktrees WHERE source_id = $301 AND end_state = ''));
 INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, state, step, steps, outcome, created_at, started_at, ended_at, updated_seq) VALUES ($834, $a1, 'merge', 'run', $301, $715, $e2, (SELECT binding FROM agent_hold WHERE id = 1), $b2, $934, 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', 'done', 'checked', 1, 'asked', 436, 436, 437, 1);
 INSERT INTO operation_merges (operation_id, origin, workspace_id, worktree_id, source_id, source_rev, branch, head, base, may_push, ask, chat_thread_id, run_id) VALUES ($834, 'run', $a1, $715, $301, 1, 'quadit/G-2-aa0000000006', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'main', FALSE, TRUE, $d9, $625);
 INSERT INTO decisions (id, workspace_id, thread_id, kind, state, asked_id, created_by) VALUES ($421, $a1, $d9, 'merge', 'open', $b1, $b2);
 INSERT INTO merge_approvals (decision_id, workspace_id, thread_id, ask_operation_id, worktree_id, source_id, source_rev, branch, head, base, may_push) VALUES ($421, $a1, $d9, $834, $715, $301, 1, 'quadit/G-2-aa0000000006', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'main', FALSE);
-INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, opened_at, run_head, run_head_at, created_at, updated_seq) VALUES ($716, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e3, 2, $b2, 'quadit/G-3-aa0000000007', 'main', 'made', 438, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 438, 438, 1);
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, opened_at, run_head, run_head_at, created_at, updated_seq, slot) VALUES ($716, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e3, 2, $b2, 'quadit/G-3-aa0000000007', 'main', 'made', 438, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 438, 438, 1, (SELECT COALESCE(MAX(slot), 0) + 1 FROM worktrees WHERE source_id = $301 AND end_state = ''));
 INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, state, step, steps, started_at, created_at, updated_seq) VALUES ($835, $a1, 'merge', 'run', $301, $716, $e3, (SELECT binding FROM agent_hold WHERE id = 1), $b2, $935, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'unresolved', 'merging:before', 2, 439, 439, 1);
 
 fail H15 (the old answer): the approval's link answered merge_unresolved
@@ -1190,7 +1198,7 @@ UPDATE host_requests SET state = 'done', answer = '{"folders": [{"path": "work/s
 ?rows 1
 
 ok H18, H24: the pass's one Recovery query: this binding's running operations, and its trees left making with no live claim or unknown with no unresolved operation (tree 713 is unknown under its unresolved removal: not read; tree 718 making with no claim: read)
-INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, created_at, updated_seq) VALUES ($718, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e7, 1, $b2, 'quadit/G-7-aa0000000008', 'main', 'making', 452, 1);
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, created_at, updated_seq, slot) VALUES ($718, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e7, 1, $b2, 'quadit/G-7-aa0000000008', 'main', 'making', 452, 1, (SELECT COALESCE(MAX(slot), 0) + 1 FROM worktrees WHERE source_id = $301 AND end_state = ''));
 ?eq SELECT count(*) FROM operations WHERE binding = (SELECT binding FROM agent_hold WHERE id = 1) AND state = 'running' => 0
 ?eq SELECT count(*) FROM worktrees w WHERE w.binding = (SELECT binding FROM agent_hold WHERE id = 1) AND w.end_state = '' AND ((w.disk = 'making' AND NOT EXISTS (SELECT 1 FROM run_sources x JOIN runs r ON r.id = x.run_id AND r.claim_id = x.claim_id WHERE x.worktree_id = w.id AND r.reaped_at IS NULL)) OR (w.disk = 'unknown' AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.worktree_id = w.id AND o.state = 'unresolved'))) => 1
 
@@ -1199,10 +1207,10 @@ UPDATE worktrees SET disk = 'none', branch = 'quadit/G-7-aa0000000009', updated_
 ?rows 1
 
 fail H25: a database name collision within one source incarnation
-INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, end_state, ended_at, created_at, updated_seq) VALUES ($719, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e6, 4, $b2, 'quadit/G-7-aa0000000009', 'main', 'abandoned', 453, 453, 1);
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, end_state, ended_at, created_at, updated_seq, slot) VALUES ($719, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e6, 4, $b2, 'quadit/G-7-aa0000000009', 'main', 'abandoned', 453, 453, 1, (SELECT COALESCE(MAX(slot), 0) + 1 FROM worktrees WHERE source_id = $301 AND end_state = ''));
 
 ok H3: an archive carrying a binding above the target's: the restore sets the binding one above every binding it loads (trees, operations, inventories, sessions, runs, source checks) and the target's, so an archived queued approval merge stays foreign and is never started
-INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, opened_at, run_head, run_head_at, created_at, updated_seq) VALUES ($717, $a1, $c1, $301, 1, 9, $e4, 2, $b2, 'quadit/G-4-aa000000000a', 'main', 'made', 454, 'cccccccccccccccccccccccccccccccccccccccc', 454, 454, 1);
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, opened_at, run_head, run_head_at, created_at, updated_seq, slot) VALUES ($717, $a1, $c1, $301, 1, 9, $e4, 2, $b2, 'quadit/G-4-aa000000000a', 'main', 'made', 454, 'cccccccccccccccccccccccccccccccccccccccc', 454, 454, 1, (SELECT COALESCE(MAX(slot), 0) + 1 FROM worktrees WHERE source_id = $301 AND end_state = ''));
 INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, created_at, updated_seq) VALUES ($836, $a1, 'merge', 'approval', $301, $717, $e4, 9, $b1, $936, 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 454, 1);
 UPDATE agent_hold SET binding = 1 + (SELECT max(b) FROM (SELECT binding AS b FROM agent_hold WHERE id = 1 UNION ALL SELECT binding FROM worktrees UNION ALL SELECT binding FROM operations UNION ALL SELECT binding FROM inventories UNION ALL SELECT binding FROM agent_sessions WHERE binding IS NOT NULL UNION ALL SELECT binding FROM runs UNION ALL SELECT checked_binding FROM project_sources) x), bound_at = CASE WHEN host_id IS NULL THEN NULL ELSE 500 END WHERE id = 1;
 ?rows 1
