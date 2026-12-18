@@ -31,6 +31,10 @@ describe("chatMark", () => {
     expect(chatMark(a, facts({ lastRun: new Map([["t-a", run("t-a", "running", 1)]]) }))).toBe("working");
   });
 
+  it("starting while its newest run is asked for and no computer has taken it", () => {
+    expect(chatMark(a, facts({ lastRun: new Map([["t-a", run("t-a", "requested", 1)]]) }))).toBe("starting");
+  });
+
   it("failed when its newest run failed or the server stopped it, not when a person did", () => {
     expect(chatMark(a, facts({ lastRun: new Map([["t-a", run("t-a", "failed", 1)]]) }))).toBe("failed");
     expect(chatMark(a, facts({ lastRun: new Map([["t-a", run("t-a", "stopped", 1)]]) }))).toBe("failed");
@@ -46,24 +50,25 @@ describe("chatMark", () => {
 });
 
 describe("groupChats", () => {
-  const chats = [chat("a", 1), chat("b", 5), chat("c", 3), chat("d", 4), chat("e", 2)];
+  const chats = [chat("a", 1), chat("b", 5), chat("c", 3), chat("d", 4), chat("e", 2), chat("f", 0)];
   const marks = new Map<string, ChatMark>([
     ["a", "needs"],
     ["c", "working"],
     ["d", "failed"],
     ["e", "unread"],
+    ["f", "starting"],
   ]);
 
-  it("puts those that need the reader first, then those at work, then the rest by activity", () => {
+  it("puts those that need the reader first, then those at work or starting, then the rest by activity", () => {
     const g = groupChats(chats, marks, 10);
     expect(g.needs.map((c) => c.id)).toEqual(["a"]);
-    expect(g.working.map((c) => c.id)).toEqual(["c"]);
+    expect(g.working.map((c) => c.id)).toEqual(["c", "f"]);
     expect(g.recent.map((c) => c.id)).toEqual(["b", "d", "e"]);
   });
 
   it("caps the whole, the recent ones giving way first", () => {
-    const g = groupChats(chats, marks, 3);
-    expect([...g.needs, ...g.working, ...g.recent].map((c) => c.id)).toEqual(["a", "c", "b"]);
+    const g = groupChats(chats, marks, 4);
+    expect([...g.needs, ...g.working, ...g.recent].map((c) => c.id)).toEqual(["a", "c", "f", "b"]);
     expect(groupChats(chats, marks, 1).recent).toEqual([]);
   });
 });

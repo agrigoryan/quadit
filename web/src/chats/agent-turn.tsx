@@ -57,8 +57,9 @@ function foldWords(run: Run, now: number, stage: string | undefined, thinking: b
   const ms = workedMs(run, now);
   const duration = ms !== null && ms >= 1000 ? lengthOfMs(ms) : null;
   switch (run.state) {
+    // Asked for, no computer has taken it yet: said as the list says it.
     case "requested":
-      return t("chats.turn.queued");
+      return t("chats.turn.starting");
     case "claimed":
       return t(`transcript.stage.${stage && stage !== "working" ? stage : "starting"}` as "transcript.stage.starting");
     case "running":
@@ -77,7 +78,7 @@ function foldWords(run: Run, now: number, stage: string | undefined, thinking: b
 
 /** The mark before the fold's words: turning while it works, a cross where it failed, a square where it was stopped. */
 function FoldMark({ run }: { run: Run }) {
-  if (run.state === "claimed" || run.state === "running")
+  if (run.state === "requested" || run.state === "claimed" || run.state === "running")
     return <Loader className="size-3.5 animate-spin text-accent-text [animation-duration:2.4s]" aria-hidden />;
   if (run.state === "failed" || run.state === "not_started")
     return <X className="size-3.5 text-danger" strokeWidth={2.4} aria-hidden />;

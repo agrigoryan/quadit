@@ -114,7 +114,8 @@ function ChatRow({ view, chat, held, slug, asksMe }: RowProps) {
   // The list names its agent by @handle.
   const agent = members.find((m) => `@${m.handle}` === view.agent);
   // The copy's mark where it holds the chat; else what the list says of it.
-  const mark = held ?? (asksMe ? "needs" : view.run === "working" ? "working" : null);
+  const mark =
+    held ?? (asksMe ? "needs" : view.run === "working" ? "working" : view.run === "queued" ? "starting" : null);
   return (
     <li className="relative flex min-h-14 items-center gap-3 border-b border-line/70 px-4 py-2 text-sm hover:bg-hover">
       <Avatar member={agent} size="sm" />

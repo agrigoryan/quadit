@@ -17,7 +17,7 @@ import { clearStore, loadBootstrap } from "@/data/store";
 import { fakeTranscripts, page } from "@/test/fake-transcript";
 import { WithQuery } from "@/test/query";
 import type { Chat, Handoff } from "@/types/chats";
-import type { Member, Message, Task, User, Workspace } from "@/types/core";
+import type { FeedEvent, Member, Message, Task, User, Workspace } from "@/types/core";
 import type { Run } from "@/types/runs";
 import { TooltipProvider } from "@/ui/tooltip";
 
@@ -109,6 +109,7 @@ const handoff: Handoff = {
 interface Seed {
   runs?: Run[];
   messages?: Message[];
+  events?: FeedEvent[];
 }
 
 /** What was asked of the server. */
@@ -122,7 +123,7 @@ function posts() {
   return sent;
 }
 
-function open({ runs = [], messages = [] }: Seed = {}) {
+function open({ runs = [], messages = [], events = [] }: Seed = {}) {
   cleanup();
   clearStore();
   loadBootstrap("acme", {
@@ -142,7 +143,7 @@ function open({ runs = [], messages = [] }: Seed = {}) {
     messages,
   });
   vi.spyOn(api, "get").mockImplementation(async (path: string) => {
-    if (path.includes("/events?")) return { events: [], more: false };
+    if (path.includes("/events?")) return { events, more: false };
     if (path.includes("/chats/C-1?raw=1")) return { chat, messages, attachments: [], runs };
     if (path.includes("/run-outlook")) return { outlook: "starts", computer: "Laptop", mode: "in_place" };
     if (path.includes("/items")) return page([], { ended: false });
@@ -212,6 +213,34 @@ describe("a chat's conversation", () => {
     await waitFor(() => expect(sent).toContainEqual({ type: "run.stop", args: { id: "r1" } }));
     // Asked: the turn says it is stopping, and offers Force stop.
     expect(await within(turn).findByText("Stopping…")).toBeInTheDocument();
+  });
+
+  it("says a run no computer has taken yet is starting, and leaves out the line that made the chat", async () => {
+    const made = (seq: number, type: string, entity: string, data: FeedEvent["data"] = {}): FeedEvent => ({
+      seq,
+      at: seq * 1000,
+      actor_id: "u1",
+      change_id: `ch${seq}`,
+      type,
+      entity_type: type.split(".")[0] as string,
+      entity_id: entity,
+      scope_type: "chat",
+      scope_id: "c1",
+      data,
+    });
+    open({
+      runs: [run({ state: "requested", claimed_at: undefined, ended_at: undefined })],
+      messages: [message("m1", 1)],
+      events: [
+        made(1, "chat.created", "c1"),
+        made(2, "chat.updated", "c1", { changes: { title: { from: "Chat", to: "Plan the arena" } } }),
+      ],
+    });
+    const turn = screen.getByRole("article", { name: "Ada's turn" });
+    expect(within(turn).getByRole("button", { name: /^Starting/ })).toBeInTheDocument();
+    const log = screen.getByRole("log", { name: "Conversation" });
+    expect(await within(log).findByText(/renamed this/)).toBeInTheDocument();
+    expect(within(log).queryByText(/created this/)).toBeNull();
   });
 
   it("says a failed run in its line, and keeps it open on why", () => {

@@ -1,10 +1,12 @@
 // Where each chat stands, for the lists of chats: one mark by a fixed
 // priority. "needs": it needs the reader (a question in it waits on them,
 // or an item of it in their inbox is unread); "working": a run of it is at
-// work; "failed": its last run failed, or the server stopped it (no person
+// work; "starting": a run of it is asked for, not yet taken by a computer;
+// "failed": its last run failed, or the server stopped it (no person
 // did); "unread": something happened in it since the reader last had it
 // open (in this browser); otherwise nothing. And the sidebar's groups: those
-// that need the reader, those at work, then the rest by last activity.
+// that need the reader, those at work or starting, then the rest by last
+// activity.
 
 import { useMemo } from "react";
 import { create } from "zustand";
@@ -14,7 +16,7 @@ import type { Chat } from "@/types/chats";
 import type { Decision, Notification } from "@/types/core";
 import type { Run } from "@/types/runs";
 
-export type ChatMark = "needs" | "working" | "failed" | "unread" | null;
+export type ChatMark = "needs" | "working" | "starting" | "failed" | "unread" | null;
 
 /** What the marks are worked out from, each by thread id. */
 export interface MarkFacts {
@@ -39,6 +41,7 @@ export function chatMark(chat: Chat, facts: MarkFacts): ChatMark {
   if (facts.asked.has(chat.thread_id) || facts.unreadItems.has(chat.thread_id)) return "needs";
   const run = facts.lastRun.get(chat.thread_id);
   if (live(run)) return "working";
+  if (run?.state === "requested") return "starting";
   if (failed(run)) return "failed";
   const seen = facts.seen[chat.id];
   // A chat never opened here is not counted as unread: nothing is known of what the reader saw elsewhere.
@@ -54,16 +57,17 @@ export interface ChatGroups {
 
 /**
  * The sidebar's groups, at most `cap` chats in all: those that need the
- * reader first, then those at work (each newest activity first), then the
+ * reader first, then those at work or starting (each newest activity first), then the
  * rest by last activity.
  */
 export function groupChats(chats: readonly Chat[], marks: ReadonlyMap<string, ChatMark>, cap: number): ChatGroups {
   const byActivity = [...chats].sort((a, b) => b.activity_seq - a.activity_seq);
   const needs = byActivity.filter((c) => marks.get(c.id) === "needs");
-  const working = byActivity.filter((c) => marks.get(c.id) === "working");
+  const atWork = (mark: ChatMark | undefined) => mark === "working" || mark === "starting";
+  const working = byActivity.filter((c) => atWork(marks.get(c.id)));
   const rest = byActivity.filter((c) => {
     const mark = marks.get(c.id);
-    return mark !== "needs" && mark !== "working";
+    return mark !== "needs" && !atWork(mark);
   });
   const room = Math.max(0, cap - needs.length - working.length);
   return { needs, working, recent: rest.slice(0, room) };

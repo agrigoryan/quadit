@@ -74,7 +74,7 @@ export const chats = {
   "chats.bubble.theirs": "Message from {name}",
   "chats.turn.label": "{agent}'s turn",
   "chats.turn.tasks": "Tasks made in this turn",
-  "chats.turn.queued": "Queued",
+  "chats.turn.starting": "Starting",
   "chats.turn.working": "Working for {duration}",
   "chats.turn.worked": "Worked for {duration}",
   "chats.turn.done": "Done",

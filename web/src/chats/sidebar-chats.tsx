@@ -1,7 +1,8 @@
 // The sidebar's "Chats", under Inbox and My work: the reader's own chats,
 // grouped by what they need: "Needs you" (a question waits on the reader, or
 // an item of it in their inbox is unread), "Working" (its agent is at work,
-// and a chat being started here), then "Recent" by last activity; at most
+// or starting: a run asked for, or a chat sent from here whose row has not
+// come), then "Recent" by last activity; at most
 // eight in all, then "New chat" (for one who may start one) and "All
 // chats". A row: the agent's avatar, the title (in medium weight when
 // something happened since the reader last had it open), and at its right
@@ -28,7 +29,7 @@ const row =
   "group flex h-7 items-center gap-2 rounded-md px-2 text-sm text-ink-2 transition-colors hover:bg-press/60 hover:text-ink aria-[current=page]:bg-press aria-[current=page]:text-ink";
 
 /** The mark at a row's right, in words for those who cannot see its colour. */
-export function MarkWord({ mark }: { mark: ChatMark | "starting" }) {
+export function MarkWord({ mark }: { mark: ChatMark }) {
   if (!mark || mark === "unread") return null;
   return (
     <span
@@ -45,7 +46,7 @@ export function MarkWord({ mark }: { mark: ChatMark | "starting" }) {
   );
 }
 
-function ChatRow({ slug, chat, mark }: { slug: string; chat: Chat; mark: ChatMark | "starting" }) {
+function ChatRow({ slug, chat, mark }: { slug: string; chat: Chat; mark: ChatMark }) {
   const agent = useMember(chat.agent_id);
   return (
     <NavLink
@@ -99,10 +100,8 @@ export function SidebarChats({ slug, collapsed }: { slug: string; collapsed: boo
   const marks = useChatMarks(mine, !collapsed);
   const groups = useMemo(() => groupChats(mine, marks, SIDEBAR_CHATS), [mine, marks]);
   const chats = useLookup("chats");
-  const sent = useStartingChats((s) => s.starting);
-  // Its row come, the chat is still starting until its contents do (chats/conversation.tsx).
-  const starting = sent.filter((c) => !chats[c.id]);
-  const stillStarting = new Set(sent.map((c) => c.id));
+  // Once its row has come, its run says it is starting.
+  const starting = useStartingChats((s) => s.starting).filter((c) => !chats[c.id]);
   const mayStart = useMayStartChat();
   const [frozen, setFrozen] = useState<Frozen | null>(null);
   // While the pointer is over the list, each row stays in the group and the place it had; its mark still changes.
@@ -116,17 +115,7 @@ export function SidebarChats({ slug, collapsed }: { slug: string; collapsed: boo
   const ids = (list: Chat[]) => list.map((c) => c.id);
   const split = shown.needs.length + shown.working.length + starting.length > 0;
   const rows = (list: Chat[]) =>
-    list.map((chat) => {
-      const mark = marks.get(chat.id) ?? null;
-      return (
-        <ChatRow
-          key={chat.id}
-          slug={slug}
-          chat={chat}
-          mark={stillStarting.has(chat.id) && (!mark || mark === "unread") ? "starting" : mark}
-        />
-      );
-    });
+    list.map((chat) => <ChatRow key={chat.id} slug={slug} chat={chat} mark={marks.get(chat.id) ?? null} />);
   return (
     <NavSection title={t("chats.nav")} collapsed={collapsed}>
       {!collapsed && (
