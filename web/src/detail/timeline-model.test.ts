@@ -132,6 +132,24 @@ describe("buildTimeline", () => {
     expect(said(timeline({ events }))).toEqual(["renamed this from “Boss” to “The boss”, archived this"]);
   });
 
+  it("says a chat was made, trashed and restored as a chat's, not a task's", () => {
+    const events = [
+      ev(10, "chat.created", { entity_type: "chat" }),
+      // An hour apart: a trash undone at once folds away and says nothing.
+      ev(11, "chat.deleted", {
+        at: 3_600_000,
+        entity_type: "chat",
+        data: { changes: { deleted_at: { from: 0, to: 3_600_000 } } },
+      }),
+      ev(12, "chat.restored", {
+        at: 7_200_000,
+        entity_type: "chat",
+        data: { changes: { deleted_at: { from: 3_600_000, to: 0 } } },
+      }),
+    ];
+    expect(said(timeline({ events }))).toEqual(["created this chat", "moved this to the trash", "restored this"]);
+  });
+
   it("puts a run's block just after the comment that asked it, before what came next", () => {
     const events = [
       ev(10, "message.created", { entity_id: "c1" }),

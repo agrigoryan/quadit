@@ -210,12 +210,14 @@ function atomsOf(
 
   switch (ev.type) {
     case "task.created":
-    case "chat.created":
       return ev.entity_id === taskId ? line(t("timeline.created")) : [];
+    case "chat.created":
+      return ev.entity_id === taskId ? line(t("timeline.createdChat")) : [];
     case "task.updated":
     case "task.deleted":
     case "chat.updated":
-    case "chat.deleted": {
+    case "chat.deleted":
+    case "chat.restored": {
       if (ev.entity_id !== taskId || !ev.data.changes) return [];
       const changes = { ...ev.data.changes };
       // A chat's own row says only what its person did to it: its title, the archive, the trash. Its status and
