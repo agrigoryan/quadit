@@ -251,9 +251,27 @@ func (who *viewer) readFeed(ctx context.Context, f store.EventFilter) ([]core.Ev
 // key; and without what a link to a page the viewer may not see says. The
 // events are changed in place.
 func (who *viewer) asSeen(ctx context.Context, evs []core.Event) []core.Event {
+	var wa *core.WorkspaceAgents
 	for i, ev := range evs {
 		if ev.EntityType == "link" && !who.seesLink(ctx, ev.EntityID) {
 			evs[i].Data = json.RawMessage(`{}`)
+		}
+		if ev.EntityType == "workspace_agents" && who.workspaceAdmin() {
+			if wa == nil {
+				var row core.WorkspaceAgents
+				if there, err := store.Find(ctx, who.db, &row, store.Eq("workspace_id", who.ws.ID)); err == nil && there {
+					wa = &row
+				}
+			}
+			var data map[string]json.RawMessage
+			var row engine.WorkspaceAgentsView
+			if wa != nil && json.Unmarshal(ev.Data, &data) == nil && json.Unmarshal(data["row"], &row) == nil {
+				roots := make([]string, len(wa.Roots))
+				copy(roots, wa.Roots)
+				row.Roots = &roots
+				data["row"] = plainjson.Marshal(row)
+				evs[i].Data = plainjson.Marshal(data)
+			}
 		}
 	}
 	if !who.limited() {

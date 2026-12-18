@@ -170,7 +170,7 @@ func wakesAgents(typ string) bool {
 	case "run.created", "run.updated", "task.updated", "task.related", "task.restored", "relation.created", "member.updated":
 		return true
 	}
-	for _, prefix := range []string{"operation.", "worktree.", "project_source."} {
+	for _, prefix := range []string{"operation.", "worktree.", "project_source.", "workspace_agents."} {
 		if strings.HasPrefix(typ, prefix) {
 			return true
 		}

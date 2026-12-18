@@ -363,6 +363,8 @@ var rowKinds = []rowKind{
 		listed("-created_at,id").copied(toEveryone(store.Q{Order: "-created_at,id", Limit: copyLatest})), viewOperations),
 	viewed(kindOf("project_sources", ofProject(func(s core.ProjectSource) string { return s.ProjectID })).
 		listed("set_at,id").copied(toEveryone(store.Where(store.Null("retired_at")))), viewSources),
+	viewed(kindOf("workspace_agents", everyMember[core.WorkspaceAgents]()).
+		listed("workspace_id").copied(toEveryone(store.Q{Order: "workspace_id"})), viewWorkspaceAgents),
 	// A chat's runs, decisions and files are in theirs.
 	kindOf("chats", ifViewer((*viewer).seesChat)).
 		copied(toEveryone(store.Q{Where: []store.Cond{store.Live}, Order: "created_seq"})).exported(store.Q{Order: "created_seq"}),

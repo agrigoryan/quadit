@@ -25,7 +25,14 @@ func (s *Server) agentsDir() string {
 // project, through no run's credential: whom a tree's path and a source's
 // canonical place are shown to (engine's projectAdmin, 3.8; A4).
 func (who *viewer) projectAdmin(projectID string) bool {
-	return who.member.Kind == core.KindPerson && who.admin() == nil && who.runThread == "" && who.canProject(projectID)
+	return who.workspaceAdmin() && who.canProject(projectID)
+}
+
+// workspaceAdmin says the viewer is a person who is an admin of this
+// workspace, through no run's credential: whom the workspace's allowed
+// source folders (roots) are shown to.
+func (who *viewer) workspaceAdmin() bool {
+	return who.member.Kind == core.KindPerson && who.admin() == nil && who.runThread == ""
 }
 
 // visibleOperations is the rule of operations: seen by whoever may read
@@ -97,6 +104,21 @@ func viewSources(ctx context.Context, who *viewer, sources []core.ProjectSource)
 		if out[i], err = engine.SourceFor(ctx, who.db, s, binding, who.projectAdmin(s.ProjectID), who.canProject); err != nil {
 			return nil, err
 		}
+	}
+	return out, nil
+}
+
+// viewWorkspaceAgents is a workspace's use of the install's agents as the
+// viewer sees it: its roots to its admins who are persons alone.
+func viewWorkspaceAgents(ctx context.Context, who *viewer, rows []core.WorkspaceAgents) ([]engine.WorkspaceAgentsView, error) {
+	parallel, err := engine.InstallParallel(ctx, who.db)
+	if err != nil {
+		return nil, err
+	}
+	admin := who.workspaceAdmin()
+	out := make([]engine.WorkspaceAgentsView, len(rows))
+	for i, w := range rows {
+		out[i] = engine.ViewWorkspaceAgents(w, parallel, admin)
 	}
 	return out, nil
 }
