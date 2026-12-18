@@ -5,7 +5,8 @@
 // installed web app gets the count through the Badging API; a plain browser
 // tab, nothing new.
 
-import { act, cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { api } from "@/data/api";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 import { useSession } from "@/auth/session";
 import { applyEvents, clearStore, loadBootstrap } from "@/data/store";
@@ -172,6 +173,19 @@ describe("in the desktop app", () => {
     renderHook(() => useSystemNotices());
     streamed(created({ type: "mentioned", thread_id: "th-p1", title: "Design notes" }), created({ type: "comment" }));
     expect(notify.mock.calls.map(([n]) => n.path)).toEqual(["/acme/docs/p1", "/acme/inbox"]);
+  });
+
+  it("reads the owner of an item's thread the copy does not hold, then opens it", async () => {
+    const get = vi.spyOn(api, "get").mockImplementation(async (path: string) => {
+      if (path.endsWith("/threads/th9"))
+        return { kind: "task", task: { id: "t9", thread_id: "th9", key: "SVA-9", title: "Gone", status_id: "s1" } };
+      throw new Error(`unexpected ${path}`);
+    });
+    renderHook(() => useSystemNotices());
+    streamed(created({ thread_id: "th9", title: "SVA-9 Gone" }));
+    await waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
+    expect(notify.mock.calls[0]?.[0].path).toBe("/acme/task/SVA-9");
+    expect(get).toHaveBeenCalledTimes(1);
   });
 
   it("opens the epic an item names, even when the epic's name starts like a task's key", () => {

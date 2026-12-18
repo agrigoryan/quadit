@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // An inbox item on a chat (pages/inbox-row.tsx): it names the chat, not a
 // key as a task's, and opens the chat's page, at the question it is about;
-// a chat in the trash, which the starting copy leaves out, is read so its
-// items keep that look. The Trash page lists trashed chats and restores them.
+// a chat in the trash, which the starting copy leaves out, is read by its
+// thread (GET /threads/{id}) so its items keep that look. The Trash page lists trashed chats and restores them.
 
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -42,8 +42,7 @@ const asked = {
   thread_id: "th-c1",
   entity_type: "decision",
   entity_id: "d1",
-  // Taken to start with the chat's key as a task's item starts with the task's (needs the server).
-  title: "C-1 Chat 1",
+  title: "Chat 1",
   addressed: true,
 } as Notification;
 
@@ -88,7 +87,8 @@ describe("an inbox item on a chat", () => {
   it("keeps the chat's look when the chat is in the trash and not in the copy", async () => {
     load({ chats: [], notifications: [asked] });
     const get = vi.spyOn(api, "get").mockImplementation(async (path: string) => {
-      if (path.includes("/chats/C-1?raw=1")) return { chat: { ...chat, deleted_at: 5 } };
+      // The item names only its thread: its owner is read by the thread's id.
+      if (path.endsWith("/threads/th-c1")) return { kind: "chat", chat: { ...chat, deleted_at: 5 } };
       throw new Error(`unexpected ${path}`);
     });
     draw(<InboxPage />);

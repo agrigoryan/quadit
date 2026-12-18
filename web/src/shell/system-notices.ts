@@ -12,6 +12,7 @@
 // snippet below.
 
 import { useEffect } from "react";
+import { fetchThreadOwner } from "@/data/find-task";
 import { useSession } from "@/auth/session";
 import { getRow, getRowEvenIfGone, useUnreadCounts, useWorkspaceId } from "@/data/selectors";
 import { getThreadOwner } from "@/data/threads";
@@ -20,7 +21,7 @@ import { onStreamEvents } from "@/data/sync";
 import { docPath } from "@/nav/page-link";
 import { isKey, t } from "@/lib/i18n";
 import { chatPath, taskPath } from "@/nav/task-link";
-import { anchorOf, epicPathOf, splitTitle } from "@/pages/inbox-actions";
+import { anchorOf, epicPathOf } from "@/pages/inbox-actions";
 import { pickAction, readAction, replyBox } from "@/shell/desktop-requests";
 import type { Notification } from "@/types/core";
 import type { DesktopAction, DesktopNotification } from "@/types/desktop";
@@ -59,7 +60,17 @@ export function useSystemNotices() {
       for (const ev of events) {
         if (ev.type !== "notification.created") continue;
         const item = ev.data.row as Notification | undefined;
-        if (item && item.user_id === me && !item.read_at) desktop.notify(noticeOf(item));
+        if (!item || item.user_id !== me || item.read_at) continue;
+        if (!item.thread_id || getThreadOwner(item.thread_id)) {
+          desktop.notify(noticeOf(item));
+          continue;
+        }
+        // An item on a thread the copy does not hold has its owner read first (GET /threads/{id}), so the notice
+        // names it and opens it; one the server will not tell of opens the inbox.
+        const slug = getState().slug;
+        void fetchThreadOwner(slug, item.thread_id)
+          .catch(() => true)
+          .then(() => getState().slug === slug && desktop.notify(noticeOf(item)));
       }
     });
   }, []);
@@ -77,7 +88,7 @@ function noticeOf(item: Notification): DesktopNotification {
   const who = getRowEvenIfGone("members", item.actor_id)?.name ?? "";
   const owner = getThreadOwner(item.thread_id);
   const chat = owner?.kind === "chat" ? owner.row : undefined;
-  const key = (owner?.kind === "task" ? owner.row.key : "") || (chat ? "" : splitTitle(item.title).key);
+  const key = owner?.kind === "task" ? owner.row.key : "";
   const anchor = anchorOf(item);
   // An item that names its epic is about the epic, whatever its title starts with.
   const epic = epicPathOf(item);

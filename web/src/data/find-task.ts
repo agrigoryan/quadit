@@ -8,7 +8,7 @@
 
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { api, workspacePath } from "@/data/api";
-import { isNotFound, readError } from "@/data/query";
+import { inWorkspace, isNotFound, readError } from "@/data/query";
 import {
   useChatByKeyEvenIfGone,
   useLookupEvenIfGone,
@@ -16,10 +16,12 @@ import {
   useSlug,
   useTaskByKeyEvenIfGone,
 } from "@/data/selectors";
-import { mergeRows } from "@/data/store";
+import { getState, mergeRows, useStore } from "@/data/store";
+import { ownerIn } from "@/data/thread-owners";
 import { taskKeys } from "@/data/task-detail";
 import type { Chat } from "@/types/chats";
-import type { Task } from "@/types/core";
+import type { Epic, Task } from "@/types/core";
+import type { Doc } from "@/types/docs";
 
 /** The task a key names, and where the look for it stands when the store does not have it. */
 export interface FindTask {
@@ -45,7 +47,7 @@ export const isChatKey = (key: string) => /^C-\d+$/i.test(key);
 async function fetchTaskRow(slug: string, keyOrId: string, signal: AbortSignal): Promise<string | null> {
   try {
     if (isChatKey(keyOrId)) {
-      // A chat's row as stored: taken to be GET /chats/{key}?raw=1's `chat` (needs the server).
+      // A chat's row as stored: GET /chats/{key}?raw=1's `chat`.
       const raw = await api.get<{ chat: Chat }>(
         workspacePath(slug, `/chats/${encodeURIComponent(keyOrId)}?raw=1`),
         signal,
@@ -106,6 +108,57 @@ export function useEnsureTasks(ids: string[]) {
         queryKey: taskKeys.row(slug, id),
         queryFn: ({ signal }: { signal: AbortSignal }) => fetchTaskRow(slug, id, signal),
         // Once there, the task is in the store and the feed keeps it current.
+        staleTime: Infinity,
+      })),
+  });
+}
+
+/** GET /threads/{id}: the owner of a thread, with which kind it is; 404 where the owner's own read would be. */
+interface ThreadRead {
+  kind: "task" | "chat" | "doc" | "epic";
+  task?: Task;
+  chat?: Chat;
+  doc?: Doc;
+  epic?: Epic;
+}
+
+const threadKey = (slug: string, threadId: string) => [...inWorkspace(slug), "thread-owner", threadId] as const;
+
+/**
+ * Reads the owner of a thread the copy does not hold (an inbox item names
+ * only its thread) into the store; nothing when the server says there is
+ * none for this person.
+ */
+export async function fetchThreadOwner(slug: string, threadId: string, signal?: AbortSignal): Promise<true> {
+  try {
+    const read = await api.get<ThreadRead>(workspacePath(slug, `/threads/${encodeURIComponent(threadId)}`), signal);
+    if (getState().slug !== slug) return true;
+    if (read.kind === "task" && read.task) mergeRows("tasks", [read.task]);
+    else if (read.kind === "chat" && read.chat) mergeRows("chats", [read.chat]);
+    else if (read.kind === "doc" && read.doc) mergeRows("docs", [read.doc]);
+    else if (read.kind === "epic" && read.epic) mergeRows("epics", [read.epic]);
+  } catch (err) {
+    if (!isNotFound(err)) throw err;
+  }
+  return true;
+}
+
+/**
+ * Fetches the owners of threads the store does not hold, so a row that
+ * names only its thread can be drawn. Each is asked for once; one that
+ * failed is asked again when the stream comes back, or when a row that
+ * names it is drawn again.
+ */
+export function useEnsureThreads(threadIds: string[]) {
+  const slug = useSlug();
+  const held = useStore((s) => s.collections);
+  useQueries({
+    queries: threadIds
+      .filter((id) => !ownerIn(held, id))
+      .map((id) => ({
+        queryKey: threadKey(slug, id),
+        queryFn: ({ signal }: { signal: AbortSignal }) => fetchThreadOwner(slug, id, signal),
+        // Once there, the owner is in the store and the feed keeps it current.
         staleTime: Infinity,
       })),
   });

@@ -12,9 +12,9 @@ import { cx } from "@/lib/cx";
 import { formatNumber, t } from "@/lib/i18n";
 import { useCan } from "@/data/access";
 import { getState, useStore } from "@/data/store";
-import { useEnsureTasks } from "@/data/find-task";
+import { useEnsureThreads } from "@/data/find-task";
 import { needsYou, useMe, useRows } from "@/data/selectors";
-import { getThreadOwner, getThreadTask, ownerIn } from "@/data/threads";
+import { getThreadOwner, getThreadTask } from "@/data/threads";
 import type { Notification } from "@/types/core";
 import { usePageTitle } from "@/lib/ui-state";
 import {
@@ -26,7 +26,6 @@ import {
   markOpened,
   markRead,
   markUnread,
-  splitTitle,
 } from "@/pages/inbox-actions";
 import { InboxRow } from "@/pages/inbox-row";
 import { type OpenAs, useListKeys } from "@/tasks/list-keys";
@@ -36,11 +35,10 @@ import { useHotkeys } from "@/hooks/hotkeys";
 import { Button } from "@/ui/button";
 import { EmptyState } from "@/ui/empty";
 
-/** The task an item is about: by the task itself (in the trash too: its page shows it), or by the key its title starts with. */
+/** The key of the task an item is about (in the trash too: its page shows it); undefined for another owner, or one not held yet. */
 function taskKeyOf(item: Notification) {
   const owner = getThreadOwner(item.thread_id);
-  if (owner && owner.kind !== "task") return undefined;
-  return owner?.row.key || splitTitle(item.title).key || undefined;
+  return owner?.kind === "task" ? owner.row.key : undefined;
 }
 
 const toggleRead = (item: Notification) => (item.read_at ? markUnread([item.id]) : markRead([item.id]));
@@ -91,22 +89,15 @@ export function InboxPage() {
   const unreadOf = (list: Notification[]) => list.filter((n) => !n.read_at).length;
   const counts = { needs: unreadOf(lists.needs), updates: unreadOf(lists.updates) };
   const items = lists[tab];
-  // The task or chat of an item the whole copy does not hold (in the trash; the starting copy leaves those out) is
-  // read, so its row keeps its look: a chat's item says the chat, not a task's key. Asked once each, after the copy
-  // is whole, when the rest of the tasks are there.
+  // The owner of an item's thread the whole copy does not hold (in the trash; the starting copy leaves those out) is
+  // read (GET /threads/{id}), so its row keeps its look: a chat's item says the chat, not a task's key. Asked once
+  // each, after the copy is whole, when the rest of the tasks are there.
   const restLoaded = useStore((s) => s.restLoaded);
-  // An item names its thread only: one whose owner is not held is asked for by the key its title starts with
-  // (needs the server: an item's own task or chat key would find a chat's too).
-  const held = useStore((s) => s.collections);
-  const unheld = useMemo(() => {
-    if (!restLoaded) return [];
-    const keys = items.flatMap((n) => {
-      const key = n.thread_id && !ownerIn(held, n.thread_id) ? splitTitle(n.title).key : "";
-      return key ? [key] : [];
-    });
-    return [...new Set(keys)];
-  }, [items, held, restLoaded]);
-  useEnsureTasks(unheld);
+  const threads = useMemo(
+    () => (restLoaded ? [...new Set(items.flatMap((n) => (n.thread_id ? [n.thread_id] : [])))] : []),
+    [items, restLoaded],
+  );
+  useEnsureThreads(threads);
   const unread = counts[tab];
   const read = items.length - unread;
 

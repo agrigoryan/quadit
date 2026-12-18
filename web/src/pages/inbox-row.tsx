@@ -35,7 +35,7 @@ import {
   markRead,
   markUnread,
   sentenceOf,
-  splitTitle,
+  titleBeside,
 } from "@/pages/inbox-actions";
 import { chatPath, useTaskLink } from "@/nav/task-link";
 import { Avatar } from "@/ui/avatar";
@@ -106,12 +106,14 @@ export const InboxRow = memo(function InboxRow({ item, focused, onOpen, readOnly
   const actor = useMember(item.actor_id);
   const unread = !item.read_at;
   const owner = useThreadOwner(item.thread_id);
-  // An item about an epic is titled with the epic's name, which may start like a task's key.
-  const split = owner?.kind === "epic" ? { key: "", title: item.title ?? "" } : splitTitle(item.title);
+  // The key of the task it is on (in the trash too: its page shows it as trashed); an item on anything else has none.
+  const taskKey = owner?.kind === "task" ? owner.row.key : undefined;
   // An item on a chat says the chat, not a key as a task's, and opens the chat.
   const chat = owner?.kind === "chat" ? owner.row : undefined;
   const slug = useSlug();
-  const { key, title } = chat ? { key: "", title: t("chats.inChat", { title: chat.title }) } : split;
+  const { key, title } = chat
+    ? { key: "", title: t("chats.inChat", { title: chat.title }) }
+    : { key: taskKey ?? "", title: titleBeside(item.title, taskKey) };
   const Icon = icons[item.type] ?? MessageSquare;
   const who = actor ? `@${actor.handle}` : t("common.someone");
   const sentence = sentenceOf(item, who);
@@ -119,8 +121,6 @@ export const InboxRow = memo(function InboxRow({ item, focused, onOpen, readOnly
   const me = useMe();
   const snippet = item.snippet ? plain(snippetOf(item), docs, me.user_id) : "";
   // The row is a link to its task, so it opens in a new tab like any link; one about no task is a plain button.
-  // A task in the trash too: its page shows it as trashed.
-  const taskKey = (owner?.kind === "task" ? owner.row.key : undefined) ?? key;
   const link = useTaskLink({ key: taskKey ?? "" });
   const anchor = anchorOf(item);
   // An item about an epic opens the epic's page, read from its row so the link follows a move between projects.

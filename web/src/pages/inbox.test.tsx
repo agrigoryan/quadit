@@ -31,7 +31,27 @@ const item = (id: string, over: Partial<Notification>): Notification => ({
   actor_id: "u2",
   created_at: 1,
   title: `SVA-${id.slice(1)} Task ${id}`,
+  // On the thread of a task of its number (taskOf).
+  thread_id: `th-${id}`,
   ...over,
+});
+
+/** The task an item of the default thread is on: SVA-<n>, held in the copy. */
+const taskOf = (n: Notification) => ({
+  id: `t-${n.id}`,
+  thread_id: n.thread_id,
+  project_id: "p1",
+  number: Number(n.id.slice(1)),
+  key: `SVA-${n.id.slice(1)}`,
+  title: `Task ${n.id}`,
+  status_id: "s1",
+  priority: 0,
+  rank: "a",
+  created_by: "u2",
+  created_at: 0,
+  updated_at: 0,
+  updated_seq: 0,
+  activity_seq: 0,
 });
 
 function show(notifications: Notification[], docs: Doc[] = [], epics: Epic[] = []) {
@@ -44,6 +64,7 @@ function show(notifications: Notification[], docs: Doc[] = [], epics: Epic[] = [
     workspace: { id: "w", slug: "acme" } as Workspace,
     members: [me, bea],
     notifications,
+    tasks: notifications.filter((n) => n.thread_id === `th-${n.id}`).map(taskOf),
     docs,
     projects: [{ id: "p1", key: "SVA", name: "Live", rank: "a" }],
     epics,

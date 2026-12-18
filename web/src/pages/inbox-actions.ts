@@ -12,10 +12,14 @@ import { type Batch, sendUndoable } from "@/data/undo";
 import type { Changes } from "@/types/changes.gen";
 import type { Notification } from "@/types/core";
 
-/** "SVA-5 Jump feels floaty" as its key and its title; a title with no key stays whole. */
-export function splitTitle(title: string | undefined): { key: string; title: string } {
-  const m = /^([A-Z][A-Z0-9]*-\d+)\s+(.*)$/s.exec(title ?? "");
-  return m ? { key: m[1] ?? "", title: m[2] ?? "" } : { key: "", title: title ?? "" };
+/**
+ * An item's title as shown beside its task's key: the server writes "SVA-5
+ * Jump feels floaty", and the key, the task's own, is shown apart. A title
+ * that does not start with it stays whole.
+ */
+export function titleBeside(title: string | undefined, key: string | undefined): string {
+  const whole = title ?? "";
+  return key && whole.startsWith(`${key} `) ? whole.slice(key.length + 1) : whole;
 }
 
 /** What an item says happened, as the inbox says it: "@ann assigned this to you". A type this version does not know yet reads as a plain comment. */
