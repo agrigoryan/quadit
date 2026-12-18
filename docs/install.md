@@ -321,6 +321,10 @@ The app can run Quadit for you on the computer it is on, with no terminal: choos
 
 The server on this computer runs its install's agents, as every server on SQLite does ([agents](agents.md#where-agents-run)): they work on this computer, as you, with the programs you installed and signed in to, in the folders each project's source names. Turn them on in the admin area, under Agents. The server finds the programs on the `PATH` it gets from your login shell, as it finds `git`. They stop with the server: quitting the app ends the runs under way, interrupted.
 
+## Several tenants on one install
+
+On a host whose workspaces belong to different customers or teams, keep each workspace's agents to what it was given. In the admin area, under Agents: turn "New workspaces may run agents" off, so that a new workspace runs none until you allow it; for each workspace you allow, give it its folders, the only ones its admins may point a project into, and set the most runs it may have at once, so that one workspace cannot take every slot ([Several workspaces on one install](agents.md#several-workspaces-on-one-install)). Every allowed workspace's runs use the install's sign-ins, and every run is the server's operating-system user: the folders limit what a workspace's admins can point a project at, not what a running program can read. Workspaces that must not reach each other's files need an install each until runs are isolated in containers.
+
 ## Several servers
 
 More than one copy of the server can share a Postgres database and a cloud file store (not SQLite, and not files on local disk). Sessions, cursors, task leases, job claims, rate counts, page presence and uploads in progress are all in the database or the file store, and a write taken by one server wakes the live connections held by the others. Jobs (the daily backup, emptying the trash) run once, on whichever server claims them; a backup is written to that server's data directory.
