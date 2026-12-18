@@ -205,3 +205,82 @@ func TestAPersonMergesATasksWork(t *testing.T) {
 		}
 	})
 }
+
+// TestARemovalsInventoryIsItsAdminsAlone: a removal that finds work at
+// risk ends needs_confirmation; the project's admin who asked it reads
+// its own inventory at the top, its facts in the runner's names and no
+// host identity, and the steps' facts; another reader of the task reads
+// neither.
+func TestARemovalsInventoryIsItsAdminsAlone(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
+		laptop := s.readyAgents(t, "SVA")
+		laptop.worktrees(t, "SVA")
+		project := s.projectID(t, st, "SVA")
+		key := s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Draw the boss"})["key"].(string)
+		tree := madeTree(t, st, project, key)
+		bea, _ := s.invitedPerson(t)
+
+		r := laptop.runner(t)
+		invID := id.New()
+		ran := make(chan error, 1)
+		go func() {
+			for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+				work, err := r.Pending(r.fence)
+				if err != nil || len(work.Operations) == 0 {
+					if err != nil {
+						ran <- err
+						return
+					}
+					continue
+				}
+				q := work.Operations[0]
+				err = r.Start(r.fence, seam.OpStart{ID: q.ID, Kind: q.Kind, Tree: q.Tree, Version: q.Version})
+				if err == nil {
+					err = r.Step(r.fence, q.ID, seam.StepNone, seam.StepInspected, seam.StepFacts{Inventory: &seam.InventoryRecord{ID: invID,
+						Mode: "tree", Digest: strings.Repeat("d", 64), FolderID: "dev:ino-folder", AdminID: "dev:ino-admin", Branch: tree.Branch,
+						OID: mergeHead, AtRisk: true, Facts: []byte(`{"at_risk":["` + mergeHead + `"],"untracked":[{"path":"notes.txt"}]}`)}})
+				}
+				if err == nil {
+					err = r.Finish(r.fence, q.ID, seam.Outcome{State: seam.OpFailed, Reason: seam.ReasonNeedsConfirmation, Inventory: invID})
+				}
+				ran <- err
+				return
+			}
+			ran <- nil
+		}()
+		var asked struct {
+			Operation struct {
+				ID        string
+				Outcome   string
+				Inventory *struct {
+					ID, Mode, Digest string
+					At               int64
+					Facts            map[string]any
+				}
+				Steps []struct {
+					Step string
+					Data json.RawMessage
+				}
+			}
+		}
+		s.call(t, s.owner, "", "POST", w+"/worktrees/"+tree.ID+"/remove", M{"request_id": id.New()}, 200, &asked)
+		if err := <-ran; err != nil {
+			t.Fatalf("the holder: %v", err)
+		}
+		var read struct{ Operation map[string]any }
+		s.call(t, s.owner, "", "GET", w+"/operations/"+asked.Operation.ID, nil, 200, &asked)
+		op := asked.Operation
+		if op.Outcome != seam.ReasonNeedsConfirmation || op.Inventory == nil || op.Inventory.Mode != "tree" || op.Inventory.At == 0 ||
+			op.Inventory.Facts["at_risk"] == nil || op.Inventory.Facts["folder_id"] != nil || len(op.Steps) != 1 || len(op.Steps[0].Data) == 0 {
+			t.Fatalf("the removal as its asker reads it: %+v", op)
+		}
+		s.call(t, bea, "", "GET", w+"/operations/"+op.ID, nil, 200, &read)
+		if _, there := read.Operation["inventory"]; there || read.Operation["steps"] != nil || read.Operation["inventory_id"] != nil {
+			t.Fatalf("the removal as another reader reads it: %v", read.Operation)
+		}
+	})
+}

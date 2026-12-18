@@ -413,3 +413,21 @@ func merges(t *testing.T, e *engine.Engine, st store.Store, ws string, runs map[
 	ok("the end", r.End(g.Ref, seam.Ended{ID: id.New(), State: wire.StateDone, Final: "Merged.", SessionGen: g.Session.Generation}))
 	ok("the reap", r.Reaped(fence, g.Ref.ClaimID))
 }
+
+// TestAnOperationsHostFactsAreItsHostReaders: the steps' facts and a
+// removal's own inventory are read with Host sight alone; a reader of the
+// diagnostics without it reads the steps' names and times.
+func TestAnOperationsHostFactsAreItsHostReaders(t *testing.T) {
+	inv := core.Inventory{ID: id.New(), Mode: "folder", Digest: "d", At: 5,
+		Facts: json.RawMessage(`{"record":{"folder_id":"dev:ino"},"facts":{"untracked":[{"path":"a"}]}}`)}
+	f := engine.OpFacts{Op: core.Operation{ID: id.New(), Kind: core.OpRemove, Diagnostics: "why"}, Own: &inv, Inventory: &inv,
+		Steps: []core.OperationStep{{N: 1, Step: "inspected", At: 5, Data: json.RawMessage(`{"inventory":{"folder_id":"dev:ino"}}`)}}}
+	diag := engine.ViewOperation(f, engine.OperationSight{Diagnostics: true})
+	if diag.Inventory != nil || len(diag.Steps) != 1 || diag.Steps[0].Data != nil || diag.Diagnostics == nil {
+		t.Fatalf("with diagnostics alone: %+v", diag)
+	}
+	host := engine.ViewOperation(f, engine.OperationSight{Diagnostics: true, Host: true})
+	if host.Inventory == nil || string(host.Inventory.Facts) != `{"untracked":[{"path":"a"}]}` || host.Steps[0].Data == nil {
+		t.Fatalf("with the host's sight: %+v", host)
+	}
+}

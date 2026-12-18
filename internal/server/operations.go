@@ -55,7 +55,9 @@ func (s *Server) apply(x *c, typ string, args any) (*engine.Result, error) {
 
 // opView is an operation projected for the caller (3.9): the task's
 // readers; its origin for who reaches the chat that asked it; its
-// diagnostics for those and, for a removal, project admins.
+// diagnostics for those and, for a removal, project admins; the host's
+// facts (a removal's inventory, the steps' data) for the project's admins
+// and its asker alone.
 func (s *Server) opView(x *c, f engine.OpFacts) (engine.OperationView, bool, error) {
 	if !x.canProject(f.ProjectID) {
 		return engine.OperationView{}, false, nil
@@ -78,12 +80,12 @@ func (s *Server) opView(x *c, f engine.OpFacts) (engine.OperationView, bool, err
 	person := x.user.Kind == core.KindPerson && x.runThread == ""
 	switch {
 	case !person:
-	case f.Op.Kind == core.OpRemove && x.admin() == nil:
-		sight.Diagnostics = true
+	case f.Op.Kind == core.OpRemove && (x.admin() == nil || f.Op.AskedBy == x.user.ID):
+		sight.Diagnostics, sight.Host = true, true
 	case f.Op.Origin == core.OpByPerson && (f.Op.AskedBy == x.user.ID || x.admin() == nil):
 		// A person's merge has no chat: its asker and the project's
 		// admins read its diagnostics.
-		sight.Diagnostics = true
+		sight.Diagnostics, sight.Host = true, true
 	case f.Op.Origin == core.OpBySystem && f.Op.Kind == core.OpMerge:
 		// A merge by itself (C19ai): the person its run was for, and the
 		// project's admins.
@@ -92,6 +94,11 @@ func (s *Server) opView(x *c, f engine.OpFacts) (engine.OperationView, bool, err
 			return engine.OperationView{}, false, err
 		}
 		sight.Diagnostics = asker == x.user.ID || x.admin() == nil
+		sight.Host = sight.Diagnostics
+	default:
+		// An agent's merge: its origin's readers read its diagnostics;
+		// the host's facts, only its asker and the project's admins.
+		sight.Host = sight.Diagnostics && (f.Op.AskedBy == x.user.ID || x.admin() == nil)
 	}
 	return engine.ViewOperation(f, sight), true, nil
 }

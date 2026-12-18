@@ -22,8 +22,11 @@ type OpFacts struct {
 	Merge     *core.OperationMerge
 	ProjectID string
 	Steps     []core.OperationStep
-	// Inventory is a removal's inventory, if one was taken.
+	// Inventory is a removal's inventory, if one was taken: the one it
+	// confirms, else its own.
 	Inventory *core.Inventory
+	// Own is the inventory a removal's own inspection wrote, if it did.
+	Own *core.Inventory
 	// Foreign says the operation is of another binding than the hold's.
 	Foreign bool
 }
@@ -60,15 +63,19 @@ func opFactsIn(ctx context.Context, db store.DB, opID string) (OpFacts, bool, er
 		return f, false, err
 	}
 	if f.Op.Kind == core.OpRemove {
-		var inv core.Inventory
-		cond := store.Eq("operation_id", opID)
-		if f.Op.InventoryID != "" {
-			cond = store.Eq("id", f.Op.InventoryID)
-		}
-		if there, err := store.Find(ctx, db, &inv, cond); err != nil {
+		var own core.Inventory
+		if there, err := store.Find(ctx, db, &own, store.Eq("operation_id", opID)); err != nil {
 			return f, false, err
 		} else if there {
-			f.Inventory = &inv
+			f.Own, f.Inventory = &own, &own
+		}
+		if f.Op.InventoryID != "" {
+			var named core.Inventory
+			if there, err := store.Find(ctx, db, &named, store.Eq("id", f.Op.InventoryID)); err != nil {
+				return f, false, err
+			} else if there {
+				f.Inventory = &named
+			}
 		}
 	}
 	return f, true, nil
@@ -77,9 +84,34 @@ func opFactsIn(ctx context.Context, db store.DB, opID string) (OpFacts, bool, er
 // OperationSight is what a reader of an operation may see beyond the
 // task's readers' fields: its origin (ThreadReach on the chat that asked a
 // merge), and its diagnostics and steps (a merge's origin readers, a
-// removal's project admins).
+// removal's project admins). Host is the project's admins and the asker:
+// they read what the host found (a removal's inventory, the steps' facts);
+// every other reader of the steps reads their names and times alone.
 type OperationSight struct {
-	Origin, Diagnostics bool
+	Origin, Diagnostics, Host bool
+}
+
+// InventoryView is a removal's own inventory, for its Host readers: facts
+// in the runner's names for its mode (no physical identities).
+type InventoryView struct {
+	ID     string          `json:"id"`
+	Mode   string          `json:"mode"`
+	Digest string          `json:"digest"`
+	At     int64           `json:"at"`
+	Facts  json.RawMessage `json:"facts"`
+}
+
+// viewInventory is inv as InventoryView: the mode's facts writeInventory
+// stored beside the record's identities.
+func viewInventory(inv *core.Inventory) *InventoryView {
+	var stored struct {
+		Facts json.RawMessage `json:"facts"`
+	}
+	_ = json.Unmarshal(inv.Facts, &stored) // a row writeInventory wrote: null facts at worst
+	if len(stored.Facts) == 0 {
+		stored.Facts = json.RawMessage("null")
+	}
+	return &InventoryView{ID: inv.ID, Mode: inv.Mode, Digest: inv.Digest, At: inv.At, Facts: stored.Facts}
 }
 
 // OperationView is an operation as 3.9 projects it.
@@ -111,13 +143,16 @@ type OperationView struct {
 	ByAgent     bool         `json:"by_agent,omitempty"`
 	Diagnostics *string      `json:"diagnostics,omitempty"`
 	Steps       []OpStepView `json:"steps,omitempty"`
+	// Inventory is a removal's own inventory, to its Host readers.
+	Inventory *InventoryView `json:"inventory,omitempty"`
 	CreatedAt   int64        `json:"created_at"`
 	StartedAt   *int64       `json:"started_at"`
 	EndedAt     *int64       `json:"ended_at"`
 	UpdatedSeq  int64        `json:"updated_seq"`
 }
 
-// OpStepView is a step as its readers see it.
+// OpStepView is a step as its readers see it: its facts (host paths and
+// identities among them) to the Host readers alone.
 type OpStepView struct {
 	N    int             `json:"n"`
 	Step string          `json:"step"`
@@ -231,8 +266,15 @@ func ViewOperation(f OpFacts, sight OperationSight) OperationView {
 		d := op.Diagnostics
 		v.Diagnostics = &d
 		for _, s := range f.Steps {
-			v.Steps = append(v.Steps, OpStepView{N: s.N, Step: s.Step, At: s.At, Data: s.Data})
+			step := OpStepView{N: s.N, Step: s.Step, At: s.At}
+			if sight.Host {
+				step.Data = s.Data
+			}
+			v.Steps = append(v.Steps, step)
 		}
+	}
+	if sight.Host && f.Own != nil {
+		v.Inventory = viewInventory(f.Own)
 	}
 	return v
 }
@@ -491,6 +533,12 @@ func OpFactsOf(ctx context.Context, db store.DB, ops []core.Operation) ([]OpFact
 			for j := range removes {
 				if inv := removes[j]; op.InventoryID != "" && inv.ID == op.InventoryID || op.InventoryID == "" && inv.OperationID == op.ID {
 					f.Inventory = &removes[j]
+					break
+				}
+			}
+			for j := range removes {
+				if removes[j].OperationID == op.ID {
+					f.Own = &removes[j]
 					break
 				}
 			}
