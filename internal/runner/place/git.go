@@ -305,6 +305,37 @@ func (g GitCall) OK(ctx context.Context, args ...string) bool {
 	return err == nil
 }
 
+// Ancestor is whether a is in b's history: git's answer, exit 0 or 1;
+// any other end (a timeout, an object missing) is no answer, an error.
+func (g GitCall) Ancestor(ctx context.Context, a, b string) (bool, error) {
+	if a == b {
+		return true, nil
+	}
+	_, code, err := g.RunCode(ctx, "merge-base", "--is-ancestor", a, b)
+	switch {
+	case err == nil:
+		return true, nil
+	case code == 1:
+		return false, nil
+	}
+	return false, err
+}
+
+// HistoryOverridden is why the history git reads in the repository at
+// common is not its commits' own (a grafts file: replacement refs are
+// never read, GIT_NO_REPLACE_OBJECTS), "" when it is: what a merge's or
+// a push's proof cannot stand on.
+func HistoryOverridden(common string) string {
+	_, err := os.Lstat(filepath.Join(common, "info", "grafts"))
+	switch {
+	case IsGone(err):
+		return ""
+	case err != nil:
+		return "its info/grafts cannot be looked at: " + err.Error()
+	}
+	return "its info/grafts rewrites the history"
+}
+
 // NoHooksDir is the runner's hooks folder with no hook in it, in its
 // folder dir, made when it is not there: the hooks folder of the git that
 // changes a repository's refs or trees, on every system. One that holds
@@ -408,7 +439,9 @@ func gitEnvFor(env []string, network, person bool) []string {
 		name, _, _ := strings.Cut(kv, "=")
 		return slices.Contains([]string{"LC_ALL", "LANGUAGE", "LC_MESSAGES"}, system.EnvName(name))
 	})
-	out = append(out, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "LC_MESSAGES=C")
+	// Replacement refs never stand in for a commit (§16 #13): a merge's
+	// evidence, a push's range and a recovery's proof read the commits.
+	out = append(out, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "LC_MESSAGES=C", "GIT_NO_REPLACE_OBJECTS=1")
 	if !network {
 		out = append(out, "GIT_NO_LAZY_FETCH=1")
 	}
@@ -419,7 +452,7 @@ func gitEnvFor(env []string, network, person bool) []string {
 // index or object store than the folder's, or that GitEnv sets.
 var gitElsewhere = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
 	"GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_OPTIONAL_LOCKS", "GIT_TERMINAL_PROMPT", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_NO_LAZY_FETCH",
-	"GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS", "GIT_SSH", "GIT_SSH_COMMAND"}
+	"GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_GRAFT_FILE"}
 
 // gitRepoVars point a program's git at another repository, index or
 // object store than its folder's, or carry configuration a git command

@@ -347,3 +347,36 @@ func TestAWorktreeAddThatFailedAfterItsBranchMakesNoOtherName(t *testing.T) {
 		t.Fatal("what git left was not observed")
 	}
 }
+
+// R32: an op_close's answer is git's own: a head git cannot answer for
+// (not in the repository) is unreadable, never "not contained"; and a
+// checkout whose .git names another repository is unreadable too.
+func TestAnOpCloseAnswersOnlyWhatGitProved(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude")
+	repo := gitRepo(t, map[string]string{"README.md": "a\n"})
+	ident := func(p string) string {
+		id, err := system.FolderIdentity(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	common := filepath.Join(repo, ".git")
+	base := gitOut(t, repo, "rev-parse", "--abbrev-ref", "HEAD")
+	src := seam.OpSource{ID: "s1", Path: repo, FolderID: ident(repo), Common: common, CommonID: ident(common), Base: base}
+	w.serve()
+	missing := strings.Repeat("ab", 20)
+	if a := w.ask(t, seam.RequestOpClose, seam.OpCloseArgs{Op: id.New(), Source: src, Head: missing}); a.State == "done" {
+		t.Fatalf("a head git could not answer for: %+v %s", a, a.Body)
+	}
+	linked := filepath.Join(t.TempDir(), "linked")
+	git(t, repo, "worktree", "add", "-q", "-b", "side", linked)
+	other := gitRepo(t, map[string]string{"README.md": "b\n"})
+	write(t, filepath.Join(linked, ".git"), "gitdir: "+filepath.Join(other, ".git")+"\n")
+	head := gitOut(t, repo, "rev-parse", "HEAD")
+	src.Path, src.FolderID = linked, ident(linked)
+	if a := w.ask(t, seam.RequestOpClose, seam.OpCloseArgs{Op: id.New(), Source: src, Head: head}); a.State == "done" {
+		t.Fatalf("a checkout of another repository: %+v %s", a, a.Body)
+	}
+}

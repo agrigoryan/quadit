@@ -198,8 +198,9 @@ func TestANewFilesLinesAreCountedWithinWhatIsRead(t *testing.T) {
 func TestGitRunsWithNothingThatCouldHangOrRedirectIt(t *testing.T) {
 	t.Parallel()
 	env := place.GitEnv([]string{"PATH=/bin", "GIT_DIR=/x", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.fsmonitor", "GIT_CONFIG_VALUE_0=evil",
-		"GIT_CONFIG_PARAMETERS='a.b=c'", "GIT_ASKPASS=/bin/ask", "GIT_EXTERNAL_DIFF=/bin/diff", "LC_ALL=fr_FR.UTF-8", "LANGUAGE=fr"})
-	want := []string{"PATH=/bin", "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "LC_MESSAGES=C", "GIT_NO_LAZY_FETCH=1"}
+		"GIT_CONFIG_PARAMETERS='a.b=c'", "GIT_ASKPASS=/bin/ask", "GIT_EXTERNAL_DIFF=/bin/diff", "LC_ALL=fr_FR.UTF-8", "LANGUAGE=fr",
+		"GIT_REPLACE_REF_BASE=refs/elsewhere/", "GIT_GRAFT_FILE=/x/grafts", "GIT_NO_REPLACE_OBJECTS=0"})
+	want := []string{"PATH=/bin", "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "LC_MESSAGES=C", "GIT_NO_REPLACE_OBJECTS=1", "GIT_NO_LAZY_FETCH=1"}
 	if !reflect.DeepEqual(env, want) {
 		t.Fatalf("env %q", env)
 	}

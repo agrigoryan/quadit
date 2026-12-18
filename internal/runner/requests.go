@@ -284,14 +284,23 @@ func (r *Runner) readTip(ctx context.Context, args seam.OpCloseArgs) reply {
 	if now, err := system.FolderIdentity(s.Path); err != nil || now != s.FolderID {
 		return refused(seam.AnswerUnreadable, nil)
 	}
+	// Its own files say which repository it is now (R32): its .git may
+	// name another though the folder stands.
+	if s.CommonID == "" || checkoutInRepository(s.Path, s.CommonID) != nil || place.HistoryOverridden(s.Common) != "" {
+		return refused(seam.AnswerUnreadable, nil)
+	}
 	git := r.gitRun("op/"+args.Op, nil).In(s.Path, r.env)
 	tip, err := git.Line(ctx, "rev-parse", "--verify", "refs/heads/"+s.Base+"^{commit}")
 	if err != nil {
 		return refused(seam.AnswerUnreadable, nil)
 	}
-	// Anything but a proven ancestor leaves the tree live: a merge can be
-	// asked again.
-	return done(seam.TipRead{Tip: tip, Contains: git.OK(ctx, "merge-base", "--is-ancestor", args.Head, tip)})
+	// Git's own answer, exit 0 or 1, and nothing else: one it did not
+	// give (its time out) is unreadable, never "not contained".
+	contains, err := git.Ancestor(ctx, args.Head, tip)
+	if err != nil {
+		return refused(seam.AnswerUnreadable, nil)
+	}
+	return done(seam.TipRead{Tip: tip, Contains: contains})
 }
 
 // removeChatFolder is a chat_folder_remove: under an exclusive try of the

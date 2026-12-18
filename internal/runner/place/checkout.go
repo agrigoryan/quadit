@@ -70,7 +70,7 @@ func LookAtCheckout(ctx context.Context, git GitRun, env []string, dir string, p
 				continue // under something in the way: not looked at
 			}
 			seen[q] = true
-			dirty, inTheWay, err := iv.compareOne(q, index[q], dirs[q])
+			dirty, inTheWay, err := iv.compareOne(q, index[q], dirs[q], q == p)
 			if err != nil {
 				return CheckoutLook{}, err
 			}
@@ -86,13 +86,22 @@ func LookAtCheckout(ctx context.Context, git GitRun, env []string, dir string, p
 }
 
 // compareOne compares one path: tracked (entries), a folder of tracked
-// paths (holds), or neither.
-func (iv *inventorying) compareOne(rel string, entries []IndexEntry, holds bool) (dirty, inTheWay bool, err error) {
+// paths (holds), or neither. A destination (dest: a path the merge writes,
+// never a folder) where a folder of tracked paths stands replaces that
+// folder: anything in it git does not track, ignored files included, is
+// in the way (git would take it away).
+func (iv *inventorying) compareOne(rel string, entries []IndexEntry, holds, dest bool) (dirty, inTheWay bool, err error) {
 	fact, blob, err := iv.look(rel, true)
 	if err != nil {
 		return false, false, err
 	}
 	switch {
+	case len(entries) == 0 && holds && dest && fact.Kind == KindDir:
+		others, err := iv.git(iv.in.Tree, nil, "ls-files", "--others", "-z", "--", rel+"/")
+		if err != nil {
+			return false, false, err
+		}
+		return false, len(others) > 0, nil
 	case len(entries) == 0 && holds:
 		return false, fact.Kind != KindDir && fact.Kind != KindAbsent, nil // a folder of tracked paths is no folder now
 	case len(entries) == 0:

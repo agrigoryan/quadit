@@ -108,13 +108,20 @@ func (m *Merge) Run(ctx context.Context) (seam.Outcome, error) {
 }
 
 func (m *merging) run() (seam.Outcome, error) {
+	if m.spent() {
+		return failed(seam.ReasonOutOfTime, "the merge's 30 minutes are spent"), nil
+	}
 	if err := m.physical(); err != nil {
 		return seam.Outcome{}, err
 	}
 	if m.Push && !m.Ask {
 		m.fetched = m.fetch()
 	}
-	if m.git().OK(m.ctx, "merge-base", "--is-ancestor", m.Head, m.before) {
+	in, err := m.git().Ancestor(m.ctx, m.Head, m.before)
+	if err != nil {
+		return seam.Outcome{}, m.refuse(ReasonUnreadable, "%s", place.GitWords(err))
+	}
+	if in {
 		return seam.Outcome{State: seam.OpDone, Outcome: seam.AlreadyIn}, nil
 	}
 	if err := m.previewed(); err != nil {
@@ -132,6 +139,9 @@ func (m *merging) run() (seam.Outcome, error) {
 	if err := m.physical(); err != nil {
 		return seam.Outcome{}, err
 	}
+	if m.spent() { // again, right before the intent: the checks took time
+		return failed(seam.ReasonOutOfTime, "the merge's 30 minutes are spent"), nil
+	}
 	if err := m.step(seam.StepMergingBefore, seam.StepFacts{}); err != nil {
 		return seam.Outcome{}, err
 	}
@@ -141,9 +151,14 @@ func (m *merging) run() (seam.Outcome, error) {
 	return m.push()
 }
 
-// git is a read of the base checkout: one of MaxReads.
+// git is a read of the base checkout: one of MaxReads, bounded by what
+// is left of the merge's time.
 func (m *merging) git() place.GitCall {
-	return m.reads.In(m.Dir, m.Env)
+	g := m.reads.In(m.Dir, m.Env)
+	if left := MergeTotal - m.Now().Sub(m.Started); left < cmp.Or(g.Within, place.GitWithin) {
+		g.Within = max(left, time.Millisecond)
+	}
+	return g
 }
 
 // persons is the person's git: their hooks run, in their hooks'
@@ -184,6 +199,9 @@ func (m *merging) physical() error {
 	}
 	if id, err := system.FolderIdentity(common); err != nil || id != m.CommonID {
 		return m.refuse(ReasonCheckoutChanged, "the checkout's repository is not the source's")
+	}
+	if why := place.HistoryOverridden(common); why != "" {
+		return m.refuse(ReasonUnreadable, "the repository's history cannot be proven: %s", why)
 	}
 	if head, _ := g.Line(m.ctx, "symbolic-ref", "-q", "HEAD"); head != "refs/heads/"+m.Base {
 		return m.refuse(ReasonNotOnBase, "the checkout is on %s, not on %s", cmp.Or(head, "no branch"), m.Base)
@@ -454,14 +472,27 @@ func (m *merging) pushing() (seam.Outcome, error) {
 	if err != nil {
 		return m.notPushed("not pushed: origin has no branch " + m.Base + " (" + place.GitWords(err) + ")"), nil
 	}
-	if expected != result && g.OK(m.ctx, "merge-base", "--is-ancestor", result, expected) {
+	// Origin holding the result already, itself or in its history: no push
+	// (its hooks included) is made again.
+	there, err := g.Ancestor(m.ctx, result, expected)
+	if err != nil {
+		return m.notPushed("not pushed: whether origin holds the result cannot be read: " + place.GitWords(err)), nil
+	}
+	if there {
 		return m.alreadyThere(url, expected, result)
 	}
-	if !g.OK(m.ctx, "merge-base", "--is-ancestor", expected, result) {
+	ff, err := g.Ancestor(m.ctx, expected, result)
+	if err != nil {
+		return m.notPushed("not pushed: whether the push is a fast-forward cannot be read: " + place.GitWords(err)), nil
+	}
+	if !ff {
 		return m.notPushed("not pushed: origin's " + m.Base + " is not in the result's history (not a fast-forward)"), nil
 	}
 	if why := m.ranged(expected, result); why != "" {
 		return m.notPushed("not pushed: " + why), nil
+	}
+	if m.spent() { // again, right before the intent: the fetch and the range took time
+		return m.notPushed("the merge's 30 minutes are spent: not pushed"), nil
 	}
 	intent := &seam.PushIntent{URL: url, Base: m.Base, Expected: expected, Result: result}
 	if err := m.write(seam.StepPushingBefore, seam.StepFacts{Push: intent}); err != nil {
@@ -533,15 +564,33 @@ func (m *merging) where() (string, string) {
 	case len(fetchURLs) != 1 || len(pushURLs) != 1 || fetchURLs[0] != pushURLs[0]:
 		return "", "origin pushes elsewhere than it fetches from, or to several places"
 	}
-	if refspecs, _ := g.Line(m.ctx, "config", "--get-all", "remote.origin.push"); refspecs != "" {
-		return "", "origin has a push setting of its own (remote.origin.push)"
+	// Each setting read by git's exit: 1 is its proven absence; a setting
+	// there, even with no value, is there; any other end is no answer.
+	read := func(key string) (string, bool, string) {
+		out, code, err := g.RunCode(m.ctx, "config", "--get-all", key)
+		switch {
+		case err == nil:
+			return strings.TrimSuffix(string(out), "\n"), true, ""
+		case code == 1:
+			return "", false, ""
+		}
+		return "", false, key + " cannot be read: " + place.GitWords(err)
 	}
-	if mirror, _ := g.Line(m.ctx, "config", "--get", "remote.origin.mirror"); mirror != "" {
-		return "", "origin is a mirror (remote.origin.mirror)"
+	if _, there, bad := read("remote.origin.push"); bad != "" || there {
+		return "", cmp.Or(bad, "origin has a push setting of its own (remote.origin.push)")
 	}
-	remote, _ := g.Line(m.ctx, "config", "--get", "branch."+m.Base+".remote")
-	merge, _ := g.Line(m.ctx, "config", "--get", "branch."+m.Base+".merge")
-	if remote != "" && remote != "origin" || merge != "" && merge != "refs/heads/"+m.Base {
+	if _, there, bad := read("remote.origin.mirror"); bad != "" || there {
+		return "", cmp.Or(bad, "origin is a mirror (remote.origin.mirror)")
+	}
+	remote, hasRemote, bad := read("branch." + m.Base + ".remote")
+	if bad != "" {
+		return "", bad
+	}
+	merge, hasMerge, bad := read("branch." + m.Base + ".merge")
+	if bad != "" {
+		return "", bad
+	}
+	if hasRemote && remote != "origin" || hasMerge && merge != "refs/heads/"+m.Base {
 		return "", fmt.Sprintf("%s follows %s of %s, not origin's", m.Base, cmp.Or(merge, "a branch"), cmp.Or(remote, "a remote"))
 	}
 	if credentialURL(pushURLs[0]) {
@@ -598,7 +647,11 @@ func (m *merging) ranged(expected, result string) string {
 	merges := append(slices.Clone(m.Earlier), EarlierMerge{BaseCommit: m.BaseCommit, Before: m.before, Head: m.Head, Result: result, MergeCommit: true})
 	ours := map[string]bool{}
 	for _, e := range merges {
-		if e.BaseCommit == "" || e.Result != result && !g.OK(m.ctx, "merge-base", "--is-ancestor", e.Result, result) {
+		in, err := g.Ancestor(m.ctx, e.Result, result)
+		if err != nil {
+			return "what it would publish cannot be read: " + place.GitWords(err)
+		}
+		if e.BaseCommit == "" || !in {
 			continue
 		}
 		made, err := revs(e.BaseCommit, e.Head)

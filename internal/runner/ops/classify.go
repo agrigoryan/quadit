@@ -100,6 +100,9 @@ func (r Recovering) mergingBefore(ctx context.Context) Classified {
 		return Classified{Outcome: unresolved(ReasonCheckoutChanged, why)}
 	}
 	g := r.Git.In(r.Dir, r.Env)
+	if why := r.overridden(ctx); why != "" {
+		return Classified{Outcome: unresolved(ReasonUnreadable, why)}
+	}
 	tip, err := ReadMerge(ctx, g, "refs/heads/"+r.Base)
 	switch {
 	case err != nil:
@@ -132,13 +135,38 @@ func (r Recovering) pushingBefore(ctx context.Context) Classified {
 		unknown.Outcome.Words = place.GitWords(err)
 		return unknown
 	}
-	tip, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\t")
+	// The record of exactly the base's ref: ls-remote's pattern matches
+	// any ref ending so (refs/heads/archive/refs/heads/main).
+	tip := ""
+	for line := range strings.Lines(string(out)) {
+		oid, name, ok := strings.Cut(strings.TrimSuffix(line, "\n"), "\t")
+		if ok && name == "refs/heads/"+intent.Base {
+			tip = oid
+		}
+	}
+	if why := r.overridden(ctx); why != "" {
+		unknown.Outcome.Words = why
+		return unknown
+	}
 	read := r.Git.In(r.Dir, r.Env)
-	if tip == "" || tip != intent.Result && !read.OK(ctx, "merge-base", "--is-ancestor", intent.Result, tip) {
+	if tip == "" {
+		return unknown
+	}
+	if in, err := read.Ancestor(ctx, intent.Result, tip); err != nil || !in {
 		return unknown
 	}
 	ev := &seam.Recovered{RemoteTip: tip}
 	return Classified{Outcome: seam.Outcome{State: seam.OpDone, Outcome: seam.MergedPushed, Merged: merged, Recovered: ev}, Recovered: ev}
+}
+
+// overridden is why the repository's history cannot be proven (its
+// grafts), "" when it can.
+func (r Recovering) overridden(ctx context.Context) string {
+	common, err := r.Git.In(r.Dir, r.Env).Line(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return place.GitWords(err)
+	}
+	return place.HistoryOverridden(common)
 }
 
 // identities is why the checkout is not the source's, "" when it is: verified
