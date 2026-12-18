@@ -210,6 +210,7 @@ func TestTakesOverAnInstallFromBeforeGoose(t *testing.T) {
 // An install part-way gets only the versions after its own. The copy of it
 // as it was is made before anything is written: it has no table of goose's.
 func TestUpgradesAnInstallFromBeforeGoose(t *testing.T) {
+	withAnUpgrade(t)
 	s := newTestServer(t)
 	ctx := context.Background()
 	latest := s.latest()
@@ -262,6 +263,7 @@ func TestUpgradesAnInstallFromBeforeGoose(t *testing.T) {
 // database), the upgrade stops and the database is as it was: not even
 // goose's table is there.
 func TestNothingChangesWhenTheCopyCannotBeMade(t *testing.T) {
+	withAnUpgrade(t)
 	s := newTestServer(t)
 	ctx := context.Background()
 	latest := s.latest()
