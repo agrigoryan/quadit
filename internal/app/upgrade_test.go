@@ -80,7 +80,7 @@ func TestADataFolderOfQuadit012IsRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 		old.Close()
-		if st, _, err := (&Options{Data: dir}).Open(ctx); !errors.Is(err, refusal) || refusal == store.ErrOldDatabase && !strings.Contains(err.Error(), says) {
+		if st, _, err := (&Options{Data: dir}).Open(ctx); !errors.Is(err, refusal) || errors.Is(refusal, store.ErrOldDatabase) && !strings.Contains(err.Error(), says) {
 			if st != nil {
 				st.Close()
 			}
