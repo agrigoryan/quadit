@@ -10,14 +10,15 @@ import (
 // notForListeners are the event types the engine writes that the list for
 // webhook and rule forms leaves out, each with why.
 var notForListeners = map[string]string{
-	"watcher.created": "addressed to the watcher alone: no webhook or rule is given it",
-	"watcher.deleted": "addressed to the watcher alone: no webhook or rule is given it",
-	"chat.created":    "a chat's events go to no webhook and set off no rule (dispatch: inChat)",
-	"chat.updated":    "a chat's events go to no webhook and set off no rule (dispatch: inChat)",
-	"chat.deleted":    "a chat's events go to no webhook and set off no rule (dispatch: inChat)",
-	"chat.restored":   "a chat's events go to no webhook and set off no rule (dispatch: inChat)",
-	"handoff.created": "a chat's events go to no webhook and set off no rule (dispatch: inChat)",
-	"handoff.updated": "a chat's events go to no webhook and set off no rule (dispatch: inChat)",
+	"watcher.created":        "addressed to the watcher alone: no webhook or rule is given it",
+	"watcher.deleted":        "addressed to the watcher alone: no webhook or rule is given it",
+	"chat.created":           "a chat's events go to no webhook and set off no rule (dispatch: inChat)",
+	"chat.updated":           "a chat's events go to no webhook and set off no rule (dispatch: inChat)",
+	"chat.deleted":           "a chat's events go to no webhook and set off no rule (dispatch: inChat)",
+	"chat.restored":          "a chat's events go to no webhook and set off no rule (dispatch: inChat)",
+	"handoff.created":        "a chat's events go to no webhook and set off no rule (dispatch: inChat)",
+	"handoff.updated":        "a chat's events go to no webhook and set off no rule (dispatch: inChat)",
+	"project_source.updated": "a project's source is this machine's folder, for the people of the workspace and its holder: not yet offered to webhooks and rules",
 }
 
 // TestEventTypesAreTheOnesTheEngineWrites holds the list of event types
