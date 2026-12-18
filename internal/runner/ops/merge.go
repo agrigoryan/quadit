@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -364,6 +365,7 @@ func (m *merging) merge(ctx context.Context) error {
 		!slices.Equal(result.Parents, []string{m.before, m.Head}) {
 		return &errStop{out: unresolved(ReasonChanged, "the merge did not end as a merge of the head into the base")}
 	}
+	countMerged(ctx, m.git(), result)
 	m.result = result
 	if err := m.write(seam.StepMerged, seam.StepFacts{Merged: result}); err != nil {
 		if errors.Is(err, seam.ErrFence) {
@@ -393,6 +395,20 @@ func ReadMerge(ctx context.Context, g place.GitCall, rev string) (*seam.MergeRes
 		return nil, fmt.Errorf("git log said %q", out)
 	}
 	return &seam.MergeResult{OID: f[0], Tree: f[1], Parents: strings.Fields(f[2]), Trailer: strings.TrimSpace(f[3])}, nil
+}
+
+// countMerged sets how many commits a merge proven of base_before and
+// head brought into the base: base_before..head. Unread, it stays 0: the
+// merge is no less done.
+func countMerged(ctx context.Context, g place.GitCall, r *seam.MergeResult) {
+	if len(r.Parents) != 2 {
+		return
+	}
+	n, err := g.Line(ctx, "rev-list", "--count", r.Parents[0]+".."+r.Parents[1])
+	if err != nil {
+		return
+	}
+	r.Commits, _ = strconv.Atoi(n)
 }
 
 // aborted is a merge that failed: aborted only when the merge under way
@@ -487,13 +503,14 @@ func (m *merging) pushing() (seam.Outcome, error) {
 	if !ff {
 		return m.notPushed("not pushed: origin's " + m.Base + " is not in the result's history (not a fast-forward)"), nil
 	}
-	if why := m.ranged(expected, result); why != "" {
+	carried, why := m.ranged(expected, result)
+	if why != "" {
 		return m.notPushed("not pushed: " + why), nil
 	}
 	if m.spent() { // again, right before the intent: the fetch and the range took time
 		return m.notPushed("the merge's 30 minutes are spent: not pushed"), nil
 	}
-	intent := &seam.PushIntent{URL: url, Base: m.Base, Expected: expected, Result: result}
+	intent := &seam.PushIntent{URL: url, Base: m.Base, Expected: expected, Result: result, Commits: carried}
 	if err := m.write(seam.StepPushingBefore, seam.StepFacts{Push: intent}); err != nil {
 		if errors.Is(err, seam.ErrFence) {
 			return seam.Outcome{}, err
@@ -515,7 +532,10 @@ func (m *merging) pushing() (seam.Outcome, error) {
 	if err := m.fetch(); err != nil {
 		pushed.Fetch = m.Mask(place.GitWords(err))
 	}
-	o := seam.Outcome{State: seam.OpDone, Outcome: seam.MergedPushed, Merged: m.result, Words: pushed.Fetch}
+	o := seam.Outcome{State: seam.OpDone, Outcome: seam.MergedPushed, Merged: m.result, Words: pushed.Fetch, PushedCommits: &carried}
+	if pushed.Already {
+		o.PushedCommits = new(0)
+	}
 	if err := m.write(seam.StepPushed, seam.StepFacts{Pushed: pushed}); err != nil {
 		if errors.Is(err, seam.ErrFence) {
 			return seam.Outcome{}, err
@@ -539,7 +559,7 @@ func (m *merging) alreadyThere(url, expected, result string) (seam.Outcome, erro
 		}
 		return m.notPushed("not pushed: " + err.Error()), nil
 	}
-	o := seam.Outcome{State: seam.OpDone, Outcome: seam.MergedPushed, Merged: m.result, Words: "origin's " + m.Base + " holds it already"}
+	o := seam.Outcome{State: seam.OpDone, Outcome: seam.MergedPushed, Merged: m.result, Words: "origin's " + m.Base + " holds it already", PushedCommits: new(0)}
 	if err := m.write(seam.StepPushed, seam.StepFacts{Pushed: &seam.PushResult{Already: true}}); err != nil {
 		if errors.Is(err, seam.ErrFence) {
 			return seam.Outcome{}, err
@@ -600,21 +620,21 @@ func (m *merging) where() (string, string) {
 	return pushURLs[0], ""
 }
 
-// ranged is why the push may not publish expected..result, "" when it
-// may: read to one past the most, and each commit a done merge's (C8d):
+// ranged is how many commits a push would publish (expected..result),
+// and why it may not, "" when it may: read to one past the most, and each commit a done merge's (C8d):
 // in its base_commit..head and its before..result, or its own merge
 // commit, for each merge whose result is in this result's history, this
 // one included.
-func (m *merging) ranged(expected, result string) string {
+func (m *merging) ranged(expected, result string) (int, string) {
 	most := cmp.Or(m.MaxRange, MaxRange)
 	g := m.git()
 	out, err := g.Run(m.ctx, "rev-list", fmt.Sprintf("--max-count=%d", most+1), expected+".."+result)
 	if err != nil {
-		return "what it would publish cannot be read: " + place.GitWords(err)
+		return 0, "what it would publish cannot be read: " + place.GitWords(err)
 	}
 	commits := strings.Fields(string(out))
 	if len(commits) > most {
-		return fmt.Sprintf("too many commits to check (more than %d)", most)
+		return 0, fmt.Sprintf("too many commits to check (more than %d)", most)
 	}
 	revs := func(from, to string) (map[string]bool, error) {
 		out, err := g.Run(m.ctx, "rev-list", from+".."+to)
@@ -629,18 +649,18 @@ func (m *merging) ranged(expected, result string) string {
 	for _, e := range merges {
 		in, err := g.Ancestor(m.ctx, e.Result, result)
 		if err != nil {
-			return "what it would publish cannot be read: " + place.GitWords(err)
+			return 0, "what it would publish cannot be read: " + place.GitWords(err)
 		}
 		if e.BaseCommit == "" || !in {
 			continue
 		}
 		made, err := revs(e.BaseCommit, e.Head)
 		if err != nil {
-			return "what it would publish cannot be read: " + place.GitWords(err)
+			return 0, "what it would publish cannot be read: " + place.GitWords(err)
 		}
 		added, err := revs(e.Before, e.Result)
 		if err != nil {
-			return "what it would publish cannot be read: " + place.GitWords(err)
+			return 0, "what it would publish cannot be read: " + place.GitWords(err)
 		}
 		for c := range made {
 			if added[c] {
@@ -658,9 +678,9 @@ func (m *merging) ranged(expected, result string) string {
 		}
 	}
 	if len(foreign) > 0 {
-		return fmt.Sprintf("%s has %d commits no merge made (%s), and a push would publish them", m.Base, len(foreign), strings.Join(foreign[:min(len(foreign), 3)], ", "))
+		return 0, fmt.Sprintf("%s has %d commits no merge made (%s), and a push would publish them", m.Base, len(foreign), strings.Join(foreign[:min(len(foreign), 3)], ", "))
 	}
-	return ""
+	return len(commits), ""
 }
 
 // porcelain reads push --porcelain's line for ref: its flag, and its

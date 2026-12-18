@@ -79,7 +79,7 @@ func (r Recovering) merge(ctx context.Context, last seam.StepName) Classified {
 	case seam.StepMerged:
 		return Classified{Outcome: seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed, Merged: r.facts(seam.StepMerged).Merged}}
 	case seam.StepPushed:
-		return Classified{Outcome: seam.Outcome{State: seam.OpDone, Outcome: seam.MergedPushed, Merged: r.facts(seam.StepMerged).Merged}}
+		return Classified{Outcome: seam.Outcome{State: seam.OpDone, Outcome: seam.MergedPushed, Merged: r.facts(seam.StepMerged).Merged, PushedCommits: r.carried()}}
 	case seam.StepMergingBefore:
 		return r.mergingBefore(ctx)
 	case seam.StepPushingBefore:
@@ -110,6 +110,7 @@ func (r Recovering) mergingBefore(ctx context.Context) Classified {
 	case !slices.Equal(tip.Parents, []string{checked.BaseBefore, checked.Head}) || tip.Trailer != r.Op:
 		return Classified{Outcome: unresolved(seam.ReasonInterrupted, "the base tip is not proven this operation's merge")}
 	}
+	countMerged(ctx, g, tip)
 	ev := &seam.Recovered{Merged: tip}
 	return Classified{Outcome: seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed, Merged: tip, Recovered: ev}, Recovered: ev}
 }
@@ -156,7 +157,21 @@ func (r Recovering) pushingBefore(ctx context.Context) Classified {
 		return unknown
 	}
 	ev := &seam.Recovered{RemoteTip: tip}
-	return Classified{Outcome: seam.Outcome{State: seam.OpDone, Outcome: seam.MergedPushed, Merged: merged, Recovered: ev}, Recovered: ev}
+	return Classified{Outcome: seam.Outcome{State: seam.OpDone, Outcome: seam.MergedPushed, Merged: merged, Recovered: ev, PushedCommits: new(intent.Commits)},
+		Recovered: ev}
+}
+
+// carried is how many commits a pushed step's push carried, as its
+// intent counted them: 0 when origin held them already, nil unwritten.
+func (r Recovering) carried() *int {
+	intent := r.facts(seam.StepPushingBefore).Push
+	switch pushed := r.facts(seam.StepPushed).Pushed; {
+	case pushed != nil && pushed.Already:
+		return new(0)
+	case intent != nil:
+		return new(intent.Commits)
+	}
+	return nil
 }
 
 // overridden is why the repository's history cannot be proven (its

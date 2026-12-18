@@ -64,11 +64,12 @@ func (r *repo) tip(dir, ref string) string {
 
 // The whole merge: checked, merged with its trailer read back (#25),
 // pushed to the verified URL under the lease (#26), origin/main fetched
-// after.
+// after; the commits it brought in counted, and those the push carried.
 func TestAMergeIsCheckedMergedAndPushed(t *testing.T) {
 	t.Parallel()
 	r := newRepo(t)
 	origin := r.withOrigin()
+	r.commitIn(r.tree, "first.txt", "first\n")
 	head := r.commitIn(r.tree, "task.txt", "task\n")
 	before := r.tip(r.main, "main")
 	e := &seamtest.Engine{}
@@ -87,8 +88,20 @@ func TestAMergeIsCheckedMergedAndPushed(t *testing.T) {
 		t.Fatal("origin or origin/main is not at the result")
 	}
 	p, _ := e.StepFacts("op1", seam.StepPushingBefore)
-	if p.Push == nil || p.Push.URL != origin || p.Push.Expected != before || p.Push.Result != result {
+	if p.Push == nil || p.Push.URL != origin || p.Push.Expected != before || p.Push.Result != result || p.Push.Commits != 3 {
 		t.Fatalf("push intent %+v", p.Push)
+	}
+	// Two of the task's, and the push carried the merge commit too.
+	merged, _ := e.StepFacts("op1", seam.StepMerged)
+	if out.Merged.Commits != 2 || merged.Merged == nil || merged.Merged.Commits != 2 || out.PushedCommits == nil || *out.PushedCommits != 3 {
+		t.Fatalf("counted %d, %+v, pushed %v", out.Merged.Commits, merged.Merged, out.PushedCommits)
+	}
+
+	// Not pushed: the count of the merge alone.
+	r2 := newRepo(t)
+	r2.commitIn(r2.tree, "task.txt", "task\n")
+	if out := r2.runMerge(r2.merge(&seamtest.Engine{}, false)); out.Outcome != seam.MergedNotPushed || out.Merged.Commits != 1 || out.PushedCommits != nil {
+		t.Fatalf("%+v %+v", out, out.Merged)
 	}
 }
 
@@ -299,6 +312,9 @@ func TestAResultOriginHoldsAlreadyIsPushed(t *testing.T) {
 	}
 	if f, _ := e.StepFacts("op1", seam.StepPushed); f.Pushed == nil || !f.Pushed.Already {
 		t.Fatalf("%+v", f.Pushed)
+	}
+	if out.PushedCommits == nil || *out.PushedCommits != 0 {
+		t.Fatalf("the push carried %v", out.PushedCommits)
 	}
 }
 

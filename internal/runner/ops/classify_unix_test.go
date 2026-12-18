@@ -71,7 +71,7 @@ func TestClassifyAMerge(t *testing.T) {
 		r.runMerge(r.merge(e, false))
 		got := Classify(ctx, r.recovering(seam.OpMerge, recorded(e, "op1")))
 		wantClass(t, got, seam.OpDone, seam.MergedNotPushed, true)
-		if got.Recovered.Merged.OID != r.tip(r.main, "main") || got.Recovered.Merged.Trailer != "op1" {
+		if got.Recovered.Merged.OID != r.tip(r.main, "main") || got.Recovered.Merged.Trailer != "op1" || got.Outcome.Merged.Commits != 1 {
 			t.Fatalf("%+v", got.Recovered.Merged)
 		}
 	})
@@ -105,7 +105,7 @@ func TestClassifyAMerge(t *testing.T) {
 		r.runMerge(r.merge(e, true))
 		got := Classify(ctx, r.recovering(seam.OpMerge, recorded(e, "op1")))
 		wantClass(t, got, seam.OpDone, seam.MergedNotPushed, false)
-		if got.Outcome.Merged == nil || got.Outcome.Merged.OID != r.tip(r.main, "main") {
+		if got.Outcome.Merged == nil || got.Outcome.Merged.OID != r.tip(r.main, "main") || got.Outcome.Merged.Commits != 1 || got.Outcome.PushedCommits != nil {
 			t.Fatalf("%+v", got.Outcome)
 		}
 	})
@@ -119,8 +119,8 @@ func TestClassifyAMerge(t *testing.T) {
 		r.runMerge(r.merge(e, true))
 		got := Classify(ctx, r.recovering(seam.OpMerge, recorded(e, "op1")))
 		wantClass(t, got, seam.OpDone, seam.MergedPushed, true)
-		if got.Recovered.RemoteTip != r.tip(origin, "main") {
-			t.Fatalf("%+v", got.Recovered)
+		if got.Recovered.RemoteTip != r.tip(origin, "main") || got.Outcome.PushedCommits == nil || *got.Outcome.PushedCommits != 2 {
+			t.Fatalf("%+v %v", got.Recovered, got.Outcome.PushedCommits)
 		}
 		r.commitIn(r.main, "later.txt", "later\n")
 		r.git(r.main, "push", "-q", "origin", "main")
@@ -150,7 +150,11 @@ func TestClassifyAMerge(t *testing.T) {
 		r.commitIn(r.tree, "task.txt", "task\n")
 		e := &seamtest.Engine{}
 		r.runMerge(r.merge(e, true))
-		wantClass(t, Classify(ctx, r.recovering(seam.OpMerge, recorded(e, "op1"))), seam.OpDone, seam.MergedPushed, false)
+		got := Classify(ctx, r.recovering(seam.OpMerge, recorded(e, "op1")))
+		wantClass(t, got, seam.OpDone, seam.MergedPushed, false)
+		if got.Outcome.Merged.Commits != 1 || got.Outcome.PushedCommits == nil || *got.Outcome.PushedCommits != 2 {
+			t.Fatalf("%+v %v", got.Outcome.Merged, got.Outcome.PushedCommits)
+		}
 	})
 }
 

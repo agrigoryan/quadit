@@ -609,6 +609,9 @@ type MergeResult struct {
 	Tree    string   `json:"tree"`
 	Parents []string `json:"parents"`
 	Trailer string   `json:"trailer"` // the Quadit-Operation trailer read back; "" missing
+	// Commits is how many commits the merge brought into the base:
+	// base_before..head, its own merge commit not counted; 0 unread.
+	Commits int `json:"commits,omitempty"`
 }
 
 // PushIntent is a push's intent: where, the remote tip expected, and
@@ -618,6 +621,7 @@ type PushIntent struct {
 	Base     string `json:"base"`
 	Expected string `json:"expected"`
 	Result   string `json:"result"`
+	Commits  int    `json:"commits"` // expected..result: what the push carries
 }
 
 // PushResult is a push done.
@@ -666,8 +670,11 @@ type Outcome struct {
 	Words     string       `json:"words,omitempty"`   // masked
 	Inventory string       `json:"inventory,omitempty"`
 	Merged    *MergeResult `json:"merged,omitempty"`
-	Paths     []string     `json:"paths,omitempty"` // a conflict's, a dirty checkout's
-	Recovered *Recovered   `json:"recovered,omitempty"`
+	// PushedCommits is how many commits a merged_pushed one's push carried
+	// (0: origin held them already); nil when nothing was pushed.
+	PushedCommits *int       `json:"pushed_commits,omitempty"`
+	Paths         []string   `json:"paths,omitempty"` // a conflict's, a dirty checkout's
+	Recovered     *Recovered `json:"recovered,omitempty"`
 }
 
 // QuarantineRow is a group that could not be reaped, with the places it
