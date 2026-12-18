@@ -1046,3 +1046,38 @@ func TestNoChatHasTheIDOfNothing(t *testing.T) {
 		}
 	})
 }
+
+// TestAPurgedChatsDecisionsAreMentionedNoMore: a task's message that names
+// a chat's decision (decision:<id>) keeps no reference to it once the chat
+// is purged.
+func TestAPurgedChatsDecisionsAreMentionedNoMore(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		mia := w.person("mia")
+		w.agent("alpha")
+		key := w.do(mia, "chat.create", M{"project": "SVA", "agent": "@alpha", "message": "Plan the arena"}).Key
+		dec := w.do(mia, "decision.open", M{"chat": key, "kind": core.DecisionApproval, "question": "Three phases?"}).Ref
+		w.do(mia, "task.create", M{"project": "SVA", "title": "Arena"})
+		w.do(mia, "message.create", M{"task": "SVA-1", "body": "As asked in decision:" + dec})
+		mentions := func() int {
+			t.Helper()
+			n, err := w.db().Count(w.ctx(), "refs", store.Eq("to_type", "decision"), store.Eq("to_id", dec))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+		if mentions() == 0 {
+			t.Fatal("the task's message does not mention the decision")
+		}
+		w.do(mia, "chat.delete", M{"id": key})
+		if _, _, err := w.e.PurgeTrash(w.ctx(), -time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		if n := mentions(); n != 0 {
+			t.Errorf("%d references to the purged chat's decision are left", n)
+		}
+	})
+}

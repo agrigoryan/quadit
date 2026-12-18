@@ -504,6 +504,17 @@ func (run *purge) thread(th core.ThreadID) ([]string, error) {
 	if err := run.delete(rowsIn("notifications", store.Eq("thread_id", th)), rowsIn("messages", store.Eq("thread_id", th))); err != nil {
 		return nil, err
 	}
+	// What elsewhere mentions a decision of the thread (decision:<id>)
+	// mentions nothing any more. A message is not one a mention names.
+	if len(ds) > 0 {
+		decided := make([]string, len(ds))
+		for i, d := range ds {
+			decided[i] = d.ID
+		}
+		if err := run.delete(rowsIn("refs", store.Eq("to_type", "decision"), store.In("to_id", decided))); err != nil {
+			return nil, err
+		}
+	}
 	for _, d := range ds {
 		if _, err := tx.Update(run.ctx, "decisions", map[string]any{"recommended_option_id": nil, "picked_option_id": nil}, store.Eq("id", d.ID)); err != nil {
 			return nil, err
