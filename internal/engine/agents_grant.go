@@ -43,10 +43,6 @@ type keyset struct {
 	id string
 }
 
-func (k keyset) after(run core.Run) bool {
-	return run.RequestedAt > k.at || run.RequestedAt == k.at && run.ID > k.id
-}
-
 // Grant is the fair scan and the grant (3.2): nil and why when nothing is
 // granted.
 func (r *Runner) Grant(fence seam.Fence, claimID string) (*seam.Grant, seam.Wait, error) {
@@ -132,16 +128,26 @@ func (r *Runner) installWait(db store.DB) (seam.Wait, bool, error) {
 // candidates are up to grantPage requested runs of the workspace db is
 // bound to, after pos in its queue.
 func (r *Runner) candidates(db store.DB, pos keyset) ([]core.Run, error) {
+	// A real keyset: the rest of pos's own time past its id, then the
+	// times after it, however many runs share one time.
 	var heads []core.RunHead
-	if err := db.List(r.ctx, &heads, store.Q{Where: []store.Cond{store.Eq("state", core.RunRequested), store.Gte("requested_at", pos.at)},
-		Order: "requested_at,id", Limit: 2 * grantPage}); err != nil {
-		return nil, err
-	}
-	var out []core.Run
-	for _, h := range heads {
-		if run := h.Run(); pos.after(run) && len(out) < grantPage {
-			out = append(out, run)
+	if pos != (keyset{}) {
+		if err := db.List(r.ctx, &heads, store.Q{Where: []store.Cond{store.Eq("state", core.RunRequested), store.Eq("requested_at", pos.at),
+			store.Gt("id", pos.id)}, Order: "id", Limit: grantPage}); err != nil {
+			return nil, err
 		}
+	}
+	if len(heads) < grantPage {
+		var later []core.RunHead
+		if err := db.List(r.ctx, &later, store.Q{Where: []store.Cond{store.Eq("state", core.RunRequested), store.Gt("requested_at", pos.at)},
+			Order: "requested_at,id", Limit: grantPage - len(heads)}); err != nil {
+			return nil, err
+		}
+		heads = append(heads, later...)
+	}
+	out := make([]core.Run, 0, len(heads))
+	for _, h := range heads {
+		out = append(out, h.Run())
 	}
 	return out, nil
 }
@@ -213,12 +219,14 @@ type grantPageReads struct {
 }
 
 // occupancy is the workspace's unreaped claims of this binding (3.14):
-// the threads they are of, the sources they work in, and the sources whose
-// main checkout a chat's claim works in.
+// the threads they are of, the sources they work in, the sources whose
+// main checkout a chat's claim works in, and those a task's claim works in
+// in place (from before a switch to worktrees, it keeps any other out).
 type occupancy struct {
 	threads map[core.ThreadID]bool
 	own     map[string]bool
 	main    map[string]bool
+	inPlace map[string]bool
 }
 
 func (r *Runner) readPage(c *cx, runs []core.Run) (grantPageReads, error) {
@@ -236,15 +244,25 @@ func (r *Runner) readPage(c *cx, runs []core.Run) (grantPageReads, error) {
 	if err := c.reads().readBlocks(&pg.st, runs); err != nil {
 		return pg, err
 	}
-	pg.occ = occupancy{threads: map[core.ThreadID]bool{}, own: map[string]bool{}, main: map[string]bool{}}
+	pg.occ = occupancy{threads: map[core.ThreadID]bool{}, own: map[string]bool{}, main: map[string]bool{}, inPlace: map[string]bool{}}
 	var held []core.RunHead
 	if err := c.tx.List(c.ctx, &held, store.Where(store.Eq("binding", r.h.Binding()), store.NotNull("claimed_at"), store.Null("reaped_at"))); err != nil {
 		return pg, err
 	}
 	var ids []string
+	var threads []core.ThreadID
+	threadOf := map[string]core.ThreadID{}
 	for _, h := range held {
 		pg.occ.threads[h.ThreadID] = true
-		ids = append(ids, h.ID)
+		ids, threads, threadOf[h.ID] = append(ids, h.ID), append(threads, h.ThreadID), h.ThreadID
+	}
+	chats, err := store.ListIn[core.Chat](c.ctx, c.tx, "thread_id", threads)
+	if err != nil {
+		return pg, err
+	}
+	isChat := map[core.ThreadID]bool{}
+	for _, ch := range chats {
+		isChat[ch.ThreadID] = true
 	}
 	rows, err := store.ListIn[core.RunSource](c.ctx, c.tx, "run_id", ids, store.Eq("role", core.SourceOwn))
 	if err != nil {
@@ -252,8 +270,12 @@ func (r *Runner) readPage(c *cx, runs []core.Run) (grantPageReads, error) {
 	}
 	for _, s := range rows {
 		pg.occ.own[s.SourceID] = true
-		if s.WorktreeID == "" {
+		switch {
+		case s.WorktreeID != "":
+		case isChat[threadOf[s.RunID]]:
 			pg.occ.main[s.SourceID] = true
+		default:
+			pg.occ.inPlace[s.SourceID] = true
 		}
 	}
 	err = c.tx.List(c.ctx, &pg.openOp, store.Where(store.In("state", core.OpenOpStates)))
@@ -345,6 +367,9 @@ func (r *Runner) placeOf(c *cx, run core.Run, l look, pg grantPageReads) (grantP
 	pl := grantPlace{src: src, mode: placeMode(l.chat, src.Mode), folder: "source:" + src.ID}
 	var trees []string
 	busy := core.WaitsSourceBusy
+	if pg.occ.inPlace[src.ID] {
+		return pl, busy, nil
+	}
 	switch pl.mode {
 	case core.FolderWorktree:
 		busy = core.WaitsTreeBusy

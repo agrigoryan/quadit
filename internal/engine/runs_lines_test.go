@@ -10,6 +10,7 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -223,7 +224,16 @@ func TestAContinuationGoesOnOnlyInItsSessionsPlace(t *testing.T) {
 				case "binding":
 					w.rebind()
 				case "source":
-					w.install("project_sources", map[string]any{"path": "/src/elsewhere"}, store.Eq("project_id", c.Owner().ProjectID))
+					// Set at another path: a new incarnation of the source.
+					var src core.ProjectSource
+					if err := w.db().Get(w.ctx(), &src, store.Eq("project_id", c.Owner().ProjectID), store.Null("retired_at")); err != nil {
+						t.Fatal(err)
+					}
+					w.install("project_sources", map[string]any{"retired_at": w.e.Now(), "retired_by": w.owner.ID, "retired_why": "moved"}, store.Eq("id", src.ID))
+					src.ID, src.Path, src.Canonical, src.Identity, src.Rev = id.New(), "/src/elsewhere", "/src/elsewhere", "1:elsewhere", src.Rev+1
+					if err := w.db().Insert(w.ctx(), src); err != nil {
+						t.Fatal(err)
+					}
 				}
 				next := w.claim(laptop)
 				if goesOn := change == "none"; (next.ContinuesRun != "") != goesOn || next.Session.Resume != goesOn || !goesOn && len(next.Items) != 1 {

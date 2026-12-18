@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -67,7 +68,11 @@ func seamErr(err error) error {
 		return err
 	}
 	if ee, ok := errors.AsType[*Error](err); ok {
-		return &seam.Refused{Reason: cmp.Or(ee.Reason, ee.Code), Words: ee.Message}
+		words := ee.Message
+		if ee.Field != "" && !strings.Contains(words, ee.Field) {
+			words = ee.Field + ": " + words
+		}
+		return &seam.Refused{Reason: cmp.Or(ee.Reason, ee.Code), Words: words}
 	}
 	return err
 }

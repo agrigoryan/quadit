@@ -823,8 +823,9 @@ func (c *cx) openContinuation(conv core.AgentSession, run core.Run) error {
 
 // tied says whether conversation conv's session can still be resumed for
 // project projectID, by the resume rule (resumable) but its binding, which
-// the claim asks: the project's live source is the folder the session was
-// made in, for the agent's program now.
+// the grant asks: the place a run of it would work in now is the one the
+// session was made in (source:<id> of the project's live source, or
+// tree:<id> of its task's live tree there), for the agent's program now.
 func (c *cx) tied(conv core.AgentSession, projectID string) (bool, error) {
 	if conv.SessionState != core.SessionOK {
 		return false, nil
@@ -837,7 +838,19 @@ func (c *cx) tied(conv core.AgentSession, projectID string) (bool, error) {
 	if tied, err := store.Find(c.ctx, c.tx, &agent, store.Eq("user_id", conv.AgentID)); err != nil || !tied {
 		return false, err
 	}
-	return resumable(conv, src.Path, agent.Program, conv.Binding), nil
+	t, err := c.work(conv.ThreadID)
+	if err != nil {
+		return false, err
+	}
+	folder := "source:" + src.ID
+	if placeMode(t.IsChat(), src.Mode) == core.FolderWorktree {
+		var tree core.Worktree
+		if live, err := store.Find(c.ctx, c.tx, &tree, store.Eq("task_id", t.ID), store.Eq("source_id", src.ID), store.Eq("end_state", "")); err != nil || !live {
+			return false, err
+		}
+		folder = "tree:" + tree.ID
+	}
+	return resumable(conv, folder, agent.Program, conv.Binding), nil
 }
 
 // afreshIfUntied starts afresh (afresh) a requested run that was to go on

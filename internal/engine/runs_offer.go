@@ -29,6 +29,11 @@ type offer struct {
 	logins   map[string]core.HostLogin
 	accounts map[string]core.Account
 	sources  map[string]core.ProjectSource // project id → its live source
+	// binding is the hold's (0 while no machine holds the agents: no check
+	// is of it yet); changing, the projects whose source has an open
+	// source_* request under it.
+	binding  int64
+	changing map[string]bool
 	open     int
 	// The places its open runs work in: busy, the sources a run works in
 	// in place; busyMain, those a chat's run works in the main checkout
@@ -92,8 +97,10 @@ func (o offer) why(run core.Run, l look, st standing, now int64) string {
 	switch {
 	case !sourced:
 		return core.WaitsNoSource
-	case src.State != core.SourceReady:
+	case src.State != core.SourceReady || o.binding != 0 && src.CheckedBinding != o.binding:
 		return core.WaitsSourceNotReady
+	case o.changing[run.ProjectID]:
+		return core.WaitsSourceChanging
 	case !o.settings.Enabled:
 		return core.WaitsAgentsOff
 	case !o.programs[program].Found:
@@ -144,8 +151,21 @@ func (r runReads) readOffer() (offer, error) {
 	if err := r.db.List(r.ctx, &sources, store.Where(store.Null("retired_at"))); err != nil {
 		return o, err
 	}
+	hold, err := heldBy(r.ctx, r.db.Install())
+	if err != nil {
+		return o, err
+	}
+	o.changing = map[string]bool{}
+	if hold.HostID != "" {
+		o.binding = hold.Binding
+	}
 	for _, s := range sources {
 		o.sources[s.ProjectID] = s
+		if _, open, err := r.db.Install().OpenSourceRequest(r.ctx, s.ProjectID, hold.Binding); err != nil {
+			return o, err
+		} else if open {
+			o.changing[s.ProjectID] = true
+		}
 	}
 	var open []core.RunHead
 	if err := r.db.List(r.ctx, &open, store.Where(store.In("state", []string{core.RunClaimed, core.RunRunning}))); err != nil {
