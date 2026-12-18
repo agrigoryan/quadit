@@ -1,9 +1,10 @@
 package server
 
 // A computer's own routes (/runner), which it calls with its token: it
-// registers itself, and adds and removes its folders. Its token is good
-// here and nowhere else, and these routes take nothing else: identifyByToken
-// decides both, as it resolves every token (TestARunnerTokenOpensOnlyTheRunnerRoutes).
+// registers itself (registration, register), and adds and removes its
+// folders. Its token is good here and nowhere else, and these routes take
+// nothing else: identifyByToken decides both, as it resolves every token
+// (TestARunnerTokenOpensOnlyTheRunnerRoutes).
 
 import (
 	"cmp"
@@ -385,4 +386,92 @@ func (s *Server) handleRemoveRunnerFolder(x *c) error {
 		s.audit(x.r, x.ws.ID, x.user, "runner.folder.removed", "runner", x.runner.ID, map[string]string{"project_id": gone})
 	}
 	return x.ok(map[string]any{"ok": true})
+}
+
+// registration is what a computer says of itself when its runner starts.
+type registration struct {
+	MachineID string `json:"machine_id"`
+	// Computer, when given, is the computer the caller takes the token to
+	// be for (quadit runner join): a token of another is refused before
+	// anything is written.
+	Computer string `json:"computer"`
+	Name     string `json:"name"` // when given, the computer is renamed
+	Version  string `json:"version"`
+	Programs []struct {
+		Program  string `json:"program"`
+		Version  string `json:"version"`
+		SignedIn bool   `json:"signed_in"`
+	} `json:"programs"`
+}
+
+// check holds a registration to its forms, and makes the programs it names
+// into what the computer keeps, checked at now.
+func (reg *registration) check(now time.Time) ([]core.RunnerProgram, error) {
+	if err := engine.CheckMachineID("machine_id", reg.MachineID); err != nil {
+		return nil, err
+	}
+	reg.Name = strings.TrimSpace(reg.Name)
+	if reg.Name != "" {
+		if err := engine.CheckMachineName("name", reg.Name); err != nil {
+			return nil, err
+		}
+	}
+	if reg.Version != "" && !engine.PlainText(reg.Version, versionMost) {
+		return nil, &engine.Error{Code: engine.CodeInvalid, Field: "version", Message: "version is one line of at most 64 characters"}
+	}
+	programs := make([]core.RunnerProgram, 0, len(reg.Programs))
+	for _, p := range reg.Programs {
+		if err := engine.CheckProgram("programs", p.Program); err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(programs, func(seen core.RunnerProgram) bool { return seen.Program == p.Program }) {
+			return nil, &engine.Error{Code: engine.CodeInvalid, Field: "programs", Message: "program " + p.Program + " is named twice"}
+		}
+		if p.Version != "" && !engine.PlainText(p.Version, versionMost) {
+			return nil, &engine.Error{Code: engine.CodeInvalid, Field: "programs", Message: "a program's version is one line of at most 64 characters"}
+		}
+		programs = append(programs, core.RunnerProgram{Program: p.Program, Version: p.Version, SignedIn: p.SignedIn, CheckedAt: now.UnixMilli()})
+	}
+	return programs, nil
+}
+
+// versionMost is the longest version a computer may give, of itself or of
+// a program.
+const versionMost = 64
+
+// register records what computer r says of itself: the machine it is
+// (fixed the first time), its name when given, its version, the programs it
+// found, and that it was just seen. Each program found gets its account on
+// the computer, kept from then on. It reports whether this was the
+// computer's first registration. r is the computer as computerFor read it
+// in tx, which refused another machine.
+func register(ctx context.Context, tx store.Tx, r core.Runner, reg registration, programs []core.RunnerProgram, now time.Time) (first bool, err error) {
+	first = r.MachineID == ""
+	set := map[string]any{"machine_id": reg.MachineID, "version": reg.Version, "programs": programs, "seen_at": now.UnixMilli()}
+	if reg.Name != "" {
+		set["name"] = reg.Name
+	}
+	// The machine it is bound to is the one read in this write (computerFor):
+	// set only while it still is.
+	if _, err := tx.Update(ctx, "runners", set, store.Eq("id", r.ID), store.Eq("machine_id", r.MachineID)); err != nil {
+		if first && errors.Is(err, store.ErrConflict) {
+			return false, &engine.Error{Code: engine.CodeConflict, Field: "machine_id",
+				Message: "this machine is another computer of this workspace already; remove that one first"}
+		}
+		return false, err
+	}
+	var accounts []core.Account
+	if err := tx.List(ctx, &accounts, store.Where(store.Eq("runner_id", r.ID))); err != nil {
+		return false, err
+	}
+	for _, p := range programs {
+		if slices.ContainsFunc(accounts, func(a core.Account) bool { return a.Program == p.Program }) {
+			continue
+		}
+		account := core.Account{ID: id.New(), Kind: core.AccountCLILogin, Program: p.Program, RunnerID: r.ID, OwnerID: r.OwnerID, Billing: core.BillingUnknown}
+		if err := tx.Insert(ctx, account); err != nil {
+			return false, err
+		}
+	}
+	return first, nil
 }
