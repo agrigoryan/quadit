@@ -650,3 +650,37 @@ func (m RemovalMode) InventoryMode() string {
 	}
 	return ""
 }
+
+// AtRiskAnything is whether removing the folder loses anything: any
+// entry at all (nothing in it is generated).
+func (f *FolderInventory) AtRiskAnything() bool { return len(f.Entries) > 0 }
+
+// AtRiskAnything is whether removing the admin dir loses anything: a
+// commit only it holds, or an entry git does not generate.
+func (a *AdminInventory) AtRiskAnything() bool {
+	if len(a.AtRisk) > 0 {
+		return true
+	}
+	for _, e := range a.Entries {
+		top, _, _ := strings.Cut(e.Path, "/")
+		if !slices.Contains(adminGenerated, top) && !strings.HasPrefix(top, "sharedindex.") {
+			return true
+		}
+	}
+	return false
+}
+
+// AtRiskAnything is whether deleting the branch loses anything: a commit
+// only it holds, or a branch at no commit.
+func (b *BranchInventory) AtRiskAnything() bool {
+	return len(b.AtRisk) > 0 || b.Branch.OID != "" && b.Branch.Type != "commit"
+}
+
+// FolderInventoryOf is the folder inventory of a plain folder: what a
+// removal takes again once it moved the folder.
+func FolderInventoryOf(ctx context.Context, folder string, caps Caps) (*FolderInventory, error) {
+	if caps == (Caps{}) {
+		caps = DefaultCaps
+	}
+	return folderInventory(ctx, folder, caps)
+}
