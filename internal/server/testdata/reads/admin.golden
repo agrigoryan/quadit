@@ -117,9 +117,9 @@ attachment.add (member): id, file (required), role, caption, task, chat, message
 attachment.remove (member): id (required)
 attachment.restore (member): id (required)
 chat.create (member): id, project (required), agent (required), message (required), title, files
-chat.delete (member): chat (required)
-chat.restore (member): chat (required)
-chat.update (member): chat (required), title, archived
+chat.delete (member): id (required)
+chat.restore (member): id (required)
+chat.update (member): id (required), title, archived
 cycle.create (member): id, project (required), name, starts_on (required), ends_on (required)
 cycle.delete (member): id (required)
 cycle.restore (member): id (required)

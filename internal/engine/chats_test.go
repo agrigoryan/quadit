@@ -120,13 +120,13 @@ func TestAChatIsRefusedWhatATaskTakes(t *testing.T) {
 		w.refused(engine.CodeInvalid, mia, "message.create", M{"chat": key, "body": "over to you", "waiting_on": "@alpha"})
 
 		// What a chat takes.
-		w.do(mia, "chat.update", M{"chat": key, "title": "The boss fight"})
+		w.do(mia, "chat.update", M{"id": key, "title": "The boss fight"})
 		w.do(mia, "message.create", M{"chat": key, "body": "and the arena"})
 		w.do(mia, "decision.open", M{"chat": key, "question": "Round arena?", "options": []M{{"label": "Yes"}, {"label": "No"}}})
-		w.do(mia, "chat.update", M{"chat": key, "archived": true})
-		w.do(mia, "chat.update", M{"chat": key, "archived": false})
-		w.do(mia, "chat.delete", M{"chat": key})
-		w.do(mia, "chat.restore", M{"chat": key})
+		w.do(mia, "chat.update", M{"id": key, "archived": true})
+		w.do(mia, "chat.update", M{"id": key, "archived": false})
+		w.do(mia, "chat.delete", M{"id": key})
+		w.do(mia, "chat.restore", M{"id": key})
 		if c := w.chatRow(key); c.Title != "The boss fight" || c.ArchivedAt != 0 || c.DeletedAt != 0 {
 			t.Fatalf("the chat after what it takes: %+v", c)
 		}
@@ -139,10 +139,10 @@ func TestAChatIsRefusedWhatATaskTakes(t *testing.T) {
 		if _, err := w.asRun(alpha, claim.Run.ID, "chat.create", M{"project": "SVA", "agent": alpha, "message": "hi"}); err == nil {
 			t.Error("a run made a chat")
 		}
-		if _, err := w.asRun(alpha, claim.Run.ID, "chat.update", M{"chat": key, "archived": true}); err == nil {
+		if _, err := w.asRun(alpha, claim.Run.ID, "chat.update", M{"id": key, "archived": true}); err == nil {
 			t.Error("a run archived its chat")
 		}
-		if _, err := w.asRun(alpha, claim.Run.ID, "chat.delete", M{"chat": key}); err == nil {
+		if _, err := w.asRun(alpha, claim.Run.ID, "chat.delete", M{"id": key}); err == nil {
 			t.Error("a run deleted its chat")
 		}
 
@@ -708,12 +708,12 @@ func TestAChatIsToldNothingItCannotHear(t *testing.T) {
 		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
 
 		// Archived: nothing.
-		w.do(o.mia, "chat.update", M{"chat": o.chat, "archived": true})
+		w.do(o.mia, "chat.update", M{"id": o.chat, "archived": true})
 		w.do(o.mia, "task.update", M{"id": "SVA-1", "status": "Done"})
 		if got := len(o.told()); got != 0 {
 			t.Fatalf("an archived chat: %d told", got)
 		}
-		w.do(o.mia, "chat.update", M{"chat": o.chat, "archived": false})
+		w.do(o.mia, "chat.update", M{"id": o.chat, "archived": false})
 
 		// Deleted: nothing.
 		w.do(o.mia, "task.delete", M{"id": "SVA-2"})
@@ -1019,7 +1019,7 @@ func TestAChatOfATasksIDLeavesTheTaskAlone(t *testing.T) {
 			return n
 		}
 		before := refs()
-		w.do(mia, "chat.delete", M{"chat": key})
+		w.do(mia, "chat.delete", M{"id": key})
 		if _, _, err := w.e.PurgeTrash(w.ctx(), -time.Hour); err != nil {
 			t.Fatal(err)
 		}

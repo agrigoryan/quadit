@@ -231,19 +231,19 @@ func TestAChatIsAPersonsToKeep(t *testing.T) {
 			typ  string
 			args M
 		}{
-			{"chat.update", M{"chat": other, "title": "Renamed"}},
-			{"chat.update", M{"chat": other, "archived": true}},
-			{"chat.delete", M{"chat": other}},
+			{"chat.update", M{"id": other, "title": "Renamed"}},
+			{"chat.update", M{"id": other, "archived": true}},
+			{"chat.delete", M{"id": other}},
 		} {
 			if _, err := w.asRun(o.alpha, c.Run.ID, a.typ, a.args); !isCode(err, engine.CodeForbidden) {
 				t.Fatalf("a run's %s %v: %v", a.typ, a.args, err)
 			}
 		}
-		w.do(o.mia, "chat.delete", M{"chat": other})
-		if _, err := w.asRun(o.alpha, c.Run.ID, "chat.restore", M{"chat": other}); !isCode(err, engine.CodeForbidden) {
+		w.do(o.mia, "chat.delete", M{"id": other})
+		if _, err := w.asRun(o.alpha, c.Run.ID, "chat.restore", M{"id": other}); !isCode(err, engine.CodeForbidden) {
 			t.Fatalf("a run's restore: %v", err)
 		}
-		w.do(o.mia, "chat.restore", M{"chat": other})
+		w.do(o.mia, "chat.restore", M{"id": other})
 
 		// An approval on the chat, answered: the chat's agent is woken.
 		d, err := w.asRun(o.alpha, c.Run.ID, "decision.open", M{"chat": o.chat, "kind": core.DecisionApproval, "question": "Merge SVA-1 into main?"})
@@ -258,7 +258,7 @@ func TestAChatIsAPersonsToKeep(t *testing.T) {
 
 		// Archived: its open run is asked to stop, and a message starts
 		// nothing.
-		w.do(o.mia, "chat.update", M{"chat": o.chat, "archived": true})
+		w.do(o.mia, "chat.update", M{"id": o.chat, "archived": true})
 		for _, run := range w.runsOf(o.alpha) {
 			if run.ThreadID == w.chatRow(o.chat).ThreadID && run.Open() {
 				t.Fatalf("an archived chat's run: %+v", run)
@@ -278,8 +278,8 @@ func TestAChatIsAPersonsToKeep(t *testing.T) {
 			typ  string
 			args M
 		}{
-			{"chat.update", M{"chat": other, "title": "Mine"}},
-			{"chat.delete", M{"chat": other}},
+			{"chat.update", M{"id": other, "title": "Mine"}},
+			{"chat.delete", M{"id": other}},
 			{"message.create", M{"chat": other, "body": "Mine?"}},
 		} {
 			_, err := w.try(bea, a.typ, a.args)
@@ -339,7 +339,7 @@ func TestAChatIsNoTaskElsewhere(t *testing.T) {
 		if len(o.told()) == 0 {
 			t.Fatal("no outcome told before the purge")
 		}
-		w.do(o.mia, "chat.delete", M{"chat": other})
+		w.do(o.mia, "chat.delete", M{"id": other})
 		w.do(o.mia, "task.delete", M{"id": "SAM-1"})
 		if _, _, err := w.e.PurgeTrash(w.ctx(), -time.Hour); err != nil {
 			t.Fatal(err)
@@ -655,7 +655,7 @@ func TestAResultIsToldHoweverTheRunEnds(t *testing.T) {
 		// its creator, alpha, as to any creator.
 		o = newOutcomeWorld(t, st)
 		w = o.world
-		w.do(o.mia, "chat.update", M{"chat": o.chat, "archived": true})
+		w.do(o.mia, "chat.update", M{"id": o.chat, "archived": true})
 		c := o.claimOf("SVA-1")
 		w.accept(o.r, c)
 		if _, err := w.asRun(o.beta, c.Run.ID, "message.create", M{"task": "SVA-1", "body": "Built.", "kind": "result"}); err != nil {

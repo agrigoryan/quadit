@@ -128,7 +128,7 @@ func chatTitle(message string) string {
 }
 
 type chatUpdateArgs struct {
-	Chat     string      `json:"chat" quadit:"required,handler"`
+	ID       string      `json:"id" quadit:"required,handler"`
 	Title    Opt[string] `json:"title"`
 	Archived Opt[bool]   `json:"archived"`
 }
@@ -140,7 +140,7 @@ func chatUpdate(c *cx, a chatUpdateArgs) error {
 	if err := c.noAgentKeeps(); err != nil {
 		return err
 	}
-	ch, err := c.liveChat("chat", a.Chat)
+	ch, err := c.liveChat("id", a.ID)
 	if err != nil {
 		return err
 	}
@@ -180,14 +180,14 @@ func chatUpdate(c *cx, a chatUpdateArgs) error {
 }
 
 type chatArgs struct {
-	Chat string `json:"chat" quadit:"required,handler"`
+	ID string `json:"id" quadit:"required,handler"`
 }
 
 func chatDelete(c *cx, a chatArgs) error {
 	if err := c.noAgentKeeps(); err != nil {
 		return err
 	}
-	ch, err := c.liveChat("chat", a.Chat)
+	ch, err := c.liveChat("id", a.ID)
 	if err != nil {
 		return err
 	}
@@ -208,7 +208,7 @@ func chatRestore(c *cx, a chatArgs) error {
 	if err := c.noAgentKeeps(); err != nil {
 		return err
 	}
-	ch, err := c.anyChat("chat", a.Chat)
+	ch, err := c.anyChat("id", a.ID)
 	if err != nil {
 		return err
 	}

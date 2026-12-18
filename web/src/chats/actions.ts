@@ -40,14 +40,14 @@ export async function createChat({ projectId, agentId, message, files = [] }: Ne
 export function renameChat(chat: Chat, title: string) {
   const next = title.replace(/\s+/g, " ").trim();
   if (!next || next === chat.title) return;
-  send({ type: "chat.update", args: { chat: chat.id, title: next } }, (tx) =>
+  send({ type: "chat.update", args: { id: chat.id, title: next } }, (tx) =>
     tx.patch("chats", chat.id, { title: next }),
   );
 }
 
 /** Archives a chat (it starts nothing then), or takes it out of the archive. */
 export function archiveChat(chat: Chat, archived: boolean) {
-  send({ type: "chat.update", args: { chat: chat.id, archived } }, (tx) =>
+  send({ type: "chat.update", args: { id: chat.id, archived } }, (tx) =>
     tx.patch("chats", chat.id, { archived_at: archived ? Date.now() : null }),
   );
 }
@@ -55,7 +55,7 @@ export function archiveChat(chat: Chat, archived: boolean) {
 /** Moves a chat to the trash, or brings it back. */
 export function trashChat(chat: Chat, trashed: boolean) {
   send(
-    trashed ? { type: "chat.delete", args: { chat: chat.id } } : { type: "chat.restore", args: { chat: chat.id } },
+    trashed ? { type: "chat.delete", args: { id: chat.id } } : { type: "chat.restore", args: { id: chat.id } },
     (tx) => tx.patch("chats", chat.id, { deleted_at: trashed ? Date.now() : null }),
   );
 }

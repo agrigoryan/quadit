@@ -18,7 +18,7 @@ func TestTrashedChatsAreListedWithTrash(t *testing.T) {
 		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
 		gone, _ := s.change(t, s.owner, "", "chat.create", M{"project": "SVA", "agent": "@artist", "message": "Plan the arena"})["key"].(string)
 		kept, _ := s.change(t, s.owner, "", "chat.create", M{"project": "SVA", "agent": "@artist", "message": "Plan the boss"})["key"].(string)
-		s.change(t, s.owner, "", "chat.delete", M{"chat": gone})
+		s.change(t, s.owner, "", "chat.delete", M{"id": gone})
 		keys := func(path string) []string {
 			var out struct {
 				Chats []struct {

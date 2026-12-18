@@ -446,7 +446,7 @@ describe("a chat's page", () => {
     expect(title).toHaveValue("Chat 1");
     await userEvent.clear(title);
     await userEvent.type(title, "The arena{Enter}");
-    await waitFor(() => expect(sent).toContainEqual({ type: "chat.update", args: { chat: "c1", title: "The arena" } }));
+    await waitFor(() => expect(sent).toContainEqual({ type: "chat.update", args: { id: "c1", title: "The arena" } }));
     expect(sent.filter((c) => c.type === "chat.update")).toHaveLength(1);
   });
 
@@ -454,14 +454,14 @@ describe("a chat's page", () => {
     const sent = posts();
     open({ chats: [chat(1)] });
     await userEvent.click(screen.getByRole("button", { name: "Archive" }));
-    await waitFor(() => expect(sent).toContainEqual({ type: "chat.update", args: { chat: "c1", archived: true } }));
+    await waitFor(() => expect(sent).toContainEqual({ type: "chat.update", args: { id: "c1", archived: true } }));
     await userEvent.click(screen.getByRole("button", { name: "Take out of archive" }));
     await userEvent.click(screen.getByRole("button", { name: "Chat actions" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Move to trash" }));
-    await waitFor(() => expect(sent).toContainEqual({ type: "chat.delete", args: { chat: "c1" } }));
+    await waitFor(() => expect(sent).toContainEqual({ type: "chat.delete", args: { id: "c1" } }));
     expect(await screen.findByText("This chat is in the trash.")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Restore" }));
-    await waitFor(() => expect(sent).toContainEqual({ type: "chat.restore", args: { chat: "c1" } }));
+    await waitFor(() => expect(sent).toContainEqual({ type: "chat.restore", args: { id: "c1" } }));
   });
 
   it("shows the trash and the way back as the feed tells them", async () => {

@@ -118,6 +118,6 @@ describe("the trash", () => {
     const group = await screen.findByRole("region", { name: "Chats" });
     expect(within(group).getByText("Chat 1")).toBeTruthy();
     await userEvent.click(within(group).getByRole("button", { name: "Restore the chat Chat 1" }));
-    await waitFor(() => expect(sent).toContainEqual({ type: "chat.restore", args: { chat: "c1" } }));
+    await waitFor(() => expect(sent).toContainEqual({ type: "chat.restore", args: { id: "c1" } }));
   });
 });

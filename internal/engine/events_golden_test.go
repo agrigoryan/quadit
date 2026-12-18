@@ -426,10 +426,10 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 	// A chat: its own row travels as a chat's, what is said in it in its
 	// thread, its events in the chat.
 	chat := do("chat.create", M{"project": "SVA", "agent": "@artist", "message": "Plan the boss fight\nin two parts"})
-	do("chat.update", M{"chat": chat.Key, "title": "The boss fight"})
+	do("chat.update", M{"id": chat.Key, "title": "The boss fight"})
 	do("message.create", M{"chat": chat.Key, "body": "And the arena"})
-	do("chat.delete", M{"chat": chat.Key})
-	do("chat.restore", M{"chat": chat.Key})
+	do("chat.delete", M{"id": chat.Key})
+	do("chat.restore", M{"id": chat.Key})
 
 	do("workspace.delete", M{"confirm": "events"})
 

@@ -233,13 +233,13 @@ change chat.create arg project
 change chat.create arg title
 change chat.create arg title optional
 change chat.delete
-change chat.delete arg chat
+change chat.delete arg id
 change chat.restore
-change chat.restore arg chat
+change chat.restore arg id
 change chat.update
 change chat.update arg archived
 change chat.update arg archived optional
-change chat.update arg chat
+change chat.update arg id
 change chat.update arg title
 change chat.update arg title optional
 change cycle.create

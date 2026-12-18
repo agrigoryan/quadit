@@ -67,13 +67,13 @@ export interface Changes {
     files?: AttachArgs[];
   };
   "chat.delete": {
-    chat: string;
+    id: string;
   };
   "chat.restore": {
-    chat: string;
+    id: string;
   };
   "chat.update": {
-    chat: string;
+    id: string;
     title?: string | null;
     archived?: boolean | null;
   };

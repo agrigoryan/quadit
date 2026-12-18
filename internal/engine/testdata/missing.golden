@@ -241,16 +241,16 @@ chat.create -message: invalid [message] a chat starts with a message
 chat.create -message others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
 chat.create -project: invalid [project] a project is required: give its key (SVA) or id
 chat.create -project others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
-chat.update {}: invalid [chat] "" is not a chat: use its key (C-7) or id
-chat.update -chat: invalid [chat] "" is not a chat: use its key (C-7) or id
-chat.update -chat others wrong: invalid [chat] "" is not a chat: use its key (C-7) or id
+chat.update {}: invalid [id] "" is not a chat: use its key (C-7) or id
+chat.update -id: invalid [id] "" is not a chat: use its key (C-7) or id
+chat.update -id others wrong: invalid [id] "" is not a chat: use its key (C-7) or id
 chat.update -title: ok
-chat.delete {}: invalid [chat] "" is not a chat: use its key (C-7) or id
-chat.delete -chat: invalid [chat] "" is not a chat: use its key (C-7) or id
-chat.delete -chat others wrong: invalid [chat] "" is not a chat: use its key (C-7) or id
-chat.restore {}: invalid [chat] "" is not a chat: use its key (C-7) or id
-chat.restore -chat: invalid [chat] "" is not a chat: use its key (C-7) or id
-chat.restore -chat others wrong: invalid [chat] "" is not a chat: use its key (C-7) or id
+chat.delete {}: invalid [id] "" is not a chat: use its key (C-7) or id
+chat.delete -id: invalid [id] "" is not a chat: use its key (C-7) or id
+chat.delete -id others wrong: invalid [id] "" is not a chat: use its key (C-7) or id
+chat.restore {}: invalid [id] "" is not a chat: use its key (C-7) or id
+chat.restore -id: invalid [id] "" is not a chat: use its key (C-7) or id
+chat.restore -id others wrong: invalid [id] "" is not a chat: use its key (C-7) or id
 task.move {}: invalid [id] a task is required: give its key (SVA-12) or id
 task.move -id: invalid [id] a task is required: give its key (SVA-12) or id
 task.move -id others wrong: invalid [id] a task is required: give its key (SVA-12) or id
