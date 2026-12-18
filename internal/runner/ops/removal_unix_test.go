@@ -10,6 +10,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/runner/seam/seamtest"
 )
@@ -52,7 +53,7 @@ func TestARegisteredTreeIsMovedVerifiedRemovedAndItsBranchDeleted(t *testing.T) 
 		t.Fatal("something of the tree is left")
 	}
 	facts, _ := e.StepFacts("op1", seam.StepInspected)
-	if facts.Inventory == nil || facts.Inventory.Mode != "tree" || facts.Inventory.AtRisk {
+	if facts.Inventory == nil || facts.Inventory.Mode != "tree" || facts.Inventory.AtRisk || !id.Valid(facts.Inventory.ID) {
 		t.Fatalf("inventory %+v", facts.Inventory)
 	}
 	v, _ := e.StepFacts("op1", seam.StepVerified)

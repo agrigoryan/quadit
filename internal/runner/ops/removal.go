@@ -8,7 +8,6 @@ package ops
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -18,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/place"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
 )
@@ -47,7 +47,7 @@ type Removal struct {
 	// Confirms is the inventory a confirming removal names: its digest
 	// and identities must be found again, or it ends digest_changed.
 	Confirms *seam.InventoryRecord
-	// NewID makes the inventory's id; nil: random.
+	// NewID makes the inventory's id; nil: a new UUID.
 	NewID func() string
 }
 
@@ -184,9 +184,7 @@ func (m *removing) newID() string {
 	if m.NewID != nil {
 		return m.NewID()
 	}
-	var b [16]byte
-	_, _ = rand.Read(b[:])
-	return hex.EncodeToString(b[:])
+	return id.New() // a UUID, the inventory's id wherever a person sees it
 }
 
 // branch is the branch the removal deletes, when the inventory bound one.
