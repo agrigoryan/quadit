@@ -345,7 +345,8 @@ function ChatBody({ chat }: { chat: Chat }) {
   const status = useTaskDetail(chat.id);
   useRevealFromHash(chat.id);
   useReadWhenSeen({ chatId: chat.id, threadId: chat.thread_id, ready: status === "ready" && !chat.deleted_at });
-  usePageTitle(chat.title);
+  // The title is the header's, editable there: the top bar says only that this is a chat.
+  usePageTitle(chat.title, t("chats.nav"));
   const drop = useFileDrop(chatOwner(chat));
   const [side, toggleSide] = useSidePanel();
   useChatSeen(chat);

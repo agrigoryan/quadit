@@ -48,40 +48,43 @@ export const useUi = create<UiState>(() => ({
  * The names of the pages on screen that name themselves, by the order the
  * pages were drawn in; the last one is shown. Written only by usePageTitle.
  */
-const titles: { title: string; order: number }[] = [];
+const titles: { title: string; bar?: string; order: number }[] = [];
 
 /** Counts the pages drawn, in the order React draws them. Written only by usePageTitle. */
 let drawn = 0;
 
 function showTitle() {
-  const title = titles.reduce<{ title: string; order: number } | undefined>(
+  const shown = titles.reduce<{ title: string; bar?: string; order: number } | undefined>(
     (last, entry) => (!last || entry.order > last.order ? entry : last),
     undefined,
-  )?.title;
-  useUi.setState({ title: title ?? "" });
+  );
+  const title = shown?.title;
+  useUi.setState({ title: shown?.bar ?? title ?? "" });
   document.title = title ? `${title} – Quadit` : "Quadit";
 }
 
 /**
- * Names the page: shown in the top bar and the browser tab. The page drawn
+ * Names the page: shown in the top bar and the browser tab (`bar`, when
+ * given, in the top bar instead: a page that names itself in its own
+ * header, a chat, says only what it is up there). The page drawn
  * last wins: a page inside another (a page that is not there, inside
  * Settings) over the one around it, also when both come at once, and the
  * later of two side by side. When the page goes away its name goes with it,
  * and the page that named itself before names the tab again.
  */
-export function usePageTitle(title: string) {
+export function usePageTitle(title: string, bar?: string) {
   // React draws a page before the pages inside it, but runs their effects
   // the other way round, so the order is taken while drawing.
   const [order] = useState(() => ++drawn);
   useEffect(() => {
-    const mine = { title, order };
+    const mine = { title, bar, order };
     titles.push(mine);
     showTitle();
     return () => {
       titles.splice(titles.indexOf(mine), 1);
       showTitle();
     };
-  }, [title, order]);
+  }, [title, bar, order]);
 }
 
 export const ui = {

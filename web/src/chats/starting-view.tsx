@@ -10,6 +10,7 @@ import { MessageBubble } from "@/chats/message-bubble";
 import { type StartingChat, titleFrom } from "@/chats/starting";
 import { useMe, useMember } from "@/data/selectors";
 import { t } from "@/lib/i18n";
+import { usePageTitle } from "@/lib/ui-state";
 import type { Chat } from "@/types/chats";
 import type { Message } from "@/types/core";
 
@@ -49,6 +50,7 @@ export function StartingItems({ chat }: { chat: StartingChat }) {
 
 /** The whole page of a chat being started. */
 export function StartingChatView({ chat }: { chat: StartingChat }) {
+  usePageTitle(titleFrom(chat.message), t("chats.nav"));
   return (
     <div className="relative flex h-full min-h-0 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-4 md:px-6">
