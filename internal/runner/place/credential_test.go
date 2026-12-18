@@ -20,10 +20,11 @@ func TestOnlyAnAddressWithACredentialIsRefused(t *testing.T) {
 func TestOnlyPassedValuesThatLookSecretAreGiven(t *testing.T) {
 	t.Parallel()
 	base := []string{"DEPLOY_TOKEN=t", "my_api_key=k", "DB_URL=https://u:p@h/x", "OAuth_Thing=o", "PLAIN=p", "HOST_URL=https://h/x",
-		"NOT_PASSED_SECRET=x", "EMPTY_KEY="}
-	pass := []string{"DEPLOY_TOKEN", "my_api_key", "DB_URL", "OAuth_Thing", "PLAIN", "HOST_URL", "EMPTY_KEY"}
+		"NOT_PASSED_SECRET=x", "EMPTY_KEY=",
+		"GIT_AUTHOR_NAME=an", "GIT_AUTHOR_EMAIL=ae", "GIT_COMMITTER_NAME=cn", "AUTHOR_AUTH=aa"}
+	pass := []string{"DEPLOY_TOKEN", "my_api_key", "DB_URL", "OAuth_Thing", "PLAIN", "HOST_URL", "EMPTY_KEY", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "AUTHOR_AUTH"}
 	got := PassedSecrets(base, pass)
-	want := []string{"t", "k", "https://u:p@h/x", "o"}
+	want := []string{"t", "k", "https://u:p@h/x", "o", "aa"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("%q, want %q", got, want)
 	}

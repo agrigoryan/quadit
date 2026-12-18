@@ -31,6 +31,23 @@ func CredentialURL(raw string) bool {
 // a secret (case aside).
 var secretWords = []string{"KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "AUTH"}
 
+// secretWord is whether the name (upper case) holds w: AUTH only where
+// it is not AUTHOR's (GIT_AUTHOR_NAME is no secret, and masking it would
+// shred every line naming the author).
+func secretWord(name, w string) bool {
+	for i := strings.Index(name, w); i >= 0; {
+		if w != "AUTH" || !strings.HasPrefix(name[i+len(w):], "OR") {
+			return true
+		}
+		next := strings.Index(name[i+1:], w)
+		if next < 0 {
+			return false
+		}
+		i += 1 + next
+	}
+	return false
+}
+
 // PassedSecrets are the values of base that pass lets through (PassNamed)
 // and are likely secrets: the variable's name holds one of secretWords,
 // or the value is a URL with a credential in it (CredentialURL). The
@@ -44,7 +61,7 @@ func PassedSecrets(base, pass []string) []string {
 		if value == "" || !PassNamed(system.EnvName(name), pass) {
 			continue
 		}
-		if slices.ContainsFunc(secretWords, func(w string) bool { return strings.Contains(upper, w) }) || CredentialURL(value) {
+		if slices.ContainsFunc(secretWords, func(w string) bool { return secretWord(upper, w) }) || CredentialURL(value) {
 			out = append(out, value)
 		}
 	}
