@@ -54,7 +54,6 @@ const (
 	RefusedObjectFormat     RefusalReason = "object_format"
 	RefusedSymbolicBranch   RefusalReason = "symbolic_branch"
 	RefusedCheckedOutElse   RefusalReason = "checked_out_elsewhere"
-	RefusedUnknownAdmin     RefusalReason = "unknown_admin_entry"
 	RefusedOperation        RefusalReason = "operation_in_progress"
 	RefusedSubmodule        RefusalReason = "submodule"
 	RefusedNestedRepository RefusalReason = "nested_repository"
@@ -188,6 +187,7 @@ type Inventory struct {
 	Working      []WorkingChange `json:"working"`
 	Untracked    []PathFact      `json:"untracked"`
 	Ignored      []PathFact      `json:"ignored"`
+	Admin        []PathFact      `json:"admin"` // the admin dir's entries git does not generate (H2)
 	IgnoredFiles int             `json:"ignored_files"`
 	IgnoredBytes int64           `json:"ignored_bytes"`
 	ModeKnown    bool            `json:"mode_known"` // false: no executable bit on this system
@@ -273,7 +273,8 @@ func (iv *inventorying) take() (*Inventory, error) {
 	if err := iv.fsmonitor(); err != nil {
 		return nil, err
 	}
-	if err := checkAdmin(admin); err != nil {
+	personal, err := checkAdmin(admin)
+	if err != nil {
 		return nil, err
 	}
 	otherHeads, err := iv.worktrees(inv.FolderID, branchRef)
@@ -371,6 +372,9 @@ func (iv *inventorying) take() (*Inventory, error) {
 	if err := iv.ignored(inv); err != nil {
 		return nil, err
 	}
+	if inv.Admin, err = iv.adminFiles(admin, personal); err != nil {
+		return nil, err
+	}
 	inv.Digest = digest(inv)
 	return inv, nil
 }
@@ -418,47 +422,72 @@ func (iv *inventorying) fsmonitor() error {
 	return refuse(RefusedFsmonitor, "core.fsmonitor is %q", value)
 }
 
-// adminKnown are the entries a linked worktree's admin dir may hold.
-var adminKnown = []string{"HEAD", "ORIG_HEAD", "FETCH_HEAD", "AUTO_MERGE", "index", "logs", "refs", "commondir", "gitdir",
-	"COMMIT_EDITMSG", "config.worktree", "info", "quadit-checkout.lock", "quadit-present.lock"}
+// adminGenerated are the entries of a linked worktree's admin dir that
+// git writes for itself (and our two lock files): everything else there
+// is a person's (a commit message, config.worktree, info/, a hook) and is
+// inventoried as such (H2).
+var adminGenerated = []string{"HEAD", "ORIG_HEAD", "FETCH_HEAD", "AUTO_MERGE", "index", "logs", "refs", "commondir", "gitdir",
+	"quadit-checkout.lock", "quadit-present.lock"}
 
 // adminOperations are entries an operation in progress leaves.
 var adminOperations = []string{"MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD", "sequencer"}
 
-// checkAdmin refuses an admin dir with an entry outside the known list:
-// a lock, an operation in progress, or anything else.
-func checkAdmin(admin string) error {
+// checkAdmin refuses an admin dir that is locked or has an operation in
+// progress, and gives its entries git does not generate, sorted.
+func checkAdmin(admin string) ([]string, error) {
 	entries, err := os.ReadDir(admin)
 	if err != nil {
-		return refuse(RefusedUnreadable, "%v", err)
+		return nil, refuse(RefusedUnreadable, "%v", err)
 	}
-	var unknown []string
+	var personal []string
 	for _, e := range entries {
 		name := e.Name()
 		switch {
 		case name == "locked":
-			return refuse(RefusedLocked, "the worktree is locked")
-		case slices.Contains(adminOperations, name) || strings.HasPrefix(name, "BISECT_") || strings.HasPrefix(name, "MERGE_"):
-			return refuse(RefusedOperation, "%s in the admin dir", name)
-		case name == "info":
-			inner, err := os.ReadDir(filepath.Join(admin, name))
-			if err != nil {
-				return refuse(RefusedUnreadable, "%v", err)
-			}
-			for _, i := range inner {
-				if i.Name() != "sparse-checkout" {
-					unknown = append(unknown, "info/"+i.Name())
-				}
-			}
-		case slices.Contains(adminKnown, name) || strings.HasPrefix(name, "sharedindex."):
+			return nil, refuse(RefusedLocked, "the worktree is locked")
+		case slices.Contains(adminOperations, name) || strings.HasPrefix(name, "BISECT_"):
+			return nil, refuse(RefusedOperation, "%s in the admin dir", name)
+		case slices.Contains(adminGenerated, name) || strings.HasPrefix(name, "sharedindex."):
 		default:
-			unknown = append(unknown, name)
+			personal = append(personal, name)
 		}
 	}
-	if len(unknown) > 0 {
-		return refuse(RefusedUnknownAdmin, "%s", strings.Join(unknown, ", "))
+	slices.Sort(personal)
+	return personal, nil
+}
+
+// adminFiles walks the admin dir's personal entries without following
+// links, with their content's hashes.
+func (iv *inventorying) adminFiles(admin string, personal []string) ([]PathFact, error) {
+	if len(personal) == 0 {
+		return []PathFact{}, nil
 	}
-	return nil
+	tree, err := openTree(admin)
+	if err != nil {
+		return nil, refuse(RefusedUnreadable, "%v", err)
+	}
+	defer tree.close()
+	walker := &inventorying{ctx: iv.ctx, caps: iv.caps, format: iv.format, tree: tree, paths: iv.paths, bytes: iv.bytes}
+	facts := []PathFact{}
+	for _, name := range personal {
+		if err := walker.count(1, 0); err != nil {
+			return nil, err
+		}
+		fact, _, err := walker.look(name, true)
+		if err != nil {
+			return nil, err
+		}
+		facts = append(facts, fact)
+		if fact.Kind == KindDir {
+			inner, err := walker.walkAll(name)
+			if err != nil {
+				return nil, err
+			}
+			facts = append(facts, inner...)
+		}
+	}
+	iv.paths, iv.bytes = walker.paths, walker.bytes
+	return facts, nil
 }
 
 // worktrees reads the repository's checkouts: P's own must be there and
@@ -872,7 +901,7 @@ func sortedNUL(out []byte) []string {
 
 // digest is the SHA-256 over the version byte and the sections, in order:
 // bound refs, commits, index, conflicts, working bytes, untracked,
-// ignored. Each section is its number and its count; each record a kind
+// ignored, the admin dir's personal files. Each section is its number and its count; each record a kind
 // byte and its fields, each a u32 big-endian length and its bytes. Paths
 // are relative to the tree's root: a tree moved keeps its digest.
 func digest(inv *Inventory) string {
@@ -911,6 +940,11 @@ func digest(inv *Inventory) string {
 	for _, g := range inv.Ignored {
 		f.record('g')
 		f.fact(g)
+	}
+	f.section(8, len(inv.Admin))
+	for _, a := range inv.Admin {
+		f.record('a')
+		f.fact(a)
 	}
 	return f.sum()
 }
@@ -972,4 +1006,14 @@ func (f *framer) fact(p PathFact) {
 func (f *framer) sum() string {
 	_ = f.w.Flush()
 	return hex.EncodeToString(f.h.Sum(nil))
+}
+
+// AtRiskAnything is whether removing the tree loses anything a person
+// may want: a commit only it holds, a change to a tracked path, an
+// untracked file, a conflict, a personal file of its admin dir, or a ref
+// that disappears beside its branch, or the branch at no commit. Ignored
+// files never are.
+func (inv *Inventory) AtRiskAnything() bool {
+	return len(inv.AtRisk) > 0 || len(inv.Working) > 0 || len(inv.Untracked) > 0 || len(inv.Conflicts) > 0 ||
+		len(inv.Admin) > 0 || len(inv.Refs) > 1 || inv.Branch.OID != "" && inv.Branch.Type != "commit"
 }

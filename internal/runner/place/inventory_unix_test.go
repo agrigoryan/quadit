@@ -416,13 +416,10 @@ func TestANestedRepositoryIsRefused(t *testing.T) {
 	s.refused(RefusedNestedRepository)
 }
 
-// The admin dir: an unknown entry, an operation in progress, fsmonitor.
-func TestAnUnknownAdminEntryAnOperationOrFsmonitorIsRefused(t *testing.T) {
+// The admin dir: an operation in progress or fsmonitor is refused.
+func TestAnOperationInProgressOrFsmonitorIsRefused(t *testing.T) {
 	t.Parallel()
 	s := newScratch(t)
-	s.write(s.admin(), "stray", "x")
-	s.refused(RefusedUnknownAdmin)
-	_ = os.Remove(filepath.Join(s.admin(), "stray"))
 	s.write(s.admin(), "REVERT_HEAD", s.git(s.tree, "rev-parse", "HEAD")+"\n")
 	s.refused(RefusedOperation)
 	_ = os.Remove(filepath.Join(s.admin(), "REVERT_HEAD"))
@@ -430,7 +427,34 @@ func TestAnUnknownAdminEntryAnOperationOrFsmonitorIsRefused(t *testing.T) {
 	s.refused(RefusedFsmonitor)
 	s.git(s.tree, "config", "--unset", "core.fsmonitor")
 	s.write(s.admin(), "quadit-present.lock", "")
-	s.take()
+	if inv := s.take(); inv.AtRiskAnything() {
+		t.Fatalf("a clean tree with our lock file is at risk: %+v", inv)
+	}
+}
+
+// H2: the admin dir's files git does not generate (a commit message, a
+// hook, anything else) are inventoried with their content, and at risk.
+func TestTheAdminDirsPersonalFilesAreInventoried(t *testing.T) {
+	t.Parallel()
+	s := newScratch(t)
+	s.write(s.admin(), "hooks/pre-commit", "#!/bin/sh\n")
+	s.write(s.admin(), "MERGE_MSG", "a message being written\n")
+	inv := s.take()
+	var got []string
+	for _, f := range inv.Admin {
+		got = append(got, f.Path+":"+f.Kind)
+	}
+	if !slices.Equal(got, []string{"MERGE_MSG:file", "hooks:dir", "hooks/pre-commit:file"}) || inv.Admin[0].SHA256 == "" {
+		t.Fatalf("admin files %v", got)
+	}
+	if !inv.AtRiskAnything() {
+		t.Fatal("a person's file in the admin dir is not at risk")
+	}
+	before := inv.Digest
+	s.write(s.admin(), "MERGE_MSG", "another message\n")
+	if s.take().Digest == before {
+		t.Fatal("a changed personal file kept the digest")
+	}
 }
 
 // Refs kept in another storage than files, and a main checkout, are
