@@ -1,7 +1,9 @@
 // A task's worktrees in its panel (runners design v3.2, 2.5–2.6, 3.6–3.8):
 // each tree, latest first, in words (how it ended, or what is on disk and
-// what it holds), the merge or removal of it that is open or ended last,
-// and, to an admin of its project as a person, what may be done: inspect
+// what it holds), the merge or removal of it that is open or ended last
+// (a person's, with who asked it); to whom may change the task as a person,
+// Merge on its latest tree while nothing works in it (asked first, saying
+// the branch, the base and whether it is pushed); and, to an admin of its project as a person, what may be done: inspect
 // it again, remove it (and, when a removal stopped because something there
 // is at risk, what that is and "Remove anyway", which names what was
 // found), abandon it, accept its loss; cancel a merge or removal that has
@@ -11,11 +13,12 @@
 // is shown at once, and the feed brings the rest.
 
 import { useId, useState } from "react";
-import { errorMessage } from "@/data/api";
+import { errorMessage, NetworkError } from "@/data/api";
 import { fileSize } from "@/data/files";
 import { useHostRequest } from "@/data/host-request";
 import { useMe, useRows, useSlug } from "@/data/selectors";
 import { joinPhrases, type Key, t } from "@/lib/i18n";
+import { who } from "@/detail/data";
 import { Section } from "@/detail/section";
 import {
   abandonTree,
@@ -23,16 +26,19 @@ import {
   cancelOperation,
   closeOperation,
   inspectTree,
+  mergeTask,
   removeTree,
   treeRefusalCode,
+  useMayMerge,
   useOperation,
   useTreeAdmin,
 } from "@/detail/tree-data";
 import { useWorkingIn } from "@/detail/transcript/run-place";
 import { askRefusalWords } from "@/insights/agents/request-words";
-import { isOpenOperation, operationWords, treeWords } from "@/insights/agents/worktree-words";
+import { baseWords, isOpenOperation, operationWords, treeWords } from "@/insights/agents/worktree-words";
 import type { Task } from "@/types/core";
 import type { HostRequest, TreeFacts } from "@/types/host-requests";
+import { isOpenRun } from "@/types/runs";
 import type { Inventory, Operation, Worktree } from "@/types/worktrees";
 import { Button } from "@/ui/button";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
@@ -196,9 +202,29 @@ function Unresolved({ op, admin }: { op: Operation; admin: boolean }) {
   );
 }
 
-type Asking = "remove" | "abandon" | "accept" | null;
+type Asking = "merge" | "remove" | "abandon" | "accept" | null;
 
-function TreeItem({ tree, ops }: { tree: Worktree; ops: Operation[] }) {
+/** How an operation stands, and for a person's, who asked it. */
+function standsWords(op: Operation, base: string): string {
+  const words = operationWords(op, base);
+  return op.origin === "person" && op.asked_by ? `${words} · ${t("trees.askedBy", { name: who(op.asked_by) })}` : words;
+}
+
+/**
+ * One of the task's trees. `mergeable`: its latest, the reader may change
+ * the task, and no run of it nor merge or removal of its trees is open.
+ */
+function TreeItem({
+  tree,
+  ops,
+  task,
+  mergeable,
+}: {
+  tree: Worktree;
+  ops: Operation[];
+  task: Task;
+  mergeable: boolean;
+}) {
   const slug = useSlug();
   const me = useMe();
   const admin = useTreeAdmin(tree.project_id);
@@ -208,6 +234,9 @@ function TreeItem({ tree, ops }: { tree: Worktree; ops: Operation[] }) {
   const [error, setError] = useState("");
   const [inspecting, setInspecting] = useState<HostRequest | undefined>();
   const inspect = useHostRequest(inspecting, undefined);
+  const [merging, setMerging] = useState(false);
+  const source = useRows("project_sources").find((s) => s.id === tree.source_id);
+  const pushes = source?.push === "after_merge";
   const wordsId = useId();
   const open = ops.find(isOpenOperation);
   const last = open ?? ops[0];
@@ -229,6 +258,24 @@ function TreeItem({ tree, ops }: { tree: Worktree; ops: Operation[] }) {
     (tree.disk === "made" || tree.disk === "unknown" || tree.disk === "making" || (live && tree.disk === "none"));
   const canAbandon = free && live;
   const canAccept = admin && tree.end_state === "lost" && !tree.ended_by;
+  const canMerge = mergeable && !merging && live && tree.disk === "made" && !tree.foreign;
+
+  /**
+   * Asks for the merge, not waiting on the held answer beyond "Merging…": the
+   * operation comes through the feed. An answer that never came says nothing
+   * more; how the merge ends shows here all the same.
+   */
+  async function merge() {
+    setError("");
+    setMerging(true);
+    try {
+      await mergeTask(slug, task.key);
+    } catch (err) {
+      if (!(err instanceof NetworkError)) setError(refusal(err));
+    } finally {
+      setMerging(false);
+    }
+  }
 
   async function act(what: () => Promise<unknown>) {
     setError("");
@@ -252,17 +299,27 @@ function TreeItem({ tree, ops }: { tree: Worktree; ops: Operation[] }) {
       {tree.end_state === "lost" && !tree.ended_by && <p className="text-xs text-wait">{t("trees.lostWaits")}</p>}
       {last && !atRisk && (
         <p className="text-xs text-ink-2">
-          {operationWords(last, tree.base)}
+          {standsWords(last, tree.base)}
           {open?.state === "running" && <span className="text-ink-3"> · {t("operation.notCancelable")}</span>}
         </p>
       )}
       {open?.state === "unresolved" && <Unresolved op={open} admin={admin} />}
       {atRisk && last && <AtRisk op={last} tree={tree} admin={admin} />}
+      {merging && !open && <p className="text-xs text-ink-3">{t("trees.merging")}</p>}
       {inspect?.state === "open" && <p className="text-xs text-ink-3">{t("trees.waitingAnswer")}</p>}
       {inspect?.state === "done" && <p className="text-xs text-ink-2">{inspectedWords(inspect, tree)}</p>}
       <FormAlert>{error}</FormAlert>
-      {(mayCancel || canInspect || canRemove || canAbandon || canAccept) && (
+      {(mayCancel || canMerge || canInspect || canRemove || canAbandon || canAccept) && (
         <div className="flex flex-wrap gap-1.5">
+          {canMerge && (
+            <Button
+              size="sm"
+              aria-label={t("trees.mergeLabel", { branch: tree.branch })}
+              onClick={() => setAsking("merge")}
+            >
+              {t("trees.merge")}
+            </Button>
+          )}
           {mayCancel && open && (
             <Button
               size="sm"
@@ -310,6 +367,18 @@ function TreeItem({ tree, ops }: { tree: Worktree; ops: Operation[] }) {
           )}
         </div>
       )}
+      <ConfirmDialog
+        open={asking === "merge"}
+        onOpenChange={(o) => setAsking(o ? "merge" : null)}
+        safe
+        title={t(pushes ? "trees.mergeTitlePush" : "trees.mergeTitle", {
+          branch: tree.branch,
+          base: baseWords(tree.base),
+        })}
+        body={t("trees.mergeBody")}
+        confirm={t("trees.merge")}
+        onConfirm={() => void merge()}
+      />
       <ConfirmDialog
         open={asking === "remove"}
         onOpenChange={(o) => setAsking(o ? "remove" : null)}
@@ -361,14 +430,23 @@ function TreeItem({ tree, ops }: { tree: Worktree; ops: Operation[] }) {
 export function TaskTrees({ task }: { task: Task }) {
   const all = useRows("worktrees");
   const allOps = useRows("operations");
+  const runs = useRows("runs");
+  const mayMerge = useMayMerge(task);
   const trees = all.filter((w) => w.task_id === task.id).sort((a, b) => b.generation - a.generation);
   if (trees.length === 0) return null;
   const ops = allOps.filter((o) => o.task_id === task.id).sort((a, b) => b.created_at - a.created_at);
+  const free = !ops.some(isOpenOperation) && !runs.some((r) => r.thread_id === task.thread_id && isOpenRun(r));
   return (
     <Section title={t("trees.title")} meta={<span className="text-xs text-ink-3 tnum">{trees.length}</span>}>
       <ul className="flex flex-col divide-y divide-line">
         {trees.map((w) => (
-          <TreeItem key={w.id} tree={w} ops={ops.filter((o) => o.worktree_id === w.id)} />
+          <TreeItem
+            key={w.id}
+            tree={w}
+            ops={ops.filter((o) => o.worktree_id === w.id)}
+            task={task}
+            mergeable={mayMerge && free && w === trees[0]}
+          />
         ))}
       </ul>
     </Section>

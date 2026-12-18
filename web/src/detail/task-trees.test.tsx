@@ -5,7 +5,9 @@
 // abandon, accept a loss; a removal stopped at what it found, listed and
 // confirmed against that inventory; an interrupted merge closed after a
 // look, an interrupted removal asked again; a waiting one canceled, a
-// started one not; refusals in words.
+// started one not; refusals in words. To whom may change the task, Merge on
+// its latest tree while nothing works in it, asked first, followed through
+// the feed.
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
@@ -15,6 +17,8 @@ import { TaskTrees } from "@/detail/task-trees";
 import { type FakeServer, fakeServer, refuse } from "@/test/fake-server";
 import { WithQuery } from "@/test/query";
 import type { Member, Task, User, Workspace } from "@/types/core";
+import type { Run } from "@/types/runs";
+import type { Source } from "@/types/sources";
 import type { Operation, Worktree } from "@/types/worktrees";
 import { TooltipProvider } from "@/ui/tooltip";
 
@@ -68,7 +72,12 @@ beforeEach(() => {
 
 afterEach(() => cleanup());
 
-function show(trees: Worktree[], operations: Operation[] = [], me: Member = admin) {
+function show(
+  trees: Worktree[],
+  operations: Operation[] = [],
+  me: Member = admin,
+  more: { runs?: Run[]; project_sources?: Source[] } = {},
+) {
   clearStore();
   loadBootstrap("acme", {
     seq: 1,
@@ -80,6 +89,7 @@ function show(trees: Worktree[], operations: Operation[] = [], me: Member = admi
     tasks: [task],
     worktrees: trees,
     operations,
+    ...more,
   });
   render(
     <MemoryRouter>
@@ -116,10 +126,58 @@ describe("a task's worktrees", () => {
     expect(screen.queryByRole("button", { name: "Remove quadit/SVA-12-old" })).toBeNull();
   });
 
-  it("offers a member nothing to do", () => {
+  it("offers a member who may change the task only Merge", () => {
     show([tree()], [], member);
     expect(screen.getByText("2 commits · 1 file changed")).toBeInTheDocument();
-    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
+      "Merge quadit/SVA-12-boss",
+    ]);
+  });
+
+  it("merges the task's work, asked first, saying the branch, the base and the push; Merging… while held", async () => {
+    const source = { id: "s1", project_id: "p1", push: "after_merge" } as Source;
+    show([tree()], [], member, { project_sources: [source] });
+    const held = server.hold(`${W}/tasks/SVA-12/merge`, "POST");
+    fireEvent.click(screen.getByRole("button", { name: "Merge quadit/SVA-12-boss" }));
+    const dialog = screen.getByRole("dialog", { name: "Merge quadit/SVA-12-boss into main and push to origin?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Merge" }));
+    await waitFor(() => expect(held.calls).toHaveLength(1));
+    expect(held.calls[0]?.body).toEqual({ request_id: expect.any(String), intent: "merge" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("Merging…")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Merge quadit/SVA-12-boss" })).toBeNull();
+    held.calls[0]?.answer(refuse(409, "busy", "tree_busy"));
+    expect(
+      await screen.findByText("It is in use by a run or another merge or removal. Try again once it ends."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Merging…")).toBeNull();
+  });
+
+  it("asks without the push when the source never pushes", () => {
+    show([tree()], [], member, { project_sources: [{ id: "s1", project_id: "p1", push: "never" } as Source] });
+    fireEvent.click(screen.getByRole("button", { name: "Merge quadit/SVA-12-boss" }));
+    expect(screen.getByRole("dialog", { name: "Merge quadit/SVA-12-boss into main?" })).toBeInTheDocument();
+  });
+
+  it("offers no Merge while a run of the task or a merge or removal is open, nor on an older tree, nor to an agent", () => {
+    const merge = "Merge quadit/SVA-12-boss";
+    const running = { id: "r1", thread_id: "th1", state: "running" } as Run;
+    show([tree()], [], member, { runs: [running] });
+    expect(screen.queryByRole("button", { name: merge })).toBeNull();
+    cleanup();
+    show([tree()], [op({ worktree_id: "w0", state: "unresolved" })], member);
+    expect(screen.queryByRole("button", { name: merge })).toBeNull();
+    cleanup();
+    show([tree(), tree({ id: "w2", generation: 2, branch: "quadit/SVA-12-new", disk: "making" })], [], member);
+    expect(screen.queryByRole("button", { name: /^Merge / })).toBeNull();
+    cleanup();
+    show([tree()], [], { ...member, kind: "agent" });
+    expect(screen.queryByRole("button", { name: merge })).toBeNull();
+  });
+
+  it("says who asked a person's merge", () => {
+    show([tree()], [op({ kind: "merge", origin: "person", asked_by: "u2", state: "running" })], member);
+    expect(screen.getByText(/Merging · asked by Ann/)).toBeInTheDocument();
   });
 
   it("removes one by its id, asked first, and says why it was refused", async () => {

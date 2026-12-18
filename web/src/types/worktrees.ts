@@ -84,7 +84,7 @@ export interface OperationResult {
   merged?: string;
   /** Whether it was pushed to origin. */
   pushed?: boolean;
-  /** Words about the end, masked. */
+  /** Its reason by name (a failure's, a refusal's), or words about the end, masked. */
   why?: string;
   /** Commits it merged. */
   commits?: number;
@@ -92,6 +92,10 @@ export interface OperationResult {
   paths?: string[];
   /** A removal's: what it found at risk, in counts. */
   at_risk?: InventoryCounts;
+  /** A removal's: the inventory it found (or its person confirmed). */
+  inventory?: string;
+  /** An --ask's: the decision a person is asked on. */
+  decision?: string;
   /** An --ask's: what a person is asked to approve. */
   head?: string;
   base?: string;
@@ -104,7 +108,7 @@ export interface OperationResult {
 export type Operation = {
   id: string;
   kind: OperationKind;
-  /** run (a chat's agent), approval (a person's yes), person (a removal), system (the clean-up after a merge). */
+  /** run (a chat's agent), approval (a person's yes), person (a person's merge or removal), system (the clean-up after a merge). */
   origin?: "run" | "approval" | "person" | "system";
   task_id?: string | null;
   worktree_id: string;
@@ -114,7 +118,7 @@ export type Operation = {
   /** A done one's outcome, or a failed or canceled one's reason; "" while open or closed. */
   outcome: string;
   result?: OperationResult | null;
-  /** A person's removal: who asked. A merge: only to whom may read its chat. */
+  /** A person's merge or removal: who asked. A run's merge: only to whom may read its chat. */
   asked_by?: string | null;
   ask?: boolean | null;
   chat_thread_id?: string | null;

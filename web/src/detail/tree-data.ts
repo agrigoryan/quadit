@@ -1,6 +1,6 @@
 // A person's acts on a task's worktree and on the merges and removals of it
 // (runners design v3.2, 3.6–3.8 and 4.1), each a route of the workspace:
-// remove (by the tree's id, confirmed against what an earlier removal
+// merge the task's work (C19ah), remove (by the tree's id, confirmed against what an earlier removal
 // found), inspect again and close an interrupted merge (requests the
 // machine that runs the agents answers), abandon, accept a loss, cancel a
 // waiting one; and an operation read with what it found. The rows they
@@ -11,6 +11,7 @@ import { ApiError, api, workspacePath } from "@/data/api";
 import { useCan } from "@/data/access";
 import { useMe } from "@/data/selectors";
 import { newId } from "@/lib/ids";
+import type { Task } from "@/types/core";
 import type { HostRequest } from "@/types/host-requests";
 import type { Operation, OperationRead, Worktree } from "@/types/worktrees";
 
@@ -28,6 +29,16 @@ export const removeTree = (slug: string, id: string, confirms?: string) =>
   api.post<{ operation: Operation }>(tree(slug, id, "remove"), {
     request_id: newId(),
     ...(confirms ? { confirms } : {}),
+  });
+
+/**
+ * Merges task `key`'s latest worktree, as a person. The answer is held until
+ * the merge ends; the operation comes through the feed meanwhile.
+ */
+export const mergeTask = (slug: string, key: string) =>
+  api.post<{ operation: Operation }>(workspacePath(slug, `/tasks/${encodeURIComponent(key)}/merge`), {
+    request_id: newId(),
+    intent: "merge",
   });
 
 /** Has the machine look at the tree again: a request. */
@@ -71,6 +82,13 @@ export function useTreeAdmin(projectId: string | undefined): boolean {
   const me = useMe();
   const can = useCan();
   return !!projectId && can.administer && can.edit(projectId) && me.kind !== "agent";
+}
+
+/** Whether the reader may merge the work of `task`: one who may change it, as a person. */
+export function useMayMerge(task: Task): boolean {
+  const me = useMe();
+  const can = useCan();
+  return can.editTask(task) && me.kind !== "agent";
 }
 
 /** A refusal of an act on a tree, by its code; null for one these do not name. */
