@@ -106,7 +106,7 @@ func chatCreate(c *cx, a chatCreateArgs) error {
 		}
 		first["attachments"] = files
 	}
-	if err := c.applyNested("comment.create", first); err != nil {
+	if err := c.applyNested("message.create", first); err != nil {
 		return err
 	}
 	c.ref, c.key = string(ch.ID), ch.Key()

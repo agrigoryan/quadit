@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/agrigoryan/quadit/internal/core"
 )
 
 // TestGeneratedFilesAreCurrent holds the web app's generated types to the
@@ -57,5 +59,17 @@ func TestARowFieldIsOptionalAsEncodingJSONLeavesItOut(t *testing.T) {
 		if got := strings.TrimSpace(w.rowField(f, name, "", 0)); got != want {
 			t.Errorf("%s: %q, want %q", f.Name, got, want)
 		}
+	}
+}
+
+// TestARowThatWritesItselfSaysWhatItAdds: extras are their named keys and
+// any other, kept as it came; a chat carries its key besides its fields.
+func TestARowThatWritesItselfSaysWhatItAdds(t *testing.T) {
+	w := &writer{named: map[string]reflect.Type{}, rows: true}
+	if got := w.object(reflect.TypeFor[core.MessageExtras](), 0, false); got != "{\n  evidence?: Evidence;\n  [key: string]: unknown;\n}" {
+		t.Errorf("a message's extras: %s", got)
+	}
+	if got := w.object(reflect.TypeFor[core.Chat](), 0, false); !strings.HasSuffix(got, "  key: string;\n}") {
+		t.Errorf("a chat: %s", got)
 	}
 }

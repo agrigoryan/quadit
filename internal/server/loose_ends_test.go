@@ -250,7 +250,7 @@ func TestDashboardOfOneProjectShowsAgentsThere(t *testing.T) {
 	if s.claimRun(t, laptop, 0) == nil {
 		t.Fatal("no run of the artist's to claim")
 	}
-	s.change(t, nil, artist, "comment.create", M{"task": "SVA-1", "body": "Sketched."})
+	s.change(t, nil, artist, "message.create", M{"task": "SVA-1", "body": "Sketched."})
 
 	type agent struct {
 		Handle, State, Task, Doing string
@@ -265,10 +265,10 @@ func TestDashboardOfOneProjectShowsAgentsThere(t *testing.T) {
 		}
 		return by
 	}
-	if got := agents("")["@artist"]; got.State != "working" || got.Task != "SVA-1" || got.LastAction != "comment.create SVA-1" {
+	if got := agents("")["@artist"]; got.State != "working" || got.Task != "SVA-1" || got.LastAction != "message.create SVA-1" {
 		t.Fatalf("the whole dashboard: %+v", got)
 	}
-	if got := agents("?project=SVA")["@artist"]; got.State != "working" || got.Task != "SVA-1" || got.LastAction != "comment.create SVA-1" {
+	if got := agents("?project=SVA")["@artist"]; got.State != "working" || got.Task != "SVA-1" || got.LastAction != "message.create SVA-1" {
 		t.Fatalf("the dashboard of SVA: %+v", got)
 	}
 	ops := agents("?project=OPS")

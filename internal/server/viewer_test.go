@@ -341,7 +341,7 @@ func TestTrashingAPageTellsEachReaderOfThePagesTheyMaySee(t *testing.T) {
 		s.change(t, s.owner, "", "doc.delete", M{"id": page})
 		// Something every caller is told of after, so a stream that has it
 		// has had all the trashing.
-		s.change(t, s.owner, "", "comment.create", M{"task": "SVA-1", "body": "after the trashing"})
+		s.change(t, s.owner, "", "message.create", M{"task": "SVA-1", "body": "after the trashing"})
 
 		type event struct {
 			Type     string
@@ -669,10 +669,10 @@ func TestAFileOnACommentOnAPageFollowsThePage(t *testing.T) {
 		files := map[string]string{}
 		commentWithFile := func(name string, page M) {
 			doc := s.change(t, nil, other.Token, "doc.create", page)["ref"].(string)
-			comment := s.change(t, nil, other.Token, "comment.create", M{"doc": doc, "body": "see the file"})["ref"].(string)
+			comment := s.change(t, nil, other.Token, "message.create", M{"doc": doc, "body": "see the file"})["ref"].(string)
 			var f struct{ ID string }
 			s.call(t, nil, other.Token, "POST", w+"/files?name="+name, []byte("the bytes of "+name), 201, &f)
-			s.change(t, nil, other.Token, "attachment.add", M{"comment": comment, "file": f.ID})
+			s.change(t, nil, other.Token, "attachment.add", M{"message": comment, "file": f.ID})
 			files[name] = f.ID
 		}
 		commentWithFile("handbook.txt", M{"title": "Handbook"})
@@ -764,7 +764,7 @@ func TestAFileIsServedWithinBothTheMembersAndTheTokensProjects(t *testing.T) {
 }
 
 // TestAFileGivenWithACommentOnAPageIsAttachedAndFollowsThePage: the files
-// comment.create is given with a comment on a page are attached to the
+// message.create is given with a comment on a page are attached to the
 // comment, as they are on a task, and are seen by those who may see the
 // page and by no one else.
 func TestAFileGivenWithACommentOnAPageIsAttachedAndFollowsThePage(t *testing.T) {
@@ -779,7 +779,7 @@ func TestAFileGivenWithACommentOnAPageIsAttachedAndFollowsThePage(t *testing.T) 
 			doc := s.change(t, nil, other.Token, "doc.create", page)["ref"].(string)
 			var f struct{ ID string }
 			s.call(t, nil, other.Token, "POST", w+"/files?name="+name, []byte("the bytes of "+name), 201, &f)
-			s.change(t, nil, other.Token, "comment.create", M{"doc": doc, "body": "see the file", "attachments": []M{{"file": f.ID, "caption": "the " + name}}})
+			s.change(t, nil, other.Token, "message.create", M{"doc": doc, "body": "see the file", "attachments": []M{{"file": f.ID, "caption": "the " + name}}})
 		}
 		commentWithFile("handbook.txt", M{"title": "Handbook"})
 		commentWithFile("runbook.txt", M{"title": "Runbook", "project": "OPS"})
@@ -883,7 +883,7 @@ func TestAPrivatePagesSubPagesAreNotSeenByOthers(t *testing.T) {
 		plans := page(M{"title": "Plans"})
 		q1 := page(M{"parent": plans, "title": "Quarter one", "markdown": "quokka\n"})
 		week := page(M{"parent": q1, "title": "Week one", "markdown": "quokka, see SVA-1 and [[Handbook]]\n"})
-		s.change(t, s.owner, "", "comment.create", M{"doc": week, "body": "wombat"})
+		s.change(t, s.owner, "", "message.create", M{"doc": week, "body": "wombat"})
 		var f struct{ ID string }
 		s.call(t, s.owner, "", "POST", w+"/files?name=week.txt", []byte("x"), 201, &f)
 		s.change(t, s.owner, "", "attachment.add", M{"doc": week, "file": f.ID})

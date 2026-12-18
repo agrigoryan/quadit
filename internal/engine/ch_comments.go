@@ -1,8 +1,9 @@
-// comment.*: messages in threads: of tasks, chats, pages and epics.
+// message.*: messages in threads: of tasks, chats, pages and epics.
 
 package engine
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 
@@ -11,9 +12,9 @@ import (
 )
 
 func init() {
-	register("comment.create", core.RoleMember, commentCreate)
-	register("comment.update", core.RoleMember, commentUpdate)
-	register("comment.delete", core.RoleMember, commentDelete)
+	register("message.create", core.RoleMember, commentCreate)
+	register("message.update", core.RoleMember, commentUpdate)
+	register("message.delete", core.RoleMember, commentDelete)
 }
 
 type commentCreateArgs struct {
@@ -105,7 +106,7 @@ func commentKind(a commentCreateArgs) (string, error) {
 // replyTo makes a comment a reply. It joins its parent's thread, and where
 // the caller named nothing it is about what the parent is about.
 func (c *cx) replyTo(cm *core.Message, a *commentCreateArgs) error {
-	parent, err := loadLive[core.Message](c, "comment", "parent", a.Parent)
+	parent, err := loadLive[core.Message](c, "message", "parent", a.Parent)
 	if err != nil {
 		return err
 	}
@@ -155,7 +156,7 @@ func inThread(cm core.Message, th core.ThreadID) error {
 	if cm.ParentID == "" || cm.ThreadID == th {
 		return nil
 	}
-	e := notFound("comment", cm.ParentID)
+	e := notFound("message", cm.ParentID)
 	e.Field = "parent"
 	return e
 }
@@ -188,7 +189,7 @@ func (c *cx) workMessage(cm core.Message, t Work, a commentCreateArgs) error {
 	}
 	data := core.EventData{Row: cm, Key: &t.Key, Attachments: atts}
 	c.ref, c.key = cm.ID, t.Key
-	if err := c.emit(event{seq: seq, typ: "comment.created", entity: "comment", entityID: cm.ID, place: t.place(), data: data}); err != nil {
+	if err := c.emit(event{seq: seq, typ: "message.created", entity: "message", entityID: cm.ID, place: t.place(), data: data}); err != nil {
 		return err
 	}
 	mentioned, err := c.commentReaches(cm, t)
@@ -208,7 +209,7 @@ func (c *cx) workMessage(cm core.Message, t Work, a commentCreateArgs) error {
 	// follow it: its assignee and whoever it waits on, an agent among them
 	// when the comment is for it (notFor). An agent's reaches only its
 	// followers, and whom it mentions or hands the task to.
-	what := about{entity: "comment", id: cm.ID, text: cm.Body}
+	what := about{entity: "message", id: cm.ID, text: cm.Body}
 	// A run's reply is for the person the run was for.
 	if cm.RunID != "" && c.run != nil {
 		if err := c.notifyTask(c.run.AskedBy, note, t, what); err != nil {
@@ -328,7 +329,7 @@ func (c *cx) commentReaches(cm core.Message, t Work) ([]core.Member, error) {
 	if err := c.watch(c.actor.UserID, t.Kind(), t.ID); err != nil {
 		return nil, err
 	}
-	mentioned, err := c.link("comment", cm.ID, t.Kind(), t.ID, cm.Body)
+	mentioned, err := c.link("message", cm.ID, t.Kind(), t.ID, cm.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -349,7 +350,7 @@ func (c *cx) commentReaches(cm core.Message, t Work) ([]core.Member, error) {
 		if err := c.watch(m.UserID, t.Kind(), t.ID); err != nil {
 			return nil, err
 		}
-		if err := c.notifyTask(m.UserID, core.NoteMentioned, t, about{entity: "comment", id: cm.ID, text: cm.Body}); err != nil {
+		if err := c.notifyTask(m.UserID, core.NoteMentioned, t, about{entity: "message", id: cm.ID, text: cm.Body}); err != nil {
 			return nil, err
 		}
 	}
@@ -366,7 +367,7 @@ func (c *cx) commentReaches(cm core.Message, t Work) ([]core.Member, error) {
 				continue // in a chat only its own agent answers
 			}
 		}
-		if err := c.notifyTask(p, core.NoteReplied, t, about{entity: "comment", id: cm.ID, text: cm.Body}); err != nil {
+		if err := c.notifyTask(p, core.NoteReplied, t, about{entity: "message", id: cm.ID, text: cm.Body}); err != nil {
 			return nil, err
 		}
 	}
@@ -477,7 +478,7 @@ func (c *cx) handOn(cm core.Message, t core.Task, a commentCreateArgs, note stri
 		}
 	}
 	if handTo != "" {
-		if err := c.notifyTask(handTo, note, TaskWork(t), about{entity: "comment", id: cm.ID, text: cm.Body}); err != nil {
+		if err := c.notifyTask(handTo, note, TaskWork(t), about{entity: "message", id: cm.ID, text: cm.Body}); err != nil {
 			return err
 		}
 		if err := c.setWaitingOn(t, handTo, handNote); err != nil {
@@ -553,7 +554,7 @@ func (c *cx) docComment(cm core.Message, a commentCreateArgs) error {
 		return err
 	}
 	c.ref = cm.ID
-	if err := c.emit(event{seq: seq, typ: "comment.created", entity: "comment", entityID: cm.ID, place: inDoc(doc), audience: doc.OwnerID, data: core.EventData{Row: cm, Attachments: atts}}); err != nil {
+	if err := c.emit(event{seq: seq, typ: "message.created", entity: "message", entityID: cm.ID, place: inDoc(doc), audience: doc.OwnerID, data: core.EventData{Row: cm, Attachments: atts}}); err != nil {
 		return err
 	}
 	if marks != nil {
@@ -564,11 +565,11 @@ func (c *cx) docComment(cm core.Message, a commentCreateArgs) error {
 	if err := c.watch(c.actor.UserID, "doc", doc.ID); err != nil {
 		return err
 	}
-	mentioned, err := c.link("comment", cm.ID, "doc", doc.ID, cm.Body)
+	mentioned, err := c.link("message", cm.ID, "doc", doc.ID, cm.Body)
 	if err != nil {
 		return err
 	}
-	n := core.Notification{ThreadID: doc.ThreadID, EntityType: "comment", EntityID: cm.ID, Title: doc.Title, Snippet: cm.Body, Addressed: true}
+	n := core.Notification{ThreadID: doc.ThreadID, EntityType: "message", EntityID: cm.ID, Title: doc.Title, Snippet: cm.Body, Addressed: true}
 	for _, m := range mentioned {
 		if err := c.notify(m.UserID, core.NoteMentioned, n); err != nil {
 			return err
@@ -618,13 +619,13 @@ func (c *cx) indexComment(cm core.Message) error {
 // taskCommentEntry is how search knows a comment on a task: by the task's
 // key and title.
 func taskCommentEntry(t core.Task, cm core.Message) store.SearchDoc {
-	return store.SearchDoc{Kind: "comment", EntityID: cm.ID, ScopeType: "task", ScopeID: t.ID, ProjectID: t.ProjectID, Title: t.Key + " " + t.Title, Body: cm.Body}
+	return store.SearchDoc{Kind: "message", EntityID: cm.ID, ScopeType: "task", ScopeID: t.ID, ProjectID: t.ProjectID, Title: t.Key + " " + t.Title, Body: cm.Body}
 }
 
 // docCommentEntry is how search knows a comment on a page: by the page's
 // title, and only to those who may see the page.
 func docCommentEntry(doc core.Doc, cm core.Message) store.SearchDoc {
-	return store.SearchDoc{Kind: "comment", EntityID: cm.ID, ScopeType: "doc", ScopeID: doc.ID, ProjectID: doc.ProjectID, AudienceID: doc.OwnerID, Title: doc.Title, Body: cm.Body}
+	return store.SearchDoc{Kind: "message", EntityID: cm.ID, ScopeType: "doc", ScopeID: doc.ID, ProjectID: doc.ProjectID, AudienceID: doc.OwnerID, Title: doc.Title, Body: cm.Body}
 }
 
 // epicComment adds a comment to an epic, with its files, and tells those
@@ -658,14 +659,14 @@ func (c *cx) epicComment(cm core.Message, a commentCreateArgs) error {
 		return err
 	}
 	c.ref = cm.ID
-	if err := c.emit(event{seq: seq, typ: "comment.created", entity: "comment", entityID: cm.ID, place: inEpic(e), data: core.EventData{Row: cm, Attachments: atts}}); err != nil {
+	if err := c.emit(event{seq: seq, typ: "message.created", entity: "message", entityID: cm.ID, place: inEpic(e), data: core.EventData{Row: cm, Attachments: atts}}); err != nil {
 		return err
 	}
-	mentioned, err := c.link("comment", cm.ID, "epic", e.ID, cm.Body)
+	mentioned, err := c.link("message", cm.ID, "epic", e.ID, cm.Body)
 	if err != nil {
 		return err
 	}
-	n := epicNote(e, "comment", cm.ID, cm.Body)
+	n := epicNote(e, "message", cm.ID, cm.Body)
 	n.Addressed = true
 	for _, m := range mentioned {
 		if err := c.notify(m.UserID, core.NoteMentioned, n); err != nil {
@@ -690,14 +691,14 @@ func (c *cx) epicComment(cm core.Message, a commentCreateArgs) error {
 
 // epicCommentEntry is how search knows a comment on an epic: by the epic's name.
 func epicCommentEntry(e core.Epic, cm core.Message) store.SearchDoc {
-	return store.SearchDoc{Kind: "comment", EntityID: cm.ID, ScopeType: "epic", ScopeID: e.ID, ProjectID: e.ProjectID, Title: e.Name, Body: cm.Body}
+	return store.SearchDoc{Kind: "message", EntityID: cm.ID, ScopeType: "epic", ScopeID: e.ID, ProjectID: e.ProjectID, Title: e.Name, Body: cm.Body}
 }
 
 // commentTarget names a comment's row for a save or a trash: its events
 // belong to its thread's owner, with the task's or chat's key, and on a
 // page only those who may see the page see them.
 func (c *cx) commentTarget(cm core.Message) (target, error) {
-	row := target{table: "messages", entity: "comment", id: cm.ID}
+	row := target{table: "messages", entity: "message", id: cm.ID}
 	o, err := c.ownerOf(cm.ThreadID)
 	if err != nil {
 		return row, err
@@ -710,6 +711,8 @@ type commentUpdateArgs struct {
 	ID       string      `json:"id" quadit:"required"`
 	Body     Opt[string] `json:"body"`
 	Resolved Opt[bool]   `json:"resolved"`
+	// Evidence, given, is a result's evidence anew, by its author.
+	Evidence *core.Evidence `json:"evidence"`
 }
 
 // commentUpdate edits a comment's text, by its author (an agent's, not
@@ -717,7 +720,7 @@ type commentUpdateArgs struct {
 // again. A thread is resolved as a whole, and its first
 // comment carries that: asked through a reply, it is done to the first.
 func commentUpdate(c *cx, a commentUpdateArgs) error {
-	cm, err := loadLive[core.Message](c, "comment", "id", a.ID)
+	cm, err := loadLive[core.Message](c, "message", "id", a.ID)
 	if err != nil {
 		return err
 	}
@@ -746,14 +749,32 @@ func commentUpdate(c *cx, a commentUpdateArgs) error {
 			}
 		}
 	}
+	if a.Evidence != nil {
+		if cm.AuthorID != c.actor.UserID {
+			return forbidden("only its author can change a result's evidence")
+		}
+		if cm.Kind != core.MessageResult {
+			return invalid("evidence", "evidence is a result's, and this message is not one: post the result with its evidence")
+		}
+	}
 	row, err := c.commentTarget(cm)
 	if err != nil {
 		return err
 	}
+	if a.Evidence != nil && !reflect.DeepEqual(a.Evidence, cm.Extras.Evidence) {
+		now := cm.Extras
+		now.Evidence = a.Evidence
+		p := newPatch()
+		p.set["extras"] = now
+		p.changes["extras"] = core.FieldChange{From: cm.Extras, To: now}
+		if err := c.save(p, row); err != nil {
+			return err
+		}
+	}
 	if a.Resolved.Set {
 		first := cm
 		if cm.ParentID != "" {
-			if first, err = loadLive[core.Message](c, "comment", "id", cm.ParentID); err != nil {
+			if first, err = loadLive[core.Message](c, "message", "id", cm.ParentID); err != nil {
 				return err
 			}
 		}
@@ -774,7 +795,7 @@ func commentUpdate(c *cx, a commentUpdateArgs) error {
 			if err := c.save(p, row); err != nil {
 				return err
 			}
-			if _, err := c.link("comment", cm.ID, row.place.scopeType, row.place.scopeID, cm.Body); err != nil {
+			if _, err := c.link("message", cm.ID, row.place.scopeType, row.place.scopeID, cm.Body); err != nil {
 				return err
 			}
 			if err := c.indexComment(cm); err != nil {
@@ -801,7 +822,7 @@ func (c *cx) warnTaken(cm core.Message) error {
 		return err
 	}
 	var items []core.Notification
-	if err := c.tx.List(c.ctx, &items, store.Where(store.Eq("entity_type", "comment"), store.Eq("entity_id", cm.ID), store.NotNull("asked_by"),
+	if err := c.tx.List(c.ctx, &items, store.Where(store.Eq("entity_type", "message"), store.Eq("entity_id", cm.ID), store.NotNull("asked_by"),
 		store.NotNull("run_id"))); err != nil || len(items) == 0 {
 		return err
 	}
@@ -844,7 +865,7 @@ func (c *cx) warnTaken(cm core.Message) error {
 // started goes on without it: its first reply heads it, resolved or not as
 // the thread was, and the other replies answer that one.
 func commentDelete(c *cx, a idArgs) error {
-	cm, err := loadLive[core.Message](c, "comment", "id", a.ID)
+	cm, err := loadLive[core.Message](c, "message", "id", a.ID)
 	if err != nil {
 		return err
 	}
@@ -863,7 +884,7 @@ func commentDelete(c *cx, a idArgs) error {
 	}
 	// What it mentioned is mentioned no more: linked to an empty text, it
 	// keeps no reference.
-	if _, err := c.link("comment", cm.ID, row.place.scopeType, row.place.scopeID, ""); err != nil {
+	if _, err := c.link("message", cm.ID, row.place.scopeType, row.place.scopeID, ""); err != nil {
 		return err
 	}
 	if cm.ParentID != "" {

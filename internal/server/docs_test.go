@@ -362,7 +362,7 @@ func TestDecisionsAndTitlesAsLinks(t *testing.T) {
 		d := s.change(t, s.owner, "", "decision.open", M{"task": "SVA-1", "question": "Which explosion?", "options": []M{{"label": "Ring"}, {"label": "Burst"}}})["ref"].(string)
 		guide := s.change(t, s.owner, "", "doc.create", M{"title": "Art guide", "markdown": "Sprites are 32px.\n"})["ref"].(string)
 		s.change(t, s.owner, "", "doc.create", M{"title": "Plan", "markdown": "See [[Art guide]]. The explosion was settled in SVA-1#1 and decision:" + d + ".\n"})
-		s.change(t, s.owner, "", "comment.create", M{"task": "SVA-2", "body": "Match the pick in SVA-1#1."})
+		s.change(t, s.owner, "", "message.create", M{"task": "SVA-2", "body": "Match the pick in SVA-1#1."})
 		var detail struct {
 			MentionedIn []struct {
 				FromScopeType string `json:"from_scope_type"`
@@ -468,10 +468,10 @@ func TestAPageBringsTheFilesOfItsComments(t *testing.T) {
 		page := s.change(t, s.owner, "", "doc.create", M{"title": "Plan", "markdown": "Ship it.\n"})["ref"].(string)
 		other := s.change(t, s.owner, "", "doc.create", M{"title": "Other"})["ref"].(string)
 		s.change(t, s.owner, "", "attachment.add", M{"doc": page, "file": upload("cover.txt")})
-		root := s.change(t, s.owner, "", "comment.create", M{"doc": page, "body": "see", "attachments": []M{{"file": upload("sketch.png")}}})["ref"].(string)
-		reply := s.change(t, s.owner, "", "comment.create", M{"parent": root, "body": "and this"})["ref"].(string)
-		s.change(t, s.owner, "", "attachment.add", M{"comment": reply, "file": upload("answer.txt")})
-		s.change(t, s.owner, "", "comment.create", M{"doc": other, "body": "elsewhere", "attachments": []M{{"file": upload("other.txt")}}})
+		root := s.change(t, s.owner, "", "message.create", M{"doc": page, "body": "see", "attachments": []M{{"file": upload("sketch.png")}}})["ref"].(string)
+		reply := s.change(t, s.owner, "", "message.create", M{"parent": root, "body": "and this"})["ref"].(string)
+		s.change(t, s.owner, "", "attachment.add", M{"message": reply, "file": upload("answer.txt")})
+		s.change(t, s.owner, "", "message.create", M{"doc": other, "body": "elsewhere", "attachments": []M{{"file": upload("other.txt")}}})
 
 		var got struct {
 			Doc struct {
@@ -521,12 +521,12 @@ func TestAPageBringsOnlyItsOwnFilesWhateverTheirIDs(t *testing.T) {
 		page := s.change(t, s.owner, "", "doc.create", M{"title": "Plan"})["ref"].(string)
 		secret := s.change(t, s.owner, "", "doc.create", M{"title": "Salaries", "private": true})["ref"].(string)
 		s.change(t, s.owner, "", "attachment.add", M{"doc": secret, "file": upload("salaries.csv")})
-		root := s.change(t, s.owner, "", "comment.create", M{"id": secret, "doc": page, "body": "same id"})["ref"].(string)
+		root := s.change(t, s.owner, "", "message.create", M{"id": secret, "doc": page, "body": "same id"})["ref"].(string)
 		if root != secret {
 			t.Fatalf("the comment took the id %s, want %s", root, secret)
 		}
 		page2 := s.change(t, s.owner, "", "doc.create", M{"title": "Notes"})["ref"].(string)
-		s.change(t, s.owner, "", "comment.create", M{"id": page2, "doc": page, "body": "named like a page"})
+		s.change(t, s.owner, "", "message.create", M{"id": page2, "doc": page, "body": "named like a page"})
 		s.change(t, s.owner, "", "attachment.add", M{"doc": page2, "file": upload("notes.txt")})
 
 		var got struct {

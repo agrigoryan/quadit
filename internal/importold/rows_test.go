@@ -63,6 +63,21 @@ func TestEachChangedTableHasItsRule(t *testing.T) {
 		}
 	})
 
+	t.Run("refs", func(t *testing.T) {
+		im := planned(false)
+		row := M{"workspace_id": games, "from_type": "comment", "from_id": "c-1", "to_type": "task", "to_id": "t-1"}
+		if !refRow(im, row) || row["from_type"] != "message" {
+			t.Errorf("a comment's mention: %v", row)
+		}
+		row = M{"workspace_id": games, "from_type": "task", "from_id": "t-1", "to_type": "doc", "to_id": "p-1"}
+		if !refRow(im, row) || row["from_type"] != "task" {
+			t.Errorf("a task's mention: %v", row)
+		}
+		if refRow(im, M{"workspace_id": music, "from_type": "comment"}) {
+			t.Error("music's came")
+		}
+	})
+
 	t.Run("users", func(t *testing.T) {
 		im := planned(false)
 		im.withoutSecondStep[ada] = true

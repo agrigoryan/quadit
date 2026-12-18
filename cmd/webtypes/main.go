@@ -29,6 +29,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
 )
 
@@ -77,21 +78,54 @@ func (w *writer) writeNamed(b *strings.Builder) {
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(bodies)) {
-		fmt.Fprintf(b, "\nexport interface %s %s\n", name, bodies[name])
+		if strings.HasPrefix(bodies[name], "{") {
+			fmt.Fprintf(b, "\nexport interface %s %s\n", name, bodies[name])
+		} else {
+			fmt.Fprintf(b, "\nexport type %s = %s;\n", name, bodies[name])
+		}
 	}
 }
 
 var rawJSON = reflect.TypeFor[json.RawMessage]()
+
+// byHand are the structs that write their JSON themselves (MarshalJSON),
+// with what each writes besides its fields: TypeScript members (none for
+// one that only blanks a field's value).
+var byHand = map[reflect.Type][]string{
+	reflect.TypeFor[core.Chat]():      {"key: string;"}, // "C-7", from its number
+	reflect.TypeFor[core.Decision]():  {},               // its approval's secret arguments blanked
+	reflect.TypeFor[core.DocSource](): {},               // its address's token blanked
+}
+
+// keepsOthers says whether a struct is extras: the keys it names, and any
+// other key kept as it came (its Other, written back by its MarshalJSON).
+func keepsOthers(t reflect.Type) bool {
+	f, ok := t.FieldByName("Other")
+	return ok && f.Tag.Get("json") == "-" && f.Type == reflect.TypeFor[map[string]json.RawMessage]()
+}
+
+// writesItself says whether encoding/json writes t through its own
+// MarshalJSON.
+func writesItself(t reflect.Type) bool {
+	m := reflect.TypeFor[json.Marshaler]()
+	return t.Implements(m) || reflect.PointerTo(t).Implements(m)
+}
 
 // object is a struct's fields as a TypeScript object type, at an indent of
 // depth. At the top of a change's arguments (top) a priority may be a name,
 // and an estimate a T-shirt size.
 func (w *writer) object(t reflect.Type, depth int, top bool) string {
 	fields := w.fields(t, depth, top)
+	pad := strings.Repeat("  ", depth)
+	for _, more := range byHand[t] {
+		fields = append(fields, pad+"  "+more+"\n")
+	}
+	if keepsOthers(t) {
+		fields = append(fields, pad+"  [key: string]: unknown;\n")
+	}
 	if len(fields) == 0 {
 		return "Record<string, never>"
 	}
-	pad := strings.Repeat("  ", depth)
 	return "{\n" + strings.Join(fields, "") + pad + "}"
 }
 
@@ -192,6 +226,9 @@ func (w *writer) typeOf(t reflect.Type, depth int) string {
 			return w.object(t, depth, false)
 		}
 		name := exported(t.Name())
+		if writesItself(t) && byHand[t] == nil && !keepsOthers(t) {
+			panic("webtypes: " + t.String() + " writes its own JSON (MarshalJSON): say what it adds in byHand")
+		}
 		if seen, ok := w.named[name]; ok && seen != t {
 			panic("webtypes: two types are both named " + name + ": " + seen.String() + " and " + t.String())
 		}

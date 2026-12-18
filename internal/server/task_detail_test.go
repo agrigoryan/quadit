@@ -27,15 +27,15 @@ func TestAQueuedCommentSaysWhoItWaitsFor(t *testing.T) {
 		runs := w + "/runner/runs/" + c.Claim.Run.ID
 		s.call(t, nil, laptop, "POST", runs+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New()}, 200, nil)
 
-		waiting := s.change(t, s.owner, "", "comment.create", M{"task": key, "body": "And red."})["ref"].(string)
-		both := s.change(t, s.owner, "", "comment.create", M{"task": key, "body": "@artist @inker together"})["ref"].(string)
+		waiting := s.change(t, s.owner, "", "message.create", M{"task": key, "body": "And red."})["ref"].(string)
+		both := s.change(t, s.owner, "", "message.create", M{"task": key, "body": "@artist @inker together"})["ref"].(string)
 		queued := func() map[string][]string {
 			t.Helper()
 			var rows struct {
 				Comments []struct {
 					ID        string
 					QueuedFor []string `json:"queued_for"`
-				}
+				} `json:"messages"`
 			}
 			s.call(t, s.owner, "", "GET", w+"/tasks/"+key+"?raw=1", nil, 200, &rows)
 			out := map[string][]string{}

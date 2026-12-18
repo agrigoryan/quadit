@@ -264,7 +264,7 @@ func TestAForceStopKillsAtOnce(t *testing.T) {
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		next := func() *engine.Claim {
 			t.Helper()
-			w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha again"})
+			w.do(w.owner.ID, "message.create", M{"task": key, "body": "@alpha again"})
 			w.online(comp)
 			return w.claim(comp)
 		}
@@ -324,7 +324,7 @@ func TestAForceStopKillsAtOnce(t *testing.T) {
 		})
 
 		t.Run("a requested run is stopped plainly", func(t *testing.T) {
-			w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha once more"})
+			w.do(w.owner.ID, "message.create", M{"task": key, "body": "@alpha once more"})
 			r := w.openRun(alpha)
 			w.do(w.owner.ID, "run.stop", M{"id": r.ID, "force": true})
 			if r = w.run(r.ID); r.State != core.RunStopped || r.Forced || !confirmed(r, false) {
@@ -482,7 +482,7 @@ func TestATranscriptAndTheWorkspaceDoNotWaitForEachOther(t *testing.T) {
 		}()
 		<-held
 		within(t, 5*time.Second, "a change beside a transcript's write", func() error {
-			_, err := w.try(w.owner.ID, "comment.create", M{"task": key, "body": "meanwhile"})
+			_, err := w.try(w.owner.ID, "message.create", M{"task": key, "body": "meanwhile"})
 			return err
 		})
 		release()

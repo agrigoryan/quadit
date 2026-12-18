@@ -188,7 +188,7 @@ func TestClosingATaskSettlesWhatHangsOnIt(t *testing.T) {
 		if closed != 2 {
 			t.Fatalf("%d decision.closed events", closed)
 		}
-		q.do(q.owner.ID, "comment.create", M{"task": key, "body": "Your turn.", "waiting_on": "@artist"})
+		q.do(q.owner.ID, "message.create", M{"task": key, "body": "Your turn.", "waiting_on": "@artist"})
 		if got := q.world.task(key); got.WaitingOnID != "" {
 			t.Fatalf("a hand-off on the closed task made it wait on %q", got.WaitingOnID)
 		}
@@ -225,8 +225,8 @@ func TestASentBackQuestionIsSettledWhenItsAskerMovesOn(t *testing.T) {
 			return d
 		}
 		d := sendBack()
-		q.do(q.artist, "comment.create", M{"task": key, "body": "Thinking."})
-		q.do(q.owner.ID, "comment.create", M{"task": key, "kind": "result", "body": "Did it myself."})
+		q.do(q.artist, "message.create", M{"task": key, "body": "Thinking."})
+		q.do(q.owner.ID, "message.create", M{"task": key, "kind": "result", "body": "Did it myself."})
 		if got := q.decision(d); got.State != core.StateSentBack {
 			t.Fatalf("a comment, or another's result, settled it: %+v", got)
 		}
@@ -235,7 +235,7 @@ func TestASentBackQuestionIsSettledWhenItsAskerMovesOn(t *testing.T) {
 			t.Fatalf("asking again left it %+v", got)
 		}
 		d = sendBack()
-		q.do(q.artist, "comment.create", M{"task": key, "kind": "result", "body": "Done another way."})
+		q.do(q.artist, "message.create", M{"task": key, "kind": "result", "body": "Done another way."})
 		if got := q.decision(d); got.State != core.StateNotNeeded {
 			t.Fatalf("a result left it %+v", got)
 		}
@@ -254,7 +254,7 @@ func TestAResultGoesToWhoAnsweredNotToWhoClosed(t *testing.T) {
 		q.do(q.owner.ID, "decision.pick", M{"id": answered, "option": 1})
 		closed := q.ask(q.artist, key, "@bea")
 		q.do(q.bea, "decision.close", M{"id": closed})
-		q.do(q.artist, "comment.create", M{"task": key, "kind": "result", "body": "Done."})
+		q.do(q.artist, "message.create", M{"task": key, "kind": "result", "body": "Done."})
 		if got := q.world.task(key); got.WaitingOnID != q.owner.ID {
 			t.Fatalf("the result handed the task to %q, want the owner, who answered", got.WaitingOnID)
 		}
@@ -315,7 +315,7 @@ func TestClosingAQuestionClearsOnlyTheWaitItSet(t *testing.T) {
 		t.Run("a wait another write set stays", func(t *testing.T) {
 			key := q.newTask("Sky")
 			d := q.ask(q.artist, key, "@aram")
-			q.do(q.artist, "comment.create", M{"task": key, "body": "Have a look.", "waiting_on": "@aram"})
+			q.do(q.artist, "message.create", M{"task": key, "body": "Have a look.", "waiting_on": "@aram"})
 			q.do(q.owner.ID, "decision.close", M{"id": d})
 			if got := q.world.task(key); got.WaitingOnID != q.owner.ID {
 				t.Fatalf("closing the question took away the hand-off: the task waits on %q", got.WaitingOnID)

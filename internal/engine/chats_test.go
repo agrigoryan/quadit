@@ -113,14 +113,14 @@ func TestAChatIsRefusedWhatATaskTakes(t *testing.T) {
 		chatRefused("relation.add", M{"task": key, "type": "relates", "other": "SVA-1"})
 		chatRefused("task.create", M{"project": "SVA", "title": "Sub", "parent": key})
 		chatRefused("task.update", M{"id": "SVA-1", "parent": key})
-		chatRefused("comment.create", M{"task": key, "body": "over to you"})
+		chatRefused("message.create", M{"task": key, "body": "over to you"})
 		chatRefused("link.set", M{"task": key, "kind": "url", "url": "https://example.com/plan"})
 		chatRefused("task.delete", M{"id": key})
-		w.refused(engine.CodeInvalid, mia, "comment.create", M{"chat": key, "body": "over to you", "waiting_on": "@alpha"})
+		w.refused(engine.CodeInvalid, mia, "message.create", M{"chat": key, "body": "over to you", "waiting_on": "@alpha"})
 
 		// What a chat takes.
 		w.do(mia, "chat.update", M{"chat": key, "title": "The boss fight"})
-		w.do(mia, "comment.create", M{"chat": key, "body": "and the arena"})
+		w.do(mia, "message.create", M{"chat": key, "body": "and the arena"})
 		w.do(mia, "decision.open", M{"chat": key, "question": "Round arena?", "options": []M{{"label": "Yes"}, {"label": "No"}}})
 		w.do(mia, "chat.update", M{"chat": key, "archived": true})
 		w.do(mia, "chat.update", M{"chat": key, "archived": false})
@@ -133,7 +133,7 @@ func TestAChatIsRefusedWhatATaskTakes(t *testing.T) {
 		// Agents make none, and do not archive or delete one.
 		w.refused(engine.CodeForbidden, alpha, "chat.create", M{"project": "SVA", "agent": alpha, "message": "hi"})
 		// Its run was stopped with the chat in the trash: a new message asks again.
-		w.do(mia, "comment.create", M{"chat": key, "body": "still there?"})
+		w.do(mia, "message.create", M{"chat": key, "body": "still there?"})
 		claim := w.claim(w.computer(mia, "SVA"))
 		if _, err := w.asRun(alpha, claim.Run.ID, "chat.create", M{"project": "SVA", "agent": alpha, "message": "hi"}); err == nil {
 			t.Error("a run made a chat")
@@ -184,7 +184,7 @@ func TestAChatWorksInTheMainCheckout(t *testing.T) {
 		first := w.chat(mia, alpha, "Plan the boss fight")
 		session := id.New()
 		c := w.claim(r)
-		if c.Task.Key != first || c.Place.Mode != core.PlaceMain || c.Place.Branch != "" || c.Place.Base != "" || len(c.Place.Siblings) != 0 {
+		if c.Owner().Key != first || c.Place.Mode != core.PlaceMain || c.Place.Branch != "" || c.Place.Base != "" || len(c.Place.Siblings) != 0 {
 			t.Fatalf("a chat's claim on a worktree folder: %s, place %+v", seen(c), c.Place)
 		}
 		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), session, false, &engine.AcceptPlace{Mode: core.FolderWorktree, Branch: "quadit/x", Path: "~/w"}); err == nil {
@@ -210,7 +210,7 @@ func TestAChatWorksInTheMainCheckout(t *testing.T) {
 		w.do(mia, "task.update", M{"id": "SVA-1", "assignee": beta})
 		second := w.chat(mia, beta, "And the arena?")
 		task := w.claim(r)
-		if task.Task.Key != "SVA-1" || task.Place.Mode != core.FolderWorktree {
+		if task.Owner().Key != "SVA-1" || task.Place.Mode != core.FolderWorktree {
 			t.Fatalf("beside a chat's run: %s, %+v", seen(task), task.Place)
 		}
 		// The task's siblings name no chat.
@@ -243,26 +243,26 @@ func TestAChatWorksInTheMainCheckout(t *testing.T) {
 			t.Fatal(err)
 		}
 		next := w.claim(r)
-		if next.Task.Key != second || next.Place.Mode != core.PlaceMain || next.Conversation.Resume {
+		if next.Owner().Key != second || next.Place.Mode != core.PlaceMain || next.Session.Resume {
 			t.Fatalf("after the first chat's run: %s, %+v", seen(next), next.Place)
 		}
 		w.finish(r, next, "The arena is round.")
 
 		// The first chat's next run resumes its session, made in main.
-		w.do(mia, "comment.create", M{"chat": first, "body": "Three phases?"})
+		w.do(mia, "message.create", M{"chat": first, "body": "Three phases?"})
 		again := w.claim(r)
-		if again.Task.Key != first || !again.Conversation.Resume || again.Conversation.NativeSession != session {
-			t.Fatalf("the chat's next run: %s, resume %+v", seen(again), again.Conversation)
+		if again.Owner().Key != first || !again.Session.Resume || again.Session.NativeSession != session {
+			t.Fatalf("the chat's next run: %s, resume %+v", seen(again), again.Session)
 		}
 		w.finish(r, again, "Three.")
 
 		// A folder in place: a chat's run works in place.
 		r2 := w.computer(mia, "SVA")
 		w.set(r, map[string]any{"paused": true})
-		w.do(mia, "comment.create", M{"chat": first, "body": "On the other computer?"})
+		w.do(mia, "message.create", M{"chat": first, "body": "On the other computer?"})
 		inPlace := w.claim(r2)
-		if inPlace.Place.Mode != core.FolderInPlace || inPlace.Conversation.Resume {
-			t.Fatalf("on a folder in place: %+v, resume %v", inPlace.Place, inPlace.Conversation.Resume)
+		if inPlace.Place.Mode != core.FolderInPlace || inPlace.Session.Resume {
+			t.Fatalf("on a folder in place: %+v, resume %v", inPlace.Place, inPlace.Session.Resume)
 		}
 	})
 }
@@ -329,7 +329,7 @@ func TestAChatsRunHandsOffWhatItMakesAndAssigns(t *testing.T) {
 
 		// The arena's run (gamma's) makes a task: the chat's, one level down.
 		child := w.claim(r)
-		for child.Task.Key != made.Key {
+		for child.Owner().Key != made.Key {
 			w.finish(r, child, "Done.")
 			child = w.claim(r)
 		}
@@ -342,7 +342,7 @@ func TestAChatsRunHandsOffWhatItMakesAndAssigns(t *testing.T) {
 		// The lights' run makes one more: no chat's.
 		for {
 			next := w.claim(r)
-			if next.Task.Key != grand.Key {
+			if next.Owner().Key != grand.Key {
 				w.finish(r, next, "Done.")
 				continue
 			}
@@ -414,7 +414,7 @@ func TestATaskMadeBlockedWaitsForItsBlocker(t *testing.T) {
 		}
 		w.noClaim(r)
 		w.do(mia, "task.update", M{"id": "SVA-1", "status": "Done"})
-		if c := w.claim(r); c.Task.Key != dep.Key {
+		if c := w.claim(r); c.Owner().Key != dep.Key {
 			t.Fatalf("after its blocker closed: %s", seen(c))
 		}
 
@@ -470,7 +470,7 @@ func TestAnAgentAssigningItselfStartsWork(t *testing.T) {
 
 		// On the run's own task: nothing more.
 		own := w.claim(r)
-		for own.Task.Key != "SVA-1" {
+		for own.Owner().Key != "SVA-1" {
 			w.finish(r, own, "Done.")
 			own = w.claim(r)
 		}
@@ -482,7 +482,7 @@ func TestAnAgentAssigningItselfStartsWork(t *testing.T) {
 		}
 		w.finish(r, own, "Still mine.")
 		for _, run := range w.runsOf(builder) {
-			if run.ThreadID == w.task(own.Task.ID).ThreadID && run.ID != own.Run.ID {
+			if run.ThreadID == w.task(own.Owner().ID).ThreadID && run.ID != own.Run.ID {
 				t.Fatalf("a run on its own task: %+v", run)
 			}
 		}
@@ -496,9 +496,9 @@ func TestAnAgentAssigningItselfStartsWork(t *testing.T) {
 		}
 
 		// The caps reached: no run starts, the item is kept.
-		w.do(mia, "comment.create", M{"chat": chat, "body": "One more?"})
+		w.do(mia, "message.create", M{"chat": chat, "body": "One more?"})
 		again := w.claim(r)
-		for again.Task.Key != chat {
+		for again.Owner().Key != chat {
 			w.finish(r, again, "Done.")
 			again = w.claim(r)
 		}
@@ -578,7 +578,7 @@ func (o *outcomeWorld) claimOf(key string) *engine.Claim {
 	o.t.Helper()
 	for {
 		c := o.claim(o.r)
-		if c.Task.Key == key {
+		if c.Owner().Key == key {
 			return c
 		}
 		o.finish(o.r, c, "Done.")
@@ -656,7 +656,7 @@ func TestAChatIsToldHowItsTasksTurnOut(t *testing.T) {
 		w.do(o.mia, "task.update", M{"id": "SVA-1", "status": "Todo"})
 		c = o.claimOf(o.chat) // the canceled outcome's run
 		w.finish(o.r, c, "Noted.")
-		w.do(o.mia, "comment.create", M{"task": "SVA-1", "body": "@beta one more pass"})
+		w.do(o.mia, "message.create", M{"task": "SVA-1", "body": "@beta one more pass"})
 		c = o.claimOf("SVA-1")
 		if _, err := w.asRun(o.beta, c.Run.ID, "decision.open", M{"task": "SVA-1", "question": "Round or square?", "ask": "@mia",
 			"options": []M{{"label": "Round"}, {"label": "Square"}}}); err != nil {
@@ -674,7 +674,7 @@ func TestAChatIsToldHowItsTasksTurnOut(t *testing.T) {
 
 		// Two runs in a row not done.
 		for i := range 2 {
-			w.do(o.mia, "comment.create", M{"task": "SVA-1", "body": "@beta try " + strconv.Itoa(i)})
+			w.do(o.mia, "message.create", M{"task": "SVA-1", "body": "@beta try " + strconv.Itoa(i)})
 			c = o.claimOf("SVA-1")
 			if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(o.r, c), id.New(), false, nil); err != nil {
 				t.Fatal(err)
@@ -739,7 +739,7 @@ func TestAChatIsToldNothingItCannotHear(t *testing.T) {
 		if len(told) != 1 || told[0].RunID != "" || told[0].AskedBy != o.mia || len(w.runsOf(o.alpha)) != before {
 			t.Fatalf("past the cap: %+v, runs %d then %d", told, before, len(w.runsOf(o.alpha)))
 		}
-		w.do(o.mia, "comment.create", M{"chat": o.chat, "body": "And the arena?"})
+		w.do(o.mia, "message.create", M{"chat": o.chat, "body": "And the arena?"})
 		c := o.claimOf(o.chat)
 		if !slices.ContainsFunc(c.Items, func(i engine.ClaimItem) bool { return i.Type == core.NoteHandoff }) {
 			t.Fatalf("the next run carries the waiting outcome: %+v", c.Items)
@@ -840,16 +840,16 @@ func TestAChatsClaimCarriesItsWorkAndItsHistory(t *testing.T) {
 		w.do(o.mia, "task.create", M{"project": "SVA", "title": "Nobody's"})                    // SVA-4, not an agent's
 
 		task := o.claimOf("SVA-3")
-		if task.Task.Kind != core.ThreadTask || task.Work != nil || task.History != nil {
-			t.Fatalf("a task's claim: kind %q, work %+v, history %+v", task.Task.Kind, task.Work, task.History)
+		if task.Task.Key != "SVA-3" || task.Chat != (engine.ClaimOwner{}) || task.Work != nil || task.History != nil {
+			t.Fatalf("a task's claim: task %+v, chat %+v, work %+v, history %+v", task.Task, task.Chat, task.Work, task.History)
 		}
 		w.finish(o.r, task, "Sounds.")
 
 		// Resumed: the work, no history.
-		w.do(o.mia, "comment.create", M{"chat": o.chat, "body": "Where are we?"})
+		w.do(o.mia, "message.create", M{"chat": o.chat, "body": "Where are we?"})
 		c := o.claimOf(o.chat)
-		if c.Task.Kind != core.ThreadChat || !c.Conversation.Resume || c.History != nil {
-			t.Fatalf("a resumed chat's claim: kind %q, resume %v, history %+v", c.Task.Kind, c.Conversation.Resume, c.History)
+		if c.Chat.Key != o.chat || c.Task != (engine.ClaimOwner{}) || !c.Session.Resume || c.History != nil {
+			t.Fatalf("a resumed chat's claim: task %+v, chat %+v, resume %v, history %+v", c.Task, c.Chat, c.Session.Resume, c.History)
 		}
 		var keys []string
 		for _, wi := range c.Work {
@@ -867,26 +867,26 @@ func TestAChatsClaimCarriesItsWorkAndItsHistory(t *testing.T) {
 		w.finish(o.r, c, "Three tasks.")
 
 		// A new session: the history, oldest first, the item left out.
-		w.do(o.mia, "conversation.fresh", M{"chat": o.chat, "agent": "@alpha"})
-		w.do(o.mia, "comment.create", M{"chat": o.chat, "body": "Start over"})
+		w.do(o.mia, "session.fresh", M{"chat": o.chat, "agent": "@alpha"})
+		w.do(o.mia, "message.create", M{"chat": o.chat, "body": "Start over"})
 		c = o.claimOf(o.chat)
 		var said []string
 		for _, h := range c.History {
 			said = append(said, h.Author+": "+h.Text)
 		}
 		want := []string{"@mia: Plan the boss fight", "@alpha: The arena is beta's, the lights yours.", "@mia: Where are we?", "@alpha: Three tasks."}
-		if c.Conversation.Resume || !slices.Equal(said, want) || c.HistoryMore {
-			t.Fatalf("a fresh session's history: %q (more %v), resume %v", said, c.HistoryMore, c.Conversation.Resume)
+		if c.Session.Resume || !slices.Equal(said, want) || c.HistoryMore {
+			t.Fatalf("a fresh session's history: %q (more %v), resume %v", said, c.HistoryMore, c.Session.Resume)
 		}
 		w.finish(o.r, c, "Starting over.")
 
 		// Past 40 messages, the latest 40, and more said.
 		for i := range 40 {
-			w.do(o.mia, "comment.create", M{"chat": o.chat, "body": "Note " + strconv.Itoa(i)})
+			w.do(o.mia, "message.create", M{"chat": o.chat, "body": "Note " + strconv.Itoa(i)})
 		}
 		w.finish(o.r, o.claimOf(o.chat), "Noted.")
-		w.do(o.mia, "conversation.fresh", M{"chat": o.chat, "agent": "@alpha"})
-		w.do(o.mia, "comment.create", M{"chat": o.chat, "body": "Again"})
+		w.do(o.mia, "session.fresh", M{"chat": o.chat, "agent": "@alpha"})
+		w.do(o.mia, "message.create", M{"chat": o.chat, "body": "Again"})
 		c = o.claimOf(o.chat)
 		if len(c.History) != 40 || !c.HistoryMore || c.History[39].Text == "Again" {
 			t.Fatalf("a long history: %d messages, more %v", len(c.History), c.HistoryMore)

@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
@@ -208,6 +209,12 @@ func (who *viewer) taskPages(ctx context.Context, t core.Task) ([]pageView, erro
 
 // taskByRef loads a task the caller may read.
 func (who *viewer) taskByRef(ctx context.Context, ref string) (core.Task, error) {
+	if _, ok := core.ChatNumber(ref); ok {
+		// A chat is not a task: its page is its own read.
+		key := strings.ToUpper(strings.TrimSpace(ref))
+		return core.Task{}, &engine.Error{Code: engine.CodeNotFound, Reason: engine.ReasonChat,
+			Message: fmt.Sprintf("%s is a chat, not a task: read it with GET /chats/%s", key, key)}
+	}
 	t, err := who.resolver(ctx).Task(ref)
 	if err != nil {
 		return t, err
@@ -389,7 +396,7 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 	if err := who.db.List(ctx, &incoming, store.Where(store.Eq("related_task_id", t.ID))); err != nil {
 		return nil, err
 	}
-	return map[string]any{"task": t, "comments": rows, "links": visibleLinks(ctx, who, links), "watchers": watchers, "attachments": atts, "runs": runs, "waits_for": waits,
+	return map[string]any{"task": t, "messages": rows, "links": visibleLinks(ctx, who, links), "watchers": watchers, "attachments": atts, "runs": runs, "waits_for": waits,
 		"retryable":    retryable,
 		"mentioned_in": mentioned, "mentions": who.seenMentioned(ctx, mentions), "relations": visibleRelations(ctx, who, append(outgoing, incoming...))}, nil
 }

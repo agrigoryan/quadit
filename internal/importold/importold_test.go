@@ -297,7 +297,7 @@ func TestTheOldBackupComesOverWhole(t *testing.T) {
 
 		t.Run("the feed goes on from the old sequence, and nothing is queued", func(t *testing.T) {
 			was := get[core.Workspace](t, st, store.Eq("id", games.ID)).Seq
-			ada.change("games", "comment.create", M{"task": "SVA-1", "body": "Welcome back, @artist."})
+			ada.change("games", "message.create", M{"task": "SVA-1", "body": "Welcome back, @artist."})
 			now := get[core.Workspace](t, st, store.Eq("id", games.ID))
 			if now.Seq <= was {
 				t.Fatalf("the sequence went from %d to %d", was, now.Seq)

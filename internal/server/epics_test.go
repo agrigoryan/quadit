@@ -38,7 +38,7 @@ func TestTheEpicRead(t *testing.T) {
 		s.change(t, s.owner, "", "link.set", M{"epic": epic, "kind": "url", "url": "https://example.com/spec", "title": "Spec"})
 		s.change(t, s.owner, "", "link.set", M{"epic": epic, "kind": "doc", "ref": page})
 		for i := range 6 {
-			s.change(t, s.owner, "", "comment.create", M{"epic": epic, "body": fmt.Sprintf("Note %d", i+1)})
+			s.change(t, s.owner, "", "message.create", M{"epic": epic, "body": fmt.Sprintf("Note %d", i+1)})
 		}
 
 		t.Run("as JSON, by name", func(t *testing.T) {
@@ -53,7 +53,7 @@ func TestTheEpicRead(t *testing.T) {
 				OpenTasks []struct{ Key, Title, Status, Assignee string } `json:"open_tasks"`
 				Open      int
 				Resources []struct{ Kind, Title, URL, Doc string }
-				Comments  []struct{ By, Body string }
+				Comments  []struct{ By, Body string } `json:"messages"`
 			}
 			s.call(t, s.owner, "", "GET", w+"/epics/combat", nil, 200, &got)
 			if got.ID != epic || got.Name != "Combat" || got.Project != "SVA" || got.State != "active" || got.Priority != "high" || got.Lead != "@aram" || got.Description != "Swords and lasers." {
@@ -102,7 +102,9 @@ func TestTheEpicRead(t *testing.T) {
 			if out, code := s.quadit(t, s.agentToken(t, "writer"), "comment", "epic=Combat", "From", "the", "agent"); code != 0 {
 				t.Fatalf("exit %d: %s", code, out)
 			}
-			var got struct{ Comments []struct{ By, Body string } }
+			var got struct {
+				Comments []struct{ By, Body string } `json:"messages"`
+			}
 			s.call(t, s.owner, "", "GET", w+"/epics/"+epic, nil, 200, &got)
 			if last := got.Comments[len(got.Comments)-1]; last.By != "@writer" || last.Body != "From the agent" {
 				t.Errorf("the last comment is %+v", last)
@@ -143,12 +145,12 @@ func TestTheEpicPageRows(t *testing.T) {
 		epic := s.change(t, s.owner, "", "epic.create", M{"project": "SVA", "name": "Combat"})["ref"].(string)
 		var f struct{ ID string }
 		s.call(t, s.owner, "", "POST", w+"/files?name=plan.txt", []byte("the plan"), 201, &f)
-		first := s.change(t, s.owner, "", "comment.create", M{"epic": epic, "body": "The plan", "attachments": []M{{"file": f.ID}}})["ref"].(string)
-		s.change(t, s.owner, "", "comment.create", M{"parent": first, "body": "Agreed"})
+		first := s.change(t, s.owner, "", "message.create", M{"epic": epic, "body": "The plan", "attachments": []M{{"file": f.ID}}})["ref"].(string)
+		s.change(t, s.owner, "", "message.create", M{"parent": first, "body": "Agreed"})
 		s.change(t, s.owner, "", "link.set", M{"epic": epic, "kind": "url", "url": "https://example.com/spec"})
 		var rows struct {
 			Epic        core.Epic
-			Comments    []core.Message
+			Comments    []core.Message `json:"messages"`
 			Links       []core.TaskLink
 			Attachments []core.Attachment
 		}
@@ -187,7 +189,7 @@ func TestTheEpicActivity(t *testing.T) {
 		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Sword", "epic": epic})
 		s.change(t, s.owner, "", "epic.update", M{"id": epic, "state": "active"})
 		s.change(t, s.owner, "", "link.set", M{"epic": epic, "kind": "url", "url": "https://example.com/spec"})
-		s.change(t, s.owner, "", "comment.create", M{"epic": epic, "body": "Go"})
+		s.change(t, s.owner, "", "message.create", M{"epic": epic, "body": "Go"})
 		type page struct {
 			Events []core.Event
 			More   bool
@@ -201,13 +203,13 @@ func TestTheEpicActivity(t *testing.T) {
 		}
 		var all page
 		s.call(t, s.owner, "", "GET", w+"/epics/Combat/activity", nil, 200, &all)
-		if got := types(all.Events); got != "comment.created,link.created,epic.updated,milestone.created,epic.created" || all.More {
+		if got := types(all.Events); got != "message.created,link.created,epic.updated,milestone.created,epic.created" || all.More {
 			t.Fatalf("the activity is %s (more %v)", got, all.More)
 		}
 		var first, rest page
 		s.call(t, s.owner, "", "GET", w+"/epics/"+epic+"/activity?limit=2", nil, 200, &first)
 		s.call(t, s.owner, "", "GET", fmt.Sprintf("%s/epics/%s/activity?before=%d", w, epic, first.Events[1].Seq), nil, 200, &rest)
-		if types(first.Events) != "comment.created,link.created" || !first.More || types(rest.Events) != "epic.updated,milestone.created,epic.created" {
+		if types(first.Events) != "message.created,link.created" || !first.More || types(rest.Events) != "epic.updated,milestone.created,epic.created" {
 			t.Errorf("paged: %s (more %v), then %s", types(first.Events), first.More, types(rest.Events))
 		}
 	})
@@ -316,7 +318,7 @@ func TestAnEpicsInboxItemsAreKeptToItsProject(t *testing.T) {
 		s.change(t, s.owner, "", "project.create", M{"key": "OPS", "name": "Operations"})
 		tok := s.agentToken(t, "coder")
 		epic := s.change(t, s.owner, "", "epic.create", M{"project": "SVA", "name": "Combat"})["ref"].(string)
-		s.change(t, s.owner, "", "comment.create", M{"epic": epic, "body": "@coder have a look"})
+		s.change(t, s.owner, "", "message.create", M{"epic": epic, "body": "@coder have a look"})
 		count := func(token string) int {
 			t.Helper()
 			var inbox struct {
@@ -350,8 +352,8 @@ func TestAnEpicCommentInTheFeedNamesTheEpic(t *testing.T) {
 		s := newSite(t, st)
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		epic := s.change(t, s.owner, "", "epic.create", M{"project": "SVA", "name": "Combat"})["ref"].(string)
-		s.change(t, s.owner, "", "comment.create", M{"epic": epic, "body": "Beta moves a week"})
-		text := s.call(t, s.owner, "", "GET", w+"/events?after=0&types=comment.created&format=text", nil, 200, nil)
+		s.change(t, s.owner, "", "message.create", M{"epic": epic, "body": "Beta moves a week"})
+		text := s.call(t, s.owner, "", "GET", w+"/events?after=0&types=message.created&format=text", nil, 200, nil)
 		if !strings.Contains(text, "comment on epic Combat: Beta moves a week") {
 			t.Errorf("the feed says:\n%s", text)
 		}

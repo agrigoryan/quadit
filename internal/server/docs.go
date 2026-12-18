@@ -259,7 +259,7 @@ func (who *viewer) pageAnswer(ctx context.Context, page core.Doc, blocks []core.
 	if err := who.db.List(ctx, &comments, store.Q{Where: []store.Cond{store.Eq("thread_id", page.ThreadID), store.Live}, Order: "created_seq"}); err != nil {
 		return nil, err
 	}
-	out["comments"] = comments
+	out["messages"] = comments
 	// What mentions this page, of what the viewer may see, and what it mentions.
 	var refs, back, fwd []core.Ref
 	if err := who.db.List(ctx, &refs, store.Q{Where: []store.Cond{store.Eq("to_id", page.ID)}, Order: "from_id"}); err != nil {

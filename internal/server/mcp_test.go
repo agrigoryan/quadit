@@ -141,8 +141,8 @@ func TestMCPWithOAuth(t *testing.T) {
 		if out := text(rpc(tok.Access, "tools/call", M{"name": "tasks", "arguments": M{"project": "SVA", "open": true}})); !strings.Contains(out, "SVA-1  [Todo]  Explosion effect") {
 			t.Fatalf("tasks = %s", out)
 		}
-		made := rpc(tok.Access, "tools/call", M{"name": "change", "arguments": M{"type": "comment.create", "args": M{"task": "SVA-1", "body": "from MCP"}}})
-		if made["isError"] == true || !strings.HasPrefix(text(made), "ok comment.create SVA-1") {
+		made := rpc(tok.Access, "tools/call", M{"name": "change", "arguments": M{"type": "message.create", "args": M{"task": "SVA-1", "body": "from MCP"}}})
+		if made["isError"] == true || !strings.HasPrefix(text(made), "ok message.create SVA-1") {
 			t.Fatalf("change = %v", made)
 		}
 		// A refusal comes back as a tool error that says how to fix the call.
@@ -165,7 +165,7 @@ func TestMCPWithOAuth(t *testing.T) {
 		if strings.Count(batch, "ok task.create") != 2 {
 			t.Fatalf("batch = %s", batch)
 		}
-		once := M{"name": "change", "arguments": M{"id": "0192f0c0-0000-7000-8000-0000000000aa", "type": "comment.create", "args": M{"task": "SVA-1", "body": "said once"}}}
+		once := M{"name": "change", "arguments": M{"id": "0192f0c0-0000-7000-8000-0000000000aa", "type": "message.create", "args": M{"task": "SVA-1", "body": "said once"}}}
 		rpc(tok.Access, "tools/call", once)
 		rpc(tok.Access, "tools/call", once)
 		if out := text(rpc(tok.Access, "tools/call", M{"name": "task", "arguments": M{"key": "SVA-1", "full": true}})); strings.Count(out, "said once") != 1 {

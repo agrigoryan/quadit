@@ -86,7 +86,7 @@ func TestAMoveAsksAgainInTheOrderItCame(t *testing.T) {
 		alpha := w.agent("alpha")
 		bea := w.person("bea")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
-		w.do(bea, "comment.create", M{"task": key, "body": "@alpha the colors too"})
+		w.do(bea, "message.create", M{"task": key, "body": "@alpha the colors too"})
 		w.do(w.owner.ID, "task.move", M{"id": key, "project": "OPS"})
 		if r := w.openRun(alpha); r.AskedBy != w.owner.ID {
 			t.Fatalf("the run asked again first is for %s, not the one who asked first", r.AskedBy)

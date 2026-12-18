@@ -31,7 +31,7 @@ func TestARunThatCameToNothingIsAskedAgain(t *testing.T) {
 
 		c := w.claim(comp)
 		w.accept(comp, c)
-		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "In ink."})
+		w.do(w.owner.ID, "message.create", M{"task": key, "body": "In ink."})
 		w.refused(engine.CodeConflict, w.owner.ID, "run.retry", M{"id": c.Run.ID}) // still running
 		if err := w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunFailed, Reason: core.RunProgramError}); err != nil {
 			t.Fatal(err)
@@ -94,7 +94,7 @@ func TestARunThatFailedBeforeItsProgramTookThePromptGivesItsItemsBack(t *testing
 		alpha := w.agent("alpha")
 		comp := w.computer(w.owner.ID, "SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
-		comment := w.do(w.owner.ID, "comment.create", M{"task": key, "body": "In ink."}).Ref
+		comment := w.do(w.owner.ID, "message.create", M{"task": key, "body": "In ink."}).Ref
 		c := w.claim(comp)
 		if len(c.Items) != 2 {
 			t.Fatalf("the claim: %s", seen(c))
@@ -133,23 +133,23 @@ func TestANewSessionStartsWhenNothingIsOpen(t *testing.T) {
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 
 		// A conversation not yet begun has nothing to give up.
-		if res := w.do(w.owner.ID, "conversation.fresh", M{"task": key, "agent": "@beta"}); res.Ref != "" {
+		if res := w.do(w.owner.ID, "session.fresh", M{"task": key, "agent": "@beta"}); res.Ref != "" {
 			t.Fatalf("a conversation never begun: %+v", res)
 		}
 		c := w.claim(comp)
 		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(comp, c), id.New(), true, nil); err != nil {
 			t.Fatal(err)
 		}
-		w.refused(engine.CodeConflict, w.owner.ID, "conversation.fresh", M{"task": key, "agent": "@alpha"})
+		w.refused(engine.CodeConflict, w.owner.ID, "session.fresh", M{"task": key, "agent": "@alpha"})
 		if err := w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunDone, Final: "Drawn."}); err != nil {
 			t.Fatal(err)
 		}
-		w.refused(engine.CodeForbidden, alpha, "conversation.fresh", M{"task": key, "agent": "@alpha"})
-		w.refused(engine.CodeInvalid, w.owner.ID, "conversation.fresh", M{"task": key, "agent": "@aram"})
+		w.refused(engine.CodeForbidden, alpha, "session.fresh", M{"task": key, "agent": "@alpha"})
+		w.refused(engine.CodeInvalid, w.owner.ID, "session.fresh", M{"task": key, "agent": "@aram"})
 
-		res := w.do(w.owner.ID, "conversation.fresh", M{"task": key, "agent": "@alpha"})
+		res := w.do(w.owner.ID, "session.fresh", M{"task": key, "agent": "@alpha"})
 		// Asked again, the session is given up already: nothing more is said.
-		w.do(w.owner.ID, "conversation.fresh", M{"task": key, "agent": "@alpha"})
+		w.do(w.owner.ID, "session.fresh", M{"task": key, "agent": "@alpha"})
 		var conv core.AgentSession
 		if err := w.db().Get(w.ctx(), &conv, store.Eq("id", res.Ref)); err != nil {
 			t.Fatal(err)
@@ -157,7 +157,7 @@ func TestANewSessionStartsWhenNothingIsOpen(t *testing.T) {
 		if conv.NativeSession != "" || conv.SessionState != core.SessionNone || conv.AgentID != alpha {
 			t.Fatalf("the conversation after a new session was asked: %+v", conv)
 		}
-		evs, err := w.db().Events(w.ctx(), store.EventFilter{Types: []string{"conversation.fresh"}, Limit: 10})
+		evs, err := w.db().Events(w.ctx(), store.EventFilter{Types: []string{"session.fresh"}, Limit: 10})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -167,9 +167,9 @@ func TestANewSessionStartsWhenNothingIsOpen(t *testing.T) {
 		if data, err := evs[0].Payload(); err != nil || data.AgentID != alpha || data.ID != conv.ID {
 			t.Fatalf("the event's data: %+v, %v", data, err)
 		}
-		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "Once more, from the start."})
-		if next := w.claim(comp); next.Conversation.Resume || next.Conversation.NativeSession != "" {
-			t.Fatalf("the next run resumes: %+v", next.Conversation)
+		w.do(w.owner.ID, "message.create", M{"task": key, "body": "Once more, from the start."})
+		if next := w.claim(comp); next.Session.Resume || next.Session.NativeSession != "" {
+			t.Fatalf("the next run resumes: %+v", next.Session)
 		}
 	})
 }
@@ -195,7 +195,7 @@ func TestARunOrTaskOneMayNotReadIsNotThere(t *testing.T) {
 		if hidden.Field != missing.Field || strings.Contains(hidden.Message, key) || strings.Contains(hidden.Message, "SVA") {
 			t.Fatalf("a hidden run: %+v; a missing one: %+v", hidden, missing)
 		}
-		hiddenTask := w.refused(engine.CodeNotFound, ops, "conversation.fresh", M{"task": w.task(key).ID, "agent": "@alpha"})
+		hiddenTask := w.refused(engine.CodeNotFound, ops, "session.fresh", M{"task": w.task(key).ID, "agent": "@alpha"})
 		if hiddenTask.Field != "task" || strings.Contains(hiddenTask.Message, key) {
 			t.Fatalf("a hidden task: %+v", hiddenTask)
 		}

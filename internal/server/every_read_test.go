@@ -431,13 +431,13 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	change(owner, "", "decision.delete", M{"id": rw.id("decision removed")})
 	do("decision OPS removed", "decision.open", M{"task": "OPS-2", "question": "Also by mistake?", "options": []M{{"label": "Yes"}, {"label": "No"}}})
 	change(owner, "", "decision.delete", M{"id": rw.id("decision OPS removed")})
-	do("comment SVA-1 owner", "comment.create", M{"task": "SVA-1", "body": "@bea no rings please."})
-	as(rw.artist, "comment SVA-1 result", "comment.create", M{"task": "SVA-1", "body": "Drew the burst.", "kind": "result",
+	do("comment SVA-1 owner", "message.create", M{"task": "SVA-1", "body": "@bea no rings please."})
+	as(rw.artist, "comment SVA-1 result", "message.create", M{"task": "SVA-1", "body": "Drew the burst.", "kind": "result",
 		"evidence": M{"checked": "at 1x and 2x", "measured": "12 frames", "not_verified": "on a phone"}, "attachments": []M{{"file": uploadAs(rw.artist, "burst.txt", "a burst"), "role": "after"}}})
-	do("comment OPS-1 owner", "comment.create", M{"task": "OPS-1", "body": "@cy check the vault first."})
-	as(rw.ops, "comment OPS-1 ops", "comment.create", M{"task": "OPS-1", "body": "Rotated the first ten.", "decision": rw.id("decision OPS-1 vault"), "option": option("OPS-1", "decision OPS-1 vault", 1)})
-	do("comment removed", "comment.create", M{"task": "SVA-1", "body": "Said by mistake."})
-	change(owner, "", "comment.delete", M{"id": rw.id("comment removed")})
+	do("comment OPS-1 owner", "message.create", M{"task": "OPS-1", "body": "@cy check the vault first."})
+	as(rw.ops, "comment OPS-1 ops", "message.create", M{"task": "OPS-1", "body": "Rotated the first ten.", "decision": rw.id("decision OPS-1 vault"), "option": option("OPS-1", "decision OPS-1 vault", 1)})
+	do("comment removed", "message.create", M{"task": "SVA-1", "body": "Said by mistake."})
+	change(owner, "", "message.delete", M{"id": rw.id("comment removed")})
 	do("attachment SVA-1", "attachment.add", M{"task": "SVA-1", "file": file("notes.txt", "notes on the boss"), "caption": "the notes"})
 	do("attachment OPS-1", "attachment.add", M{"task": "OPS-1", "file": file("vault.txt", "the vault's layout")})
 	do("attachment option", "attachment.add", M{"decision": rw.id("decision SVA-1 explosion"), "option": option("SVA-1", "decision SVA-1 explosion", 1), "file": file("ring.txt", "a ring")})
@@ -490,8 +490,8 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	do("attachment Handbook", "attachment.add", M{"doc": rw.id("doc Handbook"), "file": file("handbook.txt", "the handbook's file")})
 	do("attachment OPS runbook", "attachment.add", M{"doc": rw.id("doc OPS runbook"), "file": file("runbook.txt", "the runbook's file")})
 	do("attachment Salary", "attachment.add", M{"doc": rw.id("doc Salary notes"), "file": file("salaries.txt", "who earns what")})
-	do("comment Handbook", "comment.create", M{"doc": rw.id("doc Handbook"), "body": "Is this still how we work?"})
-	do("comment OPS runbook", "comment.create", M{"doc": rw.id("doc OPS runbook"), "body": "The cellar floods."})
+	do("comment Handbook", "message.create", M{"doc": rw.id("doc Handbook"), "body": "Is this still how we work?"})
+	do("comment OPS runbook", "message.create", M{"doc": rw.id("doc OPS runbook"), "body": "The cellar floods."})
 	s.call(t, nil, rw.artist, "POST", w+"/memory", M{"title": "Palette", "markdown": "Reds and golds."}, 201, nil)
 	s.call(t, nil, rw.ops, "POST", w+"/memory", M{"title": "Vault", "markdown": "Third shelf."}, 201, nil)
 	// A page made private after it had a sub-page, and one under that: they
@@ -499,7 +499,7 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	do("doc Plans", "doc.create", M{"title": "Plans", "markdown": "Where we go next.\n"})
 	do("doc Plans sub-page", "doc.create", M{"parent": rw.id("doc Plans"), "title": "Quarter one", "markdown": "Ship the boss. See SVA-1.\n"})
 	do("doc Plans sub-sub-page", "doc.create", M{"parent": rw.id("doc Plans sub-page"), "title": "Week one", "markdown": "Draw phase one, as the [[Handbook]] says.\n"})
-	do("comment Week one", "comment.create", M{"doc": rw.id("doc Plans sub-sub-page"), "body": "Phase one first."})
+	do("comment Week one", "message.create", M{"doc": rw.id("doc Plans sub-sub-page"), "body": "Phase one first."})
 	do("attachment Week one", "attachment.add", M{"doc": rw.id("doc Plans sub-sub-page"), "file": file("week.txt", "the week's plan")})
 	change(owner, "", "doc.update", M{"id": rw.id("doc Plans"), "private": true})
 
@@ -614,8 +614,8 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	change(nil, rw.ops, "task.update", M{"id": "OPS-1", "priority": 2})
 	rw.settle()
 	// A webhook: what it is sent for one comment.
-	do("webhook comments", "webhook.create", M{"name": "comments", "url": rw.hook.srv.URL + "/comments", "event_types": []string{"comment.created"}})
-	as(rw.artist, "comment SVA-1 for the webhook", "comment.create", M{"task": "SVA-1", "body": "Phase three is drawn."})
+	do("webhook comments", "webhook.create", M{"name": "comments", "url": rw.hook.srv.URL + "/comments", "event_types": []string{"message.created"}})
+	as(rw.artist, "comment SVA-1 for the webhook", "message.create", M{"task": "SVA-1", "body": "Phase three is drawn."})
 	rw.settle()
 	rw.waitFor("the webhook's delivery", func() bool {
 		var out struct{ Deliveries []core.WebhookDelivery }
@@ -660,7 +660,7 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 		"message": "Watch the zqopswords at night."})
 	made("chat OPS", opsChat)
 	rw.ids["chat OPS key"], _ = opsChat["key"].(string)
-	if c := s.claimRun(t, studio, 0); c != nil && c.Claim.Task.Key == rw.ids["chat OPS key"] {
+	if c := s.claimRun(t, studio, 0); c != nil && c.Claim.Chat.Key == rw.ids["chat OPS key"] {
 		runs := w + "/runner/runs/" + c.Claim.Run.ID
 		s.call(t, nil, studio, "POST", runs+"/accept", M{"id": id.New(), "claim_id": c.Claim.Run.ClaimID, "program_session": id.New()}, 200, nil)
 		as(c.Claim.Token, "task handed across", "task.create", M{"project": "SVA", "title": "Second boss: the night sky", "assignee": "@bea"})
@@ -701,7 +701,7 @@ func (rw *richWorkspace) aRunReadsNoChat() {
 		if c == nil {
 			t.Fatal("no run of @artist's on a task to read with")
 		}
-		if c.Claim.Task.Key == music {
+		if c.owner().Key == music {
 			token = c.Claim.Token
 			break
 		}
@@ -843,6 +843,23 @@ func (rw *richWorkspace) reads() []read {
 		"/chats/"+chat+"?since=0&compact=1", "/chats/C-999", "/chats/nonsense")...)
 	add(inWS("/chats/{ref}/runs", "/chats/"+chat+"/runs?ids="+id("run chat"), "/chats/"+chat+"/runs?ids=nope")...)
 	add(inWS("/chats/{ref}/run-outlook", "/chats/"+chat+"/run-outlook?agent=@artist")...)
+	// Whose a thread is: as its owner's own read allows.
+	threadOf := func(path, key string) string {
+		rw.t.Helper()
+		var out map[string]json.RawMessage
+		rw.s.call(rw.t, rw.s.owner, "", "GET", w+path, nil, 200, &out)
+		var row struct {
+			ThreadID string `json:"thread_id"`
+		}
+		if err := json.Unmarshal(out[key], &row); err != nil || row.ThreadID == "" {
+			rw.t.Fatalf("%s gives no thread: %s", path, out[key])
+		}
+		return row.ThreadID
+	}
+	add(inWS("/threads/{id}", "/threads/"+threadOf("/tasks/SVA-1?raw=1", "task"), "/threads/"+threadOf("/tasks/OPS-1?raw=1", "task"),
+		"/threads/"+threadOf("/chats/"+chat+"?raw=1", "chat"), "/threads/"+threadOf("/docs/"+id("doc Handbook"), "doc"),
+		"/threads/"+threadOf("/docs/"+id("doc Salary notes"), "doc"), "/threads/"+threadOf("/epics/"+id("epic Boss fight")+"?raw=1", "epic"),
+		"/threads/"+id("task SVA-1"), "/threads/nonsense")...)
 	add(inWS("/events", "/events?chat="+chat+"&after=0&compact=1")...)
 	add(inWS("/tasks/{ref}/run-outlook", "/tasks/SVA-1/run-outlook?agent=@artist", "/tasks/OPS-1/run-outlook?agent=@ops", "/tasks/SVA-1/run-outlook?agent=@nobody")...)
 	add(inWS("/projects/{key}/run-outlook", "/projects/SVA/run-outlook?agent=@artist", "/projects/OPS/run-outlook?agent=@ops", "/projects/NOPE/run-outlook?agent=@artist")...)
@@ -867,7 +884,7 @@ func (rw *richWorkspace) reads() []read {
 	// The feed: whole as rows once, then one line an event for each way of
 	// narrowing it.
 	add(inWS("/events", "/events?after=0&limit=2000", "/events?after=0&limit=2000&format=text", "/events?after=0&limit=2000&compact=1", "/events?after=0&limit=5",
-		"/events?after=0&others=1&limit=20&compact=1", "/events?after=0&inbox=1", "/events?after=0&inbox=1&format=text", "/events?after=0&types=comment.created,decision.opened&compact=1",
+		"/events?after=0&others=1&limit=20&compact=1", "/events?after=0&inbox=1", "/events?after=0&inbox=1&format=text", "/events?after=0&types=message.created,decision.opened&compact=1",
 		"/events?after=0&task=SVA-1&compact=1", "/events?after=0&task=OPS-1&compact=1", "/events?after=0&doc="+id("doc Handbook"), "/events?after=0&doc="+id("doc OPS runbook"),
 		"/events?after=0&doc="+id("doc Salary notes"), "/events?after=0&mine=1&compact=1", "/events?after=0&project=SVA&limit=2000&compact=1", "/events?after=0&project=OPS&limit=2000&compact=1",
 		"/events?after=0&label=art&compact=1", "/events?after=0&assignee=me&compact=1", "/events?after=0&view=ops-infra&compact=1", "/events?after=0&view=stale&compact=1",
@@ -956,14 +973,15 @@ var chatShows = map[string]chatPlaces{
 	"GET /api/v1/w/{ws}/bootstrap": {"the starting copy: chats come in their own collection, and their runs, decisions, items, followers and hand-offs name them",
 		[]string{"chats[].id", "chats[].key", "chats[].title", "runs[].task_id", "decisions[].task_id", "handoffs[].chat_id", "notifications[].task_id",
 			"notifications[].title", "notifications[].snippet", "watchers[].subject_id"}},
-	"GET /api/v1/w/{ws}/inbox":     {"an item on a chat (a message, a decision asked) opens the chat", []string{"inbox[].task", "inbox[].title", "inbox[].snippet"}},
-	"GET /api/v1/w/{ws}/decisions": {"a decision asked in a chat is a person's to answer, wherever decisions are listed", []string{"decisions[].task", "decisions[].task_id"}},
-	"GET /api/v1/w/{ws}/chats":     {"the chats' own list", []string{"chats[].id", "chats[].key", "chats[].title"}},
-	"export data/chats.json":       {"the export keeps the chats apart", nil},
-	"export data/handoffs.json":    {"and their hand-offs", nil},
-	"export data/messages.json":    {"what is said in a chat is messages, in its thread", nil},
-	"export data/decisions.json":   {"a chat's questions are decisions, in its thread", nil},
-	"export data/events.json":      {"the whole feed", nil},
+	"GET /api/v1/w/{ws}/inbox":        {"an item on a chat (a message, a decision asked) opens the chat", []string{"inbox[].chat", "inbox[].title", "inbox[].snippet"}},
+	"GET /api/v1/w/{ws}/decisions":    {"a decision asked in a chat is a person's to answer, wherever decisions are listed", []string{"decisions[].task", "decisions[].task_id"}},
+	"GET /api/v1/w/{ws}/chats":        {"the chats' own list", []string{"chats[].id", "chats[].key", "chats[].title"}},
+	"GET /api/v1/w/{ws}/threads/{id}": {"a chat's thread is the chat's", []string{"chat."}},
+	"export data/chats.json":          {"the export keeps the chats apart", nil},
+	"export data/handoffs.json":       {"and their hand-offs", nil},
+	"export data/messages.json":       {"what is said in a chat is messages, in its thread", nil},
+	"export data/decisions.json":      {"a chat's questions are decisions, in its thread", nil},
+	"export data/events.json":         {"the whole feed", nil},
 }
 
 // chatPlaces is why a read may name a chat, and the places in its JSON

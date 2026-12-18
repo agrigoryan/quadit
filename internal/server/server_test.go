@@ -224,7 +224,7 @@ func TestAPI(t *testing.T) {
 			got <- s.call(t, nil, agent, "GET", fmt.Sprintf("/api/v1/w/-/events?after=%d&wait=20&format=text&others=1", me.Seq), nil, 200, nil)
 		}()
 		time.Sleep(150 * time.Millisecond)
-		s.change(t, s.owner, "", "comment.create", M{"task": "SVA-1", "body": "@artist no rings please"})
+		s.change(t, s.owner, "", "message.create", M{"task": "SVA-1", "body": "@artist no rings please"})
 		select {
 		case out := <-got:
 			if !strings.Contains(out, "no rings please") || time.Since(start) > 5*time.Second {
@@ -356,7 +356,7 @@ func TestLooseEnds(t *testing.T) {
 		got := 0
 		rcv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) { got++; rw.WriteHeader(http.StatusNoContent) }))
 		defer rcv.Close()
-		hook := s.change(t, s.owner, "", "webhook.create", M{"name": "probe", "url": rcv.URL, "event_types": []string{"comment.created"}})["ref"].(string)
+		hook := s.change(t, s.owner, "", "webhook.create", M{"name": "probe", "url": rcv.URL, "event_types": []string{"message.created"}})["ref"].(string)
 		s.call(t, s.owner, "", "POST", w+"/webhooks/"+hook+"/test", nil, 200, nil)
 		var log struct {
 			Deliveries []struct {

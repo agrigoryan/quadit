@@ -254,7 +254,7 @@ func TestAFailingWebhookDoesNotHoldUpTheOthers(t *testing.T) {
 	s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Talked about"})
 	fine := newReceiver(t, "")
 	s.change(t, s.owner, "", "webhook.create", M{"name": "nowhere", "url": "http://127.0.0.1:9/x", "event_types": []string{"task.*"}})
-	s.change(t, s.owner, "", "webhook.create", M{"name": "fine", "url": fine.srv.URL, "event_types": []string{"comment.created"}})
+	s.change(t, s.owner, "", "webhook.create", M{"name": "fine", "url": fine.srv.URL, "event_types": []string{"message.created"}})
 	for b := range 7 {
 		batch := make([]M, 300)
 		for i := range batch {
@@ -262,8 +262,8 @@ func TestAFailingWebhookDoesNotHoldUpTheOthers(t *testing.T) {
 		}
 		s.call(t, s.owner, "", "POST", w+"/changes", M{"changes": batch}, 200, nil)
 	}
-	s.change(t, s.owner, "", "comment.create", M{"task": "SVA-1", "body": "after the backlog"})
-	eventually(t, "the working webhook to hear the comment", func() bool { return strings.Contains(fine.types(), "comment.created") })
+	s.change(t, s.owner, "", "message.create", M{"task": "SVA-1", "body": "after the backlog"})
+	eventually(t, "the working webhook to hear the comment", func() bool { return strings.Contains(fine.types(), "message.created") })
 }
 
 // TestADispatchedBatchDoneAgainSendsNothingTwice: a batch the dispatcher
@@ -353,7 +353,7 @@ func TestAWebhookHearsEventsInOrder(t *testing.T) {
 		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Talked about"})
 		hook := newReceiver(t, "")
 		ref := s.change(t, s.owner, "", "webhook.create", M{"name": "mirror", "url": hook.srv.URL, "event_types": []string{"task.updated"}})["ref"]
-		s.change(t, s.owner, "", "rule.create", M{"name": "comments too", "match": M{"event_types": []string{"comment.created"}},
+		s.change(t, s.owner, "", "rule.create", M{"name": "comments too", "match": M{"event_types": []string{"message.created"}},
 			"action": M{"kind": "webhook", "webhook_id": ref}})
 		eventually(t, "the daily jobs to be queued, and the events so far to be dispatched", func() bool {
 			var ws core.Workspace
@@ -370,14 +370,14 @@ func TestAWebhookHearsEventsInOrder(t *testing.T) {
 		fired := st.faults.arm(fault{op: "insert", table: "jobs", times: 1})
 		s.call(t, s.owner, "", "POST", w+"/changes", M{"changes": []M{
 			{"id": id.New(), "type": "task.create", "args": M{"project": "SVA", "title": "Dock crane", "assignee": bea}},
-			{"id": id.New(), "type": "comment.create", "args": M{"task": "SVA-1", "body": "first"}},
+			{"id": id.New(), "type": "message.create", "args": M{"task": "SVA-1", "body": "first"}},
 			{"id": id.New(), "type": "task.update", "args": M{"id": "SVA-1", "title": "Talked about, then"}},
 		}}, 200, nil)
 		eventually(t, "the webhook to hear the comment and the change", func() bool { return strings.Count(hook.types(), " ") == 1 })
 		if fired() != 1 {
 			t.Fatalf("the fault fired %d times, want once", fired())
 		}
-		if got := hook.types(); got != "comment.created task.updated" {
+		if got := hook.types(); got != "message.created task.updated" {
 			t.Fatalf("the webhook heard %q, want the comment, then the change", got)
 		}
 	})
@@ -455,14 +455,14 @@ func TestARuleSendsAWebhookOnlyWhatHappensAfterTheWebhookIsMade(t *testing.T) {
 			return ws
 		}
 		old := newReceiver(t, "")
-		oldRef := s.change(t, s.owner, "", "webhook.create", M{"name": "old", "url": old.srv.URL, "event_types": []string{"comment.created"}})["ref"]
+		oldRef := s.change(t, s.owner, "", "webhook.create", M{"name": "old", "url": old.srv.URL, "event_types": []string{"message.created"}})["ref"]
 		rule := s.change(t, s.owner, "", "rule.create", M{"name": "tasks out", "match": M{"event_types": []string{"task.created"}},
 			"action": M{"kind": "webhook", "webhook_id": oldRef}})["ref"]
 		behind := workspace().Seq
 		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Before"})
 		before := workspace().Seq
 		hook := newReceiver(t, "")
-		newRef := s.change(t, s.owner, "", "webhook.create", M{"name": "new", "url": hook.srv.URL, "event_types": []string{"comment.created"}})["ref"]
+		newRef := s.change(t, s.owner, "", "webhook.create", M{"name": "new", "url": hook.srv.URL, "event_types": []string{"message.created"}})["ref"]
 		s.change(t, s.owner, "", "rule.update", M{"id": rule, "action": M{"kind": "webhook", "webhook_id": newRef}})
 		eventually(t, "the events so far to be dispatched", func() bool { ws := workspace(); return ws.DispatchedSeq == ws.Seq })
 
@@ -657,15 +657,15 @@ func TestARuleSendsAWebhookOnlyWhatIsWithinItsLimits(t *testing.T) {
 			{"name": "narrow's", "url": member.srv.URL, "for": "@narrow"},
 		} {
 			ref := s.change(t, s.owner, "", "webhook.create", hook)["ref"]
-			s.change(t, s.owner, "", "rule.create", M{"name": "comments to " + hook["name"].(string), "match": M{"event_types": []string{"comment.created"}},
+			s.change(t, s.owner, "", "rule.create", M{"name": "comments to " + hook["name"].(string), "match": M{"event_types": []string{"message.created"}},
 				"action": M{"kind": "webhook", "webhook_id": ref}})
 		}
 		// Of another project first: a webhook hears in order, so had it been sent, it would come before.
-		s.change(t, s.owner, "", "comment.create", M{"task": "OPS-1", "body": "the secret plan"})
-		s.change(t, s.owner, "", "comment.create", M{"task": "SVA-1", "body": "the boss fight"})
+		s.change(t, s.owner, "", "message.create", M{"task": "OPS-1", "body": "the secret plan"})
+		s.change(t, s.owner, "", "message.create", M{"task": "SVA-1", "body": "the boss fight"})
 		for name, r := range map[string]*receiver{"the project's": project, "the member's": member} {
-			eventually(t, name+" webhook to hear the SVA comment", func() bool { return strings.Contains(r.types(), "comment.created") })
-			if got := r.types(); got != "comment.created" {
+			eventually(t, name+" webhook to hear the SVA comment", func() bool { return strings.Contains(r.types(), "message.created") })
+			if got := r.types(); got != "message.created" {
 				t.Fatalf("%s webhook heard %q, want the SVA comment alone", name, got)
 			}
 			if text, _ := r.last()["text"].(string); !strings.Contains(text, "boss fight") {

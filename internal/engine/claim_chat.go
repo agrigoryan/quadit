@@ -62,7 +62,7 @@ func (c *cx) chatClaim(out *Claim, run core.Run, chat core.Chat, handed []core.N
 	if out.Work, out.WorkMore, err = c.workInProgress(run, chat); err != nil {
 		return err
 	}
-	if out.Conversation.Resume {
+	if out.Session.Resume {
 		return nil
 	}
 	out.History, out.HistoryMore, err = c.chatHistory(chat, handed)
@@ -237,7 +237,7 @@ func (c *cx) agentIDs() ([]string, error) {
 func (c *cx) chatHistory(chat core.Chat, handed []core.Notification) ([]HistoryItem, bool, error) {
 	inItems := map[string]bool{}
 	for _, n := range handed {
-		if n.EntityType == "comment" {
+		if n.EntityType == "message" {
 			inItems[n.EntityID] = true
 		}
 	}

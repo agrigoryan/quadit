@@ -177,7 +177,7 @@ func TestQuietInBothForms(t *testing.T) {
 		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Boss arrival"})
 		member := s.agentToken(t, "coder")
 		bare := func(body string) M {
-			return M{"id": id.New(), "type": "comment.create", "args": M{"task": "SVA-1", "body": body}, "quiet": true}
+			return M{"id": id.New(), "type": "message.create", "args": M{"task": "SVA-1", "body": body}, "quiet": true}
 		}
 		forms := map[string]func(string) M{
 			"bare":  bare,
@@ -189,7 +189,7 @@ func TestQuietInBothForms(t *testing.T) {
 			var page struct {
 				Events []struct{ Data map[string]any }
 			}
-			s.call(t, s.owner, "", "GET", w+"/events?task=SVA-1&types=comment.created&limit=500", nil, 200, &page)
+			s.call(t, s.owner, "", "GET", w+"/events?task=SVA-1&types=message.created&limit=500", nil, 200, &page)
 			last := page.Events[len(page.Events)-1].Data
 			if last["quiet"] != true {
 				t.Fatalf("%s: an admin's quiet comment is not marked quiet: %v", name, last)

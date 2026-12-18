@@ -238,7 +238,7 @@ func TestSmallGuards(t *testing.T) {
 		}
 		// A page built from the data mentions nobody.
 		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Fix the jump", "assignee": "@coder"})
-		s.change(t, s.owner, "", "comment.create", M{"task": "SVA-1", "body": "@coder please look"})
+		s.change(t, s.owner, "", "message.create", M{"task": "SVA-1", "body": "@coder please look"})
 		before := s.call(t, nil, tok.Token, "GET", "/api/v1/w/-/inbox?format=text", nil, 200, nil)
 		page := s.change(t, s.owner, "", "doc.create", M{"title": "Open questions", "generated": "open_questions"})["ref"].(string)
 		s.call(t, nil, tok.Token, "GET", "/api/v1/w/-/docs/"+page, nil, 200, nil)
@@ -276,7 +276,7 @@ func TestDeleteWorkspace(t *testing.T) {
 		do("project.create", M{"key": "SP", "name": "Side"})
 		do("agent.create", M{"program": "claude", "name": "Helper", "handle": "helper"})
 		do("task.create", M{"project": "SP", "title": "Goes away", "assignee": "@helper"})
-		do("comment.create", M{"task": "SP-1", "body": "words"})
+		do("message.create", M{"task": "SP-1", "body": "words"})
 		do("decision.open", M{"task": "SP-1", "question": "Which?", "options": []M{{"label": "A"}, {"label": "B"}}})
 		do("doc.create", M{"title": "Notes", "markdown": "some notes\n"})
 		do("webhook.create", M{"name": "hook", "url": "http://127.0.0.1:1/x"})
@@ -776,7 +776,7 @@ func TestSecondAuditFindings(t *testing.T) {
 			t.Fatalf("a limited agent is shown the other project: %s", out)
 		}
 		// Waiting on an outside event from a comment, and letting go of it.
-		do(asker, "comment.create", M{"task": "SVA-1", "body": "Sent for review.", "waiting_on": "outside", "waiting_on_note": "the store's review"}, 200)
+		do(asker, "message.create", M{"task": "SVA-1", "body": "Sent for review.", "waiting_on": "outside", "waiting_on_note": "the store's review"}, 200)
 		if out := s.call(t, s.owner, "", "GET", w+"/tasks?waiting_on=outside&format=text", nil, 200, nil); !strings.Contains(out, "SVA-1") {
 			t.Fatalf("waiting on the outside after a comment: %s", out)
 		}
@@ -1116,7 +1116,7 @@ func TestAnApprovalShowsAllButItsChangesSecrets(t *testing.T) {
 	s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 	s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Deploy"})
 	body := "digest:v1:and the rest of what this comment says"
-	s.change(t, s.owner, "", "decision.open", M{"task": "SVA-1", "kind": "approval", "action": "comment.create",
+	s.change(t, s.owner, "", "decision.open", M{"task": "SVA-1", "kind": "approval", "action": "message.create",
 		"args": M{"task": "SVA-1", "body": body}, "question": "May I post this?"})
 	for _, path := range []string{w + "/events?limit=500"} {
 		if out := s.call(t, s.owner, "", "GET", path, nil, 200, nil); !strings.Contains(out, body) {

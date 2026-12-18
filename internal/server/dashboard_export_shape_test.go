@@ -85,8 +85,8 @@ func TestDashboardAndExportShape(t *testing.T) {
 		"options": []M{{"label": "Ring", "description": "one clean ring"}, {"label": "Burst"}}, "recommended": 1})["ref"].(string)
 	s.change(t, s.owner, "", "decision.pick", M{"id": d, "option": 2, "note": "reads better small"})
 	s.change(t, nil, tok.Token, "decision.open", M{"task": "SVA-1", "question": "How many phases?", "options": []M{{"label": "Three"}, {"label": "Four"}}, "ask": owner})
-	s.change(t, s.owner, "", "comment.create", M{"task": "SVA-1", "body": "No rings please."})
-	s.change(t, nil, tok.Token, "comment.create", M{"task": "SVA-1", "body": "Drew the burst.", "kind": "result",
+	s.change(t, s.owner, "", "message.create", M{"task": "SVA-1", "body": "No rings please."})
+	s.change(t, nil, tok.Token, "message.create", M{"task": "SVA-1", "body": "Drew the burst.", "kind": "result",
 		"evidence": M{"checked": "at 1x and 2x", "measured": "12 frames", "not_verified": "on a phone"}})
 	s.change(t, s.owner, "", "preference.create", M{"body": "Explosions are always ring-shaped"})
 
@@ -183,7 +183,7 @@ const shapeDashboardJSON = `{
    "user_id": "ID",
    "state": "has_work",
    "last_seen": "TIME",
-   "last_action": "comment.create SVA-1",
+   "last_action": "message.create SVA-1",
    "open_tasks": 3,
    "waiting_on_it": 1
   }
@@ -629,7 +629,7 @@ OPS Todo: 2
 // is kept, size and SHA-256 of what it holds.
 const shapeExport = `
 README.txt | deflated | 705 | d5b732b4d9a9139d7f738562f7ec1e6cf4e8effb96421f59172f5fc9e8842929
-data/members.json | deflated | 842 | 7ec5e2fbde11dfe3b5f2458495a1624af01386214677cd62ce46bd8e8c50f7ee
+data/members.json | deflated | 842 | dc9d82dd4838df7620c0ff7ec79b2c1fa1122cf4cea070c3dd21694fc9b14c63
 data/projects.json | deflated | 420 | 9df278ce738534671e2c379298b7a14547f7fdbe2357ab903c9bd41cad42ffa1
 data/statuses.json | deflated | 2376 | bad8666af8d56c6b7f67ff39ebe3aa4a54ac76370e1c9254a688295ee0177c18
 data/labels.json | deflated | 186 | 5afec1d856b7b74c848122bcaca2602a31349fc6eadf9b5f9e51944c3f7e81f2
@@ -653,7 +653,7 @@ data/views.json | deflated | 3 | 37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2
 data/chats.json | deflated | 3 | 37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570
 data/handoffs.json | deflated | 3 | 37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570
 data/tasks.json | deflated | 2438 | eedfbee42aea8dc281a24a50ddd45e342251f7dca4e8822d70d5627f5ae30079
-data/events.json | deflated | 41011 | d1b9e4f2539deee776fed673fc8fe16a87abf12114590144aeb64131b6717055
+data/events.json | deflated | 41011 | d13544262d4fe84c649c509e4594ff485fb3346036a5d4a71a85aabbae34ed7b
 tasks/SVA/SVA-1 Boss design.md | deflated | 731 | 5d296083ad02d6137e3286fcbd56d91dabae98b173d0bb44f46e3d86e43dafef
 tasks/SVA/SVA-2 Boss music.md | deflated | 139 | d991d93cc46ce7ed7bea1d59521d4a9f5d5ba75d5747e9e5316bd34fbd30250e
 tasks/SVA/SVA-3 Explosion effect.md | deflated | 176 | 34046b56614aed05d3b99776206bf73d6dea854f8a1079c9637db83e6d8cc8a1

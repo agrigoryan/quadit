@@ -288,7 +288,7 @@ type taskPage struct {
 		ID, Body string
 		AuthorID string `json:"author_id"`
 		RunID    string `json:"run_id"`
-	}
+	} `json:"messages"`
 }
 
 // page reads a task's page.

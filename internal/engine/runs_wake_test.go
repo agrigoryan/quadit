@@ -27,7 +27,7 @@ func TestACapSaysWhenItLifts(t *testing.T) {
 		for range 2 {
 			w.do(mia, "task.create", M{"project": "SVA", "title": "Port a level"})
 		}
-		w.do(mia, "comment.create", M{"task": "SVA-1", "body": "@alpha draw it"})
+		w.do(mia, "message.create", M{"task": "SVA-1", "body": "@alpha draw it"})
 		claim := w.claim(w.computer(mia, "SVA"))
 		now := w.e.Now()
 		hour := time.Hour.Milliseconds()
@@ -35,7 +35,7 @@ func TestACapSaysWhenItLifts(t *testing.T) {
 		// Four of beta's on the task, a second apart: one more once the
 		// oldest has left the hour.
 		w.ownRunsOf(beta, "SVA-1", 4, 1)
-		if _, err := w.asRun(alpha, claim.Run.ID, "comment.create", M{"task": "SVA-1", "body": "@beta your turn"}); err != nil {
+		if _, err := w.asRun(alpha, claim.Run.ID, "message.create", M{"task": "SVA-1", "body": "@beta your turn"}); err != nil {
 			t.Fatal(err)
 		}
 		r := w.runsOf(beta)
@@ -49,7 +49,7 @@ func TestACapSaysWhenItLifts(t *testing.T) {
 
 		// Twelve of gamma's on another task: one more once the oldest has.
 		w.ownRunsOf(gamma, "SVA-2", 12, 1)
-		if _, err := w.asRun(alpha, claim.Run.ID, "comment.create", M{"task": "SVA-1", "body": "@gamma your turn"}); err != nil {
+		if _, err := w.asRun(alpha, claim.Run.ID, "message.create", M{"task": "SVA-1", "body": "@gamma your turn"}); err != nil {
 			t.Fatal(err)
 		}
 		r = w.runsOf(gamma)

@@ -88,7 +88,7 @@ func TestTheQueueReadsAFewTimesWhateverItsLength(t *testing.T) {
 		c, err := w.e.ClaimRun(w.ctx(), w.ws.ID, comp.ID, nil)
 		claimed := reads.Load()
 		t.Logf("for 201 runs waiting: the clock read %d times, the claim %d", swept, claimed)
-		if err != nil || c == nil || c.Task.Key != last {
+		if err != nil || c == nil || c.Owner().Key != last {
 			t.Fatalf("the claim behind 200 runs no computer takes: %s, %v", seen(c), err)
 		}
 		if swept > 40 || claimed > 60 {

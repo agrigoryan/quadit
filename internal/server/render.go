@@ -497,7 +497,7 @@ type taskDetail struct {
 	Task        taskView         `json:"task"`
 	Subtasks    []taskView       `json:"subtasks,omitempty"`
 	Decisions   []decisionView   `json:"decisions,omitempty"`
-	Comments    []commentView    `json:"comments,omitempty"`
+	Comments    []commentView    `json:"messages,omitempty"`
 	Relations   []relationView   `json:"relations,omitempty"`
 	Links       []linkView       `json:"links,omitempty"`
 	Attachments []attachmentView `json:"attachments,omitempty"`
@@ -651,7 +651,7 @@ func (who *viewer) eventLine(ctx context.Context, ev core.Event, names *nameLook
 		if o := data.Outcome; o != nil {
 			what = key + ": " + outcomeLine(*o, names)
 		}
-	case "comment.created":
+	case "message.created":
 		var cm core.Message
 		data.ReadRow(&cm)
 		kind := "comment"

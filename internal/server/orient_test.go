@@ -28,8 +28,8 @@ func TestATokenForSomeProjectsReadsItsMembersOwnListsOfThoseOnly(t *testing.T) {
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "@ops"}, 201, &opsTok)
 		s.change(t, s.owner, "", "watch.set", M{"subject": "SVA-1"})
 		s.change(t, s.owner, "", "watch.set", M{"subject": "OPS-1"})
-		s.change(t, nil, opsTok.Token, "comment.create", M{"task": "SVA-1", "body": "Drew it."})
-		s.change(t, nil, opsTok.Token, "comment.create", M{"task": "OPS-1", "body": "Rotated it."})
+		s.change(t, nil, opsTok.Token, "message.create", M{"task": "SVA-1", "body": "Drew it."})
+		s.change(t, nil, opsTok.Token, "message.create", M{"task": "OPS-1", "body": "Rotated it."})
 		s.change(t, nil, opsTok.Token, "decision.open", M{"task": "OPS-1", "question": "Which vault?", "options": []M{{"label": "Ours"}, {"label": "Theirs"}}, "ask": "@aram"})
 		opsTask := struct{ ID string }{}
 		s.call(t, s.owner, "", "GET", w+"/tasks/OPS-1?raw=1", nil, 200, &struct{ Task *struct{ ID string } }{Task: &opsTask})

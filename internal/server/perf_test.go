@@ -65,7 +65,7 @@ func TestSpeedAtTenThousandTasks(t *testing.T) {
 			if i%50 == 0 {
 				body = "@artist please look at this"
 			}
-			send(M{"id": id.New(), "type": "comment.create", "args": M{"task": key(i * 37), "body": body}, "quiet": true})
+			send(M{"id": id.New(), "type": "message.create", "args": M{"task": key(i * 37), "body": body}, "quiet": true})
 		}
 		t.Logf("%s: made %d tasks, %d relations and %d comments in %s", st.Dialect(), tasks, relations, comments, time.Since(start).Round(time.Millisecond))
 
@@ -103,7 +103,7 @@ func TestSpeedAtTenThousandTasks(t *testing.T) {
 		timed("feed for my tasks", fast, get(artist.Token, "/events?after=30000&mine=1&limit=100&format=text"))
 		timed("feed, one project's agent", fast, get(narrow.Token, "/events?after=30000&limit=100&format=text"))
 		timed("one change", fast, func() {
-			s.change(t, nil, artist.Token, "comment.create", M{"task": "SVA-2500", "body": "a comment"})
+			s.change(t, nil, artist.Token, "message.create", M{"task": "SVA-2500", "body": "a comment"})
 		})
 		timed("dashboard", 500*time.Millisecond, get(artist.Token, "/dashboard"))
 		// The web app's starting copy is the whole workspace at once; it is

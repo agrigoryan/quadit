@@ -15,7 +15,7 @@ func (s *Server) eventTypeRoutes() []route {
 // (TestEventTypesAreTheOnesTheEngineWrites).
 var eventTypes = []string{
 	"task.created", "task.updated", "task.moved_out", "task.restored", "task.related", "task.deleted",
-	"comment.created", "comment.updated", "comment.deleted",
+	"message.created", "message.updated", "message.deleted",
 	"decision.opened", "decision.picked", "decision.unclear", "decision.closed", "decision.updated", "decision.deleted", "decision.restored",
 	"attachment.created", "attachment.deleted", "attachment.restored", "relation.created", "relation.deleted", "link.created", "link.updated", "link.deleted",
 	"project.created", "project.updated", "project.deleted", "status.created", "status.updated", "status.deleted",
@@ -26,7 +26,7 @@ var eventTypes = []string{
 	"member.created", "member.updated", "workspace.updated", "workspace.deleted",
 	"doc.created", "doc.updated", "doc.edited", "doc.deleted", "doc.restored", "doc.unshared", "version.created",
 	"property.created", "property.updated", "property.deleted", "dbview.created", "dbview.updated", "dbview.deleted",
-	"run.created", "run.updated", "conversation.fresh", "worktree.updated", "resource.created", "resource.deleted", "claim.created", "claim.updated",
+	"run.created", "run.updated", "session.fresh", "worktree.updated", "resource.created", "resource.deleted", "claim.created", "claim.updated",
 	"webhook.created", "webhook.updated", "webhook.deleted", "rule.created", "rule.updated", "rule.deleted",
 	"integration.created", "integration.updated", "integration.deleted", "secret.created", "secret.updated", "secret.deleted", "source.created", "source.updated", "source.deleted",
 	"notification.created", "notification.updated", "notification.deleted",

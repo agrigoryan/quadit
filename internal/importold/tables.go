@@ -11,7 +11,7 @@ import "github.com/agrigoryan/quadit/internal/core"
 var asTheyAre = []string{
 	"projects", "statuses", "labels", "milestones", "cycles", "task_labels", "task_relations",
 	"decision_options", "doc_blocks", "doc_versions", "db_properties", "db_views", "doc_sources",
-	"views", "watchers", "task_links", "refs", "templates", "preferences", "files",
+	"views", "watchers", "task_links", "templates", "preferences", "files",
 	"custom_emoji", "rules", "resources", "task_keys",
 	// What answers a change sent again: a browser that sent one just before
 	// the backup and never heard back sends it again after.
@@ -31,6 +31,7 @@ var rules = map[string]func(im *Import, row map[string]any) bool{
 	"decisions":       decisionRow,
 	"comments":        commentRow, // into messages (renamed)
 	"attachments":     attachmentRow,
+	"refs":            refRow,
 	"identities":      identityRow,
 	"passkeys":        passkeyRow,
 	"recovery_codes":  recoveryCodeRow,

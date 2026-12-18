@@ -248,7 +248,7 @@ func QueuedFor(ctx context.Context, db store.DB, t Work, now int64) (map[string]
 // queued is QueuedFor of the comments where selects, on task t.
 func (r runReads) queued(t Work, where ...store.Cond) (map[string][]string, error) {
 	var items []core.Notification
-	if err := r.db.List(r.ctx, &items, store.Q{Where: append([]store.Cond{store.NotNull("asked_by"), store.Eq("entity_type", "comment")}, where...),
+	if err := r.db.List(r.ctx, &items, store.Q{Where: append([]store.Cond{store.NotNull("asked_by"), store.Eq("entity_type", "message")}, where...),
 		Order: "seq"}); err != nil {
 		return nil, err
 	}
@@ -361,7 +361,7 @@ func (r runReads) readAskFacts(items []core.Notification, tasks []Work) (askFact
 		}
 	}
 	for _, n := range items {
-		if n.EntityType == "comment" {
+		if n.EntityType == "message" {
 			comments = append(comments, n.EntityID)
 			if n.Type == core.NoteMentioned {
 				mentioning = append(mentioning, n.EntityID)
@@ -434,8 +434,8 @@ func (f askFacts) asks(n core.Notification, agentID string, t Work) bool {
 	case (n.Type == core.NoteAsked || n.Type == core.NoteUnclear) && f.open[n.EntityID] != agentID:
 	case n.Type == core.NotePicked && !f.stands[n.EntityID]:
 	case n.Type == core.NoteWaitingOn && (n.EntityType == "resource" || t.WaitingOnID != agentID):
-	case n.EntityType == "comment" && !f.live[n.EntityID] && n.Type != core.NoteAssigned && n.Type != core.NoteWaitingOn:
-	case n.Type == core.NoteMentioned && n.EntityType == "comment" && !f.mentions[n.EntityID+"|"+agentID]:
+	case n.EntityType == "message" && !f.live[n.EntityID] && n.Type != core.NoteAssigned && n.Type != core.NoteWaitingOn:
+	case n.Type == core.NoteMentioned && n.EntityType == "message" && !f.mentions[n.EntityID+"|"+agentID]:
 	default:
 		return true
 	}

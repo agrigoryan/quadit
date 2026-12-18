@@ -1,6 +1,6 @@
 // What a person does to an agent's conversation on a task: run.stop stops
 // its run, run.retry asks again what a run that came to nothing was asked,
-// conversation.fresh makes its next run start a new session.
+// session.fresh makes its next run start a new session.
 
 package engine
 
@@ -16,7 +16,7 @@ import (
 func init() {
 	register("run.stop", core.RoleMember, runStop)
 	register("run.retry", core.RoleMember, runRetry)
-	register("conversation.fresh", core.RoleMember, conversationFresh)
+	register("session.fresh", core.RoleMember, conversationFresh)
 }
 
 type runStopArgs struct {
@@ -388,6 +388,6 @@ func conversationFresh(c *cx, a conversationFreshArgs) error {
 	if err := c.giveUpSession(store.Eq("id", conv.ID)); err != nil {
 		return err
 	}
-	return c.emit(event{seq: c.tx.NextSeq(), typ: "conversation.fresh", entity: "conversation", entityID: conv.ID, place: w.place(),
+	return c.emit(event{seq: c.tx.NextSeq(), typ: "session.fresh", entity: "session", entityID: conv.ID, place: w.place(),
 		data: core.EventData{ID: conv.ID, AgentID: agent.UserID}})
 }

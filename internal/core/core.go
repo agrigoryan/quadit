@@ -705,7 +705,7 @@ type Event struct {
 // in the order of their keys, which is the order they have always been
 // written in.
 type EventData struct {
-	AgentID     string       `json:"agent_id,omitempty"`    // conversation.fresh: the agent whose conversation on the task starts a new session
+	AgentID     string       `json:"agent_id,omitempty"`    // session.fresh: the agent whose conversation on the task starts a new session
 	Attachments []Attachment `json:"attachments,omitempty"` // the files a new comment or decision came with
 	// Blocks are the blocks a new page came with (set only when it has
 	// some), or those an edit wrote (set always: null when none).
@@ -747,11 +747,15 @@ type EventData struct {
 	// Row is the whole row, for an event that makes or brings one back.
 	// Written, it is the row itself; read with Payload, it is the JSON as
 	// written (a json.RawMessage), for ReadRow.
-	Row          any     `json:"row,omitempty"`
-	Rule         string  `json:"rule,omitempty"` // the rule that caused the change; the engine sets it
-	Slug         string  `json:"slug,omitempty"`
-	TaskID       *string `json:"task_id,omitempty"` // on claim.updated: the task the hold is for, or ""
-	RelationType string  `json:"type,omitempty"`
+	Row    any     `json:"row,omitempty"`
+	Rule   string  `json:"rule,omitempty"` // the rule that caused the change; the engine sets it
+	Slug   string  `json:"slug,omitempty"`
+	TaskID *string `json:"task_id,omitempty"` // on claim.updated: the task the hold is for, or ""
+	// ThreadID is, on an event that takes a task or a page out of the
+	// reader's view (task.moved_out, doc.unshared, a purge's doc.deleted),
+	// its thread: what the reader drops with it.
+	ThreadID     ThreadID `json:"thread_id,omitempty"`
+	RelationType string   `json:"type,omitempty"`
 	// Undoes is the id of the earlier change this one takes back (the web
 	// app's Cmd+Z): the pair left things as they were. The engine sets it
 	// on every event of a change that names one.

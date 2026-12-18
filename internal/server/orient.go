@@ -158,6 +158,7 @@ type inboxItem struct {
 	By      string `json:"by"`
 	ByAgent bool   `json:"by_agent,omitempty"` // whoever it is from is an agent
 	Task    string `json:"task,omitempty"`
+	Chat    string `json:"chat,omitempty"` // the chat's key, when it is about one (never with Task)
 	Title   string `json:"title,omitempty"`
 	Snippet string `json:"snippet,omitempty"`
 	At      string `json:"at"`
@@ -166,7 +167,6 @@ type inboxItem struct {
 	// answered, found unclear.
 	Decision string `json:"decision,omitempty"`
 	noteRefs
-	chat bool // it is about a chat
 }
 
 // line is the item on one line of text.
@@ -217,7 +217,10 @@ func (who *viewer) inboxItem(ctx context.Context, note core.Notification, names 
 			case core.ThreadTask:
 				item.Task, _, _ = strings.Cut(note.Title, " ") // a task's notification is titled with its key first
 			case core.ThreadChat:
-				item.chat = true
+				var ch core.Chat
+				if who.db.Get(ctx, &ch, store.Eq("thread_id", th.ID)) == nil {
+					item.Chat = ch.Key()
+				}
 			}
 		}
 	}
@@ -330,7 +333,7 @@ func (s *Server) handleShowMyWork(x *c) error {
 	if err != nil {
 		return err
 	}
-	inbox = keep(inbox, func(item inboxItem) bool { return !item.chat })
+	inbox = keep(inbox, func(item inboxItem) bool { return item.Chat == "" })
 	var ws core.Workspace
 	if err := s.st.Get(ctx, &ws, store.Eq("id", x.ws.ID)); err != nil {
 		return err

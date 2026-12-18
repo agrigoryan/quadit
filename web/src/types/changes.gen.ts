@@ -46,7 +46,8 @@ export interface Changes {
     role?: string;
     caption?: string;
     task?: string;
-    comment?: string;
+    chat?: string;
+    message?: string;
     decision?: string;
     option?: string;
     doc?: string;
@@ -65,38 +66,16 @@ export interface Changes {
     title?: string;
     files?: AttachArgs[];
   };
-  "comment.create": {
-    id?: string;
-    task?: string;
-    doc?: string;
-    epic?: string;
-    body: string;
-    decision?: string;
-    option?: string;
-    block?: string;
-    parent?: string;
-    quote?: string;
-    start?: number | null;
-    end?: number | null;
-    end_block?: string;
-    occurrence?: number;
-    kind?: string;
-    evidence?: Evidence | null;
-    attachments?: AttachArgs[];
-    waiting_on?: string | null;
-    waiting_on_note?: string;
+  "chat.delete": {
+    chat: string;
   };
-  "comment.delete": {
-    id: string;
+  "chat.restore": {
+    chat: string;
   };
-  "comment.update": {
-    id: string;
-    body?: string | null;
-    resolved?: boolean | null;
-  };
-  "conversation.fresh": {
-    task: string;
-    agent: string;
+  "chat.update": {
+    chat: string;
+    title?: string | null;
+    archived?: boolean | null;
   };
   "cycle.create": {
     id?: string;
@@ -145,7 +124,8 @@ export interface Changes {
   };
   "decision.open": {
     id?: string;
-    task: string;
+    task?: string;
+    chat?: string;
     kind?: string;
     question: string;
     details?: string;
@@ -343,6 +323,37 @@ export interface Changes {
     suspended?: boolean | null;
     scope?: ScopeArgs | null;
   };
+  "message.create": {
+    id?: string;
+    task?: string;
+    chat?: string;
+    doc?: string;
+    epic?: string;
+    body: string;
+    decision?: string;
+    option?: string;
+    block?: string;
+    parent?: string;
+    quote?: string;
+    start?: number | null;
+    end?: number | null;
+    end_block?: string;
+    occurrence?: number;
+    kind?: string;
+    evidence?: Evidence | null;
+    attachments?: AttachArgs[];
+    waiting_on?: string | null;
+    waiting_on_note?: string;
+  };
+  "message.delete": {
+    id: string;
+  };
+  "message.update": {
+    id: string;
+    body?: string | null;
+    resolved?: boolean | null;
+    evidence?: Evidence | null;
+  };
   "milestone.create": {
     id?: string;
     epic: string;
@@ -515,6 +526,11 @@ export interface Changes {
     hosts?: string[] | null;
     agents?: string[] | null;
     env?: boolean | null;
+  };
+  "session.fresh": {
+    task?: string;
+    agent?: string;
+    chat?: string;
   };
   "source.create": {
     id?: string;
@@ -715,7 +731,8 @@ export interface AttachArgs {
   role?: string;
   caption?: string;
   task?: string;
-  comment?: string;
+  chat?: string;
+  message?: string;
   decision?: string;
   option?: string;
   doc?: string;
@@ -745,6 +762,7 @@ export interface BlockOp {
 export interface DecisionOpenArgs {
   id?: string;
   task?: string;
+  chat?: string;
   kind?: string;
   question?: string;
   details?: string;

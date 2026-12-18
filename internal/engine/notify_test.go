@@ -46,15 +46,15 @@ func TestNotifyMarksAnItemAddressedUnlessItIsHeardAsAFollower(t *testing.T) {
 			addressed(t, task, core.NoteAssigned, true)
 		})
 		t.Run("a person's comment on the agent's own task", func(t *testing.T) {
-			addressed(t, w.do(w.owner.ID, "comment.create", M{"task": "OPS-1", "body": "Use the new vault."}).Ref, core.NoteComment, true)
+			addressed(t, w.do(w.owner.ID, "message.create", M{"task": "OPS-1", "body": "Use the new vault."}).Ref, core.NoteComment, true)
 		})
 		t.Run("handed the task", func(t *testing.T) {
 			w.do(w.owner.ID, "task.create", M{"project": "OPS", "title": "Renew certificates"})
-			addressed(t, w.do(w.owner.ID, "comment.create", M{"task": "OPS-2", "body": "Over to you.", "waiting_on": "@coder"}).Ref, core.NoteComment, true)
+			addressed(t, w.do(w.owner.ID, "message.create", M{"task": "OPS-2", "body": "Over to you.", "waiting_on": "@coder"}).Ref, core.NoteComment, true)
 		})
 		t.Run("mentioned", func(t *testing.T) {
 			w.do(w.owner.ID, "task.create", M{"project": "OPS", "title": "Audit logs"})
-			addressed(t, w.do(w.owner.ID, "comment.create", M{"task": "OPS-3", "body": "@coder have a look"}).Ref, core.NoteMentioned, true)
+			addressed(t, w.do(w.owner.ID, "message.create", M{"task": "OPS-3", "body": "@coder have a look"}).Ref, core.NoteMentioned, true)
 		})
 		t.Run("asked", func(t *testing.T) {
 			question := w.do(w.owner.ID, "decision.open", M{"task": "OPS-1", "question": "Which vault?", "options": []M{{"label": "Old"}, {"label": "New"}}, "ask": "@coder"}).Ref
@@ -67,16 +67,16 @@ func TestNotifyMarksAnItemAddressedUnlessItIsHeardAsAFollower(t *testing.T) {
 		})
 		t.Run("the asker in a thread", func(t *testing.T) {
 			w.do(w.owner.ID, "task.create", M{"project": "OPS", "title": "Clean up"})
-			root := w.do(coder, "comment.create", M{"task": "OPS-4", "body": "@aram which logs?"}).Ref
-			addressed(t, w.do(w.owner.ID, "comment.create", M{"parent": root, "body": "The old ones."}).Ref, core.NoteReplied, true)
+			root := w.do(coder, "message.create", M{"task": "OPS-4", "body": "@aram which logs?"}).Ref
+			addressed(t, w.do(w.owner.ID, "message.create", M{"parent": root, "body": "The old ones."}).Ref, core.NoteReplied, true)
 		})
 		t.Run("a follower", func(t *testing.T) {
 			w.do(w.owner.ID, "task.create", M{"project": "OPS", "title": "Write the runbook", "assignee": "@aram"})
 			w.do(coder, "watch.set", M{"subject": "OPS-5"})
-			addressed(t, w.do(w.owner.ID, "comment.create", M{"task": "OPS-5", "body": "@aram started it."}).Ref, core.NoteComment, false)
+			addressed(t, w.do(w.owner.ID, "message.create", M{"task": "OPS-5", "body": "@aram started it."}).Ref, core.NoteComment, false)
 		})
 		t.Run("a follower who is also mentioned", func(t *testing.T) {
-			addressed(t, w.do(w.owner.ID, "comment.create", M{"task": "OPS-5", "body": "@coder can you finish it?"}).Ref, core.NoteMentioned, true)
+			addressed(t, w.do(w.owner.ID, "message.create", M{"task": "OPS-5", "body": "@coder can you finish it?"}).Ref, core.NoteMentioned, true)
 		})
 	})
 }
@@ -107,9 +107,9 @@ func TestAPageCommentTellsOnlyThoseWhoMaySeeThePage(t *testing.T) {
 			return false
 		}
 
-		w.do(me, "comment.create", M{"doc": salaries, "body": "@bea @coder the raises are in"})
-		w.do(me, "comment.create", M{"doc": vault, "body": "@bea @coder rotate on Friday"})
-		w.do(me, "comment.create", M{"doc": plain, "body": "@bea @coder read this"})
+		w.do(me, "message.create", M{"doc": salaries, "body": "@bea @coder the raises are in"})
+		w.do(me, "message.create", M{"doc": vault, "body": "@bea @coder rotate on Friday"})
+		w.do(me, "message.create", M{"doc": plain, "body": "@bea @coder read this"})
 		for _, c := range []struct {
 			who, page, what string
 			want            bool

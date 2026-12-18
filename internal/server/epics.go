@@ -126,7 +126,7 @@ func (who *viewer) epicRows(ctx context.Context, epic core.Epic) (map[string]any
 		return nil, err
 	}
 	atts = onLive(atts, comments)
-	return map[string]any{"epic": epic, "comments": comments, "links": links, "attachments": atts}, nil
+	return map[string]any{"epic": epic, "messages": comments, "links": links, "attachments": atts}, nil
 }
 
 // epicTasks selects an epic's tasks, the archived ones too (they count in
@@ -165,7 +165,7 @@ type epicSummary struct {
 	// Resources are its links: a url, or a page by id.
 	Resources []resource `json:"resources"`
 	// Comments are its last epicLastComments comments, oldest first.
-	Comments []threadComment `json:"comments"`
+	Comments []threadComment `json:"messages"`
 }
 
 type milestoneSummary struct {
@@ -372,7 +372,7 @@ const (
 // inbox item about the epic is in its timeline too, and is not history.
 var epicActivity = func() []string {
 	var types []string
-	for _, entity := range []string{"epic", "milestone", "comment", "attachment", "link"} {
+	for _, entity := range []string{"epic", "milestone", "message", "attachment", "link"} {
 		for _, did := range []string{"created", "updated", "deleted", "restored"} {
 			types = append(types, entity+"."+did)
 		}

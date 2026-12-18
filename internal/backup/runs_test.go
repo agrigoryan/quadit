@@ -105,7 +105,7 @@ func TestARestoreBringsBackNoRunUnderWay(t *testing.T) {
 		ws, owner, e := withRuns(t, src, files)
 		// Work waits behind the run under way.
 		said, _ := json.Marshal(M{"task": "SVA-3", "body": "@artist and its colors"})
-		if _, err := e.Apply(ctx, ws.ID, engine.Actor{UserID: owner.ID}, engine.Change{ID: id.New(), Type: "comment.create", Args: said}); err != nil {
+		if _, err := e.Apply(ctx, ws.ID, engine.Actor{UserID: owner.ID}, engine.Change{ID: id.New(), Type: "message.create", Args: said}); err != nil {
 			t.Fatal(err)
 		}
 		var archive bytes.Buffer

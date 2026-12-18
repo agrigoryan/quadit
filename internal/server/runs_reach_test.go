@@ -33,6 +33,7 @@ type runFixture struct {
 	s                    *site
 	key, beaKey, opsKey  string
 	chat                 string // the owner's chat with @alpha, which no run of the fixture's is in
+	thread               string // the thread of the task key
 	epic, cycle, doc     string
 	database, version    string
 	file, opsFile        string
@@ -52,6 +53,13 @@ func newRunFixture(t *testing.T) *runFixture {
 	bea, _ := s.invitedPerson(t)
 	s.change(t, s.owner, "", "member.update", M{"id": "@bea", "scope": M{"projects": []string{"SVA"}}})
 	f.key = s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Draw the boss"})["key"].(string)
+	var shown struct {
+		Task struct {
+			ThreadID string `json:"thread_id"`
+		}
+	}
+	s.call(t, s.owner, "", "GET", w+"/tasks/"+f.key+"?raw=1", nil, 200, &shown)
+	f.thread = shown.Task.ThreadID
 	f.opsKey = s.change(t, s.owner, "", "task.create", M{"project": "OPS", "title": "Rotate the hidden keys"})["key"].(string)
 	f.epic = s.change(t, s.owner, "", "epic.create", M{"project": "SVA", "name": "Combat"})["ref"].(string)
 	f.cycle = s.change(t, s.owner, "", "cycle.create", M{"project": "SVA", "name": "Sprint", "starts_on": dayOffset(-1), "ends_on": dayOffset(6)})["ref"].(string)
@@ -108,6 +116,8 @@ func (f *runFixture) opens() []runRoute {
 		{"GET " + ws + "/tasks/{ref}", w + "/tasks/" + f.key},
 		{"GET " + ws + "/tasks/{ref}/context", w + "/tasks/" + f.key + "/context"},
 		{"GET " + ws + "/tasks/{ref}/runs", w + "/tasks/" + f.key + "/runs?ids=x"},
+		// Whose a thread a row names is, as the owner's own read allows.
+		{"GET " + ws + "/threads/{id}", w + "/threads/" + f.thread},
 		// A chat's reads, its own chat's alone (ownChatOnly).
 		{"GET " + ws + "/chats/{ref}", w + "/chats/" + f.chat},
 		{"GET " + ws + "/chats/{ref}/runs", w + "/chats/" + f.chat + "/runs?ids=x"},
@@ -297,7 +307,7 @@ func TestARunTokenReadsOnlyAMembersRows(t *testing.T) {
 			t.Errorf("%s shows OPS to Bea's run: %.300s", read, body)
 		}
 	}
-	refused(f.beaToken, "comment.create", M{"task": f.opsKey, "body": "into OPS"})
+	refused(f.beaToken, "message.create", M{"task": f.opsKey, "body": "into OPS"})
 
 	// The run's computer goes and another computer claims the run again:
 	// the first claim's token is done, the new one works.
@@ -429,7 +439,7 @@ func TestAHeldFeedEndsWhenTheRunsPersonLosesAProject(t *testing.T) {
 	}()
 	time.Sleep(300 * time.Millisecond)
 	s.change(t, s.owner, "", "member.update", M{"id": "@bea", "scope": M{"projects": []string{"SVA"}}})
-	s.change(t, s.owner, "", "comment.create", M{"task": f.opsKey, "body": "said in OPS after Bea lost it"})
+	s.change(t, s.owner, "", "message.create", M{"task": f.opsKey, "body": "said in OPS after Bea lost it"})
 	if status := <-answered; status != 409 {
 		t.Fatalf("a held feed of a run whose person lost a project answered %d", status)
 	}

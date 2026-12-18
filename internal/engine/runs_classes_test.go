@@ -49,8 +49,8 @@ var runClasses = map[string]string{
 	"agent.create": administers, "agent.update": administers,
 	"attachment.add": "", "attachment.remove": "", "attachment.restore": "",
 	"chat.create": chats, "chat.update": keepsChats, "chat.delete": keepsChats, "chat.restore": keepsChats,
-	"comment.create": "", "comment.delete": "", "comment.update": "",
-	"conversation.fresh": freshens,
+	"message.create": "", "message.delete": "", "message.update": "",
+	"session.fresh": freshens,
 	"cycle.create":       "", "cycle.delete": "", "cycle.restore": "", "cycle.update": "",
 	"dbview.create": "", "dbview.delete": "", "dbview.update": "",
 	"decision.close": "", "decision.delete": "", "decision.open": "", "decision.pick": "", "decision.restore": "", "decision.unclear": "", "decision.update": "",
@@ -171,9 +171,9 @@ func ownRunFixtures(t *testing.T, st store.Store) map[string]string {
 	att := do("attachment.add", M{"task": "RUN-1", "file": upload("a.png")})
 	do("attachment.remove", M{"id": att})
 	do("attachment.restore", M{"id": att})
-	cm := do("comment.create", M{"task": "RUN-1", "body": "Drawn."})
-	do("comment.update", M{"id": cm, "body": "Drawn, twice."})
-	do("comment.delete", M{"id": cm})
+	cm := do("message.create", M{"task": "RUN-1", "body": "Drawn."})
+	do("message.update", M{"id": cm, "body": "Drawn, twice."})
+	do("message.delete", M{"id": cm})
 	dec := do("decision.open", M{"task": "RUN-1", "question": "Which one?", "ask": "@aram", "options": []M{{"label": "A"}, {"label": "B"}}})
 	do("decision.update", M{"id": dec, "details": "both are fine"})
 	asOwner("decision.pick", M{"id": dec, "option": 1})

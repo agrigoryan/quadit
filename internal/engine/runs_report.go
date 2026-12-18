@@ -388,7 +388,7 @@ func (c *cx) mustGoOn(run core.Run) error {
 // reply posts a run's last message as its reply: a comment on its task by
 // the agent, marked as the run's, for the person the run was for, made by
 // the ordinary comment path as the run acts (RunMember, within its reach):
-// comment.create's role, read-only, approvals and the task's project all
+// message.create's role, read-only, approvals and the task's project all
 // hold. One that path refuses is not posted, and the run's last message
 // stays on it as its summary. A task in the trash, or gone, gets none.
 func (c *cx) reply(run core.Run, final string) error {
@@ -402,7 +402,7 @@ func (c *cx) reply(run core.Run, final string) error {
 	}
 	as := RunMember(c.actor, asker)
 	b := &batch{ctx: c.ctx, e: c.e, tx: c.tx, member: as, scope: Effective(as, Actor{}), now: c.at, run: &run}
-	ch := Change{ID: id.New(), Type: "comment.create"}
+	ch := Change{ID: id.New(), Type: "message.create"}
 	rc, err := b.authorize(ch, handlers[ch.Type])
 	if err == nil {
 		err = rc.mayWriteIn(t.ProjectID)

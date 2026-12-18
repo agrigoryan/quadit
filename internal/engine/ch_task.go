@@ -246,12 +246,12 @@ func taskCreate(c *cx, a taskCreateArgs) error {
 	// are the ones they get of it. Those its title or description mention
 	// hear of that before anyone hears of the message as a follower.
 	if strings.TrimSpace(a.Message) != "" {
-		given := about{entity: "comment", id: id.New(), text: a.Message}
+		given := about{entity: "message", id: id.New(), text: a.Message}
 		if err := c.toldLater(t, []string{t.AssigneeID, t.WaitingOnID}, func() error {
 			if err := c.afterTaskText(t); err != nil {
 				return err
 			}
-			return c.applyNested("comment.create", map[string]any{"id": given.id, "task": t.ID, "body": a.Message})
+			return c.applyNested("message.create", map[string]any{"id": given.id, "task": t.ID, "body": a.Message})
 		}); err != nil {
 			return err
 		}

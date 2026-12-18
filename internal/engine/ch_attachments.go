@@ -26,11 +26,11 @@ type attachArgs struct {
 	Role    string `json:"role"` // "", before, after
 	Caption string `json:"caption"`
 	// What the file is shown on: a task, a chat (on a message of it only),
-	// a page; or a comment, a decision or an option, which say their
+	// a page; or a message, a decision or an option, which say their
 	// thread themselves.
 	Task     string `json:"task"`
 	Chat     string `json:"chat"`
-	Comment  string `json:"comment"`
+	Message  string `json:"message"`
 	Decision string `json:"decision"`
 	Option   string `json:"option"`
 	Doc      string `json:"doc"`
@@ -131,12 +131,12 @@ func attachmentAdd(c *cx, a attachArgs) error {
 			return err
 		}
 		on.ThreadID, on.DecisionID, field = d.ThreadID, d.ID, "decision"
-	case a.Comment != "":
-		cm, err := loadLive[core.Message](c, "comment", "comment", a.Comment)
+	case a.Message != "":
+		cm, err := loadLive[core.Message](c, "message", "message", a.Message)
 		if err != nil {
 			return err
 		}
-		on.ThreadID, on.MessageID, field = cm.ThreadID, cm.ID, "comment"
+		on.ThreadID, on.MessageID, field = cm.ThreadID, cm.ID, "message"
 	}
 	var o owner
 	var err error
@@ -156,13 +156,13 @@ func attachmentAdd(c *cx, a attachArgs) error {
 	case on.ThreadID != "":
 		o, err = c.readableOwner(field, on.ThreadID)
 	default:
-		return invalid("task", "say what the file is shown on: task, chat, comment, decision, option or doc")
+		return invalid("task", "say what the file is shown on: task, chat, message, decision, option or doc")
 	}
 	if err != nil {
 		return err
 	}
 	if on.ThreadID != "" && on.ThreadID != o.thread() {
-		e := notFound(field, map[string]string{"option": a.Option, "decision": a.Decision, "comment": a.Comment}[field])
+		e := notFound(field, map[string]string{"option": a.Option, "decision": a.Decision, "message": a.Message}[field])
 		e.Field = field
 		return e
 	}

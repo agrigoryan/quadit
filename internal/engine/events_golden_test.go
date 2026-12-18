@@ -228,10 +228,10 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 	do("link.set", M{"id": plain, "task": "SVA-1", "kind": "url", "url": "https://example.com/notes"})
 	do("link.set", M{"id": plain, "task": "SVA-1", "kind": "url", "url": "https://example.com/notes", "title": "Notes"})
 	do("link.remove", M{"id": link})
-	cm := do("comment.create", M{"task": "SVA-1", "body": "Looks good", "attachments": []M{{"file": file("a.png")}}}).Ref
-	do("comment.update", M{"id": cm, "body": "Looks very good"})
-	do("comment.update", M{"id": cm, "resolved": true})
-	do("comment.delete", M{"id": cm})
+	cm := do("message.create", M{"task": "SVA-1", "body": "Looks good", "attachments": []M{{"file": file("a.png")}}}).Ref
+	do("message.update", M{"id": cm, "body": "Looks very good"})
+	do("message.update", M{"id": cm, "resolved": true})
+	do("message.delete", M{"id": cm})
 	att := do("attachment.add", M{"task": "SVA-1", "file": file("b.png"), "caption": "first try"}).Ref
 	do("attachment.remove", M{"id": att})
 	do("attachment.restore", M{"id": att})
@@ -258,7 +258,7 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 		if _, err := try(Change{Type: "run.retry", Args: json.RawMessage(`{"id":"` + id.New() + `"}`)}, owner.ID); err == nil {
 			t.Fatal("a run that does not exist was asked again")
 		}
-		do("conversation.fresh", M{"task": "SVA-1", "agent": "@artist"})
+		do("session.fresh", M{"task": "SVA-1", "agent": "@artist"})
 	} else {
 		eventRuns(t, e, st, ws.ID, owner.ID, artist, do)
 	}
@@ -328,10 +328,10 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 	do("doc.write", M{"doc": page, "markdown": "# Plan\n\nAll new.\n"})
 	do("doc.revert", M{"doc": page, "version": ver.ID})
 	do("doc.update", M{"id": page, "title": "The plan"})
-	do("comment.create", M{"doc": page, "body": "on the page"})
-	pcm := do("comment.create", M{"doc": page, "body": "another"}).Ref
-	do("comment.update", M{"id": pcm, "resolved": true})
-	do("comment.delete", M{"id": pcm})
+	do("message.create", M{"doc": page, "body": "on the page"})
+	pcm := do("message.create", M{"doc": page, "body": "another"}).Ref
+	do("message.update", M{"id": pcm, "resolved": true})
+	do("message.delete", M{"id": pcm})
 	do("attachment.add", M{"doc": page, "file": file("d.png")})
 	mine := do("doc.create", M{"title": "Mine", "private": true}).Ref
 	do("doc.update", M{"id": mine, "shared_with": []string{"@artist"}})
@@ -415,19 +415,19 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 	if err := st.In(ws.ID).Get(ctx, &words, store.Eq("doc_id", notes)); err != nil {
 		t.Fatal(err)
 	}
-	onWords := do("comment.create", M{"doc": notes, "block": words.ID, "quote": "three phases", "body": "Four?"}).Ref
+	onWords := do("message.create", M{"doc": notes, "block": words.ID, "quote": "three phases", "body": "Four?"}).Ref
 	if err := st.In(ws.ID).Get(ctx, &words, store.Eq("id", words.ID)); err != nil {
 		t.Fatal(err)
 	}
 	do("doc.edit", M{"doc": notes, "ops": []M{{"op": "update", "id": words.ID, "content": "The boss is gone."}}})
 	do("doc.edit", M{"doc": notes, "ops": []M{{"op": "update", "id": words.ID, "content": words.Content}}})
-	do("comment.delete", M{"id": onWords})
+	do("message.delete", M{"id": onWords})
 
 	// A chat: its own row travels as a chat's, what is said in it in its
 	// thread, its events in the chat.
 	chat := do("chat.create", M{"project": "SVA", "agent": "@artist", "message": "Plan the boss fight\nin two parts"})
 	do("chat.update", M{"chat": chat.Key, "title": "The boss fight"})
-	do("comment.create", M{"chat": chat.Key, "body": "And the arena"})
+	do("message.create", M{"chat": chat.Key, "body": "And the arena"})
 	do("chat.delete", M{"chat": chat.Key})
 	do("chat.restore", M{"chat": chat.Key})
 
@@ -526,7 +526,7 @@ func eventRuns(t *testing.T, e *Engine, st store.Store, ws, owner, artist string
 	if _, err := e.SweepWorktrees(ctx, ws, studio.ID, nil, Sweep{Removed: []string{sva1Task.ID}}); err != nil {
 		t.Fatal(err)
 	}
-	do("comment.create", M{"task": "SVA-1", "body": "@artist louder, please"})
+	do("message.create", M{"task": "SVA-1", "body": "@artist louder, please"})
 	var next core.Run
 	if err := st.In(ws).Get(ctx, &next, store.Eq("agent_id", artist), store.In("state", core.OpenRunStates)); err != nil {
 		t.Fatal(err)
@@ -548,5 +548,5 @@ func eventRuns(t *testing.T, e *Engine, st store.Store, ws, owner, artist string
 	}
 	again := do("run.retry", M{"id": latest[0].ID}).Ref
 	do("run.stop", M{"id": again})
-	do("conversation.fresh", M{"task": "SVA-1", "agent": "@artist"})
+	do("session.fresh", M{"task": "SVA-1", "agent": "@artist"})
 }

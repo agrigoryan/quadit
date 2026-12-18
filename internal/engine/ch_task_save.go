@@ -24,12 +24,12 @@ func (c *cx) afterTaskPeople(t core.Task, newAssignee, newWaitingOn string, give
 			return nil
 		}
 		what := about{entity: "task", id: t.ID, text: t.WaitingOnNote}
-		if given.entity == "comment" {
+		if given.entity == "message" {
 			what = given
 		}
 		return c.notifyTask(newWaitingOn, core.NoteWaitingOn, TaskWork(t), what)
 	}
-	if given.entity != "comment" {
+	if given.entity != "message" {
 		if err := waits(); err != nil {
 			return err
 		}
@@ -47,7 +47,7 @@ func (c *cx) afterTaskPeople(t core.Task, newAssignee, newWaitingOn string, give
 			return err
 		}
 	}
-	if given.entity == "comment" {
+	if given.entity == "message" {
 		return waits()
 	}
 	return nil

@@ -123,13 +123,13 @@ func TestWritingOnATaskReadsYourItemsOfIt(t *testing.T) {
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		mine := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Boss", "assignee": "@artist"}).Key
 		other := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Arena", "assignee": "@artist"}).Key
-		first := w.do(w.owner.ID, "comment.create", M{"task": mine, "body": "Make it harder."}).Ref
-		w.do(w.owner.ID, "comment.create", M{"task": other, "body": "Bigger."})
+		first := w.do(w.owner.ID, "message.create", M{"task": mine, "body": "Make it harder."}).Ref
+		w.do(w.owner.ID, "message.create", M{"task": other, "body": "Bigger."})
 		mineID, otherID := w.task(mine).ID, w.task(other).ID
 
 		t.Run("a write in the agent's name that it did not make in person reads nothing", func(t *testing.T) {
 			err := w.e.System(context.Background(), w.ws.ID, artist, func(sys *engine.Sys) error {
-				return sys.Do("comment.create", M{"task": mine, "body": "Posted by a rule."})
+				return sys.Do("message.create", M{"task": mine, "body": "Posted by a rule."})
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -139,7 +139,7 @@ func TestWritingOnATaskReadsYourItemsOfIt(t *testing.T) {
 			}
 		})
 		t.Run("an agent's comment reads its items of that task", func(t *testing.T) {
-			res := w.do(artist, "comment.create", M{"task": mine, "body": "On it."})
+			res := w.do(artist, "message.create", M{"task": mine, "body": "On it."})
 			if got := w.unreadOf(artist, mineID); len(got) != 0 {
 				t.Fatalf("after its comment the agent's unread items of %s are %q", mine, got)
 			}
@@ -151,17 +151,17 @@ func TestWritingOnATaskReadsYourItemsOfIt(t *testing.T) {
 			}
 		})
 		t.Run("what comes after the write stays unread, until a reply reads it", func(t *testing.T) {
-			w.do(w.owner.ID, "comment.create", M{"task": mine, "body": "And the music."})
+			w.do(w.owner.ID, "message.create", M{"task": mine, "body": "And the music."})
 			if got := w.unreadOf(artist, mineID); len(got) != 1 {
 				t.Fatalf("the item after the comment is %q", got)
 			}
-			w.do(artist, "comment.create", M{"task": mine, "parent": first, "body": "Harder it is."})
+			w.do(artist, "message.create", M{"task": mine, "parent": first, "body": "Harder it is."})
 			if got := w.unreadOf(artist, mineID); len(got) != 0 {
 				t.Fatalf("after its reply the agent's unread items of %s are %q", mine, got)
 			}
 		})
 		t.Run("a result reads them too", func(t *testing.T) {
-			w.do(artist, "comment.create", M{"task": other, "kind": "result", "body": "Bigger now."})
+			w.do(artist, "message.create", M{"task": other, "kind": "result", "body": "Bigger now."})
 			if got := w.unreadOf(artist, otherID); len(got) != 0 {
 				t.Fatalf("after its result the agent's unread items of %s are %q", other, got)
 			}
@@ -170,7 +170,7 @@ func TestWritingOnATaskReadsYourItemsOfIt(t *testing.T) {
 			if got := w.unreadOf(w.owner.ID, otherID); len(got) == 0 {
 				t.Fatal("the owner has no item of the agent's result")
 			}
-			res := w.do(w.owner.ID, "comment.create", M{"task": other, "body": "Looks good."})
+			res := w.do(w.owner.ID, "message.create", M{"task": other, "body": "Looks good."})
 			if got := w.unreadOf(w.owner.ID, otherID); len(got) != 0 {
 				t.Fatalf("after their comment the owner's unread items of %s are %q", other, got)
 			}
@@ -261,9 +261,9 @@ func TestAQuietWriteReadsNothing(t *testing.T) {
 		w.agent("artist")
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Boss"}).Key
-		w.do(w.agent("coder"), "comment.create", M{"task": key, "body": "@aram look"})
+		w.do(w.agent("coder"), "message.create", M{"task": key, "body": "@aram look"})
 		raw, _ := json.Marshal(M{"task": key, "body": "From the old tracker."})
-		if _, err := w.e.Apply(context.Background(), w.ws.ID, engine.Actor{UserID: w.owner.ID}, engine.Change{ID: id.New(), Type: "comment.create", Args: raw, Quiet: true}); err != nil {
+		if _, err := w.e.Apply(context.Background(), w.ws.ID, engine.Actor{UserID: w.owner.ID}, engine.Change{ID: id.New(), Type: "message.create", Args: raw, Quiet: true}); err != nil {
 			t.Fatal(err)
 		}
 		if got := w.unreadOf(w.owner.ID, w.task(key).ID); len(got) != 1 {
@@ -283,10 +283,10 @@ func TestMarkingAllReadCanKeepToOneGroup(t *testing.T) {
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Boss"}).Key
 		w.do(artist, "watch.set", M{"subject": key})
-		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "Started on it myself."}) // heard as a follower
-		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@artist look"})          // meant for it
-		upTo := w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@artist and this"}).Seq
-		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@artist and later"})
+		w.do(w.owner.ID, "message.create", M{"task": key, "body": "Started on it myself."}) // heard as a follower
+		w.do(w.owner.ID, "message.create", M{"task": key, "body": "@artist look"})          // meant for it
+		upTo := w.do(w.owner.ID, "message.create", M{"task": key, "body": "@artist and this"}).Seq
+		w.do(w.owner.ID, "message.create", M{"task": key, "body": "@artist and later"})
 		unread := func(addressed bool) int {
 			n := 0
 			for _, item := range w.inbox(artist) {

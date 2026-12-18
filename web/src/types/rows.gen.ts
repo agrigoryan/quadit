@@ -37,6 +37,21 @@ export interface Account {
   held_reason?: string;
 }
 
+export interface AgentSession {
+  id: string;
+  thread_id: string;
+  agent_id: string;
+  program?: string;
+  native_session?: string;
+  session_state: string;
+  runner_id?: string;
+  folder_label?: string;
+  folder_mode?: string;
+  generation: number;
+  created_at: number;
+  updated_seq: number;
+}
+
 export interface AppliedChange {
   WorkspaceID: string;
   ID: string;
@@ -53,9 +68,10 @@ export interface AppliedChange {
 export interface Attachment {
   id: string;
   file_id: string;
-  subject_type: string;
-  subject_id: string;
-  task_id?: string;
+  thread_id: string;
+  message_id?: string;
+  decision_id?: string;
+  option_id?: string;
   role?: string;
   caption?: string;
   rank: string;
@@ -107,44 +123,26 @@ export interface Block {
   deleted_at?: number;
 }
 
-export interface Comment {
+export interface Chat {
   id: string;
-  task_id?: string;
-  doc_id?: string;
-  epic_id?: string;
-  subject_type: string;
-  subject_id: string;
-  kind: string;
-  evidence?: Evidence;
-  resolved_at?: number;
-  parent_id?: string;
-  author_id: string;
-  body: string;
-  quote?: string;
-  detached_at?: number;
-  run_id?: string;
+  thread_id: string;
+  project_id: string;
+  number: number;
+  title: string;
+  agent_id: string;
+  created_by: string;
+  extras?: ChatExtras;
   created_at: number;
-  edited_at?: number;
   created_seq: number;
   updated_seq: number;
+  activity_seq: number;
+  archived_at?: number;
   deleted_at?: number;
+  key: string;
 }
 
-export interface Conversation {
-  id: string;
-  kind: string;
-  task_id: string;
-  agent_id: string;
-  project_id: string;
-  program?: string;
-  native_session?: string;
-  session_state: string;
-  runner_id?: string;
-  folder_label?: string;
-  folder_mode?: string;
-  generation: number;
-  created_at: number;
-  updated_seq: number;
+export interface ChatExtras {
+  [key: string]: unknown;
 }
 
 export interface Cursor {
@@ -202,7 +200,7 @@ export interface DBView {
 
 export interface Decision {
   id: string;
-  task_id: string;
+  thread_id: string;
   kind: string;
   question: string;
   details?: string;
@@ -230,6 +228,7 @@ export interface Decision {
 
 export interface Doc {
   id: string;
+  thread_id: string;
   parent_id?: string;
   kind: string;
   title: string;
@@ -286,6 +285,7 @@ export interface DocVersion {
 
 export interface Epic {
   id: string;
+  thread_id: string;
   project_id: string;
   name: string;
   description?: string;
@@ -346,7 +346,7 @@ export interface File {
 
 export interface Handoff {
   id: string;
-  chat_id: string;
+  thread_id: string;
   task_id: string;
   run_id?: string;
   how: string;
@@ -444,6 +444,33 @@ export interface Member {
   email?: string;
 }
 
+export interface Message {
+  id: string;
+  thread_id: string;
+  parent_id?: string;
+  decision_id?: string;
+  option_id?: string;
+  block_id?: string;
+  quote?: string;
+  detached_at?: number;
+  resolved_at?: number;
+  kind: string;
+  extras?: MessageExtras;
+  run_id?: string;
+  author_id: string;
+  body: string;
+  created_at: number;
+  edited_at?: number;
+  created_seq: number;
+  updated_seq: number;
+  deleted_at?: number;
+}
+
+export interface MessageExtras {
+  evidence?: Evidence;
+  [key: string]: unknown;
+}
+
 export interface Milestone {
   id: string;
   epic_id: string;
@@ -462,9 +489,7 @@ export interface Notification {
   seq: number;
   type: string;
   actor_id: string;
-  task_id?: string;
-  doc_id?: string;
-  epic_id?: string;
+  thread_id?: string;
   entity_type?: string;
   entity_id?: string;
   title?: string;
@@ -667,9 +692,9 @@ export interface RuleMatch {
 
 export interface Run {
   id: string;
-  conversation_id: string;
+  session_id: string;
+  thread_id: string;
   agent_id: string;
-  task_id: string;
   project_id: string;
   state: string;
   reason: string;
@@ -849,7 +874,7 @@ export interface Status {
 
 export interface Task {
   id: string;
-  kind?: string;
+  thread_id: string;
   project_id: string;
   number: number;
   key: string;
@@ -873,6 +898,7 @@ export interface Task {
   handoff_limit?: number;
   rank: string;
   due_on?: string;
+  extras?: TaskExtras;
   created_by: string;
   created_at: number;
   updated_at: number;
@@ -884,6 +910,10 @@ export interface Task {
   activity_seq: number;
   archived_at?: number;
   deleted_at?: number;
+}
+
+export interface TaskExtras {
+  [key: string]: unknown;
 }
 
 export interface TaskKey {
@@ -927,6 +957,13 @@ export interface Template {
   created_at: number;
   updated_seq: number;
   deleted_at?: number;
+}
+
+export interface Thread {
+  id: string;
+  project_id?: string;
+  kind: string;
+  created_at: number;
 }
 
 export interface User {

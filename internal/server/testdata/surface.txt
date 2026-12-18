@@ -1,4 +1,4 @@
-# What agents are built against, surface 5.x. Lines are only ever added here.
+# What agents are built against, surface 6.x. Lines are only ever added here.
 api DELETE /api/v1/auth/identities/{id}
 api DELETE /api/v1/auth/passkeys/{id}
 api DELETE /api/v1/auth/sessions/{id}
@@ -81,6 +81,7 @@ api GET /api/v1/w/{workspace}/tasks/{ref}
 api GET /api/v1/w/{workspace}/tasks/{ref}/context
 api GET /api/v1/w/{workspace}/tasks/{ref}/run-outlook
 api GET /api/v1/w/{workspace}/tasks/{ref}/runs
+api GET /api/v1/w/{workspace}/threads/{id}
 api GET /api/v1/w/{workspace}/tokens
 api GET /desktop/finish
 api GET /f/{id}/{name}
@@ -202,8 +203,6 @@ change attachment.add arg caption
 change attachment.add arg caption optional
 change attachment.add arg chat
 change attachment.add arg chat optional
-change attachment.add arg comment
-change attachment.add arg comment optional
 change attachment.add arg decision
 change attachment.add arg decision optional
 change attachment.add arg doc
@@ -211,6 +210,8 @@ change attachment.add arg doc optional
 change attachment.add arg file
 change attachment.add arg id
 change attachment.add arg id optional
+change attachment.add arg message
+change attachment.add arg message optional
 change attachment.add arg option
 change attachment.add arg option optional
 change attachment.add arg role
@@ -241,61 +242,6 @@ change chat.update arg archived optional
 change chat.update arg chat
 change chat.update arg title
 change chat.update arg title optional
-change comment.create
-change comment.create arg attachments
-change comment.create arg attachments optional
-change comment.create arg block
-change comment.create arg block optional
-change comment.create arg body
-change comment.create arg chat
-change comment.create arg chat optional
-change comment.create arg decision
-change comment.create arg decision optional
-change comment.create arg doc
-change comment.create arg doc optional
-change comment.create arg end
-change comment.create arg end optional
-change comment.create arg end_block
-change comment.create arg end_block optional
-change comment.create arg epic
-change comment.create arg epic optional
-change comment.create arg evidence
-change comment.create arg evidence optional
-change comment.create arg id
-change comment.create arg id optional
-change comment.create arg kind
-change comment.create arg kind optional
-change comment.create arg occurrence
-change comment.create arg occurrence optional
-change comment.create arg option
-change comment.create arg option optional
-change comment.create arg parent
-change comment.create arg parent optional
-change comment.create arg quote
-change comment.create arg quote optional
-change comment.create arg start
-change comment.create arg start optional
-change comment.create arg task
-change comment.create arg task optional
-change comment.create arg waiting_on
-change comment.create arg waiting_on optional
-change comment.create arg waiting_on_note
-change comment.create arg waiting_on_note optional
-change comment.delete
-change comment.delete arg id
-change comment.update
-change comment.update arg body
-change comment.update arg body optional
-change comment.update arg id
-change comment.update arg resolved
-change comment.update arg resolved optional
-change conversation.fresh
-change conversation.fresh arg agent
-change conversation.fresh arg agent optional
-change conversation.fresh arg chat
-change conversation.fresh arg chat optional
-change conversation.fresh arg task
-change conversation.fresh arg task optional
 change cycle.create
 change cycle.create arg ends_on
 change cycle.create arg id
@@ -626,6 +572,56 @@ change member.update arg suspended
 change member.update arg suspended optional
 change member.update arg title
 change member.update arg title optional
+change message.create
+change message.create arg attachments
+change message.create arg attachments optional
+change message.create arg block
+change message.create arg block optional
+change message.create arg body
+change message.create arg chat
+change message.create arg chat optional
+change message.create arg decision
+change message.create arg decision optional
+change message.create arg doc
+change message.create arg doc optional
+change message.create arg end
+change message.create arg end optional
+change message.create arg end_block
+change message.create arg end_block optional
+change message.create arg epic
+change message.create arg epic optional
+change message.create arg evidence
+change message.create arg evidence optional
+change message.create arg id
+change message.create arg id optional
+change message.create arg kind
+change message.create arg kind optional
+change message.create arg occurrence
+change message.create arg occurrence optional
+change message.create arg option
+change message.create arg option optional
+change message.create arg parent
+change message.create arg parent optional
+change message.create arg quote
+change message.create arg quote optional
+change message.create arg start
+change message.create arg start optional
+change message.create arg task
+change message.create arg task optional
+change message.create arg waiting_on
+change message.create arg waiting_on optional
+change message.create arg waiting_on_note
+change message.create arg waiting_on_note optional
+change message.delete
+change message.delete arg id
+change message.update
+change message.update arg body
+change message.update arg body optional
+change message.update arg evidence
+change message.update arg evidence optional
+change message.update arg id
+change message.update arg resolved
+change message.update arg resolved optional
 change milestone.create
 change milestone.create arg description
 change milestone.create arg description optional
@@ -853,6 +849,13 @@ change secret.set arg id optional
 change secret.set arg name
 change secret.set arg value
 change secret.set arg value optional
+change session.fresh
+change session.fresh arg agent
+change session.fresh arg agent optional
+change session.fresh arg chat
+change session.fresh arg chat optional
+change session.fresh arg task
+change session.fresh arg task optional
 change source.create
 change source.create arg authority
 change source.create arg authority optional

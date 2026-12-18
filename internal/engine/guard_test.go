@@ -64,7 +64,7 @@ func TestGuardRails(t *testing.T) {
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "In the epic", "epic": "Boss fight"})
 		w.do(a, "watch.set", M{"type": "epic", "subject": epic.Ref})
 		before := len(w.inbox(a))
-		w.do(w.owner.ID, "comment.create", M{"task": "SVA-2", "body": "news in the epic"})
+		w.do(w.owner.ID, "message.create", M{"task": "SVA-2", "body": "news in the epic"})
 		if in := w.inbox(a); len(in) != before+1 || in[len(in)-1].Type != core.NoteComment {
 			t.Fatalf("the epic's watcher was not told: %+v", in)
 		}
@@ -96,19 +96,19 @@ func TestAskedBy(t *testing.T) {
 		if got := w.task("SVA-1").AskedBy; got != mia.ID {
 			t.Fatalf("asked_by after an agent passed it on: %q", got)
 		}
-		w.do(b, "comment.create", M{"task": "SVA-1", "body": "On it."})
+		w.do(b, "message.create", M{"task": "SVA-1", "body": "On it."})
 
 		// An agent outside any run acts within its own reach: the task's
 		// asker is no limit on it (a run's person is:
 		// TestARunIsHeldToItsPerson).
 		w.do(w.owner.ID, "member.update", M{"id": "@mia", "suspended": true})
-		w.do(b, "comment.create", M{"task": "SVA-1", "body": "Still here."})
+		w.do(b, "message.create", M{"task": "SVA-1", "body": "Still here."})
 		// Another person assigns it again: it is worked for them now.
 		w.do(w.owner.ID, "task.update", M{"id": "SVA-1", "assignee": "@alpha"})
 		if got := w.task("SVA-1").AskedBy; got != w.owner.ID {
 			t.Fatalf("asked_by after it was assigned again: %q", got)
 		}
-		w.do(a, "comment.create", M{"task": "SVA-1", "body": "Back on it."})
+		w.do(a, "message.create", M{"task": "SVA-1", "body": "Back on it."})
 		// A person holding the task works for nobody else.
 		w.do(w.owner.ID, "task.update", M{"id": "SVA-1", "assignee": "@aram"})
 		if got := w.task("SVA-1").AskedBy; got != "" {

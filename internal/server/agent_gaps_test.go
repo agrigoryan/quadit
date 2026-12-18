@@ -230,7 +230,7 @@ func TestCommentsWithFiles(t *testing.T) {
 					} `json:"data"`
 				} `json:"events"`
 			}
-			s.call(t, nil, agent, "GET", "/api/v1/w/-/events?after=0&types=comment.created&limit=500", nil, 200, &page)
+			s.call(t, nil, agent, "GET", "/api/v1/w/-/events?after=0&types=message.created&limit=500", nil, 200, &page)
 			out := map[string]comment{}
 			for _, ev := range page.Events {
 				c := comment{id: ev.Data.Row.ID}

@@ -171,14 +171,14 @@ func (a *applier) makeComments(t Task) error {
 			}
 			body = head + ":\n\n" + body
 		}
-		made, err := a.change("comment.create", map[string]any{"id": a.uid("comment", was), "task": a.uid("task", t.Ext), "body": body})
+		made, err := a.change("message.create", map[string]any{"id": a.uid("comment", was), "task": a.uid("task", t.Ext), "body": body})
 		if err != nil {
 			return fmt.Errorf("comment on %q: %w", t.Title, err)
 		}
 		if made {
 			a.sum.Comments++
 		}
-		if err := a.attach(cm.Files, "comment", a.uid("comment", was), was); err != nil {
+		if err := a.attach(cm.Files, "message", a.uid("comment", was), was); err != nil {
 			return err
 		}
 		if m := a.member(cm.Author); m != "" && !watching[m] {

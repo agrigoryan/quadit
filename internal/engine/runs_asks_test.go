@@ -70,10 +70,10 @@ func TestARunsCommentReadsOnlyItsPersonsItems(t *testing.T) {
 		bea := w.person("bea")
 		comp := w.computer(w.owner.ID, "SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
-		w.do(bea, "comment.create", M{"task": key, "body": "@alpha the colors too"})
+		w.do(bea, "message.create", M{"task": key, "body": "@alpha the colors too"})
 		c := w.claim(comp)
 		w.accept(comp, c)
-		if _, err := w.asRun(alpha, c.Run.ID, "comment.create", M{"task": key, "body": "On it."}); err != nil {
+		if _, err := w.asRun(alpha, c.Run.ID, "message.create", M{"task": key, "body": "On it."}); err != nil {
 			t.Fatal(err)
 		}
 		for _, n := range w.inbox(alpha) {
@@ -148,13 +148,13 @@ func TestARunsTokenAndReplyKeepToWhatTheRunMay(t *testing.T) {
 		c := w.claim(comp)
 		w.accept(comp, c)
 		w.do(w.owner.ID, "agent.update", M{"id": "@alpha", "scope": M{"projects": []string{"OPS"}}})
-		if _, err := w.asRun(alpha, c.Run.ID, "comment.create", M{"task": ops, "body": "Elsewhere."}); err == nil {
+		if _, err := w.asRun(alpha, c.Run.ID, "message.create", M{"task": ops, "body": "Elsewhere."}); err == nil {
 			t.Fatal("a run that may no longer go on acted elsewhere with its token")
 		}
 		w.do(w.owner.ID, "agent.update", M{"id": "@alpha", "scope": nil})
 		w.finish2(comp, c, "Drawn.")
 
-		for i, scope := range []M{{"read_only": true}, {"needs_approval": []string{"comment.create"}}} {
+		for i, scope := range []M{{"read_only": true}, {"needs_approval": []string{"message.create"}}} {
 			key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Paint the sky", "assignee": "@alpha"}).Key
 			c = w.claim(comp)
 			w.accept(comp, c)

@@ -18,16 +18,18 @@ import (
 // archived, its last activity, what its agent's run is doing (working,
 // queued, or nothing) and its last message.
 type chatView struct {
-	ID          string       `json:"id"`
-	Key         string       `json:"key"`
-	Title       string       `json:"title"`
-	Project     string       `json:"project"`
-	Agent       string       `json:"agent"`
-	Person      string       `json:"person"`
-	ArchivedAt  int64        `json:"archived_at,omitempty"`
-	ActivitySeq int64        `json:"activity_seq"`
-	Run         string       `json:"run,omitempty"`
-	Last        *chatMessage `json:"last,omitempty"`
+	ID          string        `json:"id"`
+	Key         string        `json:"key"`
+	Number      int64         `json:"number"`
+	ThreadID    core.ThreadID `json:"thread_id"`
+	Title       string        `json:"title"`
+	Project     string        `json:"project"`
+	Agent       string        `json:"agent"`
+	Person      string        `json:"person"`
+	ArchivedAt  int64         `json:"archived_at,omitempty"`
+	ActivitySeq int64         `json:"activity_seq"`
+	Run         string        `json:"run,omitempty"`
+	Last        *chatMessage  `json:"last,omitempty"`
 }
 
 // chatMessage is a chat's last message: who wrote it, its first words,
@@ -105,7 +107,7 @@ func (who *viewer) chatViews(ctx context.Context, chats []core.Chat) ([]chatView
 	}
 	out := make([]chatView, len(chats))
 	for i, ch := range chats {
-		out[i] = chatView{ID: string(ch.ID), Key: ch.Key(), Title: ch.Title, Project: names.projects[ch.ProjectID].Key, Agent: names.handle(ch.AgentID),
+		out[i] = chatView{ID: string(ch.ID), Key: ch.Key(), Number: ch.Number, ThreadID: ch.ThreadID, Title: ch.Title, Project: names.projects[ch.ProjectID].Key, Agent: names.handle(ch.AgentID),
 			Person: names.handle(ch.CreatedBy), ArchivedAt: ch.ArchivedAt, ActivitySeq: ch.ActivitySeq, Run: runOf[ch.ThreadID]}
 		var last []core.Message
 		if err := who.db.List(ctx, &last, store.Q{Where: []store.Cond{store.Eq("thread_id", ch.ThreadID), store.Null("decision_id"), store.Live},

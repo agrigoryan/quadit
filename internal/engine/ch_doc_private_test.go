@@ -58,7 +58,7 @@ func TestPrivacyReachesTheSubPages(t *testing.T) {
 		beas := page(bea, "Bea's notes", root, M{"private": true})
 		gone := page(me, "Old plan", child, nil)
 		w.do(me, "doc.delete", M{"id": gone})
-		w.do(me, "comment.create", M{"doc": grand, "body": "wombat"})
+		w.do(me, "message.create", M{"doc": grand, "body": "wombat"})
 		readers := func(id string) (string, []string) { d := w.doc(id); return d.OwnerID, d.SharedWith }
 		sees := func(who, id string) bool { return engine.CanSeeDoc(w.doc(id), who) }
 
@@ -224,22 +224,22 @@ func TestWhatHappensOnAPrivatePageIsToldToItsReaders(t *testing.T) {
 			events = append(events, res.Events...)
 			return res.Ref
 		}
-		cm := did("comment.create", M{"doc": page, "body": "who earns what"})
-		did("comment.update", M{"id": cm, "body": "who earns what, by month"})
-		did("comment.update", M{"id": cm, "resolved": true})
+		cm := did("message.create", M{"doc": page, "body": "who earns what"})
+		did("message.update", M{"id": cm, "body": "who earns what, by month"})
+		did("message.update", M{"id": cm, "resolved": true})
 		onPage := did("attachment.add", M{"doc": page, "file": file()})
-		did("attachment.add", M{"comment": cm, "file": file()})
+		did("attachment.add", M{"message": cm, "file": file()})
 		did("attachment.remove", M{"id": onPage})
 		did("attachment.restore", M{"id": onPage})
-		did("comment.delete", M{"id": cm})
+		did("message.delete", M{"id": cm})
 		for _, ev := range events {
 			if ev.AudienceID != me {
 				t.Errorf("%s on a private page is told to %q, want its owner alone", ev.Type, ev.AudienceID)
 			}
 		}
 		w.refused(engine.CodeNotFound, other, "attachment.add", M{"doc": page, "file": file()})
-		mine := w.do(me, "comment.create", M{"doc": page, "body": "again"}).Ref
-		w.refused(engine.CodeNotFound, other, "attachment.add", M{"comment": mine, "file": file()})
+		mine := w.do(me, "message.create", M{"doc": page, "body": "again"}).Ref
+		w.refused(engine.CodeNotFound, other, "attachment.add", M{"message": mine, "file": file()})
 	})
 }
 

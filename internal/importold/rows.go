@@ -446,6 +446,17 @@ func fieldOf(value any, path string) (map[string]any, string) {
 // such secrets were sealed: it is not sealed.
 const plainMark = "plain:"
 
+// refRow: a mention made in a comment is now made in a message.
+func refRow(im *Import, row map[string]any) bool {
+	if !im.inChosen(row) {
+		return false
+	}
+	if str(row, "from_type") == "comment" {
+		row["from_type"] = "message"
+	}
+	return true
+}
+
 // webhookRow: a webhook whose signing secret this install cannot open
 // comes without it, turned off, to be given a secret again.
 func webhookRow(im *Import, row map[string]any) bool {

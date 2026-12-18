@@ -50,17 +50,17 @@ func TestAnEpicIsKeptToItsProject(t *testing.T) {
 		})
 
 		t.Run("an epic of a project the actor may not read is neither found, counted nor suggested", func(t *testing.T) {
-			refusal := w.refused(engine.CodeNotFound, ops, "comment.create", M{"epic": "Combat", "body": "Hello"})
+			refusal := w.refused(engine.CodeNotFound, ops, "message.create", M{"epic": "Combat", "body": "Hello"})
 			if slices.Contains(refusal.Allowed, "Combat") || refusal.Nearest == "Combat" {
 				t.Errorf("the refusal names the hidden epic: %+v", refusal)
 			}
 			w.refused(engine.CodeNotFound, ops, "link.set", M{"epic": combat, "kind": "url", "url": "https://example.com"})
 			// Two epics are called Plan; the one the agent may read is the one it means.
-			cm := w.do(ops, "comment.create", M{"epic": "Plan", "body": "Keys rotate monthly."}).Ref
+			cm := w.do(ops, "message.create", M{"epic": "Plan", "body": "Keys rotate monthly."}).Ref
 			if got := w.comment(cm); got.ThreadID != w.threadOf(opsPlan) {
 				t.Errorf("the comment went to thread %s, want OPS's Plan's", got.ThreadID)
 			}
-			w.refused(engine.CodeInvalid, w.owner.ID, "comment.create", M{"epic": "Plan", "body": "Which?"})
+			w.refused(engine.CodeInvalid, w.owner.ID, "message.create", M{"epic": "Plan", "body": "Which?"})
 		})
 	})
 }
@@ -76,7 +76,7 @@ func TestASuspendedMemberIsToldNothing(t *testing.T) {
 		epic := w.do(w.owner.ID, "epic.create", M{"project": "SVA", "name": "Combat"}).Ref
 		w.do(ann, "watch.set", M{"type": "epic", "subject": epic})
 		w.do(w.owner.ID, "member.update", M{"id": ann, "suspended": true})
-		w.do(w.owner.ID, "comment.create", M{"epic": epic, "body": "@ann the plan changed"})
+		w.do(w.owner.ID, "message.create", M{"epic": epic, "body": "@ann the plan changed"})
 		w.do(w.owner.ID, "epic.update", M{"id": epic, "state": "active"})
 		if news := w.epicNews(ann, epic); len(news) != 0 {
 			t.Errorf("the suspended member was told %+v", news)

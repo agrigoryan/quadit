@@ -42,7 +42,7 @@ func (w *world) branchLinks(key string) []core.TaskLink {
 // branch, and ends it done with tree.
 func (w *world) inWorktree(r core.Runner, c *engine.Claim, branch string, tree engine.RunTree) {
 	w.t.Helper()
-	place := &engine.AcceptPlace{Mode: core.FolderWorktree, Branch: branch, Base: "main", BaseCommit: "1a2b3c4d", Path: "~/.quadit/worktrees/" + c.Task.Key}
+	place := &engine.AcceptPlace{Mode: core.FolderWorktree, Branch: branch, Base: "main", BaseCommit: "1a2b3c4d", Path: "~/.quadit/worktrees/" + c.Owner().Key}
 	if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), id.New(), false, place); err != nil {
 		w.t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestARunWorksInItsTasksWorktree(t *testing.T) {
 		}
 		w.do(mia, "task.update", M{"id": "SVA-1", "assignee": "@artist"})
 		second := w.claim(laptop)
-		if second.Task.Key != "SVA-1" {
+		if second.Owner().Key != "SVA-1" {
 			t.Fatalf("the second claim, beside the first: %s", seen(second))
 		}
 		var siblings []string
@@ -120,9 +120,9 @@ func TestARunWorksInItsTasksWorktree(t *testing.T) {
 
 		// Again on SVA-1: the claim names the branch; the end, merged, moves
 		// the one link.
-		w.do(mia, "comment.create", M{"task": "SVA-1", "body": "@artist once more"})
+		w.do(mia, "message.create", M{"task": "SVA-1", "body": "@artist once more"})
 		again := w.claim(laptop)
-		if again.Task.Key != "SVA-1" || again.Place.Branch != branch || again.Place.Base != "main" {
+		if again.Owner().Key != "SVA-1" || again.Place.Branch != branch || again.Place.Base != "main" {
 			t.Fatalf("the claim of the task again: %s, %+v", seen(again), again.Place)
 		}
 		w.inWorktree(laptop, again, branch, engine.RunTree{Head: "9a9a9a9a", Merged: true, Pushed: true})
@@ -134,7 +134,7 @@ func TestARunWorksInItsTasksWorktree(t *testing.T) {
 		}
 
 		// A place that is wrong in itself is refused before anything.
-		w.do(mia, "comment.create", M{"task": "SVA-1", "body": "@artist and again"})
+		w.do(mia, "message.create", M{"task": "SVA-1", "body": "@artist and again"})
 		bad := w.claim(laptop)
 		for _, place := range []engine.AcceptPlace{
 			{Mode: "sideways"},
@@ -177,22 +177,22 @@ func TestASessionResumesOnlyInAFolderOfItsMode(t *testing.T) {
 		w.do(mia, "task.update", M{"id": "SVA-1", "assignee": "@artist"})
 		w.finish(laptop, w.claim(laptop), "In place.")
 		ask := func(body string) *engine.Claim {
-			w.do(mia, "comment.create", M{"task": "SVA-1", "body": "@artist " + body})
+			w.do(mia, "message.create", M{"task": "SVA-1", "body": "@artist " + body})
 			return w.claim(laptop)
 		}
-		if c := ask("again in place"); !c.Conversation.Resume || c.Place.Mode != core.FolderInPlace || len(c.Place.Siblings) != 0 {
-			t.Fatalf("in the same folder in place: resume %v, place %+v", c.Conversation.Resume, c.Place)
+		if c := ask("again in place"); !c.Session.Resume || c.Place.Mode != core.FolderInPlace || len(c.Place.Siblings) != 0 {
+			t.Fatalf("in the same folder in place: resume %v, place %+v", c.Session.Resume, c.Place)
 		} else {
 			w.finish(laptop, c, "Still in place.")
 		}
 		w.worktrees(laptop, "SVA")
 		c := ask("now in a worktree")
-		if c.Conversation.Resume || c.Conversation.NativeSession != "" {
-			t.Fatalf("a session made in place is resumed in a worktree: %+v", c.Conversation)
+		if c.Session.Resume || c.Session.NativeSession != "" {
+			t.Fatalf("a session made in place is resumed in a worktree: %+v", c.Session)
 		}
 		w.inWorktree(laptop, c, "quadit/SVA-1-boss-fight", engine.RunTree{})
-		if c := ask("in the worktree again"); !c.Conversation.Resume {
-			t.Fatalf("a session made in the worktree is not resumed there: %+v", c.Conversation)
+		if c := ask("in the worktree again"); !c.Session.Resume {
+			t.Fatalf("a session made in the worktree is not resumed there: %+v", c.Session)
 		}
 	})
 }
@@ -223,7 +223,7 @@ func TestAnAcceptGivesItsClaimsPlace(t *testing.T) {
 		w.finish2(laptop, inPlace, "Done.")
 
 		w.worktrees(laptop, "SVA")
-		w.do(mia, "comment.create", M{"task": "SVA-1", "body": "@artist again"})
+		w.do(mia, "message.create", M{"task": "SVA-1", "body": "@artist again"})
 		c := w.claim(laptop)
 		for _, place := range []*engine.AcceptPlace{nil, {Mode: core.FolderInPlace}} {
 			if err := accept(c, place); err == nil {
@@ -259,7 +259,7 @@ func TestOneWorktreeATaskOnAComputer(t *testing.T) {
 		w.inWorktree(laptop, w.claim(laptop), first, engine.RunTree{Head: "abcd", Ahead: 2})
 
 		// The task renamed: the next run works on a new branch.
-		w.do(mia, "comment.create", M{"task": "SVA-1", "body": "@artist again, on a new branch"})
+		w.do(mia, "message.create", M{"task": "SVA-1", "body": "@artist again, on a new branch"})
 		c := w.claim(laptop)
 		if c.Place.Branch != first {
 			t.Fatalf("the claim names the branch %q", c.Place.Branch)
@@ -325,7 +325,7 @@ func TestOneWorktreeATaskOnAComputer(t *testing.T) {
 		if trees := w.worktreesOf("SVA-1"); len(trees) != 1 || trees[0].RemovedAt == 0 {
 			t.Fatalf("the task's worktree once removed: %+v", trees)
 		}
-		w.do(mia, "comment.create", M{"task": "SVA-1", "body": "@artist and again"})
+		w.do(mia, "message.create", M{"task": "SVA-1", "body": "@artist and again"})
 		c = w.claim(laptop)
 		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(laptop, c), id.New(), false,
 			&engine.AcceptPlace{Mode: core.FolderWorktree, Branch: second, Path: "~/w/SVA-1"}); err != nil {

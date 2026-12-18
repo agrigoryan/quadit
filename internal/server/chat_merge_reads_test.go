@@ -28,7 +28,7 @@ func TestAChatRunReadsWhatItsMergeChecks(t *testing.T) {
 		computer := s.readyComputer(t, s.owner, "0123456789abcdef", "SVA", "OPS")
 		chat := s.change(t, s.owner, "", "chat.create", M{"project": "SVA", "agent": "@alpha", "message": "Plan the arena"})["key"].(string)
 		run := s.claimRun(t, computer, 0)
-		if run == nil || run.Claim.Task.Key != chat {
+		if run == nil || run.Claim.Chat.Key != chat {
 			t.Fatalf("the chat's run: %+v", run)
 		}
 		token := run.Claim.Token

@@ -132,8 +132,8 @@ func TestAMovedTasksRunsStopAndAskAgain(t *testing.T) {
 		}
 		w.noClaim(sva)
 		c := w.claim(ops)
-		if c.Task.Project != "OPS" || len(c.Items) != 1 || c.Items[0].Type != core.NoteAssigned {
-			t.Fatalf("the run asked again after the move: %s %d", c.Task.Project, len(c.Items))
+		if c.Owner().Project != "OPS" || len(c.Items) != 1 || c.Items[0].Type != core.NoteAssigned {
+			t.Fatalf("the run asked again after the move: %s %d", c.Owner().Project, len(c.Items))
 		}
 		w.accept(ops, c)
 		opsID := w.run(c.Run.ID).ProjectID
@@ -144,7 +144,7 @@ func TestAMovedTasksRunsStopAndAskAgain(t *testing.T) {
 		if r.State != core.RunRunning || r.StopRequestedAt == 0 || r.ProjectID != opsID {
 			t.Fatalf("a running run of a task moved: %+v", r)
 		}
-		if _, err := w.asRun(alpha, c.Run.ID, "comment.create", M{"task": key, "body": "Still here."}); err == nil {
+		if _, err := w.asRun(alpha, c.Run.ID, "message.create", M{"task": key, "body": "Still here."}); err == nil {
 			t.Fatal("a moved run's token still acts")
 		}
 		var conv core.AgentSession
@@ -159,7 +159,7 @@ func TestAMovedTasksRunsStopAndAskAgain(t *testing.T) {
 			t.Fatal(err)
 		}
 		again := w.claim(sva)
-		if again.Task.Project != "SVA" || again.Conversation.Resume || again.ContinuesRun != "" || len(again.Items) == 0 {
+		if again.Owner().Project != "SVA" || again.Session.Resume || again.ContinuesRun != "" || len(again.Items) == 0 {
 			t.Fatalf("the run asked again after a running run was moved: %s", seen(again))
 		}
 		w.accept(sva, again)
@@ -172,7 +172,7 @@ func TestAMovedTasksRunsStopAndAskAgain(t *testing.T) {
 			t.Fatalf("a moved run whose stop was not said: %+v", r)
 		}
 		w.online(ops)
-		if last := w.claim(ops); last.Task.Project != "OPS" || last.Conversation.Resume {
+		if last := w.claim(ops); last.Owner().Project != "OPS" || last.Session.Resume {
 			t.Fatalf("after the clock stopped a moved run: %s", seen(last))
 		}
 
@@ -232,8 +232,8 @@ func TestAContinuationThatCannotResumeStartsAfresh(t *testing.T) {
 		k.pass(5 * time.Hour)
 		w.online(laptop)
 		again := w.claim(laptop)
-		if !again.Conversation.Resume || again.ContinuesRun != c.Run.ID {
-			t.Fatalf("the continuation's claim: resume %v, continues %q", again.Conversation.Resume, again.ContinuesRun)
+		if !again.Session.Resume || again.ContinuesRun != c.Run.ID {
+			t.Fatalf("the continuation's claim: resume %v, continues %q", again.Session.Resume, again.ContinuesRun)
 		}
 		w.limited(laptop, again)
 		if next := w.openRun(alpha); next.ContinuesRun != c.Run.ID {
@@ -251,9 +251,9 @@ func TestAContinuationThatCannotResumeStartsAfresh(t *testing.T) {
 		}
 		desk := w.computer(w.owner.ID, "SVA")
 		fresh := w.claim(desk)
-		if fresh.ContinuesRun != "" || fresh.Conversation.Resume || fresh.Conversation.NativeSession != "" || !fresh.Interrupted || len(fresh.Items) == 0 {
+		if fresh.ContinuesRun != "" || fresh.Session.Resume || fresh.Session.NativeSession != "" || !fresh.Interrupted || len(fresh.Items) == 0 {
 			t.Fatalf("a continuation whose computer was removed: continues %q, resume %v, session %q, interrupted %v, %d items",
-				fresh.ContinuesRun, fresh.Conversation.Resume, fresh.Conversation.NativeSession, fresh.Interrupted, len(fresh.Items))
+				fresh.ContinuesRun, fresh.Session.Resume, fresh.Session.NativeSession, fresh.Interrupted, len(fresh.Items))
 		}
 
 		// Its session lost, on the same computer.
@@ -265,8 +265,8 @@ func TestAContinuationThatCannotResumeStartsAfresh(t *testing.T) {
 		k.pass(5 * time.Hour)
 		w.online(desk)
 		lost := w.claim(desk)
-		if lost.ContinuesRun != "" || lost.Conversation.Resume || lost.Conversation.NativeSession != "" || len(lost.Items) == 0 {
-			t.Fatalf("a continuation whose session was lost: continues %q, resume %v, %d items", lost.ContinuesRun, lost.Conversation.Resume, len(lost.Items))
+		if lost.ContinuesRun != "" || lost.Session.Resume || lost.Session.NativeSession != "" || len(lost.Items) == 0 {
+			t.Fatalf("a continuation whose session was lost: continues %q, resume %v, %d items", lost.ContinuesRun, lost.Session.Resume, len(lost.Items))
 		}
 	})
 }
@@ -302,7 +302,7 @@ func TestWorkThatNoLongerAsksIsSettled(t *testing.T) {
 		}
 
 		w.do(w.owner.ID, "task.restore", M{"id": key})
-		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha once more"})
+		w.do(w.owner.ID, "message.create", M{"task": key, "body": "@alpha once more"})
 		w.do(w.owner.ID, "task.update", M{"id": key, "status": "todo"})
 		if err := w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunStopped}); err != nil {
 			t.Fatal(err)
@@ -387,7 +387,7 @@ func TestOnlyRecentEmptyRunsHoldAnAgentBack(t *testing.T) {
 		if _, err := w.asRun(alpha, c.Run.ID, "notification.read", M{"all": true}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := w.asRun(alpha, c.Run.ID, "comment.create", M{"task": key, "body": "@delta your turn"}); err != nil {
+		if _, err := w.asRun(alpha, c.Run.ID, "message.create", M{"task": key, "body": "@delta your turn"}); err != nil {
 			t.Fatal(err)
 		}
 		if r := w.runsOf(delta); r[len(r)-1].State != core.RunRequested {
@@ -411,7 +411,7 @@ func TestARunAsksItsOwnPerson(t *testing.T) {
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		mine := w.computer(w.owner.ID, "SVA")
 		w.finish(mine, w.claim(mine), "Drawn.")
-		w.do(bea, "comment.create", M{"task": key, "body": "@alpha which sword?"})
+		w.do(bea, "message.create", M{"task": key, "body": "@alpha which sword?"})
 		var beas core.Run
 		for _, r := range w.runsOf(alpha) {
 			if r.AskedBy == bea {
@@ -459,7 +459,7 @@ func TestAReplyNamesNobodyForGood(t *testing.T) {
 		if n, err := w.db().Count(w.ctx(), "refs", store.Eq("from_id", reply.ID), store.Eq("to_type", "member")); err != nil || n != 0 {
 			t.Fatalf("a run's reply left %d mentions (%v)", n, err)
 		}
-		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@beta go ahead", "parent": reply.ID})
+		w.do(w.owner.ID, "message.create", M{"task": key, "body": "@beta go ahead", "parent": reply.ID})
 		for _, r := range w.runsOf(alpha) {
 			if r.Open() {
 				t.Fatalf("the agent woke for a reply in its reply's thread: %+v", r.CauseType)
@@ -485,13 +485,13 @@ func TestARunsReplyStaysAsSaid(t *testing.T) {
 				reply = cm
 			}
 		}
-		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha again"})
+		w.do(w.owner.ID, "message.create", M{"task": key, "body": "@alpha again"})
 		later := w.claim(comp)
-		if _, err := w.asRun(alpha, later.Run.ID, "comment.update", M{"id": reply.ID, "body": "Drawn, and better."}); err == nil {
+		if _, err := w.asRun(alpha, later.Run.ID, "message.update", M{"id": reply.ID, "body": "Drawn, and better."}); err == nil {
 			t.Fatalf("a later run edited an earlier run's reply")
 		}
-		w.refused(engine.CodeForbidden, alpha, "comment.update", M{"id": reply.ID, "body": "Drawn, and better."})
-		w.do(w.owner.ID, "comment.update", M{"id": reply.ID, "resolved": true})
+		w.refused(engine.CodeForbidden, alpha, "message.update", M{"id": reply.ID, "body": "Drawn, and better."})
+		w.do(w.owner.ID, "message.update", M{"id": reply.ID, "resolved": true})
 	})
 }
 

@@ -19,7 +19,7 @@ func TestSearchFindsWhatTheReaderMayOpen(t *testing.T) {
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		bea, other := s.agentToken(t, "bea"), s.agentToken(t, "other")
 		shared := s.change(t, s.owner, "", "doc.create", M{"title": "Salaries", "markdown": "wombat figures\n", "private": true, "shared_with": []string{"@bea"}})["ref"].(string)
-		s.change(t, s.owner, "", "comment.create", M{"doc": shared, "body": "numbat remark"})
+		s.change(t, s.owner, "", "message.create", M{"doc": shared, "body": "numbat remark"})
 		open := s.change(t, s.owner, "", "doc.create", M{"title": "Handbook", "markdown": "platypus rules\n"})["ref"].(string)
 		var limited struct{ Token string }
 		s.call(t, s.owner, "", "POST", w+"/tokens", M{"user": "me", "projects": []string{"SVA"}}, 201, &limited)

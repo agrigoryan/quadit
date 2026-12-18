@@ -127,9 +127,9 @@ func TestEmptyingTheTrash(t *testing.T) {
 			w := newWorld(t, st)
 			bob := w.person("bob")
 			page := w.do(w.owner.ID, "doc.create", M{"title": "Notes", "markdown": "hello\n"}).Ref
-			comment := w.do(w.owner.ID, "comment.create", M{"doc": page, "body": "look @bob"}).Ref
+			comment := w.do(w.owner.ID, "message.create", M{"doc": page, "body": "look @bob"}).Ref
 			file := w.uploaded(w.owner.ID, "shot.png", "image/png", 10)
-			w.do(w.owner.ID, "attachment.add", M{"comment": comment, "file": file})
+			w.do(w.owner.ID, "attachment.add", M{"message": comment, "file": file})
 			var f core.File
 			if err := w.db().Get(ctx, &f, store.Eq("id", file)); err != nil {
 				t.Fatal(err)
@@ -242,9 +242,9 @@ func TestEmptyingTheTrash(t *testing.T) {
 			w := newWorld(t, st)
 			w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 			page := w.do(w.owner.ID, "doc.create", M{"title": "Notes"}).Ref
-			w.do(w.owner.ID, "comment.create", M{"doc": page, "body": "pagecomment words"})
+			w.do(w.owner.ID, "message.create", M{"doc": page, "body": "pagecomment words"})
 			task := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Gone"}).Ref
-			w.do(w.owner.ID, "comment.create", M{"task": task, "body": "taskcomment words"})
+			w.do(w.owner.ID, "message.create", M{"task": task, "body": "taskcomment words"})
 			w.do(w.owner.ID, "decision.open", M{"task": task, "question": "Which taskdecision?", "options": []M{{"label": "A"}, {"label": "B"}}})
 			w.do(w.owner.ID, "doc.delete", M{"id": page})
 			w.do(w.owner.ID, "task.delete", M{"id": task})
@@ -551,7 +551,7 @@ func TestAReindexPlacesWhatWasSaidAsItsPageIsNow(t *testing.T) {
 		w := newWorld(t, st)
 		bob := w.person("bob")
 		page := w.do(w.owner.ID, "doc.create", M{"title": "Plans"}).Ref
-		w.do(w.owner.ID, "comment.create", M{"doc": page, "body": "secretive words"})
+		w.do(w.owner.ID, "message.create", M{"doc": page, "body": "secretive words"})
 		if err := st.In(w.ws.ID).UnindexWorkspace(ctx, w.ws.ID); err != nil {
 			t.Fatal(err)
 		}

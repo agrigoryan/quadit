@@ -652,7 +652,7 @@ func (run *purge) docs() error {
 			rowsOf{"threads", store.Eq("id", doc.ThreadID)}); err != nil {
 			return err
 		}
-		if err := run.c.emit(event{seq: tx.NextSeq(), typ: "doc.deleted", entity: "doc", entityID: doc.ID, place: inDoc(doc), audience: docAudience(doc), data: core.EventData{ID: doc.ID, Gone: true}}); err != nil {
+		if err := run.c.emit(event{seq: tx.NextSeq(), typ: "doc.deleted", entity: "doc", entityID: doc.ID, place: inDoc(doc), audience: docAudience(doc), data: core.EventData{ID: doc.ID, Gone: true, ThreadID: doc.ThreadID}}); err != nil {
 			return err
 		}
 		run.removed()

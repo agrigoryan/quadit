@@ -115,7 +115,7 @@ func seen(c *engine.Claim) string {
 	if c == nil {
 		return "no claim"
 	}
-	return fmt.Sprintf("run %s (attempt %d) of %s for %s, %d items, continues %q", c.Run.ID, c.Run.Attempt, c.Task.Key, c.AskedBy, len(c.Items), c.ContinuesRun)
+	return fmt.Sprintf("run %s (attempt %d) of %s for %s, %d items, continues %q", c.Run.ID, c.Run.Attempt, c.Owner().Key, c.AskedBy, len(c.Items), c.ContinuesRun)
 }
 
 // report is a new report on a claimed run.
@@ -233,7 +233,7 @@ func TestTheWakeRule(t *testing.T) {
 
 		// 2. A project the agent may not read: it hears nothing at all.
 		scoped := w.do(w.owner.ID, "agent.create", M{"program": "claude", "name": "Ops", "handle": "ops", "scope": M{"projects": []string{"OPS"}}}).Ref
-		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@ops have a look"})
+		w.do(w.owner.ID, "message.create", M{"task": key, "body": "@ops have a look"})
 		if len(w.inbox(scoped)) != 0 || runs(scoped) != 0 {
 			t.Fatalf("an agent was told of a project it may not read")
 		}
@@ -249,7 +249,7 @@ func TestTheWakeRule(t *testing.T) {
 		w.do(w.owner.ID, "task.update", M{"id": key, "status": "In Progress"})
 		none("a status change", w.lastItem(alpha))
 		w.do(alpha, "watch.set", M{"type": "task", "subject": key})
-		w.do(mia, "comment.create", M{"task": key, "body": "a note"})
+		w.do(mia, "message.create", M{"task": key, "body": "a note"})
 		if n := w.lastItem(alpha); n.Type != core.NoteComment || n.Addressed {
 			t.Fatalf("not the follower's item: %+v", n)
 		} else {
@@ -279,7 +279,7 @@ func TestTheWakeRule(t *testing.T) {
 		}
 
 		// 6. Nobody it is for: an agent outside any run.
-		w.do(beta, "comment.create", M{"task": key, "body": "@alpha over to you"})
+		w.do(beta, "message.create", M{"task": key, "body": "@alpha over to you"})
 		r := w.runsOf(alpha)
 		if len(r) != 1 || r[0].State != core.RunNotStarted || r[0].Reason != core.RunNoAsker {
 			t.Fatalf("an agent's words outside a run: %+v", r)
@@ -293,13 +293,13 @@ func TestTheWakeRule(t *testing.T) {
 		if _, err := w.db().Update(w.ctx(), "members", map[string]any{"program": ""}, store.Eq("user_id", gamma)); err != nil {
 			t.Fatal(err)
 		}
-		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@gamma help"})
+		w.do(w.owner.ID, "message.create", M{"task": key, "body": "@gamma help"})
 		if r := w.runsOf(gamma); len(r) != 1 || r[0].Reason != core.RunNoProgram || r[0].AskedBy != w.owner.ID {
 			t.Fatalf("an agent with no program: %+v", r)
 		}
 
 		// 10. Otherwise a requested run, for the person.
-		w.do(mia, "comment.create", M{"task": key, "body": "@alpha draw it"})
+		w.do(mia, "message.create", M{"task": key, "body": "@alpha draw it"})
 		open := w.openRun(alpha)
 		if open.State != core.RunRequested || open.AskedBy != mia || open.CauseType != core.NoteMentioned || open.ByAgent {
 			t.Fatalf("the requested run: %+v", open)
@@ -309,7 +309,7 @@ func TestTheWakeRule(t *testing.T) {
 		}
 
 		// 9. An open run: the next item waits.
-		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha and the sword"})
+		w.do(w.owner.ID, "message.create", M{"task": key, "body": "@alpha and the sword"})
 		if n := w.lastItem(alpha); n.AskedBy != w.owner.ID || n.RunID != "" {
 			t.Fatalf("not pending: %+v", n)
 		}
@@ -322,7 +322,7 @@ func TestTheWakeRule(t *testing.T) {
 		comp := w.computer(mia, "SVA")
 		claim := w.claim(comp)
 		w.ownRunsOf(beta, key, 4, 1)
-		if _, err := w.asRun(alpha, claim.Run.ID, "comment.create", M{"task": key, "body": "@beta your turn"}); err != nil {
+		if _, err := w.asRun(alpha, claim.Run.ID, "message.create", M{"task": key, "body": "@beta your turn"}); err != nil {
 			t.Fatal(err)
 		}
 		if r := w.runsOf(beta); r[len(r)-1].Reason != core.RunCapped || !r[len(r)-1].ByAgent || r[len(r)-1].AskedBy != mia {
@@ -330,14 +330,14 @@ func TestTheWakeRule(t *testing.T) {
 		}
 		delta := w.agent("delta")
 		w.ownRunsOf(delta, key, 2, 0)
-		if _, err := w.asRun(alpha, claim.Run.ID, "comment.create", M{"task": key, "body": "@delta your turn"}); err != nil {
+		if _, err := w.asRun(alpha, claim.Run.ID, "message.create", M{"task": key, "body": "@delta your turn"}); err != nil {
 			t.Fatal(err)
 		}
 		if r := w.runsOf(delta); r[len(r)-1].Reason != core.RunNoProgress {
 			t.Fatalf("after two runs that changed nothing: %+v", r[len(r)-1])
 		}
 		// A person's words are held to no cap.
-		w.do(mia, "comment.create", M{"task": key, "body": "@beta please"})
+		w.do(mia, "message.create", M{"task": key, "body": "@beta please"})
 		if r := w.runsOf(beta); r[len(r)-1].State != core.RunRequested {
 			t.Fatalf("a person's words were capped: %+v", r[len(r)-1])
 		}
@@ -394,9 +394,9 @@ func TestPendingItemsMakeTheNextRun(t *testing.T) {
 			t.Fatalf("the first run carries: %+v", first)
 		}
 		// While it works: two words of the owner's, one of Mia's.
-		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha bigger"})
-		w.do(mia, "comment.create", M{"task": key, "body": "@alpha and red"})
-		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha with a sword"})
+		w.do(w.owner.ID, "message.create", M{"task": key, "body": "@alpha bigger"})
+		w.do(mia, "message.create", M{"task": key, "body": "@alpha and red"})
+		w.do(w.owner.ID, "message.create", M{"task": key, "body": "@alpha with a sword"})
 		if n := len(w.runsOf(alpha)); n != 1 {
 			t.Fatalf("words during a run opened another: %d runs", n)
 		}
@@ -473,7 +473,7 @@ func TestTheCapsCountAcrossComputers(t *testing.T) {
 			if i > 20 {
 				t.Fatalf("the agents went on past every cap")
 			}
-			if _, err := w.asRun(agents[i%2], c.Run.ID, "comment.create", M{"task": key, "body": handles[i%2] + " your turn"}); err != nil {
+			if _, err := w.asRun(agents[i%2], c.Run.ID, "message.create", M{"task": key, "body": handles[i%2] + " your turn"}); err != nil {
 				t.Fatal(err)
 			}
 			w.finish(comp, c, "Passed on.")

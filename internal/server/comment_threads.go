@@ -27,7 +27,7 @@ type threadView struct {
 	Removed  bool   `json:"block_removed,omitempty"`
 	Resolved bool   `json:"resolved,omitempty"`
 	// Comments are the first one and then the replies, oldest first.
-	Comments []threadComment `json:"comments"`
+	Comments []threadComment `json:"messages"`
 }
 
 // threadComment is one comment of a thread.
@@ -225,7 +225,7 @@ func (who *viewer) refsOf(ctx context.Context, n core.Notification) noteRefs {
 		}
 	}
 	var cm core.Message
-	if n.EntityType != "comment" || !who.foundForLine(ctx, &cm, store.Eq("id", n.EntityID), store.Live) {
+	if n.EntityType != "message" || !who.foundForLine(ctx, &cm, store.Eq("id", n.EntityID), store.Live) {
 		return refs
 	}
 	refs.Comment, refs.Thread = cm.ID, cm.ID

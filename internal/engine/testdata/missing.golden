@@ -150,22 +150,22 @@ link.set -url others wrong: invalid [epic] a link is from one thing: give task o
 link.remove {}: invalid [id] id is required
 link.remove -id: invalid [id] id is required
 link.remove -id others wrong: invalid [id] id is required
-comment.create {}: invalid [body] a comment needs text
-comment.create -body: invalid [body] a comment needs text
-comment.create -body others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
-comment.create -task: invalid [task] say where the comment goes: task, chat, doc or epic
-comment.create -task others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
-comment.update {}: invalid [id] id is required
-comment.update -body: ok
-comment.update -id: invalid [id] id is required
-comment.update -id others wrong: invalid [id] id is required
-comment.delete {}: invalid [id] id is required
-comment.delete -id: invalid [id] id is required
-comment.delete -id others wrong: invalid [id] id is required
-attachment.add {}: invalid [task] say what the file is shown on: task, chat, comment, decision, option or doc
+message.create {}: invalid [body] a comment needs text
+message.create -body: invalid [body] a comment needs text
+message.create -body others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
+message.create -task: invalid [task] say where the comment goes: task, chat, doc or epic
+message.create -task others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
+message.update {}: invalid [id] id is required
+message.update -body: ok
+message.update -id: invalid [id] id is required
+message.update -id others wrong: invalid [id] id is required
+message.delete {}: invalid [id] id is required
+message.delete -id: invalid [id] id is required
+message.delete -id others wrong: invalid [id] id is required
+attachment.add {}: invalid [task] say what the file is shown on: task, chat, message, decision, option or doc
 attachment.add -file: invalid [file] file is required
 attachment.add -file others wrong: not_found [option] option "zz" does not exist in this workspace
-attachment.add -task: invalid [task] say what the file is shown on: task, chat, comment, decision, option or doc
+attachment.add -task: invalid [task] say what the file is shown on: task, chat, message, decision, option or doc
 attachment.add -task others wrong: not_found [option] option "zz" does not exist in this workspace
 attachment.remove {}: invalid [id] id is required
 attachment.remove -id: invalid [id] id is required
@@ -229,11 +229,11 @@ run.stop -id others wrong: invalid [id] id is required
 run.retry {}: invalid [id] id is required
 run.retry -id: invalid [id] id is required
 run.retry -id others wrong: invalid [id] id is required
-conversation.fresh {}: invalid [task] a task is required (with its agent), or a chat
-conversation.fresh -agent: invalid [agent] the agent is required: whose session on SVA-1 starts afresh
-conversation.fresh -agent others wrong: invalid [chat] name a task with its agent, or a chat: not both
-conversation.fresh -task: invalid [task] a task is required (with its agent), or a chat
-conversation.fresh -task others wrong: invalid [chat] "zz" is not a chat: use its key (C-7) or id
+session.fresh {}: invalid [task] a task is required (with its agent), or a chat
+session.fresh -agent: invalid [agent] the agent is required: whose session on SVA-1 starts afresh
+session.fresh -agent others wrong: invalid [chat] name a task with its agent, or a chat: not both
+session.fresh -task: invalid [task] a task is required (with its agent), or a chat
+session.fresh -task others wrong: invalid [chat] "zz" is not a chat: use its key (C-7) or id
 chat.create {}: invalid [message] a chat starts with a message
 chat.create -agent: not_found [agent] member "" does not exist in this workspace
 chat.create -agent others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out

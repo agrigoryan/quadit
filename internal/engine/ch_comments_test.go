@@ -27,7 +27,7 @@ func TestEditedCommentIsFoundByItsNewText(t *testing.T) {
 
 		found := func(text string) map[string]bool {
 			t.Helper()
-			hits, err := w.db().Search(context.Background(), store.SearchQuery{Text: text, Kinds: []string{"comment"}, Viewer: w.owner.ID})
+			hits, err := w.db().Search(context.Background(), store.SearchQuery{Text: text, Kinds: []string{"message"}, Viewer: w.owner.ID})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -47,8 +47,8 @@ func TestEditedCommentIsFoundByItsNewText(t *testing.T) {
 			t.Run(on.name, func(t *testing.T) {
 				args := M{"body": "the ring is too thin"}
 				maps.Copy(args, on.args)
-				cm := w.do(w.owner.ID, "comment.create", args).Ref
-				w.do(w.owner.ID, "comment.update", M{"id": cm, "body": "the burst is too small"})
+				cm := w.do(w.owner.ID, "message.create", args).Ref
+				w.do(w.owner.ID, "message.update", M{"id": cm, "body": "the burst is too small"})
 				if !found("burst")[cm] {
 					t.Error("search does not find the comment by its new text")
 				}
@@ -93,9 +93,9 @@ func TestAReplyReachesEveryoneInTheThread(t *testing.T) {
 			t.Run(on.name, func(t *testing.T) {
 				args := M{"body": "Is the ring right?"}
 				maps.Copy(args, on.args)
-				root := w.do(w.owner.ID, "comment.create", args).Ref
-				w.do(asker, "comment.create", M{"parent": root, "body": "@answerer what do you think?"})
-				reply := w.do(answerer, "comment.create", M{"parent": root, "body": "Thicker by two pixels."}).Ref
+				root := w.do(w.owner.ID, "message.create", args).Ref
+				w.do(asker, "message.create", M{"parent": root, "body": "@answerer what do you think?"})
+				reply := w.do(answerer, "message.create", M{"parent": root, "body": "Thicker by two pixels."}).Ref
 				for who, id := range map[string]string{"the one who started it": w.owner.ID, "the one who asked in a reply": asker} {
 					var got *core.Notification
 					for _, n := range w.inbox(id) {
@@ -119,8 +119,8 @@ func TestAThreadIsResolvedThroughAnyOfItsComments(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		w := newWorld(t, st)
 		page := w.do(w.owner.ID, "doc.create", M{"title": "Art notes"}).Ref
-		root := w.do(w.owner.ID, "comment.create", M{"doc": page, "body": "Is the ring right?"}).Ref
-		reply := w.do(w.owner.ID, "comment.create", M{"parent": root, "body": "It is."}).Ref
+		root := w.do(w.owner.ID, "message.create", M{"doc": page, "body": "Is the ring right?"}).Ref
+		reply := w.do(w.owner.ID, "message.create", M{"parent": root, "body": "It is."}).Ref
 		resolvedAt := func(ref string) int64 {
 			t.Helper()
 			var cm core.Message
@@ -129,11 +129,11 @@ func TestAThreadIsResolvedThroughAnyOfItsComments(t *testing.T) {
 			}
 			return cm.ResolvedAt
 		}
-		w.do(w.owner.ID, "comment.update", M{"id": reply, "resolved": true})
+		w.do(w.owner.ID, "message.update", M{"id": reply, "resolved": true})
 		if resolvedAt(root) == 0 || resolvedAt(reply) != 0 {
 			t.Fatalf("resolved through a reply: thread %d, reply %d; want the thread resolved and the reply untouched", resolvedAt(root), resolvedAt(reply))
 		}
-		w.do(w.owner.ID, "comment.update", M{"id": reply, "resolved": false})
+		w.do(w.owner.ID, "message.update", M{"id": reply, "resolved": false})
 		if resolvedAt(root) != 0 {
 			t.Fatal("opening again through a reply left the thread resolved")
 		}
@@ -153,11 +153,11 @@ func TestAThreadOutlivesItsFirstComment(t *testing.T) {
 			t.Fatal(err)
 		}
 		helper := w.agent("helper")
-		root := w.do(w.owner.ID, "comment.create", M{"doc": page, "block": block.ID, "body": "Is the ring right?"}).Ref
-		first := w.do(helper, "comment.create", M{"parent": root, "body": "It is."}).Ref
-		second := w.do(w.owner.ID, "comment.create", M{"parent": root, "body": "Thanks."}).Ref
-		w.do(w.owner.ID, "comment.update", M{"id": root, "resolved": true})
-		w.do(w.owner.ID, "comment.delete", M{"id": root})
+		root := w.do(w.owner.ID, "message.create", M{"doc": page, "block": block.ID, "body": "Is the ring right?"}).Ref
+		first := w.do(helper, "message.create", M{"parent": root, "body": "It is."}).Ref
+		second := w.do(w.owner.ID, "message.create", M{"parent": root, "body": "Thanks."}).Ref
+		w.do(w.owner.ID, "message.update", M{"id": root, "resolved": true})
+		w.do(w.owner.ID, "message.delete", M{"id": root})
 
 		comment := func(ref string) core.Message {
 			t.Helper()
@@ -175,7 +175,7 @@ func TestAThreadOutlivesItsFirstComment(t *testing.T) {
 			t.Errorf("the next reply answers %q, want the new head %q", rest.ParentID, first)
 		}
 		// The thread goes on: a reply to it joins the new head.
-		third := w.do(helper, "comment.create", M{"parent": second, "body": "Anytime."}).Ref
+		third := w.do(helper, "message.create", M{"parent": second, "body": "Anytime."}).Ref
 		if got := comment(third).ParentID; got != first {
 			t.Errorf("a new reply answers %q, want %q", got, first)
 		}
@@ -194,10 +194,10 @@ func TestAThreadGoesOnAfterItsBlockIsGone(t *testing.T) {
 		if err := w.db().Get(context.Background(), &block, store.Eq("doc_id", page)); err != nil {
 			t.Fatal(err)
 		}
-		root := w.do(w.owner.ID, "comment.create", M{"doc": page, "block": block.ID, "body": "Why is this here?"}).Ref
+		root := w.do(w.owner.ID, "message.create", M{"doc": page, "block": block.ID, "body": "Why is this here?"}).Ref
 		w.do(w.owner.ID, "doc.edit", M{"doc": page, "ops": []M{{"op": "delete", "id": block.ID}}})
 
-		reply := w.do(w.agent("helper"), "comment.create", M{"parent": root, "body": "It was moved to the plan."}).Ref
+		reply := w.do(w.agent("helper"), "message.create", M{"parent": root, "body": "It was moved to the plan."}).Ref
 		var cm core.Message
 		if err := w.db().Get(context.Background(), &cm, store.Eq("id", reply)); err != nil {
 			t.Fatal(err)
@@ -205,7 +205,7 @@ func TestAThreadGoesOnAfterItsBlockIsGone(t *testing.T) {
 		if cm.ParentID != root || cm.BlockID != block.ID || cm.ThreadID != w.threadOf(page) {
 			t.Errorf("the reply is not in the thread on the gone block: %+v", cm)
 		}
-		w.refused(engine.CodeNotFound, w.owner.ID, "comment.create", M{"doc": page, "block": block.ID, "body": "A new one"})
+		w.refused(engine.CodeNotFound, w.owner.ID, "message.create", M{"doc": page, "block": block.ID, "body": "A new one"})
 	})
 }
 
@@ -225,9 +225,9 @@ func TestACommentIsOnlyOnThePageItNames(t *testing.T) {
 		if err := w.db().Get(context.Background(), &hidden, store.Eq("doc_id", secret)); err != nil {
 			t.Fatal(err)
 		}
-		hiddenThread := w.do(w.owner.ID, "comment.create", M{"doc": secret, "block": hidden.ID, "body": "Too much?"}).Ref
+		hiddenThread := w.do(w.owner.ID, "message.create", M{"doc": secret, "block": hidden.ID, "body": "Too much?"}).Ref
 		open := w.do(w.owner.ID, "doc.create", M{"title": "Plans", "markdown": "We ship in May.\n"}).Ref
-		openThread := w.do(w.owner.ID, "comment.create", M{"doc": open, "body": "Really?"}).Ref
+		openThread := w.do(w.owner.ID, "message.create", M{"doc": open, "body": "Really?"}).Ref
 		bea := w.agent("bea")
 
 		for _, c := range []struct {
@@ -243,7 +243,7 @@ func TestACommentIsOnlyOnThePageItNames(t *testing.T) {
 			t.Run(c.name, func(t *testing.T) {
 				args := M{"body": "@aram what does it say?"}
 				maps.Copy(args, c.args)
-				_, err := w.try(bea, "comment.create", args)
+				_, err := w.try(bea, "message.create", args)
 				if ee := (*engine.Error)(nil); !errors.As(err, &ee) || ee.Code != engine.CodeNotFound {
 					t.Errorf("got %v, want it refused as not found", err)
 				}
@@ -277,14 +277,14 @@ func TestACommentReachesWhomTheTaskIsWith(t *testing.T) {
 			return n
 		}
 
-		w.do(w.owner.ID, "comment.create", M{"task": "OPS-1", "body": "The old keys expire on Friday."})
+		w.do(w.owner.ID, "message.create", M{"task": "OPS-1", "body": "The old keys expire on Friday."})
 		if got := comments(coder); got != 1 {
 			t.Fatalf("the agent the task waits on got %d comment items, want 1", got)
 		}
 		if got := comments(bea); got != 1 {
 			t.Fatalf("the assignee who stopped following got %d comment items, want 1", got)
 		}
-		w.do(coder, "comment.create", M{"task": "OPS-1", "body": "On it."})
+		w.do(coder, "message.create", M{"task": "OPS-1", "body": "On it."})
 		if got := comments(coder); got != 1 {
 			t.Fatalf("the agent was told of its own comment: %d comment items", got)
 		}
@@ -292,7 +292,7 @@ func TestACommentReachesWhomTheTaskIsWith(t *testing.T) {
 		t.Run("an agent's comment reaches only those who follow the task", func(t *testing.T) {
 			// bea, an agent assigned the task, stopped following it: coder's comment does not reach it, so two
 			// agents on one task do not answer each other for ever.
-			w.do(coder, "comment.create", M{"task": "OPS-1", "body": "Done with the keys."})
+			w.do(coder, "message.create", M{"task": "OPS-1", "body": "Done with the keys."})
 			if got := comments(bea); got != 1 {
 				t.Fatalf("an agent's comment reached the assignee who does not follow the task: %d comment items", got)
 			}
@@ -328,7 +328,7 @@ func TestACommentReachesAnAgentOnlyWhenItIsForIt(t *testing.T) {
 		}
 
 		t.Run("a comment that mentions members is not for the agents the task is with", func(t *testing.T) {
-			cm := w.do(w.owner.ID, "comment.create", M{"task": "OPS-1", "body": "@helper can you check the old keys?"}).Ref
+			cm := w.do(w.owner.ID, "message.create", M{"task": "OPS-1", "body": "@helper can you check the old keys?"}).Ref
 			if got := told(helper, cm); got != core.NoteMentioned {
 				t.Errorf("the agent mentioned was told %q, want %q", got, core.NoteMentioned)
 			}
@@ -338,14 +338,14 @@ func TestACommentReachesAnAgentOnlyWhenItIsForIt(t *testing.T) {
 				}
 			}
 			// A person the task is with is told as before.
-			cm = w.do(w.owner.ID, "comment.create", M{"task": "OPS-2", "body": "@helper can you check the old certificates?"}).Ref
+			cm = w.do(w.owner.ID, "message.create", M{"task": "OPS-2", "body": "@helper can you check the old certificates?"}).Ref
 			if got := told(mia, cm); got != core.NoteComment {
 				t.Errorf("the person assigned was told %q of a comment mentioning another, want %q", got, core.NoteComment)
 			}
 		})
 
 		t.Run("a comment that mentions nobody reaches the agents the task is with", func(t *testing.T) {
-			cm := w.do(w.owner.ID, "comment.create", M{"task": "OPS-1", "body": "The old keys expire on Friday."}).Ref
+			cm := w.do(w.owner.ID, "message.create", M{"task": "OPS-1", "body": "The old keys expire on Friday."}).Ref
 			for who, id := range map[string]string{"the agent assigned": coder, "the agent the task waits on": reviewer} {
 				if got := told(id, cm); got != core.NoteComment {
 					t.Errorf("%s was told %q, want %q", who, got, core.NoteComment)
@@ -364,14 +364,14 @@ func TestACommentReachesAnAgentOnlyWhenItIsForIt(t *testing.T) {
 				t.Helper()
 				args := M{"body": "Is a month right?"}
 				maps.Copy(args, on.args)
-				root := w.do(w.owner.ID, "comment.create", args).Ref
-				w.do(helper, "comment.create", M{"parent": root, "body": "A month is what the policy says."})
-				w.do(mia, "comment.create", M{"parent": root, "body": "Agreed."})
+				root := w.do(w.owner.ID, "message.create", args).Ref
+				w.do(helper, "message.create", M{"parent": root, "body": "A month is what the policy says."})
+				w.do(mia, "message.create", M{"parent": root, "body": "Agreed."})
 				return root
 			}
 			t.Run("a reply that mentions members is not for the agents earlier in its thread, "+on.name, func(t *testing.T) {
 				root := thread(t)
-				reply := w.do(w.owner.ID, "comment.create", M{"parent": root, "body": "@coder please write it down."}).Ref
+				reply := w.do(w.owner.ID, "message.create", M{"parent": root, "body": "@coder please write it down."}).Ref
 				if got := told(helper, reply); got != "" {
 					t.Errorf("the agent earlier in the thread was told (%q) of a reply that mentions only another", got)
 				}
@@ -381,7 +381,7 @@ func TestACommentReachesAnAgentOnlyWhenItIsForIt(t *testing.T) {
 			})
 			t.Run("an agent's reply reaches no other agent through its thread, "+on.name, func(t *testing.T) {
 				root := thread(t)
-				reply := w.do(reviewer, "comment.create", M{"parent": root, "body": "The policy was changed to two months."}).Ref
+				reply := w.do(reviewer, "message.create", M{"parent": root, "body": "The policy was changed to two months."}).Ref
 				if got := told(helper, reply); got != "" {
 					t.Errorf("the agent earlier in the thread was told (%q) of another agent's reply", got)
 				}
@@ -391,7 +391,7 @@ func TestACommentReachesAnAgentOnlyWhenItIsForIt(t *testing.T) {
 					}
 				}
 				// A person's reply that mentions nobody still reaches the agents of the thread.
-				reply = w.do(mia, "comment.create", M{"parent": root, "body": "Then two months it is."}).Ref
+				reply = w.do(mia, "message.create", M{"parent": root, "body": "Then two months it is."}).Ref
 				for who, id := range map[string]string{"the agent who replied first": helper, "the agent who replied last": reviewer} {
 					if got := told(id, reply); got != core.NoteReplied {
 						t.Errorf("%s was told %q of a person's reply, want %q", who, got, core.NoteReplied)
@@ -401,11 +401,11 @@ func TestACommentReachesAnAgentOnlyWhenItIsForIt(t *testing.T) {
 		}
 
 		t.Run("an agent's comment reaches the agent it mentions or hands the task to", func(t *testing.T) {
-			cm := w.do(helper, "comment.create", M{"task": "OPS-1", "body": "@coder the keys are in the vault."}).Ref
+			cm := w.do(helper, "message.create", M{"task": "OPS-1", "body": "@coder the keys are in the vault."}).Ref
 			if got := told(coder, cm); got != core.NoteMentioned {
 				t.Errorf("the agent mentioned was told %q, want %q", got, core.NoteMentioned)
 			}
-			cm = w.do(helper, "comment.create", M{"task": "OPS-1", "body": "Over to you.", "waiting_on": "@reviewer"}).Ref
+			cm = w.do(helper, "message.create", M{"task": "OPS-1", "body": "Over to you.", "waiting_on": "@reviewer"}).Ref
 			if got := told(reviewer, cm); got != core.NoteComment {
 				t.Errorf("the agent handed the task was told %q, want %q", got, core.NoteComment)
 			}
@@ -444,21 +444,21 @@ func TestTheAgentWhoAskedHearsTheAnswer(t *testing.T) {
 			ask func() string
 		}{
 			{"in the thread's first comment", func() string {
-				return w.do(asker, "comment.create", M{"task": "OPS-1", "body": "@reviewer please review"}).Ref
+				return w.do(asker, "message.create", M{"task": "OPS-1", "body": "@reviewer please review"}).Ref
 			}},
 			{"in a reply", func() string {
-				root := w.do(w.owner.ID, "comment.create", M{"task": "OPS-1", "body": "The keys are rotated."}).Ref
-				w.do(asker, "comment.create", M{"parent": root, "body": "@reviewer please review"})
+				root := w.do(w.owner.ID, "message.create", M{"task": "OPS-1", "body": "The keys are rotated."}).Ref
+				w.do(asker, "message.create", M{"parent": root, "body": "@reviewer please review"})
 				return root
 			}},
 		} {
 			t.Run(asked.name, func(t *testing.T) {
 				root := asked.ask()
-				answer := w.do(reviewer, "comment.create", M{"parent": root, "body": "Looks right."}).Ref
+				answer := w.do(reviewer, "message.create", M{"parent": root, "body": "Looks right."}).Ref
 				if got := items(asker, answer); got != 1 {
 					t.Errorf("the agent that asked got %d items for the answer, want 1", got)
 				}
-				thanks := w.do(asker, "comment.create", M{"parent": root, "body": "Thanks."}).Ref
+				thanks := w.do(asker, "message.create", M{"parent": root, "body": "Thanks."}).Ref
 				if got := items(reviewer, thanks); got != 0 {
 					t.Errorf("the agent that answered got %d items for the asker's reply, want none", got)
 				}
@@ -488,14 +488,14 @@ func TestEachAgentAnswersOnlyWhatIsAskedOfIt(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				key := w.do(w.owner.ID, "task.create", M{"project": "GS", "title": "Try the agents", "assignee": "@claude-code"}).Key
-				root := w.do(w.owner.ID, "comment.create", M{"task": key, "body": "Hello, all."}).Ref
+				root := w.do(w.owner.ID, "message.create", M{"task": key, "body": "Hello, all."}).Ref
 				say := func(userID, body string) {
 					t.Helper()
 					args := M{"task": key, "body": body}
 					if threaded {
 						args = M{"parent": root, "body": body}
 					}
-					w.do(userID, "comment.create", args)
+					w.do(userID, "message.create", args)
 				}
 				// woken is who of the agents got an inbox item from what happens in step.
 				woken := func(step func()) []string {
@@ -541,7 +541,7 @@ func TestAnInboxItemsWordsAreCutByCharacters(t *testing.T) {
 		coder := w.agent("coder")
 		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
 		w.do(w.owner.ID, "task.create", M{"project": "OPS", "title": "Translate", "assignee": "@coder"})
-		w.do(w.owner.ID, "comment.create", M{"task": "OPS-1", "body": strings.Repeat("钥匙", 150)})
+		w.do(w.owner.ID, "message.create", M{"task": "OPS-1", "body": strings.Repeat("钥匙", 150)})
 		items := w.inbox(coder)
 		got := []rune(items[len(items)-1].Snippet)
 		if len(got) != 201 || string(got[200:]) != "…" || string(got[:2]) != "钥匙" {
@@ -576,12 +576,12 @@ func TestADeletedCommentMentionsNothing(t *testing.T) {
 		}
 		for name, args := range map[string]M{"on a task": {"task": "SVA-1", "body": body}, "on a page": {"doc": page, "body": body}} {
 			t.Run(name, func(t *testing.T) {
-				gone := w.do(me, "comment.create", args).Ref
-				kept := w.do(me, "comment.create", args).Ref
+				gone := w.do(me, "message.create", args).Ref
+				kept := w.do(me, "message.create", args).Ref
 				if n := mentions(gone); n == 0 {
 					t.Fatal("the comment mentions nothing to begin with")
 				}
-				w.do(me, "comment.delete", M{"id": gone})
+				w.do(me, "message.delete", M{"id": gone})
 				if n := mentions(gone); n != 0 {
 					t.Errorf("the deleted comment still mentions %d things", n)
 				}
@@ -591,4 +591,26 @@ func TestADeletedCommentMentionsNothing(t *testing.T) {
 			})
 		}
 	})
+}
+
+// TestAResultsEvidenceIsChangedByItsAuthor: message.update takes a result's
+// evidence anew from its author alone, and evidence on a plain message is
+// refused.
+func TestAResultsEvidenceIsChangedByItsAuthor(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, testdb.SQLite(t))
+	w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+	artist := w.agent("artist")
+	w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Explosion effect", "assignee": "@artist"})
+	result := w.do(artist, "message.create", M{"task": "SVA-1", "body": "Burst is larger.", "evidence": M{"checked": "at 1x"}}).Ref
+	plain := w.do(w.owner.ID, "message.create", M{"task": "SVA-1", "body": "Thanks."}).Ref
+
+	w.refused(engine.CodeForbidden, w.owner.ID, "message.update", M{"id": result, "evidence": M{"checked": "by me"}})
+	w.refused(engine.CodeInvalid, w.owner.ID, "message.update", M{"id": plain, "evidence": M{"checked": "by me"}})
+	w.do(artist, "message.update", M{"id": result, "evidence": M{"checked": "at 1x and 2x", "not_verified": "on a phone"}})
+	for _, cm := range w.commentsOn("SVA-1") {
+		if cm.ID == result && (cm.Extras.Evidence == nil || *cm.Extras.Evidence != (core.Evidence{Checked: "at 1x and 2x", NotVerified: "on a phone"})) {
+			t.Errorf("the result's evidence: %+v", cm.Extras.Evidence)
+		}
+	}
 }

@@ -33,14 +33,14 @@ func TestARunIsHeldToItsPerson(t *testing.T) {
 		comp := w.computer(mia, "SVA")
 		c := w.claim(comp)
 
-		if _, err := w.asRun(alpha, c.Run.ID, "comment.create", M{"task": key, "body": "On it."}); err != nil {
+		if _, err := w.asRun(alpha, c.Run.ID, "message.create", M{"task": key, "body": "On it."}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := w.asRun(alpha, c.Run.ID, "task.update", M{"id": key, "title": "Draw the big boss"}); err != nil {
 			t.Fatal(err)
 		}
 		for typ, args := range map[string]M{
-			"comment.create": {"task": ops, "body": "outside Mia's projects"},
+			"message.create": {"task": ops, "body": "outside Mia's projects"},
 			"member.update":  {"id": "@mia", "title": "Boss"},
 			"agent.update":   {"id": "@alpha", "description": "mine now"},
 			"project.create": {"key": "NEW", "name": "Above Mia's role"},
@@ -51,7 +51,7 @@ func TestARunIsHeldToItsPerson(t *testing.T) {
 		}
 		// Another agent's run is not this agent's to act with.
 		beta := w.agent("beta")
-		if _, err := w.asRun(beta, c.Run.ID, "comment.create", M{"task": key, "body": "borrowed"}); err == nil {
+		if _, err := w.asRun(beta, c.Run.ID, "message.create", M{"task": key, "body": "borrowed"}); err == nil {
 			t.Fatalf("another agent acted with the run")
 		}
 		if got := w.run(c.Run.ID).Changes; got != 2 {
@@ -60,7 +60,7 @@ func TestARunIsHeldToItsPerson(t *testing.T) {
 
 		// Mia is suspended: the run may do nothing more, and the clock ends it.
 		w.do(w.owner.ID, "member.update", M{"id": "@mia", "suspended": true})
-		_, err := w.asRun(alpha, c.Run.ID, "comment.create", M{"task": key, "body": "Still here."})
+		_, err := w.asRun(alpha, c.Run.ID, "message.create", M{"task": key, "body": "Still here."})
 		if ee := (*engine.Error)(nil); !errors.As(err, &ee) || ee.Code != engine.CodeForbidden {
 			t.Fatalf("a suspended person's run acted: %v", err)
 		}
@@ -85,8 +85,8 @@ func TestARunActsAsAMemberAtMost(t *testing.T) {
 		alpha := w.do(w.owner.ID, "agent.create", M{"program": "claude", "name": "Alpha", "handle": "alpha", "role": "admin", "scope": M{"needs_approval": []string{}}}).Ref
 		mia := w.person("mia")
 		key := w.do(mia, "task.create", M{"project": "SVA", "title": "Draw the boss"}).Key
-		ownersWords := w.do(w.owner.ID, "comment.create", M{"task": key, "body": "The owner's words."}).Ref
-		miasWords := w.do(mia, "comment.create", M{"task": key, "body": "Mia's words."}).Ref
+		ownersWords := w.do(w.owner.ID, "message.create", M{"task": key, "body": "The owner's words."}).Ref
+		miasWords := w.do(mia, "message.create", M{"task": key, "body": "Mia's words."}).Ref
 
 		// Run for the owner, an admin.
 		w.do(w.owner.ID, "task.update", M{"id": key, "assignee": "@alpha"})
@@ -94,7 +94,7 @@ func TestARunActsAsAMemberAtMost(t *testing.T) {
 		forOwner := w.claim(ownComp)
 		for typ, args := range map[string]M{
 			"workspace.update": {"name": "Renamed"},
-			"comment.delete":   {"id": miasWords},
+			"message.delete":   {"id": miasWords},
 			"project.create":   {"key": "NEW", "name": "New"},
 		} {
 			if _, err := w.asRun(alpha, forOwner.Run.ID, typ, args); err == nil {
@@ -104,9 +104,9 @@ func TestARunActsAsAMemberAtMost(t *testing.T) {
 		w.finish(ownComp, forOwner, "")
 
 		// Run for Mia, a member.
-		w.do(mia, "comment.create", M{"task": key, "body": "@alpha your turn"})
+		w.do(mia, "message.create", M{"task": key, "body": "@alpha your turn"})
 		forMia := w.claim(w.computer(mia, "SVA"))
-		if _, err := w.asRun(alpha, forMia.Run.ID, "comment.delete", M{"id": ownersWords}); err == nil {
+		if _, err := w.asRun(alpha, forMia.Run.ID, "message.delete", M{"id": ownersWords}); err == nil {
 			t.Errorf("Mia's run deleted the owner's comment")
 		}
 	})
@@ -132,10 +132,10 @@ func TestOnlyThePresentClaimsTokenActs(t *testing.T) {
 		}
 		w.online(comp)
 		second := w.claim(comp)
-		if _, err := w.asRunToken(alpha, second.Run.ID, old, "comment.create", M{"task": key, "body": "late"}); err == nil {
+		if _, err := w.asRunToken(alpha, second.Run.ID, old, "message.create", M{"task": key, "body": "late"}); err == nil {
 			t.Fatalf("the lapsed claim's token acted under the next claim")
 		}
-		if _, err := w.asRun(alpha, second.Run.ID, "comment.create", M{"task": key, "body": "on time"}); err != nil {
+		if _, err := w.asRun(alpha, second.Run.ID, "message.create", M{"task": key, "body": "on time"}); err != nil {
 			t.Fatal(err)
 		}
 	})

@@ -26,17 +26,14 @@ type claimAnswer struct {
 		Agent struct {
 			Handle, Name, Program, Model, Effort, Instructions string
 		}
-		Task struct {
-			ID, Key, Title, Project string
-			ProjectID               string `json:"project_id"`
-		}
-		Folder string
-		Place  struct {
+		Task, Chat claimOwner
+		Folder     string
+		Place      struct {
 			Mode, Branch, Base string
 			Siblings           []struct{ Key, Title, Agent, Branch string }
 		}
-		AskedBy      string `json:"asked_by"`
-		Conversation struct {
+		AskedBy string `json:"asked_by"`
+		Session struct {
 			NativeSession string `json:"native_session"`
 			Generation    int
 			Resume        bool
@@ -47,6 +44,20 @@ type claimAnswer struct {
 	}
 }
 
+// claimOwner is the task or the chat a claim's run works on.
+type claimOwner struct {
+	ID, Key, Title, Project string
+	ProjectID               string `json:"project_id"`
+}
+
+// owner is the task or the chat the claim's run works on: the one set.
+func (c *claimAnswer) owner() claimOwner {
+	if c.Claim.Chat != (claimOwner{}) {
+		return c.Claim.Chat
+	}
+	return c.Claim.Task
+}
+
 // seen is what a failing test prints of a claim: chosen fields, never its
 // token.
 func (c *claimAnswer) seen() string {
@@ -54,8 +65,8 @@ func (c *claimAnswer) seen() string {
 		return "no claim"
 	}
 	k := c.Claim
-	return fmt.Sprintf("run %s of %s (%s) for %s in %q, agent %s, %d items, resume %v", k.Run.ID, k.Task.Key, k.Task.Project, k.AskedBy, k.Folder,
-		k.Agent.Handle, len(k.Items), k.Conversation.Resume)
+	return fmt.Sprintf("run %s of %s (%s) for %s in %q, agent %s, %d items, resume %v", k.Run.ID, c.owner().Key, c.owner().Project, k.AskedBy, k.Folder,
+		k.Agent.Handle, len(k.Items), k.Session.Resume)
 }
 
 // readyComputer makes a computer of the caller's (hc), registered with
@@ -138,7 +149,7 @@ func TestARunGoesThroughTheRoutes(t *testing.T) {
 		laptop := s.readyComputer(t, s.owner, "0123456789abcdef", "SVA")
 		c := s.claimRun(t, laptop, 0)
 		if c == nil || c.Claim.Agent.Instructions != "Draw in ink." || c.Claim.Task.Key != key || c.Claim.Folder != "~/sva" || c.Claim.AskedBy != "@aram" ||
-			len(c.Claim.Items) != 1 || c.Claim.Items[0].Type != "assigned" || c.Claim.Token == "" || c.Claim.Conversation.Resume {
+			len(c.Claim.Items) != 1 || c.Claim.Items[0].Type != "assigned" || c.Claim.Token == "" || c.Claim.Session.Resume {
 			t.Fatalf("the claim: %s", c.seen())
 		}
 		var sva struct {
@@ -167,7 +178,7 @@ func TestARunGoesThroughTheRoutes(t *testing.T) {
 		}
 		s.call(t, nil, laptop, "POST", runs+"/accept", M{"id": id.New(), "claim_id": claim, "program_session": id.New()}, 200, nil)
 		// The run's token works as the agent while the run is under way.
-		s.change(t, nil, c.Claim.Token, "comment.create", M{"task": key, "body": "Inking now."})
+		s.change(t, nil, c.Claim.Token, "message.create", M{"task": key, "body": "Inking now."})
 		// Another computer's report on it is refused as lost.
 		var lost struct{ Error struct{ Code, Reason string } }
 		s.call(t, nil, bare, "POST", runs+"/renew", M{"claim_id": claim}, 409, &lost)
@@ -190,7 +201,7 @@ func TestARunGoesThroughTheRoutes(t *testing.T) {
 			Comments []struct {
 				Body  string
 				RunID string `json:"run_id"`
-			}
+			} `json:"messages"`
 			Runs []struct{ State, Summary string }
 		}
 		s.call(t, s.owner, "", "GET", w+"/tasks/"+key+"?raw=1", nil, 200, &after)

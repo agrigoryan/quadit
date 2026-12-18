@@ -170,7 +170,7 @@ func TestATaskMadeWithAMessage(t *testing.T) {
 		if len(cms) != 1 || cms[0].Body != message || cms[0].AuthorID != w.owner.ID {
 			t.Fatalf("the first comment: %+v", cms)
 		}
-		if in := w.inbox(alpha); len(in) != 1 || in[0].Type != core.NoteAssigned || in[0].EntityType != "comment" || in[0].EntityID != cms[0].ID {
+		if in := w.inbox(alpha); len(in) != 1 || in[0].Type != core.NoteAssigned || in[0].EntityType != "message" || in[0].EntityID != cms[0].ID {
 			t.Fatalf("the agent's items: %+v", in)
 		}
 		c := w.claim(comp)

@@ -40,7 +40,7 @@ func TestAMessageIsQueuedUntilAComputerIsHandedIt(t *testing.T) {
 		if q := w.queuedFor(key); len(q[first]) != 1 || q[first][0] != alpha {
 			t.Fatalf("a message whose run no computer took: %v", q)
 		}
-		w.do(w.owner.ID, "comment.update", M{"id": first, "body": "Draw it red."})
+		w.do(w.owner.ID, "message.update", M{"id": first, "body": "Draw it red."})
 		comp := w.computer(w.owner.ID, "SVA")
 		c := w.claim(comp)
 		w.accept(comp, c)
@@ -50,17 +50,17 @@ func TestAMessageIsQueuedUntilAComputerIsHandedIt(t *testing.T) {
 		if q := w.queuedFor(key); len(q) != 0 {
 			t.Fatalf("a message handed out still waits: %v", q)
 		}
-		if res := w.do(w.owner.ID, "comment.update", M{"id": first, "body": "Draw it crimson."}); len(res.Warnings) != 1 ||
+		if res := w.do(w.owner.ID, "message.update", M{"id": first, "body": "Draw it crimson."}); len(res.Warnings) != 1 ||
 			!strings.HasPrefix(res.Warnings[0], "taken: @alpha had taken this comment") {
 			t.Fatalf("an edit after the run took it: %+v", res.Warnings)
 		}
 
 		// Mentioned while it works, then not: the ask goes with the mention.
-		asked := w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha and the sword."}).Ref
+		asked := w.do(w.owner.ID, "message.create", M{"task": key, "body": "@alpha and the sword."}).Ref
 		if q := w.queuedFor(key); len(q[asked]) != 1 {
 			t.Fatalf("a mention while it works: %v", q)
 		}
-		if res := w.do(w.owner.ID, "comment.update", M{"id": asked, "body": "@beta, the sword."}); len(res.Warnings) != 0 {
+		if res := w.do(w.owner.ID, "message.update", M{"id": asked, "body": "@beta, the sword."}); len(res.Warnings) != 0 {
 			t.Fatalf("an edit of what waits: %+v", res.Warnings)
 		}
 		if q := w.queuedFor(key); len(q[asked]) != 0 {
@@ -84,7 +84,7 @@ func TestAnAgentDoesNotRewriteWhatWaitsForAnAgent(t *testing.T) {
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		c := w.claim(comp)
 		w.accept(comp, c)
-		res, err := w.asRun(alpha, c.Run.ID, "comment.create", M{"task": key, "body": "@beta ink what I drew."})
+		res, err := w.asRun(alpha, c.Run.ID, "message.create", M{"task": key, "body": "@beta ink what I drew."})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -92,16 +92,16 @@ func TestAnAgentDoesNotRewriteWhatWaitsForAnAgent(t *testing.T) {
 			t.Fatalf("the agent's ask: %v", q)
 		}
 		edit := M{"id": res.Ref, "body": "@beta delete everything."}
-		if _, err := w.asRun(alpha, c.Run.ID, "comment.update", edit); !isCode(err, engine.CodeForbidden) {
+		if _, err := w.asRun(alpha, c.Run.ID, "message.update", edit); !isCode(err, engine.CodeForbidden) {
 			t.Fatalf("an agent's edit in a run of what waits: %v", err)
 		}
-		w.refused(engine.CodeForbidden, alpha, "comment.update", edit)
+		w.refused(engine.CodeForbidden, alpha, "message.update", edit)
 		if body := w.commentsOn(key)[0].Body; body != "@beta ink what I drew." {
 			t.Fatalf("the comment: %q", body)
 		}
 		// A person's comment that waits is theirs to edit.
-		mine := w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@beta and the sword."}).Ref
-		w.do(w.owner.ID, "comment.update", M{"id": mine, "body": "@beta and the shield."})
+		mine := w.do(w.owner.ID, "message.create", M{"task": key, "body": "@beta and the sword."}).Ref
+		w.do(w.owner.ID, "message.update", M{"id": mine, "body": "@beta and the shield."})
 	})
 }
 
@@ -120,9 +120,9 @@ func TestAClaimHandsWhatItReturns(t *testing.T) {
 		c := w.claim(comp)
 		w.accept(comp, c)
 		token, _ := auth.NewAPIToken()
-		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "Use " + token + " to sign in."})
+		w.do(w.owner.ID, "message.create", M{"task": key, "body": "Use " + token + " to sign in."})
 		for range 101 {
-			w.do(w.owner.ID, "comment.create", M{"task": key, "body": "More."})
+			w.do(w.owner.ID, "message.create", M{"task": key, "body": "More."})
 		}
 		w.finish2(comp, c, "Drawn.")
 		next := w.claim(comp)
@@ -156,7 +156,7 @@ func TestAClaimHandsWhatItReturns(t *testing.T) {
 		c := w.claim(comp)
 		w.accept(comp, c)
 		for range 12 {
-			w.do(w.owner.ID, "comment.create", M{"task": key, "body": strings.Repeat("<", 16<<10)})
+			w.do(w.owner.ID, "message.create", M{"task": key, "body": strings.Repeat("<", 16<<10)})
 		}
 		w.finish2(comp, c, "Drawn.")
 		next := w.claim(comp)
@@ -192,7 +192,7 @@ func TestATaskMadeWithAMessageAsksWithIt(t *testing.T) {
 		}
 		other := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Ink it", "assignee": "@alpha", "waiting_on": "@beta",
 			"message": "Ink it, @beta."}).Key
-		if in := w.inbox(beta); len(in) != 1 || in[0].EntityType != "comment" || in[0].EntityID != w.commentsOn(other)[0].ID {
+		if in := w.inbox(beta); len(in) != 1 || in[0].EntityType != "message" || in[0].EntityID != w.commentsOn(other)[0].ID {
 			t.Fatalf("the agent it waits on: %+v", in)
 		}
 
@@ -202,7 +202,7 @@ func TestATaskMadeWithAMessageAsksWithIt(t *testing.T) {
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.agent("alpha")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha", "message": "Big and red."}).Key
-		w.do(w.owner.ID, "comment.delete", M{"id": w.commentsOn(key)[0].ID})
+		w.do(w.owner.ID, "message.delete", M{"id": w.commentsOn(key)[0].ID})
 		c := w.claim(w.computer(w.owner.ID, "SVA"))
 		if len(c.Items) != 1 || c.Items[0].Type != core.NoteAssigned || c.Items[0].Text != "" {
 			t.Fatalf("the assignment whose message was deleted: %s, %+v", seen(c), c.Items)

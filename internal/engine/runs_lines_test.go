@@ -30,7 +30,7 @@ func TestAContinuationMetByALimitAgainKeepsWhatItTookOn(t *testing.T) {
 		c := w.claim(laptop)
 		w.accept(laptop, c)
 		w.limited(laptop, c)
-		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha the colors too"})
+		w.do(w.owner.ID, "message.create", M{"task": key, "body": "@alpha the colors too"})
 		k.pass(5 * time.Hour)
 		w.online(laptop)
 		again := w.claim(laptop)
@@ -240,8 +240,8 @@ func TestAContinuationStartedAfreshGivesUpItsSession(t *testing.T) {
 			t.Fatal(err)
 		}
 		fresh := w.claim(laptop)
-		if fresh.ContinuesRun != "" || fresh.Conversation.Resume || fresh.Conversation.NativeSession != "" || len(fresh.Items) != 1 {
-			t.Fatalf("a continuation started afresh, its folder set again: %s, resume %v", seen(fresh), fresh.Conversation.Resume)
+		if fresh.ContinuesRun != "" || fresh.Session.Resume || fresh.Session.NativeSession != "" || len(fresh.Items) != 1 {
+			t.Fatalf("a continuation started afresh, its folder set again: %s, resume %v", seen(fresh), fresh.Session.Resume)
 		}
 	})
 }
@@ -268,7 +268,7 @@ func TestAContinuationIsUntiedOnceItsFolderChangesMode(t *testing.T) {
 				if _, err := tx.Update(w.ctx(), "runner_folders", map[string]any{"mode": mode}, store.Eq("runner_id", laptop.ID)); err != nil {
 					return err
 				}
-				return engine.FolderReplaced(w.ctx(), tx, w.ws.ID, laptop.ID, c.Task.ProjectID, time.UnixMilli(w.e.Now()))
+				return engine.FolderReplaced(w.ctx(), tx, w.ws.ID, laptop.ID, c.Owner().ProjectID, time.UnixMilli(w.e.Now()))
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -284,7 +284,7 @@ func TestAContinuationIsUntiedOnceItsFolderChangesMode(t *testing.T) {
 		desk := w.computer(w.owner.ID, "SVA")
 		k.pass(5 * time.Hour)
 		w.online(desk)
-		if fresh := w.claim(desk); fresh.ContinuesRun != "" || fresh.Conversation.Resume {
+		if fresh := w.claim(desk); fresh.ContinuesRun != "" || fresh.Session.Resume {
 			t.Fatalf("a continuation untied, claimed elsewhere: %s", seen(fresh))
 		}
 	})
@@ -322,7 +322,7 @@ func TestAContinuationIsNotTiedToAComputerWithoutItsFolder(t *testing.T) {
 		k.pass(5 * time.Hour)
 		w.online(desk)
 		fresh := w.claim(desk)
-		if fresh.ContinuesRun != "" || fresh.Conversation.Resume || len(fresh.Items) != 1 {
+		if fresh.ContinuesRun != "" || fresh.Session.Resume || len(fresh.Items) != 1 {
 			t.Fatalf("a continuation whose computer had no folder for it: %s", seen(fresh))
 		}
 	})
@@ -369,7 +369,7 @@ func TestAContinuationWhoseClaimLapsedAfterItsFolderWentStartsAfresh(t *testing.
 		}
 		desk := w.computer(w.owner.ID, "SVA")
 		fresh := w.claim(desk)
-		if fresh.Run.ID != again.Run.ID || fresh.ContinuesRun != "" || fresh.Conversation.Resume {
+		if fresh.Run.ID != again.Run.ID || fresh.ContinuesRun != "" || fresh.Session.Resume {
 			t.Fatalf("the continuation whose claim lapsed with its folder gone: %s", seen(fresh))
 		}
 	})

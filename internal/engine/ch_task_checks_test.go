@@ -34,14 +34,14 @@ func TestAMemberWhoCannotReadAProjectIsGivenNoWorkInIt(t *testing.T) {
 			{"waiting_on", "task.create", M{"project": "OPS", "title": "Patch the kernel", "waiting_on": "@narrow"}},
 			{"assignee", "task.update", M{"id": "OPS-1", "assignee": "@narrow"}},
 			{"waiting_on", "task.update", M{"id": "OPS-1", "waiting_on": "@narrow"}},
-			{"waiting_on", "comment.create", M{"task": "OPS-1", "body": "Your turn.", "waiting_on": "@narrow"}},
+			{"waiting_on", "message.create", M{"task": "OPS-1", "body": "Your turn.", "waiting_on": "@narrow"}},
 			{"ask", "decision.open", M{"task": "OPS-1", "question": "Which vault?", "options": []M{{"label": "Ours"}, {"label": "Theirs"}}, "ask": "@narrow"}},
 		} {
 			if e := w.refused(engine.CodeInvalid, w.owner.ID, refused.typ, refused.args); e.Field != refused.field {
 				t.Errorf("%s is refused for %q, want %q: %v", refused.typ, e.Field, refused.field, e)
 			}
 		}
-		w.do(w.owner.ID, "comment.create", M{"task": "OPS-1", "body": "@narrow knows the vault."})
+		w.do(w.owner.ID, "message.create", M{"task": "OPS-1", "body": "@narrow knows the vault."})
 		if inbox := w.inbox(narrow); len(inbox) != 0 {
 			t.Fatalf("a member is told of a task of a project they may not read: %+v", inbox)
 		}
@@ -51,7 +51,7 @@ func TestAMemberWhoCannotReadAProjectIsGivenNoWorkInIt(t *testing.T) {
 
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Boss design", "assignee": "@narrow", "waiting_on": "@narrow"})
 		w.do(w.owner.ID, "decision.open", M{"task": "SVA-1", "question": "Which explosion?", "options": []M{{"label": "Ring"}, {"label": "Burst"}}, "ask": "@narrow"})
-		w.do(w.owner.ID, "comment.create", M{"task": "SVA-1", "body": "@narrow over to you.", "waiting_on": "@narrow"})
+		w.do(w.owner.ID, "message.create", M{"task": "SVA-1", "body": "@narrow over to you.", "waiting_on": "@narrow"})
 		if inbox := w.inbox(narrow); len(inbox) == 0 {
 			t.Fatal("a member is not told of work in a project they may read")
 		}

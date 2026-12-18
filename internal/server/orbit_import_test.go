@@ -190,7 +190,7 @@ func TestImportFromOrbitAsItAnswers(t *testing.T) {
 			Comments    []struct {
 				Body        string
 				Attachments []shown
-			}
+			} `json:"messages"`
 		}
 		s.call(t, s.owner, "", "GET", w+"/tasks/SVA-1", nil, 200, &got)
 		desc := got.Task.Description
@@ -317,7 +317,7 @@ func TestImportIsHistoryNotNews(t *testing.T) {
 			// The feed has it all, marked as brought in; the assignment and
 			// the comment writer's watch are set.
 			feed := s.call(t, s.owner, "", "GET", w+"/events?task=SVA-1&limit=500", nil, 200, nil)
-			if !strings.Contains(feed, `"task.created"`) || !strings.Contains(feed, `"comment.created"`) || !strings.Contains(feed, `"quiet":true`) {
+			if !strings.Contains(feed, `"task.created"`) || !strings.Contains(feed, `"message.created"`) || !strings.Contains(feed, `"quiet":true`) {
 				t.Fatalf("the feed: %s", feed)
 			}
 			var two, one struct {
@@ -331,13 +331,13 @@ func TestImportIsHistoryNotNews(t *testing.T) {
 			}
 
 			// News after the import is news again.
-			s.change(t, s.owner, "", "comment.create", M{"task": "SVA-1", "body": "the walk-in stays"})
+			s.change(t, s.owner, "", "message.create", M{"task": "SVA-1", "body": "the walk-in stays"})
 			if a, b := inbox(nil, helper.Token), inbox(bea, ""); !strings.Contains(a, "SVA-1") || !strings.Contains(b, "SVA-1") {
 				t.Fatalf("a comment after the import told nobody:\nhelper: %s\nbea: %s", a, b)
 			}
 
 			// A member or an agent may not send a change quiet.
-			quiet := M{"changes": []M{{"id": id.New(), "type": "comment.create", "args": M{"task": "SVA-1", "body": "psst"}, "quiet": true}}}
+			quiet := M{"changes": []M{{"id": id.New(), "type": "message.create", "args": M{"task": "SVA-1", "body": "psst"}, "quiet": true}}}
 			s.call(t, bea, "", "POST", w+"/changes", quiet, 403, nil)
 			s.call(t, nil, helper.Token, "POST", w+"/changes", quiet, 403, nil)
 		})

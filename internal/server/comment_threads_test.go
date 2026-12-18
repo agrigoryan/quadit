@@ -42,12 +42,12 @@ func newPageWithThreads(t *testing.T, st store.Store) pageWithThreads {
 			p.goneBlock = b.ID
 		}
 	}
-	comment := func(args M) string { return s.change(t, s.owner, "", "comment.create", args)["ref"].(string) }
+	comment := func(args M) string { return s.change(t, s.owner, "", "message.create", args)["ref"].(string) }
 	p.onBlock = comment(M{"doc": p.doc, "block": p.ringBlock, "body": "Is it thick enough?\nIt reads thin at 1x."})
-	p.reply = s.change(t, nil, p.agent, "comment.create", M{"parent": p.onBlock, "body": "Thicker by two pixels."})["ref"].(string)
+	p.reply = s.change(t, nil, p.agent, "message.create", M{"parent": p.onBlock, "body": "Thicker by two pixels."})["ref"].(string)
 	p.onPage = comment(M{"doc": p.doc, "body": "Who owns this page?"})
 	p.settled = comment(M{"doc": p.doc, "body": "Settled already."})
-	s.change(t, s.owner, "", "comment.update", M{"id": p.settled, "resolved": true})
+	s.change(t, s.owner, "", "message.update", M{"id": p.settled, "resolved": true})
 	p.onGone = comment(M{"doc": p.doc, "block": p.goneBlock, "body": "Why cut this?"})
 	s.change(t, s.owner, "", "doc.edit", M{"doc": p.doc, "ops": []M{{"op": "delete", "id": p.goneBlock}}})
 	return p
@@ -126,7 +126,7 @@ func TestAPageReadShowsItsThreads(t *testing.T) {
 					Quote    string `json:"quote"`
 					Comments []struct {
 						ID, By, Body string
-					} `json:"comments"`
+					} `json:"messages"`
 				} `json:"threads"`
 			}
 			s.call(t, nil, p.agent, "GET", "/api/v1/w/-/docs/"+p.doc+"/comments", nil, 200, &out) // all of them, the resolved one too
@@ -213,7 +213,7 @@ func TestAnAgentWorksAPageThreadFromTheCommandLine(t *testing.T) {
 		t.Run("reply works on a task's comments too", func(t *testing.T) {
 			s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 			s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Explosion"})
-			asked := s.change(t, s.owner, "", "comment.create", M{"task": "SVA-1", "body": "@writer which frame?"})["ref"].(string)
+			asked := s.change(t, s.owner, "", "message.create", M{"task": "SVA-1", "body": "@writer which frame?"})["ref"].(string)
 			if out := run("show", "SVA-1"); !strings.Contains(out, "id="+asked) {
 				t.Errorf("quadit show does not give the comment's id to reply to:\n%s", out)
 			}
@@ -222,7 +222,7 @@ func TestAnAgentWorksAPageThreadFromTheCommandLine(t *testing.T) {
 				Comments []struct {
 					ReplyTo string `json:"reply_to"`
 					Body    string `json:"body"`
-				} `json:"comments"`
+				} `json:"messages"`
 			}
 			s.call(t, nil, p.agent, "GET", "/api/v1/w/-/tasks/SVA-1", nil, 200, &task)
 			if len(task.Comments) != 2 || task.Comments[1].ReplyTo != asked || task.Comments[1].Body != "Frame six." {
@@ -241,7 +241,7 @@ func TestAnAgentAskedOnAPageHasWhatItNeedsToAnswer(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		p := newPageWithThreads(t, st)
 		s := p.s
-		asked := s.change(t, s.owner, "", "comment.create", M{"parent": p.onBlock, "body": "@writer can you check it again?"})["ref"].(string)
+		asked := s.change(t, s.owner, "", "message.create", M{"parent": p.onBlock, "body": "@writer can you check it again?"})["ref"].(string)
 		wants := []string{"Art notes", "page " + p.doc, "comment " + asked, "thread " + p.onBlock, `on "The ring is thin."`, "@writer can you check it again?"}
 
 		t.Run("the inbox", func(t *testing.T) {
@@ -386,8 +386,8 @@ func TestAnInboxItemQuotesOnlyItsOwnPage(t *testing.T) {
 		if _, err := db.Update(context.Background(), "messages", map[string]any{"block_id": page.Blocks[0].ID}, store.Eq("id", p.onPage)); err != nil {
 			t.Fatal(err)
 		}
-		s.change(t, nil, p.agent, "comment.create", M{"parent": p.onPage, "body": "Me?"})
-		s.change(t, s.owner, "", "comment.create", M{"parent": p.onPage, "body": "You."})
+		s.change(t, nil, p.agent, "message.create", M{"parent": p.onPage, "body": "Me?"})
+		s.change(t, s.owner, "", "message.create", M{"parent": p.onPage, "body": "You."})
 		inbox := s.call(t, nil, p.agent, "GET", w+"/inbox?format=text", nil, 200, nil)
 		if !strings.Contains(inbox, "You.") {
 			t.Fatalf("the agent was not told of the answer:\n%s", inbox)

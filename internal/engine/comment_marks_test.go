@@ -53,7 +53,7 @@ func plainContent(text string) json.RawMessage {
 	return raw
 }
 
-// TestAThreadOnWordsMarksThem: comment.create given the words of a block
+// TestAThreadOnWordsMarksThem: message.create given the words of a block
 // starts a thread on them: in the same change the words get the thread's
 // marker, the comment keeps them as its quote, and the page's editors hear
 // of the block. The words are found by themselves, or checked against
@@ -66,12 +66,12 @@ func TestAThreadOnWordsMarksThem(t *testing.T) {
 		first, second := w.blocksOf(page)[0].ID, w.blocksOf(page)[1].ID
 
 		t.Run("found by the words", func(t *testing.T) {
-			res := w.do(w.owner.ID, "comment.create", M{"doc": page, "block": first, "quote": "three phases", "body": "Four?"})
+			res := w.do(w.owner.ID, "message.create", M{"doc": page, "block": first, "quote": "three phases", "body": "Four?"})
 			var types []string
 			for _, ev := range res.Events {
 				types = append(types, ev.Type)
 			}
-			if !slices.Equal(types, []string{"comment.created", "doc.edited"}) {
+			if !slices.Equal(types, []string{"message.created", "doc.edited"}) {
 				t.Errorf("events %v, want the comment and the block", types)
 			}
 			cm := w.comment(res.Ref)
@@ -83,22 +83,22 @@ func TestAThreadOnWordsMarksThem(t *testing.T) {
 			}
 		})
 		t.Run("checked where the caller says they are", func(t *testing.T) {
-			cm := w.do(w.owner.ID, "comment.create", M{"doc": page, "block": first, "start": 4, "end": 8, "quote": "boss", "body": "Big?"}).Ref
+			cm := w.do(w.owner.ID, "message.create", M{"doc": page, "block": first, "start": 4, "end": 8, "quote": "boss", "body": "Big?"}).Ref
 			if got := w.markedOn(page, cm); !slices.Equal(got, []string{first + ": boss"}) {
 				t.Errorf("marked %v", got)
 			}
 			// The page moved on since the words were chosen: they are found where they are now.
-			moved := w.do(w.owner.ID, "comment.create", M{"doc": page, "block": second, "start": 0, "end": 4, "quote": "runs", "body": "Where?"}).Ref
+			moved := w.do(w.owner.ID, "message.create", M{"doc": page, "block": second, "start": 0, "end": 4, "quote": "runs", "body": "Where?"}).Ref
 			if got := w.markedOn(page, moved); !slices.Equal(got, []string{second + ": runs"}) {
 				t.Errorf("marked %v", got)
 			}
-			w.refused(engine.CodeConflict, w.owner.ID, "comment.create", M{"doc": page, "block": first, "start": 0, "end": 3, "quote": "dragon", "body": "?"})
+			w.refused(engine.CodeConflict, w.owner.ID, "message.create", M{"doc": page, "block": first, "start": 0, "end": 3, "quote": "dragon", "body": "?"})
 		})
 		t.Run("words there more than once need which", func(t *testing.T) {
-			if ee := w.refused(engine.CodeInvalid, w.owner.ID, "comment.create", M{"doc": page, "block": second, "quote": "a cat", "body": "?"}); ee.Field != "occurrence" || !strings.Contains(ee.Message, "2 times") {
+			if ee := w.refused(engine.CodeInvalid, w.owner.ID, "message.create", M{"doc": page, "block": second, "quote": "a cat", "body": "?"}); ee.Field != "occurrence" || !strings.Contains(ee.Message, "2 times") {
 				t.Errorf("refusal %+v, want one naming occurrence", ee)
 			}
-			cm := w.do(w.owner.ID, "comment.create", M{"doc": page, "block": second, "quote": "a cat", "occurrence": 2, "body": "Which cat?"}).Ref
+			cm := w.do(w.owner.ID, "message.create", M{"doc": page, "block": second, "quote": "a cat", "occurrence": 2, "body": "Which cat?"}).Ref
 			text := []rune(md.Plain(md.Block{Type: "paragraph", Content: w.blocksOf(page)[1].Content}))
 			if ranges := md.Find(w.blocksOf(page)[1].Content, "a cat"); len(ranges) != 2 || string(text[ranges[1]:ranges[1]+5]) != "a cat" {
 				t.Fatalf("found %v", ranges)
@@ -106,12 +106,12 @@ func TestAThreadOnWordsMarksThem(t *testing.T) {
 			if got := w.markedOn(page, cm); !slices.Equal(got, []string{second + ": a cat"}) {
 				t.Errorf("marked %v", got)
 			}
-			if ee := w.refused(engine.CodeInvalid, w.owner.ID, "comment.create", M{"doc": page, "block": second, "quote": "a dog", "body": "?"}); ee.Field != "quote" {
+			if ee := w.refused(engine.CodeInvalid, w.owner.ID, "message.create", M{"doc": page, "block": second, "quote": "a dog", "body": "?"}); ee.Field != "quote" {
 				t.Errorf("refusal %+v, want one naming quote", ee)
 			}
 		})
 		t.Run("over several blocks", func(t *testing.T) {
-			cm := w.do(w.owner.ID, "comment.create", M{"doc": page, "block": first, "start": 19, "end_block": second, "end": 4, "quote": "phases.\nThen", "body": "Join them?"}).Ref
+			cm := w.do(w.owner.ID, "message.create", M{"doc": page, "block": first, "start": 19, "end_block": second, "end": 4, "quote": "phases.\nThen", "body": "Join them?"}).Ref
 			if got := w.markedOn(page, cm); !slices.Equal(got, []string{first + ": phases.", second + ": Then"}) {
 				t.Errorf("marked %v", got)
 			}
@@ -122,16 +122,16 @@ func TestAThreadOnWordsMarksThem(t *testing.T) {
 		t.Run("by an agent that may not edit the page", func(t *testing.T) {
 			reviewer := w.do(w.owner.ID, "agent.create", M{"program": "claude", "name": "Reviewer", "handle": "reviewer", "scope": M{"needs_approval": []string{"doc.edit", "doc.write"}}}).Ref
 			w.refused(engine.CodeNeedsApproval, reviewer, "doc.write", M{"doc": page, "markdown": "Gone."})
-			cm := w.do(reviewer, "comment.create", M{"doc": page, "block": first, "quote": "The", "body": "Article?"}).Ref
+			cm := w.do(reviewer, "message.create", M{"doc": page, "block": first, "quote": "The", "body": "Article?"}).Ref
 			if got := w.markedOn(page, cm); !slices.Equal(got, []string{first + ": The"}) {
 				t.Errorf("marked %v", got)
 			}
 		})
 		t.Run("a reply or a code block takes no words", func(t *testing.T) {
-			root := w.do(w.owner.ID, "comment.create", M{"doc": page, "body": "On the page."}).Ref
-			w.refused(engine.CodeInvalid, w.owner.ID, "comment.create", M{"parent": root, "block": first, "quote": "boss", "body": "?"})
+			root := w.do(w.owner.ID, "message.create", M{"doc": page, "body": "On the page."}).Ref
+			w.refused(engine.CodeInvalid, w.owner.ID, "message.create", M{"parent": root, "block": first, "quote": "boss", "body": "?"})
 			code := w.do(w.owner.ID, "doc.create", M{"title": "Code", "markdown": "```\nhp = 300\n```\n"}).Ref
-			w.refused(engine.CodeInvalid, w.owner.ID, "comment.create", M{"doc": code, "block": w.blocksOf(code)[0].ID, "quote": "hp", "body": "?"})
+			w.refused(engine.CodeInvalid, w.owner.ID, "message.create", M{"doc": code, "block": w.blocksOf(code)[0].ID, "quote": "hp", "body": "?"})
 		})
 	})
 }
@@ -149,7 +149,7 @@ func TestAnEditKeepsTheMarkers(t *testing.T) {
 			t.Helper()
 			page = w.do(w.owner.ID, "doc.create", M{"title": "Boss", "markdown": "The boss has three phases.\n\nThen it runs.\n"}).Ref
 			block = w.blocksOf(page)[0].ID
-			thread = w.do(w.owner.ID, "comment.create", M{"doc": page, "block": block, "quote": "three phases", "body": "Four?"}).Ref
+			thread = w.do(w.owner.ID, "message.create", M{"doc": page, "block": block, "quote": "three phases", "body": "Four?"}).Ref
 			return page, block, thread
 		}
 		save := func(t *testing.T, page, block string, content json.RawMessage) []string {
@@ -173,7 +173,7 @@ func TestAnEditKeepsTheMarkers(t *testing.T) {
 		})
 		t.Run("a resolved thread keeps its marker too", func(t *testing.T) {
 			page, block, thread := start(t)
-			w.do(w.owner.ID, "comment.update", M{"id": thread, "resolved": true})
+			w.do(w.owner.ID, "message.update", M{"id": thread, "resolved": true})
 			save(t, page, block, plainContent("The boss has three phases."))
 			if got := w.markedOn(page, thread); !slices.Equal(got, []string{block + ": three phases"}) {
 				t.Errorf("marked %v", got)
@@ -248,13 +248,13 @@ func TestAnEditKeepsTheMarkers(t *testing.T) {
 		})
 		t.Run("deleting the thread takes its marker off, or hands it to the thread's next head", func(t *testing.T) {
 			page, block, thread := start(t)
-			w.do(w.owner.ID, "comment.delete", M{"id": thread})
+			w.do(w.owner.ID, "message.delete", M{"id": thread})
 			if got := w.markedOn(page, thread); len(got) != 0 {
 				t.Errorf("a deleted thread is still on %v", got)
 			}
-			second := w.do(w.owner.ID, "comment.create", M{"doc": page, "block": block, "quote": "boss", "body": "Big?"}).Ref
-			reply := w.do(w.owner.ID, "comment.create", M{"parent": second, "body": "Bigger."}).Ref
-			w.do(w.owner.ID, "comment.delete", M{"id": second})
+			second := w.do(w.owner.ID, "message.create", M{"doc": page, "block": block, "quote": "boss", "body": "Big?"}).Ref
+			reply := w.do(w.owner.ID, "message.create", M{"parent": second, "body": "Bigger."}).Ref
+			w.do(w.owner.ID, "message.delete", M{"id": second})
 			if got := w.markedOn(page, reply); !slices.Equal(got, []string{block + ": boss"}) {
 				t.Errorf("the reply heading the thread now is on %v", got)
 			}
@@ -278,7 +278,7 @@ func TestMovedWordsTakeTheMarkerWhereTheyWent(t *testing.T) {
 			t.Helper()
 			page = w.do(w.owner.ID, "doc.create", M{"title": "Boss", "markdown": "The boss has three phases.\n\nThen three phases run.\n"}).Ref
 			blocks := w.blocksOf(page)
-			thread = w.do(w.owner.ID, "comment.create", M{"doc": page, "block": blocks[0].ID, "quote": "three phases", "occurrence": 1, "body": "Four?"}).Ref
+			thread = w.do(w.owner.ID, "message.create", M{"doc": page, "block": blocks[0].ID, "quote": "three phases", "occurrence": 1, "body": "Four?"}).Ref
 			return page, blocks[0].ID, blocks[1].ID, thread
 		}
 		// withSpans is each block of the page as Markdown with its markers.
@@ -343,7 +343,7 @@ func TestThreadsThroughSplitsAndMerges(t *testing.T) {
 
 		t.Run("split with the marker on both halves", func(t *testing.T) {
 			page, block, _ := start(t)
-			thread := w.do(w.owner.ID, "comment.create", M{"doc": page, "block": block, "quote": "three phases", "body": "Four?"}).Ref
+			thread := w.do(w.owner.ID, "message.create", M{"doc": page, "block": block, "quote": "three phases", "body": "Four?"}).Ref
 			w.do(w.owner.ID, "doc.edit", M{"doc": page, "ops": []M{
 				{"op": "update", "id": block, "content": styled(text("The boss has "), on("three", thread))},
 				{"op": "insert", "after": block, "block": M{"type": "paragraph", "content": styled(on(" phases", thread), text("."))}},
@@ -358,7 +358,7 @@ func TestThreadsThroughSplitsAndMerges(t *testing.T) {
 		})
 		t.Run("split without the marker", func(t *testing.T) {
 			page, block, _ := start(t)
-			thread := w.do(w.owner.ID, "comment.create", M{"doc": page, "block": block, "quote": "three phases", "body": "Four?"}).Ref
+			thread := w.do(w.owner.ID, "message.create", M{"doc": page, "block": block, "quote": "three phases", "body": "Four?"}).Ref
 			w.do(w.owner.ID, "doc.edit", M{"doc": page, "ops": []M{
 				{"op": "update", "id": block, "content": plainContent("The boss has three")},
 				{"op": "insert", "after": block, "block": M{"type": "paragraph", "content": plainContent(" phases.")}},
@@ -374,7 +374,7 @@ func TestThreadsThroughSplitsAndMerges(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				page, block, next := start(t)
-				thread := w.do(w.owner.ID, "comment.create", M{"doc": page, "block": block, "start": 19, "end_block": next, "end": 4, "quote": "phases.\nThen", "body": "Join?"}).Ref
+				thread := w.do(w.owner.ID, "message.create", M{"doc": page, "block": block, "start": 19, "end_block": next, "end": 4, "quote": "phases.\nThen", "body": "Join?"}).Ref
 				content := plainContent("The boss has three phases. Then it runs.")
 				if marker {
 					content = styled(text("The boss has three "), on("phases. Then", thread), text(" it runs."))
@@ -397,8 +397,8 @@ func TestThreadsThroughSplitsAndMerges(t *testing.T) {
 		}
 		t.Run("two threads on the same words, one's words taken out", func(t *testing.T) {
 			page, block, _ := start(t)
-			wide := w.do(w.owner.ID, "comment.create", M{"doc": page, "block": block, "quote": "boss has three", "body": "?"}).Ref
-			narrow := w.do(w.owner.ID, "comment.create", M{"doc": page, "block": block, "quote": "three", "body": "Four?"}).Ref
+			wide := w.do(w.owner.ID, "message.create", M{"doc": page, "block": block, "quote": "boss has three", "body": "?"}).Ref
+			narrow := w.do(w.owner.ID, "message.create", M{"doc": page, "block": block, "quote": "three", "body": "Four?"}).Ref
 			w.do(w.owner.ID, "doc.edit", M{"doc": page, "ops": []M{{"op": "update", "id": block, "content": styled(text("The "), on("boss has", wide), text(" phases."))}}})
 			if got := w.markedOn(page, wide); !slices.Equal(got, []string{block + ": boss has"}) {
 				t.Errorf("the wide thread is on %v", got)
@@ -423,11 +423,11 @@ func TestASpanPlacesOnlyThisPagesThreads(t *testing.T) {
 		w := newWorld(t, st)
 		page := w.do(w.owner.ID, "doc.create", M{"title": "Boss", "markdown": "The boss has three phases.\n"}).Ref
 		block := w.blocksOf(page)[0].ID
-		thread := w.do(w.owner.ID, "comment.create", M{"doc": page, "block": block, "quote": "three phases", "body": "Four?"}).Ref
-		w.do(w.owner.ID, "comment.update", M{"id": thread, "resolved": true})
+		thread := w.do(w.owner.ID, "message.create", M{"doc": page, "block": block, "quote": "three phases", "body": "Four?"}).Ref
+		w.do(w.owner.ID, "message.update", M{"id": thread, "resolved": true})
 		other := w.do(w.owner.ID, "doc.create", M{"title": "Other", "markdown": "Lights low.\n"}).Ref
 		otherBlock := w.blocksOf(other)[0].ID
-		foreign := w.do(w.owner.ID, "comment.create", M{"doc": other, "block": otherBlock, "quote": "Lights", "body": "Why?"}).Ref
+		foreign := w.do(w.owner.ID, "message.create", M{"doc": other, "block": otherBlock, "quote": "Lights", "body": "Why?"}).Ref
 
 		w.do(w.owner.ID, "doc.write", M{"doc": page, "markdown": `The <span data-comment="` + thread + `">boss</span> has <span data-comment="` + foreign + `">three phases</span>.` + "\n"})
 		if got := w.markedOn(page, thread); !slices.Equal(got, []string{block + ": boss"}) {

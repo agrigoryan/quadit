@@ -81,11 +81,11 @@ func TestAnAgentFollowsOnlyWhatItChoseTo(t *testing.T) {
 		maker, coder, named, writer, asker := w.agent("maker"), w.agent("coder"), w.agent("named"), w.agent("writer"), w.agent("asker")
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.do(maker, "task.create", M{"project": "SVA", "title": "Boss fight", "assignee": "@coder", "description": "@named and @mia know the boss."})
-		w.do(writer, "comment.create", M{"task": "SVA-1", "body": "Looks right."})
-		w.do(w.owner.ID, "comment.create", M{"task": "SVA-1", "body": "@writer and @mia, have a look."})
+		w.do(writer, "message.create", M{"task": "SVA-1", "body": "Looks right."})
+		w.do(w.owner.ID, "message.create", M{"task": "SVA-1", "body": "@writer and @mia, have a look."})
 		w.do(asker, "decision.open", M{"task": "SVA-1", "question": "Which arena?", "options": []M{{"label": "Roof"}, {"label": "Dojo"}}, "ask": "@aram"})
 		page := w.do(writer, "doc.create", M{"title": "Boss notes"}).Ref
-		w.do(writer, "comment.create", M{"doc": page, "body": "Draft."})
+		w.do(writer, "message.create", M{"doc": page, "body": "Draft."})
 		task := w.task("SVA-1").ID
 
 		follows := func(userID, subject string) bool {
@@ -115,8 +115,8 @@ func TestAnAgentFollowsOnlyWhatItChoseTo(t *testing.T) {
 		t.Run("an agent that follows by choice hears every comment", func(t *testing.T) {
 			w.do(coder, "watch.set", M{"subject": "SVA-1"})
 			before := len(w.inbox(coder))
-			w.do(w.owner.ID, "comment.create", M{"task": "SVA-1", "body": "@mia what do you think?"})
-			w.do(writer, "comment.create", M{"task": "SVA-1", "body": "The roof, I think."})
+			w.do(w.owner.ID, "message.create", M{"task": "SVA-1", "body": "@mia what do you think?"})
+			w.do(writer, "message.create", M{"task": "SVA-1", "body": "The roof, I think."})
 			if got := len(w.inbox(coder)) - before; got != 2 {
 				t.Fatalf("the agent following the task by choice got %d items for two comments, want 2", got)
 			}

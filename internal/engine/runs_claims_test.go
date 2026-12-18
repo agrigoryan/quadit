@@ -114,7 +114,7 @@ func TestClaimsLapseAndLateReportsAreRefused(t *testing.T) {
 		if r.State != core.RunRequested || r.Attempt != 2 || r.RunnerID != "" || r.Place != nil {
 			t.Fatalf("after a lapse: %+v", r)
 		}
-		if _, err := w.asRun(alpha, r.ID, "comment.create", M{"task": key, "body": "late"}); err == nil {
+		if _, err := w.asRun(alpha, r.ID, "message.create", M{"task": key, "body": "late"}); err == nil {
 			t.Fatalf("a lapsed claim's token still works")
 		}
 		_, err := w.e.RenewRun(w.ctx(), w.ws.ID, report(comp, first))
@@ -144,7 +144,7 @@ func TestClaimsLapseAndLateReportsAreRefused(t *testing.T) {
 		// A running run gone quiet: waited for (a laptop asleep), then
 		// interrupted; what it carried stays with it: the comment, and the
 		// assignment the run that failed unstarted gave back.
-		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha once more"})
+		w.do(w.owner.ID, "message.create", M{"task": key, "body": "@alpha once more"})
 		w.online(comp)
 		run := w.claim(comp)
 		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(comp, run), id.New(), false, nil); err != nil {
@@ -170,14 +170,14 @@ func TestClaimsLapseAndLateReportsAreRefused(t *testing.T) {
 		}
 
 		// Asked to stop, then its claim lapses: stopped.
-		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha last one"})
+		w.do(w.owner.ID, "message.create", M{"task": key, "body": "@alpha last one"})
 		w.online(comp)
 		last := w.claim(comp)
 		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(comp, last), id.New(), false, nil); err != nil {
 			t.Fatal(err)
 		}
 		w.do(w.owner.ID, "run.stop", M{"id": last.Run.ID})
-		if _, err := w.asRun(alpha, last.Run.ID, "comment.create", M{"task": key, "body": "still going"}); err == nil {
+		if _, err := w.asRun(alpha, last.Run.ID, "message.create", M{"task": key, "body": "still going"}); err == nil {
 			t.Fatalf("a stopped run's token still works")
 		}
 		k.pass(46 * time.Second)
@@ -292,7 +292,7 @@ func TestAClaimMustBeTakenUpInTime(t *testing.T) {
 		_, err := w.e.RenewRun(w.ctx(), w.ws.ID, report(comp, c))
 		claimLost(t, err)
 		// Its token knows the same deadline.
-		if _, err := w.asRun(alpha, c.Run.ID, "comment.create", M{"task": "SVA-1", "body": "Late."}); err == nil {
+		if _, err := w.asRun(alpha, c.Run.ID, "message.create", M{"task": "SVA-1", "body": "Late."}); err == nil {
 			t.Fatal("a claim's token acted past the time its program had to take the prompt")
 		}
 		w.expire()
@@ -337,7 +337,7 @@ func TestStopIsObeyed(t *testing.T) {
 		}
 
 		// A stop the computer never confirms.
-		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha once more"})
+		w.do(w.owner.ID, "message.create", M{"task": key, "body": "@alpha once more"})
 		comp = w.computer(w.owner.ID, "SVA") // the first one's account waits for its limit to reset
 		c = w.claim(comp)
 		w.accept(comp, c)
@@ -411,8 +411,8 @@ func TestAComputerFindsItsRunBehindOthers(t *testing.T) {
 		w.batch(w.owner.ID, changes...)
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		c := w.claim(w.computer(w.owner.ID, "SVA"))
-		if c.Task.Key != key {
-			t.Fatalf("claimed %s, want %s", c.Task.Key, key)
+		if c.Owner().Key != key {
+			t.Fatalf("claimed %s, want %s", c.Owner().Key, key)
 		}
 	})
 }
@@ -576,7 +576,7 @@ func TestAnEndedRunLeavesNothingBehind(t *testing.T) {
 			t.Fatalf("a day after the end: %d records", records)
 		}
 
-		w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha again"})
+		w.do(w.owner.ID, "message.create", M{"task": key, "body": "@alpha again"})
 		c = w.claim(comp)
 		w.finish(comp, c, "Again.")
 		w.do(w.owner.ID, "task.delete", M{"id": key})
@@ -604,7 +604,7 @@ func TestAClaimThatLapsedAfterItsRunBegunIsNotAskedAgain(t *testing.T) {
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 
 		c := w.claim(comp)
-		if _, err := w.asRun(alpha, c.Run.ID, "comment.create", M{"task": key, "body": "Starting on it."}); err != nil {
+		if _, err := w.asRun(alpha, c.Run.ID, "message.create", M{"task": key, "body": "Starting on it."}); err != nil {
 			t.Fatal(err)
 		}
 		k.pass(46 * time.Second)
@@ -653,7 +653,7 @@ func TestAClaimedRunThatBegunIsNotAskedAgainWhenItsComputerIsRemoved(t *testing.
 		if again.Run.ID != c.Run.ID {
 			t.Fatalf("claimed %s, not %s", again.Run.ID, c.Run.ID)
 		}
-		if _, err := w.asRun(alpha, again.Run.ID, "comment.create", M{"task": key, "body": "Starting on it."}); err != nil {
+		if _, err := w.asRun(alpha, again.Run.ID, "message.create", M{"task": key, "body": "Starting on it."}); err != nil {
 			t.Fatal(err)
 		}
 		remove(desk)
@@ -675,10 +675,10 @@ func TestAClaimCarriesABoundedNumberOfItemsEachCut(t *testing.T) {
 		comp := w.computer(w.owner.ID, "SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		for i := range 120 {
-			w.do(w.owner.ID, "comment.create", M{"task": key, "body": "@alpha and this too, " + strconv.Itoa(i)})
+			w.do(w.owner.ID, "message.create", M{"task": key, "body": "@alpha and this too, " + strconv.Itoa(i)})
 		}
 		long := "@alpha " + strings.Repeat("long ", 4000) // 20 KiB
-		w.do(w.owner.ID, "comment.create", M{"task": key, "body": long})
+		w.do(w.owner.ID, "message.create", M{"task": key, "body": long})
 		c := w.claim(comp)
 		last := c.Items[len(c.Items)-1]
 		if len(c.Items) != 100 || c.ItemsLeft != 22 || c.Items[0].Type != core.NoteAssigned || !strings.HasSuffix(c.Items[len(c.Items)-2].Text, ", 119") {
@@ -705,10 +705,10 @@ func TestARunIsHandedTheCommentAsItIsWhenItIsClaimed(t *testing.T) {
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		first := w.claim(comp)
 		body := "Make it **bigger**:\n\n- a sword\n- a shield\n\n" + strings.Repeat("And red. ", 60)
-		edited := w.do(w.owner.ID, "comment.create", M{"task": key, "body": "draft"}).Ref
-		w.do(w.owner.ID, "comment.update", M{"id": edited, "body": body})
-		gone := w.do(w.owner.ID, "comment.create", M{"task": key, "body": "Never mind this one."}).Ref
-		w.do(w.owner.ID, "comment.delete", M{"id": gone})
+		edited := w.do(w.owner.ID, "message.create", M{"task": key, "body": "draft"}).Ref
+		w.do(w.owner.ID, "message.update", M{"id": edited, "body": body})
+		gone := w.do(w.owner.ID, "message.create", M{"task": key, "body": "Never mind this one."}).Ref
+		w.do(w.owner.ID, "message.delete", M{"id": gone})
 		w.finish(comp, first, "Drawn.")
 
 		next := w.claim(comp)

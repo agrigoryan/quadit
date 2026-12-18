@@ -87,7 +87,7 @@ func taskMove(c *cx, a taskMoveArgs) error {
 	// web's data/apply.ts). A reader of only the new project does not hold
 	// the task, and the move's update carries its changes only: they see
 	// it after a reload.
-	if err := c.emit(event{seq: c.tx.NextSeq(), typ: "task.moved_out", entity: "task", entityID: t.ID, place: inProject(oldProject), data: core.EventData{ID: t.ID, Gone: true, Key: &oldKey}}); err != nil {
+	if err := c.emit(event{seq: c.tx.NextSeq(), typ: "task.moved_out", entity: "task", entityID: t.ID, place: inProject(oldProject), data: core.EventData{ID: t.ID, Gone: true, Key: &oldKey, ThreadID: t.ThreadID}}); err != nil {
 		return err
 	}
 	if err := c.moveRuns(t); err != nil {

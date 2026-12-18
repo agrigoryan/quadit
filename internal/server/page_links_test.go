@@ -153,7 +153,7 @@ func TestATaskListsEachPageItAndThePageMentionOnce(t *testing.T) {
 		review := s.change(t, s.owner, "", "doc.create", M{"title": "Meta rework review", "markdown": "what we found\n"})["ref"].(string)
 		s.change(t, s.owner, "", "link.set", M{"task": "SVA-1", "kind": "doc", "ref": handbook})
 		s.change(t, s.owner, "", "task.update", M{"id": "SVA-1", "description": "Follow [Handbook](doc:" + handbook + ")."})
-		s.change(t, s.owner, "", "comment.create", M{"task": "SVA-1", "body": "Again doc:" + handbook + ", and [Meta rework review](doc:" + review + ") and doc:" + runbook})
+		s.change(t, s.owner, "", "message.create", M{"task": "SVA-1", "body": "Again doc:" + handbook + ", and [Meta rework review](doc:" + review + ") and doc:" + runbook})
 
 		lines := map[string]string{
 			"the linked page, also mentioned": "page Handbook  (doc " + handbook + ")\n",
@@ -267,7 +267,7 @@ func TestAContextPackListsEachPageOnce(t *testing.T) {
 		oneProjectOnly(t, s)
 		handbook := s.change(t, s.owner, "", "doc.create", M{"title": "Handbook", "markdown": "how we work\n"})["ref"].(string)
 		s.change(t, s.owner, "", "link.set", M{"task": "SVA-1", "kind": "doc", "ref": handbook})
-		s.change(t, s.owner, "", "comment.create", M{"task": "SVA-1", "body": "Read [Handbook](doc:" + handbook + ")"})
+		s.change(t, s.owner, "", "message.create", M{"task": "SVA-1", "body": "Read [Handbook](doc:" + handbook + ")"})
 		out := s.call(t, s.owner, "", "GET", w+"/tasks/SVA-1/context?format=text", nil, 200, nil)
 		if n := strings.Count(out, "Handbook  (doc "+handbook+")"); n != 1 || !strings.Contains(out, "=== linked docs\nHandbook  (doc "+handbook+")") {
 			t.Errorf("the context pack lists the page %d times, not once under linked docs: %s", n, out)

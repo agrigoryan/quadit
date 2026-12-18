@@ -53,7 +53,7 @@ func TestCommentsOnAnEpic(t *testing.T) {
 
 		var first string
 		t.Run("it mentions, tells watchers, carries files, and is the epic's", func(t *testing.T) {
-			res := w.do(w.owner.ID, "comment.create", M{"epic": "Combat", "body": "@bob and @coder: the plan is attached", "attachments": []M{{"file": file.ID}}})
+			res := w.do(w.owner.ID, "message.create", M{"epic": "Combat", "body": "@bob and @coder: the plan is attached", "attachments": []M{{"file": file.ID}}})
 			first = res.Ref
 			cm := w.comment(first)
 			if cm.ThreadID != w.threadOf(epic) || cm.DecisionID != "" || cm.BlockID != "" {
@@ -67,7 +67,7 @@ func TestCommentsOnAnEpic(t *testing.T) {
 			}
 			var created *core.Event
 			for i, ev := range res.Events {
-				if ev.Type == "comment.created" {
+				if ev.Type == "message.created" {
 					created = &res.Events[i]
 				}
 			}
@@ -83,31 +83,31 @@ func TestCommentsOnAnEpic(t *testing.T) {
 			}
 		})
 		t.Run("a reply answers the thread and stays on the epic", func(t *testing.T) {
-			reply := w.do(bob, "comment.create", M{"parent": first, "body": "Looks right."}).Ref
+			reply := w.do(bob, "message.create", M{"parent": first, "body": "Looks right."}).Ref
 			if cm := w.comment(reply); cm.ThreadID != w.threadOf(epic) || cm.ParentID != first {
 				t.Fatalf("the reply is %+v", cm)
 			}
 			told(t, w.owner.ID, reply, core.NoteReplied, true)
-			w.refused(engine.CodeNotFound, bob, "comment.create", M{"parent": first, "task": "SVA-1", "body": "Elsewhere."})
+			w.refused(engine.CodeNotFound, bob, "message.create", M{"parent": first, "task": "SVA-1", "body": "Elsewhere."})
 		})
 		t.Run("it is resolved, edited and deleted as any comment", func(t *testing.T) {
-			w.do(bob, "comment.update", M{"id": first, "resolved": true})
+			w.do(bob, "message.update", M{"id": first, "resolved": true})
 			if cm := w.comment(first); cm.ResolvedAt == 0 {
 				t.Error("the thread is not resolved")
 			}
-			w.do(w.owner.ID, "comment.update", M{"id": first, "body": "The plan, attached."})
-			res := w.do(w.owner.ID, "comment.delete", M{"id": first})
+			w.do(w.owner.ID, "message.update", M{"id": first, "body": "The plan, attached."})
+			res := w.do(w.owner.ID, "message.delete", M{"id": first})
 			for _, ev := range res.Events {
-				if ev.EntityType == "comment" && (ev.ScopeType != "epic" || ev.ScopeID != epic) {
+				if ev.EntityType == "message" && (ev.ScopeType != "epic" || ev.ScopeID != epic) {
 					t.Errorf("%s is in %s %s", ev.Type, ev.ScopeType, ev.ScopeID)
 				}
 			}
 		})
 		t.Run("what only a task or a page has is refused", func(t *testing.T) {
-			w.refused(engine.CodeInvalid, w.owner.ID, "comment.create", M{"epic": epic, "body": "Done.", "kind": "result"})
-			w.refused(engine.CodeInvalid, w.owner.ID, "comment.create", M{"epic": epic, "body": "Yours.", "waiting_on": "@bob"})
-			w.refused(engine.CodeInvalid, w.owner.ID, "comment.create", M{"epic": epic, "task": "SVA-1", "body": "Both."})
-			w.refused(engine.CodeNotFound, w.owner.ID, "comment.create", M{"epic": "Nope", "body": "Where?"})
+			w.refused(engine.CodeInvalid, w.owner.ID, "message.create", M{"epic": epic, "body": "Done.", "kind": "result"})
+			w.refused(engine.CodeInvalid, w.owner.ID, "message.create", M{"epic": epic, "body": "Yours.", "waiting_on": "@bob"})
+			w.refused(engine.CodeInvalid, w.owner.ID, "message.create", M{"epic": epic, "task": "SVA-1", "body": "Both."})
+			w.refused(engine.CodeNotFound, w.owner.ID, "message.create", M{"epic": "Nope", "body": "Where?"})
 		})
 	})
 }
@@ -121,7 +121,7 @@ func TestAnEpicsCommentsAreFoundWhileTheEpicIs(t *testing.T) {
 		w := newWorld(t, st)
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		epic := w.do(w.owner.ID, "epic.create", M{"project": "SVA", "name": "Combat"}).Ref
-		cm := w.do(w.owner.ID, "comment.create", M{"epic": epic, "body": "the wombat boss"}).Ref
+		cm := w.do(w.owner.ID, "message.create", M{"epic": epic, "body": "the wombat boss"}).Ref
 		found := func() bool {
 			t.Helper()
 			hits, err := w.db().Search(context.Background(), store.SearchQuery{Text: "wombat", Viewer: w.owner.ID})

@@ -98,7 +98,7 @@ var tools = []tool{
 	{Name: "docs", Desc: "The page tree with ids.", Read: "/docs"},
 	{Name: "doc", Desc: "One page as Markdown, then its open comment threads: each with its id, what it is on (words of a block, a block, or \"on the page\") and its comments and replies by whom and when. " +
 		"The words a thread is on are <span data-comment=\"THREAD_ID\">words</span> in the Markdown (several threads: ids space-separated); doc.write takes the spans back, and keeps a thread on its words when a span is left out. " +
-		"Reply with change comment.create {parent: thread id, body}; start a thread on words with comment.create {doc, block, quote: \"the exact words\", body} (occurrence: 2 when they are in the block more than once), on a block without quote; resolve one with comment.update {id, resolved: true}.",
+		"Reply with change message.create {parent: thread id, body}; start a thread on words with message.create {doc, block, quote: \"the exact words\", body} (occurrence: 2 when they are in the block more than once), on a block without quote; resolve one with message.update {id, resolved: true}.",
 		Props: map[string]arg{"!id": text("page id"), "full": flag("true to not cut long text"), "resolved": flag("true to show the resolved threads too"), "comments": flag("false to leave the threads out")},
 		Read:  "/docs/{id}"},
 	{Name: "rows", Desc: "A database's rows as a table, with formulas worked out.",
@@ -110,8 +110,8 @@ var tools = []tool{
 		Run:   toolRemember},
 	{Name: "changes", Desc: "Every change type with its arguments. Read once to learn what change can do.", Read: "/api/v1/changes"},
 	{Name: "change", Desc: "Make one change. Common types: task.create {project, title, description, assignee, labels, parent, message} (message: a first comment, what the assignee is given the task with); task.update {id, status, assignee, waiting_on, priority, estimate, add_labels} (an estimate is points or a T-shirt size, on the project's scale; null clears it); " +
-		"task.take {id}; comment.create {task, body, waiting_on} (add evidence {checked, measured, not_verified} to post a result, and attachments:[{file}] with ids from upload to show what you made: a picture, a screenshot, a clip); " +
-		"comment.create {doc, block, quote, body} on words of a page (quote: the exact words of the block; occurrence: N picks one when they are there more than once), without quote on a block, without block on the page, {parent, body} to reply in a comment's thread; comment.update {id, resolved}; " +
+		"task.take {id}; message.create {task, body, waiting_on} (add evidence {checked, measured, not_verified} to post a result, and attachments:[{file}] with ids from upload to show what you made: a picture, a screenshot, a clip); " +
+		"message.create {doc, block, quote, body} on words of a page (quote: the exact words of the block; occurrence: N picks one when they are there more than once), without quote on a block, without block on the page, {parent, body} to reply in a comment's thread; message.update {id, resolved}; " +
 		"decision.open {task, question, options:[{label, description, attachments:[{file}]}], recommended, recommendation, ask} (the ask tool does this, with files, in one call); decision.pick {id, option, note}; " +
 		"doc.create {title, markdown, parent}; doc.write {doc, markdown, mode} (a write that takes out the words a comment thread is on says so in its warnings; the thread stays open, on the page). Names work wherever ids do (SVA-12, @handle, status and label names). " +
 		"Every change type with all of its arguments is listed by the changes tool (GET /api/v1/changes). " +
@@ -147,7 +147,7 @@ var tools = []tool{
 			"headers": headers(`JSON object, e.g. {"Authorization": "Bearer {{secret}}"}`), "body": text("request body, as text"),
 			"approval": text(`for a method other than GET, when I must ask first: an approved decision for secret.send whose args are this whole request as written, {"name", "method", "url", "headers", "body"} with {{secret}} left in (the refusal gives them); a request with another body or header needs its own`)},
 		Run: toolSecretRequest},
-	{Name: "upload", Desc: "Store a file and get its id and address. A large file goes in parts: first name, size and the first part; then id, offset and the next part, until the answer says ready. Attach it with change attachment.add {file, task|comment|decision|option}, or name it in comment.create or task.create {attachments:[{file}]}.",
+	{Name: "upload", Desc: "Store a file and get its id and address. A large file goes in parts: first name, size and the first part; then id, offset and the next part, until the answer says ready. Attach it with change attachment.add {file, task|comment|decision|option}, or name it in message.create or task.create {attachments:[{file}]}.",
 		Props: map[string]arg{"name": text("file name with its extension"), "text": text("the content, as text"), "base64": text("or the content, base64-encoded"),
 			"size": integer("for a large file sent in parts: its total size in bytes, with the first part in base64"), "id": text("later parts: the file id the first answer gave"), "offset": integer("later parts: bytes received so far")},
 		Run: toolUpload, Effect: onlyAdds},

@@ -149,7 +149,7 @@ func TestWhyARunWaits(t *testing.T) {
 		{name: "in a worktree folder, another run on its task keeps it", before: func(w *world, s *waitScene) {
 			r := s.add(w, "SVA")
 			w.worktrees(r, "SVA")
-			w.do(s.mia, "comment.create", M{"task": "SVA-1", "body": "@coder have a look"})
+			w.do(s.mia, "message.create", M{"task": "SVA-1", "body": "@coder have a look"})
 			w.claim(r)
 		}, want: core.WaitsFolderBusy},
 		{name: "in place, a run on another task keeps it", before: func(w *world, s *waitScene) {

@@ -25,10 +25,10 @@ func TestTheTextAnAgentReadsNamesThePagesItPointsAt(t *testing.T) {
 		old := s.change(t, s.owner, "", "doc.create", M{"title": "Old plan", "markdown": "first try\n"})["ref"].(string)
 		s.change(t, s.owner, "", "doc.delete", M{"id": old})
 		address := s.url + "/games/docs/" + review
-		s.change(t, s.owner, "", "comment.create", M{"task": "SVA-1", "body": "The page is doc:" + review +
+		s.change(t, s.owner, "", "message.create", M{"task": "SVA-1", "body": "The page is doc:" + review +
 			", also [Meta rework review](doc:" + review + ") and [the notes](doc:" + review + ") and [[Meta rework review]]" +
 			"; see " + address + ", doc:" + runbook + " and doc:" + old + "."})
-		s.change(t, s.owner, "", "comment.create", M{"task": "SVA-1", "body": "@narrow read doc:" + review + " and doc:" + runbook})
+		s.change(t, s.owner, "", "message.create", M{"task": "SVA-1", "body": "@narrow read doc:" + review + " and doc:" + runbook})
 
 		named := `doc:` + review + ` ("Meta rework review")`
 		show := s.call(t, s.owner, "", "GET", w+"/tasks/SVA-1?format=text", nil, 200, nil)
@@ -93,7 +93,7 @@ func TestATitleIsAddedAfterTheLinkNeverInsideIt(t *testing.T) {
 			`<` + address + `>`,
 			address + `.`,
 		}
-		s.change(t, s.owner, "", "comment.create", M{"task": "SVA-1", "body": strings.Join(written, " and ")})
+		s.change(t, s.owner, "", "message.create", M{"task": "SVA-1", "body": strings.Join(written, " and ")})
 		show := s.call(t, s.owner, "", "GET", w+"/tasks/SVA-1?format=text", nil, 200, nil)
 		named := ` ("Review [draft] | v2")`
 		for _, want := range []string{
@@ -120,12 +120,12 @@ func TestEveryLineAnAgentReadsOfACommentNamesItsPages(t *testing.T) {
 		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Boss design"})
 		review := s.change(t, s.owner, "", "doc.create", M{"title": "Meta rework review", "markdown": "notes\n"})["ref"].(string)
 		named := "doc:" + review + ` ("Meta rework review")`
-		said := s.change(t, s.owner, "", "comment.create", M{"task": "SVA-1", "body": "First draft."})["ref"].(string)
-		s.change(t, s.owner, "", "comment.update", M{"id": said, "body": "Now in doc:" + review})
-		if out := s.call(t, s.owner, "", "GET", w+"/events?task=SVA-1&types=comment.updated&format=text", nil, 200, nil); !strings.Contains(out, named) {
+		said := s.change(t, s.owner, "", "message.create", M{"task": "SVA-1", "body": "First draft."})["ref"].(string)
+		s.change(t, s.owner, "", "message.update", M{"id": said, "body": "Now in doc:" + review})
+		if out := s.call(t, s.owner, "", "GET", w+"/events?task=SVA-1&types=message.updated&format=text", nil, 200, nil); !strings.Contains(out, named) {
 			t.Errorf("the feed's line of the edit does not name the page: %s", out)
 		}
-		s.change(t, s.owner, "", "comment.create", M{"doc": review, "body": "Compare with doc:" + review})
+		s.change(t, s.owner, "", "message.create", M{"doc": review, "body": "Compare with doc:" + review})
 		if out := s.call(t, s.owner, "", "GET", w+"/docs/"+review+"/comments?format=text", nil, 200, nil); !strings.Contains(out, named) {
 			t.Errorf("the page's threads do not name the page: %s", out)
 		}
@@ -144,7 +144,7 @@ func TestAnAnswerReadsEachPageItNamesOnce(t *testing.T) {
 	review := s.change(t, s.owner, "", "doc.create", M{"title": "Meta rework review", "markdown": "notes\n"})["ref"].(string)
 	missing := "01a21abf-0000-7000-8000-00000000dead"
 	for range 6 {
-		s.change(t, s.owner, "", "comment.create", M{"task": "SVA-1", "body": "See doc:" + review + " and doc:" + missing})
+		s.change(t, s.owner, "", "message.create", M{"task": "SVA-1", "body": "See doc:" + review + " and doc:" + missing})
 	}
 	reads := map[string]int{}
 	counting := func(_ map[string]any, where []store.Cond) bool {
@@ -181,7 +181,7 @@ func TestATitleOnSeveralLinesIsListedOnOne(t *testing.T) {
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Boss design"})
 		page := s.change(t, s.owner, "", "doc.create", M{"title": "Meta rework\n## review", "markdown": "notes\n"})["ref"].(string)
-		s.change(t, s.owner, "", "comment.create", M{"task": "SVA-1", "body": "See doc:" + page})
+		s.change(t, s.owner, "", "message.create", M{"task": "SVA-1", "body": "See doc:" + page})
 		for read, path := range map[string]string{"the page tree": "/docs?format=text", "the task": "/tasks/SVA-1?format=text", "the context pack": "/tasks/SVA-1/context?format=text"} {
 			out := s.call(t, s.owner, "", "GET", w+path, nil, 200, nil)
 			if strings.Contains(out, "Meta rework\n") || !strings.Contains(out, "Meta rework ## review") {

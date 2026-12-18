@@ -19,6 +19,23 @@ import (
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
+// ClaimOwner is the task or the chat a claimed run works on.
+type ClaimOwner struct {
+	ID        string `json:"id"` // what the computer tells its worktrees by
+	Key       string `json:"key"`
+	Title     string `json:"title"`
+	Project   string `json:"project"`    // its project's key
+	ProjectID string `json:"project_id"` // and id, as the computer's folders name it
+}
+
+// Owner is the task or the chat the claim's run works on.
+func (c Claim) Owner() ClaimOwner {
+	if c.Chat != (ClaimOwner{}) {
+		return c.Chat
+	}
+	return c.Task
+}
+
 // claimCandidates is how many of a person's requested runs a claim reads
 // at a time, oldest first.
 const claimCandidates = 200
@@ -50,28 +67,22 @@ type Claim struct {
 		Effort       string `json:"effort"`
 		Instructions string `json:"instructions"`
 	} `json:"agent"`
-	Task struct {
-		ID string `json:"id"` // what the computer tells its worktrees by
-		// Kind is task, or chat for a chat's run (WorkItem, HistoryItem).
-		Kind      string `json:"kind"`
-		Key       string `json:"key"`
-		Title     string `json:"title"`
-		Project   string `json:"project"`    // its project's key
-		ProjectID string `json:"project_id"` // and id, as the computer's folders name it
-	} `json:"task"`
+	// Task or Chat is what the run works on: exactly one is set.
+	Task ClaimOwner `json:"task,omitzero"`
+	Chat ClaimOwner `json:"chat,omitzero"`
 	Folder string `json:"folder"` // the label of the computer's folder for the task's project
 	// Place is how the run works in that folder (ClaimPlace).
 	Place   ClaimPlace `json:"place"`
 	AskedBy string     `json:"asked_by"` // the handle of the person the run is for
-	// Conversation is the program's session to go on in: resume is true
+	// Session is the program's session to go on in: resume is true
 	// only when it can be resumed here, on this computer, in this folder,
 	// with this program; else the program starts afresh.
-	Conversation struct {
+	Session struct {
 		NativeSession string `json:"native_session"`
 		Generation    int    `json:"generation"`
 		Resume        bool   `json:"resume"`
-	} `json:"conversation"`
-	// Interrupted says the conversation's previous run was cut short.
+	} `json:"session"`
+	// Interrupted says the session's previous run was cut short.
 	Interrupted bool `json:"interrupted"`
 	// ContinuesRun is the run this one goes on from (after a usage limit or
 	// a missing sign-in); "" for none.
@@ -467,16 +478,20 @@ func (c *cx) claim(run *core.Run, o offer, l look) (*Claim, error) {
 	if err := c.tx.Get(c.ctx, &project, store.Eq("id", t.ProjectID)); err != nil {
 		return nil, err
 	}
-	out.Task.ID, out.Task.Key, out.Task.Title, out.Task.Project, out.Task.ProjectID = t.ID, t.Key, t.Title, project.Key, project.ID
-	out.Task.Kind = t.Kind()
+	owner := ClaimOwner{ID: t.ID, Key: t.Key, Title: t.Title, Project: project.Key, ProjectID: project.ID}
+	if t.IsChat() {
+		out.Chat = owner
+	} else {
+		out.Task = owner
+	}
 	if out.NextOrdinal, err = nextOrdinal(c.ctx, c.tx, run.ID); err != nil {
 		return nil, err
 	}
 	conv := l.conv
 	// A session's id goes only with a session that can be resumed here.
-	out.Conversation.Generation = conv.Generation
-	if out.Conversation.Resume = resumable(conv, o.runner.ID, run.FolderLabel, out.Place.Mode, program); out.Conversation.Resume {
-		out.Conversation.NativeSession = conv.NativeSession
+	out.Session.Generation = conv.Generation
+	if out.Session.Resume = resumable(conv, o.runner.ID, run.FolderLabel, out.Place.Mode, program); out.Session.Resume {
+		out.Session.NativeSession = conv.NativeSession
 	}
 	var before []core.Run
 	if err := c.tx.List(c.ctx, &before, store.Q{Where: []store.Cond{store.Eq("session_id", conv.ID), store.In("state", core.EndedRunStates)},
@@ -515,7 +530,7 @@ func (c *cx) claimItems(items []core.Notification, key string, run *core.Run) ([
 	var actors, commentIDs []string
 	for _, n := range items {
 		actors = append(actors, n.ActorID)
-		if n.EntityType == "comment" {
+		if n.EntityType == "message" {
 			commentIDs = append(commentIDs, n.EntityID)
 		}
 	}
@@ -550,7 +565,7 @@ func (c *cx) claimItems(items []core.Notification, key string, run *core.Run) ([
 	out := make([]ClaimItem, 0, len(items))
 	for i, n := range items {
 		item := ClaimItem{ID: n.ID, Seq: n.Seq, Type: n.Type, Author: handleOf[n.ActorID], Text: auth.BlankTokens(n.Snippet)}
-		if n.EntityType == "comment" {
+		if n.EntityType == "message" {
 			// A comment in the trash says nothing: a task's first message
 			// deleted leaves the assignment it came with.
 			item.Text = ""

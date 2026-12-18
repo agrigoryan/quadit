@@ -95,7 +95,7 @@ func TestStreamsEndWithAccess(t *testing.T) {
 
 		// All three follow along and see a comment.
 		streams := map[string]*stream{"artist": s.stream(t, artist), "coder": s.stream(t, coder), "writer": s.stream(t, writer)}
-		s.change(t, s.owner, "", "comment.create", M{"task": "SVA-1", "body": "first words"})
+		s.change(t, s.owner, "", "message.create", M{"task": "SVA-1", "body": "first words"})
 		for name, sm := range streams {
 			eventually(t, name+" to see the first comment", func() bool { return strings.Contains(sm.all(), "first words") })
 		}
@@ -106,7 +106,7 @@ func TestStreamsEndWithAccess(t *testing.T) {
 		heldFrom := at.Seq
 		go func() {
 			// From where the feed stands now, so the request is really held.
-			req, _ := http.NewRequest(http.MethodGet, s.url+"/api/v1/w/-/events?wait=20&types=comment.created&after="+fmt.Sprint(heldFrom), nil)
+			req, _ := http.NewRequest(http.MethodGet, s.url+"/api/v1/w/-/events?wait=20&types=message.created&after="+fmt.Sprint(heldFrom), nil)
 			req.Header.Set("Authorization", "Bearer "+coder)
 			resp, err := http.DefaultClient.Do(req)
 			if err != nil {
@@ -125,7 +125,7 @@ func TestStreamsEndWithAccess(t *testing.T) {
 		s.change(t, s.owner, "", "agent.update", M{"id": "@artist", "scope": M{"projects": []string{"OPS"}}})
 		s.change(t, s.owner, "", "member.update", M{"id": "@coder", "suspended": true})
 		s.call(t, s.owner, "", "DELETE", w+"/tokens/"+writerID, nil, 200, nil)
-		s.change(t, s.owner, "", "comment.create", M{"task": "SVA-1", "body": "second words, not for them"})
+		s.change(t, s.owner, "", "message.create", M{"task": "SVA-1", "body": "second words, not for them"})
 
 		for name, sm := range streams {
 			eventually(t, name+"'s stream to end", sm.ended)
@@ -151,7 +151,7 @@ func TestStreamsEndWithAccess(t *testing.T) {
 		}
 		// Starting over, the artist no longer sees the task's project at all.
 		again := s.stream(t, artist)
-		s.change(t, s.owner, "", "comment.create", M{"task": "SVA-1", "body": "third words"})
+		s.change(t, s.owner, "", "message.create", M{"task": "SVA-1", "body": "third words"})
 		time.Sleep(700 * time.Millisecond)
 		if strings.Contains(again.all(), "third words") {
 			t.Fatalf("a narrowed agent sees a project it was taken off: %s", again.all())
@@ -199,7 +199,7 @@ func TestHeldReadsCheckAccessAfterReading(t *testing.T) {
 		waitForComments := func(a agent) <-chan string {
 			answer := make(chan string, 1)
 			go func() {
-				req, _ := http.NewRequest(http.MethodGet, s.url+"/api/v1/w/-/events?wait=20&types=comment.created&after="+fmt.Sprint(a.seq), nil)
+				req, _ := http.NewRequest(http.MethodGet, s.url+"/api/v1/w/-/events?wait=20&types=message.created&after="+fmt.Sprint(a.seq), nil)
 				req.Header.Set("Authorization", "Bearer "+a.token)
 				resp, err := http.DefaultClient.Do(req)
 				if err != nil {
@@ -235,7 +235,7 @@ func TestHeldReadsCheckAccessAfterReading(t *testing.T) {
 				t.Fatal("the read was not made")
 			}
 			takeAway()
-			s.change(t, s.owner, "", "comment.create", M{"task": "SVA-1", "body": words})
+			s.change(t, s.owner, "", "message.create", M{"task": "SVA-1", "body": words})
 			release()
 		}
 		// waiting waits until the agent has read the feed once, and is then
@@ -495,7 +495,7 @@ func TestTwoServersOneDatabase(t *testing.T) {
 		eventually(t, "the other server to start hearing the first one", func() bool {
 			probes++
 			said := fmt.Sprintf("probe %d", probes)
-			a.change(t, a.owner, "", "comment.create", M{"task": "SVA-1", "body": said})
+			a.change(t, a.owner, "", "message.create", M{"task": "SVA-1", "body": said})
 			for wait := time.Now().Add(time.Second); time.Now().Before(wait); time.Sleep(20 * time.Millisecond) {
 				if strings.Contains(sm.all(), said) {
 					return true
@@ -506,7 +506,7 @@ func TestTwoServersOneDatabase(t *testing.T) {
 		// Then a write taken by A reaches the stream well inside the 25
 		// seconds its own heartbeat would take.
 		start := time.Now()
-		a.change(t, a.owner, "", "comment.create", M{"task": "SVA-1", "body": "said through the other server"})
+		a.change(t, a.owner, "", "message.create", M{"task": "SVA-1", "body": "said through the other server"})
 		eventually(t, "the other server's stream to carry the comment", func() bool { return strings.Contains(sm.all(), "said through the other server") })
 		if took := time.Since(start); took > 3*time.Second {
 			t.Fatalf("the other server heard of the write after %s", took)

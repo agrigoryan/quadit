@@ -63,10 +63,10 @@ func TestRequiredArgumentsAreTheOnesRefused(t *testing.T) {
 	sometimes := map[string]string{
 		"task.create project":      "or the parent's project",
 		"task.create title":        "or the template's title",
-		"comment.create task":      "or chat, doc, epic, block, decision or option",
+		"message.create task":      "or chat, doc, epic, block, decision or option",
 		"decision.open task":       "or chat",
-		"conversation.fresh task":  "or chat",
-		"conversation.fresh agent": "a chat's is its own agent",
+		"session.fresh task":  "or chat",
+		"session.fresh agent": "a chat's is its own agent",
 		"link.set task":            "or epic",
 		"attachment.add task":      "or comment, decision, option or doc",
 		"decision.pick option":     "not when the outcome sends the question back",
@@ -357,9 +357,9 @@ func missingScenario(t *testing.T, st store.Store) *probes {
 	do("relation.remove", M{"id": rel})
 	link := do("link.set", M{"task": "SVA-1", "kind": "url", "url": "https://example.com/notes"}).Ref
 	do("link.remove", M{"id": link})
-	cm := do("comment.create", M{"task": "SVA-1", "body": "Looks good"}).Ref
-	do("comment.update", M{"id": cm, "body": "Looks very good"})
-	do("comment.delete", M{"id": cm})
+	cm := do("message.create", M{"task": "SVA-1", "body": "Looks good"}).Ref
+	do("message.update", M{"id": cm, "body": "Looks very good"})
+	do("message.delete", M{"id": cm})
 	att := do("attachment.add", M{"task": "SVA-1", "file": file("b.png")}).Ref
 	do("attachment.remove", M{"id": att})
 	do("attachment.restore", M{"id": att})
@@ -385,7 +385,7 @@ func missingScenario(t *testing.T, st store.Store) *probes {
 	// Asked again, stopped again, and the conversation starts afresh.
 	again := do("run.retry", M{"id": run.ID}).Ref
 	do("run.stop", M{"id": again})
-	do("conversation.fresh", M{"task": "SVA-1", "agent": "@artist"})
+	do("session.fresh", M{"task": "SVA-1", "agent": "@artist"})
 	do("chat.create", M{"project": "SVA", "agent": "@artist", "message": "Plan the boss fight"})
 	do("chat.update", M{"chat": "C-1", "title": "The boss fight"})
 	do("chat.delete", M{"chat": "C-1"})

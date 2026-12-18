@@ -89,7 +89,7 @@ func TestWatchersHearOfTheEpicItself(t *testing.T) {
 		})
 		t.Run("watching it is still watching its tasks", func(t *testing.T) {
 			w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Explosion", "epic": epic})
-			w.do(w.owner.ID, "comment.create", M{"task": "SVA-1", "body": "Bigger."})
+			w.do(w.owner.ID, "message.create", M{"task": "SVA-1", "body": "Bigger."})
 			found := false
 			for _, n := range w.inbox(ann) {
 				found = found || n.ThreadID == w.task("SVA-1").ThreadID

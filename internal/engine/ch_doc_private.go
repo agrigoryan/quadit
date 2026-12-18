@@ -101,7 +101,7 @@ func (c *cx) tellReaders(seq int64, was, now core.Doc, changes map[string]core.F
 		if slices.Contains(readersOf(now), uid) {
 			continue
 		}
-		if err := c.emit(event{seq: c.tx.NextSeq(), typ: "doc.unshared", entity: "doc", entityID: now.ID, place: place{scopeType: "user", scopeID: uid, projectID: now.ProjectID}, audience: uid, data: core.EventData{ID: now.ID, Gone: true}}); err != nil {
+		if err := c.emit(event{seq: c.tx.NextSeq(), typ: "doc.unshared", entity: "doc", entityID: now.ID, place: place{scopeType: "user", scopeID: uid, projectID: now.ProjectID}, audience: uid, data: core.EventData{ID: now.ID, Gone: true, ThreadID: now.ThreadID}}); err != nil {
 			return err
 		}
 	}

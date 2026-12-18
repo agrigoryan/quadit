@@ -102,7 +102,7 @@ func (who *viewer) agentWork(ctx context.Context, tasks []core.Task, names *name
 	return w, nil
 }
 
-// actsIn reports whether a last action ("comment.create SVA-12") was on a
+// actsIn reports whether a last action ("message.create SVA-12") was on a
 // task of the projects with these keys: it names one, and none elsewhere.
 func actsIn(action string, keys map[string]bool) bool {
 	found := taskKeyIn.FindAllStringSubmatch(action, -1)

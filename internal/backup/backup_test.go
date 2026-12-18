@@ -61,7 +61,7 @@ func fill(t *testing.T, st store.Store, files blob.Store) (core.Workspace, core.
 	}
 	do("decision.open", M{"task": "SVA-1", "question": "Which explosion?", "ask": "@artist",
 		"options": []M{{"label": "ring", "attachments": []M{{"file": f.ID}}}, {"label": "burst"}}})
-	do("comment.create", M{"task": "SVA-1", "body": "No rings please, @artist."})
+	do("message.create", M{"task": "SVA-1", "body": "No rings please, @artist."})
 	do("doc.create", M{"title": "Design", "markdown": "# Design\n\nThree phases.\n\n- one\n- two\n"})
 	return ws, owner, e
 }
@@ -191,7 +191,7 @@ func TestRestoreOneTask(t *testing.T) {
 		was := task.Title
 		for typ, args := range map[string]M{
 			"task.update":    {"id": "SVA-1", "title": "Edited after the backup", "priority": 1},
-			"comment.create": {"task": "SVA-1", "body": "Said after the backup."},
+			"message.create": {"task": "SVA-1", "body": "Said after the backup."},
 		} {
 			raw, _ := json.Marshal(args)
 			if _, err := e.Apply(ctx, ws.ID, engine.Actor{UserID: owner.ID}, engine.Change{ID: id.New(), Type: typ, Args: raw}); err != nil {
@@ -560,12 +560,12 @@ func TestAPageBroughtBackKeepsItsThreadsOnItsWords(t *testing.T) {
 		if err := db.List(ctx, &blocks, store.Q{Where: []store.Cond{store.Eq("doc_id", page), store.Live}, Order: "rank"}); err != nil {
 			t.Fatal(err)
 		}
-		before := do("comment.create", M{"doc": page, "block": blocks[0].ID, "quote": "first", "body": "Why first?"})
+		before := do("message.create", M{"doc": page, "block": blocks[0].ID, "quote": "first", "body": "Why first?"})
 		var archive bytes.Buffer
 		if _, err := backup.Write(ctx, st, files, nil, "test", &archive); err != nil {
 			t.Fatal(err)
 		}
-		since := do("comment.create", M{"doc": page, "block": blocks[1].ID, "quote": "second", "body": "Why second?"})
+		since := do("message.create", M{"doc": page, "block": blocks[1].ID, "quote": "second", "body": "Why second?"})
 		do("doc.write", M{"doc": page, "markdown": "second line\n"})
 		if cm := comment(before); cm.DetachedAt == 0 {
 			t.Fatalf("the thread on words written out is %+v, want it detached", cm)
@@ -798,8 +798,8 @@ func TestAPagePurgedComesBackWithItsCommentsFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 		page := do("doc.create", M{"title": "Plan", "markdown": "words\n"})
-		comment := do("comment.create", M{"doc": page, "body": "see the shot"})
-		do("attachment.add", M{"comment": comment, "file": f.ID})
+		comment := do("message.create", M{"doc": page, "body": "see the shot"})
+		do("attachment.add", M{"message": comment, "file": f.ID})
 		var archive bytes.Buffer
 		if _, err := backup.Write(ctx, st, files, nil, "test", &archive); err != nil {
 			t.Fatal(err)
@@ -869,7 +869,7 @@ func TestAPageBroughtBackTakesNoAttachmentOfATaskWithTheSameId(t *testing.T) {
 			t.Fatal(err)
 		}
 		page := do("doc.create", M{"title": "Plan", "markdown": "words\n"})
-		comment := do("comment.create", M{"doc": page, "body": "see the shot"})
+		comment := do("message.create", M{"doc": page, "body": "see the shot"})
 		do("project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		var taskAttachments []string
 		for _, same := range []string{page, comment} {

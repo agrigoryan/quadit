@@ -65,7 +65,7 @@ func TestThirdAuditFindings(t *testing.T) {
 		s.call(t, s.owner, "", "POST", w+"/files?name=secret.txt", []byte("for SVA eyes"), 201, &f)
 		s.change(t, s.owner, "", "attachment.add", M{"task": "SVA-1", "file": f.ID})
 		s.change(t, s.owner, "", "task.update", M{"id": "SVA-1", "title": "Draw the secret boss"})
-		do(wide, "comment.create", M{"task": "SVA-1", "body": "On it."}, 200)
+		do(wide, "message.create", M{"task": "SVA-1", "body": "On it."}, 200)
 		s.call(t, nil, narrow, "GET", "/api/v1/w/-/files/"+f.ID, nil, 404, nil)
 		for _, path := range []string{"/bootstrap", "/list/milestones", "/list/members", "/agents", "/dashboard", "/list/runs"} {
 			out := s.call(t, nil, narrow, "GET", "/api/v1/w/-"+path, nil, 200, nil)
@@ -99,7 +99,7 @@ func TestThirdAuditFindings(t *testing.T) {
 		if out := s.call(t, s.owner, "", "GET", w+"/tasks/SVA-2", nil, 200, nil); !strings.Contains(out, moved) {
 			t.Fatalf("SVA-2 does not lead to %s: %s", moved, out)
 		}
-		do(wide, "comment.create", M{"task": "SVA-2", "body": "Found by the old key."}, 200)
+		do(wide, "message.create", M{"task": "SVA-2", "body": "Found by the old key."}, 200)
 
 		// An import keeps a task's number; the next task made goes past it.
 		do(wide, "task.create", M{"project": "SVA", "title": "Not for a member", "number": 40}, 403)
@@ -196,7 +196,7 @@ func TestThirdAuditFindings(t *testing.T) {
 		}
 
 		// What a change wrote for someone else alone does not come back to its sender.
-		out = s.call(t, s.owner, "", "POST", w+"/changes?events=1", M{"id": id.New(), "type": "comment.create", "args": M{"task": "SVA-1", "body": "@wide look"}}, 200, nil)
+		out = s.call(t, s.owner, "", "POST", w+"/changes?events=1", M{"id": id.New(), "type": "message.create", "args": M{"task": "SVA-1", "body": "@wide look"}}, 200, nil)
 		if strings.Contains(out, "notification.created") {
 			t.Fatalf("the sender got the other member's notice: %s", out)
 		}

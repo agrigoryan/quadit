@@ -239,7 +239,7 @@ func TestReviewLoop(t *testing.T) {
 		// The owner comments on one option; the agent is told, and the
 		// comment counts as activity on the task.
 		seqBefore := w.task("SVA-1").ActivitySeq
-		w.do(w.owner.ID, "comment.create", M{"option": opts[0].ID, "body": "No rings as the main shape."})
+		w.do(w.owner.ID, "message.create", M{"option": opts[0].ID, "body": "No rings as the main shape."})
 		if got := w.task("SVA-1").ActivitySeq; got <= seqBefore {
 			t.Fatalf("comment did not move activity_seq: %d -> %d", seqBefore, got)
 		}
@@ -263,7 +263,7 @@ func TestReviewLoop(t *testing.T) {
 		w.refused(engine.CodeConflict, w.owner.ID, "decision.pick", M{"id": d.ID, "option": 1})
 
 		// The agent posts its result with evidence; the task goes back.
-		w.do(artist, "comment.create", M{"task": "SVA-1", "body": "Burst is 20% larger.",
+		w.do(artist, "message.create", M{"task": "SVA-1", "body": "Burst is 20% larger.",
 			"evidence": M{"checked": "in game at 1x and 2x", "not_verified": "on a phone"}})
 		if got := w.task("SVA-1"); got.WaitingOnID != w.owner.ID {
 			t.Fatalf("after the result the task should wait on the owner, waits on %q", got.WaitingOnID)
@@ -280,7 +280,7 @@ func TestReviewLoop(t *testing.T) {
 			types = append(types, ev.Type)
 		}
 		got := strings.Join(types, " ")
-		for _, want := range []string{"decision.opened", "comment.created", "decision.picked"} {
+		for _, want := range []string{"decision.opened", "message.created", "decision.picked"} {
 			if !strings.Contains(got, want) {
 				t.Errorf("feed misses %s: %s", want, got)
 			}
@@ -611,7 +611,7 @@ func TestLeasesResourcesAndInbox(t *testing.T) {
 		}
 
 		// Mentions reach the inbox once, and can be marked read.
-		w.do(w.owner.ID, "comment.create", M{"task": "SVA-1", "body": "@alpha can you look? cc @alpha"})
+		w.do(w.owner.ID, "message.create", M{"task": "SVA-1", "body": "@alpha can you look? cc @alpha"})
 		in := w.inbox(a)
 		last := in[len(in)-1]
 		if last.Type != core.NoteMentioned || last.ReadAt != 0 {

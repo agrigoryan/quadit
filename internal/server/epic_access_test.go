@@ -110,7 +110,7 @@ func TestAnItemIsSentOnlyToWhoMayStillSeeIt(t *testing.T) {
 		s.change(t, s.owner, "", "project.create", M{"key": "OPS", "name": "Operations"})
 		coder := s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Coder", "handle": "coder"})["ref"].(string)
 		epic := s.change(t, s.owner, "", "epic.create", M{"project": "SVA", "name": "Combat"})["ref"].(string)
-		s.change(t, s.owner, "", "comment.create", M{"epic": epic, "body": "@coder have a look"})
+		s.change(t, s.owner, "", "message.create", M{"epic": epic, "body": "@coder have a look"})
 		var item core.Notification
 		var wsID string
 		var wss []core.Workspace

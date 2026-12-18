@@ -49,7 +49,7 @@ func TestInAChatOnlyItsAgentAnswers(t *testing.T) {
 			t.Fatalf("a person named: %+v", items)
 		}
 		// A later message naming another agent alone: still the chat's.
-		w.do(mia, "comment.create", M{"chat": chat, "body": "@beta, the lights"})
+		w.do(mia, "message.create", M{"chat": chat, "body": "@beta, the lights"})
 		got := 0
 		for _, n := range w.inbox(alpha) {
 			if n.Type == core.NoteComment && n.AskedBy == mia {
@@ -79,7 +79,7 @@ func TestAChatIsToldATaskLeftOpen(t *testing.T) {
 		// Beta's run posts a result and leaves the arena open.
 		c := o.claimOf("SVA-1")
 		w.accept(o.r, c)
-		if _, err := w.asRun(o.beta, c.Run.ID, "comment.create", M{"task": "SVA-1", "body": "Built, see the branch.", "kind": "result", "waiting_on": "@beta"}); err != nil {
+		if _, err := w.asRun(o.beta, c.Run.ID, "message.create", M{"task": "SVA-1", "body": "Built, see the branch.", "kind": "result", "waiting_on": "@beta"}); err != nil {
 			t.Fatal(err)
 		}
 		w.finish2(o.r, c, "Built.")
@@ -95,7 +95,7 @@ func TestAChatIsToldATaskLeftOpen(t *testing.T) {
 
 		// Sent back: its next run starts, which clears left_open; it ends
 		// done again with no result, told again.
-		w.do(o.mia, "comment.create", M{"task": "SVA-1", "body": "@beta the arena needs walls"})
+		w.do(o.mia, "message.create", M{"task": "SVA-1", "body": "@beta the arena needs walls"})
 		c = o.claimOf("SVA-1")
 		w.finish(o.r, c, "Walls.")
 		out = o.lastOutcome()
@@ -122,7 +122,7 @@ func TestAChatIsToldATaskLeftOpen(t *testing.T) {
 		// stop by a person between does not break the two.
 		fail := func(started bool) {
 			t.Helper()
-			w.do(o.mia, "comment.create", M{"task": "SVA-1", "body": "@beta again"})
+			w.do(o.mia, "message.create", M{"task": "SVA-1", "body": "@beta again"})
 			c := o.claimOf("SVA-1")
 			reason := core.RunStartFailed
 			if started {
@@ -135,7 +135,7 @@ func TestAChatIsToldATaskLeftOpen(t *testing.T) {
 		}
 		before := len(o.told())
 		fail(false)
-		w.do(o.mia, "comment.create", M{"task": "SVA-1", "body": "@beta stop that"})
+		w.do(o.mia, "message.create", M{"task": "SVA-1", "body": "@beta stop that"})
 		c = o.claimOf("SVA-1")
 		w.accept(o.r, c)
 		w.do(o.mia, "run.stop", M{"id": c.Run.ID})
@@ -199,7 +199,7 @@ func TestAChatHearsOnlyWhatItsAgentReads(t *testing.T) {
 			t.Fatalf("both read: %d told", got)
 		}
 		w.do(w.owner.ID, "agent.update", M{"id": o.alpha, "scope": M{"projects": []string{sva}}})
-		w.do(o.mia, "comment.create", M{"chat": o.chat, "body": "Where are we?"})
+		w.do(o.mia, "message.create", M{"chat": o.chat, "body": "Where are we?"})
 		c := o.claimOf(o.chat)
 		for _, item := range c.Items {
 			if item.Type == core.NoteHandoff && item.Outcome != nil && item.Outcome.Task == moved {
@@ -265,7 +265,7 @@ func TestAChatIsAPersonsToKeep(t *testing.T) {
 			}
 		}
 		runs := len(w.runsOf(o.alpha))
-		w.do(o.mia, "comment.create", M{"chat": o.chat, "body": "Still there?"})
+		w.do(o.mia, "message.create", M{"chat": o.chat, "body": "Still there?"})
 		if got := len(w.runsOf(o.alpha)); got != runs {
 			t.Fatalf("a message to an archived chat: %d runs, then %d", runs, got)
 		}
@@ -280,7 +280,7 @@ func TestAChatIsAPersonsToKeep(t *testing.T) {
 		}{
 			{"chat.update", M{"chat": other, "title": "Mine"}},
 			{"chat.delete", M{"chat": other}},
-			{"comment.create", M{"chat": other, "body": "Mine?"}},
+			{"message.create", M{"chat": other, "body": "Mine?"}},
 		} {
 			_, err := w.try(bea, a.typ, a.args)
 			var e *engine.Error
@@ -327,7 +327,7 @@ func TestAChatIsNoTaskElsewhere(t *testing.T) {
 		if got := w.chatRow(string(chat.ID)).Key(); got != o.chat {
 			t.Fatalf("the chat's key after the project's changed: %s", got)
 		}
-		w.do(o.mia, "comment.create", M{"chat": o.chat, "body": "Still with me?"})
+		w.do(o.mia, "message.create", M{"chat": o.chat, "body": "Still with me?"})
 		w.finish(o.r, o.claimOf(o.chat), "Here.")
 
 		// The trash purged: a deleted chat goes with its thread, a task
@@ -372,7 +372,7 @@ func TestAnInheritedHandoffIsTheEngines(t *testing.T) {
 		w.do(w.owner.ID, "agent.update", M{"id": o.beta, "scope": M{"projects": []string{ops}}})
 		r := w.computer(o.mia, "OPS")
 		w.set(r, map[string]any{"parallel": 8})
-		w.do(o.mia, "comment.create", M{"chat": o.chat, "body": "Ops too"})
+		w.do(o.mia, "message.create", M{"chat": o.chat, "body": "Ops too"})
 		c := o.claimOf(o.chat)
 		made, err := w.asRun(o.alpha, c.Run.ID, "task.create", M{"project": "OPS", "title": "The servers", "assignee": "@beta"})
 		if err != nil {
@@ -380,8 +380,8 @@ func TestAnInheritedHandoffIsTheEngines(t *testing.T) {
 		}
 		w.finish(o.r, c, "Beta has the servers.")
 		worker := w.claim(r)
-		if worker.Task.Key != made.Key {
-			t.Fatalf("the worker's run: %s", worker.Task.Key)
+		if worker.Owner().Key != made.Key {
+			t.Fatalf("the worker's run: %s", worker.Owner().Key)
 		}
 		sub, err := w.asRun(o.beta, worker.Run.ID, "task.create", M{"project": "OPS", "title": "The disks"})
 		if err != nil {
@@ -464,8 +464,8 @@ func TestAChatGoesOnInItsSessionAfterALimit(t *testing.T) {
 		k.pass(5 * time.Hour)
 		w.online(r)
 		again := w.claim(r)
-		if !again.Conversation.Resume || again.ContinuesRun != c.Run.ID {
-			t.Fatalf("after the limit: resume %v, continues %q", again.Conversation.Resume, again.ContinuesRun)
+		if !again.Session.Resume || again.ContinuesRun != c.Run.ID {
+			t.Fatalf("after the limit: resume %v, continues %q", again.Session.Resume, again.ContinuesRun)
 		}
 	})
 }
@@ -563,7 +563,7 @@ func TestAResultOnAHandedOffTaskIsTheChats(t *testing.T) {
 
 		c := o.claimOf("SVA-1")
 		w.accept(o.r, c)
-		if _, err := w.asRun(o.beta, c.Run.ID, "comment.create", M{"task": "SVA-1", "body": "Built, see the branch.", "kind": "result"}); err != nil {
+		if _, err := w.asRun(o.beta, c.Run.ID, "message.create", M{"task": "SVA-1", "body": "Built, see the branch.", "kind": "result"}); err != nil {
 			t.Fatal(err)
 		}
 		w.finish2(o.r, c, "Built.")
@@ -587,7 +587,7 @@ func TestAResultOnAHandedOffTaskIsTheChats(t *testing.T) {
 		w.finish2(o.r, c, "Planned.")
 		c = o.claimOf(key)
 		w.accept(o.r, c)
-		if _, err := w.asRun(o.beta, c.Run.ID, "comment.create", M{"task": key, "body": "Gates done.", "kind": "result"}); err != nil {
+		if _, err := w.asRun(o.beta, c.Run.ID, "message.create", M{"task": key, "body": "Gates done.", "kind": "result"}); err != nil {
 			t.Fatal(err)
 		}
 		w.finish2(o.r, c, "Gates.")
@@ -629,7 +629,7 @@ func TestAResultIsToldHoweverTheRunEnds(t *testing.T) {
 			w := o.world
 			c := o.claimOf("SVA-1")
 			w.accept(o.r, c)
-			if _, err := w.asRun(o.beta, c.Run.ID, "comment.create", M{"task": "SVA-1", "body": "Built.", "kind": "result"}); err != nil {
+			if _, err := w.asRun(o.beta, c.Run.ID, "message.create", M{"task": "SVA-1", "body": "Built.", "kind": "result"}); err != nil {
 				t.Fatal(err)
 			}
 			if len(o.told()) != 0 {
@@ -645,7 +645,7 @@ func TestAResultIsToldHoweverTheRunEnds(t *testing.T) {
 		o := newOutcomeWorld(t, st)
 		w := o.world
 		for i, body := range []string{"Built by hand.", "Built again by hand."} {
-			w.do(o.mia, "comment.create", M{"task": "SVA-1", "body": body, "kind": "result"})
+			w.do(o.mia, "message.create", M{"task": "SVA-1", "body": body, "kind": "result"})
 			if out := o.lastOutcome(); len(o.told()) != i+1 || out == nil || out.Outcome != core.OutcomeLeftOpen || !out.Result || out.By != o.mia {
 				t.Fatalf("result %d with no run: %d told, %+v", i+1, len(o.told()), out)
 			}
@@ -658,7 +658,7 @@ func TestAResultIsToldHoweverTheRunEnds(t *testing.T) {
 		w.do(o.mia, "chat.update", M{"chat": o.chat, "archived": true})
 		c := o.claimOf("SVA-1")
 		w.accept(o.r, c)
-		if _, err := w.asRun(o.beta, c.Run.ID, "comment.create", M{"task": "SVA-1", "body": "Built.", "kind": "result"}); err != nil {
+		if _, err := w.asRun(o.beta, c.Run.ID, "message.create", M{"task": "SVA-1", "body": "Built.", "kind": "result"}); err != nil {
 			t.Fatal(err)
 		}
 		w.finish2(o.r, c, "Built.")
