@@ -76,15 +76,25 @@ export function addressedAgents({ body, task, handTo, thread = [], mentionsMe, m
   return members.filter((m) => ids.has(m.user_id) && m.kind === "agent" && !m.suspended_at);
 }
 
-/** What addressing `agent` on a task of the project with key `project` would do, in words; "" for an outlook a person never meets. */
-export function outlookWords(outlook: Outlook, agent: Member, project: string, now: number): string {
+/**
+ * What addressing `agent` on a task of the project with key `project` would do, in words; "" for an outlook a person never meets.
+ * In a chat (`chat`), a folder of worktrees is worked in at its main checkout, as the chat's side says of its runs.
+ */
+export function outlookWords(outlook: Outlook, agent: Member, project: string, now: number, chat = false): string {
   const name = `@${agent.handle}`;
   switch (outlook.outlook) {
     case "starts":
-      return t(outlook.mode === "worktree" ? "comment.outlook.startsWorktree" : "comment.outlook.starts", {
-        agent: name,
-        computer: outlook.computer || t("agents.run.theComputer"),
-      });
+      return t(
+        outlook.mode !== "worktree"
+          ? "comment.outlook.starts"
+          : chat
+            ? "comment.outlook.startsMain"
+            : "comment.outlook.startsWorktree",
+        {
+          agent: name,
+          computer: outlook.computer || t("agents.run.theComputer"),
+        },
+      );
     case "queued":
       return t("comment.outlook.queued", { agent: name });
     case "none":
@@ -120,7 +130,7 @@ export function OutlookLine({ task, agent }: { task: TaskOrChat; agent: Member }
     only: ["run", "member", "task", "chat"],
     everyMs: 30_000,
   });
-  const words = data ? outlookWords(data, agent, project?.key ?? "", now) : "";
+  const words = data ? outlookWords(data, agent, project?.key ?? "", now, isChat(task)) : "";
   if (!words) return null;
   return (
     <p className="flex items-start gap-1.5">

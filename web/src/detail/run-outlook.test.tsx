@@ -117,6 +117,18 @@ describe("the words for every outlook", () => {
   it.each(forAgents)("says nothing of %s", (outlook) => {
     expect(outlookWords({ outlook } as Outlook, claude, "SVA", 0)).toBe("");
   });
+  it("says a chat starts in its folder's main checkout where a task would get its own worktree, as the chat's side says it", () => {
+    const starts: Outlook = { outlook: "starts", computer: "Studio", mode: "worktree" };
+    expect(outlookWords(starts, claude, "SVA", 0)).toBe(
+      "@claude can start on Studio when you send this, in its own worktree.",
+    );
+    expect(outlookWords(starts, claude, "SVA", 0, true)).toBe(
+      "@claude can start on Studio when you send this, in the main checkout of its folder.",
+    );
+    expect(outlookWords({ ...starts, mode: "in_place" }, claude, "SVA", 0, true)).toBe(
+      "@claude can start on Studio when you send this.",
+    );
+  });
 });
 
 describe("the line under the comment box", () => {
