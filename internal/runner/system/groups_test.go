@@ -18,10 +18,8 @@ func TestARecordRemovedWhileListedIsNoUnreadableOne(t *testing.T) {
 	}
 	done := make(chan struct{})
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		for i := 0; ; i++ {
+	wg.Go(func() {
+		for {
 			select {
 			case <-done:
 				return
@@ -37,7 +35,7 @@ func TestARecordRemovedWhileListedIsNoUnreadableOne(t *testing.T) {
 				return
 			}
 		}
-	}()
+	})
 	for end := time.Now().Add(time.Second); time.Now().Before(end); {
 		entries, _, err := gs.List()
 		if err != nil {
