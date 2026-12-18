@@ -25,6 +25,7 @@ import (
 // where they work.
 type offer struct {
 	settings core.AgentSettings
+	wsAgents core.WorkspaceAgents
 	programs map[string]core.Program
 	logins   map[string]core.HostLogin
 	accounts map[string]core.Account
@@ -48,7 +49,8 @@ type offer struct {
 	// everything, one keeps them all.
 	quarantined map[string]bool
 	everything  bool
-	open        int
+	open        int // install-wide unreaped claims under binding
+	wsOpen      int // this workspace's unreaped claims under binding
 	// The places its open runs work in: busy, the sources a run works in
 	// in place; busyMain, those a chat's run works in the main checkout
 	// of; busyTasks, of those it works in in a worktree, by source, the
@@ -127,8 +129,14 @@ func (o offer) why(run core.Run, l look, st standing, now int64) string {
 		return core.WaitsNotSignedIn
 	case o.settings.Paused:
 		return core.WaitsPaused
+	case !o.wsAgents.Allowed:
+		return core.WaitsWorkspaceNotAllowed
+	case !o.wsAgents.Enabled:
+		return core.WaitsWorkspaceOff
 	case o.accounts[program].HeldUntil > now:
 		return core.WaitsAccountHeld
+	case o.wsAgents.Limit(o.settings.Parallel) < o.settings.Parallel && o.wsOpen >= o.wsAgents.Limit(o.settings.Parallel):
+		return core.WaitsWorkspaceBusy
 	case o.open >= o.settings.Parallel:
 		return core.WaitsBusy
 	}
@@ -187,6 +195,9 @@ func (r runReads) readOffer() (offer, error) {
 	o := offer{programs: map[string]core.Program{}, logins: map[string]core.HostLogin{}, accounts: map[string]core.Account{},
 		sources: map[string]core.ProjectSource{}, busy: map[string]bool{}, busyMain: map[string]bool{}, busyTasks: map[string]map[core.ThreadID]bool{}}
 	if _, err := store.Find(r.ctx, r.db, &o.settings, store.Eq("id", 1)); err != nil {
+		return o, err
+	}
+	if _, err := store.Find(r.ctx, r.db, &o.wsAgents); err != nil {
 		return o, err
 	}
 	var programs []core.Program
@@ -266,6 +277,14 @@ func (r runReads) readOffer() (offer, error) {
 			o.changing[s.ProjectID] = true
 		}
 	}
+	// Capacity counts: unreaped claims under this binding, install-wide
+	// (open) and in this workspace (wsOpen), matching the grant's rules.
+	if o.open, err = r.db.Install().Occupancy(r.ctx, hold.Binding); err != nil {
+		return o, err
+	}
+	if o.wsOpen, err = r.db.Count(r.ctx, "runs", store.Eq("binding", hold.Binding), store.NotNull("claimed_at"), store.Null("reaped_at")); err != nil {
+		return o, err
+	}
 	// The runs open under this binding: one an earlier binding claimed
 	// keeps nothing, as the grant counts them (occupancy).
 	var open []core.RunHead
@@ -273,7 +292,6 @@ func (r runReads) readOffer() (offer, error) {
 		return o, err
 	}
 	for _, run := range open {
-		o.open++
 		src := o.sources[run.ProjectID].ID
 		switch core.ModeOf(run.Place) {
 		case core.PlaceMain:
@@ -353,6 +371,8 @@ func waitsFor(o offer, run core.Run, l look, st standing, asking bool, now int64
 		w.mode = placeMode(l.chat, o.sources[run.ProjectID].Mode)
 	case core.WaitsAccountHeld:
 		w.Until = o.accounts[l.agent.Program].HeldUntil
+	case core.WaitsWorkspaceBusy:
+		w.Busy = &Busy{Running: o.wsOpen, Parallel: o.wsAgents.Limit(o.settings.Parallel)}
 	case core.WaitsBusy:
 		w.Busy = &Busy{Running: o.open, Parallel: o.settings.Parallel}
 	}

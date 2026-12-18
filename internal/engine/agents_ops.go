@@ -606,6 +606,11 @@ func (r *Runner) Start(fence seam.Fence, s seam.OpStart) error {
 		} else if waits {
 			return notAdmitted(wait) // it stays queued
 		}
+		if wait, waits, _, err := r.workspaceAdmission(c.tx); err != nil {
+			return err
+		} else if waits {
+			return notAdmitted(wait) // it stays queued
+		}
 		m, err := c.opMerge(*op)
 		if err != nil {
 			return err
@@ -679,6 +684,11 @@ func (r *Runner) startCleanup(s seam.OpStart) error {
 			return err // a replay
 		}
 		if wait, waits, _, err := r.admission(c.tx); err != nil {
+			return err
+		} else if waits {
+			return notAdmitted(wait)
+		}
+		if wait, waits, _, err := r.workspaceAdmission(c.tx); err != nil {
 			return err
 		} else if waits {
 			return notAdmitted(wait)

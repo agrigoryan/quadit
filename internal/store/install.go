@@ -45,6 +45,10 @@ type Install interface {
 	// Occupancy counts the binding's unreaped claims, install-wide: what
 	// capacity is held to (3.14).
 	Occupancy(ctx context.Context, binding int64) (int, error)
+	// GrantWorkspaces lists non-deleted workspaces that are allowed and
+	// enabled for agents and have at least one requested run, ordered by
+	// fewest unreaped claims under binding first, then workspace id.
+	GrantWorkspaces(ctx context.Context, binding int64) ([]WorkspaceQueue, error)
 	// SourceOverlap lists the live sources of every workspace that are not
 	// except and whose canonical path is canonical, or one of the two
 	// holds the other (by whole components), or whose common_id is
@@ -113,6 +117,13 @@ type Install interface {
 	PathTaken(ctx context.Context, path string) (bool, error)
 	// OpenOperations counts the binding's open operations.
 	OpenOperations(ctx context.Context, binding int64) (int, error)
+}
+
+// WorkspaceQueue is a workspace with requested runs waiting for a grant,
+// and how many unreaped claims of the binding it already has.
+type WorkspaceQueue struct {
+	WorkspaceID string
+	Running     int
 }
 
 // InUse are the counts of 4's in_use: never ids.

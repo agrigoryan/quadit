@@ -186,6 +186,29 @@ func (in install) Occupancy(ctx context.Context, binding int64) (int, error) {
 	return n, err
 }
 
+func (in install) GrantWorkspaces(ctx context.Context, binding int64) ([]store.WorkspaceQueue, error) {
+	rows, err := in.r.query(ctx, `SELECT w.id,
+		(SELECT COUNT(*) FROM runs r WHERE r.workspace_id = w.id AND r.binding = ? AND r.claimed_at IS NOT NULL AND r.reaped_at IS NULL) AS running
+		FROM workspaces w
+		JOIN workspace_agents wa ON wa.workspace_id = w.id
+		WHERE w.deleted_at IS NULL AND wa.allowed AND wa.enabled
+			AND EXISTS (SELECT 1 FROM runs q WHERE q.workspace_id = w.id AND q.state = ?)
+		ORDER BY running ASC, w.id ASC`, binding, core.RunRequested)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []store.WorkspaceQueue
+	for rows.Next() {
+		var q store.WorkspaceQueue
+		if err := rows.Scan(&q.WorkspaceID, &q.Running); err != nil {
+			return nil, err
+		}
+		out = append(out, q)
+	}
+	return out, rows.Err()
+}
+
 func (in install) SourceOverlap(ctx context.Context, canonical, commonID, except string) ([]core.ProjectSource, error) {
 	parts, ok := pathComponents(canonical)
 	if !ok {
@@ -288,8 +311,11 @@ func (in install) Pending(ctx context.Context, binding int64, lapse store.Lapse)
 		return p, err
 	}
 	// A merge by itself waits for its run's claim to be reaped: queued as
-	// the run ended, its tree is still the claim's until then.
-	if p.Operations, err = list[core.Operation](ctx, in, "o", `FROM operations o WHERE o.binding = ? AND o.state = ?
+	// the run ended, its tree is still the claim's until then. Operations
+	// start only in a workspace allowed and switched on.
+	if p.Operations, err = list[core.Operation](ctx, in, "o", `FROM operations o
+		JOIN workspace_agents wa ON wa.workspace_id = o.workspace_id
+		WHERE o.binding = ? AND o.state = ? AND wa.allowed AND wa.enabled
 		AND NOT (o.origin = ? AND o.kind = ? AND EXISTS (SELECT 1 FROM run_sources x JOIN runs r ON r.id = x.run_id AND r.claim_id = x.claim_id
 			WHERE x.worktree_id = o.worktree_id AND r.reaped_at IS NULL))
 		ORDER BY o.created_at, o.id`, binding, core.OpQueued, core.OpBySystem, core.OpMerge); err != nil {
@@ -298,8 +324,8 @@ func (in install) Pending(ctx context.Context, binding int64, lapse store.Lapse)
 	// A clean-up is due on a merged tree that is made (an unknown one
 	// waits for a person), with no unreaped claim, no open operation, and
 	// not held by its last system removal's refusal for risk with no
-	// person's removal after it (3.7, Q21).
-	p.Cleanups, err = list[core.Worktree](ctx, in, "t", "FROM worktrees t WHERE "+cleanupDue+" ORDER BY t.ended_at, t.id", cleanupArgs(binding)...)
+	// person's removal after it (3.7, Q21), in a workspace allowed and on.
+	p.Cleanups, err = list[core.Worktree](ctx, in, "t", "FROM worktrees t JOIN workspace_agents wa ON wa.workspace_id = t.workspace_id WHERE wa.allowed AND wa.enabled AND "+cleanupDue+" ORDER BY t.ended_at, t.id", cleanupArgs(binding)...)
 	return p, err
 }
 
@@ -323,7 +349,7 @@ func (in install) CleanupDue(ctx context.Context, binding int64, treeID string) 
 	if !looksUUID(treeID) {
 		return core.Worktree{}, false, nil
 	}
-	trees, err := list[core.Worktree](ctx, in, "t", "FROM worktrees t WHERE t.id = ? AND "+cleanupDue, append([]any{treeID}, cleanupArgs(binding)...)...)
+	trees, err := list[core.Worktree](ctx, in, "t", "FROM worktrees t JOIN workspace_agents wa ON wa.workspace_id = t.workspace_id WHERE t.id = ? AND wa.allowed AND wa.enabled AND "+cleanupDue, append([]any{treeID}, cleanupArgs(binding)...)...)
 	if err != nil || len(trees) == 0 {
 		return core.Worktree{}, false, err
 	}

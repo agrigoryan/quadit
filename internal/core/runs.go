@@ -60,9 +60,12 @@ const (
 	WaitsAgentsOff      = "agents_off"       // the install's agents are turned off
 	WaitsNotInstalled   = "not_installed"    // the agent's program is not installed on the host
 	WaitsNotSignedIn    = "not_signed_in"    // the program is not signed in there
-	WaitsPaused         = "paused"           // the install's agents are paused
-	WaitsAccountHeld    = "account_held"     // the program's account is held (Until)
-	WaitsBusy           = "busy"             // the agents run as many runs as they take at once
+	WaitsPaused              = "paused"                // the install's agents are paused
+	WaitsWorkspaceNotAllowed = "workspace_not_allowed" // the install admin has not allowed agents in this workspace
+	WaitsWorkspaceOff        = "workspace_off"         // the workspace's admins turned agents off
+	WaitsAccountHeld         = "account_held"          // the program's account is held (Until)
+	WaitsWorkspaceBusy       = "workspace_busy"        // the workspace runs as many runs at once as its limit allows
+	WaitsBusy                = "busy"                  // the agents run as many runs as they take at once
 	WaitsSourceBusy     = "source_busy"      // another run works in the source's folder itself
 	WaitsTreeBusy       = "tree_busy"        // another run works in the task's worktree
 
@@ -100,7 +103,8 @@ var (
 	RunStates    = []string{RunRequested, RunClaimed, RunRunning, RunDone, RunFailed, RunStopped, RunNotStarted}
 	RunReasons   = []string{RunNoAsker, RunNoProgram, RunCapped, RunNoProgress, RunNoLongerAsked, RunStartFailed, RunProgramError, RunIdle, RunTimeLimit, RunInterrupted, RunUsageLimit, RunNotSignedIn, RunWorkspaceDeleted}
 	WaitsReasons = []string{WaitsAgentOff, WaitsNoProgram, WaitsNoLongerAsked, WaitsBlocked, WaitsNoSource, WaitsSourceNotReady,
-		WaitsSourceChanging, WaitsAgentsOff, WaitsAgentsElsewhere, WaitsQuiet, WaitsNotInstalled, WaitsNotSignedIn, WaitsPaused, WaitsAccountHeld,
+		WaitsSourceChanging, WaitsAgentsOff, WaitsAgentsElsewhere, WaitsQuiet, WaitsNotInstalled, WaitsNotSignedIn, WaitsPaused,
+		WaitsWorkspaceNotAllowed, WaitsWorkspaceOff, WaitsAccountHeld, WaitsWorkspaceBusy,
 		WaitsBusy, WaitsSourceBusy, WaitsTreeBusy, WaitsTreeUnknown, WaitsTreeForeign, WaitsTreeLost, WaitsMergeUnresolved}
 )
 

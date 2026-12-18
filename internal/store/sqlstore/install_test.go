@@ -39,6 +39,8 @@ func installRows(t *testing.T, s *Store) {
 	p := &parents{}
 	stmts := `INSERT INTO workspaces VALUES ($a1, NULL);
 INSERT INTO workspaces VALUES ($a2, NULL);
+INSERT INTO workspace_agents (workspace_id, allowed, enabled) VALUES ($a1, TRUE, TRUE);
+INSERT INTO workspace_agents (workspace_id, allowed, enabled) VALUES ($a2, TRUE, TRUE);
 INSERT INTO users VALUES ($b1);
 INSERT INTO users VALUES ($b2);
 INSERT INTO projects VALUES ($c1, $a1);

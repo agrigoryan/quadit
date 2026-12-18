@@ -62,43 +62,74 @@ func (r *Runner) Grant(fence seam.Fence, claimID string) (*seam.Grant, seam.Wait
 	if w, waits, err := r.installWait(r.e.st.In("")); err != nil || waits {
 		return nil, w, seamErr(err)
 	}
+	queues, err := r.e.st.Install().GrantWorkspaces(r.ctx, r.h.Binding())
+	if err != nil {
+		return nil, seam.Wait{}, err
+	}
 	looked := 0
-	start, wrapped := r.scan.cursor, false
-	for {
-		conds := []store.Cond{store.Null("deleted_at")}
-		if r.scan.cursor != "" {
-			conds = append(conds, store.Gt("id", r.scan.cursor))
+	for _, wsID := range fairOrder(queues, r.scan.cursor) {
+		g, w, n, err := r.grantIn(wsID, claimID)
+		if g != nil {
+			r.scan.cursor = wsID
 		}
-		var spaces []core.Workspace
-		if err := r.e.st.In("").List(r.ctx, &spaces, store.Q{Where: conds, Order: "id", Limit: grantSpacesPage}); err != nil {
-			return nil, seam.Wait{}, err
+		if err != nil || g != nil || w != nil {
+			if w == nil {
+				w = &seam.Wait{}
+			}
+			return g, *w, seamErr(err)
 		}
-		if len(spaces) == 0 {
-			if wrapped || start == "" {
-				return nil, seam.Wait{}, nil
-			}
-			r.scan.cursor, wrapped = "", true
-			continue
-		}
-		for _, ws := range spaces {
-			if wrapped && ws.ID > start {
-				return nil, seam.Wait{}, nil
-			}
-			g, w, n, err := r.grantIn(ws.ID, claimID)
-			if err == nil && w == nil {
-				r.scan.cursor = ws.ID
-			}
-			if err != nil || g != nil || w != nil {
-				if w == nil {
-					w = &seam.Wait{}
-				}
-				return g, *w, seamErr(err)
-			}
-			if looked += n; looked >= grantCallMost {
-				return nil, seam.Wait{}, nil
-			}
+		if looked += n; looked >= grantCallMost {
+			return nil, seam.Wait{}, nil
 		}
 	}
+	return nil, seam.Wait{}, nil
+}
+
+// fairOrder orders workspaces with queued runs by fewest runs under way
+// first (queues is already sorted by Running ASC, WorkspaceID ASC); within
+// each Running tie group, workspaces after cursor come first so contended
+// slots alternate rather than letting one workspace's queue starve another.
+func fairOrder(queues []store.WorkspaceQueue, cursor string) []string {
+	out := make([]string, 0, len(queues))
+	for i := 0; i < len(queues); {
+		j := i + 1
+		for j < len(queues) && queues[j].Running == queues[i].Running {
+			j++
+		}
+		group := queues[i:j]
+		split := 0
+		if cursor != "" {
+			for split < len(group) && group[split].WorkspaceID <= cursor {
+				split++
+			}
+		}
+		for _, q := range group[split:] {
+			out = append(out, q.WorkspaceID)
+		}
+		for _, q := range group[:split] {
+			out = append(out, q.WorkspaceID)
+		}
+		i = j
+	}
+	return out
+}
+
+// workspaceAdmission is what keeps one workspace's runs and operations from
+// starting: the install admin has not allowed it, or its admins turned
+// agents off. db is bound to the workspace.
+func (r *Runner) workspaceAdmission(db store.DB) (seam.Wait, bool, core.WorkspaceAgents, error) {
+	var wa core.WorkspaceAgents
+	there, err := store.Find(r.ctx, db, &wa)
+	if err != nil {
+		return seam.Wait{}, false, wa, err
+	}
+	if !there || !wa.Allowed {
+		return seam.Wait{Reasons: []string{core.WaitsWorkspaceNotAllowed}}, true, wa, nil
+	}
+	if !wa.Enabled {
+		return seam.Wait{Reasons: []string{core.WaitsWorkspaceOff}}, true, wa, nil
+	}
+	return seam.Wait{}, false, wa, nil
 }
 
 // installWait is what keeps the install's agents from any grant (3.2):
@@ -199,6 +230,21 @@ func (r *Runner) grantIn(workspaceID, claimID string) (*seam.Grant, *seam.Wait, 
 				wait = &w
 			}
 			return err
+		}
+		if _, waits, wa, err := r.workspaceAdmission(c.tx); err != nil || waits {
+			return err
+		} else {
+			var settings core.AgentSettings
+			if _, err := store.Find(c.ctx, c.tx, &settings, store.Eq("id", 1)); err != nil {
+				return err
+			}
+			wsOpen, err := c.tx.Count(c.ctx, "runs", store.Eq("binding", r.h.Binding()), store.NotNull("claimed_at"), store.Null("reaped_at"))
+			if err != nil {
+				return err
+			}
+			if wsOpen+1 > wa.Limit(settings.Parallel) {
+				return nil
+			}
 		}
 		runs, err := r.candidates(c.tx, pos)
 		if err != nil {
