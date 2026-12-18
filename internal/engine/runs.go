@@ -13,8 +13,10 @@
 //	                (stillAsking), and the end of a run, which starts the
 //	                next one (end, startNext)
 //	runs_wake.go    the wake rule: what an item starts, said once (decide)
-//	runs_claim.go   a computer claims a run; why a requested run waits and
-//	                what addressing an agent would do now (offer.why)
+//	runs_claim.go   a computer claims a run: what it carries, its token
+//	runs_offer.go   what a computer offers a run, and why a requested run
+//	                waits (offer.why)
+//	runs_outlook.go what addressing an agent would do now
 //	runs_report.go  what a computer reports of the run it holds
 //	runs_clock.go   the server's clock: lapsed claims, stale runs, people
 //	                gone, a computer removed
