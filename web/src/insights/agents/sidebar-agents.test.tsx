@@ -86,7 +86,7 @@ describe("an agent's mark", () => {
   it("needs me while a question of it waits open on me, above its work", () => {
     expect(agentMark(ada, facts([ask("d1", "a1")], [run("r1", "a1", "running")]))).toEqual({ kind: "needs" });
     // Answered, or asked of someone else: nothing waits on me.
-    expect(agentMark(ada, facts([ask("d1", "a1", { state: "answered" } as Partial<Decision>)], []))).toBeNull();
+    expect(agentMark(ada, facts([ask("d1", "a1", { state: "picked" })], []))).toBeNull();
     expect(agentMark(ada, facts([ask("d1", "a1", { asked_id: "u2" })], []))).toBeNull();
   });
 

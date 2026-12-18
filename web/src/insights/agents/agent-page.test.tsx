@@ -113,7 +113,6 @@ describe("an agent's page", () => {
       agent_id: "a1",
       asked_by: "u1",
       thread_id: "th-t2",
-      task_id: "t2",
       state: "running",
       requested_at: 1,
       claimed_at: 1,
