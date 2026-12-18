@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/agrigoryan/quadit/internal/backup"
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
 )
@@ -152,7 +153,8 @@ func taskRow(im *Import, row map[string]any) bool {
 // once the import closed it.
 const approvalClosedNote = "asked before the import; ask again"
 
-// decisionRow: an approval still open is closed as not needed. What it
+// decisionRow: an approval keeps no secret of the change it was for
+// (backup.KeepNoSecret), and one still open is closed as not needed. What it
 // would have done on approval was a change of the old version, perhaps by
 // an agent that no longer runs, so it is asked again rather than run.
 // Other open questions stay open.
@@ -169,6 +171,7 @@ func decisionRow(im *Import, row map[string]any) bool {
 	row["thread_id"] = string(th)
 	delete(row, "task_id")
 	im.inThread("decision", str(row, "id"), th)
+	backup.KeepNoSecret(row)
 	if str(row, "state") != core.StateOpen {
 		return true
 	}

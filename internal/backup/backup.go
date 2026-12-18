@@ -1133,7 +1133,7 @@ func (ir *itemRestore) part(table string, row map[string]any) {
 		byID = []store.Cond{store.Eq("task_id", ir.rootID), store.Eq("label_id", str(row, "label_id"))}
 	case "decisions":
 		ir.decisions[id] = true
-		keepNoSecret(row)
+		KeepNoSecret(row)
 	case "doc_blocks":
 		ir.blocks = append(ir.blocks, id)
 	case "attachments":
@@ -1149,10 +1149,11 @@ func (ir *itemRestore) part(table string, row map[string]any) {
 	ir.parts = append(ir.parts, archived{table, row, byID})
 }
 
-// keepNoSecret blanks a decision row's secrets of the change it approves
+// KeepNoSecret blanks a decision row's secrets of the change it approves
 // (core.KeptArgs): an archive made before approvals kept digests holds them
-// as sent, which the upgrade blanked in the database.
-func keepNoSecret(row map[string]any) {
+// as sent, which the upgrade blanked in the database. Restoring one item
+// and importing an archive of Quadit 0.12.1 (importold) both go through it.
+func KeepNoSecret(row map[string]any) {
 	text, isText := row["action_args"].(string)
 	raw := json.RawMessage(text)
 	if !isText {

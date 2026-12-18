@@ -122,7 +122,6 @@ func TestAnInstallAdminsSourceSyncsAfterTheImport(t *testing.T) {
 // arguments, and those of an approval for another change, come as they
 // were.
 func TestAnApprovalsSecretsComeBlanked(t *testing.T) {
-	t.Skip("FAULT, left for the importer's owner: decisionRow (rows.go) copies action_args as they are, so a plain secret in an approval comes; restoring one task blanks it (backup.keepNoSecret)")
 	archive, sealer := oldArchive(t)
 	games := rowOf(t, archive, "workspaces", "slug", "games")
 	kept := rowOf(t, archive, "decisions", "question", "Delete the old notes?")
