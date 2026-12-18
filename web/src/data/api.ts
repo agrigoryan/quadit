@@ -6,6 +6,8 @@
 // whether the server can be reached, and where the one rule for trying again
 // lives: whenReachable.
 
+import { joinPhrases, t } from "@/lib/i18n";
+
 /** A refusal from the server, in the one shape every error has. */
 export class ApiError extends Error {
   status: number;
@@ -15,7 +17,7 @@ export class ApiError extends Error {
   nearest?: string;
   index?: number;
   /** What is in use, for an in_use refusal: counts, never ids. */
-  counts?: Partial<Record<"runs" | "operations" | "quarantined" | "elsewhere", number>>;
+  counts?: Partial<Record<"runs" | "operations" | "quarantined" | "elsewhere" | "worktrees", number>>;
   /** Why, for a refusal that has more than one cause (tree_busy: merge_unresolved). */
   reason?: string;
 
@@ -375,8 +377,24 @@ export const api = {
 export const workspacePath = (slug: string, path: string) => `/api/v1/w/${encodeURIComponent(slug)}${path}`;
 
 /** The message to show for anything a call can throw. */
+/**
+ * A task moved or deleted, or a project archived or trashed, while worktrees
+ * hold its work (runners design v3.2, 3.6): what holds it, as counts, and
+ * where to go.
+ */
+function worktreeLiveWords(err: ApiError): string {
+  const trees = err.counts?.worktrees ?? 0;
+  const ops = err.counts?.operations ?? 0;
+  const what = joinPhrases([
+    ...(trees > 0 ? [t("error.worktreeLive.trees", { n: trees })] : []),
+    ...(ops > 0 ? [t("error.worktreeLive.operations", { n: ops })] : []),
+  ]);
+  return what ? t("error.worktreeLive", { what }) : t("error.worktreeLive.some");
+}
+
 export function errorMessage(err: unknown): string {
   if (err instanceof ApiError) {
+    if (err.code === "worktree_live") return worktreeLiveWords(err);
     if (err.nearest) return `${err.message} (did you mean ${err.nearest}?)`;
     // A message that names the allowed values already ("this project estimates in 1, 2, 3, 5 or 8 points") says them once.
     const unsaid = err.allowed?.some((value) => !err.message.includes(value));

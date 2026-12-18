@@ -180,6 +180,14 @@ export const worktrees = {
   "trees.refused.worktree_live": "It is still live.",
   "trees.waitingAnswer": "Waiting for the machine that runs the agents…",
 
+  // A task moved or deleted, a project archived or trashed, while worktrees hold its work (data/api.ts).
+  "error.worktreeLive":
+    "Not done: its work is still held by {what}. Merge, remove or abandon them first, under Worktrees on the task.",
+  "error.worktreeLive.some":
+    "Not done: its work is still held by worktrees. Merge, remove or abandon them first, under Worktrees on the task.",
+  "error.worktreeLive.trees": "{n} live worktree | {n} live worktrees",
+  "error.worktreeLive.operations": "{n} open merge or removal | {n} open merges or removals",
+
   // The merge approval.
   "merge.title": "Merge {key}?",
   "merge.what": "Merge {branch} at {head} into {base}",
