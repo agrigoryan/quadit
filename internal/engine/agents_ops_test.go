@@ -541,4 +541,36 @@ func TestNoOperationStartsWhileNoWorkIsAdmitted(t *testing.T) {
 		}
 		ms.ok("start", ms.r.Start(ms.fence(), start))
 	})
+	// Nor in the quiet after a rebind: a merge moved to the new binding
+	// waits for it to end.
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ms := mergeWorld(t, st)
+		res, err := ms.merge(false, id.New())
+		ms.ok("merge", err)
+		old := ms.h
+		old.Close()
+		ms.host = id.New()
+		h, err := ms.e.RebindHold(ms.ctx(), engine.HoldOptions{Host: ms.host}, old.Host(), old.Fence())
+		ms.ok("rebind", err)
+		t.Cleanup(h.Close)
+		ms.h, ms.r = h, ms.e.Runner(ms.ctx(), h)
+		for _, table := range []string{"project_sources", "worktrees", "operations"} {
+			col := "binding"
+			if table == "project_sources" {
+				col = "checked_binding"
+			}
+			ms.install(table, map[string]any{col: h.Binding()}, store.Eq(col, old.Binding()))
+		}
+		if work := ms.pending(); len(work.Operations) != 0 {
+			t.Fatalf("listed in the quiet: %+v", work.Operations)
+		}
+		start := seam.OpStart{ID: res.Ref, Kind: seam.OpMerge, Tree: ms.tree, Version: ms.op(res.Ref).UpdatedSeq}
+		if no, _ := seam.AsRefused(ms.r.Start(ms.fence(), start)); no == nil || no.Reason != core.WaitsQuiet {
+			t.Fatalf("the start in the quiet: %+v", no)
+		}
+		ms.k.pass(engine.HoldQuiet + time.Second)
+		q := ms.queued(res.Ref)
+		start.Version = q.Version
+		ms.ok("start", ms.r.Start(ms.fence(), start))
+	})
 }
