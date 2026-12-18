@@ -276,6 +276,8 @@ describe("a chat's page", () => {
       if (path.includes("/chats/C-1?raw=1")) return { chat: chat(1), messages: [], attachments: [], runs: [] };
       throw new Error(`unexpected ${path}`);
     });
+    // Its side panel open, as its person left it.
+    localStorage.setItem("quadit.chat.side", "true");
     at("/acme/chat/C-1", <ChatPage />, "/acme/chat/:key");
   }
 
@@ -397,6 +399,7 @@ describe("a chat's page", () => {
     };
     const drawn = (owner: string, merge: string, runs?: Run[]) => {
       const get = draw(owner, merge, runs);
+      localStorage.setItem("quadit.chat.side", "true");
       at("/acme/chat/C-1", <ChatPage />, "/acme/chat/:key");
       return get;
     };

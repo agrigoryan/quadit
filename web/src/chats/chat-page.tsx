@@ -1,27 +1,32 @@
-// A chat's own page (/:ws/chat/:key): its title, and under it the timeline
-// and the comment box of a task's page (messages, run blocks, questions,
-// what its tasks came to), opened at its newest entry. At the side: its
-// agent, its project, where it runs, the tasks it handed off, New session,
-// and to its person the archive and the trash. A chat has no properties.
+// A chat's own page (/:ws/chat/:key): a header (its title, renamed in
+// place, its key, its project, how many tasks it made, the side panel's
+// switch), and under it the conversation (chats/conversation.tsx), which
+// fills the page down to the message box docked at its foot. The side panel
+// says its agent, its project, where it runs, the tasks it handed off, New
+// session, and to its person the archive and the trash; it starts closed on
+// a narrow window, and stays as the reader leaves it. A chat has no
+// properties.
 
 import { type ReactNode, useRef, useState } from "react";
 import { chatOwner } from "@/data/threads";
-import { Archive, Ellipsis, RotateCcw, SquarePen, Trash2 } from "lucide-react";
+import { Archive, Ellipsis, PanelRight, RotateCcw, SquarePen, Trash2 } from "lucide-react";
 import { Link, Navigate, useLocation, useParams } from "react-router";
 import { archiveChat, renameChat, trashChat } from "@/chats/actions";
 import { ChatTasks } from "@/chats/chat-tasks";
+import { Conversation } from "@/chats/conversation";
+import { useChatTasks } from "@/chats/data";
 import { useCan } from "@/data/access";
 import { useFindTask } from "@/data/find-task";
 import { useReadWhenSeen } from "@/data/inbox-read";
 import { useLookup, useMe, useMember, useRows, useSlug } from "@/data/selectors";
 import { useTaskDetail } from "@/data/task-detail";
 import { useRevealFromHash } from "@/detail/reveal-hash";
-import { Timeline } from "@/detail/timeline";
 import { NewSessionDialog, useFreshAgents } from "@/detail/transcript/new-session";
 import { RunsAside } from "@/detail/transcript/run-aside";
 import { useFileDrop } from "@/detail/file-drop";
 import { placeWords } from "@/insights/agents/worktree-words";
 import { cx } from "@/lib/cx";
+import { keep, readKept } from "@/lib/kept";
 import { t } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/ui-state";
 import { useComputers } from "@/settings/computers/data";
@@ -244,48 +249,100 @@ function Banner({ chat }: { chat: Chat }) {
   return null;
 }
 
+/** Where this browser keeps whether a chat's side panel is open. */
+const SIDE = "quadit.chat.side";
+/** Narrower than this, the side panel starts closed: the conversation keeps the room. */
+const WIDE = "(min-width: 1300px)";
+
+/** The side panel open or closed: as the reader last left it, else open on a wide window only. */
+function useSidePanel(): [boolean, () => void] {
+  const [open, setOpen] = useState(
+    () =>
+      readKept<boolean | null>(SIDE, null) ??
+      (typeof window.matchMedia === "function" && window.matchMedia(WIDE).matches),
+  );
+  const toggle = () => {
+    keep(SIDE, !open);
+    setOpen(!open);
+  };
+  return [open, toggle];
+}
+
+/** The chat's header: its title (renamed in place), its key, its project, how many tasks it made, and the side panel's switch. */
+function ChatHeader({ chat, side, onSide }: { chat: Chat; side: boolean; onSide: () => void }) {
+  const slug = useSlug();
+  const can = useCan();
+  const project = useLookup("projects")[chat.project_id];
+  const tasks = useChatTasks(chat).length;
+  return (
+    <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-4 md:px-6">
+      <div className="min-w-0 flex-1">
+        <ChatTitle chat={chat} editable={can.keepChat(chat) && !chat.deleted_at} />
+      </div>
+      <span className="shrink-0 text-xs text-ink-3 tnum">{chat.key}</span>
+      {project && (
+        <Link
+          to={`/${slug}/p/${project.key}/tasks`}
+          className="flex min-w-0 shrink items-center gap-1.5 text-xs text-ink-2 hover:text-ink max-md:hidden"
+        >
+          <ProjectGlyph project={project} />
+          <span className="truncate">{project.name}</span>
+        </Link>
+      )}
+      {tasks > 0 && (
+        <button
+          type="button"
+          onClick={side ? undefined : onSide}
+          className="shrink-0 rounded-sm text-xs text-ink-2 tnum hover:text-ink max-sm:hidden"
+        >
+          {t("chats.taskCount", { n: tasks })}
+        </button>
+      )}
+      <IconButton
+        label={t(side ? "chats.sidePanel.hide" : "chats.sidePanel.show")}
+        aria-pressed={side}
+        aria-controls="chat-side"
+        size="sm"
+        className="max-md:size-9"
+        onClick={onSide}
+      >
+        <PanelRight className="size-4" />
+      </IconButton>
+    </header>
+  );
+}
+
 function ChatBody({ chat }: { chat: Chat }) {
   const status = useTaskDetail(chat.id);
   useRevealFromHash(chat.id);
   useReadWhenSeen({ chatId: chat.id, threadId: chat.thread_id, ready: status === "ready" && !chat.deleted_at });
   usePageTitle(chat.title);
   const drop = useFileDrop(chatOwner(chat));
-  const can = useCan();
+  const [side, toggleSide] = useSidePanel();
   const waiting = status === "waiting";
   const loading = status === "loading" || waiting;
   return (
-    // Bounded by the page (as a task's own page is), so that its scroller scrolls; marked as a task's page, so
-    // that an address's #decision-… or #comment-… is brought into view and lit.
+    // Bounded by the page, so that its conversation scrolls between the header and the message box; marked as a
+    // task's page, so that an address's #decision-… or #comment-… is brought into view and lit.
     <div {...drop.handlers} data-task-page className="relative flex h-full min-h-0 flex-col">
+      <ChatHeader chat={chat} side={side} onSide={toggleSide} />
       <Banner chat={chat} />
-      <div data-task-scroll className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div className="mx-auto max-w-[78rem] lg:grid lg:min-h-full lg:grid-cols-[minmax(0,1fr)_19rem] lg:grid-rows-[auto_1fr]">
-          <div className="px-4 pt-4 pb-3 md:px-6 lg:px-10 lg:pt-7 lg:pb-5">
-            <ChatTitle chat={chat} editable={can.keepChat(chat) && !chat.deleted_at} />
-            {!loading && status !== "ready" && (
-              <p role="alert" className="mt-2 text-sm text-danger">
-                {t("detail.loadFailed")}: {status}
-              </p>
-            )}
-          </div>
+      {!loading && status !== "ready" && (
+        <p role="alert" className="shrink-0 px-4 pt-2 text-sm text-danger md:px-6">
+          {t("detail.loadFailed")}: {status}
+        </p>
+      )}
+      <div className="relative flex min-h-0 flex-1">
+        <Conversation chat={chat} loading={loading} waiting={waiting} />
+        {side && (
           <aside
-            aria-label={chat.title}
-            className="border-t border-line lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:border-t-0 lg:border-l"
+            id="chat-side"
+            aria-label={t("chats.sidePanel.label")}
+            className="w-80 shrink-0 overflow-y-auto overscroll-contain border-l border-line bg-canvas max-xl:absolute max-xl:inset-y-0 max-xl:right-0 max-xl:z-20 max-xl:max-w-[85vw] max-xl:shadow-pop"
           >
-            <div className="lg:sticky lg:top-0 lg:max-h-[calc(100dvh-5.5rem)] lg:overflow-y-auto lg:overscroll-contain">
-              <ChatSide chat={chat} />
-            </div>
+            <ChatSide chat={chat} />
           </aside>
-          <div className="lg:col-start-1 lg:px-4">
-            <Timeline
-              task={chatOwner(chat)}
-              loading={loading}
-              waiting={waiting}
-              openAtEnd
-              title={t("chats.conversation")}
-            />
-          </div>
-        </div>
+        )}
       </div>
       {drop.note}
     </div>
