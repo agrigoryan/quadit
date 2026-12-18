@@ -195,6 +195,15 @@ describe("a run's line", () => {
     expect(within(block()).getByText("Agents are paused.")).toBeInTheDocument();
   });
 
+  it("says why a queued run of a workspace turned off waits", () => {
+    show(run("requested"), { waits: { reason: "workspace_off" } });
+    expect(
+      within(block()).getByText(
+        "Agents are turned off in this workspace. Its admins turn them on in the workspace's settings, under Agents.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("says where a starting run is, by its stage", async () => {
     show(run("claimed"));
     expect(within(block()).getByText("Starting Claude Code.")).toBeInTheDocument();

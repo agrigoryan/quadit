@@ -56,6 +56,21 @@ describe("the words for every run the server can send", () => {
     );
   });
 
+  it("says the workspace's own reasons: not allowed, turned off, its own runs at once taken", () => {
+    expect(waitsWords({ reason: "workspace_not_allowed" }, about, 0)).toBe(
+      "The install's admin has not allowed agents in this workspace, so nothing starts here.",
+    );
+    expect(waitsWords({ reason: "workspace_off" }, about, 0)).toBe(
+      "Agents are turned off in this workspace. Its admins turn them on in the workspace's settings, under Agents.",
+    );
+    expect(waitsWords({ reason: "workspace_busy" }, about, 0)).toBe(
+      "This workspace is running as many agents as it may at once.",
+    );
+    expect(waitsWords({ reason: "workspace_busy", busy: { running: 2, parallel: 2 } }, about, 0)).toBe(
+      "This workspace is running 2 agents, as many as it may at once (2).",
+    );
+  });
+
   it("says a blocker's worktree not known on disk", () => {
     expect(waitsWords({ reason: "blocked", task: "SVA-11", cause: "not_known" }, about, 0)).toMatch(
       /what its worktree holds is not known yet/,

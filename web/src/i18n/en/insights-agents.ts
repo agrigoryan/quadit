@@ -163,6 +163,13 @@ export const agentsStrings = {
   "agents.waits.source_busy":
     "{project}'s folder is in use by another run, a merge or something held. It starts once that ends.",
   "agents.waits.agents_off": "Agents are turned off. An install admin turns them on.",
+  "agents.waits.workspace_not_allowed":
+    "The install's admin has not allowed agents in this workspace, so nothing starts here.",
+  "agents.waits.workspace_off":
+    "Agents are turned off in this workspace. Its admins turn them on in the workspace's settings, under Agents.",
+  "agents.waits.workspace_busy": "This workspace is running as many agents as it may at once.",
+  "agents.waits.workspace_busyCount":
+    "This workspace is running {running} agents, as many as it may at once ({parallel}).",
   "agents.waits.agents_elsewhere":
     "Agents run on another machine, which is not taking work. An install admin moves them here, or starts Quadit there again.",
   "agents.waits.quiet": "The agents just moved to another machine: nothing starts for 30 seconds.",

@@ -114,6 +114,12 @@ describe("the words for every outlook", () => {
   it.each([...outlooks, ...waitsReasons, "no_program"] as const)("says what %s means", (outlook) => {
     expect(outlookWords({ outlook }, claude, "SVA", 0)).toBeTruthy();
   });
+  it.each(["workspace_not_allowed", "workspace_off", "workspace_busy"] as const)(
+    "says what the workspace's %s means",
+    (outlook) => {
+      expect(outlookWords({ outlook }, claude, "SVA", 0)).toMatch(/^@claude won't start yet\. .*workspace/);
+    },
+  );
   it.each(forAgents)("says nothing of %s", (outlook) => {
     expect(outlookWords({ outlook } as Outlook, claude, "SVA", 0)).toBe("");
   });

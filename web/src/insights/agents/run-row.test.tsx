@@ -167,6 +167,18 @@ describe("why a queued run waits", () => {
     [{ reason: "not_installed" }, "Claude Code isn't installed where Quadit runs agents."],
     [{ reason: "not_signed_in" }, "Claude Code is not signed in where Quadit runs agents."],
     [{ reason: "busy" }, "Quadit is running as many agents as it takes at once."],
+    [
+      { reason: "workspace_off" },
+      "Agents are turned off in this workspace. Its admins turn them on in the workspace's settings, under Agents.",
+    ],
+    [
+      { reason: "workspace_not_allowed" },
+      "The install's admin has not allowed agents in this workspace, so nothing starts here.",
+    ],
+    [
+      { reason: "workspace_busy", busy: { running: 3, parallel: 3 } },
+      "This workspace is running 3 agents, as many as it may at once (3).",
+    ],
   ] as const)("%o: %s", (waits, line) => {
     show(run("requested"), waits);
     expect(screen.getByText(line)).toBeInTheDocument();

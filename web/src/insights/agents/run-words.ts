@@ -60,6 +60,13 @@ export function waitsWords(waits: WaitsFor, about: RunAbout, _now: number): stri
       return waits.busy
         ? t("agents.waits.busyCount", { running: String(waits.busy.running), parallel: String(waits.busy.parallel) })
         : t("agents.waits.busy");
+    case "workspace_busy":
+      return waits.busy
+        ? t("agents.waits.workspace_busyCount", {
+            running: String(waits.busy.running),
+            parallel: String(waits.busy.parallel),
+          })
+        : t("agents.waits.workspace_busy");
     default: {
       // A reason a newer server gives that this app has no words for says nothing.
       const key = `agents.waits.${String(waits.reason)}`;

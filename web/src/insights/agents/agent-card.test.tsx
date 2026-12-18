@@ -140,6 +140,14 @@ describe("its runs", () => {
     expect(within(card()).getByText(/Ann assigned it/)).toBeTruthy();
   });
 
+  it("says why a queued run waits on its workspace's own limit", () => {
+    show(reading({ state: "has_work" }), {
+      runs: [run("q1", "t1", 1, "requested")],
+      waitsFor: { q1: { reason: "workspace_busy" } },
+    });
+    expect(within(card()).getByText("This workspace is running as many agents as it may at once.")).toBeTruthy();
+  });
+
   it("shows every open run, then the last few that ended", () => {
     const ended = [1, 2, 3, 4, 5].map((n) => ({ ...run(`e${n}`, "t2", 10 - n, "done"), ended_at: 20 - n }));
     show(reading(), { runs: [...ended, run("q1", "t1", 1, "requested")] });
