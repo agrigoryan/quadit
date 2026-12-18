@@ -15,13 +15,12 @@ import type { Run } from "@/types/runs";
 /** A worktree's base by its name, "its base branch" when none was told. */
 export const baseWords = (base: string | undefined) => base || t("worktree.itsBase");
 
-/** What a made tree holds as last seen: commits not in its base, files changed and untracked; "nothing new"; "not seen yet". */
+/** What a made tree holds as last seen: commits not in its base, files changed (new ones among them); "nothing new"; "not seen yet". */
 export function holdsWords(tree: Worktree): string {
   if (!tree.seen_at) return t("worktree.notSeen");
   const parts: string[] = [];
   if (tree.ahead > 0) parts.push(t("worktree.commits", { n: tree.ahead }));
   if (tree.dirty > 0) parts.push(t("worktree.changed", { n: tree.dirty }));
-  if (tree.untracked) parts.push(t("worktree.untracked", { n: tree.untracked }));
   return parts.length > 0 ? parts.join(" · ") : t("worktree.nothingNew");
 }
 

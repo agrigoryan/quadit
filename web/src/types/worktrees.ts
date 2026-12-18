@@ -20,11 +20,7 @@ export type TreeDisk = Server.DiskState;
  * (rows.gen.ts Worktree, held to it in rows.check.ts) with its words
  * narrowed, and what the view adds.
  */
-export type Worktree = Omit<Server.Worktree, "setup" | "end_state" | "disk" | "untracked" | "bytes"> & {
-  /** Files not committed and not ignored, as last seen; the server stops sending it (taken as none). */
-  untracked?: number;
-  /** Its size on disk, as last seen; the server stops sending it. */
-  bytes?: number;
+export type Worktree = Omit<Server.Worktree, "setup" | "end_state" | "disk"> & {
   /** The project's setup script in it. */
   setup: "none" | "running" | "done" | "failed";
   /** Absent while live (isLive). */

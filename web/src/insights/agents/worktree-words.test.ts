@@ -30,8 +30,6 @@ const tree = (over: Partial<Worktree> = {}): Worktree => ({
   ahead: 0,
   behind: 0,
   dirty: 0,
-  untracked: 0,
-  bytes: 0,
   seen_at: 5,
   created_at: 1,
   foreign: false,
@@ -52,7 +50,7 @@ const op = (over: Partial<Operation> = {}): Operation => ({
 
 describe("treeWords", () => {
   it("says what a live, made tree holds as last seen", () => {
-    expect(treeWords(tree({ ahead: 3, dirty: 2, untracked: 1 }))).toBe("3 commits · 2 files changed · 1 new file");
+    expect(treeWords(tree({ ahead: 3, dirty: 2 }))).toBe("3 commits · 2 files changed");
     expect(treeWords(tree())).toBe("nothing new");
     expect(holdsWords(tree({ seen_at: undefined }))).toBe("not looked at yet");
   });

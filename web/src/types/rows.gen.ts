@@ -1177,8 +1177,6 @@ export interface Worktree {
   ahead: number;
   behind: number;
   dirty: number;
-  untracked: number;
-  bytes?: number;
   seen_at?: number;
   seen_words?: string;
   created_at: number;

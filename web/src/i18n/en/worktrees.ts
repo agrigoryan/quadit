@@ -11,7 +11,6 @@ export const worktrees = {
   "worktree.notSeen": "not looked at yet",
   "worktree.commits": "{n} commit | {n} commits",
   "worktree.changed": "{n} file changed | {n} files changed",
-  "worktree.untracked": "{n} new file | {n} new files",
   "worktree.nothingNew": "nothing new",
   "worktree.working": "a run is working in it",
   "worktree.merged": "merged into {base}",

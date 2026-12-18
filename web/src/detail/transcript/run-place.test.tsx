@@ -55,8 +55,6 @@ const tree = (over: Partial<Worktree> = {}): Worktree => ({
   ahead: 3,
   behind: 0,
   dirty: 2,
-  untracked: 0,
-  bytes: 0,
   seen_at: now - 60_000,
   created_at: now - 3_600_000,
   foreign: false,
