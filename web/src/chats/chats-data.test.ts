@@ -262,8 +262,6 @@ describe("the composer in a chat", () => {
 
 describe("a run in a folder's main checkout", () => {
   it("says where it ran, with no branch", () => {
-    expect(placeWords({ place: { mode: "main" }, machine_name: "Studio" })).toBe(
-      "In the main checkout of its folder on Studio",
-    );
+    expect(placeWords({ place: { mode: "main" } })).toBe("In the main checkout of its project's folder");
   });
 });

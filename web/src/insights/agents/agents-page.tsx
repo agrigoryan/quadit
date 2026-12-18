@@ -1,10 +1,7 @@
-// The live view of agents: one card per agent, the computers that start
-// their runs, then the shared resources they take turns on. States, and why
-// each queued run waits, come from the server, read again as runs and
-// members change and on a beat (a computer coming or going is no event);
-// everything else is read from the store, so the page moves as the feed
-// does. With no computer yet, the computers come first: setting one up is
-// what to do next.
+// The live view of agents: one card per agent, then the shared resources
+// they take turns on. States, and why each queued run waits, come from the
+// server, read again as runs and members change and on a beat; everything
+// else is read from the store, so the page moves as the feed does.
 
 import { useMemo, useState } from "react";
 import { Bot, Plus } from "lucide-react";
@@ -21,12 +18,10 @@ import type { AgentState } from "@/types/dashboard";
 import { PageBar } from "@/insights/ui/panel";
 import { AgentCard } from "@/insights/agents/agent-card";
 import { NO_WORK, useAgentWork, useClaims, useResources } from "@/insights/agents/agent-data";
-import { Computers } from "@/insights/agents/computers";
 import { Resources } from "@/insights/agents/resources";
 import { useRuns } from "@/insights/agents/run-data";
 import { CreateAgentDialog } from "@/settings/agents/agent-create";
 import { useSettingsBase } from "@/settings/base";
-import { useComputers } from "@/settings/computers/data";
 import { Button } from "@/ui/button";
 import { EmptyState } from "@/ui/empty";
 
@@ -71,8 +66,6 @@ export function AgentsPage() {
   const live = useLive<{ agents: AgentState[]; waits_for?: Record<string, WaitsFor> }>("/agents", {
     everyMs: 30_000,
   });
-  const computers = useComputers();
-  const noComputer = computers.data?.length === 0;
   const { runs, error: runsError } = useRuns("limit=300", everyRun);
   const claims = useClaims();
   const resources = useResources();
@@ -122,11 +115,6 @@ export function AgentsPage() {
         <AddAgent />
       </PageBar>
       <div className="@container min-h-0 flex-1 overflow-y-auto bg-canvas pb-10">
-        {noComputer && agents.length > 0 && (
-          <div className="border-b border-line">
-            <Computers computers={computers} />
-          </div>
-        )}
         {agents.length === 0 ? (
           <div className="border-b border-line bg-surface">
             <EmptyState
@@ -159,11 +147,6 @@ export function AgentsPage() {
                 now={now}
               />
             ))}
-          </div>
-        )}
-        {!noComputer && agents.length > 0 && (
-          <div className="mt-4 border-y border-line">
-            <Computers computers={computers} />
           </div>
         )}
         <div className="mt-4 border-y border-line">

@@ -63,7 +63,7 @@ export const automationStrings = {
   "auto.event.link.updated": "a linked pull request changes",
   "auto.event.run.created": "an agent's run is asked for",
   "auto.event.run.updated": "an agent's run changes",
-  "auto.event.worktree.updated": "a task's worktree on a computer changes",
+  "auto.event.worktree.updated": "a task's worktree changes",
   "auto.event.doc.created": "a page is created",
   "auto.event.doc.edited": "a page is edited",
 

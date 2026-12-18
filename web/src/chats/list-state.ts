@@ -1,7 +1,7 @@
 // Where each chat stands, for the lists of chats: one mark by a fixed
 // priority. "needs": a question or an approval in it waits open on the
 // reader (an ordinary reply needs nobody: it is unread); "working": a run of it is at
-// work; "starting": a run of it is asked for, not yet taken by a computer;
+// work; "starting": a run of it is asked for, not yet taken;
 // "failed": its last run failed, or the server stopped it (no person
 // did); "unread": an item of it in the reader's inbox is unread, or
 // something happened in it since the reader last had it open (in this

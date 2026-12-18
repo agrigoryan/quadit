@@ -97,18 +97,18 @@ describe("a title from a prompt", () => {
 describe("the prompt box", () => {
   it("says what making the task for the agent would do, and asks again for another agent", async () => {
     const server = fakeServer();
-    server.get("/api/v1/w/acme/projects/SVA/run-outlook?agent=@ada", { outlook: "starts", computer: "Studio" });
+    server.get("/api/v1/w/acme/projects/SVA/run-outlook?agent=@ada", { outlook: "starts" });
     server.get("/api/v1/w/acme/projects/SVA/run-outlook?agent=@bo", { outlook: "no_program" });
     show();
     expect(screen.getByRole("textbox", { name: "New task for @ada" })).toBeInTheDocument();
-    expect(await screen.findByText("@ada can start on Studio when you send this.")).toBeInTheDocument();
+    expect(await screen.findByText("@ada starts when you send this.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /For @ada/ }));
     fireEvent.click(await screen.findByRole("option", { name: /Bo/ }));
     expect(await screen.findByText("@bo has no program chosen, so this starts nothing.")).toBeInTheDocument();
   });
 
   it("makes the task for the agent with the whole text as its first message, and opens it", async () => {
-    fakeServer().get(/run-outlook/, { outlook: "starts", computer: "Studio" });
+    fakeServer().get(/run-outlook/, { outlook: "starts" });
     const post = vi.spyOn(api, "post").mockResolvedValue({ results: [{ key: "SVA-7" }] });
     show();
     const text = "Fix the login page\n\nIt breaks on **Safari** when the password has a space.";
@@ -134,7 +134,7 @@ describe("the prompt box", () => {
   });
 
   it("does not pick another agent for the person when theirs can no longer be given the task", async () => {
-    fakeServer().get(/run-outlook/, { outlook: "starts", computer: "Studio" });
+    fakeServer().get(/run-outlook/, { outlook: "starts" });
     show();
     fireEvent.click(screen.getByRole("button", { name: /For @ada/ }));
     fireEvent.click(await screen.findByRole("option", { name: /Bo/ }));
@@ -147,7 +147,7 @@ describe("the prompt box", () => {
   });
 
   it("holds the text while it is sent, and clears only what was sent", async () => {
-    fakeServer().get(/run-outlook/, { outlook: "starts", computer: "Studio" });
+    fakeServer().get(/run-outlook/, { outlook: "starts" });
     let answer: (v: unknown) => void = () => {};
     vi.spyOn(api, "post").mockImplementation(() => new Promise((resolve) => (answer = resolve)));
     show();

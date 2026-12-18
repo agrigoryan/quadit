@@ -69,7 +69,7 @@ export function useAgentsFor(projectId: string | undefined): Member[] {
  */
 export function OutlookLine({ project, agent, chat }: { project: Project; agent: Member; chat?: boolean }) {
   const now = useNow();
-  // Read again as runs and members change, and on a beat: a computer coming or going is no event.
+  // Read again as runs and members change, and on a beat: the agents' host changing is no event.
   const { data } = useLive<Outlook>(`/projects/${project.key}/run-outlook?agent=@${agent.handle}`, {
     only: ["run", "member", "project"],
     everyMs: 30_000,

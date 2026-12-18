@@ -113,13 +113,13 @@ describe("useTaskDetail", () => {
   });
 
   it("keeps why each queued run waits, and reads the task again when a run of it is queued", async () => {
-    server.get(TASK, { ...raw([]), waits_for: { r1: { reason: "no_computer" } } });
+    server.get(TASK, { ...raw([]), waits_for: { r1: { reason: "paused" } } });
     server.get(EVENTS, { events: [] });
     const { result } = renderHook(() => ({ status: useTaskDetail("t1"), waits: useRunWaits("t1", false) }), {
       wrapper: WithQuery,
     });
     await waitFor(() => expect(result.current.status).toBe("ready"));
-    expect(result.current.waits).toEqual({ r1: { reason: "no_computer" } });
+    expect(result.current.waits).toEqual({ r1: { reason: "paused" } });
 
     const run = (seq: number, data: FeedEvent["data"]) =>
       ({
@@ -136,15 +136,15 @@ describe("useTaskDetail", () => {
     await new Promise((r) => setTimeout(r, 10));
     expect(server.count(TASK)).toBe(1);
     // A run back in the queue: read again, with why it waits now.
-    server.get(TASK, { ...raw([]), waits_for: { r1: { reason: "offline", computer: "Studio" } } });
+    server.get(TASK, { ...raw([]), waits_for: { r1: { reason: "busy" } } });
     act(() => applyEvents([run(3, { changes: { state: { from: "claimed", to: "requested" } } })], true));
-    await waitFor(() => expect(result.current.waits).toEqual({ r1: { reason: "offline", computer: "Studio" } }));
+    await waitFor(() => expect(result.current.waits).toEqual({ r1: { reason: "busy" } }));
     expect(server.count(TASK)).toBe(2);
   });
 
   it("reads the task again on a beat while a run of it is queued, and stops once none is", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    server.get(TASK, { ...raw([]), waits_for: { r1: { reason: "offline", computer: "Studio" } } });
+    server.get(TASK, { ...raw([]), waits_for: { r1: { reason: "busy" } } });
     server.get(EVENTS, { events: [] });
     const { result, rerender } = renderHook(
       ({ queued }) => ({ status: useTaskDetail("t1"), waits: useRunWaits("t1", queued) }),
@@ -152,10 +152,10 @@ describe("useTaskDetail", () => {
     );
     await waitFor(() => expect(result.current.status).toBe("ready"));
     expect(server.count(TASK)).toBe(1);
-    // The computer came back meanwhile, with no event to say so: the next beat reads it.
-    server.get(TASK, { ...raw([]), waits_for: { r1: { reason: "", computer: "Studio" } } });
+    // A place came free meanwhile, with no event to say so: the next beat reads it.
+    server.get(TASK, { ...raw([]), waits_for: { r1: { reason: "" } } });
     await act(() => vi.advanceTimersByTimeAsync(15_000));
-    await waitFor(() => expect(result.current.waits).toEqual({ r1: { reason: "", computer: "Studio" } }));
+    await waitFor(() => expect(result.current.waits).toEqual({ r1: { reason: "" } }));
     expect(server.count(TASK)).toBe(2);
 
     rerender({ queued: false });

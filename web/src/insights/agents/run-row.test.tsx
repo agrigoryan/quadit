@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // A run's line (insights/agents/run-row.tsx), as the agents page shows it:
 // the state first, in words, and what started it;
-// why a queued run waits, which computer starts it, why one did not start
+// why a queued run waits, that it starts, why one did not start
 // or failed and what to do; Stop for whoever may change the task while the
 // run is open; a run done that waits for the answer to the question its
 // agent asked since; and, opened, its last message and the way to its
@@ -61,7 +61,7 @@ function load(me: Member = ann, more: { runs?: Run[]; decisions?: Decision[]; ta
   });
 }
 
-/** A run of @claude on SVA-12 that Ann asked for by assigning it, taken by Aram's MacBook Pro once it was claimed. */
+/** A run of @claude on SVA-12 that Ann asked for by assigning it. */
 const run = (state: RunState, over: Partial<Run> = {}): Run => ({
   id: "r1",
   session_id: "c1",
@@ -82,7 +82,6 @@ const run = (state: RunState, over: Partial<Run> = {}): Run => ({
     ? {}
     : {
         program: "claude",
-        machine_name: "Aram's MacBook Pro",
         claimed_at: now - 4 * 60_000,
       }),
   ...(state === "running" || state === "done" ? { accepted_at: now - 3 * 60_000 } : {}),
@@ -149,48 +148,25 @@ describe("a run's line", () => {
     expect(screen.getByText("for under a minute")).toBeInTheDocument();
   });
 
-  it("names the computer that took it, and which computer starts it while it starts", () => {
+  it("says it starts its program while it starts", () => {
     show(run("claimed"));
-    expect(screen.getByText("Aram's MacBook Pro")).toBeInTheDocument();
-    expect(screen.getByText("Starting Claude Code on Aram's MacBook Pro.")).toBeInTheDocument();
+    expect(screen.getByText("Starting Claude Code.")).toBeInTheDocument();
   });
 });
 
 describe("why a queued run waits", () => {
   it.each([
-    [{ reason: "", computer: "Studio" }, "It can start on Studio."],
-    [
-      { reason: "no_computer" },
-      "You have no computer set up to run agents. On yours, run quadit runner add SVA FOLDER, then quadit runner serve.",
-    ],
-    [
-      { reason: "no_folder" },
-      "None of your computers has a folder for this project. On one of them, run quadit runner add SVA FOLDER.",
-    ],
-    [{ reason: "offline", computer: "Studio" }, "Studio is offline."],
-    [
-      { reason: "offline", computer: "Studio", offline: [{ name: "Studio", seen_at: now - 2 * 3_600_000 }] },
-      "Studio is offline, last seen 2h.",
-    ],
-    [
-      {
-        reason: "offline",
-        computer: "Studio",
-        offline: [{ name: "Studio", seen_at: now - 2 * 3_600_000 }, { name: "Den" }],
-      },
-      "Studio (last seen 2h) and Den are offline.",
-    ],
+    [{ reason: "" }, "It starts next."],
     [{ reason: "agent_off" }, "@claude is suspended or no longer in the workspace, so nothing starts it."],
     [{ reason: "no_program" }, "@claude has no program chosen. An admin chooses one in its settings."],
     [
       { reason: "no_longer_asked" },
       "Nothing asks @claude for it any more, or the person it is for may no longer give it work here. It ends without starting.",
     ],
-    [{ reason: "paused", computer: "Studio" }, "Studio is paused."],
-    [{ reason: "folder_busy", computer: "Studio" }, "Another run is working in its folder on Studio."],
-    [{ reason: "not_installed", computer: "Studio" }, "Claude Code isn't installed on Studio."],
-    [{ reason: "not_signed_in", computer: "Studio" }, "Claude Code is not signed in on Studio."],
-    [{ reason: "busy", computer: "Studio" }, "Studio is running as many agents as it takes at once."],
+    [{ reason: "paused" }, "Agents are paused."],
+    [{ reason: "not_installed" }, "Claude Code isn't installed where Quadit runs agents."],
+    [{ reason: "not_signed_in" }, "Claude Code is not signed in where Quadit runs agents."],
+    [{ reason: "busy" }, "Quadit is running as many agents as it takes at once."],
   ] as const)("%o: %s", (waits, line) => {
     show(run("requested"), waits);
     expect(screen.getByText(line)).toBeInTheDocument();
@@ -214,15 +190,12 @@ describe("why a queued run waits", () => {
       reason: "blocked",
       task: "SVA-11",
       cause: "not_merged",
-      computer: "Studio",
-      computer_id: "c1",
     });
     expect(
       screen.getByText(
         (_, el) =>
           el?.tagName === "SPAN" &&
-          el.textContent ===
-            "Waits for SVA-11: it is closed, but its work on Studio is not merged into its base branch yet.",
+          el.textContent === "Waits for SVA-11: it is closed, but its work is not merged into its base branch yet.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Merge its/)).toBeNull();
@@ -230,16 +203,8 @@ describe("why a queued run waits", () => {
   });
 
   it("says until when a held account waits", () => {
-    show(run("requested"), { reason: "account_held", computer: "Studio", until: now + 3_600_000 });
-    expect(screen.getByText(/^Claude Code on Studio is held until .+, after a usage limit\.$/)).toBeInTheDocument();
-  });
-
-  it("names the person a run is for when that is someone else, and leads me to my computers when the fix is mine", () => {
-    show(run("requested", { asked_by: "u2" }), { reason: "no_computer" });
-    expect(screen.getByText("Bea has no computer set up to run agents.")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Your computers" })).toBeNull();
-    show(run("requested"), { reason: "no_computer" });
-    expect(screen.getByRole("link", { name: "Your computers" })).toHaveAttribute("href", "/acme/settings/computers");
+    show(run("requested"), { reason: "account_held", until: now + 3_600_000 });
+    expect(screen.getByText(/^Claude Code is held until .+, after a usage limit\.$/)).toBeInTheDocument();
   });
 
   it("says nothing for a reason it has no words for", () => {
@@ -265,8 +230,8 @@ describe("why a run did not start or failed", () => {
     [
       "start_failed",
       "failed",
-      "Failed: Claude Code did not start on Aram's MacBook Pro.",
-      "Quadit on Aram's MacBook Pro says why. Write to @claude here to try again.",
+      "Failed: Claude Code did not start.",
+      "The server's log says why. Write to @claude here to try again.",
     ],
     [
       "idle",
@@ -277,20 +242,15 @@ describe("why a run did not start or failed", () => {
     [
       "interrupted",
       "failed",
-      "Interrupted while @claude worked: Aram's MacBook Pro stopped, lost Quadit or was removed, or the work was no longer allowed.",
+      "Interrupted while @claude worked: Quadit stopped, or the work was no longer allowed.",
       "Write to @claude here to go on.",
     ],
-    [
-      "usage_limit",
-      "failed",
-      "Claude Code reached its usage limit on Aram's MacBook Pro.",
-      "It goes on by itself once the limit resets.",
-    ],
+    ["usage_limit", "failed", "Claude Code reached its usage limit.", "It goes on by itself once the limit resets."],
     [
       "not_signed_in",
       "failed",
-      "Claude Code is not signed in on Aram's MacBook Pro.",
-      "Sign in to Claude Code there, and it goes on by itself.",
+      "Claude Code is not signed in where Quadit runs agents.",
+      "An install admin signs Claude Code in there, and it goes on by itself.",
     ],
   ] as const)("%s: says why and what to do, always shown", (reason, state, line, todo) => {
     show(run(state, { reason }));
@@ -300,7 +260,7 @@ describe("why a run did not start or failed", () => {
 
   it("says how many times a run that did not start was tried", () => {
     show(run("failed", { reason: "start_failed", attempt: 3 }));
-    expect(screen.getByText("Failed: Claude Code did not start on Aram's MacBook Pro in 3 tries.")).toBeInTheDocument();
+    expect(screen.getByText("Failed: Claude Code did not start in 3 tries.")).toBeInTheDocument();
   });
 
   it("says why with nothing to do when nothing asks any more", () => {
@@ -325,7 +285,7 @@ describe("why a run did not start or failed", () => {
 
   it("names Codex by its title, and when a usage limit resets", () => {
     show(run("failed", { reason: "usage_limit", program: "codex", resets_at: now + 3_600_000 }));
-    expect(screen.getByText("Codex reached its usage limit on Aram's MacBook Pro.")).toBeInTheDocument();
+    expect(screen.getByText("Codex reached its usage limit.")).toBeInTheDocument();
     expect(screen.getByText(/^It goes on by itself after .+\.$/)).toBeInTheDocument();
   });
 
@@ -342,13 +302,12 @@ describe("why a run did not start or failed", () => {
 });
 
 describe("a run opened", () => {
-  it("shows its last message, whom it was for and on which computer", () => {
+  it("shows its last message and whom it was for", () => {
     show(run("done", { summary: "The boss is harder now." }));
     expand();
     expect(screen.getByRole("heading", { name: "Its last message" })).toBeInTheDocument();
     expect(screen.getByText("The boss is harder now.")).toBeInTheDocument();
     expect(screen.getByText("Ann")).toBeInTheDocument();
-    expect(screen.getByText("Aram's MacBook Pro", { selector: "dd" })).toBeInTheDocument();
   });
 
   it("leads to its task, whose timeline shows what it did, and shows nothing of it here", () => {
@@ -394,7 +353,7 @@ describe("Stop", () => {
         stop_confirmed: false,
       }),
     );
-    expect(screen.getByText(/^The server ended it: the computer did not answer/)).toBeInTheDocument();
+    expect(screen.getByText(/^Quadit ended it without its program confirming the stop/)).toBeInTheDocument();
     expect(screen.getByText(/^Force stopped by/)).toBeInTheDocument();
   });
 

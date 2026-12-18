@@ -15,7 +15,7 @@ describe("a member's last action in words", () => {
   });
 
   it("says no more than the change did", () => {
-    // A stop is asked for: a working run stops when its computer has stopped the program; a resource may only be queued for.
+    // A stop is asked for: a working run stops when its program has stopped; a resource may only be queued for.
     expect(lastActionWords("run.stop")).toBe("asked an agent's run to stop");
     expect(lastActionWords("resource.acquire holding")).toBe("asked for a shared resource");
     // An update to a comment also resolves its thread or opens it again.

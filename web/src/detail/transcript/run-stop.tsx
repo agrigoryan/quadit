@@ -1,12 +1,11 @@
 // Stopping a run from its block, and how a stop ended. Stop asks the
-// computer to stop the program in order, and shows at once, so a second
+// server to stop the program in order, and shows at once, so a second
 // press sends nothing; while that is under way, Force stop (asked by a
-// person, after a confirm saying what it does and what it cannot promise)
-// asks the computer to kill the program at once. A force stop is sent once,
-// now, never kept for later: offline, the confirm says it was not sent. A
-// stopped run then says how it ended: first, when the server had to end it
-// because the computer never answered, that the program may still be
-// running there; then who stopped it and how. The Agents page says the same.
+// person, after a confirm saying what it does) has the program killed at
+// once. A force stop is sent once, now, never kept for later: offline, the
+// confirm says it was not sent. A stopped run then says how it ended:
+// first, when the server ended it without seeing the program's end, that;
+// then who stopped it and how. The Agents page says the same.
 
 import { useRef, useState } from "react";
 import { Square } from "lucide-react";
@@ -23,7 +22,7 @@ import { isOpenRun, type Run } from "@/types/runs";
 import { Button } from "@/ui/button";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
 
-/** Asks the computer to stop the run in order, shown at once (the run's row says a stop was asked, and by whom). */
+/** Asks the server to stop the run in order, shown at once (the run's row says a stop was asked, and by whom). */
 export const askToStop = (run: Run, me: string | undefined) =>
   send({ type: "run.stop", args: { id: run.id } }, (tx) =>
     tx.patch("runs", run.id, { stop_requested_at: Date.now(), stop_requested_by: me ?? null }),
@@ -44,7 +43,6 @@ export function RunStop({ run, className }: { run: Run; className?: string }) {
   const button = useRef<HTMLButtonElement>(null);
   if (!isOpenRun(run) || !task || !can.edit(task.row.project_id)) return null;
   const handle = agent ? `@${agent.handle}` : t("common.agent");
-  const computer = run.machine_name || t("agents.run.theComputer");
   const stopping = !!run.stop_requested_at || !!run.forced;
   // A queued run stops at once; Force stop is for a program that is there to kill, and is asked once.
   const canForce = stopping && !run.forced && (run.state === "claimed" || run.state === "running");
@@ -82,7 +80,7 @@ export function RunStop({ run, className }: { run: Run; className?: string }) {
         open={confirming && canForce}
         onOpenChange={setConfirming}
         title={t("transcript.forceStopTitle", { agent: handle })}
-        body={t("transcript.forceStopBody", { computer })}
+        body={t("transcript.forceStopBody")}
         confirm={t("transcript.forceStop")}
         onConfirm={force}
         finalFocus={() => button.current}
@@ -92,8 +90,8 @@ export function RunStop({ run, className }: { run: Run; className?: string }) {
 }
 
 /**
- * How a stopped run ended, and by whom: for one the server ended because
- * its computer never answered, that first, since its program may still run.
+ * How a stopped run ended, and by whom: for one the server ended without
+ * seeing its program's end, that first.
  */
 export function StoppedNote({ run }: { run: Run }) {
   const by = useMember(run.stop_requested_by);

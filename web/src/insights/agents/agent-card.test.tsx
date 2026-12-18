@@ -115,7 +115,6 @@ describe("its runs", () => {
     generation: 1,
     attempt: 1,
     changes: 0,
-    machine_name: "Aram's Mac",
     requested_at: requested,
     updated_seq: 1,
   });
@@ -135,9 +134,9 @@ describe("its runs", () => {
   it("says why a queued run waits, as the server said, for whom it is", () => {
     show(reading({ state: "has_work" }), {
       runs: [run("q1", "t1", 1, "requested")],
-      waitsFor: { q1: { reason: "no_folder" } },
+      waitsFor: { q1: { reason: "busy" } },
     });
-    expect(within(card()).getByText(/^None of your computers has a folder for this project\./)).toBeTruthy();
+    expect(within(card()).getByText("Quadit is running as many agents as it takes at once.")).toBeTruthy();
     expect(within(card()).getByText(/Ann assigned it/)).toBeTruthy();
   });
 

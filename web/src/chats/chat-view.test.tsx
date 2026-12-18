@@ -145,7 +145,7 @@ function open({ runs = [], messages = [], events = [] }: Seed = {}) {
   vi.spyOn(api, "get").mockImplementation(async (path: string) => {
     if (path.includes("/events?")) return { events, more: false };
     if (path.includes("/chats/C-1?raw=1")) return { chat, messages, attachments: [], runs };
-    if (path.includes("/run-outlook")) return { outlook: "starts", computer: "Laptop", mode: "in_place" };
+    if (path.includes("/run-outlook")) return { outlook: "starts", mode: "in_place" };
     if (path.includes("/items")) return page([], { ended: false });
     return {};
   });
@@ -215,7 +215,7 @@ describe("a chat's conversation", () => {
     expect(await within(turn).findByText("Stopping…")).toBeInTheDocument();
   });
 
-  it("says a run no computer has taken yet is starting, and leaves out the line that made the chat", async () => {
+  it("says a run not taken yet is starting, and leaves out the line that made the chat", async () => {
     const made = (seq: number, type: string, entity: string, data: FeedEvent["data"] = {}): FeedEvent => ({
       seq,
       at: seq * 1000,
@@ -243,12 +243,12 @@ describe("a chat's conversation", () => {
     expect(within(log).queryByText(/created this/)).toBeNull();
   });
 
-  it("says a run a computer has taken is working once rows come, not starting", async () => {
+  it("says a run taken is working once rows come, not starting", async () => {
     const server = fakeTranscripts();
     // A run of its own: transcripts read by earlier tests stay held by run id.
     open({ runs: [run({ id: "r-taken", state: "claimed", ended_at: undefined })], messages: [message("m1", 1)] });
     const turn = screen.getByRole("article", { name: "Ada's turn" });
-    // Taken, nothing written yet: at work, not Starting (that is a run no computer has taken).
+    // Taken, nothing written yet: at work, not Starting (that is a run not taken yet).
     expect(within(turn).getByRole("button", { name: /^Working/ })).toBeInTheDocument();
     await waitFor(() => expect(server.streams).toHaveLength(1));
     act(() => server.streams[0]?.send("items", page([], { ended: false, stage: "preparing", rev: 1 })));
@@ -260,7 +260,7 @@ describe("a chat's conversation", () => {
       ),
     );
     expect(await within(turn).findByText("Looking at the floor plan.")).toBeInTheDocument();
-    // Rows under it, though its row still says claimed and its computer said preparing: working.
+    // Rows under it, though its row still says claimed and its stage said preparing: working.
     expect(within(turn).getByRole("button", { name: /^Working/ })).toBeInTheDocument();
     expect(within(turn).queryByRole("button", { name: /^(Starting|Preparing)/ })).toBeNull();
   });
@@ -290,7 +290,7 @@ describe("a chat's conversation", () => {
     expect(box).toHaveValue("");
     // No run open: Send, not Stop.
     expect(screen.queryByRole("button", { name: /^Stop / })).toBeNull();
-    expect(await screen.findByText(/can start on Laptop/)).toBeInTheDocument();
+    expect(await screen.findByText(/starts when you send this/)).toBeInTheDocument();
   });
 });
 

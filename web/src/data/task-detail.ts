@@ -313,7 +313,7 @@ const useTaskQuery = (taskId: string | undefined, fetch: boolean, everyMs?: numb
   });
 };
 
-/** How often a task with a queued run is read again: its computer coming online, or pausing, is no event. */
+/** How often a task with a queued run is read again: a place coming free, or agents resuming, is no event. */
 const QUEUED_EVERY_MS = 15_000;
 
 /**

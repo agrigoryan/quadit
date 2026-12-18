@@ -2,32 +2,25 @@
 // blocker's key a link, by the cause the server tells (open; closed with a
 // run of it at work, its work not merged, or not known to be merged yet),
 // and, for a closed blocker, what moves it: merging its branch, removing
-// the relation (asked first; the run is then tried again), or, for the
-// owner of the computer the wait names, removing that computer's worktree
-// of it. Everything it reads is in the copy (the blocker, its worktrees,
-// the relation, its branch link when the task was opened); only the way
-// that names the computer's owner reads the computers once, shared by the
-// page. Used in a run's block in the task's timeline (run-row.tsx Waits);
+// the relation (asked first; the run is then tried again). Everything it
+// reads is in the copy (the blocker, its worktrees, the relation, its
+// branch link when the task was opened). Used in a run's block in the task's timeline (run-row.tsx Waits);
 // the sentence alone under a run's line on the Agents page and under a
 // comment box that would start it (detail/run-outlook.tsx).
 
 import { Fragment, type ReactNode, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useCan } from "@/data/access";
-import { useMe, useRows, useRow, useTaskByKey } from "@/data/selectors";
+import { useRows, useRow, useTaskByKey } from "@/data/selectors";
 import { t } from "@/lib/i18n";
 import { removeRelation } from "@/detail/relations";
-import { baseWords, TASK_KEY } from "@/insights/agents/worktree-words";
+import { baseWords } from "@/insights/agents/worktree-words";
 import { useTaskLink } from "@/nav/task-link";
-import { useSettingsBase } from "@/settings/base";
-import { useComputers } from "@/settings/computers/data";
-import { inDesktopApp, useThisComputerId } from "@/settings/computers/this-computer-data";
 import type { Relation, Task } from "@/types/core";
-import type { Worktree } from "@/types/runners";
+import type { Worktree } from "@/types/worktrees";
 import type { WaitsFor } from "@/types/runs";
 import { Button } from "@/ui/button";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
-import { CopyField } from "@/ui/reveal-dialog";
 
 /**
  * `template` (a dictionary entry, unfilled) with each {name} of `parts` put
@@ -62,20 +55,10 @@ function KeyLink({ task, taskKey }: { task: Task | undefined; taskKey: string })
   );
 }
 
-/** The blocker's worktree the wait names: a live one on the computer it names (by id), holding work not in its base or not told yet. */
-function waitedTree(
-  trees: readonly Worktree[],
-  blocker: Task | undefined,
-  computerId: string | undefined,
-): Worktree | undefined {
-  if (!blocker || !computerId) return undefined;
-  return trees.find(
-    (w) =>
-      w.task_id === blocker.id &&
-      w.runner_id === computerId &&
-      !w.removed_at &&
-      (!w.told_at || (w.ahead > 0 && !w.merged)),
-  );
+/** The blocker's worktree the wait is for: its live one, holding work not in its base or not told yet. */
+function waitedTree(trees: readonly Worktree[], blocker: Task | undefined): Worktree | undefined {
+  if (!blocker) return undefined;
+  return trees.find((w) => w.task_id === blocker.id && !w.removed_at && (!w.told_at || (w.ahead > 0 && !w.merged)));
 }
 
 /** The causes of a closed blocker whose work is waited for, and of them those where its worktree is. */
@@ -90,17 +73,12 @@ export function BlockedWait({ taskId, waits, wayOut = true }: { taskId: string; 
   const key = waits.task ?? "";
   const blocker = useTaskByKey(key || undefined);
   const trees = useRows("worktrees");
-  const tree = waitedTree(trees, blocker, waits.computer_id);
+  const tree = waitedTree(trees, blocker);
   const back = useRef<HTMLSpanElement>(null);
   if (!key) return <span className="text-ink-2">{t("agents.waits.blocked.hidden")}</span>;
   const keyLink = <KeyLink task={blocker} taskKey={key} />;
   const cause = waits.cause && CLOSED.has(waits.cause) ? waits.cause : "open";
-  const computer = waits.computer || t("agents.run.theComputer");
-  const sentence = fill(
-    t(`agents.waits.blocked.${cause}`),
-    { key: keyLink, computer, base: baseWords(tree?.base) },
-    { key },
-  );
+  const sentence = fill(t(`agents.waits.blocked.${cause}`), { key: keyLink, base: baseWords(tree?.base) }, { key });
   return (
     <>
       {/* Where the cursor goes back to once the relation is removed, and the way out with it. */}
@@ -113,7 +91,6 @@ export function BlockedWait({ taskId, waits, wayOut = true }: { taskId: string; 
           blocker={blocker}
           tree={IN_TREE.has(cause) ? tree : undefined}
           inTree={IN_TREE.has(cause)}
-          computer={{ id: waits.computer_id, name: computer }}
           back={() => back.current}
         />
       )}
@@ -121,13 +98,12 @@ export function BlockedWait({ taskId, waits, wayOut = true }: { taskId: string; 
   );
 }
 
-/** What moves a wait on a closed blocker's work: its branch merged, the relation removed, or its worktree removed by its computer's owner. */
+/** What moves a wait on a closed blocker's work: its branch merged, or the relation removed. */
 function WayOut({
   taskId,
   blocker,
   tree,
   inTree,
-  computer,
   back,
 }: {
   taskId: string;
@@ -136,7 +112,6 @@ function WayOut({
   tree: Worktree | undefined;
   /** Whether what is waited for is in a worktree (not a run at work). */
   inTree: boolean;
-  computer: { id: string | undefined; name: string };
   back: () => HTMLElement | null;
 }) {
   const can = useCan();
@@ -180,7 +155,6 @@ function WayOut({
           </Button>
         </span>
       )}
-      {tree && <RemoveTree computer={computer} blockerKey={blocker.key} />}
       {removable && (
         <ConfirmDialog
           open={!!asking}
@@ -195,39 +169,5 @@ function WayOut({
         />
       )}
     </>
-  );
-}
-
-/**
- * For the owner of the computer the wait names alone: how to remove its
- * worktree of the blocker. In the app on that very computer, the way to
- * Settings, Computers, where it is removed; else the command to run on it.
- */
-function RemoveTree({
-  computer,
-  blockerKey,
-}: {
-  computer: { id: string | undefined; name: string };
-  blockerKey: string;
-}) {
-  const me = useMe();
-  const settings = useSettingsBase();
-  const here = useThisComputerId();
-  const named = useComputers().data?.find((c) => c.id === computer.id);
-  if (!named || named.owner_id !== me.user_id) return null;
-  if (inDesktopApp() && here === named.id)
-    return (
-      <Link to={`${settings}/computers`} className="w-fit text-accent-text underline-offset-2 hover:underline">
-        {t("agents.waits.removeWorktreeHere")}
-      </Link>
-    );
-  // Only a key of the server's own form goes into a line to run.
-  if (!TASK_KEY.test(blockerKey)) return null;
-  return (
-    <CopyField
-      label={t("agents.waits.removeWorktree", { computer: named.name || computer.name })}
-      value={`quadit runner worktree remove ${blockerKey}`}
-      className="mt-1 max-w-md"
-    />
   );
 }

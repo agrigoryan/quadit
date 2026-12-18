@@ -88,9 +88,7 @@ afterEach(async () => {
 function server(chats: object[] = []) {
   return vi
     .spyOn(api, "get")
-    .mockImplementation(async (path: string) =>
-      path.includes("/run-outlook") ? { outlook: "starts", computer: "Laptop" } : { chats },
-    );
+    .mockImplementation(async (path: string) => (path.includes("/run-outlook") ? { outlook: "starts" } : { chats }));
 }
 
 describe("an agent's page", () => {

@@ -20,7 +20,7 @@ import type { RunItem, RunItemMeta } from "@/types/rows.gen";
  * this page does not know is shown as a neutral line. A `text` that is
  * `running` is rewritten with the words so far as they are said.
  * `state`: running, ok or failed. `parent` is absent at the top; times are
- * the computer's clock in Unix ms.
+ * the server's clock in Unix ms.
  */
 export type TranscriptItem = RunItem;
 

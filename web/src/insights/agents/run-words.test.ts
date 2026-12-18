@@ -7,8 +7,8 @@ import { describe, expect, it } from "vitest";
 import { isKey } from "@/lib/i18n";
 import { reasonWords, runTitle, waitsWords } from "@/insights/agents/run-words";
 import type { Member } from "@/types/core";
-import type { Run } from "@/types/runs";
-import { runReasons, runStates, waitsReasons } from "@/types/runs.gen";
+import { keptWaitsReasons, type Run } from "@/types/runs";
+import { runReasons, runStates } from "@/types/runs.gen";
 
 const agent = { user_id: "a1", handle: "claude", name: "Claude", kind: "agent", program: "claude" } as Member;
 const about = { person: null, agent: "@claude", program: "Claude Code", project: "SVA" };
@@ -38,13 +38,11 @@ describe("the words for every run the server can send", () => {
     }
   });
 
-  it.each(["", ...waitsReasons] as const)("says why a queued run waits for %s", (reason) => {
-    expect(waitsWords({ reason, computer: "Studio" }, about, 0)).toBeTruthy();
-    expect(waitsWords({ reason, computer: "Studio" }, { ...about, person: "Bea" }, 0)).toBeTruthy();
-    // Inside the desktop app, which sets this computer up itself, no command to run.
-    expect(waitsWords({ reason, computer: "Studio" }, { ...about, person: null, inApp: true }, 0)).not.toMatch(
-      /quadit runner/,
-    );
+  it.each(["", ...keptWaitsReasons] as const)("says why a queued run waits for %s", (reason) => {
+    expect(waitsWords({ reason }, about, 0)).toBeTruthy();
+    expect(waitsWords({ reason }, { ...about, person: "Bea" }, 0)).toBeTruthy();
+    // No computer and no command to run: the server runs the agents itself.
+    expect(waitsWords({ reason }, about, 0)).not.toMatch(/quadit runner|computer/i);
   });
 
   it("says a retry was asked again, by whom, whatever caused the run it asks again", () => {

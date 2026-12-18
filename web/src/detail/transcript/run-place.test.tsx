@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 // Where a run works, as its block in the task's timeline says it
-// (detail/transcript/run-place.tsx); the line that goes on with its session,
-// at the side of the task's page (run-aside.tsx); and why a run waits for a
-// task that blocks its own, with the way out (insights/agents/blocked-wait.tsx).
+// (detail/transcript/run-place.tsx); and why a run waits for a task that
+// blocks its own, with the way out (insights/agents/blocked-wait.tsx).
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
@@ -13,10 +12,9 @@ import { type BootstrapData, clearStore, loadBootstrap } from "@/data/store";
 import { fakeTranscripts } from "@/test/fake-transcript";
 import { WithQuery } from "@/test/query";
 import type { Member, Relation, Task, User, Workspace } from "@/types/core";
-import type { Computer, Worktree } from "@/types/runners";
 import type { Run, RunState, WaitsFor } from "@/types/runs";
+import type { Worktree } from "@/types/worktrees";
 import { RunBlock } from "@/detail/transcript/run-block";
-import { RunsAside } from "@/detail/transcript/run-aside";
 import { TooltipProvider } from "@/ui/tooltip";
 
 const now = Date.UTC(2026, 11, 17, 12, 0);
@@ -40,7 +38,6 @@ const blocker = {
   title: "The arena",
 } as Task;
 const BRANCH = "quadit/SVA-12-boss-fight";
-const SESSION = "0b9a77c2-1111-4222-8333-444455556666";
 
 const tree = (over: Partial<Worktree> = {}): Worktree => ({
   id: "w1",
@@ -60,39 +57,6 @@ const tree = (over: Partial<Worktree> = {}): Worktree => ({
   ...over,
 });
 
-/** Ann's computer Studio, with the worktree of SVA-12 and @ada's session made there; `owner` owns it. */
-const studio = (
-  owner = "u1",
-  path = "~/.quadit/worktrees/SVA/SVA-12",
-  generation = 1,
-  program = "claude",
-): Computer => ({
-  id: "c1",
-  owner_id: owner,
-  name: "Studio",
-  parallel: 2,
-  paused: false,
-  created_at: 1,
-  online: true,
-  details: true,
-  folders: [
-    {
-      project_id: "p1",
-      project_key: "SVA",
-      label: "~/game",
-      mode: "worktree",
-      worktrees: [
-        {
-          ...tree(),
-          path,
-          task_key: "SVA-12",
-          sessions: [{ agent_id: "a1", program, session: SESSION, generation }],
-        },
-      ],
-    },
-  ],
-});
-
 function load(me: Member, more: Partial<BootstrapData> = {}) {
   cleanup();
   clearStore();
@@ -108,7 +72,7 @@ function load(me: Member, more: Partial<BootstrapData> = {}) {
   });
 }
 
-/** A run of @ada on SVA-12 that Ann asked for, taken by Studio once claimed. */
+/** A run of @ada on SVA-12 that Ann asked for. */
 const run = (state: RunState, over: Partial<Run> = {}): Run => ({
   id: "r1",
   session_id: "c1",
@@ -125,9 +89,7 @@ const run = (state: RunState, over: Partial<Run> = {}): Run => ({
   changes: 0,
   requested_at: now - 10 * 60_000,
   updated_seq: 1,
-  ...(state === "requested"
-    ? {}
-    : { program: "claude", machine_name: "Studio", runner_id: "c1", claimed_at: now - 9 * 60_000 }),
+  ...(state === "requested" ? {} : { program: "claude", claimed_at: now - 9 * 60_000 }),
   ...(state === "requested" || state === "claimed" || state === "running" ? {} : { ended_at: now - 60_000 }),
   ...over,
 });
@@ -154,31 +116,6 @@ function show(r: Run, waits?: WaitsFor) {
   );
 }
 
-/** The side of the task's page, as the task's runs in the copy have it. */
-function showAside() {
-  render(
-    <MemoryRouter>
-      <WithQuery>
-        <TooltipProvider>
-          <RunsAside threadId="th1" />
-        </TooltipProvider>
-      </WithQuery>
-    </MemoryRouter>,
-  );
-}
-
-/** GET /runners answers `computers`; every read of it is counted. */
-function computersAre(...computers: Computer[]) {
-  const reads: string[] = [];
-  const get = api.get.bind(api);
-  vi.spyOn(api, "get").mockImplementation((path, signal, opts) => {
-    if (!path.endsWith("/runners")) return get(path, signal, opts);
-    reads.push(path);
-    return Promise.resolve({ runners: computers }) as never;
-  });
-  return reads;
-}
-
 /** The element that reads `text` whole, its links and all: the innermost one. */
 const sentence = (text: string) =>
   screen.getByText(
@@ -198,19 +135,18 @@ afterEach(async () => {
 });
 
 describe("where a run works", () => {
-  it("says its own worktree on its computer, its branch and its base", () => {
-    computersAre();
+  it("says its own worktree, its branch and its base", () => {
     load(bea);
     show(run("running", { place: inTree }));
-    expect(screen.getByText("In its own worktree on Studio · quadit/SVA-12-boss-fight from main")).toBeInTheDocument();
-    // At work, what it holds is not said yet: its computer tells at its end.
+    expect(screen.getByText("In its own worktree · quadit/SVA-12-boss-fight from main")).toBeInTheDocument();
+    // At work, what it holds is not said yet: it is told at its end.
     expect(screen.queryByText(/not pushed/)).toBeNull();
   });
 
-  it("says the worktree alone before its computer named the branch, and nothing in place", () => {
+  it("says the worktree alone before its branch is named, and nothing in place", () => {
     load(bea);
     show(run("claimed", { place: { mode: "worktree" } }));
-    expect(screen.getByText("In its own worktree on Studio")).toBeInTheDocument();
+    expect(screen.getByText("In its own worktree")).toBeInTheDocument();
     cleanup();
     show(run("running", { place: { mode: "in_place" } }));
     expect(screen.queryByText(/In its own worktree/)).toBeNull();
@@ -233,66 +169,6 @@ describe("where a run works", () => {
     show(run("done", { place: inTree }));
     expect(screen.getByText("a run is working in it")).toBeInTheDocument();
   });
-
-  it("gives no line to run in a run's block, even to the computer's owner", async () => {
-    const reads = computersAre(studio());
-    load(ann, { worktrees: [tree()] });
-    show(run("done", { place: inTree }));
-    await new Promise((r) => setTimeout(r, 0));
-    expect(screen.queryByText(/--resume/)).toBeNull();
-    expect(reads).toEqual([]);
-  });
-});
-
-describe("the line that goes on with a run's session, at the side of its task", () => {
-  const ended = (over: Partial<Run> = {}) => run("done", { place: inTree, ...over });
-
-  it("gives the computer's owner the run's own session, once it ended, while its worktree is there", async () => {
-    computersAre(studio());
-    load(ann, { worktrees: [tree()], runs: [ended()] });
-    showAside();
-    expect(
-      await screen.findByText(`cd -- ~/'.quadit/worktrees/SVA/SVA-12' && claude --resume ${SESSION}`),
-    ).toBeInTheDocument();
-    expect(screen.getByText("To go on with it in a terminal")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "@ada's last run" })).toBeInTheDocument();
-  });
-
-  /** Each alone hides the line: what it is given, and the computers GET /runners answers. */
-  const hidden: [string, Partial<BootstrapData>, Computer[]][] = [
-    ["the run still works", { worktrees: [tree()], runs: [run("running", { place: inTree })] }, [studio()]],
-    ["its worktree is removed", { worktrees: [], runs: [ended()] }, [studio()]],
-    ["the session is of a later generation", { worktrees: [tree()], runs: [ended()] }, [studio("u1", undefined, 2)]],
-    [
-      "the session is of another program",
-      { worktrees: [tree()], runs: [ended()] },
-      [studio("u1", undefined, 1, "codex")],
-    ],
-    ["the computer is not the reader's", { worktrees: [tree()], runs: [ended()] }, [studio("u9")]],
-    ["the run was for someone else", { worktrees: [tree()], runs: [ended({ asked_by: "u2" })] }, [studio()]],
-  ];
-  for (const [why, rows, computers] of hidden)
-    it(`gives none when ${why}`, async () => {
-      const reads = computersAre(...computers);
-      load(ann, rows);
-      showAside();
-      await new Promise((r) => setTimeout(r, 10));
-      expect(screen.queryByText(/--resume/)).toBeNull();
-      expect(screen.queryByRole("region", { name: "@ada's last run" })).toBeNull();
-      if (why === "the run was for someone else" || why === "the run still works") expect(reads).toEqual([]);
-      else await waitFor(() => expect(reads.length).toBeGreaterThan(0));
-    });
-
-  it("shows a Windows folder and the session apart, with no line to run", async () => {
-    computersAre(studio("u1", "C:\\Users\\ann\\quadit & co\\SVA-12"));
-    load(ann, { worktrees: [tree()], runs: [ended()] });
-    showAside();
-    expect(await screen.findByText("C:\\Users\\ann\\quadit & co\\SVA-12")).toBeInTheDocument();
-    expect(screen.getByText(SESSION)).toBeInTheDocument();
-    expect(screen.getByText("Its folder")).toBeInTheDocument();
-    expect(screen.getByText("Its session")).toBeInTheDocument();
-    expect(screen.queryByText(/^cd /)).toBeNull();
-  });
 });
 
 describe("a run that waits for a task that blocks it", () => {
@@ -302,8 +178,6 @@ describe("a run that waits for a task that blocks it", () => {
     reason: "blocked",
     task: "SVA-11",
     cause,
-    computer: "Studio",
-    computer_id: "c1",
     ...over,
   });
 
@@ -330,34 +204,21 @@ describe("a run that waits for a task that blocks it", () => {
   it("says a closed blocker's agent still works, and offers only removing the relation", () => {
     load(bea, { worktrees: [blockerTree], relations: [blocks] });
     show(run("requested"), waitsOn("working"));
-    expect(sentence("Waits for SVA-11: it is closed, and its agent is still working on Studio.")).toBeInTheDocument();
+    expect(sentence("Waits for SVA-11: it is closed, and its agent is still working on it.")).toBeInTheDocument();
     expect(screen.queryByText(/Merge its/)).toBeNull();
     expect(screen.getByRole("button", { name: "Remove the relation" })).toBeInTheDocument();
   });
 
-  it("says a closed blocker's work is not known to be merged yet, before its computer told", () => {
+  it("says a closed blocker's work is not known to be merged yet, before it was told", () => {
     load(bea, { worktrees: [tree({ ...blockerTree, told_at: undefined })], relations: [blocks] });
     show(run("requested"), waitsOn("not_known"));
-    expect(
-      sentence("Waits for SVA-11: it is closed, but its work on Studio is not known to be merged yet."),
-    ).toBeInTheDocument();
-  });
-
-  it("names its computer even when its name is blank", () => {
-    load(bea, { relations: [blocks] });
-    show(run("requested"), waitsOn("not_merged", { computer: "" }));
-    expect(
-      sentence("Waits for SVA-11: it is closed, but its work on its computer is not merged into its base branch yet."),
-    ).toBeInTheDocument();
+    expect(sentence("Waits for SVA-11: it is closed, but its work is not known to be merged yet.")).toBeInTheDocument();
   });
 
   it("says a closed blocker's work is not merged, and the ways out: merge its branch, or remove the relation, tried again", async () => {
-    computersAre();
     load(bea, { worktrees: [blockerTree], relations: [blocks] });
     show(run("requested"), waitsOn("not_merged"));
-    expect(
-      sentence("Waits for SVA-11: it is closed, but its work on Studio is not merged into main yet."),
-    ).toBeInTheDocument();
+    expect(sentence("Waits for SVA-11: it is closed, but its work is not merged into main yet.")).toBeInTheDocument();
     expect(sentence("Merge its branch quadit/SVA-11-the-arena into main, or remove the relation.")).toBeInTheDocument();
     const post = vi.spyOn(api, "post").mockResolvedValue({ results: [{}] });
     fireEvent.click(screen.getByRole("button", { name: "Remove the relation" }));
@@ -422,71 +283,5 @@ describe("a run that waits for a task that blocks it", () => {
     load(bea, { relations: [blocks] });
     show(run("requested"), waitsOn("not_merged"));
     expect(screen.getByText("Merge its work into its base branch, or remove the relation.")).toBeInTheDocument();
-  });
-
-  it("takes the worktree of the computer the wait names, not another one's of the same task", async () => {
-    computersAre({ ...studio(), folders: [] }, { ...studio(), id: "c2", name: "Laptop", folders: [] });
-    load(ann, {
-      worktrees: [
-        blockerTree,
-        tree({ id: "w9", task_id: "t0", runner_id: "c2", branch: "quadit/SVA-11-arena-2", base: "develop", ahead: 1 }),
-      ],
-      relations: [blocks],
-    });
-    show(run("requested"), waitsOn("not_merged", { computer: "Laptop", computer_id: "c2" }));
-    expect(
-      sentence("Waits for SVA-11: it is closed, but its work on Laptop is not merged into develop yet."),
-    ).toBeInTheDocument();
-    expect(
-      sentence("Merge its branch quadit/SVA-11-arena-2 into develop, or remove the relation."),
-    ).toBeInTheDocument();
-    expect(await screen.findByText("Or remove its worktree on Laptop:")).toBeInTheDocument();
-  });
-
-  it("leads the owner to Settings, Computers inside the desktop app on the very computer that holds it", async () => {
-    computersAre({ ...studio(), folders: [] });
-    const here = (id: string) => ({
-      ok: true,
-      kept: false,
-      seq: 1,
-      status: {
-        for: "here",
-        state: "serving",
-        view: { computer: { id, name: "Studio" }, serving: true, folders: [], programs: [], runs: [], closed: [] },
-      },
-    });
-    vi.stubGlobal("quaditDesktop", { version: "1", computer: vi.fn(() => Promise.resolve(here("c1"))) });
-    load(ann, { worktrees: [blockerTree], relations: [blocks] });
-    show(run("requested"), waitsOn("not_merged"));
-    expect(
-      await screen.findByRole("link", { name: "Or remove its worktree in Settings, Computers." }),
-    ).toBeInTheDocument();
-  });
-
-  it("in the app on another computer, gives the command for the computer that holds it", async () => {
-    computersAre({ ...studio(), folders: [] });
-    const elsewhere = {
-      ok: true,
-      kept: false,
-      seq: 1,
-      status: {
-        for: "here",
-        state: "serving",
-        view: { computer: { id: "c7", name: "Desk" }, serving: true, folders: [], programs: [], runs: [], closed: [] },
-      },
-    };
-    vi.stubGlobal("quaditDesktop", { version: "1", computer: vi.fn(() => Promise.resolve(elsewhere)) });
-    load(ann, { worktrees: [blockerTree], relations: [blocks] });
-    show(run("requested"), waitsOn("not_merged"));
-    expect(await screen.findByText("quadit runner worktree remove SVA-11")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /Settings, Computers/ })).toBeNull();
-  });
-
-  it("tells the owner of the computer holding the blocker's worktree how to remove it there", async () => {
-    computersAre({ ...studio(), folders: [] });
-    load(ann, { worktrees: [blockerTree], relations: [blocks] });
-    show(run("requested"), waitsOn("not_merged"));
-    expect(await screen.findByText("quadit runner worktree remove SVA-11")).toBeInTheDocument();
-    expect(screen.getByText("Or remove its worktree on Studio:")).toBeInTheDocument();
   });
 });

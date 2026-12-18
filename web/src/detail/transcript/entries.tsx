@@ -117,7 +117,7 @@ function StateMark({ row }: { row: WorkRow }) {
 
 /**
  * A thinking still under way, with how long so far, ticking. From when the
- * program began it, by the computer's clock; a computer clock ahead of this
+ * program began it, by the server's clock; a server clock ahead of this
  * one counts from when the page first saw it. Chosen once, so that the count
  * never falls back when this clock catches up.
  */

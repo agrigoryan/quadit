@@ -22,7 +22,7 @@ import { useHotkeys } from "@/hooks/hotkeys";
 import { useCan } from "@/data/access";
 import { useFindTask } from "@/data/find-task";
 import { useReadWhenSeen } from "@/data/inbox-read";
-import { useLookup, useMe, useMember, useRows, useSlug } from "@/data/selectors";
+import { useLookup, useMember, useRows, useSlug } from "@/data/selectors";
 import { useTaskDetail } from "@/data/task-detail";
 import { useRevealFromHash } from "@/detail/reveal-hash";
 import { NewSessionDialog, useFreshAgents } from "@/detail/transcript/new-session";
@@ -33,7 +33,6 @@ import { cx } from "@/lib/cx";
 import { keep, readKept } from "@/lib/kept";
 import { t } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/ui-state";
-import { useComputers } from "@/settings/computers/data";
 import { chatPath, taskPath } from "@/nav/task-link";
 import type { Chat } from "@/types/chats";
 import { isOpenRun, type Run } from "@/types/runs";
@@ -98,42 +97,14 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/**
- * What the chat's agent does with its tasks' finished branches in the main
- * checkout of the run shown (`run`, one in the main checkout only): merges
- * by itself or after the person approves, then pushes or not; as the
- * folder's settings are now on the computer (a run under way may have been
- * told others when it began), which only the computer's owner reads.
- * Nothing for anyone else.
- */
-function MergePushLine({ chat, run }: { chat: Chat; run: Run | undefined }) {
-  const me = useMe().user_id;
-  const main = run?.runner_id && run.place?.mode === "main" ? run : undefined;
-  // A run goes to the computers of the person it is for: only they may own its computer.
-  const computers = useComputers(!!main && main.asked_by === me).data;
-  const computer = main && computers?.find((c) => c.id === main.runner_id && c.owner_id === me);
-  const folder = computer?.folders?.find((f) => f.project_id === chat.project_id && f.mode === "worktree");
-  if (!folder) return null;
-  return (
-    <p className="text-xs text-ink-2">
-      {t("chats.side.folderNow", {
-        how: t(`chats.side.merge.${folder.merge ?? "auto"}.${folder.push ?? "after_merge"}`),
-      })}
-    </p>
-  );
-}
-
-/**
- * Where the chat's agent runs: its run at work (as a task's side shows it), else where its last one ran; and
- * for that one run, chosen once here, how its folder merges and pushes.
- */
+/** Where the chat's agent runs: its run at work (as a task's side shows it), else where its last one ran. */
 function WhereItRuns({ chat }: { chat: Chat }) {
   const runs = useRows("runs");
   const working = runs
     .filter((r) => r.thread_id === chat.thread_id && (r.state === "claimed" || r.state === "running"))
     .reduce<Run | undefined>((a, b) => (!a || b.requested_at > a.requested_at ? b : a), undefined);
   const last = runs
-    .filter((r) => r.thread_id === chat.thread_id && !isOpenRun(r) && r.runner_id)
+    .filter((r) => r.thread_id === chat.thread_id && !isOpenRun(r) && !!r.claimed_at)
     .reduce<Run | undefined>((a, b) => (!a || (b.ended_at ?? 0) > (a.ended_at ?? 0) ? b : a), undefined);
   return (
     <section aria-labelledby="chat-where" className="flex flex-col gap-1">
@@ -145,13 +116,10 @@ function WhereItRuns({ chat }: { chat: Chat }) {
           <RunsAside threadId={chat.thread_id} />
         </div>
       ) : last ? (
-        <p className="text-xs text-ink-2">
-          {placeWords(last) || t("chats.side.ranOn", { computer: last.machine_name || t("agents.run.theComputer") })}
-        </p>
+        <p className="text-xs text-ink-2">{placeWords(last) || t("chats.side.ranOn")}</p>
       ) : (
         <p className="text-xs text-ink-2">{t("chats.side.notRunYet")}</p>
       )}
-      <MergePushLine chat={chat} run={working ?? last} />
     </section>
   );
 }

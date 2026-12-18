@@ -17,8 +17,8 @@ import { addressedAgents, outlookWords } from "@/detail/run-outlook";
 import { type FakeServer, fakeServer } from "@/test/fake-server";
 import { WithQuery } from "@/test/query";
 import type { Message, Member, Task, User, Workspace } from "@/types/core";
-import type { Outlook } from "@/types/runs";
-import { outlooks, waitsReasons } from "@/types/runs.gen";
+import { keptWaitsReasons, type Outlook } from "@/types/runs";
+import { outlooks } from "@/types/runs.gen";
 import { TooltipProvider } from "@/ui/tooltip";
 
 const me = { user_id: "u1", role: "member", name: "Me", kind: "person", handle: "me" } as Member;
@@ -111,22 +111,20 @@ describe("whom a comment is for", () => {
 describe("the words for every outlook", () => {
   // Reasons only an agent's words meet never come to a person, and say nothing.
   const forAgents = ["no_asker", "run_cap", "no_progress"];
-  it.each([...outlooks, ...waitsReasons, "no_program"] as const)("says what %s means", (outlook) => {
-    expect(outlookWords({ outlook, computer: "Studio" }, claude, "SVA", 0)).toBeTruthy();
+  it.each([...outlooks, ...keptWaitsReasons, "no_program"] as const)("says what %s means", (outlook) => {
+    expect(outlookWords({ outlook }, claude, "SVA", 0)).toBeTruthy();
   });
   it.each(forAgents)("says nothing of %s", (outlook) => {
     expect(outlookWords({ outlook } as Outlook, claude, "SVA", 0)).toBe("");
   });
   it("says a chat starts in its folder's main checkout where a task would get its own worktree, as the chat's side says it", () => {
-    const starts: Outlook = { outlook: "starts", computer: "Studio", mode: "worktree" };
-    expect(outlookWords(starts, claude, "SVA", 0)).toBe(
-      "@claude can start on Studio when you send this, in its own worktree.",
-    );
+    const starts: Outlook = { outlook: "starts", mode: "worktree" };
+    expect(outlookWords(starts, claude, "SVA", 0)).toBe("@claude starts when you send this, in its own worktree.");
     expect(outlookWords(starts, claude, "SVA", 0, true)).toBe(
-      "@claude can start on Studio when you send this, in the main checkout of its folder.",
+      "@claude starts when you send this, in the main checkout of its project's folder.",
     );
     expect(outlookWords({ ...starts, mode: "in_place" }, claude, "SVA", 0, true)).toBe(
-      "@claude can start on Studio when you send this.",
+      "@claude starts when you send this.",
     );
   });
 });
@@ -165,18 +163,16 @@ describe("the line under the comment box", () => {
     );
   }
 
-  it("says the agent starts, and on which computer", async () => {
-    outlook("claude", { outlook: "starts", computer: "Studio" });
+  it("says the agent starts", async () => {
+    outlook("claude", { outlook: "starts" });
     write("@claude go");
-    expect(await screen.findByText("@claude can start on Studio when you send this.")).toBeInTheDocument();
+    expect(await screen.findByText("@claude starts when you send this.")).toBeInTheDocument();
   });
 
-  it("says the agent starts in its own worktree, where its computer's folder makes one a task", async () => {
-    outlook("claude", { outlook: "starts", computer: "Studio", mode: "worktree" });
+  it("says the agent starts in its own worktree, where its project's source makes one a task", async () => {
+    outlook("claude", { outlook: "starts", mode: "worktree" });
     write("@claude go");
-    expect(
-      await screen.findByText("@claude can start on Studio when you send this, in its own worktree."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("@claude starts when you send this, in its own worktree.")).toBeInTheDocument();
   });
 
   it("says the agent waits for the task that blocks this one, the key a link to it", async () => {
@@ -208,15 +204,13 @@ describe("the line under the comment box", () => {
   });
 
   it("says why the agent won't start yet, in my terms", async () => {
-    outlook("claude", { outlook: "no_computer" });
-    outlook("codex", { outlook: "not_signed_in", computer: "Studio" });
+    outlook("claude", { outlook: "paused" });
+    outlook("codex", { outlook: "not_signed_in" });
     write("@claude and @codex, go");
+    expect(await screen.findByText("@claude won't start yet. Agents are paused.")).toBeInTheDocument();
     expect(
-      await screen.findByText(
-        "@claude won't start yet. You have no computer set up to run agents. On yours, run quadit runner add SVA FOLDER, then quadit runner serve.",
-      ),
+      await screen.findByText("@codex won't start yet. Codex is not signed in where Quadit runs agents."),
     ).toBeInTheDocument();
-    expect(await screen.findByText("@codex won't start yet. Codex is not signed in on Studio.")).toBeInTheDocument();
   });
 
   it("says the agent reads it in its open run, or that it starts nothing", async () => {
@@ -238,7 +232,7 @@ describe("the line under the comment box", () => {
   });
 
   it("says the same in a reply's box in a thread, for whom the reply is", async () => {
-    outlook("claude", { outlook: "offline", offline: [{ name: "Studio" }, { name: "Den" }] });
+    outlook("claude", { outlook: "busy" });
     render(
       <MemoryRouter>
         <WithQuery>
@@ -256,7 +250,9 @@ describe("the line under the comment box", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Reply" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Reply…" }), { target: { value: "The third" } });
-    expect(await screen.findByText("@claude won't start yet. Studio and Den are offline.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("@claude won't start yet. Quadit is running as many agents as it takes at once."),
+    ).toBeInTheDocument();
   });
 
   it("asks nothing while nothing written addresses an agent", async () => {

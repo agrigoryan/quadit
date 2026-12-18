@@ -30,9 +30,8 @@ export const chats = {
   "chats.agentNotHere": "{agent} cannot be given work in this project. Pick another project.",
   "chats.hero.in": "in",
   "chats.refused": "The chat was not started: {why}",
-  "chats.start.where": "Runs on {computer}, in the project's folder.",
-  "chats.start.whereMain":
-    "Runs on {computer}, in the project's main checkout; the tasks it makes get worktrees of their own.",
+  "chats.start.where": "Runs in the project's folder.",
+  "chats.start.whereMain": "Runs in the project's main checkout; the tasks it makes get worktrees of their own.",
   "chats.start.tasks": "Their branches: {how}.",
   "chats.start.agents": "Agents in Settings",
 
@@ -51,7 +50,7 @@ export const chats = {
   "chats.side.merge.auto.never": "merges by itself; you push",
   "chats.side.merge.ask.never": "merges after you approve; you push",
   "chats.side.notRunYet": "It has not run yet.",
-  "chats.side.ranOn": "Last ran on {computer}",
+  "chats.side.ranOn": "Last ran in the project's folder",
   "chats.side.tasks": "Tasks from this chat",
   "chats.side.noTasks": "None yet. Tasks its agent makes or gives out here are listed as they come.",
   "chats.newSession": "New session",
@@ -145,7 +144,7 @@ export const chats = {
   "chats.outcome.reason.program_error": "The last one: its program stopped with an error.",
   "chats.outcome.reason.idle": "The last one: its program printed nothing for too long.",
   "chats.outcome.reason.time_limit": "The last one went past its time limit.",
-  "chats.outcome.reason.interrupted": "The last one: its computer stopped while it worked.",
+  "chats.outcome.reason.interrupted": "The last one: Quadit stopped while it worked.",
   "chats.outcome.reason.usage_limit": "The last one: its program reached its usage limit.",
   "chats.outcome.reason.not_signed_in": "The last one: its program was not signed in.",
 };

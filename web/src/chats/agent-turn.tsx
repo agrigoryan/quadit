@@ -54,9 +54,9 @@ const stepsOf = (items: readonly TranscriptItem[]) =>
 
 /** The fold's line: what the run is or did, for how long. */
 /**
- * The fold's words. Starting is only a run no computer has taken yet, as the
- * lists say it; one taken is at work: preparing or resuming while its
- * computer says so and it has written nothing, else working (or thinking).
+ * The fold's words. Starting is only a run not taken yet, as the
+ * lists say it; one taken is at work: preparing or resuming while the
+ * server says so and it has written nothing, else working (or thinking).
  */
 export function foldWords(run: Run, now: number, stage: string | undefined, thinking: boolean, rows: boolean): string {
   const ms = workedMs(run, now);
@@ -157,7 +157,6 @@ function RunFold({ run, reply, waits, now, retryable, readOnly, children }: RunP
     .filter(Boolean)
     .join(" · ");
   const program = programName(run.program || agent?.program);
-  const computer = run.machine_name || t("agents.run.theComputer");
   const note = run.state === "claimed" && !rows ? startingNote(stage) : null;
   const reason = run.state === "failed" || run.state === "not_started" ? reasonWords(run, agent) : null;
 
@@ -204,7 +203,7 @@ function RunFold({ run, reply, waits, now, retryable, readOnly, children }: RunP
             {(waits || note || reason || retryable || run.state === "stopped" || run.stop_requested_at) && (
               <div className="flex flex-col gap-0.5 text-xs text-ink-2">
                 {run.state === "requested" && waits && <Waits run={run} waits={waits} agent={agent} now={now} />}
-                {note && t(note, { program, computer })}
+                {note && t(note, { program })}
                 {reason && (
                   <>
                     <span>{reason.why}</span>

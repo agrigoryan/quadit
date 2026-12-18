@@ -37,7 +37,7 @@ describe("chatMark", () => {
     expect(chatMark(a, facts({ lastRun: new Map([["t-a", run("t-a", "running", 1)]]) }))).toBe("working");
   });
 
-  it("starting while its newest run is asked for and no computer has taken it", () => {
+  it("starting while its newest run is asked for and not taken yet", () => {
     expect(chatMark(a, facts({ lastRun: new Map([["t-a", run("t-a", "requested", 1)]]) }))).toBe("starting");
   });
 

@@ -54,7 +54,7 @@ function load(me: Member = ann, runs: Run[] = []) {
   });
 }
 
-/** A run of @ada on SVA-12 that Ann asked for by assigning it, taken by Studio once claimed. */
+/** A run of @ada on SVA-12 that Ann asked for by assigning it. */
 const run = (state: RunState, over: Partial<Run> = {}): Run => ({
   id: "r1",
   session_id: "c1",
@@ -71,7 +71,7 @@ const run = (state: RunState, over: Partial<Run> = {}): Run => ({
   changes: 0,
   requested_at: now - 10 * 60_000,
   updated_seq: 1,
-  ...(state === "requested" ? {} : { program: "claude", machine_name: "Studio", claimed_at: now - 9 * 60_000 }),
+  ...(state === "requested" ? {} : { program: "claude", claimed_at: now - 9 * 60_000 }),
   ...(state === "requested" || state === "claimed" ? {} : { accepted_at: now - 8 * 60_000 }),
   ...(state === "requested" || state === "claimed" || state === "running" ? {} : { ended_at: now - 60_000 }),
   ...over,
@@ -166,11 +166,10 @@ describe("a run's line", () => {
     expect(within(block()).getByText(word, { exact: true })).toBeInTheDocument();
   });
 
-  it("names the agent, what asked it, the computer and how long it took", () => {
+  it("names the agent, what asked it and how long it took", () => {
     show(run("done"));
     expect(within(block()).getByText("Ada")).toBeInTheDocument();
     expect(within(block()).getByText("Ann assigned it")).toBeInTheDocument();
-    expect(within(block()).getByText("Studio")).toBeInTheDocument();
     expect(within(block()).getByText("took 7m")).toBeInTheDocument();
   });
 
@@ -192,22 +191,22 @@ describe("a run's line", () => {
   });
 
   it("says why a queued run waits", () => {
-    show(run("requested"), { waits: { reason: "no_computer" } });
-    expect(within(block()).getByText(/^You have no computer set up to run agents\./)).toBeInTheDocument();
+    show(run("requested"), { waits: { reason: "paused" } });
+    expect(within(block()).getByText("Agents are paused.")).toBeInTheDocument();
   });
 
   it("says where a starting run is, by its stage", async () => {
     show(run("claimed"));
-    expect(within(block()).getByText("Starting Claude Code on Studio.")).toBeInTheDocument();
+    expect(within(block()).getByText("Starting Claude Code.")).toBeInTheDocument();
     await waitFor(() => expect(server.streams).toHaveLength(1));
     act(() => server.streams[0]?.send("items", page([], { stage: "preparing", ended: false })));
-    expect(await within(block()).findByText("Preparing its folder on Studio.")).toBeInTheDocument();
+    expect(await within(block()).findByText("Preparing its folder.")).toBeInTheDocument();
     expect(within(block()).getByText("Preparing", { exact: true })).toBeInTheDocument();
   });
 
   it("says why a run failed and what to do", () => {
     show(run("failed", { reason: "not_signed_in" }));
-    expect(within(block()).getByText("Claude Code is not signed in on Studio.")).toBeInTheDocument();
+    expect(within(block()).getByText("Claude Code is not signed in where Quadit runs agents.")).toBeInTheDocument();
   });
 
   it("says a new session began with it", () => {
@@ -527,8 +526,8 @@ describe("Stop", () => {
     showStored(run("running", { stop_requested_at: now - 1000, stop_requested_by: "u1" }));
     fireEvent.click(screen.getByRole("button", { name: "Force stop" }));
     const dialog = screen.getByRole("dialog", { name: "Force stop @ada?" });
-    expect(within(dialog).getByText(/Studio is asked to kill the program at once/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/the program may still be running there/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Quadit kills the program at once/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/may be left half made/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Force stop" }));
     await waitFor(() => expect(changes()).toMatchObject([{ type: "run.stop", args: { id: "r1", force: true } }]));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -588,18 +587,18 @@ describe("Stop", () => {
     expect(within(block).getByText("Stopped by Ann.")).toBeInTheDocument();
     ends({ forced: true, updated_seq: 3 });
     expect(within(block).getByText("Force stopped by Ann.")).toBeInTheDocument();
-    expect(within(block).queryByText(/The server ended it/)).toBeNull();
+    expect(within(block).queryByText(/Quadit ended it/)).toBeNull();
     ends({ forced: true, stop_confirmed: false, updated_seq: 4 });
     const notes = [...within(block).getByText("Force stopped by Ann.").parentElement!.children].map(
       (n) => n.textContent,
     );
-    expect(notes[0]).toMatch(/^The server ended it: the computer did not answer/);
+    expect(notes[0]).toMatch(/^Quadit ended it without its program confirming the stop/);
     expect(notes[1]).toBe("Force stopped by Ann.");
   });
 
   it("says the server ended it even when it does not know who asked", () => {
     show(run("stopped", { forced: true, stop_confirmed: false }));
-    expect(screen.getByText(/The server ended it: the computer did not answer/)).toBeInTheDocument();
+    expect(screen.getByText(/Quadit ended it without its program confirming the stop/)).toBeInTheDocument();
   });
 });
 
@@ -668,7 +667,7 @@ describe("asking again and starting afresh", () => {
 });
 
 describe("as it is said", () => {
-  /** Sends the run's stream a page of items, as the computer's 400 ms tick does. */
+  /** Sends the run's stream a page of items, as the server's 400 ms tick does. */
   const tick = (items: TranscriptItem[]) => act(() => server.streams[0]?.send("items", page(items, { ended: false })));
   const said = (body: string, state = "running", rev = 1): TranscriptItem => ({
     ordinal: 1,
@@ -751,7 +750,7 @@ describe("as it is said", () => {
       vi.useRealTimers();
     }
   });
-  it("counts the thinking from when the page saw it while the computer's clock is ahead, never falling back, and stops its tick", async () => {
+  it("counts the thinking from when the page saw it while the program's clock is ahead, never falling back, and stops its tick", async () => {
     vi.useFakeTimers({ now });
     try {
       show(run("running"));
@@ -761,7 +760,7 @@ describe("as it is said", () => {
       const ticking = vi.getTimerCount();
       await act(() => vi.advanceTimersByTimeAsync(5_000));
       expect(within(block()).getByText("Thinking… 5s")).toBeInTheDocument();
-      // Past the computer's start: still counted from when the page saw it.
+      // Past the program's start: still counted from when the page saw it.
       await act(() => vi.advanceTimersByTimeAsync(10_000));
       expect(within(block()).getByText("Thinking… 15s")).toBeInTheDocument();
       tick([{ ordinal: 1, rev: 2, kind: "thinking", state: "ok", meta: { ms: 15_000 } }]);
@@ -1065,10 +1064,10 @@ describe("where a starting run is", () => {
     show(run("claimed"));
     await waitFor(() => expect(server.streams).toHaveLength(1));
     act(() => server.streams[0]?.send("items", page([], { stage: "preparing", ended: false })));
-    expect(await screen.findByText("Preparing its folder on Studio.")).toBeInTheDocument();
+    expect(await screen.findByText("Preparing its folder.")).toBeInTheDocument();
     act(() => server.streams[0]?.send("items", page([], { rev: 1, stage: "", ended: false })));
     await new Promise((r) => setTimeout(r, 30));
-    expect(screen.getByText("Preparing its folder on Studio.")).toBeInTheDocument();
+    expect(screen.getByText("Preparing its folder.")).toBeInTheDocument();
   });
 
   it("says Working, and no longer how it starts, once it works", async () => {

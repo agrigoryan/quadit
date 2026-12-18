@@ -1,7 +1,6 @@
 // One agent's run as a line that opens in place: its state first, in words;
-// what started it; the computer that took it; when; and Stop for whoever
-// may change its task while it is open. Under the line, always: why a
-// queued run waits, which computer starts it, why one did not start or
+// what started it; when; and Stop for whoever may change its task while it
+// is open. Under the line, always: why a queued run waits, why one did not start or
 // failed and what to do about it, who stopped one, and the question its
 // agent asked since. Opened: its last message, whom it was for and when,
 // and the way to its task, whose timeline shows what it did. Used on the agents page; its state mark, the
@@ -29,9 +28,7 @@ import {
   waitsWords,
 } from "@/insights/agents/run-words";
 import { chatPath, useParentLink, useTaskLink } from "@/nav/task-link";
-import { useSettingsBase } from "@/settings/base";
 import { Avatar } from "@/ui/avatar";
-import { inDesktopApp } from "@/settings/computers/this-computer-data";
 import { BlockedWait } from "@/insights/agents/blocked-wait";
 
 const marks: Record<ShownState, { icon: LucideIcon; tone: string; spins?: boolean }> = {
@@ -100,7 +97,7 @@ function Fact({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
-/** Why a queued run waits; for the reader's own run, the way to their computers where that is where to look. Used on a run's block in the task's timeline too. */
+/** Why a queued run waits. Used on a run's block in the task's timeline too. */
 export function Waits({
   run,
   waits,
@@ -118,7 +115,6 @@ export function Waits({
   const me = useMe();
   const person = useMember(run.asked_by);
   const project = useLookup("projects")[run.project_id];
-  const settings = useSettingsBase();
   const mine = run.asked_by === me.user_id;
   const taskId = useThreadTask(run.thread_id)?.id;
   if (waits.reason === "blocked") return <BlockedWait taskId={taskId ?? ""} waits={waits} wayOut={wayOut} />;
@@ -129,23 +125,10 @@ export function Waits({
       agent: agent ? `@${agent.handle}` : t("common.agent"),
       program: programName(agent?.program),
       project: project?.key ?? "",
-      inApp: inDesktopApp(),
     },
     now,
   );
-  const fix = mine && ["no_computer", "no_folder", "offline", "paused"].includes(waits.reason);
-  return (
-    <>
-      <span className="text-ink-2">{words}</span>
-      {fix && (
-        <Link to={`${settings}/computers`} className="w-fit text-accent-text underline-offset-2 hover:underline">
-          {t(
-            waits.reason === "no_computer" && inDesktopApp() ? "agents.computers.setUpHere" : "agents.waits.computers",
-          )}
-        </Link>
-      )}
-    </>
-  );
+  return <span className="text-ink-2">{words}</span>;
 }
 
 /** The question the agent asked after its run, linking to it on the task. Used on a run's block in the task's timeline too. */
@@ -212,7 +195,6 @@ function RunBody({ run }: { run: Run }) {
       )}
       <dl className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs">
         {person && <Fact label={t("agents.run.for")}>{person.name}</Fact>}
-        {run.machine_name && <Fact label={t("agents.run.computer")}>{run.machine_name}</Fact>}
         <Fact label={t("agents.run.queued")}>{exact(run.requested_at)}</Fact>
         {!!run.accepted_at && <Fact label={t("agents.run.started")}>{exact(run.accepted_at)}</Fact>}
         {!!run.ended_at && <Fact label={t("agents.run.ended")}>{exact(run.ended_at)}</Fact>}
@@ -276,12 +258,6 @@ export function RunRow({ run, now, waits, showAgent, showTask, question, noStop 
           {/* Cut to the line's room; the button's tooltip has it whole. */}
           <span className="min-w-0 truncate">{title}</span>
         </button>
-        {/* Shrinks far faster than the title: the computer's name gives way before the title's words do. */}
-        {run.machine_name && (
-          <span className="max-w-40 min-w-0 shrink-[50] truncate text-xs text-ink-3 max-md:hidden">
-            {run.machine_name}
-          </span>
-        )}
         {showTask && <TaskKey threadId={run.thread_id} />}
         <span className="shrink-0 text-xs text-ink-3 tnum" title={exact(run.requested_at)}>
           {timing(run, now)}
@@ -295,12 +271,7 @@ export function RunRow({ run, now, waits, showAgent, showTask, question, noStop 
         </div>
       )}
       {run.state === "claimed" && (
-        <p className={notes}>
-          {t("agents.run.starting", {
-            program: programName(run.program || agent?.program),
-            computer: run.machine_name || t("agents.run.theComputer"),
-          })}
-        </p>
+        <p className={notes}>{t("agents.run.starting", { program: programName(run.program || agent?.program) })}</p>
       )}
       {reason && (
         <p className={notes}>

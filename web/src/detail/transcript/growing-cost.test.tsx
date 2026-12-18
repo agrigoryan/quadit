@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // What the agent's words cost while they are said (detail/transcript/
-// growing.ts, entries.tsx): a text of 20 KiB rewritten as the computer's
+// growing.ts, entries.tsx): a text of 20 KiB rewritten as the server's
 // tick does is read again only in its block being written, not whole, and
 // the run's block is all that draws again: what holds it (the task's
 // timeline) does not. Measured for the report; the bounds catch a

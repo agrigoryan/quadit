@@ -11,7 +11,7 @@ import { readKept, keep } from "@/lib/kept";
 import type { Chat, Handoff } from "@/types/chats";
 import type { Task } from "@/types/core";
 import { isOpenRun, type Run } from "@/types/runs";
-import type { Worktree } from "@/types/runners";
+import type { Worktree } from "@/types/worktrees";
 import { useEnsureTasks } from "@/data/find-task";
 
 /** How many of the reader's chats the sidebar lists. */

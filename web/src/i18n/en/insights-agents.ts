@@ -18,22 +18,10 @@ export const agentsStrings = {
   "agents.workingCount": "{n} working",
   "agents.empty": "No agents yet",
   "agents.emptyHint":
-    "An agent is a member you assign tasks and write to like anyone else. Add one, then set up a computer to run it.",
+    "An agent is a member you assign tasks and write to like anyone else. Add one, and Quadit runs it when there is work for it.",
   "agents.emptyHintMember": "An agent is a member you assign tasks and write to like anyone else. An admin adds them.",
   "agents.add": "Add an agent",
   "agents.suspendedNote": "Suspended: nothing starts it.",
-
-  // The computers that start agents' runs.
-  "agents.computers.title": "Computers",
-  "agents.computers.settings": "Computers in Settings",
-  "agents.computers.setUpHere": "Set up this computer",
-  "agents.computers.none":
-    "No computer in this workspace runs agents yet. On yours, run quadit runner add PROJECT FOLDER, then quadit runner serve.",
-  "agents.computers.noneReadOnly": "No computer in this workspace runs agents yet.",
-  "agents.computers.noneInApp": "No computer in this workspace runs agents yet.",
-  "agents.computers.offline": "Offline, last seen",
-  "agents.computers.signedIn": "{program} signed in",
-  "agents.computers.notSignedIn": "{program} not signed in",
 
   "agents.doing.idle": "Nothing in hand. {n} open task assigned. | Nothing in hand. {n} open tasks assigned.",
   "agents.doing.waiting": "All of its open work waits on {who}.",
@@ -87,7 +75,7 @@ export const agentsStrings = {
   "agents.run.queuedAgo": "queued {time}",
   "agents.run.working": "for {duration}",
   "agents.run.workingJustNow": "for under a minute",
-  "agents.run.starting": "Starting {program} on {computer}.",
+  "agents.run.starting": "Starting {program}.",
   "agents.run.stoppedBy": "Stopped by {name}.",
   "agents.run.asked": "{agent} asked: “{question}”",
   "agents.run.stop": "Stop",
@@ -100,11 +88,9 @@ export const agentsStrings = {
   "agents.run.work": "What it did, on {key}",
   "agents.run.chat": "What it did, in the chat {title}",
   "agents.run.for": "For",
-  "agents.run.computer": "Computer",
   "agents.run.queued": "Queued",
   "agents.run.started": "Started",
   "agents.run.ended": "Ended",
-  "agents.run.theComputer": "its computer",
   "agents.run.itsProgram": "its program",
 
   "agents.res.title": "Shared resources",
@@ -141,7 +127,7 @@ export const agentsStrings = {
   "run.program.claude": "Claude Code",
   "run.program.codex": "Codex",
 
-  // A task's worktree on a computer, in words (insights/agents/worktree-words.ts).
+  // A task's worktree, in words (insights/agents/worktree-words.ts).
   "worktree.commits": "{n} commit | {n} commits",
   "worktree.notCommitted": "{n} file not committed | {n} files not committed",
   "worktree.commitsNotPushed": "{n} commit not pushed | {n} commits not pushed",
@@ -156,58 +142,36 @@ export const agentsStrings = {
   "worktree.kept.not_pushed": "commits not pushed",
   "worktree.kept.in_use": "in use",
   "worktree.kept.stuck": "something of a run may still run in it",
-  "worktree.place": "In its own worktree on {computer}",
-  "worktree.placeMain": "In the main checkout of its folder on {computer}",
-  "worktree.placeBranch": "In its own worktree on {computer} · {branch} from {base}",
-  "worktree.keptOn": "Its worktree on {computer} is kept: {why}",
+  "worktree.place": "In its own worktree",
+  "worktree.placeMain": "In the main checkout of its project's folder",
+  "worktree.placeBranch": "In its own worktree · {branch} from {base}",
+  "worktree.keptOn": "Its worktree is kept: {why}",
   "worktree.working": "a run is working in it",
-  "worktree.resume": "To go on with it in a terminal",
-  "worktree.resumeOf": "To go on with {agent}'s session in a terminal",
-  "worktree.folder": "Its folder",
-  "worktree.session": "Its session",
 
   // Why a queued run waits (core.Waits*): about the person it is for, "you" when that is me.
-  "agents.waits.next": "It can start on {computer}.",
+  "agents.waits.next": "It starts next.",
   "agents.waits.agent_off": "{agent} is suspended or no longer in the workspace, so nothing starts it.",
   "agents.waits.no_program": "{agent} has no program chosen. An admin chooses one in its settings.",
   "agents.waits.no_longer_asked":
     "Nothing asks {agent} for it any more, or the person it is for may no longer give it work here. It ends without starting.",
-  "agents.waits.no_computer.mine":
-    "You have no computer set up to run agents. On yours, run quadit runner add {project} FOLDER, then quadit runner serve.",
-  "agents.waits.no_computer.mineInApp": "You have no computer set up to run agents.",
-  "agents.waits.no_computer": "{person} has no computer set up to run agents.",
-  "agents.waits.no_folder.mine":
-    "None of your computers has a folder for this project. On one of them, run quadit runner add {project} FOLDER.",
-  "agents.waits.no_folder.mineInApp": "None of your computers has a folder for this project.",
-  "agents.waits.no_folder": "None of {person}'s computers has a folder for this project.",
-  "agents.waits.offline": "{computer} is offline.",
-  "agents.waits.offlineSeen": "{computer} is offline, last seen {time}.",
-  "agents.waits.offlineMany": "{computers} are offline.",
-  "agents.waits.lastSeen": "{computer} (last seen {time})",
-  "agents.waits.paused": "{computer} is paused.",
+  "agents.waits.paused": "Agents are paused.",
   "agents.waits.blocked.open":
     "Waits for {key}: it is still open. It can start once {key} is closed and its work is merged.",
-  "agents.waits.blocked.working": "Waits for {key}: it is closed, and its agent is still working on {computer}.",
-  "agents.waits.blocked.not_merged":
-    "Waits for {key}: it is closed, but its work on {computer} is not merged into {base} yet.",
-  "agents.waits.blocked.not_known":
-    "Waits for {key}: it is closed, but its work on {computer} is not known to be merged yet.",
+  "agents.waits.blocked.working": "Waits for {key}: it is closed, and its agent is still working on it.",
+  "agents.waits.blocked.not_merged": "Waits for {key}: it is closed, but its work is not merged into {base} yet.",
+  "agents.waits.blocked.not_known": "Waits for {key}: it is closed, but its work is not known to be merged yet.",
   "agents.waits.blocked.hidden": "Waits for a task you cannot see.",
   // The ways out of a wait for a closed task's work (insights/agents/blocked-wait.tsx).
   "agents.waits.mergeBranch": "Merge its branch {branch} into {base}, or remove the relation.",
   "agents.waits.mergeIt": "Merge its work into {base}, or remove the relation.",
-  "agents.waits.removeWorktree": "Or remove its worktree on {computer}:",
-  "agents.waits.removeWorktreeHere": "Or remove its worktree in Settings, Computers.",
   "agents.waits.removeRelation": "Remove the relation",
   "agents.waits.removeRelationTitle": "Stop waiting for {key}?",
   "agents.waits.removeRelationBody":
     "{key} will no longer block {task}, and its run is tried again without {key}'s work. Undo puts the relation back, but not a run started meanwhile.",
-  "agents.waits.folder_busy": "Another run is working in its folder on {computer}.",
-  "agents.waits.not_installed": "{program} isn't installed on {computer}.",
-  "agents.waits.not_signed_in": "{program} is not signed in on {computer}.",
-  "agents.waits.account_held": "{program} on {computer} is held until {time}, after a usage limit.",
-  "agents.waits.busy": "{computer} is running as many agents as it takes at once.",
-  "agents.waits.computers": "Your computers",
+  "agents.waits.not_installed": "{program} isn't installed where Quadit runs agents.",
+  "agents.waits.not_signed_in": "{program} is not signed in where Quadit runs agents.",
+  "agents.waits.account_held": "{program} is held until {time}, after a usage limit.",
+  "agents.waits.busy": "Quadit is running as many agents as it takes at once.",
 
   // Why a run did not start or failed (core.Run*), and what to do about it.
   "agents.run.reason.no_asker": "Not started: an agent wrote this outside a run, so it was for no one.",
@@ -221,9 +185,8 @@ export const agentsStrings = {
   "agents.run.todo.no_progress": "Write to {agent} here to start it.",
   "agents.run.reason.no_longer_asked":
     "Not started: nothing asked {agent} for it any more, or no one who may still give it work.",
-  "agents.run.reason.start_failed":
-    "Failed: {program} did not start on {computer}. | Failed: {program} did not start on {computer} in {n} tries.",
-  "agents.run.todo.start_failed": "Quadit on {computer} says why. Write to {agent} here to try again.",
+  "agents.run.reason.start_failed": "Failed: {program} did not start. | Failed: {program} did not start in {n} tries.",
+  "agents.run.todo.start_failed": "The server's log says why. Write to {agent} here to try again.",
   "agents.run.reason.program_error": "Failed: {program} stopped with an error.",
   "agents.run.todo.program_error": "Write to {agent} here to go on.",
   "agents.run.reason.idle": "Failed: {program} printed nothing for too long, so it was stopped.",
@@ -231,13 +194,13 @@ export const agentsStrings = {
   "agents.run.reason.time_limit": "Failed: the run went past its time limit.",
   "agents.run.todo.time_limit": "Write to {agent} here to go on.",
   "agents.run.reason.interrupted":
-    "Interrupted while {agent} worked: {computer} stopped, lost Quadit or was removed, or the work was no longer allowed.",
+    "Interrupted while {agent} worked: Quadit stopped, or the work was no longer allowed.",
   "agents.run.todo.interrupted": "Write to {agent} here to go on.",
-  "agents.run.reason.usage_limit": "{program} reached its usage limit on {computer}.",
+  "agents.run.reason.usage_limit": "{program} reached its usage limit.",
   "agents.run.todo.usage_limit": "It goes on by itself after {time}.",
   "agents.run.todo.usage_limitUnknown": "It goes on by itself once the limit resets.",
-  "agents.run.reason.not_signed_in": "{program} is not signed in on {computer}.",
-  "agents.run.todo.not_signed_in": "Sign in to {program} there, and it goes on by itself.",
+  "agents.run.reason.not_signed_in": "{program} is not signed in where Quadit runs agents.",
+  "agents.run.todo.not_signed_in": "An install admin signs {program} in there, and it goes on by itself.",
 
   "taskwork.code": "Code",
   "taskwork.kind.branch": "Branch",

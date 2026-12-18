@@ -1,16 +1,15 @@
 // @vitest-environment jsdom
-// A task's code links (insights/task-work.tsx): a computer's branch link
+// A task's code links (insights/task-work.tsx): a worktree's branch link
 // says how far it is ahead of its base, or merged; and a closed task says
 // once why its worktree is kept (detail/worktree-kept.tsx).
 
 import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api } from "@/data/api";
 import { clearStore, loadBootstrap } from "@/data/store";
 import { WithQuery } from "@/test/query";
 import type { Member, Task, TaskLink, User, Workspace } from "@/types/core";
-import type { Computer, Worktree } from "@/types/runners";
+import type { Worktree } from "@/types/worktrees";
 import { TaskWork } from "@/insights/task-work";
 import { TooltipProvider } from "@/ui/tooltip";
 
@@ -100,26 +99,21 @@ describe("a task's branch link from its worktree", () => {
 });
 
 describe("a closed task's kept worktree", () => {
-  const studio = { id: "c1", owner_id: "u2", name: "Studio" } as Computer;
-
-  it("says once, near the link, on which computer it is kept and why", async () => {
-    vi.spyOn(api, "get").mockResolvedValue({ runners: [studio] });
+  it("says once, near the link, that it is kept and why", () => {
     show("done", [link()], [tree()]);
-    expect(await screen.findByText("Its worktree on Studio is kept: 2 files not committed")).toBeInTheDocument();
+    expect(screen.getByText("Its worktree is kept: 2 files not committed")).toBeInTheDocument();
     expect(screen.getAllByText(/is kept/)).toHaveLength(1);
   });
 
-  it("says it with no link left, and nothing while the task is open", async () => {
-    vi.spyOn(api, "get").mockResolvedValue({ runners: [studio] });
+  it("says it with no link left, and nothing while the task is open", () => {
     show("done", [], [tree({ kept: "not_pushed", ahead: 2, merged: false, dirty: 0 })]);
-    expect(await screen.findByText("Its worktree on Studio is kept: 2 commits not pushed")).toBeInTheDocument();
+    expect(screen.getByText("Its worktree is kept: 2 commits not pushed")).toBeInTheDocument();
     show("started", [link()], [tree()]);
     expect(screen.queryByText(/is kept/)).toBeNull();
   });
 
-  it("says it at once, from what the run's end told, before its computer said why; and names a computer with no name", async () => {
-    vi.spyOn(api, "get").mockResolvedValue({ runners: [{ ...studio, name: "" }] });
+  it("says it at once, from what the run's end told, before a reason was told", () => {
     show("done", [link()], [tree({ kept: undefined, dirty: 3 })]);
-    expect(await screen.findByText("Its worktree on its computer is kept: 3 files not committed")).toBeInTheDocument();
+    expect(screen.getByText("Its worktree is kept: 3 files not committed")).toBeInTheDocument();
   });
 });

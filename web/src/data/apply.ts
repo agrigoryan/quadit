@@ -131,7 +131,7 @@ export function applyEvent(
     const row = data.row;
     const key = keyOf(name, row);
     if (!wanted(name, key)) return;
-    // A worktree the computer removed (or that went with its computer) is no longer one of the task's.
+    // A worktree removed is no longer one of the task's.
     if (name === "worktrees" && row.removed_at) d.drop(name, key);
     // A task opened earlier keeps nothing stale: the event row is complete.
     else d.put(name, row);

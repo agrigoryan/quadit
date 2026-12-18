@@ -21,8 +21,8 @@ export const transcript = {
   "transcript.stage.starting": "Starting",
   "transcript.stage.working": "Working",
   "transcript.stage.thinking": "Thinking",
-  "transcript.preparing": "Preparing its folder on {computer}.",
-  "transcript.resuming": "Resuming its session of {program} on {computer}.",
+  "transcript.preparing": "Preparing its folder.",
+  "transcript.resuming": "Resuming its session of {program}.",
 
   // A stretch of work, counted: "Ran 6 commands, edited 3 files, and read 12 files".
   "transcript.work.command": "ran a command | ran {n} commands",
@@ -89,12 +89,12 @@ export const transcript = {
   "transcript.forceStopping": "Force stopping…",
   "transcript.forceStopTitle": "Force stop {agent}?",
   "transcript.forceStopBody":
-    "{computer} is asked to kill the program at once, without letting it finish what it is doing: changes it was in the middle of may be left half made. If the computer does not answer within 30 seconds, the server ends the run, and the program may still be running there.",
+    "Quadit kills the program at once, without letting it finish what it is doing: changes it was in the middle of may be left half made.",
   "transcript.forceUnreachable":
     "The server could not be reached, so the force stop was not sent. Try again when you are back online.",
   "transcript.forceStoppedBy": "Force stopped by {name}.",
   "transcript.stopUnconfirmed":
-    "The server ended it: the computer did not answer. The program may still be running there.",
+    "Quadit ended it without its program confirming the stop. Quadit keeps its place held until the program is gone.",
 
   // How much of agents' work shows: the timeline's menu and Account settings.
   "transcript.shows": "Agents' work",

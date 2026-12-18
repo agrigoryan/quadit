@@ -28,7 +28,7 @@ import type { Chat, Handoff } from "@/types/chats";
 import type { Integration, Rule, Webhook } from "@/types/automation";
 import type { BlockRow, DBProperty, DBView, Doc } from "@/types/docs";
 import type { Preference } from "@/types/plan";
-import type { Worktree } from "@/types/runners";
+import type { Worktree } from "@/types/worktrees";
 import type { Run } from "@/types/runs";
 
 export type Dict<T> = Record<string, T>;
@@ -67,7 +67,7 @@ export interface Collections {
   notifications: Dict<Notification>;
   watchers: Dict<Watcher>;
   runs: Dict<Run>;
-  /** The live worktrees of tasks the reader may read, one a computer and task: one removed leaves the copy. */
+  /** The live worktrees of tasks the reader may read, one a task: one removed leaves the copy. */
   worktrees: Dict<Worktree>;
   resources: Dict<Resource>;
   claims: Dict<Claim>;

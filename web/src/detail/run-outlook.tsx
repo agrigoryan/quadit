@@ -1,11 +1,10 @@
 // The lines under a comment box (the task's, or a reply's in a thread)
 // while what is being written addresses an agent: for each such agent,
 // what sending it would do now, as the server works it out (GET
-// /tasks/KEY/run-outlook): the agent starts on one of my computers, goes on
+// /tasks/KEY/run-outlook): the agent starts, goes on
 // in the run it has open here, waits and why, or starts nothing and why (it
 // may not see the project, the task is closed, it has no program).
 
-import { inDesktopApp } from "@/settings/computers/this-computer-data";
 import { Bot } from "lucide-react";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
@@ -90,10 +89,7 @@ export function outlookWords(outlook: Outlook, agent: Member, project: string, n
           : chat
             ? "comment.outlook.startsMain"
             : "comment.outlook.startsWorktree",
-        {
-          agent: name,
-          computer: outlook.computer || t("agents.run.theComputer"),
-        },
+        { agent: name },
       );
     case "queued":
       return t("comment.outlook.queued", { agent: name });
@@ -112,7 +108,7 @@ export function outlookWords(outlook: Outlook, agent: Member, project: string, n
     default: {
       const why = waitsWords(
         { ...outlook, reason: outlook.outlook },
-        { person: null, agent: name, program: programName(agent.program), project, inApp: inDesktopApp() },
+        { person: null, agent: name, program: programName(agent.program), project },
         now,
       );
       return why && `${t("comment.outlook.waits", { agent: name })} ${why}`;
@@ -123,7 +119,7 @@ export function outlookWords(outlook: Outlook, agent: Member, project: string, n
 export function OutlookLine({ task, agent }: { task: TaskOrChat; agent: Member }) {
   const now = useNow();
   const project = useLookup("projects")[task.row.project_id];
-  // Read again as runs and members change, and on a beat: a computer coming or going is no event.
+  // Read again as runs and members change, and on a beat: the agents' host changing is no event.
   // A chat's outlook is read under /chats as a task's is under /tasks.
   const where = isChat(task) ? "chats" : "tasks";
   const { data } = useLive<Outlook>(`/${where}/${task.row.key}/run-outlook?agent=@${agent.handle}`, {

@@ -3,11 +3,11 @@
 export const agentStrings = {
   "agents.title": "Agents",
   "agents.lead":
-    "An agent is a member with its own account and role. People assign it tasks and write to it like anyone else, and their own computers run it.",
+    "An agent is a member with its own account and role. People assign it tasks and write to it like anyone else, and Quadit runs it.",
   "agents.new": "New agent",
   "agents.none": "No agents yet.",
   "agents.noneHint":
-    "Create one and choose its program. It starts when someone assigns it a task or writes to it, on a computer of theirs.",
+    "Create one and choose its program. It starts when someone assigns it a task or writes to it, and Quadit runs it.",
   "agents.state.working": "Working",
   "agents.state.waiting": "Waiting on someone",
   "agents.state.has_work": "Has work",
@@ -30,10 +30,10 @@ export const agentStrings = {
   "agent.role": "Role",
   "agent.roleHint": "An admin agent can manage projects, members and automation. Most agents are members.",
   "agent.run": "How it runs",
-  "agent.runLead": "What a computer starts when there is work for this agent, and what it gives it.",
+  "agent.runLead": "What Quadit starts when there is work for this agent, and what it gives it.",
   "agent.program": "Program",
   "agent.programChoose": "Choose a program",
-  "agent.programNeeded": "Choose the program a computer starts for this agent",
+  "agent.programNeeded": "Choose the program Quadit starts for this agent",
   "agent.model": "Model",
   "agent.modelDefault": "The program's default",
   "agent.effort": "Effort",
@@ -45,9 +45,8 @@ export const agentStrings = {
   "agent.instructionsHint": "Markdown the agent reads at the start of each new conversation. Optional.",
   "agent.instructionsCount": "{n} of {most} characters",
   "agent.instructionsTooLong": "Keep the instructions to {most} characters",
-  "agent.noProgramHint":
-    "No program is chosen for this agent, so no computer can start it. Choose one under How it runs.",
-  "agent.noProgramAsk": "No program is chosen for this agent, so no computer can start it. An admin can choose one.",
+  "agent.noProgramHint": "No program is chosen for this agent, so nothing starts it. Choose one under How it runs.",
+  "agent.noProgramAsk": "No program is chosen for this agent, so nothing starts it. An admin can choose one.",
   "agent.limits": "Limits",
   "agent.limitsLead": "Narrow what this agent may do below its role.",
   "agent.projects": "Projects it may work in",

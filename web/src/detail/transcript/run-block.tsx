@@ -1,6 +1,6 @@
 // One run of an agent, as a block in the task's timeline at the place it
 // was asked. Its line: the agent, the state in words (the stage while it
-// starts), what asked it, the computer, how long, Details, and Stop while it
+// starts), what asked it, how long, Details, and Stop while it
 // can be stopped; while it works, "Thinking" while thinking is all it does,
 // and the entry of its plan in progress. Under the line: why a queued run waits, how it starts, why
 // one failed or did not start, how one was stopped. Then, live while it
@@ -188,7 +188,6 @@ export function RunBlock({
   const reason = run.state === "failed" || run.state === "not_started" ? reasonWords(run, agent) : null;
   const took = worked(run, now);
   const program = programName(run.program || agent?.program);
-  const computer = run.machine_name || t("agents.run.theComputer");
   // Nothing to open: a run that never started, or one whose transcript the server does not keep.
   const hasWork =
     run.state !== "requested" &&
@@ -235,7 +234,6 @@ export function RunBlock({
             )}
           </span>
           <span className="flex shrink-0 items-center gap-2 text-xs text-ink-2 tnum">
-            {run.machine_name && <span className="max-w-32 truncate max-md:hidden">{run.machine_name}</span>}
             {run.state === "requested" ? (
               <span title={exact(run.requested_at)}>
                 {t("agents.run.queuedAgo", { time: ago(run.requested_at, now) })}
@@ -288,7 +286,7 @@ export function RunBlock({
           {(waits || note || reason || retryable || run.state === "stopped" || (shown === "awaiting" && question)) && (
             <div className={notes}>
               {run.state === "requested" && waits && <Waits run={run} waits={waits} agent={agent} now={now} />}
-              {note && t(note, { program, computer })}
+              {note && t(note, { program })}
               {reason && (
                 <>
                   <span className="text-ink-2">{reason.why}</span>

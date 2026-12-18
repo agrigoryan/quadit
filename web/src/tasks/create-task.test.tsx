@@ -659,5 +659,5 @@ describe("CreateTaskDialog, for an agent", () => {
 /** An agent in the workspace, and the outlook of a task for it, which the prompt box asks. */
 function fakeAgent() {
   mergeRows("members", [{ user_id: "a1", handle: "ada", name: "Ada", kind: "agent", program: "claude" } as Member]);
-  vi.spyOn(api, "get").mockResolvedValue({ outlook: "starts", computer: "Studio" });
+  vi.spyOn(api, "get").mockResolvedValue({ outlook: "starts" });
 }

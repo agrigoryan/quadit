@@ -1,6 +1,6 @@
 // Where a run that starts or works is, as its line and its note say it:
-// one stage for both, so that they never disagree. The stage its computer
-// last told stands until it tells another (one not told changes nothing);
+// one stage for both, so that they never disagree. The stage last told
+// stands until another is told (one not told changes nothing);
 // a run whose program took the prompt and has written is working, whatever
 // was told before.
 

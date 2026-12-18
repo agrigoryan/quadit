@@ -1,7 +1,7 @@
 // The tasks of a chat at its side ("Tasks from this chat"): each task its
 // agent made or gave out there that the reader has, with its key, title,
 // status and assignee, its last run's state in a word and what its branch
-// holds as the computer last told. And, at a task's side, the chat it came
+// holds as last told. And, at a task's side, the chat it came
 // from ("From the chat <title>").
 
 import { MessageSquare } from "lucide-react";

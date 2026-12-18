@@ -2,9 +2,8 @@
 // priority, from what the copy holds. "needs": a question this agent asked
 // waits open on the reader; "working": runs of it are at work (claimed or
 // running), how many; "cannot": it cannot run as it is (it has no program
-// chosen); otherwise nothing. Whether a computer serves its program is not
-// in the copy (computers are read from the server, and only their owners'
-// and an admin's), so that is not said here.
+// chosen); otherwise nothing. Whether its program is found and signed in
+// where Quadit runs agents is not in the copy, so that is not said here.
 
 import { useMemo } from "react";
 import { useMe, useRows } from "@/data/selectors";

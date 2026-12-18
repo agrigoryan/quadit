@@ -71,7 +71,7 @@ export interface User {
   disabled_at?: number;
 }
 
-/** A program a computer starts for an agent (core.Programs). */
+/** A program Quadit starts for an agent (core.Programs). */
 export type Program = "claude" | "codex";
 
 export type Member = {
@@ -87,7 +87,7 @@ export type Member = {
   title?: string;
   /** For an agent: how many times a week it may pass work on to another agent; absent is no limit. */
   handoff_limit?: number;
-  /** For an agent: what a computer starts for it; absent for an agent made before agents had a program. */
+  /** For an agent: what Quadit starts for it; absent for an agent made before agents had a program. */
   program?: Program;
   /** For an agent: passed to its program as they are; absent leaves the program's own. */
   model?: string;

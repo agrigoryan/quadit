@@ -388,81 +388,6 @@ describe("a chat's page", () => {
     );
   });
 
-  it("says, to the owner of the computer its agent runs on, how it merges and pushes there", async () => {
-    const run = {
-      id: "r1",
-      thread_id: "th-c1",
-      agent_id: "a1",
-      runner_id: "m1",
-      asked_by: "u1",
-      state: "done",
-      requested_at: 1,
-      ended_at: 2,
-      place: { mode: "main" },
-    } as Run;
-    const computer = (owner: string, merge: string) => ({
-      runners: [
-        {
-          id: "m1",
-          owner_id: owner,
-          name: "Laptop",
-          folders: [
-            { project_id: "p1", project_key: "SVA", label: "~/game", mode: "worktree", merge, push: "after_merge" },
-          ],
-        },
-      ],
-    });
-    const draw = (owner: string, merge: string, runs: Run[] = [run]) => {
-      load({ chats: [chat(1)], runs });
-      return vi.spyOn(api, "get").mockImplementation(async (path: string) => {
-        if (path.endsWith("/runners")) return computer(owner, merge);
-        if (path.includes("/events?")) return { events: [], more: false };
-        if (path.includes("/chats/C-1?raw=1")) return { chat: chat(1), messages: [], attachments: [], runs: [] };
-        throw new Error(`unexpected ${path}`);
-      });
-    };
-    const drawn = (owner: string, merge: string, runs?: Run[]) => {
-      const get = draw(owner, merge, runs);
-      localStorage.setItem("quadit.chat.side", "true");
-      at("/acme/chat/C-1", <ChatPage />, "/acme/chat/:key");
-      return get;
-    };
-    drawn("u1", "ask");
-    // The folder's settings as they are now, not what a run was told when it began.
-    expect(
-      await screen.findByText(
-        "Its folder now: merges after you approve, then pushes to origin if only the tasks' work would go",
-      ),
-    ).toBeTruthy();
-    vi.restoreAllMocks();
-    drawn("u1", "auto");
-    expect(
-      await screen.findByText(
-        "Its folder now: merges by itself, then pushes to origin if only the tasks' work would go",
-      ),
-    ).toBeTruthy();
-    vi.restoreAllMocks();
-    // The run shown is a later one, in place: nothing of the older run's folder in the main checkout.
-    const later = {
-      ...run,
-      id: "r2",
-      runner_id: "m2",
-      requested_at: 3,
-      ended_at: 4,
-      place: { mode: "in_place" },
-    } as Run;
-    const shown = drawn("u1", "auto", [run, later]);
-    await waitFor(() => expect(shown).toHaveBeenCalledWith(expect.stringMatching(/\/events\?/), expect.anything()));
-    await new Promise((r) => setTimeout(r, 20));
-    expect(screen.queryByText(/Its folder now/)).toBeNull();
-    vi.restoreAllMocks();
-    // Another's computer: nothing said.
-    const get = drawn("u9", "auto");
-    await waitFor(() => expect(get).toHaveBeenCalledWith(expect.stringMatching(/\/runners$/), expect.anything()));
-    await new Promise((r) => setTimeout(r, 20));
-    expect(screen.queryByText(/Its folder now/)).toBeNull();
-  });
-
   it("renames it with Enter, and Escape leaves the title as it was", async () => {
     const sent = posts();
     open({ chats: [chat(1)] });
@@ -581,10 +506,10 @@ describe("a task from a chat", () => {
 });
 
 describe("a new chat", () => {
-  it("says before sending that no computer serves the project, and Enter starts the chat and opens it", async () => {
+  it("says before sending that agents are paused, and Enter starts the chat and opens it", async () => {
     load();
     vi.spyOn(api, "get").mockImplementation(async (path: string) => {
-      if (path.includes("/projects/SVA/run-outlook?agent=@ada")) return { outlook: "no_computer" };
+      if (path.includes("/projects/SVA/run-outlook?agent=@ada")) return { outlook: "paused" };
       throw new Error(`unexpected ${path}`);
     });
     const sent: { type: string; args: Record<string, unknown> }[] = [];
@@ -600,7 +525,7 @@ describe("a new chat", () => {
     expect(await screen.findByRole("option", { name: /Ada/ })).toBeTruthy();
     expect(screen.queryByRole("option", { name: /Cody/ })).toBeNull();
     await userEvent.keyboard("{Escape}");
-    expect(await screen.findByText(/no computer/i, { selector: "p" })).toBeTruthy();
+    expect(await screen.findByText(/Agents are paused/, { selector: "p" })).toBeTruthy();
     const box = screen.getByRole("textbox");
     await userEvent.type(box, "Plan the arena{Enter}");
     await waitFor(() => expect(sent.map((c) => c.type)).toEqual(["chat.create"]));
@@ -612,7 +537,7 @@ describe("a new chat", () => {
 describe("a new chat as the empty chat", () => {
   it("asks in which project, picked in the sentence, as the address says", () => {
     load();
-    vi.spyOn(api, "get").mockResolvedValue({ outlook: "starts", computer: "Laptop" });
+    vi.spyOn(api, "get").mockResolvedValue({ outlook: "starts" });
     at("/acme/chats/new?project=sva", <NewChatPage />, "/acme/chats/new");
     expect(
       screen.getByRole("heading", { level: 2, name: "What should we work on in Samurai vs Aliens?" }),
@@ -622,18 +547,16 @@ describe("a new chat as the empty chat", () => {
 
   it("says where it will run, under the box", async () => {
     load();
-    vi.spyOn(api, "get").mockResolvedValue({ outlook: "starts", computer: "Laptop", mode: "worktree" });
+    vi.spyOn(api, "get").mockResolvedValue({ outlook: "starts", mode: "worktree" });
     at("/acme/chats/new", <NewChatPage />, "/acme/chats/new");
     expect(
-      await screen.findByText(
-        "Runs on Laptop, in the project's main checkout; the tasks it makes get worktrees of their own.",
-      ),
+      await screen.findByText("Runs in the project's main checkout; the tasks it makes get worktrees of their own."),
     ).toBeTruthy();
   });
 
   it("keeps what is written per project in this browser, the agent with it, until it starts", async () => {
     load();
-    vi.spyOn(api, "get").mockResolvedValue({ outlook: "starts", computer: "Laptop" });
+    vi.spyOn(api, "get").mockResolvedValue({ outlook: "starts" });
     at("/acme/chats/new", <NewChatPage />, "/acme/chats/new");
     await userEvent.type(screen.getByRole("textbox"), "Plan the arena");
     cleanup();
@@ -646,7 +569,7 @@ describe("a new chat as the empty chat", () => {
 
   it("shows the message at once, and a refusal puts it back in the box with the server's words", async () => {
     load();
-    vi.spyOn(api, "get").mockResolvedValue({ outlook: "starts", computer: "Laptop" });
+    vi.spyOn(api, "get").mockResolvedValue({ outlook: "starts" });
     let refuse = (_err: Error) => {};
     vi.spyOn(api, "post").mockImplementation(
       () =>
@@ -867,7 +790,7 @@ describe("all chats", () => {
   it("is the new chat's box for the project while it has no chat", async () => {
     load();
     vi.spyOn(api, "get").mockImplementation(async (path: string) =>
-      path.includes("/run-outlook") ? { outlook: "starts", computer: "Laptop" } : { chats: [] },
+      path.includes("/run-outlook") ? { outlook: "starts" } : { chats: [] },
     );
     at("/acme/p/SVA/chats", <ProjectChatsPage />, "/acme/p/:key/chats");
     const question = await screen.findByRole("heading", { level: 2 });

@@ -1,5 +1,5 @@
 // The facts of a run (its model, how full its context is, the tokens it
-// used and what it cost when its program told, its computer, whom it was
+// used and what it cost when its program told, whom it was
 // for and when), and the files it changed. Each fact shows only when it is
 // known: Codex tells no context window, so it has no meter (D6).
 
@@ -87,7 +87,6 @@ export function RunFacts({ run, usage: live, className }: { run: Run; usage?: Ru
       )}
       {tokens && <Fact label={t("transcript.facts.tokens")}>{tokens}</Fact>}
       {usage.cost_usd !== undefined && <Fact label={t("transcript.facts.cost")}>{cost(usage.cost_usd)}</Fact>}
-      {run.machine_name && <Fact label={t("agents.run.computer")}>{run.machine_name}</Fact>}
       {person && <Fact label={t("agents.run.for")}>{person.name}</Fact>}
       <Fact label={t("agents.run.queued")}>{exact(run.requested_at)}</Fact>
       {!!run.accepted_at && <Fact label={t("agents.run.started")}>{exact(run.accepted_at)}</Fact>}

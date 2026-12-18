@@ -78,7 +78,7 @@ export function draftOf(agent: AgentMember | undefined, instructions = ""): Agen
   };
 }
 
-/** What a computer starts an agent as, in agent.create / agent.update's words; a field left out is not changed. */
+/** What Quadit starts an agent as, in agent.create / agent.update's words; a field left out is not changed. */
 interface RunArgs {
   program?: Program;
   model?: string;
@@ -87,7 +87,7 @@ interface RunArgs {
 }
 
 /**
- * What a computer starts the agent as, for agent.create (no `before`: every
+ * What Quadit starts the agent as, for agent.create (no `before`: every
  * field) or agent.update (only the fields changed since `before`), or the
  * field that is wrong and what to say. A program is needed for a new agent
  * and for any change to how one runs; an agent from before programs keeps
@@ -212,7 +212,7 @@ export function AgentProfileFields({ draft, set, errors, creating, disabled, see
   );
 }
 
-/** The program a computer starts for the agent, and what it is given. */
+/** The program Quadit starts for the agent, and what it is given. */
 export function AgentRunFields({ draft, set, errors, disabled, instructions = true }: Props) {
   const efforts = draft.effort && !EFFORTS.includes(draft.effort) ? [...EFFORTS, draft.effort] : EFFORTS;
   const count = characters(draft.instructions);

@@ -15,7 +15,7 @@ import type * as Automation from "@/types/automation";
 import type * as Chats from "@/types/chats";
 import type * as Docs from "@/types/docs";
 import type * as Plan from "@/types/plan";
-import type * as Runners from "@/types/runners";
+import type * as Worktrees from "@/types/worktrees";
 import type * as Runs from "@/types/runs";
 import type * as Server from "@/types/rows.gen";
 
@@ -32,6 +32,12 @@ interface Deliberate {
   DBProperty: { updated_seq: "absent on a property made here until the server's row arrives" };
   DBView: { updated_seq: "absent on a view made here until the server's row arrives" };
   DocVersion: { snapshot: "versions are listed without it; a version's content is read on its own" };
+  // Gone with the computers: the server runs the agents itself (runners design v3.2, 4.3). Delete with the next
+  // make generate, whose rows.gen.ts no longer has them.
+  Run: {
+    runner_id: "gone with the computers; the server runs the agents itself";
+    machine_name: "gone with the computers; the server runs the agents itself";
+  };
 }
 
 type Skipped<Name> = Name extends keyof Deliberate ? keyof Deliberate[Name] : never;
@@ -104,9 +110,7 @@ export type RowsAgree = [
   Check<Agrees<Drift<"Ref", Docs.DocRef, Server.Ref>>>,
   Check<Agrees<Drift<"DocSource", Docs.DocSource, Server.DocSource>>>,
   Check<Agrees<Drift<"Presence", Docs.PresenceEntry, Server.Presence>>>,
-  Check<Agrees<Drift<"Runner", Runners.Runner, Server.Runner>>>,
-  Check<Agrees<Drift<"RunnerProgram", Runners.RunnerProgram, Server.RunnerProgram>>>,
-  Check<Agrees<Drift<"Worktree", Runners.Worktree, Server.Worktree>>>,
+  Check<Agrees<Drift<"Worktree", Worktrees.Worktree, Server.Worktree>>>,
 ];
 
 /**
@@ -127,6 +131,5 @@ export type WordsAgree = [
   Check<SameWords<"EstimateScale", Web.EstimateScale, Server.EstimateScale>>,
   Check<SameWords<"EpicState", Plan.Epic["state"], Server.EpicState>>,
   Check<SameWords<"Program", Web.Program, Server.Program>>,
-  Check<SameWords<"FolderMode", Runners.FolderMode, Server.FolderMode>>,
-  Check<SameWords<"KeptReason", Runners.KeptReason, Server.KeptReason>>,
+  Check<SameWords<"KeptReason", Worktrees.KeptReason, Server.KeptReason>>,
 ];
