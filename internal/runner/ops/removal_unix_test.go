@@ -27,6 +27,9 @@ func (r *repo) remove(e *seamtest.Engine) seam.Outcome {
 	if err != nil {
 		r.t.Fatal(err)
 	}
+	if why := removalRefused(e, "op1", out); why != "" {
+		r.t.Fatalf("the engine would refuse it: %s: %+v", why, out)
+	}
 	return out
 }
 

@@ -54,6 +54,11 @@ func (r *repo) runMerge(m *Merge) seam.Outcome {
 	if err != nil {
 		r.t.Fatal(err)
 	}
+	if e, ok := m.Engine.(*seamtest.Engine); ok {
+		if why := mergeRefused(e, m, out); why != "" {
+			r.t.Fatalf("the engine would refuse it: %s: %+v", why, out)
+		}
+	}
 	return out
 }
 
@@ -105,8 +110,8 @@ func TestAMergeIsCheckedMergedAndPushed(t *testing.T) {
 	}
 }
 
-// #22: a head already in the base makes no commit: already_in, nothing
-// written.
+// #22: a head already in the base makes no commit: already_in, its
+// checked step alone written.
 func TestAHeadAlreadyInTheBaseIsAlreadyIn(t *testing.T) {
 	t.Parallel()
 	r := newRepo(t)
@@ -116,8 +121,15 @@ func TestAHeadAlreadyInTheBaseIsAlreadyIn(t *testing.T) {
 	if out := r.runMerge(r.merge(e, true)); out.State != seam.OpDone || out.Outcome != seam.AlreadyIn {
 		t.Fatalf("%+v", out)
 	}
-	if len(e.Steps("op1")) != 0 || r.tip(r.main, "main") != before {
+	if r.tip(r.main, "main") != before {
 		t.Fatal("something was done")
+	}
+	// The evidence the engine ends it by: checked, of the merge's head, the
+	// base's own tree its preview.
+	f, _ := e.StepFacts("op1", seam.StepChecked)
+	if got := e.Steps("op1"); !slices.Equal(got, []seam.StepName{seam.StepChecked}) || f.Checked == nil || f.Checked.Head != before ||
+		f.Checked.BaseBefore != before || f.Checked.PreviewTree != r.git(r.main, "rev-parse", "main^{tree}") {
+		t.Fatalf("steps %v, %+v", got, f.Checked)
 	}
 }
 

@@ -122,6 +122,17 @@ func (m *merging) run() (seam.Outcome, error) {
 		return seam.Outcome{}, m.refuse(ReasonUnreadable, "%s", place.GitWords(err))
 	}
 	if in {
+		// The evidence the engine ends already_in by: a checked step whose
+		// head is the merge's, the base's own tree its preview (a merge of
+		// a head it holds changes nothing).
+		tree, err := m.git().Line(m.ctx, "rev-parse", "--verify", "-q", m.before+"^{tree}")
+		if err != nil || tree == "" {
+			return seam.Outcome{}, m.refuse(ReasonUnreadable, "the base's tree cannot be read: %s", errWords(err))
+		}
+		m.preview = tree
+		if err := m.step(seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: m.before, Head: m.Head, PreviewTree: m.preview}}); err != nil {
+			return seam.Outcome{}, err
+		}
 		return seam.Outcome{State: seam.OpDone, Outcome: seam.AlreadyIn}, nil
 	}
 	if err := m.previewed(); err != nil {
