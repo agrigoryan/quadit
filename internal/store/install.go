@@ -60,6 +60,15 @@ type Install interface {
 	// steps and inventory, then its trees left making with no live claim,
 	// or unknown with no unresolved operation.
 	Recovery(ctx context.Context, binding int64, cursor string, limit int) (RecoveryPage, error)
+	// Quarantine writes q with its places unless a quarantine of the same
+	// binding and record is open: false then, and nothing written.
+	Quarantine(ctx context.Context, q core.Quarantine, places []core.QuarantinePlace) (bool, error)
+	// Unquarantine closes the open quarantine of binding's record, why
+	// (QuarantineGone, QuarantineCleared) by by ("" the holder).
+	Unquarantine(ctx context.Context, binding int64, record, why, by string, now int64) error
+	// InterruptRequests refuses, reason interrupted, the binding's open
+	// requests taken under a fence below fence (Settle, 3.1).
+	InterruptRequests(ctx context.Context, binding, fence, now int64) error
 }
 
 // HoldLock is the lock of the agents' hold, once taken. Ping asks its
@@ -91,9 +100,10 @@ type Pending struct {
 	Sources []core.ProjectSource
 	// Operations are the queued operations, oldest first.
 	Operations []core.Operation
-	// Cleanups are the trees whose clean-up is due: ended merged, with
-	// something on disk, and nothing that owns them (no unreaped claim,
-	// no open operation).
+	// Cleanups are the trees whose clean-up is due: ended merged, made,
+	// nothing that owns them (no unreaped claim, no open operation), and
+	// not held by a system removal refused for risk with no person's
+	// removal after it.
 	Cleanups []core.Worktree
 }
 

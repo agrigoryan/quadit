@@ -64,6 +64,16 @@ const (
 	WaitsBusy           = "busy"             // the agents run as many runs as they take at once
 	WaitsSourceBusy     = "source_busy"      // another run works in the source's folder itself
 	WaitsTreeBusy       = "tree_busy"        // another run works in the task's worktree
+
+	// The host's own reasons (design note v3.2, 3.4), which the grant
+	// meets; the reads say them once the pages do.
+	WaitsSourceChanging  = "source_changing"  // the project's source is being changed (an open source_* request)
+	WaitsAgentsElsewhere = "agents_elsewhere" // another server holds the agents
+	WaitsQuiet           = "quiet"            // the 30 s after a rebind or a restore
+	WaitsTreeUnknown     = "tree_unknown"     // the task's worktree is not known to be as Quadit made it
+	WaitsTreeForeign     = "tree_foreign"     // the task's worktree is of another binding
+	WaitsTreeLost        = "tree_lost"        // the task's worktree was lost, and no one accepted the loss
+	WaitsMergeUnresolved = "merge_unresolved" // a merge into the source's checkout is unresolved
 )
 
 // Why a task that blocks a run's task keeps it waiting (WaitsFor.Cause):
@@ -92,6 +102,10 @@ var (
 	WaitsReasons = []string{WaitsAgentOff, WaitsNoProgram, WaitsNoLongerAsked, WaitsBlocked, WaitsNoSource, WaitsSourceNotReady, WaitsAgentsOff,
 		WaitsNotInstalled, WaitsNotSignedIn, WaitsPaused, WaitsAccountHeld, WaitsBusy, WaitsSourceBusy, WaitsTreeBusy}
 )
+
+// ClaimGiveUp is a claim given up (Run.ClaimEnd): its run goes back to
+// requested at its reap, unless it was launched.
+const ClaimGiveUp = "give_up"
 
 // Conversation session states.
 const (
@@ -272,6 +286,9 @@ type RunUsage struct {
 // RunFile is a file that changed in a run's folder while it ran, with the
 // lines added and removed.
 type RunFile struct {
+	// Project is the key of the project whose folder the file is in, for
+	// a chat of no project, which works in every project folder (C18d).
+	Project string `json:"project,omitempty"`
 	Path    string `json:"path"`
 	Added   int    `json:"added"`
 	Removed int    `json:"removed"`
@@ -401,6 +418,9 @@ type RunHead struct {
 	ReapedAt        int64     `db:"reaped_at,null"`
 	StopRequestedAt int64     `db:"stop_requested_at,null"`
 	ForcedAt        int64     `db:"forced_at,null"`
+	NotBefore       int64     `db:"not_before,null"`
+	BusyReason      string    `db:"busy_reason,null"`
+	BusyCount       int       `db:"busy_count"`
 	Place           *RunPlace `db:"place,json"`
 	UpdatedSeq      int64     `db:"updated_seq"`
 }
@@ -412,7 +432,7 @@ func (h RunHead) Run() Run {
 		AccountID: h.AccountID, LoginSeq: h.LoginSeq, ClaimID: h.ClaimID, Fence: h.Fence, Binding: h.Binding, ClaimEnd: h.ClaimEnd, SessionGen: h.SessionGen,
 		Attempt: h.Attempt, Program: h.Program, RequestedAt: h.RequestedAt, ClaimedAt: h.ClaimedAt, PreparingAt: h.PreparingAt, LaunchedAt: h.LaunchedAt,
 		AcceptedAt: h.AcceptedAt, ReapedAt: h.ReapedAt, StopRequestedAt: h.StopRequestedAt, Forced: h.ForcedAt != 0, ForcedAt: h.ForcedAt,
-		Place: h.Place, UpdatedSeq: h.UpdatedSeq}
+		NotBefore: h.NotBefore, BusyReason: h.BusyReason, BusyCount: h.BusyCount, Place: h.Place, UpdatedSeq: h.UpdatedSeq}
 }
 
 // LineOf is the line run is of (Run.Line): a run made before lines were

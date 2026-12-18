@@ -95,6 +95,7 @@ type Claim struct {
 	// at most claimWorkMost; WorkMore says more was left out.
 	Work     []WorkItem `json:"work,omitempty"`
 	WorkMore bool       `json:"work_more,omitempty"`
+	workMore int        // how many were left out
 	// History is, for a chat's run that starts a fresh session (no
 	// resume), the chat's messages oldest first, at most claimHistoryMost,
 	// none of them also in Items; HistoryMore says older ones exist.
@@ -317,6 +318,16 @@ func (c *cx) claim(run *core.Run, o offer, l look, fence, binding int64) (*Claim
 	claimID := id.New()
 	c.actor = l.agent
 	src := o.sources[run.ProjectID]
+	t, err := c.work(run.ThreadID)
+	if err != nil {
+		return nil, err
+	}
+	// What it carries, fixed first: a run that carries nothing that still
+	// asks ends without being claimed.
+	cr, still, err := c.carryFor(run, l, t)
+	if err != nil || !still {
+		return nil, err
+	}
 	// The sign-in observation the claim is made at: an end's word on the
 	// sign-in is of a later one than any probe before it.
 	login := o.logins[program]
@@ -337,43 +348,81 @@ func (c *cx) claim(run *core.Run, o offer, l look, fence, binding int64) (*Claim
 	if moved, err := c.move(run, []string{core.RunRequested}, p); err != nil || !moved {
 		return nil, err
 	}
-
-	// What it carries: what it was given before (a retry, an earlier claim
-	// of it), and its person's pending items, those that still ask.
-	mine, err := pending(c, l.conv, run.AskedBy)
+	token, err := c.runToken(*run)
 	if err != nil {
 		return nil, err
+	}
+	out := &Claim{Token: token, Folder: src.Path, ContinuesRun: run.ContinuesRun, Items: cr.items, ItemsLeft: cr.left}
+	if out.Place, err = c.claimPlace(*run, src, t); err != nil {
+		return nil, err
+	}
+	out.Run.ID, out.Run.Attempt, out.Run.ClaimID, out.Run.SessionGen = run.ID, run.Attempt, claimID, run.SessionGen
+	out.Run.AcceptMS = acceptWithin.Milliseconds()
+	if err := c.claimFacts(out, *run, l, t); err != nil {
+		return nil, err
+	}
+	conv := l.conv
+	// A session's id goes only with a session that can be resumed here.
+	out.Session.Generation = conv.Generation
+	if out.Session.Resume = resumable(conv, src.Path, program, binding); out.Session.Resume {
+		out.Session.NativeSession = conv.NativeSession
+	}
+	if t.IsChat() {
+		if err := c.chatClaim(out, *run, *t.Chat, cr.handed()); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// carried is what a claimed run carries: the items it hands out, the
+// cause first, how many were left out, and the items that still ask.
+type carried struct {
+	items  []ClaimItem
+	left   int
+	asking []core.Notification
+}
+
+// handed are the items that still ask that the claim hands out.
+func (cr carried) handed() []core.Notification {
+	return slices.DeleteFunc(slices.Clone(cr.asking), func(n core.Notification) bool {
+		return !slices.ContainsFunc(cr.items, func(i ClaimItem) bool { return i.ID == n.ID })
+	})
+}
+
+// carryFor fixes what run, about to be claimed, carries: what it was
+// given before (a retry, an earlier claim of it), and its person's pending
+// items, those that still ask. still is false, and the run ended
+// not_started no_longer_asked, when nothing it carries still asks (and it
+// continues no line that does).
+func (c *cx) carryFor(run *core.Run, l look, t Work) (carried, bool, error) {
+	mine, err := pending(c, l.conv, run.AskedBy)
+	if err != nil {
+		return carried{}, false, err
 	}
 	var given []core.Notification
 	if err := c.tx.List(c.ctx, &given, store.Q{Where: []store.Cond{store.Eq("run_id", run.ID)}, Order: "seq"}); err != nil {
-		return nil, err
-	}
-	t, err := c.work(run.ThreadID)
-	if err != nil {
-		return nil, err
+		return carried{}, false, err
 	}
 	asking, err := c.reads().stillAsking(slices.Concat(given, mine), t, run.ProjectID)
 	if err != nil {
-		return nil, err
+		return carried{}, false, err
 	}
 	// An outcome of a task the run may not read is told it nothing: it is
 	// settled with the run, unseen.
 	if asking, err = c.heardOutcomes(asking, l.agent, run.AskedBy); err != nil {
-		return nil, err
+		return carried{}, false, err
 	}
 	// A continuation goes on while anything its line carried still asks.
 	still := len(asking) > 0
 	if !still && run.ContinuesRun != "" {
 		if still, err = c.reads().asksStill(*run); err != nil {
-			return nil, err
+			return carried{}, false, err
 		}
 	}
 	if !still {
-		if err := c.carry(mine, run.ID); err != nil {
-			return nil, err
-		}
-		_, err := c.end(run, []string{core.RunClaimed}, ending{state: core.RunNotStarted, reason: core.RunNoLongerAsked})
-		return nil, err
+		_, err := c.end(run, []string{core.RunRequested}, ending{state: core.RunNotStarted, reason: core.RunNoLongerAsked})
+		return carried{}, false, err
 	}
 	slices.SortStableFunc(asking, func(a, b core.Notification) int {
 		if d := cmp.Compare(boolRank(a.Seq != run.CauseSeq), boolRank(b.Seq != run.CauseSeq)); d != 0 {
@@ -397,25 +446,25 @@ func (c *cx) claim(run *core.Run, o offer, l look, fence, binding int64) (*Claim
 	})
 	items, err := c.claimItems(asking, t.Key, run)
 	if err != nil {
-		return nil, err
+		return carried{}, false, err
 	}
 	// The cause and the latest, as many as a claim holds (handed): only
 	// those are the run's; the rest stay pending, for the next run, and
 	// are counted. What asks nothing any more is settled with the run.
 	handed := handedItems(items)
 	left := max(len(asking)-handed, 0)
-	var carried, released []string
+	var carriedIDs, released []string
 	for i, n := range asking {
 		switch {
 		case (i == 0 || i >= 1+left) && n.RunID == "":
-			carried = append(carried, n.ID)
+			carriedIDs = append(carriedIDs, n.ID)
 		case i > 0 && i < 1+left && n.RunID == run.ID:
 			released = append(released, n.ID)
 		}
 	}
 	for _, n := range mine {
 		if !held[n.ID] && !slices.ContainsFunc(asking, func(a core.Notification) bool { return a.ID == n.ID }) {
-			carried = append(carried, n.ID)
+			carriedIDs = append(carriedIDs, n.ID)
 		}
 	}
 	for _, n := range given {
@@ -423,43 +472,48 @@ func (c *cx) claim(run *core.Run, o offer, l look, fence, binding int64) (*Claim
 			released = append(released, n.ID)
 		}
 	}
-	if len(carried) > 0 {
-		if _, err := store.UpdateIn(c.ctx, c.tx, "notifications", map[string]any{"run_id": run.ID}, "id", carried, store.Null("run_id")); err != nil {
-			return nil, err
+	if len(carriedIDs) > 0 {
+		if _, err := store.UpdateIn(c.ctx, c.tx, "notifications", map[string]any{"run_id": run.ID}, "id", carriedIDs, store.Null("run_id")); err != nil {
+			return carried{}, false, err
 		}
 	}
 	if len(released) > 0 {
 		if _, err := store.UpdateIn(c.ctx, c.tx, "notifications", map[string]any{"run_id": nil}, "id", released, store.Eq("run_id", run.ID)); err != nil {
-			return nil, err
+			return carried{}, false, err
 		}
 	}
 	if left > 0 {
 		items = append(items[:1:1], items[1+left:]...)
 	}
+	if items == nil {
+		items = []ClaimItem{}
+	}
+	return carried{items: items, left: left + len(held), asking: asking}, true, nil
+}
 
-	// Its token, shown once: the one an earlier claim made was revoked when
-	// that claim lapsed.
+// runToken makes run's token, shown once: the one an earlier claim made
+// was revoked when that claim lapsed.
+func (c *cx) runToken(run core.Run) (string, error) {
 	if err := c.revokeRunToken(run.ID); err != nil {
-		return nil, err
+		return "", err
 	}
 	token, prefix := auth.NewAPIToken()
-	if err := c.tx.Insert(c.ctx, core.APIToken{ID: id.New(), UserID: run.AgentID, Name: "a run's token", TokenHash: auth.Hash(token), Prefix: prefix,
-		Kind: core.TokenRun, RunID: run.ID, CreatedBy: run.AskedBy, CreatedAt: c.at}); err != nil {
-		return nil, err
-	}
+	return token, c.tx.Insert(c.ctx, core.APIToken{ID: id.New(), UserID: run.AgentID, Name: "a run's token", TokenHash: auth.Hash(token), Prefix: prefix,
+		Kind: core.TokenRun, RunID: run.ID, CreatedBy: run.AskedBy, CreatedAt: c.at})
+}
 
-	out := &Claim{Token: token, Folder: src.Path, ContinuesRun: run.ContinuesRun, Items: []ClaimItem{}, ItemsLeft: left + len(held)}
-	if out.Place, err = c.claimPlace(*run, src, t); err != nil {
-		return nil, err
-	}
-	out.Run.ID, out.Run.Attempt, out.Run.ClaimID, out.Run.SessionGen = run.ID, run.Attempt, claimID, run.SessionGen
-	out.Run.AcceptMS = acceptWithin.Milliseconds()
+// claimFacts fills what a claim of run says beside its items: the agent,
+// the task or chat, the next ordinal, whether the last run was cut short,
+// and who it is for.
+func (c *cx) claimFacts(out *Claim, run core.Run, l look, t Work) error {
 	a := l.agent
 	out.Agent.Handle, out.Agent.Name, out.Agent.Program, out.Agent.Model, out.Agent.Effort, out.Agent.Instructions =
 		"@"+a.Handle, a.Name, a.Program, a.Model, a.Effort, a.Instructions
 	var project core.Project
-	if err := c.tx.Get(c.ctx, &project, store.Eq("id", t.ProjectID)); err != nil {
-		return nil, err
+	if t.ProjectID != "" {
+		if err := c.tx.Get(c.ctx, &project, store.Eq("id", t.ProjectID)); err != nil {
+			return err
+		}
 	}
 	owner := ClaimOwner{ID: t.ID, Key: t.Key, Title: t.Title, Project: project.Key, ProjectID: project.ID}
 	if t.IsChat() {
@@ -467,41 +521,26 @@ func (c *cx) claim(run *core.Run, o offer, l look, fence, binding int64) (*Claim
 	} else {
 		out.Task = owner
 	}
+	var err error
 	if out.NextOrdinal, err = nextOrdinal(c.ctx, c.tx, run.ID); err != nil {
-		return nil, err
-	}
-	conv := l.conv
-	// A session's id goes only with a session that can be resumed here.
-	out.Session.Generation = conv.Generation
-	if out.Session.Resume = resumable(conv, src.Path, program, binding); out.Session.Resume {
-		out.Session.NativeSession = conv.NativeSession
+		return err
 	}
 	var before []core.Run
-	if err := c.tx.List(c.ctx, &before, store.Q{Where: []store.Cond{store.Eq("session_id", conv.ID), store.In("state", core.EndedRunStates)},
+	if err := c.tx.List(c.ctx, &before, store.Q{Where: []store.Cond{store.Eq("session_id", run.SessionID), store.In("state", core.EndedRunStates)},
 		Order: "-ended_at,id", Limit: 1}); err != nil {
-		return nil, err
+		return err
 	}
 	// The last run was cut short: it was interrupted, or it met a limit
 	// and this run, which was to go on in its session, starts afresh.
 	out.Interrupted = len(before) == 1 && (before[0].Reason == core.RunInterrupted ||
 		run.ContinuesRun == "" && (before[0].AcceptedAt != 0 || before[0].ContinuesRun != "") &&
 			(before[0].Reason == core.RunUsageLimit || before[0].Reason == core.RunNotSignedIn))
-
 	var asker core.Member
 	if _, err := store.Find(c.ctx, c.tx, &asker, store.Eq("user_id", run.AskedBy)); err != nil {
-		return nil, err
+		return err
 	}
 	out.AskedBy = "@" + asker.Handle
-	out.Items = items
-	if t.IsChat() {
-		handed := slices.DeleteFunc(slices.Clone(asking), func(n core.Notification) bool {
-			return !slices.ContainsFunc(items, func(i ClaimItem) bool { return i.ID == n.ID })
-		})
-		if err := c.chatClaim(out, *run, *t.Chat, handed); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
+	return nil
 }
 
 // claimItems is items as a claim hands them, in their order: who made
@@ -663,10 +702,26 @@ func (c *cx) afresh(run *core.Run) error {
 
 // giveUpSession makes the conversations where selects give up their
 // program's session: the next run of each starts a new one.
+//
+// Its generation grows (design note v3.2, 3.2 step 6): a run that goes on
+// from the session given up writes its list and mark no more.
 func (c *cx) giveUpSession(where ...store.Cond) error {
-	_, err := c.tx.Update(c.ctx, "agent_sessions", map[string]any{"native_session": "", "session_state": core.SessionNone, "program": "",
-		"folder": "", "binding": nil, "file_mark": "", "plan": nil, "updated_seq": c.tx.Seq()}, where...)
-	return err
+	var convs []core.AgentSession
+	if err := c.tx.List(c.ctx, &convs, store.Where(where...)); err != nil {
+		return err
+	}
+	for _, conv := range convs {
+		// A conversation with no session has nothing to give up.
+		if conv.NativeSession == "" && conv.SessionState == core.SessionNone && conv.Folder == "" {
+			continue
+		}
+		if _, err := c.tx.Update(c.ctx, "agent_sessions", map[string]any{"native_session": "", "session_state": core.SessionNone, "program": "",
+			"folder": "", "binding": nil, "file_mark": "", "plan": nil, "generation": conv.Generation + 1, "updated_seq": c.tx.Seq()},
+			store.Eq("id", conv.ID), store.Eq("generation", conv.Generation)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // boolRank orders false before true.

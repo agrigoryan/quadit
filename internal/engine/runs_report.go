@@ -165,14 +165,24 @@ func (e *Engine) AcceptRun(ctx context.Context, workspaceID string, rep Report, 
 // observation said otherwise (signedOut). What comes next on the
 // conversation is then started (end).
 func (e *Engine) EndRun(ctx context.Context, workspaceID string, rep Report, end RunEnd) error {
+	if err := end.check(failedReasons); err != nil {
+		return err
+	}
+	return e.report(ctx, workspaceID, rep, "run.end", end, func(c *cx, run core.Run) error { return c.endRun(run, end) })
+}
+
+// check refuses an end that is wrong in itself, of a failed run whose
+// reason is not one of reasons, and makes what it keeps: the model and
+// the files cut, the last message blanked of tokens and cut.
+func (end *RunEnd) check(reasons []string) error {
 	switch end.State {
 	case core.RunDone, core.RunStopped:
 		if end.Reason != "" {
 			return invalid("reason", "a run that is %s gives no reason", end.State)
 		}
 	case core.RunFailed:
-		if !slices.Contains(failedReasons, end.Reason) {
-			return oneOf("reason", "reason a run failed", end.Reason, failedReasons)
+		if !slices.Contains(reasons, end.Reason) {
+			return oneOf("reason", "reason a run failed", end.Reason, reasons)
 		}
 	default:
 		return oneOf("state", "state a run ends in", end.State, []string{core.RunDone, core.RunStopped, core.RunFailed})
@@ -196,58 +206,61 @@ func (e *Engine) EndRun(ctx context.Context, workspaceID string, rep Report, end
 	if len(end.Final) > finalMost {
 		end.Final = cutBytes(end.Final, finalMost)
 	}
-	return e.report(ctx, workspaceID, rep, "run.end", end, func(c *cx, run core.Run) error {
-		// A done after a stop is not taken, for the stop: the computer ends
-		// the run stopped.
-		if end.State == core.RunDone && run.StopRequestedAt != 0 {
-			return stopRequested()
+	return nil
+}
+
+// endRun ends run as end says (EndRun), in the write c.
+func (c *cx) endRun(run core.Run, end RunEnd) error {
+	// A done after a stop is not taken, for the stop: the computer ends
+	// the run stopped.
+	if end.State == core.RunDone && run.StopRequestedAt != 0 {
+		return stopRequested()
+	}
+	// A run that may no longer go on still ends, its last message
+	// kept as its summary, but posts no reply.
+	goOn, err := c.reads().goOn(run)
+	if err != nil {
+		return err
+	}
+	from := []string{core.RunClaimed, core.RunRunning}
+	switch {
+	case end.State == core.RunDone:
+		from = []string{core.RunRunning}
+	case end.State == core.RunStopped && run.StopRequestedAt == 0:
+		return invalid("state", "a run is stopped only when a person asked it to stop; one that ended otherwise failed, with its reason")
+	}
+	lost := end.SessionState == SessionLost
+	ended, err := c.end(&run, from, ending{state: end.State, reason: end.Reason, summary: summaryOf(end.Final), resetsAt: end.ResetsAt,
+		model: end.Model, usage: end.Usage, files: []core.RunFile(end.Files), filesMore: end.FilesMore, confirmed: true, tellLater: true,
+		sessionLost: lost && end.State == core.RunFailed})
+	if err != nil || !ended {
+		if err == nil && run.State == core.RunClaimed && end.State == core.RunDone {
+			return invalid("state", "a run is done only once its program took the prompt (accept)")
 		}
-		// A run that may no longer go on still ends, its last message
-		// kept as its summary, but posts no reply.
-		goOn, err := c.reads().goOn(run)
-		if err != nil {
+		return cmpErr(err, claimLost())
+	}
+	if end.State == core.RunDone && goOn && strings.TrimSpace(end.Final) != "" {
+		if err := c.reply(run, end.Final); err != nil {
 			return err
 		}
-		from := []string{core.RunClaimed, core.RunRunning}
-		switch {
-		case end.State == core.RunDone:
-			from = []string{core.RunRunning}
-		case end.State == core.RunStopped && run.StopRequestedAt == 0:
-			return invalid("state", "a run is stopped only when a person asked it to stop; one that ended otherwise failed, with its reason")
-		}
-		lost := end.SessionState == SessionLost
-		ended, err := c.end(&run, from, ending{state: end.State, reason: end.Reason, summary: summaryOf(end.Final), resetsAt: end.ResetsAt,
-			model: end.Model, usage: end.Usage, files: []core.RunFile(end.Files), filesMore: end.FilesMore, confirmed: true, tellLater: true,
-			sessionLost: lost && end.State == core.RunFailed})
-		if err != nil || !ended {
-			if err == nil && run.State == core.RunClaimed && end.State == core.RunDone {
-				return invalid("state", "a run is done only once its program took the prompt (accept)")
-			}
-			return cmpErr(err, claimLost())
-		}
-		if end.State == core.RunDone && goOn && strings.TrimSpace(end.Final) != "" {
-			if err := c.reply(run, end.Final); err != nil {
-				return err
-			}
-		}
-		if err := c.outcomeOfRun(run); err != nil {
+	}
+	if err := c.outcomeOfRun(run); err != nil {
+		return err
+	}
+	if lost {
+		if err := c.giveUpSession(store.Eq("id", run.SessionID)); err != nil {
 			return err
 		}
-		if lost {
-			if err := c.giveUpSession(store.Eq("id", run.SessionID)); err != nil {
-				return err
-			}
-		}
-		switch {
-		case end.Reason == core.RunUsageLimit:
-			return c.holdAccount(run, end.ResetsAt)
-		case end.Reason == core.RunNotSignedIn:
-			return c.signedOut(run)
-		case run.AcceptedAt != 0:
-			return c.unholdAccount(run)
-		}
-		return nil
-	})
+	}
+	switch {
+	case end.Reason == core.RunUsageLimit:
+		return c.holdAccount(run, end.ResetsAt)
+	case end.Reason == core.RunNotSignedIn:
+		return c.signedOut(run)
+	case run.AcceptedAt != 0:
+		return c.unholdAccount(run)
+	}
+	return nil
 }
 
 // held reads the run a report names, refusing it as claimLost when the
@@ -282,6 +295,15 @@ func heldIn(ctx context.Context, db store.DB, rep Report, now int64) (core.Run, 
 // is answered as done; then the claim must still hold (held), and fn
 // writes, as the engine in the agent's name.
 func (e *Engine) report(ctx context.Context, workspaceID string, rep Report, typ string, args any, fn func(c *cx, run core.Run) error) error {
+	return e.reportBy(ctx, e.st.Write, workspaceID, rep, typ, args, fn)
+}
+
+// writer is a write to one workspace: the store's own, or a fenced one
+// (Hold.Write).
+type writer func(ctx context.Context, workspaceID string, fn func(store.Tx) error) error
+
+// reportBy is report, written by write.
+func (e *Engine) reportBy(ctx context.Context, write writer, workspaceID string, rep Report, typ string, args any, fn func(c *cx, run core.Run) error) error {
 	if !id.Valid(rep.ID) {
 		return invalid("id", "a report needs an id of the agents' making (a lower-case UUID); sending it again with the same id is then safe")
 	}
@@ -292,7 +314,7 @@ func (e *Engine) report(ctx context.Context, workspaceID string, rep Report, typ
 		return err
 	}
 	hash := e.keyedHash(argsHash(Change{Type: typ, Args: raw}))
-	return e.runWrite(ctx, workspaceID, typ, func(c *cx) error {
+	return e.runWriteBy(ctx, write, workspaceID, typ, func(c *cx) error {
 		c.change.ID = rep.ID
 		var prev core.AppliedChange
 		if done, err := store.Find(c.ctx, c.tx, &prev, store.Eq("id", rep.ID)); err != nil || done {
@@ -441,9 +463,14 @@ func cutBytes(s string, n int) string {
 // change of type typ that no member sent, whose events name the actor fn
 // sets (as).
 func (e *Engine) runWrite(ctx context.Context, workspaceID, typ string, fn func(c *cx) error) error {
+	return e.runWriteBy(ctx, e.st.Write, workspaceID, typ, fn)
+}
+
+// runWriteBy is runWrite, written by write.
+func (e *Engine) runWriteBy(ctx context.Context, write writer, workspaceID, typ string, fn func(c *cx) error) error {
 	var seq int64
 	moved := false
-	err := e.st.Write(ctx, workspaceID, func(tx store.Tx) error {
+	err := write(ctx, workspaceID, func(tx store.Tx) error {
 		c := e.engineCx(ctx, tx, workspaceID, typ)
 		if err := fn(c); err != nil {
 			return err

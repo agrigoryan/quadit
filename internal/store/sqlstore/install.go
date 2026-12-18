@@ -270,11 +270,20 @@ func (in install) Pending(ctx context.Context, binding int64, lapse store.Lapse)
 		binding, core.OpQueued); err != nil {
 		return p, err
 	}
-	p.Cleanups, err = list[core.Worktree](ctx, in, "t", `FROM worktrees t WHERE t.binding = ? AND t.end_state = ? AND t.disk IN (?, ?)
+	// A clean-up is due on a merged tree that is made (an unknown one
+	// waits for a person), with no unreaped claim, no open operation, and
+	// not held by its last system removal's refusal for risk with no
+	// person's removal after it (3.7, Q21).
+	p.Cleanups, err = list[core.Worktree](ctx, in, "t", `FROM worktrees t WHERE t.binding = ? AND t.end_state = ? AND t.disk = ?
 		AND NOT EXISTS (SELECT 1 FROM run_sources x JOIN runs r ON r.id = x.run_id AND r.claim_id = x.claim_id
 			WHERE x.worktree_id = t.id AND r.reaped_at IS NULL)
 		AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.worktree_id = t.id AND o.state IN (?, ?, ?))
-		ORDER BY t.ended_at, t.id`, binding, core.TreeMerged, core.DiskMade, core.DiskUnknown, core.OpQueued, core.OpRunning, core.OpUnresolved)
+		AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.worktree_id = t.id AND o.kind = ? AND o.origin = ? AND o.state = ?
+			AND o.outcome IN (?, ?, ?, ?)
+			AND NOT EXISTS (SELECT 1 FROM operations q WHERE q.worktree_id = t.id AND q.kind = ? AND q.origin = ? AND q.created_at > o.created_at))
+		ORDER BY t.ended_at, t.id`, binding, core.TreeMerged, core.DiskMade, core.OpQueued, core.OpRunning, core.OpUnresolved,
+		core.OpRemove, core.OpBySystem, core.OpFailed, "needs_confirmation", "too_large", "unsafe", "branch_checked_out",
+		core.OpRemove, core.OpByPerson)
 	return p, err
 }
 
@@ -338,4 +347,33 @@ func (in install) Recovery(ctx context.Context, binding int64, cursor string, li
 	}
 	page.Trees = trees
 	return page, nil
+}
+
+func (in install) Quarantine(ctx context.Context, q core.Quarantine, places []core.QuarantinePlace) (bool, error) {
+	open, err := list[core.Quarantine](ctx, in, "", "FROM quarantines WHERE binding = ? AND record = ? AND cleared_at IS NULL", q.Binding, q.Record)
+	if err != nil || len(open) > 0 {
+		return false, err
+	}
+	c := conn{runner: in.r}
+	if err := c.Insert(ctx, q); err != nil {
+		return false, err
+	}
+	for _, p := range places {
+		if err := c.Insert(ctx, p); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+func (in install) Unquarantine(ctx context.Context, binding int64, record, why, by string, now int64) error {
+	_, err := in.r.exec(ctx, `UPDATE quarantines SET cleared_at = ?, cleared_why = ?, cleared_by = ? WHERE binding = ? AND record = ?
+		AND cleared_at IS NULL`, now, why, sql.NullString{String: by, Valid: by != ""}, binding, record)
+	return err
+}
+
+func (in install) InterruptRequests(ctx context.Context, binding, fence, now int64) error {
+	_, err := in.r.exec(ctx, `UPDATE host_requests SET state = ?, reason = ?, answered_at = ? WHERE binding = ? AND state = ?
+		AND taken_fence > 0 AND taken_fence < ?`, core.RequestRefused, "interrupted", now, binding, core.RequestOpen, fence)
+	return err
 }

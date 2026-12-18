@@ -45,9 +45,13 @@ import (
 )
 
 const (
-	// acceptWithin is how long after its claim a run's program must have
-	// taken the prompt (accept); renewing the claim does not stretch it.
-	acceptWithin = 10 * time.Minute
+	// A claim lapses (design note v3.2, 3.1) when it is not preparing
+	// grantWithin after the grant, not launched prepareWithin after its
+	// preparation began, or its program has not taken the prompt
+	// acceptWithin after the launch.
+	grantWithin   = time.Minute
+	prepareWithin = 15 * time.Minute
+	acceptWithin  = 10 * time.Minute
 	// stopWithin is how long after a person asked a running run to stop its
 	// agents have to say it stopped, before the clock ends it stopped;
 	// forceWithin, after a person asked it killed at once.
@@ -88,21 +92,39 @@ func claimLost() *Error {
 }
 
 // ClaimHolds says whether run's claim still holds at now: the run is
-// claimed or running and not reaped, its program took the prompt within
-// acceptWithin of the claim, a stop asked of it is not older than
-// stopWithin, nor a force older than forceWithin. It is the one place that
-// says so: a report (held) and the run's token (RunReach) ask it alike, so
-// that neither waits for the clock.
+// claimed or running and not reaped, its claim has not lapsed (lapsed), a
+// stop asked of it is not older than stopWithin, nor a force older than
+// forceWithin. It is the one place that says so: a report (held) and the
+// run's token (RunReach) ask it alike, so that neither waits for the
+// clock.
 func ClaimHolds(run core.Run, now int64) bool {
 	switch {
 	case run.State != core.RunClaimed && run.State != core.RunRunning || run.ClaimID == "" || run.ReapedAt != 0:
-	case run.State == core.RunClaimed && run.ClaimedAt+acceptWithin.Milliseconds() < now:
+	case lapsed(run, now):
 	case run.StopRequestedAt != 0 && run.StopRequestedAt+stopWithin.Milliseconds() < now:
 	case run.ForcedAt != 0 && run.ForcedAt+forceWithin.Milliseconds() < now:
 	default:
 		return true
 	}
 	return false
+}
+
+// lapsed says whether a claimed run's claim lapsed at now (design note
+// v3.2, 3.1): not preparing grantWithin after the grant, not launched
+// prepareWithin after its preparation began, or not accepted acceptWithin
+// after the launch. A claim of an earlier fence lapses too, which the
+// holder's scan says (store.Lapse).
+func lapsed(run core.Run, now int64) bool {
+	if run.State != core.RunClaimed {
+		return false
+	}
+	switch {
+	case run.LaunchedAt != 0:
+		return run.LaunchedAt+acceptWithin.Milliseconds() < now
+	case run.PreparingAt != 0:
+		return run.PreparingAt+prepareWithin.Milliseconds() < now
+	}
+	return run.ClaimedAt+grantWithin.Milliseconds() < now
 }
 
 // stopRequested is the answer to an end that says done on a run a person

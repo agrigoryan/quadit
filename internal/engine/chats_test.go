@@ -757,17 +757,17 @@ func TestAChatIsToldNothingItCannotHear(t *testing.T) {
 			}
 			return n
 		}
-		if err := w.e.ExpireRuns(w.ctx()); err != nil || requested() != 0 {
+		if err := w.e.ExpireAndReap(w.ctx()); err != nil || requested() != 0 {
 			t.Fatalf("a run for a suspended person: %v, %d requested", err, requested())
 		}
 		// Back, but the chat's cap still holds; once its hour lifts, the
 		// clock starts the held outcome.
 		w.do(w.owner.ID, "member.update", M{"id": o.mia, "suspended": false})
-		if err := w.e.ExpireRuns(w.ctx()); err != nil || requested() != 0 {
+		if err := w.e.ExpireAndReap(w.ctx()); err != nil || requested() != 0 {
 			t.Fatalf("the person back, under the cap: %v, %d requested", err, requested())
 		}
 		k.pass(time.Hour)
-		if err := w.e.ExpireRuns(w.ctx()); err != nil || requested() != 1 {
+		if err := w.e.ExpireAndReap(w.ctx()); err != nil || requested() != 1 {
 			t.Fatalf("the cap lifted, the clock starts the held outcome: %v, %d requested", err, requested())
 		}
 		c = o.claimOf(o.chat)

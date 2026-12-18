@@ -659,7 +659,7 @@ func TestAnUnclaimWaitsForATranscriptsWrite(t *testing.T) {
 		<-held
 		k.pass(11 * time.Minute)
 		expired := make(chan error, 1)
-		go func() { expired <- w.e.ExpireRuns(w.ctx()) }()
+		go func() { expired <- w.e.ExpireAndReap(w.ctx()) }()
 		select {
 		case err := <-expired:
 			t.Fatalf("the un-claim did not wait for the transcript's write: %v", err)

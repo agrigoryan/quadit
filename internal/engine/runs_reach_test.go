@@ -64,7 +64,7 @@ func TestARunIsHeldToItsPerson(t *testing.T) {
 		if ee := (*engine.Error)(nil); !errors.As(err, &ee) || ee.Code != engine.CodeForbidden {
 			t.Fatalf("a suspended person's run acted: %v", err)
 		}
-		if err := w.e.ExpireRuns(w.ctx()); err != nil {
+		if err := w.e.ExpireAndReap(w.ctx()); err != nil {
 			t.Fatal(err)
 		}
 		if r := w.run(c.Run.ID); r.State != core.RunFailed || r.Reason != core.RunInterrupted {
@@ -127,7 +127,7 @@ func TestOnlyThePresentClaimsTokenActs(t *testing.T) {
 		first := w.claim(comp)
 		old := w.tokenOf(first.Run.ID)
 		k.pass(11 * time.Minute)
-		if err := w.e.ExpireRuns(w.ctx()); err != nil {
+		if err := w.e.ExpireAndReap(w.ctx()); err != nil {
 			t.Fatal(err)
 		}
 		second := w.claim(comp)

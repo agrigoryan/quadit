@@ -111,7 +111,7 @@ func TestClaimsLapseAndLateReportsAreRefused(t *testing.T) {
 
 		first := w.claim(comp)
 		k.pass(11 * time.Minute)
-		if err := w.e.ExpireRuns(w.ctx()); err != nil {
+		if err := w.e.ExpireAndReap(w.ctx()); err != nil {
 			t.Fatal(err)
 		}
 		r := w.run(first.Run.ID)
@@ -129,12 +129,12 @@ func TestClaimsLapseAndLateReportsAreRefused(t *testing.T) {
 			t.Fatalf("the second claim: %s", seen(second))
 		}
 		k.pass(11 * time.Minute)
-		if err := w.e.ExpireRuns(w.ctx()); err != nil {
+		if err := w.e.ExpireAndReap(w.ctx()); err != nil {
 			t.Fatal(err)
 		}
 		w.claim(comp)
 		k.pass(11 * time.Minute)
-		if err := w.e.ExpireRuns(w.ctx()); err != nil {
+		if err := w.e.ExpireAndReap(w.ctx()); err != nil {
 			t.Fatal(err)
 		}
 		if r := w.run(first.Run.ID); r.State != core.RunFailed || r.Reason != core.RunStartFailed {
@@ -149,7 +149,7 @@ func TestClaimsLapseAndLateReportsAreRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 		k.pass(time.Hour)
-		if err := w.e.ExpireRuns(w.ctx()); err != nil {
+		if err := w.e.ExpireAndReap(w.ctx()); err != nil {
 			t.Fatal(err)
 		}
 		if r := w.run(run.Run.ID); r.State != core.RunRunning {
@@ -162,7 +162,7 @@ func TestClaimsLapseAndLateReportsAreRefused(t *testing.T) {
 			t.Fatalf("a stopped run's token still works")
 		}
 		k.pass(3 * time.Minute)
-		if err := w.e.ExpireRuns(w.ctx()); err != nil {
+		if err := w.e.ExpireAndReap(w.ctx()); err != nil {
 			t.Fatal(err)
 		}
 		if r := w.run(run.Run.ID); r.State != core.RunStopped || r.StopRequestedBy != w.owner.ID {
@@ -202,7 +202,7 @@ func TestAReportSentTwiceIsAppliedOnce(t *testing.T) {
 // expire runs the server's clock once.
 func (w *world) expire() {
 	w.t.Helper()
-	if err := w.e.ExpireRuns(w.ctx()); err != nil {
+	if err := w.e.ExpireAndReap(w.ctx()); err != nil {
 		w.t.Fatal(err)
 	}
 }
@@ -511,7 +511,7 @@ func TestAClaimThatLapsedAfterItsRunBegunIsNotAskedAgain(t *testing.T) {
 			t.Fatal(err)
 		}
 		k.pass(11 * time.Minute)
-		if err := w.e.ExpireRuns(w.ctx()); err != nil {
+		if err := w.e.ExpireAndReap(w.ctx()); err != nil {
 			t.Fatal(err)
 		}
 		r := w.run(c.Run.ID)
@@ -525,7 +525,7 @@ func TestAClaimThatLapsedAfterItsRunBegunIsNotAskedAgain(t *testing.T) {
 			t.Fatal(err)
 		}
 		k.pass(11 * time.Minute)
-		if err := w.e.ExpireRuns(w.ctx()); err != nil {
+		if err := w.e.ExpireAndReap(w.ctx()); err != nil {
 			t.Fatal(err)
 		}
 		if r := w.run(c.Run.ID); r.State != core.RunFailed || r.Reason != core.RunInterrupted || !strings.Contains(r.Summary, "had begun") {

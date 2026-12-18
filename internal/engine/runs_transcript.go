@@ -113,6 +113,22 @@ type TranscriptAnswer struct {
 // of usage or stage alone takes one; a write of nothing takes none and
 // only answers. rep.ID is not needed (a write sent again writes the same);
 func (e *Engine) WriteTranscript(ctx context.Context, workspaceID string, rep Report, w TranscriptWrite) (TranscriptAnswer, error) {
+	return e.writeTranscript(ctx, workspaceID, rep, w, transcriptHooks{})
+}
+
+// transcriptHooks are what a transcript's write does beside the items:
+// fence, first in its transaction (the hold FOR SHARE before the
+// transcript's lock); held, once the run is read standing (its claim's
+// fence, and writes of its own: the session's list). Either may be nil.
+type transcriptHooks struct {
+	fence func(db store.DB) error
+	held  func(db store.DB, run core.Run) error
+	// write says the hooks write though the write takes no revs.
+	write bool
+}
+
+// writeTranscript is WriteTranscript with hooks.
+func (e *Engine) writeTranscript(ctx context.Context, workspaceID string, rep Report, w TranscriptWrite, hooks transcriptHooks) (TranscriptAnswer, error) {
 	if err := w.check(e.now().UnixMilli()); err != nil {
 		return TranscriptAnswer{}, err
 	}
@@ -122,7 +138,12 @@ func (e *Engine) WriteTranscript(ctx context.Context, workspaceID string, rep Re
 	}
 	var answer TranscriptAnswer
 	err := e.st.WriteTranscript(ctx, workspaceID, rep.RunID, func(db store.DB) (bool, error) {
-		if takes == 0 {
+		if hooks.fence != nil {
+			if err := hooks.fence(db); err != nil {
+				return false, err
+			}
+		}
+		if takes == 0 && !hooks.write {
 			run, err := e.standing(ctx, db, rep, e.now().UnixMilli())
 			if err != nil {
 				return false, err
@@ -153,7 +174,15 @@ func (e *Engine) WriteTranscript(ctx context.Context, workspaceID string, rep Re
 		if err != nil {
 			return false, err
 		}
+		if hooks.held != nil {
+			if err := hooks.held(db, run); err != nil {
+				return false, err
+			}
+		}
 		answer = TranscriptAnswer{Rev: rev, Stop: run.StopRequestedAt != 0, Force: run.Forced}
+		if takes == 0 {
+			return false, nil
+		}
 		if err := checkKinds(ctx, db, run.ID, w.Items); err != nil {
 			return false, err
 		}

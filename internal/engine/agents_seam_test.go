@@ -1,0 +1,303 @@
+package engine_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/agrigoryan/quadit/internal/auth"
+	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/engine"
+	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/place"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
+	"github.com/agrigoryan/quadit/internal/store"
+	"github.com/agrigoryan/quadit/internal/testdb"
+)
+
+// seamWorld is a world whose agents are held by this process, through
+// the seam.
+type seamWorld struct {
+	*world
+	k    *clock
+	host string
+	h    *engine.Hold
+	r    *engine.Runner
+}
+
+// held takes the hold for a new host and is past its quiet.
+func held(t *testing.T, st store.Store, projects ...string) *seamWorld {
+	t.Helper()
+	w := newWorld(t, st)
+	k := w.withClock()
+	w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+	w.agent("alpha")
+	w.ready(projects...)
+	sw := &seamWorld{world: w, k: k, host: id.New()}
+	sw.take()
+	return sw
+}
+
+// take takes the hold again, as a restart of the process does.
+func (sw *seamWorld) take() {
+	sw.t.Helper()
+	if sw.h != nil {
+		sw.h.Close()
+	}
+	h, err := sw.e.TakeHold(sw.ctx(), engine.HoldOptions{Host: sw.host})
+	if err != nil {
+		sw.t.Fatal(err)
+	}
+	sw.t.Cleanup(h.Close)
+	sw.h, sw.r = h, sw.e.Runner(sw.ctx(), h)
+}
+
+func (sw *seamWorld) fence() seam.Fence { return seam.Fence(sw.h.Fence()) }
+
+// grant grants the next run, failing when there is none.
+func (sw *seamWorld) grant() *seam.Grant {
+	sw.t.Helper()
+	g, wait, err := sw.r.Grant(sw.fence(), id.New())
+	if err != nil || g == nil {
+		sw.t.Fatalf("grant: %v, wait %v", err, wait)
+	}
+	return g
+}
+
+// noGrant checks that nothing is granted, for reasons.
+func (sw *seamWorld) noGrant(reasons ...string) {
+	sw.t.Helper()
+	g, wait, err := sw.r.Grant(sw.fence(), id.New())
+	if err != nil || g != nil || strings.Join(wait.Reasons, ",") != strings.Join(reasons, ",") {
+		sw.t.Fatalf("grant: want none for %v, got %v, %v, %v", reasons, g, wait, err)
+	}
+}
+
+func (sw *seamWorld) ok(what string, err error) {
+	sw.t.Helper()
+	if err != nil {
+		sw.t.Fatalf("%s: %v", what, err)
+	}
+}
+
+func (sw *seamWorld) pending() seam.Work {
+	sw.t.Helper()
+	work, err := sw.r.Pending(sw.fence())
+	sw.ok("pending", err)
+	return work
+}
+
+// TestARunGoesThroughTheSeam: a run is granted after the quiet, with its
+// source, items and token; it prepares, launches, is accepted, writes its
+// transcript and its session's list, and ends; the scan lists it ending
+// until it is reaped. A fence that is not the hold's is refused as
+// seam.ErrFence by every method, and so is the fence of a hold taken
+// again.
+func TestARunGoesThroughTheSeam(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		key := sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
+		sw.noGrant(core.WaitsQuiet)
+		sw.k.pass(engine.HoldQuiet + time.Second)
+
+		g := sw.grant()
+		if g.Task.Key != key || g.Ref.Fence != sw.fence() || g.Attempt != 1 || !auth.IsAPIToken(g.Token) || len(g.Items) != 1 ||
+			len(g.Sources) != 1 || !g.Sources[0].Main || g.Sources[0].Project != "SVA" || g.Tree != nil || g.Session.Resume || g.Workspace != sw.ws.ID {
+			t.Fatalf("the grant: %+v", g)
+		}
+		sw.noGrant()
+		ref := g.Ref
+
+		sw.ok("preparing", sw.r.Preparing(ref))
+		sw.ok("launched", sw.r.Launched(ref))
+		accept := seam.Accepted{ID: id.New(), ProgramSession: id.New(), Fresh: true}
+		_, err := sw.r.Accept(ref, accept)
+		sw.ok("accept", err)
+		_, err = sw.r.Accept(ref, accept)
+		sw.ok("the accept again", err)
+		if r := sw.run(ref.Run); r.State != core.RunRunning || r.SessionGen != 1 || r.Generation != 1 {
+			t.Fatalf("accepted: %s, session_gen %d, generation %d", r.State, r.SessionGen, r.Generation)
+		}
+		plan := &wire.SessionPlan{Tasks: []wire.PlanTask{{ID: "1", Subject: "Sketch", Status: "done"}}}
+		sw.ok("items", sw.r.Items(ref, seam.ItemsWrite{Items: []wire.RunItem{{Ordinal: g.NextOrdinal, Kind: wire.ItemText, State: wire.ItemOK,
+			Body: "Drawing."}}, Plan: plan}))
+		end := seam.Ended{ID: id.New(), State: wire.StateDone, Final: "Drawn.", Files: []wire.FileChange{{Project: "SVA", Path: "boss.png", Added: 1}},
+			Mark: &wire.SessionMark{MTime: 5, Size: 7}}
+		sw.ok("end", sw.r.End(ref, end))
+		sw.ok("the end again", sw.r.End(ref, end))
+		r := sw.run(ref.Run)
+		if r.State != core.RunDone || len(r.Files) != 1 || r.Files[0].Project != "SVA" {
+			t.Fatalf("ended: %+v", r)
+		}
+		var conv core.AgentSession
+		sw.ok("the session", sw.db().Get(sw.ctx(), &conv, store.Eq("id", r.SessionID)))
+		if conv.NativeSession != accept.ProgramSession || !strings.Contains(string(conv.Plan), "Sketch") || conv.FileMark == "" {
+			t.Fatalf("the session: %+v", conv)
+		}
+		if work := sw.pending(); len(work.Ending) != 1 || work.Ending[0].Why != "ended" || work.Ending[0].ClaimID != ref.ClaimID {
+			t.Fatalf("ending: %+v", work.Ending)
+		}
+		sw.ok("reaped", sw.r.Reaped(sw.fence(), ref.ClaimID))
+		sw.ok("reaped again", sw.r.Reaped(sw.fence(), ref.ClaimID))
+		if work := sw.pending(); len(work.Ending) != 0 || sw.run(ref.Run).ReapedAt == 0 {
+			t.Fatalf("after the reap: %+v", work.Ending)
+		}
+
+		// A fence not the hold's, and the hold taken again.
+		wrong := ref
+		wrong.Fence++
+		if err := sw.r.Preparing(wrong); !errors.Is(err, seam.ErrFence) {
+			t.Fatalf("another fence: %v", err)
+		}
+		old := sw.r
+		sw.take()
+		if err := old.Preparing(ref); !errors.Is(err, seam.ErrFence) {
+			t.Fatalf("the old hold's runner: %v", err)
+		}
+		if _, err := old.Pending(ref.Fence); !errors.Is(err, seam.ErrFence) {
+			t.Fatalf("the old hold's scan: %v", err)
+		}
+	})
+}
+
+// TestATreeIsMadeGivenUpBusyAndGrantedAgain: a task in a worktree source
+// is granted a new tree; a branch git has already is renamed; a busy lock
+// before the launch gives the claim up, its reap gives the run back with a
+// backoff, and the next grant goes on in the same tree once made. A claim
+// of an earlier fence is given up by Settle. Capacity counts unreaped
+// claims.
+func TestATreeIsMadeGivenUpBusyAndGrantedAgain(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		sw.worktrees(host{}, "SVA")
+		sw.install("project_sources", map[string]any{"checked_binding": sw.h.Binding()}, store.Eq("project_id", sw.projectID("SVA")))
+		key := sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
+		sw.k.pass(engine.HoldQuiet + time.Second)
+
+		g := sw.grant()
+		tr := g.Tree
+		if tr == nil || tr.Disk != seam.DiskNone || tr.Slot != 1 || !place.OurBranch(key, tr.Branch) || tr.Base != "main" {
+			t.Fatalf("the tree: %+v", tr)
+		}
+		ref := g.Ref
+		sw.ok("preparing", sw.r.Preparing(ref))
+		branch, err := sw.r.BranchTaken(ref, tr.ID, tr.Branch)
+		sw.ok("branch taken", err)
+		if branch == tr.Branch || !place.OurBranch(key, branch) {
+			t.Fatalf("the new branch: %s", branch)
+		}
+		sw.ok("making", sw.r.WorktreeStep(ref, tr.ID, seam.DiskNone, seam.DiskMaking, seam.TreeFacts{Branch: branch, BaseOID: "abc"}))
+		sw.ok("made", sw.r.WorktreeStep(ref, tr.ID, seam.DiskMaking, seam.DiskMade, seam.TreeFacts{Branch: branch, BaseOID: "abc"}))
+		sw.ok("setup", sw.r.WorktreeStep(ref, tr.ID, seam.DiskMade, seam.DiskMade, seam.TreeFacts{Setup: seam.SetupDone}))
+		if _, ok := seam.AsRefused(sw.r.WorktreeStep(ref, tr.ID, seam.DiskNone, seam.DiskMaking, seam.TreeFacts{})); !ok {
+			t.Fatal("a step from a disk the tree is not at")
+		}
+
+		sw.ok("unprepared", sw.r.Unprepared(ref, core.WaitsTreeBusy))
+		if work := sw.pending(); len(work.Ending) != 1 || work.Ending[0].Why != "give_up" {
+			t.Fatalf("given up: %+v", work.Ending)
+		}
+		sw.ok("reaped", sw.r.Reaped(sw.fence(), ref.ClaimID))
+		r := sw.run(ref.Run)
+		if r.State != core.RunRequested || r.NotBefore == 0 || r.BusyReason != core.WaitsTreeBusy || r.Attempt != 1 || r.ClaimID != "" {
+			t.Fatalf("back to requested: %+v", r)
+		}
+		sw.noGrant()
+		sw.k.pass(6 * time.Second)
+		again := sw.grant()
+		if again.Ref.Run != ref.Run || again.Tree == nil || again.Tree.ID != tr.ID || again.Tree.Disk != seam.DiskMade || again.Tree.Branch != branch ||
+			again.Tree.Setup != seam.SetupDone {
+			t.Fatalf("granted again: %+v", again.Tree)
+		}
+		if r := sw.run(ref.Run); r.NotBefore != 0 || r.BusyReason != "" {
+			t.Fatalf("the backoff after the grant: %+v", r)
+		}
+		facts := seam.WorktreeFacts{Places: place.Present, Folder: place.Present, Removed: place.Absent, AdminDir: place.Present,
+			Registration: place.Present, Branch: place.Present, HeadOnBranch: place.Present, OutElsewhere: place.Absent}
+		if _, err := sw.r.Observed(sw.fence(), tr.ID, again.Tree.Version, facts, id.New()); err == nil {
+			t.Fatal("a tree observed by one that does not own it")
+		}
+		disk, err := sw.r.Observed(sw.fence(), tr.ID, again.Tree.Version, facts, again.Ref.ClaimID)
+		if err != nil || disk != seam.DiskMade {
+			t.Fatalf("observed: %s, %v", disk, err)
+		}
+		if _, err := sw.r.Observed(sw.fence(), tr.ID, again.Tree.Version, facts, again.Ref.ClaimID); err == nil {
+			t.Fatal("stale facts were written")
+		}
+
+		// Parallel 1: a second task waits busy while the claim is unreaped.
+		sw.install("agent_settings", map[string]any{"parallel": 1}, store.Eq("id", 1))
+		sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the hero", "assignee": "@alpha"})
+		sw.noGrant(core.WaitsBusy)
+
+		// A restart: the claim of the earlier fence, never launched, is
+		// given up, and goes back to requested at its reap.
+		sw.take()
+		sw.ok("settle", sw.r.Settle(sw.fence()))
+		if r := sw.run(ref.Run); r.ClaimEnd != core.ClaimGiveUp {
+			t.Fatalf("settled: %+v", r)
+		}
+		sw.ok("reaped", sw.r.Reaped(sw.fence(), again.Ref.ClaimID))
+		if r := sw.run(ref.Run); r.State != core.RunRequested || r.Attempt != 2 {
+			t.Fatalf("after the settle's reap: %+v", r)
+		}
+		sw.ok("abandon of no claim", sw.r.Abandon(sw.fence(), id.New()))
+	})
+}
+
+// TestTheHolderReportsWhatItFinds: a probe's programs are written under
+// its observation and an older one's are not; a group that could not be
+// reaped is quarantined once, keeps its source from grants, and goes when
+// found gone; an accept after its session moved on is superseded, the
+// run ended interrupted.
+func TestTheHolderReportsWhatItFinds(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		sw.k.pass(engine.HoldQuiet + time.Second)
+
+		older, err := sw.r.ProbeBegin(sw.fence())
+		sw.ok("probe", err)
+		newer, err := sw.r.ProbeBegin(sw.fence())
+		sw.ok("probe", err)
+		sw.ok("programs", sw.r.Programs(newer, []seam.Found{{Program: core.ProgramClaude, Version: "2.0", SignedIn: true, Path: "/bin/claude"}}))
+		sw.ok("older programs", sw.r.Programs(older, []seam.Found{{Program: core.ProgramClaude, Version: "1.5", SignedIn: true}}))
+		var p core.Program
+		sw.ok("program", sw.st.Get(sw.ctx(), &p, store.Eq("program", core.ProgramClaude)))
+		if p.Version != "2.0" || !p.Found {
+			t.Fatalf("the program: %+v", p)
+		}
+
+		var src core.ProjectSource
+		sw.ok("source", sw.db().Get(sw.ctx(), &src, store.Eq("project_id", sw.projectID("SVA"))))
+		sw.install("project_sources", map[string]any{"checked_binding": sw.h.Binding()}, store.Eq("id", src.ID))
+		q := seam.QuarantineRow{Why: "not_gone", Record: system.GroupRecord{ID: "g1", Locks: []system.HeldLock{{Path: "/src/SVA/.lock",
+			Place: system.Place{Source: src.ID}}}}}
+		sw.ok("quarantine", sw.r.Quarantine(sw.fence(), q))
+		sw.ok("quarantine again", sw.r.Quarantine(sw.fence(), q))
+		if n, err := sw.st.Count(sw.ctx(), "quarantine_places"); err == nil && n != 1 {
+			t.Fatalf("places: %d", n)
+		}
+		sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+		sw.noGrant()
+		sw.ok("unquarantined", sw.r.Unquarantined(sw.fence(), "g1"))
+		g := sw.grant()
+
+		// The session moved on (a person reset it) between the launch and
+		// the accept.
+		sw.ok("preparing", sw.r.Preparing(g.Ref))
+		sw.ok("launched", sw.r.Launched(g.Ref))
+		sw.install("agent_sessions", map[string]any{"generation": 5}, store.Eq("id", sw.run(g.Ref.Run).SessionID))
+		if _, err := sw.r.Accept(g.Ref, seam.Accepted{ID: id.New(), ProgramSession: id.New(), Fresh: true}); !errors.Is(err, seam.ErrSuperseded) {
+			t.Fatalf("a superseded accept: %v", err)
+		}
+		if r := sw.run(g.Ref.Run); r.State != core.RunFailed || r.Reason != core.RunInterrupted {
+			t.Fatalf("superseded: %s %s", r.State, r.Reason)
+		}
+	})
+}

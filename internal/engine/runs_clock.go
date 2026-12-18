@@ -30,9 +30,9 @@ import (
 //   - a requested run whose items, or its line's for a continuation, no
 //     longer ask anything (its task closed, trashed or given to another,
 //     its question answered) is not started, no longer asked;
-//   - a claimed run whose program has not taken the prompt acceptWithin
-//     after the claim lapsed: one never launched goes back to requested,
-//     its claim cleared and its token revoked, one attempt more (after
+//   - a claimed run whose claim lapsed (lapsed): one never launched is
+//     given up (claim_end give_up), its claim kept until the holder reaps
+//     it, which gives it back to requested, one attempt more (after
 //     attemptsMost it failed, start_failed); one launched, or that made
 //     changes, failed, interrupted, and is not asked again (no launched run
 //     returns to requested);
@@ -125,8 +125,7 @@ const (
 	stepNone = iota
 	stepEndGone
 	stepNoLongerAsked
-	stepStartFailed
-	stepUnclaim
+	stepGiveUp
 	stepStop
 	stepBegunLapsed
 )
@@ -186,16 +185,14 @@ func (r runReads) stepOf(run core.Run, goOn, asking bool) int {
 	case !goOn:
 		return stepEndGone
 	}
-	lapsed := run.State == core.RunClaimed && run.ClaimedAt < r.at-acceptWithin.Milliseconds()
+	lapse := lapsed(run, r.at)
 	switch {
 	case run.State == core.RunRequested && !asking:
 		return stepNoLongerAsked
-	case lapsed && (run.LaunchedAt != 0 || run.Changes > 0):
+	case lapse && (run.LaunchedAt != 0 || run.Changes > 0):
 		return stepBegunLapsed
-	case lapsed && run.Attempt >= attemptsMost:
-		return stepStartFailed
-	case lapsed:
-		return stepUnclaim
+	case lapse && run.ClaimEnd == "":
+		return stepGiveUp
 	}
 	return stepNone
 }
@@ -272,12 +269,8 @@ func (c *cx) expire(runID string) error {
 		_, err = c.end(&run, []string{run.State}, ending{state: core.RunFailed, reason: core.RunInterrupted})
 	case stepNoLongerAsked:
 		_, err = c.end(&run, []string{core.RunRequested}, ending{state: core.RunNotStarted, reason: core.RunNoLongerAsked})
-	case stepStartFailed:
-		_, err = c.end(&run, []string{core.RunClaimed}, ending{state: core.RunFailed, reason: core.RunStartFailed})
-	case stepUnclaim:
-		if err = c.unclaim(&run, run.Attempt+1); err == nil {
-			err = c.afreshIfUntied(&run)
-		}
+	case stepGiveUp:
+		err = c.giveUpClaim(run)
 	case stepStop:
 		_, err = c.end(&run, []string{core.RunRunning}, ending{state: core.RunStopped})
 	case stepBegunLapsed:

@@ -16,6 +16,15 @@ const (
 	DiskUnknown = "unknown"
 )
 
+// A worktree's setup (Worktree.Setup): none run yet, running, done or
+// failed; one running or failed runs again before the next program.
+const (
+	SetupNone    = "none"
+	SetupRunning = "running"
+	SetupDone    = "done"
+	SetupFailed  = "failed"
+)
+
 // DiskStates are every state of a worktree on disk.
 var DiskStates = []string{DiskNone, DiskMaking, DiskMade, DiskGone, DiskUnknown}
 

@@ -59,9 +59,10 @@ const (
 // handed are the items out hands.
 func (c *cx) chatClaim(out *Claim, run core.Run, chat core.Chat, handed []core.Notification) error {
 	var err error
-	if out.Work, out.WorkMore, err = c.workInProgress(run, chat); err != nil {
+	if out.Work, out.workMore, err = c.workInProgress(run, chat); err != nil {
 		return err
 	}
+	out.WorkMore = out.workMore > 0
 	if out.Session.Resume {
 		return nil
 	}
@@ -74,10 +75,10 @@ func (c *cx) chatClaim(out *Claim, run core.Run, chat core.Chat, handed []core.N
 // the project's other tasks given to agents that are open or have an
 // open run, latest active first; at most claimWorkMost, and whether more
 // were left out. A chat is not work.
-func (c *cx) workInProgress(run core.Run, chat core.Chat) ([]WorkItem, bool, error) {
+func (c *cx) workInProgress(run core.Run, chat core.Chat) ([]WorkItem, int, error) {
 	members, err := store.ListIn[core.Member](c.ctx, c.tx, "user_id", []string{run.AskedBy, run.AgentID}, store.Null("removed_at"))
 	if err != nil {
-		return nil, false, err
+		return nil, 0, err
 	}
 	var person, agent *core.Member
 	for i, m := range members {
@@ -89,12 +90,12 @@ func (c *cx) workInProgress(run core.Run, chat core.Chat) ([]WorkItem, bool, err
 		}
 	}
 	if person == nil || agent == nil {
-		return nil, false, nil
+		return nil, 0, nil
 	}
 	reader := RunMember(*agent, *person)
 	var rows []core.Handoff
 	if err := c.tx.List(c.ctx, &rows, store.Q{Where: []store.Cond{store.Eq("thread_id", chat.ThreadID)}, Order: "-created_at,id"}); err != nil {
-		return nil, false, err
+		return nil, 0, err
 	}
 	fromChat := map[string]bool{}
 	var ids []string
@@ -104,7 +105,7 @@ func (c *cx) workInProgress(run core.Run, chat core.Chat) ([]WorkItem, bool, err
 	}
 	var open []core.RunHead
 	if err := c.tx.List(c.ctx, &open, store.Where(store.Eq("project_id", chat.ProjectID), store.In("state", core.OpenRunStates))); err != nil {
-		return nil, false, err
+		return nil, 0, err
 	}
 	threadState := map[core.ThreadID]string{}
 	var threads []core.ThreadID
@@ -119,7 +120,7 @@ func (c *cx) workInProgress(run core.Run, chat core.Chat) ([]WorkItem, bool, err
 	runState := map[string]string{}
 	working, err := store.ListIn[core.Task](c.ctx, c.tx, "thread_id", threads)
 	if err != nil {
-		return nil, false, err
+		return nil, 0, err
 	}
 	for _, t := range working {
 		runState[t.ID] = threadState[t.ThreadID]
@@ -127,11 +128,11 @@ func (c *cx) workInProgress(run core.Run, chat core.Chat) ([]WorkItem, bool, err
 	}
 	agentIDs, err := c.agentIDs()
 	if err != nil {
-		return nil, false, err
+		return nil, 0, err
 	}
 	statuses, err := store.ListIn[core.Status](c.ctx, c.tx, "project_id", []string{chat.ProjectID})
 	if err != nil {
-		return nil, false, err
+		return nil, 0, err
 	}
 	var openIDs []string
 	for _, s := range statuses {
@@ -142,14 +143,14 @@ func (c *cx) workInProgress(run core.Run, chat core.Chat) ([]WorkItem, bool, err
 	var assigned []core.Task
 	if err := c.tx.List(c.ctx, &assigned, store.Where(store.Eq("project_id", chat.ProjectID), store.In("status_id", openIDs),
 		store.In("assignee_id", agentIDs), store.Live)); err != nil {
-		return nil, false, err
+		return nil, 0, err
 	}
 	for _, t := range assigned {
 		ids = append(ids, t.ID)
 	}
 	tasks, err := store.ListIn[core.Task](c.ctx, c.tx, "id", ids, store.Live)
 	if err != nil {
-		return nil, false, err
+		return nil, 0, err
 	}
 	tasks = slices.DeleteFunc(tasks, func(t core.Task) bool { return !reader.Scope.MayRead(t.ProjectID) })
 	slices.SortFunc(tasks, func(a, b core.Task) int {
@@ -161,7 +162,7 @@ func (c *cx) workInProgress(run core.Run, chat core.Chat) ([]WorkItem, bool, err
 		}
 		return cmp.Or(cmp.Compare(b.ActivitySeq, a.ActivitySeq), cmp.Compare(a.ID, b.ID))
 	})
-	more := len(tasks) > claimWorkMost
+	more := max(len(tasks)-claimWorkMost, 0)
 	tasks = tasks[:min(len(tasks), claimWorkMost)]
 
 	var taskIDs, people, statusIDs []string
@@ -170,7 +171,7 @@ func (c *cx) workInProgress(run core.Run, chat core.Chat) ([]WorkItem, bool, err
 	}
 	named, err := store.ListIn[core.Member](c.ctx, c.tx, "user_id", people)
 	if err != nil {
-		return nil, false, err
+		return nil, 0, err
 	}
 	memberOf := map[string]core.Member{}
 	for _, m := range named {
@@ -178,7 +179,7 @@ func (c *cx) workInProgress(run core.Run, chat core.Chat) ([]WorkItem, bool, err
 	}
 	all, err := store.ListIn[core.Status](c.ctx, c.tx, "id", statusIDs)
 	if err != nil {
-		return nil, false, err
+		return nil, 0, err
 	}
 	category := map[string]string{}
 	for _, s := range all {
@@ -186,7 +187,7 @@ func (c *cx) workInProgress(run core.Run, chat core.Chat) ([]WorkItem, bool, err
 	}
 	trees, err := store.ListIn[core.Worktree](c.ctx, c.tx, "task_id", taskIDs, store.Eq("end_state", ""))
 	if err != nil {
-		return nil, false, err
+		return nil, 0, err
 	}
 	branch := map[string]string{}
 	for _, w := range trees {

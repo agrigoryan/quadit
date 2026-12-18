@@ -140,7 +140,7 @@ func TestTheClockGoesOnPastABatchThatFails(t *testing.T) {
 		c := w.claim(laptop)
 		k.pass(11 * time.Minute)
 		armed.Store(true)
-		if err := w.e.ExpireRuns(w.ctx()); err == nil {
+		if err := w.e.ExpireAndReap(w.ctx()); err == nil {
 			t.Fatal("the clock says nothing of the batch it could not read")
 		}
 		if r := w.run(c.Run.ID); r.State != core.RunRequested {

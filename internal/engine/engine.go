@@ -65,6 +65,9 @@ type Engine struct {
 	// OnTranscript, when set, is called after a write of a run's
 	// transcript commits (WriteTranscript), with the run, as OnCommit is.
 	OnTranscript func(runID string)
+	// QuitPaused, when set, says the desktop's quit pause holds: the
+	// agents' grants wait paused, as the admin's pause makes them.
+	QuitPaused func() bool
 }
 
 // Secrets keeps what changes give that is secret (a workspace secret, an
