@@ -5,17 +5,23 @@ import (
 	"sync"
 	"time"
 
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // itemsWriter is a claim's one writer of its transcript and its accept
 // (§3): one batch in flight at most, batches coalesced every items while
-// the program runs, a write that did not commit taken again with what
-// came since (its ordinals unchanged), and everything flushed before the
-// End.
+// the program runs, a write that did not commit sent again as it was,
+// under its batch id (what came since goes in the next), and everything
+// flushed before the End.
 type itemsWriter struct {
 	c       *claim
+	pending *itemsWrite // the batch sent and not known committed
+	plan    struct {    // the list's write, by its version, likewise
+		version int
+		batch   string
+	}
 	wake    chan struct{}
 	stop    chan struct{}
 	done    chan struct{}
@@ -90,19 +96,25 @@ func (w *itemsWriter) round() bool {
 		return false
 	}
 	for {
-		batch, ok := c.transcript.take()
-		if !ok {
-			return true
+		if w.pending == nil {
+			batch, ok := c.transcript.take()
+			if !ok {
+				return true
+			}
+			batch.SessionGen, batch.Batch = c.g.Session.Generation, id.New()
+			w.pending = &batch
 		}
-		batch.SessionGen = c.g.Session.Generation
+		batch := *w.pending
 		err := c.r.eng.Items(c.ref, batch.ItemsWrite)
 		switch _, refused := seam.AsRefused(err); {
 		case err == nil:
+			w.pending = nil
 			c.transcript.sent(batch)
 		case c.r.fenced(err):
 			c.transcript.close()
 			return false
 		case refused:
+			w.pending = nil
 			c.transcript.refused(batch)
 		default:
 			c.log.Line("items", "a batch did not commit: "+c.masked(err.Error()))
@@ -122,7 +134,10 @@ func (w *itemsWriter) sendPlan() bool {
 	if plan == nil {
 		return true
 	}
-	err := c.r.eng.Items(c.ref, wire.ItemsWrite{Items: []wire.RunItem{}, Plan: plan, SessionGen: c.g.Session.Generation})
+	if w.plan.batch == "" || w.plan.version != version {
+		w.plan.version, w.plan.batch = version, id.New()
+	}
+	err := c.r.eng.Items(c.ref, wire.ItemsWrite{Batch: w.plan.batch, Items: []wire.RunItem{}, Plan: plan, SessionGen: c.g.Session.Generation})
 	switch _, refused := seam.AsRefused(err); {
 	case err == nil, refused:
 		c.planWritten(version)

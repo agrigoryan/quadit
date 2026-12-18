@@ -279,6 +279,10 @@ const (
 // ItemsWrite is a write of a run's transcript: at most MaxItemsWrite
 // items, and its usage and stage when they changed.
 type ItemsWrite struct {
+	// Batch is the write's id: a write that did not commit is sent again
+	// as it was, under the same id, so the server takes it once (and
+	// refuses the id reused with other contents).
+	Batch string    `json:"batch"`
 	Items []RunItem `json:"items"`
 	Usage *Usage    `json:"usage,omitempty"`
 	Stage string    `json:"stage,omitempty"`

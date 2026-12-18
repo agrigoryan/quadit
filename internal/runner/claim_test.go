@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -254,8 +255,8 @@ func TestAnAcceptSupersededStopsTheProgramAndWritesNoEnd(t *testing.T) {
 }
 
 // The transcript has one writer, one batch in flight at a time; a batch
-// that did not commit is written again, its items unchanged, with what
-// came since.
+// that did not commit is written again as it was, under its batch id, and
+// what came since goes in the next.
 func TestTheTranscriptHasOneBatchInFlightAndOneNotCommittedIsWrittenAgain(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-recorded-tools", 0, ""))
@@ -286,20 +287,18 @@ func TestTheTranscriptHasOneBatchInFlightAndOneNotCommittedIsWrittenAgain(t *tes
 			tried = append(tried, c)
 		}
 	}
-	ordinalsOf := func(c seamtest.Call) []int {
-		var out []int
-		for _, it := range c.Items.Items {
-			out = append(out, it.Ordinal)
-		}
-		return out
-	}
 	if len(tried) < 3 || tried[0].Err == nil || tried[1].Err == nil || tried[2].Err != nil {
 		t.Fatalf("the writes %+v", tried)
 	}
-	for _, o := range ordinalsOf(tried[0]) {
-		if !slices.Contains(ordinalsOf(tried[2]), o) {
-			t.Fatalf("written again without item %d: %v, then %v", o, ordinalsOf(tried[0]), ordinalsOf(tried[2]))
+	// Written again as it was, under its batch id; the next batch has an
+	// id of its own.
+	for _, again := range tried[1:3] {
+		if again.Items.Batch != tried[0].Items.Batch || !id.Valid(again.Items.Batch) || !reflect.DeepEqual(again.Items, tried[0].Items) {
+			t.Fatalf("written again as another batch: %+v, then %+v", tried[0].Items, again.Items)
 		}
+	}
+	if len(tried) > 3 && tried[3].Items.Batch == tried[0].Items.Batch {
+		t.Fatal("a batch id used for another batch")
 	}
 	ordinals := map[int]bool{}
 	for _, it := range w.transcript(run) {

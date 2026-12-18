@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -158,7 +159,16 @@ func newWorld(t *testing.T, program string, scripts ...[]fakeagent.Step) *world 
 		// Abandon settles a grant of unknown result alone: never a claim
 		// that was prepared or launched (the engine refuses it launched).
 		started := map[string]bool{}
+		batches := map[string]*seam.ItemsWrite{}
 		for _, c := range w.eng.Calls() {
+			// Every transcript write has its batch id, and one id is one
+			// batch's, sent again as it was.
+			if c.Method == "Items" && c.Items != nil {
+				if was := batches[c.Items.Batch]; !id.Valid(c.Items.Batch) || was != nil && !reflect.DeepEqual(was, c.Items) {
+					t.Errorf("the batch %q of %+v, before %+v", c.Items.Batch, c.Items, was)
+				}
+				batches[c.Items.Batch] = c.Items
+			}
 			switch {
 			case c.Method == "Preparing" || c.Method == "Launched":
 				started[c.Op] = true
