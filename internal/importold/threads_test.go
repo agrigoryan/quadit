@@ -147,6 +147,36 @@ func TestAnApprovalsSecretsComeBlanked(t *testing.T) {
 	}
 }
 
+// TestHandOffLimitsCome: how many times a task may pass from agent to
+// agent, and how many hand-offs an agent may make, come as they were set.
+func TestHandOffLimitsCome(t *testing.T) {
+	archive, sealer := oldArchive(t)
+	games := rowOf(t, archive, "workspaces", "slug", "games")
+	task := rowOf(t, archive, "tasks", "key", "SVA-1")["id"]
+	artist := rowOf(t, archive, "members", "handle", "artist")["user_id"]
+	limit := func(col string, value any, n int) func([]M) []M {
+		return func(rows []M) []M {
+			for _, row := range rows {
+				if row[col] == value {
+					row["handoff_limit"] = n
+				}
+			}
+			return rows
+		}
+	}
+	archive = edited(t, archive, map[string]func([]M) []M{"tasks": limit("id", task, 3), "members": limit("user_id", artist, 2)})
+	st := testdb.SQLite(t)
+	files, _ := blob.NewDisk(t.TempDir())
+	importInto(t, st, files, sealer, archive)
+	db := st.In(games["id"].(string))
+	if got := get[core.Task](t, db, store.Eq("id", task)); got.HandoffLimit != 3 {
+		t.Errorf("SVA-1's hand-off limit: %d, want 3", got.HandoffLimit)
+	}
+	if got := get[core.Member](t, db, store.Eq("user_id", artist)); got.HandoffLimit != 2 {
+		t.Errorf("@artist's hand-off limit: %d, want 2", got.HandoffLimit)
+	}
+}
+
 // gitIn runs git in dir, as a person with a name, and gives its output.
 func gitIn(t *testing.T, dir string, args ...string) string {
 	t.Helper()
