@@ -169,7 +169,7 @@ func (t *Table) waitFor(ctx context.Context, wait time.Duration, w Want) (*entry
 
 // try takes w at once, or answers busy.
 func (t *Table) try(w Want) (*entry, error) {
-	f, err := os.OpenFile(w.Path, os.O_RDWR|os.O_CREATE, 0o600)
+	f, err := system.OpenLockFile(w.Path, os.O_CREATE)
 	if err != nil {
 		return nil, err
 	}

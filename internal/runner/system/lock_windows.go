@@ -36,3 +36,31 @@ func TryLockShared(f *os.File) error {
 	}
 	return err
 }
+
+// OpenLockFile opens the lock file at path to read and write, with flag's
+// O_CREATE and O_EXCL, sharing its deletion as Unix does: a lock file in
+// a folder that goes while it is held (a worktree's admin dir, which `git
+// worktree remove` deletes; a group's hold file, removed once the group
+// is proven gone) does not keep its folder from going. Windows takes such
+// a file's name away at once where the file system deletes as POSIX does
+// (NTFS since Windows 10 1809); elsewhere the name stays until the last
+// handle closes, and its folder with it.
+func OpenLockFile(path string, flag int) (*os.File, error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	var disposition uint32 = windows.OPEN_EXISTING
+	switch {
+	case flag&os.O_CREATE != 0 && flag&os.O_EXCL != 0:
+		disposition = windows.CREATE_NEW
+	case flag&os.O_CREATE != 0:
+		disposition = windows.OPEN_ALWAYS
+	}
+	h, err := windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil, disposition, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		return nil, &os.PathError{Op: "open", Path: path, Err: err}
+	}
+	return os.NewFile(uintptr(h), path), nil
+}

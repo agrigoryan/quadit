@@ -36,6 +36,27 @@ func repo(t *testing.T) (mainGit, wtGit, common string) {
 		git(wt, "rev-parse", "--path-format=absolute", "--git-common-dir")
 }
 
+// A worktree's locks are in its admin dir, which `git worktree remove`
+// deletes while the removal holds them: held, they keep nothing from
+// going, on Windows as on Unix (OpenLockFile).
+func TestAWorktreeIsRemovedWhileItsLocksAreHeld(t *testing.T) {
+	t.Parallel()
+	mainGit, wtGit, _ := repo(t)
+	h, err := NewTable().Acquire(context.Background(), 0, Want{Path: Turn(wtGit), Mode: Exclusive}, Want{Path: Presence(wtGit), Mode: Exclusive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Release()
+	cmd := exec.Command("git", "worktree", "remove", "--force", filepath.Join(filepath.Dir(filepath.Dir(mainGit)), "wt"))
+	cmd.Dir, cmd.Env = filepath.Dir(mainGit), append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git worktree remove: %v\n%s", err, out)
+	}
+	if _, err := os.Lstat(wtGit); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the admin dir is still there: %v", err)
+	}
+}
+
 // Two tables are two installs, each with its own data folder, on one
 // repository: they meet the same lock files beside git.
 func TestTwoInstallsMeetTheSameLocksBesideGit(t *testing.T) {

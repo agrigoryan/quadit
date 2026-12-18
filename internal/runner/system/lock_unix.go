@@ -30,3 +30,9 @@ func TryLockShared(f *os.File) error {
 	}
 	return err
 }
+
+// OpenLockFile opens the lock file at path to read and write, with flag's
+// O_CREATE and O_EXCL: kept to its owner when made.
+func OpenLockFile(path string, flag int) (*os.File, error) {
+	return os.OpenFile(path, os.O_RDWR|flag, 0o600)
+}
