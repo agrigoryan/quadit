@@ -93,9 +93,10 @@ func TestARunActsAsAMemberAtMost(t *testing.T) {
 		ownComp := w.ready("SVA")
 		forOwner := w.claim(ownComp)
 		for typ, args := range map[string]M{
-			"workspace.update": {"name": "Renamed"},
-			"message.delete":   {"id": miasWords},
-			"project.create":   {"key": "NEW", "name": "New"},
+			"workspace.update":     {"name": "Renamed"},
+			"workspace.agents.set": {"enabled": false},
+			"message.delete":       {"id": miasWords},
+			"project.create":       {"key": "NEW", "name": "New"},
 		} {
 			if _, err := w.asRun(alpha, forOwner.Run.ID, typ, args); err == nil {
 				t.Errorf("%s in the owner's run was taken", typ)

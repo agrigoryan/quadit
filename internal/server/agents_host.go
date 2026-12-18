@@ -42,7 +42,9 @@ func (s *Server) agentsHostRoutes() []route {
 	const w = "/api/v1/w/{ws}"
 	return []route{
 		{"GET /api/v1/admin/agents", s.signedIn(s.installAdmin(s.handleShowAgents)), "The install's agents: on or off, how many at once, paused, which machine holds them, its programs and sign-ins, what is open, quarantines and recent requests to the host.", "", "install"},
-		{"PATCH /api/v1/admin/agents", s.signedIn(s.installAdmin(s.handleUpdateAgents)), "Change the install's agents: {enabled?, parallel?, paused?}. Answers as GET.", "", "install"},
+		{"PATCH /api/v1/admin/agents", s.signedIn(s.installAdmin(s.handleUpdateAgents)), "Change the install's agents: {enabled?, parallel?, paused?, new_workspaces_allowed?}. Answers as GET.", "", "install"},
+		{"GET /api/v1/admin/agents/workspaces", s.signedIn(s.installAdmin(s.handleListAgentWorkspaces)), "Every workspace's grant of the install's agents: allowed, ceiling, roots, enabled, parallel, runs under way and sources outside roots.", "", "install"},
+		{"PATCH /api/v1/admin/agents/workspaces/{id}", s.signedIn(s.installAdmin(s.handleUpdateAgentWorkspace)), "Change one workspace's agent grant: {allowed?, ceiling?, roots?}. Answers with the updated grant row.", "", "install"},
 		{"POST /api/v1/admin/agents/here", s.signedIn(s.installAdmin(s.handleRunAgentsHere)), "Run the agents on this server's machine: {understood: true, seen: {host_id, fence}}. 409 holder_alive while the old holder's connection lives, hold_changed when the hold moved since it was seen.", "", "install"},
 		{"POST /api/v1/admin/agents/check", s.signedIn(s.installAdmin(s.handleCheckAgents)), "Ask the machine that runs the agents to look for its programs again: 202 {request}.", "", "install"},
 		{"GET /api/v1/host-requests/{id}", s.signedIn(s.handleShowHostRequest), "One request to the machine that runs the agents: for its asker, an install admin, and a project's admins for a project's request.", "", "install"},
@@ -103,6 +105,30 @@ func (s *Server) handleUpdateAgents(x *c) error {
 	s.audit(x.r, "", x.user, "agents.updated", "agents", "", ch)
 	s.agentsHost().Wake() // turned on, un-paused, more at once: a grant may follow
 	return s.handleShowAgents(x)
+}
+
+func (s *Server) handleListAgentWorkspaces(x *c) error {
+	grants, err := s.eng.ReadWorkspaceGrants(x.ctx())
+	if err != nil {
+		return err
+	}
+	return x.ok(grants)
+}
+
+func (s *Server) handleUpdateAgentWorkspace(x *c) error {
+	var ch engine.WorkspaceGrantChange
+	if err := x.body(&ch); err != nil {
+		return err
+	}
+	wsID := x.r.PathValue("id")
+	grant, seq, err := s.eng.SetWorkspaceGrant(x.ctx(), wsID, x.user.ID, s.cfg.DataDir, ch)
+	if err != nil {
+		return err
+	}
+	s.audit(x.r, wsID, x.user, "agents.workspace.updated", "workspace_agents", wsID, ch)
+	s.hub.Notify(wsID, seq)
+	s.agentsHost().Wake() // allowed or ceiling raised: a grant may follow
+	return x.ok(grant)
 }
 
 func (s *Server) handleRunAgentsHere(x *c) error {

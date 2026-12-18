@@ -1,5 +1,8 @@
 workspace.update {}: ok
 workspace.update -name: ok
+workspace.agents.set {}: invalid [] send enabled or parallel
+workspace.agents.set -enabled: ok
+workspace.agents.set -parallel: ok
 agent.create {}: invalid [name] an agent needs a name
 agent.create -handle: ok
 agent.create -name: invalid [name] an agent needs a name

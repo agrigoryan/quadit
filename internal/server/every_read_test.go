@@ -821,6 +821,7 @@ func (rw *richWorkspace) reads() []read {
 		read{route: "GET /api/v1/admin/backups", path: "/api/v1/admin/backups"},
 		read{route: "GET /api/v1/admin/backups/{id}/download", path: "/api/v1/admin/backups/" + id("project SVA") + "/download"},
 		read{route: "GET /api/v1/admin/agents", path: "/api/v1/admin/agents", statusOnly: true},
+		read{route: "GET /api/v1/admin/agents/workspaces", path: "/api/v1/admin/agents/workspaces", statusOnly: true},
 		read{route: "GET /api/v1/host-requests/{id}", path: "/api/v1/host-requests/" + id("project SVA")},
 	)
 	add(inWS("/agents/host", "/agents/host")...)

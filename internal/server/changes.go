@@ -22,7 +22,7 @@ type changesBody struct {
 
 // auditedPrefixes are the change types that go in the audit log: those that
 // change who may do what, and those that remove a lot at once.
-var auditedPrefixes = []string{"member.", "agent.", "project.delete", "webhook.", "rule.", "integration.", "secret.", "workspace.update", "workspace.delete"}
+var auditedPrefixes = []string{"member.", "agent.", "project.delete", "webhook.", "rule.", "integration.", "secret.", "workspace.update", "workspace.delete", "workspace.agents."}
 
 // auditArgs is a change's arguments as the audit log keeps them: what was
 // asked, with anything secret blanked out, in whatever case its name is

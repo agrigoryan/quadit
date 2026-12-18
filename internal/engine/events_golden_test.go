@@ -188,6 +188,7 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 
 	// The workspace and who is in it.
 	do("workspace.update", M{"name": "Events and more"})
+	do("workspace.agents.set", M{"enabled": true, "parallel": 2})
 	artist := do("agent.create", M{"program": "claude", "name": "Artist", "handle": "artist", "role": "admin", "scope": M{"needs_approval": []string{}}}).Ref
 	do("agent.update", M{"id": "@artist", "description": "draws", "model": "opus"})
 	do("member.update", M{"id": "@artist", "title": "Painter"})

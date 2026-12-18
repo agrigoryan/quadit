@@ -46,16 +46,17 @@ const requestsShown = 20
 
 // AgentsAdmin is GET /admin/agents (4.1).
 type AgentsAdmin struct {
-	Enabled    bool              `json:"enabled"`
-	CanHold    bool              `json:"can_hold"`
-	Parallel   int               `json:"parallel"`
-	Paused     bool              `json:"paused"`
-	Hold       HoldView          `json:"hold"`
-	Programs   []ProgramView     `json:"programs"`
-	Logins     []LoginView       `json:"logins"`
-	Open       OpenCounts        `json:"open"`
-	Quarantine []QuarantineView  `json:"quarantine"`
-	Requests   []HostRequestView `json:"requests"`
+	Enabled              bool              `json:"enabled"`
+	CanHold              bool              `json:"can_hold"`
+	Parallel             int               `json:"parallel"`
+	Paused               bool              `json:"paused"`
+	NewWorkspacesAllowed bool              `json:"new_workspaces_allowed"`
+	Hold                 HoldView          `json:"hold"`
+	Programs             []ProgramView     `json:"programs"`
+	Logins               []LoginView       `json:"logins"`
+	Open                 OpenCounts        `json:"open"`
+	Quarantine           []QuarantineView  `json:"quarantine"`
+	Requests             []HostRequestView `json:"requests"`
 	// PassEnv are the names this server passes its agents' programs
 	// (--agents-pass-env), the server's to say; never the values.
 	PassEnv  []string           `json:"pass_env"`
@@ -187,7 +188,8 @@ func (e *Engine) ReadAgents(ctx context.Context, thisHost string, here, canHold 
 		if _, err := store.Find(ctx, db, &settings, store.Eq("id", 1)); err != nil {
 			return err
 		}
-		out = AgentsAdmin{Enabled: settings.Enabled, CanHold: canHold, Parallel: settings.Parallel, Paused: settings.Paused, Settings: settings,
+		out = AgentsAdmin{Enabled: settings.Enabled, CanHold: canHold, Parallel: settings.Parallel, Paused: settings.Paused,
+			NewWorkspacesAllowed: settings.NewWorkspacesAllowed, Settings: settings,
 			Programs: []ProgramView{}, Logins: []LoginView{}, Quarantine: []QuarantineView{}, Requests: []HostRequestView{},
 			Hold: HoldView{ThisHost: thisHost, Fence: hold.Fence, Binding: hold.Binding, TakenAt: msOrNil(hold.TakenAt), BoundAt: msOrNil(hold.BoundAt),
 				HolderHere: here}}
@@ -252,9 +254,10 @@ func (e *Engine) ReadAgents(ctx context.Context, thisHost string, here, canHold 
 // AgentsChange is a change of the install's agent settings: only what is
 // sent changes.
 type AgentsChange struct {
-	Enabled  *bool `json:"enabled"`
-	Parallel *int  `json:"parallel"`
-	Paused   *bool `json:"paused"`
+	Enabled              *bool `json:"enabled"`
+	Parallel             *int  `json:"parallel"`
+	Paused               *bool `json:"paused"`
+	NewWorkspacesAllowed *bool `json:"new_workspaces_allowed"`
 }
 
 // SetAgents changes the install's agent settings, as by.
@@ -266,6 +269,9 @@ func (e *Engine) SetAgents(ctx context.Context, by string, ch AgentsChange) erro
 	if ch.Paused != nil {
 		set["paused"] = *ch.Paused
 	}
+	if ch.NewWorkspacesAllowed != nil {
+		set["new_workspaces_allowed"] = *ch.NewWorkspacesAllowed
+	}
 	if ch.Parallel != nil {
 		if *ch.Parallel < 1 || *ch.Parallel > core.AgentsParallelMost {
 			return invalid("parallel", "parallel is how many runs at once: 1 to %d", core.AgentsParallelMost)
@@ -273,7 +279,7 @@ func (e *Engine) SetAgents(ctx context.Context, by string, ch AgentsChange) erro
 		set["parallel"] = *ch.Parallel
 	}
 	if len(set) == 2 {
-		return invalid("", "send enabled, parallel or paused")
+		return invalid("", "send enabled, parallel, paused or new_workspaces_allowed")
 	}
 	return e.st.Atomic(ctx, func(db store.DB) error {
 		n, err := db.Update(ctx, "agent_settings", set, store.Eq("id", 1))

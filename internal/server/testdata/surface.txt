@@ -11,6 +11,7 @@ api GET /.well-known/oauth-authorization-server
 api GET /.well-known/oauth-protected-resource
 api GET /.well-known/oauth-protected-resource/mcp
 api GET /api/v1/admin/agents
+api GET /api/v1/admin/agents/workspaces
 api GET /api/v1/admin/audit
 api GET /api/v1/admin/backups
 api GET /api/v1/admin/backups/{id}/download
@@ -94,6 +95,7 @@ api GET /metrics
 api GET /oauth/authorize
 api GET /readyz
 api PATCH /api/v1/admin/agents
+api PATCH /api/v1/admin/agents/workspaces/{id}
 api PATCH /api/v1/admin/users/{id}
 api PATCH /api/v1/auth/me
 api PATCH /api/v1/auth/passkeys/{id}
@@ -1185,6 +1187,11 @@ change webhook.update arg secret
 change webhook.update arg secret optional
 change webhook.update arg url
 change webhook.update arg url optional
+change workspace.agents.set
+change workspace.agents.set arg enabled
+change workspace.agents.set arg enabled optional
+change workspace.agents.set arg parallel
+change workspace.agents.set arg parallel optional
 change workspace.delete
 change workspace.delete arg confirm
 change workspace.update

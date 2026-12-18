@@ -226,6 +226,7 @@ watch.set (member): type, subject (required), watching, user
 webhook.create (admin): id, name, url (required), secret, event_types, project, for, active
 webhook.delete (admin): id (required)
 webhook.update (admin): id (required), name, url, secret, event_types, project, for, active
+workspace.agents.set (admin): enabled, parallel
 workspace.delete (owner): confirm (required)
 workspace.update (admin): name, icon, settings
 worktree.abandon (admin): worktree (required), expect (required), words
@@ -466,6 +467,10 @@ surface: 7.0 (within 7.x nothing is removed or renamed)
 }
 
 === GET /api/v1/admin/agents
+403
+
+
+=== GET /api/v1/admin/agents/workspaces
 403
 
 
@@ -22929,6 +22934,17 @@ seq: 332
   "seq": 332,
   "slug": "games"
  },
+ "workspace_agents": [
+  {
+   "allowed": true,
+   "ceiling": null,
+   "enabled": true,
+   "limit": 2,
+   "parallel": null,
+   "updated_seq": 0,
+   "workspace_id": "<id #161>"
+  }
+ ],
  "worktrees": [
   {
    "agent_id": "<@artist>",
@@ -24899,6 +24915,17 @@ seq: 332
   "seq": 332,
   "slug": "games"
  },
+ "workspace_agents": [
+  {
+   "allowed": true,
+   "ceiling": null,
+   "enabled": true,
+   "limit": 2,
+   "parallel": null,
+   "updated_seq": 0,
+   "workspace_id": "<id #161>"
+  }
+ ],
  "worktrees": [
   {
    "agent_id": "<@artist>",
@@ -25684,6 +25711,9 @@ seq: 332
   "seq": 332,
   "slug": "games"
  },
+ "workspace_agents": [
+  {}
+ ],
  "worktrees": [
   {
    "id": "<worktree quadit/SVA-1-boss>"
@@ -26568,6 +26598,7 @@ seq: 332
   "seq": 332,
   "slug": "games"
  },
+ "workspace_agents": [],
  "worktrees": [
   {
    "agent_id": "<@artist>",
@@ -28387,6 +28418,42 @@ ready  id=<id #164>
    "set_by": "<@aram>",
    "state": "ready",
    "updated_seq": 0
+  }
+ ]
+}
+
+=== GET /api/v1/w/games/list/workspace_agents
+200
+{
+ "workspace_agents": [
+  {
+   "allowed": true,
+   "ceiling": null,
+   "enabled": true,
+   "limit": 2,
+   "parallel": null,
+   "updated_seq": 0,
+   "workspace_id": "<id #161>"
+  }
+ ]
+}
+
+=== GET /api/v1/w/games/list/workspace_agents?format=text
+200
+  id=
+
+=== GET /api/v1/w/games/list/workspace_agents?trash=1
+200
+{
+ "workspace_agents": [
+  {
+   "allowed": true,
+   "ceiling": null,
+   "enabled": true,
+   "limit": 2,
+   "parallel": null,
+   "updated_seq": 0,
+   "workspace_id": "<id #161>"
   }
  ]
 }
@@ -30404,6 +30471,7 @@ nothing
    "templates",
    "views",
    "webhooks",
+   "workspace_agents",
    "worktrees"
   ],
   "code": "not_found",

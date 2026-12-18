@@ -89,7 +89,7 @@ var runClasses = map[string]string{
 	"view.create": "", "view.delete": "", "view.update": "",
 	"watch.set":      "",
 	"webhook.create": administers, "webhook.delete": administers, "webhook.update": administers,
-	"workspace.delete": ownsIt, "workspace.update": administers,
+	"workspace.agents.set": administers, "workspace.delete": ownsIt, "workspace.update": administers,
 	"task.merge":      chatMerges,
 	"worktree.remove": administers, "worktree.abandon": administers, "worktree.accept_loss": administers,
 	"worktree.inspect": administers,

@@ -51,23 +51,23 @@ const (
 // taking it than the one before (design note v3.2, 3.4; the hold's own,
 // agents_elsewhere and quiet, and source_changing come with them).
 const (
-	WaitsAgentOff       = "agent_off"        // its agent is suspended or no longer a member
-	WaitsNoProgram      = "no_program"       // its agent has no program chosen
-	WaitsNoLongerAsked  = "no_longer_asked"  // nothing asks it any more, or its task, project or person no longer stands: it ends without starting
-	WaitsBlocked        = "blocked"          // a task that blocks its task is not closed, or its work is not in its base yet (WaitsFor.Task)
-	WaitsNoSource       = "no_source"        // its project has no source
-	WaitsSourceNotReady = "source_not_ready" // its project's source is not ready
-	WaitsAgentsOff      = "agents_off"       // the install's agents are turned off
-	WaitsNotInstalled   = "not_installed"    // the agent's program is not installed on the host
-	WaitsNotSignedIn    = "not_signed_in"    // the program is not signed in there
+	WaitsAgentOff            = "agent_off"             // its agent is suspended or no longer a member
+	WaitsNoProgram           = "no_program"            // its agent has no program chosen
+	WaitsNoLongerAsked       = "no_longer_asked"       // nothing asks it any more, or its task, project or person no longer stands: it ends without starting
+	WaitsBlocked             = "blocked"               // a task that blocks its task is not closed, or its work is not in its base yet (WaitsFor.Task)
+	WaitsNoSource            = "no_source"             // its project has no source
+	WaitsSourceNotReady      = "source_not_ready"      // its project's source is not ready
+	WaitsAgentsOff           = "agents_off"            // the install's agents are turned off
+	WaitsNotInstalled        = "not_installed"         // the agent's program is not installed on the host
+	WaitsNotSignedIn         = "not_signed_in"         // the program is not signed in there
 	WaitsPaused              = "paused"                // the install's agents are paused
 	WaitsWorkspaceNotAllowed = "workspace_not_allowed" // the install admin has not allowed agents in this workspace
 	WaitsWorkspaceOff        = "workspace_off"         // the workspace's admins turned agents off
 	WaitsAccountHeld         = "account_held"          // the program's account is held (Until)
 	WaitsWorkspaceBusy       = "workspace_busy"        // the workspace runs as many runs at once as its limit allows
 	WaitsBusy                = "busy"                  // the agents run as many runs as they take at once
-	WaitsSourceBusy     = "source_busy"      // another run works in the source's folder itself
-	WaitsTreeBusy       = "tree_busy"        // another run works in the task's worktree
+	WaitsSourceBusy          = "source_busy"           // another run works in the source's folder itself
+	WaitsTreeBusy            = "tree_busy"             // another run works in the task's worktree
 
 	// The host's own reasons (design note v3.2, 3.4).
 	WaitsSourceChanging  = "source_changing"  // the project's source is being changed (an open source_* request)
