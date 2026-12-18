@@ -30,7 +30,8 @@ var seamFailedReasons = append(slices.Clip(failedReasons), wire.ReasonSourceNotR
 
 // onReport runs fn in one fenced write as onClaim does, once for the
 // report id reportID: the same id sent again with the same arguments is
-// answered done (nil) with no write; with others, refused. current says
+// answered as it was the first time (done, or the answer fn kept in
+// c.answer) with no write; with others, refused. current says
 // whether ref's claim must be current; otherwise fn judges the run.
 func (r *Runner) onReport(ref seam.ClaimRef, reportID, typ string, args any, current bool, fn func(c *cx, run *core.Run) error) error {
 	if err := r.fenced(ref.Fence); err != nil {
@@ -58,6 +59,9 @@ func (r *Runner) onReport(ref seam.ClaimRef, reportID, typ string, args any, cur
 			if err == nil && (prev.Type != typ || prev.ArgsHash != hash) {
 				return conflictErr("report id %s was already used for a different report; use a new id", reportID)
 			}
+			if err == nil && prev.Key == reportSuperseded {
+				return errSuperseded // its replay: nothing to write
+			}
 			return err
 		}
 		var run core.Run
@@ -78,13 +82,16 @@ func (r *Runner) onReport(ref seam.ClaimRef, reportID, typ string, args any, cur
 			return err
 		}
 		return c.tx.Insert(c.ctx, core.AppliedChange{WorkspaceID: c.ws, ID: reportID, ActorID: run.AgentID, Type: typ, ArgsHash: hash,
-			FirstSeq: min(first, c.tx.Seq()), LastSeq: c.tx.Seq(), CreatedAt: c.at, Ref: run.ID})
+			FirstSeq: min(first, c.tx.Seq()), LastSeq: c.tx.Seq(), CreatedAt: c.at, Ref: run.ID, Key: c.answer})
 	}))
 }
 
 // errSuperseded commits a superseded accept's end, then answers
-// seam.ErrSuperseded.
+// seam.ErrSuperseded; reportSuperseded keeps that answer for the report's
+// replay.
 var errSuperseded = errors.New("superseded")
+
+const reportSuperseded = "superseded"
 
 // sessionMost is the most characters of a program's session id.
 const sessionMost = 200
@@ -100,7 +107,7 @@ func (r *Runner) Accept(ref seam.ClaimRef, a seam.Accepted) (seam.Accepted, erro
 		return a, refused("bad_args", "program_session is the program's own session id")
 	}
 	superseded := false
-	err := r.onReport(ref, a.ID, "run.accept", map[string]any{"program_session": a.ProgramSession, "fresh": a.Fresh}, false,
+	err := r.onReport(ref, a.ID, "run.accept", map[string]any{"program_session": a.ProgramSession, "fresh": a.Fresh, "session_gen": a.SessionGen}, false,
 		func(c *cx, run *core.Run) error {
 			if run.ClaimID != ref.ClaimID || run.Fence != int64(ref.Fence) || run.Binding != r.h.Binding() || run.ReapedAt != 0 ||
 				run.State != core.RunClaimed {
@@ -121,7 +128,7 @@ func (r *Runner) Accept(ref seam.ClaimRef, a seam.Accepted) (seam.Accepted, erro
 				return err
 			}
 			if conv.Generation != run.SessionGen || retired || lapsed(*run, c.at) {
-				superseded = true
+				superseded, c.answer = true, reportSuperseded
 				_, err := c.end(run, []string{core.RunClaimed}, ending{state: core.RunFailed, reason: core.RunInterrupted})
 				return err
 			}

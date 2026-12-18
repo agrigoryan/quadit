@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"reflect"
 	"slices"
 
 	"github.com/agrigoryan/quadit/internal/auth"
@@ -122,6 +123,7 @@ func (e *Engine) writeTranscript(ctx context.Context, workspaceID string, rep Re
 	if takes == 0 && (w.Usage != nil || w.Stage != "") {
 		takes = 1
 	}
+	var took int64 // the revs taken
 	err := e.st.WriteTranscript(ctx, workspaceID, rep.RunID, func(db store.DB) (bool, error) {
 		if hooks.fence != nil {
 			if err := hooks.fence(db); err != nil {
@@ -140,12 +142,12 @@ func (e *Engine) writeTranscript(ctx context.Context, workspaceID string, rep Re
 		if n, err := db.Count(ctx, "runs", store.Eq("id", rep.RunID)); err != nil || n == 0 {
 			return false, cmp.Or(err, error(claimLost()))
 		}
-		// The transcript's row lock first, which a run's end and its
-		// un-claim take too (closeTranscript): what is read after it, the
-		// time included, is as it stands when this write commits, and an
-		// end or an un-claim that came in the meantime is seen.
-		rev, err := db.Incr(ctx, "run_transcripts", "rev", takes, store.Eq("run_id", rep.RunID))
-		if err != nil {
+		// The transcript's row lock first (its rev, not moved yet), which a
+		// run's end and its un-claim take too (closeTranscript): what is
+		// read after it, the time included, is as it stands when this write
+		// commits, and an end or an un-claim that came in the meantime is
+		// seen.
+		if _, err := db.Incr(ctx, "run_transcripts", "rev", 0, store.Eq("run_id", rep.RunID)); err != nil {
 			return false, err
 		}
 		now := e.now().UnixMilli()
@@ -160,6 +162,23 @@ func (e *Engine) writeTranscript(ctx context.Context, workspaceID string, rep Re
 		}
 		if takes == 0 {
 			return false, nil
+		}
+		// A write sent again (a retry after a commit not known, or an older
+		// one after a newer) takes no rev for what is stored already.
+		fresh, err := freshWrite(ctx, db, run.ID, w)
+		if err != nil {
+			return false, err
+		}
+		w, takes = fresh, int64(len(fresh.Items))
+		if takes == 0 && (w.Usage != nil || w.Stage != "") {
+			takes = 1
+		}
+		if took = takes; takes == 0 {
+			return false, nil
+		}
+		rev, err := db.Incr(ctx, "run_transcripts", "rev", takes, store.Eq("run_id", rep.RunID))
+		if err != nil {
+			return false, err
 		}
 		if err := checkKinds(ctx, db, run.ID, w.Items); err != nil {
 			return false, err
@@ -180,10 +199,56 @@ func (e *Engine) writeTranscript(ctx context.Context, workspaceID string, rep Re
 		_, err = db.Update(ctx, "run_transcripts", set, store.Eq("run_id", run.ID))
 		return true, err
 	})
-	if err == nil && takes > 0 && e.OnTranscript != nil {
+	if err == nil && took > 0 && e.OnTranscript != nil {
 		e.OnTranscript(rep.RunID)
 	}
 	return err
+}
+
+// freshWrite is w less what the run's transcript holds already: an item
+// as it is stored, or one stored ended that w has still running (an older
+// write sent after a newer); the usage and the stage when they are the
+// stored ones.
+func freshWrite(ctx context.Context, db store.DB, runID string, w TranscriptWrite) (TranscriptWrite, error) {
+	var tr core.RunTranscript
+	if err := db.Get(ctx, &tr, store.Eq("run_id", runID)); err != nil {
+		return w, err
+	}
+	if w.Usage != nil && tr.Usage != nil && reflect.DeepEqual(*w.Usage, *tr.Usage) {
+		w.Usage = nil
+	}
+	if w.Stage == tr.Stage {
+		w.Stage = ""
+	}
+	if len(w.Items) == 0 {
+		return w, nil
+	}
+	low, high := w.Items[0].Ordinal, w.Items[0].Ordinal
+	for _, item := range w.Items {
+		low, high = min(low, item.Ordinal), max(high, item.Ordinal)
+	}
+	var stored []core.RunItem
+	if err := db.List(ctx, &stored, store.Where(store.Eq("run_id", runID), store.Gte("ordinal", low), store.Lte("ordinal", high))); err != nil {
+		return w, err
+	}
+	at := make(map[int64]core.RunItem, len(stored))
+	for _, item := range stored {
+		item.WorkspaceID, item.RunID, item.Rev = "", "", 0
+		at[item.Ordinal] = item
+	}
+	items := make(RunItems, 0, len(w.Items))
+	for _, item := range w.Items {
+		was, there := at[item.Ordinal]
+		item.WorkspaceID, item.RunID, item.Rev = "", "", 0
+		switch {
+		case there && reflect.DeepEqual(item, was):
+		case there && was.State != core.ItemRunning && item.State == core.ItemRunning:
+		default:
+			items = append(items, item)
+		}
+	}
+	w.Items = items
+	return w, nil
 }
 
 // standing is what a transcript's write checks of a run's report, read

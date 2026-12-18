@@ -173,7 +173,10 @@ func (r *Runner) Preparing(ref seam.ClaimRef) error {
 			return claimLost()
 		}
 		if run.PreparingAt != 0 {
-			return nil
+			return nil // a replay
+		}
+		if lapsed(*run, c.at) {
+			return claimLost() // not prepared in time: it renews nothing
 		}
 		_, err := c.setRun(run, map[string]any{"preparing_at": c.at}, store.Eq("state", core.RunClaimed), store.Null("preparing_at"))
 		return err
@@ -194,6 +197,8 @@ func (r *Runner) Launched(ref seam.ClaimRef) error {
 			return refused("given_up", "the claim was given up: its run goes back to the queue at its reap")
 		case run.StopRequestedAt != 0:
 			return refused(ReasonStopRequested, "a person asked the run to stop before its program started")
+		case lapsed(*run, c.at):
+			return claimLost() // not launched in time: it renews nothing
 		}
 		goOn, err := c.reads().goOn(*run)
 		if err != nil {
@@ -259,7 +264,9 @@ func (c *cx) giveUpClaim(run core.Run) error {
 	return err
 }
 
-// Abandon settles a grant of unknown result (3.3).
+// Abandon settles a grant of unknown result (3.3): of a claim never
+// launched alone (one a stop ended before its launch too). A launched one
+// is settled by its Reaped, the proof its groups are gone.
 func (r *Runner) Abandon(fence seam.Fence, claimID string) error {
 	return r.settleClaim(fence, claimID, "run.abandon", false)
 }
@@ -293,6 +300,9 @@ func (r *Runner) settleClaim(fence seam.Fence, claimID, typ string, reaped bool)
 		}
 		if err := c.as(run.AgentID); err != nil {
 			return err
+		}
+		if !reaped && run.LaunchedAt != 0 {
+			return refused("launched", "the claim was launched: it is settled by its reap")
 		}
 		return c.settle(&run, reaped)
 	}))

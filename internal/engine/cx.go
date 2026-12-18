@@ -35,6 +35,9 @@ type cx struct {
 	// ref and key are the change's answer (Result.Ref, Result.Key): created,
 	// save and trash set ref to the row they write; a handler sets key.
 	ref, key string
+	// answer is a runner's report's answer other than done, kept with it
+	// for its replay (onReport): reportSuperseded.
+	answer   string
 	subRef   string // the ref of the last change run with sub
 	notified map[string]bool
 	// system is set while the engine itself acts (rules, roll-overs): role

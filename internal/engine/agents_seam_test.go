@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -479,4 +480,109 @@ func TestTheHoldsRowFencesALiveHandle(t *testing.T) {
 			})
 		}
 	}
+}
+
+// TestAClaimLivesOnlyAsItMay (S15–S18): Abandon settles a claim never
+// launched, not a launched one, which only its reap does; a claim that
+// lapsed is not renewed by a late Preparing or Launched, while a replay
+// of one in time is still done; a superseded Accept sent again is
+// superseded again, and its id with another generation is refused; a
+// transcript's write sent again takes no rev and tells nobody, and an
+// older one does not undo a newer.
+func TestAClaimLivesOnlyAsItMay(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		told := 0
+		sw.e.OnTranscript = func(string) { told++ }
+		n := 0
+		next := func() *seam.Grant {
+			t.Helper()
+			n++
+			sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": fmt.Sprintf("Draw boss %d", n), "assignee": "@alpha"})
+			return sw.grant()
+		}
+		claim := func() *seam.Grant {
+			t.Helper()
+			g := next()
+			sw.ok("preparing", sw.r.Preparing(g.Ref))
+			sw.ok("preparing again", sw.r.Preparing(g.Ref))
+			sw.ok("launched", sw.r.Launched(g.Ref))
+			sw.ok("launched again", sw.r.Launched(g.Ref))
+			return g
+		}
+
+		// S15: a launched claim is not abandoned.
+		g := claim()
+		if no, _ := seam.AsRefused(sw.r.Abandon(sw.fence(), g.Ref.ClaimID)); no == nil || no.Reason != "launched" {
+			t.Fatalf("a launched claim abandoned: %+v", no)
+		}
+		if r := sw.run(g.Ref.Run); r.State != core.RunClaimed || r.ReapedAt != 0 {
+			t.Fatalf("after the abandon: %+v", r)
+		}
+
+		// S17: the accept, superseded once its claim lapsed, is so again.
+		sw.k.pass(10*time.Minute + time.Second)
+		accept := seam.Accepted{ID: id.New(), ProgramSession: id.New(), Fresh: true, SessionGen: g.Session.Generation}
+		for range 2 {
+			if _, err := sw.r.Accept(g.Ref, accept); !errors.Is(err, seam.ErrSuperseded) {
+				t.Fatalf("a superseded accept: %v", err)
+			}
+		}
+		other := accept
+		other.SessionGen++
+		if _, err := sw.r.Accept(g.Ref, other); err == nil || errors.Is(err, seam.ErrSuperseded) {
+			t.Fatalf("its id for another generation: %v", err)
+		}
+		sw.ok("reaped", sw.r.Reaped(sw.fence(), g.Ref.ClaimID))
+
+		// S16: a claim that lapsed is not prepared nor launched late.
+		g = next()
+		sw.k.pass(time.Minute + time.Second)
+		if err := sw.r.Preparing(g.Ref); err == nil {
+			t.Fatal("a lapsed claim prepared")
+		}
+		if r := sw.run(g.Ref.Run); r.PreparingAt != 0 {
+			t.Fatalf("prepared late: %+v", r)
+		}
+		sw.ok("reaped", sw.r.Reaped(sw.fence(), g.Ref.ClaimID))
+		g = next()
+		sw.ok("preparing", sw.r.Preparing(g.Ref))
+		sw.k.pass(15*time.Minute + time.Second)
+		if err := sw.r.Launched(g.Ref); err == nil {
+			t.Fatal("a lapsed claim launched")
+		}
+		if r := sw.run(g.Ref.Run); r.LaunchedAt != 0 {
+			t.Fatalf("launched late: %+v", r)
+		}
+		sw.ok("reaped", sw.r.Reaped(sw.fence(), g.Ref.ClaimID))
+
+		// S18: a transcript's write sent again.
+		g = claim()
+		_, err := sw.r.Accept(g.Ref, seam.Accepted{ID: id.New(), ProgramSession: id.New(), Fresh: true, SessionGen: g.Session.Generation})
+		sw.ok("accept", err)
+		rev := func() int64 {
+			t.Helper()
+			var tr core.RunTranscript
+			sw.ok("the transcript", sw.db().Get(sw.ctx(), &tr, store.Eq("run_id", g.Ref.Run)))
+			return tr.Rev
+		}
+		item := func(state string) seam.ItemsWrite {
+			return seam.ItemsWrite{Items: []wire.RunItem{{Ordinal: g.NextOrdinal, Kind: wire.ItemTool, State: state, Tool: "Bash", Title: "ls"}},
+				Stage: wire.StageWorking, SessionGen: g.Session.Generation}
+		}
+		sw.ok("running", sw.r.Items(g.Ref, item(wire.ItemRunning)))
+		sw.ok("ended", sw.r.Items(g.Ref, item(wire.ItemOK)))
+		was, before := rev(), told
+		sw.ok("ended again", sw.r.Items(g.Ref, item(wire.ItemOK)))
+		sw.ok("running again", sw.r.Items(g.Ref, item(wire.ItemRunning)))
+		if rev() != was || told != before {
+			t.Fatalf("writes sent again: rev %d → %d, told %d → %d", was, rev(), before, told)
+		}
+		var stored core.RunItem
+		sw.ok("the item", sw.db().Get(sw.ctx(), &stored, store.Eq("run_id", g.Ref.Run), store.Eq("ordinal", g.NextOrdinal)))
+		if stored.State != core.ItemOK || stored.Rev != was {
+			t.Fatalf("the item after an older write: %+v", stored)
+		}
+	})
 }
