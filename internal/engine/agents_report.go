@@ -109,6 +109,9 @@ func (r *Runner) Accept(ref seam.ClaimRef, a seam.Accepted) (seam.Accepted, erro
 			if run.LaunchedAt == 0 {
 				return refused("not_launched", "the run's program was not launched")
 			}
+			if a.SessionGen != run.SessionGen {
+				return refused("bad_args", "the accept names session generation %d; the grant gave %d", a.SessionGen, run.SessionGen)
+			}
 			var conv core.AgentSession
 			if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
 				return err
@@ -173,7 +176,6 @@ func (c *cx) accept(run *core.Run, conv core.AgentSession, a seam.Accepted) erro
 	p.set["program_session"] = a.ProgramSession
 	if a.Fresh {
 		generation++
-		p.set["session_gen"] = run.SessionGen + 1
 	}
 	p.put("generation", run.Generation, generation)
 	if moved, err := c.move(run, []string{core.RunClaimed}, p); err != nil || !moved {
@@ -204,8 +206,9 @@ func (c *cx) signedIn(run core.Run, phase int) error {
 }
 
 // Items writes a batch of the run's transcript (3.3): the hold FOR SHARE
-// first, then the transcript's lock; the session's list on its row while
-// the run's session_gen is the row's.
+// first, then the transcript's lock; the session's list on its row when
+// the batch names the generation granted (runs.session_gen) and the row is
+// still at the one the run's accept left (runs.generation).
 func (r *Runner) Items(ref seam.ClaimRef, w seam.ItemsWrite) error {
 	if err := r.fenced(ref.Fence); err != nil {
 		return err
@@ -243,14 +246,14 @@ func (r *Runner) Items(ref seam.ClaimRef, w seam.ItemsWrite) error {
 			if run.Fence != int64(ref.Fence) || run.Binding != r.h.Binding() {
 				return claimLost()
 			}
-			if plan == nil {
+			if plan == nil || w.SessionGen != run.SessionGen {
 				return nil
 			}
 			_, err := db.Update(r.ctx, "agent_sessions", map[string]any{"plan": plan}, store.Eq("id", run.SessionID),
-				store.Eq("generation", run.SessionGen))
+				store.Eq("generation", run.Generation))
 			return err
 		},
-		write: plan != nil,
+		write: plan != nil && w.SessionGen == run.SessionGen,
 	})
 	return seamErr(err)
 }
@@ -266,7 +269,7 @@ func convert(from, to any) error {
 
 // End ends the run as the runner says (3.3), once by its report id: as
 // EndRun does, and the run's tree (its head, ahead, behind, dirty) and
-// its session's list and mark, while the run's session_gen is the row's.
+// its session's list and mark, as Items writes the list.
 func (r *Runner) End(ref seam.ClaimRef, e seam.Ended) error {
 	end := RunEnd{State: e.State, Reason: e.Reason, Final: e.Final, SessionState: e.SessionState, ResetsAt: e.ResetsAt, Model: e.Model,
 		FilesMore: e.FilesMore}
@@ -317,10 +320,10 @@ func (r *Runner) End(ref seam.ClaimRef, e seam.Ended) error {
 			}
 			set["file_mark"] = string(mark)
 		}
-		if len(set) == 0 {
+		if len(set) == 0 || e.SessionGen != run.SessionGen {
 			return nil
 		}
-		_, err := c.tx.Update(c.ctx, "agent_sessions", set, store.Eq("id", run.SessionID), store.Eq("generation", run.SessionGen))
+		_, err := c.tx.Update(c.ctx, "agent_sessions", set, store.Eq("id", run.SessionID), store.Eq("generation", run.Generation))
 		return err
 	})
 }

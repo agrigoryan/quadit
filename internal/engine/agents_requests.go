@@ -197,7 +197,7 @@ func (r *Runner) SourceBegin(fence seam.Fence, source string) (seam.SourceRef, e
 		if _, err := c.tx.Update(c.ctx, "project_sources", map[string]any{"obs_seq": obs}, store.Eq("id", source)); err != nil {
 			return err
 		}
-		ref.Observation, ref.Path, ref.Mode, ref.Base = obs, s.Path, s.Mode, s.Base
+		ref.Observation, ref.Path, ref.Mode, ref.Base, ref.AskedSeq = obs, s.Path, s.Mode, s.Base, s.AskedSeq
 		return nil
 	})
 	return ref, seamErr(err)
@@ -222,7 +222,7 @@ func (r *Runner) SourceChecked(ref seam.SourceRef, f seam.SourceFacts) error {
 		if err := c.tx.Get(c.ctx, &s, store.Eq("id", ref.Source)); err != nil {
 			return err
 		}
-		if s.RetiredAt != 0 || s.SeenSeq >= ref.Observation || s.Path != ref.Path || s.Mode != ref.Mode {
+		if s.RetiredAt != 0 || s.SeenSeq >= ref.Observation || s.Path != ref.Path || s.Mode != ref.Mode || ref.AskedSeq > s.AskedSeq {
 			return nil // stale: dropped
 		}
 		// The check is written in the name of the person who set the
@@ -230,7 +230,7 @@ func (r *Runner) SourceChecked(ref seam.SourceRef, f seam.SourceFacts) error {
 		if err := c.as(s.SetBy); err != nil {
 			return err
 		}
-		set := map[string]any{"seen_seq": ref.Observation, "answered_seq": s.AskedSeq, "checked_at": c.at, "checked_binding": r.h.Binding(),
+		set := map[string]any{"seen_seq": ref.Observation, "answered_seq": max(s.AnsweredSeq, ref.AskedSeq), "checked_at": c.at, "checked_binding": r.h.Binding(),
 			"state_words": f.Words, "conflict_with": nil}
 		canonical := ""
 		if len(f.Path) > 0 {

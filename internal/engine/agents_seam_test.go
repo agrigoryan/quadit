@@ -114,19 +114,25 @@ func TestARunGoesThroughTheSeam(t *testing.T) {
 
 		sw.ok("preparing", sw.r.Preparing(ref))
 		sw.ok("launched", sw.r.Launched(ref))
-		accept := seam.Accepted{ID: id.New(), ProgramSession: id.New(), Fresh: true}
+		if _, err := sw.r.Accept(ref, seam.Accepted{ID: id.New(), ProgramSession: id.New(), Fresh: true, SessionGen: g.Session.Generation + 1}); err == nil {
+			t.Fatal("an accept naming a generation the grant did not give")
+		}
+		accept := seam.Accepted{ID: id.New(), ProgramSession: id.New(), Fresh: true, SessionGen: g.Session.Generation}
 		_, err := sw.r.Accept(ref, accept)
 		sw.ok("accept", err)
 		_, err = sw.r.Accept(ref, accept)
 		sw.ok("the accept again", err)
-		if r := sw.run(ref.Run); r.State != core.RunRunning || r.SessionGen != 1 || r.Generation != 1 {
+		if r := sw.run(ref.Run); r.State != core.RunRunning || r.SessionGen != 0 || r.Generation != 1 {
 			t.Fatalf("accepted: %s, session_gen %d, generation %d", r.State, r.SessionGen, r.Generation)
 		}
 		plan := &wire.SessionPlan{Tasks: []wire.PlanTask{{ID: "1", Subject: "Sketch", Status: "done"}}}
 		sw.ok("items", sw.r.Items(ref, seam.ItemsWrite{Items: []wire.RunItem{{Ordinal: g.NextOrdinal, Kind: wire.ItemText, State: wire.ItemOK,
-			Body: "Drawing."}}, Plan: plan}))
+			Body: "Drawing."}}, Plan: plan, SessionGen: g.Session.Generation}))
+		// A list named for another generation is not the session's.
+		other := &wire.SessionPlan{Tasks: []wire.PlanTask{{ID: "1", Subject: "Elsewhere", Status: "done"}}}
+		sw.ok("items of another generation", sw.r.Items(ref, seam.ItemsWrite{Items: []wire.RunItem{}, Plan: other, SessionGen: g.Session.Generation + 1}))
 		end := seam.Ended{ID: id.New(), State: wire.StateDone, Final: "Drawn.", Files: []wire.FileChange{{Project: "SVA", Path: "boss.png", Added: 1}},
-			Mark: &wire.SessionMark{MTime: 5, Size: 7}}
+			Mark: &wire.SessionMark{MTime: 5, Size: 7}, SessionGen: g.Session.Generation}
 		sw.ok("end", sw.r.End(ref, end))
 		sw.ok("the end again", sw.r.End(ref, end))
 		r := sw.run(ref.Run)

@@ -88,6 +88,15 @@ func TestASourceIsSetThroughTheHolder(t *testing.T) {
 		if s2, _ := sw.source("SVA"); s2.State != core.SourceChanged || s2.Identity != "1:2" {
 			t.Fatalf("a changed folder: %+v", s2)
 		}
+		// A check asked while one runs is still to come once it answers.
+		ref, err = sw.r.SourceBegin(sw.fence(), s.ID)
+		sw.ok("source begin", err)
+		sw.do(sw.owner.ID, "project.source.check", M{"project": "SVA", "expect": M{"id": s.ID, "rev": s.Rev}})
+		sw.ok("checked", sw.r.SourceChecked(ref, seam.SourceFacts{Path: []string{"/", "src", "sva"}, FolderID: "1:2", Common: "/src/sva/.git",
+			CommonID: "1:3", BaseRef: "refs/heads/main", State: core.SourceReady}))
+		if s2, _ := sw.source("SVA"); !engine.ViewSource(s2, sw.h.Binding(), false).Checking || s2.AnsweredSeq != ref.AskedSeq {
+			t.Fatalf("a check asked meanwhile: %+v", s2)
+		}
 		sw.install("project_sources", map[string]any{"state": core.SourceReady}, store.Eq("id", s.ID))
 		s, _ = sw.source("SVA")
 

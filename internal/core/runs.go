@@ -182,7 +182,9 @@ type Run struct {
 	// The claim: the account it runs under and the sign-in observation it
 	// was granted at (LoginSeq), the claim's own id (each report names it),
 	// the hold's fence and binding it was granted under, the session's
-	// generation it goes on from (SessionGen), ClaimEnd "give_up" when the
+	// generation it was granted at, which every write of the run's to its
+// session names (SessionGen; the accept of a fresh session moves the
+// session's row, and Generation, one past it), ClaimEnd "give_up" when the
 	// claim is to end, and which attempt it is. The claim's columns stay
 	// until it is reaped (ReapedAt), the run ended or not.
 	AccountID  string `json:"-" db:"account_id,null"`
