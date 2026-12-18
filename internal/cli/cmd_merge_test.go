@@ -16,7 +16,7 @@ import (
 func TestTaskMergeIsOneHeldCallUnderOneRequestID(t *testing.T) {
 	var mu sync.Mutex
 	var bodies []map[string]string
-	answer := `{"op":"o1","state":"done","outcome":"merged_pushed","words":"pushed to origin"}`
+	answer := `{"operation":{"id":"o1","kind":"merge","state":"done","outcome":"merged_pushed","result":{"merged":"0123456789abcdef0123","pushed":true},"diagnostics":"pushed to origin"}}`
 	cut := true
 	c := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodPost || !strings.HasSuffix(req.URL.Path, "/tasks/SVA-12/merge") {
@@ -59,17 +59,32 @@ func TestTaskMergeIsOneHeldCallUnderOneRequestID(t *testing.T) {
 	}
 	t.Setenv("QUADIT_RUN", "r1")
 	out, err := run("merge", "SVA-12", "--ask")
-	if err != nil || out != "SVA-12: merged_pushed: pushed to origin\n" {
+	if err != nil || out != "SVA-12: merged_pushed: pushed to origin (merged as 0123456789ab)\n" {
 		t.Fatalf("%q, %v", out, err)
 	}
 	if b := sent(); len(b) != 2 || b[0]["request_id"] == "" || b[0]["request_id"] != b[1]["request_id"] || b[1]["intent"] != "ask" {
 		t.Fatalf("sent %+v", b)
 	}
 	mu.Lock()
-	answer = `{"op":"o2","state":"failed","reason":"conflict","words":"SVA-12 conflicts with main","paths":["a.go"]}`
+	answer = `{"operation":{"id":"o2","state":"failed","outcome":"conflict","result":{"why":"conflict","paths":["a.go"]},"diagnostics":"SVA-12 conflicts with main"}}`
 	mu.Unlock()
-	if _, err := run("merge", "SVA-12"); err == nil || !strings.Contains(err.Error(), "conflict") || sent()[len(sent())-1]["intent"] != "merge" {
+	if _, err := run("merge", "SVA-12"); err == nil || err.Error() != "quadit task merge SVA-12 failed (conflict): SVA-12 conflicts with main (1 paths: [a.go]); nothing was merged" ||
+		sent()[len(sent())-1]["intent"] != "merge" {
 		t.Fatalf("a conflict: %v", err)
+	}
+	// A task merged already: no operation.
+	mu.Lock()
+	answer = `{"operation":null,"state":"done","outcome":"already_in","words":"the task's branch is merged already","worktree":"w1"}`
+	mu.Unlock()
+	if out, err := run("merge", "SVA-12"); err != nil || out != "SVA-12: already_in: the task's branch is merged already\n" {
+		t.Fatalf("already in: %q %v", out, err)
+	}
+	// The flat answer of before is no answer.
+	mu.Lock()
+	answer = `{"op":"o3","state":"done","outcome":"merged_pushed","words":"pushed"}`
+	mu.Unlock()
+	if _, err := run("merge", "SVA-12"); err == nil {
+		t.Fatal("a flat answer was read")
 	}
 	for _, bad := range [][]string{{"merge"}, {"merge", "A", "B"}, {"close", "SVA-12"}, {"merge", "--force", "SVA-12"}} {
 		if _, err := run(bad...); err == nil || !strings.Contains(err.Error(), "usage") {

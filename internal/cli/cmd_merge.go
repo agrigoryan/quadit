@@ -9,6 +9,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/id"
@@ -32,14 +34,35 @@ const mergeTries = 3
 // mergeUsage is what quadit task merge takes.
 const mergeUsage = "task merge KEY [--ask]"
 
-// mergeAnswer is the holder's answer: the operation's outcome.
+// mergeAnswer is the server's answer: the operation, as the pages read
+// it. A task merged already has none: operation is null, outcome is
+// already_in and words say so.
 type mergeAnswer struct {
-	Op      string   `json:"op"`
-	State   string   `json:"state"`
-	Outcome string   `json:"outcome"`
-	Reason  string   `json:"reason"`
-	Words   string   `json:"words"`
-	Paths   []string `json:"paths"`
+	Operation *mergeOperation `json:"operation"`
+	Outcome   string          `json:"outcome"` // already_in alone
+	Words     string          `json:"words"`   // already_in's alone
+}
+
+// alreadyIn is the outcome of a task merged already, with no operation.
+const alreadyIn = "already_in"
+
+// mergeOperation is the operation: its state, its outcome (a done one's,
+// or a failed or canceled one's reason), its public result, and the
+// runner's words of it (diagnostics, to the chat that asked it).
+type mergeOperation struct {
+	ID          string       `json:"id"`
+	State       string       `json:"state"`
+	Outcome     string       `json:"outcome"`
+	Result      *mergeResult `json:"result"`
+	Diagnostics string       `json:"diagnostics"`
+}
+
+// mergeResult is what the call says of the operation's public result.
+type mergeResult struct {
+	Merged string   `json:"merged"`
+	Why    string   `json:"why"`
+	Reason string   `json:"reason"`
+	Paths  []string `json:"paths"`
 }
 
 // task is quadit task SUBCOMMAND: merge alone.
@@ -101,20 +124,45 @@ func mergeArgs(args []string) (key string, ask, ok bool) {
 // printMerge says the outcome: an error for a merge that failed, was not
 // resolved or was canceled, so that the call exits 1.
 func printMerge(out io.Writer, key string, a mergeAnswer) error {
-	words := a.Words
-	if len(a.Paths) > 0 {
-		words += fmt.Sprintf(" (%d paths: %v)", len(a.Paths), a.Paths)
+	op := a.Operation
+	if op == nil {
+		if a.Outcome != alreadyIn {
+			return fmt.Errorf("quadit task merge %s: the answer names no operation; look at the task before asking again", key)
+		}
+		op = &mergeOperation{State: "done", Outcome: a.Outcome, Diagnostics: a.Words}
 	}
-	switch a.State {
+	res := mergeResult{}
+	if op.Result != nil {
+		res = *op.Result
+	}
+	reason := cmp.Or(res.Reason, op.Outcome, res.Why)
+	words := cmp.Or(op.Diagnostics, res.Why)
+	if words == reason && op.State != "done" {
+		words = ""
+	}
+	var more []string
+	if res.Merged != "" {
+		more = append(more, "merged as "+short(res.Merged))
+	}
+	if len(res.Paths) > 0 {
+		more = append(more, fmt.Sprintf("%d paths: %v", len(res.Paths), res.Paths))
+	}
+	if len(more) > 0 {
+		words = strings.TrimSpace(words + " (" + strings.Join(more, "; ") + ")")
+	}
+	switch op.State {
 	case "done":
-		fmt.Fprintf(out, "%s: %s", key, a.Outcome)
+		fmt.Fprintf(out, "%s: %s", key, op.Outcome)
 		if words != "" {
 			fmt.Fprintf(out, ": %s", words)
 		}
 		fmt.Fprintln(out)
 		return nil
 	case "failed":
-		return fmt.Errorf("quadit task merge %s failed (%s): %s; nothing was merged", key, a.Reason, words)
+		return fmt.Errorf("quadit task merge %s failed (%s): %s; nothing was merged", key, reason, cmp.Or(words, reason))
 	}
-	return fmt.Errorf("quadit task merge %s ended %s (%s): %s; look at the task before asking again", key, a.State, a.Reason, words)
+	return fmt.Errorf("quadit task merge %s ended %s (%s): %s; look at the task before asking again", key, op.State, reason, cmp.Or(words, reason))
 }
+
+// short is a commit's id cut to twelve.
+func short(oid string) string { return oid[:min(len(oid), 12)] }
