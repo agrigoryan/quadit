@@ -6,6 +6,22 @@ export const agentStrings = {
     "An agent is a member with its own account and role. People assign it tasks and write to it like anyone else, and Quadit runs it.",
   "agents.new": "New agent",
   "agents.none": "No agents yet.",
+  "agents.ws": "Agents in this workspace",
+  "agents.ws.notAllowed":
+    "The install's admin has not allowed agents in this workspace. Nothing runs here until they do.",
+  "agents.ws.enabled": "Run agents in this workspace",
+  "agents.ws.enabledHint": "Off, no new run starts here. Runs under way go on to their end; Stop one on its task.",
+  "agents.ws.enabledHintMember": "The workspace's admins turn this on and off.",
+  "agents.ws.parallel": "Runs at once",
+  "agents.ws.parallelHint":
+    "At most {ceiling}, the most the install's admin gives this workspace. Empty: {ceiling}. In force now: {n}.",
+  "agents.ws.parallelHintInstall": "Empty: as many as the install runs at once. In force now: {n}.",
+  "agents.ws.parallelLow": "At least 1, or empty",
+  "agents.ws.parallelHigh": "At most {n}, the most the install's admin gives this workspace",
+  "agents.ws.limit": "Runs at once here: {n}.",
+  "agents.ws.roots": "Folders projects may use",
+  "agents.ws.rootsNone": "None: only an install admin can set a project's folder.",
+  "agents.ws.rootsHint": "The install's admin chooses these.",
   "agents.noneHint":
     "Create one and choose its program. It starts when someone assigns it a task or writes to it, and Quadit runs it.",
   "agents.state.working": "Working",

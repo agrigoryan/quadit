@@ -31,6 +31,7 @@ import type { Preference } from "@/types/plan";
 import type { Operation, Worktree } from "@/types/worktrees";
 import type { Source } from "@/types/sources";
 import type { Run } from "@/types/runs";
+import type { WorkspaceAgents } from "@/types/workspace-agents";
 
 export type Dict<T> = Record<string, T>;
 
@@ -74,6 +75,8 @@ export interface Collections {
   operations: Dict<Operation>;
   /** The live source of each project the reader may read; a retired one leaves the copy. */
   project_sources: Dict<Source>;
+  /** The workspace's use of the install's agents: one row, filed under the workspace's id. */
+  workspace_agents: Dict<WorkspaceAgents>;
   resources: Dict<Resource>;
   claims: Dict<Claim>;
   docs: Dict<Doc>;
@@ -117,6 +120,8 @@ export const COLLECTION_OF: Record<string, CollectionName> = {
   worktree: "worktrees",
   operation: "operations",
   project_source: "project_sources",
+  // REPLACE at the join if the server names the kind otherwise (design: row kind workspace_agents).
+  workspace_agents: "workspace_agents",
   resource: "resources",
   claim: "claims",
   doc: "docs",
@@ -135,9 +140,10 @@ export const emptyCollections = (): Collections => {
   return c;
 };
 
-/** Members are keyed by user id; a watcher has no id of its own. */
+/** Members are keyed by user id; a watcher has no id of its own; a workspace's agents by the workspace. */
 export function keyOf(collection: CollectionName, row: AnyRow): string {
   if (collection === "members") return String(row.user_id);
   if (collection === "watchers") return `${String(row.user_id)}:${String(row.subject_id)}`;
+  if (collection === "workspace_agents") return String(row.workspace_id);
   return String(row.id);
 }

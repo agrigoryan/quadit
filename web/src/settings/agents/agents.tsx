@@ -15,6 +15,7 @@ import { Avatar } from "@/ui/avatar";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { lastActionWords } from "@/ui/last-action";
+import { WorkspaceAgentsSection } from "@/settings/agents/workspace-agents";
 
 export function StateBadge({ state }: { state: AgentState | undefined }) {
   if (!state) return null;
@@ -53,6 +54,7 @@ export function AgentsPage() {
         )
       }
     >
+      <WorkspaceAgentsSection />
       {agents.length === 0 ? (
         <EmptyRow>
           <p className="font-medium text-ink">{t("agents.none")}</p>
