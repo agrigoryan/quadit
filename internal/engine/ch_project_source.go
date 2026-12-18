@@ -272,7 +272,12 @@ func sourceSet(c *cx, a sourceSetArgs) error {
 			return invalid("mode", "a source worked in place has no base, merge or push")
 		}
 	} else {
-		a.Merge, a.Push = cmp.Or(a.Merge, core.MergeAsk), cmp.Or(a.Push, core.PushNever)
+		// Not sent: kept from the source it changes, else the defaults
+		// (S2): merged by itself and pushed after.
+		if there && s.Mode == core.FolderWorktree {
+			a.Merge, a.Push = cmp.Or(a.Merge, s.MergePolicy), cmp.Or(a.Push, s.PushPolicy)
+		}
+		a.Merge, a.Push = cmp.Or(a.Merge, core.MergeAuto), cmp.Or(a.Push, core.PushAfterMerge)
 		if !slices.Contains(core.MergeModes, a.Merge) {
 			return oneOf("merge", "merge", a.Merge, core.MergeModes)
 		}

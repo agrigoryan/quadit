@@ -55,7 +55,8 @@ func TestASourceIsSetThroughTheHolder(t *testing.T) {
 		}
 		sw.serve(res.Ref, seam.Answer{State: seam.AnswerDone, Body: json.RawMessage(`{"state":"ready"}`)})
 		s, there := sw.source("SVA")
-		if !there || s.Path != "/src/sva" || s.State != core.SourceUnchecked || s.MergePolicy != core.MergeAsk || s.AskedSeq != 1 {
+		if !there || s.Path != "/src/sva" || s.State != core.SourceUnchecked || s.AskedSeq != 1 ||
+			s.MergePolicy != core.MergeAuto || s.PushPolicy != core.PushAfterMerge { // the defaults
 			t.Fatalf("the new source: %+v", s)
 		}
 		if v := engine.ViewSource(s, sw.h.Binding(), false); !v.Checking {
@@ -102,17 +103,17 @@ func TestASourceIsSetThroughTheHolder(t *testing.T) {
 
 		// Policy only: at once.
 		res = sw.do(sw.owner.ID, "project.source.set", M{"project": "SVA", "expect": M{"id": s.ID, "rev": s.Rev}, "path": "/src/sva",
-			"mode": "worktree", "merge": "auto"})
+			"mode": "worktree", "merge": "ask"})
 		if res.Key != "source" {
 			t.Fatalf("a change of policy: %+v", res)
 		}
 		e := sw.refused(engine.CodeSourceChanged, sw.owner.ID, "project.source.set", M{"project": "SVA", "expect": M{"id": s.ID, "rev": s.Rev},
-			"path": "/src/sva", "mode": "worktree", "merge": "ask"})
+			"path": "/src/sva", "mode": "worktree", "merge": "auto"})
 		if e.Current == nil {
 			t.Fatal("source_changed says no current source")
 		}
 		s, _ = sw.source("SVA")
-		if s.Rev != 2 || s.MergePolicy != core.MergeAuto || s.State != core.SourceReady {
+		if s.Rev != 2 || s.MergePolicy != core.MergeAsk || s.PushPolicy != core.PushAfterMerge || s.State != core.SourceReady { // push kept
 			t.Fatalf("after the policy: %+v", s)
 		}
 
