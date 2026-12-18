@@ -33,17 +33,20 @@ const requestsShown = 20
 
 // AgentsAdmin is GET /admin/agents (4.1).
 type AgentsAdmin struct {
-	Enabled    bool               `json:"enabled"`
-	CanHold    bool               `json:"can_hold"`
-	Parallel   int                `json:"parallel"`
-	Paused     bool               `json:"paused"`
-	Hold       HoldView           `json:"hold"`
-	Programs   []ProgramView      `json:"programs"`
-	Logins     []LoginView        `json:"logins"`
-	Open       OpenCounts         `json:"open"`
-	Quarantine []QuarantineView   `json:"quarantine"`
-	Requests   []HostRequestView  `json:"requests"`
-	Settings   core.AgentSettings `json:"-"`
+	Enabled    bool              `json:"enabled"`
+	CanHold    bool              `json:"can_hold"`
+	Parallel   int               `json:"parallel"`
+	Paused     bool              `json:"paused"`
+	Hold       HoldView          `json:"hold"`
+	Programs   []ProgramView     `json:"programs"`
+	Logins     []LoginView       `json:"logins"`
+	Open       OpenCounts        `json:"open"`
+	Quarantine []QuarantineView  `json:"quarantine"`
+	Requests   []HostRequestView `json:"requests"`
+	// PassEnv are the names this server passes its agents' programs
+	// (--agents-pass-env), the server's to say; never the values.
+	PassEnv  []string           `json:"pass_env"`
+	Settings core.AgentSettings `json:"-"`
 }
 
 // HoldView is the hold as an install admin reads it.

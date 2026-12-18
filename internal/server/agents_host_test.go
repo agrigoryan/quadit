@@ -58,12 +58,15 @@ func TestTheAgentsAreReadAndSetByTheInstallAdmin(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		var s *site
 		a := &hostHere{host: id.New()}
-		s = newSiteWith(t, st, func(cfg *server.Config) { cfg.Agents = a })
+		s = newSiteWith(t, st, func(cfg *server.Config) { cfg.Agents = a; cfg.AgentsPassEnv = []string{"AWS_PROFILE", "VERTEX_REGION_*"} })
 		a.e = s.srv.Engine
 		bea, _ := s.invitedPerson(t)
 		var raw map[string]any
 		s.call(t, s.owner, "", "GET", "/api/v1/admin/agents", nil, 200, &raw)
-		for _, list := range []string{"programs", "logins", "quarantine", "requests"} {
+		if pass, _ := raw["pass_env"].([]any); len(pass) != 2 || pass[0] != "AWS_PROFILE" || pass[1] != "VERTEX_REGION_*" {
+			t.Fatalf("the pass list's names: %v", raw["pass_env"])
+		}
+		for _, list := range []string{"programs", "logins", "quarantine", "requests", "pass_env"} {
 			if _, isList := raw[list].([]any); !isList {
 				t.Fatalf("%s is not a list: %v", list, raw[list])
 			}

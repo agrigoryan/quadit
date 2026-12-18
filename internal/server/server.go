@@ -146,6 +146,10 @@ type Config struct {
 	// that carries it is that app: it alone sets the install up, and it
 	// signs the install's local owner in (app_key.go).
 	AppKey string
+	// AgentsPassEnv are the names (NAME* a start) of this server's
+	// variables the agents' programs are given beyond their own
+	// (--agents-pass-env), shown to the install admin.
+	AgentsPassEnv []string
 	// Agents is this process's part in the install's agents: its
 	// machine's host id, whether it may hold them and holds them, and the
 	// rebind (internal/app); NoAgents for one that may never hold them.

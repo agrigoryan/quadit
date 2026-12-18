@@ -360,6 +360,11 @@ func Serve(args []string, version string) int {
 		log.Error("cannot start", "err", fmt.Errorf("--trusted-proxies: %w", err))
 		return 1
 	}
+	pass, err := passList(run.flags.passEnv)
+	if err != nil {
+		log.Error("cannot start", "err", fmt.Errorf("--agents-pass-env: %w", err))
+		return 1
+	}
 	files, err := blob.NewDisk(filepath.Join(o.Data, "files"))
 	if err != nil {
 		log.Error("file storage", "err", err)
@@ -367,9 +372,9 @@ func Serve(args []string, version string) int {
 	}
 	var ag *agents
 	cfg := server.Config{DataDir: o.Data, BaseURL: o.BaseURL, LocalURL: "http://" + run.localAddress(), Version: version, Log: log,
-		PrivateNetworks: privateNets, TrustedProxies: proxies, AppKey: appKey}
+		PrivateNetworks: privateNets, TrustedProxies: proxies, AppKey: appKey, AgentsPassEnv: pass}
 	if canHold {
-		if ag, err = run.newAgents(log, appKey); err != nil {
+		if ag, err = run.newAgents(log, appKey, pass); err != nil {
 			log.Error("cannot start", "err", err)
 			return 1
 		}
@@ -451,6 +456,7 @@ type serveFlags struct {
 	localListen     string // with HTTPS on: the server's own plain address
 	privateNets     string // the private networks users' addresses may reach, as written
 	trustedProxies  string // the proxies whose X-Forwarded-For is believed, as written
+	passEnv         string // the variables the agents' programs are passed beyond their own, as written
 	// Shut down when standard input closes: the program that started the
 	// server (the desktop app) holds it open while it wants the server, so
 	// the server ends with that program however it ends.
@@ -516,18 +522,19 @@ func (run *serveRun) parse(args []string) {
 	fs.StringVar(&f.trustedProxies, "trusted-proxies", envOr("QUADIT_TRUSTED_PROXIES", "127.0.0.1,::1"), "the reverse proxies in front of the server, whose X-Forwarded-For says who the caller is: addresses or networks; empty trusts none (QUADIT_TRUSTED_PROXIES)")
 	fs.BoolVar(&f.stopOnStdinClose, "stop-on-stdin-close", false, "shut down when standard input closes: for a program that starts the server and holds its input open while it wants it running")
 	fs.BoolVar(&f.appKeyStdin, "app-key-stdin", false, "read a key from the first line of standard input before listening: a request that carries it in X-Quadit-App-Key is the desktop app that runs this server, which sets the install up and signs its owner in; --listen must then be on this computer only (127.0.0.1, ::1 or localhost)")
+	fs.StringVar(&f.passEnv, "agents-pass-env", envOr("QUADIT_AGENTS_PASS_ENV", ""), "variables of this server's environment the agents' programs are given beyond their own, such as a cloud's sign-in for Bedrock or Vertex: names between commas, NAME* for those starting so (QUADIT_AGENTS_PASS_ENV)")
 	fs.BoolVar(&f.runAgents, "run-agents", envOr("QUADIT_RUN_AGENTS", "") == "true", "on Postgres: this server may run the install's agents, on this machine, with its data folder (QUADIT_RUN_AGENTS=true); one on SQLite always may")
 	fs.Parse(args)
 }
 
 // newAgents is the agents' part of this server: the runner's needs, with
 // runs reaching the server at its loopback address.
-func (run *serveRun) newAgents(log *slog.Logger, appKey string) (*agents, error) {
+func (run *serveRun) newAgents(log *slog.Logger, appKey string, pass []string) (*agents, error) {
 	secret, err := run.o.existingSecret()
 	if err != nil {
 		return nil, err
 	}
-	deps, err := runnerDeps(&run.o, "http://"+run.localAddress(), appKey, secret)
+	deps, err := runnerDeps(&run.o, "http://"+run.localAddress(), appKey, secret, pass)
 	if err != nil {
 		return nil, err
 	}

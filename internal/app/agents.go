@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -278,9 +279,9 @@ func (a *agents) wait() bool {
 }
 
 // runnerDeps are what the runner is given by the server: the
-// environment snapshot, this binary, the loopback address runs reach, and
-// the masker with the server's own values.
-func runnerDeps(o *Options, runURL, appKey string, secret []byte) (runner.Deps, error) {
+// environment snapshot, this binary, the loopback address runs reach, the
+// masker with the server's own values, and the pass list (passList).
+func runnerDeps(o *Options, runURL, appKey string, secret []byte, pass []string) (runner.Deps, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return runner.Deps{}, fmt.Errorf("the programs' home: %w", err)
@@ -298,5 +299,26 @@ func runnerDeps(o *Options, runURL, appKey string, secret []byte) (runner.Deps, 
 			}
 		}
 	}
-	return runner.Deps{Env: system.SnapshotEnvironment(), Home: home, Quadit: self, RunURL: runURL, Machine: machine, Masker: m}, nil
+	return runner.Deps{Env: system.SnapshotEnvironment(), Home: home, Quadit: self, RunURL: runURL, Machine: machine, Masker: m, PassEnv: pass}, nil
+}
+
+// passName is a name the pass list may hold: a variable's, or its start
+// with * after it.
+var passName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\*?$`)
+
+// passList is --agents-pass-env as written: names between commas, NAME*
+// for those starting so. A name that is none refuses the start.
+func passList(written string) ([]string, error) {
+	var pass []string
+	for name := range strings.SplitSeq(written, ",") {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		if !passName.MatchString(name) {
+			return nil, fmt.Errorf("%q is not a variable's name, nor a name's start with * after it", name)
+		}
+		pass = append(pass, name)
+	}
+	return pass, nil
 }

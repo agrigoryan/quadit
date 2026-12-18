@@ -88,6 +88,7 @@ func (s *Server) handleShowAgents(x *c) error {
 	if err != nil {
 		return err
 	}
+	out.PassEnv = append([]string{}, s.cfg.AgentsPassEnv...) // a list, empty or not
 	return x.ok(out)
 }
 
