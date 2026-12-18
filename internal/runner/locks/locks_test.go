@@ -65,7 +65,7 @@ func TestTwoInstallsMeetTheSameLocksBesideGit(t *testing.T) {
 	if Turn(mainGit) == Turn(wtGit) {
 		t.Fatal("the main checkout and the worktree have one turn")
 	}
-	if filepath.Dir(Repository(common)) != mainGit {
+	if filepath.Dir(Repository(common)) != filepath.Clean(mainGit) { // git says D:/… on Windows
 		t.Fatalf("the repository's lock %s is not in the common directory %s", Repository(common), mainGit)
 	}
 	a, b := NewTable(), NewTable()
