@@ -40,7 +40,7 @@ export type ChatNews = "working" | "reply";
 export function useChatNews(chats: Task[], enabled = true): Map<string, ChatNews> {
   const runs = useRows("runs");
   const notifications = useRows("notifications");
-  const comments = useRows("comments");
+  const comments = useRows("messages");
   const me = useMe().user_id;
   // The agents at work, by the task they work on.
   const working = useMemo(() => {

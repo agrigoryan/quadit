@@ -10,13 +10,13 @@ import { api, workspacePath } from "@/data/api";
 import { inWorkspace, queryClient, readError } from "@/data/query";
 import { useRows } from "@/data/selectors";
 import { getState, mergeRows, onEvents, removeRow, useStore } from "@/data/store";
-import type { Attachment, Comment, Epic, FeedEvent, TaskLink } from "@/types/core";
+import type { Attachment, Message, Epic, FeedEvent, TaskLink } from "@/types/core";
 
 /** GET /epics/{id}?raw=1: the epic's rows as stored. */
 interface RawEpic {
   epic: Epic;
   /** Live ones, oldest first. */
-  comments: Comment[];
+  comments: Message[];
   links: TaskLink[];
   /** The files on its comments. */
   attachments: Attachment[];
@@ -38,7 +38,7 @@ export const epicKeys = {
 
 /** The epic's comments, links and the files on its comments, as the store holds them now. */
 function heldRows(epicId: string) {
-  const { comments, links, attachments } = getState().collections;
+  const { messages: comments, links, attachments } = getState().collections;
   const ownComments = Object.values(comments).filter((c) => c.epic_id === epicId);
   const ids = new Set(ownComments.map((c) => c.id));
   return {
@@ -58,13 +58,13 @@ async function fetchContents(slug: string, epicId: string, signal: AbortSignal):
   // Rows deleted while nobody was looking are not in the answer; a row the feed changed meanwhile is left be.
   const fresh = new Set([...raw.comments, ...raw.links, ...raw.attachments].map((r) => r.id));
   const now = getState().collections;
-  for (const c of before.comments) if (!fresh.has(c.id) && now.comments[c.id] === c) removeRow("comments", c.id);
+  for (const c of before.comments) if (!fresh.has(c.id) && now.messages[c.id] === c) removeRow("messages", c.id);
   for (const l of before.links) if (!fresh.has(l.id) && now.links[l.id] === l) removeRow("links", l.id);
   for (const a of before.attachments) {
     if (!fresh.has(a.id) && now.attachments[a.id] === a) removeRow("attachments", a.id);
   }
   mergeRows("epics", [raw.epic]);
-  mergeRows("comments", raw.comments);
+  mergeRows("messages", raw.comments);
   mergeRows("links", raw.links);
   mergeRows("attachments", raw.attachments);
   return true;

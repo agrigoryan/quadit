@@ -25,7 +25,7 @@ import { draftFor } from "@/docs/comments/drafts";
 import { stackCards, type Card } from "@/docs/comments/stack";
 import { Thread } from "@/docs/comments/thread";
 import { inText, onWords, threadsOf } from "@/docs/comments/threads";
-import { useDocComments } from "@/docs/data";
+import { useDocMessages } from "@/docs/data";
 import { pageUi, usePageUi } from "@/docs/page/state";
 
 interface Props {
@@ -48,7 +48,7 @@ const DRAFT = "draft";
 type Place = { top: number; label: string } | null;
 
 export function Margin({ docId, projectId, text, onCards, className }: Props) {
-  const comments = useDocComments(docId);
+  const comments = useDocMessages(docId);
   const threads = useMemo(() => threadsOf(comments).filter((th) => !th.root.resolved_at && inText(th)), [comments]);
   const mayEdit = useCan().edit(projectId);
   const editor = usePageUi((s) => s.editors[docId]);

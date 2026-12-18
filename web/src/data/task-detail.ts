@@ -11,7 +11,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api, workspacePath } from "@/data/api";
 import { inWorkspace, queryClient, readError } from "@/data/query";
 import { getState, markOpened, mergeRows, onEvents, removeRow, useStore } from "@/data/store";
-import type { Attachment, Comment, FeedEvent, Task, TaskLink, Watcher } from "@/types/core";
+import type { Attachment, Message, FeedEvent, Task, TaskLink, Watcher } from "@/types/core";
 import type { DocRef } from "@/types/docs";
 import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
 
@@ -36,7 +36,7 @@ interface RawTask {
   /** What the task's text and comments name, and the pages linked to it, of what the reader may see. */
   mentions?: DocRef[];
   /** Each with the agents it waits for (`queued_for`, by @handle) while no run has taken it. */
-  comments: (Comment & { queued_for?: string[] })[];
+  comments: (Message & { queued_for?: string[] })[];
   links: TaskLink[];
   watchers: Watcher[];
   attachments: Attachment[];
@@ -139,10 +139,10 @@ async function fetchTask(slug: string, taskId: string, signal: AbortSignal): Pro
   // The copy was replaced while this was on its way: the rows are for the old one.
   if (getState().slug !== slug) return opened;
   // Rows that were deleted while nobody was looking are not in the answer.
-  const { comments, attachments, links } = getState().collections;
+  const { messages: comments, attachments, links } = getState().collections;
   const fresh = new Set([...raw.comments, ...raw.attachments, ...raw.links].map((r) => r.id));
   for (const [name, table] of [
-    ["comments", comments],
+    ["messages", comments],
     ["attachments", attachments],
     ["links", links],
   ] as const) {
@@ -153,7 +153,7 @@ async function fetchTask(slug: string, taskId: string, signal: AbortSignal): Pro
   mergeRows("tasks", [raw.task]);
   // What a comment waits for is the read's, not the row's: the row stays as the feed has it.
   mergeRows(
-    "comments",
+    "messages",
     raw.comments.map((row) => {
       const comment = { ...row };
       delete comment.queued_for;

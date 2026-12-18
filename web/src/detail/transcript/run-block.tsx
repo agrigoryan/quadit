@@ -25,7 +25,7 @@ import type { Dict } from "@/data/store";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { ago, exact, lengthOfMs } from "@/lib/time";
-import type { Attached, Comment, Decision } from "@/types/core";
+import type { Attached, Message, Decision } from "@/types/core";
 import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
 import type { RunStage } from "@/types/transcript";
 import { CommentCard, When } from "@/detail/comment-card";
@@ -102,7 +102,7 @@ const lastWords = (entries: Entry[]) => entries.findLast((entry) => entry.kind =
 interface Props {
   run: Run;
   /** The agent's reply, which a done run posts, with the thread under it. */
-  reply?: { comment: Comment; replies: Comment[] };
+  reply?: { comment: Message; replies: Message[] };
   /** A new session of the agent's program began with this run. */
   newSession: boolean;
   /** The open question its agent asked on the task since, given for its newest run there. */

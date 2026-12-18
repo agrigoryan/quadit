@@ -18,7 +18,7 @@ import { useTaskDecisions } from "@/decisions/data";
 import { DecisionBlock } from "@/decisions/decision-block";
 import { ThreadBody } from "@/decisions/thread";
 import { WithQuery } from "@/test/query";
-import type { Comment, Decision, Member, Task, User, Workspace } from "@/types/core";
+import type { Message, Decision, Member, Task, User, Workspace } from "@/types/core";
 import { TooltipProvider } from "@/ui/tooltip";
 
 type Sent = { type: string; args: Record<string, unknown> };
@@ -250,7 +250,7 @@ describe("an image in a comment on a question", () => {
         author_id,
         body: img,
         created_at: 1,
-      }) as Comment;
+      }) as Message;
     cleanup();
     clearStore();
     loadBootstrap("acme", {
@@ -259,7 +259,7 @@ describe("an image in a comment on a question", () => {
       user: { id: ann.user_id } as User,
       workspace: { id: "w", slug: "acme" } as Workspace,
       members: [ann, coder],
-      comments: [said("c1", "a1"), said("c2", "u1")],
+      messages: [said("c1", "a1"), said("c2", "u1")],
     });
     render(
       <MemoryRouter>

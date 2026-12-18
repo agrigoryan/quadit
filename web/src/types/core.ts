@@ -236,7 +236,7 @@ export type Relation = {
 
 export type SubjectType = "task" | "comment" | "decision" | "decision_option" | "doc" | "doc_block" | "epic";
 
-export type Comment = {
+export type Message = {
   id: string;
   task_id?: string;
   /** Set on a comment on a page or one of its blocks. */

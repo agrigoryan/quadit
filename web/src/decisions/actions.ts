@@ -140,7 +140,7 @@ export function addComment(decision: Decision, optionId: string | undefined, bod
   send(
     { type: "comment.create", args: optionId ? { id, option: optionId, body } : { id, decision: decision.id, body } },
     (tx) =>
-      tx.insert("comments", {
+      tx.insert("messages", {
         id,
         task_id: decision.task_id,
         subject_type: optionId ? "decision_option" : "decision",

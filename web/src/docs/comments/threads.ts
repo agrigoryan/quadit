@@ -5,21 +5,21 @@ import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 import { scrollBehavior } from "@/lib/motion";
 import { useRowEvenIfGone } from "@/data/selectors";
-import { useDocComments } from "@/docs/data";
+import { useDocMessages } from "@/docs/data";
 import { pageUi, usePageUi } from "@/docs/page/state";
 import type { EditorHandle } from "@/docs/editor/editor";
 import type { ThreadReading } from "@/docs/editor/words";
-import type { DocComment } from "@/types/docs";
+import type { DocMessage } from "@/types/docs";
 
 export interface ThreadData {
-  root: DocComment;
-  replies: DocComment[];
+  root: DocMessage;
+  replies: DocMessage[];
   /** The block it is on (the first its words are in); undefined for a comment on the page itself. */
   blockId?: string;
 }
 
 /** Comments grouped into threads: each top-level comment with its replies. */
-export function threadsOf(comments: DocComment[]): ThreadData[] {
+export function threadsOf(comments: DocMessage[]): ThreadData[] {
   const byRoot = new Map<string, ThreadData>();
   for (const c of comments) {
     if (!c.parent_id)
@@ -32,7 +32,7 @@ export function threadsOf(comments: DocComment[]): ThreadData[] {
 }
 
 /** Whether a thread is on words of the page that are still there: those words carry its marker. */
-export const onWords = (root: DocComment) => !!root.quote && !root.detached_at;
+export const onWords = (root: DocMessage) => !!root.quote && !root.detached_at;
 
 /** Whether a thread is on words or a block of the page, rather than the page as a whole or words taken out. */
 export const inText = (th: ThreadData) => !!th.blockId && (!th.root.quote || onWords(th.root));
@@ -48,7 +48,7 @@ export function useOpenThreads(docId: string): {
   inText: number;
   onWords: string[];
 } {
-  const comments = useDocComments(docId);
+  const comments = useDocMessages(docId);
   return useMemo(() => {
     const perBlock: Record<string, number> = {};
     const words: string[] = [];
@@ -72,7 +72,7 @@ export function useOpenThreads(docId: string): {
  */
 export function useLeaveGoneThread() {
   const focusThread = usePageUi((s) => s.focusThread);
-  const thread = useRowEvenIfGone("comments", focusThread ?? undefined);
+  const thread = useRowEvenIfGone("messages", focusThread ?? undefined);
   const gone = !!focusThread && (!thread || !!thread.resolved_at || !!thread.deleted_at);
   useEffect(() => {
     if (gone) pageUi.leaveThread();
@@ -109,7 +109,7 @@ export const useThreadReadings = create<{ byPage: Record<string, ThreadReading> 
  * the text (`wanted`).
  */
 export function useReadThreads(docId: string, editor: EditorHandle | undefined, wanted: boolean) {
-  const comments = useDocComments(docId);
+  const comments = useDocMessages(docId);
   const roots = comments.filter((c) => !c.parent_id);
   const blocks = [...new Set(roots.flatMap((c) => (c.subject_type === "doc_block" ? [c.subject_id] : [])))].join(" ");
   const threads = roots.flatMap((c) => (onWords(c) ? [c.id] : [])).join(" ");
@@ -142,7 +142,7 @@ const NOT_READ: ThreadReading = { order: [], texts: new Map(), words: new Map() 
  * been, and no block is called gone before.
  */
 export function usePageThreads(docId: string): { open: PageThread[]; resolved: PageThread[]; read: boolean } {
-  const comments = useDocComments(docId);
+  const comments = useDocMessages(docId);
   const reading = useThreadReadings((s) => s.byPage[docId]);
   const page = reading ?? NOT_READ;
   return useMemo(() => {

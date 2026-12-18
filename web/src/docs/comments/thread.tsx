@@ -13,7 +13,7 @@ import { draftFor } from "@/docs/comments/drafts";
 import type { ThreadData } from "@/docs/comments/threads";
 import { pageUi } from "@/docs/page/state";
 import type { Attached } from "@/types/core";
-import type { DocComment } from "@/types/docs";
+import type { DocMessage } from "@/types/docs";
 import { Avatar } from "@/ui/avatar";
 import { IconButton } from "@/ui/button";
 import { FileGrid } from "@/ui/file-grid";
@@ -238,7 +238,7 @@ function CommentBody({
   projectId,
   reply,
 }: {
-  comment: DocComment;
+  comment: DocMessage;
   files?: Attached[];
   projectId: string | undefined;
   reply?: boolean;

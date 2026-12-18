@@ -4,7 +4,7 @@
 
 import type {
   Attachment,
-  Comment,
+  Message,
   CustomEmoji,
   Cycle,
   Decision,
@@ -49,7 +49,7 @@ export interface Collections {
   chats: Dict<Task>;
   /** The tasks chats handed off, for readers of both ends. */
   handoffs: Dict<Handoff>;
-  comments: Dict<Comment>;
+  messages: Dict<Message>;
   decisions: Dict<Decision>;
   projects: Dict<Project>;
   statuses: Dict<Status>;
@@ -91,7 +91,7 @@ export const COLLECTION_OF: Record<string, CollectionName> = {
   task: "tasks",
   chat: "chats",
   handoff: "handoffs",
-  comment: "comments",
+  comment: "messages",
   decision: "decisions",
   project: "projects",
   status: "statuses",

@@ -7,7 +7,7 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
-import type { Comment, Decision, FeedEvent, Member, User, Workspace } from "@/types/core";
+import type { Message, Decision, FeedEvent, Member, User, Workspace } from "@/types/core";
 import type { Run } from "@/types/runs";
 import { buildTimeline, type TimelineItem, type TimelineSources } from "@/detail/timeline-model";
 
@@ -27,7 +27,7 @@ const ev = (seq: number, type: string, over: Partial<FeedEvent> = {}): FeedEvent
   ...over,
 });
 
-const comment = (id: string, seq: number, over: Partial<Comment> = {}): Comment =>
+const comment = (id: string, seq: number, over: Partial<Message> = {}): Message =>
   ({
     id,
     task_id: "t1",
@@ -39,7 +39,7 @@ const comment = (id: string, seq: number, over: Partial<Comment> = {}): Comment 
     created_at: seq * 1000,
     created_seq: seq,
     ...over,
-  }) as Comment;
+  }) as Message;
 
 const run = (id: string, over: Partial<Run> = {}): Run => ({
   id,

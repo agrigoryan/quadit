@@ -9,7 +9,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
-import type { Comment, Member, User, Workspace } from "@/types/core";
+import type { Message, Member, User, Workspace } from "@/types/core";
 import { clearCommentDrafts } from "@/data/comment-drafts";
 import { PageDiscussion } from "@/docs/comments/page-discussion";
 import { useThreadReadings } from "@/docs/comments/threads";
@@ -19,7 +19,7 @@ import { WithQuery } from "@/test/query";
 
 const me = { user_id: "u1", role: "owner", name: "Aram", kind: "person", handle: "aram" } as Member;
 
-const comment = (id: string, body: string, at: number, more: Partial<Comment> = {}) =>
+const comment = (id: string, body: string, at: number, more: Partial<Message> = {}) =>
   ({
     id,
     doc_id: "d1",
@@ -30,7 +30,7 @@ const comment = (id: string, body: string, at: number, more: Partial<Comment> = 
     body,
     created_at: at,
     ...more,
-  }) as Comment;
+  }) as Message;
 
 function seed(member: Member) {
   load(member, [
@@ -41,7 +41,7 @@ function seed(member: Member) {
   ]);
 }
 
-function load(member: Member, comments: Comment[]) {
+function load(member: Member, comments: Message[]) {
   clearStore();
   loadBootstrap("acme", {
     seq: 1,
@@ -49,7 +49,7 @@ function load(member: Member, comments: Comment[]) {
     user: { id: "u1" } as User,
     workspace: { id: "w", slug: "acme", name: "Acme" } as Workspace,
     members: [member],
-    comments,
+    messages: comments,
   });
 }
 

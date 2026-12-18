@@ -8,7 +8,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
-import type { Comment, Member, User, Workspace } from "@/types/core";
+import type { Message, Member, User, Workspace } from "@/types/core";
 import { useLeaveGoneThread, usePageThreads, useReadThreads, useThreadReadings } from "@/docs/comments/threads";
 import type { EditorHandle } from "@/docs/editor/editor";
 import { pageUi, usePageUi } from "@/docs/page/state";
@@ -23,10 +23,10 @@ const root = {
   author_id: "u1",
   body: "Short page.",
   created_at: 1,
-} as Comment;
+} as Message;
 
 /** The workspace as the server has it now, with these comments. */
-const load = (comments: Comment[]) => {
+const load = (comments: Message[]) => {
   clearStore();
   loadBootstrap("acme", {
     seq: 1,
@@ -34,7 +34,7 @@ const load = (comments: Comment[]) => {
     user: { id: "u1" } as User,
     workspace: { id: "w", slug: "acme", name: "Acme" } as Workspace,
     members: [me],
-    comments,
+    messages: comments,
   });
 };
 

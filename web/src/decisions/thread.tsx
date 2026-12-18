@@ -8,7 +8,7 @@ import { MOD } from "@/hooks/hotkeys";
 import { t } from "@/lib/i18n";
 import { useMember } from "@/data/selectors";
 import { exact } from "@/lib/time";
-import type { Comment, Decision } from "@/types/core";
+import type { Message, Decision } from "@/types/core";
 import { Avatar } from "@/ui/avatar";
 import { IconButton } from "@/ui/button";
 import { Markdown, writerOf } from "@/ui/markdown";
@@ -52,7 +52,7 @@ export function ThreadToggle({ open, onToggle, className, ...subject }: TogglePr
   );
 }
 
-function Entry({ comment }: { comment: Comment }) {
+function Entry({ comment }: { comment: Message }) {
   const author = useMember(comment.author_id);
   return (
     <li className="flex gap-2">

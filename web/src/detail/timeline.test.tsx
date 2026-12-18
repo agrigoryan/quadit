@@ -16,7 +16,7 @@ import { clearStore, loadBootstrap, mergeRows } from "@/data/store";
 import { taskKeys } from "@/data/task-detail";
 import { fakeTranscripts, page } from "@/test/fake-transcript";
 import { WithQuery } from "@/test/query";
-import type { Comment, Decision, FeedEvent, Member, Task, User, Workspace } from "@/types/core";
+import type { Message, Decision, FeedEvent, Member, Task, User, Workspace } from "@/types/core";
 import type { Run } from "@/types/runs";
 import { Timeline } from "@/detail/timeline";
 import { showTranscript, useTranscriptShows } from "@/detail/transcript/shows";
@@ -41,7 +41,7 @@ const ev = (seq: number, type: string, over: Partial<FeedEvent> = {}): FeedEvent
   ...over,
 });
 
-const comment = (id: string, seq: number, over: Partial<Comment> = {}): Comment =>
+const comment = (id: string, seq: number, over: Partial<Message> = {}): Message =>
   ({
     id,
     task_id: "t1",
@@ -53,7 +53,7 @@ const comment = (id: string, seq: number, over: Partial<Comment> = {}): Comment 
     created_at: seq * 1000,
     created_seq: seq,
     ...over,
-  }) as Comment;
+  }) as Message;
 
 const run = (over: Partial<Run> = {}): Run => ({
   id: "r1",
@@ -92,7 +92,7 @@ const question = {
   ],
 } as Decision;
 
-function load(more: { comments?: Comment[]; runs?: Run[]; decisions?: Decision[] } = {}, events: FeedEvent[] = []) {
+function load(more: { comments?: Message[]; runs?: Run[]; decisions?: Decision[] } = {}, events: FeedEvent[] = []) {
   cleanup();
   clearStore();
   loadBootstrap("acme", {
@@ -103,7 +103,7 @@ function load(more: { comments?: Comment[]; runs?: Run[]; decisions?: Decision[]
     projects: [{ id: "p1", key: "SVA", name: "Game", rank: "a" }],
     members: [ann, bea, ada],
     tasks: [task],
-    comments: more.comments ?? [],
+    messages: more.comments ?? [],
     runs: more.runs ?? [],
     decisions: more.decisions ?? [],
   });
@@ -236,7 +236,7 @@ describe("following the bottom", () => {
     load({ comments: [comment("c1", 10)] }, [ev(10, "comment.created", { entity_id: "c1" })]);
     const scroller = show();
     scrollTo(scroller, 200);
-    act(() => mergeRows("comments", [comment("c2", 20, { author_id: "u2" })]));
+    act(() => mergeRows("messages", [comment("c2", 20, { author_id: "u2" })]));
     expect(scroll.top).toBe(200);
     fireEvent.click(screen.getByRole("button", { name: "New activity" }));
     expect(scrolledTo).toBe(2000);
@@ -248,7 +248,7 @@ describe("following the bottom", () => {
     const scroller = show();
     scrollTo(scroller, 1500);
     scroll.height = 2400;
-    act(() => mergeRows("comments", [comment("c2", 20, { author_id: "u2" })]));
+    act(() => mergeRows("messages", [comment("c2", 20, { author_id: "u2" })]));
     expect(scroll.top).toBe(2400);
     expect(screen.queryByRole("button", { name: "New activity" })).toBeNull();
   });
@@ -276,27 +276,27 @@ describe("following the bottom", () => {
     // Nothing of the task yet: a spinner, no list.
     load();
     const scroller = show(true);
-    act(() => mergeRows("comments", [comment("c1", 10)]));
+    act(() => mergeRows("messages", [comment("c1", 10)]));
     scroller.loaded();
     expect(screen.queryByRole("button", { name: "New activity" })).toBeNull();
     scrollTo(scroller, 200);
-    act(() => mergeRows("comments", [comment("c2", 20, { author_id: "u2" })]));
+    act(() => mergeRows("messages", [comment("c2", 20, { author_id: "u2" })]));
     expect(screen.getByRole("button", { name: "New activity" })).toBeInTheDocument();
     scrollTo(scroller, 1500);
     scroll.height = 2400;
-    act(() => mergeRows("comments", [comment("c3", 21, { author_id: "u2" })]));
+    act(() => mergeRows("messages", [comment("c3", 21, { author_id: "u2" })]));
     expect(scroll.top).toBe(2400);
   });
 
   it("does not offer my own message, nor history read while the page loads; a reply in a thread is news", () => {
     load({ comments: [comment("c1", 10)] }, [ev(10, "comment.created", { entity_id: "c1" })]);
     const scroller = show(true);
-    act(() => mergeRows("comments", [comment("old", 5, { author_id: "u2" })]));
+    act(() => mergeRows("messages", [comment("old", 5, { author_id: "u2" })]));
     scroller.loaded();
     scrollTo(scroller, 200);
-    act(() => mergeRows("comments", [comment("mine", 20)]));
+    act(() => mergeRows("messages", [comment("mine", 20)]));
     expect(screen.queryByRole("button", { name: "New activity" })).toBeNull();
-    act(() => mergeRows("comments", [comment("answer", 21, { author_id: "u2", parent_id: "c1" })]));
+    act(() => mergeRows("messages", [comment("answer", 21, { author_id: "u2", parent_id: "c1" })]));
     expect(screen.getByRole("button", { name: "New activity" })).toBeInTheDocument();
   });
 
@@ -325,14 +325,14 @@ describe("following the bottom", () => {
 
     fireEvent.pointerDown(words);
     scroll.height = 2400;
-    act(() => mergeRows("comments", [comment("c2", 20, { author_id: "u2" })]));
+    act(() => mergeRows("messages", [comment("c2", 20, { author_id: "u2" })]));
     expect(scroll.top).toBe(1500);
     fireEvent.pointerUp(window);
 
     const selection = document.getSelection();
     selection?.selectAllChildren(words);
     scroll.height = 2800;
-    act(() => mergeRows("comments", [comment("c3", 21, { author_id: "u2" })]));
+    act(() => mergeRows("messages", [comment("c3", 21, { author_id: "u2" })]));
     expect(scroll.top).toBe(1500);
     selection?.removeAllRanges();
 
@@ -342,11 +342,11 @@ describe("following the bottom", () => {
     words.append(opener);
     fireEvent.click(opener);
     scroll.height = 3200;
-    act(() => mergeRows("comments", [comment("c4", 22, { author_id: "u2" })]));
+    act(() => mergeRows("messages", [comment("c4", 22, { author_id: "u2" })]));
     expect(scroll.top).toBe(2300);
     scrollTo(scroller, 2700);
     scroll.height = 3600;
-    act(() => mergeRows("comments", [comment("c5", 23, { author_id: "u2" })]));
+    act(() => mergeRows("messages", [comment("c5", 23, { author_id: "u2" })]));
     expect(scroll.top).toBe(3600);
   });
 });
@@ -357,12 +357,12 @@ describe("what is told politely", () => {
   it("tells the same news twice when it comes twice, and nothing of the history read while the page loads", () => {
     load({ comments: [comment("c1", 10)], runs: [run({ state: "running", ended_at: undefined })] });
     const scroller = show(true);
-    act(() => mergeRows("comments", [comment("old", 5, { author_id: "u2" })]));
+    act(() => mergeRows("messages", [comment("old", 5, { author_id: "u2" })]));
     scroller.loaded();
     expect(told()).toBe("");
-    act(() => mergeRows("comments", [comment("one", 20, { author_id: "u2" })]));
+    act(() => mergeRows("messages", [comment("one", 20, { author_id: "u2" })]));
     const first = told();
-    act(() => mergeRows("comments", [comment("two", 21, { author_id: "u2" })]));
+    act(() => mergeRows("messages", [comment("two", 21, { author_id: "u2" })]));
     expect(told()?.trim()).toBe("New message from Bea");
     expect(told()).not.toBe(first);
   });
@@ -371,11 +371,11 @@ describe("what is told politely", () => {
     load({ comments: [comment("c1", 10)], runs: [run({ state: "running", ended_at: undefined })] });
     show();
     expect(told()).toBe("");
-    act(() => mergeRows("comments", [comment("mine", 20)]));
+    act(() => mergeRows("messages", [comment("mine", 20)]));
     expect(told()).toBe("");
     act(() => mergeRows("runs", [run({ state: "done", updated_seq: 2 })]));
     expect(told()).toBe("@ada: Done");
-    act(() => mergeRows("comments", [comment("hers", 21, { author_id: "u2" })]));
+    act(() => mergeRows("messages", [comment("hers", 21, { author_id: "u2" })]));
     expect(told()).toBe("New message from Bea");
   });
 
@@ -508,7 +508,7 @@ describe("a history longer than one read", () => {
   it("tells nothing of the earlier activity read in", async () => {
     load({ comments: [comment("c-new", 601)] }, [ev(600, "comment.created", { entity_id: "c-new" })]);
     queryClient.setQueryData(taskKeys.detail("acme", "t1"), (have: object) => ({ ...have, earlier: true }));
-    mergeRows("comments", [comment("c-old", 5, { author_id: "u2" })]);
+    mergeRows("messages", [comment("c-old", 5, { author_id: "u2" })]);
     vi.spyOn(api, "get").mockResolvedValue({
       events: [ev(5, "comment.created", { entity_id: "c-old", actor_id: "u2" })],
       more: false,
@@ -528,7 +528,7 @@ describe("where a task opens", () => {
     load({ runs: [run()] }, [ev(10, "comment.created", { entity_id: "c1" })]);
     show(true).loaded();
     expect(scroll.top).toBe(2000);
-    act(() => mergeRows("comments", [comment("c2", 20, { author_id: "u2" })]));
+    act(() => mergeRows("messages", [comment("c2", 20, { author_id: "u2" })]));
     expect(screen.queryByRole("button", { name: "New activity" })).toBeNull();
   });
 

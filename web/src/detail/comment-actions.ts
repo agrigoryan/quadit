@@ -7,7 +7,7 @@ import { create } from "zustand";
 import { newId } from "@/lib/ids";
 import { mutate, send } from "@/data/mutate";
 import { getState } from "@/data/store";
-import type { Comment, Epic, FileRow, Task } from "@/types/core";
+import type { Message, Epic, FileRow, Task } from "@/types/core";
 import { commentFiles, uploadWaiting, type WaitingFile } from "@/data/comment-files";
 
 export interface Draft {
@@ -61,7 +61,7 @@ export function createComment({ on, body, parentId, files = [], handTo }: NewCom
   if (task && handTo) args.waiting_on = handTo;
 
   send({ type: "comment.create", args }, (tx) => {
-    tx.insert("comments", {
+    tx.insert("messages", {
       id,
       task_id: task?.id,
       epic_id: task ? undefined : subject.id,
@@ -86,10 +86,10 @@ const TAKEN = "taken:";
  * already taken it as it was, so the edit does not reach that agent; false
  * otherwise, a refusal included (already said).
  */
-export async function updateComment(comment: Comment, body: string): Promise<boolean> {
+export async function updateComment(comment: Message, body: string): Promise<boolean> {
   try {
     const results = await mutate({ type: "comment.update", args: { id: comment.id, body } }, (tx) =>
-      tx.patch("comments", comment.id, { body, edited_at: Date.now() }),
+      tx.patch("messages", comment.id, { body, edited_at: Date.now() }),
     );
     return results.some((r) => r.warnings?.some((w) => w.startsWith(TAKEN)));
   } catch {
@@ -97,8 +97,8 @@ export async function updateComment(comment: Comment, body: string): Promise<boo
   }
 }
 
-export function deleteComment(comment: Comment) {
+export function deleteComment(comment: Message) {
   send({ type: "comment.delete", args: { id: comment.id } }, (tx) =>
-    tx.patch("comments", comment.id, { deleted_at: Date.now() }),
+    tx.patch("messages", comment.id, { deleted_at: Date.now() }),
   );
 }

@@ -147,7 +147,7 @@ const appliedEarly = new Set<number>();
 const left = new Map<string, number>();
 
 /** The rows that hang on a task, kept apart from it: none of a task that left is put back. */
-const HANGING = new Set<CollectionName>(["runs", "links", "worktrees", "comments", "attachments"]);
+const HANGING = new Set<CollectionName>(["runs", "links", "worktrees", "messages", "attachments"]);
 
 /** Whether `row` of `name` is, or hangs on, a task that left the copy. */
 const ofLeft = (name: CollectionName, row: AnyRow): boolean =>
@@ -332,7 +332,7 @@ export function loadBootstrap(slug: string, data: BootstrapData, opts: LoadOptio
       if (!old) return false;
       return !partial || !projectIDs.has(old.project_id) || left.has(row.task_id);
     };
-    for (const name of ["comments", "attachments", "links", "properties", "dbviews"] as const) {
+    for (const name of ["messages", "attachments", "links", "properties", "dbviews"] as const) {
       const table = c[name] as Dict<AnyRow>;
       for (const [key, row] of Object.entries(keep.collections[name] as Dict<AnyRow>)) {
         if (!lost(row)) table[key] = row;

@@ -23,7 +23,7 @@ import { Composer } from "@/detail/composer";
 import { TaskView } from "@/detail/task-view";
 import { RunStop } from "@/detail/transcript/run-stop";
 import { WithQuery } from "@/test/query";
-import type { Comment, Decision, FeedEvent, Member, Notification, Task, User, Workspace } from "@/types/core";
+import type { Message, Decision, FeedEvent, Member, Notification, Task, User, Workspace } from "@/types/core";
 import type { Handoff } from "@/types/chats";
 import type { Run } from "@/types/runs";
 import { TooltipProvider } from "@/ui/tooltip";
@@ -86,7 +86,7 @@ interface Seed {
   runs?: Run[];
   notifications?: Notification[];
   decisions?: Decision[];
-  comments?: Partial<Comment>[];
+  comments?: Partial<Message>[];
 }
 
 function load(seed: Seed = {}) {
@@ -106,7 +106,7 @@ function load(seed: Seed = {}) {
     runs: seed.runs ?? [],
     notifications: seed.notifications ?? [],
     decisions: seed.decisions ?? [],
-    comments: seed.comments ?? [],
+    messages: seed.comments ?? [],
   });
 }
 

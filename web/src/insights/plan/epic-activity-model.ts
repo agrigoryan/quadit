@@ -8,7 +8,7 @@ import { t } from "@/lib/i18n";
 import { getRowEvenIfGone } from "@/data/selectors";
 import { formatDay } from "@/lib/time";
 import type { Dict } from "@/data/store";
-import type { Comment, FeedEvent, Milestone, TaskLink } from "@/types/core";
+import type { Message, FeedEvent, Milestone, TaskLink } from "@/types/core";
 import type { FieldChange } from "@/types/feed";
 import { who } from "@/detail/data";
 import { commentDeletedPhrase, linkPhrase, linkRemovedPhrase } from "@/detail/timeline-phrases";
@@ -28,8 +28,8 @@ export interface ActivityThread {
   kind: "comment";
   id: string;
   at: number;
-  comment: Comment;
-  replies: Comment[];
+  comment: Message;
+  replies: Message[];
 }
 
 export type ActivityItem = ActivityLine | ActivityThread;
@@ -128,7 +128,7 @@ function phrasesOf(ev: FeedEvent): { phrases: string[]; quiet?: boolean } {
       return { phrases: [linkRemovedPhrase(getRowEvenIfGone("links", ev.entity_id))], quiet: true };
     case "comment.deleted":
       return {
-        phrases: [commentDeletedPhrase(getRowEvenIfGone("comments", ev.entity_id), ev.actor_id)],
+        phrases: [commentDeletedPhrase(getRowEvenIfGone("messages", ev.entity_id), ev.actor_id)],
         quiet: true,
       };
     default:
@@ -138,13 +138,13 @@ function phrasesOf(ev: FeedEvent): { phrases: string[]; quiet?: boolean } {
 }
 
 /** The epic's comments as threads: each top-level comment with its replies, oldest first. `comments` holds live ones only. */
-function threads(epicId: string, comments: Dict<Comment>): { comment: Comment; replies: Comment[] }[] {
+function threads(epicId: string, comments: Dict<Message>): { comment: Message; replies: Message[] }[] {
   const ours = Object.values(comments)
     .filter((c) => c.epic_id === epicId)
     .sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : 1));
   const live = new Set(ours.map((c) => c.id));
-  const replies: Dict<Comment[]> = {};
-  const tops: Comment[] = [];
+  const replies: Dict<Message[]> = {};
+  const tops: Message[] = [];
   for (const c of ours) {
     // A reply whose parent was deleted stands on its own.
     if (c.parent_id && live.has(c.parent_id)) (replies[c.parent_id] ??= []).push(c);
@@ -158,7 +158,7 @@ function threads(epicId: string, comments: Dict<Comment>): { comment: Comment; r
  * comments, drawn as threads. A comment just written has no place in the
  * history yet: it goes last, where it will stay.
  */
-export function buildActivity(epicId: string, events: FeedEvent[], comments: Dict<Comment>): ActivityItem[] {
+export function buildActivity(epicId: string, events: FeedEvent[], comments: Dict<Message>): ActivityItem[] {
   type Placed = { seq: number; item: ActivityItem };
   const placed: Placed[] = [];
   for (const ev of events) {

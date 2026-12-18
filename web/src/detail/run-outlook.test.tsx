@@ -15,7 +15,7 @@ import { Composer } from "@/detail/composer";
 import { addressedAgents, outlookWords } from "@/detail/run-outlook";
 import { type FakeServer, fakeServer } from "@/test/fake-server";
 import { WithQuery } from "@/test/query";
-import type { Comment, Member, Task, User, Workspace } from "@/types/core";
+import type { Message, Member, Task, User, Workspace } from "@/types/core";
 import type { Outlook } from "@/types/runs";
 import { outlooks, waitsReasons } from "@/types/runs.gen";
 import { TooltipProvider } from "@/ui/tooltip";
@@ -39,16 +39,16 @@ const handles = (
   body: string,
   on: Partial<Task> = {},
   handTo: string | null = null,
-  thread: Comment[] = [],
-  mentionsMe?: (c: Pick<Comment, "id">) => boolean | undefined,
+  thread: Message[] = [],
+  mentionsMe?: (c: Pick<Message, "id">) => boolean | undefined,
 ) =>
   addressedAgents({ body, task: { ...task, ...on }, handTo, thread, mentionsMe, members, me: me.user_id }).map(
     (m) => m.handle,
   );
 
 /** A comment of a thread, by its author. */
-const said = (author: Member, body: string, more: Partial<Comment> = {}) =>
-  ({ id: `c-${author.handle}-${body.length}`, author_id: author.user_id, body, ...more }) as Comment;
+const said = (author: Member, body: string, more: Partial<Message> = {}) =>
+  ({ id: `c-${author.handle}-${body.length}`, author_id: author.user_id, body, ...more }) as Message;
 
 describe("whom a comment is for", () => {
   it("is the agents it mentions, by their whole handle", () => {

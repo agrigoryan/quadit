@@ -4,7 +4,7 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
-import type { Comment, FeedEvent, Member, User, Workspace } from "@/types/core";
+import type { Message, FeedEvent, Member, User, Workspace } from "@/types/core";
 import { buildActivity } from "@/insights/plan/epic-activity-model";
 
 const ann = { user_id: "u1", role: "owner", name: "Ann", kind: "person", handle: "ann" } as Member;
@@ -36,7 +36,7 @@ const event = (seq: number, type: string, data: FeedEvent["data"], over: Partial
   ...over,
 });
 
-const lines = (events: FeedEvent[], comments: Record<string, Comment> = {}) =>
+const lines = (events: FeedEvent[], comments: Record<string, Message> = {}) =>
   buildActivity("e1", events, comments).map((item) => (item.kind === "line" ? item.phrases : item.comment.body));
 
 describe("an epic's activity", () => {
@@ -100,7 +100,7 @@ describe("an epic's activity", () => {
         created_at: created_seq,
         created_seq,
         parent_id,
-      }) as Comment;
+      }) as Message;
     const items = buildActivity(
       "e1",
       [

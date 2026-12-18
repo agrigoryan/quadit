@@ -16,7 +16,7 @@ import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
-import type { Comment, Member, User, Workspace } from "@/types/core";
+import type { Message, Member, User, Workspace } from "@/types/core";
 import { clearCommentDrafts } from "@/data/comment-drafts";
 import { Margin } from "@/docs/comments/margin";
 import type { EditorHandle } from "@/docs/editor/editor";
@@ -25,7 +25,7 @@ import { TooltipProvider } from "@/ui/tooltip";
 
 const me = { user_id: "u1", role: "owner", name: "Aram", kind: "person", handle: "aram" } as Member;
 
-const comment = (id: string, body: string, at: number, more: Partial<Comment> = {}) =>
+const comment = (id: string, body: string, at: number, more: Partial<Message> = {}) =>
   ({
     id,
     doc_id: "d1",
@@ -36,7 +36,7 @@ const comment = (id: string, body: string, at: number, more: Partial<Comment> = 
     body,
     created_at: at,
     ...more,
-  }) as Comment;
+  }) as Message;
 
 let changed = () => {};
 const editor = {
@@ -96,7 +96,7 @@ beforeEach(() => {
     user: { id: "u1" } as User,
     workspace: { id: "w", slug: "acme", name: "Acme" } as Workspace,
     members: [me],
-    comments: [
+    messages: [
       comment("words", "Still three?", 1, { quote: "three phases" }),
       comment("block", "Which boss?", 2, { subject_id: "b2" }),
       comment("close", "And the fourth?", 3, { quote: "phases", subject_id: "b1" }),
@@ -351,7 +351,7 @@ describe("the margin", () => {
       user: { id: "u1" } as User,
       workspace: { id: "w", slug: "acme", name: "Acme" } as Workspace,
       members: [me],
-      comments: [comment("lost", "On a block taken out", 1, { subject_id: "gone" })],
+      messages: [comment("lost", "On a block taken out", 1, { subject_id: "gone" })],
     });
     const onCards = vi.fn();
     show(onCards);

@@ -15,15 +15,15 @@ import { clearStore, loadBootstrap } from "@/data/store";
 import { taskKeys } from "@/data/task-detail";
 import { CommentCard } from "@/detail/comment-card";
 import { WithQuery } from "@/test/query";
-import type { Comment, Member, Task, User, Workspace } from "@/types/core";
+import type { Message, Member, Task, User, Workspace } from "@/types/core";
 import { TooltipProvider } from "@/ui/tooltip";
 
 const ann = { user_id: "u1", handle: "ann", name: "Ann", kind: "person", role: "owner" } as Member;
 const claude = { user_id: "a1", handle: "claude", name: "Claude", kind: "agent", role: "member" } as Member;
 const task = { id: "t1", key: "SVA-1", project_id: "p1", status_id: "s1", title: "Boss" } as Task;
 
-function show(over: Partial<Comment>, inRun = false) {
-  const comment: Comment = {
+function show(over: Partial<Message>, inRun = false) {
+  const comment: Message = {
     id: "c1",
     task_id: "t1",
     subject_type: "task",
@@ -33,7 +33,7 @@ function show(over: Partial<Comment>, inRun = false) {
     body: "I changed the boss's health.",
     created_at: 1,
     ...over,
-  } as Comment;
+  } as Message;
   render(
     <MemoryRouter>
       <WithQuery>

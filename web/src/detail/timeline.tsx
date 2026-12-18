@@ -164,7 +164,7 @@ function ShowEarlier({ taskId }: { taskId: string }) {
 export function Timeline({ task, loading, waiting, openAtEnd, title }: Props) {
   const events = useTaskEvents(task.id);
   const earlier = useEarlierHistory(task.id);
-  const comments = useLookup("comments");
+  const comments = useLookup("messages");
   const stored = useStoredRows();
   const files = useAttachmentsBySubject("comment");
   const allRuns = useRows("runs");

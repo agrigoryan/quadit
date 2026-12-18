@@ -9,7 +9,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
-import type { Comment, Member, User, Workspace } from "@/types/core";
+import type { Message, Member, User, Workspace } from "@/types/core";
 import { clearCommentDrafts } from "@/data/comment-drafts";
 import { useThreadReadings } from "@/docs/comments/threads";
 import { CommentsPanel } from "@/docs/comments/panel";
@@ -20,7 +20,7 @@ import { TooltipProvider } from "@/ui/tooltip";
 const me = { user_id: "u1", role: "owner", name: "Me", kind: "person", handle: "me" } as Member;
 const ana = { user_id: "u2", role: "member", name: "Ana Lee", kind: "person", handle: "ana" } as Member;
 
-const onBlock = (id: string, block: string, body: string, at: number, more: Partial<Comment> = {}) =>
+const onBlock = (id: string, block: string, body: string, at: number, more: Partial<Message> = {}) =>
   ({
     id,
     doc_id: "d1",
@@ -31,7 +31,7 @@ const onBlock = (id: string, block: string, body: string, at: number, more: Part
     body,
     created_at: at,
     ...more,
-  }) as Comment;
+  }) as Message;
 
 /** The page's editor, of which only scrolling is asked here. */
 const editor = { scrollToBlock: vi.fn(), scrollToThread: vi.fn() } as unknown as EditorHandle; // a partial fake
@@ -61,7 +61,7 @@ beforeEach(() => {
     user: { id: "u1" } as User,
     workspace: { id: "w", slug: "acme", name: "Acme" } as Workspace,
     members: [me, ana],
-    comments: [
+    messages: [
       onBlock("c1", "b1", "Too soon?", 1),
       onBlock("c2", "b2", "Which goals?", 2),
       onBlock("c3", "gone", "About a removed line", 3),

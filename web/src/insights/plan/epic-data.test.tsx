@@ -7,13 +7,13 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/data/api";
 import { applyEvents, clearStore, getState, loadBootstrap } from "@/data/store";
-import type { Comment, Epic, FeedEvent, Member, User, Workspace } from "@/types/core";
+import type { Message, Epic, FeedEvent, Member, User, Workspace } from "@/types/core";
 import { useEpicActivity, useEpicContents } from "@/insights/plan/epic-data";
 import { WithQuery } from "@/test/query";
 
 const EPIC = { id: "e1", project_id: "p1", name: "Launch", state: "active", priority: 0, rank: "a" } as Epic;
 
-const comment = (id: string, seq: number): Comment => ({
+const comment = (id: string, seq: number): Message => ({
   id,
   epic_id: "e1",
   subject_type: "epic",
@@ -55,7 +55,7 @@ beforeEach(() => {
     workspace: { id: "w", slug: "acme" } as Workspace,
     projects: [{ id: "p1", key: "SVA", name: "Live", rank: "a" }],
     epics: [EPIC],
-    comments: [comment("gone", 5)],
+    messages: [comment("gone", 5)],
   });
 });
 
@@ -70,8 +70,8 @@ describe("an epic's contents", () => {
     applyEvents([event(11, "comment.created", "new", { row: { ...comment("new", 11) } })], true);
     contents.answer({ epic: EPIC, comments: [], links: [], attachments: [] });
     await waitFor(() => expect(result.current.ready).toBe(true));
-    expect(getState().collections.comments.gone).toBeUndefined();
-    expect(getState().collections.comments.new).toBeDefined();
+    expect(getState().collections.messages.gone).toBeUndefined();
+    expect(getState().collections.messages.new).toBeDefined();
   });
 });
 

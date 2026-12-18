@@ -5,7 +5,7 @@ import { useMemo } from "react";
 import { useLookup, useMe, useRows as useLiveRows } from "@/data/selectors";
 import { canSeePage } from "@/data/access";
 import type { Dict } from "@/data/store";
-import type { DBProperty, DBView, Doc, DocComment } from "@/types/docs";
+import type { DBProperty, DBView, Doc, DocMessage } from "@/types/docs";
 import { docTitle } from "@/ui/page-name";
 
 export const byRank = (a: { rank: string; id: string }, b: { rank: string; id: string }) =>
@@ -157,8 +157,8 @@ export function useViews(databaseId: string | undefined): DBView[] {
 }
 
 /** The comments of a page and its blocks, oldest first. */
-export function useDocComments(docId: string): DocComment[] {
-  const comments = useLiveRows("comments");
+export function useDocMessages(docId: string): DocMessage[] {
+  const comments = useLiveRows("messages");
   return useMemo(
     () =>
       comments.filter((c) => c.doc_id === docId).sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : 1)),

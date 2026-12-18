@@ -77,7 +77,7 @@ async function fetchPage(slug: string, id: string, signal: AbortSignal): Promise
   // The copy was replaced while this was on its way: nothing of it belongs to the one there now.
   if (getState().slug !== slug) return { blocks: data.blocks ?? [], seq: data.doc.content_seq ?? 0 };
   mergeRows("docs", [data.doc, ...(data.children ?? []), ...(data.rows ?? [])] as never[]);
-  mergeRows("comments", (data.comments ?? []) as never[]);
+  mergeRows("messages", (data.comments ?? []) as never[]);
   mergeRows("attachments", data.attachments ?? []);
   mergeRows("properties", data.properties ?? []);
   mergeRows("dbviews", data.views ?? []);

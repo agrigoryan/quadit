@@ -41,7 +41,7 @@ describe("loadPage", () => {
       ],
     });
     await loadPage("d1");
-    expect(getRow("comments", "c1")?.body).toBe("see");
+    expect(getRow("messages", "c1")?.body).toBe("see");
     expect(getRow("attachments", "a1")?.file?.name).toBe("sketch.png");
   });
 });

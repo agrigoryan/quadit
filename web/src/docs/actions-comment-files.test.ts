@@ -29,7 +29,7 @@ describe("addComment", () => {
     const post = vi.spyOn(api, "post").mockResolvedValue({ results: [{}] });
     const answered = addComment({ docId: "d1", parentId: "c0", body: "Like this", files: [sketch] });
 
-    const comment = getRows("comments").find((c) => c.body === "Like this");
+    const comment = getRows("messages").find((c) => c.body === "Like this");
     const shown = getRows("attachments");
     expect(shown).toHaveLength(1);
     expect(shown[0]).toMatchObject({ subject_type: "comment", subject_id: comment?.id, file: { name: "sketch.png" } });

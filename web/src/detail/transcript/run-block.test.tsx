@@ -17,7 +17,7 @@ import { useRowEvenIfGone } from "@/data/selectors";
 import { clearStore, loadBootstrap, mergeRows } from "@/data/store";
 import { fakeTranscripts, page } from "@/test/fake-transcript";
 import { WithQuery } from "@/test/query";
-import type { Comment, Decision, Member, Task, User, Workspace } from "@/types/core";
+import type { Message, Decision, Member, Task, User, Workspace } from "@/types/core";
 import type { Run, RunState, WaitsFor } from "@/types/runs";
 import type { TranscriptItem } from "@/types/transcript";
 import { RunBlock } from "@/detail/transcript/run-block";
@@ -77,7 +77,7 @@ const item = (over: Partial<TranscriptItem>): TranscriptItem => {
 };
 const text = (body: string) => item({ kind: "text", body });
 
-const replyComment = (body: string): Comment =>
+const replyComment = (body: string): Message =>
   ({
     id: "reply",
     task_id: "t1",
@@ -88,10 +88,10 @@ const replyComment = (body: string): Comment =>
     body,
     created_at: now - 60_000,
     run_id: "r1",
-  }) as Comment;
+  }) as Message;
 
 interface Shown {
-  reply?: Comment;
+  reply?: Message;
   newSession?: boolean;
   question?: Decision;
   waits?: WaitsFor;

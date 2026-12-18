@@ -18,7 +18,7 @@ import { toast } from "@/lib/toast";
 import { sameProjectBelow } from "@/docs/data";
 import { forgetLink, loadPage } from "@/docs/store";
 import type { Words } from "@/docs/editor/words";
-import { type Doc, type DocComment, type DocKind, OPTION_COLORS } from "@/types/docs";
+import { type Doc, type DocMessage, type DocKind, OPTION_COLORS } from "@/types/docs";
 import type { FileRow } from "@/types/core";
 
 type Fields = Record<string, unknown>;
@@ -366,7 +366,7 @@ export function addComment({ docId, blockId, words, parentId, body, files = [] }
   if (parentId) args.parent = parentId;
   if (attached.args) args.attachments = attached.args;
   return mutate({ type: "comment.create", args }, (tx) => {
-    tx.insert("comments", {
+    tx.insert("messages", {
       id,
       doc_id: docId,
       subject_type: block ? "doc_block" : "doc",
@@ -382,17 +382,17 @@ export function addComment({ docId, blockId, words, parentId, body, files = [] }
   });
 }
 
-export function resolveComment(comment: DocComment, resolved: boolean) {
+export function resolveComment(comment: DocMessage, resolved: boolean) {
   const set = (on: boolean): Batch => ({
     changes: [{ type: "comment.update", args: { id: comment.id, resolved: on } }],
-    show: (tx) => tx.patch("comments", comment.id, { resolved_at: on ? Date.now() : null }),
+    show: (tx) => tx.patch("messages", comment.id, { resolved_at: on ? Date.now() : null }),
   });
   sendUndoable(t(resolved ? "undo.comment.resolve" : "undo.comment.reopen"), set(resolved), set(!resolved));
 }
 
-export function deleteComment(comment: DocComment) {
+export function deleteComment(comment: DocMessage) {
   send({ type: "comment.delete", args: { id: comment.id } }, (tx) =>
-    tx.patch("comments", comment.id, { deleted_at: Date.now() }),
+    tx.patch("messages", comment.id, { deleted_at: Date.now() }),
   );
 }
 

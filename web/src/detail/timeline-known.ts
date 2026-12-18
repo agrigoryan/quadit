@@ -5,11 +5,11 @@
 import { useMemo } from "react";
 import { useLookupEvenIfGone } from "@/data/selectors";
 import type { Dict } from "@/data/store";
-import type { Attachment, Comment, Decision, FeedEvent, Relation, TaskLink } from "@/types/core";
+import type { Attachment, Message, Decision, FeedEvent, Relation, TaskLink } from "@/types/core";
 
 /** The store's rows the timeline names things from, gone ones included: a deleted comment, a removed file. */
 export interface StoredRows {
-  comments: Dict<Comment>;
+  comments: Dict<Message>;
   attachments: Dict<Attachment>;
   links: Dict<TaskLink>;
   relations: Dict<Relation>;
@@ -17,7 +17,7 @@ export interface StoredRows {
 }
 
 export function useStoredRows(): StoredRows {
-  const comments = useLookupEvenIfGone("comments");
+  const comments = useLookupEvenIfGone("messages");
   const attachments = useLookupEvenIfGone("attachments");
   const links = useLookupEvenIfGone("links");
   const relations = useLookupEvenIfGone("relations");
@@ -29,7 +29,7 @@ export function useStoredRows(): StoredRows {
 }
 
 export interface Known {
-  comments: Dict<Comment>;
+  comments: Dict<Message>;
   attachments: Dict<Attachment>;
   links: Dict<TaskLink>;
   relations: Dict<Relation>;
@@ -70,7 +70,7 @@ export function knownRows(events: FeedEvent[], c: StoredRows): Known {
       if (comment) known.comments[ev.entity_id] = { ...comment, deleted_at: ev.at };
       continue;
     }
-    if (ev.entity_type === "comment") known.comments[ev.entity_id] = row as Comment;
+    if (ev.entity_type === "comment") known.comments[ev.entity_id] = row as Message;
     else if (ev.entity_type === "attachment") known.attachments[ev.entity_id] = row as Attachment;
     else if (ev.entity_type === "link") known.links[ev.entity_id] = row as TaskLink;
     else if (ev.entity_type === "relation") known.relations[ev.entity_id] = row as Relation;

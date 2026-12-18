@@ -9,7 +9,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
-import type { Comment, Member, User, Workspace } from "@/types/core";
+import type { Message, Member, User, Workspace } from "@/types/core";
 import { Discussions } from "@/docs/comments/discussions";
 import { useThreadReadings } from "@/docs/comments/threads";
 import type { EditorHandle } from "@/docs/editor/editor";
@@ -18,7 +18,7 @@ import { TooltipProvider } from "@/ui/tooltip";
 
 const me = { user_id: "u1", role: "owner", name: "Aram", kind: "person", handle: "aram" } as Member;
 
-const comment = (id: string, block: string, body: string, at: number, more: Partial<Comment> = {}) =>
+const comment = (id: string, block: string, body: string, at: number, more: Partial<Message> = {}) =>
   ({
     id,
     doc_id: "d1",
@@ -29,7 +29,7 @@ const comment = (id: string, block: string, body: string, at: number, more: Part
     body,
     created_at: at,
     ...more,
-  }) as Comment;
+  }) as Message;
 
 /** The page's editor, of which only scrolling is asked here. */
 const editor = { scrollToBlock: vi.fn(), scrollToThread: vi.fn() } as unknown as EditorHandle; // a partial fake
@@ -56,7 +56,7 @@ beforeEach(() => {
     user: { id: "u1" } as User,
     workspace: { id: "w", slug: "acme", name: "Acme" } as Workspace,
     members: [me],
-    comments: [
+    messages: [
       comment("c1", "b1", "Too soon?", 1),
       comment("c2", "b2", "Which goals?", 2),
       comment("c3", "b1", "Which Friday?", 3, { quote: "by Friday" }),

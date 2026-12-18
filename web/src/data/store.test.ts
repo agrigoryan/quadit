@@ -127,7 +127,7 @@ describe("loadBootstrap", () => {
           { id: "t2", title: "will vanish" },
           { id: "t3", title: "in the trash", deleted_at: 5 },
         ],
-        comments: [{ id: "k1", subject_id: "t1" }],
+        messages: [{ id: "k1", subject_id: "t1" }],
         projects: [
           { id: "p1", key: "SVA" },
           { id: "p2", key: "OPS" },
@@ -149,7 +149,7 @@ describe("loadBootstrap", () => {
     const { collections: c, drafts, opened, seq } = getState();
     expect(seq).toBe(20);
     expect(c.tasks.t1?.description).toBe("long text");
-    expect(c.comments.k1).toBeDefined();
+    expect(c.messages.k1).toBeDefined();
     expect(c.tasks.t3?.deleted_at).toBe(5);
     expect(c.tasks.t8?.title).toBe("draft");
     expect(drafts).toEqual({ t8: "tasks" });
@@ -163,7 +163,7 @@ describe("loadBootstrap", () => {
     markOpened("t1");
     loadBootstrap("acme", boot({ tasks: [], projects: [{ id: "p1", key: "SVA" }] }), { fresh: true });
     expect(getState().collections.tasks).toEqual({});
-    expect(getState().collections.comments).toEqual({});
+    expect(getState().collections.messages).toEqual({});
     expect(getState().opened).toEqual({});
     expect(getState().lostProjects).toEqual(["OPS"]);
 
@@ -201,7 +201,7 @@ describe("loadBootstrap", () => {
           { id: "t1", project_id: "p1" },
           { id: "t2", project_id: "p1" },
         ],
-        comments: [
+        messages: [
           { id: "c1", task_id: "t1" },
           { id: "c2", task_id: "t2" },
         ],
@@ -222,7 +222,7 @@ describe("loadBootstrap", () => {
         ],
       }),
     );
-    expect(Object.keys(getState().collections.comments)).toEqual(["c1"]);
+    expect(Object.keys(getState().collections.messages)).toEqual(["c1"]);
   });
 
   it("says the finished work is still on its way when only the open part came", () => {
@@ -323,9 +323,9 @@ describe("a task that left the copy", () => {
     loadBootstrap("acme", boot({ tasks: [{ id: "t1", project_id: "p1" }], projects: [{ id: "p1", key: "SVA" }] }));
     applyEvents([out(11)], true);
     mergeRows("runs", [{ id: "r1", task_id: "t1", updated_seq: 9 } as never]);
-    mergeRows("comments", [{ id: "c1", task_id: "t1", updated_seq: 9 } as never]);
+    mergeRows("messages", [{ id: "c1", task_id: "t1", updated_seq: 9 } as never]);
     mergeRows("tasks", [{ id: "t1", project_id: "p1", updated_seq: 9 } as never]);
-    const { runs, comments, tasks } = getState().collections;
+    const { runs, messages: comments, tasks } = getState().collections;
     expect([runs, comments, tasks]).toEqual([{}, {}, {}]);
     // Moved back where the reader reads it: its row comes with the feed, and fetches are taken again.
     applyEvents([event(12, { type: "task.updated", data: { row: { id: "t1", project_id: "p1" } } })], true);

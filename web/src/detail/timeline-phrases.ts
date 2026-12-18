@@ -4,7 +4,7 @@
 
 import { joinPhrases, t } from "@/lib/i18n";
 import { getRowEvenIfGone } from "@/data/selectors";
-import type { Attachment, Comment, Decision, FeedEvent, Relation, TaskLink } from "@/types/core";
+import type { Attachment, Message, Decision, FeedEvent, Relation, TaskLink } from "@/types/core";
 import { linkName, type Side, sideOf, who } from "@/detail/data";
 import { docTitle } from "@/ui/page-name";
 import { TIMELINE } from "@/tasks/properties";
@@ -121,7 +121,7 @@ export function fileRemovedPhrase(a: Attachment | undefined, place: FilePlace | 
   return t("timeline.fileRemoved", { name });
 }
 
-export function commentDeletedPhrase(comment: Comment | undefined, actorId: string): string {
+export function commentDeletedPhrase(comment: Message | undefined, actorId: string): string {
   if (!comment || comment.author_id === actorId) return t("timeline.commentDeleted");
   return t("timeline.commentDeletedBy", { name: who(comment.author_id) });
 }

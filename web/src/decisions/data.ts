@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useCan } from "@/data/access";
 import { isImage } from "@/data/files";
 import { useMe, useMember, useRows, useTaskOrChat } from "@/data/selectors";
-import type { Comment, Decision, DecisionOption, FileRow, Member, SubjectType } from "@/types/core";
+import type { Message, Decision, DecisionOption, FileRow, Member, SubjectType } from "@/types/core";
 
 const byRank = (a: { rank: string }, b: { rank: string }) => (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0);
 
@@ -120,8 +120,8 @@ export function mediaAspect(files: FileRow[]): number {
 }
 
 /** The comments on one option, or on a decision as a whole, oldest first. */
-export function useThread(subjectType: SubjectType, subjectId: string): Comment[] {
-  const comments = useRows("comments");
+export function useThread(subjectType: SubjectType, subjectId: string): Message[] {
+  const comments = useRows("messages");
   return useMemo(
     () =>
       comments

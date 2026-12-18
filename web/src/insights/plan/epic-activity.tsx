@@ -23,7 +23,7 @@ import { Loading } from "@/ui/spinner";
 export function EpicActivity({ epic, readOnly }: { epic: Epic; readOnly: boolean }) {
   const contents = useEpicContents(epic.id);
   const activity = useEpicActivity(epic.id);
-  const comments = useLookup("comments");
+  const comments = useLookup("messages");
   const files = useAttachmentsBySubject("comment");
   const items = useMemo(() => buildActivity(epic.id, activity.events, comments), [epic.id, activity.events, comments]);
   const history = useMemo(() => commentHistory(activity.events), [activity.events]);

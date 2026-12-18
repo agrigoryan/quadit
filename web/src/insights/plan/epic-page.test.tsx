@@ -12,7 +12,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { api } from "@/data/api";
 import { clearOutbox } from "@/data/mutate";
 import { clearStore, loadBootstrap } from "@/data/store";
-import type { Comment, Epic, FeedEvent, Member, Milestone, Task, TaskLink, User, Workspace } from "@/types/core";
+import type { Message, Epic, FeedEvent, Member, Milestone, Task, TaskLink, User, Workspace } from "@/types/core";
 import { EpicPage } from "@/insights/plan/epic-page";
 import { WithQuery } from "@/test/query";
 import { TooltipProvider } from "@/ui/tooltip";
@@ -20,7 +20,7 @@ import { TooltipProvider } from "@/ui/tooltip";
 type Sent = { type: string; args: Record<string, unknown> };
 let sent: Sent[] = [];
 /** What the epic's reads answer: its rows as stored, and its history. */
-let raw: { comments: Comment[]; links: TaskLink[] };
+let raw: { comments: Message[]; links: TaskLink[] };
 let history: FeedEvent[];
 
 const EPIC: Epic = {
@@ -251,7 +251,7 @@ describe("the epic's resources", () => {
 });
 
 describe("the epic's activity", () => {
-  const comment = (over: Partial<Comment>): Comment => ({
+  const comment = (over: Partial<Message>): Message => ({
     id: "c1",
     epic_id: "e1",
     subject_type: "epic",

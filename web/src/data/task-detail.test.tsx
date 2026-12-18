@@ -52,7 +52,7 @@ beforeEach(() => {
     user: { id: "u1" } as User,
     workspace: { id: "w", slug: "acme" } as Workspace,
     tasks: [{ id: "t1", key: "SVA-1", project_id: "p1", title: "Ship", updated_seq: 1 }],
-    comments: [{ id: "c-gone", task_id: "t1", body: "deleted meanwhile" }],
+    messages: [{ id: "c-gone", task_id: "t1", body: "deleted meanwhile" }],
   });
   useStore.setState({ stream: "live" });
   server = fakeServer();
@@ -72,8 +72,8 @@ describe("useTaskDetail", () => {
     const { result } = open();
     await waitFor(() => expect(result.current.status).toBe("ready"));
     expect(getRowEvenIfGone("tasks", "t1")?.description).toBe("the whole text");
-    expect(getRowEvenIfGone("comments", "c1")?.body).toBe("hello");
-    expect(getRowEvenIfGone("comments", "c-gone")).toBeUndefined();
+    expect(getRowEvenIfGone("messages", "c1")?.body).toBe("hello");
+    expect(getRowEvenIfGone("messages", "c-gone")).toBeUndefined();
     expect(result.current.events.map((e) => e.seq)).toEqual([1]);
     act(() => applyEvents([{ ...event(2), data: { row: { id: "c2", task_id: "t1", body: "more" } } }], true));
     await waitFor(() => expect(result.current.events.map((e) => e.seq)).toEqual([1, 2]));
@@ -178,7 +178,7 @@ describe("useTaskDetail", () => {
     expect(result.current.queued).toEqual({ c1: ["@ada"] });
     expect([...result.current.retry]).toEqual(["r0"]);
     // What a comment waits for is not the row's.
-    expect(getRowEvenIfGone("comments", "c1")).not.toHaveProperty("queued_for");
+    expect(getRowEvenIfGone("messages", "c1")).not.toHaveProperty("queued_for");
 
     // A comment written while a run is open may wait for it: read again.
     server.get(TASK, {

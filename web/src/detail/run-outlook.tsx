@@ -12,7 +12,7 @@ import { t } from "@/lib/i18n";
 import { useLive, useNow } from "@/data/live";
 import { useCommentMentions } from "@/data/task-detail";
 import { useLookup, useMe, useMembers } from "@/data/selectors";
-import type { Comment, Member, Task } from "@/types/core";
+import type { Message, Member, Task } from "@/types/core";
 import type { Outlook } from "@/types/runs";
 import { programName, waitsWords } from "@/insights/agents/run-words";
 import { BlockedWait } from "@/insights/agents/blocked-wait";
@@ -30,12 +30,12 @@ interface Written {
   /** Whom the comment hands the task to, if anyone. */
   handTo: string | null;
   /** For a reply, the comments of its thread before it, the first one first. */
-  thread?: readonly Pick<Comment, "id" | "author_id" | "body" | "run_id">[];
+  thread?: readonly Pick<Message, "id" | "author_id" | "body" | "run_id">[];
   /**
    * Whether an earlier comment mentions me, as the server stored it; undefined
    * when it is not known (then its text is read, as the server read it).
    */
-  mentionsMe?: (comment: Pick<Comment, "id">) => boolean | undefined;
+  mentionsMe?: (comment: Pick<Message, "id">) => boolean | undefined;
   members: readonly Member[];
   /** My user id. */
   me: string;
@@ -147,14 +147,14 @@ export function RunOutlooks({
   body: string;
   handTo: string | null;
   /** For a reply, the comments of its thread before it. */
-  thread?: readonly Comment[];
+  thread?: readonly Message[];
   className?: string;
 }) {
   const me = useMe();
   const members = useMembers();
   const { refs, readAt } = useCommentMentions(task.id);
   // An earlier comment the task was read with names me by its stored mention, whatever my handle is now.
-  const mentionsMe = (c: Pick<Comment, "id">) => {
+  const mentionsMe = (c: Pick<Message, "id">) => {
     const known = thread?.find((t) => t.id === c.id);
     if (!known || !readAt || known.created_at > readAt || (known.edited_at ?? 0) > readAt) return undefined;
     return refs.some(

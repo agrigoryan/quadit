@@ -10,7 +10,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
-import type { Attachment, Comment, Member, User, Workspace } from "@/types/core";
+import type { Attachment, Message, Member, User, Workspace } from "@/types/core";
 import { clearCommentDrafts, editDraft } from "@/data/comment-drafts";
 import { draftFor } from "@/docs/comments/drafts";
 import { Thread } from "@/docs/comments/thread";
@@ -25,9 +25,9 @@ const comment = {
   author_id: "u1",
   body: "Looks good",
   created_at: 1,
-} as Comment;
+} as Message;
 
-const reply = { ...comment, id: "c2", parent_id: "c1", body: "Here is the log", created_at: 2 } as Comment;
+const reply = { ...comment, id: "c2", parent_id: "c1", body: "Here is the log", created_at: 2 } as Message;
 
 const attached = (id: string, on: string, name: string, type: string) =>
   ({
@@ -53,7 +53,7 @@ function seed(me: Member, attachments: Attachment[] = []) {
   });
 }
 
-const show = (replies: Comment[] = []) =>
+const show = (replies: Message[] = []) =>
   render(
     <TooltipProvider>
       <Thread thread={{ root: comment, replies }} docId="d1" projectId={undefined} active={false} />

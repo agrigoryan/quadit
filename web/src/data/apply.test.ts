@@ -135,9 +135,9 @@ describe("applyEvent", () => {
   });
 
   it("leaves the collections it did not touch as the same objects", () => {
-    const c = withRows({ tasks: [{ id: "t1" }], comments: [{ id: "k1" }] });
+    const c = withRows({ tasks: [{ id: "t1" }], messages: [{ id: "k1" }] });
     const next = apply(c, event(3, { data: { gone: true } }));
-    expect(next.comments).toBe(c.comments);
+    expect(next.messages).toBe(c.messages);
     expect(next.tasks).not.toBe(c.tasks);
     expect(c.tasks.t1).toBeDefined();
   });

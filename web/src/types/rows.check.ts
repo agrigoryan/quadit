@@ -68,7 +68,7 @@ export type RowsAgree = [
   Check<Agrees<Drift<"Task", Web.Task, Server.Task>>>,
   Check<Agrees<Drift<"Relation", Web.Relation, Server.Relation>>>,
   Check<Agrees<Drift<"Handoff", Chats.Handoff, Server.Handoff>>>,
-  Check<Agrees<Drift<"Comment", Web.Comment, Server.Comment>>>,
+  Check<Agrees<Drift<"Comment", Web.Message, Server.Message>>>,
   Check<Agrees<Drift<"Option", Web.DecisionOption, Server.Option>>>,
   Check<Agrees<Drift<"Decision", Web.Decision, Server.Decision>>>,
   Check<Agrees<Drift<"File", Web.FileRow, Server.File>>>,

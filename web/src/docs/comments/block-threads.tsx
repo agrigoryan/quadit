@@ -16,7 +16,7 @@ import { draftFor } from "@/docs/comments/drafts";
 import { Quote } from "@/docs/comments/quote";
 import { Thread } from "@/docs/comments/thread";
 import { aboutText, inText, onWords, threadsOf, usePageThreads } from "@/docs/comments/threads";
-import { useDocComments } from "@/docs/data";
+import { useDocMessages } from "@/docs/data";
 import { pageUi, usePageUi } from "@/docs/page/state";
 import { Dialog } from "@/ui/dialog";
 import { Popover, PopoverAnchor, PopoverContent } from "@/ui/popover";
@@ -41,7 +41,7 @@ function markOf(column: HTMLElement | null, block: string): DOMRect {
 }
 
 export function BlockThreads({ docId, projectId, text }: Props) {
-  const comments = useDocComments(docId);
+  const comments = useDocMessages(docId);
   const threads = useMemo(() => threadsOf(comments).filter((th) => !th.root.resolved_at && inText(th)), [comments]);
   const mayEdit = useCan().edit(projectId);
   const focusThread = usePageUi((s) => s.focusThread);

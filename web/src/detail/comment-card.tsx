@@ -14,7 +14,7 @@ import { useMe, useMember } from "@/data/selectors";
 import { cx } from "@/lib/cx";
 import type { Dict } from "@/data/store";
 import { exact } from "@/lib/time";
-import type { Attached, Comment, Member } from "@/types/core";
+import type { Attached, Message, Member } from "@/types/core";
 import { caretToEnd } from "@/detail/caret-to-end";
 import { type CommentOn, createComment, deleteComment, projectOf, updateComment } from "@/detail/comment-actions";
 import type { Earlier } from "@/detail/timeline-model";
@@ -153,7 +153,7 @@ function RunReply({ author }: { author: Member | undefined }) {
 interface EntryProps {
   /** What it is written on: an edit that came too late is sent again there. */
   on: CommentOn;
-  comment: Comment;
+  comment: Message;
   files: Attached[];
   /** What the comment said before each edit, oldest first. */
   earlier: Earlier[];
@@ -307,8 +307,8 @@ interface Props {
   on: CommentOn;
   /** Shown, not answered: the member may not change what it is on. */
   readOnly: boolean;
-  comment: Comment;
-  replies: Comment[];
+  comment: Message;
+  replies: Message[];
   /** Files by the comment they are on. */
   files: Dict<Attached[]>;
   /** Earlier wordings by comment, from the task's history. */

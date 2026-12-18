@@ -9,7 +9,7 @@
 
 import { t } from "@/lib/i18n";
 import type { Dict } from "@/data/store";
-import type { Attachment, Comment, Decision, FeedEvent, Relation, TaskLink } from "@/types/core";
+import type { Attachment, Message, Decision, FeedEvent, Relation, TaskLink } from "@/types/core";
 import { isOpenRun, type Run } from "@/types/runs";
 import type { Handoff, HandoffOutcome } from "@/types/chats";
 import { type Known, knownRows, type StoredRows } from "@/detail/timeline-known";
@@ -45,8 +45,8 @@ export interface LineItem {
 }
 
 interface Thread {
-  comment: Comment;
-  replies: Comment[];
+  comment: Message;
+  replies: Message[];
 }
 
 interface CommentItem extends Thread {
@@ -108,7 +108,7 @@ export interface TimelineSources {
    */
   earlier?: boolean;
   /** The live comments, drawn as messages. */
-  comments: Dict<Comment>;
+  comments: Dict<Message>;
   /** Every row, to name what is gone. */
   stored: StoredRows;
   /** The task's runs. */
@@ -306,13 +306,13 @@ function mergeChanges(into: Changes, more: Changes): Changes {
 }
 
 /** The task's own comments as threads: each top-level comment with its replies, oldest first. `comments` holds live ones only. */
-function threads(taskId: string, comments: Dict<Comment>): Thread[] {
+function threads(taskId: string, comments: Dict<Message>): Thread[] {
   const mine = Object.values(comments)
     .filter((c) => c.task_id === taskId && c.subject_type === "task")
     .sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : 1));
   const live = new Set(mine.map((c) => c.id));
-  const replies: Dict<Comment[]> = {};
-  const tops: Comment[] = [];
+  const replies: Dict<Message[]> = {};
+  const tops: Message[] = [];
   for (const c of mine) {
     // A reply whose parent was deleted stands on its own.
     if (c.parent_id && live.has(c.parent_id)) (replies[c.parent_id] ??= []).push(c);
@@ -418,8 +418,8 @@ function runCards(events: FeedEvent[], points: Point[], runs: Run[], replies: Ma
 }
 
 /** Whether a comment was written at or after a place in the feed; one not yet placed (just written here) was. */
-const writtenSince = (comment: Comment, start: number) => {
-  const seq = (comment as Comment & { created_seq?: number }).created_seq;
+const writtenSince = (comment: Message, start: number) => {
+  const seq = (comment as Message & { created_seq?: number }).created_seq;
   return seq === undefined || seq >= start;
 };
 
@@ -461,7 +461,7 @@ export function buildTimeline(taskId: string, sources: TimelineSources): Timelin
   }
   const points: Point[] = events.map(({ at, seq }) => ({ at, seq }));
   for (const comment of Object.values(comments)) {
-    const seq = (comment as Comment & { created_seq?: number }).created_seq;
+    const seq = (comment as Message & { created_seq?: number }).created_seq;
     if (comment?.task_id === taskId && seq !== undefined && !(comment.id in commentSeq))
       points.push({ at: comment.created_at, seq });
   }
@@ -485,7 +485,7 @@ export function buildTimeline(taskId: string, sources: TimelineSources): Timelin
       continue;
     }
     // A comment just written has no place in the feed yet: it goes last, where it will stay.
-    const stored = (thread.comment as Comment & { created_seq?: number }).created_seq;
+    const stored = (thread.comment as Message & { created_seq?: number }).created_seq;
     const seq = commentSeq[thread.comment.id] ?? stored ?? Number.MAX_SAFE_INTEGER;
     atoms.push({ kind: "comment", at: thread.comment.created_at, seq, thread });
   }

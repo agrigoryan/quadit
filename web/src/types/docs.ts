@@ -1,7 +1,7 @@
 // Pages, their blocks and databases as the server sends them
 // (internal/core/pages.go; Ref in internal/core/tasks.go).
 
-import type { Attachment, Comment } from "@/types/core";
+import type { Attachment, Message } from "@/types/core";
 
 export type DocKind = "page" | "database" | "row";
 
@@ -210,14 +210,14 @@ export interface DocSource {
 }
 
 /** A comment on a page or one of its blocks: one with `doc_id` set. */
-export type DocComment = Comment;
+export type DocMessage = Message;
 
 /** What GET /docs/{id} answers. */
 export interface PageData {
   doc: Doc;
   blocks: BlockRow[];
   children: Doc[];
-  comments: DocComment[];
+  comments: DocMessage[];
   /** The files on the page and on its comments. */
   attachments?: Attachment[];
   mentioned_in: DocRef[];

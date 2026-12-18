@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
-import type { Comment, Member, User, Workspace } from "@/types/core";
+import type { Message, Member, User, Workspace } from "@/types/core";
 import { BlockThreads } from "@/docs/comments/block-threads";
 import { useThreadReadings } from "@/docs/comments/threads";
 import { clearCommentDrafts } from "@/data/comment-drafts";
@@ -21,7 +21,7 @@ import { WithQuery } from "@/test/query";
 
 const me = { user_id: "u1", role: "owner", name: "Aram", kind: "person", handle: "aram" } as Member;
 
-const comment = (id: string, body: string, at: number, more: Partial<Comment> = {}) =>
+const comment = (id: string, body: string, at: number, more: Partial<Message> = {}) =>
   ({
     id,
     doc_id: "d1",
@@ -32,7 +32,7 @@ const comment = (id: string, body: string, at: number, more: Partial<Comment> = 
     body,
     created_at: at,
     ...more,
-  }) as Comment;
+  }) as Message;
 
 let phone = false;
 
@@ -67,7 +67,7 @@ beforeEach(() => {
     user: { id: "u1" } as User,
     workspace: { id: "w", slug: "acme", name: "Acme" } as Workspace,
     members: [me],
-    comments: [
+    messages: [
       comment("first", "Still three?", 1, { quote: "three phases" }),
       comment("second", "Which boss?", 2),
       comment("reply", "Yes, three.", 3, { parent_id: "first" }),
