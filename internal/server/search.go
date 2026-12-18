@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -13,12 +14,22 @@ import (
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
+// searchKinds are the kinds of thing search finds (kind=).
+var searchKinds = []string{"task", "message", "decision", "doc", "epic"}
+
 // handleSearch finds tasks, comments, pages and epics by their words: q= the
 // words, kind= the kinds of thing. Each hit says where it is: a task by its
 // key, and the address to open it at. Hits in the trash are left out.
 func (s *Server) handleSearch(x *c) error {
 	v := x.r.URL.Query()
-	hits, err := x.search(x.ctx(), v.Get("q"), splitList(v.Get("kind")), x.intParam("limit", defaultSearchHits))
+	kinds := splitList(v.Get("kind"))
+	for _, kind := range kinds {
+		if !slices.Contains(searchKinds, kind) {
+			return &engine.Error{Code: engine.CodeInvalid, Field: "kind", Message: "unknown kind " + strconv.Quote(kind) + ": search takes " + strings.Join(searchKinds, ", "),
+				Allowed: searchKinds, Nearest: engine.Nearest(kind, searchKinds)}
+		}
+	}
+	hits, err := x.search(x.ctx(), v.Get("q"), kinds, x.intParam("limit", defaultSearchHits))
 	if err != nil {
 		return err
 	}

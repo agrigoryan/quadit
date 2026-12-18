@@ -8807,6 +8807,23 @@ doc  doc <id #249>  Vault — Third shelf.
 }
 
 === GET /api/v1/w/games/search?q=vault&kind=comment
+400
+{
+ "error": {
+  "allowed": [
+   "task",
+   "message",
+   "decision",
+   "doc",
+   "epic"
+  ],
+  "code": "invalid",
+  "field": "kind",
+  "message": "unknown kind \"comment\": search takes task, message, decision, doc, epic"
+ }
+}
+
+=== GET /api/v1/w/games/search?q=vault&kind=message
 200
 {
  "hits": []

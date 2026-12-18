@@ -877,7 +877,7 @@ func (rw *richWorkspace) reads() []read {
 		"/decisions?trash=1", "/decisions?project=SVA", "/decisions?project=OPS", "/decisions?project=NOPE", "/decisions?asked=me", "/decisions?asked=@cy", "/decisions?q=vault",
 		"/decisions?since=0&state=all", "/decisions?limit=1&offset=1&state=all")...)
 	add(inWS("/search", "/search?q=boss", "/search?q=boss&format=text", "/search?q=keys", "/search?q=vault", "/search?q=vault&format=text", "/search?q=phases", "/search?q=confidential",
-		"/search?q=between", "/search?q=cellar", "/search?q=rotate", "/search?q=boss&kind=task", "/search?q=boss&kind=doc", "/search?q=vault&kind=comment", "/search?q=hardening&kind=epic",
+		"/search?q=between", "/search?q=cellar", "/search?q=rotate", "/search?q=boss&kind=task", "/search?q=boss&kind=doc", "/search?q=vault&kind=comment", "/search?q=vault&kind=message", "/search?q=hardening&kind=epic",
 		"/search?q=boss&limit=1", "/search?q=mistake", "/search?q=trash", "/search?q=", "/search")...)
 
 	// The feed.

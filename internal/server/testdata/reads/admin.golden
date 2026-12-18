@@ -11663,9 +11663,38 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
 }
 
 === GET /api/v1/w/games/search?q=vault&kind=comment
+400
+{
+ "error": {
+  "allowed": [
+   "task",
+   "message",
+   "decision",
+   "doc",
+   "epic"
+  ],
+  "code": "invalid",
+  "field": "kind",
+  "message": "unknown kind \"comment\": search takes task, message, decision, doc, epic"
+ }
+}
+
+=== GET /api/v1/w/games/search?q=vault&kind=message
 200
 {
- "hits": []
+ "hits": [
+  {
+   "entity_id": "<comment OPS-1 owner>",
+   "kind": "message",
+   "project_id": "<project OPS>",
+   "scope_id": "<task OPS-1>",
+   "scope_type": "task",
+   "snippet": "@cy check the **vault** first.",
+   "task": "OPS-1",
+   "title": "OPS-1 Rotate keys",
+   "url": "http://quadit.test/games/task/OPS-1"
+  }
+ ]
 }
 
 === GET /api/v1/w/games/search?q=hardening&kind=epic

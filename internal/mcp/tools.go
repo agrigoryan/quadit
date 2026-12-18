@@ -83,7 +83,7 @@ var tools = []tool{
 		Props: map[string]arg{"!key": text("task key")}, Read: "/tasks/{key}/context"},
 	{Name: "epic", Desc: "One epic in one call: its state, priority, lead, dates and description, progress, milestones with their dates and progress (the next one marked), open tasks, resources (links and pages) and last comments.",
 		Props: map[string]arg{"!epic": text("epic name or id"), "project": text("project key, when two projects have an epic of that name")}, Read: "/epics/{epic}"},
-	{Name: "search", Desc: "Full-text search across tasks, decisions, comments and docs.", Props: map[string]arg{"!q": text("text"), "kind": text("task, message (a comment), decision, doc")}, Read: "/search"},
+	{Name: "search", Desc: "Full-text search across tasks, decisions, messages, docs and epics.", Props: map[string]arg{"!q": text("text"), "kind": text("task, message (a comment), decision, doc, epic")}, Read: "/search"},
 	{Name: "inbox", Desc: "My inbox: mentions, assignments, answers to my questions, replies. Unread only unless all=true.", Props: map[string]arg{"all": flag("true")}, Read: "/inbox"},
 	{Name: "events", Desc: "The change feed after a position, one line per event. wait=N holds the call up to N seconds until something arrives (use it instead of polling). " +
 		"cursor=NAME reads from the position the server keeps for me; call ack to move it. mine=true keeps to tasks I am assigned to, mentioned in or watching; others=true hides my own changes. " +
