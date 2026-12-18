@@ -129,7 +129,13 @@ func (c *cx) doneBySave(t core.Task, p *patch) error {
 // its run was for. A failed one leaves the tree live: the next run of the
 // task that ends done tries again.
 func (c *cx) tellMerge(op core.Operation, why string, paths []string) error {
-	if op.Kind != core.OpMerge || op.Origin != core.OpBySystem || (op.State != core.OpDone && op.State != core.OpFailed) {
+	if op.Kind != core.OpMerge || (op.State != core.OpDone && op.State != core.OpFailed) {
+		return nil
+	}
+	if op.Origin == core.OpByApproval {
+		return c.tellApproval(op, why, paths)
+	}
+	if op.Origin != core.OpBySystem {
 		return nil
 	}
 	m, err := c.opMerge(op)
@@ -141,18 +147,7 @@ func (c *cx) tellMerge(op core.Operation, why string, paths []string) error {
 		return err
 	}
 	t := TaskWork(task)
-	what := t.Key + " (" + m.Branch + " at " + shortOID(m.Head) + ") into " + m.Base
-	var body string
-	switch op.Outcome {
-	case seam.MergedPushed:
-		body = "Quadit merged " + what + " and pushed it to origin, as the task finished."
-	case seam.MergedNotPushed, seam.MergedPushUnknown:
-		body = "Quadit merged " + what + " as the task finished; " + PushWords(why, m.Base) + "."
-	case seam.AlreadyIn:
-		body = "Quadit found " + what + " merged already."
-	default:
-		body = "Quadit did not merge " + what + ": " + mergeWhy(why, m.Base, paths) + ". The next run of the task that ends done tries again."
-	}
+	body := mergeWords(op, *m, t.Key, why, paths)
 	if err := c.asOp(op); err != nil {
 		return err
 	}
@@ -167,6 +162,73 @@ func (c *cx) tellMerge(op core.Operation, why string, paths []string) error {
 		return err
 	}
 	return c.notifyTask(asker, core.NoteComment, t, about{entity: "message", id: cm.ID, text: body})
+}
+
+// mergeWords say how merge op of task key ended, in fixed words: a merge
+// by itself "as the task finished", an approval's "as approved".
+func mergeWords(op core.Operation, m core.OperationMerge, key, why string, paths []string) string {
+	what := key + " (" + m.Branch + " at " + shortOID(m.Head) + ") into " + m.Base
+	as, again := "as the task finished", " The next run of the task that ends done tries again."
+	if op.Origin == core.OpByApproval {
+		as, again = "as approved", ""
+	}
+	switch op.Outcome {
+	case seam.MergedPushed:
+		return "Quadit merged " + what + " and pushed it to origin, " + as + "."
+	case seam.MergedNotPushed, seam.MergedPushUnknown:
+		return "Quadit merged " + what + " " + as + "; " + PushWords(why, m.Base) + "."
+	case seam.AlreadyIn:
+		return "Quadit found " + what + " merged already."
+	}
+	return "Quadit did not merge " + what + ": " + mergeWhy(why, m.Base, paths) + "." + again
+}
+
+// tellApproval says on the chat an approved merge was asked from, in
+// mergeWords, how it ended (done, failed, or expired by the clock): posted by the engine as the
+// chat's agent, for whoever sees the chat; an item to the agent, for the
+// chat's person, that waits for the chat's next run and starts none; and,
+// when it did not merge or did not push, told to the person who approved.
+func (c *cx) tellApproval(op core.Operation, why string, paths []string) error {
+	m, err := c.opMerge(op)
+	if err != nil || m.ChatThreadID == "" {
+		return err // the chat was purged: there is nowhere to say it
+	}
+	var task core.Task
+	if there, err := store.Find(c.ctx, c.tx, &task, store.Eq("id", op.TaskID)); err != nil || !there {
+		return err
+	}
+	var chat core.Chat
+	if there, err := store.Find(c.ctx, c.tx, &chat, store.Eq("thread_id", m.ChatThreadID)); err != nil || !there || chat.DeletedAt != 0 {
+		return err
+	}
+	body := mergeWords(op, *m, task.Key, why, paths)
+	actor, system, pend := c.actor, c.system, c.pendFor
+	ref, key := c.ref, c.key
+	defer func() { c.actor, c.system, c.pendFor, c.ref, c.key = actor, system, pend, ref, key }()
+	if err := c.as(chat.AgentID); err != nil {
+		return err
+	}
+	c.system = true
+	w := ChatWork(chat)
+	cm := core.Message{ID: id.New(), WorkspaceID: c.ws, Kind: core.MessagePlain, AuthorID: chat.AgentID, Body: body, CreatedAt: c.at}
+	if err := c.workMessage(cm, w, commentCreateArgs{Body: body}); err != nil {
+		return err
+	}
+	// The items are of the approval: its person is their actor, so the
+	// agent's asks it (an agent's own words ask it nothing).
+	if err := c.as(op.AskedBy); err != nil {
+		return err
+	}
+	what := about{entity: "message", id: cm.ID, text: body}
+	selfNotify := c.selfNotify
+	defer func() { c.selfNotify = selfNotify }()
+	c.selfNotify, c.pendFor = true, chat.CreatedBy
+	err = c.notifyTask(chat.AgentID, core.NoteComment, w, what)
+	c.pendFor = ""
+	if err != nil || op.Outcome == seam.MergedPushed || op.Outcome == seam.AlreadyIn {
+		return err
+	}
+	return c.notifyTask(op.AskedBy, core.NoteComment, w, what)
 }
 
 // PushWords say, in a sentence a person can act on, why a merge into base
@@ -235,6 +297,16 @@ func mergeWhy(reason, base string, paths []string) string {
 		return "a run of the task is under way"
 	case "not_done":
 		return "the task is no longer done"
+	case "expired":
+		return "the approval is more than a day old: ask again"
+	case "no_reach":
+		return "the person who approved may no longer write in its project"
+	case "not_handed_off":
+		return "the chat that asked no longer hands it off"
+	case "tree_lost":
+		return "the task's worktree was lost"
+	case "tree_unknown":
+		return "the task's worktree is not known to be as Quadit made it"
 	case "":
 		return "it failed"
 	}

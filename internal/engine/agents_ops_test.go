@@ -174,7 +174,41 @@ func TestAMergeIsAskedApprovedAndMerged(t *testing.T) {
 		ms.ok("checked", ms.r.Step(ms.fence(), merge, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: headH1, PreviewTree: previewT1}}))
 		ms.ok("merging", ms.r.Step(ms.fence(), merge, seam.StepChecked, seam.StepMergingBefore, seam.StepFacts{}))
 		ms.ok("merged", ms.r.Step(ms.fence(), merge, seam.StepMergingBefore, seam.StepMerged, seam.StepFacts{Merged: &seam.MergeResult{OID: mergeM1, Tree: previewT1, Parents: []string{baseB0, headH1}}}))
+		runsBefore, err := ms.db().Count(ms.ctx(), "runs")
+		ms.ok("the runs", err)
 		ms.ok("finish", ms.r.Finish(ms.fence(), merge, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed}))
+		// The chat it was asked from says how it ended, as its agent, in
+		// the words a merge by itself uses; the agent hears it with the
+		// chat's next run, which it does not start; and the person who
+		// approved is told, since it did not push.
+		chatThread := ms.threadOf(ms.chat)
+		var said []core.Message
+		ms.ok("the chat's messages", ms.db().List(ms.ctx(), &said, store.Q{Where: []store.Cond{store.Eq("thread_id", chatThread)}, Order: "created_seq"}))
+		last := said[len(said)-1]
+		want := "Quadit merged " + ms.key + " (" + ms.worktree().Branch + " at " + headH1[:12] + ") into main as approved; "
+		if last.AuthorID != ms.alpha || !strings.HasPrefix(last.Body, want) {
+			t.Fatalf("the chat's last message: %+v, want %q…", last, want)
+		}
+		var items []core.Notification
+		ms.ok("the items", ms.db().List(ms.ctx(), &items, store.Where(store.Eq("entity_id", last.ID))))
+		heard := map[string]core.Notification{}
+		for _, n := range items {
+			heard[n.UserID] = n
+		}
+		if n, ok := heard[ms.alpha]; !ok || n.ThreadID != chatThread || n.AskedBy != ms.owner.ID || n.RunID != "" {
+			t.Fatalf("the agent's item: %+v", items)
+		}
+		if _, ok := heard[ms.owner.ID]; !ok {
+			t.Fatalf("the approver's item: %+v", items)
+		}
+		var chat core.Chat
+		ms.ok("the chat", ms.db().Get(ms.ctx(), &chat, store.Eq("thread_id", chatThread)))
+		if waits, err := engine.QueuedFor(ms.ctx(), ms.db(), engine.ChatWork(chat), ms.k.now().UnixMilli()); err != nil || !slices.Contains(waits[last.ID], ms.alpha) {
+			t.Fatalf("the outcome waits for the chat's next run: %v %v", waits, err)
+		}
+		if n, err := ms.db().Count(ms.ctx(), "runs"); err != nil || n != runsBefore {
+			t.Fatalf("runs after the merge's end: %d, were %d (%v)", n, runsBefore, err)
+		}
 		if tree := ms.worktree(); tree.EndState != core.TreeMerged || tree.Disk != core.DiskMade {
 			t.Fatalf("the tree after the merge: %+v", tree)
 		}
@@ -779,6 +813,15 @@ func TestAnApprovedMergeExpiresByTheClock(t *testing.T) {
 		ms.ok("the clock", ms.e.ExpireRuns(ms.ctx()))
 		if op := ms.op(approved[0].ID); op.State != core.OpCanceled || op.Outcome != "expired" || op.StartedAt != 0 || op.Steps != 0 {
 			t.Fatalf("after the day: %+v", op)
+		}
+		// The chat that asked hears it did not merge, and so does the
+		// person who approved.
+		var said []core.Message
+		ms.ok("the chat's messages", ms.db().List(ms.ctx(), &said, store.Q{Where: []store.Cond{store.Eq("thread_id", ms.threadOf(ms.chat))}, Order: "created_seq"}))
+		if last := said[len(said)-1]; !strings.HasPrefix(last.Body, "Quadit did not merge "+ms.key) || !strings.HasSuffix(last.Body, "ask again.") {
+			t.Fatalf("the chat's last message: %q", last.Body)
+		} else if n, err := ms.db().Count(ms.ctx(), "notifications", store.Eq("entity_id", last.ID), store.Eq("user_id", ms.owner.ID)); err != nil || n != 1 {
+			t.Fatalf("the approver's item: %d %v", n, err)
 		}
 	})
 }

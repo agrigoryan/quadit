@@ -46,6 +46,9 @@ type cx struct {
 	system bool
 	// selfNotify lets a notification reach the actor, for rules.
 	selfNotify bool
+	// pendFor, when set, makes an agent's item one for that person that
+	// waits for the conversation's next run and starts none (wakeFor).
+	pendFor string
 	// origin, when set, is stamped on every event the write emits, so the
 	// rule that caused a change is known and rules do not set each other off.
 	origin string

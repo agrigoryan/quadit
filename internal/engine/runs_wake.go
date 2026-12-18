@@ -52,6 +52,10 @@ func (c *cx) wakeFor(agent core.Member, n *core.Notification, t Work) (*core.Run
 	if n.Type == core.NoteHandoff {
 		return c.wakeForOutcome(agent, n, t)
 	}
+	if c.pendFor != "" {
+		n.AskedBy = c.pendFor // pending, for the conversation's next run
+		return nil, nil
+	}
 	askedBy, byAgent, inPerson := c.asking()
 	n.AskedBy = askedBy
 	if waking, err := c.waking(agent, *n, t, inPerson); err != nil || !waking {

@@ -81,7 +81,10 @@ func (e *Engine) expireApprovals(ctx context.Context, workspaceID string) error 
 			if ee, ok := errors.AsType[*Error](err); ok && ee.Reason == "changed_since" {
 				return nil // started or ended meanwhile
 			}
-			return err
+			if err != nil {
+				return err
+			}
+			return c.tellApproval(op, "expired", nil) // the chat that asked hears it did not merge
 		})
 		if err != nil {
 			failed = append(failed, err)
