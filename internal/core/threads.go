@@ -6,6 +6,7 @@ package core
 
 import (
 	"encoding/json"
+	"maps"
 	"reflect"
 	"strconv"
 	"strings"
@@ -53,22 +54,53 @@ type Owner interface {
 	SetThread(ThreadID)
 }
 
-func (t *Task) RowID() string         { return t.ID }
-func (*Task) ThreadKind() string      { return ThreadTask }
-func (t *Task) ProjectOf() string     { return t.ProjectID }
+// RowID is the task's own id (Owner).
+func (t *Task) RowID() string { return t.ID }
+
+// ThreadKind is the kind of a task's thread (Owner).
+func (*Task) ThreadKind() string { return ThreadTask }
+
+// ProjectOf is the task's project (Owner).
+func (t *Task) ProjectOf() string { return t.ProjectID }
+
+// SetThread gives the task its thread (Owner).
 func (t *Task) SetThread(id ThreadID) { t.ThreadID = id }
-func (c *Chat) RowID() string         { return string(c.ID) }
-func (*Chat) ThreadKind() string      { return ThreadChat }
-func (c *Chat) ProjectOf() string     { return c.ProjectID }
+
+// RowID is the chat's own id (Owner).
+func (c *Chat) RowID() string { return string(c.ID) }
+
+// ThreadKind is the kind of a chat's thread (Owner).
+func (*Chat) ThreadKind() string { return ThreadChat }
+
+// ProjectOf is the chat's project (Owner).
+func (c *Chat) ProjectOf() string { return c.ProjectID }
+
+// SetThread gives the chat its thread (Owner).
 func (c *Chat) SetThread(id ThreadID) { c.ThreadID = id }
-func (e *Epic) RowID() string         { return e.ID }
-func (*Epic) ThreadKind() string      { return ThreadEpic }
-func (e *Epic) ProjectOf() string     { return e.ProjectID }
+
+// RowID is the epic's own id (Owner).
+func (e *Epic) RowID() string { return e.ID }
+
+// ThreadKind is the kind of a epic's thread (Owner).
+func (*Epic) ThreadKind() string { return ThreadEpic }
+
+// ProjectOf is the epic's project (Owner).
+func (e *Epic) ProjectOf() string { return e.ProjectID }
+
+// SetThread gives the epic its thread (Owner).
 func (e *Epic) SetThread(id ThreadID) { e.ThreadID = id }
-func (d *Doc) RowID() string          { return d.ID }
-func (*Doc) ThreadKind() string       { return ThreadDoc }
-func (d *Doc) ProjectOf() string      { return d.ProjectID }
-func (d *Doc) SetThread(id ThreadID)  { d.ThreadID = id }
+
+// RowID is the page's own id (Owner).
+func (d *Doc) RowID() string { return d.ID }
+
+// ThreadKind is the kind of a page's thread (Owner).
+func (*Doc) ThreadKind() string { return ThreadDoc }
+
+// ProjectOf is the page's project (Owner).
+func (d *Doc) ProjectOf() string { return d.ProjectID }
+
+// SetThread gives the page its thread (Owner).
+func (d *Doc) SetThread(id ThreadID) { d.ThreadID = id }
 
 // ChatKeyPrefix starts a chat's key: C-<number>, numbered by its
 // workspace.
@@ -143,20 +175,29 @@ type MessageExtras struct {
 	Other    map[string]json.RawMessage `json:"-"`
 }
 
-func (x TaskExtras) MarshalJSON() ([]byte, error)     { return marshalExtras(x, x.Other) }
-func (x *TaskExtras) UnmarshalJSON(b []byte) error    { return unmarshalExtras(b, x, &x.Other) }
-func (x ChatExtras) MarshalJSON() ([]byte, error)     { return marshalExtras(x, x.Other) }
-func (x *ChatExtras) UnmarshalJSON(b []byte) error    { return unmarshalExtras(b, x, &x.Other) }
-func (x MessageExtras) MarshalJSON() ([]byte, error)  { return marshalExtras(x, x.Other) }
+// MarshalJSON writes the extras as one object, the keys it does not name among them.
+func (x TaskExtras) MarshalJSON() ([]byte, error) { return marshalExtras(x, x.Other) }
+
+// UnmarshalJSON reads the extras, keeping the keys it does not name.
+func (x *TaskExtras) UnmarshalJSON(b []byte) error { return unmarshalExtras(b, x, &x.Other) }
+
+// MarshalJSON writes the extras as one object, the keys it does not name among them.
+func (x ChatExtras) MarshalJSON() ([]byte, error) { return marshalExtras(x, x.Other) }
+
+// UnmarshalJSON reads the extras, keeping the keys it does not name.
+func (x *ChatExtras) UnmarshalJSON(b []byte) error { return unmarshalExtras(b, x, &x.Other) }
+
+// MarshalJSON writes the extras as one object, the keys it does not name among them.
+func (x MessageExtras) MarshalJSON() ([]byte, error) { return marshalExtras(x, x.Other) }
+
+// UnmarshalJSON reads the extras, keeping the keys it does not name.
 func (x *MessageExtras) UnmarshalJSON(b []byte) error { return unmarshalExtras(b, x, &x.Other) }
 
 // marshalExtras writes extras as one object: the keys its struct names,
 // then the others it keeps (a key named wins).
 func marshalExtras(known any, other map[string]json.RawMessage) ([]byte, error) {
 	out := map[string]json.RawMessage{}
-	for k, v := range other {
-		out[k] = v
-	}
+	maps.Copy(out, other)
 	v := reflect.ValueOf(known)
 	for i := range v.NumField() {
 		f := v.Type().Field(i)
