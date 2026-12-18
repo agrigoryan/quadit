@@ -119,9 +119,11 @@ interface RowProps {
   held: ChatMark | undefined;
   slug: string;
   asksMe: boolean;
+  /** Listed in its project's own chats. */
+  inProject?: boolean;
 }
 
-function ChatRow({ view, chat, held, slug, asksMe }: RowProps) {
+function ChatRow({ view, chat, held, slug, asksMe, inProject }: RowProps) {
   const can = useCan();
   const members = useMembers();
   // The list names its agent by @handle.
@@ -153,7 +155,10 @@ function ChatRow({ view, chat, held, slug, asksMe }: RowProps) {
               {view.last.author}: {view.last.text}
             </span>
           )}
-          <span className="shrink-0">{t("chats.list.where", { project: view.project, agent: view.agent })}</span>
+          <span className="shrink-0">
+            {/* A project's own list leaves its project out: every row is its. */}
+            {inProject ? view.agent : t("chats.list.where", { project: view.project, agent: view.agent })}
+          </span>
         </p>
       </div>
       <MarkWord mark={mark} />
@@ -318,6 +323,7 @@ function ChatList({ fixed }: { fixed?: Project }) {
           <ul className="pb-10">
             {chats.map((view) => (
               <ChatRow
+                inProject={!!fixed}
                 key={view.id}
                 view={view}
                 chat={rows[view.id]}
