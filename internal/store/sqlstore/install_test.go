@@ -292,3 +292,53 @@ UPDATE operations SET step = 'moving:before', steps = 2 WHERE id = $804;`)
 		}
 	})
 }
+
+// TestACleanUpIsDueOnAMergedTreeNotHeld: Pending lists a clean-up of a
+// merged tree with something on disk, no claim on it not reaped and
+// nothing open on it; a clean-up refused for risk holds it until a
+// person's removal comes after, and that one's open removal holds it
+// while it is open.
+func TestACleanUpIsDueOnAMergedTreeNotHeld(t *testing.T) {
+	eachDB(t, func(t *testing.T, s *Store) {
+		ctx := context.Background()
+		installRows(t, s)
+		due := func(want ...string) {
+			t.Helper()
+			p, err := s.Install().Pending(ctx, 1, store.Lapse{Fence: 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, tree := range p.Cleanups {
+				got = append(got, tree.ID)
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("clean-ups: %v, want %v", got, want)
+			}
+		}
+		run := func(stmts string) {
+			t.Helper()
+			if err := runWriterCase(ctx, s.db, s.d, &parents{}, writerCase{ok: true, steps: stepsOf(stmts)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// 701 merged while its claim is not reaped; 702 merged, unknown: a
+		// person looks at it first.
+		run(`UPDATE worktrees SET disk = 'made', opened_at = 101 WHERE id = $701;
+UPDATE worktrees SET end_state = 'merged', ended_at = 140 WHERE id = $701;
+UPDATE worktrees SET opened_at = 102 WHERE id = $702;
+UPDATE worktrees SET end_state = 'merged', ended_at = 141 WHERE id = $702;`)
+		due()
+		run(`UPDATE runs SET state = 'done', reason = 'finished', ended_at = 110, reaped_at = 111 WHERE id = $601;`)
+		due(u("701"))
+		run(`INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, request_id, intent, created_at, updated_seq) VALUES ($804, $a1, 'remove', 'system', $301, $701, $e1, 1, $904, 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 150, 1);
+UPDATE operations SET state = 'running', started_at = 150 WHERE id = $804;`)
+		due()
+		run(`UPDATE operations SET state = 'failed', outcome = 'needs_confirmation', ended_at = 151 WHERE id = $804;`)
+		due()
+		run(`INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, created_at, updated_seq) VALUES ($805, $a1, 'remove', 'person', $301, $701, $e1, 1, $b1, $905, 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', 160, 1);`)
+		due()
+		run(`UPDATE operations SET state = 'canceled', outcome = 'by_person', ended_by = $b1, ended_at = 161 WHERE id = $805;`)
+		due(u("701"))
+	})
+}
