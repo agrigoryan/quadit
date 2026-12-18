@@ -438,8 +438,8 @@ const (
 
 	chatMainLead = "{folder} is in the main checkout of the repository, the person's own: read it and plan from it; change no file in it and commit nothing there, and never run `git merge`, `git push`, pull, rebase or reset in it yourself."
 	chatMainAuto = "A done task's work goes into {base} with `quadit task merge KEY`, once you have read its result."
-	chatMainAsk  = "A done task's work goes into {base} once {asker} approved it: once you have read its result, `quadit task merge KEY --ask` asks {asker}; end your turn, the answer starts you again, and then `quadit task merge KEY` merges it."
-	chatMainSays = "The command checks, merges and pushes as this folder's settings say, and says what it did or why it refused: tell {asker} that, and never work around a refusal."
+	chatMainAsk  = "A done task's work goes into {base} once {asker} approved it: once you have read its result, `quadit task merge KEY --ask` asks {asker}; end your turn. A yes has Quadit merge it by itself, and how that went comes in your next run's items: never run `quadit task merge KEY` for it again."
+	chatMainSays = "The command checks, merges and pushes as the project's source says, and says what it did or why it refused: tell {asker} that, and never work around a refusal."
 	chatMainTail = "The work goes into tasks, and each task's agent works in a worktree of its own."
 
 	chatInPlaceText = "You work in {folder} itself: do small things there yourself and say what you changed; make tasks for the rest."
@@ -449,7 +449,7 @@ const (
 	chatAnywhereLead    = "{folder} is this chat's own folder, for notes and scratch files; it is no project's."
 	chatAnywhereFolders = "The folders of the projects on {machine} are open to you, to read and to change, each by its project's key:"
 	chatAnywhereNone    = "{machine} has no project folder: plan, and make tasks for the work."
-	chatAnywhereCare    = "Other runs may be working in those folders while you do: look at `git status` in one before you change anything there, and never undo what you did not do. Small, direct changes are fine; larger work is better handed off as a task. Never run `git merge`, `git push`, pull, rebase or reset in them yourself: a done task's work goes into its project's base with `quadit task merge KEY`, which finds that project's folder here, follows its settings, and says what it did or why it refused; tell {asker} that, and never work around a refusal."
+	chatAnywhereCare    = "Other runs may be working in those folders while you do: look at `git status` in one before you change anything there, and never undo what you did not do. Small, direct changes are fine; larger work is better handed off as a task. Never run `git merge`, `git push`, pull, rebase or reset in them yourself: a done task's work goes into its project's base with `quadit task merge KEY`, which follows that project's source and says what it did or why it refused; tell {asker} that, and never work around a refusal."
 
 	chatPlan = `How you plan:
 - As few tasks as the work allows: work that hangs together is one task with one owner. Make tasks parallel only when they are independent.
@@ -498,14 +498,14 @@ const (
 
 	chatNewsDo            = "Where something needs doing, do it in the same go:"
 	chatNewsLeftOpen      = "- A task left open with a result: read it (`quadit show KEY`); if it does what was asked, close it (`quadit status KEY done`); else comment on it what is missing (`quadit comment KEY \"…\"`: the comment starts its agent again)."
-	chatNewsMergeAsk      = "- Work that other tasks wait for goes into {base} first: once you have read a done task's result, `quadit task merge KEY --ask`, then end your turn; once approved, `quadit task merge KEY`."
+	chatNewsMergeAsk      = "- Work that other tasks wait for goes into {base} first: once you have read a done task's result, `quadit task merge KEY --ask`, then end your turn; a yes has Quadit merge it by itself, and how that went comes in your next run's items: never merge it again."
 	chatNewsMergeAuto     = "- Work that other tasks wait for goes into {base} first: once you have read a done task's result, `quadit task merge KEY`, and say what it did."
-	chatNewsMergeAnywhere = "- Work that other tasks wait for goes into its project's base first: once you have read a done task's result, `quadit task merge KEY`, and say what it did; where its folder's merges are approved first, `quadit task merge KEY --ask`, then end your turn, and once approved `quadit task merge KEY`."
+	chatNewsMergeAnywhere = "- Work that other tasks wait for goes into its project's base first: once you have read a done task's result, `quadit task merge KEY`, and say what it did; where its project's merges are approved first, `quadit task merge KEY --ask`, then end your turn: a yes has Quadit merge it by itself, and how that went comes in your next run's items."
 	chatNewsElse          = "- Anything else: a follow-up task, a comment on the task, or the task given to someone else (`quadit show KEY` tells you more of one)."
 
 	chatNewsDoShort            = "Where something needs doing, do it in the same go: a task left open with a result, close it if it does what was asked (`quadit status KEY done`), else comment what is missing (`quadit comment KEY \"…\"` starts its agent again); a follow-up task, a comment, or the task given to someone else."
-	chatNewsMergeAskShort      = "Work other tasks wait for goes into {base} first: `quadit task merge KEY --ask` once you have read a done task's result, then end your turn; once approved, `quadit task merge KEY`."
-	chatNewsMergeAnywhereShort = "Work other tasks wait for goes into its project's base first: `quadit task merge KEY` once you have read a done task's result (`--ask` first where its folder's merges are approved first, then end your turn)."
+	chatNewsMergeAskShort      = "Work other tasks wait for goes into {base} first: `quadit task merge KEY --ask` once you have read a done task's result, then end your turn; a yes has Quadit merge it by itself: never merge it again."
+	chatNewsMergeAnywhereShort = "Work other tasks wait for goes into its project's base first: `quadit task merge KEY` once you have read a done task's result (`--ask` where its project's merges are approved first, then end your turn: a yes has Quadit merge it by itself)."
 	chatNewsMergeAutoShort     = "Work other tasks wait for goes into {base} first: `quadit task merge KEY` once you have read a done task's result, and say what it did."
 
 	chatNewsNotOfItsForm = "news not of the form Quadit gives it: read it in the chat (`quadit show {key}`)"

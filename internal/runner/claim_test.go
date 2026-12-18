@@ -670,7 +670,8 @@ func TestAProgramSilentPastTheIdleLimitIsStopped(t *testing.T) {
 }
 
 // A run handed out again (its attempt above 1) says so in its prompt; a
-// chat in the main checkout says its project's merge policy; a task's
+// chat in the main checkout says its project's merge policy, and with ask
+// that a yes merges by itself; a task's
 // worktree ends with what the engine and the pages read of it, read from
 // its inventory and its base (rulings b, c, e).
 func TestTheGrantSaysTheAttemptTheMergePolicyAndTheTreeEndsRead(t *testing.T) {
@@ -686,7 +687,10 @@ func TestTheGrantSaysTheAttemptTheMergePolicyAndTheTreeEndsRead(t *testing.T) {
 	w.serve()
 	w.waitFor(t, "the chat's accept", func() bool { return w.accepted(chat) != nil })
 	prompt := w.starts()[0].Stdin
-	if !strings.Contains(prompt, "An earlier start of this same request") || !strings.Contains(prompt, "quadit task merge KEY --ask") {
+	// A yes merges by itself (the approval's own merge): the agent is told
+	// to wait for its outcome, never to merge again.
+	if !strings.Contains(prompt, "An earlier start of this same request") || !strings.Contains(prompt, "quadit task merge KEY --ask") ||
+		!strings.Contains(prompt, "A yes has Quadit merge it by itself") || !strings.Contains(prompt, "never run `quadit task merge KEY` for it again") {
 		t.Fatalf("the prompt:\n%s", prompt)
 	}
 	w.askStop(chat, true)
