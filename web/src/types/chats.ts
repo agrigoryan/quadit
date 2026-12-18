@@ -25,7 +25,6 @@ export type Chat = {
   activity_seq: number;
   archived_at?: number;
   deleted_at?: number;
-  deleted_by?: string;
 };
 
 /** A task handed off by a chat (core.Handoff): made or given to someone by one of the chat's runs. */
