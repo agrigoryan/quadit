@@ -315,7 +315,7 @@ watch:
 		// while this runner runs, and the leader is not waited for.
 		r.stuck, r.stuckPID, r.stuckStart = true, group.id(), group.started()
 		r.log.Line("attempt", fmt.Sprintf("%d: the program's group could not be stopped", n))
-		s.say(r.c.Task.Key, "run %s: something of %s may still run in %s; that folder stays closed until it ended, or quadit runner clear %s",
+		s.say(r.c.Owner().Key, "run %s: something of %s may still run in %s; that folder stays closed until it ended, or quadit runner clear %s",
 			r.c.Run.ID, r.prog.Title(), r.folder.Label, r.c.Run.ID)
 	} else {
 		_ = cmd.Wait() // its group is stopped: the leader is reaped, its status read below

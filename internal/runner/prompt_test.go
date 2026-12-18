@@ -110,53 +110,53 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 			p.Items, p.Worktree = []Item{retry}, inWorktree
 		},
 		"chat-first": func(p *promptFacts) {
-			p.Key, p.Items, p.Instructions, p.Chat = "SVA-30", []Item{chatAsk}, "Write British English.", chatMain(work)
+			p.Key, p.Items, p.Instructions, p.Chat = "C-30", []Item{chatAsk}, "Write British English.", chatMain(work)
 		},
 		"chat-first-history": func(p *promptFacts) {
 			chat := &promptChat{Project: "SVA", History: history, HistoryMore: true}
-			p.Key, p.Items, p.Lost, p.Chat = "SVA-30", []Item{chatMore}, true, chat
+			p.Key, p.Items, p.Lost, p.Chat = "C-30", []Item{chatMore}, true, chat
 		},
 		"chat-later": func(p *promptFacts) {
-			p.Key, p.Items, p.Resuming, p.Chat = "SVA-30", []Item{chatMore}, true, chatMain(work)
+			p.Key, p.Items, p.Resuming, p.Chat = "C-30", []Item{chatMore}, true, chatMain(work)
 		},
 		"chat-outcomes": func(p *promptFacts) {
-			p.Key, p.Items, p.Resuming, p.Chat = "SVA-30", []Item{closed, waiting, failing, garbled, waitingOld}, true, chatMain(work)
+			p.Key, p.Items, p.Resuming, p.Chat = "C-30", []Item{closed, waiting, failing, garbled, waitingOld}, true, chatMain(work)
 		},
 		"chat-left-open": func(p *promptFacts) {
-			p.Key, p.Items, p.Resuming, p.Chat = "SVA-30", []Item{leftResult, leftBare}, true, chatMain(work)
+			p.Key, p.Items, p.Resuming, p.Chat = "C-30", []Item{leftResult, leftBare}, true, chatMain(work)
 		},
 		"chat-merge-default-auto": func(p *promptFacts) {
-			p.Key, p.Items, p.Chat = "SVA-30", []Item{leftResult}, chatSet("")
+			p.Key, p.Items, p.Chat = "C-30", []Item{leftResult}, chatSet("")
 		},
 		"chat-merge-ask": func(p *promptFacts) {
-			p.Key, p.Items, p.Chat = "SVA-30", []Item{leftResult}, chatSet(MergeAsk)
+			p.Key, p.Items, p.Chat = "C-30", []Item{leftResult}, chatSet(MergeAsk)
 		},
 		"chat-merge-ask-resumed": func(p *promptFacts) {
-			p.Key, p.Items, p.Resuming, p.Continues, p.Chat = "SVA-30", []Item{leftResult}, true, true, chatSet(MergeAsk)
+			p.Key, p.Items, p.Resuming, p.Continues, p.Chat = "C-30", []Item{leftResult}, true, true, chatSet(MergeAsk)
 		},
 		"chat-left-open-no-base": func(p *promptFacts) {
-			p.Key, p.Items, p.Chat = "SVA-30", []Item{leftResult}, &promptChat{Project: "SVA", Main: true, Base: "bad base"}
+			p.Key, p.Items, p.Chat = "C-30", []Item{leftResult}, &promptChat{Project: "SVA", Main: true, Base: "bad base"}
 		},
 		"chat-left-open-in-place": func(p *promptFacts) {
-			p.Key, p.Items, p.Chat = "SVA-30", []Item{leftResult, leftBare}, &promptChat{Project: "SVA", Work: work}
+			p.Key, p.Items, p.Chat = "C-30", []Item{leftResult, leftBare}, &promptChat{Project: "SVA", Work: work}
 		},
 		"chat-mixed": func(p *promptFacts) {
-			p.Key, p.Items, p.Resuming, p.Chat = "SVA-30", []Item{chatMore, closed, waiting}, true, chatMain(work)
+			p.Key, p.Items, p.Resuming, p.Chat = "C-30", []Item{chatMore, closed, waiting}, true, chatMain(work)
 		},
 		"chat-continuation-news": func(p *promptFacts) {
-			p.Key, p.Items, p.Resuming, p.Continues, p.Chat = "SVA-30", []Item{closed}, true, true, chatMain(work)
+			p.Key, p.Items, p.Resuming, p.Continues, p.Chat = "C-30", []Item{closed}, true, true, chatMain(work)
 		},
 		"chat-fresh-fallback": func(p *promptFacts) {
-			p.Key, p.Items, p.Lost, p.Chat = "SVA-30", []Item{chatMore}, true, chatMain(work)
+			p.Key, p.Items, p.Lost, p.Chat = "C-30", []Item{chatMore}, true, chatMain(work)
 		},
 		"chat-unclear": func(p *promptFacts) {
-			p.Key, p.Items, p.Resuming, p.Chat = "SVA-30", []Item{unclear, failing}, true, chatMain(nil)
+			p.Key, p.Items, p.Resuming, p.Chat = "C-30", []Item{unclear, failing}, true, chatMain(nil)
 		},
 		"chat-outcomes-first": func(p *promptFacts) {
-			p.Key, p.Items, p.Lost, p.Chat = "SVA-30", []Item{closed, chatMore}, true, chatMain(nil)
+			p.Key, p.Items, p.Lost, p.Chat = "C-30", []Item{closed, chatMore}, true, chatMain(nil)
 		},
 		"chat-answer": func(p *promptFacts) {
-			p.Key, p.Items, p.Resuming, p.Chat = "SVA-30", []Item{picked}, true, chatMain(work)
+			p.Key, p.Items, p.Resuming, p.Chat = "C-30", []Item{picked}, true, chatMain(work)
 		},
 		"worktree-continuation": func(p *promptFacts) {
 			p.Resuming, p.Continues, p.Worktree = true, true, &promptWorktree{Branch: "quadit/SVA-12", Base: "main"}
@@ -292,17 +292,17 @@ func TestAChatsNewsHasRoomBeforeWhatMembersAsk(t *testing.T) {
 		items = append(items, Item{Seq: int64(20 + i), Type: "handoff", Author: "bea",
 			Outcome: &Outcome{Task: fmt.Sprintf("SVA-%d", 31+i), Title: "A task", Outcome: "done", Assignee: "builder"}})
 	}
-	got, err := buildPrompt(promptFacts{Agent: "builder", AskedBy: "bea", Key: "SVA-30", Run: "01a27e00-0000-7000-8000-000000000001", Items: items, Resuming: true,
+	got, err := buildPrompt(promptFacts{Agent: "builder", AskedBy: "bea", Key: "C-30", Run: "01a27e00-0000-7000-8000-000000000001", Items: items, Resuming: true,
 		Chat: &promptChat{Project: "SVA"}}, "a1b2c3d4e5f6")
 	if err != nil || len(got) > maxPrompt {
 		t.Fatalf("the prompt: %v, %d bytes", err, len(got))
 	}
 	for i := range 3 {
-		if !strings.Contains(got, fmt.Sprintf("handoff SVA-30: SVA-%d done; assigned to @builder; title \"A task\"\n", 31+i)) {
+		if !strings.Contains(got, fmt.Sprintf("handoff C-30: SVA-%d done; assigned to @builder; title \"A task\"\n", 31+i)) {
 			t.Fatalf("the news of SVA-%d is not in the prompt", 31+i)
 		}
 	}
-	if !strings.Contains(got, "> item 1 ") || !strings.Contains(got, "> item 14 ") || !strings.Contains(got, "(cut here: its words are whole on SVA-30)") {
+	if !strings.Contains(got, "> item 1 ") || !strings.Contains(got, "> item 14 ") || !strings.Contains(got, "(cut here: its words are whole on C-30)") {
 		t.Fatalf("the cause and the newest comments are not quoted, nor the rest cut:\n%s", got[:3000])
 	}
 	if strings.Index(got, "QUADIT-ITEMS-") > strings.Index(got, "QUADIT-NEWS-") {

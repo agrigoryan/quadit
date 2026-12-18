@@ -223,19 +223,19 @@ func TestTheClaimSaysWhetherAnEarlierSessionCanBeResumed(t *testing.T) {
 		}
 		return c
 	}
-	if c := work(true); c.Conversation.Generation != 0 || c.Conversation.Resume || c.Conversation.NativeSession != "" {
-		t.Fatalf("the first claim: %+v", c.Conversation)
+	if c := work(true); c.Session.Generation != 0 || c.Session.Resume || c.Session.NativeSession != "" {
+		t.Fatalf("the first claim: %+v", c.Session)
 	}
-	rs.change("comment.create", map[string]any{"task": key, "body": "And the hero, please."})
-	if c := work(false); c.Conversation.Generation != 1 || !c.Conversation.Resume || c.Conversation.NativeSession != session {
-		t.Fatalf("a claim that resumes: %+v", c.Conversation)
+	rs.change("message.create", map[string]any{"task": key, "body": "And the hero, please."})
+	if c := work(false); c.Session.Generation != 1 || !c.Session.Resume || c.Session.NativeSession != session {
+		t.Fatalf("a claim that resumes: %+v", c.Session)
 	}
 	if _, err := srv.SetFolder(ctx, project, FolderSpec{Label: "~/elsewhere"}); err != nil {
 		t.Fatal(err)
 	}
-	rs.change("comment.create", map[string]any{"task": key, "body": "And the castle, please."})
-	if c := claimNow(t, srv); c.Conversation.Generation != 1 || c.Conversation.Resume || c.Conversation.NativeSession != "" {
-		t.Fatalf("a claim in another folder: %+v", c.Conversation)
+	rs.change("message.create", map[string]any{"task": key, "body": "And the castle, please."})
+	if c := claimNow(t, srv); c.Session.Generation != 1 || c.Session.Resume || c.Session.NativeSession != "" {
+		t.Fatalf("a claim in another folder: %+v", c.Session)
 	}
 }
 

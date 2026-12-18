@@ -32,7 +32,7 @@ type mergeWorld struct {
 type fakeReads struct {
 	mu       sync.Mutex
 	category map[string]string
-	from     map[string][]string // the chats that handed each task off; none: SVA-30
+	from     map[string][]string // the chats that handed each task off; none: C-30
 	ids      map[string]string   // each task's id; none: t-KEY
 	approval string              // the state of every approval asked
 	asked    []string
@@ -44,7 +44,7 @@ func (f *fakeReads) Task(_ context.Context, key string) (MergeTaskRead, error) {
 	defer f.mu.Unlock()
 	from, ok := f.from[key]
 	if !ok {
-		from = []string{"SVA-30"}
+		from = []string{"C-30"}
 	}
 	return MergeTaskRead{ID: cmp.Or(f.ids[key], "t-"+key), Category: f.category[key], FromChats: from}, nil
 }
@@ -98,7 +98,7 @@ func newMergeWorld(t *testing.T, remote bool) *mergeWorld {
 	m.setup = Setup{Server: "http://127.0.0.1:1", Workspace: SetupWorkspace{ID: "w"}, Computer: "c", Token: "t", MachineID: NewMachineID(),
 		Folders: []LocalFolder{{ProjectID: "p1", Project: "SVA", Path: m.repo, Label: "~/game", Identity: identity, Mode: ModeWorktree, Repo: m.repo}}}
 	m.writeSetup()
-	m.run = m.chatRun(&runChat{ID: id.New(), Key: "SVA-30", Asker: "bea"})
+	m.run = m.chatRun(&runChat{ID: id.New(), Key: "C-30", Asker: "bea"})
 	return m
 }
 
@@ -118,7 +118,7 @@ func (m *mergeWorld) settings(merge, push string) {
 // in the main checkout when chat is set.
 func (m *mergeWorld) chatRun(chat *runChat) string {
 	m.t.Helper()
-	return m.runOf("SVA-30", chat)
+	return m.runOf("C-30", chat)
 }
 
 // runOf writes down a run of task under way, its program this process.
@@ -261,10 +261,10 @@ func TestATaskTheClaimNeverNamedIsMergedOnTheServersWord(t *testing.T) {
 	t.Parallel()
 	m := newMergeWorld(t, true)
 	var c Claim
-	c.Task.ID, c.Task.Key, c.AskedBy = id.New(), "SVA-30", "@bea" // no work, no news: SVA-1 is not named
+	c.Chat.ID, c.Chat.Key, c.AskedBy = id.New(), "C-30", "@bea" // no work, no news: SVA-1 is not named
 	run := m.chatRun(chatOf(c))
 	w := m.task("SVA-1", "origin/main", "a.txt")
-	m.reads.from["SVA-1"] = []string{"SVA-12", "SVA-30"}
+	m.reads.from["SVA-1"] = []string{"C-12", "C-30"}
 	res, err := m.mergeIn(run, "SVA-1", false)
 	m.merged(res, err, true)
 	if m.originMain() != w.Head {
@@ -364,9 +364,9 @@ func TestTheRunnerRefusesAMergeItsRulesDoNotAllow(t *testing.T) {
 		t.Parallel()
 		m := newMergeWorld(t, true)
 		m.task("SVA-1", "origin/main", "a.txt")
-		m.reads.from["SVA-1"] = []string{"SVA-31"}
+		m.reads.from["SVA-1"] = []string{"C-31"}
 		res, err := m.merge("SVA-1", false)
-		m.refusedWith(res, err, m.head("HEAD"), "is not a task this chat (SVA-30) handed off (SVA-31 did)")
+		m.refusedWith(res, err, m.head("HEAD"), "is not a task this chat (C-30) handed off (C-31 did)")
 	})
 	t.Run("no chat named by the server", func(t *testing.T) {
 		t.Parallel()
@@ -514,7 +514,7 @@ func TestAFolderThatAsksMergesOnlyOnThePersonsApproval(t *testing.T) {
 	if err != nil || !res.Asked || res.Merged || len(m.reads.asked) != 1 {
 		t.Fatalf("asked: %+v, %v, %q", res, err, m.reads.asked)
 	}
-	if want := "Merge SVA-1 (branch quadit/SVA-1-work at " + short(w.Head) + ") into main and push to origin?"; !strings.HasSuffix(m.reads.asked[0], " @bea "+want) || !strings.HasPrefix(m.reads.asked[0], "SVA-30 ") {
+	if want := "Merge SVA-1 (branch quadit/SVA-1-work at " + short(w.Head) + ") into main and push to origin?"; !strings.HasSuffix(m.reads.asked[0], " @bea "+want) || !strings.HasPrefix(m.reads.asked[0], "C-30 ") {
 		t.Fatalf("the approval asked: %q", m.reads.asked[0])
 	}
 	for _, state := range []string{ApprovalOpen, ApprovalDeclined} {
@@ -575,11 +575,11 @@ func TestAnApprovalIsOfItsWordsAndItsChat(t *testing.T) {
 	before := m.head("HEAD")
 	res, err := m.merge("SVA-1", false)
 	m.refusedWith(res, err, before, "no longer has the command's words")
-	other := m.chatRun(&runChat{ID: id.New(), Key: "SVA-31", Asker: "bea"})
-	m.reads.from["SVA-1"] = []string{"SVA-30", "SVA-31"}
+	other := m.chatRun(&runChat{ID: id.New(), Key: "C-31", Asker: "bea"})
+	m.reads.from["SVA-1"] = []string{"C-30", "C-31"}
 	m.reads.question[asks[0].Decision] = asks[0].Question
 	res, err = m.mergeIn(other, "SVA-1", false)
-	m.refusedWith(res, err, before, "was asked on another chat (SVA-30)")
+	m.refusedWith(res, err, before, "was asked on another chat (C-30)")
 	res, err = m.merge("SVA-1", false)
 	m.merged(res, err, true)
 }

@@ -82,10 +82,10 @@ type LocalFolder struct {
 	Push  string `json:"push,omitempty"`
 }
 
-// placeFor is where a run of a task of kind works in a folder of mode:
-// ModeMain for a chat in a folder of worktree mode, else the folder's mode.
-func placeFor(mode, kind string) string {
-	if mode == ModeWorktree && kind == KindChat {
+// placeFor is where a run works in a folder of mode: ModeMain for a
+// chat's in a folder of worktree mode, else the folder's mode.
+func placeFor(mode string, chat bool) string {
+	if mode == ModeWorktree && chat {
 		return ModeMain
 	}
 	return mode
@@ -512,7 +512,7 @@ type runRecord struct {
 	Host     string `json:"host"`    // the host's own name (hostName): a record of another host sharing the home is left alone
 	Run      string `json:"run"`
 	Claim    string `json:"claim"`
-	Task     string `json:"task"`
+	Task     string `json:"task"` // the key of the task, or of the chat (C-N), it works on
 	Program  string `json:"program"`
 	Agent    string `json:"agent,omitempty"`     // the agent's handle
 	Claimed  string `json:"claimed,omitempty"`   // when this computer claimed the run (RFC 3339, its own clock)
@@ -545,7 +545,7 @@ type runChat struct {
 
 // chatOf is a chat's claim as its run's record keeps it.
 func chatOf(c Claim) *runChat {
-	return &runChat{ID: c.Task.ID, Key: c.Task.Key, Asker: strings.TrimPrefix(c.AskedBy, "@")}
+	return &runChat{ID: c.Chat.ID, Key: c.Chat.Key, Asker: strings.TrimPrefix(c.AskedBy, "@")}
 }
 
 // runEnd is a run's end.json: the end report, written before it is sent

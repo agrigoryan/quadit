@@ -61,7 +61,7 @@ func TestTheHTTPServerCallsTheComputersOwnRoutes(t *testing.T) {
 		"PUT " + base:                  answer(200, `{"runner":{"id":"c1","name":"Mac","parallel":3,"paused":false,"folders":[{"project_id":"p1","project_key":"SVA","label":"~/game","mode":"in_place"}]},"workspace":{"id":"w1","slug":"acme","name":"Acme"}}`),
 		"PUT " + base + "/folders/SVA": answer(200, `{"folder":{"project_id":"p1","project_key":"SVA","label":"~/game","mode":"in_place"}}`),
 		"POST " + base + "/claim": answer(200, `{"claim":{"run":{"id":"r1","attempt":1,"claim_id":"k1","claimed_until":1,"lease_ms":45000,"accept_ms":600000},"token":"qrun_x","agent":{"handle":"builder","program":"claude"},
-			"task":{"key":"SVA-1","project":"SVA","project_id":"p1"},"folder":"~/game","asked_by":"bea","conversation":{"native_session":"s1","resume":true},"items":[{"id":"i1","seq":4,"type":"comment","author":"bea","text":"go"}],"items_left":3,"next_ordinal":12}}`),
+			"task":{"key":"SVA-1","project":"SVA","project_id":"p1"},"folder":"~/game","asked_by":"bea","session":{"native_session":"s1","resume":true},"items":[{"id":"i1","seq":4,"type":"comment","author":"bea","text":"go"}],"items_left":3,"next_ordinal":12}}`),
 		"GET " + base + "/runs/r1/watch":  answer(200, `{"state":"running","stop":true,"force":true}`),
 		"POST " + base + "/runs/r1/items": answer(200, `{"rev":8,"stop":true,"force":false}`),
 		"POST " + base + "/runs/r1/renew": answer(200, `{"claimed_until":1765900845000,"lease_ms":45000}`),
@@ -78,7 +78,7 @@ func TestTheHTTPServerCallsTheComputersOwnRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	claim, err := srv.Claim(ctx, 25*time.Second)
-	if err != nil || claim == nil || claim.Run.ClaimID != "k1" || claim.Token != "qrun_x" || claim.Task.ProjectKey != "SVA" || claim.FolderLabel != "~/game" || !claim.Conversation.Resume || claim.Items[0].Seq != 4 ||
+	if err != nil || claim == nil || claim.Run.ClaimID != "k1" || claim.Token != "qrun_x" || claim.Task.ProjectKey != "SVA" || claim.FolderLabel != "~/game" || !claim.Session.Resume || claim.Items[0].Seq != 4 ||
 		claim.Run.LeaseMS != 45000 || claim.Run.AcceptMS != 600000 || claim.ItemsLeft != 3 || claim.NextOrdinal != 12 {
 		t.Fatalf("claimed %+v, %v", claim, err)
 	}
@@ -145,6 +145,37 @@ func TestTheHTTPServerCallsTheComputersOwnRoutes(t *testing.T) {
 		`"meta":{"exit":2,"ms":900},"started_at":5,"ended_at":6}],"stage":"working","usage":{"output_tokens":7}}`)
 	sentAs(got[8].body, `{"claim_id":"k1","id":"e1","state":"failed","reason":"usage_limit","resets_at":9,"final":"Out of time.",`+
 		`"usage":{"model":"m","input_tokens":1},"model":"m","files":[{"path":"a.go","added":3,"removed":0}],"files_more":2}`)
+}
+
+// A claim names exactly one of a task and a chat (C17e): a chat by its
+// own key, C-N, never as a task.
+func TestAClaimNamesATaskOrAChatNeverBoth(t *testing.T) {
+	t.Parallel()
+	const head = `{"claim":{"run":{"id":"r1","attempt":1,"claim_id":"k1","claimed_until":1,"lease_ms":45000,"accept_ms":600000},"token":"qrun_x","agent":{"handle":"builder","program":"claude"},`
+	claimOf := func(owner string) (*Claim, error) {
+		srv, _ := testHTTP(t, map[string]func(http.ResponseWriter){
+			"POST /api/v1/w/-/runner/claim": answer(200, head+owner+`,"asked_by":"bea","session":{"native_session":"s1","generation":2,"resume":true}}}`),
+		})
+		return srv.Claim(t.Context(), time.Second)
+	}
+	c, err := claimOf(`"chat":{"id":"c1","key":"C-7","title":"Plan","project":"SVA","project_id":"p1"}`)
+	if err != nil || !c.IsChat() || c.Owner().Key != "C-7" || c.Owner().ProjectID != "p1" || c.Task != (ClaimOwner{}) || c.Session.Generation != 2 {
+		t.Fatalf("a chat's claim: %+v, %v", c, err)
+	}
+	if c, err := claimOf(`"task":{"id":"t1","key":"SVA-1","project":"SVA","project_id":"p1"}`); err != nil || c.IsChat() || c.Owner().Key != "SVA-1" {
+		t.Fatalf("a task's claim: %+v, %v", c, err)
+	}
+	for owner, words := range map[string]string{
+		`"task":{"key":"SVA-1","project_id":"p1"},"chat":{"key":"C-7","project_id":"p1"}`: "exactly one of a task and a chat",
+		`"folder":"~/game"`:                        "exactly one of a task and a chat",
+		`"task":{"key":"C-7","project_id":"p1"}`:   `the task's key "C-7" is not a task's`,
+		`"chat":{"key":"SVA-7","project_id":"p1"}`: `the chat's key "SVA-7" is not C-N`,
+		`"chat":{"key":"C-7","project":"SVA"}`:     "names no project",
+	} {
+		if c, err := claimOf(owner); err == nil || !strings.Contains(err.Error(), words) {
+			t.Errorf("%s: %+v, %v", owner, c, err)
+		}
+	}
 }
 
 func TestTheHTTPServerTellsTheComputerGoneFromNoLongerYoursFromAwayAndRefused(t *testing.T) {

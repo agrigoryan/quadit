@@ -247,14 +247,14 @@ func (w *world) claim(key string, items ...Item) Claim {
 	return c
 }
 
-// chat is a run of the world's agent in chat key, asked by @bea: a chat's
-// claim, with the project's work in progress.
+// chat is a run of the world's agent in chat key (C-N) of project SVA,
+// asked by @bea: a chat's claim, with the project's work in progress.
 func (w *world) chat(key string, items ...Item) Claim {
 	if len(items) == 0 {
 		items = []Item{{ID: id.New(), Seq: 80, Type: "comment", Author: "@bea", Text: "Add a settings page; split it up."}}
 	}
-	c := w.claim(key, items...)
-	c.Task.Kind, c.Task.Title = KindChat, "Add a settings page"
+	c := w.claim("SVA-1", items...)
+	c.Task, c.Chat = ClaimOwner{}, ClaimOwner{ID: "c-" + key, Key: key, Title: "Add a settings page", ProjectKey: "SVA", ProjectID: "p-SVA"}
 	c.Work = []WorkItem{{Key: "SVA-1", Title: "A task", Assignee: "@builder", State: "working", Branch: "quadit/SVA-1-a-task", FromChat: true}}
 	return c
 }

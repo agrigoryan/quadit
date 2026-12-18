@@ -112,7 +112,7 @@ func TestNothingIsTriedAgainOnceTheProgramAccepted(t *testing.T) {
 		{Err: "No conversation found with session ID: {session}"}, {Exit: &failing},
 	}, fixture("claude-fresh", 0, ""))
 	c := w.claim("SVA-12")
-	c.Conversation.NativeSession, c.Conversation.Resume = id.New(), true
+	c.Session.NativeSession, c.Session.Resume = id.New(), true
 	run := w.srv.request(c)
 	w.serve()
 	end := w.srv.waitEnd(t, run)

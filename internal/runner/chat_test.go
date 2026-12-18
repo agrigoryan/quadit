@@ -23,7 +23,7 @@ func TestAChatWorksInTheMainCheckoutBesideAWorktreeRun(t *testing.T) {
 	both := filepath.Join(t.TempDir(), "both-started")
 	touched := fakeagent.Step{Touch: "notes.txt"}
 	w.play(fresh(fakeagent.Step{WaitFor: both}, touched), fresh(fakeagent.Step{WaitFor: both}, touched))
-	task, chat := w.srv.request(w.claim("SVA-1")), w.srv.request(w.chat("SVA-30"))
+	task, chat := w.srv.request(w.claim("SVA-1")), w.srv.request(w.chat("C-30"))
 	w.serve()
 	eventually(t, "both programs started at once", func() bool { return len(w.starts()) == 2 })
 	write(t, both, "")
@@ -46,11 +46,11 @@ func TestAChatWorksInTheMainCheckoutBesideAWorktreeRun(t *testing.T) {
 	if acc := w.srv.run(chat).accepted; acc == nil || acc.Place == nil || *acc.Place != (Place{Mode: ModeMain}) {
 		t.Fatalf("the chat's accept: %+v", acc)
 	}
-	if _, err := os.Stat(w.worktree("SVA-30")); !os.IsNotExist(err) || len(w.notices(chat)) != 0 {
+	if _, err := os.Stat(w.worktree("C-30")); !os.IsNotExist(err) || len(w.notices(chat)) != 0 {
 		t.Fatalf("a worktree for the chat: %v, notices %q", err, w.notices(chat))
 	}
 	p := w.startOf(t, chat).Stdin
-	for _, words := range []string{"for the chat SVA-30 with @bea about project SVA", "is in the main checkout of the repository, the person's own", "goes into main with `quadit runner merge KEY`",
+	for _, words := range []string{"for the chat C-30 with @bea about project SVA", "is in the main checkout of the repository, the person's own", "goes into main with `quadit runner merge KEY`",
 		"SVA-1  @builder  working  quadit/SVA-1-a-task  \"A task\" (from this chat)", "How you plan:"} {
 		if !strings.Contains(p, words) {
 			t.Fatalf("the chat's prompt has no %q:\n%s", words, p)
@@ -82,7 +82,7 @@ func TestAChatMergesThroughTheRunnerAsItsFolderSays(t *testing.T) {
 	w.serve()
 	told(MergeAuto, PushAfterMerge)
 	outcome := Item{ID: id.New(), Seq: 81, Type: "handoff", Author: "@bea", Outcome: &Outcome{Task: "SVA-7", Outcome: "done", Assignee: "builder"}}
-	chat := w.srv.request(w.chat("SVA-30", outcome))
+	chat := w.srv.request(w.chat("C-30", outcome))
 	var rec runRecord
 	eventually(t, "the chat's run written down", func() bool {
 		keys, _ := openRuns(w.dir)
@@ -94,7 +94,7 @@ func TestAChatMergesThroughTheRunnerAsItsFolderSays(t *testing.T) {
 		}
 		return false
 	})
-	if c := rec.Chat; c.Key != "SVA-30" || c.Asker != "bea" {
+	if c := rec.Chat; c.Key != "C-30" || c.Asker != "bea" {
 		t.Fatalf("the chat kept: %+v", c)
 	}
 	write(t, barrier, "")
@@ -127,7 +127,7 @@ func TestAChatMergesThroughTheRunnerAsItsFolderSays(t *testing.T) {
 	}
 	w.serve()
 	told(MergeAsk, PushNever)
-	chat = w.srv.request(w.chat("SVA-31"))
+	chat = w.srv.request(w.chat("C-31"))
 	w.srv.waitEnd(t, chat)
 	if p := w.startOf(t, chat).Stdin; !strings.Contains(p, "`quadit runner merge KEY --ask` asks @bea; end your turn") {
 		t.Fatalf("the chat's prompt, asked first:\n%s", p)
@@ -152,7 +152,7 @@ func TestAChatsMergeInTheMainCheckoutIsToldAsItsRunEnds(t *testing.T) {
 	if err := addRemoved(t.Context(), w.dir, []string{"t-SVA-9"}); err != nil {
 		t.Fatal(err)
 	}
-	chat := w.srv.request(w.chat("SVA-30"))
+	chat := w.srv.request(w.chat("C-30"))
 	if end := w.srv.waitEnd(t, chat); end.State != StateDone {
 		t.Fatalf("the chat's end: %+v", end)
 	}
@@ -192,7 +192,7 @@ func TestTwoChatsOfOneFolderTakeTurnsInItsMainCheckout(t *testing.T) {
 	w.srv.anyFolder = true
 	goOn := filepath.Join(t.TempDir(), "go-on")
 	w.play(fresh(fakeagent.Step{WaitFor: goOn}), fresh())
-	first, second := w.srv.request(w.chat("SVA-30")), w.srv.request(w.chat("SVA-31"))
+	first, second := w.srv.request(w.chat("C-30")), w.srv.request(w.chat("C-31"))
 	w.serve()
 	eventually(t, "one program started, the other chat waiting for the folder", func() bool {
 		return len(w.starts()) == 1 && strings.Contains(w.out.String(), "waiting for the folder: run ")
@@ -240,7 +240,7 @@ func TestAPlaceTheFolderAndTheKindDoNotMakeIsRefused(t *testing.T) {
 			}
 			c := w.claim("SVA-1")
 			if tc.chat {
-				c = w.chat("SVA-30")
+				c = w.chat("C-30")
 			}
 			c.Place.Mode = tc.mode
 			if tc.mode == ModeWorktree {
@@ -271,19 +271,19 @@ func TestAChatResumesItsSessionInTheMainCheckout(t *testing.T) {
 	w, repo := worktreeWorld(t, false)
 	w.play(fresh(), fresh())
 	w.serve()
-	c := w.chat("SVA-30")
+	c := w.chat("C-30")
 	c.History, c.HistoryMore = []Item{{ID: id.New(), Seq: 70, Type: "comment", Author: "@planner", Text: "I made SVA-1 for @builder."}}, true
 	first := w.srv.request(c)
 	if end := w.srv.waitEnd(t, first); end.State != StateDone {
 		t.Fatalf("the first run: %+v", end)
 	}
-	if p := w.starts()[0].Stdin; !strings.Contains(p, "older messages are on SVA-30") || !strings.Contains(p, "ITEM #70 comment SVA-30 from @planner:\n> I made SVA-1 for @builder.") {
+	if p := w.starts()[0].Stdin; !strings.Contains(p, "older messages are on C-30") || !strings.Contains(p, "ITEM #70 comment C-30 from @planner:\n> I made SVA-1 for @builder.") {
 		t.Fatalf("the fresh session's prompt, with the conversation so far:\n%s", p)
 	}
 	argv := w.starts()[0].Argv
 	session := argv[slices.Index(argv, "--session-id")+1]
-	c = w.chat("SVA-30", Item{ID: id.New(), Seq: 90, Type: "comment", Author: "@bea", Text: "Make it remember the choice."})
-	c.Conversation.NativeSession, c.Conversation.Resume, c.Conversation.Generation = session, true, 1
+	c = w.chat("C-30", Item{ID: id.New(), Seq: 90, Type: "comment", Author: "@bea", Text: "Make it remember the choice."})
+	c.Session.NativeSession, c.Session.Resume, c.Session.Generation = session, true, 1
 	again := w.srv.request(c)
 	if end := w.srv.waitEnd(t, again); end.State != StateDone {
 		t.Fatalf("the resumed run: %+v", end)
@@ -292,7 +292,7 @@ func TestAChatResumesItsSessionInTheMainCheckout(t *testing.T) {
 	if !slices.Contains(start.Argv, "--resume") || !slices.Contains(start.Argv, session) || start.Dir != repo {
 		t.Fatalf("resumed as %q in %s", start.Argv, start.Dir)
 	}
-	if !strings.Contains(start.Stdin, "in the chat SVA-30 in this same session") || !strings.Contains(start.Stdin, "Plan as before") {
+	if !strings.Contains(start.Stdin, "in the chat C-30 in this same session") || !strings.Contains(start.Stdin, "Plan as before") {
 		t.Fatalf("the resumed prompt:\n%s", start.Stdin)
 	}
 	if acc := w.srv.run(again).accepted; acc == nil || acc.Place == nil || acc.Place.Mode != ModeMain {

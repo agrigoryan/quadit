@@ -308,8 +308,11 @@ func (s *httpServer) Claim(ctx context.Context, wait time.Duration) (*Claim, err
 		if err := decodeAnswer(field, &c); err != nil {
 			return err
 		}
-		if c.Run.ID == "" || c.Run.ClaimID == "" || c.Run.LeaseMS <= 0 || c.Run.AcceptMS <= 0 || c.Agent.Program == "" || c.Task.Key == "" || c.Task.ProjectID == "" {
-			return errors.New("a claim without its run, claim, lease, time to start, program or task")
+		if c.Run.ID == "" || c.Run.ClaimID == "" || c.Run.LeaseMS <= 0 || c.Run.AcceptMS <= 0 || c.Agent.Program == "" {
+			return errors.New("a claim without its run, claim, lease, time to start or program")
+		}
+		if why := c.checkOwner(); why != "" {
+			return errors.New(why)
 		}
 		claim = &c
 		return nil

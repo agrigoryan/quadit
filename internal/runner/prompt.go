@@ -24,7 +24,7 @@ import (
 // promptFacts are what a prompt is built from.
 type promptFacts struct {
 	Agent, AskedBy string // handles, with or without their @
-	Key            string // the task's key
+	Key            string // the task's key, or the chat's (C-N)
 	Run            string // the run's id
 	Machine        string // this computer's name
 	Folder         string // the folder's label
@@ -127,7 +127,7 @@ var errPromptTooLong = errors.New("the prompt would be longer than Quadit gives 
 
 // errPromptFacts refuses to build a prompt from an identifier not of its
 // form: nothing is started.
-var errPromptFacts = errors.New("the agent, the person the run is for, the task or the run is not of the form Quadit gives them, so nothing is started")
+var errPromptFacts = errors.New("the agent, the person the run is for, the task or chat, or the run is not of the form Quadit gives them, so nothing is started")
 
 // retried is how the run a retry asks again ended, by its cause's type
 // (the server's retry_ and that run's state), in words for the prompt.
@@ -136,7 +136,11 @@ var retried = map[string]string{"retry_failed": "failed", "retry_stopped": "was 
 // buildPrompt is the prompt of a run, with nonce between the items' lines.
 func buildPrompt(f promptFacts, nonce string) (string, error) {
 	agent, asker := strings.TrimPrefix(f.Agent, "@"), strings.TrimPrefix(f.AskedBy, "@")
-	if !handleForm.MatchString(agent) || !handleForm.MatchString(asker) || !taskKeyForm.MatchString(f.Key) || !id.Valid(f.Run) ||
+	keyForm := taskKeyForm
+	if f.Chat != nil {
+		keyForm = chatKeyForm
+	}
+	if !handleForm.MatchString(agent) || !handleForm.MatchString(asker) || !keyForm.MatchString(f.Key) || !id.Valid(f.Run) ||
 		f.Chat != nil && !projectKeyForm.MatchString(f.Chat.Project) {
 		return "", errPromptFacts
 	}

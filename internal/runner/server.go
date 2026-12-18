@@ -6,6 +6,8 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
+	"regexp"
 	"time"
 )
 
@@ -146,10 +148,6 @@ const (
 	PushNever      = "never"
 )
 
-// KindChat is a task that is a chat: a person and an agent planning above
-// the project's tasks.
-const KindChat = "chat"
-
 // Claim is a run the computer took, with everything it needs to start it.
 type Claim struct {
 	Run struct {
@@ -177,25 +175,23 @@ type Claim struct {
 		Effort       string `json:"effort"`
 		Instructions string `json:"instructions"`
 	} `json:"agent"`
-	Task struct {
-		ID         string `json:"id"` // the task's id: what the worktrees are told by (none from a server that does not say it)
-		Key        string `json:"key"`
-		Title      string `json:"title"`
-		ProjectKey string `json:"project"`
-		ProjectID  string `json:"project_id"` // what the computer's folder is found by
-		Kind       string `json:"kind"`       // KindChat for a chat; "" (a task) otherwise
-	} `json:"task"`
-	FolderLabel  string     `json:"folder"` // the label the computer registered for the project
-	Place        ClaimPlace `json:"place"`
-	AskedBy      string     `json:"asked_by"` // the handle of the person the run is for
-	Conversation struct {
+	// Task or Chat is what the run works on: exactly one of them is set
+	// (Owner gives it). A chat is a person and an agent planning above the
+	// project's tasks; its key is C-N.
+	Task        ClaimOwner `json:"task,omitzero"`
+	Chat        ClaimOwner `json:"chat,omitzero"`
+	FolderLabel string     `json:"folder"` // the label the computer registered for the project
+	Place       ClaimPlace `json:"place"`
+	AskedBy     string     `json:"asked_by"` // the handle of the person the run is for
+	// Session is the agent's session the run goes on in.
+	Session struct {
 		NativeSession string `json:"native_session"`
 		Generation    int    `json:"generation"`
 		// Resume is true only when the session is known good and was made
 		// on this computer, in this folder, by this program.
 		Resume bool `json:"resume"`
-	} `json:"conversation"`
-	Interrupted  bool   `json:"interrupted"`   // the conversation's last run was cut short
+	} `json:"session"`
+	Interrupted  bool   `json:"interrupted"`   // the session's last run was cut short
 	ContinuesRun string `json:"continues_run"` // the run this one goes on with, after a usage limit or a sign-in
 	Items        []Item `json:"items"`
 	ItemsLeft    int    `json:"items_left"` // the items the server left out of the claim: in the agent's inbox
@@ -209,6 +205,46 @@ type Claim struct {
 	WorkMore    int        `json:"work_more"`
 	History     []Item     `json:"history"`
 	HistoryMore bool       `json:"history_more"`
+}
+
+// ClaimOwner is the task or the chat a run works on, as its claim says it.
+type ClaimOwner struct {
+	ID         string `json:"id"` // what a task's worktree is told by (none from a server that does not say it)
+	Key        string `json:"key"`
+	Title      string `json:"title"`
+	ProjectKey string `json:"project"`
+	ProjectID  string `json:"project_id"` // what the computer's folder is found by
+}
+
+// IsChat is whether the run is a chat's.
+func (c *Claim) IsChat() bool { return c.Chat != ClaimOwner{} }
+
+// Owner is the task or the chat the run works on.
+func (c *Claim) Owner() ClaimOwner {
+	if c.IsChat() {
+		return c.Chat
+	}
+	return c.Task
+}
+
+// chatKeyForm is the form of a chat's key: C-N, from the workspace's
+// counter (C16).
+var chatKeyForm = regexp.MustCompile(`^C-[1-9][0-9]{0,9}$`)
+
+// checkOwner is why the claim's task or chat cannot be worked on: ""
+// when exactly one is set, with its key of its form and its project.
+func (c *Claim) checkOwner() string {
+	switch {
+	case c.IsChat() == (c.Task != ClaimOwner{}):
+		return "a claim must name exactly one of a task and a chat"
+	case c.IsChat() && !chatKeyForm.MatchString(c.Chat.Key):
+		return fmt.Sprintf("the chat's key %q is not C-N", c.Chat.Key)
+	case !c.IsChat() && (c.Task.Key == "" || chatKeyForm.MatchString(c.Task.Key)):
+		return fmt.Sprintf("the task's key %q is not a task's", c.Task.Key)
+	case c.Owner().ProjectID == "":
+		return "the claim names no project"
+	}
+	return ""
 }
 
 // WorkItem is a task of the project in progress, as a chat's claim tells

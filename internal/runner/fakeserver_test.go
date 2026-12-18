@@ -374,16 +374,16 @@ func (f *fakeServer) Claim(ctx context.Context, wait time.Duration) (*Claim, err
 			// As the real server: the place is the folder's as it is at
 			// each claim, a chat on a folder of worktree mode in its main
 			// checkout.
-			if folder, ok := f.folderLocked(r.claim.Task.ProjectID); ok && !r.placed {
+			if folder, ok := f.folderLocked(r.claim.Owner().ProjectID); ok && !r.placed {
 				r.claim.Place = ClaimPlace{Mode: f.modeLocked(r), Base: folder.Base}
 				if r.claim.Place.Mode != ModeWorktree {
 					r.claim.Place.Base = ""
 				}
 			}
 			if r.claim.Place.Mode == ModeWorktree {
-				r.claim.Place.Branch, r.claim.Place.Siblings = f.branches[r.claim.Task.Key], f.siblings
+				r.claim.Place.Branch, r.claim.Place.Siblings = f.branches[r.claim.Owner().Key], f.siblings
 				// As the real server: the base of a worktree it knows is the one that worktree was made from.
-				if base := f.bases[r.claim.Task.Key]; base != "" {
+				if base := f.bases[r.claim.Owner().Key]; base != "" {
 					r.claim.Place.Base = base
 				}
 			}
@@ -427,11 +427,11 @@ func (f *fakeServer) nextLocked() *fakeRun {
 			if f.anyFolder || other.state != "claimed" && other.state != "running" || other == r {
 				continue
 			}
-			sameFolder := other.claim.Task.ProjectKey == r.claim.Task.ProjectKey || other.claim.FolderLabel != "" && other.claim.FolderLabel == r.claim.FolderLabel
+			sameFolder := other.claim.Owner().ProjectKey == r.claim.Owner().ProjectKey || other.claim.FolderLabel != "" && other.claim.FolderLabel == r.claim.FolderLabel
 			theirs := other.claim.Place.Mode
 			switch {
 			case !sameFolder:
-			case other.claim.Task.Key == r.claim.Task.Key,
+			case other.claim.Owner().Key == r.claim.Owner().Key,
 				mode == ModeInPlace || theirs == ModeInPlace || theirs == "",
 				mode == ModeMain && theirs == ModeMain:
 				busy = true
@@ -541,7 +541,7 @@ func (f *fakeServer) Accept(_ context.Context, run, claim string, a Accepted) er
 	}
 	r.accepts++
 	if a.Place != nil && a.Place.Branch != "" {
-		f.branches[r.claim.Task.Key], f.bases[r.claim.Task.Key] = a.Place.Branch, a.Place.Base
+		f.branches[r.claim.Owner().Key], f.bases[r.claim.Owner().Key] = a.Place.Branch, a.Place.Base
 	}
 	f.applyLocked(a.ID, "accept", run, claim, a)
 	r.accepted, r.state = &a, "running"
@@ -711,8 +711,8 @@ func (f *fakeServer) modeLocked(r *fakeRun) string {
 	if r.placed {
 		return r.claim.Place.Mode
 	}
-	folder, _ := f.folderLocked(r.claim.Task.ProjectID)
-	return placeFor(cmp.Or(folder.Mode, ModeInPlace), r.claim.Task.Kind)
+	folder, _ := f.folderLocked(r.claim.Owner().ProjectID)
+	return placeFor(cmp.Or(folder.Mode, ModeInPlace), r.claim.IsChat())
 }
 
 // folderLocked is the computer's folder for a project, by its id or key.

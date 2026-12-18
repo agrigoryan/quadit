@@ -99,7 +99,7 @@ type StatusProgram struct {
 // StatusRun is a run whose files are here.
 type StatusRun struct {
 	Run   string `json:"run"`
-	Task  string `json:"task"`  // its key (SVA-12); empty when its record cannot be read
+	Task  string `json:"task"`  // its task's key (SVA-12), or its chat's (C-7); empty when its record cannot be read
 	Agent string `json:"agent"` // the agent's handle; empty when not known
 	// State is one of working, waiting, ending, program_ended, closed,
 	// unreadable, another_computers (the Run… constants); Words say it.

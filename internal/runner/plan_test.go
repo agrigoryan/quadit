@@ -177,7 +177,7 @@ func TestTheRunsOfASessionShareTheirList(t *testing.T) {
 		t.Fatalf("run 1's plan %q", got)
 	}
 	c := w.claim("SVA-12")
-	c.Conversation.NativeSession, c.Conversation.Resume = session, true
+	c.Session.NativeSession, c.Session.Resume = session, true
 	again := w.srv.request(c)
 	if end := w.srv.waitEnd(t, again); end.State != StateDone {
 		t.Fatalf("run 2 ended %+v", end)

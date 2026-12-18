@@ -638,10 +638,10 @@ func (r *run) promptPlace() *promptWorktree {
 // promptChat is what the prompt says of a chat; nil for a task.
 func (r *run) promptChat() *promptChat {
 	c := r.c
-	if c.Task.Kind != KindChat {
+	if !c.IsChat() {
 		return nil
 	}
-	return &promptChat{Project: c.Task.ProjectKey, Main: r.inMain, Base: r.mainBase, Merge: r.main.merge(), Work: c.Work, WorkMore: c.WorkMore, History: c.History, HistoryMore: c.HistoryMore}
+	return &promptChat{Project: c.Chat.ProjectKey, Main: r.inMain, Base: r.mainBase, Merge: r.main.merge(), Work: c.Work, WorkMore: c.WorkMore, History: c.History, HistoryMore: c.HistoryMore}
 }
 
 // place is the run's worktree as its accept tells it, or the main

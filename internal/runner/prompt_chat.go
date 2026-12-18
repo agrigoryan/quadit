@@ -390,9 +390,9 @@ func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 // The chat's prompts and their parts. {reply} and {interrupted} are
 // filled in first, then the facts; {instructions} last of all.
 const (
-	chatReply = "Your last message is posted in the chat as your reply to {asker}, so do not post it as a comment yourself."
+	chatReply = "Your last message is posted in the chat as your reply to {asker}, so do not post it in the chat yourself."
 
-	chatRules = "Follow `quadit help agent` (run it if you have not read it in this session), its \"In a chat\" part above all. Never put a secret or a token in anything you write or run, nor a file's contents in a comment or your reply; work on project {project} only, never run `git merge` or `git push` yourself in a chat, and never change who you work as or which server `quadit` uses."
+	chatRules = "Follow `quadit help agent` (run it if you have not read it in this session), its \"In a chat\" part above all. Never put a secret or a token in anything you write or run, nor a file's contents in a message, a comment or your reply; work on project {project} only, never run `git merge` or `git push` yourself in a chat, and never change who you work as or which server `quadit` uses."
 
 	chatMainLead = "{folder} is in the main checkout of the repository, the person's own: read it and plan from it; change no file in it and commit nothing there, and never run `git merge`, `git push`, pull, rebase or reset in it yourself."
 	chatMainAuto = "A done task's work goes into {base} with `quadit runner merge KEY`, once you have read its result."

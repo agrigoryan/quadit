@@ -282,7 +282,7 @@ func TestAnEarlierSessionNotToBeResumedIsSaidFromTheClaim(t *testing.T) {
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""), fixture("claude-fresh", 0, ""))
 	w.srv.anyFolder = true
 	c := w.claim("SVA-12")
-	c.Conversation.Generation = 1 // a session begun, on another computer: no resume
+	c.Session.Generation = 1 // a session begun, on another computer: no resume
 	earlier := w.srv.request(c)
 	w.serve()
 	w.srv.waitEnd(t, earlier)
@@ -314,7 +314,7 @@ func TestALostSessionGivesOneFreshStartThatSaysSo(t *testing.T) {
 	w := newWorld(t, "claude", fixture("claude-lost", 1, "No conversation found with session ID: {session}"), fixture("claude-fresh", 0, ""))
 	c := w.claim("SVA-12")
 	old := id.New()
-	c.Conversation.NativeSession, c.Conversation.Resume = old, true
+	c.Session.NativeSession, c.Session.Resume = old, true
 	run := w.srv.request(c)
 	w.serve()
 	if end := w.srv.waitEnd(t, run); end.State != StateDone || end.SessionState != SessionOK {
@@ -638,7 +638,7 @@ func TestASessionWrittenOutsideQuaditAMomentAgoIsWaitedFor(t *testing.T) {
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	c := w.claim("SVA-12")
 	session := id.New()
-	c.Conversation.NativeSession, c.Conversation.Resume = session, true
+	c.Session.NativeSession, c.Session.Resume = session, true
 	file := filepath.Join(claudeHome(w.home), "projects", claudeProjectName(w.folders["SVA"]), session+".jsonl")
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		t.Fatal(err)

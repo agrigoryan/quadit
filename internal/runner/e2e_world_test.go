@@ -379,7 +379,7 @@ func (rs *realServer) workspaceID() string {
 // comment is a comment of the owner's on a task.
 func (rs *realServer) comment(key, body string) {
 	rs.t.Helper()
-	rs.change("comment.create", map[string]any{"task": key, "body": body})
+	rs.change("message.create", map[string]any{"task": key, "body": body})
 }
 
 // waitFor waits until ok holds, for twenty seconds at most.
