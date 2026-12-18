@@ -5,14 +5,17 @@
 // the block's last message, and Stop stops one that works; a task's work in
 // its own worktree is listed under the task's Worktrees, merged by Quadit
 // when its agent finishes under merge policy auto, and by a person's Merge
-// under ask; an agent's card and a chat's message box stop its run.
+// under ask; an agent's card and a chat's message box stop its run; a
+// message sent while a run works waits for the next, a failed run is asked
+// again with Retry, and a new session is started from a run's menu.
 
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./agents";
 import { OWNER, WORKSPACE } from "./run";
-import { claudeSays, claudeWorks } from "./standin";
+import { claude, claudeSays, claudeWorks } from "./standin";
 
 const exec = promisify(execFile);
 
@@ -158,4 +161,67 @@ test("a chat's run is stopped from its message box", async ({ page, agents, proj
     timeout: 30_000,
   });
   await expect(conversation.getByText(/Stopped/).first()).toBeVisible();
+});
+
+test("a message queued while a run works, Retry of a failed run, and a new session from a run's menu", async ({
+  page,
+  agents,
+  project,
+  handle,
+}) => {
+  const gate = randomUUID();
+  await agents.play(
+    [claude.init(), claude.text("m1", "Drawing."), agents.gate(`${gate}-1`), ...claude.done("Drawn.")],
+    [
+      claude.init(),
+      claude.text("m1", "Making it crimson."),
+      agents.gate(`${gate}-2`),
+      { err: "It crashed." },
+      { exit: 1 },
+    ],
+    claudeSays("Painting it red.", "Red now."),
+  );
+  const key = await project.newTask("Draw the boss", `assignee=@${handle}`);
+  await page.goto(`/${WORKSPACE.slug}/task/${key}`);
+  const first = runBlock(page, handle, `${OWNER.name} assigned it`);
+  await expect(first.getByText("Working", { exact: true })).toBeVisible({ timeout: 30_000 });
+
+  // Written while it works: queued for it, and editable until a run takes it.
+  const box = page.getByRole("textbox", { name: "New comment" });
+  await box.fill("And make it red.");
+  await expect(page.getByText(`@${handle} has a run open here.`, { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const queued = page.getByText(`Queued for @${handle}`);
+  await expect(queued).toBeVisible();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByRole("textbox", { name: "Edit your comment" }).fill("And make it crimson.");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("And make it crimson.")).toBeVisible();
+  await expect(queued).toBeVisible();
+
+  // The run ends; the next takes the message, as it is now: no longer queued.
+  await agents.release(`${gate}-1`);
+  const second = runBlock(page, handle, `${OWNER.name} commented`);
+  await expect(second.getByText("Working", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(queued).toHaveCount(0);
+  const prompts = (await agents.starts()).filter((s) => s.argv).map((s) => s.stdin);
+  expect(prompts[1]).toContain("And make it crimson.");
+
+  // It fails: Retry asks it again, as a new run for the same thing, where it was asked again.
+  await agents.release(`${gate}-2`);
+  await expect(second.getByText("Failed", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await second.getByRole("button", { name: "Retry" }).click();
+  const retried = runBlock(page, handle, `${OWNER.name} asked again`);
+  await expect(retried).toBeVisible();
+  await expect(second.getByRole("button", { name: "Retry" })).toHaveCount(0);
+  await expect(retried.getByText("Done", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Red now.")).toBeVisible();
+
+  // A new session, from the latest run's menu, says what it does first; the timeline then says so.
+  await retried.getByRole("button", { name: "Run options" }).click();
+  await page.getByRole("menuitem", { name: "New session…" }).click();
+  const dialog = page.getByRole("dialog", { name: `Start a new session of @${handle}?` });
+  await expect(dialog.getByText(/won't remember what was said in its earlier runs here/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Start new session" }).click();
+  await expect(page.getByText(`New session of @${handle} from here, asked by ${OWNER.name}`)).toBeVisible();
 });

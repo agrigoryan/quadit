@@ -32,6 +32,8 @@ export interface Step {
   /** Run the quadit on the program's PATH with these arguments ({key}: the task's, from the prompt), as an agent does. */
   quadit?: string[];
   touch?: string;
+  /** "SIGINT": caught and passed over from now on; an until_signal after it waits for SIGTERM alone. */
+  ignore?: "SIGINT";
   exit?: number;
 }
 
@@ -71,15 +73,25 @@ export async function play(dir: string, scripts: Step[][]) {
   }
 }
 
+/** A line the stand-in recorded (fakeagent.Record): a start, a command it ran, or a signal it caught. */
+export interface Start {
+  argv: string[] | null;
+  dir: string;
+  stdin: string;
+  start: number;
+  ran?: string[];
+  said?: string;
+  exit?: number;
+  signal?: string;
+}
+
 /** What each start of the stand-in was given, in order. */
-export async function starts(
-  dir: string,
-): Promise<{ argv: string[] | null; dir: string; start: number; ran?: string[]; said?: string; exit?: number }[]> {
+export async function starts(dir: string): Promise<Start[]> {
   const raw = await readFile(join(dir, "record.jsonl"), "utf8").catch(() => "");
   return raw
     .split("\n")
     .filter((line) => line.startsWith("{"))
-    .map((line) => JSON.parse(line) as { argv: string[] | null; dir: string; start: number; ran?: string[] });
+    .map((line) => JSON.parse(line) as Start);
 }
 
 /** A Claude Code session that says it started, says `words`, and ends with `reply` as its result. */
@@ -124,5 +136,105 @@ export function claudeWorks(words: string, ...before: Step[]): Step[] {
       }),
     },
     { until_signal: ["{}"] },
+  ];
+}
+
+/**
+ * Claude Code's stream-json lines, one a step, as the server's reader of it
+ * takes them (internal/runner/agent/claude.go). Each message has an id of
+ * its own: a block's whole line ends the block its stream began.
+ */
+export const claude = {
+  init: (model = "claude-x"): Step => ({
+    out: JSON.stringify({
+      type: "system",
+      subtype: "init",
+      cwd: "{folder}",
+      session_id: "{session}",
+      tools: ["Bash", "Edit"],
+      model,
+    }),
+  }),
+  /** A whole message of one block: a text, a thinking (`ms` long), or a tool's call. */
+  text: (id: string, text: string, usage?: { model: string; input: number; output: number }): Step =>
+    assistant(id, [{ type: "text", text }], usage),
+  thought: (id: string, ms: number): Step => ({
+    out: JSON.stringify({
+      type: "assistant",
+      message: { id, content: [{ type: "thinking", thinking: "", signature: "s" }] },
+      thinking_duration_ms: ms,
+      session_id: "{session}",
+    }),
+  }),
+  call: (id: string, tool: string, toolID: string, input: Record<string, unknown>): Step =>
+    assistant(id, [{ type: "tool_use", id: toolID, name: tool, input }]),
+  /** A tool's result, with what Claude Code keeps of it beside. */
+  result: (toolID: string, content: string, kept?: unknown, failed = false): Step => ({
+    out: JSON.stringify({
+      type: "user",
+      message: { role: "user", content: [{ type: "tool_result", tool_use_id: toolID, content, is_error: failed }] },
+      ...(kept === undefined ? {} : { tool_use_result: kept }),
+      session_id: "{session}",
+    }),
+  }),
+  /** A message begun, streamed (--include-partial-messages): its block `kind` at 0 begins. */
+  begin: (id: string, kind: "text" | "thinking"): Step[] => [
+    stream({ type: "message_start", message: { id, model: "claude-x" } }),
+    stream({ type: "content_block_start", index: 0, content_block: { type: kind } }),
+  ],
+  /** More words of the text being said in a streamed message. */
+  says: (words: string): Step =>
+    stream({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: words } }),
+  /** The session's end, done, with its final words (the agent's reply) and the process's usage. */
+  done: (reply: string, usage?: Record<string, unknown>): Step[] => [
+    {
+      out: JSON.stringify({
+        type: "result",
+        subtype: "success",
+        is_error: false,
+        result: reply,
+        num_turns: 1,
+        ...(usage ? { modelUsage: usage } : {}),
+        session_id: "{session}",
+      }),
+    },
+    { exit: 0 },
+  ],
+};
+
+function assistant(id: string, content: unknown[], usage?: { model: string; input: number; output: number }): Step {
+  return {
+    out: JSON.stringify({
+      type: "assistant",
+      message: {
+        id,
+        ...(usage ? { model: usage.model, usage: { input_tokens: usage.input, output_tokens: usage.output } } : {}),
+        content,
+      },
+      session_id: "{session}",
+    }),
+  };
+}
+
+function stream(event: Record<string, unknown>): Step {
+  return { out: JSON.stringify({ type: "stream_event", event, session_id: "{session}" }) };
+}
+
+/** The steps of the agent's plan made with the task tools: `subjects` created, pending. */
+export function planned(subjects: string[]): Step[] {
+  return subjects.flatMap((subject, i) => [
+    claude.call(`plan-c${i}`, "TaskCreate", `task-c${i}`, { subject, description: subject }),
+    claude.result(`task-c${i}`, `Task #${i + 1} created`, { task: { id: String(i + 1), subject } }),
+  ]);
+}
+
+/** A task of the plan (1 the first) moved to `status`: in_progress or completed. */
+export function moved(n: number, status: "in_progress" | "completed", tag: string): Step[] {
+  return [
+    claude.call(`plan-${tag}`, "TaskUpdate", `task-${tag}`, { taskId: String(n), status }),
+    claude.result(`task-${tag}`, `Updated task #${n} status`, {
+      success: true,
+      statusChange: { from: "", to: status },
+    }),
   ];
 }

@@ -43,6 +43,9 @@ export interface AgentsServer {
   play(...scripts: Step[][]): Promise<void>;
   /** What each start of the stand-in was given. */
   starts(): ReturnType<typeof starts>;
+  /** A step that waits until the test lets it go on (release, by the same name, new to the worker). */
+  gate(name: string): Step;
+  release(name: string): Promise<void>;
 }
 
 export interface SourcedProject {
@@ -156,6 +159,11 @@ async function startAgentsServer(): Promise<{ server: Server; agents: AgentsServ
       cli: (...args) => quadit(run, token, args),
       play: (...scripts) => play(standIn, scripts),
       starts: () => starts(standIn),
+      gate: (name) => ({ wait_for: join(standIn, "gates", name) }),
+      release: async (name) => {
+        await mkdir(join(standIn, "gates"), { recursive: true });
+        await writeFile(join(standIn, "gates", name), "");
+      },
     },
   };
 }
