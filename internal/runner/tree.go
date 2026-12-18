@@ -512,6 +512,12 @@ func (c *claim) runSetup(prep context.Context, t *treePlace, setup string) (stri
 		return c.setupLines(out), errors.New("what it started could not be stopped")
 	}
 	_ = cmd.Wait()
+	// The program starts in its place only once what the setup started is
+	// proven gone (both proofs): a helper that left its group and holds
+	// its hold file ends the claim, quarantined at its end.
+	if !c.provenGone(child.Record) {
+		return c.setupLines(out), errors.New("what it started is not proven gone")
+	}
 	switch {
 	case why != nil:
 		return c.setupLines(out), why

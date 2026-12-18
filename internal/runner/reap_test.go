@@ -1,0 +1,245 @@
+//go:build unix
+
+package runner
+
+import (
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/locks"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
+	"github.com/agrigoryan/quadit/internal/runner/seam/seamtest"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
+)
+
+// leaveHeld records a group of owner whose leader ended and whose hold
+// file this test holds, as a helper that left its group would: it is
+// never proven gone until the returned file is closed.
+func (w *world) leaveHeld(t *testing.T, owner string) (system.GroupRecord, *os.File) {
+	t.Helper()
+	gs, err := system.OpenGroups(filepath.Join(w.dir, dirGroups))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("/bin/sleep", "60")
+	cmd.Dir = t.TempDir()
+	c, err := gs.Start(cmd, system.GroupSpec{Kind: system.GroupGit, Owner: owner})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Run(); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Cmd.Process.Kill()
+	_ = c.Cmd.Wait()
+	c.Group.Release()
+	hold, err := os.Open(filepath.Join(w.dir, dirGroups, c.Record.ID+".hold"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { hold.Close() })
+	if err := system.TryLockShared(hold); err != nil {
+		t.Fatal(err)
+	}
+	return c.Record, hold
+}
+
+// called says whether method was called for op.
+func called(e *seamtest.Engine, method, op string) bool {
+	return slices.ContainsFunc(e.Of(method), func(c seamtest.Call) bool { return c.Op == op })
+}
+
+// R6: a group of the claim's owner that is not one of its own (a git a
+// failed call left) is in its final proof: the claim is not reaped, nor
+// its place let go, while it holds its hold file.
+func TestEveryGroupOfAClaimsOwnerIsInItsFinalProof(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude", working)
+	w.times.goneWithin = 50 * time.Millisecond
+	run := w.request(w.grant("SVA-12"))
+	w.serve()
+	w.waitFor(t, "the accept", func() bool { return w.accepted(run) != nil })
+	claim := w.claimOf(run)
+	rec, hold := w.leaveHeld(t, "run/"+run+"/"+claim)
+	w.askStop(run, false)
+	w.waitFor(t, "the quarantine", func() bool { return called(w.eng, "Quarantine", rec.ID) })
+	time.Sleep(100 * time.Millisecond)
+	_, presence, err := locks.Folder(filepath.Join(w.dir, dirLocks), w.folders["SVA"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.reaped(run) || lockFree(t, presence) {
+		t.Fatalf("reaped %v with a group of its owner left; place free %v", w.reaped(run), lockFree(t, presence))
+	}
+	hold.Close()
+	w.r.Wake()
+	w.waitFor(t, "the claim reaped", func() bool { return w.reaped(run) })
+}
+
+// R12: an attempt that ended before it began is started again only once
+// what it started is proven gone: one that left its group holding its
+// hold file ends the claim, never a second program beside it.
+func TestNoAttemptStartsAgainBesideWhatTheLastOneLeft(t *testing.T) {
+	t.Parallel()
+	one := 1
+	w := newWorld(t, "claude", []fakeagent.Step{{Escape: "keep"}, {Err: "boom"}, {Exit: &one}}, working)
+	w.times.goneWithin = 300 * time.Millisecond
+	run := w.request(w.grant("SVA-12"))
+	w.serve()
+	w.waitFor(t, "the end", func() bool { return len(w.ends(run)) > 0 })
+	end := w.ends(run)[0]
+	if n := len(w.starts()); n != 1 {
+		t.Fatalf("%d starts beside what the first left", n)
+	}
+	if end.State != wire.StateFailed || end.Reason != wire.ReasonInterrupted {
+		t.Fatalf("the end %+v", end)
+	}
+}
+
+// R2: a group record that cannot be read keeps everything: nothing is
+// granted and no claim reaped until it can be read again.
+func TestAnUnreadableGroupRecordAdmitsAndReapsNothing(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude", working)
+	bad := filepath.Join(w.dir, dirGroups, "0123456789abcdef0123456789abcdef.json")
+	write(t, bad, "{not a record")
+	w.ending = []seam.Ending{{Run: "r-gone", ClaimID: "c-gone", Why: "give_up"}}
+	run := w.request(w.grant("SVA-12"))
+	w.serve()
+	w.waitFor(t, "a few passes", func() bool { return len(w.eng.Of("Settle")) >= 3 })
+	if len(w.eng.Of("Grant")) != 0 || called(w.eng, "Reaped", "c-gone") || !slices.ContainsFunc(w.eng.Of("Quarantine"), func(c seamtest.Call) bool {
+		return c.Quarantine != nil && c.Quarantine.Why == "unreadable"
+	}) {
+		t.Fatalf("the calls %v", w.eng.Calls())
+	}
+	if err := os.Remove(bad); err != nil {
+		t.Fatal(err)
+	}
+	w.waitFor(t, "the claim reaped and the request granted", func() bool { return called(w.eng, "Reaped", "c-gone") && w.accepted(run) != nil })
+}
+
+// R7: nothing is reaped, and no record removed, without a Settle that
+// committed; a Reaped refused keeps the records too.
+func TestNoRecordGoesWithoutItsWritesCommitted(t *testing.T) {
+	t.Parallel()
+	t.Run("settle refused", func(t *testing.T) {
+		t.Parallel()
+		w := newWorld(t, "claude", working)
+		rec := w.leaveGroup(t, "c-1")
+		syscallKill(t, rec)
+		w.eng.Fail = func(c seamtest.Call) error {
+			if c.Method == "Settle" {
+				return &seam.Refused{Reason: "not_now"}
+			}
+			return nil
+		}
+		w.serve()
+		select {
+		case err := <-w.done:
+			w.cancel = nil
+			if err == nil {
+				t.Fatal("Run went on without its settle")
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("the runner did not stop")
+		}
+		if called(w.eng, "Reaped", "c-1") || len(w.groupRecords()) != 1 {
+			t.Fatalf("reaped %v, records %v", called(w.eng, "Reaped", "c-1"), w.groupRecords())
+		}
+	})
+	t.Run("reaped refused", func(t *testing.T) {
+		t.Parallel()
+		w := newWorld(t, "claude", working)
+		rec := w.leaveGroup(t, "c-2")
+		syscallKill(t, rec)
+		w.eng.Fail = func(c seamtest.Call) error {
+			if c.Method == "Reaped" {
+				return &seam.Refused{Reason: "not_now"}
+			}
+			return nil
+		}
+		w.serve()
+		w.waitFor(t, "the reap tried", func() bool { return called(w.eng, "Reaped", "c-2") })
+		time.Sleep(50 * time.Millisecond)
+		if len(w.groupRecords()) != 1 {
+			t.Fatal("a record was removed though its claim's reap was refused")
+		}
+	})
+}
+
+// R11: an operation's group not proven gone is quarantined before its
+// Finish, and its locks stay held until a later round proves it gone.
+func TestAnOperationsGroupLeftKeepsItsLocksAndIsQuarantinedFirst(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude")
+	src, tree, branch, _ := w.doneTree("SVA-12")
+	git(t, src.Path, "merge", "-q", "--ff-only", branch)
+	var hold atomic.Pointer[os.File]
+	var rec atomic.Pointer[system.GroupRecord]
+	w.eng.FailStep = func(op string, to seam.StepName) error {
+		if hold.Load() == nil {
+			r, h := w.leaveHeld(t, "op/"+op)
+			rec.Store(&r)
+			hold.Store(h)
+		}
+		return nil
+	}
+	w.mu.Lock()
+	w.due = []seam.DueTree{{Tree: tree, Version: 9, Source: src, Branch: branch}}
+	w.mu.Unlock()
+	w.serve()
+	w.waitFor(t, "the finish", func() bool { return len(w.eng.Of("Finish")) > 0 })
+	calls := w.eng.Calls()
+	q := slices.IndexFunc(calls, func(c seamtest.Call) bool { return c.Method == "Quarantine" && c.Op == rec.Load().ID })
+	f := slices.IndexFunc(calls, func(c seamtest.Call) bool { return c.Method == "Finish" })
+	if q < 0 || q > f {
+		t.Fatalf("quarantined at %d, finished at %d", q, f)
+	}
+	repo := locks.Repository(src.Common)
+	if lockFree(t, repo) {
+		t.Fatal("the operation's locks were let go with its group left")
+	}
+	hold.Load().Close()
+	w.r.Wake()
+	w.waitFor(t, "the locks let go", func() bool { return lockFree(t, repo) })
+}
+
+// R25: a panic in a claim's reap neither ends the server nor reaps it
+// blind: the claim is kept, and reaped once the engine ends it.
+func TestAPanicInTheReapKeepsTheClaim(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude", working)
+	var panics atomic.Bool
+	var tried atomic.Int32
+	panics.Store(true)
+	w.eng.Fail = func(c seamtest.Call) error {
+		if c.Method == "Reaped" && panics.Load() {
+			tried.Add(1)
+			panic("a reap that panics")
+		}
+		return nil
+	}
+	run := w.request(w.grant("SVA-12"))
+	w.serve()
+	w.waitFor(t, "the accept", func() bool { return w.accepted(run) != nil })
+	w.askStop(run, false)
+	w.waitFor(t, "the reap tried", func() bool { return tried.Load() > 0 })
+	time.Sleep(100 * time.Millisecond)
+	if !slices.Contains(w.reservedNow(), w.claimOf(run)) {
+		t.Fatal("the claim left its place after a panic in its reap")
+	}
+	panics.Store(false)
+	w.r.Wake()
+	w.waitFor(t, "the claim reaped", func() bool { return w.reaped(run) })
+	if errors.Is(w.stop(), seam.ErrFence) {
+		t.Fatal("the hold was taken for lost")
+	}
+}

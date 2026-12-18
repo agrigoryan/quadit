@@ -64,10 +64,16 @@ type Step struct {
 	Ignore      string   `json:"ignore,omitempty"`       // "SIGINT": ignore it from now on
 	Child       bool     `json:"child,omitempty"`        // start a child that sleeps ten minutes (sleeper), holding standard input and output
 	Stubborn    bool     `json:"stubborn,omitempty"`     // with Child: the child passes SIGINT and SIGTERM over (only SIGKILL ends it)
-	Touch       string   `json:"touch,omitempty"`        // make or touch this file ({session} filled in)
-	LinesFrom   string   `json:"lines_from,omitempty"`   // print every line of this file but its first, as out does
-	Paced       bool     `json:"paced,omitempty"`        // with LinesFrom: each line at its time, as the first line's ms (a recording's) says
-	Exit        *int     `json:"exit,omitempty"`         // exit now with this status
+	// Escape starts a sleeper (ten minutes) that leaves the program's group
+	// for a session of its own, as a daemon does (Unix): "keep" holding
+	// every descriptor the program inherited past the three (its locks and
+	// its group's hold file), "close" holding none (its environment alone
+	// is the program's).
+	Escape    string `json:"escape,omitempty"`
+	Touch     string `json:"touch,omitempty"`      // make or touch this file ({session} filled in)
+	LinesFrom string `json:"lines_from,omitempty"` // print every line of this file but its first, as out does
+	Paced     bool   `json:"paced,omitempty"`      // with LinesFrom: each line at its time, as the first line's ms (a recording's) says
+	Exit      *int   `json:"exit,omitempty"`       // exit now with this status
 	// Quadit runs the quadit command found on PATH with these arguments
 	// ({key} is the task's key, from the prompt), in the program's
 	// environment, and records what it printed and its exit status.
@@ -299,6 +305,16 @@ func run(which string, args []string) int {
 				record(Record{Child: child.Process.Pid, ChildStarted: started(child.Process.Pid), Start: start})
 			} else if readyRead != nil {
 				readyRead.Close()
+			}
+		case step.Escape != "":
+			self, err := os.Executable()
+			if err != nil {
+				break
+			}
+			child := exec.CommandContext(context.Background(), self)
+			child.Env = append(os.Environ(), "FAKEAGENT="+sleeper)
+			if err := escape(child, step.Escape == "keep"); err == nil {
+				record(Record{Child: child.Process.Pid, ChildStarted: started(child.Process.Pid), Start: start})
 			}
 		case step.Touch != "":
 			path := fill.Replace(step.Touch)

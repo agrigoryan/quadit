@@ -29,6 +29,7 @@
 //	transcript.go   a run's transcript: the program's events made items, held until written
 //	claim_prompt.go the prompt of a claim, from its grant
 //	prompt.go       the prompts a run gives its program
+//	retain.go       what is kept until its groups are proven gone: a claim's place, an operation's locks
 //	recover.go      the recovery pass: groups left reaped or quarantined, Settle, Reaped, operations classified, trees observed
 //	sources.go      a source's check (§8)
 //	requests.go     the requests of this binding: taken, acted on, answered

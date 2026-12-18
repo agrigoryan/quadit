@@ -15,6 +15,7 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/agent"
+	"github.com/agrigoryan/quadit/internal/runner/locks"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/runner/seam/seamtest"
 	"github.com/agrigoryan/quadit/internal/runner/system"
@@ -397,6 +398,30 @@ func TestAGroupNotProvenGoneIsQuarantinedAndTheClaimNotReaped(t *testing.T) {
 	if w.reaped(run) || !slices.Contains(w.reservedNow(), w.claimOf(run)) || len(w.groupRecords()) != 1 {
 		t.Fatalf("reaped %v, reserved %v, records %+v", w.reaped(run), w.reservedNow(), w.groupRecords())
 	}
+	// R11: its place stays held while something of it may run.
+	_, presence, err := locks.Folder(filepath.Join(w.dir, dirLocks), w.folders["SVA"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lockFree(t, presence) {
+		t.Fatal("the place of a claim quarantined was let go")
+	}
+	// R10: once it is gone, a later round closes its quarantine, reaps
+	// it and lets its place go: the next request is granted.
+	next := w.request(w.grant("SVA-13"))
+	time.Sleep(100 * time.Millisecond)
+	if w.accepted(next) != nil {
+		t.Fatal("a claim quarantined did not keep its place among the reservations")
+	}
+	if err := hold.Close(); err != nil {
+		t.Fatal(err)
+	}
+	w.r.Wake()
+	w.waitFor(t, "the claim reaped", func() bool { return w.reaped(run) })
+	if !slices.ContainsFunc(w.eng.Of("Unquarantined"), func(c seamtest.Call) bool { return c.Op == rec.ID }) {
+		t.Fatal("its quarantine was not closed")
+	}
+	w.waitFor(t, "the next request's accept", func() bool { return w.accepted(next) != nil })
 }
 
 // A panic in one of a claim's goroutines is recovered: the claim's

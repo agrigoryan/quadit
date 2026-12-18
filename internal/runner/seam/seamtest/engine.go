@@ -323,10 +323,10 @@ func (e *Engine) Pending(f seam.Fence) (seam.Work, error) {
 	return seam.Work{}, nil
 }
 
-// Settle records its call; it answers seam.ErrFence for another fence.
+// Settle records its call; it answers seam.ErrFence for another fence,
+// and Fail's error.
 func (e *Engine) Settle(f seam.Fence) error {
-	e.record(Call{Method: "Settle"})
-	return e.fenced(f)
+	return e.claimCall(f, Call{Method: "Settle"})
 }
 
 // Take records its call; it answers seam.ErrFence for another fence.

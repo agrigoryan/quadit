@@ -31,77 +31,87 @@ import (
 // errSkipped is an inspection whose tree's turn is busy: skipped (§6.2).
 var errSkipped = errors.New("the tree's turn is busy: the inspection is skipped")
 
-// recoverPass runs the pass. It says whether the hold stands.
-func (r *Runner) recoverPass(ctx context.Context) bool {
-	gone, left := r.reapRecords(ctx)
+// errNotSettled is a Settle that did not commit: nothing is reaped
+// without it.
+var errNotSettled = errors.New("the engine's settle did not commit")
+
+// recoverPass runs the pass. It says whether it finished (false: a group
+// record cannot be read, and the pass is run again later, nothing
+// admitted meanwhile), and an error that stops the runner: the hold lost
+// (seam.ErrFence), or a Settle refused.
+func (r *Runner) recoverPass(ctx context.Context) (bool, error) {
+	readable := r.stopRecords()
 	if r.holdLost() {
-		return false
+		return false, seam.ErrFence
 	}
 	if err := r.retry(ctx, "settle", func() error { return r.d.Engine.Settle(r.d.Fence) }); err != nil {
 		if r.holdLost() {
-			return false
+			return false, seam.ErrFence
 		}
-		r.log.Warn("settle did not commit: the pass goes on", "err", err)
+		if ctx.Err() != nil {
+			return false, nil //nolint:nilerr // stopped as it began: nothing to report
+		}
+		return false, errors.Join(errNotSettled, err)
+	}
+	if !readable {
+		r.log.Error("a group record cannot be read: nothing is reaped or admitted until it can; the pass runs again")
+		return false, nil
 	}
 	w, err := r.d.Engine.Pending(r.d.Fence)
 	if r.fenced(err) {
-		return false
+		return false, seam.ErrFence
 	}
 	if err != nil {
 		r.log.Warn("pending could not be read in the pass", "err", err)
 	}
-	r.settleRecords(ctx, gone, left, w.Ending)
+	if !r.settleRecords(ctx, w.Ending) {
+		return false, nil
+	}
 	for _, s := range w.Sources {
 		if !r.checkSource(ctx, s) {
-			return false
+			return false, seam.ErrFence
 		}
 	}
 	trees, ok := r.recoverOps(ctx)
 	if !ok {
-		return false
+		return false, seam.ErrFence
 	}
 	for _, t := range trees {
 		if _, _, err := r.observeTree(ctx, t, ""); r.fenced(err) {
-			return false
+			return false, seam.ErrFence
 		}
 	}
-	return !r.holdLost()
+	if r.holdLost() {
+		return false, seam.ErrFence
+	}
+	return true, nil
 }
 
-// reapRecords stops what each group record names and proves it gone, or
-// quarantines it: the records proven gone, and those not.
-func (r *Runner) reapRecords(ctx context.Context) (gone, left []system.GroupRecord) {
+// stopRecords runs the Infra ladder on what each group record names,
+// and takes away the hold files no record names. It says whether every
+// record could be read: one that cannot keeps everything (it may be
+// anyone's).
+func (r *Runner) stopRecords() bool {
 	entries, holdsAlone, err := r.groups.List()
 	if err != nil {
 		r.log.Error("the group records could not be read", "err", err)
-		return nil, nil
+		return false
 	}
+	readable := true
 	for _, e := range entries {
 		if e.Err != nil {
-			r.log.Error("a group record cannot be read: it is left as it is", "record", e.ID, "err", e.Err)
+			r.log.Error("a group record cannot be read: it is left as it is, and nothing is admitted", "record", e.ID, "err", e.Err)
+			readable = false
+			// A person sees it: its quarantine names the record alone.
+			r.fenced(r.d.Engine.Quarantine(r.d.Fence, seam.QuarantineRow{Record: system.GroupRecord{ID: e.ID}, Why: "unreadable"}))
 			continue
 		}
-		rec := e.Record
-		r.stopLeft(rec)
-		if r.groups.Gone(rec) == nil {
-			gone = append(gone, rec)
-			continue
-		}
-		left = append(left, rec)
-		err := r.retry(ctx, "quarantine", func() error {
-			return r.d.Engine.Quarantine(r.d.Fence, seam.QuarantineRow{Record: rec, Why: "not_gone"})
-		})
-		if r.holdLost() {
-			return gone, left
-		}
-		if err != nil {
-			r.log.Warn("a group not gone could not be quarantined", "record", rec.ID, "err", err)
-		}
+		r.stopLeft(e.Record)
 	}
 	for _, id := range holdsAlone {
 		_ = r.groups.RemoveHoldAlone(id) // one still held stays, and names nothing
 	}
-	return gone, left
+	return readable
 }
 
 // stopLeft runs the Infra ladder on a recorded group whose leader is still
@@ -147,58 +157,48 @@ func claimOfOwner(owner string) string {
 	return ""
 }
 
-// settleRecords writes what step 1 proved, after Settle: a quarantine
-// closed for each record gone (Unquarantined: none is open for most);
-// Reaped for each claim whose groups are all gone, and for each claim
-// Pending ends that has none left; then the records of those removed. A
-// claim with a group left keeps its place among the reservations.
-func (r *Runner) settleRecords(ctx context.Context, gone, left []system.GroupRecord, ending []seam.Ending) {
-	kept := map[string]bool{}
-	for _, rec := range left {
-		if c := claimOfOwner(rec.Owner); c != "" {
-			kept[c] = true
-		}
+// settleRecords, after Settle, lets go of what an earlier holder left,
+// owner by owner (retain.go): each claim's groups proven gone, their
+// quarantines closed, the claim Reaped, then its records removed; each
+// other owner's records alike, with no Reaped. One not gone is
+// quarantined and kept, a claim among the reservations, tried each
+// round. Each claim Pending ends with no record left is Reaped the same
+// way. It says whether the records could be read.
+func (r *Runner) settleRecords(ctx context.Context, ending []seam.Ending) bool {
+	entries, _, err := r.groups.List()
+	if err != nil {
+		return false
 	}
-	reaped := map[string]bool{}
-	reap := func(claimID string) bool {
-		if done, tried := reaped[claimID]; tried {
-			return done
-		}
-		err := r.retry(ctx, "reaped", func() error { return r.d.Engine.Reaped(r.d.Fence, claimID) })
-		if _, refused := seam.AsRefused(err); err != nil && !refused {
-			r.log.Warn("a claim's reap was not written", "claim", claimID, "err", err)
-			reaped[claimID] = false
+	owners := map[string]*retained{}
+	for _, e := range entries {
+		if e.Err != nil {
 			return false
 		}
-		reaped[claimID] = true
-		return true
-	}
-	for _, rec := range gone {
-		if r.holdLost() {
-			return
-		}
-		err := r.retry(ctx, "unquarantined", func() error { return r.d.Engine.Unquarantined(r.d.Fence, rec.ID) })
-		if _, refused := seam.AsRefused(err); err != nil && !refused {
-			continue // the record stays for the next pass
-		}
-		if c := claimOfOwner(rec.Owner); c != "" && (kept[c] || !reap(c)) {
+		owner := e.Record.Owner
+		if c := claimOfOwner(owner); c != "" {
+			if owners["claim/"+c] == nil {
+				owners["claim/"+c] = &retained{key: "claim/" + c, owns: ownedByClaim(c), claimID: c, closeAll: true}
+			}
 			continue
 		}
-		if err := r.groups.Remove(rec.ID); err != nil {
-			r.log.Warn("a group record gone was not removed", "record", rec.ID, "err", err)
+		if owners["rec/"+owner] == nil {
+			owners["rec/"+owner] = &retained{key: "rec/" + owner, owns: ownedBy(owner), closeAll: true}
 		}
 	}
 	for _, e := range ending {
-		if !kept[e.ClaimID] && !r.holdLost() {
-			reap(e.ClaimID)
+		if owners["claim/"+e.ClaimID] == nil {
+			owners["claim/"+e.ClaimID] = &retained{key: "claim/" + e.ClaimID, owns: ownedByClaim(e.ClaimID), claimID: e.ClaimID, closeAll: true}
 		}
 	}
-	r.mu.Lock()
-	for c := range kept {
-		r.reserved[c] = nil // it keeps its place until its groups are gone
-		r.kept[c] = true
+	for _, k := range owners {
+		if r.holdLost() {
+			return true
+		}
+		if !r.settle(ctx, k) {
+			r.retain(k)
+		}
 	}
-	r.mu.Unlock()
+	return true
 }
 
 // recoverOps pages Recovery: each running operation of this binding gets

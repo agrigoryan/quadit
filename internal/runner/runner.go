@@ -125,21 +125,21 @@ type Runner struct {
 	lost chan struct{} // closed once a fenced write was refused: fail-stop
 	lose sync.Once
 
-	mu       sync.Mutex
-	admit    bool
-	reserved map[string]*claim // claim ids reserved: nil while its Grant is out, or being abandoned
-	stopped  map[string]bool   // claims Pending said must end (true: at once)
-	programs map[string]wire.ProgramFound
-	waits    map[string]*opWait
-	owned    map[string]bool            // the operations the dispatcher owns, from registration to Finish
-	cleanups map[string]*cleanupBackoff // by tree
-	ops      sync.WaitGroup
-	kept     map[string]bool // claims of an earlier holder reserved here until their groups are proven gone
-	chores   map[string]bool // the holder's own acts under way (a source check, an inspection, a request), by what they act on
-	choresWG sync.WaitGroup
-	closed   bool        // admission closed for good: the runner stops
-	tools    place.Tools // git, caffeinate and Git for Windows' sh, found once
-	claims   sync.WaitGroup
+	mu          sync.Mutex
+	admit       bool
+	reserved    map[string]*claim // claim ids reserved: nil while its Grant is out, or being abandoned
+	stopped     map[string]bool   // claims Pending said must end (true: at once)
+	programs    map[string]wire.ProgramFound
+	waits       map[string]*opWait
+	owned       map[string]bool            // the operations the dispatcher owns, from registration to Finish
+	cleanups    map[string]*cleanupBackoff // by tree
+	ops         sync.WaitGroup
+	retainedSet map[string]*retained // what is kept until its groups are proven gone (retain.go)
+	chores      map[string]bool      // the holder's own acts under way (a source check, an inspection, a request), by what they act on
+	choresWG    sync.WaitGroup
+	closed      bool        // admission closed for good: the runner stops
+	tools       place.Tools // git, caffeinate and Git for Windows' sh, found once
+	claims      sync.WaitGroup
 }
 
 var _ seam.Host = (*Runner)(nil)
@@ -163,7 +163,7 @@ func New(d Deps) (*Runner, error) {
 	r := &Runner{d: d, t: t, log: cmp.Or(d.Logger, slog.New(slog.DiscardHandler)), locks: locks.NewTable(), env: d.Env.Vars(),
 		wake: make(chan struct{}, 1), lost: make(chan struct{}), reserved: map[string]*claim{}, stopped: map[string]bool{},
 		programs: map[string]wire.ProgramFound{}, waits: map[string]*opWait{},
-		owned: map[string]bool{}, cleanups: map[string]*cleanupBackoff{}, chores: map[string]bool{}, kept: map[string]bool{}}
+		owned: map[string]bool{}, cleanups: map[string]*cleanupBackoff{}, chores: map[string]bool{}, retainedSet: map[string]*retained{}}
 	if r.d.Clock == nil {
 		r.d.Clock = SystemClock()
 
@@ -223,11 +223,17 @@ func (r *Runner) Run(ctx context.Context) error {
 		return err
 	}
 	pruneLogs(r.path(dirLogs))
-	if !r.recoverPass(ctx) {
-		if r.holdLost() {
-			return seam.ErrFence
+	for {
+		done, err := r.recoverPass(ctx)
+		if err != nil {
+			return err
 		}
-		return nil
+		if done {
+			break
+		}
+		if !sleepCtx(ctx, r.t.round) {
+			return nil
+		}
 	}
 	r.probe(ctx)
 	r.mu.Lock()
@@ -306,9 +312,15 @@ func (r *Runner) fenced(err error) bool {
 
 // round is one turn of the holder's loop: Pending read once, its claims
 // to end stopped; then grants asked for while the reservations allow.
+// While a group record cannot be read, nothing is reaped, let go,
+// dispatched or granted: it may be anyone's.
 func (r *Runner) round(ctx, work context.Context, grantAfter *time.Time) {
 	if ctx.Err() != nil || r.holdLost() {
 		return
+	}
+	readable := r.recordsReadable()
+	if !readable {
+		r.log.Error("a group record cannot be read: nothing is reaped, dispatched or granted until it can")
 	}
 	w, err := r.d.Engine.Pending(r.d.Fence)
 	if r.fenced(err) {
@@ -317,8 +329,11 @@ func (r *Runner) round(ctx, work context.Context, grantAfter *time.Time) {
 	if err != nil {
 		r.log.Warn("pending could not be read", "err", err)
 	} else {
-		r.stopEnding(work, w.Ending)
-		r.dispatch(work, w.Operations, w.Cleanups)
+		r.stopEnding(work, w.Ending, readable)
+		if readable {
+			r.settleRetained(work)
+			r.dispatch(work, w.Operations, w.Cleanups)
+		}
 		for _, q := range w.Requests {
 			r.chore(work, "request/"+q.ID, func(ctx context.Context) { r.serveRequest(ctx, q) })
 		}
@@ -334,7 +349,7 @@ func (r *Runner) round(ctx, work context.Context, grantAfter *time.Time) {
 		}
 	}
 	r.pruneAnswers()
-	if !r.d.Clock.Now().Before(*grantAfter) {
+	if readable && !r.d.Clock.Now().Before(*grantAfter) {
 		r.grants(work, grantAfter)
 	}
 }
@@ -343,55 +358,48 @@ func (r *Runner) round(ctx, work context.Context, grantAfter *time.Time) {
 // and stops it when it is held here. One this process holds nothing of
 // (an earlier holder's, settled) is reaped by the pass's rule: Reaped
 // once none of its groups is left, then its records removed.
-func (r *Runner) stopEnding(work context.Context, ending []seam.Ending) {
+func (r *Runner) stopEnding(work context.Context, ending []seam.Ending, readable bool) {
 	for _, e := range ending {
 		r.mu.Lock()
 		r.stopped[e.ClaimID] = r.stopped[e.ClaimID] || e.Force
 		c, here := r.reserved[e.ClaimID]
-		kept := r.kept[e.ClaimID]
+		k, kept := r.retainedSet["claim/"+e.ClaimID]
+		if kept {
+			k.awaitEnding = false // the engine ends it: it may be reaped
+		}
 		r.mu.Unlock()
 		switch {
+		case kept:
+			// tried each round (settleRetained)
 		case c != nil:
 			c.stop(e.Force)
-		case !here || kept:
+		case !here && readable:
 			r.chore(work, "claim/"+e.ClaimID, func(ctx context.Context) { r.reapAbsent(ctx, e.ClaimID) })
 		}
 	}
 }
 
-// reapAbsent reaps a claim this process holds nothing of: its groups
-// proven gone (none left: Reaped, then their records removed); one not
-// gone keeps the claim unreaped, quarantined.
+// settleRetained tries, each round, to let go of what is kept.
+func (r *Runner) settleRetained(work context.Context) {
+	for _, k := range r.retainedNow() {
+		r.mu.Lock()
+		wait := k.awaitEnding
+		r.mu.Unlock()
+		if !wait {
+			r.chore(work, k.key, func(ctx context.Context) { r.settle(ctx, k) })
+		}
+	}
+}
+
+// reapAbsent reaps a claim this process holds nothing of (an earlier
+// holder's, settled): every group of it proven gone, its quarantines
+// closed, Reaped, then its records removed. One not gone keeps the claim
+// unreaped and reserved, tried each round.
 func (r *Runner) reapAbsent(ctx context.Context, claimID string) {
-	entries, _, err := r.groups.List()
-	if err != nil {
-		return
+	k := &retained{key: "claim/" + claimID, owns: ownedByClaim(claimID), claimID: claimID, closeAll: true}
+	if !r.settle(ctx, k) {
+		r.retain(k)
 	}
-	var recs []system.GroupRecord
-	for _, e := range entries {
-		if e.Err == nil && claimOfOwner(e.Record.Owner) == claimID {
-			if r.groups.Gone(e.Record) != nil {
-				return // quarantined by its pass, or its end: it waits
-			}
-			recs = append(recs, e.Record)
-		}
-	}
-	err = r.retry(ctx, "reaped", func() error { return r.d.Engine.Reaped(r.d.Fence, claimID) })
-	if _, refused := seam.AsRefused(err); err != nil && !refused {
-		return
-	}
-	for _, rec := range recs {
-		err := r.retry(ctx, "unquarantined", func() error { return r.d.Engine.Unquarantined(r.d.Fence, rec.ID) })
-		if _, refused := seam.AsRefused(err); err == nil || refused {
-			_ = r.groups.Remove(rec.ID)
-		}
-	}
-	r.mu.Lock()
-	if r.kept[claimID] {
-		delete(r.kept, claimID)
-		delete(r.reserved, claimID)
-	}
-	r.mu.Unlock()
 }
 
 // chore runs one of the holder's own acts on key in the background,

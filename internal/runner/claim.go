@@ -137,12 +137,23 @@ func (c *claim) run(ctx context.Context) {
 	}
 	defer func() {
 		if p := recover(); p != nil {
+			// A panic in its end or its reap: nothing more is written from
+			// here (its end may not have committed). Its groups are
+			// stopped, and the claim is kept with its place held; each
+			// round tries to prove its groups gone and reap it.
 			c.fault("its end", p)
 			c.stopGroups()
-			c.reap()
+			c.r.retain(&retained{key: "claim/" + c.ref.ClaimID, owns: ownedByClaim(c.ref.ClaimID), claimID: c.ref.ClaimID, release: c.releasePlace, known: c.groupsNow(), awaitEnding: true})
 		}
 	}()
 	c.finish(end)
+}
+
+// groupsNow are the records the claim keeps.
+func (c *claim) groupsNow() []system.GroupRecord {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]system.GroupRecord(nil), c.groups...)
 }
 
 // fault logs a panic recovered in one of the claim's goroutines, and
@@ -639,62 +650,43 @@ func (c *claim) addGroup(rec system.GroupRecord) {
 	c.groups = append(c.groups, rec)
 }
 
-// reap proves each of the claim's groups gone (both proofs, §2.3), each
+// reap proves every group of the claim gone (both proofs, §2.3; every
+// record of its owner, a git's left by a failed call included), each
 // within goneWithin; then Reaped, and only once it committed the records
 // removed, the locks let go and the reservation dropped (H9). A group
-// not gone is quarantined: its record stays, the claim keeps its place
-// until cleared, and nothing is Reaped.
+// not gone is quarantined and the claim is kept, its place still held,
+// until a later round proves it gone (retain.go).
 func (c *claim) reap() {
 	r := c.r
 	defer r.d.Masker.Forget(c.g.Token)
 	c.mu.Lock()
-	recs := append([]system.GroupRecord(nil), c.groups...)
+	known := append([]system.GroupRecord(nil), c.groups...)
 	c.mu.Unlock()
-	var left []system.GroupRecord
+	k := &retained{key: "claim/" + c.ref.ClaimID, owns: ownedByClaim(c.ref.ClaimID), claimID: c.ref.ClaimID, release: c.releasePlace, known: known}
+	recs, err := r.recordsOf(k.owns, known)
+	if err != nil {
+		c.log.Line("end", "its groups cannot be read: it keeps its place ("+err.Error()+")")
+		r.retain(k)
+		return
+	}
 	for _, rec := range recs {
-		if !c.provenGone(rec) {
-			left = append(left, rec)
-		}
+		c.provenGone(rec) // waits a while for each; settle decides
 	}
 	if r.holdLost() {
-		// Nothing is written: the records stay for the next pass, and
-		// each lock is let go once its groups are gone.
-		if len(left) == 0 && c.place != nil {
-			c.releasePlace()
-		}
-		return
-	}
-	if len(left) > 0 {
-		for _, rec := range left {
-			err := r.retry(c.writes, "quarantine", func() error {
-				return r.d.Engine.Quarantine(r.d.Fence, seam.QuarantineRow{Record: rec, Why: "not_gone"})
-			})
-			if err != nil {
-				c.log.Line("end", "its group "+rec.ID+" could not be quarantined: "+err.Error())
+		// Nothing is written: the records stay for the next pass, and the
+		// locks are let go only once every group is gone.
+		for _, rec := range recs {
+			if r.groups.Gone(rec) != nil {
+				return
 			}
 		}
-		if c.place != nil {
-			c.releasePlace()
-		}
-		c.log.Line("end", fmt.Sprintf("%d of its groups could not be proven gone: quarantined, the claim keeps its place", len(left)))
-		return
-	}
-	if err := r.retry(c.writes, "reaped", func() error { return r.d.Engine.Reaped(r.d.Fence, c.ref.ClaimID) }); err != nil {
-		c.log.Line("end", "its reap was not written: "+err.Error())
-		if c.place != nil && !r.holdLost() {
-			c.releasePlace()
-		}
-		return
-	}
-	for _, rec := range recs {
-		if err := r.groups.Remove(rec.ID); err != nil {
-			c.log.Line("end", "the record of its group "+rec.ID+" was not removed: "+err.Error())
-		}
-	}
-	if c.place != nil {
 		c.releasePlace()
+		return
 	}
-	r.unreserve(c.ref.ClaimID)
+	if !r.settle(c.writes, k) {
+		c.log.Line("end", "its groups are not all proven gone, or its reap was not written: it keeps its place until they are")
+		r.retain(k)
+	}
 }
 
 // provenGone proves a group gone, waiting goneWithin at most for what

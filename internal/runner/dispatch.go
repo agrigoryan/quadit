@@ -234,7 +234,12 @@ func (r *Runner) runOp(work context.Context, q seam.QueuedOp) {
 		r.log.Info("an operation did not take its locks: it stays queued", "op", q.ID, "err", err)
 		return
 	}
-	defer o.release()
+	kept := false // its locks stay held: something of it may still run
+	defer func() {
+		if !kept {
+			o.release()
+		}
+	}()
 	start := seam.OpStart{ID: q.ID, Kind: q.Kind, Tree: q.Tree}
 	if q.Kind == seam.OpCleanup {
 		start.Version = q.Version
@@ -254,6 +259,17 @@ func (r *Runner) runOp(work context.Context, q seam.QueuedOp) {
 		r.failStop()
 		return
 	}
+	// Its groups proven gone before anything of it is let go; one that is
+	// not is quarantined first, and the locks stay held here until a
+	// later round proves it gone (retain.go).
+	k := &retained{key: o.owner(), owns: ownedBy(o.owner()), release: o.release}
+	if !r.settle(writes, k) {
+		kept = true
+		r.retain(k)
+	}
+	if r.holdLost() {
+		return
+	}
 	err = r.retry(writes, "finish", func() error { return r.d.Engine.Finish(r.d.Fence, q.ID, out) })
 	if r.holdLost() {
 		return
@@ -269,7 +285,6 @@ func (r *Runner) runOp(work context.Context, q seam.QueuedOp) {
 		}
 		r.mu.Unlock()
 	}
-	o.settleGroups()
 	r.answer(q.ID, out, nil)
 }
 
@@ -411,28 +426,6 @@ func (r *Runner) lendChat(q seam.QueuedOp, turn, presence string) *locks.Hold {
 		return nil
 	}
 	return c.lend(turn, presence)
-}
-
-// settleGroups proves the operation's git groups gone and removes their
-// records; one that is not is quarantined.
-func (o *opRun) settleGroups() {
-	r := o.r
-	entries, _, err := r.groups.List()
-	if err != nil {
-		return
-	}
-	for _, e := range entries {
-		if e.Err != nil || e.Record.Owner != o.owner() {
-			continue
-		}
-		if r.groups.Settle(e.Record) == nil {
-			continue
-		}
-		rec := e.Record
-		_ = r.retry(o.writes, "quarantine", func() error {
-			return r.d.Engine.Quarantine(r.d.Fence, seam.QuarantineRow{Record: rec, Why: "not_gone"})
-		})
-	}
 }
 
 // opSourceCheck reads an operation's source's pinned identities again,

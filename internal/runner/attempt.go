@@ -331,6 +331,13 @@ watch:
 		}
 	} else {
 		_ = cmd.Wait() // its group is stopped: the leader is reaped, its status read below
+		// Its group empty is not enough: what it started may have left
+		// the group and still hold its hold file. Nothing more starts in
+		// its place (no other attempt) until both proofs hold.
+		if !c.provenGone(child.Record) && how != endedLost && how != endedSuperseded {
+			c.log.Line("attempt", fmt.Sprintf("%d: what the program started is not proven gone", n))
+			how = endedLeft
+		}
 	}
 
 	exit := -1
