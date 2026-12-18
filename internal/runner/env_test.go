@@ -81,3 +81,40 @@ func TestAProvidersValueIsMaskedBeforeTheSetupRuns(t *testing.T) {
 		t.Fatalf("the end says %q", end.Final)
 	}
 }
+
+// A value the pass list lets through is masked when its name says it is a
+// secret or it is an address with a credential in it; one shorter than
+// the masker's least is not (it would shred the logs), nor one of a name
+// that says nothing of a secret.
+func TestPassedValuesThatLookSecretAreMaskedAndTheRestAreNot(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("the setup is a shell script")
+	}
+	const (
+		token   = "deploy-token-0123456789abcdef"
+		address = "postgres://app:hunter2hunter2@db.internal/app"
+		short   = "abc1234"
+		plain   = "a-plain-value-of-some-length"
+	)
+	w := newWorld(t, "claude", working)
+	w.pass = append(w.pass, "DEPLOY_TOKEN", "DATABASE_URL", "SHORT_Auth", "BUILD_FLAVOR")
+	w.env = append(w.env, "DEPLOY_TOKEN="+token, "DATABASE_URL="+address, "SHORT_Auth="+short, "BUILD_FLAVOR="+plain)
+	g, repo := w.treeGrant("SVA-12")
+	write(t, filepath.Join(repo, ".quadit", "setup"), "#!/bin/sh\necho \"t=$DEPLOY_TOKEN a=$DATABASE_URL s=$SHORT_Auth p=$BUILD_FLAVOR\"\nexit 3\n")
+	if err := os.Chmod(filepath.Join(repo, ".quadit", "setup"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git(t, repo, "add", ".quadit/setup")
+	git(t, repo, "commit", "-q", "-m", "setup")
+	g.Tree.BaseOID = gitOut(t, repo, "rev-parse", "HEAD")
+	run := w.request(g)
+	w.serve()
+	end := w.waitEnd(t, run)
+	if !strings.Contains(end.Final, "t=") || strings.Contains(end.Final, token) || strings.Contains(end.Final, "hunter2hunter2") {
+		t.Fatalf("a secret passed is not masked: %q", end.Final)
+	}
+	if !strings.Contains(end.Final, "s="+short) || !strings.Contains(end.Final, "p="+plain) {
+		t.Fatalf("a value that is no secret was masked: %q", end.Final)
+	}
+}
