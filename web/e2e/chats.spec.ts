@@ -1,7 +1,9 @@
 // A chat's page, against the real server with a stand-in computer: a chat
-// longer than the window opens at its newest entry and scrolls; its agent's
-// run can be stopped from it; a question the agent asks in it is answered
-// there by its person; and an address at that question lands on it.
+// longer than the window opens at its newest entry and scrolls, and offers
+// the way back to its latest once scrolled up; its agent's run can be
+// stopped from its message box; a question the agent asks in it is
+// answered there by its person; and an address at that question lands on
+// it.
 
 import { randomUUID } from "node:crypto";
 import { standInComputer } from "./computer";
@@ -38,20 +40,24 @@ test("a long chat opens at its newest, scrolls, stops its run, answers a questio
   await quadit.agent("approval", key, "Make the two tasks?", `ask=@${OWNER.handle}`);
 
   await page.goto(`/${WORKSPACE.slug}/chat/${key}`);
-  const question = page.getByRole("article", { name: "Make the two tasks?" });
+  const conversation = page.getByRole("log", { name: "Conversation" });
+  const question = conversation.getByRole("article", { name: "Make the two tasks?" });
+  const first = conversation.getByText("First message.");
   // It opens at its newest entry: the question, not the first message.
   await expect(question).toBeInViewport();
-  await expect(page.getByText("First message.")).not.toBeInViewport();
+  await expect(first).not.toBeInViewport();
 
-  // It scrolls: back to its start.
+  // It scrolls: back to its start, and the way back to the latest is offered.
   const scroller = page.locator("[data-task-scroll]");
   await expect.poll(() => scroller.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
   await scroller.evaluate((el) => el.scrollTo({ top: 0 }));
-  await expect(page.getByText("First message.")).toBeInViewport();
+  await expect(first).toBeInViewport();
+  await page.getByRole("button", { name: "Jump to latest" }).click();
+  await expect(question).toBeInViewport();
 
-  // Its agent's run is stopped from the chat.
+  // Its agent's run is stopped from the message box; its turn says so.
   await page.getByRole("button", { name: `Stop @${AGENT.handle}'s run on ${key}` }).click();
-  await expect(page.getByText("Stopping…").first()).toBeVisible();
+  await expect(conversation.getByText("Stopping…").first()).toBeVisible();
   await expect.poll(async () => JSON.stringify(await run.watch())).toContain("stop");
 
   // An address at the question lands on it.
