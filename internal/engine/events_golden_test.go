@@ -186,6 +186,37 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 	do("project.create", M{"key": "SVA", "name": "Samurai vs Alien", "settings": M{"cycles": true, "cycle_days": 7}})
 	do("project.create", M{"key": "OPS", "name": "Operations"})
 	do("project.update", M{"id": "OPS", "description": "the boring part"})
+	// A project's source, under a hold of a machine: a check and a change
+	// of policy on OPS's (written as a holder's answers leave it), its
+	// re-pin, a change of place on SVA, a clear of SRC's: the requests
+	// write no event.
+	hold, err := e.TakeHold(ctx, HoldOptions{Host: id.New()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(hold.Close)
+	do("project.create", M{"key": "SRC", "name": "Sources"})
+	putSource := func(key, state string) core.ProjectSource {
+		t.Helper()
+		var p core.Project
+		if err := st.In(ws.ID).Get(ctx, &p, store.Eq("key", key)); err != nil {
+			t.Fatal(err)
+		}
+		s := core.ProjectSource{ID: id.New(), WorkspaceID: ws.ID, ProjectID: p.ID, Path: "/src/events/" + key, Mode: core.FolderWorktree, Base: "main",
+			MergePolicy: core.MergeAsk, PushPolicy: core.PushNever, Rev: 1, State: state, Canonical: "/src/events/" + key, Identity: "1:" + key, CommonDir: "/src/" + key + "/.git", CommonID: "2:" + key, BaseRef: "refs/heads/main",
+			CheckedBinding: hold.Binding(), AskedSeq: 1, ObsSeq: 1, SeenSeq: 1, AnsweredSeq: 1, CheckedAt: 1, SetBy: p.CreatedBy, SetAt: 1}
+		if err := st.Write(ctx, ws.ID, func(tx store.Tx) error { return tx.Insert(ctx, s) }); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	opsSource, srcSource := putSource("OPS", core.SourceChanged), putSource("SRC", core.SourceReady)
+	do("project.source.check", M{"project": "OPS", "expect": M{"id": opsSource.ID, "rev": 1}})
+	do("project.source.set", M{"project": "OPS", "expect": M{"id": opsSource.ID, "rev": 1}, "path": opsSource.Path, "mode": core.FolderWorktree,
+		"merge": core.MergeAuto})
+	do("project.source.repin", M{"project": "OPS", "expect": M{"id": opsSource.ID, "rev": 2}, "abandon": []string{}})
+	do("project.source.set", M{"project": "SVA", "expect": nil, "path": "/src/events/SVA", "mode": core.FolderInPlace})
+	do("project.source.clear", M{"project": "SRC", "expect": M{"id": srcSource.ID, "rev": 1}, "abandon": []string{}})
 	do("status.create", M{"project": "SVA", "name": "Polish", "category": "started"})
 	do("status.update", M{"id": "Polish", "color": "#123456"})
 	do("label.create", M{"project": "SVA", "name": "art"})

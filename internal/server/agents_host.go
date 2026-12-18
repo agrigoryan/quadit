@@ -1,0 +1,294 @@
+package server
+
+// The install's agents and a project's source, as people read and set
+// them (runners design v3.2, 4.1): the admin's read and settings, "run
+// agents here", a request to the host by its id, a workspace's view of the
+// host, and a project's source. A route that needs the host writes a
+// request and answers 202 with it; the page follows the request.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+
+	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/engine"
+	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/plainjson"
+	"github.com/agrigoryan/quadit/internal/store"
+)
+
+// AgentsHost is this process's part in the agents (internal/app): this
+// machine's host id, whether it was started to hold them, whether it
+// holds them now, and the rebind.
+type AgentsHost interface {
+	HostID() string
+	CanHold() bool
+	Holding() bool
+	// Here moves the agents to this machine against the hold as seen:
+	// engine.ErrLockBusy (holder_alive) or engine.ErrHoldChanged.
+	Here(ctx context.Context, seenHost string, seenFence int64) error
+}
+
+func (s *Server) agentsHostRoutes() []route {
+	const w = "/api/v1/w/{ws}"
+	return []route{
+		{"GET /api/v1/admin/agents", s.signedIn(s.installAdmin(s.handleShowAgents)), "The install's agents: on or off, how many at once, paused, which machine holds them, its programs and sign-ins, what is open, quarantines and recent requests to the host.", "", "install"},
+		{"PATCH /api/v1/admin/agents", s.signedIn(s.installAdmin(s.handleUpdateAgents)), "Change the install's agents: {enabled?, parallel?, paused?}. Answers as GET.", "", "install"},
+		{"POST /api/v1/admin/agents/here", s.signedIn(s.installAdmin(s.handleRunAgentsHere)), "Run the agents on this server's machine: {understood: true, seen: {host_id, fence}}. 409 holder_alive while the old holder's connection lives, hold_changed when the hold moved since it was seen.", "", "install"},
+		{"POST /api/v1/admin/agents/check", s.signedIn(s.installAdmin(s.handleCheckAgents)), "Ask the machine that runs the agents to look for its programs again: 202 {request}.", "", "install"},
+		{"GET /api/v1/host-requests/{id}", s.signedIn(s.handleShowHostRequest), "One request to the machine that runs the agents: for its asker, an install admin, and a project's admins for a project's request.", "", "install"},
+		{"GET " + w + "/agents/host", s.workspaceMember(s.handleShowAgentsHost), "The install's agents as a member sees them: on, paused, how many at once, programs and sign-ins. No paths.", "", "orient"},
+		{"GET " + w + "/projects/{key}/source", s.workspaceMember(s.handleShowSource), "A project's source: where its code is on the machine that runs the agents, its newest request, what uses it, and its worktrees.", "", "admin"},
+		{"PUT " + w + "/projects/{key}/source", s.workspaceMember(s.handleSetSource), "Set a project's source: {expect: {id, rev} | null, path, mode, base?, merge?, push?, abandon?: [tree ids]}. A change of policy: {source}; a change of place: 202 {request}; or 409 source_changed, in_use, worktrees_live.", "", "admin"},
+		{"DELETE " + w + "/projects/{key}/source", s.workspaceMember(s.handleClearSource), "Clear a project's source: {expect, abandon?}. 202 {request}.", "", "admin"},
+		{"POST " + w + "/projects/{key}/source/repin", s.workspaceMember(s.handleRepinSource), "Re-pin a source whose folder changed: {expect, abandon?}. 202 {request}.", "", "admin"},
+		{"POST " + w + "/projects/{key}/source/check", s.workspaceMember(s.handleCheckSource), "Ask the machine to check the source again: {expect}. {source}.", "", "admin"},
+	}
+}
+
+// agentsHost is the process's part in the agents; a stand-in that holds
+// nothing when the server was given none.
+func (s *Server) agentsHost() AgentsHost {
+	if s.cfg.Agents != nil {
+		return s.cfg.Agents
+	}
+	return noAgents{}
+}
+
+type noAgents struct{}
+
+func (noAgents) HostID() string { return "" }
+func (noAgents) CanHold() bool  { return false }
+func (noAgents) Holding() bool  { return false }
+func (noAgents) Here(context.Context, string, int64) error {
+	return &engine.Error{Code: engine.CodeForbidden, Message: "this server was not started to run agents"}
+}
+
+func (s *Server) handleShowAgents(x *c) error {
+	a := s.agentsHost()
+	out, err := s.eng.ReadAgents(x.ctx(), a.HostID(), a.Holding(), a.CanHold())
+	if err != nil {
+		return err
+	}
+	return x.ok(out)
+}
+
+func (s *Server) handleUpdateAgents(x *c) error {
+	var ch engine.AgentsChange
+	if err := x.body(&ch); err != nil {
+		return err
+	}
+	if err := s.eng.SetAgents(x.ctx(), x.user.ID, ch); err != nil {
+		return err
+	}
+	s.audit(x.r, "", x.user, "agents.updated", "agents", "", ch)
+	return s.handleShowAgents(x)
+}
+
+func (s *Server) handleRunAgentsHere(x *c) error {
+	var b struct {
+		Understood bool `json:"understood"`
+		Seen       struct {
+			HostID *string `json:"host_id"`
+			Fence  int64   `json:"fence"`
+		} `json:"seen"`
+	}
+	if err := x.body(&b); err != nil {
+		return err
+	}
+	if !b.Understood {
+		return errBad("say understood: true: the agents stop on the machine that runs them now")
+	}
+	a := s.agentsHost()
+	if !a.CanHold() {
+		return errForbidden("this server was not started to run agents")
+	}
+	seen := ""
+	if b.Seen.HostID != nil {
+		seen = *b.Seen.HostID
+	}
+	err := a.Here(x.ctx(), seen, b.Seen.Fence)
+	switch {
+	case errors.Is(err, engine.ErrLockBusy):
+		return &engine.Error{Code: engine.CodeHolderAlive, Message: "the machine that runs the agents is still connected: stop Quadit there, or wait until its connection to the database is gone"}
+	case errors.Is(err, engine.ErrHoldChanged):
+		return &engine.Error{Code: engine.CodeHoldChanged, Message: "the agents moved since the page was read: read it again"}
+	case err != nil:
+		return err
+	}
+	s.audit(x.r, "", x.user, "agents.rebound", "agents", "", map[string]any{"host_id": a.HostID()})
+	return x.ok(map[string]any{})
+}
+
+func (s *Server) handleCheckAgents(x *c) error {
+	q, err := s.eng.AskHost(x.ctx(), x.user.ID, core.RequestProbe, struct{}{})
+	if err != nil {
+		return err
+	}
+	return x.json(http.StatusAccepted, map[string]any{"request": engine.ViewRequest(q)})
+}
+
+// handleShowHostRequest answers a request to its asker, an install admin,
+// and, for a project's, an admin of its workspace who reaches the project.
+func (s *Server) handleShowHostRequest(x *c) error {
+	q, there, err := s.eng.HostRequest(x.ctx(), x.r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	if !there || !s.mayReadRequest(x, q) {
+		return errNotFound("request")
+	}
+	return x.ok(map[string]any{"request": engine.ViewRequest(q)})
+}
+
+func (s *Server) mayReadRequest(x *c, q core.HostRequest) bool {
+	if x.isInstallAdmin() || q.AskedBy != "" && q.AskedBy == x.user.ID && x.user.Kind == core.KindPerson {
+		return true
+	}
+	if q.WorkspaceID == "" || q.ProjectID == "" || x.user.Kind != core.KindPerson {
+		return false
+	}
+	var m core.Member
+	if there, err := store.Find(x.ctx(), s.st.In(q.WorkspaceID), &m, store.Eq("user_id", x.user.ID), store.Live); err != nil || !there {
+		return false
+	}
+	if !m.Role.AtLeast(core.RoleAdmin) {
+		return false
+	}
+	return x.hasFullAccess()
+}
+
+// handleShowAgentsHost is the host as a member sees it: no paths.
+func (s *Server) handleShowAgentsHost(x *c) error {
+	a, err := s.eng.ReadAgents(x.ctx(), "", false, false)
+	if err != nil {
+		return err
+	}
+	type program struct {
+		Program string `json:"program"`
+		Found   bool   `json:"found"`
+		Version string `json:"version"`
+	}
+	type login struct {
+		Program   string `json:"program"`
+		SignedIn  bool   `json:"signed_in"`
+		HeldUntil *int64 `json:"held_until"`
+	}
+	var programs []program
+	for _, p := range a.Programs {
+		programs = append(programs, program{p.Program, p.Found, p.Version})
+	}
+	var logins []login
+	for _, l := range a.Logins {
+		logins = append(logins, login{l.Program, l.SignedIn, l.HeldUntil})
+	}
+	return x.ok(map[string]any{"enabled": a.Enabled, "paused": a.Paused, "parallel": a.Parallel, "programs": programs, "logins": logins})
+}
+
+// sourceProject is the project of a source route, readable by the caller.
+func (s *Server) sourceProject(x *c) (core.Project, error) {
+	p, err := x.resolver(x.ctx()).Project(x.r.PathValue("key"))
+	if err != nil {
+		return p, err
+	}
+	if !x.canProject(p.ID) {
+		return p, errNotFound("project")
+	}
+	return p, nil
+}
+
+func (s *Server) handleShowSource(x *c) error {
+	p, err := s.sourceProject(x)
+	if err != nil {
+		return err
+	}
+	admin := x.admin() == nil
+	out, err := s.eng.ReadProjectSource(x.ctx(), x.ws.ID, p.ID, admin)
+	if err != nil {
+		return err
+	}
+	if out.Request != nil && !admin && out.Request.AskedBy != x.user.ID {
+		out.Request = nil
+	}
+	return x.ok(out)
+}
+
+// sourceChange applies a source change as the caller, and answers the
+// source (a change written at once) or 202 with the request.
+func (s *Server) sourceChange(x *c, typ string, body map[string]any) error {
+	p, err := s.sourceProject(x)
+	if err != nil {
+		return err
+	}
+	body["project"] = p.ID
+	res, err := s.eng.Apply(x.ctx(), x.ws.ID, x.actor, engine.Change{ID: id.New(), Type: typ, Args: plainjson.Marshal(body)})
+	if err != nil {
+		return err
+	}
+	if res.Key == "request" {
+		q, _, err := s.eng.HostRequest(x.ctx(), res.Ref)
+		if err != nil {
+			return err
+		}
+		return x.json(http.StatusAccepted, map[string]any{"request": engine.ViewRequest(q)})
+	}
+	out, err := s.eng.ReadProjectSource(x.ctx(), x.ws.ID, p.ID, true)
+	if err != nil {
+		return err
+	}
+	return x.ok(map[string]any{"source": out.Source})
+}
+
+// sourceBody reads a source route's body into a map, the fields it may
+// carry named.
+func sourceBody(x *c, fields ...string) (map[string]any, error) {
+	var raw map[string]json.RawMessage
+	if x.r.ContentLength != 0 {
+		if err := x.body(&raw); err != nil {
+			return nil, err
+		}
+	}
+	out := map[string]any{}
+	for k, v := range raw {
+		if !slices.Contains(fields, k) {
+			return nil, errBad("request body: %s is not a field of this request (%v)", k, fields)
+		}
+		out[k] = v
+	}
+	return out, nil
+}
+
+func (s *Server) handleSetSource(x *c) error {
+	b, err := sourceBody(x, "expect", "path", "mode", "base", "merge", "push", "abandon")
+	if err != nil {
+		return err
+	}
+	return s.sourceChange(x, "project.source.set", b)
+}
+
+func (s *Server) handleClearSource(x *c) error {
+	b, err := sourceBody(x, "expect", "abandon")
+	if err != nil {
+		return err
+	}
+	return s.sourceChange(x, "project.source.clear", b)
+}
+
+func (s *Server) handleRepinSource(x *c) error {
+	b, err := sourceBody(x, "expect", "abandon")
+	if err != nil {
+		return err
+	}
+	return s.sourceChange(x, "project.source.repin", b)
+}
+
+func (s *Server) handleCheckSource(x *c) error {
+	b, err := sourceBody(x, "expect")
+	if err != nil {
+		return err
+	}
+	return s.sourceChange(x, "project.source.check", b)
+}

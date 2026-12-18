@@ -55,6 +55,12 @@ type Error struct {
 	// Reason tells some refusals of the same code apart (Reason*); most
 	// have none.
 	Reason string `json:"reason,omitempty"`
+	// Counts are what in_use counts (never ids); Current what a
+	// source_changed refusal found instead; Trees the live trees of a
+	// worktrees_live.
+	Counts  any      `json:"counts,omitempty"`
+	Current any      `json:"current,omitempty"`
+	Trees   []string `json:"trees,omitempty"`
 	// cause is the store's error behind the refusal, so that a caller who
 	// knows better what was taken can still say so.
 	cause error

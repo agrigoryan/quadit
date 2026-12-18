@@ -38,8 +38,18 @@ func Agents(t *testing.T, st store.Store, workspaceID string, projects ...string
 			if there, err := store.Find(ctx, tx, &core.Program{}, store.Eq("program", program)); err != nil {
 				return err
 			} else if there {
+				// A row the hold's first take made is never seen yet: it is
+				// seen now, as a probe would.
+				if _, err := tx.Update(ctx, "programs", map[string]any{"found": true, "version": "1.0", "path": "/bin/" + program, "obs_seq": 1,
+					"seen_seq": 1, "checked_at": 1}, store.Eq("program", program), store.Eq("seen_seq", 0)); err != nil {
+					return err
+				}
 				if _, err := tx.Update(ctx, "programs", map[string]any{"found": true, "version": "1.0", "path": "/bin/" + program},
 					store.Eq("program", program)); err != nil {
+					return err
+				}
+				if _, err := tx.Update(ctx, "host_logins", map[string]any{"signed_in": true, "sign_in": core.SignInSubscription, "obs_seq": 1, "signed_seq": 1,
+					"checked_at": 1}, store.Eq("program", program), store.Eq("signed_seq", 0)); err != nil {
 					return err
 				}
 				if _, err := tx.Update(ctx, "host_logins", map[string]any{"signed_in": true}, store.Eq("program", program)); err != nil {

@@ -146,6 +146,10 @@ type Config struct {
 	// that carries it is that app: it alone sets the install up, and it
 	// signs the install's local owner in (app_key.go).
 	AppKey string
+	// Agents is this process's part in the install's agents: its
+	// machine's host id, whether it may hold them and holds them, and the
+	// rebind (internal/app). nil: a server that holds none.
+	Agents AgentsHost
 }
 
 // Server holds everything a request needs. New sets every field except
@@ -337,6 +341,8 @@ func errNotFound(what string) error {
 var statusOf = map[string]int{
 	engine.CodeInvalid: 400, engine.CodeForbidden: 403, engine.CodeNotFound: 404, engine.CodeConflict: 409,
 	engine.CodeStale: 409, engine.CodeNeedsApproval: 403, engine.CodeHandoffLimit: 403,
+	engine.CodeInUse: 409, engine.CodeSourceChanged: 409, engine.CodeWorktreesLive: 409, engine.CodeAgentsUnbound: 409,
+	engine.CodeHolderAlive: 409, engine.CodeHoldChanged: 409, engine.CodeSourceChanging: 409,
 }
 
 // c is one request with who is asking: the request context every handler

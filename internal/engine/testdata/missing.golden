@@ -33,6 +33,33 @@ project.update {}: invalid [project] a project is required: give its key (SVA) o
 project.update -description: ok
 project.update -id: invalid [project] a project is required: give its key (SVA) or id
 project.update -id others wrong: invalid [project] a project is required: give its key (SVA) or id
+project.source.check {}: invalid [project] a project is required: give its key (SVA) or id
+project.source.check -expect: invalid [expect] say which source: {id, rev}
+project.source.check -expect others wrong: not_found [project] project "zz" does not exist in this workspace
+project.source.check -project: invalid [project] a project is required: give its key (SVA) or id
+project.source.check -project others wrong: invalid [project] a project is required: give its key (SVA) or id
+project.source.set {}: invalid [project] a project is required: give its key (SVA) or id
+project.source.set -expect: source_changed [] the project's source changed since it was read: read it again
+project.source.set -expect others wrong: not_found [project] project "zz" does not exist in this workspace
+project.source.set -merge: ok
+project.source.set -mode: invalid [mode] unknown mode ""
+project.source.set -mode others wrong: not_found [project] project "zz" does not exist in this workspace
+project.source.set -path: invalid [path] the source's path is the folder's full path on the computer that runs the agents
+project.source.set -path others wrong: not_found [project] project "zz" does not exist in this workspace
+project.source.set -project: invalid [project] a project is required: give its key (SVA) or id
+project.source.set -project others wrong: invalid [project] a project is required: give its key (SVA) or id
+project.source.repin {}: invalid [project] a project is required: give its key (SVA) or id
+project.source.repin -abandon: ok
+project.source.repin -expect: invalid [expect] say which source: {id, rev}
+project.source.repin -expect others wrong: not_found [project] project "zz" does not exist in this workspace
+project.source.repin -project: invalid [project] a project is required: give its key (SVA) or id
+project.source.repin -project others wrong: invalid [project] a project is required: give its key (SVA) or id
+project.source.clear {}: invalid [project] a project is required: give its key (SVA) or id
+project.source.clear -abandon: ok
+project.source.clear -expect: invalid [expect] say which source: {id, rev}
+project.source.clear -expect others wrong: not_found [project] project "zz" does not exist in this workspace
+project.source.clear -project: invalid [project] a project is required: give its key (SVA) or id
+project.source.clear -project others wrong: invalid [project] a project is required: give its key (SVA) or id
 status.create {}: invalid [project] a project is required: give its key (SVA) or id
 status.create -category: invalid [category] unknown category ""
 status.create -category others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out

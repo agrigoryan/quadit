@@ -61,30 +61,31 @@ func TestRefusalsOfMissingArguments(t *testing.T) {
 func TestRequiredArgumentsAreTheOnesRefused(t *testing.T) {
 	t.Parallel()
 	sometimes := map[string]string{
-		"task.create project":      "or the parent's project",
-		"task.create title":        "or the template's title",
-		"message.create task":      "or chat, doc, epic, block, decision or option",
-		"decision.open task":       "or chat",
-		"session.fresh task":       "or chat",
-		"session.fresh agent":      "a chat's is its own agent",
-		"link.set task":            "or epic",
-		"attachment.add task":      "or chat, message, decision, option or doc",
-		"decision.pick option":     "not when the outcome sends the question back",
-		"notification.read all":    "or ids, or task, or chat",
-		"link.set url":             "only for a url link; the others need ref",
-		"secret.set value":         "only for a new secret",
-		"integration.create kind":  "integration.update reads the same arguments, where it may be left out",
-		"rule.create name":         "rule.update reads the same arguments, where it may be left out",
-		"rule.create action":       "rule.update reads the same arguments, where it may be left out",
-		"rule.update id":           "rule.create reads the same arguments, where it is made up when left out",
-		"integration.update id":    "integration.create reads the same arguments, where it is made up when left out",
-		"source.create repo":       "source.update reads the same arguments, where it may be left out",
-		"source.update id":         "source.create reads the same arguments, where it is made up when left out",
-		"property.create database": "property.update reads the same arguments, where it may be left out",
-		"property.create name":     "property.update reads the same arguments, where it may be left out",
-		"property.update id":       "property.create reads the same arguments, where it is made up when left out",
-		"dbview.create database":   "dbview.update reads the same arguments, where it may be left out",
-		"dbview.update id":         "dbview.create reads the same arguments, where it is made up when left out",
+		"task.create project":       "or the parent's project",
+		"task.create title":         "or the template's title",
+		"message.create task":       "or chat, doc, epic, block, decision or option",
+		"decision.open task":        "or chat",
+		"session.fresh task":        "or chat",
+		"session.fresh agent":       "a chat's is its own agent",
+		"link.set task":             "or epic",
+		"attachment.add task":       "or chat, message, decision, option or doc",
+		"decision.pick option":      "not when the outcome sends the question back",
+		"notification.read all":     "or ids, or task, or chat",
+		"link.set url":              "only for a url link; the others need ref",
+		"secret.set value":          "only for a new secret",
+		"integration.create kind":   "integration.update reads the same arguments, where it may be left out",
+		"rule.create name":          "rule.update reads the same arguments, where it may be left out",
+		"rule.create action":        "rule.update reads the same arguments, where it may be left out",
+		"rule.update id":            "rule.create reads the same arguments, where it is made up when left out",
+		"integration.update id":     "integration.create reads the same arguments, where it is made up when left out",
+		"source.create repo":        "source.update reads the same arguments, where it may be left out",
+		"source.update id":          "source.create reads the same arguments, where it is made up when left out",
+		"property.create database":  "property.update reads the same arguments, where it may be left out",
+		"property.create name":      "property.update reads the same arguments, where it may be left out",
+		"property.update id":        "property.create reads the same arguments, where it is made up when left out",
+		"dbview.create database":    "dbview.update reads the same arguments, where it may be left out",
+		"dbview.update id":          "dbview.create reads the same arguments, where it is made up when left out",
+		"project.source.set expect": "null when the project has no source yet",
 	}
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		p := missingScenario(t, st)
@@ -317,6 +318,7 @@ func missingScenario(t *testing.T, st store.Store) *probes {
 	do("project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 	do("project.create", M{"key": "OPS", "name": "Operations"})
 	do("project.update", M{"id": "OPS", "description": "the boring part"})
+	sources(t, e, st, ws.ID, do)
 	do("status.create", M{"project": "SVA", "name": "Polish", "category": "started"})
 	do("status.update", M{"id": "Polish", "color": "#123456"})
 	do("label.create", M{"project": "SVA", "name": "art"})

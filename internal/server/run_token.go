@@ -27,7 +27,8 @@ var runTokenTags = []string{"describe", "docs", "files", "find", "follow", "mcp"
 // admin's), the secrets handed to a companion's token, and what a task
 // not made yet would start on its person's computers (a person's), and
 // the list of chats (a person's: an agent is in one chat at a time, and
-// makes none).
+// makes none), and the install's agents as a member reads them (a
+// person's).
 var notARunsRoutes = []string{
 	"GET /api/v1/w/{ws}/render",
 	"POST /api/v1/w/{ws}/samples",
@@ -36,6 +37,7 @@ var notARunsRoutes = []string{
 	"POST /api/v1/w/{ws}/secrets/env",
 	"GET /api/v1/w/{ws}/projects/{key}/run-outlook",
 	"GET /api/v1/w/{ws}/chats",
+	"GET /api/v1/w/{ws}/agents/host",
 }
 
 // runTokenRoutes are the patterns of the routes a run's token opens.

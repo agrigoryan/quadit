@@ -530,37 +530,3 @@ func diskOf(f seam.WorktreeFacts, w core.Worktree) seam.Disk {
 	}
 	return seam.DiskUnknown
 }
-
-// The requests and the sources' checks (B4; the source's set in B2).
-
-// Take takes a request (B4).
-func (r *Runner) Take(fence seam.Fence, _ string) error {
-	if err := r.fenced(fence); err != nil {
-		return err
-	}
-	return notBuilt("a request's take")
-}
-
-// Answer answers a request (B4).
-func (r *Runner) Answer(fence seam.Fence, _ string, _ seam.Answer) error {
-	if err := r.fenced(fence); err != nil {
-		return err
-	}
-	return notBuilt("a request's answer")
-}
-
-// SourceBegin is an observation number for a source's check (B4).
-func (r *Runner) SourceBegin(fence seam.Fence, _ string) (seam.SourceRef, error) {
-	if err := r.fenced(fence); err != nil {
-		return seam.SourceRef{}, err
-	}
-	return seam.SourceRef{}, notBuilt("a source's check")
-}
-
-// SourceChecked is a source check's result (B4).
-func (r *Runner) SourceChecked(ref seam.SourceRef, _ seam.SourceFacts) error {
-	if err := r.fenced(ref.Fence); err != nil {
-		return err
-	}
-	return notBuilt("a source's check")
-}

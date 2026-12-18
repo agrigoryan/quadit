@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"path"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -376,4 +377,119 @@ func (in install) InterruptRequests(ctx context.Context, binding, fence, now int
 	_, err := in.r.exec(ctx, `UPDATE host_requests SET state = ?, reason = ?, answered_at = ? WHERE binding = ? AND state = ?
 		AND taken_fence > 0 AND taken_fence < ?`, core.RequestRefused, "interrupted", now, binding, core.RequestOpen, fence)
 	return err
+}
+
+func (in install) AskRequest(ctx context.Context, q core.HostRequest) error {
+	return conn{runner: in.r}.Insert(ctx, q)
+}
+
+func (in install) Request(ctx context.Context, id string) (core.HostRequest, bool, error) {
+	if !looksUUID(id) {
+		return core.HostRequest{}, false, nil
+	}
+	reqs, err := list[core.HostRequest](ctx, in, "", "FROM host_requests WHERE id = ?", id)
+	if err != nil || len(reqs) == 0 {
+		return core.HostRequest{}, false, err
+	}
+	return reqs[0], true, nil
+}
+
+func (in install) Requests(ctx context.Context, limit int) ([]core.HostRequest, error) {
+	return list[core.HostRequest](ctx, in, "", "FROM host_requests ORDER BY asked_at DESC, id DESC LIMIT ?", max(limit, 1))
+}
+
+func (in install) ProjectRequest(ctx context.Context, projectID string) (core.HostRequest, bool, error) {
+	if !looksUUID(projectID) {
+		return core.HostRequest{}, false, nil
+	}
+	reqs, err := list[core.HostRequest](ctx, in, "", "FROM host_requests WHERE project_id = ? AND kind IN (?, ?, ?) ORDER BY asked_at DESC, id DESC LIMIT 1",
+		projectID, core.RequestSourceSet, core.RequestSourceClear, core.RequestSourceRepin)
+	if err != nil || len(reqs) == 0 {
+		return core.HostRequest{}, false, err
+	}
+	return reqs[0], true, nil
+}
+
+func (in install) TakeRequest(ctx context.Context, id string, binding, fence, now int64) (bool, error) {
+	if !looksUUID(id) {
+		return false, nil
+	}
+	res, err := in.r.exec(ctx, `UPDATE host_requests SET taken_fence = ?, taken_at = ? WHERE id = ? AND binding = ? AND state = ? AND taken_fence < ?`,
+		fence, now, id, binding, core.RequestOpen, fence)
+	if err != nil {
+		return false, err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 1 {
+		return n == 1, err
+	}
+	reqs, err := list[core.HostRequest](ctx, in, "", "FROM host_requests WHERE id = ? AND binding = ? AND state = ? AND taken_fence = ?",
+		id, binding, core.RequestOpen, fence)
+	return len(reqs) == 1, err
+}
+
+func (in install) AnswerRequest(ctx context.Context, id string, fence int64, state, reason string, answer []byte, now int64) (bool, error) {
+	var body any
+	if len(answer) > 0 {
+		body = string(answer)
+	}
+	res, err := in.r.exec(ctx, `UPDATE host_requests SET state = ?, reason = ?, answer = ?, answered_at = ? WHERE id = ? AND state = ? AND taken_fence = ?`,
+		state, reason, body, now, id, core.RequestOpen, fence)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+func (in install) Quarantines(ctx context.Context) ([]core.Quarantine, error) {
+	return list[core.Quarantine](ctx, in, "", "FROM quarantines WHERE cleared_at IS NULL ORDER BY since, id")
+}
+
+func (in install) InUse(ctx context.Context, binding int64, sourceID string, trees []string) (store.InUse, error) {
+	var u store.InUse
+	if !looksUUID(sourceID) {
+		return u, nil
+	}
+	ids := []any{sourceID}
+	for _, t := range trees {
+		if looksUUID(t) {
+			ids = append(ids, t)
+		}
+	}
+	marks := strings.TrimSuffix(strings.Repeat("?, ", len(ids)), ", ")
+	count := func(query string, args ...any) (int, error) {
+		var n int
+		err := in.r.row(ctx, query, args...).Scan(&n)
+		return n, err
+	}
+	var err error
+	if u.Runs, err = count(`SELECT COUNT(DISTINCT r.id) FROM runs r JOIN run_sources x ON x.run_id = r.id AND x.claim_id = r.claim_id
+		WHERE r.binding = ? AND r.claimed_at IS NOT NULL AND r.reaped_at IS NULL AND x.source_id = ?`, binding, sourceID); err != nil {
+		return u, err
+	}
+	opArgs := append([]any{core.OpQueued, core.OpRunning, core.OpUnresolved, sourceID}, ids[1:]...)
+	treeCond := ""
+	if len(ids) > 1 {
+		treeCond = " OR worktree_id IN (" + strings.TrimSuffix(strings.Repeat("?, ", len(ids)-1), ", ") + ")"
+	}
+	if u.Operations, err = count(`SELECT COUNT(*) FROM operations WHERE state IN (?, ?, ?) AND (source_id = ?`+treeCond+`)`, opArgs...); err != nil {
+		return u, err
+	}
+	u.Quarantined, err = count(`SELECT COUNT(DISTINCT q.id) FROM quarantines q WHERE q.cleared_at IS NULL AND (q.everything OR EXISTS
+		(SELECT 1 FROM quarantine_places p WHERE p.quarantine_id = q.id AND (p.source_id IN (`+marks+`) OR p.worktree_id IN (`+marks+`))))`,
+		append(slices.Clone(ids), ids...)...)
+	return u, err
+}
+
+func (in install) OpenOperations(ctx context.Context, binding int64) (int, error) {
+	var n int
+	err := in.r.row(ctx, `SELECT COUNT(*) FROM operations WHERE binding = ? AND state IN (?, ?, ?)`, binding, core.OpQueued, core.OpRunning,
+		core.OpUnresolved).Scan(&n)
+	return n, err
+}
+
+func (in install) PathTaken(ctx context.Context, path string) (bool, error) {
+	var n int
+	err := in.r.row(ctx, `SELECT COUNT(*) FROM project_sources WHERE path = ? AND retired_at IS NULL`, path).Scan(&n)
+	return n > 0, err
 }

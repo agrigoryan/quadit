@@ -4,11 +4,13 @@ api DELETE /api/v1/auth/passkeys/{id}
 api DELETE /api/v1/auth/sessions/{id}
 api DELETE /api/v1/push/subscriptions
 api DELETE /api/v1/w/{workspace}/invites/{id}
+api DELETE /api/v1/w/{workspace}/projects/{key}/source
 api DELETE /api/v1/w/{workspace}/samples
 api DELETE /api/v1/w/{workspace}/tokens/{id}
 api GET /.well-known/oauth-authorization-server
 api GET /.well-known/oauth-protected-resource
 api GET /.well-known/oauth-protected-resource/mcp
+api GET /api/v1/admin/agents
 api GET /api/v1/admin/audit
 api GET /api/v1/admin/backups
 api GET /api/v1/admin/backups/{id}/download
@@ -28,10 +30,12 @@ api GET /api/v1/auth/second-step
 api GET /api/v1/auth/sessions
 api GET /api/v1/changes
 api GET /api/v1/events/types
+api GET /api/v1/host-requests/{id}
 api GET /api/v1/openapi.json
 api GET /api/v1/push/key
 api GET /api/v1/version
 api GET /api/v1/w/{workspace}/agents
+api GET /api/v1/w/{workspace}/agents/host
 api GET /api/v1/w/{workspace}/agents/{id}/settings
 api GET /api/v1/w/{workspace}/audit
 api GET /api/v1/w/{workspace}/bootstrap
@@ -65,6 +69,7 @@ api GET /api/v1/w/{workspace}/memory
 api GET /api/v1/w/{workspace}/my-work
 api GET /api/v1/w/{workspace}/projects/{key}/layout
 api GET /api/v1/w/{workspace}/projects/{key}/run-outlook
+api GET /api/v1/w/{workspace}/projects/{key}/source
 api GET /api/v1/w/{workspace}/render
 api GET /api/v1/w/{workspace}/runs/{id}/items
 api GET /api/v1/w/{workspace}/runs/{id}/items/stream
@@ -86,10 +91,13 @@ api GET /mcp
 api GET /metrics
 api GET /oauth/authorize
 api GET /readyz
+api PATCH /api/v1/admin/agents
 api PATCH /api/v1/admin/users/{id}
 api PATCH /api/v1/auth/me
 api PATCH /api/v1/auth/passkeys/{id}
 api PATCH /api/v1/w/{workspace}/files/{id}
+api POST /api/v1/admin/agents/check
+api POST /api/v1/admin/agents/here
 api POST /api/v1/admin/backups
 api POST /api/v1/admin/backups/{id}/restore-item
 api POST /api/v1/admin/mail/test
@@ -124,6 +132,8 @@ api POST /api/v1/w/{workspace}/import
 api POST /api/v1/w/{workspace}/integrations/{id}/sync
 api POST /api/v1/w/{workspace}/invites
 api POST /api/v1/w/{workspace}/memory
+api POST /api/v1/w/{workspace}/projects/{key}/source/check
+api POST /api/v1/w/{workspace}/projects/{key}/source/repin
 api POST /api/v1/w/{workspace}/samples
 api POST /api/v1/w/{workspace}/secrets/env
 api POST /api/v1/w/{workspace}/secrets/{name}/request
@@ -139,6 +149,7 @@ api POST /oauth/register
 api POST /oauth/token
 api PUT /api/v1/admin/settings/{name}
 api PUT /api/v1/w/{workspace}/cursors/{name}
+api PUT /api/v1/w/{workspace}/projects/{key}/source
 change agent.create
 change agent.create arg avatar
 change agent.create arg avatar optional
@@ -690,6 +701,33 @@ change project.create arg settings
 change project.create arg settings optional
 change project.delete
 change project.delete arg id
+change project.source.check
+change project.source.check arg expect
+change project.source.check arg project
+change project.source.clear
+change project.source.clear arg abandon
+change project.source.clear arg abandon optional
+change project.source.clear arg expect
+change project.source.clear arg project
+change project.source.repin
+change project.source.repin arg abandon
+change project.source.repin arg abandon optional
+change project.source.repin arg expect
+change project.source.repin arg project
+change project.source.set
+change project.source.set arg abandon
+change project.source.set arg abandon optional
+change project.source.set arg base
+change project.source.set arg base optional
+change project.source.set arg expect
+change project.source.set arg expect optional
+change project.source.set arg merge
+change project.source.set arg merge optional
+change project.source.set arg mode
+change project.source.set arg path
+change project.source.set arg project
+change project.source.set arg push
+change project.source.set arg push optional
 change project.update
 change project.update arg archived
 change project.update arg archived optional

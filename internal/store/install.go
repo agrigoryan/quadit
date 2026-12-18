@@ -69,7 +69,45 @@ type Install interface {
 	// InterruptRequests refuses, reason interrupted, the binding's open
 	// requests taken under a fence below fence (Settle, 3.1).
 	InterruptRequests(ctx context.Context, binding, fence, now int64) error
+	// AskRequest inserts a request (2.1).
+	AskRequest(ctx context.Context, q core.HostRequest) error
+	// Request reads one request.
+	Request(ctx context.Context, id string) (core.HostRequest, bool, error)
+	// Requests are the newest requests, open and answered, newest first.
+	Requests(ctx context.Context, limit int) ([]core.HostRequest, error)
+	// ProjectRequest is a project's newest source_* request, open or
+	// answered.
+	ProjectRequest(ctx context.Context, projectID string) (core.HostRequest, bool, error)
+	// TakeRequest takes an open request of binding under fence: false
+	// when it is answered, of another binding, or taken under a later
+	// fence. A take again under the same fence is true.
+	TakeRequest(ctx context.Context, id string, binding, fence, now int64) (bool, error)
+	// AnswerRequest answers an open request taken under fence: false when
+	// it is not.
+	AnswerRequest(ctx context.Context, id string, fence int64, state, reason string, answer []byte, now int64) (bool, error)
+	// Quarantines are the open quarantines, oldest first.
+	Quarantines(ctx context.Context) ([]core.Quarantine, error)
+	// InUse counts what keeps a source's place from changing (3.5): the
+	// binding's unreaped claims whose run_sources name the source, open
+	// operations on the source or its trees, and open quarantines naming
+	// the source or its trees.
+	InUse(ctx context.Context, binding int64, sourceID string, trees []string) (InUse, error)
+	// PathTaken says whether a live source of any workspace has path.
+	PathTaken(ctx context.Context, path string) (bool, error)
+	// OpenOperations counts the binding's open operations.
+	OpenOperations(ctx context.Context, binding int64) (int, error)
 }
+
+// InUse are the counts of 4's in_use: never ids.
+type InUse struct {
+	Runs        int `json:"runs"`
+	Operations  int `json:"operations"`
+	Quarantined int `json:"quarantined"`
+	Elsewhere   int `json:"elsewhere,omitempty"`
+}
+
+// Busy says whether anything is counted.
+func (u InUse) Busy() bool { return u.Runs+u.Operations+u.Quarantined+u.Elsewhere > 0 }
 
 // HoldLock is the lock of the agents' hold, once taken. Ping asks its
 // connection whether it is still there (an error: the lock may be gone);

@@ -1,0 +1,277 @@
+// The install's agents as people read and change them (design note v3.2,
+// 4.1): the admin's read, the settings, the requests to the host and
+// their projection.
+
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/store"
+)
+
+// The refusals of the agents' host (4).
+const (
+	CodeInUse          = "in_use"
+	CodeSourceChanged  = "source_changed"
+	CodeWorktreesLive  = "worktrees_live"
+	CodeAgentsUnbound  = "agents_unbound"
+	CodeHolderAlive    = "holder_alive"
+	CodeHoldChanged    = "hold_changed"
+	CodeSourceChanging = "source_changing"
+)
+
+// requestsShown is how many requests the admin's read lists.
+const requestsShown = 20
+
+// AgentsAdmin is GET /admin/agents (4.1).
+type AgentsAdmin struct {
+	Enabled    bool               `json:"enabled"`
+	CanHold    bool               `json:"can_hold"`
+	Parallel   int                `json:"parallel"`
+	Paused     bool               `json:"paused"`
+	Hold       HoldView           `json:"hold"`
+	Programs   []ProgramView      `json:"programs"`
+	Logins     []LoginView        `json:"logins"`
+	Open       OpenCounts         `json:"open"`
+	Quarantine []QuarantineView   `json:"quarantine"`
+	Requests   []HostRequestView  `json:"requests"`
+	Settings   core.AgentSettings `json:"-"`
+}
+
+// HoldView is the hold as an install admin reads it.
+type HoldView struct {
+	HostID     *string `json:"host_id"`
+	ThisHost   string  `json:"this_host"`
+	Fence      int64   `json:"fence"`
+	Binding    int64   `json:"binding"`
+	TakenAt    *int64  `json:"taken_at"`
+	BoundAt    *int64  `json:"bound_at"`
+	HolderHere bool    `json:"holder_here"`
+}
+
+// ProgramView is a program as the host's last probe found it.
+type ProgramView struct {
+	Program   string `json:"program"`
+	Found     bool   `json:"found"`
+	Version   string `json:"version"`
+	Path      string `json:"path"`
+	CheckedAt *int64 `json:"checked_at"`
+}
+
+// LoginView is a program's sign-in on the host, with its account's hold.
+type LoginView struct {
+	AccountID   string  `json:"account_id"`
+	Program     string  `json:"program"`
+	SignedIn    bool    `json:"signed_in"`
+	CheckedAt   *int64  `json:"checked_at"`
+	HeldUntil   *int64  `json:"held_until"`
+	HeldReason  *string `json:"held_reason"`
+	LimitStreak int     `json:"limit_streak"`
+}
+
+// OpenCounts are what is under way.
+type OpenCounts struct {
+	Runs       int `json:"runs"`
+	Operations int `json:"operations"`
+}
+
+// QuarantineView is an open quarantine.
+type QuarantineView struct {
+	ID    string `json:"id"`
+	Kind  string `json:"kind"` // group, everything
+	Words string `json:"words"`
+	Since int64  `json:"since"`
+}
+
+// HostRequestView is a request as its readers see it: never its
+// arguments.
+type HostRequestView struct {
+	ID         string          `json:"id"`
+	Kind       string          `json:"kind"`
+	State      string          `json:"state"`
+	Reason     string          `json:"reason,omitempty"`
+	Answer     json.RawMessage `json:"answer,omitempty"`
+	AskedAt    int64           `json:"asked_at"`
+	TakenAt    int64           `json:"taken_at,omitempty"`
+	AnsweredAt int64           `json:"answered_at,omitempty"`
+	ProjectID  string          `json:"project_id,omitempty"`
+	AskedBy    string          `json:"-"`
+}
+
+// ViewRequest is q as its readers see it.
+func ViewRequest(q core.HostRequest) HostRequestView {
+	return HostRequestView{ID: q.ID, Kind: q.Kind, State: q.State, Reason: q.Reason, Answer: q.Answer, AskedAt: q.AskedAt, TakenAt: q.TakenAt,
+		AnsweredAt: q.AnsweredAt, ProjectID: q.ProjectID, AskedBy: q.AskedBy}
+}
+
+func msOrNil(ms int64) *int64 {
+	if ms == 0 {
+		return nil
+	}
+	return &ms
+}
+
+// ReadAgents is the admin's read of the install's agents. thisHost is
+// this machine's host id; here says this process holds the agents;
+// canHold, that it was started to.
+func (e *Engine) ReadAgents(ctx context.Context, thisHost string, here, canHold bool) (AgentsAdmin, error) {
+	var out AgentsAdmin
+	db, in := e.st.In(""), e.st.Install()
+	err := func() error {
+		hold, err := heldBy(ctx, in)
+		if err != nil {
+			return err
+		}
+		var settings core.AgentSettings
+		if _, err := store.Find(ctx, db, &settings, store.Eq("id", 1)); err != nil {
+			return err
+		}
+		out = AgentsAdmin{Enabled: settings.Enabled, CanHold: canHold, Parallel: settings.Parallel, Paused: settings.Paused, Settings: settings,
+			Hold: HoldView{ThisHost: thisHost, Fence: hold.Fence, Binding: hold.Binding, TakenAt: msOrNil(hold.TakenAt), BoundAt: msOrNil(hold.BoundAt),
+				HolderHere: here}}
+		if hold.HostID != "" {
+			out.Hold.HostID = &hold.HostID
+		}
+		var programs []core.Program
+		if err := db.List(ctx, &programs, store.Q{Order: "program"}); err != nil {
+			return err
+		}
+		for _, p := range programs {
+			out.Programs = append(out.Programs, ProgramView{Program: p.Program, Found: p.Found, Version: p.Version, Path: p.Path, CheckedAt: msOrNil(p.CheckedAt)})
+		}
+		var logins []core.HostLogin
+		if err := db.List(ctx, &logins, store.Q{Order: "program"}); err != nil {
+			return err
+		}
+		var accounts []core.Account
+		if err := db.List(ctx, &accounts, store.Q{}); err != nil {
+			return err
+		}
+		held := map[string]core.Account{}
+		for _, a := range accounts {
+			held[a.ID] = a
+		}
+		for _, l := range logins {
+			a := held[l.AccountID]
+			v := LoginView{AccountID: l.AccountID, Program: l.Program, SignedIn: l.SignedIn, CheckedAt: msOrNil(l.CheckedAt), HeldUntil: msOrNil(a.HeldUntil),
+				LimitStreak: a.LimitStreak}
+			if a.HeldReason != "" {
+				v.HeldReason = &a.HeldReason
+			}
+			out.Logins = append(out.Logins, v)
+		}
+		if out.Open.Runs, err = in.Occupancy(ctx, hold.Binding); err != nil {
+			return err
+		}
+		if out.Open.Operations, err = in.OpenOperations(ctx, hold.Binding); err != nil {
+			return err
+		}
+		qs, err := in.Quarantines(ctx)
+		if err != nil {
+			return err
+		}
+		for _, q := range qs {
+			kind := "group"
+			if q.Everything {
+				kind = "everything"
+			}
+			out.Quarantine = append(out.Quarantine, QuarantineView{ID: q.ID, Kind: kind, Words: q.Words, Since: q.Since})
+		}
+		reqs, err := in.Requests(ctx, requestsShown)
+		for _, q := range reqs {
+			out.Requests = append(out.Requests, ViewRequest(q))
+		}
+		return err
+	}()
+	return out, err
+}
+
+// AgentsChange is a change of the install's agent settings: only what is
+// sent changes.
+type AgentsChange struct {
+	Enabled  *bool `json:"enabled"`
+	Parallel *int  `json:"parallel"`
+	Paused   *bool `json:"paused"`
+}
+
+// SetAgents changes the install's agent settings, as by.
+func (e *Engine) SetAgents(ctx context.Context, by string, ch AgentsChange) error {
+	set := map[string]any{"updated_at": e.now().UnixMilli(), "updated_by": by}
+	if ch.Enabled != nil {
+		set["enabled"] = *ch.Enabled
+	}
+	if ch.Paused != nil {
+		set["paused"] = *ch.Paused
+	}
+	if ch.Parallel != nil {
+		if *ch.Parallel < 1 || *ch.Parallel > core.AgentsParallelMost {
+			return invalid("parallel", "parallel is how many runs at once: 1 to %d", core.AgentsParallelMost)
+		}
+		set["parallel"] = *ch.Parallel
+	}
+	if len(set) == 2 {
+		return invalid("", "send enabled, parallel or paused")
+	}
+	return e.st.Atomic(ctx, func(db store.DB) error {
+		n, err := db.Update(ctx, "agent_settings", set, store.Eq("id", 1))
+		if err == nil && n == 0 {
+			err = errors.New("the agents' settings are not there: the server makes them at its start")
+		}
+		return err
+	})
+}
+
+// HostRequest reads one request to the host.
+func (e *Engine) HostRequest(ctx context.Context, requestID string) (core.HostRequest, bool, error) {
+	return e.st.Install().Request(ctx, requestID)
+}
+
+// ProjectRequest is a project's newest source_* request.
+func (e *Engine) ProjectRequest(ctx context.Context, projectID string) (core.HostRequest, bool, error) {
+	return e.st.Install().ProjectRequest(ctx, projectID)
+}
+
+// AskHost writes a request of the install (no workspace) to the host,
+// as by: refused agents_unbound while no host holds the agents.
+func (e *Engine) AskHost(ctx context.Context, by, kind string, args any) (core.HostRequest, error) {
+	var q core.HostRequest
+	err := e.st.Atomic(ctx, func(db store.DB) (err error) {
+		q, err = askHost(ctx, db, e.now().UnixMilli(), by, "", "", kind, args)
+		return err
+	})
+	return q, err
+}
+
+// askHost inserts a request under the hold's binding, in db's write.
+func askHost(ctx context.Context, db store.DB, now int64, by, workspaceID, projectID, kind string, args any) (core.HostRequest, error) {
+	hold, err := heldBy(ctx, db.Install())
+	if err != nil {
+		return core.HostRequest{}, err
+	}
+	if hold.HostID == "" {
+		return core.HostRequest{}, &Error{Code: CodeAgentsUnbound, Message: "no computer runs the agents yet: start Quadit on the one that should"}
+	}
+	raw, err := json.Marshal(args)
+	if err != nil {
+		return core.HostRequest{}, err
+	}
+	q := core.HostRequest{ID: id.New(), Kind: kind, Args: raw, AskedBy: by, WorkspaceID: workspaceID, ProjectID: projectID, Binding: hold.Binding,
+		State: core.RequestOpen, AskedAt: now}
+	return q, db.Install().AskRequest(ctx, q)
+}
+
+// heldBy reads the hold as people's reads and writes see it: none taken
+// yet (no row before the first start that may hold) is a hold never
+// taken.
+func heldBy(ctx context.Context, in store.Install) (core.AgentHold, error) {
+	hold, err := in.HoldRead(ctx, false)
+	if errors.As(err, new(*store.NotFoundError)) {
+		return core.AgentHold{}, nil
+	}
+	return hold, err
+}
