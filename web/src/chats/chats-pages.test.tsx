@@ -11,7 +11,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { chatOwner } from "@/data/threads";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "@/data/api";
+import { api, ApiError } from "@/data/api";
 import { applyEvents, clearStore, loadBootstrap } from "@/data/store";
 import { ChatPage } from "@/chats/chat-page";
 import { ChatsPage } from "@/chats/chats-page";
@@ -20,6 +20,8 @@ import { clearOutbox } from "@/data/mutate";
 import userEvent from "@testing-library/user-event";
 import { FromTheChat } from "@/chats/chat-tasks";
 import { SidebarChats } from "@/chats/sidebar-chats";
+import { markChatSeen, useSeenChats } from "@/chats/list-state";
+import { forgetStartingChat, startingChat } from "@/chats/starting";
 import { Composer } from "@/detail/composer";
 import { TaskView } from "@/detail/task-view";
 import { RunStop } from "@/detail/transcript/run-stop";
@@ -162,20 +164,33 @@ afterEach(async () => {
   await clearOutbox();
   vi.restoreAllMocks();
   localStorage.clear();
+  useSeenChats.setState({ seen: {} });
 });
 
+/** A sidebar row's title: its text without the avatar's letter or its mark. */
+const titleOf = (row: Element) => row.querySelector("span.truncate")?.textContent ?? row.textContent ?? "";
+
+/** The sidebar's chat rows by group heading, then New chat and All chats, as read. */
+function sidebar() {
+  const nav = document.querySelector("section") as HTMLElement;
+  return Array.from(nav.querySelectorAll("h3, a, span.group")).map((el) =>
+    el.tagName === "H3" ? `# ${el.textContent}` : titleOf(el),
+  );
+}
+
 describe("the sidebar's Chats", () => {
-  it("lists the reader's own chats, newest activity first, at most 8, with New chat and All chats", () => {
+  it("lists the reader's own chats, those at work first, then by activity, at most 8, with New chat and All chats", () => {
     const mine = Array.from({ length: 10 }, (_, i) => chat(i + 1));
     load({
       chats: [...mine, chat(20, { created_by: "u9" })],
-      runs: [{ id: "r1", thread_id: "th-c9", agent_id: "a1", state: "running" } as Run],
+      runs: [{ id: "r1", thread_id: "th-c9", agent_id: "a1", state: "running", requested_at: 1 } as Run],
     });
     at("/acme/my-work", <SidebarChats slug="acme" collapsed={false} />);
-    const links = screen.getAllByRole("link");
-    expect(links.map((l) => l.textContent?.replace("@ada is working", "").trim())).toEqual([
-      "Chat 10",
+    expect(sidebar()).toEqual([
+      "# Working",
       "Chat 9",
+      "# Recent",
+      "Chat 10",
       "Chat 8",
       "Chat 7",
       "Chat 6",
@@ -185,48 +200,48 @@ describe("the sidebar's Chats", () => {
       "New chat",
       "All chats",
     ]);
-    // Its agent at work: a dot, said in words.
-    expect(within(links[1] as HTMLElement).getByRole("img", { name: "@ada is working" })).toBeTruthy();
-    expect(within(links[0] as HTMLElement).queryByRole("img")).toBeNull();
+    expect(screen.getByRole("link", { name: "Chat 9, Working" })).toHaveTextContent("Working");
     expect(screen.getByRole("link", { name: "New chat" }).getAttribute("href")).toBe("/acme/chats/new");
     expect(screen.getByRole("link", { name: "All chats" }).getAttribute("href")).toBe("/acme/chats");
   });
 
-  it("marks a chat whose newest message is its agent's and unread, not one where a person wrote after it", () => {
-    const item = (id: string, taskId: string, seq: number, over: Partial<Notification> = {}) =>
-      ({
-        id,
-        user_id: "u1",
-        seq,
-        type: "comment",
-        actor_id: "a1",
-        thread_id: `th-${taskId}`,
-        entity_type: "message",
-        entity_id: `m-${id}`,
-        created_at: seq,
-        ...over,
-      }) as Notification;
+  it("marks each chat once: needs you, working, failed, unread, by that order", () => {
+    markChatSeen("c5", 2);
+    markChatSeen("c6", 6);
     load({
-      chats: [chat(1), chat(2), chat(3), chat(4)],
+      chats: [chat(1), chat(2), chat(3), chat(4), chat(5), chat(6)],
+      decisions: [{ id: "d1", thread_id: "th-c1", kind: "approval", state: "open", asked_id: "u1" } as Decision],
       notifications: [
-        item("n1", "c1", 5),
-        item("n2", "c2", 5, { read_at: 6 }),
-        item("n3", "c3", 5),
-        // A question asked in it is no reply.
-        item("n4", "c4", 5, { entity_type: "decision" }),
+        { id: "n2", user_id: "u1", seq: 5, thread_id: "th-c2", entity_type: "message", created_at: 5 } as Notification,
+        { id: "n3", user_id: "u1", seq: 5, thread_id: "th-c3", read_at: 6, created_at: 5 } as Notification,
       ],
-      comments: [
-        { id: "m1", thread_id: "th-c1", author_id: "a1", created_seq: 5 },
-        { id: "m3", thread_id: "th-c3", author_id: "a1", created_seq: 5 },
-        { id: "m3b", thread_id: "th-c3", author_id: "u1", created_seq: 7 },
+      runs: [
+        { id: "r1", thread_id: "th-c1", agent_id: "a1", state: "running", requested_at: 1 } as Run,
+        { id: "r3", thread_id: "th-c3", agent_id: "a1", state: "running", requested_at: 1 } as Run,
+        { id: "r4", thread_id: "th-c4", agent_id: "a1", state: "failed", requested_at: 2 } as Run,
+        { id: "r4a", thread_id: "th-c4", agent_id: "a1", state: "done", requested_at: 1 } as Run,
       ],
     });
     at("/acme/my-work", <SidebarChats slug="acme" collapsed={false} />);
-    const dot = (name: string) => within(screen.getByRole("link", { name: new RegExp(name) })).queryByRole("img");
-    expect(dot("Chat 1")?.getAttribute("aria-label")).toBe("New reply");
-    expect(dot("Chat 2")).toBeNull();
-    expect(dot("Chat 3")).toBeNull();
-    expect(dot("Chat 4")).toBeNull();
+    expect(sidebar().slice(0, 9)).toEqual([
+      "# Needs you",
+      "Chat 2",
+      "Chat 1",
+      "# Working",
+      "Chat 3",
+      "# Recent",
+      "Chat 6",
+      "Chat 5",
+      "Chat 4",
+    ]);
+    const row = (name: string) => screen.getByRole("link", { name });
+    expect(row("Chat 1, Needs you")).toHaveTextContent(/Needs you$/);
+    expect(row("Chat 2, Needs you")).toBeTruthy();
+    expect(row("Chat 3, Working")).toHaveTextContent(/Working$/);
+    expect(row("Chat 4, Failed")).toHaveTextContent(/Failed$/);
+    // Moved since it was last open here: its title in medium weight, said in words to those who cannot see it.
+    expect(row("Chat 5, New since you looked").querySelector(".font-medium")).toBeTruthy();
+    expect(row("Chat 6").textContent).toBe("AChat 6");
   });
 
   it("offers an agent no New chat", () => {
@@ -236,15 +251,13 @@ describe("the sidebar's Chats", () => {
     expect(screen.getByRole("link", { name: "All chats" })).toBeTruthy();
   });
 
-  it("moves a chat up when a message arrives in it", () => {
+  it("moves a chat up when a message arrives in it, not while the pointer is over the list", () => {
     load({ chats: [chat(1), chat(2)] });
     at("/acme/my-work", <SidebarChats slug="acme" collapsed={false} />);
-    const order = () =>
-      screen
-        .getAllByRole("link")
-        .map((l) => l.textContent)
-        .slice(0, 2);
+    const order = () => sidebar().slice(0, 2);
     expect(order()).toEqual(["Chat 2", "Chat 1"]);
+    const list = document.querySelector("section > div > div") as HTMLElement;
+    fireEvent.pointerEnter(list);
     act(() =>
       applyEvents(
         [
@@ -264,7 +277,18 @@ describe("the sidebar's Chats", () => {
         true,
       ),
     );
+    expect(order()).toEqual(["Chat 2", "Chat 1"]);
+    fireEvent.pointerLeave(list);
     expect(order()).toEqual(["Chat 1", "Chat 2"]);
+  });
+
+  it("lists a chat being started as starting, until its row comes", () => {
+    load({ chats: [chat(1)] });
+    act(() => startingChat({ id: "c7", projectId: "p1", agentId: "a1", message: "Plan the arena\nand more", at: 1 }));
+    at("/acme/my-work", <SidebarChats slug="acme" collapsed={false} />);
+    expect(sidebar().slice(0, 4)).toEqual(["# Working", "Plan the arena", "# Recent", "Chat 1"]);
+    expect(screen.getByText("Starting")).toBeTruthy();
+    act(() => forgetStartingChat("c7"));
   });
 });
 
@@ -588,7 +612,7 @@ describe("a new chat", () => {
     });
     at("/acme/chats/new", <NewChatPage />, "/acme/chats/new");
     // The pickers say what they pick and what is picked: the agent with a program, Ada (Cody has none).
-    expect(screen.getByRole("button", { name: "Project: Samurai vs Aliens" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Samurai vs Aliens" })).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Agent: @ada" }));
     expect(await screen.findByRole("option", { name: /Ada/ })).toBeTruthy();
     expect(screen.queryByRole("option", { name: /Cody/ })).toBeNull();
@@ -599,6 +623,64 @@ describe("a new chat", () => {
     await waitFor(() => expect(sent.map((c) => c.type)).toEqual(["chat.create"]));
     expect(sent[0]?.args).toEqual(expect.objectContaining({ project: "p1", agent: "a1", message: "Plan the arena" }));
     await waitFor(() => expect(screen.getAllByTestId("where")[0]?.textContent).toBe("/acme/chat/C-5"));
+  });
+});
+
+describe("a new chat as the empty chat", () => {
+  it("asks in which project, picked in the sentence, as the address says", () => {
+    load();
+    vi.spyOn(api, "get").mockResolvedValue({ outlook: "starts", computer: "Laptop" });
+    at("/acme/chats/new?project=sva", <NewChatPage />, "/acme/chats/new");
+    expect(
+      screen.getByRole("heading", { level: 2, name: "What should we work on in Samurai vs Aliens?" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Samurai vs Aliens" })).toHaveAttribute("aria-haspopup");
+  });
+
+  it("says where it will run, under the box", async () => {
+    load();
+    vi.spyOn(api, "get").mockResolvedValue({ outlook: "starts", computer: "Laptop", mode: "worktree" });
+    at("/acme/chats/new", <NewChatPage />, "/acme/chats/new");
+    expect(
+      await screen.findByText(
+        "Runs on Laptop, in the project's main checkout; the tasks it makes get worktrees of their own.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("keeps what is written per project in this browser, the agent with it, until it starts", async () => {
+    load();
+    vi.spyOn(api, "get").mockResolvedValue({ outlook: "starts", computer: "Laptop" });
+    at("/acme/chats/new", <NewChatPage />, "/acme/chats/new");
+    await userEvent.type(screen.getByRole("textbox"), "Plan the arena");
+    cleanup();
+    at("/acme/chats/new", <NewChatPage />, "/acme/chats/new");
+    expect(screen.getByRole("textbox")).toHaveValue("Plan the arena");
+    expect(JSON.parse(localStorage.getItem("quadit.chat.new") ?? "{}")).toEqual({
+      p1: { text: "Plan the arena", agentId: "a1" },
+    });
+  });
+
+  it("shows the message at once, and a refusal puts it back in the box with the server's words", async () => {
+    load();
+    vi.spyOn(api, "get").mockResolvedValue({ outlook: "starts", computer: "Laptop" });
+    let refuse = (_err: Error) => {};
+    vi.spyOn(api, "post").mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          refuse = reject;
+        }),
+    );
+    at("/acme/chats/new", <NewChatPage />, "/acme/chats/new");
+    await userEvent.type(screen.getByRole("textbox"), "Plan the arena{Enter}");
+    // Sent: the reader's message and the agent starting, under the chat's title to come.
+    const log = await screen.findByRole("log", { name: "Conversation" });
+    expect(within(log).getByRole("article", { name: "Your message" })).toHaveTextContent("Plan the arena");
+    expect(within(log).getByText("Starting")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Plan the arena" })).toBeTruthy();
+    await act(async () => refuse(new ApiError(422, { code: "invalid", message: "the agent is suspended" })));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The chat was not started: the agent is suspended");
+    expect(screen.getByRole("textbox")).toHaveValue("Plan the arena");
   });
 });
 
@@ -660,7 +742,7 @@ describe("a new chat, being written", () => {
 });
 
 describe("all chats", () => {
-  it("lists every chat the reader reaches with its project, agent, person, last message and state; archived ones under the switch", async () => {
+  it("lists every chat the reader reaches with its last message, project, agent and mark; archived ones under the switch", async () => {
     load();
     const view = (n: number, over: object = {}) => ({
       id: `c${n}`,
@@ -683,7 +765,7 @@ describe("all chats", () => {
       );
     at("/acme/chats", <ChatsPage />, "/acme/chats");
     const row = (await screen.findByRole("link", { name: "Chat 1" })).closest("li") as HTMLElement;
-    expect(row.textContent).toBe("Chat 1SVA@ada with @mia@ada: Two tasks made.Working");
+    expect(row.textContent).toBe("AChat 1@ada: Two tasks made.SVA · @adaWorking");
     expect(screen.queryByRole("link", { name: "Chat 2" })).toBeNull();
     await userEvent.click(screen.getByRole("switch", { name: "Show archived" }));
     expect(await screen.findByRole("link", { name: "Chat 2" })).toBeTruthy();
@@ -712,13 +794,64 @@ describe("all chats", () => {
     });
     at("/acme/chats", <ChatsPage />, "/acme/chats");
     const row = (await screen.findByRole("link", { name: "Chat 3" })).closest("li") as HTMLElement;
-    expect(row).toHaveTextContent("Waiting on you");
+    expect(row).toHaveTextContent("Needs you");
     expect(screen.getAllByRole("listitem")).toHaveLength(50);
     await userEvent.click(screen.getByRole("button", { name: "Load more" }));
     await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(70));
     expect(get).toHaveBeenCalledWith(expect.stringMatching(/\/chats\?limit=100$/), expect.anything());
     // All there: no more to load.
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  });
+
+  it("filters by project and agent and searches by title, over the newest 500", async () => {
+    load();
+    const view = (n: number, over: object = {}) => ({
+      id: `c${n}`,
+      thread_id: `th-c${n}`,
+      number: n,
+      key: `C-${n}`,
+      title: `Chat ${n}`,
+      project: "SVA",
+      agent: "@ada",
+      person: "@mia",
+      ...over,
+    });
+    const get = vi.spyOn(api, "get").mockResolvedValue({
+      chats: [view(1, { title: "Plan the arena" }), view(2, { agent: "@cody" }), view(3, { project: "OPS" })],
+    });
+    at("/acme/chats", <ChatsPage />, "/acme/chats");
+    await screen.findByRole("link", { name: "Plan the arena" });
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
+    await userEvent.click(screen.getByRole("button", { name: "Show the chats of a project" }));
+    await userEvent.click(await screen.findByRole("option", { name: /Samurai vs Aliens/ }));
+    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(2));
+    expect(get).toHaveBeenLastCalledWith(expect.stringMatching(/\/chats\?limit=500$/), expect.anything());
+    await userEvent.click(screen.getByRole("button", { name: "Show the chats with an agent" }));
+    await userEvent.click(await screen.findByRole("option", { name: /Ada/ }));
+    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(1));
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search by title" }), "nothing");
+    expect(await screen.findByText("No chat matches")).toBeTruthy();
+  });
+
+  it("renames, archives and trashes a chat from its row, for its person", async () => {
+    load({ chats: [chat(1)] });
+    const sent = posts();
+    vi.spyOn(api, "get").mockResolvedValue({
+      chats: [{ id: "c1", thread_id: "th-c1", number: 1, key: "C-1", title: "Chat 1", project: "SVA", agent: "@ada" }],
+    });
+    at("/acme/chats", <ChatsPage />, "/acme/chats");
+    await userEvent.click(await screen.findByRole("button", { name: "Actions on Chat 1" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
+    const field = await screen.findByRole("textbox", { name: "Title of the chat" });
+    await userEvent.clear(field);
+    await userEvent.type(field, "Arena{Enter}");
+    await userEvent.click(await screen.findByRole("button", { name: "Actions on Arena" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Archive" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Actions on Arena" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: /trash|Delete/i }));
+    await waitFor(() => expect(sent.map((c) => c.type)).toEqual(["chat.update", "chat.update", "chat.delete"]));
+    expect(sent[0]?.args).toEqual({ chat: "c1", title: "Arena" });
+    expect(sent[1]?.args).toEqual({ chat: "c1", archived: true });
   });
 
   it("says what a chat is for when there is none", async () => {

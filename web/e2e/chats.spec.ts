@@ -72,3 +72,23 @@ test("a long chat opens at its newest, scrolls, stops its run, answers a questio
     .poll(async () => (JSON.parse(await quadit.cli("--json", "show", key)) as typeof shown).decisions[0]?.state)
     .toBe("picked");
 });
+
+test("a new chat is the empty chat: written in the project picked, it opens as the chat, listed in the sidebar", async ({
+  page,
+  project,
+}) => {
+  await standInComputer(page.request, `E2E Mac ${randomUUID().slice(0, 4)}`, project.key);
+  await page.goto(`/${WORKSPACE.slug}/chats/new?project=${project.key}`);
+  await expect(page.getByRole("heading", { name: /^What should we work on in/ })).toContainText(project.name);
+  await expect(page.getByRole("button", { name: `Agent: @${AGENT.handle}` })).toBeVisible();
+  await expect(page.getByText(/^Runs on E2E Mac/)).toBeVisible();
+  const box = page.getByRole("textbox", { name: `Message to @${AGENT.handle}` });
+  await box.fill("Plan the boss fight");
+  await box.press("Enter");
+  await expect(page).toHaveURL(new RegExp(`/${WORKSPACE.slug}/chat/C-\\d+$`));
+  const conversation = page.getByRole("log", { name: "Conversation" });
+  await expect(conversation.getByRole("article", { name: "Your message" })).toContainText("Plan the boss fight");
+  await expect(
+    page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Plan the boss fight/ }),
+  ).toBeVisible();
+});
