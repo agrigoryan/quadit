@@ -556,7 +556,7 @@ func TestAnInboxItemsWordsAreCutByCharacters(t *testing.T) {
 // TestADeletedCommentMentionsNothing: what a comment mentions (a member, a
 // task, a page, a decision) is no longer mentioned once the comment is
 // deleted, on a task and on a page alike; what another comment mentions
-// stays.
+// stays, and so does what a task's own text mentions.
 func TestADeletedCommentMentionsNothing(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -577,6 +577,12 @@ func TestADeletedCommentMentionsNothing(t *testing.T) {
 			}
 			return len(refs)
 		}
+		// A task whose own text mentions the same: what it mentions is its own.
+		own := w.task(w.do(me, "task.create", M{"project": "SVA", "title": "Rules", "description": body}).Key).ID
+		ownBefore := mentions(own)
+		if ownBefore == 0 {
+			t.Fatal("the task's text mentions nothing to begin with")
+		}
 		for name, args := range map[string]M{"on a task": {"task": "SVA-1", "body": body}, "on a page": {"doc": page, "body": body}} {
 			t.Run(name, func(t *testing.T) {
 				gone := w.do(me, "message.create", args).Ref
@@ -590,6 +596,9 @@ func TestADeletedCommentMentionsNothing(t *testing.T) {
 				}
 				if mentions(kept) == 0 {
 					t.Error("deleting one comment took away what another mentions")
+				}
+				if n := mentions(own); n != ownBefore {
+					t.Errorf("deleting a comment took the task's own mentions from %d to %d", ownBefore, n)
 				}
 			})
 		}
