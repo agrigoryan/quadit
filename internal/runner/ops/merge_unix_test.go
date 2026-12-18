@@ -272,6 +272,35 @@ func TestAPushTheLeaseRefusesIsMergedNotPushed(t *testing.T) {
 	}
 }
 
+// §6.7 row 29: origin's base already holds the result (someone pushed it
+// meanwhile): pushed, already, with nothing sent.
+func TestAResultOriginHoldsAlreadyIsPushed(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	origin := r.withOrigin()
+	r.commitIn(r.tree, "task.txt", "task\n")
+	e := &seamtest.Engine{FailStep: func(_ string, to seam.StepName) error {
+		if to == seam.StepMerged {
+			r.git(r.main, "push", "-q", "origin", "main") // the merge, pushed by someone
+			other := filepath.Join(r.dir, "other")
+			r.git(r.dir, "clone", "-q", origin, other)
+			r.commitIn(other, "later.txt", "later\n")
+			r.git(other, "push", "-q", "origin", "main")
+		}
+		return nil
+	}}
+	out := r.runMerge(r.merge(e, true))
+	if out.Outcome != seam.MergedPushed || !strings.Contains(out.Words, "holds it already") {
+		t.Fatalf("%+v", out)
+	}
+	if got := e.Steps("op1"); !slices.Equal(got, fullMerge) {
+		t.Fatalf("steps %v", got)
+	}
+	if f, _ := e.StepFacts("op1", seam.StepPushed); f.Pushed == nil || !f.Pushed.Already {
+		t.Fatalf("%+v", f.Pushed)
+	}
+}
+
 // The range rule: a commit on the base no merge made is not published;
 // one past the most is not read further.
 func TestAPushWouldPublishOnlyTheMergesCommits(t *testing.T) {

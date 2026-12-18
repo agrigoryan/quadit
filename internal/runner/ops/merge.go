@@ -441,6 +441,9 @@ func (m *merging) pushing() (seam.Outcome, error) {
 	if err != nil {
 		return m.notPushed("not pushed: origin has no branch " + m.Base + " (" + place.GitWords(err) + ")"), nil
 	}
+	if expected != result && g.OK(m.ctx, "merge-base", "--is-ancestor", result, expected) {
+		return m.alreadyThere(url, expected, result)
+	}
 	if !g.OK(m.ctx, "merge-base", "--is-ancestor", expected, result) {
 		return m.notPushed("not pushed: origin's " + m.Base + " is not in the result's history (not a fast-forward)"), nil
 	}
@@ -478,6 +481,27 @@ func (m *merging) pushing() (seam.Outcome, error) {
 		// remote, said now (H19).
 		o.Words = strings.TrimPrefix(o.Words+"; "+err.Error(), "; ")
 		o.Recovered = &seam.Recovered{RemoteTip: result}
+	}
+	return o, nil
+}
+
+// alreadyThere is a result origin's base holds already (§6.7 row 29):
+// pushed, with nothing sent; written as an intent and its proof, so the
+// last durable step says so.
+func (m *merging) alreadyThere(url, expected, result string) (seam.Outcome, error) {
+	intent := &seam.PushIntent{URL: url, Base: m.Base, Expected: expected, Result: result}
+	if err := m.write(seam.StepPushingBefore, seam.StepFacts{Push: intent}); err != nil {
+		if errors.Is(err, seam.ErrFence) {
+			return seam.Outcome{}, err
+		}
+		return m.notPushed("not pushed: " + err.Error()), nil
+	}
+	o := seam.Outcome{State: seam.OpDone, Outcome: seam.MergedPushed, Merged: m.result, Words: "origin's " + m.Base + " holds it already"}
+	if err := m.write(seam.StepPushed, seam.StepFacts{Pushed: &seam.PushResult{Already: true}}); err != nil {
+		if errors.Is(err, seam.ErrFence) {
+			return seam.Outcome{}, err
+		}
+		o.Recovered = &seam.Recovered{RemoteTip: expected}
 	}
 	return o, nil
 }
