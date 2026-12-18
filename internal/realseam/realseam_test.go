@@ -116,7 +116,7 @@ func (w *world) git(dir string, args ...string) string {
 func (w *world) do(typ string, args any) *engine.Result {
 	w.t.Helper()
 	raw, _ := json.Marshal(args)
-	res, err := w.e.Apply(w.ctx, w.ws.ID, engine.Actor{UserID: w.owner.ID}, engine.Change{ID: id.New(), Type: typ, Args: raw})
+	res, err := w.e.Apply(w.ctx, w.ws.ID, engine.Actor{UserID: w.owner.ID, InstallAdmin: true}, engine.Change{ID: id.New(), Type: typ, Args: raw})
 	if err != nil {
 		w.t.Fatalf("%s: %v", typ, err)
 	}

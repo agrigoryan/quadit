@@ -629,7 +629,7 @@ func TestAnEarlierBindingsLeftoversKeepNothing(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		sw := held(t, st, "SVA")
 		s, _ := sw.source("SVA")
-		asked := sw.do(sw.owner.ID, "project.source.set", M{"project": "SVA", "expect": M{"id": s.ID, "rev": s.Rev}, "path": testdb.OSPath("/src/other"),
+		asked := sw.asAdmin("project.source.set", M{"project": "SVA", "expect": M{"id": s.ID, "rev": s.Rev}, "path": testdb.OSPath("/src/other"),
 			"mode": "worktree"}).Ref
 		sw.ok("quarantine", sw.r.Quarantine(sw.fence(), seam.QuarantineRow{Record: system.GroupRecord{ID: "g-1.json"}, Why: "unreadable"}))
 		sw.rebindHere()
@@ -657,7 +657,7 @@ func TestAnEarlierBindingsLeftoversKeepNothing(t *testing.T) {
 				t.Fatalf("the old binding's request: %+v %v %v", q, there, err)
 			}
 		}
-		if res := sw.do(sw.owner.ID, "project.source.set", M{"project": "SVA", "expect": M{"id": s.ID, "rev": s.Rev}, "path": testdb.OSPath("/src/other"),
+		if res := sw.asAdmin("project.source.set", M{"project": "SVA", "expect": M{"id": s.ID, "rev": s.Rev}, "path": testdb.OSPath("/src/other"),
 			"mode": "worktree"}); res.Key != "request" || res.Ref == asked {
 			t.Fatalf("a change asked again: %+v", res)
 		}
