@@ -181,9 +181,12 @@ func TestAQuarantineClearsOnlyOnBothProofs(t *testing.T) {
 	if err := hold.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if a := w.ask(t, seam.RequestQuarantineClear, seam.QuarantineArgs{Record: held.ID}); a.State != seam.AnswerDone {
-		t.Fatalf("gone %+v", a)
-	}
+	// Asked again until done, as a person would: a child another test of
+	// this process forks keeps a copy of the hold's descriptor (and its
+	// lock) until it execs, so the first ask may still find it held.
+	w.waitFor(t, "the clear done", func() bool {
+		return w.ask(t, seam.RequestQuarantineClear, seam.QuarantineArgs{Record: held.ID}).State == seam.AnswerDone
+	})
 	running := w.leaveGroup(t, "c-2")
 	if a := w.ask(t, seam.RequestQuarantineClear, seam.QuarantineArgs{Record: running.ID}); a.State != seam.AnswerRefused || a.Reason != seam.AnswerStillHeld {
 		t.Fatalf("running %+v", a)
