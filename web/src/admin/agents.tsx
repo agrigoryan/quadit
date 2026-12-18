@@ -1,0 +1,196 @@
+// The install admin's Agents page (runners design v3.2, 4.1 and 3.8): one
+// read of GET /api/v1/admin/agents for every part. Whether agents run, how
+// many at once, and the pause, saved as they change; which machine runs
+// them, and moving them here (admin/agents-host.tsx); the programs and
+// sign-ins found there, checked again on request; what is held, leftover
+// folders and the requests to that machine (admin/agents-held.tsx).
+
+import { type FormEvent, useState } from "react";
+import { errorMessage } from "@/data/api";
+import { useNow } from "@/data/live";
+import { t } from "@/lib/i18n";
+import { ago, exact } from "@/lib/time";
+import { programName } from "@/insights/agents/run-words";
+import { askRefusalWords } from "@/insights/agents/request-words";
+import {
+  type AgentsAdmin,
+  type AgentsChange,
+  PARALLEL_MAX,
+  PARALLEL_MIN,
+  useAgentsAdmin,
+  useAskHost,
+  useChangeAgents,
+} from "@/admin/agents-data";
+import { HostSection } from "@/admin/agents-host";
+import { LeftoversSection, QuarantineSection, RequestsSection } from "@/admin/agents-held";
+import { NumberField } from "@/admin/setting-form";
+import { Badge } from "@/ui/badge";
+import { Button } from "@/ui/button";
+import { FormAlert, FormFoot, Note, SwitchRow } from "@/ui/form";
+import { LoadGate } from "@/ui/load-gate";
+import { Card, Page, Row, Rows, Section } from "@/ui/page-layout";
+
+/** On/off and the pause, each saved as it is flipped; how many at once, saved with its button. */
+function SettingsSection({ data }: { data: AgentsAdmin }) {
+  const change = useChangeAgents();
+  const [parallel, setParallel] = useState<number | undefined>(data.parallel);
+  const [wrong, setWrong] = useState("");
+  // A save (here or elsewhere) hands back the stored count: start again from it.
+  const [base, setBase] = useState(data.parallel);
+  if (base !== data.parallel) {
+    setBase(data.parallel);
+    setParallel(data.parallel);
+  }
+  const save = (next: AgentsChange) => change.mutateAsync(next).catch(() => {});
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    setWrong("");
+    if (parallel === undefined || parallel < PARALLEL_MIN || parallel > PARALLEL_MAX) {
+      setWrong(t("admin.agents.parallelBad", { min: PARALLEL_MIN, max: PARALLEL_MAX }));
+      return;
+    }
+    void save({ parallel });
+  }
+  const { runs, operations } = data.open;
+  return (
+    <Section title={t("admin.agents.settings")}>
+      <div className="flex flex-col gap-3">
+        <Rows>
+          <div className="px-3 py-2">
+            <SwitchRow
+              title={t("admin.agents.enabled")}
+              hint={t("admin.agents.enabledHint")}
+              checked={data.enabled}
+              disabled={change.isPending}
+              onChange={(enabled) => void save({ enabled })}
+            />
+          </div>
+          <div className="px-3 py-2">
+            <SwitchRow
+              title={t("admin.agents.paused")}
+              hint={t("admin.agents.pausedHint")}
+              checked={data.paused}
+              disabled={change.isPending || !data.enabled}
+              onChange={(paused) => void save({ paused })}
+            />
+          </div>
+        </Rows>
+        <Card>
+          <form onSubmit={submit} className="flex flex-col gap-3.5" noValidate>
+            <NumberField
+              label={t("admin.agents.parallel")}
+              value={parallel}
+              onChange={setParallel}
+              min={PARALLEL_MIN}
+              max={PARALLEL_MAX}
+              hint={t("admin.agents.parallelHint", { min: PARALLEL_MIN, max: PARALLEL_MAX })}
+              error={wrong}
+            />
+            <FormFoot>
+              <Button type="submit" variant="primary" disabled={change.isPending || parallel === data.parallel}>
+                {change.isPending ? t("s.saving") : t("common.save")}
+              </Button>
+            </FormFoot>
+          </form>
+        </Card>
+        <FormAlert>{change.error ? errorMessage(change.error) : ""}</FormAlert>
+        {(runs > 0 || operations > 0) && (
+          <Note>
+            {t("admin.agents.open", {
+              runs: t("admin.agents.openRuns", { n: runs }),
+              operations: t("admin.agents.openOperations", { n: operations }),
+            })}
+          </Note>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+/** Each program as last found, its version, and the machine's sign-in of it with any usage hold. */
+function ProgramsSection({ data, now }: { data: AgentsAdmin; now: number }) {
+  const ask = useAskHost();
+  const checking = ask.isPending || data.requests.some((r) => r.kind === "probe" && r.state === "open");
+  const signedOut = data.logins.some((l) => !l.signed_in);
+  return (
+    <Section
+      title={t("admin.agents.programs")}
+      lead={t("admin.agents.programsLead")}
+      actions={
+        <Button disabled={checking} onClick={() => ask.mutate("/check")}>
+          {checking ? t("admin.agents.checking") : t("admin.agents.check")}
+        </Button>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <FormAlert>{ask.error ? (askRefusalWords(ask.error) ?? errorMessage(ask.error)) : ""}</FormAlert>
+        <Rows>
+          {data.programs.map((p) => {
+            const login = data.logins.find((l) => l.program === p.program);
+            const held = login?.held_until && login.held_until > now ? login.held_until : null;
+            return (
+              <Row
+                key={p.program}
+                title={programName(p.program)}
+                sub={
+                  !p.checked_at ? (
+                    t("admin.agents.program.notChecked")
+                  ) : (
+                    <span title={exact(p.checked_at)}>
+                      {[
+                        p.found && p.version ? t("admin.agents.program.version", { version: p.version }) : "",
+                        held ? t("admin.agents.login.held", { time: exact(held) }) : "",
+                        held && login && login.limit_streak > 1
+                          ? t("admin.agents.login.streak", { n: login.limit_streak })
+                          : "",
+                        t("admin.agents.program.checked", { time: ago(p.checked_at, now) }),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  )
+                }
+                meta={
+                  <>
+                    {p.found ? (
+                      <Badge tone="ok">{t("admin.agents.program.found")}</Badge>
+                    ) : (
+                      p.checked_at && <Badge tone="danger">{t("admin.agents.program.missing")}</Badge>
+                    )}
+                    {p.found && login && (
+                      <Badge tone={login.signed_in ? "ok" : "wait"}>
+                        {t(login.signed_in ? "admin.agents.login.signedIn" : "admin.agents.login.signedOut")}
+                      </Badge>
+                    )}
+                  </>
+                }
+              />
+            );
+          })}
+        </Rows>
+        {signedOut && <p className="text-xs text-ink-3">{t("admin.agents.login.how")}</p>}
+      </div>
+    </Section>
+  );
+}
+
+export function AgentsPage() {
+  const agents = useAgentsAdmin();
+  const now = useNow();
+  return (
+    <Page title={t("admin.agents.title")} lead={t("admin.agents.lead")} back="/admin">
+      <LoadGate of={agents}>
+        {(data) => (
+          <>
+            <SettingsSection data={data} />
+            <HostSection hold={data.hold} now={now} />
+            <ProgramsSection data={data} now={now} />
+            <QuarantineSection data={data} />
+            <LeftoversSection data={data} />
+            <RequestsSection requests={data.requests} now={now} />
+          </>
+        )}
+      </LoadGate>
+    </Page>
+  );
+}

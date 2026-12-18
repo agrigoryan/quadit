@@ -1,0 +1,119 @@
+// The install's agents as the admin area reads and changes them (runners
+// design v3.2, 4.1): GET /api/v1/admin/agents, read into the query cache;
+// its settings changed with PATCH, which answers as GET; and the acts that
+// need the host (check the programs, clear a quarantine, list leftovers)
+// asked as requests, which the page follows to their answers by reading
+// again while one is open. Moving the agents here is the one act that is
+// not a request: this server takes the hold itself.
+
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { adminKeys } from "@/admin/data";
+import { api } from "@/data/api";
+import { queryClient } from "@/data/query";
+import type { Program } from "@/types/core";
+import type { HostRequest } from "@/types/host-requests";
+
+/** Which machine runs the agents, and whether it is this server. */
+export interface AgentHold {
+  /** The machine whose data folder runs the agents; null before any server took them. */
+  host_id: string | null;
+  /** This server's machine. */
+  this_host: string;
+  fence: number;
+  binding: number;
+  taken_at?: number | null;
+  /** When the agents last moved: nothing starts for 30 s after it. */
+  bound_at?: number | null;
+  /** Whether this very server holds the agents now. */
+  holder_here: boolean;
+}
+
+/** A program as the host's last probe found it. */
+export interface ProgramSeen {
+  program: Program;
+  found: boolean;
+  version: string;
+  path: string;
+  checked_at?: number | null;
+}
+
+/** The host's own sign-in of a program, and its usage hold. */
+export interface HostLogin {
+  account_id: string;
+  program: Program;
+  signed_in: boolean;
+  checked_at?: number | null;
+  held_until?: number | null;
+  held_reason?: "usage_limit" | null;
+  /** Usage limits met in a row. */
+  limit_streak: number;
+}
+
+/** Something the host could not end cleanly, held until it is proven gone (a group, or everything when its record is unreadable). */
+export interface Quarantine {
+  id: string;
+  kind: "group" | "everything";
+  words: string;
+  since: number;
+}
+
+export interface AgentsAdmin {
+  enabled: boolean;
+  /** How many runs at once, 1 to 16. */
+  parallel: number;
+  paused: boolean;
+  hold: AgentHold;
+  programs: ProgramSeen[];
+  logins: HostLogin[];
+  /** What is under way now. */
+  open: { runs: number; operations: number };
+  quarantine: Quarantine[];
+  /** Recent requests to the host, newest first, open ones and answered ones. */
+  requests: HostRequest[];
+}
+
+export type AgentsChange = Partial<Pick<AgentsAdmin, "enabled" | "parallel" | "paused">>;
+
+export const PARALLEL_MIN = 1;
+export const PARALLEL_MAX = 16;
+
+const PATH = "/api/v1/admin/agents";
+
+/** How often the page reads again: soon while a request waits for its answer, else now and then. */
+const OPEN_EVERY = 2_000;
+const IDLE_EVERY = 30_000;
+
+export const useAgentsAdmin = () =>
+  useQuery({
+    queryKey: adminKeys.agents,
+    queryFn: ({ signal }) => api.get<AgentsAdmin>(PATH, signal),
+    refetchInterval: (query) => (query.state.data?.requests.some((r) => r.state === "open") ? OPEN_EVERY : IDLE_EVERY),
+  });
+
+const readAgain = () => queryClient.invalidateQueries({ queryKey: adminKeys.agents });
+
+/** Changes the agents' settings; the answer is the whole page's, shown at once. Throws the server's refusal. */
+export function useChangeAgents() {
+  return useMutation({
+    mutationFn: (change: AgentsChange) => api.patch<AgentsAdmin>(PATH, change),
+    onSuccess: (out) => queryClient.setQueryData(adminKeys.agents, out),
+  });
+}
+
+/** Asks the host something (a probe, a quarantine's clear, the leftovers); the page then follows the request. */
+export function useAskHost() {
+  return useMutation({
+    mutationFn: (path: "/check" | "/leftovers" | `/quarantine/${string}/clear`) =>
+      api.post<{ request: HostRequest }>(`${PATH}${path}`),
+    onSettled: readAgain,
+  });
+}
+
+/** Moves the agents to this server's machine, against the hold as the page saw it. Throws holder_alive or hold_changed. */
+export function useRunHere() {
+  return useMutation({
+    mutationFn: (seen: Pick<AgentHold, "host_id" | "fence">) =>
+      api.post<object>(`${PATH}/here`, { understood: true, seen: { host_id: seen.host_id, fence: seen.fence } }),
+    onSettled: readAgain,
+  });
+}

@@ -6,6 +6,7 @@ import { type ReactNode, useMemo } from "react";
 import {
   Activity,
   ArrowLeft,
+  Bot,
   Building2,
   DatabaseBackup,
   Gauge,
@@ -42,6 +43,7 @@ function useGroups(): NavGroup[] {
           { to: "storage", label: t("admin.nav.storage"), icon: <HardDrive /> },
           { to: "limits", label: t("admin.nav.limits"), icon: <Gauge /> },
           { to: "backups", label: t("admin.nav.backups"), icon: <DatabaseBackup /> },
+          { to: "agents", label: t("admin.nav.agents"), icon: <Bot /> },
         ],
       },
       {

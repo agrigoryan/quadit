@@ -1,0 +1,123 @@
+// Strings for the install admin's Agents page (admin/agents.tsx): whether
+// agents run, how many at once, which machine runs them and moving them
+// here, the programs and sign-ins found there, what is held, leftover
+// folders, and the requests to that machine with their answers.
+
+export const adminAgentsStrings = {
+  "admin.nav.agents": "Agents",
+  "admin.agents.title": "Agents",
+  "admin.agents.lead":
+    "Quadit runs every workspace's agents itself, on one machine: the programs they run, and the projects' folders, are on that machine.",
+
+  "admin.agents.settings": "Running agents",
+  "admin.agents.enabled": "Run agents",
+  "admin.agents.enabledHint":
+    "Off, no run starts in any workspace. Runs under way go on to their end; their agents can still be written to and wait.",
+  "admin.agents.paused": "Paused",
+  "admin.agents.pausedHint": "Nothing new starts until you resume. Runs under way go on to their end.",
+  "admin.agents.parallel": "Runs at once",
+  "admin.agents.parallelHint": "From {min} to {max}, across every workspace. More wait their turn.",
+  "admin.agents.parallelBad": "From {min} to {max}",
+  "admin.agents.open": "Under way now: {runs}, {operations}.",
+  "admin.agents.openRuns": "{n} run | {n} runs",
+  "admin.agents.openOperations": "{n} merge or removal | {n} merges or removals",
+
+  "admin.agents.host": "Where agents run",
+  "admin.agents.host.none":
+    "No machine runs agents yet. The first Quadit server that may run them takes them when it starts.",
+  "admin.agents.host.here": "This server runs the agents, on this machine, since {time}.",
+  "admin.agents.host.hereIdle":
+    "Agents run from this machine's data folder, but this server is not the one holding them right now.",
+  "admin.agents.host.elsewhere":
+    "Another machine runs the agents, since {time}. This server only serves people: what needs that machine goes to it as a request.",
+  "admin.agents.host.id": "Machine {id}",
+  "admin.agents.host.ids": "Running them: machine {there}. This one: machine {here}.",
+  "admin.agents.host.quiet": "The agents just moved: nothing starts until {time}.",
+  "admin.agents.here": "Run agents here",
+  "admin.agents.here.title": "Run agents on this machine?",
+  "admin.agents.here.lead": "The machine that runs them now stops running them. What that means:",
+  "admin.agents.here.stops":
+    "Runs under way there end, interrupted. Their agents are written to again to go on, and start a new session here.",
+  "admin.agents.here.trees":
+    "Worktrees there stay there, of an earlier machine: they can be abandoned, never removed from here. Merges or removals open there can only be closed.",
+  "admin.agents.here.folders":
+    "Each project's folder is checked again here: it must be at the same path on this machine, with the same repository.",
+  "admin.agents.here.programs": "The programs must be installed and signed in on this machine.",
+  "admin.agents.here.quiet": "Nothing starts for 30 seconds after the move.",
+  "admin.agents.here.confirm": "Run agents here",
+  "admin.agents.here.holder_alive":
+    "Quadit on the other machine still holds the agents. Stop Quadit there, or wait until its connection to the database is gone, then try again.",
+  "admin.agents.here.hold_changed":
+    "The agents moved since this page read them. Look at where they run now, then try again.",
+
+  "admin.agents.programs": "Programs and sign-ins",
+  "admin.agents.programsLead": "As last found on the machine that runs the agents.",
+  "admin.agents.check": "Check again",
+  "admin.agents.checking": "Checking…",
+  "admin.agents.program.found": "Found",
+  "admin.agents.program.version": "Version {version}",
+  "admin.agents.program.missing": "Not installed",
+  "admin.agents.program.notChecked": "Not checked yet",
+  "admin.agents.program.checked": "Checked {time}",
+  "admin.agents.login.signedIn": "Signed in",
+  "admin.agents.login.signedOut": "Not signed in",
+  "admin.agents.login.held": "Held until {time}, after a usage limit",
+  "admin.agents.login.streak": "{n} usage limit in a row | {n} usage limits in a row",
+  "admin.agents.login.how":
+    "Sign in on that machine, as the user Quadit runs as, with the program's own command. Then check again.",
+
+  "admin.agents.quarantine": "Held",
+  "admin.agents.quarantineLead":
+    "What Quadit started and could not prove ended. It stays held, and counts against runs at once, until it is.",
+  "admin.agents.quarantine.none": "Nothing is held.",
+  "admin.agents.quarantine.everything": "Everything in the agents' data folder",
+  "admin.agents.quarantine.since": "Held since {time}",
+  "admin.agents.quarantine.clear": "Clear",
+  "admin.agents.quarantine.clearLabel": "Clear: {words}",
+  "admin.agents.quarantine.clearing": "Clearing…",
+  "admin.agents.quarantine.stillHeld":
+    "Still held: something it started is still running there, or still holds its lock. End it on that machine, then clear again.",
+
+  "admin.agents.leftovers": "Leftover folders",
+  "admin.agents.leftoversLead":
+    "Folders in the agents' data folder that Quadit has no record of, from runs or chats it could not clean up. Quadit never deletes them: look inside, and delete them by hand on that machine.",
+  "admin.agents.leftovers.list": "List them",
+  "admin.agents.leftovers.listing": "Listing…",
+  "admin.agents.leftovers.none": "None.",
+  "admin.agents.leftovers.asOf": "As listed {time}.",
+  "admin.agents.leftovers.modified": "Changed {time}",
+  "admin.agents.leftovers.path": "Path of {path}",
+
+  "admin.agents.requests": "Requests",
+  "admin.agents.requestsLead": "What people asked of the machine that runs the agents, newest first.",
+  "admin.agents.requests.none": "None yet.",
+  "admin.agents.request.kind.source_set": "Set a project's folder",
+  "admin.agents.request.kind.source_clear": "Remove a project's folder",
+  "admin.agents.request.kind.source_repin": "Take a project's folder as it is now",
+  "admin.agents.request.kind.probe": "Check the programs",
+  "admin.agents.request.kind.quarantine_clear": "Clear what is held",
+  "admin.agents.request.kind.leftovers": "List leftover folders",
+  "admin.agents.request.kind.tree_inspect": "Look at a worktree again",
+  "admin.agents.request.kind.op_close": "Close a merge",
+  "admin.agents.request.kind.chat_folder_remove": "Remove a deleted chat's folder",
+  "admin.agents.request.open": "Waiting",
+  "admin.agents.request.done": "Done",
+  "admin.agents.request.refused": "Refused",
+  "admin.agents.request.asked": "Asked {time}",
+  "admin.agents.request.answered": "answered {time}",
+
+  // Why the machine that runs the agents refused a request: said wherever a request is followed.
+  "request.reason.interrupted": "Quadit stopped before it was done. Ask again.",
+  "request.reason.in_use": "In use: {what}. Try again once they end.",
+  "request.reason.source_changed": "The folder was changed meanwhile. Look at it as it is now, then try again.",
+  "request.reason.not_found": "It is no longer there.",
+  "request.reason.still_held": "Still held.",
+  "request.reason.not_allowed": "You may no longer do this.",
+  "request.reason.unknown": "Refused.",
+  "request.inUse.runs": "{n} run | {n} runs",
+  "request.inUse.operations": "{n} merge or removal | {n} merges or removals",
+  "request.inUse.quarantined": "{n} held | {n} held",
+  "request.inUse.elsewhere": "{n} by another install on that machine | {n} by another install on that machine",
+  "request.agents_unbound": "No machine runs agents yet, so nothing can be asked of one.",
+  "request.agents_elsewhere": "Another Quadit server runs the agents.",
+};

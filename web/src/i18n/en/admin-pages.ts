@@ -1,6 +1,6 @@
 // Strings for the install admin area: the frame, General, Sign-in, Mail,
 // File storage, Limits, Backups, Users, Workspaces and Health. The audit
-// log's strings are in admin-audit.ts.
+// log's strings are in admin-audit.ts, the Agents page's in admin-agents.ts.
 
 export const adminStrings = {
   "admin.title": "Admin",

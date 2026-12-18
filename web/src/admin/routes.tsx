@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from "react-router";
 import { useOnePane } from "@/hooks/breakpoints";
 import { t } from "@/lib/i18n";
 import { EmptyState } from "@/ui/empty";
+import { AgentsPage } from "@/admin/agents";
 import { AdminAuditPage } from "@/admin/audit";
 import { BackupsPage } from "@/admin/backups";
 import { AdminFrame } from "@/admin/frame";
@@ -31,6 +32,7 @@ export default function AdminRoutes() {
         <Route path="storage" element={<StoragePage />} />
         <Route path="limits" element={<LimitsPage />} />
         <Route path="backups" element={<BackupsPage />} />
+        <Route path="agents" element={<AgentsPage />} />
         <Route path="users" element={<UsersPage />} />
         <Route path="workspaces" element={<WorkspacesPage />} />
         <Route path="audit" element={<AdminAuditPage />} />
