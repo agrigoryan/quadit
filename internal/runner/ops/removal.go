@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/runner/place"
@@ -140,7 +141,7 @@ func (m *removing) record() (*seam.InventoryRecord, error) {
 	case ins.Tree != nil:
 		t := ins.Tree
 		rec.Digest, rec.FolderID, rec.AdminID, rec.AtRisk = t.Digest, t.FolderID, t.AdminID, t.AtRiskAnything()
-		rec.Branch, rec.OID = t.Branch.Name, t.Branch.OID
+		rec.Branch, rec.OID = shortBranch(t.Branch.Name), t.Branch.OID
 		facts = t
 	case ins.Folder != nil:
 		rec.Digest, rec.FolderID, rec.AtRisk = ins.Folder.Digest, ins.Folder.FolderID, ins.Folder.AtRiskAnything()
@@ -155,7 +156,7 @@ func (m *removing) record() (*seam.InventoryRecord, error) {
 		return nil, nil
 	}
 	if b := ins.Branch; b != nil {
-		rec.Branch, rec.OID = b.Branch.Name, b.Branch.OID
+		rec.Branch, rec.OID = shortBranch(b.Branch.Name), b.Branch.OID
 		rec.AtRisk = rec.AtRisk || b.AtRiskAnything() || ins.Mode == place.ModeBranchAlone && !m.Made
 		if ins.Mode != place.ModeBranchAlone {
 			rec.Digest = combine(rec.Digest, b.Digest)
@@ -168,6 +169,10 @@ func (m *removing) record() (*seam.InventoryRecord, error) {
 	rec.Facts = data
 	return rec, nil
 }
+
+// shortBranch is a branch's name on the seam: its short name, as
+// BranchAt carries it (refs/heads/ dropped); full refs stay in the facts.
+func shortBranch(ref string) string { return strings.TrimPrefix(ref, "refs/heads/") }
 
 // combine is one digest of a folder's or admin dir's and its branch's.
 func combine(a, b string) string {
@@ -295,7 +300,15 @@ func (m *removing) moveFolder(work, gone string) error {
 	if err != nil || again.Digest != m.ins.Folder.Digest || again.FolderID != m.rec.FolderID {
 		return &errStop{out: unresolved(ReasonChanged, "the folder moved is not the one inventoried")}
 	}
-	return m.step(seam.StepVerified, seam.StepFacts{Verified: &seam.Identities{Digest: again.Digest, FolderID: again.FolderID}})
+	// The record's digest is the folder's and its branch's together when
+	// a branch was inventoried with it: the verified digest is that one,
+	// the folder's read again (its branch is checked again by its oid
+	// before its own deletion).
+	digest := again.Digest
+	if b := m.ins.Branch; b != nil {
+		digest = combine(digest, b.Digest)
+	}
+	return m.step(seam.StepVerified, seam.StepFacts{Verified: &seam.Identities{Digest: digest, FolderID: again.FolderID}})
 }
 
 // removeFolder deletes a plain folder at removed/<id> by a walk that

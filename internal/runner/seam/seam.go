@@ -575,7 +575,9 @@ type StepFacts struct {
 }
 
 // InventoryRecord is a removal's inventory as the engine writes it once
-// (inventories): its id, mode, digest, identities and facts.
+// (inventories): its id, mode, digest, identities and facts. Branch is
+// the branch's short name (quadit/KEY-…), as BranchAt's: on the seam a
+// branch is named so everywhere, full refs only inside Facts.
 type InventoryRecord struct {
 	ID       string `json:"id"`
 	Mode     string `json:"mode"` // tree, folder, admin_dir or branch
@@ -595,7 +597,7 @@ type Identities struct {
 	AdminID  string `json:"admin_id,omitempty"`
 }
 
-// BranchAt is a branch at an oid.
+// BranchAt is a branch at an oid, by its short name (no refs/heads/).
 type BranchAt struct {
 	Branch string `json:"branch"`
 	OID    string `json:"oid"`

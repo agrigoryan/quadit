@@ -315,3 +315,53 @@ func TestNoRemovalActsOnceStoppedWhileItsIntentWasWritten(t *testing.T) {
 		t.Fatal("the folder was removed after the holder stopped")
 	}
 }
+
+// The steps carry what the engine compares against the record (its
+// step-evidence rule): the verified digest and identities the record's,
+// and the branch deleted the record's, by its short name and oid, in
+// each mode that deletes a branch.
+func TestTheStepsCarryTheRecordsBranchAndDigestInEachMode(t *testing.T) {
+	t.Parallel()
+	modes := map[string]func(r *repo){
+		"tree": func(*repo) {},
+		"folder": func(r *repo) {
+			r.git(r.main, "worktree", "remove", r.tree)
+			if err := os.Mkdir(r.tree, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"admin_dir": func(r *repo) {
+			if err := os.RemoveAll(r.tree); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"branch": func(r *repo) { r.git(r.main, "worktree", "remove", r.tree) },
+	}
+	for mode, set := range modes {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			r := newRepo(t)
+			oid := r.git(r.main, "rev-parse", "refs/heads/"+r.branch)
+			set(r)
+			e := &seamtest.Engine{}
+			if out := r.remove(e); out.State != seam.OpDone || r.branchThere() {
+				t.Fatalf("%+v", out)
+			}
+			ins, _ := e.StepFacts("op1", seam.StepInspected)
+			rec := ins.Inventory
+			if rec == nil || rec.Mode != mode || rec.Branch != r.branch || rec.OID != oid {
+				t.Fatalf("the record %+v", rec)
+			}
+			if slices.Contains(e.Steps("op1"), seam.StepVerified) {
+				v, _ := e.StepFacts("op1", seam.StepVerified)
+				if v.Verified == nil || v.Verified.Digest != rec.Digest || v.Verified.FolderID != rec.FolderID || v.Verified.AdminID != rec.AdminID {
+					t.Fatalf("verified %+v, the record %+v", v.Verified, rec)
+				}
+			}
+			b, _ := e.StepFacts("op1", seam.StepDeletingBefore)
+			if b.Branch == nil || *b.Branch != (seam.BranchAt{Branch: rec.Branch, OID: rec.OID}) {
+				t.Fatalf("the branch's intent %+v, the record %+v", b.Branch, rec)
+			}
+		})
+	}
+}
