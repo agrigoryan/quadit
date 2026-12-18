@@ -49,6 +49,7 @@ type GitCall struct {
 	Network bool
 	Person  bool
 	Within  time.Duration // 0: GitWithin
+	Most    int           // what it may print; 0: maxGitOutput
 	stdin   []byte
 }
 
@@ -99,7 +100,11 @@ func (g GitCall) Run(ctx context.Context, args ...string) ([]byte, error) {
 	cmd.Dir, cmd.Env, cmd.Stdin = g.Dir, gitEnvFor(g.Env, g.Network, g.Person), bytes.NewReader(g.stdin)
 	system.GitGroup(cmd)
 	cmd.WaitDelay = time.Second // a helper that holds its output does not hold the runner
-	out := &BoundedBuffer{Most: maxGitOutput, Over: cancel}
+	most := g.Most
+	if most == 0 {
+		most = maxGitOutput
+	}
+	out := &BoundedBuffer{Most: most, Over: cancel}
 	said := &TailBuffer{Most: maxGitError}
 	cmd.Stdout, cmd.Stderr = out, said
 	if err := cmd.Run(); err != nil {
