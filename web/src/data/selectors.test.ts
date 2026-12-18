@@ -22,7 +22,7 @@ import {
   useLookupEvenIfGone,
   useMember,
   useMembers,
-  useOpenDecisions,
+  useOpenDecisionsByThread,
   useProjects,
   useRow,
   useRowEvenIfGone,
@@ -54,10 +54,18 @@ const fixture: BootstrapData = {
     { id: "p3", key: "BIN", name: "Trashed", rank: "c", deleted_at: 6 },
   ],
   tasks: [
-    { id: "t1", key: "SVA-1", project_id: "p1", status_id: "s1", title: "live" },
-    { id: "t2", key: "SVA-2", project_id: "p1", status_id: "s1", title: "trashed", deleted_at: 10 },
-    { id: "t3", key: "SVA-3", project_id: "p1", status_id: "s1", title: "archived", archived_at: 11 },
-    { id: "t4", key: "SVA-4", project_id: "p1", status_id: "s1", title: "trashed later", deleted_at: 20 },
+    { id: "t1", thread_id: "th1", key: "SVA-1", project_id: "p1", status_id: "s1", title: "live" },
+    { id: "t2", thread_id: "th2", key: "SVA-2", project_id: "p1", status_id: "s1", title: "trashed", deleted_at: 10 },
+    { id: "t3", thread_id: "th3", key: "SVA-3", project_id: "p1", status_id: "s1", title: "archived", archived_at: 11 },
+    {
+      id: "t4",
+      thread_id: "th4",
+      key: "SVA-4",
+      project_id: "p1",
+      status_id: "s1",
+      title: "trashed later",
+      deleted_at: 20,
+    },
   ],
   statuses: [
     { id: "s1", project_id: "p1", name: "Todo", category: "unstarted", rank: "a" },
@@ -89,9 +97,9 @@ const fixture: BootstrapData = {
     { id: "v2", slug: "gone", name: "Gone", rank: "b", deleted_at: 3 },
   ],
   decisions: [
-    { id: "d1", task_id: "t1", state: "open" },
-    { id: "d2", task_id: "t1", state: "open", deleted_at: 3 },
-    { id: "d3", task_id: "t1", state: "picked" },
+    { id: "d1", thread_id: "th1", state: "open" },
+    { id: "d2", thread_id: "th1", state: "open", deleted_at: 3 },
+    { id: "d3", thread_id: "th1", state: "picked" },
   ],
   notifications: [
     { id: "n1", user_id: "u1" },
@@ -141,8 +149,8 @@ describe("lists hold live rows only", () => {
     expect(ids(hook(() => useCycles("p1")))).toEqual(["c1"]);
     expect(ids(hook(() => useTemplates("p1")))).toEqual(["tp1"]);
     expect(ids(hook(useViews))).toEqual(["v1"]);
-    expect(Object.keys(hook(useOpenDecisions))).toEqual(["t1"]);
-    expect(ids(hook(useOpenDecisions).t1 ?? [])).toEqual(["d1"]);
+    expect(Object.keys(hook(useOpenDecisionsByThread))).toEqual(["th1"]);
+    expect(ids(hook(useOpenDecisionsByThread).th1 ?? [])).toEqual(["d1"]);
     // Unread, my own and live: one needs me, one is an update I follow.
     expect(hook(useUnreadCounts)).toEqual({ needs: 1, updates: 1 });
   });
@@ -206,7 +214,7 @@ describe("useSubtaskProgress", () => {
     loadBootstrap("acme", {
       ...fixture,
       tasks: [
-        { id: "t1", key: "SVA-1", project_id: "p1", status_id: "s1", title: "parent" },
+        { id: "t1", thread_id: "th1", key: "SVA-1", project_id: "p1", status_id: "s1", title: "parent" },
         { id: "t5", key: "SVA-5", project_id: "p1", status_id: "s1", parent_id: "t1", title: "live" },
         { id: "t6", key: "SVA-6", project_id: "p1", status_id: "s1", parent_id: "t1", title: "x", deleted_at: 1 },
         { id: "t7", key: "SVA-7", project_id: "p1", status_id: "s1", parent_id: "t1", title: "y", archived_at: 1 },

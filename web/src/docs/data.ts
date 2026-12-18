@@ -4,7 +4,7 @@
 import { useMemo } from "react";
 import { useLookup, useMe, useRows as useLiveRows } from "@/data/selectors";
 import { canSeePage } from "@/data/access";
-import type { Dict } from "@/data/store";
+import { type Dict, useStore } from "@/data/store";
 import type { DBProperty, DBView, Doc, DocMessage } from "@/types/docs";
 import { docTitle } from "@/ui/page-name";
 
@@ -156,13 +156,18 @@ export function useViews(databaseId: string | undefined): DBView[] {
   );
 }
 
-/** The comments of a page and its blocks, oldest first. */
+/** The comments of a page and its blocks (the messages of its thread), oldest first. */
 export function useDocMessages(docId: string): DocMessage[] {
   const comments = useLiveRows("messages");
+  const thread = useStore((s) => s.collections.docs[docId]?.thread_id);
   return useMemo(
     () =>
-      comments.filter((c) => c.doc_id === docId).sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : 1)),
-    [comments, docId],
+      thread
+        ? comments
+            .filter((c) => c.thread_id === thread)
+            .sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : 1))
+        : [],
+    [comments, thread],
   );
 }
 

@@ -87,15 +87,16 @@ describe("placeWords", () => {
 });
 
 describe("treeOfRun", () => {
-  it("finds the live worktree of the run's computer, task and branch", () => {
+  it("finds the live worktree of the run's computer, the task its thread is, and branch", () => {
     const trees = [tree({ id: "other", runner_id: "c2" }), tree({ id: "old", branch: "quadit/SVA-12-old" }), tree()];
     const run = {
       runner_id: "c1",
-      task_id: "t1",
       place: { mode: "worktree" as const, branch: "quadit/SVA-12-fix-login" },
     };
-    expect(treeOfRun(trees, run)?.id).toBe("w1");
-    expect(treeOfRun([tree({ removed_at: 3 })], run)).toBeUndefined();
+    expect(treeOfRun(trees, run, "t1")?.id).toBe("w1");
+    expect(treeOfRun([tree({ removed_at: 3 })], run, "t1")).toBeUndefined();
+    // A run on no task's thread (a chat's) works in no task's worktree.
+    expect(treeOfRun(trees, run, undefined)).toBeUndefined();
   });
 });
 

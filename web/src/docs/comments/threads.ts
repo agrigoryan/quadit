@@ -22,8 +22,7 @@ export interface ThreadData {
 export function threadsOf(comments: DocMessage[]): ThreadData[] {
   const byRoot = new Map<string, ThreadData>();
   for (const c of comments) {
-    if (!c.parent_id)
-      byRoot.set(c.id, { root: c, replies: [], blockId: c.subject_type === "doc_block" ? c.subject_id : undefined });
+    if (!c.parent_id) byRoot.set(c.id, { root: c, replies: [], blockId: c.block_id });
   }
   for (const c of comments) {
     if (c.parent_id) byRoot.get(c.parent_id)?.replies.push(c);
@@ -111,7 +110,7 @@ export const useThreadReadings = create<{ byPage: Record<string, ThreadReading> 
 export function useReadThreads(docId: string, editor: EditorHandle | undefined, wanted: boolean) {
   const comments = useDocMessages(docId);
   const roots = comments.filter((c) => !c.parent_id);
-  const blocks = [...new Set(roots.flatMap((c) => (c.subject_type === "doc_block" ? [c.subject_id] : [])))].join(" ");
+  const blocks = [...new Set(roots.flatMap((c) => (c.block_id ? [c.block_id] : [])))].join(" ");
   const threads = roots.flatMap((c) => (onWords(c) ? [c.id] : [])).join(" ");
   useEffect(() => {
     if (!editor || !wanted) return;

@@ -1,4 +1,4 @@
-// Writing comments on a task or an epic: the unsent draft of each task's
+// Writing comments on a task or an epic, and messages in a chat: the unsent draft of each task's
 // comment box (kept while the app is open, so moving between tasks loses
 // nothing), and the changes that post, edit and delete a comment.
 
@@ -7,6 +7,7 @@ import { create } from "zustand";
 import { newId } from "@/lib/ids";
 import { mutate, send } from "@/data/mutate";
 import { getState } from "@/data/store";
+import type { Chat } from "@/types/chats";
 import type { Message, Epic, FileRow, Task } from "@/types/core";
 import { commentFiles, uploadWaiting, type WaitingFile } from "@/data/comment-files";
 
@@ -30,11 +31,17 @@ export function addDraftFiles(taskId: string, files: File[]) {
   uploadWaiting(files, (change) => editDraft(taskId, (d) => ({ ...d, files: change(d.files) })));
 }
 
-/** What a comment is written on: a task, or an epic. */
-export type CommentOn = { task: Task } | { epic: Epic };
+/** What a comment is written on: a task, a chat (where it is a message), or an epic. */
+export type CommentOn = { task: Task } | { chat: Chat } | { epic: Epic };
+
+/** The row a comment is written on. */
+const ownerOf = (on: CommentOn): Task | Chat | Epic => ("task" in on ? on.task : "chat" in on ? on.chat : on.epic);
 
 /** The project of what a comment is on: who may write there, and whose pages @ offers first. */
-export const projectOf = (on: CommentOn) => ("task" in on ? on.task.project_id : on.epic.project_id);
+export const projectOf = (on: CommentOn) => ownerOf(on).project_id;
+
+/** The thread of what a comment is on: what its rows carry. */
+export const threadOf = (on: CommentOn) => ownerOf(on).thread_id;
 
 interface NewComment {
   on: CommentOn;
@@ -53,21 +60,23 @@ export function createComment({ on, body, parentId, files = [], handTo }: NewCom
   const id = newId();
   const now = Date.now();
   const task = "task" in on ? on.task : undefined;
-  const subject = "task" in on ? { type: "task" as const, id: on.task.id } : { type: "epic" as const, id: on.epic.id };
-  const attached = commentFiles(files, id, task?.id);
-  const args: Changes["comment.create"] = task ? { id, task: task.id, body } : { id, epic: subject.id, body };
+  const thread = threadOf(on);
+  const attached = commentFiles(files, id, thread);
+  const args: Changes["message.create"] =
+    "task" in on
+      ? { id, task: on.task.id, body }
+      : "chat" in on
+        ? { id, chat: on.chat.id, body }
+        : { id, epic: on.epic.id, body };
   if (parentId) args.parent = parentId;
   if (attached.args) args.attachments = attached.args;
   if (task && handTo) args.waiting_on = handTo;
 
-  send({ type: "comment.create", args }, (tx) => {
+  send({ type: "message.create", args }, (tx) => {
     tx.insert("messages", {
       id,
-      task_id: task?.id,
-      epic_id: task ? undefined : subject.id,
-      subject_type: subject.type,
-      subject_id: subject.id,
-      kind: "comment",
+      thread_id: thread,
+      kind: "plain",
       parent_id: parentId,
       author_id: me.user_id,
       body,
@@ -88,7 +97,7 @@ const TAKEN = "taken:";
  */
 export async function updateComment(comment: Message, body: string): Promise<boolean> {
   try {
-    const results = await mutate({ type: "comment.update", args: { id: comment.id, body } }, (tx) =>
+    const results = await mutate({ type: "message.update", args: { id: comment.id, body } }, (tx) =>
       tx.patch("messages", comment.id, { body, edited_at: Date.now() }),
     );
     return results.some((r) => r.warnings?.some((w) => w.startsWith(TAKEN)));
@@ -98,7 +107,7 @@ export async function updateComment(comment: Message, body: string): Promise<boo
 }
 
 export function deleteComment(comment: Message) {
-  send({ type: "comment.delete", args: { id: comment.id } }, (tx) =>
+  send({ type: "message.delete", args: { id: comment.id } }, (tx) =>
     tx.patch("messages", comment.id, { deleted_at: Date.now() }),
   );
 }

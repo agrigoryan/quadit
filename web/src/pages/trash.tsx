@@ -10,6 +10,8 @@ import { formatNumber, t } from "@/lib/i18n";
 import { useCan } from "@/data/access";
 import { useLookupEvenIfGone, useSlug, useTrashed, useTrashedTasks } from "@/data/selectors";
 import { mergeRows } from "@/data/store";
+import { chatAmong, taskAmong, taskOrChatAmong } from "@/data/threads";
+import type { Chat } from "@/types/chats";
 import { ago, exact } from "@/lib/time";
 import type { Task } from "@/types/core";
 import { usePageTitle } from "@/lib/ui-state";
@@ -99,11 +101,11 @@ export function TrashPage() {
     queryKey: chatsTrashKey(slug),
     queryFn: async ({ signal }) => {
       for (let offset = 0; offset < 50_000; offset += 500) {
-        const out = await api.get<{ chats: Task[] }>(
+        const out = await api.get<{ chats: Chat[] }>(
           workspacePath(slug, `/chats?trash=1&raw=1&limit=500&offset=${offset}`),
           signal,
         );
-        mergeRows("tasks", out.chats ?? []);
+        mergeRows("chats", out.chats ?? []);
         if ((out.chats ?? []).length < 500) break;
       }
       return true;
@@ -125,14 +127,14 @@ export function TrashPage() {
 
   const deletedDecisions = questions.rows.filter((d) => !restoring[d.id]);
   // A file whose task is in the trash comes back with the task; it is not listed twice.
-  const removedFiles = files.rows.filter((f) => !(f.task_id && (tasks[f.task_id] ?? chats[f.task_id])?.deleted_at));
+  const removedFiles = files.rows.filter((f) => !taskOrChatAmong(tasks, chats, f.thread_id)?.deleted_at);
   const total = deletedTasks.length + deletedChats.length + deletedDecisions.length + removedFiles.length;
   // One key column down the whole page, as wide as its longest key.
   const keyStyle = keyColumn([
     ...deletedTasks.map((task) => task.key),
     ...deletedChats.map((chat) => chat.key),
-    ...deletedDecisions.map((d) => (d.taskId && chats[d.taskId] ? "" : d.taskKey)),
-    ...removedFiles.map((f) => (f.task_id ? tasks[f.task_id]?.key : undefined)),
+    ...deletedDecisions.map((d) => (chatAmong(chats, d.threadId) ? "" : d.taskKey)),
+    ...removedFiles.map((f) => taskAmong(tasks, f.thread_id)?.key),
   ]);
 
   if (total === 0) {
@@ -201,9 +203,9 @@ export function TrashPage() {
       {deletedDecisions.length > 0 && (
         <Group title={t("trash.decisions")} count={deletedDecisions.length}>
           {deletedDecisions.map((decision) => {
-            const task = decision.taskId ? tasks[decision.taskId] : undefined;
+            const task = taskAmong(tasks, decision.threadId);
             // A question asked in a chat names the chat, not a key as a task's.
-            const chat = decision.taskId ? chats[decision.taskId] : undefined;
+            const chat = chatAmong(chats, decision.threadId);
             if (chat)
               return (
                 <li key={decision.id} className={rowClass}>

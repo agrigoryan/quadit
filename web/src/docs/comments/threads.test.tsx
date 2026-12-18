@@ -9,6 +9,7 @@ import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
 import type { Message, Member, User, Workspace } from "@/types/core";
+import type { Doc } from "@/types/docs";
 import { useLeaveGoneThread, usePageThreads, useReadThreads, useThreadReadings } from "@/docs/comments/threads";
 import type { EditorHandle } from "@/docs/editor/editor";
 import { pageUi, usePageUi } from "@/docs/page/state";
@@ -16,10 +17,8 @@ import { pageUi, usePageUi } from "@/docs/page/state";
 const me = { user_id: "u1", role: "owner", name: "Aram", kind: "person", handle: "aram" } as Member;
 const root = {
   id: "c1",
-  doc_id: "d1",
-  subject_type: "doc",
-  subject_id: "d1",
-  kind: "comment",
+  thread_id: "th-d1",
+  kind: "plain",
   author_id: "u1",
   body: "Short page.",
   created_at: 1,
@@ -34,6 +33,18 @@ const load = (comments: Message[]) => {
     user: { id: "u1" } as User,
     workspace: { id: "w", slug: "acme", name: "Acme" } as Workspace,
     members: [me],
+    docs: [
+      {
+        id: "d1",
+        thread_id: "th-d1",
+        kind: "page",
+        title: "Plan",
+        rank: "a",
+        created_by: "u1",
+        created_at: 0,
+        updated_at: 0,
+      } as Doc,
+    ],
     messages: comments,
   });
 };
@@ -92,11 +103,7 @@ describe("useReadThreads", () => {
   });
 
   it("reads every thread in one walk a frame, however many show them", async () => {
-    load([
-      root,
-      { ...root, id: "c2", subject_type: "doc_block", subject_id: "b1" },
-      { ...root, id: "c3", subject_type: "doc_block", subject_id: "b1", quote: "three phases" },
-    ]);
+    load([root, { ...root, id: "c2", block_id: "b1" }, { ...root, id: "c3", block_id: "b1", quote: "three phases" }]);
     const { editor, change } = fake();
     const shown = renderHook(() => {
       useReadThreads("d1", editor, true);

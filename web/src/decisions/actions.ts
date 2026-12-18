@@ -138,14 +138,14 @@ export function restoreDecision(id: string): Promise<unknown> {
 export function addComment(decision: Decision, optionId: string | undefined, body: string) {
   const id = newId();
   send(
-    { type: "comment.create", args: optionId ? { id, option: optionId, body } : { id, decision: decision.id, body } },
+    { type: "message.create", args: optionId ? { id, option: optionId, body } : { id, decision: decision.id, body } },
     (tx) =>
       tx.insert("messages", {
         id,
-        task_id: decision.task_id,
-        subject_type: optionId ? "decision_option" : "decision",
-        subject_id: optionId ?? decision.id,
-        kind: "comment",
+        thread_id: decision.thread_id,
+        decision_id: decision.id,
+        option_id: optionId,
+        kind: "plain",
         author_id: meId(),
         body,
         created_at: Date.now(),
@@ -168,6 +168,8 @@ interface NewOption {
 
 export interface NewDecision {
   taskId: string;
+  /** The task's thread, which the question is asked in. */
+  threadId: string;
   kind: "choice" | "approval";
   question: string;
   details: string;
@@ -203,7 +205,7 @@ export async function openDecision(draft: NewDecision): Promise<void> {
       rank: fileRanks[i] as string,
     }));
   });
-  const siblings = getRows("decisions").filter((d) => d.task_id === draft.taskId);
+  const siblings = getRows("decisions").filter((d) => d.thread_id === draft.threadId);
   const lastRank = siblings.reduce((max, d) => (d.rank > max ? d.rank : max), "");
 
   const args: Changes["decision.open"] = {
@@ -232,7 +234,7 @@ export async function openDecision(draft: NewDecision): Promise<void> {
     (tx) => {
       tx.insert("decisions", {
         id,
-        task_id: draft.taskId,
+        thread_id: draft.threadId,
         kind: draft.kind,
         question: draft.question.trim(),
         details: draft.details.trim() || undefined,
@@ -255,9 +257,9 @@ export async function openDecision(draft: NewDecision): Promise<void> {
         tx.insert("attachments", {
           id: a.id,
           file_id: a.file.id,
-          subject_type: "decision_option",
-          subject_id: a.option,
-          task_id: draft.taskId,
+          thread_id: draft.threadId,
+          decision_id: id,
+          option_id: a.option,
           role: a.role,
           rank: a.rank,
           created_by: meId(),
@@ -275,7 +277,7 @@ export function attachToOption(decision: Decision, optionId: string, file: FileR
   const id = newId();
   let last = "";
   for (const a of getRows("attachments")) {
-    if (a.subject_id === optionId && a.rank > last) last = a.rank;
+    if (a.option_id === optionId && a.rank > last) last = a.rank;
   }
   const args: Changes["attachment.add"] = { id, file: file.id, option: optionId };
   if (role) args.role = role;
@@ -283,9 +285,9 @@ export function attachToOption(decision: Decision, optionId: string, file: FileR
     tx.insert("attachments", {
       id,
       file_id: file.id,
-      subject_type: "decision_option",
-      subject_id: optionId,
-      task_id: decision.task_id,
+      thread_id: decision.thread_id,
+      decision_id: decision.id,
+      option_id: optionId,
       role,
       rank: after(last),
       created_by: meId(),

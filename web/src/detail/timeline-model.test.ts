@@ -30,10 +30,8 @@ const ev = (seq: number, type: string, over: Partial<FeedEvent> = {}): FeedEvent
 const comment = (id: string, seq: number, over: Partial<Message> = {}): Message =>
   ({
     id,
-    task_id: "t1",
-    subject_type: "task",
-    subject_id: "t1",
-    kind: "comment",
+    thread_id: "th1",
+    kind: "plain",
     author_id: "u1",
     body: id,
     created_at: seq * 1000,
@@ -43,9 +41,9 @@ const comment = (id: string, seq: number, over: Partial<Message> = {}): Message 
 
 const run = (id: string, over: Partial<Run> = {}): Run => ({
   id,
-  conversation_id: "conv",
+  session_id: "conv",
   agent_id: "a1",
-  task_id: "t1",
+  thread_id: "th1",
   project_id: "p1",
   state: "done",
   reason: "",
@@ -61,7 +59,7 @@ const run = (id: string, over: Partial<Run> = {}): Run => ({
 const question = (id: string, over: Partial<Decision> = {}): Decision =>
   ({
     id,
-    task_id: "t1",
+    thread_id: "th1",
     kind: "choice",
     question: `Q ${id}`,
     state: "open",
@@ -72,7 +70,10 @@ const question = (id: string, over: Partial<Decision> = {}): Decision =>
   }) as Decision;
 
 function timeline(sources: Partial<TimelineSources>): TimelineItem[] {
-  return buildTimeline("t1", { events: [], comments: {}, stored: NO_ROWS, runs: [], decisions: [], ...sources });
+  return buildTimeline(
+    { id: "t1", thread_id: "th1" },
+    { events: [], comments: {}, stored: NO_ROWS, runs: [], decisions: [], ...sources },
+  );
 }
 
 /** Each item by what it is: "comment:c1", "run:r1", "question:d1", or a line's words. */
@@ -103,7 +104,18 @@ beforeEach(() => {
       { user_id: "a1", handle: "ada", name: "Ada", kind: "agent" },
     ],
     projects: [{ id: "p1", key: "SVA", name: "Live", rank: "a" }],
-    tasks: [{ id: "t1", project_id: "p1", number: 1, key: "SVA-1", title: "Boss", status_id: "s1", priority: 0 }],
+    tasks: [
+      {
+        id: "t1",
+        thread_id: "th1",
+        project_id: "p1",
+        number: 1,
+        key: "SVA-1",
+        title: "Boss",
+        status_id: "s1",
+        priority: 0,
+      },
+    ],
   });
 });
 
@@ -122,9 +134,9 @@ describe("buildTimeline", () => {
 
   it("puts a run's block just after the comment that asked it, before what came next", () => {
     const events = [
-      ev(10, "comment.created", { entity_id: "c1" }),
+      ev(10, "message.created", { entity_id: "c1" }),
       ev(11, "run.created", { entity_id: "r1" }),
-      ev(12, "comment.created", { entity_id: "c2" }),
+      ev(12, "message.created", { entity_id: "c2" }),
     ];
     const items = timeline({
       events,
@@ -138,7 +150,7 @@ describe("buildTimeline", () => {
     const events = [
       ev(5, "task.created"),
       ev(20, "task.updated", { data: { changes: { assignee_id: { from: null, to: "a1" } } } }),
-      ev(30, "comment.created", { entity_id: "c1" }),
+      ev(30, "message.created", { entity_id: "c1" }),
     ];
     const items = timeline({
       events,
@@ -149,7 +161,7 @@ describe("buildTimeline", () => {
   });
 
   it("puts a run with no cause where it was made: by its own event, else by when it was asked", () => {
-    const events = [ev(10, "comment.created", { entity_id: "c1" }), ev(12, "comment.created", { entity_id: "c2" })];
+    const events = [ev(10, "message.created", { entity_id: "c1" }), ev(12, "message.created", { entity_id: "c2" })];
     const comments = { c1: comment("c1", 10), c2: comment("c2", 12) };
     expect(
       said(
@@ -169,7 +181,7 @@ describe("buildTimeline", () => {
 
   it("keeps a run after its cause when the cause is past the history read, and one with none after the comments before it", () => {
     // The history read stops at seq 12; c3 (seq 600) came live, and a run it asked for, and one asked later with no cause.
-    const events = [ev(10, "comment.created", { entity_id: "c1" }), ev(12, "comment.created", { entity_id: "c2" })];
+    const events = [ev(10, "message.created", { entity_id: "c1" }), ev(12, "message.created", { entity_id: "c2" })];
     const comments = { c1: comment("c1", 10), c2: comment("c2", 12), c3: comment("c3", 600) };
     const items = timeline({
       events,
@@ -181,7 +193,7 @@ describe("buildTimeline", () => {
 
   it("orders runs one comment asked for alike on every load: by when each was made, then by id", () => {
     const events = [
-      ev(10, "comment.created", { entity_id: "c1" }),
+      ev(10, "message.created", { entity_id: "c1" }),
       ev(11, "run.created", { entity_id: "rb" }),
       ev(12, "run.created", { entity_id: "ra" }),
     ];
@@ -201,7 +213,7 @@ describe("buildTimeline", () => {
   });
 
   it("puts a run's reply inside its block, and leaves a reply whose run is not known as a message", () => {
-    const events = [ev(10, "comment.created", { entity_id: "c1" }), ev(14, "comment.created", { entity_id: "reply" })];
+    const events = [ev(10, "message.created", { entity_id: "c1" }), ev(14, "message.created", { entity_id: "reply" })];
     const reply = comment("reply", 14, { author_id: "a1", run_id: "r1" });
     const answer = comment("answer", 15, { parent_id: "reply" });
     const items = timeline({
@@ -217,7 +229,7 @@ describe("buildTimeline", () => {
     expect(said(alone)).toEqual(["comment:c1", "comment:reply"]);
   });
 
-  it("says a new session began where a run's generation is not the one before it in its conversation", () => {
+  it("says a new session began where a run's generation is not the one before it in its session", () => {
     const items = timeline({
       runs: [
         run("r1", { requested_at: 1000, generation: 1, accepted_at: 1100 }),
@@ -226,7 +238,7 @@ describe("buildTimeline", () => {
         run("queued", { requested_at: 2500, generation: 0, state: "not_started" }),
         run("r3", { requested_at: 3000, generation: 2, accepted_at: 3100 }),
         run("r4", { requested_at: 3500, generation: 2, accepted_at: 3600 }),
-        run("other", { requested_at: 4000, generation: 7, conversation_id: "conv2", accepted_at: 4100 }),
+        run("other", { requested_at: 4000, generation: 7, session_id: "conv2", accepted_at: 4100 }),
         run("waiting", { requested_at: 5000, generation: 0, state: "requested" }),
       ],
     });
@@ -244,10 +256,10 @@ describe("buildTimeline", () => {
   it("puts a retry where it was asked again, after a new session asked since, and says no new session twice", () => {
     const items = timeline({
       events: [
-        ev(10, "comment.created", { entity_id: "c1" }),
+        ev(10, "message.created", { entity_id: "c1" }),
         ev(11, "run.created", { entity_type: "run", entity_id: "r1" }),
-        ev(20, "conversation.fresh", {
-          entity_type: "conversation",
+        ev(20, "session.fresh", {
+          entity_type: "session",
           entity_id: "conv",
           data: { id: "conv", agent_id: "a1" },
         }),
@@ -264,29 +276,29 @@ describe("buildTimeline", () => {
   });
 
   it("puts a new session a person asked for where they asked, and does not say it again at the run that began it", () => {
-    const fresh = ev(20, "conversation.fresh", {
-      entity_type: "conversation",
+    const fresh = ev(20, "session.fresh", {
+      entity_type: "session",
       entity_id: "conv",
       data: { id: "conv", agent_id: "a1" },
     });
     const items = timeline({
-      events: [ev(10, "comment.created", { entity_id: "c1" }), fresh, ev(30, "comment.created", { entity_id: "c2" })],
+      events: [ev(10, "message.created", { entity_id: "c1" }), fresh, ev(30, "message.created", { entity_id: "c2" })],
       comments: { c1: comment("c1", 10), c2: comment("c2", 30) },
       runs: [
         run("r1", { cause_seq: 10, generation: 1, accepted_at: 1100 }),
         run("r2", { cause_seq: 30, requested_at: 30_000, generation: 2, accepted_at: 30_100 }),
-        // Another agent's conversation began anew by itself: said at its run.
+        // Another agent's session began anew by itself: said at its run.
         run("other", {
           cause_seq: 30,
           requested_at: 31_000,
-          conversation_id: "conv2",
+          session_id: "conv2",
           generation: 1,
           accepted_at: 31_100,
         }),
         run("other2", {
           cause_seq: 30,
           requested_at: 32_000,
-          conversation_id: "conv2",
+          session_id: "conv2",
           generation: 2,
           accepted_at: 32_100,
         }),
@@ -317,9 +329,9 @@ describe("buildTimeline", () => {
   it("puts a question's card where it was asked, in place of the line that asked it", () => {
     const d1 = question("d1");
     const events = [
-      ev(10, "comment.created", { entity_id: "c1" }),
+      ev(10, "message.created", { entity_id: "c1" }),
       ev(11, "decision.opened", { entity_id: "d1", actor_id: "a1", data: { row: { ...d1 } } }),
-      ev(12, "comment.created", { entity_id: "c2" }),
+      ev(12, "message.created", { entity_id: "c2" }),
     ];
     const items = timeline({ events, comments: { c1: comment("c1", 10), c2: comment("c2", 12) }, decisions: [d1] });
     expect(said(items)).toEqual(["comment:c1", "question:d1", "comment:c2"]);
@@ -329,9 +341,9 @@ describe("buildTimeline", () => {
     const gone = question("gone");
     const early = question("early", { created_at: 10_500 });
     const events = [
-      ev(10, "comment.created", { entity_id: "c1" }),
+      ev(10, "message.created", { entity_id: "c1" }),
       ev(11, "decision.opened", { entity_id: "gone", actor_id: "a1", data: { row: { ...gone } } }),
-      ev(12, "comment.created", { entity_id: "c2" }),
+      ev(12, "message.created", { entity_id: "c2" }),
     ];
     const items = timeline({ events, comments: { c1: comment("c1", 10), c2: comment("c2", 12) }, decisions: [early] });
     expect(said(items)).toEqual(["comment:c1", "question:early", "asked: Q gone", "comment:c2"]);

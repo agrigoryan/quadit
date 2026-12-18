@@ -66,11 +66,11 @@ export function knownRows(events: FeedEvent[], c: StoredRows): Known {
     for (const a of ev.data.attachments ?? []) known.attachments[a.id] = a;
     const row = ev.data.row;
     if (!row) {
-      const comment = ev.type === "comment.deleted" ? known.comments[ev.entity_id] : undefined;
+      const comment = ev.type === "message.deleted" ? known.comments[ev.entity_id] : undefined;
       if (comment) known.comments[ev.entity_id] = { ...comment, deleted_at: ev.at };
       continue;
     }
-    if (ev.entity_type === "comment") known.comments[ev.entity_id] = row as Message;
+    if (ev.entity_type === "message") known.comments[ev.entity_id] = row as Message;
     else if (ev.entity_type === "attachment") known.attachments[ev.entity_id] = row as Attachment;
     else if (ev.entity_type === "link") known.links[ev.entity_id] = row as TaskLink;
     else if (ev.entity_type === "relation") known.relations[ev.entity_id] = row as Relation;

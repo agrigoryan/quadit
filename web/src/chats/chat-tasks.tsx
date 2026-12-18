@@ -12,6 +12,7 @@ import { t } from "@/lib/i18n";
 import { stateWord } from "@/insights/agents/run-words";
 import { worktreeState } from "@/insights/agents/worktree-words";
 import { chatPath, useTaskLink } from "@/nav/task-link";
+import type { Chat } from "@/types/chats";
 import type { Task } from "@/types/core";
 import { Avatar } from "@/ui/avatar";
 
@@ -43,8 +44,8 @@ function ChatTaskRow({ item }: { item: ChatTask }) {
 }
 
 /** "Tasks from this chat", at the chat's side. */
-export function ChatTasks({ chatId }: { chatId: string }) {
-  const items = useChatTasks(chatId);
+export function ChatTasks({ chat }: { chat: Chat }) {
+  const items = useChatTasks(chat);
   return (
     <section aria-labelledby="chat-tasks">
       <h3 id="chat-tasks" className="mb-1 text-xs font-medium text-ink-3">

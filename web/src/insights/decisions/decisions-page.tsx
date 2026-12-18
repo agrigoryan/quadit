@@ -12,7 +12,7 @@ import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { useCan } from "@/data/access";
 import { usePageTitle } from "@/lib/ui-state";
-import { useAttachmentsBySubject } from "@/data/selectors";
+import { useAttachmentsOn } from "@/data/selectors";
 import { Button } from "@/ui/button";
 import { EmptyState } from "@/ui/empty";
 import {
@@ -49,7 +49,7 @@ export function DecisionLogPage() {
   usePageTitle(t("declog.title"));
   const entries = useEntries();
   const prefs = usePreferences();
-  const files = useAttachmentsBySubject("decision_option");
+  const files = useAttachmentsOn("option");
   const [params] = useSearchParams();
   const [filters, setFilters] = useState<Filters>(() => fromAddress(params));
   const [limit, setLimit] = useState(PAGE);

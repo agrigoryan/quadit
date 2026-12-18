@@ -6,7 +6,7 @@
 import { type DragEvent, type ReactNode, useRef, useState } from "react";
 import { useCan } from "@/data/access";
 import { t } from "@/lib/i18n";
-import type { Task } from "@/types/core";
+import { isChat, type TaskOrChat } from "@/data/threads";
 import { carriesFiles } from "@/data/files";
 import { attachToTask } from "@/detail/uploads";
 import { addDraftFiles } from "@/detail/comment-actions";
@@ -23,7 +23,7 @@ interface FileDrop {
   note: ReactNode;
 }
 
-export function useFileDrop(task: Task | undefined): FileDrop {
+export function useFileDrop(task: TaskOrChat | undefined): FileDrop {
   const [dragging, setDragging] = useState(false);
   const can = useCan();
   const canDrop = !!task && can.editTask(task);
@@ -52,14 +52,14 @@ export function useFileDrop(task: Task | undefined): FileDrop {
         if (!task || !canDrop || !carriesFiles(e)) return;
         e.preventDefault();
         // A chat has no files of its own: they go with the next message, to be taken out before it is sent.
-        if (task.kind === "chat") addDraftFiles(task.id, [...e.dataTransfer.files]);
+        if (isChat(task)) addDraftFiles(task.id, [...e.dataTransfer.files]);
         else attachToTask(task, [...e.dataTransfer.files]);
       },
     },
     note: dragging && (
       <div className="pointer-events-none absolute inset-1 z-10 flex items-start justify-center rounded-lg border-2 border-dashed border-accent pt-14">
         <span className="rounded-md bg-accent px-2.5 py-1 text-sm font-medium text-accent-ink shadow-pop">
-          {t(task?.kind === "chat" ? "chats.dropFiles" : "detail.files.drop")}
+          {t(task && isChat(task) ? "chats.dropFiles" : "detail.files.drop")}
         </span>
       </div>
     ),

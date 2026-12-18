@@ -20,7 +20,8 @@ import { Link } from "react-router";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { canSeePage } from "@/data/access";
-import { useLookup, useMe, useMember, useRowEvenIfGone, useSlug } from "@/data/selectors";
+import { useLookup, useMe, useMember, useSlug } from "@/data/selectors";
+import { useThreadOwner } from "@/data/threads";
 import type { Dict } from "@/data/store";
 import { linkInText, linkWords, pageIdOf, pageRefInText } from "@/lib/page-refs";
 import { exact } from "@/lib/time";
@@ -104,10 +105,11 @@ interface Props {
 export const InboxRow = memo(function InboxRow({ item, focused, onOpen, readOnly }: Props) {
   const actor = useMember(item.actor_id);
   const unread = !item.read_at;
+  const owner = useThreadOwner(item.thread_id);
   // An item about an epic is titled with the epic's name, which may start like a task's key.
-  const split = item.epic_id ? { key: "", title: item.title ?? "" } : splitTitle(item.title);
+  const split = owner?.kind === "epic" ? { key: "", title: item.title ?? "" } : splitTitle(item.title);
   // An item on a chat says the chat, not a key as a task's, and opens the chat.
-  const chat = useRowEvenIfGone("chats", item.task_id);
+  const chat = owner?.kind === "chat" ? owner.row : undefined;
   const slug = useSlug();
   const { key, title } = chat ? { key: "", title: t("chats.inChat", { title: chat.title }) } : split;
   const Icon = icons[item.type] ?? MessageSquare;
@@ -118,12 +120,11 @@ export const InboxRow = memo(function InboxRow({ item, focused, onOpen, readOnly
   const snippet = item.snippet ? plain(snippetOf(item), docs, me.user_id) : "";
   // The row is a link to its task, so it opens in a new tab like any link; one about no task is a plain button.
   // A task in the trash too: its page shows it as trashed.
-  const taskKey = useRowEvenIfGone("tasks", item.task_id)?.key ?? key;
+  const taskKey = (owner?.kind === "task" ? owner.row.key : undefined) ?? key;
   const link = useTaskLink({ key: taskKey ?? "" });
   const anchor = anchorOf(item);
-  // An item about an epic opens the epic's page; the epic row is read so the link follows a move between projects.
-  const epic = useRowEvenIfGone("epics", item.epic_id);
-  const epicTo = epic && epicPathOf(item);
+  // An item about an epic opens the epic's page, read from its row so the link follows a move between projects.
+  const epicTo = owner?.kind === "epic" ? epicPathOf(item) : undefined;
   const to = chat ? chatPath(slug, chat.key) + (anchor ? `#${anchor}` : "") : anchor ? `${link.to}#${anchor}` : link.to;
   const what = (
     <>

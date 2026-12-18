@@ -13,7 +13,8 @@ import { Square } from "lucide-react";
 import { NetworkError } from "@/data/api";
 import { useCan } from "@/data/access";
 import { send, sendOnce } from "@/data/mutate";
-import { useMember, useTaskOrChat } from "@/data/selectors";
+import { useMember } from "@/data/selectors";
+import { useThreadTaskOrChat } from "@/data/threads";
 import { useStore } from "@/data/store";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
@@ -30,7 +31,7 @@ import { ConfirmDialog } from "@/ui/confirm-dialog";
  */
 export function RunStop({ run, className }: { run: Run; className?: string }) {
   const agent = useMember(run.agent_id);
-  const task = useTaskOrChat(run.task_id);
+  const task = useThreadTaskOrChat(run.thread_id);
   const me = useStore((s) => s.me?.user_id);
   const can = useCan();
   const [confirming, setConfirming] = useState(false);

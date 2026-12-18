@@ -45,16 +45,15 @@ async function attachOne(task: Task, file: File) {
     const { me } = getState();
     let last = "";
     for (const a of getRows("attachments")) {
-      if (a.subject_type === "task" && a.subject_id === task.id && a.rank > last) last = a.rank;
+      const own = a.thread_id === task.thread_id && !a.message_id && !a.decision_id;
+      if (own && a.rank > last) last = a.rank;
     }
     const id = newId();
     send({ type: "attachment.add", args: { id, file: row.id, task: task.id } }, (tx) =>
       tx.insert("attachments", {
         id,
         file_id: row.id,
-        subject_type: "task",
-        subject_id: task.id,
-        task_id: task.id,
+        thread_id: task.thread_id,
         rank: rankBetween(last || undefined, undefined),
         created_by: me?.user_id,
         created_at: Date.now(),

@@ -33,7 +33,14 @@ const codex = {
 } as Member;
 const asleep = { user_id: "a3", role: "member", name: "Off", kind: "agent", handle: "off", suspended_at: 1 } as Member;
 const members = [me, ana, claude, codex, asleep];
-const task = { id: "t1", key: "SVA-1", title: "Paint the fence", project_id: "p1", status_id: "s1" } as Task;
+const task = {
+  id: "t1",
+  thread_id: "th1",
+  key: "SVA-1",
+  title: "Paint the fence",
+  project_id: "p1",
+  status_id: "s1",
+} as Task;
 
 const handles = (
   body: string,
@@ -220,7 +227,7 @@ describe("the line under the comment box", () => {
             <CommentCard
               on={{ task }}
               readOnly={false}
-              comment={said(claude, "Which frame is the peak?", { id: "c1", task_id: task.id, created_at: 1 })}
+              comment={said(claude, "Which frame is the peak?", { id: "c1", thread_id: task.thread_id, created_at: 1 })}
               replies={[]}
               files={{}}
             />

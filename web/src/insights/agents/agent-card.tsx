@@ -8,10 +8,11 @@ import { MoreHorizontal, Settings2, Trash2 } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 import { t } from "@/lib/i18n";
 import { ago, exact, parseWhen, timeOfDay } from "@/lib/time";
-import type { Member, Task } from "@/types/core";
+import type { Member } from "@/types/core";
 import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
 import { useCan } from "@/data/access";
-import { useLookup, useTaskOrChat } from "@/data/selectors";
+import { useLookup } from "@/data/selectors";
+import { isChat, type TaskOrChat, useThreadTaskOrChat } from "@/data/threads";
 import { count } from "@/lib/amounts";
 import type { AgentState } from "@/types/dashboard";
 import type { Claim } from "@/types/agents";
@@ -33,12 +34,12 @@ const SHOWN = 4;
 const label = "text-xs font-medium text-ink-2";
 
 /** A task named in a sentence: its key and title, opening its panel. */
-function TaskRef({ task, text }: { task: Pick<Task, "key" | "title" | "kind">; text?: string }) {
+function TaskRef({ task, text }: { task: TaskOrChat; text?: string }) {
   const link = useParentLink(task);
   // A chat is named by its title: its key is no task's.
   return (
     <Link {...link} className="min-w-0 truncate underline-offset-2 hover:underline">
-      {task.kind === "chat" ? (
+      {isChat(task) ? (
         t("chats.inChat", { title: task.title })
       ) : (
         <>
@@ -64,7 +65,7 @@ function Doing({
 }) {
   const held = work.held.filter((task) => (task.lease_until ?? 0) > now);
   // The task an open run is on is named even if it has since been archived or trashed.
-  const runTask = useTaskOrChat(running?.task_id);
+  const runTask = useThreadTaskOrChat(running?.thread_id);
   const lines: React.ReactNode[] = [];
   if (running && runTask) {
     lines.push(
@@ -134,7 +135,7 @@ function WaitsOnIt({ work, now }: { work: AgentWork; now: number }) {
             {row.question ? (
               <DecisionMark mine={false} title={t("agents.waits.question")} />
             ) : (
-              <StatusIcon category={statuses[row.task.status_id]?.category ?? "unstarted"} />
+              <StatusIcon category={(!isChat(row.task) && statuses[row.task.status_id]?.category) || "unstarted"} />
             )}
           </span>
           <TaskRef task={row.task} text={row.question} />
@@ -221,7 +222,7 @@ export function AgentCard({ member, state, work, runs, waitsFor, resourceNames, 
   const seen = parseWhen(state?.last_seen);
   const did = seen > 0 ? lastActionWords(state?.last_action) : "";
   // The run in hand has its Stop above, in what the agent works on, when that is shown.
-  const runTask = useTaskOrChat(running?.task_id);
+  const runTask = useThreadTaskOrChat(running?.thread_id);
   const stopAbove = !member.suspended_at && !!running && !!runTask;
   return (
     <article

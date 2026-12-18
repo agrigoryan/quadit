@@ -14,6 +14,7 @@
 import { useEffect } from "react";
 import { useSession } from "@/auth/session";
 import { getRow, getRowEvenIfGone, useUnreadCounts, useWorkspaceId } from "@/data/selectors";
+import { getThreadOwner } from "@/data/threads";
 import { getState } from "@/data/store";
 import { onStreamEvents } from "@/data/sync";
 import { docPath } from "@/nav/page-link";
@@ -74,8 +75,9 @@ function noticeOf(item: Notification): DesktopNotification {
   const { slug } = getState();
   // Named even when gone, as push names them: the actor who left, the task in the trash. Nobody known, no name.
   const who = getRowEvenIfGone("members", item.actor_id)?.name ?? "";
-  const chat = getRowEvenIfGone("chats", item.task_id);
-  const key = getRowEvenIfGone("tasks", item.task_id)?.key || (chat ? "" : splitTitle(item.title).key);
+  const owner = getThreadOwner(item.thread_id);
+  const chat = owner?.kind === "chat" ? owner.row : undefined;
+  const key = (owner?.kind === "task" ? owner.row.key : "") || (chat ? "" : splitTitle(item.title).key);
   const anchor = anchorOf(item);
   // An item that names its epic is about the epic, whatever its title starts with.
   const epic = epicPathOf(item);
@@ -83,7 +85,7 @@ function noticeOf(item: Notification): DesktopNotification {
   if (epic) path = epic;
   else if (chat) path = chatPath(slug, chat.key) + (anchor ? `#${anchor}` : "");
   else if (key) path = taskPath(slug, key) + (anchor ? `#${anchor}` : "");
-  else if (item.doc_id) path = docPath(slug, item.doc_id);
+  else if (owner?.kind === "doc") path = docPath(slug, owner.row.id);
   // A type this version does not know yet reads as a comment, as on the server.
   const headline = `push.${item.type}`;
   return {
@@ -91,7 +93,7 @@ function noticeOf(item: Notification): DesktopNotification {
     body: item.snippet ?? "",
     path,
     // The same task or page replaces its earlier notification, as push does.
-    tag: (item.task_id ?? "") + (item.doc_id ?? "") + (item.epic_id ?? "") || undefined,
+    tag: item.thread_id || undefined,
     // The app shows an item once, however many of its windows hear it.
     id: item.id,
     actions: [...optionsOf(item), readAction(item)].slice(0, NOTICE_ACTIONS_MAX),

@@ -18,6 +18,7 @@ import {
 } from "@/data/selectors";
 import { useFindTask } from "@/data/find-task";
 import { useRestLoaded } from "@/data/store";
+import { isChat } from "@/data/threads";
 import type { Decision } from "@/types/core";
 import { PageIcon, docTitle } from "@/ui/page-name";
 import { answerOf, DECISION_REF, decisionsOf } from "@/docs/editor/decision-refs";
@@ -162,7 +163,7 @@ export function DecisionChip({ decisionRef, editable }: { decisionRef: string; e
   const number = m ? Number(m[2]) : 0;
   // Its number counts the task's questions in the order asked, as the server does.
   const decision = useMemo(
-    () => (live && number ? decisionsOf(decisions, task.id)[number - 1] : undefined),
+    () => (live && number ? decisionsOf(decisions, task.thread_id)[number - 1] : undefined),
     [live, number, decisions, task],
   );
   const mine = !!decision && decision.state === "open" && decision.asked_id === meId;
@@ -174,8 +175,7 @@ export function DecisionChip({ decisionRef, editable }: { decisionRef: string; e
       {...chipLink(
         task &&
           decision &&
-          (() =>
-            task.kind === "chat" ? openChat(task.key, `decision-${decision.id}`) : openDecision(task.key, decision.id)),
+          (() => (isChat(task) ? openChat(task.key, `decision-${decision.id}`) : openDecision(task.key, decision.id))),
         editable,
       )}
     >

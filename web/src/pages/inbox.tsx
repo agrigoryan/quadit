@@ -13,7 +13,8 @@ import { formatNumber, t } from "@/lib/i18n";
 import { useCan } from "@/data/access";
 import { getState, useStore } from "@/data/store";
 import { useEnsureTasks } from "@/data/find-task";
-import { getRow, getRowEvenIfGone, needsYou, useMe, useRows } from "@/data/selectors";
+import { needsYou, useMe, useRows } from "@/data/selectors";
+import { getThreadOwner, getThreadTask, ownerIn } from "@/data/threads";
 import type { Notification } from "@/types/core";
 import { usePageTitle } from "@/lib/ui-state";
 import {
@@ -36,10 +37,11 @@ import { Button } from "@/ui/button";
 import { EmptyState } from "@/ui/empty";
 
 /** The task an item is about: by the task itself (in the trash too: its page shows it), or by the key its title starts with. */
-const taskKeyOf = (item: Notification) =>
-  item.task_id && getRowEvenIfGone("chats", item.task_id)
-    ? undefined
-    : (item.task_id && getRowEvenIfGone("tasks", item.task_id)?.key) || splitTitle(item.title).key || undefined;
+function taskKeyOf(item: Notification) {
+  const owner = getThreadOwner(item.thread_id);
+  if (owner && owner.kind !== "task") return undefined;
+  return owner?.row.key || splitTitle(item.title).key || undefined;
+}
 
 const toggleRead = (item: Notification) => (item.read_at ? markUnread([item.id]) : markRead([item.id]));
 
@@ -93,13 +95,17 @@ export function InboxPage() {
   // read, so its row keeps its look: a chat's item says the chat, not a task's key. Asked once each, after the copy
   // is whole, when the rest of the tasks are there.
   const restLoaded = useStore((s) => s.restLoaded);
-  const heldTasks = useStore((s) => s.collections.tasks);
-  const heldChats = useStore((s) => s.collections.chats);
+  // An item names its thread only: one whose owner is not held is asked for by the key its title starts with
+  // (needs the server: an item's own task or chat key would find a chat's too).
+  const held = useStore((s) => s.collections);
   const unheld = useMemo(() => {
     if (!restLoaded) return [];
-    const ids = items.flatMap((n) => (n.task_id && !heldTasks[n.task_id] && !heldChats[n.task_id] ? [n.task_id] : []));
-    return [...new Set(ids)];
-  }, [items, heldTasks, heldChats, restLoaded]);
+    const keys = items.flatMap((n) => {
+      const key = n.thread_id && !ownerIn(held, n.thread_id) ? splitTitle(n.title).key : "";
+      return key ? [key] : [];
+    });
+    return [...new Set(keys)];
+  }, [items, held, restLoaded]);
   useEnsureTasks(unheld);
   const unread = counts[tab];
   const read = items.length - unread;
@@ -110,7 +116,8 @@ export function InboxPage() {
       const epic = epicPathOf(item);
       const key = taskKeyOf(item);
       // An item on a chat opens the chat, at what it is about.
-      const chat = getRowEvenIfGone("chats", item.task_id);
+      const owner = getThreadOwner(item.thread_id);
+      const chat = owner?.kind === "chat" ? owner.row : undefined;
       const anchor = anchorOf(item);
       if (chat) void navigate(chatPath(getState().slug, chat.key) + (anchor ? `#${anchor}` : ""));
       else if (epic) void navigate(epic);
@@ -145,8 +152,8 @@ export function InboxPage() {
   const picker = useTaskKeys({
     tasksFor: () => {
       const item = items.find((n) => n.id === focusId);
-      const task = getRow("tasks", item?.task_id);
-      return task ? [task] : [];
+      const task = getThreadTask(item?.thread_id);
+      return task && !task.deleted_at && !task.archived_at ? [task] : [];
     },
     anchorFor: () => scroller.current?.querySelector("[data-focused]") ?? scroller.current,
   });

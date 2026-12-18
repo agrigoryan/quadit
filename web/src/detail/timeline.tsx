@@ -1,4 +1,4 @@
-// The conversation on a task, oldest first: changes as short lines,
+// The conversation on a task or in a chat, oldest first: changes as short lines,
 // comments as messages, agents' runs as blocks and questions as cards at the
 // place each was asked, and the comment box at the end. While the reader is
 // at the bottom it follows new activity; scrolled up, a pill says there is
@@ -10,7 +10,8 @@ import { useCan } from "@/data/access";
 import { useNow } from "@/data/live";
 import { cx } from "@/lib/cx";
 import { joinPhrases, t } from "@/lib/i18n";
-import { useAttachmentsBySubject, useLookup, useMember, useOpenDecisions, useRows } from "@/data/selectors";
+import { useAttachmentsOn, useLookup, useMember, useOpenDecisionsByThread, useRows } from "@/data/selectors";
+import { isChat, type TaskOrChat } from "@/data/threads";
 import { errorMessage } from "@/data/api";
 import {
   readEarlier,
@@ -21,7 +22,7 @@ import {
   useTaskEvents,
 } from "@/data/task-detail";
 import { toast } from "@/lib/toast";
-import type { Decision, Task } from "@/types/core";
+import type { Decision } from "@/types/core";
 import { isOpenRun, type Run } from "@/types/runs";
 import { CommentCard, When } from "@/detail/comment-card";
 import { Composer } from "@/detail/composer";
@@ -89,15 +90,15 @@ const FreshDivider = memo(function FreshDivider({ item }: { item: FreshItem }) {
 });
 
 /**
- * The runs whose conversation may start afresh from their block: of each
+ * The runs whose session may start afresh from their block: of each
  * agent freshAgents names, its newest run on the task.
  */
 function freshRuns(runs: Run[], agents: string[]): Set<string> {
   const newest = new Map<string, Run>();
   for (const run of runs) {
     if (!agents.includes(run.agent_id)) continue;
-    const have = newest.get(run.conversation_id);
-    if (!have || run.requested_at > have.requested_at) newest.set(run.conversation_id, run);
+    const have = newest.get(run.session_id);
+    if (!have || run.requested_at > have.requested_at) newest.set(run.session_id, run);
   }
   return new Set([...newest.values()].map((run) => run.id));
 }
@@ -126,7 +127,7 @@ function awaited(runs: Run[], open: Decision[] | undefined): Map<string, Decisio
 }
 
 interface Props {
-  task: Task;
+  task: TaskOrChat;
   /** The task's contents have not arrived yet. */
   loading: boolean;
   /**
@@ -166,17 +167,18 @@ export function Timeline({ task, loading, waiting, openAtEnd, title }: Props) {
   const earlier = useEarlierHistory(task.id);
   const comments = useLookup("messages");
   const stored = useStoredRows();
-  const files = useAttachmentsBySubject("comment");
+  const files = useAttachmentsOn("message");
   const allRuns = useRows("runs");
-  const runs = useMemo(() => allRuns.filter((run) => run.task_id === task.id), [allRuns, task.id]);
-  const decisions = useTaskDecisions(task.id);
+  const runs = useMemo(() => allRuns.filter((run) => run.thread_id === task.thread_id), [allRuns, task.thread_id]);
+  const decisions = useTaskDecisions(task.thread_id);
+  const owner = useMemo(() => ({ id: task.id, thread_id: task.thread_id }), [task.id, task.thread_id]);
   const items = useMemo(
-    () => buildTimeline(task.id, { events, earlier, comments, stored, runs, decisions }),
-    [task.id, events, earlier, comments, stored, runs, decisions],
+    () => buildTimeline(owner, { events, earlier, comments, stored, runs, decisions }),
+    [owner, events, earlier, comments, stored, runs, decisions],
   );
   const can = useCan();
   const history = useMemo(() => commentHistory(events), [events]);
-  const on = useMemo(() => ({ task }), [task]);
+  const on = useMemo(() => (isChat(task) ? { chat: task } : { task }), [task]);
   const readOnly = !can.editTask(task);
   // The clock only has to run while a run is open.
   const now = useNow(runs.some(isOpenRun) ? 15_000 : 600_000);
@@ -184,9 +186,9 @@ export function Timeline({ task, loading, waiting, openAtEnd, title }: Props) {
     task.id,
     runs.some((run) => run.state === "requested"),
   );
-  const open = useOpenDecisions()[task.id];
+  const open = useOpenDecisionsByThread()[task.thread_id];
   const asked = useMemo(() => awaited(runs, open), [runs, open]);
-  const answers = useAnswerKey(task.id, decisions);
+  const answers = useAnswerKey(task, decisions);
   const retryable = useRetryable(task.id);
   const freshAgents = useFreshAgents(task);
   const fresh = useMemo(() => freshRuns(runs, freshAgents), [runs, freshAgents]);

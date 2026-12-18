@@ -5,15 +5,16 @@
 import { useMemo } from "react";
 import { t } from "@/lib/i18n";
 import { useLookupEvenIfGone, useMe, useRows } from "@/data/selectors";
+import { chatAmong, taskAmong, type TaskOrChat } from "@/data/threads";
 import { type DecisionStanding, standingOf } from "@/decisions/data";
 import type { Dict } from "@/data/store";
-import type { Decision, DecisionOption, Outcome, Project, Task } from "@/types/core";
+import type { Decision, DecisionOption, Outcome, Project } from "@/types/core";
 import type { Preference } from "@/types/plan";
 
 export interface Entry {
   decision: Decision;
   /** The task it is on, or the chat's row when it was asked in a chat (`chat`). */
-  task: Task;
+  task: TaskOrChat;
   /** Asked in a chat: it opens the chat, and says the chat, not a task's key. */
   chat?: boolean;
   project: Project | undefined;
@@ -59,8 +60,8 @@ export function useEntries(): Entry[] {
   return useMemo(() => {
     const out: Entry[] = [];
     for (const decision of decisions) {
-      const chat = chats[decision.task_id];
-      const task = tasks[decision.task_id] ?? chat;
+      const chat = chatAmong(chats, decision.thread_id);
+      const task = taskAmong(tasks, decision.thread_id) ?? chat;
       if (!task || task.deleted_at) continue;
       const words = [
         decision.question,

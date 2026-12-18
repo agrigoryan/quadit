@@ -33,6 +33,7 @@ const source = {
 const task = (id: string, over: Partial<Task> = {}): Task =>
   ({
     id,
+    thread_id: `th-${id}`,
     key: `SVA-${id}`,
     title: `Task ${id}`,
     project_id: "p1",
@@ -150,7 +151,7 @@ describe("a task page's filters in its address", () => {
   });
 
   it("has_open_decision and q", () => {
-    expect(shown("?has_open_decision=1", { bot: true })).toEqual(["bot"]);
+    expect(shown("?has_open_decision=1", { "th-bot": true })).toEqual(["bot"]);
     expect(shown("?q=task%20an")).toEqual(["ann"]);
     expect(again("?has_open_decision=true&q=x")).toBe("?has_open_decision=1&q=x");
   });

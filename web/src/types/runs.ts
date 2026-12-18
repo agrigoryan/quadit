@@ -20,9 +20,11 @@ export type RunReason = (typeof runReasons)[number];
 /** One turn of an agent on a task, for one person (core.Run). */
 export type Run = {
   id: string;
-  conversation_id: string;
+  /** The agent's session it is a turn of: one per agent and thread. */
+  session_id: string;
   agent_id: string;
-  task_id: string;
+  /** The thread it works on: a task's or a chat's. */
+  thread_id: string;
   project_id: string;
   state: RunState;
   /** Why it did not start or failed (core.Run* reasons); "" otherwise. */

@@ -52,11 +52,13 @@ function load(role: Member["role"], scope?: Member["scope"]) {
       { id: "p1", key: "SVA", name: "Samurai", rank: "a" },
       { id: "p2", key: "OPS", name: "Operations", rank: "b" },
     ],
-    tasks: [{ id: "t1", key: "SVA-5", title: "Jump feels floaty", project_id: "p1" }],
+    tasks: [
+      { id: "t1", thread_id: "th1", key: "SVA-5", title: "Jump feels floaty", project_id: "p1", status_id: "s1" },
+    ],
     decisions: [
       {
         id: "d1",
-        task_id: "t1",
+        thread_id: "th1",
         kind: "choice",
         question: "Which jump?",
         state: "open",
@@ -74,14 +76,22 @@ function load(role: Member["role"], scope?: Member["scope"]) {
       },
       {
         id: "d2",
-        task_id: "t1",
+        thread_id: "th1",
         kind: "choice",
         question: "Asked of Bea",
         state: "open",
         asked_id: "u2",
         created_at: 2,
       },
-      { id: "d3", task_id: "t1", kind: "approval", question: "Ship it?", state: "open", asked_id: "u1", created_at: 3 },
+      {
+        id: "d3",
+        thread_id: "th1",
+        kind: "approval",
+        question: "Ship it?",
+        state: "open",
+        asked_id: "u1",
+        created_at: 3,
+      },
     ],
   });
 }
@@ -150,14 +160,15 @@ describe("the summary", () => {
       mergeRows("tasks", [
         {
           id: "t2",
+          thread_id: "th2",
           key: "SVA-53",
           title: "Check the new level graphics",
           project_id: "p1",
           waiting_on_id: "u1",
           assignee_id: "a2",
         },
-        { id: "t3", key: "SVA-54", title: "Nobody's", project_id: "p1", waiting_on_id: "u1" },
-        { id: "t4", key: "SVA-55", title: "Waits on Bea", project_id: "p1", waiting_on_id: "u2" },
+        { id: "t3", thread_id: "th3", key: "SVA-54", title: "Nobody's", project_id: "p1", waiting_on_id: "u1" },
+        { id: "t4", thread_id: "th4", key: "SVA-55", title: "Waits on Bea", project_id: "p1", waiting_on_id: "u2" },
       ] as Task[]);
       patchRow("tasks", "t1", { waiting_on_id: "u1" });
     });
@@ -177,7 +188,7 @@ describe("the summary", () => {
         {
           id: "r9",
           agent_id: "a1",
-          task_id: "t1",
+          thread_id: "th1",
           state: "running",
           requested_at: now - 200_000,
           accepted_at: now - 180_000,

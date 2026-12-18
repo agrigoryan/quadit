@@ -7,7 +7,7 @@ import { FileWarning, ListTodo, Plus, SearchX } from "lucide-react";
 import { t } from "@/lib/i18n";
 import { send } from "@/data/mutate";
 import { useCan } from "@/data/access";
-import { useLiveTasks, useLookup, useLookupEvenIfGone, useMe, useOpenDecisions } from "@/data/selectors";
+import { useLiveTasks, useLookup, useLookupEvenIfGone, useMe, useOpenDecisionsByThread } from "@/data/selectors";
 import { useRestLoaded } from "@/data/store";
 import { toast } from "@/lib/toast";
 import { isOpenCategory, type Project, type View } from "@/types/core";
@@ -62,7 +62,7 @@ export function TasksView({ project, view, layout: routeLayout }: Props) {
   const { state, setState, setFilters } = usePageState({ scope, saved, tables, project, routeLayout });
   usePageTitle(view ? view.name : (project?.name ?? ""));
   const all = useLiveTasks();
-  const openDecisions = useOpenDecisions();
+  const openDecisions = useOpenDecisionsByThread();
 
   // The projects a page is about: its own, or those its view's query names (none: every project).
   const projectIds = useMemo(() => {

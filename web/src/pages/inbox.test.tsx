@@ -167,14 +167,22 @@ describe("the inbox's two tabs", () => {
 });
 
 describe("an item about an epic", () => {
-  const launch = { id: "e1", project_id: "p1", name: "Launch", state: "active", priority: 0, rank: "a" } as Epic;
+  const launch = {
+    id: "e1",
+    thread_id: "th-e1",
+    project_id: "p1",
+    name: "Launch",
+    state: "active",
+    priority: 0,
+    rank: "a",
+  } as Epic;
 
   it("says the epic changed, and opens the epic's page", () => {
     show(
       [
         item("n1", {
           type: "epic_changed",
-          epic_id: "e1",
+          thread_id: "th-e1",
           entity_type: "epic",
           entity_id: "e1",
           title: "Launch",
@@ -192,7 +200,11 @@ describe("an item about an epic", () => {
   });
 
   it("opens the epic's page for a comment on it", () => {
-    show([item("n1", { type: "mentioned", addressed: true, epic_id: "e1", title: "SVA-9 rollout" })], [], [launch]);
+    show(
+      [item("n1", { type: "mentioned", addressed: true, thread_id: "th-e1", title: "SVA-9 rollout" })],
+      [],
+      [launch],
+    );
     const link = within(screen.getByRole("tabpanel")).getByRole("link", { name: /^@bea mentioned you/ });
     expect(link.getAttribute("href")).toBe("/acme/p/SVA/epics/e1");
     // The epic's name is said whole, not read as a task's key and a title.

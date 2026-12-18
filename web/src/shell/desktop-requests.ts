@@ -8,7 +8,8 @@ import { useEffect } from "react";
 import { can } from "@/data/access";
 import { errorMessage } from "@/data/api";
 import { mutate } from "@/data/mutate";
-import { getLiveTaskOrChat, getProjectByKey, getRow } from "@/data/selectors";
+import { getProjectByKey, getRow } from "@/data/selectors";
+import { getLiveThreadTaskOrChat } from "@/data/threads";
 import { getState } from "@/data/store";
 import { answering } from "@/decisions/actions";
 import { docPath } from "@/nav/page-link";
@@ -99,7 +100,7 @@ async function act(request: string, text: string | undefined): Promise<DesktopOu
   if (verb === "stop") {
     // Asked of the run as the task page's Stop asks it, by whoever may change its task.
     const run = getRow("runs", id);
-    const task = run ? getLiveTaskOrChat(run.task_id) : undefined;
+    const task = run ? getLiveThreadTaskOrChat(run.thread_id) : undefined;
     if (!run || !isOpenRun(run) || !task) return refused(t("desktop.gone"));
     if (!can(getState().me).editTask(task)) return refused(t("desktop.mayNotStop"));
     await mutate({ type: "run.stop", args: { id } }, undefined, { quiet: true });
@@ -116,7 +117,7 @@ async function act(request: string, text: string | undefined): Promise<DesktopOu
     const place = replyPlace(item);
     if (!place) return refused(t("desktop.gone"));
     if (!text?.trim()) return refused(t("desktop.noReply"));
-    await mutate({ type: "comment.create", args: { ...place, body: text } }, undefined, { quiet: true });
+    await mutate({ type: "message.create", args: { ...place, body: text } }, undefined, { quiet: true });
     return { ok: true };
   }
   return refused(t("desktop.unknown"));

@@ -11,7 +11,7 @@ import type { Decision, Member, Task, User, Workspace } from "@/types/core";
 
 const decision = {
   id: "d1",
-  task_id: "t1",
+  thread_id: "th-t1",
   kind: "choice",
   question: "Which?",
   state: "open",
@@ -29,7 +29,7 @@ function seed(me: Partial<Member>, task: Partial<Task> = {}) {
     user: { id: "u1" } as User,
     workspace: { id: "w", slug: "acme" } as Workspace,
     projects: [{ id: "p1", key: "SVA", name: "Game" }],
-    tasks: [{ id: "t1", key: "SVA-1", project_id: "p1", title: "task", ...task }],
+    tasks: [{ id: "t1", thread_id: "th-t1", key: "SVA-1", project_id: "p1", title: "task", ...task }],
     decisions: [decision],
   });
 }

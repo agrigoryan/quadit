@@ -14,7 +14,7 @@ import { t } from "@/lib/i18n";
 import { mayBeGivenWork } from "@/data/access";
 import { useMe, useMember, useMembers } from "@/data/selectors";
 import { readyFiles } from "@/data/comment-files";
-import type { Task } from "@/types/core";
+import { isChat, type TaskOrChat } from "@/data/threads";
 import { addDraftFiles, createComment, editDraft, EMPTY_DRAFT, useDrafts } from "@/detail/comment-actions";
 import { nameOf } from "@/detail/data";
 import { RunOutlooks } from "@/detail/run-outlook";
@@ -30,7 +30,7 @@ import { Picker } from "@/ui/picker";
 
 const NOBODY = "none";
 
-export function Composer({ task }: { task: Task }) {
+export function Composer({ task }: { task: TaskOrChat }) {
   const me = useMe();
   // The task may be handed to those who may read its project.
   const members = useMembers().filter((m) => mayBeGivenWork(m, task.project_id));
@@ -44,14 +44,19 @@ export function Composer({ task }: { task: Task }) {
   const [freshing, setFreshing] = useState<string | null>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
 
-  const chat = task.kind === "chat";
-  const chatAgent = useMember(chat ? task.assignee_id : undefined);
+  const chat = isChat(task);
+  const chatAgent = useMember(isChat(task) ? task.agent_id : undefined);
   const { files, uploading } = readyFiles(draft.files);
   const canSend = draft.body.trim() !== "" && !uploading;
 
   function submit() {
     if (!canSend) return;
-    createComment({ on: { task }, body: draft.body.trim(), files, handTo: chat ? null : draft.handTo });
+    createComment({
+      on: isChat(task) ? { chat: task } : { task },
+      body: draft.body.trim(),
+      files,
+      handTo: chat ? null : draft.handTo,
+    });
     editDraft(task.id, () => EMPTY_DRAFT);
   }
 

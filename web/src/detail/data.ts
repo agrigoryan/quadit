@@ -4,7 +4,7 @@
 
 import { useMemo } from "react";
 import { t } from "@/lib/i18n";
-import { getRowEvenIfGone, sortByRank, useAttachmentsBySubject, useRows } from "@/data/selectors";
+import { getRowEvenIfGone, sortByRank, useAttachmentsOn, useRows } from "@/data/selectors";
 import type { Attached, Member, Relation, Task, TaskLink } from "@/types/core";
 
 export function useSubtasks(taskId: string): Task[] {
@@ -30,8 +30,9 @@ export function useTaskLinks(taskId: string): TaskLink[] {
 
 const NO_FILES: Attached[] = [];
 
-export function useTaskAttachments(taskId: string): Attached[] {
-  return useAttachmentsBySubject("task")[taskId] ?? NO_FILES;
+/** The files of the task itself (on none of its comments or questions), by its thread. */
+export function useTaskAttachments(threadId: string): Attached[] {
+  return useAttachmentsOn("owner")[threadId] ?? NO_FILES;
 }
 
 /** How someone is named in a sentence: a person by name, an agent by handle. */

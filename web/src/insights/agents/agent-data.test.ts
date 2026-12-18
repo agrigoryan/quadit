@@ -14,6 +14,7 @@ const agent = { user_id: "a1", role: "member", name: "Coder", kind: "agent", han
 
 const task = (id: string, extra: object = {}) => ({
   id,
+  thread_id: `th${id}`,
   key: `SVA-${id}`,
   project_id: "p1",
   status_id: "s1",
@@ -25,7 +26,7 @@ const task = (id: string, extra: object = {}) => ({
 });
 const asked = (id: string, taskId: string) => ({
   id,
-  task_id: taskId,
+  thread_id: `th${taskId}`,
   kind: "choice",
   question: `Question on ${taskId}`,
   state: "open",

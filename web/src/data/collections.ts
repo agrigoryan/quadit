@@ -24,7 +24,7 @@ import type {
   Watcher,
 } from "@/types/core";
 import type { Claim, Resource } from "@/types/agents";
-import type { Handoff } from "@/types/chats";
+import type { Chat, Handoff } from "@/types/chats";
 import type { Integration, Rule, Webhook } from "@/types/automation";
 import type { BlockRow, DBProperty, DBView, Doc } from "@/types/docs";
 import type { Preference } from "@/types/plan";
@@ -43,10 +43,9 @@ export type AnyRow = Record<string, unknown>;
  * here fails the type check in data/apply.ts.
  */
 export interface Collections {
-  /** Never a chat's row: those are in `chats`, so no list of tasks can hold one. */
   tasks: Dict<Task>;
-  /** The chats the reader may read that are not archived or trashed (one opened since comes too): rows of kind "chat". */
-  chats: Dict<Task>;
+  /** The chats the reader may read that are not archived or trashed (one opened since comes too). */
+  chats: Dict<Chat>;
   /** The tasks chats handed off, for readers of both ends. */
   handoffs: Dict<Handoff>;
   messages: Dict<Message>;
@@ -91,7 +90,7 @@ export const COLLECTION_OF: Record<string, CollectionName> = {
   task: "tasks",
   chat: "chats",
   handoff: "handoffs",
-  comment: "messages",
+  message: "messages",
   decision: "decisions",
   project: "projects",
   status: "statuses",

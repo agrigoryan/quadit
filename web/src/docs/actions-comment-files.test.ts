@@ -8,6 +8,7 @@ import { api } from "@/data/api";
 import { getRows } from "@/data/selectors";
 import { clearStore, loadBootstrap, useStore } from "@/data/store";
 import type { FileRow, Member, User, Workspace } from "@/types/core";
+import type { Doc } from "@/types/docs";
 
 beforeEach(() => {
   clearStore();
@@ -16,6 +17,18 @@ beforeEach(() => {
     me: { user_id: "u1", role: "member", name: "Ann", kind: "person", handle: "ann" } as Member,
     user: { id: "u1" } as User,
     workspace: { id: "w", slug: "acme" } as Workspace,
+    docs: [
+      {
+        id: "d1",
+        thread_id: "th-d1",
+        kind: "page",
+        title: "Plan",
+        rank: "a",
+        created_by: "u1",
+        created_at: 0,
+        updated_at: 0,
+      } as Doc,
+    ],
   });
   useStore.setState({ stream: "live" });
 });
@@ -32,14 +45,14 @@ describe("addComment", () => {
     const comment = getRows("messages").find((c) => c.body === "Like this");
     const shown = getRows("attachments");
     expect(shown).toHaveLength(1);
-    expect(shown[0]).toMatchObject({ subject_type: "comment", subject_id: comment?.id, file: { name: "sketch.png" } });
-    expect(shown[0]?.task_id).toBeUndefined();
+    expect(shown[0]).toMatchObject({ thread_id: "th-d1", message_id: comment?.id, file: { name: "sketch.png" } });
+    expect(comment).toMatchObject({ thread_id: "th-d1" });
 
     await vi.waitFor(() => expect(post).toHaveBeenCalled());
     expect(post.mock.calls[0]?.[1]).toMatchObject({
       changes: [
         {
-          type: "comment.create",
+          type: "message.create",
           args: { doc: "d1", parent: "c0", body: "Like this", attachments: [{ id: shown[0]?.id, file: "f1" }] },
         },
       ],

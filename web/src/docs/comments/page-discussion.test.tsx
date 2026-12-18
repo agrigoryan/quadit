@@ -10,6 +10,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
 import type { Message, Member, User, Workspace } from "@/types/core";
+import type { Doc } from "@/types/docs";
 import { clearCommentDrafts } from "@/data/comment-drafts";
 import { PageDiscussion } from "@/docs/comments/page-discussion";
 import { useThreadReadings } from "@/docs/comments/threads";
@@ -22,10 +23,8 @@ const me = { user_id: "u1", role: "owner", name: "Aram", kind: "person", handle:
 const comment = (id: string, body: string, at: number, more: Partial<Message> = {}) =>
   ({
     id,
-    doc_id: "d1",
-    subject_type: "doc",
-    subject_id: "d1",
-    kind: "comment",
+    thread_id: "th-d1",
+    kind: "plain",
     author_id: "u1",
     body,
     created_at: at,
@@ -37,7 +36,7 @@ function seed(member: Member) {
     comment("page", "Keep it short.", 1),
     comment("answer", "Agreed.", 2, { parent_id: "page" }),
     comment("cut", "Why cut?", 3, { quote: "the old plan", detached_at: 4 }),
-    comment("words", "On words", 5, { subject_type: "doc_block", subject_id: "b1", quote: "phases" }),
+    comment("words", "On words", 5, { block_id: "b1", quote: "phases" }),
   ]);
 }
 
@@ -49,6 +48,18 @@ function load(member: Member, comments: Message[]) {
     user: { id: "u1" } as User,
     workspace: { id: "w", slug: "acme", name: "Acme" } as Workspace,
     members: [member],
+    docs: [
+      {
+        id: "d1",
+        thread_id: "th-d1",
+        kind: "page",
+        title: "Plan",
+        rank: "a",
+        created_by: "u1",
+        created_at: 0,
+        updated_at: 0,
+      } as Doc,
+    ],
     messages: comments,
   });
 }
@@ -122,7 +133,7 @@ describe("PageDiscussion", () => {
   });
 
   it("shows a thread whose block is gone, as the page's text was last read", () => {
-    load(me, [comment("lost", "On a block taken out", 7, { subject_type: "doc_block", subject_id: "gone" })]);
+    load(me, [comment("lost", "On a block taken out", 7, { block_id: "gone" })]);
     useThreadReadings.setState({
       byPage: { d1: { order: ["b1"], texts: new Map([["gone", undefined]]), words: new Map() } },
     });

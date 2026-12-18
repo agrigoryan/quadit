@@ -28,6 +28,7 @@ const coder = { user_id: "a1", handle: "coder", name: "Coder", role: "member", k
 const task = (over: Partial<Task> = {}): Task =>
   ({
     id: "t1",
+    thread_id: "th1",
     project_id: "p1",
     key: "SVA-53",
     title: "Make the boss harder",
@@ -119,7 +120,7 @@ describe("the hand-back block", () => {
       decisions: [
         {
           id: "d1",
-          task_id: "t1",
+          thread_id: "th1",
           kind: "choice",
           question: "Q",
           state: "open",
@@ -196,7 +197,7 @@ describe("the hand-back block", () => {
       mergeRows("decisions", [
         {
           id: "d9",
-          task_id: "t1",
+          thread_id: "th1",
           kind: "choice",
           question: "Q",
           state: "open",

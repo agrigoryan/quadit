@@ -73,7 +73,7 @@ interface QuestionItem {
   decision: Decision;
 }
 
-/** A person asked that an agent's conversation start afresh from here (conversation.fresh). */
+/** A person asked that an agent's session start afresh from here (session.fresh). */
 export interface FreshItem {
   kind: "fresh";
   id: string;
@@ -150,15 +150,19 @@ const isCard = (atom: Atom): atom is Card =>
 
 const row = <T>(ev: FeedEvent) => ev.data.row as T | undefined;
 
+/** Whose timeline it is: the task's (or the chat's) id, which its own events name, and its thread's, which its rows carry. */
+export interface TimelineOwner {
+  id: string;
+  thread_id: string;
+}
+
 /** Where a file was put, if that is something the timeline says: on the task, a question or one of its options. */
-function placeOf(a: Attachment, taskId: string, known: Known): FilePlace | null {
-  if (a.subject_type === "task") return a.subject_id === taskId ? { on: "task", id: taskId, name: "" } : null;
-  if (a.subject_type === "decision_option")
-    return { on: "option", id: a.subject_id, name: known.options[a.subject_id] ?? "" };
-  if (a.subject_type === "decision")
-    return { on: "decision", id: a.subject_id, name: known.questions[a.subject_id] ?? "" };
+function placeOf(a: Attachment, owner: TimelineOwner, known: Known): FilePlace | null {
+  if (a.option_id) return { on: "option", id: a.option_id, name: known.options[a.option_id] ?? "" };
+  if (a.decision_id) return { on: "decision", id: a.decision_id, name: known.questions[a.decision_id] ?? "" };
   // A comment's files are drawn with the comment.
-  return null;
+  if (a.message_id) return null;
+  return a.thread_id === owner.thread_id ? { on: "task", id: owner.id, name: "" } : null;
 }
 
 /** How long after a question is asked its asker's files still count as part of asking it. */
@@ -177,11 +181,12 @@ function cameWithTheQuestion(ev: FeedEvent, place: FilePlace, known: Known): boo
 
 function atomsOf(
   ev: FeedEvent,
-  taskId: string,
+  owner: TimelineOwner,
   known: Known,
   withDecision: Set<string>,
   questions: Map<string, Decision>,
 ): Atom[] {
+  const taskId = owner.id;
   const base: Base = { at: ev.at, seq: ev.seq, actorId: ev.actor_id };
   const line = (phrase: string | null, opts: { note?: string; joins?: boolean; quiet?: boolean } = {}): Atom[] =>
     phrase
@@ -198,13 +203,14 @@ function atomsOf(
       : [];
   const files = (list: Attachment[]): Atom[] =>
     list.flatMap((a): Atom[] => {
-      const place = placeOf(a, taskId, known);
+      const place = placeOf(a, owner, known);
       if (!place || cameWithTheQuestion(ev, place, known)) return [];
       return [{ kind: "files", ...base, place, names: [a.file?.name ?? t("timeline.aFile")] }];
     });
 
   switch (ev.type) {
     case "task.created":
+    case "chat.created":
       return ev.entity_id === taskId ? line(t("timeline.created")) : [];
     case "task.updated":
     case "task.deleted":
@@ -259,10 +265,10 @@ function atomsOf(
     case "attachment.deleted": {
       const a = known.attachments[ev.entity_id];
       // A file that went with its comment is not told apart from the comment.
-      if (a?.subject_type === "comment" && known.comments[a.subject_id]?.deleted_at) return [];
-      return line(fileRemovedPhrase(a, a ? placeOf(a, taskId, known) : null), { joins: true, quiet: true });
+      if (a?.message_id && known.comments[a.message_id]?.deleted_at) return [];
+      return line(fileRemovedPhrase(a, a ? placeOf(a, owner, known) : null), { joins: true, quiet: true });
     }
-    case "comment.deleted":
+    case "message.deleted":
       return line(commentDeletedPhrase(known.comments[ev.entity_id], ev.actor_id), { quiet: true });
     case "relation.created": {
       const r = row<Relation>(ev);
@@ -284,7 +290,7 @@ function atomsOf(
         ? [{ kind: "outcome", at: ev.at, seq: ev.seq, taskId: handoff.task_id, outcome }]
         : [];
     }
-    case "conversation.fresh":
+    case "session.fresh":
       return ev.data.agent_id
         ? [{ kind: "fresh", at: ev.at, seq: ev.seq, actorId: ev.actor_id, agentId: ev.data.agent_id }]
         : [];
@@ -305,10 +311,14 @@ function mergeChanges(into: Changes, more: Changes): Changes {
   return out;
 }
 
-/** The task's own comments as threads: each top-level comment with its replies, oldest first. `comments` holds live ones only. */
-function threads(taskId: string, comments: Dict<Message>): Thread[] {
+/**
+ * The task's own comments as threads: each top-level comment with its
+ * replies, oldest first; not those on one of its questions (the question's
+ * card shows them). `comments` holds live ones only.
+ */
+function threads(threadId: string, comments: Dict<Message>): Thread[] {
   const mine = Object.values(comments)
-    .filter((c) => c.task_id === taskId && c.subject_type === "task")
+    .filter((c) => c.thread_id === threadId && !c.decision_id && !c.block_id)
     .sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : 1));
   const live = new Set(mine.map((c) => c.id));
   const replies: Dict<Message[]> = {};
@@ -381,14 +391,14 @@ function seqAt(points: Point[], at: number): number {
  */
 function runCards(events: FeedEvent[], points: Point[], runs: Run[], replies: Map<string, Thread>): Card[] {
   const made = new Map<string, number>();
-  /** Where a new session was asked, by conversation. */
+  /** Where a new session was asked, by session. */
   const freshAt = new Map<string, number[]>();
   for (const ev of events) {
     if (ev.type === "run.created") made.set(ev.entity_id, ev.seq);
-    if (ev.type === "conversation.fresh") freshAt.set(ev.entity_id, [...(freshAt.get(ev.entity_id) ?? []), ev.seq]);
+    if (ev.type === "session.fresh") freshAt.set(ev.entity_id, [...(freshAt.get(ev.entity_id) ?? []), ev.seq]);
   }
   const lastGeneration = new Map<string, number>();
-  /** Where the last run accepted in each conversation was asked. */
+  /** Where the last run accepted in each session was asked. */
   const lastSeq = new Map<string, number>();
   return [...runs]
     .sort((a, b) => a.requested_at - b.requested_at || a.id.localeCompare(b.id))
@@ -396,12 +406,12 @@ function runCards(events: FeedEvent[], points: Point[], runs: Run[], replies: Ma
       const accepted = !!run.accepted_at;
       // A retry sits where it was asked again, not by the request it asks again.
       const seq = (run.retry_of ? undefined : run.cause_seq) ?? made.get(run.id) ?? seqAt(points, run.requested_at);
-      const since = lastSeq.get(run.conversation_id) ?? 0;
-      const asked = accepted && (freshAt.get(run.conversation_id) ?? []).some((at) => at > since && at < seq + 0.5);
-      const before = accepted && !asked ? lastGeneration.get(run.conversation_id) : undefined;
+      const since = lastSeq.get(run.session_id) ?? 0;
+      const asked = accepted && (freshAt.get(run.session_id) ?? []).some((at) => at > since && at < seq + 0.5);
+      const before = accepted && !asked ? lastGeneration.get(run.session_id) : undefined;
       if (accepted) {
-        lastGeneration.set(run.conversation_id, run.generation);
-        lastSeq.set(run.conversation_id, seq);
+        lastGeneration.set(run.session_id, run.generation);
+        lastSeq.set(run.session_id, seq);
       }
       const tie = `${String(made.get(run.id) ?? Number.MAX_SAFE_INTEGER).padStart(16, "0")}:${run.id}`;
       const item: RunBlockItem = {
@@ -446,7 +456,8 @@ function reachesInto(atom: Atom, start: number): boolean {
   }
 }
 
-export function buildTimeline(taskId: string, sources: TimelineSources): TimelineItem[] {
+export function buildTimeline(owner: TimelineOwner, sources: TimelineSources): TimelineItem[] {
+  const taskId = owner.id;
   const { events, comments, stored, runs, decisions, earlier } = sources;
   const withDecision = new Set(events.filter((ev) => ev.type.startsWith("decision.")).map((ev) => ev.change_id));
   const known = knownRows(events, stored);
@@ -455,14 +466,14 @@ export function buildTimeline(taskId: string, sources: TimelineSources): Timelin
   const atoms: Atom[] = [];
   const asked = new Set<string>();
   for (const ev of events) {
-    if (ev.type === "comment.created") commentSeq[ev.entity_id] = ev.seq;
+    if (ev.type === "message.created") commentSeq[ev.entity_id] = ev.seq;
     if (ev.type === "decision.opened") asked.add(ev.entity_id);
-    atoms.push(...atomsOf(ev, taskId, known, withDecision, questions));
+    atoms.push(...atomsOf(ev, owner, known, withDecision, questions));
   }
   const points: Point[] = events.map(({ at, seq }) => ({ at, seq }));
   for (const comment of Object.values(comments)) {
     const seq = (comment as Message & { created_seq?: number }).created_seq;
-    if (comment?.task_id === taskId && seq !== undefined && !(comment.id in commentSeq))
+    if (comment?.thread_id === owner.thread_id && seq !== undefined && !(comment.id in commentSeq))
       points.push({ at: comment.created_at, seq });
   }
   // A question asked outside the history read still has its card, where it was asked.
@@ -478,7 +489,7 @@ export function buildTimeline(taskId: string, sources: TimelineSources): Timelin
   // A run's reply goes in its run's block; a reply whose run is not known stands as a message.
   const runIds = new Set(runs.map((run) => run.id));
   const replies = new Map<string, Thread>();
-  for (const thread of threads(taskId, comments)) {
+  for (const thread of threads(owner.thread_id, comments)) {
     const runId = thread.comment.run_id;
     if (runId && runIds.has(runId) && !replies.has(runId)) {
       replies.set(runId, thread);
@@ -572,7 +583,7 @@ export interface Earlier {
 export function commentHistory(events: FeedEvent[]): Dict<Earlier[]> {
   const out: Dict<Earlier[]> = {};
   for (const ev of events) {
-    const body = ev.type === "comment.updated" ? ev.data.changes?.body : undefined;
+    const body = ev.type === "message.updated" ? ev.data.changes?.body : undefined;
     if (body && typeof body.from === "string") (out[ev.entity_id] ??= []).push({ body: body.from, until: ev.at });
   }
   return out;

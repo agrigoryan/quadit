@@ -20,11 +20,12 @@ import { TooltipProvider } from "@/ui/tooltip";
 type Sent = { type: string; args: Record<string, unknown> };
 let sent: Sent[] = [];
 /** What the epic's reads answer: its rows as stored, and its history. */
-let raw: { comments: Message[]; links: TaskLink[] };
+let raw: { messages: Message[]; links: TaskLink[] };
 let history: FeedEvent[];
 
 const EPIC: Epic = {
   id: "e1",
+  thread_id: "th-e1",
   project_id: "p1",
   name: "Launch",
   state: "active",
@@ -78,7 +79,7 @@ beforeEach(() => {
     sent.push(...changes.map(({ type, args }) => ({ type, args })));
     return Promise.resolve({ results: changes.map(() => ({})) });
   });
-  raw = { comments: [], links: [] };
+  raw = { messages: [], links: [] };
   history = [];
   vi.spyOn(api, "get").mockImplementation((path: string) => {
     if (path.endsWith("/epics/e1?raw=1")) return Promise.resolve({ epic: EPIC, ...raw, attachments: [] });
@@ -253,10 +254,8 @@ describe("the epic's resources", () => {
 describe("the epic's activity", () => {
   const comment = (over: Partial<Message>): Message => ({
     id: "c1",
-    epic_id: "e1",
-    subject_type: "epic",
-    subject_id: "e1",
-    kind: "comment",
+    thread_id: "th-e1",
+    kind: "plain",
     author_id: "u1",
     body: "Can we ship the beta before the holidays?",
     created_at: 2,
@@ -278,7 +277,7 @@ describe("the epic's activity", () => {
   });
 
   it("says what changed in words, with the comments in their place", async () => {
-    raw.comments = [comment({})];
+    raw.messages = [comment({})];
     history = [
       event(30, "milestone.created", { row: { name: "Beta", target_on: "2026-12-10" } }, "m1"),
       event(10, "epic.updated", { changes: { state: { from: "planned", to: "active" } } }),
@@ -320,14 +319,14 @@ describe("the epic's activity", () => {
     fireEvent.change(box, { target: { value: "Design review is on Thursday" } });
     fireEvent.click(screen.getByRole("button", { name: "Comment" }));
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]?.type).toBe("comment.create");
+    expect(sent[0]?.type).toBe("message.create");
     expect(sent[0]?.args).toMatchObject({ epic: "e1", body: "Design review is on Thursday" });
     expect(sent[0]?.args).not.toHaveProperty("task");
     expect(await screen.findByText("Design review is on Thursday")).toBeInTheDocument();
   });
 
   it("takes a reply in the comment's thread", async () => {
-    raw.comments = [comment({})];
+    raw.messages = [comment({})];
     show();
     const thread = await screen.findByRole("article");
     fireEvent.click(within(thread).getByRole("button", { name: "Reply" }));

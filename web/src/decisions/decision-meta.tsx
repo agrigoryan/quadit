@@ -7,6 +7,7 @@ import { cx } from "@/lib/cx";
 import { t, tMaybe } from "@/lib/i18n";
 import { exact } from "@/lib/time";
 import { useTaskEvents } from "@/data/task-detail";
+import { useThreadTaskOrChat } from "@/data/threads";
 import type { Decision, FeedEvent, Outcome } from "@/types/core";
 import { Badge } from "@/ui/badge";
 import { Button, IconButton } from "@/ui/button";
@@ -186,7 +187,7 @@ export function noteSaidBefore(events: FeedEvent[], decision: Pick<Decision, "id
  * reason given, or what was said before it was closed.
  */
 function NotNeeded({ decision }: { decision: Decision }) {
-  const before = noteSaidBefore(useTaskEvents(decision.task_id), decision);
+  const before = noteSaidBefore(useTaskEvents(useThreadTaskOrChat(decision.thread_id)?.id), decision);
   return (
     <div className="mt-2 flex gap-2.5">
       <span

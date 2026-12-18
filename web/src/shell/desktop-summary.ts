@@ -11,7 +11,8 @@ import { useEffect, useMemo, useRef } from "react";
 import { type Access, can } from "@/data/access";
 import { useAgentStates } from "@/data/agent-states";
 import type { AgentState } from "@/types/dashboard";
-import { useLookup, useMe, useOpenDecisions, useProjects, useRows, useSlug } from "@/data/selectors";
+import { useLookup, useMe, useOpenDecisionsByThread, useProjects, useRows, useSlug } from "@/data/selectors";
+import { isChat, taskOrChatAmong, type TaskOrChat } from "@/data/threads";
 import { useStore } from "@/data/store";
 import { t } from "@/lib/i18n";
 import { chatPath, taskPath } from "@/nav/task-link";
@@ -55,7 +56,7 @@ export function useSummary(): DesktopSummary | null {
   const workspace = useStore((s) => s.workspace);
   const slug = useSlug();
   const me = useMe();
-  const openDecisions = useOpenDecisions();
+  const openDecisions = useOpenDecisionsByThread();
   const tasks = useLookup("tasks");
   // A question asked, or a run at work, in a chat is told as one on a task is.
   const chats = useLookup("chats");
@@ -69,31 +70,27 @@ export function useSummary(): DesktopSummary | null {
     if (!workspace) return null;
     const access = can(me);
     const open = (task: Task | undefined) => !!task && isOpenCategory(statuses[task.status_id]?.category);
-    const path = (task: Task) => (task.kind === "chat" ? chatPath(slug, task.key) : taskPath(slug, task.key));
-    const parents = { ...tasks, ...chats };
+    const path = (task: TaskOrChat) => (isChat(task) ? chatPath(slug, task.key) : taskPath(slug, task.key));
+    const parentOf = (threadId: string) => taskOrChatAmong(tasks, chats, threadId);
 
     const decisions = Object.values(openDecisions).flat();
     const asked = decisions
-      .filter((d) => d.asked_id === me.user_id && parents[d.task_id])
+      .filter((d) => d.asked_id === me.user_id && parentOf(d.thread_id))
       .sort((a, b) => b.created_at - a.created_at);
     const waiting = asked.slice(0, LIST_MAX).map((decision) => {
-      const task = parents[decision.task_id];
+      const task = parentOf(decision.thread_id);
       return {
         title: decision.question,
-        detail: !task
-          ? ""
-          : task.kind === "chat"
-            ? t("chats.inChat", { title: task.title })
-            : `${task.key} ${task.title}`,
+        detail: !task ? "" : isChat(task) ? t("chats.inChat", { title: task.title }) : `${task.key} ${task.title}`,
         path: task ? `${path(task)}#decision-${decision.id}` : `/${slug}`,
         actions: (decision.options ?? []).slice(0, ACTIONS_MAX).map((option) => pickAction(decision, option)),
       };
     });
 
     // A task with a question asked of me is said once, by its question.
-    const askedOn = new Set(asked.map((d) => d.task_id));
+    const askedOn = new Set(asked.map((d) => d.thread_id));
     const waitsOnMe = Object.values(tasks)
-      .filter((task) => task.waiting_on_id === me.user_id && open(task) && !askedOn.has(task.id))
+      .filter((task) => task.waiting_on_id === me.user_id && open(task) && !askedOn.has(task.thread_id))
       .sort((a, b) => b.updated_seq - a.updated_seq)
       .map((task) => ({
         key: task.key,
@@ -102,13 +99,13 @@ export function useSummary(): DesktopSummary | null {
         path: path(task),
       }));
 
-    const working = runsOpen(runs, decisions, parents).map(({ run, task, awaiting }) => {
+    const working = runsOpen(runs, decisions, parentOf).map(({ run, task, awaiting }) => {
       const agent = members[run.agent_id];
       return {
         agent: agent ? `@${agent.handle}` : t("common.agent"),
         // A chat has no key of a task's: its title says it.
-        key: task.kind === "chat" ? "" : task.key,
-        title: task.kind === "chat" ? t("chats.inChat", { title: task.title }) : task.title,
+        key: isChat(task) ? "" : task.key,
+        title: isChat(task) ? t("chats.inChat", { title: task.title }) : task.title,
         state: stateWord(awaiting ? "awaiting" : run.state),
         since: run.accepted_at ?? run.requested_at,
         path: path(task),
@@ -160,14 +157,14 @@ function listOf<T>(items: T[]): SummaryList<T> {
 function runsOpen(
   runs: readonly Run[],
   decisions: readonly Decision[],
-  tasks: Record<string, Task>,
-): { run: Run; task: Task; awaiting: boolean }[] {
+  parentOf: (threadId: string) => TaskOrChat | undefined,
+): { run: Run; task: TaskOrChat; awaiting: boolean }[] {
   const newest = new Map<string, Run>();
   for (const run of runs) {
-    const key = `${run.agent_id}\n${run.task_id}`;
+    const key = `${run.agent_id}\n${run.thread_id}`;
     if ((newest.get(key)?.requested_at ?? -1) < run.requested_at) newest.set(key, run);
   }
-  const asking = new Set(decisions.map((d) => `${d.created_by}\n${d.task_id}`));
+  const asking = new Set(decisions.map((d) => `${d.created_by}\n${d.thread_id}`));
   return [
     ...runs.filter(isOpenRun).map((run) => ({ run, awaiting: false })),
     ...[...newest]
@@ -176,13 +173,13 @@ function runsOpen(
   ]
     .sort((a, b) => a.run.requested_at - b.run.requested_at)
     .flatMap(({ run, awaiting }) => {
-      const task = tasks[run.task_id];
+      const task = parentOf(run.thread_id);
       return task ? [{ run, task, awaiting }] : [];
     });
 }
 
 /** Whether `me` may stop a run: the rule of the task page's Stop (StopRun), an open run on a task they may change. */
-function mayStop(run: Run, task: Task, access: Access): boolean {
+function mayStop(run: Run, task: TaskOrChat, access: Access): boolean {
   return isOpenRun(run) && !run.stop_requested_at && access.editTask(task);
 }
 

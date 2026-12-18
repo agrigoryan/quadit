@@ -3,7 +3,15 @@ import { Link } from "react-router";
 import { FirstProjectNudge } from "@/auth/first-run";
 import { cx } from "@/lib/cx";
 import { formatNumber, t } from "@/lib/i18n";
-import { useLiveTasks, useLookup, useLookupEvenIfGone, useMe, useMember, useOpenDecisions } from "@/data/selectors";
+import {
+  useLiveTasks,
+  useLookup,
+  useLookupEvenIfGone,
+  useMe,
+  useMember,
+  useOpenDecisionsByThread,
+} from "@/data/selectors";
+import { taskAmong } from "@/data/threads";
 import { exact } from "@/lib/time";
 import { CATEGORIES, type Category, type Decision, isOpenCategory, type Task } from "@/types/core";
 import { usePageTitle } from "@/lib/ui-state";
@@ -42,7 +50,7 @@ export function MyWorkPage() {
   const liveTasks = useLookup("tasks");
   // Following each task's status id: a deleted status still has a category.
   const statuses = useLookupEvenIfGone("statuses");
-  const openDecisions = useOpenDecisions();
+  const openDecisions = useOpenDecisionsByThread();
   const open = useTaskNav();
   const scroller = useRef<HTMLDivElement>(null);
 
@@ -52,9 +60,9 @@ export function MyWorkPage() {
       .filter((task) => task.waiting_on_id === me.user_id)
       .sort((a, b) => b.updated_at - a.updated_at);
     const questions: Question[] = [];
-    for (const [taskId, open] of Object.entries(openDecisions)) {
-      // Only on a live task: one in the trash or the archive is not work waiting on me.
-      const task = liveTasks[taskId];
+    for (const [threadId, open] of Object.entries(openDecisions)) {
+      // Only on a live task: one in the trash or the archive is not work waiting on me (nor a chat's).
+      const task = taskAmong(liveTasks, threadId);
       if (!task) continue;
       for (const decision of open) if (decision.asked_id === me.user_id) questions.push({ decision, task });
     }

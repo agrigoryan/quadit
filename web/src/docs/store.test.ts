@@ -26,15 +26,15 @@ afterEach(() => vi.restoreAllMocks());
 describe("loadPage", () => {
   it("files the page's comments and the files on them", async () => {
     vi.spyOn(api, "get").mockResolvedValue({
-      doc: { id: "d1", title: "Plan", kind: "page" },
+      doc: { id: "d1", thread_id: "th-d1", title: "Plan", kind: "page" },
       blocks: [],
-      comments: [{ id: "c1", doc_id: "d1", subject_type: "doc", subject_id: "d1", body: "see", created_at: 1 }],
+      messages: [{ id: "c1", thread_id: "th-d1", kind: "plain", body: "see", created_at: 1 }],
       attachments: [
         {
           id: "a1",
           file_id: "f1",
-          subject_type: "comment",
-          subject_id: "c1",
+          thread_id: "th-d1",
+          message_id: "c1",
           rank: "1",
           file: { id: "f1", name: "sketch.png", content_type: "image/png", url: "/f/f1/sketch.png" },
         },

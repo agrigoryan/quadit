@@ -8,6 +8,7 @@ import { cx } from "@/lib/cx";
 import { isMedia } from "@/data/files";
 import { useHotkeys } from "@/hooks/hotkeys";
 import { t } from "@/lib/i18n";
+import { useThreadTaskOrChat } from "@/data/threads";
 import type { Decision, DecisionOption } from "@/types/core";
 import { DecisionMentions } from "@/detail/mentions";
 import { Button, IconButton } from "@/ui/button";
@@ -321,7 +322,7 @@ export function DecisionBlock({ decision, answerKey = false }: Props) {
           className="mt-1.5"
         />
       )}
-      <DecisionMentions taskId={decision.task_id} decisionId={decision.id} />
+      <DecisionMentions taskId={useThreadTaskOrChat(decision.thread_id)?.id ?? ""} decisionId={decision.id} />
 
       {prompt && <NoteDialog prompt={prompt} onClose={() => setPrompt(null)} />}
       {editing && <EditDecisionDialog decision={decision} onClose={() => setEditing(false)} />}

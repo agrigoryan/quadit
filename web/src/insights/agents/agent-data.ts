@@ -2,14 +2,16 @@
 // holds, what waits on it, and its place in the queues of shared resources.
 
 import { useMemo } from "react";
-import { useLiveTasks, useLookup, useOpenDecisions, useRows } from "@/data/selectors";
+import { useLiveTasks, useLookup, useOpenDecisionsByThread, useRows } from "@/data/selectors";
+import { taskOrChatAmong, type TaskOrChat } from "@/data/threads";
 import type { Dict } from "@/data/store";
 import { type Decision, isOpenCategory, type Task } from "@/types/core";
 import type { Claim, Resource } from "@/types/agents";
 
 interface Asked {
   decision: Decision;
-  task: Task;
+  /** The task, or the chat, it was asked in. */
+  task: TaskOrChat;
 }
 
 export interface AgentWork {
@@ -54,7 +56,7 @@ export function useAgentWork(claims: Claim[]): Dict<AgentWork> {
   // A question asked in a chat waits on whom it asks as one on a task does.
   const liveChats = useLookup("chats");
   const statuses = useLookup("statuses");
-  const openDecisions = useOpenDecisions();
+  const openDecisions = useOpenDecisionsByThread();
   return useMemo(() => {
     const out: Dict<AgentWork> = {};
     const of = (id: string) => (out[id] ??= empty());
@@ -63,9 +65,9 @@ export function useAgentWork(claims: Claim[]): Dict<AgentWork> {
       if (task.lease_holder_id && task.lease_until) of(task.lease_holder_id).held.push(task);
       if (task.waiting_on_id) of(task.waiting_on_id).waiting.push(task);
     }
-    for (const [taskId, open] of Object.entries(openDecisions)) {
+    for (const [threadId, open] of Object.entries(openDecisions)) {
       // Only on a live task: one in the trash or the archive waits on no one.
-      const task = liveTasks[taskId] ?? liveChats[taskId];
+      const task = taskOrChatAmong(liveTasks, liveChats, threadId);
       if (!task) continue;
       for (const decision of open) if (decision.asked_id) of(decision.asked_id).asked.push({ decision, task });
     }

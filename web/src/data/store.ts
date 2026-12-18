@@ -17,7 +17,7 @@
 // the router or the interface.
 
 import { create } from "zustand";
-import { applyEvent, CopyOnWrite, normalize, targetsOf } from "@/data/apply";
+import { applyEvent, CopyOnWrite, hangsOn, normalize, targetsOf } from "@/data/apply";
 import {
   type AnyRow,
   type CollectionName,
@@ -26,6 +26,7 @@ import {
   emptyCollections,
   keyOf,
 } from "@/data/collections";
+import { ownerIn } from "@/data/thread-owners";
 import type { FeedEvent, Member, User, Workspace } from "@/types/core";
 
 // The collections' types are declared in data/collections.ts; the app reads them from the store.
@@ -138,7 +139,7 @@ const appliedEarly = new Set<number>();
 
 /**
  * The tasks and chats that left the copy (moved out of the reader's reach, purged),
- * each with the event's position, until one comes back by the feed (its row
+ * by id and by thread id, each with the event's position, until one comes back by the feed (its row
  * put again). A row of one fetched or read with a part of the starting copy
  * before it left would put it back: it is not taken (mergeRows, mergeRest),
  * and what hangs on one is dropped once the starting copy is whole. Written
@@ -150,22 +151,28 @@ const left = new Map<string, number>();
 const HANGING = new Set<CollectionName>(["runs", "links", "worktrees", "messages", "attachments"]);
 
 /** Whether `row` of `name` is, or hangs on, a task that left the copy. */
-const ofLeft = (name: CollectionName, row: AnyRow): boolean =>
-  name === "tasks" || name === "chats"
-    ? left.has(String(row.id))
-    : HANGING.has(name) && typeof row.task_id === "string" && left.has(row.task_id);
+const ofLeft = (name: CollectionName, row: AnyRow): boolean => {
+  if (name === "tasks" || name === "chats") return left.has(String(row.id));
+  const on = HANGING.has(name) ? hangsOn(row) : undefined;
+  return !!on && left.has(on);
+};
 
-/** Notes the tasks and chats of `events` that left the copy `next` and those that came back. */
-function noteLeft(events: FeedEvent[], next: Collections) {
+/** Notes the tasks and chats of `events` that left the copy (`prev` before them, `next` after) and those that came back. */
+function noteLeft(events: FeedEvent[], prev: Collections, next: Collections) {
   for (const ev of events) {
     if (ev.entity_type !== "task" && ev.entity_type !== "chat") continue;
     const id = ev.entity_id;
     const held = next.tasks[id] ?? next.chats[id];
     if (ev.type === "task.moved_out" || ev.data?.gone === true) {
       // A reader of both projects keeps it where it went.
-      if (!held) left.set(id, ev.seq);
+      if (held) continue;
+      left.set(id, ev.seq);
+      // One never held names its thread in the event (taken to carry `thread_id`: needs the server).
+      const thread = (prev.tasks[id] ?? prev.chats[id])?.thread_id ?? ev.data?.thread_id;
+      if (typeof thread === "string") left.set(thread, ev.seq);
     } else if (ev.data?.row && held) {
       left.delete(id);
+      left.delete(held.thread_id);
     }
   }
 }
@@ -218,7 +225,7 @@ export function applyEvents(events: FeedEvent[], fromStream: boolean) {
   }
   const workspacePatch = workspaceChanges(toApply);
   const next = d.done();
-  noteLeft(toApply, next);
+  noteLeft(toApply, c, next);
   useStore.setState((s) => ({
     collections: next,
     // The signed-in member is a row like any other: follow its role, name and avatar.
@@ -326,11 +333,18 @@ export function loadBootstrap(slug: string, data: BootstrapData, opts: LoadOptio
     const projectIDs = new Set(Object.keys(c.projects));
     const partial = data.part === "open" && (data.rest ?? 0) > 0;
     const lost = (row: AnyRow) => {
-      if (typeof row.task_id !== "string" || !row.task_id) return false;
-      if (c.tasks[row.task_id] || c.chats[row.task_id]) return false;
-      const old = keep.collections.tasks[row.task_id] ?? keep.collections.chats[row.task_id];
+      // What it hangs on: a task or a chat by its thread (a message, a file), or a task by its id (a link).
+      let old;
+      if (typeof row.thread_id === "string") {
+        if (ownerIn(c, row.thread_id)) return false;
+        const owner = ownerIn(keep.collections, row.thread_id);
+        old = owner?.kind === "task" || owner?.kind === "chat" ? owner.row : undefined;
+      } else if (typeof row.task_id === "string" && row.task_id) {
+        if (c.tasks[row.task_id]) return false;
+        old = keep.collections.tasks[row.task_id];
+      }
       if (!old) return false;
-      return !partial || !projectIDs.has(old.project_id) || left.has(row.task_id);
+      return !partial || !projectIDs.has(old.project_id) || left.has(old.id);
     };
     for (const name of ["messages", "attachments", "links", "properties", "dbviews"] as const) {
       const table = c[name] as Dict<AnyRow>;
@@ -421,9 +435,12 @@ export function mergeRest(slug: string, data: RestData, meanwhile: FeedEvent[]):
     if (ev.seq > data.seq) applyEvent(d, ev, (name, key) => added.has(`${name}:${key}`));
   }
   // The copy is whole: what hangs on a task that left, and that it does not hold, goes (it came with the open part).
+  const held = new Set<string>();
+  for (const task of Object.values(d.peek("tasks"))) held.add(String(task.id)).add(String(task.thread_id));
   for (const name of HANGING) {
     for (const [key, row] of Object.entries(d.peek(name))) {
-      if (typeof row.task_id === "string" && left.has(row.task_id) && !d.peek("tasks")[row.task_id]) d.drop(name, key);
+      const on = hangsOn(row);
+      if (on && left.has(on) && !held.has(on)) d.drop(name, key);
     }
   }
   const next = d.done();
@@ -489,15 +506,6 @@ function tellFetched(collection: CollectionName, keys: string[]) {
 }
 
 export function mergeRows<K extends CollectionName>(name: K, rows: Collections[K][string][]) {
-  // A task read by key or id may be a chat's row: it goes to the chats, never among the tasks.
-  if (name === "tasks") {
-    const isChat = (row: unknown) => (row as AnyRow).kind === "chat";
-    const chats = rows.filter(isChat);
-    if (chats.length > 0) {
-      mergeRows("chats", chats as Collections["chats"][string][]);
-      rows = rows.filter((row) => !isChat(row));
-    }
-  }
   if (rows.length === 0) return;
   const d = new CopyOnWrite(getState().collections);
   const taken: string[] = [];

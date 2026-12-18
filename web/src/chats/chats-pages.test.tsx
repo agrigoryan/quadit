@@ -24,7 +24,7 @@ import { TaskView } from "@/detail/task-view";
 import { RunStop } from "@/detail/transcript/run-stop";
 import { WithQuery } from "@/test/query";
 import type { Message, Decision, FeedEvent, Member, Notification, Task, User, Workspace } from "@/types/core";
-import type { Handoff } from "@/types/chats";
+import type { Chat, Handoff } from "@/types/chats";
 import type { Run } from "@/types/runs";
 import { TooltipProvider } from "@/ui/tooltip";
 
@@ -42,24 +42,24 @@ const mia = { user_id: "u1", role: "member", name: "Mia", kind: "person", handle
 const ada = { user_id: "a1", role: "member", name: "Ada", kind: "agent", handle: "ada", program: "claude" } as Member;
 const cody = { user_id: "a2", role: "member", name: "Cody", kind: "agent", handle: "cody" } as Member;
 
-const chat = (n: number, over: Partial<Task> = {}): Task =>
+const chat = (n: number, over: Partial<Chat> = {}): Chat =>
   ({
     id: `c${n}`,
-    key: `SVA-${n}`,
+    thread_id: `th-c${n}`,
+    key: `C-${n}`,
     number: n,
-    kind: "chat",
     title: `Chat ${n}`,
     project_id: "p1",
-    status_id: "s1",
-    assignee_id: "a1",
+    agent_id: "a1",
     created_by: "u1",
     activity_seq: n,
     ...over,
-  }) as Task;
+  }) as Chat;
 
 const task = (n: number, over: Partial<Task> = {}): Task =>
   ({
     id: `t${n}`,
+    thread_id: `th-t${n}`,
     key: `SVA-${n}`,
     number: n,
     title: `Task ${n}`,
@@ -71,7 +71,7 @@ const task = (n: number, over: Partial<Task> = {}): Task =>
 
 const handoff = (taskId: string): Handoff => ({
   id: `h-${taskId}`,
-  chat_id: "c1",
+  thread_id: "th-c1",
   task_id: taskId,
   how: "created",
   created_at: 1,
@@ -80,7 +80,7 @@ const handoff = (taskId: string): Handoff => ({
 
 interface Seed {
   me?: Member;
-  chats?: Task[];
+  chats?: Chat[];
   tasks?: Task[];
   handoffs?: Handoff[];
   runs?: Run[];
@@ -140,7 +140,7 @@ const outcome = (seq: number, taskId: string, o: Record<string, unknown>): FeedE
   type: "handoff.updated",
   entity_type: "handoff",
   entity_id: `h-${taskId}`,
-  scope_type: "task",
+  scope_type: "chat",
   scope_id: "c1",
   data: { row: handoff(taskId), outcome: o },
 });
@@ -168,7 +168,7 @@ describe("the sidebar's Chats", () => {
     const mine = Array.from({ length: 10 }, (_, i) => chat(i + 1));
     load({
       chats: [...mine, chat(20, { created_by: "u9" })],
-      runs: [{ id: "r1", task_id: "c9", agent_id: "a1", state: "running" } as Run],
+      runs: [{ id: "r1", thread_id: "th-c9", agent_id: "a1", state: "running" } as Run],
     });
     at("/acme/my-work", <SidebarChats slug="acme" collapsed={false} />);
     const links = screen.getAllByRole("link");
@@ -199,8 +199,8 @@ describe("the sidebar's Chats", () => {
         seq,
         type: "comment",
         actor_id: "a1",
-        task_id: taskId,
-        entity_type: "comment",
+        thread_id: `th-${taskId}`,
+        entity_type: "message",
         entity_id: `m-${id}`,
         created_at: seq,
         ...over,
@@ -215,9 +215,9 @@ describe("the sidebar's Chats", () => {
         item("n4", "c4", 5, { entity_type: "decision" }),
       ],
       comments: [
-        { id: "m1", task_id: "c1", author_id: "a1", created_seq: 5 },
-        { id: "m3", task_id: "c3", author_id: "a1", created_seq: 5 },
-        { id: "m3b", task_id: "c3", author_id: "u1", created_seq: 7 },
+        { id: "m1", thread_id: "th-c1", author_id: "a1", created_seq: 5 },
+        { id: "m3", thread_id: "th-c3", author_id: "a1", created_seq: 5 },
+        { id: "m3b", thread_id: "th-c3", author_id: "u1", created_seq: 7 },
       ],
     });
     at("/acme/my-work", <SidebarChats slug="acme" collapsed={false} />);
@@ -252,12 +252,12 @@ describe("the sidebar's Chats", () => {
             at: 11_000,
             actor_id: "a1",
             change_id: "ch11",
-            type: "comment.created",
-            entity_type: "comment",
+            type: "message.created",
+            entity_type: "message",
             entity_id: "m9",
-            scope_type: "task",
+            scope_type: "chat",
             scope_id: "c1",
-            data: { row: { id: "m9", task_id: "c1", author_id: "a1", created_seq: 11 } },
+            data: { row: { id: "m9", thread_id: "th-c1", author_id: "a1", created_seq: 11 } },
           },
         ],
         true,
@@ -272,11 +272,10 @@ describe("a chat's page", () => {
     load(seed);
     vi.spyOn(api, "get").mockImplementation(async (path: string) => {
       if (path.includes("/events?")) return { events, more: false };
-      if (path.includes("/tasks/c1?raw=1"))
-        return { task: chat(1), comments: [], links: [], watchers: [], attachments: [], runs: [] };
+      if (path.includes("/chats/C-1?raw=1")) return { chat: chat(1), messages: [], attachments: [], runs: [] };
       throw new Error(`unexpected ${path}`);
     });
-    at("/acme/chat/SVA-1", <ChatPage />, "/acme/chat/:key");
+    at("/acme/chat/C-1", <ChatPage />, "/acme/chat/:key");
   }
 
   it("shows its title, its tasks with their state, what they came to, and no properties", async () => {
@@ -285,7 +284,7 @@ describe("a chat's page", () => {
         chats: [chat(1)],
         tasks: [task(2), task(3)],
         handoffs: [handoff("t2"), handoff("t3"), handoff("t9")],
-        runs: [{ id: "r2", task_id: "t2", state: "running", requested_at: 1 } as Run],
+        runs: [{ id: "r2", thread_id: "th-t2", state: "running", requested_at: 1 } as Run],
       },
       [outcome(8, "t3", { task: "SVA-3", title: "Task 3", outcome: "done", by: "u1" })],
     );
@@ -326,7 +325,7 @@ describe("a chat's page", () => {
     const sent = posts();
     const approval = {
       id: "d1",
-      task_id: "c1",
+      thread_id: "th-c1",
       kind: "approval",
       question: "Make the two tasks?",
       state: "open",
@@ -365,7 +364,7 @@ describe("a chat's page", () => {
   it("says, to the owner of the computer its agent runs on, how it merges and pushes there", async () => {
     const run = {
       id: "r1",
-      task_id: "c1",
+      thread_id: "th-c1",
       agent_id: "a1",
       runner_id: "m1",
       asked_by: "u1",
@@ -391,14 +390,13 @@ describe("a chat's page", () => {
       return vi.spyOn(api, "get").mockImplementation(async (path: string) => {
         if (path.endsWith("/runners")) return computer(owner, merge);
         if (path.includes("/events?")) return { events: [], more: false };
-        if (path.includes("/tasks/c1?raw=1"))
-          return { task: chat(1), comments: [], links: [], watchers: [], attachments: [], runs: [] };
+        if (path.includes("/chats/C-1?raw=1")) return { chat: chat(1), messages: [], attachments: [], runs: [] };
         throw new Error(`unexpected ${path}`);
       });
     };
     const drawn = (owner: string, merge: string, runs?: Run[]) => {
       const get = draw(owner, merge, runs);
-      at("/acme/chat/SVA-1", <ChatPage />, "/acme/chat/:key");
+      at("/acme/chat/C-1", <ChatPage />, "/acme/chat/:key");
       return get;
     };
     drawn("u1", "ask");
@@ -447,22 +445,22 @@ describe("a chat's page", () => {
     expect(title).toHaveValue("Chat 1");
     await userEvent.clear(title);
     await userEvent.type(title, "The arena{Enter}");
-    await waitFor(() => expect(sent).toContainEqual({ type: "task.update", args: { id: "c1", title: "The arena" } }));
-    expect(sent.filter((c) => c.type === "task.update")).toHaveLength(1);
+    await waitFor(() => expect(sent).toContainEqual({ type: "chat.update", args: { chat: "c1", title: "The arena" } }));
+    expect(sent.filter((c) => c.type === "chat.update")).toHaveLength(1);
   });
 
   it("archives it with the button, and moves it to the trash and back", async () => {
     const sent = posts();
     open({ chats: [chat(1)] });
     await userEvent.click(screen.getByRole("button", { name: "Archive" }));
-    await waitFor(() => expect(sent).toContainEqual({ type: "task.update", args: { id: "c1", archived: true } }));
+    await waitFor(() => expect(sent).toContainEqual({ type: "chat.update", args: { chat: "c1", archived: true } }));
     await userEvent.click(screen.getByRole("button", { name: "Take out of archive" }));
     await userEvent.click(screen.getByRole("button", { name: "Chat actions" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "Move to trash" }));
-    await waitFor(() => expect(sent).toContainEqual({ type: "task.delete", args: { id: "c1" } }));
+    await waitFor(() => expect(sent).toContainEqual({ type: "chat.delete", args: { chat: "c1" } }));
     expect(await screen.findByText("This chat is in the trash.")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Restore" }));
-    await waitFor(() => expect(sent).toContainEqual({ type: "task.restore", args: { id: "c1" } }));
+    await waitFor(() => expect(sent).toContainEqual({ type: "chat.restore", args: { chat: "c1" } }));
   });
 
   it("shows the trash and the way back as the feed tells them", async () => {
@@ -476,7 +474,7 @@ describe("a chat's page", () => {
         type,
         entity_type: "chat",
         entity_id: "c1",
-        scope_type: "task",
+        scope_type: "chat",
         scope_id: "c1",
         data: { changes: { deleted_at: { from: to ? null : 5, to } } },
       }) as FeedEvent;
@@ -519,25 +517,25 @@ describe("a chat's key at a task's address", () => {
   it("goes to the chat's page, at the same place", async () => {
     load({ chats: [chat(1)] });
     render(
-      <MemoryRouter initialEntries={["/acme/task/SVA-1#decision-d1"]}>
+      <MemoryRouter initialEntries={["/acme/task/C-1#decision-d1"]}>
         <WithQuery>
           <TooltipProvider>
             <Routes>
-              <Route path="/acme/task/:key" element={<TaskView taskKey="SVA-1" layout="page" onClose={() => {}} />} />
+              <Route path="/acme/task/:key" element={<TaskView taskKey="C-1" layout="page" onClose={() => {}} />} />
               <Route path="*" element={<Where />} />
             </Routes>
           </TooltipProvider>
         </WithQuery>
       </MemoryRouter>,
     );
-    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("/acme/chat/SVA-1#decision-d1"));
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("/acme/chat/C-1#decision-d1"));
   });
 });
 
 describe("a run in a chat", () => {
   it("can be stopped by the chat's person", async () => {
     const sent = posts();
-    const run = { id: "r1", task_id: "c1", agent_id: "a1", state: "running", requested_at: 1 } as Run;
+    const run = { id: "r1", thread_id: "th-c1", agent_id: "a1", state: "running", requested_at: 1 } as Run;
     load({ chats: [chat(1)], runs: [run] });
     render(<RunStop run={run} />);
     await userEvent.click(screen.getByRole("button", { name: /Stop @ada/ }));
@@ -550,7 +548,7 @@ describe("a task from a chat", () => {
     load({ chats: [chat(1)], tasks: [task(2)], handoffs: [handoff("t2")] });
     at("/acme/my-work", <FromTheChat task={task(2)} />);
     expect(screen.getByText("From the chat")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Chat 1" }).getAttribute("href")).toBe("/acme/chat/SVA-1");
+    expect(screen.getByRole("link", { name: "Chat 1" }).getAttribute("href")).toBe("/acme/chat/C-1");
   });
 });
 
@@ -582,7 +580,7 @@ describe("a new chat", () => {
     vi.spyOn(api, "post").mockImplementation((_path: string, body?: unknown) => {
       const { changes } = body as { changes: { type: string; args: Record<string, unknown> }[] };
       sent.push(...changes);
-      return Promise.resolve({ results: changes.map(() => ({ key: "SVA-5" })) });
+      return Promise.resolve({ results: changes.map(() => ({ key: "C-5" })) });
     });
     at("/acme/chats/new", <NewChatPage />, "/acme/chats/new");
     // The pickers say what they pick and what is picked: the agent with a program, Ada (Cody has none).
@@ -596,7 +594,7 @@ describe("a new chat", () => {
     await userEvent.type(box, "Plan the arena{Enter}");
     await waitFor(() => expect(sent.map((c) => c.type)).toEqual(["chat.create"]));
     expect(sent[0]?.args).toEqual(expect.objectContaining({ project: "p1", agent: "a1", message: "Plan the arena" }));
-    await waitFor(() => expect(screen.getAllByTestId("where")[0]?.textContent).toBe("/acme/chat/SVA-5"));
+    await waitFor(() => expect(screen.getAllByTestId("where")[0]?.textContent).toBe("/acme/chat/C-5"));
   });
 });
 
@@ -662,7 +660,9 @@ describe("all chats", () => {
     load();
     const view = (n: number, over: object = {}) => ({
       id: `c${n}`,
-      key: `SVA-${n}`,
+      thread_id: `th-c${n}`,
+      number: n,
+      key: `C-${n}`,
       title: `Chat ${n}`,
       project: "SVA",
       agent: "@ada",
@@ -689,12 +689,14 @@ describe("all chats", () => {
   it("says a chat waits on the reader, and loads fifty more at a time", async () => {
     load({
       decisions: [
-        { id: "d1", task_id: "c3", kind: "approval", question: "Go?", state: "open", asked_id: "u1" } as Decision,
+        { id: "d1", thread_id: "th-c3", kind: "approval", question: "Go?", state: "open", asked_id: "u1" } as Decision,
       ],
     });
     const view = (n: number) => ({
       id: `c${n}`,
-      key: `SVA-${n}`,
+      thread_id: `th-c${n}`,
+      number: n,
+      key: `C-${n}`,
       title: `Chat ${n}`,
       project: "SVA",
       agent: "@ada",

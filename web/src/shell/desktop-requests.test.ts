@@ -37,11 +37,13 @@ beforeEach(() => {
     ] as Member[],
     projects: [{ id: "p1", key: "SVA", name: "Samurai", rank: "a" }],
     statuses: [{ id: "s1", project_id: "p1", name: "Todo", category: "unstarted", is_default: true, rank: "a" }],
-    tasks: [{ id: "t1", key: "SVA-5", title: "Jump feels floaty", project_id: "p1" }],
+    tasks: [{ id: "t1", thread_id: "th1", key: "SVA-5", title: "Jump feels floaty", project_id: "p1" }],
+    docs: [{ id: "doc1", thread_id: "th-doc1", title: "Notes", project_id: "p1" }],
+    epics: [{ id: "e1", thread_id: "th-e1", name: "Launch", project_id: "p1", rank: "a" }],
     decisions: [
       {
         id: "d1",
-        task_id: "t1",
+        thread_id: "th1",
         kind: "choice",
         question: "Which jump?",
         state: "open",
@@ -50,9 +52,17 @@ beforeEach(() => {
       },
     ],
     notifications: [
-      { id: "n1", user_id: "u1", seq: 5, type: "replied", task_id: "t1", entity_type: "comment", entity_id: "c1" },
-      { id: "n2", user_id: "u1", seq: 6, type: "mentioned", doc_id: "doc1", entity_type: "doc", entity_id: "doc1" },
-      { id: "n3", user_id: "u1", seq: 7, type: "comment", epic_id: "e1", entity_type: "epic", entity_id: "e1" },
+      { id: "n1", user_id: "u1", seq: 5, type: "replied", thread_id: "th1", entity_type: "message", entity_id: "c1" },
+      {
+        id: "n2",
+        user_id: "u1",
+        seq: 6,
+        type: "mentioned",
+        thread_id: "th-doc1",
+        entity_type: "doc",
+        entity_id: "doc1",
+      },
+      { id: "n3", user_id: "u1", seq: 7, type: "comment", thread_id: "th-e1", entity_type: "epic", entity_id: "e1" },
     ],
   });
 });
@@ -74,9 +84,9 @@ describe("a button pressed in the app", () => {
     expect(await answer({ kind: "action", request: "reply:n2", text: "Agreed" })).toEqual({ ok: true });
     expect(await answer({ kind: "action", request: "reply:n3", text: "Thursday" })).toEqual({ ok: true });
     expect(sent()).toEqual([
-      { type: "comment.create", args: { parent: "c1", body: "On it" } },
-      { type: "comment.create", args: { doc: "doc1", body: "Agreed" } },
-      { type: "comment.create", args: { epic: "e1", body: "Thursday" } },
+      { type: "message.create", args: { parent: "c1", body: "On it" } },
+      { type: "message.create", args: { doc: "doc1", body: "Agreed" } },
+      { type: "message.create", args: { epic: "e1", body: "Thursday" } },
     ]);
   });
 
@@ -88,9 +98,9 @@ describe("a button pressed in the app", () => {
 
   it("asks an open run to stop, as the task page's Stop does, and nothing else", async () => {
     mergeRows("runs", [
-      { id: "r1", agent_id: "a1", task_id: "t1", state: "running", requested_at: 1, updated_seq: 1 },
-      { id: "r2", agent_id: "a1", task_id: "t1", state: "done", requested_at: 1, updated_seq: 1 },
-      { id: "r3", agent_id: "a1", task_id: "t9", state: "running", requested_at: 1, updated_seq: 1 },
+      { id: "r1", agent_id: "a1", thread_id: "th1", state: "running", requested_at: 1, updated_seq: 1 },
+      { id: "r2", agent_id: "a1", thread_id: "th1", state: "done", requested_at: 1, updated_seq: 1 },
+      { id: "r3", agent_id: "a1", thread_id: "th9", state: "running", requested_at: 1, updated_seq: 1 },
     ] as Run[]);
     expect(await answer({ kind: "action", request: "stop:r1" })).toEqual({ ok: true });
     for (const id of ["r2", "r3", "gone"])

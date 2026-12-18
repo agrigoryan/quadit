@@ -9,7 +9,8 @@ import { MOD } from "@/hooks/hotkeys";
 import { t } from "@/lib/i18n";
 import { sendOnModEnter } from "@/lib/mod-enter";
 import { mayBeGivenWork } from "@/data/access";
-import { useLiveTaskOrChat, useMe, useMembers } from "@/data/selectors";
+import { useMe, useMembers, useRow } from "@/data/selectors";
+import type { Task } from "@/types/core";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { FormField } from "@/ui/form";
@@ -47,7 +48,7 @@ const hasContent = (o: DraftOption) => !!o.label.trim() || !!o.description.trim(
 const labelled = (options: DraftOption[]) => options.filter((o) => o.label.trim()).length;
 
 /** What is wrong with the question, and the question as it would be sent when nothing is. */
-function examine(taskId: string, draft: Composed): { problems: Problems; decision: NewDecision | null } {
+function examine(task: Task, draft: Composed): { problems: Problems; decision: NewDecision | null } {
   const { question, details, kind, options, recommended, reason, ask } = draft;
   const kept = kind === "choice" ? options.filter(hasContent) : [];
   const problems: Problems = { unlabelled: kept.filter((o) => !o.label.trim()).map((o) => o.id) };
@@ -55,7 +56,8 @@ function examine(taskId: string, draft: Composed): { problems: Problems; decisio
   if (kind === "choice" && labelled(kept) < 2) problems.options = t("decision.new.needOptions");
   if (problems.question || problems.options || problems.unlabelled.length > 0) return { problems, decision: null };
   const decision: NewDecision = {
-    taskId,
+    taskId: task.id,
+    threadId: task.thread_id,
     kind,
     question,
     details,
@@ -73,7 +75,7 @@ function examine(taskId: string, draft: Composed): { problems: Problems; decisio
 /** Mount it only while it is open, so each question starts empty. */
 export function NewDecisionDialog({ taskId, onClose }: { taskId: string; onClose: () => void }) {
   const me = useMe();
-  const task = useLiveTaskOrChat(taskId);
+  const task = useRow("tasks", taskId);
   const [draft, setDraft] = useState<Composed>(() => ({
     question: "",
     details: "",
@@ -107,7 +109,8 @@ export function NewDecisionDialog({ taskId, onClose }: { taskId: string; onClose
   async function submit() {
     if (busy || uploading) return;
     setRefusal("");
-    const { problems, decision } = examine(taskId, draft);
+    if (!task) return;
+    const { problems, decision } = examine(task, draft);
     set({ problems });
     if (!decision) {
       // Bring the first thing to fix into view once it is drawn.

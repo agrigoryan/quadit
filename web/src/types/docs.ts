@@ -8,6 +8,8 @@ export type DocKind = "page" | "database" | "row";
 /** A page, a database or a row of one (core.Doc). */
 export type Doc = {
   id: string;
+  /** Its comments' thread (data/threads.ts). */
+  thread_id: string;
   parent_id?: string;
   kind: DocKind;
   title: string;
@@ -209,7 +211,7 @@ export interface DocSource {
   deleted_at?: number;
 }
 
-/** A comment on a page or one of its blocks: one with `doc_id` set. */
+/** A comment on a page or one of its blocks: a message of the page's thread. */
 export type DocMessage = Message;
 
 /** What GET /docs/{id} answers. */
@@ -217,7 +219,7 @@ export interface PageData {
   doc: Doc;
   blocks: BlockRow[];
   children: Doc[];
-  comments: DocMessage[];
+  messages: DocMessage[];
   /** The files on the page and on its comments. */
   attachments?: Attachment[];
   mentioned_in: DocRef[];

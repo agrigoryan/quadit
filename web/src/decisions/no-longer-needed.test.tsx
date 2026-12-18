@@ -24,7 +24,15 @@ import { TooltipProvider } from "@/ui/tooltip";
 type Sent = { type: string; args: Record<string, unknown> };
 let sent: Sent[] = [];
 
-const task = { id: "t1", project_id: "p1", key: "SVA-1", title: "Pick a colour", number: 1, rank: "a" } as Task;
+const task = {
+  id: "t1",
+  thread_id: "th-t1",
+  project_id: "p1",
+  key: "SVA-1",
+  title: "Pick a colour",
+  number: 1,
+  rank: "a",
+} as Task;
 const ann = { user_id: "u1", handle: "ann", name: "Ann", role: "member", kind: "person" } as Member;
 const bea = { user_id: "u2", handle: "bea", name: "Bea", role: "member", kind: "person" } as Member;
 const boss = { user_id: "u3", handle: "boss", name: "Boss", role: "admin", kind: "person" } as Member;
@@ -33,7 +41,7 @@ const coder = { user_id: "a1", handle: "coder", name: "Coder", role: "member", k
 const question = (fields: Partial<Decision> = {}): Decision =>
   ({
     id: "d1",
-    task_id: "t1",
+    thread_id: "th-t1",
     kind: "choice",
     question: "Blue or green?",
     state: "open",
@@ -50,7 +58,7 @@ const question = (fields: Partial<Decision> = {}): Decision =>
 
 /** The question's card as the task's timeline draws it, from the store. */
 function Question() {
-  const [decision] = useTaskDecisions("t1");
+  const [decision] = useTaskDecisions("th-t1");
   return decision ? <DecisionBlock decision={decision} /> : null;
 }
 
@@ -244,9 +252,9 @@ describe("an image in a comment on a question", () => {
     const said = (id: string, author_id: string) =>
       ({
         id,
-        subject_type: "decision",
-        subject_id: "d1",
-        kind: "comment",
+        thread_id: "th-t1",
+        decision_id: "d1",
+        kind: "plain",
         author_id,
         body: img,
         created_at: 1,

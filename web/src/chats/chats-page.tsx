@@ -77,7 +77,7 @@ export function ChatsPage() {
   const limit = Math.min(pages * CHAT_PAGE, MOST);
   const list = useLive<{ chats: ChatView[] }>(`/chats?limit=${limit}${archived ? "&archived=1" : ""}`, {
     // What changes a row: its chat, a message, a run, a question, an outcome, a name, a project's key.
-    only: ["chat", "comment", "run", "decision", "handoff", "member", "project"],
+    only: ["chat", "message", "run", "decision", "handoff", "member", "project"],
   });
   // While the next page loads, the rows already there stay.
   const [shown, setShown] = useState<ChatView[]>([]);
@@ -87,7 +87,7 @@ export function ChatsPage() {
   // Questions in a chat waiting on me, from the copy.
   const decisions = useRows("decisions");
   const asksMe = useMemo(
-    () => new Set(decisions.filter((d) => d.state === "open" && d.asked_id === me).map((d) => d.task_id)),
+    () => new Set(decisions.filter((d) => d.state === "open" && d.asked_id === me).map((d) => d.thread_id)),
     [decisions, me],
   );
   const flip = (on: boolean) => {
@@ -129,7 +129,7 @@ export function ChatsPage() {
         <>
           <ul>
             {chats.map((chat) => (
-              <ChatRow key={chat.id} chat={chat} slug={slug} asksMe={asksMe.has(chat.id)} />
+              <ChatRow key={chat.id} chat={chat} slug={slug} asksMe={asksMe.has(chat.thread_id)} />
             ))}
           </ul>
           {(more || list.loading) && (

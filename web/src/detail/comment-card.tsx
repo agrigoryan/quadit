@@ -184,7 +184,7 @@ function Entry({ on, comment, files, earlier, projectId, readOnly, onReply, inRu
   const mine = comment.author_id === me.user_id;
   // The server lets only the author edit a comment, and the author or an admin delete it.
   const canDelete = can.editMadeBy(comment.author_id, projectId);
-  const evidence = evidenceFields.filter(([field]) => comment.evidence?.[field]);
+  const evidence = evidenceFields.filter(([field]) => comment.extras?.evidence?.[field]);
 
   return (
     // Its id is the address of it: a link to the task at #comment-<id> scrolls here (detail/reveal-hash.ts).
@@ -249,7 +249,7 @@ function Entry({ on, comment, files, earlier, projectId, readOnly, onReply, inRu
             {evidence.map(([field, label]) => (
               <div key={field} className="col-span-2 grid grid-cols-subgrid">
                 <dt className="text-ink-3">{t(label)}</dt>
-                <dd className="min-w-0 text-ink-2 [overflow-wrap:anywhere]">{comment.evidence?.[field]}</dd>
+                <dd className="min-w-0 text-ink-2 [overflow-wrap:anywhere]">{comment.extras?.evidence?.[field]}</dd>
               </div>
             ))}
           </dl>
@@ -323,7 +323,7 @@ const NO_EDITS: Earlier[] = [];
 export const CommentCard = memo(function CommentCard({ on, readOnly, comment, replies, files, history, inRun }: Props) {
   const [replying, setReplying] = useState(false);
   const projectId = projectOf(on);
-  const queued = useQueuedFor("task" in on ? on.task.id : undefined);
+  const queued = useQueuedFor("task" in on ? on.task.id : "chat" in on ? on.chat.id : undefined);
   return (
     <article className={cx(!inRun && "rounded-lg border border-line")}>
       <Entry
@@ -358,11 +358,11 @@ export const CommentCard = memo(function CommentCard({ on, readOnly, comment, re
             submitLabel={t("comment.sendReply")}
             onCancel={() => setReplying(false)}
             below={
-              // On a task, the line the task's comment box shows: what the reply would start.
-              "task" in on
+              // On a task or in a chat, the line its comment box shows: what the reply would start.
+              "task" in on || "chat" in on
                 ? (body) => (
                     <RunOutlooks
-                      task={on.task}
+                      task={"task" in on ? on.task : on.chat}
                       body={body}
                       handTo={null}
                       thread={[comment, ...replies]}

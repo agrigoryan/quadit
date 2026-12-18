@@ -5,7 +5,7 @@
 
 import { useMemo } from "react";
 import { joinPhrases, t } from "@/lib/i18n";
-import { useAttachmentsBySubject, useLookup } from "@/data/selectors";
+import { useAttachmentsOn, useLookup } from "@/data/selectors";
 import type { Epic } from "@/types/core";
 import { CommentCard } from "@/detail/comment-card";
 import { createComment } from "@/detail/comment-actions";
@@ -24,8 +24,11 @@ export function EpicActivity({ epic, readOnly }: { epic: Epic; readOnly: boolean
   const contents = useEpicContents(epic.id);
   const activity = useEpicActivity(epic.id);
   const comments = useLookup("messages");
-  const files = useAttachmentsBySubject("comment");
-  const items = useMemo(() => buildActivity(epic.id, activity.events, comments), [epic.id, activity.events, comments]);
+  const files = useAttachmentsOn("message");
+  const items = useMemo(
+    () => buildActivity(epic.thread_id, activity.events, comments),
+    [epic.thread_id, activity.events, comments],
+  );
   const history = useMemo(() => commentHistory(activity.events), [activity.events]);
   const on = useMemo(() => ({ epic }), [epic]);
   const failed = activity.error || contents.error;

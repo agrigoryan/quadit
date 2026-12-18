@@ -5,23 +5,24 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useCan } from "@/data/access";
 import { isImage } from "@/data/files";
-import { useMe, useMember, useRows, useTaskOrChat } from "@/data/selectors";
-import type { Message, Decision, DecisionOption, FileRow, Member, SubjectType } from "@/types/core";
+import { useMe, useMember, useRows } from "@/data/selectors";
+import { useThreadTaskOrChat } from "@/data/threads";
+import type { Message, Decision, DecisionOption, FileRow, Member } from "@/types/core";
 
 const byRank = (a: { rank: string }, b: { rank: string }) => (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0);
 
 /** Whether a question is settled: answered with a pick, or no longer needed. One sent back still waits on its asker. */
 const settled = (d: Decision) => d.state === "picked" || d.state === "not_needed";
 
-/** A task's decisions: those not settled (open, or sent back) first, each group in the order asked. */
-export function useTaskDecisions(taskId: string): Decision[] {
+/** A task's (or a chat's) decisions, by its thread: those not settled (open, or sent back) first, each group in the order asked. */
+export function useTaskDecisions(threadId: string): Decision[] {
   const decisions = useRows("decisions");
   return useMemo(
     () =>
       decisions
-        .filter((d) => d.task_id === taskId)
+        .filter((d) => d.thread_id === threadId)
         .sort((a, b) => Number(settled(a)) - Number(settled(b)) || byRank(a, b)),
-    [decisions, taskId],
+    [decisions, threadId],
   );
 }
 
@@ -49,12 +50,10 @@ export function useOptionFiles(decision: Decision): OptionFiles {
   return useMemo(() => {
     const out: OptionFiles = {};
     const ids = new Set((options ?? []).map((o) => o.id));
-    const rows = attachments
-      .filter((a) => a.subject_type === "decision_option" && ids.has(a.subject_id) && a.file)
-      .sort(byRank);
+    const rows = attachments.filter((a) => !!a.option_id && ids.has(a.option_id) && a.file).sort(byRank);
     for (const a of rows) {
       const role = a.role === "before" || a.role === "after" ? a.role : undefined;
-      (out[a.subject_id] ??= []).push({
+      (out[a.option_id ?? ""] ??= []).push({
         ...(a.file as FileRow),
         attachmentId: a.id,
         role,
@@ -73,7 +72,7 @@ export function useQuestionFiles(decision: Decision): OptionFile[] {
   return useMemo(
     () =>
       attachments
-        .filter((a) => a.subject_type === "decision" && a.subject_id === id && a.file)
+        .filter((a) => a.decision_id === id && !a.option_id && !a.message_id && a.file)
         .sort(byRank)
         .map((a) => ({
           ...(a.file as FileRow),
@@ -119,15 +118,20 @@ export function mediaAspect(files: FileRow[]): number {
   return Math.min(16 / 9, Math.max(3 / 4, first.width / first.height));
 }
 
-/** The comments on one option, or on a decision as a whole, oldest first. */
-export function useThread(subjectType: SubjectType, subjectId: string): Message[] {
+/** What a decision's comments are on: one of its options, or the decision as a whole. */
+export type DecisionAnchor = { option: string } | { decision: string };
+
+/** The comments on one option, or on a decision as a whole (on none of its options), oldest first. */
+export function useThread(on: DecisionAnchor): Message[] {
   const comments = useRows("messages");
+  const option = "option" in on ? on.option : "";
+  const decision = "decision" in on ? on.decision : "";
   return useMemo(
     () =>
       comments
-        .filter((c) => c.subject_type === subjectType && c.subject_id === subjectId)
+        .filter((c) => (option ? c.option_id === option : !!decision && c.decision_id === decision && !c.option_id))
         .sort((a, b) => a.created_at - b.created_at),
-    [comments, subjectType, subjectId],
+    [comments, option, decision],
   );
 }
 
@@ -155,7 +159,7 @@ export interface Viewer {
 export function useViewer(decision: Decision): Viewer {
   const me = useMe();
   const can = useCan();
-  const task = useTaskOrChat(decision.task_id);
+  const task = useThreadTaskOrChat(decision.thread_id);
   // Every answer, edit and comment is a change to the task: none on a task in the trash, none by a read-only member.
   const write = !!task && can.editTask(task);
   const open = decision.state === "open";

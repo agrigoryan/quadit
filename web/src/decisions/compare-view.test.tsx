@@ -13,12 +13,20 @@ import { DecisionBlock } from "@/decisions/decision-block";
 import { WithQuery } from "@/test/query";
 import { TooltipProvider } from "@/ui/tooltip";
 
-const task = { id: "t1", project_id: "p1", key: "SVA-1", title: "Pick a logo", number: 1, rank: "a" } as Task;
+const task = {
+  id: "t1",
+  thread_id: "th-t1",
+  project_id: "p1",
+  key: "SVA-1",
+  title: "Pick a logo",
+  number: 1,
+  rank: "a",
+} as Task;
 const labels = ["Round", "Square", "Star"];
 
 const decision = {
   id: "d1",
-  task_id: "t1",
+  thread_id: "th-t1",
   kind: "choice",
   question: "Which logo?",
   state: "open",
@@ -47,8 +55,9 @@ const attachments: Attachment[] = [
     id: `a${i}`,
     file_id: `f${i}`,
     file: picture(`f${i}`),
-    subject_type: "decision_option" as const,
-    subject_id: `o${i}`,
+    thread_id: "th-t1",
+    decision_id: "d1",
+    option_id: `o${i}`,
     rank: `a${i}`,
     created_by: "agent",
     created_at: 0,
@@ -57,8 +66,9 @@ const attachments: Attachment[] = [
     id: "a9",
     file_id: "f9",
     file: picture("f9"),
-    subject_type: "decision_option",
-    subject_id: "o1",
+    thread_id: "th-t1",
+    decision_id: "d1",
+    option_id: "o1",
     rank: "b",
     created_by: "agent",
     created_at: 0,

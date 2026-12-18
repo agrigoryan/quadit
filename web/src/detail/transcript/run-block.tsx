@@ -20,7 +20,8 @@ import { ChevronRight, Info, MoreHorizontal, RotateCcw, SquarePen } from "lucide
 import { mutate } from "@/data/mutate";
 import { readTaskAgain } from "@/data/task-detail";
 import { retryTranscript, type TranscriptWant, useTranscript } from "@/data/run-items";
-import { useMember, useTaskOrChat } from "@/data/selectors";
+import { useMember } from "@/data/selectors";
+import { getThreadTaskOrChat, useThreadTaskOrChat } from "@/data/threads";
 import type { Dict } from "@/data/store";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
@@ -137,7 +138,7 @@ export function RunBlock({
 }: Props) {
   const agent = useMember(run.agent_id);
   const askedBy = useMember(run.asked_by);
-  const task = useTaskOrChat(run.task_id);
+  const task = useThreadTaskOrChat(run.thread_id);
   const shows = useTranscriptShows();
   const block = useRef<HTMLElement>(null);
   const open = isOpenRun(run);
@@ -376,7 +377,7 @@ function RetryButton({ run }: { run: Run }) {
         onClick={() => {
           setBusy(true);
           mutate({ type: "run.retry", args: { id: run.id } })
-            .catch(() => readTaskAgain(run.task_id))
+            .catch(() => readTaskAgain(getThreadTaskOrChat(run.thread_id)?.id ?? ""))
             .finally(() => setBusy(false));
         }}
       >

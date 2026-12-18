@@ -198,12 +198,12 @@ describe("loadBootstrap", () => {
       "acme",
       boot({
         tasks: [
-          { id: "t1", project_id: "p1" },
-          { id: "t2", project_id: "p1" },
+          { id: "t1", thread_id: "th1", project_id: "p1" },
+          { id: "t2", thread_id: "th2", project_id: "p1" },
         ],
         messages: [
-          { id: "c1", task_id: "t1" },
-          { id: "c2", task_id: "t2" },
+          { id: "c1", thread_id: "th1" },
+          { id: "c2", thread_id: "th2" },
         ],
         projects: [
           { id: "p1", key: "SVA" },
@@ -215,7 +215,7 @@ describe("loadBootstrap", () => {
     loadBootstrap(
       "acme",
       boot({
-        tasks: [{ id: "t1", project_id: "p2" }],
+        tasks: [{ id: "t1", thread_id: "th1", project_id: "p2" }],
         projects: [
           { id: "p1", key: "SVA" },
           { id: "p2", key: "OPS" },
@@ -306,13 +306,18 @@ describe("mergeRest", () => {
 
 describe("a task that left the copy", () => {
   const out = (seq: number) =>
-    event(seq, { type: "task.moved_out", project_id: "p1", data: { id: "t1", gone: true, key: "SVA-1" } });
+    // The event names the task's thread: the copy may not hold the task to read it from (needs the server).
+    event(seq, {
+      type: "task.moved_out",
+      project_id: "p1",
+      data: { id: "t1", thread_id: "th1", gone: true, key: "SVA-1" },
+    });
 
   it("takes its runs with it once the copy is whole, when it left before the rest part brought it", () => {
     // The open part brings a finished task's recent run, not the task, which comes with the rest.
     loadBootstrap(
       "acme",
-      boot({ part: "open", rest: 1, projects: [{ id: "p1", key: "SVA" }], runs: [{ id: "r1", task_id: "t1" }] }),
+      boot({ part: "open", rest: 1, projects: [{ id: "p1", key: "SVA" }], runs: [{ id: "r1", thread_id: "th1" }] }),
     );
     applyEvents([out(11)], true);
     mergeRest("acme", { seq: 12, tasks: [] }, [out(11)]);
@@ -320,16 +325,22 @@ describe("a task that left the copy", () => {
   });
 
   it("is not put back by a fetch that began before it left, nor are its rows, until the feed brings it back", () => {
-    loadBootstrap("acme", boot({ tasks: [{ id: "t1", project_id: "p1" }], projects: [{ id: "p1", key: "SVA" }] }));
+    loadBootstrap(
+      "acme",
+      boot({ tasks: [{ id: "t1", thread_id: "th1", project_id: "p1" }], projects: [{ id: "p1", key: "SVA" }] }),
+    );
     applyEvents([out(11)], true);
-    mergeRows("runs", [{ id: "r1", task_id: "t1", updated_seq: 9 } as never]);
-    mergeRows("messages", [{ id: "c1", task_id: "t1", updated_seq: 9 } as never]);
-    mergeRows("tasks", [{ id: "t1", project_id: "p1", updated_seq: 9 } as never]);
+    mergeRows("runs", [{ id: "r1", thread_id: "th1", updated_seq: 9 } as never]);
+    mergeRows("messages", [{ id: "c1", thread_id: "th1", updated_seq: 9 } as never]);
+    mergeRows("tasks", [{ id: "t1", thread_id: "th1", project_id: "p1", updated_seq: 9 } as never]);
     const { runs, messages: comments, tasks } = getState().collections;
     expect([runs, comments, tasks]).toEqual([{}, {}, {}]);
     // Moved back where the reader reads it: its row comes with the feed, and fetches are taken again.
-    applyEvents([event(12, { type: "task.updated", data: { row: { id: "t1", project_id: "p1" } } })], true);
-    mergeRows("runs", [{ id: "r1", task_id: "t1", updated_seq: 12 } as never]);
+    applyEvents(
+      [event(12, { type: "task.updated", data: { row: { id: "t1", thread_id: "th1", project_id: "p1" } } })],
+      true,
+    );
+    mergeRows("runs", [{ id: "r1", thread_id: "th1", updated_seq: 12 } as never]);
     expect(Object.keys(getState().collections.runs)).toEqual(["r1"]);
   });
 });
@@ -338,29 +349,29 @@ describe("a chat purged from the copy", () => {
   it("is not put back by a fetch that began before it went", () => {
     loadBootstrap(
       "acme",
-      boot({ chats: [{ id: "c1", kind: "chat", project_id: "p1" }], projects: [{ id: "p1", key: "SVA" }] }),
+      boot({ chats: [{ id: "c1", thread_id: "th1", project_id: "p1" }], projects: [{ id: "p1", key: "SVA" }] }),
     );
     applyEvents(
       [event(11, { type: "chat.deleted", entity_type: "chat", entity_id: "c1", data: { id: "c1", gone: true } })],
       true,
     );
     expect(getState().collections.chats).toEqual({});
-    mergeRows("tasks", [{ id: "c1", kind: "chat", project_id: "p1", updated_seq: 9 } as never]);
+    mergeRows("chats", [{ id: "c1", thread_id: "th1", project_id: "p1", updated_seq: 9 } as never]);
     expect(getState().collections.chats).toEqual({});
   });
 });
 
 describe("a chat's activity", () => {
   it("moves up with a message in it, never down", () => {
-    loadBootstrap("acme", boot({ chats: [{ id: "c1", kind: "chat", project_id: "p1", activity_seq: 5 }] }));
+    loadBootstrap("acme", boot({ chats: [{ id: "c1", thread_id: "th1", project_id: "p1", activity_seq: 5 }] }));
     const message = (seq: number) =>
       event(seq, {
-        type: "comment.created",
-        entity_type: "comment",
+        type: "message.created",
+        entity_type: "message",
         entity_id: `m${seq}`,
-        scope_type: "task",
+        scope_type: "chat",
         scope_id: "c1",
-        data: { row: { id: `m${seq}`, task_id: "c1" } },
+        data: { row: { id: `m${seq}`, thread_id: "th1" } },
       });
     applyEvents([message(12)], true);
     expect(getState().collections.chats.c1?.activity_seq).toBe(12);

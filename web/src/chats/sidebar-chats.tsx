@@ -9,12 +9,12 @@ import { MessageSquare, MessagesSquare, SquarePen } from "lucide-react";
 import { t } from "@/lib/i18n";
 import { type ChatNews, SIDEBAR_CHATS, useChatNews, useMayStartChat, useMyChats } from "@/chats/data";
 import { useMember } from "@/data/selectors";
-import type { Task } from "@/types/core";
+import type { Chat } from "@/types/chats";
 import { chatPath } from "@/nav/task-link";
 import { NavItem, NavSection } from "@/ui/nav-item";
 
-function ChatItem({ slug, chat, news }: { slug: string; chat: Task; news: ChatNews | undefined }) {
-  const agent = useMember(chat.assignee_id);
+function ChatItem({ slug, chat, news }: { slug: string; chat: Chat; news: ChatNews | undefined }) {
+  const agent = useMember(chat.agent_id);
   const said =
     news === "working"
       ? t("chats.news.working", { agent: agent ? `@${agent.handle}` : t("common.agent") })

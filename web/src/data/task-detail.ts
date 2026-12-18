@@ -12,6 +12,7 @@ import { api, workspacePath } from "@/data/api";
 import { inWorkspace, queryClient, readError } from "@/data/query";
 import { getState, markOpened, mergeRows, onEvents, removeRow, useStore } from "@/data/store";
 import type { Attachment, Message, FeedEvent, Task, TaskLink, Watcher } from "@/types/core";
+import type { Chat } from "@/types/chats";
 import type { DocRef } from "@/types/docs";
 import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
 
@@ -31,14 +32,17 @@ export interface MentionRef {
 }
 
 interface RawTask {
-  task: Task;
+  /** A task's read; a chat's has `chat` in its place. */
+  task?: Task;
+  chat?: Chat;
   mentioned_in?: MentionRef[];
   /** What the task's text and comments name, and the pages linked to it, of what the reader may see. */
   mentions?: DocRef[];
-  /** Each with the agents it waits for (`queued_for`, by @handle) while no run has taken it. */
-  comments: (Message & { queued_for?: string[] })[];
-  links: TaskLink[];
-  watchers: Watcher[];
+  /** Each with the agents it waits for (`queued_for`, by @handle) while no run has taken it. Taken to be `messages` beside `task` as `comments` was (needs the server). */
+  messages: (Message & { queued_for?: string[] })[];
+  /** None in a chat's read. */
+  links?: TaskLink[];
+  watchers?: Watcher[];
   attachments: Attachment[];
   /** Its newest runs, newest first. */
   runs: Run[];
@@ -78,9 +82,29 @@ interface HistoryPage {
   more: boolean;
 }
 
-/** The newest events of a task's history before a place in the feed (0: the end), read back from it. */
+/**
+ * Whether the id opened is a chat's: the copy holds the chat before its page
+ * reads it (data/find-task.ts). A chat's reads are under /chats, and its
+ * history is asked for with `chat=` as a task's is with `task=` (needs the
+ * server: the note names no history read for a chat).
+ */
+const isChatId = (id: string) => id in getState().collections.chats;
+
+/** Where a task's (or a chat's) own reads are: /tasks/{id}, or /chats/{key} (the note names chats by key). */
+const readPath = (id: string) => {
+  const chat = getState().collections.chats[id];
+  return chat ? `/chats/${chat.key}` : `/tasks/${id}`;
+};
+
+/** The newest events of a task's (or a chat's) history before a place in the feed (0: the end), read back from it. */
 const readHistory = (slug: string, taskId: string, before: number, signal?: AbortSignal) =>
-  api.get<HistoryPage>(workspacePath(slug, `/events?task=${taskId}&before=${before}&limit=${HISTORY_PAGE}`), signal);
+  api.get<HistoryPage>(
+    workspacePath(
+      slug,
+      `/events?${isChatId(taskId) ? "chat" : "task"}=${taskId}&before=${before}&limit=${HISTORY_PAGE}`,
+    ),
+    signal,
+  );
 
 /** How many runs one read of a task's runs by id gives (the server's limit). */
 const RUNS_BY_ID = 100;
@@ -98,7 +122,10 @@ async function readRunsNamed(slug: string, taskId: string, events: FeedEvent[], 
   ];
   for (let at = 0; at < ids.length; at += RUNS_BY_ID) {
     const some = ids.slice(at, at + RUNS_BY_ID).join(",");
-    const { runs } = await api.get<{ runs: Run[] }>(workspacePath(slug, `/tasks/${taskId}/runs?ids=${some}`), signal);
+    const { runs } = await api.get<{ runs: Run[] }>(
+      workspacePath(slug, `${readPath(taskId)}/runs?ids=${some}`),
+      signal,
+    );
     if (getState().slug !== slug) return;
     mergeRows("runs", runs);
   }
@@ -119,12 +146,18 @@ function joinNewest(had: Opened | undefined, page: HistoryPage): Pick<Opened, "e
   return { events: mergeEvents(held, page.events), earlier: oldest < first ? !!had?.earlier : page.more };
 }
 
-/** Fetches everything in a task, merges it into the store and answers what the store does not hold. */
+/**
+ * Fetches everything in a task (or a chat), merges it into the store and
+ * answers what the store does not hold. A chat's read is taken to be
+ * GET /chats/{key}?raw=1 with the keys of a task's, `chat` for `task` (needs
+ * the server: the note gives GET /chats/{key} as a view).
+ */
 async function fetchTask(slug: string, taskId: string, signal: AbortSignal): Promise<Opened> {
   const [raw, page] = await Promise.all([
-    api.get<RawTask>(workspacePath(slug, `/tasks/${taskId}?raw=1`), signal),
+    api.get<RawTask>(workspacePath(slug, `${readPath(taskId)}?raw=1`), signal),
     readHistory(slug, taskId, 0, signal),
   ]);
+  const links = raw.links ?? [];
   const had = queryClient.getQueryData<Opened>(taskKeys.detail(slug, taskId));
   const opened = {
     ...joinNewest(had, page),
@@ -132,36 +165,41 @@ async function fetchTask(slug: string, taskId: string, signal: AbortSignal): Pro
     mentions: raw.mentions ?? [],
     waitsFor: raw.waits_for ?? {},
     queuedFor: Object.fromEntries(
-      raw.comments.flatMap(({ id, queued_for }) => (queued_for?.length ? [[id, queued_for]] : [])),
+      raw.messages.flatMap(({ id, queued_for }) => (queued_for?.length ? [[id, queued_for]] : [])),
     ),
     retryable: new Set(raw.retryable ?? []),
   };
   // The copy was replaced while this was on its way: the rows are for the old one.
   if (getState().slug !== slug) return opened;
   // Rows that were deleted while nobody was looking are not in the answer.
-  const { messages: comments, attachments, links } = getState().collections;
-  const fresh = new Set([...raw.comments, ...raw.attachments, ...raw.links].map((r) => r.id));
+  const held = getState().collections;
+  const { messages, attachments } = held;
+  const fresh = new Set([...raw.messages, ...raw.attachments, ...links].map((r) => r.id));
+  const thread = (raw.task ?? raw.chat)?.thread_id;
   for (const [name, table] of [
-    ["messages", comments],
+    ["messages", messages],
     ["attachments", attachments],
-    ["links", links],
   ] as const) {
     for (const row of Object.values(table)) {
-      if (row.task_id === taskId && !fresh.has(row.id)) removeRow(name, row.id);
+      if (row.thread_id === thread && !fresh.has(row.id)) removeRow(name, row.id);
     }
   }
-  mergeRows("tasks", [raw.task]);
+  for (const row of Object.values(held.links)) {
+    if (row.task_id === taskId && !fresh.has(row.id)) removeRow("links", row.id);
+  }
+  if (raw.task) mergeRows("tasks", [raw.task]);
+  if (raw.chat) mergeRows("chats", [raw.chat]);
   // What a comment waits for is the read's, not the row's: the row stays as the feed has it.
   mergeRows(
     "messages",
-    raw.comments.map((row) => {
-      const comment = { ...row };
-      delete comment.queued_for;
-      return comment;
+    raw.messages.map((row) => {
+      const message = { ...row };
+      delete message.queued_for;
+      return message;
     }),
   );
-  mergeRows("links", raw.links);
-  mergeRows("watchers", raw.watchers);
+  mergeRows("links", links);
+  mergeRows("watchers", raw.watchers ?? []);
   mergeRows("attachments", raw.attachments);
   mergeRows("runs", raw.runs);
   await readRunsNamed(slug, taskId, opened.events, signal);
@@ -186,13 +224,18 @@ function mergeEvents(have: FeedEvent[], more: FeedEvent[]): FeedEvent[] {
  */
 function readAgain(ev: FeedEvent, waits: (taskId: string) => boolean): boolean {
   if (ev.entity_type === "run") return !!ev.data.row || !!ev.data.changes?.state;
-  return ev.entity_type === "comment" && waits(ev.scope_id);
+  return ev.entity_type === "message" && waits(ev.scope_id);
 }
 
-/** Whether something of the task waits for an agent: a run open, or a comment the server said waits. */
-const somethingWaits = (taskId: string) =>
-  Object.values(getState().collections.runs).some((run) => run.task_id === taskId && isOpenRun(run)) ||
-  Object.keys(queryClient.getQueryData<Opened>(taskKeys.detail(getState().slug, taskId))?.queuedFor ?? {}).length > 0;
+/** Whether something of the task (or the chat) waits for an agent: a run open, or a comment the server said waits. */
+const somethingWaits = (taskId: string) => {
+  const c = getState().collections;
+  const thread = (c.tasks[taskId] ?? c.chats[taskId])?.thread_id;
+  return (
+    Object.values(c.runs).some((run) => run.thread_id === thread && isOpenRun(run)) ||
+    Object.keys(queryClient.getQueryData<Opened>(taskKeys.detail(getState().slug, taskId))?.queuedFor ?? {}).length > 0
+  );
+};
 
 /**
  * Reads the page of a task's history before what is held, with the runs it
@@ -235,7 +278,7 @@ onEvents((events) => {
   const touched: Record<string, FeedEvent[]> = {};
   const queued = new Set<string>();
   for (const ev of events) {
-    if (ev.scope_type !== "task") continue;
+    if (ev.scope_type !== "task" && ev.scope_type !== "chat") continue;
     (touched[ev.scope_id] ??= []).push(ev);
     if (readAgain(ev, somethingWaits)) queued.add(ev.scope_id);
   }

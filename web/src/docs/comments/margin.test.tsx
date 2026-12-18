@@ -17,6 +17,7 @@ import { createRef } from "react";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
 import type { Message, Member, User, Workspace } from "@/types/core";
+import type { Doc } from "@/types/docs";
 import { clearCommentDrafts } from "@/data/comment-drafts";
 import { Margin } from "@/docs/comments/margin";
 import type { EditorHandle } from "@/docs/editor/editor";
@@ -28,10 +29,9 @@ const me = { user_id: "u1", role: "owner", name: "Aram", kind: "person", handle:
 const comment = (id: string, body: string, at: number, more: Partial<Message> = {}) =>
   ({
     id,
-    doc_id: "d1",
-    subject_type: "doc_block",
-    subject_id: "b1",
-    kind: "comment",
+    thread_id: "th-d1",
+    block_id: "b1",
+    kind: "plain",
     author_id: "u1",
     body,
     created_at: at,
@@ -96,16 +96,28 @@ beforeEach(() => {
     user: { id: "u1" } as User,
     workspace: { id: "w", slug: "acme", name: "Acme" } as Workspace,
     members: [me],
+    docs: [
+      {
+        id: "d1",
+        thread_id: "th-d1",
+        kind: "page",
+        title: "Plan",
+        rank: "a",
+        created_by: "u1",
+        created_at: 0,
+        updated_at: 0,
+      } as Doc,
+    ],
     messages: [
       comment("words", "Still three?", 1, { quote: "three phases" }),
-      comment("block", "Which boss?", 2, { subject_id: "b2" }),
-      comment("close", "And the fourth?", 3, { quote: "phases", subject_id: "b1" }),
+      comment("block", "Which boss?", 2, { block_id: "b2" }),
+      comment("close", "And the fourth?", 3, { quote: "phases", block_id: "b1" }),
       comment("reply1", "Yes, three.", 4, { parent_id: "words" }),
       comment("reply2", "Fine by me.", 5, { parent_id: "words" }),
-      comment("page", "Short page.", 6, { subject_type: "doc", subject_id: "d1" }),
-      comment("cut", "Why cut?", 7, { subject_type: "doc", subject_id: "d1", quote: "old plan", detached_at: 8 }),
-      comment("done", "Fixed.", 9, { subject_id: "b2", resolved_at: 10 }),
-      comment("folded", "Inside the toggle", 11, { subject_id: "b4" }),
+      comment("page", "Short page.", 6, { block_id: undefined }),
+      comment("cut", "Why cut?", 7, { block_id: undefined, quote: "old plan", detached_at: 8 }),
+      comment("done", "Fixed.", 9, { block_id: "b2", resolved_at: 10 }),
+      comment("folded", "Inside the toggle", 11, { block_id: "b4" }),
     ],
   });
 });
@@ -351,7 +363,19 @@ describe("the margin", () => {
       user: { id: "u1" } as User,
       workspace: { id: "w", slug: "acme", name: "Acme" } as Workspace,
       members: [me],
-      messages: [comment("lost", "On a block taken out", 1, { subject_id: "gone" })],
+      docs: [
+        {
+          id: "d1",
+          thread_id: "th-d1",
+          kind: "page",
+          title: "Plan",
+          rank: "a",
+          created_by: "u1",
+          created_at: 0,
+          updated_at: 0,
+        } as Doc,
+      ],
+      messages: [comment("lost", "On a block taken out", 1, { block_id: "gone" })],
     });
     const onCards = vi.fn();
     show(onCards);

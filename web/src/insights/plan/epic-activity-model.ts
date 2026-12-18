@@ -126,7 +126,7 @@ function phrasesOf(ev: FeedEvent): { phrases: string[]; quiet?: boolean } {
     }
     case "link.deleted":
       return { phrases: [linkRemovedPhrase(getRowEvenIfGone("links", ev.entity_id))], quiet: true };
-    case "comment.deleted":
+    case "message.deleted":
       return {
         phrases: [commentDeletedPhrase(getRowEvenIfGone("messages", ev.entity_id), ev.actor_id)],
         quiet: true,
@@ -137,10 +137,10 @@ function phrasesOf(ev: FeedEvent): { phrases: string[]; quiet?: boolean } {
   }
 }
 
-/** The epic's comments as threads: each top-level comment with its replies, oldest first. `comments` holds live ones only. */
-function threads(epicId: string, comments: Dict<Message>): { comment: Message; replies: Message[] }[] {
+/** The epic's comments (the messages of its thread) as threads: each top-level comment with its replies, oldest first. `comments` holds live ones only. */
+function threads(threadId: string, comments: Dict<Message>): { comment: Message; replies: Message[] }[] {
   const ours = Object.values(comments)
-    .filter((c) => c.epic_id === epicId)
+    .filter((c) => c.thread_id === threadId)
     .sort((a, b) => a.created_at - b.created_at || (a.id < b.id ? -1 : 1));
   const live = new Set(ours.map((c) => c.id));
   const replies: Dict<Message[]> = {};
@@ -158,7 +158,7 @@ function threads(epicId: string, comments: Dict<Message>): { comment: Message; r
  * comments, drawn as threads. A comment just written has no place in the
  * history yet: it goes last, where it will stay.
  */
-export function buildActivity(epicId: string, events: FeedEvent[], comments: Dict<Message>): ActivityItem[] {
+export function buildActivity(threadId: string, events: FeedEvent[], comments: Dict<Message>): ActivityItem[] {
   type Placed = { seq: number; item: ActivityItem };
   const placed: Placed[] = [];
   for (const ev of events) {
@@ -169,7 +169,7 @@ export function buildActivity(epicId: string, events: FeedEvent[], comments: Dic
       item: { kind: "line", id: `ev-${ev.seq}`, at: ev.at, actorId: ev.actor_id, phrases, quiet },
     });
   }
-  for (const { comment, replies } of threads(epicId, comments)) {
+  for (const { comment, replies } of threads(threadId, comments)) {
     placed.push({
       seq: comment.created_seq || Number.MAX_SAFE_INTEGER,
       item: { kind: "comment", id: comment.id, at: comment.created_at, comment, replies },

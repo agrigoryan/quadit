@@ -25,7 +25,7 @@ import { t } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/ui-state";
 import { useComputers } from "@/settings/computers/data";
 import { taskPath } from "@/nav/task-link";
-import type { Task } from "@/types/core";
+import type { Chat } from "@/types/chats";
 import { isOpenRun, type Run } from "@/types/runs";
 import { Avatar } from "@/ui/avatar";
 import { Button, IconButton } from "@/ui/button";
@@ -40,7 +40,7 @@ import { Loading } from "@/ui/spinner";
  * chat's title starts as its first message), the whole in a tooltip; to
  * rename in place for one who may. Escape leaves it as it was.
  */
-function ChatTitle({ chat, editable }: { chat: Task; editable: boolean }) {
+function ChatTitle({ chat, editable }: { chat: Chat; editable: boolean }) {
   const [draft, setDraft] = useState<string | null>(null);
   // Set by Escape before the box loses the focus: the blur that follows saves nothing.
   const cancelled = useRef(false);
@@ -96,7 +96,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
  * told others when it began), which only the computer's owner reads.
  * Nothing for anyone else.
  */
-function MergePushLine({ chat, run }: { chat: Task; run: Run | undefined }) {
+function MergePushLine({ chat, run }: { chat: Chat; run: Run | undefined }) {
   const me = useMe().user_id;
   const main = run?.runner_id && run.place?.mode === "main" ? run : undefined;
   // A run goes to the computers of the person it is for: only they may own its computer.
@@ -117,13 +117,13 @@ function MergePushLine({ chat, run }: { chat: Task; run: Run | undefined }) {
  * Where the chat's agent runs: its run at work (as a task's side shows it), else where its last one ran; and
  * for that one run, chosen once here, how its folder merges and pushes.
  */
-function WhereItRuns({ chat }: { chat: Task }) {
+function WhereItRuns({ chat }: { chat: Chat }) {
   const runs = useRows("runs");
   const working = runs
-    .filter((r) => r.task_id === chat.id && (r.state === "claimed" || r.state === "running"))
+    .filter((r) => r.thread_id === chat.thread_id && (r.state === "claimed" || r.state === "running"))
     .reduce<Run | undefined>((a, b) => (!a || b.requested_at > a.requested_at ? b : a), undefined);
   const last = runs
-    .filter((r) => r.task_id === chat.id && !isOpenRun(r) && r.runner_id)
+    .filter((r) => r.thread_id === chat.thread_id && !isOpenRun(r) && r.runner_id)
     .reduce<Run | undefined>((a, b) => (!a || (b.ended_at ?? 0) > (a.ended_at ?? 0) ? b : a), undefined);
   return (
     <section aria-labelledby="chat-where" className="flex flex-col gap-1">
@@ -132,7 +132,7 @@ function WhereItRuns({ chat }: { chat: Task }) {
       </h3>
       {working ? (
         <div className="-mx-4 md:-mx-6 lg:-mx-5 [&>div]:border-t-0 [&>div]:py-1">
-          <RunsAside taskId={chat.id} />
+          <RunsAside threadId={chat.thread_id} />
         </div>
       ) : last ? (
         <p className="text-xs text-ink-2">
@@ -147,7 +147,7 @@ function WhereItRuns({ chat }: { chat: Task }) {
 }
 
 /** More of what the chat's person may do: the trash (the archive has its own button, and the banner takes it back out). */
-function ChatActions({ chat }: { chat: Task }) {
+function ChatActions({ chat }: { chat: Chat }) {
   return (
     <Menu>
       <MenuTrigger asChild>
@@ -164,12 +164,12 @@ function ChatActions({ chat }: { chat: Task }) {
   );
 }
 
-function ChatSide({ chat }: { chat: Task }) {
+function ChatSide({ chat }: { chat: Chat }) {
   const slug = useSlug();
-  const agent = useMember(chat.assignee_id);
+  const agent = useMember(chat.agent_id);
   const project = useLookup("projects")[chat.project_id];
   const can = useCan();
-  const fresh = useFreshAgents(chat).filter((id) => id === chat.assignee_id);
+  const fresh = useFreshAgents(chat).filter((id) => id === chat.agent_id);
   const [renewing, setRenewing] = useState<string | null>(null);
   const keeps = can.keepChat(chat) && !chat.deleted_at;
   return (
@@ -189,7 +189,7 @@ function ChatSide({ chat }: { chat: Task }) {
         )}
       </div>
       <WhereItRuns chat={chat} />
-      <ChatTasks chatId={chat.id} />
+      <ChatTasks chat={chat} />
       {(fresh.length > 0 || keeps) && (
         <div className="flex flex-wrap items-center gap-1 border-t border-line pt-3">
           {fresh.length > 0 && !chat.archived_at && (
@@ -212,7 +212,7 @@ function ChatSide({ chat }: { chat: Task }) {
   );
 }
 
-function Banner({ chat }: { chat: Task }) {
+function Banner({ chat }: { chat: Chat }) {
   const can = useCan();
   const keeps = can.keepChat(chat);
   if (chat.deleted_at)
@@ -243,10 +243,10 @@ function Banner({ chat }: { chat: Task }) {
   return null;
 }
 
-function ChatBody({ chat }: { chat: Task }) {
+function ChatBody({ chat }: { chat: Chat }) {
   const status = useTaskDetail(chat.id);
   useRevealFromHash(chat.id);
-  useReadWhenSeen({ taskId: chat.id, ready: status === "ready" && !chat.deleted_at });
+  useReadWhenSeen({ chatId: chat.id, threadId: chat.thread_id, ready: status === "ready" && !chat.deleted_at });
   usePageTitle(chat.title);
   const drop = useFileDrop(chat);
   const can = useCan();

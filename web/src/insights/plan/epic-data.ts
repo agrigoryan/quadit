@@ -12,11 +12,11 @@ import { useRows } from "@/data/selectors";
 import { getState, mergeRows, onEvents, removeRow, useStore } from "@/data/store";
 import type { Attachment, Message, Epic, FeedEvent, TaskLink } from "@/types/core";
 
-/** GET /epics/{id}?raw=1: the epic's rows as stored. */
+/** GET /epics/{id}?raw=1: the epic's rows as stored (`messages` taken to replace `comments`: needs the server). */
 interface RawEpic {
   epic: Epic;
   /** Live ones, oldest first. */
-  comments: Message[];
+  messages: Message[];
   links: TaskLink[];
   /** The files on its comments. */
   attachments: Attachment[];
@@ -38,13 +38,12 @@ export const epicKeys = {
 
 /** The epic's comments, links and the files on its comments, as the store holds them now. */
 function heldRows(epicId: string) {
-  const { messages: comments, links, attachments } = getState().collections;
-  const ownComments = Object.values(comments).filter((c) => c.epic_id === epicId);
-  const ids = new Set(ownComments.map((c) => c.id));
+  const { messages: comments, links, attachments, epics } = getState().collections;
+  const thread = epics[epicId]?.thread_id;
   return {
-    comments: ownComments,
+    comments: thread ? Object.values(comments).filter((c) => c.thread_id === thread) : [],
     links: Object.values(links).filter((l) => l.epic_id === epicId),
-    attachments: Object.values(attachments).filter((a) => a.subject_type === "comment" && ids.has(a.subject_id)),
+    attachments: thread ? Object.values(attachments).filter((a) => a.thread_id === thread && !!a.message_id) : [],
   };
 }
 
@@ -56,7 +55,7 @@ async function fetchContents(slug: string, epicId: string, signal: AbortSignal):
   // The copy was replaced while this was on its way: the rows are for the old one.
   if (getState().slug !== slug) return true;
   // Rows deleted while nobody was looking are not in the answer; a row the feed changed meanwhile is left be.
-  const fresh = new Set([...raw.comments, ...raw.links, ...raw.attachments].map((r) => r.id));
+  const fresh = new Set([...raw.messages, ...raw.links, ...raw.attachments].map((r) => r.id));
   const now = getState().collections;
   for (const c of before.comments) if (!fresh.has(c.id) && now.messages[c.id] === c) removeRow("messages", c.id);
   for (const l of before.links) if (!fresh.has(l.id) && now.links[l.id] === l) removeRow("links", l.id);
@@ -64,7 +63,7 @@ async function fetchContents(slug: string, epicId: string, signal: AbortSignal):
     if (!fresh.has(a.id) && now.attachments[a.id] === a) removeRow("attachments", a.id);
   }
   mergeRows("epics", [raw.epic]);
-  mergeRows("messages", raw.comments);
+  mergeRows("messages", raw.messages);
   mergeRows("links", raw.links);
   mergeRows("attachments", raw.attachments);
   return true;

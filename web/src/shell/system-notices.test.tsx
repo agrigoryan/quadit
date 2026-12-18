@@ -75,13 +75,24 @@ beforeEach(() => {
       { user_id: "u1", name: "Ann", handle: "ann" },
       { user_id: "u2", name: "Bea", handle: "bea" },
     ] as Member[],
-    tasks: [{ id: "t1", key: "SVA-5", title: "Jump feels floaty" }],
+    tasks: [{ id: "t1", thread_id: "th1", key: "SVA-5", title: "Jump feels floaty", status_id: "s1" }],
+    docs: [{ id: "p1", thread_id: "th-p1", title: "Design notes" }],
     projects: [{ id: "p1", key: "SVA", name: "Samurai", rank: "a" }],
-    epics: [{ id: "e1", project_id: "p1", name: "SVA-5 rollout", state: "active", priority: 0, rank: "a" }],
+    epics: [
+      {
+        id: "e1",
+        thread_id: "th-e1",
+        project_id: "p1",
+        name: "SVA-5 rollout",
+        state: "active",
+        priority: 0,
+        rank: "a",
+      },
+    ],
     decisions: [
       {
         id: "d1",
-        task_id: "t1",
+        thread_id: "th1",
         kind: "choice",
         question: "Which jump?",
         state: "open",
@@ -118,11 +129,11 @@ describe("in the desktop app", () => {
   it("shows a notification for each new inbox item of mine, in push's words, opening its task", () => {
     renderHook(() => useSystemNotices());
     streamed(
-      created({ task_id: "t1", title: "SVA-5 Jump feels floaty", snippet: "Can you look at this today?" }),
-      created({ user_id: "u3", task_id: "t1", title: "SVA-5 Jump feels floaty" }),
+      created({ thread_id: "th1", title: "SVA-5 Jump feels floaty", snippet: "Can you look at this today?" }),
+      created({ user_id: "u3", thread_id: "th1", title: "SVA-5 Jump feels floaty" }),
       created({
         type: "decision_asked",
-        task_id: "t1",
+        thread_id: "th1",
         title: "SVA-5 Jump feels floaty",
         entity_type: "decision",
         entity_id: "d1",
@@ -134,7 +145,7 @@ describe("in the desktop app", () => {
           title: "Bea assigned you SVA-5 Jump feels floaty",
           body: "Can you look at this today?",
           path: "/acme/task/SVA-5",
-          tag: "t1",
+          tag: "th1",
           id: "n11",
           actions: [{ label: "Mark read", request: "read:n11" }],
         },
@@ -144,7 +155,7 @@ describe("in the desktop app", () => {
           title: "Bea asked you a question in SVA-5 Jump feels floaty",
           body: "",
           path: "/acme/task/SVA-5#decision-d1",
-          tag: "t1",
+          tag: "th1",
           id: "n13",
           // As many of the question's options as there is room for, each answering it.
           actions: [
@@ -159,14 +170,20 @@ describe("in the desktop app", () => {
 
   it("opens a page an item is about, and the inbox for one about neither", () => {
     renderHook(() => useSystemNotices());
-    streamed(created({ type: "mentioned", doc_id: "p1", title: "Design notes" }), created({ type: "comment" }));
+    streamed(created({ type: "mentioned", thread_id: "th-p1", title: "Design notes" }), created({ type: "comment" }));
     expect(notify.mock.calls.map(([n]) => n.path)).toEqual(["/acme/docs/p1", "/acme/inbox"]);
   });
 
   it("opens the epic an item names, even when the epic's name starts like a task's key", () => {
     renderHook(() => useSystemNotices());
     streamed(
-      created({ type: "epic_changed", epic_id: "e1", entity_type: "epic", entity_id: "e1", title: "SVA-5 rollout" }),
+      created({
+        type: "epic_changed",
+        thread_id: "th-e1",
+        entity_type: "epic",
+        entity_id: "e1",
+        title: "SVA-5 rollout",
+      }),
     );
     expect(notify.mock.calls.map(([n]) => n.path)).toEqual(["/acme/p/SVA/epics/e1"]);
   });
@@ -174,9 +191,9 @@ describe("in the desktop app", () => {
   it("offers a reply where something was said to me, in the thread it was said in", () => {
     renderHook(() => useSystemNotices());
     streamed(
-      created({ type: "replied", task_id: "t1", entity_type: "comment", entity_id: "c9" }),
-      created({ type: "mentioned", doc_id: "p1", entity_type: "doc", entity_id: "p1" }),
-      created({ type: "assigned", task_id: "t1" }),
+      created({ type: "replied", thread_id: "th1", entity_type: "message", entity_id: "c9" }),
+      created({ type: "mentioned", thread_id: "th-p1", entity_type: "doc", entity_id: "p1" }),
+      created({ type: "assigned", thread_id: "th1" }),
     );
     expect(notify.mock.calls.map(([n]) => [n.reply, n.actions])).toEqual([
       [{ placeholder: "Reply", request: "reply:n11" }, [{ label: "Mark read", request: "read:n11" }]],
@@ -188,16 +205,16 @@ describe("in the desktop app", () => {
   it("tells nothing when the person turned push off", () => {
     useSession.setState({ user: { id: "u1", name: "Ann", notify: { push: false } } as User });
     renderHook(() => useSystemNotices());
-    streamed(created({ task_id: "t1", title: "SVA-5 Jump feels floaty" }));
+    streamed(created({ thread_id: "th1", title: "SVA-5 Jump feels floaty" }));
     expect(notify).not.toHaveBeenCalled();
   });
 
   it("keeps the badge at what needs the person, unread, naming the workspace so the app adds each once", () => {
     const { unmount } = renderHook(() => useSystemNotices());
     expect(setBadge).toHaveBeenLastCalledWith(1, "w");
-    streamed(created({ task_id: "t1", title: "SVA-5 Jump feels floaty", addressed: true }));
+    streamed(created({ thread_id: "th1", title: "SVA-5 Jump feels floaty", addressed: true }));
     expect(setBadge).toHaveBeenLastCalledWith(2, "w");
-    streamed(created({ task_id: "t1", title: "SVA-5 Jump feels floaty", type: "comment" }));
+    streamed(created({ thread_id: "th1", title: "SVA-5 Jump feels floaty", type: "comment" }));
     expect(setBadge).toHaveBeenLastCalledWith(2, "w");
     // Signing out takes this window's count off: it shows no workspace.
     unmount();
@@ -206,7 +223,7 @@ describe("in the desktop app", () => {
 
   it("names each notification by its inbox item, so the app shows it once however many windows hear it", () => {
     renderHook(() => useSystemNotices());
-    streamed(created({ task_id: "t1", title: "SVA-5 Jump feels floaty" }));
+    streamed(created({ thread_id: "th1", title: "SVA-5 Jump feels floaty" }));
     expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ id: "n11" }));
   });
 });
@@ -220,7 +237,7 @@ describe("in an app released before summaries and requests", () => {
       useDesktopSummary();
       useDesktopRequests();
     });
-    streamed(created({ task_id: "t1", title: "SVA-5 Jump feels floaty" }));
+    streamed(created({ thread_id: "th1", title: "SVA-5 Jump feels floaty" }));
     expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ id: "n11", path: "/acme/task/SVA-5" }));
     unmount();
     expect(setBadge).toHaveBeenLastCalledWith(0);
@@ -231,7 +248,7 @@ describe("in a browser", () => {
   it("listens to nothing and tells no app, without the desktop app", () => {
     renderHook(() => useSystemNotices());
     expect(streamListeners.size).toBe(0);
-    streamed(created({ task_id: "t1", title: "SVA-5 Jump feels floaty" }));
+    streamed(created({ thread_id: "th1", title: "SVA-5 Jump feels floaty" }));
     expect(notify).not.toHaveBeenCalled();
     expect(setBadge).not.toHaveBeenCalled();
   });

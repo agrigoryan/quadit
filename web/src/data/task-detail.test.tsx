@@ -30,8 +30,16 @@ const TASK = "/api/v1/w/acme/tasks/t1?raw=1";
 const EVENTS = "/api/v1/w/acme/events?task=t1&before=0&limit=500";
 
 const raw = (comments: { id: string; body: string }[]) => ({
-  task: { id: "t1", key: "SVA-1", project_id: "p1", title: "Ship", description: "the whole text", updated_seq: 1 },
-  comments: comments.map((c) => ({ ...c, task_id: "t1" })),
+  task: {
+    id: "t1",
+    thread_id: "th1",
+    key: "SVA-1",
+    project_id: "p1",
+    title: "Ship",
+    description: "the whole text",
+    updated_seq: 1,
+  },
+  messages: comments.map((c) => ({ ...c, thread_id: "th1" })),
   links: [],
   watchers: [],
   attachments: [],
@@ -40,7 +48,7 @@ const raw = (comments: { id: string; body: string }[]) => ({
 });
 
 const event = (seq: number) =>
-  ({ seq, type: "comment.created", scope_type: "task", scope_id: "t1", entity_type: "comment" }) as FeedEvent;
+  ({ seq, type: "message.created", scope_type: "task", scope_id: "t1", entity_type: "message" }) as FeedEvent;
 
 let server: FakeServer;
 
@@ -51,8 +59,8 @@ beforeEach(() => {
     me: { user_id: "u1", role: "member", name: "Ann", kind: "person", handle: "ann" } as Member,
     user: { id: "u1" } as User,
     workspace: { id: "w", slug: "acme" } as Workspace,
-    tasks: [{ id: "t1", key: "SVA-1", project_id: "p1", title: "Ship", updated_seq: 1 }],
-    messages: [{ id: "c-gone", task_id: "t1", body: "deleted meanwhile" }],
+    tasks: [{ id: "t1", thread_id: "th1", key: "SVA-1", project_id: "p1", title: "Ship", updated_seq: 1 }],
+    messages: [{ id: "c-gone", thread_id: "th1", body: "deleted meanwhile" }],
   });
   useStore.setState({ stream: "live" });
   server = fakeServer();
@@ -75,7 +83,7 @@ describe("useTaskDetail", () => {
     expect(getRowEvenIfGone("messages", "c1")?.body).toBe("hello");
     expect(getRowEvenIfGone("messages", "c-gone")).toBeUndefined();
     expect(result.current.events.map((e) => e.seq)).toEqual([1]);
-    act(() => applyEvents([{ ...event(2), data: { row: { id: "c2", task_id: "t1", body: "more" } } }], true));
+    act(() => applyEvents([{ ...event(2), data: { row: { id: "c2", thread_id: "th1", body: "more" } } }], true));
     await waitFor(() => expect(result.current.events.map((e) => e.seq)).toEqual([1, 2]));
     expect(result.current.mentions.map((m) => m.title)).toEqual(["Plan"]);
     // One fetch for every reader of the task.
@@ -162,11 +170,11 @@ describe("useTaskDetail", () => {
         { id: "c1", body: "and red" },
         { id: "c2", body: "thanks" },
       ]),
-      comments: [
-        { id: "c1", task_id: "t1", body: "and red", queued_for: ["@ada"] },
-        { id: "c2", task_id: "t1", body: "thanks" },
+      messages: [
+        { id: "c1", thread_id: "th1", body: "and red", queued_for: ["@ada"] },
+        { id: "c2", thread_id: "th1", body: "thanks" },
       ],
-      runs: [{ id: "r1", task_id: "t1", agent_id: "a1", conversation_id: "v1", state: "running", requested_at: 1 }],
+      runs: [{ id: "r1", thread_id: "th1", agent_id: "a1", session_id: "v1", state: "running", requested_at: 1 }],
       retryable: ["r0"],
     });
     server.get(EVENTS, { events: [] });
@@ -183,15 +191,15 @@ describe("useTaskDetail", () => {
     // A comment written while a run is open may wait for it: read again.
     server.get(TASK, {
       ...raw([]),
-      comments: [
-        { id: "c1", task_id: "t1", body: "and red", queued_for: ["@ada"] },
-        { id: "c3", task_id: "t1", body: "and blue", queued_for: ["@ada"] },
+      messages: [
+        { id: "c1", thread_id: "th1", body: "and red", queued_for: ["@ada"] },
+        { id: "c3", thread_id: "th1", body: "and blue", queued_for: ["@ada"] },
       ],
-      runs: [{ id: "r1", task_id: "t1", agent_id: "a1", conversation_id: "v1", state: "running", requested_at: 1 }],
+      runs: [{ id: "r1", thread_id: "th1", agent_id: "a1", session_id: "v1", state: "running", requested_at: 1 }],
     });
     act(() =>
       applyEvents(
-        [{ ...event(2), entity_id: "c3", data: { row: { id: "c3", task_id: "t1", body: "and blue" } } }],
+        [{ ...event(2), entity_id: "c3", data: { row: { id: "c3", thread_id: "th1", body: "and blue" } } }],
         true,
       ),
     );
@@ -294,7 +302,7 @@ describe("a task's history past one read", () => {
   it("reads the runs a page names that the task's read left out, older ones with the page that made them", async () => {
     const made = (seq: number, id: string) =>
       ({ ...event(seq), type: "run.created", entity_type: "run", entity_id: id, data: {} }) as FeedEvent;
-    const theRun = (id: string) => ({ id, task_id: "t1", agent_id: "a1", conversation_id: "c", state: "done" });
+    const theRun = (id: string) => ({ id, thread_id: "th1", agent_id: "a1", session_id: "c", state: "done" });
     server.get(TASK, { ...raw([]), runs: [theRun("r-new")] });
     server.get(EVENTS, { events: [made(900, "r-new"), made(901, "r-mid")], more: true });
     server.get("/api/v1/w/acme/tasks/t1/runs?ids=r-mid", { runs: [theRun("r-mid")] });

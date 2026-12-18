@@ -28,6 +28,7 @@ beforeAll(() => {
 
 const task = (n: number): Task => ({
   id: `t${n}`,
+  thread_id: `th${n}`,
   project_id: "p1",
   number: n,
   key: `SVA-${n}`,

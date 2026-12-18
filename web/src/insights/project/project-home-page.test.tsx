@@ -132,6 +132,7 @@ it("shows the project's work, the people and agents in it, and its pages", async
       docs: [
         {
           id: "d1",
+          thread_id: "th-d1",
           kind: "page",
           title: "Design notes",
           project_id: "p1",

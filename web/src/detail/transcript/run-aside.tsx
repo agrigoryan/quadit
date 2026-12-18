@@ -52,19 +52,19 @@ function RunEnded({ run }: { run: Run }) {
   );
 }
 
-/** Each of the task's runs that is starting or working; nothing when none is. */
-export function RunsAside({ taskId }: { taskId: string }) {
+/** Each of the task's (or the chat's) runs that is starting or working, by its thread; nothing when none is. */
+export function RunsAside({ threadId }: { threadId: string }) {
   const runs = useRows("runs");
   const working = useMemo(
-    () => runs.filter((run) => run.task_id === taskId && (run.state === "claimed" || run.state === "running")),
-    [runs, taskId],
+    () => runs.filter((run) => run.thread_id === threadId && (run.state === "claimed" || run.state === "running")),
+    [runs, threadId],
   );
   const last = useMemo(
     () =>
       runs
-        .filter((run) => run.task_id === taskId && !isOpenRun(run) && run.place?.mode === "worktree")
+        .filter((run) => run.thread_id === threadId && !isOpenRun(run) && run.place?.mode === "worktree")
         .reduce<Run | undefined>((a, b) => (!a || (b.ended_at ?? 0) > (a.ended_at ?? 0) ? b : a), undefined),
-    [runs, taskId],
+    [runs, threadId],
   );
   const resumable = useRunResume(last);
   if (working.length === 0 && !resumable) return null;

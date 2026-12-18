@@ -14,6 +14,7 @@ const status = (id: string, category: Status["category"]) => ({ id, name: id, ca
 
 const task = (n: number, statusId: string, parent?: string): Task => ({
   id: `t${n}`,
+  thread_id: `th${n}`,
   project_id: "p",
   number: n,
   key: `SVA-${n}`,

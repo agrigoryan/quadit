@@ -2,7 +2,7 @@
 // The comment box of a task (detail/composer.tsx): the same paperclip, @ and
 // send arrow as a page's comment box, beside its own "hand to"; @ starts a
 // mention where the cursor is, and the arrow or Cmd/Ctrl+Enter sends. Its
-// menu starts an agent's conversation on the task afresh, when one has
+// menu starts an agent's session on the task afresh, when one has
 // run there and none of it is open.
 
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -31,7 +31,14 @@ beforeAll(() => {
 const me = { user_id: "u1", role: "member", name: "Me", kind: "person", handle: "me" } as Member;
 const ana = { user_id: "u2", role: "member", name: "Ana Lee", kind: "person", handle: "ana" } as Member;
 const ada = { user_id: "a1", role: "member", name: "Ada", kind: "agent", handle: "ada" } as Member;
-const task = { id: "t1", key: "SVA-1", title: "Paint the fence", project_id: "p1", status_id: "s1" } as Task;
+const task = {
+  id: "t1",
+  thread_id: "th1",
+  key: "SVA-1",
+  title: "Paint the fence",
+  project_id: "p1",
+  status_id: "s1",
+} as Task;
 
 beforeEach(() => {
   sent.mockClear();
@@ -95,7 +102,7 @@ describe("a task's comment box", () => {
 
 describe("a new session from the comment box", () => {
   const ran = (state: Run["state"]) =>
-    ({ id: `r-${state}`, conversation_id: "v1", agent_id: "a1", task_id: "t1", state, requested_at: 1 }) as Run;
+    ({ id: `r-${state}`, session_id: "v1", agent_id: "a1", thread_id: "th1", state, requested_at: 1 }) as Run;
 
   it("is offered for an agent that ran here with nothing open, and says what it does first", async () => {
     const post = vi.spyOn(api, "post").mockResolvedValue({ results: [{}] });
@@ -108,7 +115,7 @@ describe("a new session from the comment box", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Start new session" }));
     await waitFor(() =>
       expect(post.mock.calls.map(([, body]) => (body as { changes: unknown[] }).changes[0])).toMatchObject([
-        { type: "conversation.fresh", args: { task: "t1", agent: "a1" } },
+        { type: "session.fresh", args: { task: "t1", agent: "a1" } },
       ]),
     );
   });

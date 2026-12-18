@@ -11,14 +11,20 @@ import type { Message, Epic, FeedEvent, Member, User, Workspace } from "@/types/
 import { useEpicActivity, useEpicContents } from "@/insights/plan/epic-data";
 import { WithQuery } from "@/test/query";
 
-const EPIC = { id: "e1", project_id: "p1", name: "Launch", state: "active", priority: 0, rank: "a" } as Epic;
+const EPIC = {
+  id: "e1",
+  thread_id: "th-e1",
+  project_id: "p1",
+  name: "Launch",
+  state: "active",
+  priority: 0,
+  rank: "a",
+} as Epic;
 
 const comment = (id: string, seq: number): Message => ({
   id,
-  epic_id: "e1",
-  subject_type: "epic",
-  subject_id: "e1",
-  kind: "comment",
+  thread_id: "th-e1",
+  kind: "plain",
   author_id: "u1",
   body: id,
   created_at: seq,
@@ -67,8 +73,8 @@ describe("an epic's contents", () => {
     vi.spyOn(api, "get").mockImplementation(() => contents.promise);
     const { result } = renderHook(() => useEpicContents("e1"), { wrapper: WithQuery });
     // Written after the server read the epic, heard before its answer came.
-    applyEvents([event(11, "comment.created", "new", { row: { ...comment("new", 11) } })], true);
-    contents.answer({ epic: EPIC, comments: [], links: [], attachments: [] });
+    applyEvents([event(11, "message.created", "new", { row: { ...comment("new", 11) } })], true);
+    contents.answer({ epic: EPIC, messages: [], links: [], attachments: [] });
     await waitFor(() => expect(result.current.ready).toBe(true));
     expect(getState().collections.messages.gone).toBeUndefined();
     expect(getState().collections.messages.new).toBeDefined();

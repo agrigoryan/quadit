@@ -240,7 +240,9 @@ describe("ComputersPage", () => {
       },
       {
         members: [{ user_id: "a1", handle: "ada", name: "Ada", kind: "agent", role: "member" }],
-        runs: [{ id: "x1", task_id: "t2", runner_id: "r1", state: "running" }] as never,
+        // A run hangs on its task's thread.
+        tasks: [{ id: "t2", key: "SVA-13", thread_id: "th2", project_id: "p1" }] as never,
+        runs: [{ id: "x1", thread_id: "th2", runner_id: "r1", state: "running" }] as never,
       },
     );
     expect(await screen.findByText("To go on with @ada's session in a terminal")).toBeTruthy();

@@ -19,6 +19,7 @@ import { TooltipProvider } from "@/ui/tooltip";
 
 const task = (n: number): Task => ({
   id: `t${n}`,
+  thread_id: `th${n}`,
   project_id: "p",
   number: n,
   key: `SVA-${n}`,

@@ -1,12 +1,38 @@
 // A chat: a person's talk with one agent about a project, above its tasks.
-// Its own row is a task's of kind "chat" (Task.kind), kept in the copy's
-// `chats`, never in `tasks`; the tasks its agent made or gave out from it
-// are its hand-offs (`handoffs`).
+// Its own row is a chat's (`chats`, keyed C-N); its messages, decisions,
+// runs and files hang on its thread (`thread_id`). The tasks its agent made
+// or gave out from it are its hand-offs (`handoffs`).
+
+/** A chat (core.Chat). */
+export type Chat = {
+  id: string;
+  /** Its timeline: its messages, decisions, runs and files carry this id (data/threads.ts). */
+  thread_id: string;
+  project_id: string;
+  number: number;
+  /** "C-" and its number. Taken to be on the row as a task's key is: the note lists only `number` (needs the server). */
+  key: string;
+  title: string;
+  /** The agent it talks with: fixed when it was made. */
+  agent_id: string;
+  /** Its person: who started it. */
+  created_by: string;
+  extras?: Record<string, unknown>;
+  created_at: number;
+  created_seq: number;
+  updated_seq: number;
+  /** The last change to it or to anything in it (a message, a decision, a hand-off told). */
+  activity_seq: number;
+  archived_at?: number;
+  deleted_at?: number;
+  deleted_by?: string;
+};
 
 /** A task handed off by a chat (core.Handoff): made or given to someone by one of the chat's runs. */
 export type Handoff = {
   id: string;
-  chat_id: string;
+  /** The thread it was handed off from: a chat's. */
+  thread_id: string;
   task_id: string;
   run_id?: string;
   /** "created" or "assigned". */
@@ -44,6 +70,7 @@ export interface HandoffOutcome {
 export interface ChatView {
   id: string;
   key: string;
+  number: number;
   title: string;
   /** Its project's key. */
   project: string;
@@ -53,6 +80,7 @@ export interface ChatView {
   person: string;
   archived_at?: number;
   activity_seq: number;
+  thread_id: string;
   /** "working", "queued", or absent. */
   run?: string;
   last?: { author: string; text: string; seq: number };

@@ -12,6 +12,7 @@ import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
 import type { Message, Member, User, Workspace } from "@/types/core";
+import type { Doc } from "@/types/docs";
 import { BlockThreads } from "@/docs/comments/block-threads";
 import { useThreadReadings } from "@/docs/comments/threads";
 import { clearCommentDrafts } from "@/data/comment-drafts";
@@ -24,10 +25,9 @@ const me = { user_id: "u1", role: "owner", name: "Aram", kind: "person", handle:
 const comment = (id: string, body: string, at: number, more: Partial<Message> = {}) =>
   ({
     id,
-    doc_id: "d1",
-    subject_type: "doc_block",
-    subject_id: "b1",
-    kind: "comment",
+    thread_id: "th-d1",
+    block_id: "b1",
+    kind: "plain",
     author_id: "u1",
     body,
     created_at: at,
@@ -67,12 +67,24 @@ beforeEach(() => {
     user: { id: "u1" } as User,
     workspace: { id: "w", slug: "acme", name: "Acme" } as Workspace,
     members: [me],
+    docs: [
+      {
+        id: "d1",
+        thread_id: "th-d1",
+        kind: "page",
+        title: "Plan",
+        rank: "a",
+        created_by: "u1",
+        created_at: 0,
+        updated_at: 0,
+      } as Doc,
+    ],
     messages: [
       comment("first", "Still three?", 1, { quote: "three phases" }),
       comment("second", "Which boss?", 2),
       comment("reply", "Yes, three.", 3, { parent_id: "first" }),
-      comment("elsewhere", "Which gate?", 4, { subject_id: "b2" }),
-      comment("lost", "On a block taken out", 5, { subject_id: "gone" }),
+      comment("elsewhere", "Which gate?", 4, { block_id: "b2" }),
+      comment("lost", "On a block taken out", 5, { block_id: "gone" }),
       comment("third", "Which boss is this?", 6, { quote: "The boss" }),
     ],
   });

@@ -9,13 +9,15 @@ import { api, workspacePath } from "@/data/api";
 import { inWorkspace, queryClient, readError } from "@/data/query";
 import { useLookupEvenIfGone, useSlug } from "@/data/selectors";
 import { onEvents } from "@/data/store";
+import { taskAmong } from "@/data/threads";
 
 interface TrashedDecision {
   id: string;
   question: string;
   /** The key of the task it was asked on: "SVA-1". */
   taskKey: string;
-  taskId?: string;
+  /** The thread it was asked in: a task's or a chat's. */
+  threadId?: string;
   deletedAt?: number;
 }
 
@@ -24,7 +26,8 @@ interface Listed {
   id: string;
   question: string;
   task?: string;
-  task_id?: string;
+  /** Taken to replace `task_id` here as on the decision's row (needs the server). */
+  thread_id?: string;
   deleted_at?: number;
 }
 
@@ -77,7 +80,7 @@ export function useTrashedDecisions(): DecisionTrash {
         id: d.id,
         question: d.question,
         taskKey: d.task ?? "",
-        taskId: here?.task_id ?? d.task_id,
+        threadId: here?.thread_id ?? d.thread_id,
         deletedAt: here?.deleted_at ?? d.deleted_at,
       });
     }
@@ -87,8 +90,8 @@ export function useTrashedDecisions(): DecisionTrash {
       out.push({
         id: d.id,
         question: d.question,
-        taskKey: tasks[d.task_id]?.key ?? "",
-        taskId: d.task_id,
+        taskKey: taskAmong(tasks, d.thread_id)?.key ?? "",
+        threadId: d.thread_id,
         deletedAt: d.deleted_at,
       });
     }

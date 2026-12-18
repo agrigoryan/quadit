@@ -20,6 +20,7 @@ import { TooltipProvider } from "@/ui/tooltip";
 
 const task = (n: number, fields: Partial<Task> = {}): Task => ({
   id: `t${n}`,
+  thread_id: `th${n}`,
   project_id: "p1",
   number: n,
   key: `SVA-${n}`,

@@ -5,15 +5,16 @@
 
 import { getRows, getTaskByKeyEvenIfGone } from "@/data/selectors";
 import type { Dict } from "@/data/store";
+import { taskAmong } from "@/data/threads";
 import type { Decision, Task } from "@/types/core";
 
 export const DECISION_REF = /^([A-Z][A-Z0-9]{1,9}-\d{1,6})#(\d{1,3})$/;
 
 const asked = (a: Decision, b: Decision) => a.created_at - b.created_at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-/** A task's decisions in the order asked: the first is number 1. Give it the live decisions: those in the trash do not count. */
-export function decisionsOf(decisions: Decision[], taskId: string): Decision[] {
-  return decisions.filter((d) => d.task_id === taskId).sort(asked);
+/** A task's (or a chat's) decisions, by its thread, in the order asked: the first is number 1. Give it the live decisions: those in the trash do not count. */
+export function decisionsOf(decisions: Decision[], threadId: string): Decision[] {
+  return decisions.filter((d) => d.thread_id === threadId).sort(asked);
 }
 
 export interface Found {
@@ -30,25 +31,25 @@ export function findDecision(ref: string): Found | undefined {
   // An archived task's decisions are still named; a trashed task's are not.
   const task = getTaskByKeyEvenIfGone(m[1]);
   if (!task || task.deleted_at) return undefined;
-  const decision = decisionsOf(getRows("decisions"), task.id)[Number(m[2]) - 1];
+  const decision = decisionsOf(getRows("decisions"), task.thread_id)[Number(m[2]) - 1];
   return decision ? { task, decision, ref: `${task.key}#${m[2]}` } : undefined;
 }
 
 /**
  * Every decision that can be mentioned, the open ones first, then the latest
  * asked. Give it the live decisions, and every task by id: an archived
- * task's decisions are mentionable, a trashed task's are not.
+ * task's decisions are mentionable, a trashed task's are not; a chat's are not.
  */
 export function mentionable(decisions: Decision[], tasks: Dict<Task>): Found[] {
-  const byTask = new Map<string, Decision[]>();
+  const byThread = new Map<string, Decision[]>();
   for (const d of decisions) {
-    const list = byTask.get(d.task_id) ?? [];
+    const list = byThread.get(d.thread_id) ?? [];
     list.push(d);
-    byTask.set(d.task_id, list);
+    byThread.set(d.thread_id, list);
   }
   const out: Found[] = [];
-  for (const [taskId, list] of byTask) {
-    const task = tasks[taskId];
+  for (const [threadId, list] of byThread) {
+    const task = taskAmong(tasks, threadId);
     if (!task || task.deleted_at) continue;
     list.sort(asked).forEach((decision, i) => out.push({ task, decision, ref: `${task.key}#${i + 1}` }));
   }

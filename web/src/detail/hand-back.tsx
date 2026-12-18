@@ -10,7 +10,7 @@ import { useMemo, useState } from "react";
 import { Check } from "lucide-react";
 import { t } from "@/lib/i18n";
 import { useCan } from "@/data/access";
-import { useMe, useMember, useOpenDecisions, useStatuses } from "@/data/selectors";
+import { useMe, useMember, useOpenDecisionsByThread, useStatuses } from "@/data/selectors";
 import { useTaskEvents } from "@/data/task-detail";
 import type { FeedEvent, Task } from "@/types/core";
 import { isOpenCategory } from "@/types/core";
@@ -38,7 +38,7 @@ export function handedBy(events: FeedEvent[]): string | undefined {
 export function HandBack({ task }: { task: Task }) {
   const me = useMe();
   const can = useCan();
-  const open = useOpenDecisions()[task.id] ?? [];
+  const open = useOpenDecisionsByThread()[task.thread_id] ?? [];
   const asked = open.some((d) => d.asked_id === me.user_id);
   const events = useTaskEvents(task.id);
   const hander = useMember(useMemo(() => handedBy(events), [events]));

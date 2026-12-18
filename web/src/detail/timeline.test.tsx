@@ -25,7 +25,7 @@ import { TooltipProvider } from "@/ui/tooltip";
 const ann = { user_id: "u1", handle: "ann", name: "Ann", kind: "person", role: "owner" } as Member;
 const bea = { user_id: "u2", handle: "bea", name: "Bea", kind: "person", role: "member" } as Member;
 const ada = { user_id: "a1", handle: "ada", name: "Ada", kind: "agent", role: "member", program: "claude" } as Member;
-const task = { id: "t1", key: "SVA-1", project_id: "p1", status_id: "s1", title: "Boss" } as Task;
+const task = { id: "t1", thread_id: "th1", key: "SVA-1", project_id: "p1", status_id: "s1", title: "Boss" } as Task;
 
 const ev = (seq: number, type: string, over: Partial<FeedEvent> = {}): FeedEvent => ({
   seq,
@@ -44,10 +44,8 @@ const ev = (seq: number, type: string, over: Partial<FeedEvent> = {}): FeedEvent
 const comment = (id: string, seq: number, over: Partial<Message> = {}): Message =>
   ({
     id,
-    task_id: "t1",
-    subject_type: "task",
-    subject_id: "t1",
-    kind: "comment",
+    thread_id: "th1",
+    kind: "plain",
     author_id: "u1",
     body: `Comment ${id}`,
     created_at: seq * 1000,
@@ -57,9 +55,9 @@ const comment = (id: string, seq: number, over: Partial<Message> = {}): Message 
 
 const run = (over: Partial<Run> = {}): Run => ({
   id: "r1",
-  conversation_id: "conv",
+  session_id: "conv",
   agent_id: "a1",
-  task_id: "t1",
+  thread_id: "th1",
   project_id: "p1",
   state: "done",
   reason: "",
@@ -78,7 +76,7 @@ const run = (over: Partial<Run> = {}): Run => ({
 
 const question = {
   id: "d1",
-  task_id: "t1",
+  thread_id: "th1",
   kind: "choice",
   question: "Blue or green?",
   state: "open",
@@ -172,10 +170,10 @@ afterEach(async () => {
 describe("the timeline", () => {
   it("draws a run's block after what asked it, its reply inside, and a question's card where it was asked", () => {
     const events = [
-      ev(10, "comment.created", { entity_id: "c1" }),
+      ev(10, "message.created", { entity_id: "c1" }),
       ev(11, "run.created", { entity_id: "r1" }),
       ev(12, "decision.opened", { entity_id: "d1", actor_id: "a1", data: { row: { ...question } } }),
-      ev(13, "comment.created", { entity_id: "c2" }),
+      ev(13, "message.created", { entity_id: "c2" }),
     ];
     load(
       {
@@ -221,7 +219,7 @@ describe("the timeline", () => {
 
 describe("a new session", () => {
   it("is offered for an agent still here, not one suspended or removed", () => {
-    load({ comments: [comment("c1", 10)], runs: [run()] }, [ev(10, "comment.created", { entity_id: "c1" })]);
+    load({ comments: [comment("c1", 10)], runs: [run()] }, [ev(10, "message.created", { entity_id: "c1" })]);
     show();
     expect(screen.getByRole("button", { name: "Run options" })).toBeInTheDocument();
     act(() => mergeRows("members", [{ ...ada, suspended_at: 5 }]));
@@ -233,7 +231,7 @@ describe("a new session", () => {
 
 describe("following the bottom", () => {
   it("does not move the reader who scrolled up, and offers the new activity", () => {
-    load({ comments: [comment("c1", 10)] }, [ev(10, "comment.created", { entity_id: "c1" })]);
+    load({ comments: [comment("c1", 10)] }, [ev(10, "message.created", { entity_id: "c1" })]);
     const scroller = show();
     scrollTo(scroller, 200);
     act(() => mergeRows("messages", [comment("c2", 20, { author_id: "u2" })]));
@@ -244,7 +242,7 @@ describe("following the bottom", () => {
   });
 
   it("keeps the reader at the bottom there as activity comes", () => {
-    load({ comments: [comment("c1", 10)] }, [ev(10, "comment.created", { entity_id: "c1" })]);
+    load({ comments: [comment("c1", 10)] }, [ev(10, "message.created", { entity_id: "c1" })]);
     const scroller = show();
     scrollTo(scroller, 1500);
     scroll.height = 2400;
@@ -256,7 +254,7 @@ describe("following the bottom", () => {
   it("offers what a working agent adds to one who scrolled up, and drops the offer back at the bottom", async () => {
     const server = fakeTranscripts();
     load({ runs: [run({ state: "running", ended_at: undefined, accepted_at: 10_600 })] }, [
-      ev(10, "comment.created", { entity_id: "c1" }),
+      ev(10, "message.created", { entity_id: "c1" }),
     ]);
     const scroller = show();
     scrollTo(scroller, 100);
@@ -289,7 +287,7 @@ describe("following the bottom", () => {
   });
 
   it("does not offer my own message, nor history read while the page loads; a reply in a thread is news", () => {
-    load({ comments: [comment("c1", 10)] }, [ev(10, "comment.created", { entity_id: "c1" })]);
+    load({ comments: [comment("c1", 10)] }, [ev(10, "message.created", { entity_id: "c1" })]);
     const scroller = show(true);
     act(() => mergeRows("messages", [comment("old", 5, { author_id: "u2" })]));
     scroller.loaded();
@@ -318,7 +316,7 @@ describe("following the bottom", () => {
   });
 
   it("holds still while the reader holds the pointer or a selection, and after opening a row until back at the bottom", () => {
-    load({ comments: [comment("c1", 10)] }, [ev(10, "comment.created", { entity_id: "c1" })]);
+    load({ comments: [comment("c1", 10)] }, [ev(10, "message.created", { entity_id: "c1" })]);
     const scroller = show();
     scrollTo(scroller, 1500);
     const words = screen.getByText("Comment c1");
@@ -381,11 +379,11 @@ describe("what is told politely", () => {
 
   it("tells a queued message a run took", async () => {
     load({ comments: [comment("c1", 10)], runs: [run({ state: "running", ended_at: undefined })] }, [
-      ev(10, "comment.created", { entity_id: "c1" }),
+      ev(10, "message.created", { entity_id: "c1" }),
     ]);
     const detail = (queuedFor: Record<string, string[]>) =>
       void queryClient.setQueryData(taskKeys.detail("acme", "t1"), {
-        events: [ev(10, "comment.created", { entity_id: "c1" })],
+        events: [ev(10, "message.created", { entity_id: "c1" })],
         mentionedIn: [],
         mentions: [],
         waitsFor: {},
@@ -400,13 +398,13 @@ describe("what is told politely", () => {
 
   it("tells a new session someone asked for, not one that was there", async () => {
     const fresh = (seq: number) =>
-      ev(seq, "conversation.fresh", {
-        entity_type: "conversation",
+      ev(seq, "session.fresh", {
+        entity_type: "session",
         entity_id: "conv",
         actor_id: "u2",
         data: { id: "conv", agent_id: "a1" },
       });
-    load({ comments: [comment("c1", 10)], runs: [run()] }, [ev(10, "comment.created", { entity_id: "c1" }), fresh(11)]);
+    load({ comments: [comment("c1", 10)], runs: [run()] }, [ev(10, "message.created", { entity_id: "c1" }), fresh(11)]);
     act(() =>
       mergeRows("runs", [run({ id: "r2", cause_seq: 11, requested_at: 11_500, generation: 2, accepted_at: 11_600 })]),
     );
@@ -415,7 +413,7 @@ describe("what is told politely", () => {
     act(() => {
       queryClient.setQueryData(taskKeys.detail("acme", "t1"), {
         events: [
-          ev(10, "comment.created", { entity_id: "c1" }),
+          ev(10, "message.created", { entity_id: "c1" }),
           fresh(11),
           ev(12, "run.created", { entity_type: "run", entity_id: "r2" }),
           fresh(13),
@@ -455,11 +453,11 @@ describe("a history longer than one read", () => {
           run({ id: "r-open", cause_seq: 7, state: "running", ended_at: undefined }),
         ],
       },
-      [ev(600, "comment.created", { entity_id: "c-new" })],
+      [ev(600, "message.created", { entity_id: "c-new" })],
     );
     queryClient.setQueryData(taskKeys.detail("acme", "t1"), (have: object) => ({ ...have, earlier: true }));
     const read = vi.spyOn(api, "get").mockResolvedValue({
-      events: [ev(1, "task.created"), ev(5, "comment.created", { entity_id: "c-old" })],
+      events: [ev(1, "task.created"), ev(5, "message.created", { entity_id: "c-old" })],
       more: false,
     });
     const { container } = render(view(false));
@@ -506,11 +504,11 @@ describe("a history longer than one read", () => {
   });
 
   it("tells nothing of the earlier activity read in", async () => {
-    load({ comments: [comment("c-new", 601)] }, [ev(600, "comment.created", { entity_id: "c-new" })]);
+    load({ comments: [comment("c-new", 601)] }, [ev(600, "message.created", { entity_id: "c-new" })]);
     queryClient.setQueryData(taskKeys.detail("acme", "t1"), (have: object) => ({ ...have, earlier: true }));
     mergeRows("messages", [comment("c-old", 5, { author_id: "u2" })]);
     vi.spyOn(api, "get").mockResolvedValue({
-      events: [ev(5, "comment.created", { entity_id: "c-old", actor_id: "u2" })],
+      events: [ev(5, "message.created", { entity_id: "c-old", actor_id: "u2" })],
       more: false,
     });
     render(view(false));
@@ -525,7 +523,7 @@ describe("where a task opens", () => {
   afterEach(() => window.history.replaceState({}, "", "/"));
 
   it("at its newest when it is a conversation, following from there", () => {
-    load({ runs: [run()] }, [ev(10, "comment.created", { entity_id: "c1" })]);
+    load({ runs: [run()] }, [ev(10, "message.created", { entity_id: "c1" })]);
     show(true).loaded();
     expect(scroll.top).toBe(2000);
     act(() => mergeRows("messages", [comment("c2", 20, { author_id: "u2" })]));
@@ -533,11 +531,11 @@ describe("where a task opens", () => {
   });
 
   it("at its top when it has no run, or is opened at an anchor", () => {
-    load({ comments: [comment("c1", 10)] }, [ev(10, "comment.created", { entity_id: "c1" })]);
+    load({ comments: [comment("c1", 10)] }, [ev(10, "message.created", { entity_id: "c1" })]);
     show(true).loaded();
     expect(scroll.top).toBe(0);
     window.history.replaceState({}, "", "/acme/task/SVA-1#comment-c1");
-    load({ runs: [run()] }, [ev(10, "comment.created", { entity_id: "c1" })]);
+    load({ runs: [run()] }, [ev(10, "message.created", { entity_id: "c1" })]);
     show(true).loaded();
     expect(scroll.top).toBe(0);
   });

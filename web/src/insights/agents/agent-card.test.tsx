@@ -21,8 +21,22 @@ import { TooltipProvider } from "@/ui/tooltip";
 const ann = { user_id: "u1", handle: "ann", name: "Ann", kind: "person", role: "owner" } as Member;
 const bea = { user_id: "u2", handle: "bea", name: "Bea", kind: "person", role: "member" } as Member;
 const claude = { user_id: "a1", handle: "claude", name: "Claude", kind: "agent", role: "member" } as Member;
-const task = { id: "t1", key: "SVA-1", project_id: "p1", status_id: "s1", title: "Boss fight" } as Task;
-const other = { id: "t2", key: "SVA-2", project_id: "p1", status_id: "s1", title: "Menu music" } as Task;
+const task = {
+  id: "t1",
+  thread_id: "th-t1",
+  key: "SVA-1",
+  project_id: "p1",
+  status_id: "s1",
+  title: "Boss fight",
+} as Task;
+const other = {
+  id: "t2",
+  thread_id: "th-t2",
+  key: "SVA-2",
+  project_id: "p1",
+  status_id: "s1",
+  title: "Menu music",
+} as Task;
 
 /** The agent as the server reads it. */
 const reading = (over: Partial<AgentState> = {}): AgentState => ({
@@ -78,9 +92,9 @@ afterEach(async () => {
 
 describe("what it last did", () => {
   it("is said in words, naming the task, never by the change's name", () => {
-    show(reading({ last_seen: "2026-11-24 11:59", last_action: "comment.create SVA-1" }));
+    show(reading({ last_seen: "2026-11-24 11:59", last_action: "message.create SVA-1" }));
     expect(within(card()).getByText("· commented on SVA-1")).toBeTruthy();
-    expect(within(card()).queryByText(/comment\.create/)).toBeNull();
+    expect(within(card()).queryByText(/message\.create/)).toBeNull();
     show(reading({ last_seen: "2026-11-24 11:59", last_action: "gizmo.frob SVA-1" }));
     expect(within(card()).queryByText(/gizmo/)).toBeNull();
   });
@@ -89,9 +103,9 @@ describe("what it last did", () => {
 describe("its runs", () => {
   const run = (id: string, taskId: string, requested: number, state: RunState = "running"): Run => ({
     id,
-    conversation_id: `c-${taskId}`,
+    session_id: `c-${taskId}`,
     agent_id: "a1",
-    task_id: taskId,
+    thread_id: `th-${taskId}`,
     project_id: "p1",
     state,
     reason: "",
@@ -147,9 +161,9 @@ describe("a suspended agent", () => {
   it("keeps Stop on its open run, once, and says nothing of when it last acted, which the server does not read", () => {
     const open = {
       id: "s1",
-      conversation_id: "c1",
+      session_id: "c1",
       agent_id: "a1",
-      task_id: "t1",
+      thread_id: "th-t1",
       project_id: "p1",
       state: "running",
       reason: "",

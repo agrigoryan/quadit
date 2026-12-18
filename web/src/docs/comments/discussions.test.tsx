@@ -10,6 +10,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
 import type { Message, Member, User, Workspace } from "@/types/core";
+import type { Doc } from "@/types/docs";
 import { Discussions } from "@/docs/comments/discussions";
 import { useThreadReadings } from "@/docs/comments/threads";
 import type { EditorHandle } from "@/docs/editor/editor";
@@ -21,10 +22,9 @@ const me = { user_id: "u1", role: "owner", name: "Aram", kind: "person", handle:
 const comment = (id: string, block: string, body: string, at: number, more: Partial<Message> = {}) =>
   ({
     id,
-    doc_id: "d1",
-    subject_type: "doc_block",
-    subject_id: block,
-    kind: "comment",
+    thread_id: "th-d1",
+    block_id: block,
+    kind: "plain",
     author_id: "u1",
     body,
     created_at: at,
@@ -56,11 +56,23 @@ beforeEach(() => {
     user: { id: "u1" } as User,
     workspace: { id: "w", slug: "acme", name: "Acme" } as Workspace,
     members: [me],
+    docs: [
+      {
+        id: "d1",
+        thread_id: "th-d1",
+        kind: "page",
+        title: "Plan",
+        rank: "a",
+        created_by: "u1",
+        created_at: 0,
+        updated_at: 0,
+      } as Doc,
+    ],
     messages: [
       comment("c1", "b1", "Too soon?", 1),
       comment("c2", "b2", "Which goals?", 2),
       comment("c3", "b1", "Which Friday?", 3, { quote: "by Friday" }),
-      comment("c4", "d1", "Keep it short.", 4, { subject_type: "doc" }),
+      comment("c4", "d1", "Keep it short.", 4, { block_id: undefined }),
       comment("c5", "b1", "Done.", 5, { resolved_at: 6 }),
     ],
   });

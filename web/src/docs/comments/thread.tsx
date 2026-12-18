@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { useCan } from "@/data/access";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
-import { useAttachmentsBySubject, useMember } from "@/data/selectors";
+import { useAttachmentsOn, useMember } from "@/data/selectors";
 import { exact } from "@/lib/time";
 import { addComment, deleteComment, resolveComment } from "@/docs/actions";
 import { scrollBehavior } from "@/lib/motion";
@@ -81,7 +81,7 @@ export function Thread({
   const mayReply = !done && mayEdit;
   const author = useMember(root.author_id);
   const name = author?.name ?? t("common.someone");
-  const files = useAttachmentsBySubject("comment");
+  const files = useAttachmentsOn("message");
   const card = useRef<HTMLElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const opener = useRef<HTMLButtonElement>(null);

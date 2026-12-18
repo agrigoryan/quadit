@@ -52,7 +52,17 @@ const cycles = byId([
 
 let n = 0;
 const task = (over: Partial<Task>): Task =>
-  ({ id: `t${++n}`, key: `SVA-${n}`, title: "a task", status_id: "s-todo", priority: 0, rank: "m", ...over }) as Task;
+  ({
+    id: `t${++n}`,
+    key: `SVA-${n}`,
+    title: "a task",
+    status_id: "s-todo",
+    priority: 0,
+    rank: "m",
+    ...over,
+    // Its thread is named for it, so a test of open questions can say which by the task's id.
+    thread_id: `th-${over.id ?? `t${n}`}`,
+  }) as Task;
 
 const filters = (over: Partial<Filters>): Filters => ({ ...emptyFilters, ...over });
 
@@ -120,7 +130,7 @@ describe("matcher", () => {
     expect(ids({ text: "  LOGIN " }, tasks)).toEqual(["title", "low"]);
     expect(ids({ text: "sva-77" }, tasks)).toEqual(["key"]);
     expect(ids({ text: "login", priority: ["1"] }, tasks)).toEqual(["title"]);
-    expect(ids({ openDecision: true }, tasks, { key: true })).toEqual(["key"]);
+    expect(ids({ openDecision: true }, tasks, { "th-key": true })).toEqual(["key"]);
   });
 });
 

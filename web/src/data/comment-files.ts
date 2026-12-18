@@ -42,15 +42,15 @@ export function readyFiles(list: WaitingFile[]): { files: FileRow[]; uploading: 
 }
 
 /**
- * The files of a new comment as `comment.create` takes them (none: left
+ * The files of a new comment as `message.create` takes them (none: left
  * out), and what shows them on the comment before the server answers.
- * `taskId` is the task the comment is on; a page's comment has none.
+ * `threadId` is the thread of what the comment is on (a task's, a chat's, a page's).
  */
 export function commentFiles(
   files: FileRow[],
   commentId: string,
-  taskId?: string,
-): { args: Changes["comment.create"]["attachments"]; show: (tx: Tx) => void } {
+  threadId: string,
+): { args: Changes["message.create"]["attachments"]; show: (tx: Tx) => void } {
   const attachments = files.map((file) => ({ id: newId(), file }));
   return {
     args: attachments.length ? attachments.map((a) => ({ id: a.id, file: a.file.id })) : undefined,
@@ -60,9 +60,8 @@ export function commentFiles(
         tx.insert("attachments", {
           id: a.id,
           file_id: a.file.id,
-          subject_type: "comment",
-          subject_id: commentId,
-          task_id: taskId,
+          thread_id: threadId,
+          message_id: commentId,
           rank: String(i).padStart(4, "0") + "1",
           created_by: getState().me?.user_id,
           created_at: now,

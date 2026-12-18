@@ -32,7 +32,14 @@ const claude = {
   role: "member",
   program: "claude",
 } as Member;
-const task = { id: "t1", key: "SVA-12", project_id: "p1", status_id: "s1", title: "Boss fight" } as Task;
+const task = {
+  id: "t1",
+  thread_id: "th1",
+  key: "SVA-12",
+  project_id: "p1",
+  status_id: "s1",
+  title: "Boss fight",
+} as Task;
 
 /** The store as `me` sees it (Ann by default, the owner). */
 function load(me: Member = ann, more: { runs?: Run[]; decisions?: Decision[]; tasks?: Task[] } = {}) {
@@ -57,9 +64,9 @@ function load(me: Member = ann, more: { runs?: Run[]; decisions?: Decision[]; ta
 /** A run of @claude on SVA-12 that Ann asked for by assigning it, taken by Aram's MacBook Pro once it was claimed. */
 const run = (state: RunState, over: Partial<Run> = {}): Run => ({
   id: "r1",
-  conversation_id: "c1",
+  session_id: "c1",
   agent_id: "a1",
-  task_id: "t1",
+  thread_id: "th1",
   project_id: "p1",
   state,
   reason: "",

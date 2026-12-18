@@ -18,6 +18,7 @@ let sent: Sent[] = [];
 
 const EPIC: Epic = {
   id: "e1",
+  thread_id: "th-e1",
   project_id: "p1",
   name: "Launch",
   state: "active",

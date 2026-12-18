@@ -20,15 +20,13 @@ import { TooltipProvider } from "@/ui/tooltip";
 
 const ann = { user_id: "u1", handle: "ann", name: "Ann", kind: "person", role: "owner" } as Member;
 const claude = { user_id: "a1", handle: "claude", name: "Claude", kind: "agent", role: "member" } as Member;
-const task = { id: "t1", key: "SVA-1", project_id: "p1", status_id: "s1", title: "Boss" } as Task;
+const task = { id: "t1", thread_id: "th1", key: "SVA-1", project_id: "p1", status_id: "s1", title: "Boss" } as Task;
 
 function show(over: Partial<Message>, inRun = false) {
   const comment: Message = {
     id: "c1",
-    task_id: "t1",
-    subject_type: "task",
-    subject_id: "t1",
-    kind: "comment",
+    thread_id: "th1",
+    kind: "plain",
     author_id: "a1",
     body: "I changed the boss's health.",
     created_at: 1,
@@ -87,7 +85,7 @@ describe("a queued message", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     await vi.waitFor(() =>
       expect(post.mock.calls.map(([, body]) => (body as { changes: unknown[] }).changes[0])).toMatchObject([
-        { type: "comment.delete", args: { id: "c1" } },
+        { type: "message.delete", args: { id: "c1" } },
       ]),
     );
   });
@@ -112,8 +110,8 @@ describe("a queued message", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send as a new message" }));
     await vi.waitFor(() =>
       expect(post.mock.calls.map(([, body]) => (body as { changes: unknown[] }).changes[0])).toMatchObject([
-        { type: "comment.update", args: { id: "c1", body: "And blue." } },
-        { type: "comment.create", args: { task: "t1", body: "And blue." } },
+        { type: "message.update", args: { id: "c1", body: "And blue." } },
+        { type: "message.create", args: { task: "t1", body: "And blue." } },
       ]),
     );
     expect(screen.queryByText(/took this message as it was/)).toBeNull();

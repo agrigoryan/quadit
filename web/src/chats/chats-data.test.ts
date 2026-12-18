@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // What the chat pages read and say, without drawing them: a chat's row is
 // kept in `chats` and never among the tasks, however it comes (bootstrap,
-// event, a fetch by key); a chat's tasks are its hand-offs joined to the
+// event, a fetch by its key); a chat's tasks are its hand-offs joined to the
 // tasks the reader has; the outcome lines' sentences; a chat's composer
 // addresses its agent alone; a run in a folder's main checkout says so.
 
@@ -11,14 +11,15 @@ import { api, ApiError } from "@/data/api";
 import { WithQuery } from "@/test/query";
 import { applyEvent, CopyOnWrite } from "@/data/apply";
 import { emptyCollections } from "@/data/collections";
-import { clearStore, getState, loadBootstrap, mergeRows } from "@/data/store";
+import { useEnsureTasks } from "@/data/find-task";
+import { clearStore, getState, loadBootstrap } from "@/data/store";
 import { useChatOfTask, useChatTasks, useMyChats } from "@/chats/data";
 import { failedReason, outcomeSentence } from "@/chats/outcome-line";
 import { addressedAgents } from "@/detail/run-outlook";
 import { buildTimeline } from "@/detail/timeline-model";
 import { placeWords } from "@/insights/agents/worktree-words";
 import type { FeedEvent, Member, Task, User, Workspace } from "@/types/core";
-import type { Handoff, HandoffOutcome } from "@/types/chats";
+import type { Chat, Handoff, HandoffOutcome } from "@/types/chats";
 import type { Run } from "@/types/runs";
 
 const me = { user_id: "u1", role: "member", name: "Mia", kind: "person", handle: "mia" } as Member;
@@ -26,26 +27,34 @@ const bea = { user_id: "u2", role: "member", name: "Bea", kind: "person", handle
 const ada = { user_id: "a1", role: "member", name: "Ada", kind: "agent", handle: "ada" } as Member;
 const cody = { user_id: "a2", role: "member", name: "Cody", kind: "agent", handle: "cody" } as Member;
 
-const chatRow = (id: string, over: Partial<Task> = {}): Task =>
+const chatRow = (id: string, over: Partial<Chat> = {}): Chat =>
   ({
     id,
-    key: `SVA-${id.slice(1)}`,
-    kind: "chat",
+    thread_id: `th-${id}`,
+    number: Number(id.slice(1)),
+    key: `C-${id.slice(1)}`,
     title: `Chat ${id}`,
     project_id: "p1",
-    status_id: "s1",
-    assignee_id: "a1",
+    agent_id: "a1",
     created_by: "u1",
     activity_seq: 1,
     ...over,
-  }) as Task;
+  }) as Chat;
 
 const taskRow = (id: string, over: Partial<Task> = {}): Task =>
-  ({ id, key: `SVA-${id.slice(1)}`, title: `Task ${id}`, project_id: "p1", status_id: "s1", ...over }) as Task;
+  ({
+    id,
+    thread_id: `th-${id}`,
+    key: `SVA-${id.slice(1)}`,
+    title: `Task ${id}`,
+    project_id: "p1",
+    status_id: "s1",
+    ...over,
+  }) as Task;
 
 const handoff = (id: string, taskId: string, over: Partial<Handoff> = {}): Handoff => ({
   id,
-  chat_id: "c1",
+  thread_id: "th-c1",
   task_id: taskId,
   how: "created",
   created_at: Number(id.slice(1)),
@@ -61,13 +70,13 @@ const ev = (seq: number, type: string, over: Partial<FeedEvent> = {}): FeedEvent
   type,
   entity_type: type.split(".")[0] ?? "",
   entity_id: "c1",
-  scope_type: "task",
+  scope_type: "chat",
   scope_id: "c1",
   data: {},
   ...over,
 });
 
-function load(over: { tasks?: Task[]; chats?: Task[]; handoffs?: Handoff[]; runs?: Run[] } = {}) {
+function load(over: { tasks?: Task[]; chats?: Chat[]; handoffs?: Handoff[]; runs?: Run[] } = {}) {
   clearStore();
   loadBootstrap("acme", {
     seq: 1,
@@ -93,19 +102,21 @@ describe("a chat's row", () => {
     expect(Object.keys(tasks)).toEqual(["t2"]);
   });
 
-  it("read by key as a task's row (a fetch) goes to the chats, never the tasks", () => {
-    mergeRows("tasks", [chatRow("c7"), taskRow("t8")]);
-    const { chats, tasks } = getState().collections;
-    expect(chats.c7?.title).toBe("Chat c7");
-    expect(tasks.c7).toBeUndefined();
-    expect(tasks.t8?.title).toBe("Task t8");
+  it("fetched by its key (C-7) goes to the chats, never the tasks", async () => {
+    vi.spyOn(api, "get").mockImplementation(async (path: string) => {
+      if (path.includes("/chats/C-7?raw=1")) return { chat: chatRow("c7") };
+      throw new Error(`unexpected ${path}`);
+    });
+    renderHook(() => useEnsureTasks(["C-7"]), { wrapper: WithQuery });
+    await waitFor(() => expect(getState().collections.chats.c7?.title).toBe("Chat c7"));
+    expect(getState().collections.tasks.c7).toBeUndefined();
   });
 
   it("comes and goes with its own events", () => {
     const d = new CopyOnWrite(emptyCollections());
     applyEvent(d, ev(2, "chat.created", { data: { row: chatRow("c1") } }));
     let c = d.done();
-    expect(c.chats.c1?.kind).toBe("chat");
+    expect(c.chats.c1?.key).toBe("C-1");
     expect(c.tasks.c1).toBeUndefined();
     const d2 = new CopyOnWrite(c);
     applyEvent(d2, ev(3, "chat.updated", { data: { row: { ...chatRow("c1"), title: "Renamed" } } }));
@@ -138,15 +149,15 @@ describe("tasks from a chat", () => {
       tasks: [taskRow("t2"), taskRow("t4", { deleted_at: 5 })],
       handoffs: [handoff("h1", "t2"), handoff("h2", "t3"), handoff("h3", "t4")],
       runs: [
-        { id: "r1", task_id: "t2", state: "failed", requested_at: 1 } as Run,
-        { id: "r2", task_id: "t2", state: "running", requested_at: 2 } as Run,
+        { id: "r1", thread_id: "th-t2", state: "failed", requested_at: 1 } as Run,
+        { id: "r2", thread_id: "th-t2", state: "running", requested_at: 2 } as Run,
       ],
     });
     // The task not in the copy is asked for: the reader may not read it.
     const get = vi
       .spyOn(api, "get")
       .mockRejectedValue(new ApiError(404, { code: "not_found", message: "no such task" }));
-    const { result } = renderHook(() => useChatTasks("c1"), { wrapper: WithQuery });
+    const { result } = renderHook(() => useChatTasks(chatRow("c1")), { wrapper: WithQuery });
     expect(result.current.map((i) => [i.task.key, i.run?.state])).toEqual([["SVA-2", "running"]]);
     await waitFor(() =>
       expect(get).toHaveBeenCalledWith(expect.stringContaining("/tasks/t3?raw=1"), expect.anything()),
@@ -203,20 +214,23 @@ describe("an outcome line", () => {
   });
 
   it("is a card of its own in the chat's timeline, the task by its id", () => {
-    const items = buildTimeline("c1", {
-      events: [
-        ev(5, "handoff.updated", {
-          entity_id: "h1",
-          data: { row: handoff("h1", "t2"), outcome: { task: "SVA-2", title: "Arena", outcome: "left_open" } },
-        }),
-        // An outcome taken back says nothing.
-        ev(6, "handoff.updated", { entity_id: "h1", data: { row: handoff("h1", "t2") } }),
-      ],
-      comments: {},
-      stored: { comments: {}, attachments: {}, links: {}, relations: {}, decisions: {} },
-      runs: [],
-      decisions: [],
-    });
+    const items = buildTimeline(
+      { id: "c1", thread_id: "th-c1" },
+      {
+        events: [
+          ev(5, "handoff.updated", {
+            entity_id: "h1",
+            data: { row: handoff("h1", "t2"), outcome: { task: "SVA-2", title: "Arena", outcome: "left_open" } },
+          }),
+          // An outcome taken back says nothing.
+          ev(6, "handoff.updated", { entity_id: "h1", data: { row: handoff("h1", "t2") } }),
+        ],
+        comments: {},
+        stored: { comments: {}, attachments: {}, links: {}, relations: {}, decisions: {} },
+        runs: [],
+        decisions: [],
+      },
+    );
     expect(items).toEqual([
       expect.objectContaining({
         kind: "outcome",

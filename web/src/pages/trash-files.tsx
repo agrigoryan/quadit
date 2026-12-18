@@ -13,7 +13,8 @@ import { fileSize, isImage, isVideo } from "@/data/files";
 import { t, tMaybe } from "@/lib/i18n";
 import { mutate } from "@/data/mutate";
 import { useCan } from "@/data/access";
-import { useSlug, useTaskOrChat } from "@/data/selectors";
+import { useSlug } from "@/data/selectors";
+import { isChat, useThreadOwner } from "@/data/threads";
 import { onEvents } from "@/data/store";
 import { toast } from "@/lib/toast";
 import type { Attachment, FileRow } from "@/types/core";
@@ -22,6 +23,14 @@ import { keyCell } from "@/tasks/task-row";
 import { Button } from "@/ui/button";
 
 export type TrashedFile = Attachment & { file: FileRow };
+
+/** What a removed file was on, as the trash names it (trash.fileOn.*). */
+function placeWord(a: Attachment, owner: string | undefined): string {
+  if (a.option_id) return "decision_option";
+  if (a.decision_id) return "decision";
+  if (a.message_id) return "comment";
+  return owner === "doc" ? "doc" : "task";
+}
 
 export interface TrashedFiles {
   rows: TrashedFile[];
@@ -87,21 +96,22 @@ export function TrashedFileRow({
   rowClass: string;
   when: React.ReactNode;
 }) {
-  // The task it was on may be in the trash or archived: its key still shows.
-  const task = useTaskOrChat(row.task_id);
+  // The task it was on may be in the trash or archived: its key still shows. A chat's files show none.
+  const owner = useThreadOwner(row.thread_id);
+  const task = owner?.kind === "task" || owner?.kind === "chat" ? owner.row : undefined;
   const can = useCan();
   // The server does not serve a file that is in the trash, so there is no picture to show: its kind, as an icon.
   const Icon = isImage(row.file) ? FileImage : isVideo(row.file) ? FileVideo : FileText;
   return (
     <li className={rowClass}>
-      <span className={keyCell}>{task?.key}</span>
+      <span className={keyCell}>{task && !isChat(task) ? task.key : undefined}</span>
       <span className="flex size-6 shrink-0 items-center justify-center rounded-xs bg-sunken text-ink-2">
         <Icon className="size-3.5" aria-hidden />
       </span>
       <span className="min-w-0 flex-1 truncate text-ink-2">{row.file.name}</span>
       <span className="shrink-0 text-xs text-ink-3 tnum max-md:hidden">{fileSize(row.file.size)}</span>
       <span className="max-w-40 shrink-0 truncate text-xs text-ink-3 max-md:hidden">
-        {tMaybe(`trash.fileOn.${row.subject_type}`, t("trash.fileOn.task"))}
+        {tMaybe(`trash.fileOn.${placeWord(row, owner?.kind)}`, t("trash.fileOn.task"))}
       </span>
       {when}
       {can.edit(task?.project_id) && (

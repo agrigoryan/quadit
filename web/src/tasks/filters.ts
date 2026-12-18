@@ -31,13 +31,13 @@ export function countFilters(f: Filters): number {
 export const sameFilters = (a: Filters, b: Filters) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
- * Builds the test a task must pass. `openDecisionTasks` holds the ids of
- * tasks with an open question; `meId` is whoever looks, whom ME stands for.
+ * Builds the test a task must pass. `openDecisionThreads` holds the thread
+ * ids of tasks with an open question; `meId` is whoever looks, whom ME stands for.
  */
 export function matcher(
   f: Filters,
   c: Pick<Collections, "statuses">,
-  openDecisionTasks: Dict<unknown>,
+  openDecisionThreads: Dict<unknown>,
   meId: string,
 ): (task: Task) => boolean {
   const text = f.text.trim().toLowerCase();
@@ -47,7 +47,7 @@ export function matcher(
   }));
   return (task) => {
     if (!set.every(({ matches, picked }) => matches(task, picked, c))) return false;
-    if (f.openDecision && !openDecisionTasks[task.id]) return false;
+    if (f.openDecision && !openDecisionThreads[task.thread_id]) return false;
     if (text && !task.title.toLowerCase().includes(text) && !task.key.toLowerCase().includes(text)) return false;
     return true;
   };

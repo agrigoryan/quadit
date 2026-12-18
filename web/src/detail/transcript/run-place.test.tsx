@@ -23,8 +23,22 @@ const now = Date.UTC(2026, 11, 17, 12, 0);
 const ann = { user_id: "u1", handle: "ann", name: "Ann", kind: "person", role: "owner" } as Member;
 const bea = { user_id: "u2", handle: "bea", name: "Bea", kind: "person", role: "member" } as Member;
 const ada = { user_id: "a1", handle: "ada", name: "Ada", kind: "agent", role: "member", program: "claude" } as Member;
-const task = { id: "t1", key: "SVA-12", project_id: "p1", status_id: "s1", title: "Boss fight" } as Task;
-const blocker = { id: "t0", key: "SVA-11", project_id: "p1", status_id: "s2", title: "The arena" } as Task;
+const task = {
+  id: "t1",
+  thread_id: "th1",
+  key: "SVA-12",
+  project_id: "p1",
+  status_id: "s1",
+  title: "Boss fight",
+} as Task;
+const blocker = {
+  id: "t0",
+  thread_id: "th0",
+  key: "SVA-11",
+  project_id: "p1",
+  status_id: "s2",
+  title: "The arena",
+} as Task;
 const BRANCH = "quadit/SVA-12-boss-fight";
 const SESSION = "0b9a77c2-1111-4222-8333-444455556666";
 
@@ -97,9 +111,9 @@ function load(me: Member, more: Partial<BootstrapData> = {}) {
 /** A run of @ada on SVA-12 that Ann asked for, taken by Studio once claimed. */
 const run = (state: RunState, over: Partial<Run> = {}): Run => ({
   id: "r1",
-  conversation_id: "c1",
+  session_id: "c1",
   agent_id: "a1",
-  task_id: "t1",
+  thread_id: "th1",
   project_id: "p1",
   state,
   reason: "",
@@ -146,7 +160,7 @@ function showAside() {
     <MemoryRouter>
       <WithQuery>
         <TooltipProvider>
-          <RunsAside taskId="t1" />
+          <RunsAside threadId="th1" />
         </TooltipProvider>
       </WithQuery>
     </MemoryRouter>,

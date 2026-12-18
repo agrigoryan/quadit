@@ -30,7 +30,14 @@ const ITEMS = "/api/v1/w/acme/runs/r1/items";
 const ann = { user_id: "u1", handle: "ann", name: "Ann", kind: "person", role: "owner" } as Member;
 const bea = { user_id: "u2", handle: "bea", name: "Bea", kind: "person", role: "member" } as Member;
 const ada = { user_id: "a1", handle: "ada", name: "Ada", kind: "agent", role: "member", program: "claude" } as Member;
-const task = { id: "t1", key: "SVA-12", project_id: "p1", status_id: "s1", title: "Boss fight" } as Task;
+const task = {
+  id: "t1",
+  thread_id: "th1",
+  key: "SVA-12",
+  project_id: "p1",
+  status_id: "s1",
+  title: "Boss fight",
+} as Task;
 
 function load(me: Member = ann, runs: Run[] = []) {
   cleanup();
@@ -50,9 +57,9 @@ function load(me: Member = ann, runs: Run[] = []) {
 /** A run of @ada on SVA-12 that Ann asked for by assigning it, taken by Studio once claimed. */
 const run = (state: RunState, over: Partial<Run> = {}): Run => ({
   id: "r1",
-  conversation_id: "c1",
+  session_id: "c1",
   agent_id: "a1",
-  task_id: "t1",
+  thread_id: "th1",
   project_id: "p1",
   state,
   reason: "",
@@ -80,10 +87,8 @@ const text = (body: string) => item({ kind: "text", body });
 const replyComment = (body: string): Message =>
   ({
     id: "reply",
-    task_id: "t1",
-    subject_type: "task",
-    subject_id: "t1",
-    kind: "comment",
+    thread_id: "th1",
+    kind: "plain",
     author_id: "a1",
     body,
     created_at: now - 60_000,
@@ -170,7 +175,13 @@ describe("a run's line", () => {
   });
 
   it("says a done run waits for an answer when its agent asked a question since", () => {
-    const question = { id: "d1", task_id: "t1", question: "Bye or ciao?", state: "open", created_by: "a1" } as Decision;
+    const question = {
+      id: "d1",
+      thread_id: "th1",
+      question: "Bye or ciao?",
+      state: "open",
+      created_by: "a1",
+    } as Decision;
     show(run("done"), { question });
     expect(within(block()).getByText("Waiting for an answer")).toBeInTheDocument();
     // Its own address: opened in another tab, the task opens at the question.
@@ -646,11 +657,11 @@ describe("asking again and starting afresh", () => {
     expect(changes()).toEqual([]);
     fireEvent.click(within(dialog).getByRole("button", { name: "Start new session" }));
     await waitFor(() =>
-      expect(changes()).toMatchObject([{ type: "conversation.fresh", args: { task: "t1", agent: "a1" } }]),
+      expect(changes()).toMatchObject([{ type: "session.fresh", args: { task: "t1", agent: "a1" } }]),
     );
   });
 
-  it("has no menu where the conversation may not start afresh", () => {
+  it("has no menu where the session may not start afresh", () => {
     show(run("done"));
     expect(screen.queryByRole("button", { name: "Run options" })).toBeNull();
   });

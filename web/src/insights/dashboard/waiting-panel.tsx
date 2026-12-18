@@ -6,7 +6,8 @@ import { useMemo } from "react";
 import { Hourglass } from "lucide-react";
 import { Link } from "react-router";
 import { t } from "@/lib/i18n";
-import { useLiveTasks, useLookup, useMe, useMember, useOpenDecisions } from "@/data/selectors";
+import { useLiveTasks, useLookup, useMe, useMember, useOpenDecisionsByThread } from "@/data/selectors";
+import { taskAmong } from "@/data/threads";
 import { exact } from "@/lib/time";
 import { type Decision, isOpenCategory, type Task } from "@/types/core";
 import { MoveCount, Panel, PanelEmpty } from "@/insights/ui/panel";
@@ -28,7 +29,7 @@ function useWaiting(projectId: string | undefined): Item[] {
   const tasks = useLiveTasks();
   const liveTasks = useLookup("tasks");
   const statuses = useLookup("statuses");
-  const openDecisions = useOpenDecisions();
+  const openDecisions = useOpenDecisionsByThread();
   return useMemo(() => {
     const out: Item[] = [];
     const inScope = (task: Task) => !projectId || task.project_id === projectId;
@@ -37,9 +38,9 @@ function useWaiting(projectId: string | undefined): Item[] {
         out.push({ id: `t:${task.id}`, task, since: task.updated_at });
       }
     }
-    for (const [taskId, open] of Object.entries(openDecisions)) {
-      // Only on a live task: one in the trash or the archive waits on no one.
-      const task = liveTasks[taskId];
+    for (const [threadId, open] of Object.entries(openDecisions)) {
+      // Only on a live task: one in the trash or the archive waits on no one (nor a chat).
+      const task = taskAmong(liveTasks, threadId);
       if (!task || !inScope(task)) continue;
       for (const d of open) {
         if (d.asked_id === me.user_id) out.push({ id: `d:${d.id}`, task, question: d, since: d.created_at });

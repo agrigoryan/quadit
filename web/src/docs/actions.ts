@@ -351,10 +351,11 @@ export interface NewDocComment {
  * cleared).
  */
 export function addComment({ docId, blockId, words, parentId, body, files = [] }: NewDocComment): Promise<unknown> {
-  const { me } = getState();
+  const { me, collections } = getState();
   const id = newId();
-  const attached = commentFiles(files, id);
-  const args: Changes["comment.create"] = { id, doc: docId, body };
+  const thread = collections.docs[docId]?.thread_id ?? "";
+  const attached = commentFiles(files, id, thread);
+  const args: Changes["message.create"] = { id, doc: docId, body };
   const block = words?.block ?? blockId;
   if (block) args.block = block;
   if (words) {
@@ -365,13 +366,14 @@ export function addComment({ docId, blockId, words, parentId, body, files = [] }
   }
   if (parentId) args.parent = parentId;
   if (attached.args) args.attachments = attached.args;
-  return mutate({ type: "comment.create", args }, (tx) => {
+  // A reply carries its root's anchor, as the server gives it one.
+  const root = parentId ? collections.messages[parentId] : undefined;
+  return mutate({ type: "message.create", args }, (tx) => {
     tx.insert("messages", {
       id,
-      doc_id: docId,
-      subject_type: block ? "doc_block" : "doc",
-      subject_id: block ?? docId,
-      kind: "comment",
+      thread_id: thread,
+      block_id: block ?? root?.block_id,
+      kind: "plain",
       parent_id: parentId,
       author_id: me?.user_id,
       body,
@@ -384,14 +386,14 @@ export function addComment({ docId, blockId, words, parentId, body, files = [] }
 
 export function resolveComment(comment: DocMessage, resolved: boolean) {
   const set = (on: boolean): Batch => ({
-    changes: [{ type: "comment.update", args: { id: comment.id, resolved: on } }],
+    changes: [{ type: "message.update", args: { id: comment.id, resolved: on } }],
     show: (tx) => tx.patch("messages", comment.id, { resolved_at: on ? Date.now() : null }),
   });
   sendUndoable(t(resolved ? "undo.comment.resolve" : "undo.comment.reopen"), set(resolved), set(!resolved));
 }
 
 export function deleteComment(comment: DocMessage) {
-  send({ type: "comment.delete", args: { id: comment.id } }, (tx) =>
+  send({ type: "message.delete", args: { id: comment.id } }, (tx) =>
     tx.patch("messages", comment.id, { deleted_at: Date.now() }),
   );
 }

@@ -12,7 +12,8 @@ import { t } from "@/lib/i18n";
 import { useLive, useNow } from "@/data/live";
 import { useCommentMentions } from "@/data/task-detail";
 import { useLookup, useMe, useMembers } from "@/data/selectors";
-import type { Message, Member, Task } from "@/types/core";
+import { isChat, type TaskOrChat } from "@/data/threads";
+import type { Message, Member } from "@/types/core";
 import type { Outlook } from "@/types/runs";
 import { programName, waitsWords } from "@/insights/agents/run-words";
 import { BlockedWait } from "@/insights/agents/blocked-wait";
@@ -26,7 +27,7 @@ const mentioned = (text: string) => [...text.matchAll(mention)].map((m) => m[2] 
 interface Written {
   /** What is being written. */
   body: string;
-  task: Pick<Task, "assignee_id" | "waiting_on_id" | "kind">;
+  task: TaskOrChat;
   /** Whom the comment hands the task to, if anyone. */
   handTo: string | null;
   /** For a reply, the comments of its thread before it, the first one first. */
@@ -54,8 +55,7 @@ interface Written {
  */
 export function addressedAgents({ body, task, handTo, thread = [], mentionsMe, members, me }: Written): Member[] {
   // In a chat every person's message is for its agent, whoever it mentions; another agent named there starts nothing.
-  if (task.kind === "chat")
-    return members.filter((m) => m.user_id === task.assignee_id && m.kind === "agent" && !m.suspended_at);
+  if (isChat(task)) return members.filter((m) => m.user_id === task.agent_id && m.kind === "agent" && !m.suspended_at);
   const byHandle = new Map(members.map((m) => [m.handle, m]));
   const named = mentioned(body).flatMap((handle) => byHandle.get(handle) ?? []);
   const ids = new Set(named.map((m) => m.user_id));
@@ -109,12 +109,14 @@ export function outlookWords(outlook: Outlook, agent: Member, project: string, n
   }
 }
 
-function OutlookLine({ task, agent }: { task: Task; agent: Member }) {
+function OutlookLine({ task, agent }: { task: TaskOrChat; agent: Member }) {
   const now = useNow();
   const project = useLookup("projects")[task.project_id];
   // Read again as runs and members change, and on a beat: a computer coming or going is no event.
-  const { data } = useLive<Outlook>(`/tasks/${task.key}/run-outlook?agent=@${agent.handle}`, {
-    only: ["run", "member", "task"],
+  // A chat's outlook is taken to be read under /chats as a task's is under /tasks (needs the server).
+  const where = isChat(task) ? "chats" : "tasks";
+  const { data } = useLive<Outlook>(`/${where}/${task.key}/run-outlook?agent=@${agent.handle}`, {
+    only: ["run", "member", "task", "chat"],
     everyMs: 30_000,
   });
   const words = data ? outlookWords(data, agent, project?.key ?? "", now) : "";
@@ -143,7 +145,7 @@ export function RunOutlooks({
   thread,
   className,
 }: {
-  task: Task;
+  task: TaskOrChat;
   body: string;
   handTo: string | null;
   /** For a reply, the comments of its thread before it. */
@@ -158,7 +160,7 @@ export function RunOutlooks({
     const known = thread?.find((t) => t.id === c.id);
     if (!known || !readAt || known.created_at > readAt || (known.edited_at ?? 0) > readAt) return undefined;
     return refs.some(
-      (r) => r.from_type === "comment" && r.from_id === c.id && r.to_type === "member" && r.to_id === me.user_id,
+      (r) => r.from_type === "message" && r.from_id === c.id && r.to_type === "member" && r.to_id === me.user_id,
     );
   };
   const agents = body.trim()

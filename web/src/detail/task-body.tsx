@@ -51,7 +51,7 @@ export function TaskBody({ task, status, layout }: Props) {
   // Branches, commits and pull requests are drawn by TaskWork; Links keeps the plain addresses.
   const links = plainLinks(useTaskLinks(task.id));
   const pages = useTaskPages(task.id);
-  const files = useTaskAttachments(task.id);
+  const files = useTaskAttachments(task.thread_id);
   const pending = useUploads((s) => s.pending[task.id]) ?? NO_UPLOADS;
   const chooser = useRef<HTMLInputElement>(null);
   const can = useCan();
@@ -141,7 +141,7 @@ export function TaskBody({ task, status, layout }: Props) {
           >
             <FromTheChat task={task} />
             <Properties task={task} side={page} />
-            {page && <RunsAside taskId={task.id} />}
+            {page && <RunsAside threadId={task.thread_id} />}
           </div>
         </div>
 

@@ -18,10 +18,8 @@ import { TooltipProvider } from "@/ui/tooltip";
 
 const comment = {
   id: "c1",
-  doc_id: "d1",
-  subject_type: "doc",
-  subject_id: "d1",
-  kind: "comment",
+  thread_id: "th-d1",
+  kind: "plain",
   author_id: "u1",
   body: "Looks good",
   created_at: 1,
@@ -33,8 +31,8 @@ const attached = (id: string, on: string, name: string, type: string) =>
   ({
     id,
     file_id: `f-${id}`,
-    subject_type: "comment",
-    subject_id: on,
+    thread_id: "th-d1",
+    message_id: on,
     rank: "1",
     created_by: "u1",
     created_at: 1,

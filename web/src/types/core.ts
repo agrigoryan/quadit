@@ -181,8 +181,8 @@ export type Label = {
 
 export type Task = {
   id: string;
-  /** "chat" for a chat's row, which the copy keeps in chats; a task says none. */
-  kind?: string;
+  /** Its timeline: the messages, decisions, runs and files on it carry this id (data/threads.ts). */
+  thread_id: string;
   project_id: string;
   number: number;
   key: string;
@@ -222,6 +222,8 @@ export type Task = {
   activity_seq: number;
   archived_at?: number;
   deleted_at?: number;
+  /** What a task carries that is not worth a column yet; the server never sorts or filters by it. */
+  extras?: Record<string, unknown>;
 };
 
 /** One end's id is "" when it is a task of a project the reader may not read. */
@@ -234,30 +236,48 @@ export type Relation = {
   created_at: number;
 };
 
-export type SubjectType = "task" | "comment" | "decision" | "decision_option" | "doc" | "doc_block" | "epic";
+/** What a result says was checked, measured and not verified. */
+export interface Evidence {
+  checked?: string;
+  measured?: string;
+  not_verified?: string;
+}
 
+/** What a message carries that is not worth a column (core.MessageExtras). */
+export interface MessageExtras {
+  /** On a result. */
+  evidence?: Evidence;
+  /** What else it holds: kept by the server, not read here. */
+  [key: string]: unknown;
+}
+
+/**
+ * A comment on a task, a doc or an epic, or a message in a chat: one entry
+ * of a thread (`thread_id`; data/threads.ts finds its owner). What it is on
+ * inside the thread is its anchor: a decision (`decision_id`), one of its
+ * options (`option_id` with `decision_id`), or a block of a page
+ * (`block_id`, with the `quote` it started on). A reply (`parent_id`) carries
+ * its root's anchor. None: it is on the owner itself.
+ */
 export type Message = {
   id: string;
-  task_id?: string;
-  /** Set on a comment on a page or one of its blocks. */
-  doc_id?: string;
-  /** Set on a comment on an epic. */
-  epic_id?: string;
-  subject_type: SubjectType;
-  subject_id: string;
-  kind: "comment" | "result";
-  evidence?: { checked?: string; measured?: string; not_verified?: string };
-  /** A page comment's thread was closed. */
-  resolved_at?: number;
+  thread_id: string;
   parent_id?: string;
-  author_id: string;
-  body: string;
+  decision_id?: string;
+  option_id?: string;
+  block_id?: string;
   /** The words of a page a thread was started on; they carry its marker in the page's text. */
   quote?: string;
-  /** When an edit took the thread's words out of the page: it is then on the page as a whole. */
+  /** When an edit took the thread's words out of the page: it is then on the page as a whole (no block_id). */
   detached_at?: number;
+  /** A page comment's thread was closed. */
+  resolved_at?: number;
+  kind: "plain" | "result";
+  extras?: MessageExtras;
   /** The run whose reply this is: its program's last message, posted when the run ended. */
   run_id?: string;
+  author_id: string;
+  body: string;
   created_at: number;
   edited_at?: number;
   /** The feed position at which it was written, and at which it last changed. */
@@ -278,7 +298,8 @@ export interface DecisionOption {
 
 export type Decision = {
   id: string;
-  task_id: string;
+  /** The thread it was asked in: a task's or a chat's. */
+  thread_id: string;
   kind: "choice" | "approval";
   question: string;
   details?: string;
@@ -330,12 +351,19 @@ export interface FileRow {
   preview_url?: string;
 }
 
+/**
+ * A file in a thread. Its anchor says what it is on: a message
+ * (`message_id`), a decision (`decision_id`) or one of its options
+ * (`option_id` with `decision_id`); none, the owner itself (a task's or a
+ * page's file).
+ */
 export type Attachment = {
   id: string;
   file_id: string;
-  subject_type: SubjectType;
-  subject_id: string;
-  task_id?: string;
+  thread_id: string;
+  message_id?: string;
+  decision_id?: string;
+  option_id?: string;
   role?: string;
   caption?: string;
   rank: string;

@@ -13,9 +13,10 @@ import { Check, ChevronRight, CircleHelp, Clock, Loader, type LucideIcon, Minus,
 import { Link } from "react-router";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
-import { useLookup, useMe, useMember, useRowEvenIfGone, useSlug, useTaskOrChat } from "@/data/selectors";
+import { useLookup, useMe, useMember, useSlug } from "@/data/selectors";
+import { isChat, type TaskOrChat, useThreadTask, useThreadTaskOrChat } from "@/data/threads";
 import { ago, exact, lengthOfHours } from "@/lib/time";
-import type { Decision, Member, Task } from "@/types/core";
+import type { Decision, Member } from "@/types/core";
 import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
 import { RunStop, StoppedNote } from "@/detail/transcript/run-stop";
 import { revealDecision } from "@/insights/decisions/reveal";
@@ -59,12 +60,13 @@ export function StateMark({ shown, word }: { shown: ShownState; word?: string })
   );
 }
 
-function TaskKey({ taskId }: { taskId: string }) {
+function TaskKey({ threadId }: { threadId: string }) {
   // A past run names its task even after the task is archived or trashed.
-  const task = useRowEvenIfGone("tasks", taskId);
+  const owner = useThreadTaskOrChat(threadId);
+  const task = owner && !isChat(owner) ? owner : undefined;
   const taskLink = useTaskLink({ key: task?.key ?? "" });
   // A chat's run names the chat and opens it.
-  const chat = useRowEvenIfGone("chats", taskId);
+  const chat = owner && isChat(owner) ? owner : undefined;
   const slug = useSlug();
   if (chat)
     return (
@@ -118,7 +120,8 @@ export function Waits({
   const project = useLookup("projects")[run.project_id];
   const settings = useSettingsBase();
   const mine = run.asked_by === me.user_id;
-  if (waits.reason === "blocked") return <BlockedWait taskId={run.task_id} waits={waits} wayOut={wayOut} />;
+  const taskId = useThreadTask(run.thread_id)?.id;
+  if (waits.reason === "blocked") return <BlockedWait taskId={taskId ?? ""} waits={waits} wayOut={wayOut} />;
   const words = waitsWords(
     waits,
     {
@@ -154,7 +157,7 @@ export function Asked({
   question: Decision;
   agent: Member | undefined;
   /** The task, or the chat, it was asked on. */
-  parent: Pick<Task, "key" | "kind">;
+  parent: TaskOrChat;
 }) {
   const link = useParentLink(parent);
   return (
@@ -184,20 +187,18 @@ export function StopRun({ run }: { run: Run }) {
 }
 
 /** The way to what a run did: its task, whose timeline shows it as a block. */
-function WorkLink({ parent }: { parent: Pick<Task, "key" | "kind" | "title"> }) {
+function WorkLink({ parent }: { parent: TaskOrChat }) {
   const link = useParentLink(parent);
   return (
     <Link {...link} className="w-fit text-xs text-accent-text underline-offset-2 hover:underline">
-      {parent.kind === "chat"
-        ? t("agents.run.chat", { title: parent.title })
-        : t("agents.run.work", { key: parent.key })}
+      {isChat(parent) ? t("agents.run.chat", { title: parent.title }) : t("agents.run.work", { key: parent.key })}
     </Link>
   );
 }
 
 function RunBody({ run }: { run: Run }) {
   const person = useMember(run.asked_by);
-  const task = useTaskOrChat(run.task_id);
+  const task = useThreadTaskOrChat(run.thread_id);
   const heading = "mb-0.5 text-xs font-medium text-ink-2";
   return (
     <div className="flex flex-col gap-2.5 pt-1 pr-2 pb-3 pl-7 text-sm">
@@ -251,7 +252,7 @@ interface Props {
 export function RunRow({ run, now, waits, showAgent, showTask, question, noStop }: Props) {
   const [open, setOpen] = useState(false);
   const agent = useMember(run.agent_id);
-  const task = useTaskOrChat(run.task_id);
+  const task = useThreadTaskOrChat(run.thread_id);
   const title = runTitle(run, useMember(run.asked_by));
   const shown: ShownState = run.state === "done" && question ? "awaiting" : run.state;
   const reason = run.state === "failed" || run.state === "not_started" ? reasonWords(run, agent) : null;
@@ -279,7 +280,7 @@ export function RunRow({ run, now, waits, showAgent, showTask, question, noStop 
             {run.machine_name}
           </span>
         )}
-        {showTask && <TaskKey taskId={run.task_id} />}
+        {showTask && <TaskKey threadId={run.thread_id} />}
         <span className="shrink-0 text-xs text-ink-3 tnum" title={exact(run.requested_at)}>
           {timing(run, now)}
         </span>

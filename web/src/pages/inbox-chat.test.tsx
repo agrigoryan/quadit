@@ -16,12 +16,21 @@ import { InboxPage } from "@/pages/inbox";
 import { InboxRow } from "@/pages/inbox-row";
 import { TrashPage } from "@/pages/trash";
 import { WithQuery } from "@/test/query";
-import type { Member, Notification, Task, User, Workspace } from "@/types/core";
+import type { Chat } from "@/types/chats";
+import type { Member, Notification, User, Workspace } from "@/types/core";
 import { TooltipProvider } from "@/ui/tooltip";
 
 const mia = { user_id: "u1", role: "member", name: "Mia", kind: "person", handle: "mia" } as Member;
 const ada = { user_id: "a1", role: "member", name: "Ada", kind: "agent", handle: "ada" } as Member;
-const chat = { id: "c1", key: "SVA-1", kind: "chat", title: "Chat 1", project_id: "p1", status_id: "s1" } as Task;
+const chat = {
+  id: "c1",
+  thread_id: "th-c1",
+  key: "C-1",
+  number: 1,
+  title: "Chat 1",
+  project_id: "p1",
+  agent_id: "a1",
+} as Chat;
 
 const asked = {
   id: "n1",
@@ -30,14 +39,15 @@ const asked = {
   type: "decision_asked",
   actor_id: "a1",
   created_at: 1,
-  task_id: "c1",
+  thread_id: "th-c1",
   entity_type: "decision",
   entity_id: "d1",
-  title: "SVA-1 Chat 1",
+  // Taken to start with the chat's key as a task's item starts with the task's (needs the server).
+  title: "C-1 Chat 1",
   addressed: true,
 } as Notification;
 
-function load(over: { chats?: Task[]; notifications?: Notification[] } = {}) {
+function load(over: { chats?: Chat[]; notifications?: Notification[] } = {}) {
   cleanup();
   clearStore();
   loadBootstrap("acme", {
@@ -71,19 +81,19 @@ describe("an inbox item on a chat", () => {
   it("names the chat and opens it at the question", () => {
     draw(<InboxRow item={asked} focused={false} onOpen={() => {}} readOnly={false} />);
     const link = screen.getByRole("link", { name: /in the chat Chat 1/ });
-    expect(link.getAttribute("href")).toBe("/acme/chat/SVA-1#decision-d1");
-    expect(link.textContent).not.toContain("SVA-1");
+    expect(link.getAttribute("href")).toBe("/acme/chat/C-1#decision-d1");
+    expect(link.textContent).not.toContain("C-1");
   });
 
   it("keeps the chat's look when the chat is in the trash and not in the copy", async () => {
     load({ chats: [], notifications: [asked] });
     const get = vi.spyOn(api, "get").mockImplementation(async (path: string) => {
-      if (path.includes("/tasks/c1?raw=1")) return { task: { ...chat, deleted_at: 5 } };
+      if (path.includes("/chats/C-1?raw=1")) return { chat: { ...chat, deleted_at: 5 } };
       throw new Error(`unexpected ${path}`);
     });
     draw(<InboxPage />);
     const link = await screen.findByRole("link", { name: /in the chat Chat 1/ });
-    expect(link.getAttribute("href")).toBe("/acme/chat/SVA-1#decision-d1");
+    expect(link.getAttribute("href")).toBe("/acme/chat/C-1#decision-d1");
     expect(get).toHaveBeenCalledTimes(1);
   });
 });
@@ -108,6 +118,6 @@ describe("the trash", () => {
     const group = await screen.findByRole("region", { name: "Chats" });
     expect(within(group).getByText("Chat 1")).toBeTruthy();
     await userEvent.click(within(group).getByRole("button", { name: "Restore the chat Chat 1" }));
-    await waitFor(() => expect(sent).toContainEqual({ type: "task.restore", args: { id: "c1" } }));
+    await waitFor(() => expect(sent).toContainEqual({ type: "chat.restore", args: { chat: "c1" } }));
   });
 });

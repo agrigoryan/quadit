@@ -12,16 +12,25 @@ import { useToasts } from "@/lib/toast";
 import type { Decision, Member, Task, User, Workspace } from "@/types/core";
 import { useAnswerKey } from "@/decisions/answer-key";
 import { useTaskDecisions } from "@/decisions/data";
+import { useThreadTask } from "@/data/threads";
 import { DecisionBlock } from "@/decisions/decision-block";
 import { WithQuery } from "@/test/query";
 import { TooltipProvider } from "@/ui/tooltip";
 
-const task = { id: "t1", project_id: "p1", key: "SVA-1", title: "Pick a colour", number: 1, rank: "a" } as Task;
+const task = {
+  id: "t1",
+  thread_id: "th-t1",
+  project_id: "p1",
+  key: "SVA-1",
+  title: "Pick a colour",
+  number: 1,
+  rank: "a",
+} as Task;
 
 const question = (id: string, fields: Partial<Decision>): Decision =>
   ({
     id,
-    task_id: "t1",
+    thread_id: "th-t1",
     kind: "choice",
     question: `Question ${id}`,
     state: "open",
@@ -50,8 +59,8 @@ function seed(decisions: Decision[]) {
 
 /** The task's questions as its timeline draws them, the one D answers marked. */
 function Questions() {
-  const decisions = useTaskDecisions("t1");
-  const answers = useAnswerKey("t1", decisions);
+  const decisions = useTaskDecisions("th-t1");
+  const answers = useAnswerKey(useThreadTask("th-t1"), decisions);
   return decisions.map((d) => <DecisionBlock key={d.id} decision={d} answerKey={d.id === answers} />);
 }
 

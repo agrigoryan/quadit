@@ -6,8 +6,9 @@
 import { useMemo } from "react";
 import { useCan } from "@/data/access";
 import { useLookupEvenIfGone, useMe, useRows } from "@/data/selectors";
+import { chatAmong } from "@/data/threads";
 import { readKept, keep } from "@/lib/kept";
-import type { Handoff } from "@/types/chats";
+import type { Chat, Handoff } from "@/types/chats";
 import type { Notification, Task } from "@/types/core";
 import { isOpenRun, type Run } from "@/types/runs";
 import type { Worktree } from "@/types/runners";
@@ -17,10 +18,10 @@ import { useEnsureTasks } from "@/data/find-task";
 export const SIDEBAR_CHATS = 8;
 
 /** Newest activity first. */
-const byActivity = (a: Task, b: Task) => b.activity_seq - a.activity_seq;
+const byActivity = (a: Chat, b: Chat) => b.activity_seq - a.activity_seq;
 
 /** The reader's own chats, not archived or trashed, newest activity first. */
-export function useMyChats(): Task[] {
+export function useMyChats(): Chat[] {
   const chats = useRows("chats");
   const me = useMe().user_id;
   return useMemo(() => chats.filter((c) => c.created_by === me && !c.archived_at).sort(byActivity), [chats, me]);
@@ -37,42 +38,41 @@ export type ChatNews = "working" | "reply";
  * older reply followed by a newer message of a person's, is not one).
  * Runs, items and messages are each read once per change of their table.
  */
-export function useChatNews(chats: Task[], enabled = true): Map<string, ChatNews> {
+export function useChatNews(chats: Chat[], enabled = true): Map<string, ChatNews> {
   const runs = useRows("runs");
   const notifications = useRows("notifications");
   const comments = useRows("messages");
   const me = useMe().user_id;
-  // The agents at work, by the task they work on.
+  // The agents at work, by the thread they work on.
   const working = useMemo(() => {
     const out = new Map<string, Set<string>>();
     if (!enabled) return out;
     for (const run of runs) {
       if (run.state !== "claimed" && run.state !== "running") continue;
-      let agents = out.get(run.task_id);
-      if (!agents) out.set(run.task_id, (agents = new Set()));
+      let agents = out.get(run.thread_id);
+      if (!agents) out.set(run.thread_id, (agents = new Set()));
       agents.add(run.agent_id);
     }
     return out;
   }, [runs, enabled]);
-  // The newest message the copy holds, by task.
+  // The newest message the copy holds, by thread.
   const newestMessage = useMemo(() => {
     const out = new Map<string, { seq: number; author: string }>();
     if (!enabled) return out;
     for (const c of comments) {
-      if (!c.task_id) continue;
-      const had = out.get(c.task_id);
-      if (!had || c.created_seq > had.seq) out.set(c.task_id, { seq: c.created_seq, author: c.author_id });
+      const had = out.get(c.thread_id);
+      if (!had || c.created_seq > had.seq) out.set(c.thread_id, { seq: c.created_seq, author: c.author_id });
     }
     return out;
   }, [comments, enabled]);
-  // The reader's newest item about a message, by task.
+  // The reader's newest item about a message, by thread.
   const newestItem = useMemo(() => {
     const out = new Map<string, Notification>();
     if (!enabled) return out;
     for (const n of notifications) {
-      if (!n.task_id || n.user_id !== me || n.entity_type !== "comment") continue;
-      const had = out.get(n.task_id);
-      if (!had || n.seq > had.seq) out.set(n.task_id, n);
+      if (!n.thread_id || n.user_id !== me || n.entity_type !== "message") continue;
+      const had = out.get(n.thread_id);
+      if (!had || n.seq > had.seq) out.set(n.thread_id, n);
     }
     return out;
   }, [notifications, me, enabled]);
@@ -80,14 +80,14 @@ export function useChatNews(chats: Task[], enabled = true): Map<string, ChatNews
     const out = new Map<string, ChatNews>();
     if (!enabled) return out;
     for (const chat of chats) {
-      if (working.get(chat.id)?.has(chat.assignee_id ?? "")) {
+      if (working.get(chat.thread_id)?.has(chat.agent_id)) {
         out.set(chat.id, "working");
         continue;
       }
-      const item = newestItem.get(chat.id);
-      if (!item || item.read_at || item.actor_id !== chat.assignee_id) continue;
-      const message = newestMessage.get(chat.id);
-      if (message && message.seq > item.seq && message.author !== chat.assignee_id) continue;
+      const item = newestItem.get(chat.thread_id);
+      if (!item || item.read_at || item.actor_id !== chat.agent_id) continue;
+      const message = newestMessage.get(chat.thread_id);
+      if (message && message.seq > item.seq && message.author !== chat.agent_id) continue;
       out.set(chat.id, "reply");
     }
     return out;
@@ -104,12 +104,12 @@ export interface ChatTask {
   tree: Worktree | undefined;
 }
 
-/** By task id, the newest of the rows `newer` prefers. */
-function newestBy<T extends { task_id: string }>(rows: T[], newer: (a: T, b: T) => boolean): Map<string, T> {
+/** By what `by` gives (a task's id, a thread's), the newest of the rows `newer` prefers. */
+function newestBy<T>(rows: T[], by: (row: T) => string, newer: (a: T, b: T) => boolean): Map<string, T> {
   const out = new Map<string, T>();
   for (const row of rows) {
-    const had = out.get(row.task_id);
-    if (!had || newer(row, had)) out.set(row.task_id, row);
+    const had = out.get(by(row));
+    if (!had || newer(row, had)) out.set(by(row), row);
   }
   return out;
 }
@@ -121,18 +121,28 @@ function newestBy<T extends { task_id: string }>(rows: T[], newer: (a: T, b: T) 
  * hand-off deleted is gone from the copy with its row. Runs and worktrees
  * are indexed by task once per change of their table.
  */
-export function useChatTasks(chatId: string): ChatTask[] {
+export function useChatTasks(chat: Chat): ChatTask[] {
   const all = useRows("handoffs");
-  const handoffs = useMemo(() => all.filter((h) => h.chat_id === chatId), [all, chatId]);
+  const threadId = chat.thread_id;
+  const handoffs = useMemo(() => all.filter((h) => h.thread_id === threadId), [all, threadId]);
   useEnsureTasks(useMemo(() => handoffs.map((h) => h.task_id), [handoffs]));
   const tasks = useLookupEvenIfGone("tasks");
   const runs = useRows("runs");
   const trees = useRows("worktrees");
-  const lastRun = useMemo(() => newestBy(runs, (a, b) => a.requested_at > b.requested_at), [runs]);
+  const lastRun = useMemo(
+    () =>
+      newestBy(
+        runs,
+        (r) => r.thread_id,
+        (a, b) => a.requested_at > b.requested_at,
+      ),
+    [runs],
+  );
   const lastTree = useMemo(
     () =>
       newestBy(
         trees.filter((w) => !w.removed_at),
+        (w) => w.task_id,
         (a, b) => (a.told_at ?? 0) > (b.told_at ?? 0),
       ),
     [trees],
@@ -142,30 +152,31 @@ export function useChatTasks(chatId: string): ChatTask[] {
     for (const handoff of handoffs) {
       const task = tasks[handoff.task_id];
       if (!task || task.deleted_at) continue;
-      out.push({ handoff, task, run: lastRun.get(task.id), tree: lastTree.get(task.id) });
+      out.push({ handoff, task, run: lastRun.get(task.thread_id), tree: lastTree.get(task.id) });
     }
     return out.sort((a, b) => a.handoff.created_at - b.handoff.created_at || a.task.number - b.task.number);
   }, [handoffs, tasks, lastRun, lastTree]);
 }
 
 /** The chat a task came from, when the reader has it: the first chat that handed it off. */
-export function useChatOfTask(taskId: string): Task | undefined {
+export function useChatOfTask(taskId: string): Chat | undefined {
   const handoffs = useRows("handoffs");
   const chats = useLookupEvenIfGone("chats");
   return useMemo(
     () =>
       handoffs
-        .filter((h) => h.task_id === taskId && chats[h.chat_id] && !chats[h.chat_id]?.deleted_at)
+        .filter((h) => h.task_id === taskId && !chatAmong(chats, h.thread_id)?.deleted_at)
         .sort((a, b) => a.created_at - b.created_at)
-        .map((h) => chats[h.chat_id])[0],
+        .map((h) => chatAmong(chats, h.thread_id))
+        .find((chat) => !!chat),
     [handoffs, chats, taskId],
   );
 }
 
 /** Whether a run of the chat is open (asked for, starting or working). */
-export function useChatRunOpen(chatId: string): boolean {
+export function useChatRunOpen(chat: Chat): boolean {
   const runs = useRows("runs");
-  return runs.some((r) => r.task_id === chatId && isOpenRun(r));
+  return runs.some((r) => r.thread_id === chat.thread_id && isOpenRun(r));
 }
 
 /** Whether the reader may start a chat: a person (an agent starts none) who may write some project. */

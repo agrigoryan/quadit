@@ -14,6 +14,7 @@
 // one of its rows changes (data/apply.ts).
 
 import { useMemo } from "react";
+import type { Chat } from "@/types/chats";
 import { type Collections, type Dict, getState, type StoreState, useStore } from "@/data/store";
 import {
   type Attached,
@@ -29,7 +30,6 @@ import {
   type Notification,
   type Project,
   type Status,
-  type SubjectType,
   type Task,
   type Template,
   type View,
@@ -124,33 +124,6 @@ export function useRowEvenIfGone<K extends keyof Collections>(name: K, id: strin
 /** useRowEvenIfGone outside a component. */
 export function getRowEvenIfGone<K extends keyof Collections>(name: K, id: string | undefined): Row<K> | undefined {
   return id ? tableOf(getState(), name)[id] : undefined;
-}
-
-/**
- * What a comment, a decision, a file, a run or an inbox item hangs on, by
- * its task_id, whatever became of it: a task, or a chat (a task's row of
- * kind chat, kept in `chats`).
- */
-export function useTaskOrChat(id: string | undefined): Task | undefined {
-  return useStore((s) => (id ? (s.collections.tasks[id] ?? s.collections.chats[id]) : undefined));
-}
-
-/** useTaskOrChat outside a component. */
-export function getTaskOrChat(id: string | undefined): Task | undefined {
-  const c = getState().collections;
-  return id ? (c.tasks[id] ?? c.chats[id]) : undefined;
-}
-
-/** getTaskOrChat, live only (getRow): not trashed or archived. */
-export function getLiveTaskOrChat(id: string | undefined): Task | undefined {
-  const row = getTaskOrChat(id);
-  return row && isLive(row) ? row : undefined;
-}
-
-/** useTaskOrChat, live only (useRow): not trashed or archived. */
-export function useLiveTaskOrChat(id: string | undefined): Task | undefined {
-  const row = useTaskOrChat(id);
-  return row && isLive(row) ? row : undefined;
 }
 
 /**
@@ -301,15 +274,15 @@ export function useCustomEmoji(): CustomEmoji[] {
   return useStore((s) => emojiList(s.collections.emoji));
 }
 
-const taskKeys = perTable((tasks: Dict<Task>) => {
-  const out = new Map<string, Task>();
-  for (const task of Object.values(tasks)) if (!out.has(task.key)) out.set(task.key, task);
+const keyIndex = perTable((rows: Dict<{ key: string }>) => {
+  const out = new Map<string, { key: string }>();
+  for (const row of Object.values(rows)) if (!out.has(row.key)) out.set(row.key, row);
   return out;
 });
 
-/** The task with this key (case aside) whatever became of it. */
-function taskByKey(tasks: Dict<Task>, key: string | undefined): Task | undefined {
-  return key ? taskKeys(tasks).get(key.toUpperCase()) : undefined;
+/** The task (or the chat) with this key (case aside) whatever became of it. */
+function taskByKey<T extends { key: string }>(rows: Dict<T>, key: string | undefined): T | undefined {
+  return key ? (keyIndex(rows).get(key.toUpperCase()) as T | undefined) : undefined;
 }
 
 /** A live task by key; one in the trash or the archive is not found. */
@@ -340,12 +313,12 @@ export function getTaskByKeyEvenIfGone(key: string | undefined): Task | undefine
 }
 
 /** A chat by key (case aside) whatever became of it: in the trash or the archive too. */
-export function useChatByKeyEvenIfGone(key: string | undefined): Task | undefined {
+export function useChatByKeyEvenIfGone(key: string | undefined): Chat | undefined {
   return useStore((s) => taskByKey(s.collections.chats, key));
 }
 
 /** useChatByKeyEvenIfGone outside a component. */
-export function getChatByKeyEvenIfGone(key: string | undefined): Task | undefined {
+export function getChatByKeyEvenIfGone(key: string | undefined): Chat | undefined {
   return taskByKey(getState().collections.chats, key);
 }
 
@@ -361,12 +334,12 @@ export function useTrashedTasks(): Task[] {
 
 const openDecisions = perTable((decisions: Dict<Decision>) => {
   const out: Dict<Decision[]> = {};
-  for (const d of liveList(decisions) as Decision[]) if (d.state === "open") (out[d.task_id] ??= []).push(d);
+  for (const d of liveList(decisions) as Decision[]) if (d.state === "open") (out[d.thread_id] ??= []).push(d);
   return out;
 });
 
-/** Open decisions, by the task they are in. */
-export function useOpenDecisions(): Dict<Decision[]> {
+/** Open decisions, by the thread they are in (a task's or a chat's `thread_id`). */
+export function useOpenDecisionsByThread(): Dict<Decision[]> {
   return useStore((s) => openDecisions(s.collections.decisions));
 }
 
@@ -399,16 +372,38 @@ export const sortByRank = <T extends { rank?: string }>(rows: T[]): T[] => [...r
 
 const hasFile = (a: Attachment): a is Attached => !!a.file;
 
-/** Live attachments of one kind of subject, grouped by the subject they are on, in order. */
-export function useAttachmentsBySubject(subjectType: SubjectType): Dict<Attached[]> {
+/**
+ * What a file is on (its anchor): a message, a decision itself (not one of
+ * its options), an option, or the owner of its thread (no anchor: a task's
+ * or a page's own file).
+ */
+export type FileAnchor = "message" | "decision" | "option" | "owner";
+
+/** The id a file is filed under for `anchor`, or "" when it is not on one of those. */
+function anchorOf(a: Attachment, anchor: FileAnchor): string {
+  switch (anchor) {
+    case "message":
+      return a.message_id ?? "";
+    case "decision":
+      return a.option_id ? "" : (a.decision_id ?? "");
+    case "option":
+      return a.option_id ?? "";
+    case "owner":
+      return a.message_id || a.decision_id || a.option_id ? "" : a.thread_id;
+  }
+}
+
+/** Live attachments on one kind of anchor, grouped by what they are on (the owner's: by thread id), in order. */
+export function useAttachmentsOn(anchor: FileAnchor): Dict<Attached[]> {
   const attachments = useRows("attachments");
   return useMemo(() => {
     const out: Dict<Attached[]> = {};
     for (const a of sortByRank(attachments)) {
-      if (a.subject_type === subjectType && hasFile(a)) (out[a.subject_id] ??= []).push(a);
+      const on = anchorOf(a, anchor);
+      if (on && hasFile(a)) (out[on] ??= []).push(a);
     }
     return out;
-  }, [attachments, subjectType]);
+  }, [attachments, anchor]);
 }
 
 /** Remembers the last answer for the last input, so per-row lookups cost one pass per change. */

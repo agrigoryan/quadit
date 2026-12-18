@@ -20,6 +20,7 @@
 import { createContext, useContext, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useStore } from "@/data/store";
+import { isChat, type TaskOrChat } from "@/data/threads";
 import type { Task } from "@/types/core";
 import { pageUnder } from "@/nav/project-in-view";
 import { leaveForPage } from "@/nav/task-queue";
@@ -70,10 +71,10 @@ export function useTaskLink(task: Pick<Task, "key">) {
  * The props of a link to what a comment, a run or a question hangs on: a
  * task as useTaskLink, a chat (kind "chat") to its own page.
  */
-export function useParentLink(parent: Pick<Task, "key" | "kind">) {
+export function useParentLink(parent: TaskOrChat) {
   const slug = useStore((s) => s.slug);
   const link = useTaskLink(parent);
-  return parent.kind === "chat" ? { to: chatPath(slug, parent.key), state: undefined, replace: false } : link;
+  return isChat(parent) ? { to: chatPath(slug, parent.key), state: undefined, replace: false } : link;
 }
 
 /** Opens a task from a key press or a handler: `peek` in the panel, `page` as its own page. */

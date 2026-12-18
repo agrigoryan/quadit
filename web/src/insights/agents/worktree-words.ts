@@ -72,15 +72,16 @@ export function placeWords(run: Pick<Run, "place" | "machine_name">): string {
     : t("worktree.place", { computer });
 }
 
-/** The live worktree of `trees` a run works in: its computer's, of its task, on its branch once told. */
+/** The live worktree of `trees` a run of task `taskId` (the owner of its thread) works in: its computer's, of its task, on its branch once told. */
 export function treeOfRun(
   trees: readonly Worktree[],
-  run: Pick<Run, "runner_id" | "task_id" | "place">,
+  run: Pick<Run, "runner_id" | "place">,
+  taskId: string | undefined,
 ): Worktree | undefined {
   const branch = run.place?.branch;
+  if (!taskId) return undefined;
   return trees.find(
-    (w) =>
-      !w.removed_at && w.runner_id === run.runner_id && w.task_id === run.task_id && (!branch || w.branch === branch),
+    (w) => !w.removed_at && w.runner_id === run.runner_id && w.task_id === taskId && (!branch || w.branch === branch),
   );
 }
 

@@ -34,12 +34,19 @@ vi.mock("react-markdown", async (real) => {
 const now = Date.UTC(2026, 11, 17, 12, 0);
 const ada = { user_id: "a1", handle: "ada", name: "Ada", kind: "agent", role: "member", program: "claude" } as Member;
 const ann = { user_id: "u1", handle: "ann", name: "Ann", kind: "person", role: "owner" } as Member;
-const task = { id: "t1", key: "SVA-12", project_id: "p1", status_id: "s1", title: "Boss fight" } as Task;
+const task = {
+  id: "t1",
+  thread_id: "th1",
+  key: "SVA-12",
+  project_id: "p1",
+  status_id: "s1",
+  title: "Boss fight",
+} as Task;
 const run = {
   id: "r1",
-  conversation_id: "c1",
+  session_id: "c1",
   agent_id: "a1",
-  task_id: "t1",
+  thread_id: "th1",
   project_id: "p1",
   state: "running",
   reason: "",

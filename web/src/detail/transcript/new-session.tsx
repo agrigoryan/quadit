@@ -1,4 +1,4 @@
-// Starting an agent's conversation on a task afresh (conversation.fresh):
+// Starting an agent's session on a task or in a chat afresh (session.fresh):
 // its next run starts a new session of its program, which knows nothing of
 // what the earlier ones said there. Offered, in a run block's menu and the
 // comment box's, for an agent whose conversation on the task has a run and
@@ -10,7 +10,7 @@ import { useCan } from "@/data/access";
 import { sendOnce } from "@/data/mutate";
 import { useLookup, useMe, useMember, useRows } from "@/data/selectors";
 import { t } from "@/lib/i18n";
-import type { Task } from "@/types/core";
+import { isChat, type TaskOrChat } from "@/data/threads";
 import { isOpenRun, type Run } from "@/types/runs";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
 
@@ -19,16 +19,16 @@ import { ConfirmDialog } from "@/ui/confirm-dialog";
  * id, oldest conversation first: each has a run there and none open.
  */
 export function freshAgents(runs: readonly Run[]): string[] {
-  const byConversation = new Map<string, { agent: string; open: boolean; first: number }>();
+  const bySession = new Map<string, { agent: string; open: boolean; first: number }>();
   for (const run of runs) {
-    const had = byConversation.get(run.conversation_id);
-    byConversation.set(run.conversation_id, {
+    const had = bySession.get(run.session_id);
+    bySession.set(run.session_id, {
       agent: run.agent_id,
       open: (had?.open ?? false) || isOpenRun(run),
       first: Math.min(had?.first ?? run.requested_at, run.requested_at),
     });
   }
-  return [...byConversation.values()]
+  return [...bySession.values()]
     .filter((c) => !c.open)
     .sort((a, b) => a.first - b.first)
     .map((c) => c.agent);
@@ -39,7 +39,7 @@ export function freshAgents(runs: readonly Run[]): string[] {
  * the workspace and not suspended, for whoever may write the task; none for
  * anyone else.
  */
-export function useFreshAgents(task: Task): string[] {
+export function useFreshAgents(task: TaskOrChat): string[] {
   const all = useRows("runs");
   const members = useLookup("members");
   const can = useCan();
@@ -49,17 +49,17 @@ export function useFreshAgents(task: Task): string[] {
   return useMemo(
     () =>
       mayWrite
-        ? freshAgents(all.filter((run) => run.task_id === task.id)).filter((agent) => {
+        ? freshAgents(all.filter((run) => run.thread_id === task.thread_id)).filter((agent) => {
             const m = members[agent];
             return !!m && !m.removed_at && !m.suspended_at;
           })
         : [],
-    [all, members, task.id, mayWrite],
+    [all, members, task.thread_id, mayWrite],
   );
 }
 
 interface Props {
-  task: Pick<Task, "id" | "key" | "kind">;
+  task: TaskOrChat;
   /** The agent's user id; null while nothing is being confirmed. */
   agentId: string | null;
   onClose: () => void;
@@ -67,7 +67,7 @@ interface Props {
 }
 
 /**
- * The confirm before a new session: what it does, then conversation.fresh,
+ * The confirm before a new session: what it does, then session.fresh,
  * sent now or not at all (never kept for later, when it could give up a
  * session begun since); a refusal, or no server, is said in the dialog.
  */
@@ -80,14 +80,19 @@ export function NewSessionDialog({ task, agentId, onClose, finalFocus }: Props) 
       onOpenChange={(open) => !open && onClose()}
       title={t("transcript.freshTitle", { agent: handle })}
       body={
-        task.kind === "chat"
+        isChat(task)
           ? t("transcript.freshBodyChat", { agent: handle })
           : t("transcript.freshBody", { agent: handle, key: task.key })
       }
       confirm={t("transcript.fresh")}
       safe
       onConfirm={() =>
-        agentId ? sendOnce({ type: "conversation.fresh", args: { task: task.id, agent: agentId } }) : undefined
+        agentId
+          ? sendOnce({
+              type: "session.fresh",
+              args: isChat(task) ? { chat: task.id } : { task: task.id, agent: agentId },
+            })
+          : undefined
       }
       finalFocus={finalFocus}
     />

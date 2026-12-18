@@ -10,7 +10,8 @@
 // names its computer. Shown in a run's block (run-block.tsx) and at the
 // side (run-aside.tsx).
 
-import { useMe, useRows } from "@/data/selectors";
+import { useMe, useRowEvenIfGone, useRows } from "@/data/selectors";
+import { useThreadTask } from "@/data/threads";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { placeWords, resumeLine, treeOfRun, worktreeState } from "@/insights/agents/worktree-words";
@@ -22,20 +23,20 @@ import { CopyField } from "@/ui/reveal-dialog";
 /** Whether a run of the task of `tree` works in it now: claimed or running on its computer. */
 export function useWorkingIn(tree: Pick<Worktree, "task_id" | "runner_id"> | undefined): boolean {
   const runs = useRows("runs");
+  const thread = useRowEvenIfGone("tasks", tree?.task_id)?.thread_id;
   return (
     !!tree &&
+    !!thread &&
     runs.some(
       (r) =>
-        r.task_id === tree.task_id &&
-        r.runner_id === tree.runner_id &&
-        (r.state === "claimed" || r.state === "running"),
+        r.thread_id === thread && r.runner_id === tree.runner_id && (r.state === "claimed" || r.state === "running"),
     )
   );
 }
 
 export function RunPlace({ run, className, resume = false }: { run: Run; className?: string; resume?: boolean }) {
   const trees = useRows("worktrees");
-  const tree = treeOfRun(trees, run);
+  const tree = treeOfRun(trees, run, useThreadTask(run.thread_id)?.id);
   const working = useWorkingIn(tree);
   const resumable = useRunResume(resume ? run : undefined);
   const words = placeWords(run);
@@ -65,8 +66,9 @@ export function useRunResume(run: Run | undefined): Resumable | null {
   // A run goes to the computers of the person it is for: only they may own its computer, and only they read them for it.
   const asks = !!run && run.asked_by === me.user_id && !!run.place?.branch && !isOpenRun(run);
   const computers = useComputers(asks).data;
+  const taskId = useThreadTask(run?.thread_id)?.id;
   if (!run || !asks) return null;
-  const tree = treeOfRun(trees, run);
+  const tree = treeOfRun(trees, run, taskId);
   const computer = computers?.find((c) => c.id === run.runner_id);
   if (!tree || !computer || computer.owner_id !== me.user_id) return null;
   const there = computer.folders?.flatMap((f) => f.worktrees ?? []).find((w) => w.id === tree.id);

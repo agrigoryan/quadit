@@ -30,6 +30,7 @@ beforeAll(() => {
 
 const task = (over: Partial<Task> = {}): Task => ({
   id: "t1",
+  thread_id: "th1",
   project_id: "p1",
   number: 1,
   key: "SVA-1",

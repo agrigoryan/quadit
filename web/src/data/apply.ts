@@ -27,9 +27,17 @@ export function normalize(collection: CollectionName, row: AnyRow): AnyRow {
 /** The rows of a task the copy holds apart from it: they leave with it (moved out of reach, or purged). */
 const TASK_ROWS = ["runs", "links", "worktrees"] as const;
 
+/**
+ * What a row hangs on, as the rows that leave with a task name it: its
+ * thread (a run, a message, a file) or the task itself (a link, a
+ * worktree). A thread's id is never an owner's, so one set holds both.
+ */
+export const hangsOn = (row: AnyRow): string | undefined =>
+  typeof row.thread_id === "string" ? row.thread_id : typeof row.task_id === "string" ? row.task_id : undefined;
+
 export class CopyOnWrite {
   private next: Partial<Record<CollectionName, Dict<AnyRow>>> = {};
-  /** The tasks that left the copy in this batch (moved out of reach, purged): their rows go with them at its end. */
+  /** The tasks that left the copy in this batch (moved out of reach, purged), by id and by thread: their rows go with them at its end. */
   private leaving = new Set<string>();
   /** The rows of those tasks put after they left, in the batch's order, by "collection:key", with their task: kept. */
   private putSince = new Map<string, string>();
@@ -43,15 +51,16 @@ export class CopyOnWrite {
   }
   put(name: CollectionName, row: AnyRow) {
     const key = keyOf(name, row);
-    if (typeof row.task_id === "string" && this.leaving.has(row.task_id))
-      this.putSince.set(`${name}:${key}`, row.task_id);
+    const on = hangsOn(row);
+    if (on && this.leaving.has(on)) this.putSince.set(`${name}:${key}`, on);
     this.table(name)[key] = normalize(name, row);
   }
-  /** Task taskID left the copy: the rows that hang on it (TASK_ROWS) go with it, once, at the batch's end. */
-  leave(taskID: string) {
-    this.leaving.add(taskID);
+  /** Task taskID, of thread threadID, left the copy: the rows that hang on it (TASK_ROWS) go with it, once, at the batch's end. */
+  leave(taskID: string, threadID: string | undefined) {
+    const ids = threadID ? [taskID, threadID] : [taskID];
+    for (const id of ids) this.leaving.add(id);
     // Left again: what it got since its last leaving goes too.
-    for (const [key, task] of this.putSince) if (task === taskID) this.putSince.delete(key);
+    for (const [key, on] of this.putSince) if (ids.includes(on)) this.putSince.delete(key);
   }
   patch(name: CollectionName, id: string, fields: AnyRow) {
     const cur = this.peek(name)[id];
@@ -71,7 +80,8 @@ export class CopyOnWrite {
       // Each collection read once for the whole batch, however many tasks left.
       for (const name of TASK_ROWS) {
         for (const [key, row] of Object.entries(this.peek(name))) {
-          if (this.leaving.has(row.task_id as string) && !this.putSince.has(`${name}:${key}`)) this.drop(name, key);
+          const on = hangsOn(row);
+          if (on && this.leaving.has(on) && !this.putSince.has(`${name}:${key}`)) this.drop(name, key);
         }
       }
       this.leaving.clear();
@@ -107,7 +117,7 @@ export function applyEvent(
     const held = d.peek("tasks")[ev.entity_id];
     if (held && held.project_id === ev.project_id && wanted("tasks", ev.entity_id)) {
       d.drop("tasks", ev.entity_id);
-      dropTaskRows(d, ev.entity_id);
+      dropTaskRows(d, ev.entity_id, held.thread_id);
     }
     return;
   }
@@ -131,9 +141,11 @@ export function applyEvent(
   const id = name === "watchers" ? `${String(data.user_id ?? ev.audience_id)}:${ev.entity_id}` : ev.entity_id;
   if (data.gone === true) {
     if (wanted(name, id)) {
+      const held = d.peek(name)[id];
       d.drop(name, id);
-      // A task or a chat gone for good takes what hangs on it.
-      if (name === "tasks" || name === "chats") dropTaskRows(d, id);
+      // A task or a chat gone for good takes what hangs on it: the thread of the one held, else the event's
+      // (taken to carry `thread_id`: needs the server).
+      if (name === "tasks" || name === "chats") dropTaskRows(d, id, held?.thread_id ?? data.thread_id);
     }
     return;
   }
@@ -153,14 +165,15 @@ export function applyEvent(
 
 /**
  * What happens in a chat moves it up its person's list: the server sets
- * its `activity_seq` to the event's (touchTask) for a message, a file, a
- * question and what one of its tasks came to, with no event of the chat's
- * own; the copy does the same, keeping the larger.
+ * its `activity_seq` to the event's for a message, a file, a question and
+ * what one of its tasks came to, with no event of the chat's own; the copy
+ * does the same, keeping the larger. Each of those events is scoped to the
+ * chat (`scope_type` "chat", its id).
  */
 function touchChat(d: CopyOnWrite, ev: FeedEvent, wanted: (collection: CollectionName, key: string) => boolean) {
-  if (ev.scope_type !== "task" || !ev.scope_id) return;
+  if (ev.scope_type !== "chat" || !ev.scope_id) return;
   const touches =
-    ev.type === "comment.created" ||
+    ev.type === "message.created" ||
     ev.type === "attachment.created" ||
     ev.entity_type === "decision" ||
     (ev.type === "handoff.updated" && !!ev.data?.outcome);
@@ -169,9 +182,9 @@ function touchChat(d: CopyOnWrite, ev: FeedEvent, wanted: (collection: Collectio
   if (chat && Number(chat.activity_seq ?? 0) < ev.seq) d.patch("chats", ev.scope_id, { activity_seq: ev.seq });
 }
 
-/** Drops the rows of task taskID that go with it (at the batch's end: CopyOnWrite.leave). */
-function dropTaskRows(d: CopyOnWrite, taskID: string) {
-  d.leave(taskID);
+/** Drops the rows of task taskID, of thread threadID, that go with it (at the batch's end: CopyOnWrite.leave). */
+function dropTaskRows(d: CopyOnWrite, taskID: string, threadID: unknown) {
+  d.leave(taskID, typeof threadID === "string" ? threadID : undefined);
 }
 
 /**

@@ -37,7 +37,7 @@ const event = (seq: number, type: string, data: FeedEvent["data"], over: Partial
 });
 
 const lines = (events: FeedEvent[], comments: Record<string, Message> = {}) =>
-  buildActivity("e1", events, comments).map((item) => (item.kind === "line" ? item.phrases : item.comment.body));
+  buildActivity("th-e1", events, comments).map((item) => (item.kind === "line" ? item.phrases : item.comment.body));
 
 describe("an epic's activity", () => {
   it("says each change to the epic in words, one actor's within a minute on one line", () => {
@@ -93,16 +93,15 @@ describe("an epic's activity", () => {
     const comment = (id: string, created_seq: number, parent_id?: string) =>
       ({
         id,
-        epic_id: "e1",
-        subject_type: "epic",
-        subject_id: "e1",
+        thread_id: "th-e1",
+        kind: "plain",
         body: id,
         created_at: created_seq,
         created_seq,
         parent_id,
       }) as Message;
     const items = buildActivity(
-      "e1",
+      "th-e1",
       [
         event(30, "epic.updated", { changes: { name: { from: "Launch", to: "Launch day" } } }),
         event(10, "epic.created", {}),

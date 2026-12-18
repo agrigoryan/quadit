@@ -14,7 +14,7 @@ import type { Decision, Member, User, Workspace } from "@/types/core";
 const decision = (id: string, at: number, fields: Partial<Decision>): Decision =>
   ({
     id,
-    task_id: "t1",
+    thread_id: "th-t1",
     kind: "choice",
     question: id,
     rank: id,
@@ -30,7 +30,7 @@ function entries() {
     me: { user_id: "u1", role: "member", kind: "person" } as Member,
     user: { id: "u1" } as User,
     workspace: { id: "w", slug: "acme" } as Workspace,
-    tasks: [{ id: "t1", key: "SVA-1", project_id: "p1", status_id: "s1", title: "Jump" }],
+    tasks: [{ id: "t1", thread_id: "th-t1", key: "SVA-1", project_id: "p1", status_id: "s1", title: "Jump" }],
     decisions: [
       decision("picked", 9, { state: "picked", asked_id: "u1", decided_at: 9 }),
       decision("askedOfMe", 2, { state: "open", asked_id: "u1" }),
@@ -82,11 +82,21 @@ describe("a decision asked in a chat", () => {
       me: { user_id: "u1", role: "member", kind: "person" } as Member,
       user: { id: "u1" } as User,
       workspace: { id: "w", slug: "acme" } as Workspace,
-      tasks: [{ id: "t1", key: "SVA-1", project_id: "p1", status_id: "s1", title: "Jump" }],
-      chats: [{ id: "c1", key: "SVA-2", kind: "chat", project_id: "p1", status_id: "s1", title: "Plan the arena" }],
+      tasks: [{ id: "t1", thread_id: "th-t1", key: "SVA-1", project_id: "p1", status_id: "s1", title: "Jump" }],
+      chats: [
+        {
+          id: "c1",
+          thread_id: "th-c1",
+          key: "C-2",
+          number: 2,
+          project_id: "p1",
+          agent_id: "a1",
+          title: "Plan the arena",
+        },
+      ],
       decisions: [
         decision("onTask", 2, { state: "open", asked_id: "u1" }),
-        decision("inChat", 3, { state: "open", asked_id: "u1", task_id: "c1" }),
+        decision("inChat", 3, { state: "open", asked_id: "u1", thread_id: "th-c1" }),
       ],
     });
     const all = renderHook(() => useEntries()).result.current;

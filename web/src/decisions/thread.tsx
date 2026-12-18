@@ -24,7 +24,7 @@ interface Subject {
 }
 
 const useSubjectThread = ({ decision, optionId }: Subject) =>
-  useThread(optionId ? "decision_option" : "decision", optionId ?? decision.id);
+  useThread(optionId ? { option: optionId } : { decision: decision.id });
 
 interface ToggleProps extends Subject {
   open: boolean;

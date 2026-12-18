@@ -18,14 +18,15 @@ import {
 } from "@/data/selectors";
 import { mergeRows } from "@/data/store";
 import { taskKeys } from "@/data/task-detail";
+import type { Chat } from "@/types/chats";
 import type { Task } from "@/types/core";
 
 /** The task a key names, and where the look for it stands when the store does not have it. */
 export interface FindTask {
   /** The task, trashed and archived ones too. Its key differs from the one asked for when it has moved since. */
   task: Task | undefined;
-  /** The key is a chat's: its row, which is never a task (its page is the chat's). */
-  chat?: Task;
+  /** The key is a chat's (C-N): its row, which is never a task (its page is the chat's). */
+  chat?: Chat;
   /** True while the answer is on its way. */
   looking: boolean;
   /** Why the server could not answer, or "". A task that is not there is not an error. */
@@ -33,13 +34,25 @@ export interface FindTask {
   retry: () => void;
 }
 
+/** A chat's key: "C-" and its number (a project's key has two letters or more, so no task's key is one). */
+export const isChatKey = (key: string) => /^C-\d+$/i.test(key);
+
 /**
- * Fetches a task (by key, a former key, or id) into the store and gives its
+ * Fetches a task (by key, a former key, or id), or a chat by key, into the store and gives its
  * id; null when the server says there is no such task, or none for this
  * person.
  */
 async function fetchTaskRow(slug: string, keyOrId: string, signal: AbortSignal): Promise<string | null> {
   try {
+    if (isChatKey(keyOrId)) {
+      // A chat's row as stored: taken to be GET /chats/{key}?raw=1's `chat` (needs the server).
+      const raw = await api.get<{ chat: Chat }>(
+        workspacePath(slug, `/chats/${encodeURIComponent(keyOrId)}?raw=1`),
+        signal,
+      );
+      mergeRows("chats", [raw.chat]);
+      return raw.chat.id;
+    }
     const raw = await api.get<{ task: Task }>(
       workspacePath(slug, `/tasks/${encodeURIComponent(keyOrId)}?raw=1`),
       signal,
@@ -86,11 +99,9 @@ export function useFindTask(taskKey: string, ask = true): FindTask {
 export function useEnsureTasks(ids: string[]) {
   const slug = useSlug();
   const tasks = useLookupEvenIfGone("tasks");
-  // A chat's id may be asked for too: it is held among the chats.
-  const chats = useLookupEvenIfGone("chats");
   useQueries({
     queries: ids
-      .filter((id) => !tasks[id] && !chats[id])
+      .filter((id) => !tasks[id])
       .map((id) => ({
         queryKey: taskKeys.row(slug, id),
         queryFn: ({ signal }: { signal: AbortSignal }) => fetchTaskRow(slug, id, signal),

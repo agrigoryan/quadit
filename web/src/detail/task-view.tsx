@@ -93,7 +93,11 @@ export function TaskView({ taskKey, layout, onClose, onExpand, queue }: Props) {
   const status = useTaskDetail(task?.id);
   useRevealFromHash(task?.id);
   // Loaded and looked at for a moment, its inbox items are read; not in the trash, where nothing can be marked.
-  useReadWhenSeen({ taskId: task?.id, ready: status === "ready" && !!task && !task.deleted_at });
+  useReadWhenSeen({
+    taskId: task?.id,
+    threadId: task?.thread_id,
+    ready: status === "ready" && !!task && !task.deleted_at,
+  });
   const drop = useFileDrop(task);
   useHotkeys(
     {

@@ -3,6 +3,7 @@
 
 export type Epic = {
   id: string;
+  thread_id: string;
   project_id: string;
   name: string;
   description?: string;
@@ -119,11 +120,8 @@ export type Notification = {
   seq: number;
   type: NotificationType;
   actor_id: string;
-  task_id?: string;
-  /** Set on an item about a page. */
-  doc_id?: string;
-  /** Set on an item about an epic: a change to it or its milestones, a comment on it. */
-  epic_id?: string;
+  /** The thread it is about: a task's, a chat's, a page's or an epic's (data/threads.ts); none on an item about no one of them. */
+  thread_id?: string;
   entity_type?: string;
   entity_id?: string;
   title?: string;
