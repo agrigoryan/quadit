@@ -105,9 +105,9 @@ type Install interface {
 	// first.
 	Quarantines(ctx context.Context) ([]core.Quarantine, error)
 	// InUse counts what keeps a source's place from changing (3.5): the
-	// binding's unreaped claims whose run_sources name the source, open
-	// operations on the source or its trees, and open quarantines naming
-	// the source or its trees.
+	// binding's unreaped claims whose run_sources name the source, its open
+	// operations on the source or its trees, and its open quarantines
+	// naming the source or its trees: an earlier binding's keep nothing.
 	InUse(ctx context.Context, binding int64, sourceID string, trees []string) (InUse, error)
 	// PathTaken says whether a live source of any workspace has path.
 	PathTaken(ctx context.Context, path string) (bool, error)

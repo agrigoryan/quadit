@@ -306,6 +306,21 @@ func TestTheInstallReadsOfTheAgents(t *testing.T) {
 		if qs, err := in.OpenQuarantines(ctx, 2, nil, []string{u("702")}); err != nil || len(qs) != 1 || qs[0].ID != u("214") {
 			t.Errorf("binding 2's quarantines: %+v, %v", qs, err)
 		}
+		// What keeps a source from changing is its binding's alone: binding
+		// 2's queued removal of tree 701 keeps nothing of binding 1's.
+		if _, err := s.db.Exec(`INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, created_at, updated_seq)
+			VALUES ('` + u("806") + `', '` + u("a1") + `', 'remove', 'person', '` + u("301") + `', '` + u("701") + `', '` + u("e1") + `', 2, '` + u("b1") + `', '` + u("906") + `', '` + strings.Repeat("e", 64) + `', 170, 1)`); err != nil {
+			t.Fatal(err)
+		}
+		if use, err := in.InUse(ctx, 2, u("301"), []string{u("701")}); err != nil || use.Operations != 1 {
+			t.Errorf("binding 2's use of source 301: %+v, %v", use, err)
+		}
+		if use, err := in.InUse(ctx, 1, u("301"), []string{u("701")}); err != nil || use.Operations != 0 {
+			t.Errorf("binding 1's use of source 301 by binding 2's removal: %+v, %v", use, err)
+		}
+		if _, err := s.db.Exec(`DELETE FROM operations WHERE id = '` + u("806") + `'`); err != nil {
+			t.Fatal(err)
+		}
 		if places, everything, err := in.QuarantinedPlaces(ctx, 1); err != nil || len(places) != 1 || !everything {
 			t.Errorf("binding 1's places: %+v %v %v", places, everything, err)
 		}

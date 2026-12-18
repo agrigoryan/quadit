@@ -534,7 +534,9 @@ func (in install) InUse(ctx context.Context, binding int64, sourceID string, tre
 	if len(ids) > 1 {
 		treeCond = " OR worktree_id IN (" + strings.TrimSuffix(strings.Repeat("?, ", len(ids)-1), ", ") + ")"
 	}
-	if u.Operations, err = count(`SELECT COUNT(*) FROM operations WHERE state IN (?, ?, ?) AND (source_id = ?`+treeCond+`)`, opArgs...); err != nil {
+	// An earlier binding's operation keeps nothing (S26): it ended with it.
+	if u.Operations, err = count(`SELECT COUNT(*) FROM operations WHERE binding = ? AND state IN (?, ?, ?) AND (source_id = ?`+treeCond+`)`,
+		append([]any{binding}, opArgs...)...); err != nil {
 		return u, err
 	}
 	u.Quarantined, err = count(`SELECT COUNT(DISTINCT q.id) FROM quarantines q WHERE q.binding = ? AND q.cleared_at IS NULL AND (q.everything
