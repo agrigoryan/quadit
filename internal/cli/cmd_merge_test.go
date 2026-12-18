@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -12,7 +14,7 @@ import (
 
 // quadit task merge is a held call: one request id for every send of it,
 // the intent its --ask says, and the outcome said; a failed one exits 1.
-// Outside a run it sends nothing.
+// Outside a run --ask sends nothing: a person merges, never asks.
 func TestTaskMergeIsOneHeldCallUnderOneRequestID(t *testing.T) {
 	var mu sync.Mutex
 	var bodies []map[string]string
@@ -54,8 +56,8 @@ func TestTaskMergeIsOneHeldCallUnderOneRequestID(t *testing.T) {
 		return out.String(), err
 	}
 	t.Setenv("QUADIT_RUN", "")
-	if _, err := run("merge", "SVA-12"); err == nil || len(sent()) != 0 {
-		t.Fatalf("outside a run: %v, %d sent", err, len(sent()))
+	if _, err := run("merge", "SVA-12", "--ask"); err == nil || !strings.Contains(err.Error(), "a person merges with quadit task merge KEY") || len(sent()) != 0 {
+		t.Fatalf("a person's --ask: %v, %d sent", err, len(sent()))
 	}
 	t.Setenv("QUADIT_RUN", "r1")
 	out, err := run("merge", "SVA-12", "--ask")
@@ -90,5 +92,51 @@ func TestTaskMergeIsOneHeldCallUnderOneRequestID(t *testing.T) {
 		if _, err := run(bad...); err == nil || !strings.Contains(err.Error(), "usage") {
 			t.Fatalf("%q: %v", bad, err)
 		}
+	}
+}
+
+// A person's quadit task merge KEY (C19ah): their own login, no run's
+// token, the same body with intent merge, the same held answer read and
+// the same words said; a failed one exits 1.
+func TestAPersonMergesATaskWithTheirOwnLogin(t *testing.T) {
+	w := newToolWorld(t)
+	var mu sync.Mutex
+	var got []string
+	answer := `{"operation":{"id":"o1","kind":"merge","state":"done","outcome":"merged_not_pushed","result":{"merged":"0123456789abcdef0123"}}}`
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		raw, _ := io.ReadAll(req.Body)
+		var b map[string]string
+		_ = json.Unmarshal(raw, &b)
+		mu.Lock()
+		got = append(got, req.Method+" "+req.URL.Path+" "+req.Header.Get("Authorization")+" "+b["intent"]+" "+map[bool]string{true: "id", false: "no-id"}[b["request_id"] != ""])
+		a := answer
+		mu.Unlock()
+		_, _ = io.WriteString(rw, " "+a+"\n") // held: a space, then the answer
+	}))
+	t.Cleanup(srv.Close)
+	writeJSON(t, filepath.Join(w.dir, "claude.json"), map[string]string{"url": srv.URL, "token": "person"})
+	sent := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), got...)
+	}
+
+	code, out, errs := runCLI(t, "task", "merge", "SVA-12")
+	if code != 0 || out != "SVA-12: merged_not_pushed: merged as 0123456789ab\n" {
+		t.Fatalf("%d %q %q", code, out, errs)
+	}
+	if s := sent(); len(s) != 1 || !strings.HasSuffix(strings.Fields(s[0])[1], "/tasks/SVA-12/merge") || !strings.HasSuffix(s[0], " Bearer person merge id") {
+		t.Fatalf("sent %q", s)
+	}
+
+	mu.Lock()
+	answer = `{"operation":{"id":"o2","state":"failed","outcome":"checkout_dirty","result":{"why":"checkout_dirty","paths":["a.go"]}}}`
+	mu.Unlock()
+	if code, _, errs := runCLI(t, "task", "merge", "SVA-12"); code != 1 || !strings.Contains(errs, "quadit task merge SVA-12 failed (checkout_dirty): 1 paths: [a.go]; nothing was merged") {
+		t.Fatalf("%d %q", code, errs)
+	}
+
+	if code, _, errs := runCLI(t, "task", "merge", "SVA-12", "--ask"); code == 0 || !strings.Contains(errs, "an agent asks a person's approval with it") || len(sent()) != 2 {
+		t.Fatalf("a person's --ask: %d %q, %d sent", code, errs, len(sent()))
 	}
 }

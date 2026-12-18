@@ -119,6 +119,8 @@ var helpTopics = map[string]string{
   link KEY URL                 link a URL to a task
   link KEY page=ID             link a page to a task; the page lists the task
   link page=ID task=KEY        the same, written from the page's side
+  task merge KEY               merge a done task's branch into its base, and push it as the
+                               folder's settings say; it waits and says what it did or why not
   render KEY|doc=ID [width=390] [height=N | full=1] [theme=dark] [out=FILE]
                                a picture of how it looks to a person; full=1 takes the whole page
 `,

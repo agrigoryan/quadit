@@ -1,9 +1,11 @@
-// quadit task merge KEY [--ask]: a running chat's held call (§6.4). The
-// chat's program asks the holder, with its run's token, to merge a done
-// task's branch into its base; the holder's dispatcher runs the
-// operation, and this waits for its outcome: the operation's whole budget
-// and 30 s more. A call that ends early leaves a started merge to run to
-// its end (its outcome is on the task), and cancels one still queued.
+// quadit task merge KEY [--ask]: a held call (§6.4) that merges a done
+// task's branch into its base. A chat's program calls it with its run's
+// token, and --ask asks a person's approval first; a person calls it with
+// their own login and merges (C19ah), never asks. The holder's dispatcher
+// runs the operation, and this waits for its outcome: the operation's
+// whole budget and 30 s more. A call that ends early leaves a started
+// merge to run to its end (its outcome is on the task), and cancels one
+// still queued.
 
 package cli
 
@@ -74,8 +76,8 @@ func (r *runner) task(in input) error {
 	if !ok {
 		return errors.New("usage: quadit " + mergeUsage)
 	}
-	if !insideRun() {
-		return errors.New("quadit task merge refused: it works only inside a chat's run, as Quadit starts it; nothing was changed")
+	if ask && !insideRun() {
+		return errors.New("quadit task merge --ask refused: an agent asks a person's approval with it; a person merges with quadit task merge KEY; nothing was sent")
 	}
 	intent := "merge"
 	if ask {
@@ -147,8 +149,11 @@ func printMerge(out io.Writer, key string, a mergeAnswer) error {
 	if len(res.Paths) > 0 {
 		more = append(more, fmt.Sprintf("%d paths: %v", len(res.Paths), res.Paths))
 	}
-	if len(more) > 0 {
-		words = strings.TrimSpace(words + " (" + strings.Join(more, "; ") + ")")
+	switch {
+	case len(more) > 0 && words == "":
+		words = strings.Join(more, "; ")
+	case len(more) > 0:
+		words += " (" + strings.Join(more, "; ") + ")"
 	}
 	switch op.State {
 	case "done":

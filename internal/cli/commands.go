@@ -61,7 +61,7 @@ var commands = []command{
 	{names: []string{"unrelate"}, args: 2, usage: "unrelate KEY OTHER", run: (*runner).unrelate},
 	{names: []string{"delete"}, args: 1, usage: "delete KEY", run: (*runner).changeNamed},
 	{names: []string{"restore"}, args: 1, usage: "restore KEY", run: (*runner).changeNamed},
-	{names: []string{"task"}, args: 2, noDryRun: true, usage: mergeUsage, run: (*runner).task}, // inside a chat's run (cmd_merge.go)
+	{names: []string{"task"}, args: 2, noDryRun: true, usage: mergeUsage, run: (*runner).task}, // a chat's run or a person (cmd_merge.go)
 
 	// comment on tasks and pages (cmd_comments.go)
 	{names: []string{"comment"}, args: 1, usage: "comment KEY TEXT [file=PATH ...] | comment page=PAGE_ID [block=BLOCK_ID [quote=WORDS [occurrence=N]]] TEXT [file=PATH ...] | comment epic=EPIC TEXT [file=PATH ...]", run: (*runner).comment},
