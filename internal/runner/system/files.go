@@ -51,6 +51,19 @@ func ReadFile(path string) ([]byte, error) {
 	return ReadTrying(path, os.ReadFile, FileBusy)
 }
 
+// RemoveFile removes a file the runner writes, again while Windows holds
+// it busy (a reader that shares no deletion) until BusyFor is over.
+func RemoveFile(path string) error {
+	until := time.Now().Add(BusyFor)
+	for {
+		err := os.Remove(path)
+		if err == nil || !FileBusy(err) || time.Now().After(until) {
+			return err
+		}
+		time.Sleep(busyPause)
+	}
+}
+
 // BusyFor is how long a read is tried again while the file is busy, and
 // busyPause the pause between tries.
 const (

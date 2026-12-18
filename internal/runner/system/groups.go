@@ -213,6 +213,9 @@ func (gs *Groups) List() (entries []GroupEntry, holdsAlone []string, err error) 
 			records[id] = true
 			var rec GroupRecord
 			err := ReadJSONFile(filepath.Join(gs.dir, name), &rec)
+			if errors.Is(err, fs.ErrNotExist) {
+				continue // removed since the folder was read: proven gone
+			}
 			if err == nil && (rec.ID != id || rec.Pgid <= 1 || rec.LeaderStart == "") {
 				err = fmt.Errorf("the record %s does not name a group", name)
 			}
@@ -251,10 +254,10 @@ func (gs *Groups) Gone(rec GroupRecord) error {
 // Remove takes a group's record and hold file away, once Gone proved it
 // gone. The record goes first: a hold alone names nothing.
 func (gs *Groups) Remove(id string) error {
-	if err := os.Remove(gs.recordPath(id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := RemoveFile(gs.recordPath(id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if err := os.Remove(gs.HoldPath(id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if err := RemoveFile(gs.HoldPath(id)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil
@@ -278,7 +281,7 @@ func (gs *Groups) RemoveHoldAlone(id string) error {
 	if err := holdFree(gs.HoldPath(id)); err != nil {
 		return err
 	}
-	return os.Remove(gs.HoldPath(id))
+	return RemoveFile(gs.HoldPath(id))
 }
 
 // takeHold makes a group's hold file and locks it.

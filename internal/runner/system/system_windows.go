@@ -463,9 +463,12 @@ func KeepAwake(context.Context, Awake, int) (done func()) {
 func CloseHandle(h windows.Handle) { _ = windows.CloseHandle(h) }
 
 // FileBusy says whether err is a file being held by another so that it
-// cannot be opened now: a sharing or a lock violation.
+// cannot be opened or removed now: a sharing or a lock violation, or a
+// file being deleted, which Windows refuses as access denied until the
+// last handle on it closes (where it does not delete as POSIX does). A
+// denial that stays is given once BusyFor is over.
 func FileBusy(err error) bool {
-	return errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_LOCK_VIOLATION)
+	return errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_LOCK_VIOLATION) || errors.Is(err, windows.ERROR_ACCESS_DENIED)
 }
 
 // OpenRegular opens a file to read; its caller checks it is a regular
