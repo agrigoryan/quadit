@@ -817,11 +817,13 @@ func ClearHousekeeping(ctx context.Context, l store.Loader) error {
 }
 
 // madeOnly are, of each firstStart table, the rows that are not as a first
-// start makes them: a program or a sign-in observed, an account held or of
-// another kind, settings someone changed.
+// start makes them: an account held or of another kind, settings someone
+// changed. A program or a sign-in the host observed is as a first start
+// makes it too: the first start's host probes at once, and a restore
+// clears what it saw for the host to observe again (load).
 var madeOnly = map[string][][]store.Cond{
-	"programs":       {{store.NotNull("checked_at")}},
-	"host_logins":    {{store.NotNull("checked_at")}},
+	"programs":       {},
+	"host_logins":    {},
 	"accounts":       {{store.Ne("kind", core.AccountHostLogin)}, {store.NotNull("held_until")}, {store.Gt("limit_streak", 0)}},
 	"agent_settings": {{store.NotNull("updated_by")}},
 }

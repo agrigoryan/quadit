@@ -144,6 +144,13 @@ func TestARestoreBringsBackNoRunUnderWay(t *testing.T) {
 			if err := dst.Install().EnsureInstallRows(ctx, true, 1); err != nil {
 				t.Fatal(err)
 			}
+			// Its host observed at once what it found: no program, no
+			// sign-in, as a real first start does.
+			for table, seq := range map[string]string{"programs": "seen_seq", "host_logins": "signed_seq"} {
+				if n, err := dst.Update(ctx, table, M{"checked_at": 2, "obs_seq": 1, seq: 1}); err != nil || n == 0 {
+					t.Fatalf("the first start's %s observed: %d, %v", table, n, err)
+				}
+			}
 			if _, err := backup.Restore(ctx, dst, files, nil, bytes.NewReader(archive.Bytes())); err != nil {
 				t.Fatal(err)
 			}
