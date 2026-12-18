@@ -16,6 +16,8 @@ interface Props {
   loud?: boolean;
   /** With no count to show: a quiet dot there instead, said by this label (something waits, none of it urgent). */
   dot?: string;
+  /** The dot's colour: quiet (the default), the highlighter (it needs the person), or the accent (at work). */
+  dotTone?: "quiet" | "loud" | "working";
   /** Icons only: the label moves into a tooltip. */
   collapsed?: boolean;
   /** The keys that go here, shown in that tooltip. */
@@ -25,7 +27,7 @@ interface Props {
   end?: boolean;
 }
 
-export function NavItem({ to, icon, label, count, loud, dot, collapsed, hint, nested, end }: Props) {
+export function NavItem({ to, icon, label, count, loud, dot, dotTone = "quiet", collapsed, hint, nested, end }: Props) {
   const quiet = !count && dot;
   const link = (
     <NavLink
@@ -63,7 +65,8 @@ export function NavItem({ to, icon, label, count, loud, dot, collapsed, hint, ne
           role="img"
           aria-label={dot}
           className={cx(
-            "size-1.5 rounded-full bg-ink-3",
+            "size-1.5 rounded-full",
+            dotTone === "loud" ? "bg-move" : dotTone === "working" ? "bg-accent" : "bg-ink-3",
             collapsed ? "absolute mt-[-14px] ml-[14px] ring-2 ring-sunken" : "mr-1.5 shrink-0",
           )}
         />

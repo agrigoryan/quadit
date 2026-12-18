@@ -14,7 +14,9 @@ import { readKept } from "@/lib/kept";
 import { useUi } from "@/lib/ui-state";
 import { Sidebar } from "@/shell/sidebar";
 import { WithQuery } from "@/test/query";
-import type { Member, Project, User, Workspace } from "@/types/core";
+import type { Decision, Member, Project, User, Workspace } from "@/types/core";
+import type { Chat } from "@/types/chats";
+import type { Run } from "@/types/runs";
 import { TooltipProvider } from "@/ui/tooltip";
 
 const me = { user_id: "u1", role: "member", name: "Me", kind: "person", handle: "me" } as Member;
@@ -137,5 +139,65 @@ describe("a project in the sidebar", () => {
     expect(mark.getAttribute("aria-current")).toBe("page");
     await userEvent.click(mark);
     expect(address()).toBe("/acme/p/SVA");
+  });
+});
+
+describe("a project's Chats row", () => {
+  function withChats(seed: { runs?: Run[]; decisions?: Decision[] }) {
+    cleanup();
+    clearStore();
+    loadBootstrap("acme", {
+      seq: 1,
+      me,
+      user: { id: "u1" } as User,
+      workspace: { id: "w", slug: "acme", name: "Acme" } as Workspace,
+      members: [me],
+      projects: [project, { id: "p2", key: "OPS", name: "Ops", rank: "b" }],
+      chats: [
+        { id: "c1", thread_id: "th-c1", key: "C-1", title: "One", project_id: "p1", agent_id: "a1", created_by: "u9" },
+        { id: "c2", thread_id: "th-c2", key: "C-2", title: "Two", project_id: "p1", agent_id: "a1", created_by: "u1" },
+        {
+          id: "c3",
+          thread_id: "th-c3",
+          key: "C-3",
+          title: "Three",
+          project_id: "p2",
+          agent_id: "a1",
+          created_by: "u1",
+        },
+      ] as Chat[],
+      runs: seed.runs ?? [],
+      decisions: seed.decisions ?? [],
+    });
+    render(
+      <MemoryRouter initialEntries={["/acme/my-work"]}>
+        <WithQuery>
+          <TooltipProvider>
+            <Sidebar />
+          </TooltipProvider>
+        </WithQuery>
+      </MemoryRouter>,
+    );
+  }
+  const chatsOf = (name: string) =>
+    within(within(nav()).getByRole("list", { name })).getByRole("link", { name: /^Chats/ });
+  const run = (thread: string, state: Run["state"]) =>
+    ({ id: `r-${thread}`, thread_id: thread, agent_id: "a1", state, requested_at: 1 }) as Run;
+
+  it("comes first among the project's pages and opens its chats", () => {
+    withChats({});
+    const links = within(within(nav()).getByRole("list", { name: "Savanna" })).getAllByRole("link");
+    expect(links.map((l) => l.textContent)).toEqual(["Chats", "Tasks", "Board", "Timeline", "Epics", "Docs"]);
+    expect(chatsOf("Savanna").getAttribute("href")).toBe("/acme/p/SVA/chats");
+    expect(within(chatsOf("Savanna")).queryByRole("img")).toBeNull();
+  });
+
+  it("dots that one of the project's chats needs the reader, above one at work", () => {
+    withChats({
+      runs: [run("th-c1", "running"), run("th-c3", "requested")],
+      decisions: [{ id: "d1", thread_id: "th-c2", state: "open", asked_id: "u1" } as Decision],
+    });
+    expect(within(chatsOf("Savanna")).getByRole("img", { name: "A chat needs you" })).toBeTruthy();
+    expect(within(chatsOf("Ops")).getByRole("img", { name: "A chat is at work" })).toBeTruthy();
   });
 });

@@ -3,10 +3,11 @@
 // the name, "+" starts a chat in the project, and a menu holds what is done
 // with the project as a whole.
 
-import { useId } from "react";
+import { type ReactNode, useId } from "react";
 import { ChevronDown, Ellipsis, Link2, Plus, Settings } from "lucide-react";
 import { Link, matchPath, useLocation, useNavigate } from "react-router";
 import { useMayStartChat } from "@/chats/data";
+import { useProjectChatsMark } from "@/chats/list-state";
 import { useCan } from "@/data/access";
 import { copyAndSay } from "@/data/files";
 import { cx } from "@/lib/cx";
@@ -89,12 +90,41 @@ export function SidebarProject({ project, slug, collapsed }: { project: Project;
         <ul id={listId} aria-labelledby={nameId} className="flex flex-col gap-px">
           {pages.map(({ place, to }) => (
             <li key={place.id}>
-              <NavItem nested to={to} label={t(place.label)} icon={place.icon} />
+              {place.id === "project-chats" ? (
+                <ProjectChatsItem project={project} to={to} label={t(place.label)} icon={place.icon} />
+              ) : (
+                <NavItem nested to={to} label={t(place.label)} icon={place.icon} />
+              )}
             </li>
           ))}
         </ul>
       )}
     </div>
+  );
+}
+
+/** The project's Chats: a dot when one of its chats needs the reader, else when one is at work. */
+function ProjectChatsItem({
+  project,
+  to,
+  label,
+  icon,
+}: {
+  project: Project;
+  to: string;
+  label: string;
+  icon: ReactNode;
+}) {
+  const mark = useProjectChatsMark(project.id);
+  return (
+    <NavItem
+      nested
+      to={to}
+      label={label}
+      icon={icon}
+      dot={mark ? t(mark === "needs" ? "chats.projectMark.needs" : "chats.projectMark.working") : undefined}
+      dotTone={mark === "needs" ? "loud" : "working"}
+    />
   );
 }
 

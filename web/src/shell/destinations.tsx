@@ -13,6 +13,7 @@ import {
   LayoutDashboard,
   ListTodo,
   MessageCircleQuestion,
+  MessagesSquare,
   RefreshCw,
   Settings,
   SquareKanban,
@@ -84,6 +85,17 @@ export const DESTINATIONS: Destination[] = [
     path: "",
     perProject: "palette.projectHome",
     words: "project home summary",
+  },
+  {
+    // A project's chats; the top-level Chats in the sidebar hold every project's (chats/sidebar-chats.tsx).
+    id: "project-chats",
+    group: "project",
+    label: "nav.chats",
+    listedAs: "nav.projectChats",
+    icon: <MessagesSquare />,
+    path: "chats",
+    perProject: "palette.projectChats",
+    words: "chat conversation agent",
   },
   {
     id: "tasks",

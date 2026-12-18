@@ -93,6 +93,22 @@ export function markChatSeen(chatId: string, activity: number) {
   keep(SEEN, next);
 }
 
+/**
+ * Remembers the last answer of `fn`: the sidebar works marks out in many
+ * places (its Chats, each project's Chats row) from the same tables, and
+ * each table is the same array until it changes.
+ */
+function lastAnswer<A, R>(fn: (rows: A, me: string) => R): (rows: A, me: string) => R {
+  let last: { rows: A; me: string; out: R } | undefined;
+  return (rows, me) => {
+    if (last?.rows !== rows || last.me !== me) last = { rows, me, out: fn(rows, me) };
+    return last.out;
+  };
+}
+
+const NOTHING_ASKED: ReadonlySet<string> = new Set();
+const NO_RUNS: ReadonlyMap<string, Run> = new Map();
+
 /** Each chat's mark, from the copy: its questions, the reader's inbox, its runs, and what this browser saw of it. */
 export function useChatMarks(chats: readonly Chat[], enabled = true): Map<string, ChatMark> {
   const me = useMe().user_id;
@@ -100,9 +116,9 @@ export function useChatMarks(chats: readonly Chat[], enabled = true): Map<string
   const notifications = useRows("notifications");
   const runs = useRows("runs");
   const seen = useSeenChats((s) => s.seen);
-  const asked = useMemo(() => askedOf(decisions, me, enabled), [decisions, me, enabled]);
-  const unreadItems = useMemo(() => unreadOf(notifications, me, enabled), [notifications, me, enabled]);
-  const lastRun = useMemo(() => newestRuns(runs, enabled), [runs, enabled]);
+  const asked = enabled ? askedOf(decisions, me) : NOTHING_ASKED;
+  const unreadItems = enabled ? unreadOf(notifications, me) : NOTHING_ASKED;
+  const lastRun = enabled ? newestRuns(runs, me) : NO_RUNS;
   return useMemo(() => {
     const out = new Map<string, ChatMark>();
     if (!enabled) return out;
@@ -112,26 +128,44 @@ export function useChatMarks(chats: readonly Chat[], enabled = true): Map<string
   }, [chats, asked, unreadItems, lastRun, seen, enabled]);
 }
 
-function askedOf(decisions: readonly Decision[], me: string, enabled: boolean): Set<string> {
-  const out = new Set<string>();
-  if (enabled) for (const d of decisions) if (d.state === "open" && d.asked_id === me) out.add(d.thread_id);
-  return out;
+/** The one mark a project's Chats row carries: one of its chats needs the reader, else one is at work. */
+export type ProjectChatsMark = "needs" | "working" | null;
+
+/** The mark for a project's Chats row, from every chat of the project the reader sees. */
+export function useProjectChatsMark(projectId: string, enabled = true): ProjectChatsMark {
+  const all = useRows("chats");
+  const chats = useMemo(() => all.filter((c) => c.project_id === projectId), [all, projectId]);
+  const marks = useChatMarks(chats, enabled);
+  return projectMark(marks.values());
 }
 
-function unreadOf(notifications: readonly Notification[], me: string, enabled: boolean): Set<string> {
-  const out = new Set<string>();
-  if (enabled)
-    for (const n of notifications)
-      if (n.user_id === me && n.thread_id && !n.read_at && !n.archived_at) out.add(n.thread_id);
-  return out;
+export function projectMark(marks: Iterable<ChatMark>): ProjectChatsMark {
+  let working = false;
+  for (const mark of marks) {
+    if (mark === "needs") return "needs";
+    if (mark === "working" || mark === "starting") working = true;
+  }
+  return working ? "working" : null;
 }
 
-function newestRuns(runs: readonly Run[], enabled: boolean): Map<string, Run> {
+const askedOf = lastAnswer((decisions: readonly Decision[], me: string) => {
+  const out = new Set<string>();
+  for (const d of decisions) if (d.state === "open" && d.asked_id === me) out.add(d.thread_id);
+  return out;
+});
+
+const unreadOf = lastAnswer((notifications: readonly Notification[], me: string) => {
+  const out = new Set<string>();
+  for (const n of notifications)
+    if (n.user_id === me && n.thread_id && !n.read_at && !n.archived_at) out.add(n.thread_id);
+  return out;
+});
+
+const newestRuns = lastAnswer((runs: readonly Run[], _me: string) => {
   const out = new Map<string, Run>();
-  if (!enabled) return out;
   for (const run of runs) {
     const had = out.get(run.thread_id);
     if (!had || run.requested_at > had.requested_at) out.set(run.thread_id, run);
   }
   return out;
-}
+});

@@ -163,6 +163,8 @@ export const common = {
   "nav.myWork": "My work",
   "nav.projects": "Projects",
   "nav.tasks": "Tasks",
+  "nav.chats": "Chats",
+  "nav.projectChats": "Project chats",
   "nav.board": "Board",
   "nav.epics": "Epics",
   "nav.cycles": "Cycles",

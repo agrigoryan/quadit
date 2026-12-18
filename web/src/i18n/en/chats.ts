@@ -116,6 +116,8 @@ export const chats = {
   "chats.mark.starting": "Starting",
   "chats.mark.unread": "New since you looked",
   "chats.group.needs": "Needs you",
+  "chats.projectMark.needs": "A chat needs you",
+  "chats.projectMark.working": "A chat is at work",
   "chats.group.working": "Working",
   "chats.group.recent": "Recent",
 
