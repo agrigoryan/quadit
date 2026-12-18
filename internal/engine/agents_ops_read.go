@@ -173,19 +173,19 @@ type publicResult struct {
 	Pushed bool   `json:"pushed,omitempty"`
 	// Commits is how many commits the merge brought into the base;
 	// PushedCommits, how many its push carried (0: origin held them).
-	Commits       int      `json:"commits,omitempty"`
-	PushedCommits *int     `json:"pushed_commits,omitempty"`
+	Commits       int  `json:"commits,omitempty"`
+	PushedCommits *int `json:"pushed_commits,omitempty"`
 	// BaseAhead is, for why base_ahead, how many commits no merge made a
 	// push would have published.
-	BaseAhead int `json:"base_ahead,omitempty"`
-	Paths         []string `json:"paths,omitempty"`
-	Inventory     string   `json:"inventory,omitempty"`
-	AtRisk        *atRisk  `json:"at_risk,omitempty"`
-	NoDecision    string   `json:"no_decision,omitempty"`
-	Decision      string   `json:"decision,omitempty"`
-	Head          string   `json:"head,omitempty"`
-	Base          string   `json:"base,omitempty"`
-	MayPush       bool     `json:"may_push,omitempty"`
+	BaseAhead  int      `json:"base_ahead,omitempty"`
+	Paths      []string `json:"paths,omitempty"`
+	Inventory  string   `json:"inventory,omitempty"`
+	AtRisk     *atRisk  `json:"at_risk,omitempty"`
+	NoDecision string   `json:"no_decision,omitempty"`
+	Decision   string   `json:"decision,omitempty"`
+	Head       string   `json:"head,omitempty"`
+	Base       string   `json:"base,omitempty"`
+	MayPush    bool     `json:"may_push,omitempty"`
 }
 
 // atRisk counts what removing a tree loses, by its inventory: commits no
