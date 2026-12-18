@@ -20,7 +20,7 @@ const HISTORY_WAIT_MS = 10_000;
 
 /**
  * Reads the task's history back until it holds the event that made what
- * `entityId` names (its comment.created, its decision.opened), or none
+ * `entityId` names (its message.created, its decision.opened), or none
  * earlier remains, or REVEAL_PAGES pages were read.
  */
 export async function readBackTo(taskId: string, entityId: string, stillWanted: () => boolean): Promise<void> {

@@ -35,7 +35,7 @@ test("a card keeps its runs inside it, and says what its agent last did in words
   const { token } = (await made.json()) as { token: string };
   // Assigned: a run is asked for, and waits for a computer.
   const key = await project.newTask("Castle graphics", `assignee=@${handle}`);
-  await quadit(currentRun(), token, ["do", "comment.create", JSON.stringify({ task: key, body: "Looked." })]);
+  await quadit(currentRun(), token, ["do", "message.create", JSON.stringify({ task: key, body: "Looked." })]);
 
   await page.goto(`/${WORKSPACE.slug}/agents`);
   const card = page.getByRole("article", { name: `Long ${handle}` });
@@ -69,7 +69,7 @@ test("a card keeps its runs inside it, and says what its agent last did in words
   await expect(run.getByRole("link", { name: key })).toBeVisible();
 
   await expect(card.getByText(`commented on ${key}`)).toBeVisible();
-  await expect(card.getByText("comment.create")).toHaveCount(0);
+  await expect(card.getByText("message.create")).toHaveCount(0);
 });
 
 test("New agent asks which program it runs as, and its settings show it", async ({ page }) => {

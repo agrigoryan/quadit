@@ -31,7 +31,7 @@ interface EventData {
   attachments?: Attachment[];
   key?: string;
   user_id?: string;
-  /** conversation.fresh: the agent whose conversation on the task starts a new session. */
+  /** session.fresh: the agent whose session on the task starts afresh. */
   agent_id?: string;
   [extra: string]: unknown;
 }

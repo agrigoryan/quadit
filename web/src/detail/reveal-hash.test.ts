@@ -26,7 +26,7 @@ const ev = (seq: number, entity = "t1", type = "task.updated") =>
 /** A page of ten events read back from `before`, the target's among them when it is that old. */
 const pageBefore = (before: number, target?: { seq: number; id: string }) => ({
   events: Array.from({ length: 10 }, (_, i) => before - 10 + i).map((seq) =>
-    seq === target?.seq ? ev(seq, target.id, "comment.created") : ev(seq),
+    seq === target?.seq ? ev(seq, target.id, "message.created") : ev(seq),
   ),
   more: before - 10 > 1,
 });
@@ -67,7 +67,7 @@ describe("reading back to what an address names", () => {
 
   it("reads nothing when what it names is already held", async () => {
     queryClient.setQueryData(taskKeys.detail("acme", "t1"), {
-      events: [ev(999, "c-new", "comment.created"), ev(1000)],
+      events: [ev(999, "c-new", "message.created"), ev(1000)],
       earlier: true,
     });
     const read = vi.spyOn(api, "get");

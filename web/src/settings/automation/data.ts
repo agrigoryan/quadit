@@ -127,7 +127,7 @@ export function randomSecret(): string {
 export const EVENT_GROUPS: { id: string; types: string[] }[] = [
   { id: "task", types: ["task.created", "task.updated", "task.restored"] },
   { id: "decision", types: ["decision.opened", "decision.picked", "decision.unclear"] },
-  { id: "comment", types: ["comment.created", "comment.updated"] },
+  { id: "comment", types: ["message.created", "message.updated"] },
   { id: "link", types: ["attachment.created", "link.created", "link.updated"] },
   { id: "run", types: ["run.created", "run.updated"] },
   { id: "doc", types: ["doc.created", "doc.edited"] },

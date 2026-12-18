@@ -29,7 +29,7 @@ test("a task handed back with a note: Looks good stops the wait, then Mark done 
   quadit,
 }) => {
   const key = await project.newTask("Make the boss harder");
-  await asAgent("comment.create", { task: key, body: "Raised its health in the second phase.", kind: "result" });
+  await asAgent("message.create", { task: key, body: "Raised its health in the second phase.", kind: "result" });
 
   await page.goto(`/${WORKSPACE.slug}/task/${key}`);
   const block = page.getByRole("region", { name: "Waiting on you" });

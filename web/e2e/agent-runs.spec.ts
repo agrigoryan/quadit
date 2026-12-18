@@ -103,7 +103,7 @@ test("a reply's box in a thread says what the reply would start", async ({ page,
   const computer = `Loft ${randomUUID().slice(0, 4)}`;
   await standInComputer(page.request, computer, project.key);
   const key = await project.newTask("Paint the castle");
-  await owner.cli("do", "comment.create", JSON.stringify({ task: key, body: "Which colour for the walls?" }));
+  await owner.cli("do", "message.create", JSON.stringify({ task: key, body: "Which colour for the walls?" }));
 
   await page.goto(`/${WORKSPACE.slug}/task/${key}`);
   const thread = page.getByRole("article").filter({ hasText: "Which colour for the walls?" });

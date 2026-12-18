@@ -84,7 +84,7 @@ beforeEach(() => {
   useDocsStore.setState({
     meta: {
       page: {
-        mentioned_in: [ref("link", "l1", "t1"), ref("comment", "c2", "t2"), ref("task", "t9", "t9")],
+        mentioned_in: [ref("link", "l1", "t1"), ref("message", "c2", "t2"), ref("task", "t9", "t9")],
         mentions: [
           { ...ref("block", "b1", "page", "task", "t3"), from_scope_type: "doc" },
           ref("block", "b2", "page", "task", "t5"),

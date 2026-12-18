@@ -10,7 +10,7 @@ import { WORKSPACE } from "./run";
 /** An epic's rows as the server stores them. */
 interface RawEpic {
   epic: { color?: string; icon?: string; priority: number };
-  comments: { body: string; epic_id?: string }[];
+  messages: { body: string }[];
   links: { kind: string; url?: string; title?: string; epic_id?: string }[];
 }
 
@@ -91,7 +91,7 @@ test("people comment on an epic and reply in its threads, among what happened to
   await expect(thread.getByText("Yes, on the 18th")).toBeVisible();
 
   await expect
-    .poll(async () => (await rawEpic(page, id)).comments.map((c) => c.body))
+    .poll(async () => (await rawEpic(page, id)).messages.map((c) => c.body))
     .toEqual(["Can we ship the beta before the holidays?", "Yes, on the 18th"]);
   await page.reload();
   await expect(activity.getByRole("article").getByText("Yes, on the 18th")).toBeVisible();

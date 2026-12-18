@@ -17,14 +17,14 @@ async function newPage(quadit: Quadit, project: string, title: string, markdown:
 async function readPage(quadit: Quadit, id: string) {
   const read = JSON.parse(await quadit.cli("--json", "doc", id)) as {
     blocks: { id: string; content?: { text?: string }[] }[];
-    comments?: { body: string; subject_type: string; subject_id: string }[];
-    attachments?: { subject_type: string; file: { name: string } }[];
+    messages?: { body: string; block_id?: string }[];
+    attachments?: { message_id?: string; file: { name: string } }[];
   };
   return {
     blocks: new Map(read.blocks.map((b) => [(b.content ?? []).map((c) => c.text ?? "").join(""), b.id])),
-    comments: read.comments ?? [],
+    comments: read.messages ?? [],
     commentFiles: (read.attachments ?? [])
-      .filter((a) => a.subject_type === "comment")
+      .filter((a) => !!a.message_id)
       .map((a) => a.file.name)
       .sort(),
   };
@@ -88,7 +88,7 @@ test("the button beside the block the pointer is on starts a thread on that bloc
   await expect(thread(popover(page), "By when?")).toBeVisible();
   await expect
     .poll(async () => (await readPage(quadit, doc.id)).comments.find((c) => c.body === "By when?"))
-    .toMatchObject({ subject_type: "doc_block", subject_id: doc.blocks.get("Write the docs.") });
+    .toMatchObject({ block_id: doc.blocks.get("Write the docs.") });
 });
 
 test("a picture given with a comment on the page and with a reply is kept and shown in the thread", async ({

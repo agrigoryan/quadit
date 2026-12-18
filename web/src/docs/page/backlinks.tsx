@@ -18,6 +18,9 @@ export interface Backlink {
   where?: "comment" | "decision";
 }
 
+/** Where on a task a mention was, by the kind of row it is in: a message is said as a comment. */
+const WHERE: Record<string, Backlink["where"]> = { message: "comment", decision: "decision" };
+
 /** The tasks and pages that mention a page, each once: a task is named whether its text, a comment or a decision on it does. */
 export function useBacklinks(docId: string): Backlink[] {
   const refs = useDocsStore((s) => s.meta[docId]?.mentioned_in) ?? NONE;
@@ -26,8 +29,7 @@ export function useBacklinks(docId: string): Backlink[] {
     for (const ref of refs) {
       const kind = ref.from_scope_type === "task" ? "task" : ref.from_scope_type === "doc" ? "doc" : null;
       if (!kind || ref.from_scope_id === docId) continue;
-      const where =
-        kind === "task" && (ref.from_type === "comment" || ref.from_type === "decision") ? ref.from_type : undefined;
+      const where = kind === "task" ? WHERE[ref.from_type] : undefined;
       const had = seen.get(ref.from_scope_id);
       // The task's own text mentioning the page says more than a comment on it doing so.
       if (!had) seen.set(ref.from_scope_id, { kind, id: ref.from_scope_id, where });

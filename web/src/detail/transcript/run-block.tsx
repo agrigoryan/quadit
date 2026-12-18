@@ -118,7 +118,7 @@ interface Props {
   history: Dict<Earlier[]>;
   /** The server says the reader may ask it again (run.retry). */
   retryable?: boolean;
-  /** Its conversation may start afresh from here (conversation.fresh): it is the latest, and nothing of it is open. */
+  /** Its conversation may start afresh from here (session.fresh): it is the latest, and nothing of it is open. */
   fresh?: boolean;
 }
 

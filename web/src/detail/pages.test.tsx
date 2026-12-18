@@ -77,7 +77,7 @@ function load(readOnly: boolean, links: TaskLink[]) {
       { ...ref("block", "doc", "art", "task", "t1"), title: "Art guide" },
     ],
     mentions: [
-      ref("comment", "task", "t1", "doc", "notes"),
+      ref("message", "task", "t1", "doc", "notes"),
       ref("task", "task", "t1", "doc", "gone"),
       { ...ref("link", "task", "t1", "doc", "art"), from_id: "l1" },
     ],

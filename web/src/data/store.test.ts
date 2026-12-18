@@ -123,11 +123,11 @@ describe("loadBootstrap", () => {
       "acme",
       boot({
         tasks: [
-          { id: "t1", title: "open" },
+          { id: "t1", title: "open", thread_id: "th1" },
           { id: "t2", title: "will vanish" },
           { id: "t3", title: "in the trash", deleted_at: 5 },
         ],
-        messages: [{ id: "k1", subject_id: "t1" }],
+        messages: [{ id: "k1", thread_id: "th1" }],
         projects: [
           { id: "p1", key: "SVA" },
           { id: "p2", key: "OPS" },
@@ -145,7 +145,7 @@ describe("loadBootstrap", () => {
     applyEvents([event(13, { entity_id: "t8", data: { row: { id: "t8", title: "draft" } } })], false);
     markDrafts("tasks", ["t8"]);
 
-    loadBootstrap("acme", boot({ seq: 20, tasks: [{ id: "t1", title: "open" }] }));
+    loadBootstrap("acme", boot({ seq: 20, tasks: [{ id: "t1", title: "open", thread_id: "th1" }] }));
     const { collections: c, drafts, opened, seq } = getState();
     expect(seq).toBe(20);
     expect(c.tasks.t1?.description).toBe("long text");

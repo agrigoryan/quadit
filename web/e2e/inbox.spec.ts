@@ -27,8 +27,8 @@ test("Needs you holds what was meant for the member, Updates what they follow; t
   const followed = ((await made.json()) as { results: { key: string }[] }).results[0]?.key ?? "";
   const other = await project.newTask("Draw the boss");
   // The agent comments on the one the member follows, and mentions the member on the other.
-  await owner.agent("do", "comment.create", JSON.stringify({ task: followed, body: "Lowered gravity a little." }));
-  await owner.agent("do", "comment.create", JSON.stringify({ task: other, body: `@${handle} can you look at this?` }));
+  await owner.agent("do", "message.create", JSON.stringify({ task: followed, body: "Lowered gravity a little." }));
+  await owner.agent("do", "message.create", JSON.stringify({ task: other, body: `@${handle} can you look at this?` }));
 
   const reader = await context.newPage();
   await reader.goto(`/${WORKSPACE.slug}/inbox`);
