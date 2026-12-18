@@ -28,6 +28,14 @@ func readsWithFilters(path string) func(*runner, input) error {
 	}
 }
 
+// show prints a task, or a chat when KEY is one (C-N).
+func (r *runner) show(in input) error {
+	if ownerArg(in.pos[0]) == "chat" {
+		return readsWithFilters("/chats/%s")(r, in)
+	}
+	return readsWithFilters("/tasks/%s")(r, in)
+}
+
 // address fills the command's first argument into path, where path has a
 // %s for it.
 func address(path string, in input) string {

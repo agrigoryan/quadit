@@ -38,7 +38,7 @@ var commands = []command{
 
 	// find (cmd_read.go)
 	{names: []string{"tasks", "ls"}, run: readsWithFilters("/tasks")},
-	{names: []string{"show"}, args: 1, usage: "show KEY", run: readsWithFilters("/tasks/%s")},
+	{names: []string{"show"}, args: 1, usage: "show KEY", run: (*runner).show},
 	{names: []string{"context"}, args: 1, usage: "context KEY", run: readsWithFilters("/tasks/%s/context")},
 	{names: []string{"epic"}, args: 1, usage: "epic NAME|ID [project=KEY]", run: readsWithFilters("/epics/%s")},
 	{names: []string{"search"}, args: 1, usage: "search TEXT", run: (*runner).search},

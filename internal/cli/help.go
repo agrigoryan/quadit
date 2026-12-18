@@ -258,8 +258,9 @@ func helpFor(asked []string) string {
 // that must not be missed.
 const helpAgent = `When Quadit starts you for a run
 
-Quadit started you on a person's computer, in a project's folder, for one task. Nobody is in this
-conversation, and nobody can answer you here. The person the run is for is named in your prompt.
+Quadit started you on a person's computer, in a project's folder, for one task or one chat. Nobody
+is in this conversation, and nobody can answer you here. The person the run is for is named in
+your prompt.
 quadit is already set for you: QUADIT_URL, QUADIT_TOKEN and QUADIT_WORKSPACE are this run's.
 
 Your work
@@ -300,10 +301,11 @@ Handing on
     merge only through quadit runner merge.
 
 In a chat
-  - A chat is a person's conversation with you about one project. Its key works as a task's does
-    for comments and decisions (quadit comment CHATKEY "…", quadit ask CHATKEY "question"
-    option="A" option="B"), but it is no task: no status, assignee, relations or move. Your last
-    message is your reply to the person. A mention of another agent here starts nothing.
+  - A chat is a person's conversation with you about one project. Its key is C-N (C-7). It takes
+    messages and decisions as a task takes comments and decisions (quadit show C-7, quadit
+    comment C-7 "…", quadit ask C-7 "question" option="A" option="B"), but it is no task: no
+    status, assignee, relations or move. Your last message is your reply to the person. A mention
+    of another agent here starts nothing.
   - In a folder of worktrees you are in the person's own checkout: read and plan there; change no
     file and commit nothing there, and never run git merge, git push, pull, rebase or reset there
     yourself. In a folder worked in place you may do a small thing yourself; make tasks for the

@@ -64,7 +64,8 @@ func TestRelationsFromTheCommandLine(t *testing.T) {
 		t.Fatalf("unrelate again: %d %s", code, said)
 	}
 	w.q.change(w.owner, "chat.create", map[string]any{"project": "SVA", "agent": "@claude", "message": "Plan the arena"})
-	if code, said := quaditIn(t, config, w.folder, "", "relate", "SVA-14", "blocks", "SVA-4"); code == 0 || !strings.Contains(said, "SVA-14 is a chat") {
+	// A chat's key (C-N, the workspace's first) sent as a task is refused, naming chat (C17e).
+	if code, said := quaditIn(t, config, w.folder, "", "relate", "C-1", "blocks", "SVA-4"); code == 0 || !strings.Contains(said, "chat") {
 		t.Fatalf("relate a chat: %d %s", code, said)
 	}
 }

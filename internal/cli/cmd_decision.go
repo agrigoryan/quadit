@@ -34,7 +34,7 @@ func decisionArgs(in input) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	a["task"], a["question"] = in.pos[0], strings.Join(in.pos[1:], " ")
+	a[ownerArg(in.pos[0])], a["question"] = in.pos[0], strings.Join(in.pos[1:], " ")
 	if in.name == "approval" {
 		a["kind"] = "approval"
 		// args='{"id":"SVA-12"}': what exactly is to be approved.

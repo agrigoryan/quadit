@@ -1,12 +1,26 @@
 // The comment commands: comment and result, reply, resolve and reopen, on
-// tasks, pages and epics alike.
+// tasks, chats, pages and epics alike. Each sends a message (C17d): a
+// comment is what a person calls one on a task, a page or an epic.
 
 package cli
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 )
+
+// chatKeyForm is a chat's key, C-N: a chat is named as chat, never as a
+// task (C17e).
+var chatKeyForm = regexp.MustCompile(`^[Cc]-[1-9][0-9]*$`)
+
+// ownerArg is the argument a key goes in: chat for a chat's, else task.
+func ownerArg(key string) string {
+	if chatKeyForm.MatchString(key) {
+		return "chat"
+	}
+	return "task"
+}
 
 // comment writes a comment on a task, or, called as result, the report of
 // what was done: what was checked, measured and left unverified, and the
@@ -30,7 +44,7 @@ func (r *runner) comment(in input) error {
 	case len(words) < 2:
 		return errors.New("usage: quadit " + in.name + " KEY TEXT, or quadit comment page=PAGE_ID [block=BLOCK_ID [quote=WORDS [occurrence=N]]] TEXT, or quadit comment epic=EPIC TEXT")
 	default:
-		a["task"], words = words[0], words[1:]
+		a[ownerArg(words[0])], words = words[0], words[1:]
 	}
 	a["body"] = strings.Join(words, " ")
 	if a["body"] == "-" {
@@ -53,7 +67,7 @@ func (r *runner) comment(in input) error {
 	if err := r.attachUploads(a, in.f["file"]); err != nil {
 		return err
 	}
-	return r.change("comment.create", a, in.approval)
+	return r.change("message.create", a, in.approval)
 }
 
 // reply answers in the thread of the comment named, on a task or a page,
@@ -73,7 +87,7 @@ func (r *runner) reply(in input) error {
 	if err := r.attachUploads(a, in.f["file"]); err != nil {
 		return err
 	}
-	return r.change("comment.create", a, in.approval)
+	return r.change("message.create", a, in.approval)
 }
 
 // attachUploads sends the files at paths and names them in a, the
@@ -92,5 +106,5 @@ func (r *runner) attachUploads(a map[string]any, paths []string) error {
 // resolve marks the thread of the comment named as resolved; called as
 // reopen, it opens it again.
 func (r *runner) resolve(in input) error {
-	return r.change("comment.update", map[string]any{"id": in.pos[0], "resolved": in.name == "resolve"}, in.approval)
+	return r.change("message.update", map[string]any{"id": in.pos[0], "resolved": in.name == "resolve"}, in.approval)
 }

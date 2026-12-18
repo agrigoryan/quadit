@@ -29,7 +29,7 @@ func TestTheListCommandsShowNoChat(t *testing.T) {
 	}
 	w.q.change(w.owner, "chat.create", map[string]any{"project": "SVA", "agent": "@claude", "title": "Zqchat plan",
 		"message": "The zqwords of the plan, about SVA-12"})
-	key := "SVA-13" // the next number of SVA, after its twelve tasks
+	key := "C-1" // the workspace's first chat (C17e)
 	named := regexp.MustCompile(`\b` + regexp.QuoteMeta(key) + `\b|(?i)zqchat|zqwords`)
 	mayName := map[string]bool{"inbox": true, "decisions": true, "events": true}
 	for _, args := range [][]string{{"me"}, {"dashboard"}, {"agents"}, {"tasks"}, {"tasks", "--json"}, {"ls", "status=Todo"}, {"layout", "SVA"},
