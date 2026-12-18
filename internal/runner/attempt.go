@@ -122,6 +122,8 @@ func (c *claim) attempt(ctx context.Context, spec agent.RunSpec, prompt string, 
 		abandon()
 		return agent.Outcome{Kind: agent.OutcomeFailed, Detail: err.Error()}, endedNotStarted, fmt.Errorf("the program could not be let go: %w", err)
 	}
+	c.attemptN = n
+	r.log.Info("a run's program started", c.logAttrs()...)
 	switch group.LaunchSaid(system.LaunchWithin, c.forceAsked) { // a force stop waits on nothing
 	case system.LaunchFolderMoved:
 		_ = cmd.Wait() // the launcher ended, nothing started

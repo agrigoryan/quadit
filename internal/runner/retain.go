@@ -27,6 +27,7 @@ type retained struct {
 	awaitEnding bool            // its end may not have committed: settled only once Pending lists it as ending
 	closeAll    bool            // an earlier holder's: every record's quarantine is closed (it may have one)
 	quarantined map[string]bool // the records quarantined here, whose quarantine is closed once gone
+	said        []any           // what the server's log says of it once reaped (a claim's)
 }
 
 // errRecordsUnreadable is a group record, or the folder of them, that
@@ -119,10 +120,19 @@ func (r *Runner) settle(ctx context.Context, k *retained) bool {
 		if k.quarantined == nil {
 			k.quarantined = map[string]bool{}
 		}
+		var fresh []system.GroupRecord
 		for _, rec := range left {
+			if !k.quarantined[rec.ID] {
+				fresh = append(fresh, rec)
+			}
 			k.quarantined[rec.ID] = true
 		}
 		r.mu.Unlock()
+		for _, rec := range fresh { // once a record: a round tries it again, unsaid
+			r.log.Warn("a group not proven gone is quarantined: its place stays held", "record", rec.ID, "kind", rec.Kind, "owner", rec.Owner,
+				"why", r.groups.Gone(rec))
+			r.tallied(func(t *passTally) { t.quarantined.Add(1) })
+		}
 		for _, rec := range left {
 			err := r.retry(ctx, "quarantine", func() error {
 				return r.eng.Quarantine(r.d.Fence, seam.QuarantineRow{Record: rec, Why: "not_gone"})
@@ -154,6 +164,12 @@ func (r *Runner) settle(ctx context.Context, k *retained) bool {
 			}
 			return false
 		}
+		said := k.said
+		if said == nil {
+			said = []any{"claim", k.claimID} // an earlier holder's: its run is the engine's
+		}
+		r.log.Info("a run's claim is reaped", said...)
+		r.tallied(func(t *passTally) { t.claims.Add(1) })
 	}
 	for _, rec := range recs {
 		if err := r.groups.Remove(rec.ID); err != nil {

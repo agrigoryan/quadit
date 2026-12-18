@@ -19,6 +19,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/runner/locks"
@@ -35,11 +36,27 @@ var errSkipped = errors.New("the tree's turn is busy: the inspection is skipped"
 // without it.
 var errNotSettled = errors.New("the engine's settle did not commit")
 
+// passTally counts what a recovery pass found, for the one line the
+// server's log says of it.
+type passTally struct {
+	claims, groups, quarantined, ops atomic.Int64
+}
+
+// tallied counts into the pass running, when one is.
+func (r *Runner) tallied(f func(*passTally)) {
+	if t := r.passing.Load(); t != nil {
+		f(t)
+	}
+}
+
 // recoverPass runs the pass. It says whether it finished (false: a group
 // record cannot be read, and the pass is run again later, nothing
 // admitted meanwhile), and an error that stops the runner: the hold lost
 // (seam.ErrFence), or a Settle refused.
 func (r *Runner) recoverPass(ctx context.Context) (bool, error) {
+	tally := &passTally{}
+	r.passing.Store(tally)
+	defer r.passing.Store(nil)
 	readable := r.stopRecords()
 	if r.holdLost() {
 		return false, seam.ErrFence
@@ -49,7 +66,7 @@ func (r *Runner) recoverPass(ctx context.Context) (bool, error) {
 			return false, seam.ErrFence
 		}
 		if ctx.Err() != nil {
-			return false, nil //nolint:nilerr // stopped as it began: nothing to report
+			return false, nil // stopped as it began: nothing to report
 		}
 		return false, errors.Join(errNotSettled, err)
 	}
@@ -84,6 +101,10 @@ func (r *Runner) recoverPass(ctx context.Context) (bool, error) {
 	if r.holdLost() {
 		return false, seam.ErrFence
 	}
+	if n := tally.claims.Load() + tally.groups.Load() + tally.quarantined.Load() + tally.ops.Load(); n > 0 {
+		r.log.Info("the recovery pass found what an earlier holder left", "claims_reaped", tally.claims.Load(), "groups_stopped", tally.groups.Load(),
+			"records_quarantined", tally.quarantined.Load(), "operations_classified", tally.ops.Load())
+	}
 	return true, nil
 }
 
@@ -104,9 +125,11 @@ func (r *Runner) stopRecords() bool {
 			readable = false
 			// A person sees it: its quarantine names the record alone.
 			r.fenced(r.eng.Quarantine(r.d.Fence, seam.QuarantineRow{Record: system.GroupRecord{ID: e.ID}, Why: "unreadable"}))
+			r.tallied(func(t *passTally) { t.quarantined.Add(1) })
 			continue
 		}
 		r.stopLeft(e.Record)
+		r.tallied(func(t *passTally) { t.groups.Add(1) })
 	}
 	for _, id := range holdsAlone {
 		_ = r.groups.RemoveHoldAlone(id) // one still held stays, and names nothing
@@ -231,6 +254,7 @@ func (r *Runner) recoverOps(ctx context.Context) ([]seam.TreeToSee, bool) {
 			if err != nil {
 				r.log.Warn("a recovered operation's finish was not written", "op", op.ID, "err", err)
 			}
+			r.tallied(func(t *passTally) { t.ops.Add(1) })
 		}
 		trees = append(trees, page.Trees...)
 		if page.Next == "" {

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/id"
@@ -125,24 +126,27 @@ type Runner struct {
 	lost chan struct{} // closed once a fenced write was refused: fail-stop
 	lose sync.Once
 
-	mu          sync.Mutex
-	admit       bool
-	reserved    map[string]*claim // claim ids reserved: nil while its Grant is out, or being abandoned
-	stopped     map[string]bool   // claims Pending said must end (true: at once)
-	programs    map[string]wire.ProgramFound
-	waits       map[string]*opWait
-	owned       map[string]bool            // the operations the dispatcher owns, from registration to Finish
-	cleanups    map[string]*cleanupBackoff // by tree
-	ops         sync.WaitGroup
-	eng         seam.Engine     // d.Engine behind the fence guard (fence.go)
-	alive       context.Context // ended by failStop: every context of work is under it
-	kill        context.CancelFunc
-	retainedSet map[string]*retained // what is kept until its groups are proven gone (retain.go)
-	chores      map[string]bool      // the holder's own acts under way (a source check, an inspection, a request), by what they act on
-	choresWG    sync.WaitGroup
-	closed      bool        // admission closed for good: the runner stops
-	tools       place.Tools // git, caffeinate and Git for Windows' sh, found once
-	claims      sync.WaitGroup
+	mu           sync.Mutex
+	admit        bool
+	reserved     map[string]*claim // claim ids reserved: nil while its Grant is out, or being abandoned
+	stopped      map[string]bool   // claims Pending said must end (true: at once)
+	programs     map[string]wire.ProgramFound
+	waits        map[string]*opWait
+	owned        map[string]bool            // the operations the dispatcher owns, from registration to Finish
+	cleanups     map[string]*cleanupBackoff // by tree
+	ops          sync.WaitGroup
+	eng          seam.Engine     // d.Engine behind the fence guard (fence.go)
+	alive        context.Context // ended by failStop: every context of work is under it
+	kill         context.CancelFunc
+	retainedSet  map[string]*retained      // what is kept until its groups are proven gone (retain.go)
+	passing      atomic.Pointer[passTally] // the recovery pass running, counting what it finds
+	saidMu       sync.Mutex
+	refusalsSaid map[string]time.Time // the engine's refusals said in the log, by call and reason (fence.go)
+	chores       map[string]bool      // the holder's own acts under way (a source check, an inspection, a request), by what they act on
+	choresWG     sync.WaitGroup
+	closed       bool        // admission closed for good: the runner stops
+	tools        place.Tools // git, caffeinate and Git for Windows' sh, found once
+	claims       sync.WaitGroup
 }
 
 var _ seam.Host = (*Runner)(nil)
@@ -597,7 +601,9 @@ func (r *Runner) goSafe(what string, f func()) {
 // probe finds the agent programs and probes each, in probe/ (§2.2), and
 // tells the engine what it found.
 func (r *Runner) probe(ctx context.Context) {
-	found := agent.FindPrograms(ctx, r.d.Programs, agent.Prober{Env: r.probeEnv, Dir: r.path(dirProbe), Within: r.t.probeWithin, Groups: r.groups, Owner: "probe"})
+	found := agent.FindPrograms(ctx, r.d.Programs, agent.Prober{Env: r.probeEnv, Failed: func(program string, err error) {
+		r.log.Warn("a program's probe failed", "program", program, "err", err)
+	}, Dir: r.path(dirProbe), Within: r.t.probeWithin, Groups: r.groups, Owner: "probe"})
 	r.mu.Lock()
 	r.programs = map[string]wire.ProgramFound{}
 	for _, p := range found {

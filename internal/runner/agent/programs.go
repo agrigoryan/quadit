@@ -27,6 +27,9 @@ type Prober struct {
 	Within time.Duration
 	Groups *system.Groups
 	Owner  string
+	// Failed, when set, is told of each probe that did not answer (its
+	// version, or its sign-in), for the server's log.
+	Failed func(program string, err error)
 }
 
 // FindPrograms finds each program (paths: explicit, by name; else on
@@ -44,10 +47,17 @@ func FindPrograms(ctx context.Context, paths map[string]string, p Prober) []wire
 			continue
 		}
 		f := wire.ProgramFound{Program: name, Path: path}
-		if v, err := programVersionOf(ctx, prog, path, p); err == nil {
+		v, err := programVersionOf(ctx, prog, path, p)
+		if err == nil {
 			f.Version = v
+		} else if p.Failed != nil {
+			p.Failed(name, err)
 		}
-		f.SignedIn, f.SignIn, _ = signedIn(ctx, prog, path, p) // a check that could not tell: not signed in
+		var signErr error
+		f.SignedIn, f.SignIn, signErr = signedIn(ctx, prog, path, p) // a check that could not tell: not signed in
+		if signErr != nil && p.Failed != nil {
+			p.Failed(name, signErr)
+		}
 		found = append(found, f)
 	}
 	return found

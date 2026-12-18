@@ -42,6 +42,8 @@ type claim struct {
 	prog           agent.Program
 	path           string // the program's
 	home           string // the program's home for this run
+	attemptN       int    // the attempt last started (the server's log)
+	endLine        string // how it ended, as its log says (the server's log)
 	place          *claimPlace
 	transcript     *transcript
 	writer         *itemsWriter
@@ -604,6 +606,7 @@ func (c *claim) finish(end ending) {
 	}
 	defer c.log.Close()
 	c.log.Line("end", end.line)
+	c.endLine = end.line
 	c.stopGroups() // nothing of the claim runs past here
 	if c.writer != nil {
 		c.transcript.endOpen()
@@ -641,6 +644,20 @@ func (c *claim) finish(end ending) {
 	c.reap()
 }
 
+// logAttrs are what the server's log says of the claim: its run, claim,
+// program, attempt and tree (no prompt, no path), with more.
+func (c *claim) logAttrs(more ...any) []any {
+	program := ""
+	if c.prog != nil {
+		program = c.prog.Name()
+	}
+	attrs := []any{"run", c.ref.Run, "claim", c.ref.ClaimID, "program", program, "attempt", c.attemptN}
+	if c.place != nil && c.place.tree != nil {
+		attrs = append(attrs, "tree", c.place.tree.id)
+	}
+	return append(attrs, more...)
+}
+
 // stopGroups stops what is left of the claim's groups (a program a
 // fault left, a setup): the Infra ladder on each.
 func (c *claim) stopGroups() {
@@ -673,7 +690,8 @@ func (c *claim) reap() {
 	c.mu.Lock()
 	known := append([]system.GroupRecord(nil), c.groups...)
 	c.mu.Unlock()
-	k := &retained{key: "claim/" + c.ref.ClaimID, owns: ownedByClaim(c.ref.ClaimID), claimID: c.ref.ClaimID, release: c.releasePlace, known: known}
+	k := &retained{key: "claim/" + c.ref.ClaimID, owns: ownedByClaim(c.ref.ClaimID), claimID: c.ref.ClaimID, release: c.releasePlace, known: known,
+		said: c.logAttrs("ended", c.endLine)}
 	recs, err := r.recordsOf(k.owns, known)
 	if err != nil {
 		c.log.Line("end", "its groups cannot be read: it keeps its place ("+err.Error()+")")
