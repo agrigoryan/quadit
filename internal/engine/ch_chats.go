@@ -137,6 +137,9 @@ type chatUpdateArgs struct {
 // archive). An archived chat starts nothing: its open runs are asked to
 // stop, what they were to carry settled with them.
 func chatUpdate(c *cx, a chatUpdateArgs) error {
+	if err := c.noAgentKeeps(); err != nil {
+		return err
+	}
 	ch, err := c.liveChat("chat", a.Chat)
 	if err != nil {
 		return err
@@ -181,6 +184,9 @@ type chatArgs struct {
 }
 
 func chatDelete(c *cx, a chatArgs) error {
+	if err := c.noAgentKeeps(); err != nil {
+		return err
+	}
 	ch, err := c.liveChat("chat", a.Chat)
 	if err != nil {
 		return err
@@ -199,6 +205,9 @@ func chatDelete(c *cx, a chatArgs) error {
 }
 
 func chatRestore(c *cx, a chatArgs) error {
+	if err := c.noAgentKeeps(); err != nil {
+		return err
+	}
 	ch, err := c.anyChat("chat", a.Chat)
 	if err != nil {
 		return err
@@ -265,6 +274,13 @@ func (c *cx) chatIsPersons(ch core.Chat) error {
 	if err := c.mayWriteIn(ch.ProjectID); err != nil {
 		return err
 	}
+	return c.noAgentKeeps()
+}
+
+// noAgentKeeps refuses an agent, in a run or not, what only a chat's
+// person does to it: asked before the chat is looked up, so that the
+// refusal is the same whichever chat is named.
+func (c *cx) noAgentKeeps() error {
 	if c.run != nil || c.actor.Kind == core.KindAgent {
 		return forbidden("an agent cannot make %s: a chat is its person's to keep", c.change.Type)
 	}
@@ -272,15 +288,42 @@ func (c *cx) chatIsPersons(ch core.Chat) error {
 }
 
 // anyChat loads a chat by id or key (C-7, in any case), in the trash or
-// not. A chat of a project the caller may not read is not found.
+// not. A chat the caller may not reach is not found, in the words of one
+// that is not there: one of a project its membership or its credential
+// does not read, another chat than its run's (ChatReach), and for an
+// agent outside any run, every chat but its own (a chat has one agent).
 func (c *cx) anyChat(field, ref string) (core.Chat, error) {
 	ch, err := findChat(c.ctx, c.tx, field, ref)
-	if err == nil && !c.actor.Scope.MayRead(ch.ProjectID) {
-		e := notFound("chat", ref)
-		e.Field = field
-		return ch, e
+	if err != nil || c.system {
+		return ch, err
 	}
-	return ch, err
+	var runThread core.ThreadID
+	if c.run != nil {
+		runThread = c.run.ThreadID
+	}
+	if !c.actor.Scope.MayRead(ch.ProjectID) || !c.scope.MayRead(ch.ProjectID) || !ChatReach(runThread, ch.ThreadID) ||
+		c.actor.Kind == core.KindAgent && c.run == nil && ch.AgentID != c.actor.UserID {
+		return ch, ChatNotFound(field, ref)
+	}
+	return ch, nil
+}
+
+// ChatReach is the one rule of what a run's credential reaches of chats,
+// besides the projects it reads: its own run's chat alone. runThread is
+// the thread of the run the credential is for, "" for a credential of no
+// run, which reaches every chat of a project it reads. Reads, the starting
+// copy, the feed and changes all ask it.
+func ChatReach(runThread, chat core.ThreadID) bool {
+	return runThread == "" || runThread == chat
+}
+
+// ChatNotFound is the refusal of a chat that is not there, and of one the
+// caller may not reach: the same words for both, so that a refusal does
+// not tell one from the other.
+func ChatNotFound(field, ref string) *Error {
+	e := notFound("chat", ref)
+	e.Field = field
+	return e
 }
 
 // findChat loads a chat by its key (C-7, in any case) or id, in the trash
@@ -300,9 +343,7 @@ func findChat(ctx context.Context, db store.DB, field, ref string) (core.Chat, e
 		return ch, err
 	}
 	if !there {
-		e := notFound("chat", ref)
-		e.Field = field
-		return ch, e
+		return ch, ChatNotFound(field, ref)
 	}
 	return ch, nil
 }

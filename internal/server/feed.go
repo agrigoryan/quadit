@@ -128,7 +128,7 @@ func (s *Server) handleReadFeed(x *c) error {
 		f.ScopeType, f.ScopeID = "task", t.ID
 	}
 	if ref := v.Get("chat"); ref != "" {
-		ch, err := x.chatByRef(x.ctx(), x.actor.Run, ref)
+		ch, err := x.chatByRef(x.ctx(), ref)
 		if err != nil {
 			return err
 		}

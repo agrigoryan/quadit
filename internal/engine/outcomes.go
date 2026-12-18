@@ -422,7 +422,7 @@ func (c *cx) tellChat(chat core.Chat, h core.Handoff, o core.HandoffOutcome) err
 // while its person is not a current member (wantsOutcomeRun).
 func (c *cx) wakeForOutcome(agent core.Member, n *core.Notification, chat Work) (*core.Run, error) {
 	n.AskedBy = chat.CreatedBy
-	if !chat.IsChat() || chat.DeletedAt != 0 || chat.ArchivedAt != 0 || !agent.Scope.MayRead(chat.ProjectID) {
+	if !chat.IsChat() || chat.Chat.AgentID != agent.UserID || chat.DeletedAt != 0 || chat.ArchivedAt != 0 || !agent.Scope.MayRead(chat.ProjectID) {
 		n.AskedBy = ""
 		return nil, nil
 	}

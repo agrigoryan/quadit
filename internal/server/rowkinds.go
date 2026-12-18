@@ -337,7 +337,7 @@ var rowKinds = []rowKind{
 	kindOf("worktrees", rule[core.Worktree](visibleWorktrees)).
 		listed("created_at,id").copied(toEveryone(store.Where(store.Null("removed_at")))),
 	// A chat's runs, decisions and files are in theirs.
-	kindOf("chats", ofProject(func(ch core.Chat) string { return ch.ProjectID })).
+	kindOf("chats", ifViewer((*viewer).seesChat)).
 		copied(toEveryone(store.Q{Where: []store.Cond{store.Live}, Order: "created_seq"})).exported(store.Q{Order: "created_seq"}),
 	kindOf("handoffs", rule[core.Handoff](visibleHandoffs)).
 		copied(toEveryone(store.Q{Order: "created_at,id"})).exported(store.Q{Order: "created_at,id"}),
@@ -541,6 +541,9 @@ func visibleWatchers(ctx context.Context, who *viewer, watchers []core.Watcher) 
 		case "doc":
 			var page core.Doc
 			return who.db.Get(ctx, &page, store.Eq("id", watching.SubjectID)) == nil && who.canSeeDoc(page)
+		case core.ThreadChat:
+			var ch core.Chat
+			return who.db.Get(ctx, &ch, store.Eq("id", watching.SubjectID)) == nil && who.seesChat(ch)
 		}
 		return false
 	})

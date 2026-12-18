@@ -58,13 +58,20 @@ func (x *c) holdToRun(ctx context.Context) error {
 	if x.token == nil || x.token.Kind != core.TokenRun {
 		return nil
 	}
-	_, asker, err := engine.RunReach(ctx, x.db, x.token.RunID, x.user.ID, x.token.ID, x.s.now().UnixMilli())
+	run, asker, err := engine.RunReach(ctx, x.db, x.token.RunID, x.user.ID, x.token.ID, x.s.now().UnixMilli())
 	if err != nil {
 		return err
 	}
 	x.actor.Run, x.actor.Token = x.token.RunID, x.token.ID
 	as := engine.RunMember(x.member, asker)
 	x.viewer = *x.s.viewerFor(x.ws, as)
+	// Of chats, the run's own alone (engine.ChatReach).
+	x.viewer.runThread = run.ThreadID
+	var ch core.Chat
+	if _, err := store.Find(ctx, x.db, &ch, store.Eq("thread_id", run.ThreadID)); err != nil {
+		return err
+	}
+	x.viewer.runChat = string(ch.ID)
 	x.limitTo(x.actor.Projects)
 	x.actor.ReadOnly = x.actor.ReadOnly || as.Scope.ReadOnly
 	x.readOnly = x.actor.ReadOnly

@@ -36,7 +36,12 @@ type viewer struct {
 	// readOnly is a viewer whose credential may only read: it is offered
 	// nothing to do (a run to ask again).
 	readOnly bool
-	db       store.DB // bound to ws
+	// runThread is, for a run's credential, its run's thread, and runChat
+	// the id of the chat that thread is, if it is one: of chats, such a
+	// viewer sees that one alone (seesChat). Both are "" for any other.
+	runThread core.ThreadID
+	runChat   string
+	db        store.DB // bound to ws
 	// st is the whole store, for what belongs to no workspace: the
 	// workspace's own row, and people's accounts.
 	st      store.Store
@@ -77,6 +82,20 @@ func (who *viewer) canProject(projectID string) bool {
 	return who.projects == nil || projectID == "" || slices.Contains(who.projects, projectID)
 }
 
+// seesChat says whether the viewer may see a chat and what is in it: one
+// of a project it reads, and for a run's credential, its run's chat alone
+// (engine.ChatReach, the rule the changes keep too).
+func (who *viewer) seesChat(ch core.Chat) bool {
+	return who.canProject(ch.ProjectID) && engine.ChatReach(who.runThread, ch.ThreadID)
+}
+
+// seesThread says whether the viewer may read what is in a thread that is
+// no page's (a page's is canSeeDoc's): one of a project it reads, and a
+// chat's as seesChat says.
+func (who *viewer) seesThread(th core.Thread) bool {
+	return who.canProject(th.ProjectID) && (th.Kind != core.ThreadChat || engine.ChatReach(who.runThread, th.ID))
+}
+
 // readableTasks answers, for one run of rows, whether the viewer may read
 // a task by its id: whether it is of a project the viewer may read. The
 // tasks of ids, those the rows name, are read at once, a page of ids per
@@ -99,7 +118,7 @@ func (who *viewer) readableThreads(ctx context.Context, ids []core.ThreadID) fun
 				ofPages = append(ofPages, th.ID)
 				continue
 			}
-			may[th.ID] = who.canProject(th.ProjectID)
+			may[th.ID] = who.seesThread(th)
 		}
 		docs, err := store.ListIn[core.Doc](ctx, who.db, "thread_id", ofPages)
 		if err != nil {
@@ -117,7 +136,7 @@ func (who *viewer) readableThreads(ctx context.Context, ids []core.ThreadID) fun
 			switch {
 			case who.db.Get(ctx, &thread, store.Eq("id", th)) != nil:
 			case thread.Kind != core.ThreadDoc:
-				readable = who.canProject(thread.ProjectID)
+				readable = who.seesThread(thread)
 			default:
 				readable = who.db.Get(ctx, &page, store.Eq("thread_id", th)) == nil && who.canSeeDoc(page)
 			}
@@ -209,7 +228,8 @@ func (who *viewer) readable(f store.TaskFilter) store.TaskFilter {
 // feed is the filter of the events the viewer may read: those of its
 // projects and of no project, and none that is addressed to someone else.
 func (who *viewer) feed() store.EventFilter {
-	return store.EventFilter{Viewer: who.member.UserID, ProjectIDs: who.projects, AllowNoProject: true}
+	return store.EventFilter{Viewer: who.member.UserID, ProjectIDs: who.projects, AllowNoProject: true,
+		OneChat: who.runThread != "", Chat: who.runChat}
 }
 
 // readFeed reads the events a filter selects, each as the viewer may see it

@@ -118,7 +118,7 @@ func (c *cx) replyTo(cm *core.Message, a *commentCreateArgs) error {
 	// caller names is checked against this once it is found (inThread).
 	cm.ThreadID = parent.ThreadID
 	if a.Task == "" && a.Chat == "" && a.Doc == "" && a.Epic == "" {
-		o, err := c.readableOwner("parent", parent.ThreadID)
+		o, err := c.readableOwner("parent", a.Parent, parent.ThreadID)
 		if err != nil {
 			return err
 		}
@@ -307,7 +307,7 @@ func (c *cx) commentSubject(cm *core.Message, a commentCreateArgs) (Work, error)
 		}
 		w = TaskWork(t)
 	case decision.ID != "":
-		o, err := c.readableOwner("decision", decision.ThreadID)
+		o, err := c.readableOwner("decision", a.Decision, decision.ThreadID)
 		if err != nil {
 			return Work{}, err
 		}

@@ -25275,6 +25275,12 @@ seq: 337
    "subject_id": "<view Art bugs>",
    "subject_type": "view",
    "user_id": "<@aram>"
+  },
+  {
+   "created_at": 1700000000000,
+   "subject_id": "<chat OPS>",
+   "subject_type": "chat",
+   "user_id": "<@aram>"
   }
  ],
  "workspace": {
@@ -27616,6 +27622,12 @@ seq: 337
    "subject_id": "<view Art bugs>",
    "subject_type": "view",
    "user_id": "<@aram>"
+  },
+  {
+   "created_at": 1700000000000,
+   "subject_id": "<chat OPS>",
+   "subject_type": "chat",
+   "user_id": "<@aram>"
   }
  ],
  "workspace": {
@@ -28421,6 +28433,7 @@ seq: 337
   }
  ],
  "watchers": [
+  {},
   {},
   {},
   {},
@@ -29732,6 +29745,12 @@ seq: 337
    "created_at": 1700000000000,
    "subject_id": "<view Art bugs>",
    "subject_type": "view",
+   "user_id": "<@aram>"
+  },
+  {
+   "created_at": 1700000000000,
+   "subject_id": "<chat OPS>",
+   "subject_type": "chat",
    "user_id": "<@aram>"
   }
  ],

@@ -16,32 +16,24 @@ import (
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
-// chatByRef loads a chat the caller may read: one of a project it may
-// read, and, read with a run's token, the run's own chat alone (an agent is
-// in one chat at a time). Any other is answered as not there.
-func (who *viewer) chatByRef(ctx context.Context, actorRun, ref string) (core.Chat, error) {
+// chatByRef loads a chat the caller may read (seesChat): one of a project
+// it may read, and, read with a run's token, the run's own chat alone (an
+// agent is in one chat at a time). Any other is answered in the words of
+// one that is not there.
+func (who *viewer) chatByRef(ctx context.Context, ref string) (core.Chat, error) {
 	ch, err := who.resolver(ctx).Chat(ref)
 	if err != nil {
 		return ch, err
 	}
-	if !who.canProject(ch.ProjectID) {
-		return ch, errNotFound("chat " + ref)
-	}
-	if actorRun != "" {
-		var run core.Run
-		if err := who.db.Get(ctx, &run, store.Eq("id", actorRun)); err != nil {
-			return ch, err
-		}
-		if run.ThreadID != ch.ThreadID {
-			return ch, errNotFound("chat " + ref)
-		}
+	if !who.seesChat(ch) {
+		return ch, engine.ChatNotFound("chat", ref)
 	}
 	return ch, nil
 }
 
 // chatOfPath is the request's chat, named by the path's {ref}.
 func (x *c) chatOfPath() (core.Chat, error) {
-	return x.chatByRef(x.ctx(), x.actor.Run, x.r.PathValue("ref"))
+	return x.chatByRef(x.ctx(), x.r.PathValue("ref"))
 }
 
 // chatDetail is a chat in its named form: the chat as GET /chats lists it,

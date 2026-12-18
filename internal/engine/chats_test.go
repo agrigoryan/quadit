@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
@@ -890,6 +891,92 @@ func TestAChatsClaimCarriesItsWorkAndItsHistory(t *testing.T) {
 		c = o.claimOf(o.chat)
 		if len(c.History) != 40 || !c.HistoryMore || c.History[39].Text == "Again" {
 			t.Fatalf("a long history: %d messages, more %v", len(c.History), c.HistoryMore)
+		}
+	})
+}
+
+// TestAChatHasOneAgent: a question in a chat is asked of a person or of the
+// chat's own agent, never of another agent; another agent named in a chat
+// is told, but no session or run of it is made there.
+func TestAChatHasOneAgent(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		mia := w.person("mia")
+		w.person("cy")
+		alpha := w.agent("alpha")
+		beta := w.agent("beta")
+		key := w.chat(mia, "@alpha", "Plan the arena")
+		chat := w.chatRow(key)
+		options := []M{{"label": "Old"}, {"label": "New"}}
+		if e := w.refused(engine.CodeInvalid, mia, "decision.open", M{"chat": key, "question": "Which arena?", "ask": "@beta", "options": options}); e.Field != "ask" {
+			t.Errorf("asking another agent: %+v", e)
+		}
+		w.do(mia, "decision.open", M{"chat": key, "question": "Which arena?", "ask": "@alpha", "options": options})
+		w.do(mia, "decision.open", M{"chat": key, "question": "Which sky?", "ask": "@cy", "options": options})
+		w.do(mia, "message.create", M{"chat": key, "body": "@beta what do you think?"})
+		for _, r := range w.runsOf(beta) {
+			t.Errorf("a run of another agent: %+v", r)
+		}
+		var sessions []core.AgentSession
+		if err := w.db().List(w.ctx(), &sessions, store.Where(store.Eq("thread_id", chat.ThreadID))); err != nil {
+			t.Fatal(err)
+		}
+		if len(sessions) != 1 || sessions[0].AgentID != alpha {
+			t.Errorf("the chat's sessions: %+v", sessions)
+		}
+	})
+}
+
+// TestWhatIsOutOfReachIsAsWhatIsNotThere: a chat of a project out of the
+// credential's reach (its membership reads it, its token does not) is
+// refused in the words of a chat never made, its decisions' count untold;
+// a reply to a message on a page the author may not see is refused as a
+// parent never made, with no page's id; and a decision.update that
+// changes nothing writes nothing.
+func TestWhatIsOutOfReachIsAsWhatIsNotThere(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		sva := w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"}).Ref
+		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
+		mia := w.person("mia")
+		w.agent("alpha")
+		key := w.do(w.owner.ID, "chat.create", M{"project": "OPS", "agent": "@alpha", "message": "Rotate the keys"}).Key
+		w.do(w.owner.ID, "decision.open", M{"chat": key, "question": "Which vault?", "ask": "@mia", "options": []M{{"label": "A"}, {"label": "B"}}})
+		limited := func(typ string, args M) *engine.Error {
+			t.Helper()
+			raw, _ := json.Marshal(args)
+			_, err := w.e.Apply(w.ctx(), w.ws.ID, engine.Actor{UserID: w.owner.ID, Projects: []string{sva}}, engine.Change{ID: id.New(), Type: typ, Args: raw})
+			var e *engine.Error
+			if !errors.As(err, &e) {
+				t.Fatalf("%s %v: %v", typ, args, err)
+			}
+			return e
+		}
+		said := func(e *engine.Error, ref string) string {
+			return e.Code + " [" + e.Field + "] " + strings.ReplaceAll(e.Message, ref, "REF")
+		}
+		for _, ref := range []string{key + "#9", key} {
+			hidden := limited("decision.update", M{"id": ref, "question": "Which?"})
+			missing := limited("decision.update", M{"id": strings.Replace(ref, key, "C-99", 1), "question": "Which?"})
+			if said(hidden, key) != said(missing, "C-99") || strings.Contains(hidden.Message, "decision") {
+				t.Errorf("a hidden chat's %s is refused as %q, a missing one as %q", ref, hidden, missing)
+			}
+		}
+		chat := w.chatRow(key)
+		if res := w.do(w.owner.ID, "decision.update", M{"id": key, "question": "Which vault?"}); len(res.Events) != 0 || w.chatRow(key).ActivitySeq != chat.ActivitySeq {
+			t.Errorf("an update that changes nothing wrote: %+v, activity %d -> %d", res.Events, chat.ActivitySeq, w.chatRow(key).ActivitySeq)
+		}
+
+		page := w.do(w.owner.ID, "doc.create", M{"title": "Salaries", "private": true}).Ref
+		root := w.do(w.owner.ID, "message.create", M{"doc": page, "body": "Raise for Bea"}).Ref
+		hidden := w.refused(engine.CodeNotFound, mia, "message.create", M{"parent": root, "body": "Me too"})
+		gone := id.New()
+		missing := w.refused(engine.CodeNotFound, mia, "message.create", M{"parent": gone, "body": "Me too"})
+		if strings.Contains(hidden.Error(), page) || said(hidden, root) != said(missing, gone) {
+			t.Errorf("a reply on a hidden page is refused as %q, one to no message as %q", hidden, missing)
 		}
 	})
 }

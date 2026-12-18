@@ -180,6 +180,16 @@ func (c *cx) askedOf(a decisionOpenArgs, kind string, t Work) (string, error) {
 	if asked != "" && asked == c.actor.UserID {
 		return "", invalid("ask", "you cannot ask yourself: someone else has to answer")
 	}
+	if t.IsChat() && asked != "" && asked != t.Chat.AgentID {
+		// A chat has one agent: a question in it is a person's or that agent's.
+		agent, err := c.isAgent(asked)
+		if err != nil {
+			return "", err
+		}
+		if agent {
+			return "", invalid("ask", "%s is one agent's chat: a question in it is asked of a person or of its own agent", t.Key)
+		}
+	}
 	if kind == core.DecisionApproval && a.Action != "" && asked != "" {
 		m, err := c.memberRef("ask", asked)
 		if err != nil && !isRefusal(err) {
@@ -332,6 +342,7 @@ type decisionUpdateArgs struct {
 // decisionTask loads a decision, named by its id or by its task or chat
 // ("SVA-7", "SVA-7#2", "C-3#1"), and the task or chat it is on.
 func (c *cx) decisionTask(ref string) (core.Decision, Work, error) {
+	named := ref
 	if ref != "" && !looksLikeID(ref) {
 		// By its task: "SVA-7" is that task's one open decision, "SVA-7#2"
 		// its second decision in the order they were asked.
@@ -348,7 +359,7 @@ func (c *cx) decisionTask(ref string) (core.Decision, Work, error) {
 	if err := c.loadOptions(&d); err != nil {
 		return d, Work{}, err
 	}
-	o, err := c.readableOwner("id", d.ThreadID)
+	o, err := c.readableOwner("id", named, d.ThreadID)
 	return d, o.work, err
 }
 
@@ -376,9 +387,10 @@ func decisionUpdate(c *cx, a decisionUpdateArgs) error {
 		}
 		p.setText("recommended_option_id", a.Recommended, &d.RecommendedOptionID)
 	}
-	if !p.empty() {
-		p.set["updated_at"] = c.at
+	if p.empty() {
+		return nil // nothing to change: no event, and the work is not touched
 	}
+	p.set["updated_at"] = c.at
 	if err := c.save(p, target{table: "decisions", entity: "decision", id: d.ID, place: t.place(), extra: core.EventData{Key: &t.Key}}); err != nil {
 		return err
 	}

@@ -6,7 +6,9 @@
 package engine
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 
@@ -288,10 +290,23 @@ func (o owner) key() *string {
 }
 
 // readableOwner reads the owner of thread th, found through something in
-// it (an anchor, a reply's parent), as the actor may reach it, out of the
-// trash: a thread whose owner they may not see is answered as field's
-// thing not being there, as when named.
-func (c *cx) readableOwner(field string, th core.ThreadID) (owner, error) {
+// it (an anchor, a reply's parent) that the caller named as ref in field,
+// as the actor may reach it, out of the trash: a thread whose owner they
+// may not see is answered as that thing not being there, in the words of
+// one never made, never with the owner's id.
+func (c *cx) readableOwner(field, ref string, th core.ThreadID) (owner, error) {
+	o, err := c.ownerOfReadable(field, th)
+	if e, ok := errors.AsType[*Error](err); ok && (e.Code == CodeNotFound || e.Code == CodeForbidden) {
+		what := map[string]string{"parent": "message", "id": "decision"}[field]
+		missing := notFound(cmp.Or(what, field), ref)
+		missing.Field = field
+		return o, missing
+	}
+	return o, err
+}
+
+// ownerOfReadable is readableOwner's read, refusing in the owner's words.
+func (c *cx) ownerOfReadable(field string, th core.ThreadID) (owner, error) {
 	o, err := c.ownerOf(th)
 	if err != nil {
 		return o, err

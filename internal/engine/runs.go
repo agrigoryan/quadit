@@ -165,6 +165,9 @@ func (c *cx) asEngine(fn func() error) error {
 // openRun writes a new run (requested, or not_started with its reason)
 // and tells the feed.
 func (c *cx) openRun(run core.Run) error {
+	if err := c.chatsOwnAgent(run.AgentID, run.ThreadID); err != nil {
+		return err
+	}
 	seq := c.tx.NextSeq()
 	run.UpdatedSeq = seq
 	if err := c.tx.Insert(c.ctx, run); err != nil {
@@ -197,6 +200,9 @@ func (c *cx) newRun(conv core.AgentSession, projectID, askedBy string, byAgent b
 // none. Its runs are made in w's project as it is then.
 func (c *cx) session(agentID string, w Work) (core.AgentSession, error) {
 	var conv core.AgentSession
+	if err := c.chatsOwnAgent(agentID, w.ThreadID); err != nil {
+		return conv, err
+	}
 	there, err := store.Find(c.ctx, c.tx, &conv, store.Eq("thread_id", w.ThreadID), store.Eq("agent_id", agentID))
 	if err != nil || there {
 		return conv, err
@@ -204,6 +210,18 @@ func (c *cx) session(agentID string, w Work) (core.AgentSession, error) {
 	conv = core.AgentSession{ID: id.New(), WorkspaceID: c.ws, ThreadID: w.ThreadID, AgentID: agentID,
 		SessionState: core.SessionNone, CreatedAt: c.at, UpdatedSeq: c.tx.Seq()}
 	return conv, c.tx.Insert(c.ctx, conv)
+}
+
+// chatsOwnAgent refuses an agent a session or a run in a chat that is not
+// its own: a chat has one agent, for good (C17e). Any other thread is
+// anyone's.
+func (c *cx) chatsOwnAgent(agentID string, th core.ThreadID) error {
+	var ch core.Chat
+	there, err := store.Find(c.ctx, c.tx, &ch, store.Eq("thread_id", th))
+	if err != nil || !there || ch.AgentID == agentID {
+		return err
+	}
+	return forbidden("%s is another agent's chat: an agent works only in its own chat", ch.Key())
 }
 
 // runReads is what the queue's reads need, inside a change or outside

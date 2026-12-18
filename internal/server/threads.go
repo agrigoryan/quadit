@@ -68,7 +68,7 @@ func (x *c) ownerOf(ctx context.Context, th core.Thread) (threadOwner, error) {
 		if err := x.db.Get(ctx, &ch, store.Eq("thread_id", th.ID)); err != nil {
 			return out, err
 		}
-		if ch, err = x.chatByRef(ctx, x.actor.Run, string(ch.ID)); err != nil {
+		if ch, err = x.chatByRef(ctx, string(ch.ID)); err != nil {
 			return out, err
 		}
 		out.Chat = &ch

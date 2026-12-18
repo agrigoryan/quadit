@@ -606,3 +606,50 @@ func TestAnUploadARunSendsOnAfterItEndedIsNotReset(t *testing.T) {
 		t.Fatalf("the upload after a run that ended sent on: %+v %v", after, err)
 	}
 }
+
+// TestARunReachesNoChatButItsOwn: a run's token sees and writes in its own
+// run's chat alone. The owner's run on a task finds the owner's chat with
+// @alpha in no row of the starting copy and no event of the feed, cannot
+// write in it, and is refused it in the words of a chat that is not there.
+func TestARunReachesNoChatButItsOwn(t *testing.T) {
+	t.Parallel()
+	f := newRunFixture(t)
+	s := f.s
+	s.change(t, s.owner, "", "decision.open", M{"chat": f.chat, "question": "Which arena?", "ask": "@alpha", "options": []M{{"label": "Old"}, {"label": "New"}}})
+	s.change(t, s.owner, "", "watch.set", M{"type": "chat", "subject": f.chat, "watching": true})
+	var copied map[string]json.RawMessage
+	s.call(t, s.owner, "", "GET", w+"/bootstrap", nil, 200, &copied)
+	if !strings.Contains(string(copied["chats"]), "Plan the arena") || !strings.Contains(string(copied["decisions"]), "Which arena?") ||
+		!strings.Contains(string(copied["watchers"]), `"chat"`) {
+		t.Fatalf("the owner's own copy: chats %s, watchers %s", copied["chats"], copied["watchers"])
+	}
+	copied = nil
+	s.call(t, nil, f.ownerToken, "GET", w+"/bootstrap", nil, 200, &copied)
+	if strings.Contains(string(copied["chats"]), "Plan the arena") || strings.Contains(string(copied["decisions"]), "Which arena?") ||
+		strings.Contains(string(copied["watchers"]), `"chat"`) {
+		t.Errorf("a run's copy shows another chat: chats %s, watchers %s", copied["chats"], copied["watchers"])
+	}
+	var feed struct {
+		Events []core.Event `json:"events"`
+	}
+	s.call(t, nil, f.ownerToken, "GET", w+"/events?after=0&limit=1000", nil, 200, &feed)
+	for _, ev := range feed.Events {
+		if ev.ScopeType == core.ThreadChat {
+			t.Errorf("a run's feed has an event of another chat: %s %s", ev.Type, ev.ScopeID)
+		}
+	}
+	refusal := func(token, chat string) (int, string) {
+		t.Helper()
+		var out struct {
+			Error struct{ Code, Field, Message string }
+		}
+		status, raw := s.post(t, token, w+"/changes", M{"id": id.New(), "type": "message.create", "args": M{"chat": chat, "body": "hello"}})
+		json.Unmarshal([]byte(raw), &out)
+		return status, out.Error.Field + ": " + strings.Replace(out.Error.Message, chat, "C-?", 1)
+	}
+	if status, said := refusal(f.ownerToken, f.chat); status != 404 {
+		t.Errorf("a run wrote in another chat: %d %s", status, said)
+	} else if _, missing := refusal(f.ownerToken, "C-999"); said != missing {
+		t.Errorf("another chat is refused as %q, a missing one as %q", said, missing)
+	}
+}

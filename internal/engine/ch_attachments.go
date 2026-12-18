@@ -154,7 +154,7 @@ func attachmentAdd(c *cx, a attachArgs) error {
 		d, err = c.loadDoc("doc", a.Doc)
 		o = owner{kind: core.ThreadDoc, doc: d}
 	case on.ThreadID != "":
-		o, err = c.readableOwner(field, on.ThreadID)
+		o, err = c.readableOwner(field, map[string]string{"option": a.Option, "decision": a.Decision, "message": a.Message}[field], on.ThreadID)
 	default:
 		return invalid("task", "say what the file is shown on: task, chat, message, decision, option or doc")
 	}

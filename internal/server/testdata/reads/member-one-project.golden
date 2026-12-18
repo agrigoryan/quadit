@@ -17608,6 +17608,12 @@ seq: 337
   },
   {
    "created_at": 1700000000000,
+   "subject_id": "<chat>",
+   "subject_type": "chat",
+   "user_id": "<@bea>"
+  },
+  {
+   "created_at": 1700000000000,
    "subject_id": "<task handed off>",
    "subject_type": "task",
    "user_id": "<@bea>"
@@ -18959,6 +18965,12 @@ seq: 337
   },
   {
    "created_at": 1700000000000,
+   "subject_id": "<chat>",
+   "subject_type": "chat",
+   "user_id": "<@bea>"
+  },
+  {
+   "created_at": 1700000000000,
    "subject_id": "<task handed off>",
    "subject_type": "task",
    "user_id": "<@bea>"
@@ -19506,6 +19518,7 @@ seq: 337
   }
  ],
  "watchers": [
+  {},
   {},
   {},
   {},
@@ -20248,6 +20261,12 @@ seq: 337
    "created_at": 1700000000000,
    "subject_id": "<doc SVA design>",
    "subject_type": "doc",
+   "user_id": "<@bea>"
+  },
+  {
+   "created_at": 1700000000000,
+   "subject_id": "<chat>",
+   "subject_type": "chat",
    "user_id": "<@bea>"
   },
   {

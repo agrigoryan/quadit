@@ -461,8 +461,13 @@ type EventFilter struct {
 	OnlyAudience string
 	// Tasks keeps only events in the timelines of the tasks it selects.
 	Tasks *TaskFilter
-	Desc  bool
-	Limit int
+	// OneChat keeps, of the events in chats' timelines, those of the chat
+	// Chat (an id) alone, and none when Chat is "": a run's credential's
+	// feed, which reaches its own run's chat and no other.
+	OneChat bool
+	Chat    string
+	Desc    bool
+	Limit   int
 }
 
 // SearchDoc is one entry in the full-text index.
