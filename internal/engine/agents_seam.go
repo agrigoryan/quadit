@@ -613,6 +613,13 @@ func (r *Runner) Recovery(fence seam.Fence, cursor string) (seam.RecoveryPage, e
 	}
 	for _, o := range p.Operations {
 		op := seam.RunningOp{ID: o.Operation.ID, Kind: opKind(o.Operation), Tree: o.Operation.WorktreeID, Source: opSource(sources[o.Operation.SourceID])}
+		if o.Operation.Kind == core.OpMerge {
+			var m core.OperationMerge
+			if err := r.e.st.In("").Get(r.ctx, &m, store.Eq("operation_id", o.Operation.ID)); err != nil {
+				return page, err
+			}
+			op.Source = mergeSource(sources[o.Operation.SourceID], m)
+		}
 		for _, st := range o.Steps {
 			rec := seam.StepRecord{Name: seam.StepName(st.Step)}
 			if len(st.Data) > 0 {

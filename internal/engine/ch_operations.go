@@ -519,7 +519,7 @@ func operationClose(c *cx, a operationCloseArgs) error {
 		return err
 	}
 	q, err := askHost(c.ctx, c.tx, c.at, c.actor.UserID, c.ws, project, core.RequestOpClose,
-		seam.OpCloseArgs{Op: op.ID, Source: opSource(src), Head: m.Head})
+		seam.OpCloseArgs{Op: op.ID, Source: mergeSource(src, m), Head: m.Head})
 	if err != nil {
 		return err
 	}

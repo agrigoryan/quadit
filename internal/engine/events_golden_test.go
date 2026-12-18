@@ -653,7 +653,7 @@ func eventMerges(t *testing.T, e *Engine, h *Hold, st store.Store, ws, owner str
 		t.Helper()
 		op := byRun(merger, "task.merge", M{"task": key, "ask": true, "request_id": id.New()}).Ref
 		ok("start", r.Start(fence, seam.OpStart{ID: op, Kind: seam.OpMerge, Tree: tree.ID}))
-		ok("checked", r.Step(fence, op, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: base, Head: head}}))
+		ok("checked", r.Step(fence, op, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: base, Head: head, PreviewTree: strings.Repeat("3", 40)}}))
 		ok("asked", r.Finish(fence, op, seam.Outcome{State: seam.OpDone, Outcome: seam.Asked}))
 		var link core.MergeApproval
 		ok("the merge decision", db.Get(ctx, &link, store.Eq("ask_operation_id", op)))

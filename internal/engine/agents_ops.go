@@ -159,8 +159,6 @@ func (c *cx) opGuard(op core.Operation, m *core.OperationMerge, binding int64) (
 		return refuseOp("changed_since", "the project's source changed since the merge was asked"), nil
 	case src.State != core.SourceReady || src.CheckedBinding != binding:
 		return refuseOp("source_not_ready", "the project's source is not ready here"), nil
-	case m.MayPush && src.PushPolicy != core.PushAfterMerge:
-		return refuseOp("changed_since", "the project no longer pushes after a merge"), nil
 	case op.Origin == core.OpByRun && !m.Ask && src.MergePolicy == core.MergeAsk,
 		op.Origin == core.OpBySystem && src.MergePolicy != core.MergeAuto:
 		return refuseOp("changed_since", "the project now asks before a merge"), nil
@@ -173,6 +171,38 @@ func (c *cx) opGuard(op core.Operation, m *core.OperationMerge, binding int64) (
 		return refuseOp("merge_unresolved", "a merge into this checkout is unresolved: a person closes it first"), err
 	}
 	return c.taskGuard(op, *m)
+}
+
+// pushGuard is the push's own guard at its intent (3.7): the merge was
+// asked with its push, and its project still pushes after a merge. A push
+// forbidden since leaves the merge done, not pushed.
+func (c *cx) pushGuard(op core.Operation, m core.OperationMerge) (*opRefusal, error) {
+	var src core.ProjectSource
+	if err := c.tx.Get(c.ctx, &src, store.Eq("id", op.SourceID)); err != nil {
+		return nil, err
+	}
+	if !mayPush(m, src) {
+		return refuseOp("changed_since", "the merge may not push: the project does not push after a merge"), nil
+	}
+	return nil, nil
+}
+
+// mayPush says a merge pushes: asked with its push, and its project's
+// policy after_merge now.
+func mayPush(m core.OperationMerge, src core.ProjectSource) bool {
+	return m.MayPush && src.PushPolicy == core.PushAfterMerge
+}
+
+// mergeSource is the place a merge acts in: its source's, with the base
+// it was asked for and the push it may make now (never when either its
+// ask or its project's policy forbids it).
+func mergeSource(src core.ProjectSource, m core.OperationMerge) seam.OpSource {
+	s := opSource(src)
+	s.Base, s.Push = m.Base, core.PushNever
+	if mayPush(m, src) {
+		s.Push = core.PushAfterMerge
+	}
+	return s
 }
 
 // removalGuard is Start's admission of a removal (H21): a tree not lost,
@@ -300,7 +330,12 @@ func (r *Runner) pendingOps(p store.Pending, w *seam.Work) error {
 			Branch: tree.Branch, BaseOID: tree.BaseOID, Made: tree.OpenedAt != 0}
 		switch o.Kind {
 		case core.OpMerge:
-			if q.Merge, err = r.mergeAsked(db, o, sources[o.SourceID]); err != nil {
+			var m core.OperationMerge
+			if err := db.Get(r.ctx, &m, store.Eq("operation_id", o.ID)); err != nil {
+				return err
+			}
+			q.Source = mergeSource(sources[o.SourceID], m)
+			if q.Merge, err = r.mergeAsked(db, o, m); err != nil {
 				return err
 			}
 		case core.OpRemove:
@@ -343,11 +378,7 @@ func inventoryRecord(inv core.Inventory) *seam.InventoryRecord {
 // mergeAsked is a queued merge's own facts: its task's key, its head, the
 // chat's claim when the run that asked holds one here, and the done
 // merges of the same checkout and base.
-func (r *Runner) mergeAsked(db store.DB, o core.Operation, src core.ProjectSource) (*seam.MergeAsked, error) {
-	var m core.OperationMerge
-	if err := db.Get(r.ctx, &m, store.Eq("operation_id", o.ID)); err != nil {
-		return nil, err
-	}
+func (r *Runner) mergeAsked(db store.DB, o core.Operation, m core.OperationMerge) (*seam.MergeAsked, error) {
 	asked := &seam.MergeAsked{Head: m.Head, Ask: m.Ask}
 	var t core.Task
 	if there, err := store.Find(r.ctx, db, &t, store.Eq("id", o.TaskID)); err != nil {
@@ -363,7 +394,7 @@ func (r *Runner) mergeAsked(db store.DB, o core.Operation, src core.ProjectSourc
 			asked.Chat = run.ClaimID
 		}
 	}
-	earlier, err := r.earlierMerges(db, src.ID, m.Base)
+	earlier, err := r.earlierMerges(db, m.SourceID, m.Base)
 	asked.Earlier = earlier
 	return asked, err
 }
@@ -637,13 +668,6 @@ func (r *Runner) startCleanup(s seam.OpStart) error {
 	}))
 }
 
-// The steps of each kind, in order: a step goes forward only.
-var opStepOrder = map[string][]seam.StepName{
-	core.OpMerge: {seam.StepNone, seam.StepChecked, seam.StepMergingBefore, seam.StepMerged, seam.StepPushingBefore, seam.StepPushed},
-	core.OpRemove: {seam.StepNone, seam.StepInspected, seam.StepMovingBefore, seam.StepMoved, seam.StepVerified, seam.StepRemovingBefore,
-		seam.StepFolderRemoved, seam.StepDeletingBefore, seam.StepBranchDeleted},
-}
-
 // Step writes a step of a running operation of this binding, by
 // compare-and-set on its last step (3.7). Before an irreversible act the
 // guards are checked again; a refusal writes nothing. inspected writes the
@@ -654,27 +678,36 @@ func (r *Runner) Step(fence seam.Fence, opID string, from, to seam.StepName, fac
 	}
 	var no *opRefusal
 	err := r.onOp(opID, "operation.step", func(c *cx, op *core.Operation) error {
-		order := opStepOrder[op.Kind]
-		fi, ti := slices.Index(order, from), slices.Index(order, to)
 		switch {
 		case op.Binding != r.h.Binding():
 			return refused("foreign", "the operation is another machine's")
 		case op.State != core.OpRunning:
 			return refused("not_running", "the operation is %s", op.State)
+		}
+		ev, err := c.opEvidence(*op)
+		if err != nil {
+			return err
+		}
+		switch {
 		case seam.StepName(op.Step) == to && op.Step != "":
+			if !ev.sameReplay(to, facts) {
+				return refused("step_refused", "the %s step was written with other facts", to)
+			}
 			return nil // a replay
-		case fi < 0 || ti <= fi:
-			return refused("bad_args", "no step %q after %q in a %s", to, from, op.Kind)
 		case seam.StepName(op.Step) != from:
 			return refused("step_refused", "the operation's last step is %q, not %q", op.Step, from)
 		}
+		if why := ev.stepRefusal(from, to, facts); why != nil {
+			return why
+		}
 		if to.IsIntent() {
-			m, err := c.opMerge(*op)
-			if err != nil {
+			if no, err = c.opGuard(*op, ev.m, r.h.Binding()); err != nil || no != nil {
 				return err
 			}
-			if no, err = c.opGuard(*op, m, r.h.Binding()); err != nil || no != nil {
-				return err
+			if to == seam.StepPushingBefore {
+				if no, err = c.pushGuard(*op, *ev.m); err != nil || no != nil {
+					return err
+				}
 			}
 		}
 		data, err := json.Marshal(facts)
@@ -732,90 +765,24 @@ func (r *Runner) Finish(fence seam.Fence, opID string, o seam.Outcome) error {
 		case op.State != core.OpRunning:
 			return nil // ended already: a replay
 		}
-		steps, err := opSteps(c.ctx, c.tx, op.ID)
+		ev, err := c.opEvidence(*op)
 		if err != nil {
 			return err
 		}
-		if err := finishEvidence(*op, steps, o); err != nil {
-			return err
+		if why := ev.endRefusal(o); why != nil {
+			return why
 		}
 		return c.finish(op, o)
 	})
 }
 
-// finishEvidence is G19: an outcome only with the steps (or, at the two
-// boundaries, the evidence recovered) that show it.
-func finishEvidence(op core.Operation, steps []seam.StepRecord, o seam.Outcome) error {
-	last := seam.StepName(op.Step)
-	noEvidence := func(what string) error {
-		return refused("no_evidence", "%s without the step that shows it (last step %q)", what, last)
-	}
-	switch o.State {
-	case seam.OpFailed, seam.OpUnresolved:
-		if o.Reason == "" {
-			return refused("bad_args", "a %s operation says why", o.State)
-		}
-		if o.State == seam.OpFailed && op.Kind == core.OpMerge && o.Reason == seam.ReasonMergeAborted && !slices.ContainsFunc(steps,
-			func(s seam.StepRecord) bool { return s.Name == seam.StepMergingBefore }) {
-			return noEvidence("merge_aborted")
-		}
-		return nil
-	case seam.OpDone:
-	default:
-		return refused("bad_args", "an operation ends done, failed or unresolved, not %q", o.State)
-	}
-	if op.Kind == core.OpRemove {
-		switch {
-		case o.Outcome != seam.Removed:
-			return refused("bad_args", "a removal ends done removed, not %q", o.Outcome)
-		case last == seam.StepInspected && !slices.ContainsFunc(steps, func(s seam.StepRecord) bool { return s.Facts.Inventory != nil }),
-			last == seam.StepFolderRemoved, last == seam.StepBranchDeleted:
-			return nil
-		}
-		return noEvidence("removed")
-	}
-	if !slices.Contains(opDoneMerge, o.Outcome) {
-		return refused("bad_args", "a merge ends done %v, not %q", opDoneMerge, o.Outcome)
-	}
-	if o.Reason != "" && (o.Outcome != seam.MergedNotPushed && o.Outcome != seam.MergedPushUnknown || !slices.Contains(core.NotPushedWhys, o.Reason)) {
-		return refused("bad_args", "a merge done %s gives no reason %q (a merge not pushed: one of %v)", o.Outcome, o.Reason, core.NotPushedWhys)
-	}
-	switch o.Outcome {
-	case seam.AlreadyIn:
-		if last == seam.StepNone || last == seam.StepChecked {
-			return nil
-		}
-	case seam.Asked:
-		if op.Origin != core.OpByRun {
-			return refused("bad_args", "only a run's --ask ends asked")
-		}
-		if last == seam.StepNone || last == seam.StepChecked {
-			return nil
-		}
-	case seam.MergedNotPushed:
-		if last == seam.StepMerged || last == seam.StepPushingBefore ||
-			last == seam.StepMergingBefore && o.Recovered != nil && o.Recovered.Merged != nil {
-			return nil
-		}
-	case seam.MergedPushUnknown:
-		if last == seam.StepPushingBefore {
-			return nil
-		}
-	case seam.MergedPushed:
-		if last == seam.StepPushed || last == seam.StepPushingBefore && o.Recovered != nil && o.Recovered.RemoteTip != "" {
-			return nil
-		}
-	}
-	return noEvidence(o.Outcome)
-}
-
 // pushWhy is why a merge that merged did not push, as a code
-// (core.NotPushedWhys): never when it might not push, whatever the runner
-// says; else the runner's; else, not proven, push_unknown; "" when the
-// runner gave none.
-func pushWhy(o seam.Outcome, m *core.OperationMerge) string {
+// (core.NotPushedWhys): never when it might not push (may false), whatever
+// the runner says; else the runner's; else, not proven, push_unknown; ""
+// when the runner gave none.
+func pushWhy(o seam.Outcome, may bool) string {
 	switch {
-	case m != nil && !m.MayPush:
+	case !may:
 		return core.NotPushedNever
 	case o.Reason != "":
 		return o.Reason
@@ -856,7 +823,11 @@ func (c *cx) finish(op *core.Operation, o seam.Outcome) error {
 	}
 	why := o.Reason
 	if o.State == seam.OpDone && (o.Outcome == seam.MergedNotPushed || o.Outcome == seam.MergedPushUnknown) {
-		why = pushWhy(o, m)
+		var src core.ProjectSource
+		if err := c.tx.Get(c.ctx, &src, store.Eq("id", op.SourceID)); err != nil {
+			return err
+		}
+		why = pushWhy(o, m != nil && mayPush(*m, src))
 		res.Reason = why
 	}
 	if o.State == seam.OpDone && o.Outcome == seam.Asked {

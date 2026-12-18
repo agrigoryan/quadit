@@ -18,6 +18,7 @@ var (
 	mergeBase = strings.Repeat("0", 40)
 	mergeHead = strings.Repeat("1", 40)
 	mergeOID  = strings.Repeat("2", 40)
+	previewT1 = strings.Repeat("3", 40)
 )
 
 // heldMerge is a merge's answer: the operation, as the pages read it.
@@ -72,11 +73,11 @@ func holdMerges(r *runner) <-chan error {
 						return r.Start(r.fence, seam.OpStart{ID: q.ID, Kind: q.Kind, Tree: q.Tree, Version: q.Version})
 					},
 					func() error {
-						return r.Step(r.fence, q.ID, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: mergeBase, Head: mergeHead}})
+						return r.Step(r.fence, q.ID, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: mergeBase, Head: mergeHead, PreviewTree: previewT1}})
 					},
 					func() error { return r.Step(r.fence, q.ID, seam.StepChecked, seam.StepMergingBefore, seam.StepFacts{}) },
 					func() error {
-						return r.Step(r.fence, q.ID, seam.StepMergingBefore, seam.StepMerged, seam.StepFacts{Merged: &seam.MergeResult{OID: mergeOID,
+						return r.Step(r.fence, q.ID, seam.StepMergingBefore, seam.StepMerged, seam.StepFacts{Merged: &seam.MergeResult{OID: mergeOID, Tree: previewT1,
 							Parents: []string{mergeBase, mergeHead}}})
 					},
 					func() error {

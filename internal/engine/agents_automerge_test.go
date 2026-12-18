@@ -136,10 +136,10 @@ func TestATaskMergesByItselfWhenItsAgentFinishes(t *testing.T) {
 			t.Fatalf("the merge as listed: %+v", q)
 		}
 		as.ok("start", as.r.Start(as.fence(), seam.OpStart{ID: op.ID, Kind: seam.OpMerge, Tree: q.Tree, Version: q.Version}))
-		as.ok("checked", as.r.Step(as.fence(), op.ID, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: headH1}}))
+		as.ok("checked", as.r.Step(as.fence(), op.ID, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: headH1, PreviewTree: previewT1}}))
 		as.ok("merging", as.r.Step(as.fence(), op.ID, seam.StepChecked, seam.StepMergingBefore, seam.StepFacts{}))
 		as.ok("merged", as.r.Step(as.fence(), op.ID, seam.StepMergingBefore, seam.StepMerged,
-			seam.StepFacts{Merged: &seam.MergeResult{OID: mergeM1, Parents: []string{baseB0, headH1}, Commits: 2}}))
+			seam.StepFacts{Merged: &seam.MergeResult{OID: mergeM1, Tree: previewT1, Parents: []string{baseB0, headH1}, Commits: 2}}))
 		as.ok("pushing", as.r.Step(as.fence(), op.ID, seam.StepMerged, seam.StepPushingBefore,
 			seam.StepFacts{Push: &seam.PushIntent{URL: "origin", Base: "main", Expected: baseB0, Result: mergeM1, Commits: 3}}))
 		as.ok("pushed", as.r.Step(as.fence(), op.ID, seam.StepPushingBefore, seam.StepPushed, seam.StepFacts{Pushed: &seam.PushResult{}}))
@@ -201,10 +201,15 @@ func TestAMergeByItselfIsQueuedOnlyWhenItMay(t *testing.T) {
 			t.Fatal("not listed")
 		}
 		as.ok("start", as.r.Start(as.fence(), seam.OpStart{ID: q.ID, Kind: seam.OpMerge, Tree: q.Tree, Version: q.Version}))
-		as.ok("checked", as.r.Step(as.fence(), q.ID, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: headH1}}))
+		as.ok("checked", as.r.Step(as.fence(), q.ID, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: headH1, PreviewTree: previewT1}}))
+		// A conflict after the merge's intent is no failure: it is undone
+		// (merge_aborted) or unresolved.
 		as.ok("merging", as.r.Step(as.fence(), q.ID, seam.StepChecked, seam.StepMergingBefore, seam.StepFacts{}))
-		as.ok("finish", as.r.Finish(as.fence(), q.ID, seam.Outcome{State: seam.OpFailed, Reason: "conflict", Paths: []string{"boss.go"}}))
-		if said := as.said(); !strings.Contains(said.Body, "did not merge") || !strings.Contains(said.Body, "conflict with main in boss.go") {
+		if err := as.r.Finish(as.fence(), q.ID, seam.Outcome{State: seam.OpFailed, Reason: "conflict", Paths: []string{"boss.go"}}); err == nil {
+			t.Fatal("failed conflict after the merge's intent")
+		}
+		as.ok("finish", as.r.Finish(as.fence(), q.ID, seam.Outcome{State: seam.OpFailed, Reason: seam.ReasonMergeAborted, Paths: []string{"boss.go"}}))
+		if said := as.said(); !strings.Contains(said.Body, "did not merge") || !strings.Contains(said.Body, "cut short and undone") {
 			t.Fatalf("said: %q", said.Body)
 		}
 		var tree core.Worktree
@@ -249,10 +254,10 @@ func TestAMergeThatDidNotPushSaysWhy(t *testing.T) {
 		op := as.merges()[0]
 		q, _ := as.pendingOp(op.ID)
 		as.ok("start", as.r.Start(as.fence(), seam.OpStart{ID: op.ID, Kind: seam.OpMerge, Tree: q.Tree, Version: q.Version}))
-		as.ok("checked", as.r.Step(as.fence(), op.ID, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: headH1}}))
+		as.ok("checked", as.r.Step(as.fence(), op.ID, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: headH1, PreviewTree: previewT1}}))
 		as.ok("merging", as.r.Step(as.fence(), op.ID, seam.StepChecked, seam.StepMergingBefore, seam.StepFacts{}))
 		as.ok("merged", as.r.Step(as.fence(), op.ID, seam.StepMergingBefore, seam.StepMerged,
-			seam.StepFacts{Merged: &seam.MergeResult{OID: mergeM1, Parents: []string{baseB0, headH1}}}))
+			seam.StepFacts{Merged: &seam.MergeResult{OID: mergeM1, Tree: previewT1, Parents: []string{baseB0, headH1}}}))
 		for _, bad := range []seam.Outcome{{State: seam.OpDone, Outcome: seam.MergedNotPushed, Reason: "pushy"},
 			{State: seam.OpDone, Outcome: seam.MergedPushed, Reason: core.NotPushedBaseAhead}} {
 			if err := as.r.Finish(as.fence(), op.ID, bad); err == nil {

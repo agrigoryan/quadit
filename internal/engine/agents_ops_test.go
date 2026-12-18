@@ -22,6 +22,8 @@ var (
 	baseB0  = strings.Repeat("0", 40)
 	headH1  = strings.Repeat("1", 40)
 	mergeM1 = strings.Repeat("2", 40)
+	// previewT1 is the preview's tree, and the merge commit's.
+	previewT1 = strings.Repeat("3", 40)
 )
 
 // mergeScene is a chat's run, running, that handed off a done task whose
@@ -129,7 +131,7 @@ func TestAMergeIsAskedApprovedAndMerged(t *testing.T) {
 		if _, ok := seam.AsRefused(ms.r.Step(ms.fence(), ask, seam.StepNone, seam.StepInspected, seam.StepFacts{})); !ok {
 			t.Fatal("a removal's step in a merge")
 		}
-		ms.ok("checked", ms.r.Step(ms.fence(), ask, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: headH1}}))
+		ms.ok("checked", ms.r.Step(ms.fence(), ask, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: headH1, PreviewTree: previewT1}}))
 		if _, ok := seam.AsRefused(ms.r.Finish(ms.fence(), ask, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed})); !ok {
 			t.Fatal("merged without the step that shows it")
 		}
@@ -166,9 +168,9 @@ func TestAMergeIsAskedApprovedAndMerged(t *testing.T) {
 			t.Fatalf("the approved merge as queued: %+v", q.Merge)
 		}
 		ms.ok("start", ms.r.Start(ms.fence(), seam.OpStart{ID: merge, Kind: seam.OpMerge, Tree: ms.tree, Version: q.Version}))
-		ms.ok("checked", ms.r.Step(ms.fence(), merge, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: headH1}}))
+		ms.ok("checked", ms.r.Step(ms.fence(), merge, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: headH1, PreviewTree: previewT1}}))
 		ms.ok("merging", ms.r.Step(ms.fence(), merge, seam.StepChecked, seam.StepMergingBefore, seam.StepFacts{}))
-		ms.ok("merged", ms.r.Step(ms.fence(), merge, seam.StepMergingBefore, seam.StepMerged, seam.StepFacts{Merged: &seam.MergeResult{OID: mergeM1, Parents: []string{baseB0, headH1}}}))
+		ms.ok("merged", ms.r.Step(ms.fence(), merge, seam.StepMergingBefore, seam.StepMerged, seam.StepFacts{Merged: &seam.MergeResult{OID: mergeM1, Tree: previewT1, Parents: []string{baseB0, headH1}}}))
 		ms.ok("finish", ms.r.Finish(ms.fence(), merge, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed}))
 		if tree := ms.worktree(); tree.EndState != core.TreeMerged || tree.Disk != core.DiskMade {
 			t.Fatalf("the tree after the merge: %+v", tree)
@@ -188,8 +190,14 @@ func TestAMergeIsAskedApprovedAndMerged(t *testing.T) {
 		}
 		clean := id.New()
 		ms.ok("the clean-up", ms.r.Start(ms.fence(), seam.OpStart{ID: clean, Kind: seam.OpCleanup, Tree: ms.tree, Version: work.Cleanups[0].Version}))
-		inv := &seam.InventoryRecord{ID: strings.Repeat("ab", 16), Mode: "tree", Digest: strings.Repeat("c", 64), FolderID: "f1", AtRisk: true, Facts: []byte(`{"dirty":1}`)}
+		branch := ms.worktree().Branch
+		inv := &seam.InventoryRecord{ID: strings.Repeat("ab", 16), Mode: "tree", Digest: strings.Repeat("c", 64), FolderID: "f1", AdminID: "a1",
+			Branch: branch, OID: headH1, AtRisk: true, Facts: []byte(`{"dirty":1}`)}
 		ms.ok("inspected", ms.r.Step(ms.fence(), clean, seam.StepNone, seam.StepInspected, seam.StepFacts{Inventory: inv}))
+		if no, _ := seam.AsRefused(ms.r.Step(ms.fence(), clean, seam.StepInspected, seam.StepMovingBefore, seam.StepFacts{})); no == nil ||
+			no.Reason != seam.ReasonNeedsConfirmation {
+			t.Fatalf("an act on work at risk no one confirmed: %+v", no)
+		}
 		ms.ok("at risk", ms.r.Finish(ms.fence(), clean, seam.Outcome{State: seam.OpFailed, Reason: seam.ReasonNeedsConfirmation, Inventory: inv.ID}))
 		if op := ms.op(clean); op.Origin != core.OpBySystem || op.State != core.OpFailed || op.Outcome != "needs_confirmation" {
 			t.Fatalf("the clean-up's end: %+v", op)
@@ -211,10 +219,33 @@ func TestAMergeIsAskedApprovedAndMerged(t *testing.T) {
 		again := *inv
 		again.ID = strings.Repeat("cd", 16)
 		ms.ok("inspected", ms.r.Step(ms.fence(), removal, seam.StepNone, seam.StepInspected, seam.StepFacts{Inventory: &again}))
-		for _, s := range [][2]seam.StepName{{seam.StepInspected, seam.StepMovingBefore}, {seam.StepMovingBefore, seam.StepMoved},
-			{seam.StepMoved, seam.StepVerified}, {seam.StepVerified, seam.StepRemovingBefore}, {seam.StepRemovingBefore, seam.StepFolderRemoved}} {
-			ms.ok(string(s[1]), ms.r.Step(ms.fence(), removal, s[0], s[1], seam.StepFacts{}))
+		refusedStep := func(why string, from, to seam.StepName, f seam.StepFacts) {
+			t.Helper()
+			if err := ms.r.Step(ms.fence(), removal, from, to, f); err == nil {
+				t.Fatalf("%s: %s → %s written", why, from, to)
+			}
 		}
+		other := again
+		other.Digest = strings.Repeat("e", 64)
+		refusedStep("a replay with another inventory", seam.StepNone, seam.StepInspected, seam.StepFacts{Inventory: &other})
+		refusedStep("the move skipped", seam.StepInspected, seam.StepMoved, seam.StepFacts{})
+		verified := &seam.Identities{Digest: inv.Digest, FolderID: "f1", AdminID: "a1"}
+		ms.ok("moving", ms.r.Step(ms.fence(), removal, seam.StepInspected, seam.StepMovingBefore, seam.StepFacts{}))
+		if err := ms.r.Finish(ms.fence(), removal, seam.Outcome{State: seam.OpFailed, Reason: seam.ReasonOutOfTime}); err == nil {
+			t.Fatal("failed out_of_time after the move's intent")
+		}
+		ms.ok("moved", ms.r.Step(ms.fence(), removal, seam.StepMovingBefore, seam.StepMoved, seam.StepFacts{}))
+		refusedStep("verified without its facts", seam.StepMoved, seam.StepVerified, seam.StepFacts{})
+		refusedStep("verified as another folder", seam.StepMoved, seam.StepVerified, seam.StepFacts{Verified: &seam.Identities{Digest: inv.Digest, FolderID: "f2", AdminID: "a1"}})
+		ms.ok("verified", ms.r.Step(ms.fence(), removal, seam.StepMoved, seam.StepVerified, seam.StepFacts{Verified: verified}))
+		ms.ok("removing", ms.r.Step(ms.fence(), removal, seam.StepVerified, seam.StepRemovingBefore, seam.StepFacts{}))
+		ms.ok("folder removed", ms.r.Step(ms.fence(), removal, seam.StepRemovingBefore, seam.StepFolderRemoved, seam.StepFacts{}))
+		if err := ms.r.Finish(ms.fence(), removal, seam.Outcome{State: seam.OpDone, Outcome: seam.Removed}); err == nil {
+			t.Fatal("a tree removed with its branch outstanding")
+		}
+		refusedStep("the branch at another oid", seam.StepFolderRemoved, seam.StepDeletingBefore, seam.StepFacts{Branch: &seam.BranchAt{Branch: branch, OID: mergeM1}})
+		ms.ok("deleting", ms.r.Step(ms.fence(), removal, seam.StepFolderRemoved, seam.StepDeletingBefore, seam.StepFacts{Branch: &seam.BranchAt{Branch: branch, OID: headH1}}))
+		ms.ok("branch deleted", ms.r.Step(ms.fence(), removal, seam.StepDeletingBefore, seam.StepBranchDeleted, seam.StepFacts{}))
 		ms.ok("removed", ms.r.Finish(ms.fence(), removal, seam.Outcome{State: seam.OpDone, Outcome: seam.Removed}))
 		if tree := ms.worktree(); tree.EndState != core.TreeMerged || tree.Disk != core.DiskGone {
 			t.Fatalf("the tree after its removal: %+v", tree)
@@ -383,7 +414,7 @@ func merges(t *testing.T, e *engine.Engine, st store.Store, ws string, runs map[
 		t.Helper()
 		op := apply(runs["merging run"], "task.merge", M{"task": key, "ask": true, "request_id": id.New()}).Ref
 		ok("start", r.Start(fence, seam.OpStart{ID: op, Kind: seam.OpMerge, Tree: tree.ID}))
-		ok("checked", r.Step(fence, op, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: headH1}}))
+		ok("checked", r.Step(fence, op, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: headH1, PreviewTree: previewT1}}))
 		ok("asked", r.Finish(fence, op, seam.Outcome{State: seam.OpDone, Outcome: seam.Asked}))
 		var link core.MergeApproval
 		ok("the merge decision", db.Get(ctx, &link, store.Eq("ask_operation_id", op)))
@@ -430,4 +461,42 @@ func TestAnOperationsHostFactsAreItsHostReaders(t *testing.T) {
 	if host.Inventory == nil || string(host.Inventory.Facts) != `{"untracked":[{"path":"a"}]}` || host.Steps[0].Data == nil {
 		t.Fatalf("with the host's sight: %+v", host)
 	}
+}
+
+// TestAMergeActsOnWhatItWasAskedFor (S1, S2): a merge merges into the base
+// it was asked for, whatever its project's base is now; it pushes only
+// when asked with its push and its project still pushes after a merge: a
+// push forbidden since is refused at its intent, and the merge ends done,
+// not pushed, saying why.
+func TestAMergeActsOnWhatItWasAskedFor(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ms := mergeWorld(t, st)
+		project := store.Eq("project_id", ms.projectID("SVA"))
+		ms.install("project_sources", map[string]any{"push_policy": core.PushAfterMerge}, project)
+		res, err := ms.merge(false, id.New())
+		ms.ok("merge", err)
+		if q := ms.queued(res.Ref); q.Source.Base != "main" || q.Source.Push != core.PushAfterMerge {
+			t.Fatalf("the merge's place: %+v", q.Source)
+		}
+		ms.install("project_sources", map[string]any{"base": "release", "push_policy": core.PushNever}, project)
+		q := ms.queued(res.Ref)
+		if q.Source.Base != "main" || q.Source.Push != core.PushNever {
+			t.Fatalf("the merge's place after its project changed: %+v", q.Source)
+		}
+		ms.ok("start", ms.r.Start(ms.fence(), seam.OpStart{ID: res.Ref, Kind: seam.OpMerge, Tree: ms.tree, Version: q.Version}))
+		ms.ok("checked", ms.r.Step(ms.fence(), res.Ref, seam.StepNone, seam.StepChecked,
+			seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: headH1, PreviewTree: previewT1}}))
+		ms.ok("merging", ms.r.Step(ms.fence(), res.Ref, seam.StepChecked, seam.StepMergingBefore, seam.StepFacts{}))
+		ms.ok("merged", ms.r.Step(ms.fence(), res.Ref, seam.StepMergingBefore, seam.StepMerged,
+			seam.StepFacts{Merged: &seam.MergeResult{OID: mergeM1, Tree: previewT1, Parents: []string{baseB0, headH1}}}))
+		if err := ms.r.Step(ms.fence(), res.Ref, seam.StepMerged, seam.StepPushingBefore,
+			seam.StepFacts{Push: &seam.PushIntent{URL: "origin", Base: "main", Expected: baseB0, Result: mergeM1}}); err == nil {
+			t.Fatal("a push its project no longer makes")
+		}
+		ms.ok("not pushed", ms.r.Finish(ms.fence(), res.Ref, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed}))
+		if op := ms.op(res.Ref); op.Outcome != seam.MergedNotPushed || !strings.Contains(string(op.Result), core.NotPushedNever) {
+			t.Fatalf("the merge's end: %+v %s", op, op.Result)
+		}
+	})
 }
