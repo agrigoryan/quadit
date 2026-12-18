@@ -21,6 +21,9 @@ import (
 // TestMain is the test binary, unless a test started it as quadit serve
 // (serveApart): then it is that, with the arguments it was given.
 func TestMain(m *testing.M) {
+	// A test's server never holds the agents: it would probe the agent
+	// programs of the computer the tests run on.
+	agentsOff = true
 	if spec := os.Getenv("QUADIT_TEST_SERVE"); spec != "" {
 		var args []string
 		if err := json.Unmarshal([]byte(spec), &args); err != nil {

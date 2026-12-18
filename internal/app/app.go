@@ -326,7 +326,11 @@ func Serve(args []string, version string) int {
 	// One server per data directory: a second one, or an upgrade being
 	// undone, must not run beside it. Several servers may share a Postgres
 	// database; each has its own directory or none to guard.
-	if !strings.HasPrefix(o.DB, "postgres") {
+	// The agents are held by a server on SQLite, or one on Postgres told
+	// to (--run-agents): their folder, <data>/agents, is this machine's,
+	// so the data folder is locked for them on Postgres too.
+	canHold := (!strings.HasPrefix(o.DB, "postgres") || run.flags.runAgents) && !agentsOff
+	if canHold || !strings.HasPrefix(o.DB, "postgres") {
 		release, err := lockData(o.Data)
 		if err != nil {
 			log.Error("cannot start", "err", err)
@@ -361,8 +365,17 @@ func Serve(args []string, version string) int {
 		log.Error("file storage", "err", err)
 		return 1
 	}
-	srv := server.New(ctx, server.Config{DataDir: o.Data, BaseURL: o.BaseURL, LocalURL: "http://" + run.localAddress(), Version: version, Log: log,
-		PrivateNetworks: privateNets, TrustedProxies: proxies, AppKey: appKey}, st, files, sealer)
+	var ag *agents
+	cfg := server.Config{DataDir: o.Data, BaseURL: o.BaseURL, LocalURL: "http://" + run.localAddress(), Version: version, Log: log,
+		PrivateNetworks: privateNets, TrustedProxies: proxies, AppKey: appKey}
+	if canHold {
+		if ag, err = run.newAgents(log, appKey); err != nil {
+			log.Error("cannot start", "err", err)
+			return 1
+		}
+		cfg.Agents = ag
+	}
+	srv := server.New(ctx, cfg, st, files, sealer)
 	if web := WebHandler(); web != nil {
 		srv.SetWeb(web)
 	}
@@ -391,6 +404,10 @@ func Serve(args []string, version string) int {
 			}
 		}()
 	}
+	if ag != nil {
+		ag.e = srv.Engine()
+		go ag.run(ctx)
+	}
 	log.Info("quadit is running", "version", version, "listen", o.Listen, "https", run.https(), "url", o.BaseURL, "database", st.Dialect(), "files", files.Kind())
 	code := 0
 	select {
@@ -402,6 +419,11 @@ func Serve(args []string, version string) int {
 	log.Info("shutting down")
 	stop() // ends the background work, if a listener failure brought us here
 	srv.Stop()
+	// The agents first: admission closed and every claim stopped with
+	// ctx, their last writes within the one deadline (3.1).
+	if ag != nil && !ag.wait() {
+		log.Warn("the agents did not stop in time; what they did not record is ended by the next start's pass")
+	}
 	// ctx is done by now: the time to finish is counted on one that is not.
 	shut, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
@@ -435,6 +457,9 @@ type serveFlags struct {
 	// standard input (readAppKey): a request that carries it is that app,
 	// which sets the install up and signs its owner in (server.Config.AppKey).
 	appKeyStdin bool
+	// runAgents: a server on Postgres may hold the install's agents (one
+	// on SQLite always may).
+	runAgents bool
 }
 
 // serveRun is what one quadit serve was told: the Options and its own flags.
@@ -489,7 +514,22 @@ func (run *serveRun) parse(args []string) {
 	fs.StringVar(&f.trustedProxies, "trusted-proxies", envOr("QUADIT_TRUSTED_PROXIES", "127.0.0.1,::1"), "the reverse proxies in front of the server, whose X-Forwarded-For says who the caller is: addresses or networks; empty trusts none (QUADIT_TRUSTED_PROXIES)")
 	fs.BoolVar(&f.stopOnStdinClose, "stop-on-stdin-close", false, "shut down when standard input closes: for a program that starts the server and holds its input open while it wants it running")
 	fs.BoolVar(&f.appKeyStdin, "app-key-stdin", false, "read a key from the first line of standard input before listening: a request that carries it in X-Quadit-App-Key is the desktop app that runs this server, which sets the install up and signs its owner in; --listen must then be on this computer only (127.0.0.1, ::1 or localhost)")
+	fs.BoolVar(&f.runAgents, "run-agents", envOr("QUADIT_RUN_AGENTS", "") == "true", "on Postgres: this server may run the install's agents, on this machine, with its data folder (QUADIT_RUN_AGENTS=true); one on SQLite always may")
 	fs.Parse(args)
+}
+
+// newAgents is the agents' part of this server: the runner's needs, with
+// runs reaching the server at its loopback address.
+func (run *serveRun) newAgents(log *slog.Logger, appKey string) (*agents, error) {
+	secret, err := run.o.existingSecret()
+	if err != nil {
+		return nil, err
+	}
+	deps, err := runnerDeps(&run.o, "http://"+run.localAddress(), appKey, secret)
+	if err != nil {
+		return nil, err
+	}
+	return newAgents(log, run.o.Data, deps)
 }
 
 // appKeyBytes is the least randomness an app key carries, in bytes.
