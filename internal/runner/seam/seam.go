@@ -1,0 +1,524 @@
+// Package seam is the in-process interface between the runner and the
+// engine (the runner note's §3, printed from runners-v3.2-seam.md): the
+// runner calls Engine; the engine and the server's code call Host. Every
+// Engine method is its own transaction, takes the fence, and is never
+// called inside another or from a store callback. No transaction waits on
+// a host lock, runs git or reads a file: the runner reads its facts first,
+// and the method compares them by value.
+//
+// The package holds the types and the two interfaces only: the engine
+// implements Engine (internal/engine), the runner implements Host.
+package seam
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/agrigoryan/quadit/internal/runner/place"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
+)
+
+// Engine is what the runner calls (rows 1–25).
+type Engine interface {
+	// Grant is the fair scan and the grant. Not replayed. Capacity: this
+	// binding's unreaped claims, the incoming one included, ≤ parallel.
+	Grant(fence Fence, claimID string) (*Grant, Wait, error)
+	// Abandon settles a Grant of unknown result: gives up that claim if
+	// it exists. Nothing was launched, so the claim ends reaped in the
+	// same write.
+	Abandon(fence Fence, claimID string) error
+	// Preparing is said before the preparation's first act.
+	Preparing(ref ClaimRef) error
+	// WorktreeStep is the owning claim's writer: disk none → making
+	// (before worktree add -b), making → made, and the setup state.
+	WorktreeStep(ref ClaimRef, tree string, from, to Disk, facts TreeFacts) error
+	// BranchTaken is a git name collision: it keeps the tree's id and
+	// gives a new branch name.
+	BranchTaken(ref ClaimRef, tree, name string) (string, error)
+	// History is a read as of the grant's sequence: a page of at most
+	// maxBytes (the runner's remaining prompt budget, capped at
+	// MaxHistoryPage). The cursor advances only once the page is in the
+	// prompt.
+	History(ref ClaimRef, cursor string, maxBytes int) (HistoryPage, error)
+	// Launched is said before the gate opens, against the current claim,
+	// standing and stop. The gate opens only on success.
+	Launched(ref ClaimRef) error
+	// Accept answers with session_gen. Superseded: claim_end = give_up,
+	// the claim kept, then ErrSuperseded.
+	Accept(ref ClaimRef, a Accepted) (Accepted, error)
+	// Items writes a batch of the transcript (agent_hold FOR SHARE
+	// before the transcript's lock).
+	Items(ref ClaimRef, w ItemsWrite) error
+	// End is idempotent by report id.
+	End(ref ClaimRef, e Ended) error
+	// Reaped is said only when the claim's groups are verified empty and
+	// their .hold files free. It sets reaped_at; a give_up run goes back
+	// to requested. A replay is harmless.
+	Reaped(fence Fence, claimID string) error
+	// Pending is a read: open host_requests of this binding; unreaped
+	// claims that must end; queued operations; clean-ups due; sources due
+	// for a check.
+	Pending(fence Fence) (Work, error)
+	// Settle is the recovery pass's engine step, after the reap (the
+	// restart rules; requests taken under an earlier fence answered
+	// refused interrupted).
+	Settle(fence Fence) error
+	// Take takes a request: compare-and-set of taken_fence.
+	Take(fence Fence, request string) error
+	// Answer answers a request, by compare-and-set.
+	Answer(fence Fence, request string, a Answer) error
+	// SourceBegin is an observation number for a source check.
+	SourceBegin(fence Fence, source string) (SourceRef, error)
+	// SourceChecked is the check's result.
+	SourceChecked(ref SourceRef, f SourceFacts) error
+	// ProbeBegin is an observation number for a program probe.
+	ProbeBegin(fence Fence) (ProbeRef, error)
+	// Programs is the probe's result.
+	Programs(ref ProbeRef, found []Found) error
+	// Observed is the fixed function of a tree's facts: made, none/gone
+	// (with lost), or unknown. Refused on a foreign row, and on a row
+	// owned by any claim or operation but owner.
+	Observed(fence Fence, tree string, version int64, facts WorktreeFacts, owner string) (Disk, error)
+	// Start starts a queued operation, or a clean-up made here with the
+	// runner's fresh id. The guards are checked here.
+	Start(fence Fence, op OpStart) error
+	// Step is a step record of the operation's one attempt, cumulative.
+	// Guards and authority are re-checked before every :before.
+	Step(fence Fence, op string, from, to StepName, facts StepFacts) error
+	// Finish is the one finalizer; the tree's disk and end are written
+	// with it.
+	Finish(fence Fence, op string, o Outcome) error
+	// Quarantine writes a group that could not be reaped.
+	Quarantine(fence Fence, q QuarantineRow) error
+	// Unquarantined: a later reap proved the group gone, with no one
+	// asking (why = gone).
+	Unquarantined(fence Fence, record string) error
+}
+
+// Host is what the engine and the server's code call; neither acts on the
+// host through it.
+type Host interface {
+	// Wake says something changed. Non-blocking: the runner reads Pending
+	// and tries a grant.
+	Wake()
+	// Await is a held call's wait on the dispatcher's result in memory. A
+	// duplicate call joins the same wait. It acts on nothing.
+	Await(ctx context.Context, op string) (Outcome, error)
+}
+
+// Fence is the hold's fence the runner was given when it took the hold.
+type Fence int64
+
+// ClaimRef names a claim: (run, claim_id, fence, session_gen).
+type ClaimRef struct {
+	Run        string `json:"run"`
+	ClaimID    string `json:"claim_id"`
+	Fence      Fence  `json:"fence"`
+	SessionGen int    `json:"session_gen"`
+}
+
+// The errors every method may answer.
+var (
+	// ErrFence is a fence that is no longer the hold's: this process is
+	// no longer the holder, and the runner fail-stops.
+	ErrFence = errors.New("the fence is not the hold's")
+	// ErrSuperseded is an Accept on a claim superseded meanwhile.
+	ErrSuperseded = errors.New("the claim was superseded")
+)
+
+// Refused is a write the engine refused by a rule, with its reason (a
+// guard, a foreign row, a row owned by another).
+type Refused struct {
+	Reason string
+	Words  string
+}
+
+func (r *Refused) Error() string {
+	if r.Words == "" {
+		return "refused: " + r.Reason
+	}
+	return "refused (" + r.Reason + "): " + r.Words
+}
+
+// AsRefused is err's refusal, when it is one.
+func AsRefused(err error) (*Refused, bool) {
+	var r *Refused
+	ok := errors.As(err, &r)
+	return r, ok
+}
+
+// MaxHistoryPage caps a History page.
+const MaxHistoryPage = 1 << 20
+
+// Wait is why no grant was made, and how long until one may be.
+type Wait struct {
+	Reasons []string      `json:"reasons"`
+	After   time.Duration `json:"after"`
+}
+
+// Grant is a run granted to this host, with everything it needs to start.
+type Grant struct {
+	Ref          ClaimRef         `json:"ref"`
+	Token        string           `json:"-"` // the run token: masked, never written
+	Agent        GrantAgent       `json:"agent"`
+	Task         wire.ClaimOwner  `json:"task,omitzero"`
+	Chat         wire.ClaimOwner  `json:"chat,omitzero"`
+	AskedBy      string           `json:"asked_by"`
+	Session      GrantSession     `json:"session"`
+	Interrupted  bool             `json:"interrupted"`
+	ContinuesRun string           `json:"continues_run,omitempty"`
+	NextOrdinal  int              `json:"next_ordinal"`
+	Items        []wire.Item      `json:"items"`
+	ItemsLeft    int              `json:"items_left"`
+	Work         []wire.WorkItem  `json:"work"`
+	WorkMore     int              `json:"work_more"`
+	History      string           `json:"history,omitempty"` // the cursor of the first History page; "" none
+	Sources      []GrantSource    `json:"sources"`
+	Tree         *GrantTree       `json:"tree,omitempty"` // a task's worktree
+	Siblings     []wire.Sibling   `json:"siblings,omitempty"`
+	Limits       map[string]int64 `json:"limits,omitempty"`
+}
+
+// GrantAgent is the agent the run is of.
+type GrantAgent struct {
+	Handle       string `json:"handle"`
+	Name         string `json:"name"`
+	Program      string `json:"program"`
+	Model        string `json:"model"`
+	Effort       string `json:"effort"`
+	Instructions string `json:"instructions"`
+	Home         string `json:"home"` // the program's home chosen for the run
+}
+
+// GrantSession is the agent's session the run goes on in.
+type GrantSession struct {
+	NativeSession string `json:"native_session"`
+	Generation    int    `json:"generation"`
+	Resume        bool   `json:"resume"`
+}
+
+// GrantSource is a source the run may work in, with its pinned
+// identities.
+type GrantSource struct {
+	ID       string `json:"id"`
+	Project  string `json:"project"`
+	Path     string `json:"path"`
+	FolderID string `json:"folder_id"`
+	CommonID string `json:"common_id,omitempty"`
+	Common   string `json:"common,omitempty"`
+	Base     string `json:"base,omitempty"`
+	Mode     string `json:"mode"` // worktree or in_place
+	Main     bool   `json:"main"` // the run's own source; else attached
+}
+
+// GrantTree is a task's worktree as the grant gives it.
+type GrantTree struct {
+	ID      string `json:"id"`
+	Source  string `json:"source"`
+	Branch  string `json:"branch"`
+	Base    string `json:"base"`
+	BaseOID string `json:"base_oid,omitempty"`
+	Disk    Disk   `json:"disk"`
+	Version int64  `json:"version"`
+}
+
+// HistoryPage is a page of a chat's history.
+type HistoryPage struct {
+	Items []wire.Item `json:"items"`
+	Next  string      `json:"next"` // the cursor after this page; "" at the end
+}
+
+// Accepted is a run's accept, as wire has it.
+type Accepted = wire.Accepted
+
+// ItemsWrite is a batch of a run's transcript, as wire has it.
+type ItemsWrite = wire.ItemsWrite
+
+// Ended is how a run ended, as wire has it.
+type Ended = wire.Ended
+
+// Found is a program a probe found, as wire has it.
+type Found = wire.ProgramFound
+
+// WorktreeFacts are a tree's facts, as place reads them.
+type WorktreeFacts = place.WorktreeFacts
+
+// Disk is a worktree's disk column.
+type Disk string
+
+// The values of disk.
+const (
+	DiskNone    Disk = "none"
+	DiskMaking  Disk = "making"
+	DiskMade    Disk = "made"
+	DiskGone    Disk = "gone"
+	DiskUnknown Disk = "unknown"
+)
+
+// TreeFacts are what the owning claim writes with a WorktreeStep.
+type TreeFacts struct {
+	Branch  string `json:"branch,omitempty"`
+	BaseOID string `json:"base_oid,omitempty"`
+	Setup   string `json:"setup,omitempty"`
+}
+
+// Work is what Pending lists.
+type Work struct {
+	Requests   []Request   `json:"requests"`
+	Ending     []Ending    `json:"ending"`
+	Operations []QueuedOp  `json:"operations"`
+	Cleanups   []DueTree   `json:"cleanups"`
+	Sources    []string    `json:"sources"` // due for a check
+	Trees      []TreeToSee `json:"trees,omitempty"`
+}
+
+// Request is an open host_requests row of this binding.
+type Request struct {
+	ID         string `json:"id"`
+	Kind       string `json:"kind"`
+	Args       []byte `json:"args"` // JSON, validated per kind
+	AskedBy    string `json:"asked_by"`
+	TakenFence Fence  `json:"taken_fence"`
+}
+
+// The kinds of request.
+const (
+	RequestSourceSet       = "source_set"
+	RequestSourceClear     = "source_clear"
+	RequestSourceRepin     = "source_repin"
+	RequestProbe           = "probe"
+	RequestQuarantineClear = "quarantine_clear"
+	RequestLeftovers       = "leftovers"
+	RequestTreeInspect     = "tree_inspect"
+	RequestOpClose         = "op_close"
+)
+
+// Ending is an unreaped claim of this binding that must end.
+type Ending struct {
+	Run     string `json:"run"`
+	ClaimID string `json:"claim_id"`
+	Why     string `json:"why"`   // ended, stop or give_up
+	Force   bool   `json:"force"` // stopped at once
+}
+
+// QueuedOp is a queued operation the dispatcher does not own yet.
+type QueuedOp struct {
+	ID   string `json:"id"`
+	Kind OpKind `json:"kind"`
+	Tree string `json:"tree"`
+}
+
+// DueTree is a tree whose clean-up is due (end merged, something on disk,
+// no owner).
+type DueTree struct {
+	Tree    string `json:"tree"`
+	Version int64  `json:"version"`
+}
+
+// TreeToSee is a tree the holder observes.
+type TreeToSee struct {
+	Tree    string `json:"tree"`
+	Version int64  `json:"version"`
+	Disk    Disk   `json:"disk"`
+}
+
+// Answer is the holder's answer to a request.
+type Answer struct {
+	State  string `json:"state"` // done or refused
+	Reason string `json:"reason,omitempty"`
+	Body   []byte `json:"body,omitempty"` // JSON, per kind
+}
+
+// SourceRef is an observation of a source.
+type SourceRef struct {
+	Fence       Fence  `json:"fence"`
+	Source      string `json:"source"`
+	Observation int64  `json:"observation"`
+}
+
+// SourceFacts are a source check's result (§8).
+type SourceFacts struct {
+	Path       []string `json:"path"` // canonical, by components
+	FolderID   string   `json:"folder_id"`
+	Toplevel   string   `json:"toplevel,omitempty"`
+	Common     string   `json:"common,omitempty"`
+	CommonID   string   `json:"common_id,omitempty"`
+	BaseRef    string   `json:"base_ref,omitempty"`
+	BaseOID    string   `json:"base_oid,omitempty"`
+	HeadBranch string   `json:"head_branch,omitempty"`
+	State      string   `json:"state"` // ready, missing, not_a_folder, …
+	Words      string   `json:"words,omitempty"`
+}
+
+// ProbeRef is an observation of the programs.
+type ProbeRef struct {
+	Fence       Fence `json:"fence"`
+	Observation int64 `json:"observation"`
+}
+
+// OpKind is what an operation is.
+type OpKind string
+
+// The kinds of operation.
+const (
+	OpMerge   OpKind = "merge"
+	OpRemoval OpKind = "removal"
+	OpCleanup OpKind = "cleanup" // a removal with origin system
+)
+
+// OpStart starts an operation: a queued one by its id, or a clean-up
+// made here with a fresh id.
+type OpStart struct {
+	ID      string `json:"id"`
+	Kind    OpKind `json:"kind"`
+	Tree    string `json:"tree"`
+	Version int64  `json:"version,omitempty"` // a clean-up's tree row version
+}
+
+// StepName is a step of an operation's one attempt.
+type StepName string
+
+// The steps. A step ending in :before is written before its act.
+const (
+	StepNone StepName = ""
+	// Removal.
+	StepInspected      StepName = "inspected"
+	StepMovingBefore   StepName = "moving:before"
+	StepMoved          StepName = "moved"
+	StepVerified       StepName = "verified"
+	StepRemovingBefore StepName = "removing:before"
+	StepFolderRemoved  StepName = "folder_removed"
+	StepDeletingBefore StepName = "deleting_branch:before"
+	StepBranchDeleted  StepName = "branch_deleted"
+	// Merge.
+	StepChecked       StepName = "checked"
+	StepMergingBefore StepName = "merging:before"
+	StepMerged        StepName = "merged"
+	StepPushingBefore StepName = "pushing:before"
+	StepPushed        StepName = "pushed"
+)
+
+// IsIntent is whether the step is written before an irreversible act.
+func (s StepName) IsIntent() bool {
+	return len(s) > len(":before") && s[len(s)-len(":before"):] == ":before"
+}
+
+// StepFacts are what a step records; each step fills its own.
+type StepFacts struct {
+	Inventory *InventoryRecord `json:"inventory,omitempty"` // inspected
+	Verified  *Identities      `json:"verified,omitempty"`  // verified: the second digest and identities
+	Branch    *BranchAt        `json:"branch,omitempty"`    // deleting_branch:before
+	Checked   *MergeChecked    `json:"checked,omitempty"`   // checked
+	Merged    *MergeResult     `json:"merged,omitempty"`    // merged
+	Push      *PushIntent      `json:"push,omitempty"`      // pushing:before
+	Pushed    *PushResult      `json:"pushed,omitempty"`    // pushed
+}
+
+// InventoryRecord is a removal's inventory as the engine writes it once
+// (inventories): its id, mode, digest, identities and facts.
+type InventoryRecord struct {
+	ID       string `json:"id"`
+	Mode     string `json:"mode"` // tree, folder, admin_dir or branch
+	Digest   string `json:"digest"`
+	FolderID string `json:"folder_id,omitempty"`
+	AdminID  string `json:"admin_id,omitempty"`
+	Branch   string `json:"branch,omitempty"`
+	OID      string `json:"oid,omitempty"`
+	AtRisk   bool   `json:"at_risk"`
+	Facts    []byte `json:"facts"` // JSON: the mode's inventory
+}
+
+// Identities are a digest and the two physical identities.
+type Identities struct {
+	Digest   string `json:"digest"`
+	FolderID string `json:"folder_id,omitempty"`
+	AdminID  string `json:"admin_id,omitempty"`
+}
+
+// BranchAt is a branch at an oid.
+type BranchAt struct {
+	Branch string `json:"branch"`
+	OID    string `json:"oid"`
+}
+
+// MergeChecked is a merge's checked step.
+type MergeChecked struct {
+	BaseBefore  string `json:"base_before"`
+	Head        string `json:"head"`
+	PreviewTree string `json:"preview_tree"`
+}
+
+// MergeResult is a merge's commit as read back.
+type MergeResult struct {
+	OID     string   `json:"oid"`
+	Tree    string   `json:"tree"`
+	Parents []string `json:"parents"`
+	Trailer string   `json:"trailer"` // the Quadit-Operation trailer read back; "" missing
+}
+
+// PushIntent is a push's intent: where, the remote tip expected, and
+// what is pushed.
+type PushIntent struct {
+	URL      string `json:"url"`
+	Base     string `json:"base"`
+	Expected string `json:"expected"`
+	Result   string `json:"result"`
+}
+
+// PushResult is a push done.
+type PushResult struct {
+	Already bool   `json:"already,omitempty"` // the remote held the result already
+	Fetch   string `json:"fetch,omitempty"`   // the fetch after it failed: its words
+}
+
+// OpState is an operation's end state.
+type OpState string
+
+// The end states.
+const (
+	OpDone       OpState = "done"
+	OpFailed     OpState = "failed"
+	OpUnresolved OpState = "unresolved"
+	OpCanceled   OpState = "canceled"
+	OpClosed     OpState = "closed"
+)
+
+// The outcomes of a done merge, and of a done removal.
+const (
+	MergedPushed      = "merged_pushed"
+	MergedNotPushed   = "merged_not_pushed"
+	MergedPushUnknown = "merged_push_unknown"
+	AlreadyIn         = "already_in"
+	Asked             = "asked"
+	Removed           = "removed"
+)
+
+// The reasons of a failed operation the runner gives (a refusal from
+// before the act carries its own reason).
+const (
+	ReasonInterrupted       = "interrupted"
+	ReasonOutOfTime         = "out_of_time"
+	ReasonMergeAborted      = "merge_aborted"
+	ReasonNeedsConfirmation = "needs_confirmation"
+	ReasonDigestChanged     = "digest_changed"
+)
+
+// Outcome is how an operation ended.
+type Outcome struct {
+	State     OpState      `json:"state"`
+	Outcome   string       `json:"outcome,omitempty"` // a done operation's
+	Reason    string       `json:"reason,omitempty"`  // a failed or unresolved one's
+	Words     string       `json:"words,omitempty"`   // masked
+	Inventory string       `json:"inventory,omitempty"`
+	Merged    *MergeResult `json:"merged,omitempty"`
+	Paths     []string     `json:"paths,omitempty"` // a conflict's, a dirty checkout's
+}
+
+// QuarantineRow is a group that could not be reaped, with the places it
+// keeps.
+type QuarantineRow struct {
+	Record system.GroupRecord `json:"record"`
+	Why    string             `json:"why"`
+}
