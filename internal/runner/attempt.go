@@ -139,7 +139,11 @@ func (c *claim) attempt(ctx context.Context, spec agent.RunSpec, prompt string, 
 	}
 	c.transcript.setStage(stage)
 	c.goSafe("the prompt's writer", func() { pipes.give(prompt, t.promptWrite) })
-	awake := system.KeepAwake(ctx, r.d.Tools.Caffeinate, group.ID())
+	caffeinate := r.tools.Caffeinate
+	if r.t.asleep {
+		caffeinate = ""
+	}
+	awake := system.KeepAwake(ctx, caffeinate, group.ID())
 
 	reader := c.prog.Reader(spec)
 	var lastOutput atomic.Int64

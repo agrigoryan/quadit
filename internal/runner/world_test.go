@@ -17,7 +17,6 @@ import (
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
 	"github.com/agrigoryan/quadit/internal/runner/masker"
-	"github.com/agrigoryan/quadit/internal/runner/place"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/runner/seam/seamtest"
 	"github.com/agrigoryan/quadit/internal/runner/system"
@@ -34,7 +33,7 @@ func testTimings() *timings {
 			Infra: []system.LadderStep{{Sig: system.SigTerminate, Within: time.Second}, {Sig: system.SigKill, Within: time.Second}}, Force: []system.LadderStep{{Sig: system.SigKill, Within: time.Second}}, Poll: 2 * time.Millisecond},
 		drain: 2 * time.Second, attemptWaits: []time.Duration{5 * time.Millisecond, 5 * time.Millisecond},
 		sessionQuiet: 5 * time.Minute, sessionCheck: 10 * time.Millisecond, probeWithin: 10 * time.Second, promptWrite: 5 * time.Second,
-		setupWithin: 10 * time.Second, goneWithin: 2 * time.Second,
+		setupWithin: 10 * time.Second, goneWithin: 2 * time.Second, asleep: true, opLockWait: 100 * time.Millisecond,
 	}
 }
 
@@ -92,13 +91,19 @@ type world struct {
 	pass    []string // more of it the program gets (Deps.PassEnv)
 	masker  *masker.Masker
 	logs    *syncBuffer
-	tools   place.Tools
 
 	mu       sync.Mutex
 	queued   []*seam.Grant
 	granted  map[string]*seam.Grant // run → its grant, once granted
 	ending   []seam.Ending
 	parallel int
+	// What Pending lists beside: operations until finished, requests until
+	// answered, the others as they are.
+	ops      []seam.QueuedOp
+	due      []seam.DueTree
+	requests []seam.Request
+	sources  []string
+	trees    []seam.TreeToSee
 
 	r      *Runner
 	cancel context.CancelFunc
@@ -143,12 +148,9 @@ func newWorld(t *testing.T, program string, scripts ...[]fakeagent.Step) *world 
 		}
 		w.folders[key] = folder
 	}
-	tools, err := place.FindTools(t.Context(), system.EnvironmentOf(testGitEnv()))
-	if err != nil {
+	if _, err := system.LookPathIn("git", system.EnvironmentOf(testGitEnv())); err != nil {
 		t.Skip("no git: ", err)
 	}
-	tools.Caffeinate = "" // nothing is kept awake in a test
-	w.tools = tools
 	w.play(scripts...)
 	t.Cleanup(func() {
 		w.stop()
@@ -191,7 +193,7 @@ func (w *world) deps() Deps {
 		"QUADIT_TOKEN=a-login-of-the-person", "CLAUDECODE=1")
 	env = append(env, w.env...)
 	return Deps{Engine: w.eng, Fence: w.fence, Dir: w.dir, Env: system.EnvironmentOf(env), Home: w.home, PassEnv: append([]string{"FAKEAGENT*"}, w.pass...),
-		Programs: map[string]string{w.program: exe}, Quadit: w.quadit, RunURL: "http://127.0.0.1:1", Machine: "Test Mac", Tools: w.tools, Masker: w.masker,
+		Programs: map[string]string{w.program: exe}, Quadit: w.quadit, RunURL: "http://127.0.0.1:1", Machine: "Test Mac", Masker: w.masker,
 		Logger: slog.New(slog.NewTextHandler(w.logs, nil)), Clock: w.clock, Parallel: func() int {
 			w.mu.Lock()
 			defer w.mu.Unlock()
@@ -207,7 +209,9 @@ func (w *world) serve() {
 		w.t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
+	w.mu.Lock()
 	w.r, w.cancel, w.done = r, cancel, make(chan error, 1)
+	w.mu.Unlock()
 	go func() { w.done <- r.Run(ctx) }()
 }
 
@@ -242,11 +246,35 @@ func (w *world) grantFor(claimID string) (*seam.Grant, seam.Wait, error) {
 	return g, seam.Wait{}, nil
 }
 
-// work is the fake engine's Pending: the claims to end.
+// work is the fake engine's Pending: the claims to end, the operations
+// not finished, the requests not answered, the clean-ups due, the
+// sources and trees as the test set them.
 func (w *world) work() seam.Work {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return seam.Work{Ending: slices.Clone(w.ending)}
+	out := seam.Work{Ending: slices.Clone(w.ending), Sources: slices.Clone(w.sources), Trees: slices.Clone(w.trees)}
+	cleaned := map[string]bool{}
+	for _, c := range w.eng.Of("Start") {
+		if o, ok := w.eng.Outcome(c.Op); ok && o.State == seam.OpDone {
+			cleaned[c.Start.Tree] = true
+		}
+	}
+	for _, d := range w.due {
+		if !cleaned[d.Tree] {
+			out.Cleanups = append(out.Cleanups, d)
+		}
+	}
+	for _, q := range w.ops {
+		if _, ended := w.eng.Outcome(q.ID); !ended {
+			out.Operations = append(out.Operations, q)
+		}
+	}
+	for _, r := range w.requests {
+		if len(w.eng.Answers(r.ID)) == 0 {
+			out.Requests = append(out.Requests, r)
+		}
+	}
+	return out
 }
 
 // request queues a grant, and gives its run.

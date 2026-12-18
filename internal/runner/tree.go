@@ -179,7 +179,7 @@ func (c *claim) treeNotMade(why string) (ending, bool) {
 // claim as the row's owner.
 func (c *claim) observe(ctx context.Context, s seam.GrantSource, t *treePlace) (seam.Disk, error) {
 	r := c.r
-	facts := place.ObserveWorktree(ctx, place.InspectInput{Git: r.d.Tools.Git, ID: t.id, WorkDir: r.path(dirWork), WorkID: r.workID, RemovedDir: r.path(dirRemoved), RemovedID: r.removedID,
+	facts := place.ObserveWorktree(ctx, place.InspectInput{Git: r.gitRun(c.owner(), c.held()), ID: t.id, WorkDir: r.path(dirWork), WorkID: r.workID, RemovedDir: r.path(dirRemoved), RemovedID: r.removedID,
 		Common: s.Common, CommonID: s.CommonID, Branch: t.branch, Env: place.GitEnv(r.env)})
 	if t.admin != "" && facts.AdminPath != "" && filepath.Clean(facts.AdminPath) != t.admin {
 		facts.HeadOnBranch, facts.Why = place.Unknown, "the admin dir read is not the one locked"
@@ -205,7 +205,7 @@ func (c *claim) makeTree(ctx context.Context, s seam.GrantSource, t *treePlace, 
 			return end, false, false
 		}
 		if errors.Is(err, locks.ErrBusy) {
-			return failed(wire.ReasonSourceBusy, "The task's repository stayed busy, so its worktree was not made.", err.Error()), false, false
+			return ending{busy: wire.ReasonSourceBusy, line: "busy: " + err.Error()}, false, false
 		}
 		end, _ := c.notReady(s, err)
 		return end, false, false
@@ -329,15 +329,19 @@ func (c *claim) freshBase(ctx context.Context, g place.GitCall, name string) (pl
 	return place.FindBase(ctx, g, name)
 }
 
-// head is the run's worktree as it ended: its branch's commit, which the
-// engine keeps as the tree's head (§6.7 row 13).
-func (t *treePlace) head(ctx context.Context, c *claim) *wire.Tree {
-	oid, err := c.git(t.path).Line(ctx, "rev-parse", "--verify", "--quiet", "refs/heads/"+t.branch+"^{commit}")
-	if err != nil || oid == "" {
-		c.log.Line("end", "its worktree's head could not be read")
-		return nil
+// atEnd is the run's worktree as it ended (place.TreeAtEnd): its
+// branch's commit, which the engine keeps as the tree's head (§6.7 row
+// 13), with what the engine and the pages read beside it.
+func (t *treePlace) atEnd(ctx context.Context, c *claim) *wire.Tree {
+	r := c.r
+	tree, err := place.TreeAtEnd(ctx, place.InventoryInput{Git: r.gitRun(c.owner(), c.held()), Tree: t.path, Branch: t.branch, Env: place.GitEnv(r.env)}, t.base)
+	if err != nil {
+		c.log.Line("end", "its worktree could not be read: "+c.masked(err.Error()))
+		if tree.Head == "" {
+			return nil
+		}
 	}
-	return &wire.Tree{Head: oid}
+	return &tree
 }
 
 // setupProgram is the worktree's own .quadit/setup ("": none): a regular
@@ -458,7 +462,7 @@ const (
 // running is stopped with it. It gives its last lines, masked.
 func (c *claim) runSetup(prep context.Context, t *treePlace, setup string) (string, error) {
 	r := c.r
-	cmd, err := place.SetupCommand(prep, r.env, setup)
+	cmd, err := place.SetupCommand(prep, r.tools, setup)
 	if err != nil {
 		return "", fmt.Errorf("it could not be started: %w", err)
 	}

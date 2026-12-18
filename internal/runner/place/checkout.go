@@ -24,7 +24,7 @@ type CheckoutLook struct {
 // relative to its root) and each parent of each: a tracked path as the
 // inventory compares it, an untracked one by whether anything is there,
 // read without following links. A conflicted index entry is dirty.
-func LookAtCheckout(ctx context.Context, git string, env []string, dir string, paths []string) (CheckoutLook, error) {
+func LookAtCheckout(ctx context.Context, git GitRun, env []string, dir string, paths []string) (CheckoutLook, error) {
 	ctx, cancel := context.WithTimeout(ctx, DefaultCaps.Within)
 	defer cancel()
 	iv := &inventorying{ctx: ctx, in: InventoryInput{Git: git, Tree: dir}, caps: DefaultCaps, env: slices.Clone(env)}

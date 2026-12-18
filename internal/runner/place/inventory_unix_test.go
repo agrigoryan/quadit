@@ -36,7 +36,7 @@ func newScratch(t *testing.T, initArgs ...string) *scratch {
 	env := append(slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		return strings.HasPrefix(kv, "GIT_") || strings.HasPrefix(kv, "HOME=") || strings.HasPrefix(kv, "XDG_CONFIG_HOME=")
 	}), "HOME="+home, "XDG_CONFIG_HOME="+home, "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
-	tools, err := FindTools(context.Background(), system.EnvironmentOf(env))
+	tools, err := FindTools(context.Background(), system.EnvironmentOf(env), GitRun{}, dir)
 	if err != nil {
 		t.Skip(err)
 	}
@@ -82,7 +82,7 @@ func (s *scratch) commit(msg string) string {
 func (s *scratch) admin() string { return s.git(s.tree, "rev-parse", "--absolute-git-dir") }
 
 func (s *scratch) inventory(caps ...Caps) (*Inventory, error) {
-	in := InventoryInput{Git: s.exe, Tree: s.tree, Branch: s.branch, Env: s.env}
+	in := InventoryInput{Git: GitRun{Exe: s.exe}, Tree: s.tree, Branch: s.branch, Env: s.env}
 	if len(caps) > 0 {
 		in.Caps = caps[0]
 	}

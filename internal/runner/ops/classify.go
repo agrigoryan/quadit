@@ -28,7 +28,7 @@ type Recovering struct {
 	Kind  seam.OpKind
 	Steps []Step
 
-	Git      string
+	Git      place.GitRun
 	Env      []string
 	Dir      string // a merge's base checkout
 	FolderID string // its pinned identity
@@ -99,7 +99,7 @@ func (r Recovering) mergingBefore(ctx context.Context) Classified {
 	if why := r.identities(ctx); why != "" {
 		return Classified{Outcome: unresolved(ReasonCheckoutChanged, why)}
 	}
-	g := place.GitCall{Exe: r.Git, Dir: r.Dir, Env: r.Env}
+	g := r.Git.In(r.Dir, r.Env)
 	tip, err := ReadMerge(ctx, g, "refs/heads/"+r.Base)
 	switch {
 	case err != nil:
@@ -125,14 +125,15 @@ func (r Recovering) pushingBefore(ctx context.Context) Classified {
 		unknown.Outcome.Words = why
 		return unknown
 	}
-	g := place.GitCall{Exe: r.Git, Dir: r.Dir, Env: r.Env, Network: true, Within: FetchWithin}
+	g := r.Git.In(r.Dir, r.Env)
+	g.Network, g.Within = true, FetchWithin
 	out, err := g.Run(ctx, "ls-remote", "--", intent.URL, "refs/heads/"+intent.Base)
 	if err != nil {
 		unknown.Outcome.Words = place.GitWords(err)
 		return unknown
 	}
 	tip, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\t")
-	read := place.GitCall{Exe: r.Git, Dir: r.Dir, Env: r.Env}
+	read := r.Git.In(r.Dir, r.Env)
 	if tip == "" || tip != intent.Result && !read.OK(ctx, "merge-base", "--is-ancestor", intent.Result, tip) {
 		return unknown
 	}
@@ -146,7 +147,7 @@ func (r Recovering) identities(ctx context.Context) string {
 	if id, err := system.FolderIdentity(r.Dir); err != nil || id != r.FolderID {
 		return "the checkout is not the source's folder"
 	}
-	common, err := place.GitCall{Exe: r.Git, Dir: r.Dir, Env: r.Env}.Line(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	common, err := r.Git.In(r.Dir, r.Env).Line(ctx, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	if err != nil {
 		return place.GitWords(err)
 	}

@@ -61,7 +61,7 @@ type removing struct {
 // Run runs the removal and gives its outcome. The error is seam.ErrFence
 // alone: the runner is no longer the holder, and nothing is finished.
 func (r *Removal) Run(ctx context.Context) (seam.Outcome, error) {
-	m := &removing{Removal: r, stepper: stepper{engine: r.Engine, fence: r.Fence, op: r.Op}, ctx: ctx}
+	m := &removing{Removal: r, stepper: stepper{engine: r.Engine, fence: r.Fence, op: r.Op, stop: ctx}, ctx: ctx}
 	return stopped(m.run())
 }
 
@@ -357,5 +357,7 @@ func (m *removing) deleteBranch(b seam.BranchAt) error {
 }
 
 func (m *removing) git(dir string, args ...string) ([]byte, error) {
-	return place.GitCall{Exe: m.In.Git, Dir: dir, Env: m.In.Env, Within: ActWithin}.Run(m.ctx, args...)
+	g := m.In.Git.In(dir, m.In.Env)
+	g.Within = ActWithin
+	return g.Run(m.ctx, args...)
 }

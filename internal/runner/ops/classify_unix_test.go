@@ -7,6 +7,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/agrigoryan/quadit/internal/runner/place"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/runner/seam/seamtest"
 )
@@ -32,7 +33,7 @@ func failingAt(at seam.StepName) *seamtest.Engine {
 }
 
 func (r *repo) recovering(kind seam.OpKind, steps []Step) Recovering {
-	return Recovering{Op: "op1", Kind: kind, Steps: steps, Git: r.exe, Env: r.env, Dir: r.main,
+	return Recovering{Op: "op1", Kind: kind, Steps: steps, Git: place.GitRun{Exe: r.exe}, Env: r.env, Dir: r.main,
 		FolderID: r.id(r.main), CommonID: r.in.CommonID, Base: "main"}
 }
 

@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -13,8 +14,21 @@ type stepper struct {
 	engine seam.Engine
 	fence  seam.Fence
 	op     string
+	// stop ends once the holder stops (shutdown): the operation stops
+	// before its next intent (§4.3).
+	stop   context.Context
 	last   seam.StepName
 	intent bool
+}
+
+// interrupted is the holder stopping, seen before an intent: failed
+// before the first, unresolved after one.
+func (s *stepper) interrupted() error {
+	const words = "the holder stopped before this step"
+	if s.intent {
+		return &errStop{out: unresolved(seam.ReasonInterrupted, words)}
+	}
+	return &errStop{out: failed(seam.ReasonInterrupted, words)}
 }
 
 // errStop ends an operation where it is, with its outcome.
@@ -38,6 +52,9 @@ func stopped(out seam.Outcome, err error) (seam.Outcome, error) {
 // interrupted), unresolved after one. The merge decides for itself past
 // merged (H23).
 func (s *stepper) step(to seam.StepName, facts seam.StepFacts) error {
+	if to.IsIntent() && s.stop != nil && s.stop.Err() != nil {
+		return s.interrupted()
+	}
 	err := s.write(to, facts)
 	if err == nil || errors.Is(err, seam.ErrFence) {
 		return stopFence(err)

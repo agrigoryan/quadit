@@ -28,8 +28,14 @@ type Call struct {
 	DiskFrom seam.Disk
 	DiskTo   seam.Disk
 	Tree     seam.TreeFacts
-	Name     string // BranchTaken's
+	Name     string // BranchTaken's name, Unprepared's reason, Observed's owner
 	Err      error  // what the call was answered, of those Fail may fail
+	// The holder's: a source check's facts, a request's answer, a tree's
+	// facts as Observed was given them, a quarantine's row.
+	Source     *seam.SourceFacts
+	Answer     *seam.Answer
+	Observed   *seam.WorktreeFacts
+	Quarantine *seam.QuarantineRow
 }
 
 // Engine is the fake. Its zero value is ready; set the hooks before use.
@@ -55,8 +61,17 @@ type Engine struct {
 	Work func() seam.Work
 	// Disk, when set, answers Observed; nil: DiskUnknown.
 	Disk func(tree string, facts seam.WorktreeFacts) seam.Disk
+	// SourceFor, when set, answers SourceBegin with the place recorded;
+	// nil: no place.
+	SourceFor func(source string) seam.SourceRef
+	// RecoveryFor, when set, answers Recovery's page at cursor; nil: an
+	// empty last page.
+	RecoveryFor func(cursor string) seam.RecoveryPage
+	// AnswerErr, when set, is asked before an answer is recorded: an
+	// error is answered, and the answer not recorded.
+	AnswerErr func(request string, a seam.Answer) error
 	// Fail, when set, is asked for each call of a claim's (Abandon,
-	// Preparing, WorktreeStep, BranchTaken, History, Launched, Accept,
+	// Preparing, WorktreeStep, BranchTaken, History, Unprepared, Launched, Accept,
 	// Items, End, Reaped, Quarantine) before it is answered: an error is
 	// answered, and recorded with the call.
 	Fail func(c Call) error
@@ -266,6 +281,11 @@ func (e *Engine) History(ref seam.ClaimRef, _ string, _ int) (seam.HistoryPage, 
 	return seam.HistoryPage{}, e.claimCall(ref.Fence, Call{Method: "History", Op: ref.ClaimID})
 }
 
+// Unprepared records its call.
+func (e *Engine) Unprepared(ref seam.ClaimRef, reason string) error {
+	return e.claimCall(ref.Fence, Call{Method: "Unprepared", Op: ref.ClaimID, Name: reason})
+}
+
 // Launched records its call.
 func (e *Engine) Launched(ref seam.ClaimRef) error {
 	return e.claimCall(ref.Fence, Call{Method: "Launched", Op: ref.ClaimID})
@@ -315,21 +335,49 @@ func (e *Engine) Take(f seam.Fence, request string) error {
 	return e.fenced(f)
 }
 
-// Answer records its call; it answers seam.ErrFence for another fence.
-func (e *Engine) Answer(f seam.Fence, request string, _ seam.Answer) error {
-	e.record(Call{Method: "Answer", Op: request})
-	return e.fenced(f)
+// Answer records its call, with the answer; it answers seam.ErrFence for
+// another fence, and AnswerErr's error.
+func (e *Engine) Answer(f seam.Fence, request string, a seam.Answer) error {
+	if err := e.fenced(f); err != nil {
+		return err
+	}
+	if e.AnswerErr != nil {
+		if err := e.AnswerErr(request, a); err != nil {
+			e.record(Call{Method: "Answer", Op: request, Err: err})
+			return err
+		}
+	}
+	e.record(Call{Method: "Answer", Op: request, Answer: &a})
+	return nil
 }
 
-// SourceBegin records its call; it answers seam.ErrFence for another fence.
+// Answers are request's answers recorded.
+func (e *Engine) Answers(request string) []seam.Answer {
+	var out []seam.Answer
+	for _, c := range e.Of("Answer") {
+		if c.Op == request && c.Answer != nil {
+			out = append(out, *c.Answer)
+		}
+	}
+	return out
+}
+
+// SourceBegin records its call, and answers SourceFor's place; it answers
+// seam.ErrFence for another fence.
 func (e *Engine) SourceBegin(f seam.Fence, source string) (seam.SourceRef, error) {
 	e.record(Call{Method: "SourceBegin", Op: source})
-	return seam.SourceRef{Fence: f, Source: source, Observation: 1}, e.fenced(f)
+	ref := seam.SourceRef{Source: source}
+	if e.SourceFor != nil {
+		ref = e.SourceFor(source)
+	}
+	ref.Fence, ref.Source, ref.Observation = f, source, 1
+	return ref, e.fenced(f)
 }
 
-// SourceChecked records its call; it answers seam.ErrFence for another fence.
-func (e *Engine) SourceChecked(ref seam.SourceRef, _ seam.SourceFacts) error {
-	e.record(Call{Method: "SourceChecked", Op: ref.Source})
+// SourceChecked records its call, with the facts; it answers
+// seam.ErrFence for another fence.
+func (e *Engine) SourceChecked(ref seam.SourceRef, facts seam.SourceFacts) error {
+	e.record(Call{Method: "SourceChecked", Op: ref.Source, Source: &facts})
 	return e.fenced(ref.Fence)
 }
 
@@ -346,8 +394,8 @@ func (e *Engine) Programs(ref seam.ProbeRef, _ []seam.Found) error {
 }
 
 // Observed records its call, and answers Disk's.
-func (e *Engine) Observed(f seam.Fence, tree string, _ int64, facts seam.WorktreeFacts, _ string) (seam.Disk, error) {
-	e.record(Call{Method: "Observed", Op: tree})
+func (e *Engine) Observed(f seam.Fence, tree string, _ int64, facts seam.WorktreeFacts, owner string) (seam.Disk, error) {
+	e.record(Call{Method: "Observed", Op: tree, Name: owner, Observed: &facts})
 	if err := e.fenced(f); err != nil {
 		return "", err
 	}
@@ -359,7 +407,7 @@ func (e *Engine) Observed(f seam.Fence, tree string, _ int64, facts seam.Worktre
 
 // Quarantine records its call.
 func (e *Engine) Quarantine(f seam.Fence, q seam.QuarantineRow) error {
-	return e.claimCall(f, Call{Method: "Quarantine", Op: q.Record.ID})
+	return e.claimCall(f, Call{Method: "Quarantine", Op: q.Record.ID, Quarantine: &q})
 }
 
 // Unquarantined records its call; it answers seam.ErrFence for another fence.
@@ -371,5 +419,11 @@ func (e *Engine) Unquarantined(f seam.Fence, record string) error {
 // Recovery records its call; it answers seam.ErrFence for another fence.
 func (e *Engine) Recovery(f seam.Fence, cursor string) (seam.RecoveryPage, error) {
 	e.record(Call{Method: "Recovery", Op: cursor})
-	return seam.RecoveryPage{}, e.fenced(f)
+	if err := e.fenced(f); err != nil {
+		return seam.RecoveryPage{}, err
+	}
+	if e.RecoveryFor != nil {
+		return e.RecoveryFor(cursor), nil
+	}
+	return seam.RecoveryPage{}, nil
 }

@@ -124,10 +124,10 @@ type Place struct {
 	Path       string `json:"path,omitempty"`
 }
 
-// Tree is what a worktree holds as a run ends: its HEAD, its commits
-// ahead of and behind its base, its files not committed (untracked ones
-// git does not ignore among them), whether HEAD is on a remote branch and
-// whether it is in the base.
+// Tree is what a worktree holds as a run ends (place.TreeAtEnd): its
+// branch's commit, its commits ahead of and behind its base, its paths
+// not committed, whether a remote branch holds its commit and whether
+// its base does.
 type Tree struct {
 	Head   string `json:"head"`
 	Ahead  int    `json:"ahead"`
@@ -135,6 +135,27 @@ type Tree struct {
 	Dirty  int    `json:"dirty"`
 	Pushed bool   `json:"pushed"`
 	Merged bool   `json:"merged"`
+}
+
+// PlanTask is one entry of an agent's to-do list: the program's id of it,
+// its subject and its status.
+type PlanTask struct {
+	ID      string `json:"id"`
+	Subject string `json:"subject"`
+	Status  string `json:"status"`
+}
+
+// SessionPlan is a session's to-do list as its run left it: kept on the
+// session's row, so a resumed session goes on from it.
+type SessionPlan struct {
+	Tasks []PlanTask `json:"tasks"`
+}
+
+// SessionMark is a session file as its run left it: one written since by
+// something else (a person going on in a terminal) is not resumed at once.
+type SessionMark struct {
+	MTime int64 `json:"mtime"` // Unix milliseconds
+	Size  int64 `json:"size"`
 }
 
 // Ended is how a run ended.
@@ -157,6 +178,10 @@ type Ended struct {
 	FilesMore int          `json:"files_more,omitempty"`
 	// Tree is the run's worktree as it ended, in worktree mode alone.
 	Tree *Tree `json:"tree,omitempty"`
+	// Plan and Mark are the run's session as it left it, for the session's
+	// row (written only while the run's session_gen is the row's).
+	Plan *SessionPlan `json:"plan,omitempty"`
+	Mark *SessionMark `json:"mark,omitempty"`
 }
 
 // FileChange is a file that changed in a run's folder, by its path in the
@@ -251,6 +276,9 @@ type ItemsWrite struct {
 	Items []RunItem `json:"items"`
 	Usage *Usage    `json:"usage,omitempty"`
 	Stage string    `json:"stage,omitempty"`
+	// Plan is the session's to-do list as it is now, when it changed since
+	// the last write: for the session's row, as End's.
+	Plan *SessionPlan `json:"plan,omitempty"`
 }
 
 // The end states and session states a runner reports.

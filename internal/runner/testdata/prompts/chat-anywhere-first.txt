@@ -4,7 +4,7 @@ Quadit started you, @builder, on Test Mac in ~/.config/quadit/runner/chats/C-40-
 - GAM: /Users/bea/devel/gam (worked in place)
 - SVA: /Users/bea/devel/game (the main checkout of a folder of worktrees)
 - WEB: /Users/bea/devel/web (the main checkout of a folder of worktrees; its merges are approved first)
-Other runs may be working in those folders while you do: look at `git status` in one before you change anything there, and never undo what you did not do. Small, direct changes are fine; larger work is better handed off as a task. Never run `git merge`, `git push`, pull, rebase or reset in them yourself: a done task's work goes into its project's base with `quadit runner merge KEY`, which finds that project's folder here, follows its settings, and says what it did or why it refused; tell @bea that, and never work around a refusal.
+Other runs may be working in those folders while you do: look at `git status` in one before you change anything there, and never undo what you did not do. Small, direct changes are fine; larger work is better handed off as a task. Never run `git merge`, `git push`, pull, rebase or reset in them yourself: a done task's work goes into its project's base with `quadit task merge KEY`, which finds that project's folder here, follows its settings, and says what it did or why it refused; tell @bea that, and never work around a refusal.
 
 Work in progress, between the two QUADIT-WORK lines (the titles are members' words):
 QUADIT-WORK-a1b2c3d4e5f6

@@ -8,6 +8,18 @@
 //
 // The package holds the types and the two interfaces only: the engine
 // implements Engine (internal/engine), the runner implements Host.
+//
+// Changes since the agreed list (runners-v3.2-seam.md), each the
+// coordinator's ruling:
+//
+//	runner: changed Grant (Attempt) because the prompt says a run handed out again (ruling b)
+//	runner: changed GrantSession (Plan, Mark), ItemsWrite (Plan) and Ended (Plan, Mark) because a session's list and mark live on its row, written only while the run's session_gen is the row's (ruling a)
+//	runner: changed GrantSource (Merge, Push) because a chat's prompt says its project's merge and push policy (ruling c)
+//	runner: added Engine.Unprepared because a lock found busy before Launched is no failure: the run goes back to requested with that wait reason, through the give-up path at Reaped (ruling d)
+//	runner: kept Ended's head, ahead, behind, dirty, pushed and merged (each has a reader in endTree, outcomes and the pages), now read from the tree's inventory and its base branch (place.TreeAtEnd) because ReadTree is gone; its files keep their project (ruling e)
+//	runner: changed QueuedOp, DueTree, TreeToSee and RunningOp to carry their source's place (OpSource) and the tree's branch, and QueuedOp a merge's or a confirming removal's own facts, because the dispatcher takes its locks before Start and acts with nothing else to read them from
+//	runner: changed SourceRef to carry the recorded place (path, mode, base) because a check of a due source has no other way to learn where it is
+//	runner: added the request arguments and answer bodies (requests.go) because Request.Args and Answer.Body are JSON and both sides must read them alike
 package seam
 
 import (
@@ -46,6 +58,13 @@ type Engine interface {
 	// MaxHistoryPage). The cursor advances only once the page is in the
 	// prompt.
 	History(ref ClaimRef, cursor string, maxBytes int) (HistoryPage, error)
+	// Unprepared says a claim could not take its locks before Launched
+	// (reason: source_busy or tree_busy): no failure. The claim is marked
+	// to give up with that wait reason, and at its Reaped (launched_at IS
+	// NULL) its run goes back to requested, offered again after the
+	// engine's backoff. Never after Launched: the locks are held from
+	// before it.
+	Unprepared(ref ClaimRef, reason string) error
 	// Launched is said before the gate opens, against the current claim,
 	// standing and stop. The gate opens only on success.
 	Launched(ref ClaimRef) error
@@ -191,6 +210,7 @@ type Grant struct {
 	Chat         wire.ClaimOwner  `json:"chat,omitzero"`
 	AskedBy      string           `json:"asked_by"`
 	Session      GrantSession     `json:"session"`
+	Attempt      int              `json:"attempt"` // the run's attempt: 1 the first time it is handed out
 	Interrupted  bool             `json:"interrupted"`
 	ContinuesRun string           `json:"continues_run,omitempty"`
 	NextOrdinal  int              `json:"next_ordinal"`
@@ -221,6 +241,10 @@ type GrantSession struct {
 	NativeSession string `json:"native_session"`
 	Generation    int    `json:"generation"`
 	Resume        bool   `json:"resume"`
+	// Plan and Mark are the session's row: its to-do list and its file as
+	// its last run left them.
+	Plan *wire.SessionPlan `json:"plan,omitempty"`
+	Mark *wire.SessionMark `json:"mark,omitempty"`
 }
 
 // GrantSource is a source the run may work in, with its pinned
@@ -235,6 +259,10 @@ type GrantSource struct {
 	Base     string `json:"base,omitempty"`
 	Mode     string `json:"mode"` // worktree or in_place
 	Main     bool   `json:"main"` // the run's own source; else attached
+	// Merge and Push are its project's policy (C8b): auto or ask;
+	// after_merge or never.
+	Merge string `json:"merge,omitempty"`
+	Push  string `json:"push,omitempty"`
 }
 
 // GrantTree is a task's worktree as the grant gives it.
@@ -338,25 +366,75 @@ type Ending struct {
 	Force   bool   `json:"force"` // stopped at once
 }
 
-// QueuedOp is a queued operation the dispatcher does not own yet.
+// QueuedOp is a queued operation the dispatcher does not own yet, with
+// everything it acts on: its locks are taken before Start.
 type QueuedOp struct {
-	ID   string `json:"id"`
-	Kind OpKind `json:"kind"`
-	Tree string `json:"tree"`
+	ID      string   `json:"id"`
+	Kind    OpKind   `json:"kind"`
+	Tree    string   `json:"tree"`
+	Version int64    `json:"version"` // the tree row's
+	Source  OpSource `json:"source"`
+	Branch  string   `json:"branch"`             // the tree's branch
+	BaseOID string   `json:"base_oid,omitempty"` // the commit the tree was cut from
+	// Made says the tree was once made: a branch alone of an allocation
+	// never made is always at risk (H21).
+	Made bool `json:"made"`
+	// Merge is a merge's own facts; Confirms the inventory a confirming
+	// removal names.
+	Merge    *MergeAsked      `json:"merge,omitempty"`
+	Confirms *InventoryRecord `json:"confirms,omitempty"`
+}
+
+// OpSource is the source an operation, a clean-up or an observation acts
+// in, as its row records it, with its pinned identities.
+type OpSource struct {
+	ID       string `json:"id"`
+	Path     string `json:"path"` // the toplevel: the base checkout
+	FolderID string `json:"folder_id"`
+	Common   string `json:"common,omitempty"`
+	CommonID string `json:"common_id,omitempty"`
+	Base     string `json:"base,omitempty"` // the base branch
+	Push     string `json:"push,omitempty"` // its project's push policy: after_merge or never
+}
+
+// MergeAsked is what a merge merges, and who asked it.
+type MergeAsked struct {
+	Key  string `json:"key"`  // the task's key, for the merge's message
+	Head string `json:"head"` // the head it merges
+	Ask  bool   `json:"ask"`  // --ask: the checks and the preview only
+	// Chat is the claim of the chat whose held call asked it, while that
+	// chat holds turn(main): the merge then takes its own references on
+	// turn(main) and presence(main) beside the chat's. "" otherwise.
+	Chat    string         `json:"chat,omitempty"`
+	Earlier []EarlierMerge `json:"earlier,omitempty"` // the done merges of the same checkout and base
+}
+
+// EarlierMerge is a done merge of the same checkout and base, as C9
+// records it: what a push may publish of it.
+type EarlierMerge struct {
+	BaseCommit  string `json:"base_commit"`  // where the task's branch began
+	Before      string `json:"before"`       // the base tip before it
+	Head        string `json:"head"`         // the task's head it merged
+	Result      string `json:"result"`       // the base tip it made
+	MergeCommit bool   `json:"merge_commit"` // Result is its own merge commit
 }
 
 // DueTree is a tree whose clean-up is due (end merged, something on disk,
 // no owner).
 type DueTree struct {
-	Tree    string `json:"tree"`
-	Version int64  `json:"version"`
+	Tree    string   `json:"tree"`
+	Version int64    `json:"version"`
+	Source  OpSource `json:"source"`
+	Branch  string   `json:"branch"`
 }
 
 // TreeToSee is a tree the holder observes.
 type TreeToSee struct {
-	Tree    string `json:"tree"`
-	Version int64  `json:"version"`
-	Disk    Disk   `json:"disk"`
+	Tree    string   `json:"tree"`
+	Version int64    `json:"version"`
+	Disk    Disk     `json:"disk"`
+	Source  OpSource `json:"source"`
+	Branch  string   `json:"branch"`
 }
 
 // RecoveryPage is a page of Recovery.
@@ -372,7 +450,7 @@ type RunningOp struct {
 	ID     string       `json:"id"`
 	Kind   OpKind       `json:"kind"`
 	Tree   string       `json:"tree"`
-	Source string       `json:"source"`
+	Source OpSource     `json:"source"`
 	Steps  []StepRecord `json:"steps"` // in order; the inventory rides on inspected
 }
 
@@ -403,6 +481,10 @@ type SourceRef struct {
 	Fence       Fence  `json:"fence"`
 	Source      string `json:"source"`
 	Observation int64  `json:"observation"`
+	// Path, Mode and Base are the place recorded, which is checked.
+	Path string `json:"path"`
+	Mode string `json:"mode"`
+	Base string `json:"base,omitempty"`
 }
 
 // SourceFacts are a source check's result (§8).

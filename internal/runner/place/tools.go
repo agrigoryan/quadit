@@ -22,13 +22,17 @@ type Tools struct {
 // must be there and new enough; caffeinate on macOS, which may be
 // missing (nothing is kept awake); on Windows the sh of that git's Git
 // for Windows, which must be there.
-func FindTools(ctx context.Context, env system.Environment) (Tools, error) {
+//
+// Its git runs through run's groups (run.Exe is the git found), in dir:
+// an empty folder of the runner's.
+func FindTools(ctx context.Context, env system.Environment, run GitRun, dir string) (Tools, error) {
 	var t Tools
 	git, err := system.LookPathIn("git", env)
 	if err != nil {
 		return Tools{}, fmt.Errorf("%w: %w", ErrOldGit, err)
 	}
-	v, err := GitCall{Exe: git, Env: env.Vars()}.Line(ctx, "version")
+	run.Exe = git
+	v, err := run.In(dir, env.Vars()).Line(ctx, "version")
 	if err != nil {
 		return Tools{}, fmt.Errorf("%w: git could not be run (%w)", ErrOldGit, err)
 	}
@@ -40,7 +44,7 @@ func FindTools(ctx context.Context, env system.Environment) (Tools, error) {
 	case "darwin":
 		t.Caffeinate, _ = system.LookPathIn("caffeinate", env)
 	case "windows":
-		if t.Sh, err = gitSh(ctx, git, env.Vars()); err != nil {
+		if t.Sh, err = gitSh(ctx, run.In(dir, env.Vars())); err != nil {
 			return Tools{}, err
 		}
 	}

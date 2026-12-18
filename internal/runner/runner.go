@@ -45,8 +45,6 @@ type Deps struct {
 	RunURL string
 	// Machine is this computer's name, as the prompts say it.
 	Machine string
-	// Tools are git, caffeinate and Git for Windows' sh, found once.
-	Tools place.Tools
 	// Masker is the one masker: the app registers its own values
 	// (QUADIT_DB, QUADIT_SECRET, the app key, storage credentials); the
 	// runner adds each run token and the program family values it gives.
@@ -95,6 +93,8 @@ type timings struct {
 	setupWithin  time.Duration // a worktree's setup, at most
 	goneWithin   time.Duration // a group's hold file freed after its leader ended, at most
 	gitWithin    time.Duration // the claim's own git (0: place.GitWithin)
+	opLockWait   time.Duration // an operation's first lock (0: opLockWait)
+	asleep       bool          // a test's: nothing is kept awake
 }
 
 func defaultTimings() *timings {
@@ -130,10 +130,12 @@ type Runner struct {
 	stopped  map[string]bool   // claims Pending said must end (true: at once)
 	programs map[string]wire.ProgramFound
 	waits    map[string]*opWait
+	owned    map[string]bool            // the operations the dispatcher owns, from registration to Finish
+	cleanups map[string]*cleanupBackoff // by tree
+	ops      sync.WaitGroup
+	closed   bool        // admission closed for good: the runner stops
+	tools    place.Tools // git, caffeinate and Git for Windows' sh, found once
 	claims   sync.WaitGroup
-
-	marks *sessionMarks
-	plans *sessionPlans
 }
 
 var _ seam.Host = (*Runner)(nil)
@@ -147,8 +149,6 @@ func New(d Deps) (*Runner, error) {
 		return nil, errors.New("the runner needs its folder, an absolute path")
 	case d.Home == "":
 		return nil, errors.New("the runner needs a home for its programs")
-	case d.Tools.Git == "":
-		return nil, errors.New("the runner needs git (Tools.Git)")
 	case d.Masker == nil:
 		return nil, errors.New("the runner needs the masker")
 	}
@@ -158,9 +158,11 @@ func New(d Deps) (*Runner, error) {
 	}
 	r := &Runner{d: d, t: t, log: cmp.Or(d.Logger, slog.New(slog.DiscardHandler)), locks: locks.NewTable(), env: d.Env.Vars(),
 		wake: make(chan struct{}, 1), lost: make(chan struct{}), reserved: map[string]*claim{}, stopped: map[string]bool{},
-		programs: map[string]wire.ProgramFound{}, waits: map[string]*opWait{}, marks: newSessionMarks(), plans: newSessionPlans()}
+		programs: map[string]wire.ProgramFound{}, waits: map[string]*opWait{},
+		owned: map[string]bool{}, cleanups: map[string]*cleanupBackoff{}}
 	if r.d.Clock == nil {
 		r.d.Clock = SystemClock()
+
 	}
 	return r, nil
 }
@@ -188,6 +190,7 @@ func (r *Runner) path(parts ...string) string {
 // closes, every claim's program is stopped, and their last writes go on
 // for a bounded while (§4.3) before Run returns.
 func (r *Runner) Run(ctx context.Context) error {
+	defer r.shut()
 	for _, d := range []string{dirWork, dirRemoved, dirChats, dirLocks, dirGroups, dirLogs, dirProbe} {
 		if err := os.MkdirAll(r.path(d), 0o700); err != nil {
 			return err
@@ -205,6 +208,14 @@ func (r *Runner) Run(ctx context.Context) error {
 		return err
 	}
 	if r.groups, err = system.OpenGroups(r.path(dirGroups)); err != nil {
+		return err
+	}
+	// Git, caffeinate and Git for Windows' sh, found once, through the
+	// groups, in probe/.
+	if r.tools, err = place.FindTools(ctx, r.d.Env, r.gitRun("probe", nil), r.path(dirProbe)); err != nil {
+		if ctx.Err() != nil {
+			return nil // stopped as it began
+		}
 		return err
 	}
 	pruneLogs(r.path(dirLogs))
@@ -237,11 +248,19 @@ func (r *Runner) Run(ctx context.Context) error {
 // ladders at once), and waits for them: each ends within the writes'
 // bound.
 func (r *Runner) close(stopWork context.CancelFunc) {
-	r.mu.Lock()
-	r.admit = false
-	r.mu.Unlock()
+	r.shut()
 	stopWork()
 	r.claims.Wait()
+	r.ops.Wait()
+}
+
+// shut closes admission for good, in one step, and answers every held
+// call whose operation is not the dispatcher's (§4.3).
+func (r *Runner) shut() {
+	r.mu.Lock()
+	r.admit, r.closed = false, true
+	r.mu.Unlock()
+	r.interruptQueued()
 }
 
 // Wake says something changed; it never blocks.
@@ -288,7 +307,9 @@ func (r *Runner) round(ctx, work context.Context, grantAfter *time.Time) {
 		r.log.Warn("pending could not be read", "err", err)
 	} else {
 		r.stopEnding(w.Ending)
+		r.dispatch(work, w.Operations, w.Cleanups)
 	}
+	r.pruneAnswers()
 	if !r.d.Clock.Now().Before(*grantAfter) {
 		r.grants(work, grantAfter)
 	}
@@ -436,7 +457,7 @@ func (r *Runner) goSafe(what string, f func()) {
 // tells the engine what it found.
 func (r *Runner) probe(ctx context.Context) {
 	env := agent.ProgramHome(agent.ProgramEnv(r.env, r.d.PassEnv, r.d.Quadit, nil), r.d.Home)
-	found := agent.FindPrograms(ctx, r.d.Programs, env, r.path(dirProbe), r.t.probeWithin)
+	found := agent.FindPrograms(ctx, r.d.Programs, agent.Prober{Env: env, Dir: r.path(dirProbe), Within: r.t.probeWithin, Groups: r.groups, Owner: "probe"})
 	r.mu.Lock()
 	r.programs = map[string]wire.ProgramFound{}
 	for _, p := range found {
@@ -450,36 +471,17 @@ func (r *Runner) probe(ctx context.Context) {
 	r.fenced(r.d.Engine.Programs(ref, found))
 }
 
+// gitRun is the runner's git, through its groups with owner and the
+// locks it is lent, with no hook of the person's.
+func (r *Runner) gitRun(owner string, held []system.HeldLock) place.GitRun {
+	return place.GitRun{Exe: r.tools.Git, Hooks: r.hooks, Groups: r.groups, Owner: owner, Locks: held, Ladders: &r.t.ladders}
+}
+
 func (r *Runner) program(name string) (wire.ProgramFound, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	p, ok := r.programs[name]
 	return p, ok
-}
-
-// opWait is a held call's wait on an operation's outcome in memory.
-type opWait struct {
-	done    chan struct{}
-	outcome seam.Outcome
-	err     error
-}
-
-// Await waits for op's outcome, as the dispatcher gives it; a duplicate
-// call joins the same wait. It acts on nothing.
-func (r *Runner) Await(ctx context.Context, op string) (seam.Outcome, error) {
-	r.mu.Lock()
-	w := r.waits[op]
-	if w == nil {
-		w = &opWait{done: make(chan struct{})}
-		r.waits[op] = w
-	}
-	r.mu.Unlock()
-	select {
-	case <-w.done:
-		return w.outcome, w.err
-	case <-ctx.Done():
-		return seam.Outcome{}, ctx.Err()
-	}
 }
 
 func isClosed(ch <-chan struct{}) bool {

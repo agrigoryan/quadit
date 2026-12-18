@@ -422,9 +422,11 @@ func TestAPanicInAClaimEndsItFailedInternal(t *testing.T) {
 	}
 }
 
-// A run in a folder another holds its turn of ends failed source_busy at
-// once: it waits on no lock (§6.2), and its program never starts.
-func TestARunInABusyFolderEndsSourceBusy(t *testing.T) {
+// A run in a folder another holds its turn of is no failure: its claim
+// says Unprepared source_busy at once, writes no end, and is reaped, for
+// the engine to offer its run again (§6.2, ruling d). It waits on no lock
+// and its program never starts.
+func TestARunInABusyFolderIsUnpreparedSourceBusy(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "claude", working)
 	w.parallel = 2
@@ -432,9 +434,18 @@ func TestARunInABusyFolderEndsSourceBusy(t *testing.T) {
 	w.serve()
 	w.waitFor(t, "the accept", func() bool { return w.accepted(first) != nil })
 	second := w.request(w.grant("SVA-13"))
-	end := w.waitEnd(t, second)
-	if end.State != wire.StateFailed || end.Reason != wire.ReasonSourceBusy || len(w.starts()) != 1 || slices.Contains(w.eng.Methods(w.claimOf(second)), "Launched") {
-		t.Fatalf("the end %+v, %d starts", end, len(w.starts()))
+	w.waitReaped(t, second)
+	claim := w.claimOf(second)
+	got := w.eng.Methods(claim)
+	var unprepared []seamtest.Call
+	for _, c := range w.eng.Of("Unprepared") {
+		if c.Op == claim {
+			unprepared = append(unprepared, c)
+		}
+	}
+	if len(unprepared) != 1 || unprepared[0].Name != wire.ReasonSourceBusy || len(w.ends(second)) != 0 || slices.Contains(got, "Launched") ||
+		!inOrder(got, "Unprepared", "Reaped") || len(w.starts()) != 1 {
+		t.Fatalf("its calls %v, %d starts", got, len(w.starts()))
 	}
 }
 
@@ -618,5 +629,37 @@ func TestAProgramSilentPastTheIdleLimitIsStopped(t *testing.T) {
 	}
 	if alive(w.starts()[0].PID) {
 		t.Fatal("the program runs on")
+	}
+}
+
+// A run handed out again (its attempt above 1) says so in its prompt; a
+// chat in the main checkout says its project's merge policy; a task's
+// worktree ends with what the engine and the pages read of it, read from
+// its inventory and its base (rulings b, c, e).
+func TestTheGrantSaysTheAttemptTheMergePolicyAndTheTreeEndsRead(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude", working, fixture("claude-fresh", 0, ""), fixture("claude-fresh", 0, ""))
+	src, _, _, _ := w.doneTree("SVA-12")
+	g := w.grant("SVA-1")
+	g.Task, g.Chat = wire.ClaimOwner{}, wire.ClaimOwner{ID: id.New(), Key: "C-3", Title: "Plan", ProjectKey: "SVA", ProjectID: "p-SVA", ThreadID: id.New()}
+	g.Sources = []seam.GrantSource{{ID: src.ID, Project: "SVA", Path: src.Path, FolderID: src.FolderID, Common: src.Common, CommonID: src.CommonID,
+		Base: "main", Mode: wire.ModeWorktree, Main: true, Merge: wire.MergeAsk}}
+	g.Attempt = 2
+	chat := w.request(g)
+	w.serve()
+	w.waitFor(t, "the chat's accept", func() bool { return w.accepted(chat) != nil })
+	prompt := w.starts()[0].Stdin
+	if !strings.Contains(prompt, "An earlier start of this same request") || !strings.Contains(prompt, "quadit task merge KEY --ask") {
+		t.Fatalf("the prompt:\n%s", prompt)
+	}
+	w.askStop(chat, true)
+	w.waitReaped(t, chat)
+	tg, _ := w.treeGrant("SVA-13")
+	first := w.request(tg)
+	if end := w.waitEnd(t, first); end.Tree == nil || end.Tree.Head != tg.Tree.BaseOID || end.Tree.Ahead != 0 || !end.Tree.Merged || end.Tree.Dirty != 0 {
+		t.Fatalf("the tree's end %+v", end.Tree)
+	}
+	if strings.Contains(w.starts()[1].Stdin, "An earlier start of this same request") {
+		t.Fatal("a first attempt said it was handed out again")
 	}
 }

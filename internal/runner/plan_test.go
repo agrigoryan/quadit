@@ -145,7 +145,7 @@ func TestAResumedSessionGoesOnWithItsList(t *testing.T) {
 }
 
 // Run 1 then run 2 of one session, as recorded: run 2 goes on from the
-// list run 1 left, kept by the runner beside its session (the list run 2
+// list run 1 left, kept on the session's row (the list run 2
 // reads of the program is left out here, so only what was kept says it).
 // A new session starts from nothing.
 func TestTheRunsOfASessionShareTheirList(t *testing.T) {
@@ -176,17 +176,21 @@ func TestTheRunsOfASessionShareTheirList(t *testing.T) {
 	if got := plan(first); got != "ok 1 of 2 done | [x] xxxxx / [ ] xxxx" {
 		t.Fatalf("run 1's plan %q", got)
 	}
+	if p := w.ends(first)[0].Plan; p == nil || len(p.Tasks) != 2 {
+		t.Fatalf("run 1's end wrote the list %+v", p)
+	}
 	c := w.grant("SVA-12")
-	c.Session.NativeSession, c.Session.Resume = session, true
+	c.Session.NativeSession, c.Session.Resume, c.Session.Plan = session, true, w.ends(first)[0].Plan
 	again := w.request(c)
-	if end := w.waitEnd(t, again); end.State != wire.StateDone {
+	end := w.waitEnd(t, again)
+	if end.State != wire.StateDone {
 		t.Fatalf("run 2 ended %+v", end)
 	}
 	if got := plan(again); got != "ok 2 of 3 done | [x] xxxxx / [x] xxxx / [ ] xxxxx" {
 		t.Fatalf("run 2's plan %q", got)
 	}
-	if kept := w.r.plans.get(session); len(kept) != 3 {
-		t.Fatalf("the list kept %+v", kept)
+	if end.Plan == nil || len(end.Plan.Tasks) != 3 {
+		t.Fatalf("the list run 2 left %+v", end.Plan)
 	}
 	// A fresh session: its run's list is its own, from nothing.
 	fresh := w.request(w.grant("SVA-12"))
@@ -217,29 +221,5 @@ func TestAPlanPastItsBoundSaysHowManyMore(t *testing.T) {
 	last := lines[len(lines)-1]
 	if len(body) > wire.MaxTextBody || items[0].Title != "2000 of 2000 done" || last != fmt.Sprintf("… and %d more", 2000-(len(lines)-1)) || len(lines) < 300 {
 		t.Fatalf("%d bytes, %d lines, the last %q, titled %q", len(body), len(lines), last, items[0].Title)
-	}
-}
-
-// The lists kept beside the sessions are bounded: the newest 200, and
-// maxPlansBytes of entries; the list just written always stays.
-func TestTheListsKeptAreBounded(t *testing.T) {
-	t.Parallel()
-	plans := newSessionPlans()
-	start := time.Now()
-	for i := range 210 {
-		plans.set(fmt.Sprintf("s%03d", i), []agent.PlanTask{{ID: "1", Subject: "x", Status: agent.PlanDone}}, start.Add(time.Duration(i)*time.Second))
-	}
-	if len(plans.plans) != 200 || plans.get("s009") != nil || len(plans.get("s010")) != 1 {
-		t.Fatalf("%d kept", len(plans.plans))
-	}
-	big := make([]agent.PlanTask, agent.MaxPlan)
-	for i := range big {
-		big[i] = agent.PlanTask{ID: fmt.Sprint(i), Subject: strings.Repeat("y", agent.MaxSubject), Status: agent.PlanPending}
-	}
-	for i := range 6 {
-		plans.set(fmt.Sprintf("big%d", i), big, start.Add(time.Hour+time.Duration(i)*time.Second))
-	}
-	if len(plans.get("big5")) != agent.MaxPlan || plans.get("big0") != nil {
-		t.Fatalf("%d kept", len(plans.plans))
 	}
 }

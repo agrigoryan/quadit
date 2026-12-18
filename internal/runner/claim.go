@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -63,6 +64,10 @@ type claim struct {
 	// session (Codex's thread): the accept is made once it says it.
 	acceptWanted bool
 	acceptDone   bool // Accept committed
+	// plan is the session's to-do list as the program said it last, for
+	// the session's row; planSent the version of it written.
+	plan              *wire.SessionPlan
+	planNow, planSent int
 }
 
 // ending is how a claim's run ends: its End, or none (the engine ended
@@ -70,6 +75,9 @@ type claim struct {
 type ending struct {
 	end  wire.Ended
 	none bool
+	// busy is a lock found busy before Launched (source_busy, tree_busy):
+	// no end, the claim is Unprepared and its run offered again (§6.2).
+	busy string
 	line string // what the log says of it
 }
 
@@ -260,7 +268,7 @@ func (c *claim) live(ctx context.Context) ending {
 	}
 	if !end.none && c.place.tree != nil {
 		scan, cancel := c.scanCtx(ctx)
-		end.end.Tree = c.place.tree.head(scan, c)
+		end.end.Tree = c.place.tree.atEnd(scan, c)
 		cancel()
 	}
 	return end
@@ -354,15 +362,15 @@ func (c *claim) begun() bool {
 // not seen.
 func (c *claim) waitForQuietSession(session string) (ending, bool) {
 	r := c.r
-	mark, marked := r.marks.get(session)
+	mark := c.g.Session.Mark
 	path, ok := c.prog.SessionFile(c.home, session, c.place.folder)
-	if !ok || !marked {
+	if !ok || mark == nil {
 		return ending{}, true
 	}
 	said := false
 	for {
 		st, err := statFile(path)
-		if err != nil || (place.FileMark{MTime: st.ModTime().UnixMilli(), Size: st.Size()}) == mark || r.d.Clock.Now().Sub(st.ModTime()) >= r.t.sessionQuiet {
+		if err != nil || (wire.SessionMark{MTime: st.ModTime().UnixMilli(), Size: st.Size()}) == *mark || r.d.Clock.Now().Sub(st.ModTime()) >= r.t.sessionQuiet {
 			return ending{}, true
 		}
 		if !said {
@@ -395,8 +403,8 @@ func (c *claim) attempts(ctx context.Context, resume string) ending {
 			return failed(wire.ReasonStartFailed, err.Error(), err.Error())
 		}
 		spec := agent.RunSpec{Resume: resume, Title: c.key, Model: g.Agent.Model, Effort: g.Agent.Effort, Folder: c.place.folder, Dirs: c.place.dirs(), Now: r.d.Clock.Now, Mask: c.masked}
-		if resume != "" {
-			spec.Plan = r.plans.get(resume) // the program's list goes on in its session
+		if resume != "" && g.Session.Plan != nil {
+			spec.Plan = g.Session.Plan.Tasks // the program's list goes on in its session
 		}
 		if resume == "" && c.prog.Name() == core.ProgramClaude {
 			spec.Session = c.currentSession()
@@ -540,7 +548,8 @@ func (c *claim) sawEvents(events []agent.Event) {
 		case agent.UnreadableLine, agent.ToolBegun, agent.ToolEnded, agent.SubagentBegun, agent.SubagentEnded:
 			c.tools = true // the work may have had effects: not started again
 		case agent.PlanSaid:
-			c.r.plans.set(c.session, ev.Tasks, c.r.d.Clock.Now())
+			c.plan = &wire.SessionPlan{Tasks: slices.Clone(ev.Tasks[:min(len(ev.Tasks), agent.MaxPlan)])}
+			c.planNow++
 		}
 	}
 	c.mu.Unlock()
@@ -573,13 +582,6 @@ func (c *claim) finish(end ending) {
 	}
 	defer c.log.Close()
 	c.log.Line("end", end.line)
-	if c.prog != nil && c.place != nil {
-		if session := c.currentSession(); session != "" {
-			if file, ok := c.prog.SessionFile(c.home, session, c.place.folder); ok {
-				r.marks.set(session, file)
-			}
-		}
-	}
 	c.stopGroups() // nothing of the claim runs past here
 	if c.writer != nil {
 		c.transcript.endOpen()
@@ -588,7 +590,12 @@ func (c *claim) finish(end ending) {
 	if isClosed(c.superseded) {
 		end = ending{none: true, line: "superseded: the engine ended the run"}
 	}
-	if !end.none && !r.holdLost() {
+	if end.busy != "" && !r.holdLost() {
+		err := r.retry(c.writes, "unprepared", func() error { return r.d.Engine.Unprepared(c.ref, end.busy) })
+		if err != nil {
+			c.log.Line("end", "its busy place was not written: "+c.masked(err.Error()))
+		}
+	} else if !end.none && !r.holdLost() {
 		e := end.end
 		e.ID = id.New()
 		e.Final = agent.CutText(c.masked(e.Final), agent.MaxFinal)
@@ -599,7 +606,10 @@ func (c *claim) finish(end ending) {
 		if e.SessionState == "" && c.accept != nil && c.acceptDone && c.session != "" {
 			e.SessionState = wire.SessionOK
 		}
+		e.Plan = c.plan
+		session := c.session
 		c.mu.Unlock()
+		e.Mark = c.sessionMark(session)
 		c.log.flush(logFlush)
 		err := r.retry(c.writes, "end", func() error { return r.d.Engine.End(c.ref, e) })
 		if err != nil {
@@ -650,7 +660,7 @@ func (c *claim) reap() {
 		// Nothing is written: the records stay for the next pass, and
 		// each lock is let go once its groups are gone.
 		if len(left) == 0 && c.place != nil {
-			c.place.release()
+			c.releasePlace()
 		}
 		return
 	}
@@ -664,7 +674,7 @@ func (c *claim) reap() {
 			}
 		}
 		if c.place != nil {
-			c.place.release()
+			c.releasePlace()
 		}
 		c.log.Line("end", fmt.Sprintf("%d of its groups could not be proven gone: quarantined, the claim keeps its place", len(left)))
 		return
@@ -672,7 +682,7 @@ func (c *claim) reap() {
 	if err := r.retry(c.writes, "reaped", func() error { return r.d.Engine.Reaped(r.d.Fence, c.ref.ClaimID) }); err != nil {
 		c.log.Line("end", "its reap was not written: "+err.Error())
 		if c.place != nil && !r.holdLost() {
-			c.place.release()
+			c.releasePlace()
 		}
 		return
 	}
@@ -682,7 +692,7 @@ func (c *claim) reap() {
 		}
 	}
 	if c.place != nil {
-		c.place.release()
+		c.releasePlace()
 	}
 	r.unreserve(c.ref.ClaimID)
 }
@@ -710,6 +720,41 @@ func (c *claim) held() []system.HeldLock {
 		return nil
 	}
 	return c.place.held
+}
+
+// sessionMark is the session's file as the run leaves it, for its row;
+// nil when there is none to read.
+func (c *claim) sessionMark(session string) *wire.SessionMark {
+	if session == "" || c.prog == nil || c.place == nil {
+		return nil
+	}
+	file, ok := c.prog.SessionFile(c.home, session, c.place.folder)
+	if !ok {
+		return nil
+	}
+	st, err := statFile(file)
+	if err != nil {
+		return nil
+	}
+	return &wire.SessionMark{MTime: st.ModTime().UnixMilli(), Size: st.Size()}
+}
+
+// planToWrite is the session's list when it changed since it was last
+// written, with its version.
+func (c *claim) planToWrite() (*wire.SessionPlan, int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.planNow == c.planSent {
+		return nil, 0
+	}
+	return c.plan, c.planNow
+}
+
+// planWritten says the list of version v was written.
+func (c *claim) planWritten(v int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.planSent = max(c.planSent, v)
 }
 
 // statFile is os.Stat: the session check's.

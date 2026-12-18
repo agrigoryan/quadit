@@ -32,14 +32,15 @@ func (c *claim) prompt(resume string, lostHere bool) (string, error) {
 	g := c.g
 	f := promptFacts{Agent: g.Agent.Handle, AskedBy: g.AskedBy, Key: c.key, Run: c.ref.Run, Machine: c.r.d.Machine,
 		Folder: c.place.label, Program: c.prog.Title(), Items: g.Items, Instructions: g.Agent.Instructions, Resuming: resume != "",
-		ItemsLeft: g.ItemsLeft, Continues: g.ContinuesRun != "", Lost: resume == "" && (lostHere || g.Session.Generation > 0), Interrupted: g.Interrupted}
+		ItemsLeft: g.ItemsLeft, Continues: g.ContinuesRun != "", Lost: resume == "" && (lostHere || g.Session.Generation > 0), Interrupted: g.Interrupted,
+		Again: g.Attempt > 1}
 	if t := c.place.tree; t != nil {
 		f.Worktree = &promptWorktree{Branch: t.branch, Base: t.base, Siblings: g.Siblings}
 	}
 	if g.Chat.Key != "" {
 		pc := &promptChat{Project: g.Chat.ProjectKey, Anywhere: c.place.chat, Main: c.place.inMain, Work: g.Work, WorkMore: g.WorkMore}
 		if c.place.main != nil {
-			pc.Base = c.place.main.Base
+			pc.Base, pc.Merge = c.place.main.Base, c.place.main.Merge
 		}
 		if pc.Anywhere {
 			pc.Folders = attachedFolders(c.place.attached, c.home)
@@ -81,7 +82,8 @@ func attachedFolders(sources []seam.GrantSource, home string) []attachedFolder {
 			slices.ContainsFunc(out, func(a attachedFolder) bool { return a.Project == s.Project }) {
 			continue
 		}
-		out = append(out, attachedFolder{Project: s.Project, Path: s.Path, Label: place.HomeLabel(home, s.Path), Mode: cmp.Or(s.Mode, wire.ModeInPlace)})
+		out = append(out, attachedFolder{Project: s.Project, Path: s.Path, Label: place.HomeLabel(home, s.Path), Mode: cmp.Or(s.Mode, wire.ModeInPlace),
+			Merge: s.Merge})
 	}
 	slices.SortFunc(out, func(a, b attachedFolder) int { return cmp.Compare(a.Project, b.Project) })
 	return out

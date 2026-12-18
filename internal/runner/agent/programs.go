@@ -19,33 +19,43 @@ import (
 	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
+// Prober is how a program is probed: in Dir (an empty folder of the
+// runner's), with Env, for at most Within, each probe a group written
+// down in Groups (kind probe, owned by Owner) before it runs.
+type Prober struct {
+	Env    []string
+	Dir    string
+	Within time.Duration
+	Groups *system.Groups
+	Owner  string
+}
+
 // FindPrograms finds each program (paths: explicit, by name; else on
-// env's PATH) and probes it in dir (an empty folder of the runner's). A
-// program not found is not listed.
-func FindPrograms(ctx context.Context, paths map[string]string, env []string, dir string, within time.Duration) []wire.ProgramFound {
+// p.Env's PATH) and probes it. A program not found is not listed.
+func FindPrograms(ctx context.Context, paths map[string]string, p Prober) []wire.ProgramFound {
 	found := []wire.ProgramFound{} // none: an empty list, never null
 	for _, name := range slices.Sorted(maps.Keys(KnownPrograms)) {
 		path, ok := paths[name]
 		if paths == nil {
-			p, err := system.LookPathIn(name, system.EnvironmentOf(env))
-			path, ok = p, err == nil
+			lp, err := system.LookPathIn(name, system.EnvironmentOf(p.Env))
+			path, ok = lp, err == nil
 		}
 		if !ok || path == "" {
 			continue
 		}
-		p := wire.ProgramFound{Program: name, Path: path}
-		if v, err := programVersionOf(ctx, path, env, dir, within); err == nil {
-			p.Version = v
+		f := wire.ProgramFound{Program: name, Path: path}
+		if v, err := programVersionOf(ctx, path, p); err == nil {
+			f.Version = v
 		}
-		p.SignedIn, p.SignIn, _ = signedIn(ctx, KnownPrograms[name], path, env, dir, within) // a check that could not tell: not signed in
-		found = append(found, p)
+		f.SignedIn, f.SignIn, _ = signedIn(ctx, KnownPrograms[name], path, p) // a check that could not tell: not signed in
+		found = append(found, f)
 	}
 	return found
 }
 
 // programVersionOf is what the program's --version says.
-func programVersionOf(ctx context.Context, path string, env []string, dir string, within time.Duration) (string, error) {
-	exit, out, err := probe(ctx, path, []string{"--version"}, env, dir, within)
+func programVersionOf(ctx context.Context, path string, p Prober) (string, error) {
+	exit, out, err := p.probe(ctx, path, []string{"--version"})
 	if err == nil && exit != 0 {
 		err = fmt.Errorf("it exited %d", exit)
 	}
@@ -71,19 +81,19 @@ const (
 // what kind of sign-in: never by starting a session. The program is asked
 // in the environment it is started with, so a key there is seen as the
 // program itself sees it.
-func signedIn(ctx context.Context, p Program, path string, env []string, dir string, within time.Duration) (bool, string, error) {
-	exit, out, err := probe(ctx, path, p.SignedIn(), env, dir, within)
+func signedIn(ctx context.Context, prog Program, path string, p Prober) (bool, string, error) {
+	exit, out, err := p.probe(ctx, path, prog.SignedIn())
 	if err != nil {
-		return false, SignInUnknown, fmt.Errorf("%s could not check its sign-in: %w", p.Title(), err)
+		return false, SignInUnknown, fmt.Errorf("%s could not check its sign-in: %w", prog.Title(), err)
 	}
-	in, err := p.ReadSignedIn(exit, out)
+	in, err := prog.ReadSignedIn(exit, out)
 	if !in {
 		return in, SignInUnknown, err
 	}
-	if kind, decided := p.KeyInEnv(env); decided {
+	if kind, decided := prog.KeyInEnv(p.Env); decided {
 		return in, kind, err // never a subscription: a key, or not known
 	}
-	return in, p.SignInKind(out), err
+	return in, prog.SignInKind(out), err
 }
 
 // envSet says whether any of names is set, not empty, in env.
@@ -104,21 +114,34 @@ const probeReap = 5 * time.Second
 const maxProbeOutput = 64 << 10
 
 // probe runs a program briefly (its version, its sign-in) in a group of
-// its own, for at most within: it gives the exit status and the start of
-// what it printed. Once it exited, or past within, the whole group is
-// stopped, its leader still unreaped, so the group is still its own.
-func probe(ctx context.Context, path string, args, env []string, dir string, within time.Duration) (int, []byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, within)
+// its own, written down in p.Groups before it runs, for at most p.Within:
+// it gives the exit status and the start of what it printed. Once it
+// exited, or past Within, the whole group is stopped, its leader still
+// unreaped, so the group is still its own; its record is removed once
+// both proofs hold, and stays otherwise, for the next pass to quarantine.
+func (p Prober) probe(ctx context.Context, path string, args []string) (int, []byte, error) {
+	if p.Groups == nil {
+		return -1, nil, errors.New("a probe runs through the runner's groups, and none were given")
+	}
+	ctx, cancel := context.WithTimeout(ctx, p.Within)
 	defer cancel()
 	out := &capped{max: maxProbeOutput}
 	cmd, err := system.ProgramCommand(context.WithoutCancel(ctx), path, args)
 	if err != nil {
 		return -1, nil, err
 	}
-	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = dir, env, out, out
+	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = p.Dir, p.Env, out, out
 	cmd.WaitDelay = time.Second // what it left holding its output is stopped below
-	group, err := system.StartGroup(cmd, false)
+	child, err := p.Groups.Start(cmd, system.GroupSpec{Kind: system.GroupProbe, Owner: p.Owner, Folders: []system.GroupFolder{{Path: p.Dir}}})
 	if err != nil {
+		return -1, nil, err
+	}
+	group := child.Group
+	if err := child.Run(); err != nil {
+		group.Release()
+		group.Signal(system.SigKill)
+		_ = cmd.Wait()
+		_ = p.Groups.Settle(child.Record)
 		return -1, nil, err
 	}
 	select {
@@ -133,6 +156,7 @@ func probe(ctx context.Context, path string, args, env []string, dir string, wit
 	go func() {
 		err := cmd.Wait()
 		group.Release()
+		_ = p.Groups.Settle(child.Record) // not proven gone: the record stays
 		waited <- err
 	}()
 	select {

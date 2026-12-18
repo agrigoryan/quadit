@@ -59,6 +59,7 @@ type GitCall struct {
 	Locks   []system.HeldLock // the locks held while it runs, for its record
 	Ladders *system.Ladders   // how a git that outlives its time is stopped; nil: the defaults
 	stdin   []byte
+	reads   *Reads
 }
 
 // In is g in dir.
@@ -66,6 +67,51 @@ func (g GitCall) In(dir string) GitCall {
 	g.Dir = dir
 	return g
 }
+
+// GitRun is how the runner runs git: the git found once, and the groups
+// each call is written down in, with its owner and the locks lent to it.
+// Every call is made in a folder it names (In).
+type GitRun struct {
+	Exe     string
+	Hooks   string // the hooks folder its calls run with (NoHooksDir); "": git's own
+	Groups  *system.Groups
+	Owner   string
+	Locks   []system.HeldLock
+	Ladders *system.Ladders
+	// Reads, when set, bounds the calls made through it: past its Most,
+	// a call fails without running.
+	Reads *Reads
+}
+
+// In is a call in dir, with env.
+func (r GitRun) In(dir string, env []string) GitCall {
+	return GitCall{Exe: r.Exe, Dir: dir, Env: env, Hooks: r.Hooks, Groups: r.Groups, Owner: r.Owner, Locks: r.Locks, Ladders: r.Ladders, reads: r.Reads}
+}
+
+// Reads counts the git calls of one piece of work (a merge's 64, §6.5).
+type Reads struct {
+	Most int
+	mu   sync.Mutex
+	made int
+}
+
+// take counts one call: false past Most.
+func (r *Reads) take() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.made >= r.Most {
+		return false
+	}
+	r.made++
+	return true
+}
+
+// ErrTooManyReads is a call past its work's bound.
+var ErrTooManyReads = errors.New("git was called more times than this work may call it")
+
+// errNoDir is a call that names no folder: git never runs in whatever
+// folder the runner happens to be in.
+var errNoDir = errors.New("git is run in a folder it is given, and none was")
 
 // errNoGit is a call with no git found.
 var errNoGit = errors.New("git was not found (none on PATH, or older than Quadit needs)")
@@ -115,7 +161,10 @@ func (g GitCall) RunCode(ctx context.Context, args ...string) ([]byte, int, erro
 	}
 	ctx, cancel := context.WithTimeout(ctx, within)
 	defer cancel()
-	pre := []string{"-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false"}
+	// No maintenance after a command: git would start it detached, in
+	// git's group, and a group that outlives its call is never proven
+	// gone (an operation then ends unresolved).
+	pre := []string{"-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "maintenance.auto=false", "-c", "gc.auto=0"}
 	if runtime.GOOS == "windows" {
 		// A worktree's files lie deeper than a checkout's: past Windows'
 		// 260 characters git would refuse them.
@@ -126,6 +175,12 @@ func (g GitCall) RunCode(ctx context.Context, args ...string) ([]byte, int, erro
 	}
 	if g.Exe == "" {
 		return nil, -1, errNoGit
+	}
+	if g.Dir == "" {
+		return nil, -1, errNoDir
+	}
+	if g.reads != nil && !g.reads.take() {
+		return nil, -1, ErrTooManyReads
 	}
 	most := g.Most
 	if most == 0 {

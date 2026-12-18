@@ -201,7 +201,7 @@ Handing on
     nobody is nobody's.
   - In a task's run: commit to your branch; push, or move the task to done, only when the person
     asked for it. In a chat: close and merge the tasks you handed off as "In a chat" says, and
-    merge only through quadit runner merge.
+    merge only through quadit task merge KEY.
 
 In a chat
   - A chat is a person's conversation with you about one project. Its key is C-N (C-7). It takes
@@ -230,8 +230,8 @@ In a chat
     (quadit status KEY done); else comment on it what is missing (quadit comment KEY "…"): the
     comment starts its agent again.
   - Work that other tasks wait for goes into the base first. Once you have read a done task's
-    result: quadit runner merge KEY. It checks the task, its branch and the checkout, merges, and
-    pushes the base as the folder's settings say; with merge ask, run quadit runner merge KEY --ask
+    result: quadit task merge KEY. It checks the task, its branch and the checkout, merges, and
+    pushes the base as the folder's settings say; with merge ask, run quadit task merge KEY --ask
     first and end your turn, and merge once the person approved. It says what it did or why it
     refused: tell the person that, and never work around a refusal by hand.
 

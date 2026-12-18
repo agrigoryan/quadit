@@ -1,8 +1,10 @@
 // Package runner is the runner component of the holder (§2): it is
 // granted claims by the engine across the seam (seam.Engine) and runs the
-// agent programs for them in the sources and trees on this host. Its face
-// is New, Run, Wake and Await (seam.Host). It reads no process-global
-// state: the environment, the home, the tools and the clock are its Deps.
+// agent programs for them in the sources and trees on this host, and its
+// dispatcher runs the operations on them (merges, removals, clean-ups).
+// Its face is New, Run, Wake and Await (seam.Host). It reads no
+// process-global state: the environment, the home and the clock are its
+// Deps; its tools are found once as it starts, through its groups.
 //
 // It hides each claim's life on the seam (a reservation, the grant,
 // Preparing, the locks, the tree, setup, Launched before the gate, the
@@ -27,7 +29,8 @@
 //	transcript.go   a run's transcript: the program's events made items, held until written
 //	claim_prompt.go the prompt of a claim, from its grant
 //	prompt.go       the prompts a run gives its program
-//	sessions.go     the sessions' marks and lists, and the logs kept
+//	dispatch.go     the dispatcher: operations from their locks to Finish, held calls, clean-ups
+//	logs.go         the logs kept
 //	runlog.go       a run's log of what its program printed
 //	fakeagent/      a stand-in for the programs, for tests
 package runner

@@ -68,7 +68,7 @@ const (
 
 // InspectInput is the tree to inspect and what was recorded of it.
 type InspectInput struct {
-	Git        string // git, found once (Tools.Git)
+	Git        GitRun // how git is run
 	ID         string // the tree's folder name under work/ and removed/
 	WorkDir    string // <data>/agents/work
 	WorkID     string // its identity, recorded
@@ -201,7 +201,7 @@ func modeOf(f WorktreeFacts) RemovalMode {
 // ObserveWorktree reads the facts of a tree; what cannot be proven is
 // unknown, never absent.
 func ObserveWorktree(ctx context.Context, in InspectInput) WorktreeFacts {
-	if !filepath.IsAbs(in.Git) {
+	if !filepath.IsAbs(in.Git.Exe) {
 		return allUnknown("git is not given by its full path")
 	}
 	if !sameFolder(in.WorkDir, in.WorkID) || !sameFolder(in.RemovedDir, in.RemovedID) {

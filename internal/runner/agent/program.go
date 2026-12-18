@@ -215,12 +215,8 @@ func (Noticed) isEvent()        {}
 // PlanTask is one entry of the agent's to-do list: the program's id of
 // it, its subject (masked), and its status as the program says it:
 // PlanPending, PlanDoing, PlanDone (any other read as pending). A
-// session's list is kept as these (sessionPlans).
-type PlanTask struct {
-	ID      string `json:"id"`
-	Subject string `json:"subject"`
-	Status  string `json:"status"`
-}
+// session's list is kept as these on its row (wire.SessionPlan).
+type PlanTask = wire.PlanTask
 
 // MaxPlan is the most entries of a list kept; MaxSubject the most of an
 // entry's subject (a plan's line shows less).

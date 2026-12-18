@@ -12,6 +12,6 @@ import (
 // SetupCommand is the command that runs a worktree's .quadit/setup: the
 // file itself, by its #! line. It is stopped by its group, never by a
 // context.
-func SetupCommand(prep context.Context, _ []string, setup string) (*exec.Cmd, error) {
+func SetupCommand(prep context.Context, _ Tools, setup string) (*exec.Cmd, error) {
 	return exec.CommandContext(context.WithoutCancel(prep), setup), nil
 }

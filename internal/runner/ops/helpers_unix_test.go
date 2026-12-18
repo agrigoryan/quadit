@@ -39,7 +39,7 @@ func newRepo(t *testing.T) *repo {
 	env := append(slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		return strings.HasPrefix(kv, "GIT_") || strings.HasPrefix(kv, "HOME=") || strings.HasPrefix(kv, "XDG_CONFIG_HOME=") || strings.HasPrefix(kv, "QUADIT_")
 	}), "HOME="+home, "XDG_CONFIG_HOME="+home, "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
-	tools, err := place.FindTools(context.Background(), system.EnvironmentOf(env))
+	tools, err := place.FindTools(context.Background(), system.EnvironmentOf(env), place.GitRun{}, dir)
 	if err != nil {
 		t.Skip(err)
 	}
@@ -58,7 +58,7 @@ func newRepo(t *testing.T) *repo {
 	r.git(r.main, "worktree", "add", "-q", "-b", r.branch, r.tree)
 	common := r.git(r.main, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	r.in = place.InspectInput{
-		Git: r.exe, ID: "t1", WorkDir: filepath.Join(data, "work"), WorkID: r.id(filepath.Join(data, "work")),
+		Git: place.GitRun{Exe: r.exe}, ID: "t1", WorkDir: filepath.Join(data, "work"), WorkID: r.id(filepath.Join(data, "work")),
 		RemovedDir: filepath.Join(data, "removed"), RemovedID: r.id(filepath.Join(data, "removed")),
 		Common: common, CommonID: r.id(common), Branch: r.branch, Env: env,
 	}

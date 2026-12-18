@@ -42,6 +42,16 @@ func (p *claimPlace) release() {
 	p.holds = nil
 }
 
+// releasePlace lets go of the claim's locks, under its lock: an
+// operation may be lent some meanwhile (lend).
+func (c *claim) releasePlace() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.place != nil {
+		c.place.release()
+	}
+}
+
 // files are the lock files a program inherits: every one held.
 func (p *claimPlace) files() []*os.File {
 	var paths []string
@@ -100,13 +110,33 @@ func (c *claim) take(ctx context.Context, wants []locks.Want, held []system.Held
 			return end, false
 		}
 		if errors.Is(err, locks.ErrBusy) {
-			return failed(busyReason, "Another run or Quadit install works there now, so this run did not start: "+c.masked(err.Error()), err.Error()), false
+			// No failure: the run is offered again (§6.2, ruling d).
+			return ending{busy: busyReason, line: "busy: " + err.Error()}, false
 		}
 		return failed(wire.ReasonSourceNotReady, "A folder of this run is not the one Quadit was given: "+c.masked(err.Error()), err.Error()), false
 	}
+	c.mu.Lock()
 	c.place.holds = append(c.place.holds, h)
 	c.place.held = append(c.place.held, held...)
+	c.mu.Unlock()
 	return ending{}, true
+}
+
+// lend is the claim's references on paths, lent to an operation it asked
+// (the merge of its held call, §6.4), when one of its holds has them all:
+// the claim's end then cannot let the checkout go under the merge.
+func (c *claim) lend(paths ...string) *locks.Hold {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.place == nil {
+		return nil
+	}
+	for _, h := range c.place.holds {
+		if lent, err := h.Lend(paths...); err == nil {
+			return lent
+		}
+	}
+	return nil
 }
 
 // sourceCheck reads a source's pinned identities again (§8): its folder,
@@ -154,8 +184,9 @@ func (c *claim) presenceOf(ctx context.Context, s seam.GrantSource) (locks.Want,
 // in their records, with no hook of the person's.
 func (c *claim) git(dir string) place.GitCall {
 	r := c.r
-	return place.GitCall{Exe: r.d.Tools.Git, Dir: dir, Env: r.env, Hooks: r.hooks, Groups: r.groups, Owner: c.owner(), Locks: c.held(),
-		Ladders: &r.t.ladders, Within: r.t.gitWithin}
+	g := r.gitRun(c.owner(), c.held()).In(dir, r.env)
+	g.Within = r.t.gitWithin
+	return g
 }
 
 // prepare finds the claim's place and takes its locks: a chat of no
@@ -165,7 +196,9 @@ func (c *claim) git(dir string) place.GitCall {
 func (c *claim) prepare(ctx context.Context) (ending, bool) {
 	g := c.g
 	p := &claimPlace{}
+	c.mu.Lock()
 	c.place = p
+	c.mu.Unlock()
 	for i := range g.Sources {
 		if g.Sources[i].Main {
 			if p.main != nil {

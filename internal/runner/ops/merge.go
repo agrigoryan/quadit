@@ -23,6 +23,7 @@ const (
 	PushWithin   = 10 * time.Minute // the push, with the person's hooks
 	FetchWithin  = time.Minute      // a fetch, an ls-remote
 	MaxRange     = 10000            // the commits a push may publish, read to one more
+	MaxReads     = 64               // the git reads a merge makes at most
 	mergeTrailer = "Quadit-Operation"
 )
 
@@ -42,13 +43,7 @@ const (
 
 // EarlierMerge is a done merge of the same checkout and base, as C9
 // records it: what a push may publish of it.
-type EarlierMerge struct {
-	BaseCommit  string // where the task's branch began
-	Before      string // the base tip before it
-	Head        string // the task's head it merged
-	Result      string // the base tip it made
-	MergeCommit bool   // Result is its own merge commit
-}
+type EarlierMerge = seam.EarlierMerge
 
 // Merge is one attempt at merging a task's head into the base checkout,
 // and pushing the result when it may.
@@ -57,9 +52,9 @@ type Merge struct {
 	Fence  seam.Fence
 	Op     string
 
-	Git      string   // the git executable, found once
-	Env      []string // git's environment (GitEnv cuts it)
-	HooksEnv []string // the person's hooks' environment (ScriptEnv), for the merge and the push
+	Git      place.GitRun // how git is run: its reads bounded to MaxReads
+	Env      []string     // git's environment (GitEnv cuts it)
+	HooksEnv []string     // the person's hooks' environment (ScriptEnv), for the merge and the push
 	Mask     func(string) string
 
 	Dir      string // the source's toplevel: the base checkout
@@ -90,13 +85,15 @@ type merging struct {
 	before  string
 	preview string
 	result  *seam.MergeResult
-	fetched error // the fetch before the merge, when it may push
+	fetched error        // the fetch before the merge, when it may push
+	reads   place.GitRun // Git, its reads counted
 }
 
 // Run runs the merge and gives its outcome. The error is seam.ErrFence
 // alone: the runner is no longer the holder, and nothing is finished.
 func (m *Merge) Run(ctx context.Context) (seam.Outcome, error) {
-	g := &merging{Merge: m, stepper: stepper{engine: m.Engine, fence: m.Fence, op: m.Op}, ctx: ctx}
+	g := &merging{Merge: m, stepper: stepper{engine: m.Engine, fence: m.Fence, op: m.Op, stop: ctx}, ctx: ctx, reads: m.Git}
+	g.reads.Reads = &place.Reads{Most: MaxReads}
 	if g.Now == nil {
 		g.Now = time.Now
 	}
@@ -143,15 +140,27 @@ func (m *merging) run() (seam.Outcome, error) {
 	return m.push()
 }
 
-// git is a read of the base checkout.
+// git is a read of the base checkout: one of MaxReads.
 func (m *merging) git() place.GitCall {
-	return place.GitCall{Exe: m.Merge.Git, Dir: m.Dir, Env: m.Env}
+	return m.reads.In(m.Dir, m.Env)
 }
 
 // persons is the person's git: their hooks run, in their hooks'
 // environment.
 func (m *merging) persons(within time.Duration, network bool) place.GitCall {
-	return place.GitCall{Exe: m.Merge.Git, Dir: m.Dir, Env: m.HooksEnv, Person: true, Network: network, Within: within}
+	g := m.Merge.Git.In(m.Dir, m.HooksEnv)
+	g.Hooks, g.Person, g.Network, g.Within = "", true, network, within // the person's own hooks
+	return g
+}
+
+// isDone is whether done is closed: the holder stopped.
+func isDone(done <-chan struct{}) bool {
+	select {
+	case <-done:
+		return true
+	default:
+		return false
+	}
 }
 
 func (m *merging) spent() bool { return m.Now().Sub(m.Started) >= MergeTotal }
@@ -305,7 +314,7 @@ func (m *merging) previewed() error {
 			paths = append(paths, p)
 		}
 	}
-	look, err := place.LookAtCheckout(m.ctx, m.Merge.Git, m.Env, m.Dir, paths)
+	look, err := place.LookAtCheckout(m.ctx, m.reads, m.Env, m.Dir, paths)
 	switch {
 	case err != nil:
 		return m.refuse(ReasonUnreadable, "%v", err)
@@ -425,6 +434,9 @@ func (m *merging) pushing() (seam.Outcome, error) {
 	result := m.result.OID
 	if !m.Push {
 		return m.notPushed(""), nil
+	}
+	if stopped := m.ctx.Done(); isDone(stopped) {
+		return m.notPushed("not pushed: the holder stopped before the push"), nil
 	}
 	if m.spent() {
 		return m.notPushed("the merge's 30 minutes are spent: not pushed"), nil

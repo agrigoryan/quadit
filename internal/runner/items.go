@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/runner/seam"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // itemsWriter is a claim's one writer of its transcript and its accept
@@ -85,7 +86,7 @@ func sleepUntil(d time.Duration, stop, lost <-chan struct{}) bool {
 // until nothing is left; it says whether everything committed.
 func (w *itemsWriter) round() bool {
 	c := w.c
-	if !w.sendAccept() {
+	if !w.sendAccept() || !w.sendPlan() {
 		return false
 	}
 	for {
@@ -106,6 +107,31 @@ func (w *itemsWriter) round() bool {
 			c.log.Line("items", "a batch did not commit: "+c.masked(err.Error()))
 			return false
 		}
+	}
+}
+
+// sendPlan writes the session's list when it changed, in a write of its
+// own (a list weighs up to a megabyte; a batch weighs up to its bound):
+// for the session's row, which keeps it while the run's session_gen is
+// the row's. A list refused is not written again. It says whether
+// nothing waits.
+func (w *itemsWriter) sendPlan() bool {
+	c := w.c
+	plan, version := c.planToWrite()
+	if plan == nil {
+		return true
+	}
+	err := c.r.d.Engine.Items(c.ref, wire.ItemsWrite{Items: []wire.RunItem{}, Plan: plan})
+	switch _, refused := seam.AsRefused(err); {
+	case err == nil, refused:
+		c.planWritten(version)
+		return true
+	case c.r.fenced(err):
+		c.transcript.close()
+		return false
+	default:
+		c.log.Line("items", "the list did not commit: "+c.masked(err.Error()))
+		return false
 	}
 }
 

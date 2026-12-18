@@ -19,6 +19,7 @@ import (
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/fixtureguard"
 	"github.com/agrigoryan/quadit/internal/runner/agent"
+	"github.com/agrigoryan/quadit/internal/runner/system"
 	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
@@ -591,7 +592,12 @@ func TestTheSignInKindIsThatOfTheEnvironmentTheProgramIsStartedWith(t *testing.T
 	w := newWorld(t, "claude")
 	d := w.deps()
 	kind := func(env []string) string {
-		found := agent.FindPrograms(t.Context(), d.Programs, agent.ProgramHome(agent.ProgramEnv(env, d.PassEnv, d.Quadit, nil), d.Home), t.TempDir(), time.Minute)
+		groups, err := system.OpenGroups(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := agent.FindPrograms(t.Context(), d.Programs, agent.Prober{Env: agent.ProgramHome(agent.ProgramEnv(env, d.PassEnv, d.Quadit, nil), d.Home),
+			Dir: t.TempDir(), Within: time.Minute, Groups: groups, Owner: "probe"})
 		if len(found) != 1 || !found[0].SignedIn {
 			t.Fatalf("found %+v", found)
 		}
@@ -695,8 +701,7 @@ func TestAnErrorIsMaskedBeforeItIsCut(t *testing.T) {
 	}
 }
 
-// A home whose path holds pattern characters is read as it is: the
-// session marks of a file holding null, the stuck records and Codex's
+// A home whose path holds pattern characters is read as it is: Codex's
 // sessions.
 func TestStateIsReadAsItIsWhatever(t *testing.T) {
 	t.Parallel()
@@ -715,11 +720,6 @@ func TestStateIsReadAsItIsWhatever(t *testing.T) {
 	}
 	if got, ok := (agent.Codex{}).SessionFile(base, session, ""); !ok || got != codexFile {
 		t.Fatalf("Codex's session under %s: %q %v", base, got, ok)
-	}
-	marks := newSessionMarks()
-	marks.set(session, codexFile)
-	if _, ok := marks.get(session); !ok {
-		t.Fatal("the mark was not kept")
 	}
 }
 

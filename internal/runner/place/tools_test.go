@@ -18,17 +18,17 @@ func TestToolsAreFoundOnTheGivenPath(t *testing.T) {
 	if err != nil {
 		t.Skip("no git")
 	}
-	tools, err := FindTools(context.Background(), system.EnvironmentOf([]string{"PATH=" + filepath.Dir(found)}))
+	tools, err := FindTools(context.Background(), system.EnvironmentOf([]string{"PATH=" + filepath.Dir(found)}), GitRun{}, t.TempDir())
 	if err != nil || tools.Git != found {
 		t.Fatalf("%+v, %v", tools, err)
 	}
 	if runtime.GOOS == "darwin" && tools.Caffeinate == "" && fileThere("/usr/bin/caffeinate") {
 		t.Fatal("caffeinate not found")
 	}
-	if _, err := FindTools(context.Background(), system.EnvironmentOf([]string{"PATH=" + t.TempDir()})); err == nil {
+	if _, err := FindTools(context.Background(), system.EnvironmentOf([]string{"PATH=" + t.TempDir()}), GitRun{}, t.TempDir()); err == nil {
 		t.Fatal("a git found on a PATH without one")
 	}
-	if _, err := FindTools(context.Background(), system.EnvironmentOf([]string{"PATH=."})); err == nil {
+	if _, err := FindTools(context.Background(), system.EnvironmentOf([]string{"PATH=."}), GitRun{}, t.TempDir()); err == nil {
 		t.Fatal("a relative PATH was searched")
 	}
 }
