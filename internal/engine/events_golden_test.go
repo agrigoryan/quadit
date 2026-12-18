@@ -36,6 +36,9 @@ func TestEventPayloads(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		evs, _ := eventScenario(t, st, false)
 		got := numbered(evs)
+		for i := range got {
+			got[i] = unixPaths(got[i])
+		}
 		const file = "testdata/events.golden"
 		if os.Getenv("QUADIT_UPDATE_EVENTS") != "" && t.Name() == "TestEventPayloads/sqlite" {
 			if err := os.WriteFile(file, []byte(strings.Join(got, "\n")+"\n"), 0o644); err != nil {
@@ -58,6 +61,18 @@ func TestEventPayloads(t *testing.T) {
 				t.Fatalf("event %d differs from %s:\n got  %s\n want %s", i+1, file, g, w)
 			}
 		}
+	})
+}
+
+// windowsPath is a source's path of the scenario on Windows, as JSON
+// writes it (testdb.OSPath): "C:\\src\\events\\OPS".
+var windowsPath = regexp.MustCompile(`"C:((?:\\\\[^"\\]+)+)"`)
+
+// unixPaths is a golden line with the scenario's paths in the Unix form
+// the file has, whatever system the test runs on.
+func unixPaths(line string) string {
+	return windowsPath.ReplaceAllStringFunc(line, func(q string) string {
+		return `"` + strings.ReplaceAll(q[3:len(q)-1], `\\`, "/") + `"`
 	})
 }
 
@@ -204,8 +219,8 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 		if err := st.In(ws.ID).Get(ctx, &p, store.Eq("key", key)); err != nil {
 			t.Fatal(err)
 		}
-		s := core.ProjectSource{ID: id.New(), WorkspaceID: ws.ID, ProjectID: p.ID, Path: "/src/events/" + key, Mode: core.FolderWorktree, Base: "main",
-			MergePolicy: core.MergeAsk, PushPolicy: core.PushNever, Rev: 1, State: state, Canonical: "/src/events/" + key, Identity: "1:" + key, CommonDir: "/src/" + key + "/.git", CommonID: "2:" + key, BaseRef: "refs/heads/main",
+		s := core.ProjectSource{ID: id.New(), WorkspaceID: ws.ID, ProjectID: p.ID, Path: testdb.OSPath("/src/events/" + key), Mode: core.FolderWorktree, Base: "main",
+			MergePolicy: core.MergeAsk, PushPolicy: core.PushNever, Rev: 1, State: state, Canonical: testdb.OSPath("/src/events/" + key), Identity: "1:" + key, CommonDir: "/src/" + key + "/.git", CommonID: "2:" + key, BaseRef: "refs/heads/main",
 			CheckedBinding: hold.Binding(), AskedSeq: 1, ObsSeq: 1, SeenSeq: 1, AnsweredSeq: 1, CheckedAt: 1, SetBy: p.CreatedBy, SetAt: 1}
 		if err := st.Write(ctx, ws.ID, func(tx store.Tx) error { return tx.Insert(ctx, s) }); err != nil {
 			t.Fatal(err)
@@ -217,7 +232,7 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 	do("project.source.set", M{"project": "OPS", "expect": M{"id": opsSource.ID, "rev": 1}, "path": opsSource.Path, "mode": core.FolderWorktree,
 		"merge": core.MergeAuto})
 	do("project.source.repin", M{"project": "OPS", "expect": M{"id": opsSource.ID, "rev": 2}, "abandon": []string{}})
-	do("project.source.set", M{"project": "SVA", "expect": nil, "path": "/src/events/SVA", "mode": core.FolderInPlace})
+	do("project.source.set", M{"project": "SVA", "expect": nil, "path": testdb.OSPath("/src/events/SVA"), "mode": core.FolderInPlace})
 	do("project.source.clear", M{"project": "SRC", "expect": M{"id": srcSource.ID, "rev": 1}, "abandon": []string{}})
 	do("status.create", M{"project": "SVA", "name": "Polish", "category": "started"})
 	do("status.update", M{"id": "Polish", "color": "#123456"})

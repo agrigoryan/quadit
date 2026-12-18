@@ -82,7 +82,7 @@ func TestTheAgentsAreReadAndSetByTheInstallAdmin(t *testing.T) {
 		}
 		s.call(t, bea, "", "GET", "/api/v1/admin/agents", nil, 403, nil)
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		s.call(t, s.owner, "", "PUT", w+"/projects/SVA/source", M{"expect": nil, "path": "/src/sva", "mode": "in_place"}, 409, nil)
+		s.call(t, s.owner, "", "PUT", w+"/projects/SVA/source", M{"expect": nil, "path": testdb.OSPath("/src/sva"), "mode": "in_place"}, 409, nil)
 
 		s.call(t, s.owner, "", "POST", "/api/v1/admin/agents/here", M{"understood": true, "seen": M{"host_id": nil, "fence": 0}}, 200, nil)
 		t.Cleanup(func() { a.h.Close() })
@@ -109,7 +109,7 @@ func TestTheAgentsAreReadAndSetByTheInstallAdmin(t *testing.T) {
 		var asked struct {
 			Request engine.HostRequestView `json:"request"`
 		}
-		s.call(t, s.owner, "", "PUT", w+"/projects/SVA/source", M{"expect": nil, "path": "/src/sva", "mode": "in_place"}, 202, &asked)
+		s.call(t, s.owner, "", "PUT", w+"/projects/SVA/source", M{"expect": nil, "path": testdb.OSPath("/src/sva"), "mode": "in_place"}, 202, &asked)
 		if asked.Request.Kind != "source_set" || asked.Request.State != "open" {
 			t.Fatalf("the request: %+v", asked.Request)
 		}

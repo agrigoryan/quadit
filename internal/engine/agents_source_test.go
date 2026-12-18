@@ -41,14 +41,14 @@ func TestASourceIsSetThroughTheHolder(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		sw := held(t, st)
 		sw.k.pass(engine.HoldQuiet + time.Second)
-		res := sw.do(sw.owner.ID, "project.source.set", M{"project": "SVA", "expect": nil, "path": "/src/sva", "mode": "worktree"})
+		res := sw.do(sw.owner.ID, "project.source.set", M{"project": "SVA", "expect": nil, "path": testdb.OSPath("/src/sva"), "mode": "worktree"})
 		if res.Key != "request" {
 			t.Fatalf("a change of place: %+v", res)
 		}
 		if _, there := sw.source("SVA"); there {
 			t.Fatal("the source was set before the holder answered")
 		}
-		sw.refused(engine.CodeSourceChanging, sw.owner.ID, "project.source.set", M{"project": "SVA", "expect": nil, "path": "/src/other", "mode": "in_place"})
+		sw.refused(engine.CodeSourceChanging, sw.owner.ID, "project.source.set", M{"project": "SVA", "expect": nil, "path": testdb.OSPath("/src/other"), "mode": "in_place"})
 		work := sw.pending()
 		if len(work.Requests) != 1 || work.Requests[0].ID != res.Ref || work.Requests[0].Kind != core.RequestSourceSet {
 			t.Fatalf("pending requests: %+v", work.Requests)
@@ -57,7 +57,7 @@ func TestASourceIsSetThroughTheHolder(t *testing.T) {
 		// branch the checkout is on.
 		sw.serve(res.Ref, seam.Answer{State: seam.AnswerDone, Body: json.RawMessage(`{"state":"ready","head_branch":"feature","default_branch":"trunk"}`)})
 		s, there := sw.source("SVA")
-		if !there || s.Path != "/src/sva" || s.State != core.SourceUnchecked || s.AskedSeq != 1 || s.Base != "trunk" ||
+		if !there || s.Path != testdb.OSPath("/src/sva") || s.State != core.SourceUnchecked || s.AskedSeq != 1 || s.Base != "trunk" ||
 			s.MergePolicy != core.MergeAuto || s.PushPolicy != core.PushAfterMerge { // the defaults
 			t.Fatalf("the new source: %+v", s)
 		}
@@ -72,10 +72,10 @@ func TestASourceIsSetThroughTheHolder(t *testing.T) {
 		// The check.
 		ref, err := sw.r.SourceBegin(sw.fence(), s.ID)
 		sw.ok("source begin", err)
-		sw.ok("checked", sw.r.SourceChecked(ref, seam.SourceFacts{Path: []string{"/", "src", "sva"}, FolderID: "1:2", Common: "/src/sva/.git",
+		sw.ok("checked", sw.r.SourceChecked(ref, seam.SourceFacts{Path: testdb.OSPathParts("/src/sva"), FolderID: "1:2", Common: "/src/sva/.git",
 			CommonID: "1:3", BaseRef: "refs/heads/main", State: core.SourceReady}))
 		s, _ = sw.source("SVA")
-		if s.State != core.SourceReady || s.Identity != "1:2" || s.Canonical != "/src/sva" || s.CheckedBinding != sw.h.Binding() ||
+		if s.State != core.SourceReady || s.Identity != "1:2" || s.Canonical != testdb.OSPath("/src/sva") || s.CheckedBinding != sw.h.Binding() ||
 			engine.ViewSource(s, sw.h.Binding(), false).Checking {
 			t.Fatalf("checked: %+v", s)
 		}
@@ -86,7 +86,7 @@ func TestASourceIsSetThroughTheHolder(t *testing.T) {
 		// Another folder at the same pins: changed, the pin kept.
 		ref, err = sw.r.SourceBegin(sw.fence(), s.ID)
 		sw.ok("source begin", err)
-		sw.ok("checked", sw.r.SourceChecked(ref, seam.SourceFacts{Path: []string{"/", "src", "sva"}, FolderID: "9:9", CommonID: "1:3",
+		sw.ok("checked", sw.r.SourceChecked(ref, seam.SourceFacts{Path: testdb.OSPathParts("/src/sva"), FolderID: "9:9", CommonID: "1:3",
 			State: core.SourceReady}))
 		if s2, _ := sw.source("SVA"); s2.State != core.SourceChanged || s2.Identity != "1:2" {
 			t.Fatalf("a changed folder: %+v", s2)
@@ -95,7 +95,7 @@ func TestASourceIsSetThroughTheHolder(t *testing.T) {
 		ref, err = sw.r.SourceBegin(sw.fence(), s.ID)
 		sw.ok("source begin", err)
 		sw.do(sw.owner.ID, "project.source.check", M{"project": "SVA", "expect": M{"id": s.ID, "rev": s.Rev}})
-		sw.ok("checked", sw.r.SourceChecked(ref, seam.SourceFacts{Path: []string{"/", "src", "sva"}, FolderID: "1:2", Common: "/src/sva/.git",
+		sw.ok("checked", sw.r.SourceChecked(ref, seam.SourceFacts{Path: testdb.OSPathParts("/src/sva"), FolderID: "1:2", Common: "/src/sva/.git",
 			CommonID: "1:3", BaseRef: "refs/heads/main", State: core.SourceReady}))
 		if s2, _ := sw.source("SVA"); !engine.ViewSource(s2, sw.h.Binding(), false).Checking || s2.AnsweredSeq != ref.AskedSeq {
 			t.Fatalf("a check asked meanwhile: %+v", s2)
@@ -104,13 +104,13 @@ func TestASourceIsSetThroughTheHolder(t *testing.T) {
 		s, _ = sw.source("SVA")
 
 		// Policy only: at once.
-		res = sw.do(sw.owner.ID, "project.source.set", M{"project": "SVA", "expect": M{"id": s.ID, "rev": s.Rev}, "path": "/src/sva",
+		res = sw.do(sw.owner.ID, "project.source.set", M{"project": "SVA", "expect": M{"id": s.ID, "rev": s.Rev}, "path": testdb.OSPath("/src/sva"),
 			"mode": "worktree", "merge": "ask"})
 		if res.Key != "source" {
 			t.Fatalf("a change of policy: %+v", res)
 		}
 		e := sw.refused(engine.CodeSourceChanged, sw.owner.ID, "project.source.set", M{"project": "SVA", "expect": M{"id": s.ID, "rev": s.Rev},
-			"path": "/src/sva", "mode": "worktree", "merge": "auto"})
+			"path": testdb.OSPath("/src/sva"), "mode": "worktree", "merge": "auto"})
 		if e.Current == nil {
 			t.Fatal("source_changed says no current source")
 		}
@@ -122,7 +122,7 @@ func TestASourceIsSetThroughTheHolder(t *testing.T) {
 		// A granted claim holds the source and its tree.
 		sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
 		g := sw.grant()
-		move := M{"project": "SVA", "expect": M{"id": s.ID, "rev": s.Rev}, "path": "/src/sva2", "mode": "worktree"}
+		move := M{"project": "SVA", "expect": M{"id": s.ID, "rev": s.Rev}, "path": testdb.OSPath("/src/sva2"), "mode": "worktree"}
 		if e := sw.refused(engine.CodeInUse, sw.owner.ID, "project.source.set", move); e.Counts == nil {
 			t.Fatal("in_use counts nothing")
 		}
@@ -138,7 +138,7 @@ func TestASourceIsSetThroughTheHolder(t *testing.T) {
 		sw.ok("old", sw.db().Get(sw.ctx(), &old, store.Eq("id", s.ID)))
 		var tree core.Worktree
 		sw.ok("tree", sw.db().Get(sw.ctx(), &tree, store.Eq("id", g.Tree.ID)))
-		if n.Path != "/src/sva2" || old.RetiredWhy != core.SourceMoved || tree.EndState != core.TreeAbandoned || tree.EndedBy != sw.owner.ID {
+		if n.Path != testdb.OSPath("/src/sva2") || old.RetiredWhy != core.SourceMoved || tree.EndState != core.TreeAbandoned || tree.EndedBy != sw.owner.ID {
 			t.Fatalf("moved: new %+v, old %s, tree %s by %s", n, old.RetiredWhy, tree.EndState, tree.EndedBy)
 		}
 
@@ -175,8 +175,8 @@ func sources(t *testing.T, e *engine.Engine, st store.Store, ws string, do func(
 		if err := st.In(ws).Get(ctx, &p, store.Eq("key", key)); err != nil {
 			t.Fatal(err)
 		}
-		s := core.ProjectSource{ID: id.New(), WorkspaceID: ws, ProjectID: p.ID, Path: "/src/scenario/" + key, Mode: core.FolderWorktree, Base: "main",
-			MergePolicy: core.MergeAsk, PushPolicy: core.PushNever, Rev: 1, State: state, Canonical: "/src/scenario/" + key, Identity: "1:" + key, CommonDir: "/src/" + key + "/.git", CommonID: "2:" + key, BaseRef: "refs/heads/main",
+		s := core.ProjectSource{ID: id.New(), WorkspaceID: ws, ProjectID: p.ID, Path: testdb.OSPath("/src/scenario/" + key), Mode: core.FolderWorktree, Base: "main",
+			MergePolicy: core.MergeAsk, PushPolicy: core.PushNever, Rev: 1, State: state, Canonical: testdb.OSPath("/src/scenario/" + key), Identity: "1:" + key, CommonDir: "/src/" + key + "/.git", CommonID: "2:" + key, BaseRef: "refs/heads/main",
 			CheckedBinding: h.Binding(), AskedSeq: 1, ObsSeq: 1, SeenSeq: 1, AnsweredSeq: 1, CheckedAt: 1, SetBy: p.CreatedBy, SetAt: 1}
 		if err := st.Write(ctx, ws, func(tx store.Tx) error { return tx.Insert(ctx, s) }); err != nil {
 			t.Fatal(err)
@@ -187,7 +187,7 @@ func sources(t *testing.T, e *engine.Engine, st store.Store, ws string, do func(
 	do("project.source.check", M{"project": "OPS", "expect": M{"id": ops.ID, "rev": 1}})
 	do("project.source.set", M{"project": "OPS", "expect": M{"id": ops.ID, "rev": 1}, "path": ops.Path, "mode": core.FolderWorktree, "merge": core.MergeAuto})
 	do("project.source.repin", M{"project": "OPS", "expect": M{"id": ops.ID, "rev": 2}, "abandon": []string{}})
-	do("project.source.set", M{"project": "SVA", "expect": nil, "path": "/src/scenario/SVA", "mode": core.FolderInPlace})
+	do("project.source.set", M{"project": "SVA", "expect": nil, "path": testdb.OSPath("/src/scenario/SVA"), "mode": core.FolderInPlace})
 	do("project.source.clear", M{"project": "SRC", "expect": M{"id": src.ID, "rev": 1}, "abandon": []string{}})
 }
 
@@ -211,11 +211,11 @@ func TestASourceInAnotherProjectsRepositoryConflicts(t *testing.T) {
 			s, _ = sw.source(key)
 			return s
 		}
-		if s := set("SVA", "/src/sva", seam.SourceFacts{Path: []string{"/", "src", "sva"}, FolderID: "1:2", Common: "/src/sva/.git", CommonID: "1:3",
+		if s := set("SVA", testdb.OSPath("/src/sva"), seam.SourceFacts{Path: testdb.OSPathParts("/src/sva"), FolderID: "1:2", Common: "/src/sva/.git", CommonID: "1:3",
 			BaseRef: "refs/heads/main", State: core.SourceReady}); s.State != core.SourceReady {
 			t.Fatalf("the first: %+v", s)
 		}
-		s := set("GAL", "/src/gal", seam.SourceFacts{Path: []string{"/", "src", "gal"}, FolderID: "5:5", Common: "/src/sva/.git", CommonID: "1:3",
+		s := set("GAL", testdb.OSPath("/src/gal"), seam.SourceFacts{Path: testdb.OSPathParts("/src/gal"), FolderID: "5:5", Common: "/src/sva/.git", CommonID: "1:3",
 			BaseRef: "refs/heads/main", State: core.SourceReady})
 		if s.State != core.SourceConflict || s.Identity != "" || s.CommonID != "" || s.ConflictWith == "" {
 			t.Fatalf("the second, in the first's repository: %+v", s)
