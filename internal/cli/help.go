@@ -60,7 +60,6 @@ secrets   secrets                    the keys I may use (names only; values are 
           quadit help code           git links, pictures of pages
           quadit help import         bring work in from other tools
           quadit help server         serve, admin, backup, restore, import-old
-          quadit help runner         agents on this computer: quadit runner
 
 Every command takes --json for full data and --dry-run to check a write
 (run and request refuse it: they cannot check without doing).
@@ -75,10 +74,7 @@ folder is tied to, else it lists them and stops.
   use W [project=KEY] [folder=PATH]   tie the folder (and those inside it) to W
   use [--clear] [folder=PATH]         the tie in effect and your workspaces; --clear unties
   logout [--workspace=W] [--revoke=TOKEN_ID]  remove a login (revoking its token first, when asked)
-Agents on this computer, for the work you give them:
-  runner add PROJECT FOLDER    the folder an agent works in for a project (sets the computer up)
-  runner serve [--name NAME]   serve this computer until stopped; runner status | pause | resume
-  runner remove PROJECT | runner forget [--force] [--local]
+Agents, for the work you give them:
   quadit help agent            the rules an agent follows when Quadit starts it
   quadit skill                 prints the skill that teaches an agent program the quadit command
 `
@@ -86,99 +82,6 @@ Agents on this computer, for the work you give them:
 // helpTopics are the texts of "quadit help TOPIC".
 var helpTopics = map[string]string{
 	"agent": helpAgent,
-	"runner": `quadit runner: this computer runs the agents you give work
-  runner add PROJECT FOLDER [--mode worktree|in_place] [--base BRANCH] [--merge auto|ask] [--push after_merge|never]
-                               the folder an agent works in for PROJECT's tasks; the first add (or
-                               serve) adds this computer to your workspace, with your login; once
-                               it is set up (join among them), with the computer's own token.
-                               Added again at the same path, a flag left out keeps what the
-                               folder has (--base= is origin's default again).
-                               In a git repository each task works in a worktree of its own, on
-                               a branch quadit/KEY-title made from BRANCH (origin's default), so
-                               tasks run side by side; the agent commits there. A chat's agent
-                               merges a finished task's branch into BRANCH in your checkout
-                               without asking (--merge ask: only once you approve), then pushes
-                               BRANCH to origin (--push never: you push). A folder in no
-                               repository, or --mode in_place, works in the folder itself, one
-                               run at a time. A folder that is, holds or lies inside another
-                               project's is refused
-  runner merge KEY [--ask]     run by a chat's agent in the main checkout, inside its run only:
-                               merges the work a done task's last run ended at into the base and
-                               pushes it when the folder pushes and every commit it would publish
-                               is the tasks'; with merge ask, --ask asks the person first. It
-                               refuses, saying why, and changes nothing, when a check fails
-  runner remove PROJECT        no folder for PROJECT here any more (the folder itself is left)
-  runner worktrees             the tasks' worktrees here: branch, what is not committed or pushed,
-                               size. One whose task is closed and that holds nothing found
-                               nowhere else is removed by the runner by itself
-  runner worktree remove TASK [--discard]
-                               remove a task's worktree and branch (TASK: its key or its id);
-                               one that holds what exists nowhere else only with --discard,
-                               which says first what is lost (without it: exit 3)
-  runner join SERVER --workspace SLUG
-                               set this computer up as a computer already made for it in SLUG on
-                               SERVER (the desktop app makes one), with no login needed here:
-                               standard input gives it as one JSON object {"computer": ID,
-                               "name": NAME, "token": TOKEN}; the token is never an argument.
-                               SERVER is http(s)://host[:port] and nothing more; plain http as
-                               quadit login takes it. A setup of another server, workspace or
-                               computer is never replaced (quadit runner forget first); the same
-                               computer again is set up again, its folders kept, and a join whose
-                               answer was lost is finished by the same join again. Refused while
-                               a runner serves this computer (exit 3: stop it first)
-  runner serve [--name NAME] [--stop-on-stdin-close]
-                               serve until stopped (Ctrl-C): take the runs of agents you gave work,
-                               start Claude Code or Codex for each in its project's folder, report
-                               back. A stop ends the runs working as interrupted, their ends sent
-                               then or at the next start. The server holds a running run whose
-                               computer stopped renewing it for ten minutes before it gives it up,
-                               and the computer stops its program after five, so that a run is
-                               not worked by two programs: as far as it can (a computer asleep, a
-                               program that cannot be stopped or a process detached from it can
-                               still outlast that).
-                               --stop-on-stdin-close: stop as on Ctrl-C once standard input ends
-                               or cannot be read (how the desktop app stops it: keep it open while
-                               serve should go on; /dev/null, a closed input or nohup stop it at
-                               once); without it, standard input is never read.
-                               Exit 0: stopped as asked; 1: anything else, a stop that could not
-                               write a run's end or a folder's mark among them; 3: another runner
-                               serves this computer already; 4: the computer is no longer set up
-                               on the server (removed, or its token replaced: quadit runner forget,
-                               no login needed, then set it up again)
-  runner status [--json [--probe]]
-                               this computer: its folders, the programs found and whether they are
-                               signed in (with a subscription, an API key, or "unknown" when it
-                               cannot be told), the runs open now, and, with your login for its
-                               server, whether it is online and paused. --json: what is on this
-                               computer only, with no server asked and no login needed, as one
-                               JSON object (what the desktop app reads; "setup" is null when it is
-                               not set up, "serving" whether a runner serves it here, not whether
-                               the server has it online); the programs as last probed
-                               ("probed_at", null and none listed before any probe), none started
-                               unless --probe
-  runner pause | resume        take no new runs (those running go on), and take them again: with
-                               your own login, for this computer's server and workspace
-  runner clear RUN [CLAIM]     drop the files of a run left closed (status shows it), once you
-                               looked at it: of its one claim here, or of CLAIM when it has
-                               several; an end it had not sent yet goes with them, unsent. A claim
-                               whose program still runs is never cleared. Its folder opens, unless
-                               another run or something else still keeps it closed
-  runner forget [--force] [--local]
-                               remove this computer from Quadit, with its own token (no login
-                               needed), and from here; refused while a runner serves it (exit 3)
-                               and while runs are open, unless --force (which stops what is left
-                               of them first, and refuses when something could not be stopped or
-                               told). Removed already is no error. A server not reached, or an
-                               answer not read, forgets nothing (exit 5): --local forgets it here
-                               alone, and it stays on the server until removed in Settings; a
-                               setup that is not whole is forgotten with --local alone
-  runner --computer ID COMMAND every command but join acts only if this computer is set up as
-                               computer ID, and never sets it up: otherwise serve exits 4, the
-                               others 1, with nothing done (the desktop app passes it)
-  Every runner command exits 2 on a usage error (an argument it does not take); one ended by a
-  signal it does not handle, or killed, ends by that signal, with no exit code of its own.
-` + runnerLimits + `
-`,
 	"secrets": `secrets: keys and passwords an agent can use but not read
   An admin sets one:   quadit do secret.set '{"name":"DEPLOY_KEY","value":"…","hosts":["api.example.com"],"agents":["@coder"]}'
   secrets                      the secrets I may use, with the hosts each may go to

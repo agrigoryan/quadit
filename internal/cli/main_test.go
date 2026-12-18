@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,7 +21,6 @@ const testCommandMark = "quadit-test-command"
 // own). First of all, the test binary started as the quadit command
 // (testCommandMark) is that.
 func TestMain(m *testing.M) {
-	programPaths = map[string]string{} // no agent program of the person's is ever started, not even to probe it
 	if len(os.Args) > 1 && os.Args[1] == testCommandMark {
 		os.Exit(Run(os.Args[2:], os.Stdout, os.Stderr))
 	}
@@ -62,4 +62,11 @@ func providerVar(name string) bool {
 		}
 	}
 	return false
+}
+
+// quadit runs the command, giving its exit code and what it printed.
+func quadit(args ...string) (int, string) {
+	var out bytes.Buffer
+	code := Run(args, &out, &out)
+	return code, out.String()
 }

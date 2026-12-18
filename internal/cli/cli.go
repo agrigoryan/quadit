@@ -41,7 +41,7 @@ import (
 // personsOwn are the commands that change the person's own logins or
 // this computer's setup: never run inside a run (QUADIT_RUN), before any
 // file is read or written.
-var personsOwn = []string{"login", "logout", "use", "runner"}
+var personsOwn = []string{"login", "logout", "use"}
 
 // insideRun reports whether this quadit works for a run (core.InsideRun).
 func insideRun() bool { return core.InsideRun() }
@@ -56,10 +56,6 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 	cmd, rest := rest[0], rest[1:]
-	if cmd == "runner" && len(rest) > 0 && rest[0] == "merge" {
-		// The one runner command made for inside a run: a chat's (C8c).
-		return runnerMerge(ctx, rest[1:], stdout, stderr)
-	}
 	if (slices.Contains(personsOwn, cmd) || cmd == "skill" && len(rest) > 0) && insideRun() {
 		fmt.Fprintln(stderr, core.NotInRun(cmd))
 		return 2
@@ -73,8 +69,6 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return use(ctx, rest, sw, stdout, stderr)
 	case "skill":
 		return skill(rest, stdout, stderr)
-	case "runner":
-		return runnerCmd(ctx, rest, sw, os.Stdin, stdout, stderr)
 	}
 	c, chosen, err := openLogin(ctx, namedWorkspace(sw))
 	if err != nil {

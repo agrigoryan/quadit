@@ -121,7 +121,7 @@ func findCommand(name string) (command, bool) {
 
 // beforeLogin are the commands answered before a login is chosen (cli.go),
 // which are as much the tool's surface as those of the table.
-var beforeLogin = []string{"login", "logout", "use", "skill", "runner"}
+var beforeLogin = []string{"login", "logout", "use", "skill"}
 
 // Commands lists every name a command answers to, aliases too, and those
 // answered before a login is chosen, sorted.

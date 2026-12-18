@@ -40,7 +40,6 @@ func main() {
 			os.Exit(run(args[1:], version))
 		}
 	}
-	cli.Version = version
 	os.Exit(cli.Run(args, os.Stdout, os.Stderr))
 }
 

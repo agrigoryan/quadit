@@ -20,9 +20,6 @@ import (
 // unset; a test gives a home of its own).
 func TestMain(m *testing.M) {
 	system.Launch()
-	if AsQuadit != nil && AsQuadit() {
-		return
-	}
 	if fakeagent.Main(system.ProcessStart) {
 		return
 	}
