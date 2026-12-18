@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -103,6 +104,42 @@ func TestAnApprovalIsGivenByOneWhoCouldMakeTheChange(t *testing.T) {
 		w.do(me, "decision.pick", M{"id": d, "outcome": "approved"})
 		if err := use("webhook.create", hook, d); err != nil {
 			t.Fatalf("an approval by the owner: %v", err)
+		}
+	})
+}
+
+// TestTasksAreFoundByTheirOpenQuestions: the task list's filters for an open
+// question, and for one asked of a member, find the task by its thread.
+func TestTasksAreFoundByTheirOpenQuestions(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		me := w.owner.ID
+		artist := w.agent("artist")
+		w.do(me, "project.create", M{"key": "SVA", "name": "Samurai vs Aliens"})
+		w.do(me, "task.create", M{"project": "SVA", "title": "Boss fight"})
+		w.do(me, "task.create", M{"project": "SVA", "title": "Arena"})
+		w.do(me, "decision.open", M{"task": "SVA-2", "question": "Which arena?", "ask": "@artist", "options": []M{{"label": "Old"}, {"label": "New"}}})
+		keys := func(f store.TaskFilter) []string {
+			t.Helper()
+			tasks, err := w.db().Tasks(context.Background(), f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var out []string
+			for _, task := range tasks {
+				out = append(out, task.Key)
+			}
+			return out
+		}
+		if got := keys(store.TaskFilter{OpenDecision: true}); !slices.Equal(got, []string{"SVA-2"}) {
+			t.Errorf("open question: %v", got)
+		}
+		if got := keys(store.TaskFilter{AskedID: artist}); !slices.Equal(got, []string{"SVA-2"}) {
+			t.Errorf("asked of artist: %v", got)
+		}
+		if got := keys(store.TaskFilter{AskedID: me}); len(got) != 0 {
+			t.Errorf("asked of the owner: %v", got)
 		}
 	})
 }

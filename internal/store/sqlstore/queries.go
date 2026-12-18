@@ -165,10 +165,10 @@ func (c conn) taskWhere(filter store.TaskFilter) *clause {
 	}
 	// An open decision, or one asked of a member.
 	if filter.OpenDecision {
-		where.add(`EXISTS (SELECT 1 FROM decisions d WHERE d.task_id = t.id AND d.state = 'open' AND d.deleted_at IS NULL)`)
+		where.add(`EXISTS (SELECT 1 FROM decisions d WHERE d.thread_id = t.thread_id AND d.state = 'open' AND d.deleted_at IS NULL)`)
 	}
 	if filter.AskedID != "" {
-		where.add(`EXISTS (SELECT 1 FROM decisions d WHERE d.task_id = t.id AND d.state = 'open' AND d.deleted_at IS NULL AND d.asked_id = ?)`, idOrNone(filter.AskedID))
+		where.add(`EXISTS (SELECT 1 FROM decisions d WHERE d.thread_id = t.thread_id AND d.state = 'open' AND d.deleted_at IS NULL AND d.asked_id = ?)`, idOrNone(filter.AskedID))
 	}
 	// Text in the title or the key, in any case. LIKE's wildcards in the
 	// text are taken out ("%") or made a space ("_").
