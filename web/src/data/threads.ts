@@ -20,6 +20,7 @@ export {
   taskOrChatIn,
   taskOwner,
   type TaskOrChat,
+  type TaskOwner,
   type ThreadKind,
   type ThreadOwner,
 } from "@/data/thread-owners";

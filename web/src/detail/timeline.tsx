@@ -1,4 +1,4 @@
-// The conversation on a task or in a chat, oldest first: changes as short lines,
+// The conversation on a task, oldest first (a chat's is chats/conversation.tsx): changes as short lines,
 // comments as messages, agents' runs as blocks and questions as cards at the
 // place each was asked, and the comment box at the end. While the reader is
 // at the bottom it follows new activity; scrolled up, a pill says there is
@@ -11,7 +11,7 @@ import { useNow } from "@/data/live";
 import { cx } from "@/lib/cx";
 import { joinPhrases, t } from "@/lib/i18n";
 import { useAttachmentsOn, useLookup, useMember, useOpenDecisionsByThread, useRows } from "@/data/selectors";
-import { isChat, type TaskOrChat } from "@/data/threads";
+import type { TaskOwner } from "@/data/threads";
 import { errorMessage } from "@/data/api";
 import {
   readEarlier,
@@ -40,7 +40,6 @@ import { useAnswerKey } from "@/decisions/answer-key";
 import { useTaskDecisions } from "@/decisions/data";
 import { DecisionBlock } from "@/decisions/decision-block";
 import { Avatar } from "@/ui/avatar";
-import { OutcomeLine } from "@/chats/outcome-line";
 import { Loading } from "@/ui/spinner";
 
 interface LineProps {
@@ -127,7 +126,7 @@ function awaited(runs: Run[], open: Decision[] | undefined): Map<string, Decisio
 }
 
 interface Props {
-  task: TaskOrChat;
+  task: TaskOwner;
   /** The task's contents have not arrived yet. */
   loading: boolean;
   /**
@@ -135,10 +134,6 @@ interface Props {
    * that never ends, and under whatever of the task the page already holds (a comment that came live).
    */
   waiting?: boolean;
-  /** Opens at the newest entry even before any run: a chat's. */
-  openAtEnd?: boolean;
-  /** The section's title; "Activity" when not given. */
-  title?: string;
 }
 
 /** "Show earlier activity": reads the page of the task's history before what is shown. */
@@ -162,7 +157,7 @@ export function ShowEarlier({ taskId }: { taskId: string }) {
   );
 }
 
-export function Timeline({ task, loading, waiting, openAtEnd, title }: Props) {
+export function Timeline({ task, loading, waiting }: Props) {
   const events = useTaskEvents(task.row.id);
   const earlier = useEarlierHistory(task.row.id);
   const comments = useLookup("messages");
@@ -181,7 +176,7 @@ export function Timeline({ task, loading, waiting, openAtEnd, title }: Props) {
   );
   const can = useCan();
   const history = useMemo(() => commentHistory(events), [events]);
-  const on = useMemo(() => (isChat(task) ? { chat: task.row } : { task: task.row }), [task]);
+  const on = useMemo(() => ({ task: task.row }), [task]);
   const readOnly = !can.editTask(task.row);
   // The clock only has to run while a run is open.
   const now = useNow(runs.some(isOpenRun) ? 15_000 : 600_000);
@@ -199,11 +194,11 @@ export function Timeline({ task, loading, waiting, openAtEnd, title }: Props) {
   const { said, news } = useTimelineNews(items, ready, useQueuedFor(task.row.id), events[0]?.seq ?? 0);
   const runIds = useMemo(() => runs.map((run) => run.id), [runs]);
   // A conversation opens at its newest; a task opened at an anchor goes there instead (detail/reveal-hash.ts).
-  const atEnd = (openAtEnd || runs.length > 0) && !window.location.hash;
+  const atEnd = runs.length > 0 && !window.location.hash;
   const { attach, behind, toBottom } = useFollowBottom(ready, news, runIds, useTranscriptShows(), atEnd);
 
   return (
-    <Section title={title ?? t("timeline.title")} action={<ShowsMenu />} className="pb-6">
+    <Section title={t("timeline.title")} action={<ShowsMenu />} className="pb-6">
       {/* There from the first paint, list or not: following hangs on it (follow.ts). */}
       <div ref={attach}>
         {earlier && <ShowEarlier taskId={task.row.id} />}
@@ -258,8 +253,9 @@ export function Timeline({ task, loading, waiting, openAtEnd, title }: Props) {
                   );
                 case "fresh":
                   return <FreshDivider key={item.id} item={item} />;
+                // What a task handed off came to is told in the chat that handed it (chats/conversation.tsx).
                 case "outcome":
-                  return <OutcomeLine key={item.id} taskId={item.taskId} outcome={item.outcome} at={item.at} />;
+                  return null;
                 case "question":
                   return (
                     <li key={item.id} className="py-1">

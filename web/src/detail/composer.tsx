@@ -1,7 +1,7 @@
-// The comment box at the end of the timeline. Files can be attached by
-// button, paste or drop, and the task can be handed to someone in the same
-// send (not a chat: every message there is for its agent). While what is written addresses an agent, a line says what sending
-// it would do. Its menu starts an agent's conversation on the task afresh
+// The comment box at the end of a task's timeline (a chat has its own,
+// chats/chat-composer.tsx). Files can be attached by button, paste or drop,
+// and the task can be handed to someone in the same send. While what is
+// written addresses an agent, a line says what sending it would do. Its menu starts an agent's conversation on the task afresh
 // (detail/transcript/new-session.tsx). The draft survives closing the
 // panel until it is sent.
 // Escape leaves the box with the draft kept, so the next key is the task's
@@ -14,7 +14,7 @@ import { t } from "@/lib/i18n";
 import { mayBeGivenWork } from "@/data/access";
 import { useMe, useMember, useMembers } from "@/data/selectors";
 import { readyFiles } from "@/data/comment-files";
-import { isChat, type TaskOrChat } from "@/data/threads";
+import type { TaskOwner } from "@/data/threads";
 import { addDraftFiles, createComment, editDraft, EMPTY_DRAFT, useDrafts } from "@/detail/comment-actions";
 import { nameOf } from "@/detail/data";
 import { RunOutlooks } from "@/detail/run-outlook";
@@ -30,7 +30,7 @@ import { Picker } from "@/ui/picker";
 
 const NOBODY = "none";
 
-export function Composer({ task }: { task: TaskOrChat }) {
+export function Composer({ task }: { task: TaskOwner }) {
   const me = useMe();
   // The task may be handed to those who may read its project.
   const members = useMembers().filter((m) => mayBeGivenWork(m, task.row.project_id));
@@ -44,18 +44,16 @@ export function Composer({ task }: { task: TaskOrChat }) {
   const [freshing, setFreshing] = useState<string | null>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
 
-  const chat = isChat(task);
-  const chatAgent = useMember(isChat(task) ? task.row.agent_id : undefined);
   const { files, uploading } = readyFiles(draft.files);
   const canSend = draft.body.trim() !== "" && !uploading;
 
   function submit() {
     if (!canSend) return;
     createComment({
-      on: isChat(task) ? { chat: task.row } : { task: task.row },
+      on: { task: task.row },
       body: draft.body.trim(),
       files,
-      handTo: chat ? null : draft.handTo,
+      handTo: draft.handTo,
     });
     editDraft(task.row.id, () => EMPTY_DRAFT);
   }
@@ -71,12 +69,8 @@ export function Composer({ task }: { task: TaskOrChat }) {
       <MentionTextarea
         ref={box}
         bare
-        aria-label={chat ? t("chats.messageLabel") : t("comment.label")}
-        placeholder={
-          chat
-            ? t("chats.message", { agent: chatAgent ? `@${chatAgent.handle}` : t("common.agent") })
-            : t("comment.placeholder")
-        }
+        aria-label={t("comment.label")}
+        placeholder={t("comment.placeholder")}
         value={draft.body}
         projectId={task.row.project_id}
         onChange={(body) => editDraft(task.row.id, (d) => ({ ...d, body }))}
@@ -95,39 +89,34 @@ export function Composer({ task }: { task: TaskOrChat }) {
         className="px-3 pb-1.5"
       />
 
-      <RunOutlooks task={task} body={draft.body} handTo={chat ? null : (draft.handTo ?? null)} className="px-3 pb-1" />
+      <RunOutlooks task={task} body={draft.body} handTo={draft.handTo ?? null} className="px-3 pb-1" />
 
       <div className="flex items-center gap-0.5 px-1.5 pb-1.5">
-        {/* A chat's messages are all for its agent: it is handed to no one. */}
-        {chat ? (
-          <span className="mr-auto" />
-        ) : (
-          <Picker
-            label={t("comment.handTo")}
-            placeholder={t("comment.handTo")}
-            value={draft.handTo ?? NOBODY}
-            items={[
-              {
-                id: NOBODY,
-                label: t("comment.handToNobody"),
-                icon: <CircleSlash className="size-3.5 text-ink-3" aria-hidden />,
-              },
-              ...memberItems(members, me.user_id),
-            ]}
-            onPick={(id) => editDraft(task.row.id, (d) => ({ ...d, handTo: id === NOBODY ? null : id }))}
-          >
-            <Button variant="ghost" size="sm" className={cx("mr-auto min-w-0 max-md:h-9", handTo && "text-ink")}>
-              {handTo ? <Avatar member={handTo} size="xs" /> : <CornerDownRight className="size-3.5" aria-hidden />}
-              <span className="truncate">
-                {!handTo
-                  ? t("comment.handTo")
-                  : handTo.user_id === me.user_id
-                    ? t("comment.willWaitOnYou")
-                    : t("comment.willWaitOn", { name: nameOf(handTo) })}
-              </span>
-            </Button>
-          </Picker>
-        )}
+        <Picker
+          label={t("comment.handTo")}
+          placeholder={t("comment.handTo")}
+          value={draft.handTo ?? NOBODY}
+          items={[
+            {
+              id: NOBODY,
+              label: t("comment.handToNobody"),
+              icon: <CircleSlash className="size-3.5 text-ink-3" aria-hidden />,
+            },
+            ...memberItems(members, me.user_id),
+          ]}
+          onPick={(id) => editDraft(task.row.id, (d) => ({ ...d, handTo: id === NOBODY ? null : id }))}
+        >
+          <Button variant="ghost" size="sm" className={cx("mr-auto min-w-0 max-md:h-9", handTo && "text-ink")}>
+            {handTo ? <Avatar member={handTo} size="xs" /> : <CornerDownRight className="size-3.5" aria-hidden />}
+            <span className="truncate">
+              {!handTo
+                ? t("comment.handTo")
+                : handTo.user_id === me.user_id
+                  ? t("comment.willWaitOnYou")
+                  : t("comment.willWaitOn", { name: nameOf(handTo) })}
+            </span>
+          </Button>
+        </Picker>
         {fresh.length > 0 && (
           <Menu>
             <MenuTrigger asChild>

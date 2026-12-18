@@ -31,6 +31,9 @@ type OwnerOf<K extends ThreadKind> = Extract<ThreadOwner, { kind: K }>;
  */
 export type TaskOrChat = OwnerOf<"task"> | OwnerOf<"chat">;
 
+/** A task, tagged as one: what a task's page and its timeline hold. */
+export type TaskOwner = OwnerOf<"task">;
+
 /** By thread id, each owner of one table, built once per table. */
 function indexer<K extends ThreadKind>(kind: K) {
   const memo = new WeakMap<Dict<OwnerOf<K>["row"]>, Map<string, OwnerOf<K>>>();
@@ -104,8 +107,8 @@ export const isChat = (owner: TaskOrChat): owner is OwnerOf<"chat"> => owner.kin
 const tagged = new WeakMap<Task | Chat, TaskOrChat>();
 
 /** A task row, from the tasks, tagged as a task (a task's page holds one). */
-export function taskOwner(row: Task): TaskOrChat {
-  let owner = tagged.get(row);
+export function taskOwner(row: Task): TaskOwner {
+  let owner = tagged.get(row) as TaskOwner | undefined;
   if (!owner) tagged.set(row, (owner = { kind: "task", row }));
   return owner;
 }

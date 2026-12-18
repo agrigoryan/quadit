@@ -8,7 +8,6 @@
 // composer in a chat handing to no one; a new chat; all chats.
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { chatOwner } from "@/data/threads";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError } from "@/data/api";
@@ -22,7 +21,6 @@ import { FromTheChat } from "@/chats/chat-tasks";
 import { SidebarChats } from "@/chats/sidebar-chats";
 import { markChatSeen, useSeenChats } from "@/chats/list-state";
 import { forgetStartingChat, startingChat } from "@/chats/starting";
-import { Composer } from "@/detail/composer";
 import { TaskView } from "@/detail/task-view";
 import { RunStop } from "@/detail/transcript/run-stop";
 import { WithQuery } from "@/test/query";
@@ -580,23 +578,6 @@ describe("a task from a chat", () => {
   });
 });
 
-describe("the composer in a chat", () => {
-  it("hands to no one and says it writes to the chat's agent", () => {
-    load({ chats: [chat(1)] });
-    render(
-      <MemoryRouter>
-        <WithQuery>
-          <TooltipProvider>
-            <Composer task={chatOwner(chat(1))} />
-          </TooltipProvider>
-        </WithQuery>
-      </MemoryRouter>,
-    );
-    expect(screen.getByRole("textbox", { name: "New message" }).getAttribute("placeholder")).toBe("Message @ada…");
-    expect(screen.queryByRole("button", { name: "Then hand to…" })).toBeNull();
-  });
-});
-
 describe("a new chat", () => {
   it("says before sending that no computer serves the project, and Enter starts the chat and opens it", async () => {
     load();
@@ -850,8 +831,8 @@ describe("all chats", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Actions on Arena" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: /trash|Delete/i }));
     await waitFor(() => expect(sent.map((c) => c.type)).toEqual(["chat.update", "chat.update", "chat.delete"]));
-    expect(sent[0]?.args).toEqual({ chat: "c1", title: "Arena" });
-    expect(sent[1]?.args).toEqual({ chat: "c1", archived: true });
+    expect(sent[0]?.args).toEqual({ id: "c1", title: "Arena" });
+    expect(sent[1]?.args).toEqual({ id: "c1", archived: true });
   });
 
   it("says what a chat is for when there is none", async () => {
