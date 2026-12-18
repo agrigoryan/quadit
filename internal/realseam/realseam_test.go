@@ -60,7 +60,7 @@ type M = map[string]any
 // plainFolderLocks says the runner starts the removal of a plain folder
 // (its admin folder gone): it does not yet, asking for its locks in the
 // admin folder that is gone, so the operation stays queued.
-const plainFolderLocks = false
+const plainFolderLocks = true
 
 // gitEnv is git's environment for the test and the runner: no person's
 // configuration, a name to commit as.

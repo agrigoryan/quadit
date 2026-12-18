@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -418,7 +419,9 @@ var errRegistrationUnreadable = errors.New("the tree's .git cannot be read: its 
 
 // adminOf is the admin dir tree's .git names under the repository at
 // common, at work/<id> or at removed/<id> (an earlier removal moved it);
-// "" when neither names one.
+// "" when neither names one, or the one named is gone (a plain folder:
+// no lock of its can be taken there, and none is needed, the
+// repository's lock keeps git from making it again meanwhile).
 func (r *Runner) adminOf(tree, common string) (string, error) {
 	if common == "" || tree == "" {
 		return "", nil
@@ -428,9 +431,16 @@ func (r *Runner) adminOf(tree, common string) (string, error) {
 		if err != nil {
 			return "", errors.Join(errRegistrationUnreadable, err) // absent is no error; unreadable is
 		}
-		if named != "" && place.WithinRoot(filepath.Join(common, "worktrees"), named) {
-			return filepath.Clean(named), nil
+		if named == "" || !place.WithinRoot(filepath.Join(common, "worktrees"), named) {
+			continue
 		}
+		switch st, err := os.Lstat(named); {
+		case errors.Is(err, fs.ErrNotExist) || err == nil && !st.IsDir():
+			continue
+		case err != nil:
+			return "", errors.Join(errRegistrationUnreadable, err)
+		}
+		return filepath.Clean(named), nil
 	}
 	return "", nil
 }

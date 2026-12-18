@@ -311,3 +311,27 @@ func TestAHeldCallOfAQueuedOperationIsAnsweredInterruptedAtTheStop(t *testing.T)
 		t.Fatalf("a later call's answer %+v", o)
 	}
 }
+
+// A plain folder, its admin dir gone: its removal takes the repository's
+// lock alone, as no lock of the tree can be taken in a dir that is not
+// there, and runs.
+func TestAPlainFoldersRemovalTakesItsLocksWithoutItsAdminDir(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude")
+	src, tree, branch, _ := w.doneTree("SVA-12")
+	git(t, src.Path, "merge", "-q", "--ff-only", branch)
+	if err := os.RemoveAll(filepath.Join(src.Common, "worktrees", tree)); err != nil {
+		t.Fatal(err)
+	}
+	op := seam.QueuedOp{ID: id.New(), Kind: seam.OpRemoval, Tree: tree, Version: 3, Source: src, Branch: branch, Made: true}
+	w.queue(op)
+	w.serve()
+	w.waitFor(t, "the removal's end", func() bool { _, ok := w.eng.Outcome(op.ID); return ok })
+	if o, _ := w.eng.Outcome(op.ID); o.State != seam.OpFailed || o.Reason != seam.ReasonNeedsConfirmation {
+		t.Fatalf("the removal %+v", o)
+	}
+	ins, _ := w.eng.StepFacts(op.ID, seam.StepInspected)
+	if ins.Inventory == nil || ins.Inventory.Mode != "folder" {
+		t.Fatalf("found as %+v", ins.Inventory)
+	}
+}

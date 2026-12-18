@@ -336,8 +336,11 @@ func registration(f *WorktreeFacts, in InspectInput) {
 	}
 }
 
-// namesAnAdmin is whether F's or R's .git file names any admin dir (or
-// cannot be read).
+// namesAnAdmin is whether F's or R's .git file names an admin dir that
+// is there (or cannot be read): one it names that is gone is no
+// registration (git itself finds the tree broken), so the folder is a
+// plain one; one that is there and does not name it back is not proven
+// none.
 func namesAnAdmin(f *WorktreeFacts, in InspectInput) bool {
 	for _, folder := range []struct {
 		fact Fact
@@ -347,7 +350,13 @@ func namesAnAdmin(f *WorktreeFacts, in InspectInput) bool {
 			continue
 		}
 		named, err := GitFileNames(folder.path)
-		if err != nil || named != "" {
+		if err != nil {
+			return true
+		}
+		if named == "" {
+			continue
+		}
+		if _, err := os.Lstat(named); !IsGone(err) {
 			return true
 		}
 	}
