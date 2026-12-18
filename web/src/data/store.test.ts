@@ -306,7 +306,7 @@ describe("mergeRest", () => {
 
 describe("a task that left the copy", () => {
   const out = (seq: number) =>
-    // The event names the task's thread: the copy may not hold the task to read it from (needs the server).
+    // The event names the task's thread: the copy may not hold the task to read it from.
     event(seq, {
       type: "task.moved_out",
       project_id: "p1",

@@ -26,7 +26,7 @@ interface Listed {
   id: string;
   question: string;
   task?: string;
-  /** Taken to replace `task_id` here as on the decision's row (needs the server). */
+  /** The thread it was asked in. */
   thread_id?: string;
   deleted_at?: number;
 }

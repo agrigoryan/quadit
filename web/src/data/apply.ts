@@ -143,8 +143,7 @@ export function applyEvent(
     if (wanted(name, id)) {
       const held = d.peek(name)[id];
       d.drop(name, id);
-      // A task or a chat gone for good takes what hangs on it: the thread of the one held, else the event's
-      // (taken to carry `thread_id`: needs the server).
+      // A task or a chat gone for good takes what hangs on it: the thread of the one held, else the event's.
       if (name === "tasks" || name === "chats") dropTaskRows(d, id, held?.thread_id ?? data.thread_id);
     }
     return;

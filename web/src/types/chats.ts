@@ -10,7 +10,7 @@ export type Chat = {
   thread_id: string;
   project_id: string;
   number: number;
-  /** "C-" and its number. Taken to be on the row as a task's key is: the note lists only `number` (needs the server). */
+  /** "C-" and its number. */
   key: string;
   title: string;
   /** The agent it talks with: fixed when it was made. */

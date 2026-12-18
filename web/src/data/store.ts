@@ -167,7 +167,7 @@ function noteLeft(events: FeedEvent[], prev: Collections, next: Collections) {
       // A reader of both projects keeps it where it went.
       if (held) continue;
       left.set(id, ev.seq);
-      // One never held names its thread in the event (taken to carry `thread_id`: needs the server).
+      // One never held names its thread in the event's `thread_id`.
       const thread = (prev.tasks[id] ?? prev.chats[id])?.thread_id ?? ev.data?.thread_id;
       if (typeof thread === "string") left.set(thread, ev.seq);
     } else if (ev.data?.row && held) {

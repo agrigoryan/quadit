@@ -12,7 +12,7 @@ import { useRows } from "@/data/selectors";
 import { getState, mergeRows, onEvents, removeRow, useStore } from "@/data/store";
 import type { Attachment, Message, Epic, FeedEvent, TaskLink } from "@/types/core";
 
-/** GET /epics/{id}?raw=1: the epic's rows as stored (`messages` taken to replace `comments`: needs the server). */
+/** GET /epics/{id}?raw=1: the epic's rows as stored. */
 interface RawEpic {
   epic: Epic;
   /** Live ones, oldest first. */

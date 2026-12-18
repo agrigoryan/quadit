@@ -38,7 +38,7 @@ interface RawTask {
   mentioned_in?: MentionRef[];
   /** What the task's text and comments name, and the pages linked to it, of what the reader may see. */
   mentions?: DocRef[];
-  /** Each with the agents it waits for (`queued_for`, by @handle) while no run has taken it. Taken to be `messages` beside `task` as `comments` was (needs the server). */
+  /** Each with the agents it waits for (`queued_for`, by @handle) while no run has taken it. */
   messages: (Message & { queued_for?: string[] })[];
   /** None in a chat's read. */
   links?: TaskLink[];
@@ -85,12 +85,11 @@ interface HistoryPage {
 /**
  * Whether the id opened is a chat's: the copy holds the chat before its page
  * reads it (data/find-task.ts). A chat's reads are under /chats, and its
- * history is asked for with `chat=` as a task's is with `task=` (needs the
- * server: the note names no history read for a chat).
+ * history is asked for with `chat=` as a task's is with `task=`.
  */
 const isChatId = (id: string) => id in getState().collections.chats;
 
-/** Where a task's (or a chat's) own reads are: /tasks/{id}, or /chats/{key} (the note names chats by key). */
+/** Where a task's (or a chat's) own reads are: /tasks/{id}, or /chats/{key}. */
 const readPath = (id: string) => {
   const chat = getState().collections.chats[id];
   return chat ? `/chats/${chat.key}` : `/tasks/${id}`;
@@ -148,9 +147,8 @@ function joinNewest(had: Opened | undefined, page: HistoryPage): Pick<Opened, "e
 
 /**
  * Fetches everything in a task (or a chat), merges it into the store and
- * answers what the store does not hold. A chat's read is taken to be
- * GET /chats/{key}?raw=1 with the keys of a task's, `chat` for `task` (needs
- * the server: the note gives GET /chats/{key} as a view).
+ * answers what the store does not hold. A chat's read, GET
+ * /chats/{key}?raw=1, has the keys of a task's, `chat` for `task`.
  */
 async function fetchTask(slug: string, taskId: string, signal: AbortSignal): Promise<Opened> {
   const [raw, page] = await Promise.all([
