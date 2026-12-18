@@ -10,10 +10,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"path"
 	"reflect"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
@@ -189,21 +187,17 @@ func (in install) Occupancy(ctx context.Context, binding int64) (int, error) {
 }
 
 func (in install) SourceOverlap(ctx context.Context, canonical, commonID, except string) ([]core.ProjectSource, error) {
-	canonical = path.Clean(canonical)
-	if !path.IsAbs(canonical) {
+	parts, ok := pathComponents(canonical)
+	if !ok {
 		return nil, fmt.Errorf("store: %q is no canonical path", canonical)
 	}
-	// The folders that hold it, itself first; and those it holds, by the
-	// prefix of its own path and a slash, compared as text (no pattern).
-	held := []any{canonical}
-	for p := canonical; p != "/"; {
-		p = path.Dir(p)
-		held = append(held, p)
-	}
-	prefix := strings.TrimSuffix(canonical, "/") + "/"
-	where := "retired_at IS NULL AND (canonical IN (" + strings.TrimSuffix(strings.Repeat("?, ", len(held)), ", ") + ")" +
-		" OR (canonical <> '' AND substr(canonical, 1, ?) = ?)"
-	args := append(held, utf8.RuneCountInString(prefix), prefix) // substr counts characters (S23)
+	// Every live source with a canonical path or the repository, then the
+	// paths compared in Go: component by component, in this system's
+	// form (drive letters and backslashes on Windows), case-folded where
+	// folders are named without regard to case. An install has few
+	// sources.
+	where := "retired_at IS NULL AND (canonical <> ''"
+	var args []any
 	if commonID != "" {
 		where += " OR common_id = ?"
 		args = append(args, commonID)
@@ -213,7 +207,18 @@ func (in install) SourceOverlap(ctx context.Context, canonical, commonID, except
 		where += " AND id <> ?"
 		args = append(args, except)
 	}
-	return list[core.ProjectSource](ctx, in, "", "FROM project_sources WHERE "+where+" ORDER BY id", args...)
+	all, err := list[core.ProjectSource](ctx, in, "", "FROM project_sources WHERE "+where+" ORDER BY id", args...)
+	if err != nil {
+		return nil, err
+	}
+	var out []core.ProjectSource
+	for _, s := range all {
+		other, ok := pathComponents(s.Canonical)
+		if (commonID != "" && s.CommonID == commonID) || ok && (pathHolds(parts, other, foldPaths) || pathHolds(other, parts, foldPaths)) {
+			out = append(out, s)
+		}
+	}
+	return out, nil
 }
 
 func (in install) OpenQuarantines(ctx context.Context, binding int64, sources, trees []string) ([]core.Quarantine, error) {

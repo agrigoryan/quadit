@@ -3,6 +3,9 @@ package sqlstore
 import (
 	"context"
 	"errors"
+	"path/filepath"
+	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -69,12 +72,25 @@ INSERT INTO quarantines (id, binding, record, words, since, cleared_at, cleared_
 INSERT INTO host_requests (id, kind, args, asked_by, binding, asked_at) VALUES ($201, 'probe', '{}', $b1, 1, 20);
 INSERT INTO host_requests (id, kind, args, asked_by, workspace_id, project_id, binding, asked_at) VALUES ($205, 'source_set', '{"path": "/x"}', $b1, $a1, $c2, 1, 21);
 INSERT INTO host_requests (id, kind, args, asked_by, workspace_id, project_id, binding, asked_at) VALUES ($206, 'source_clear', '{}', $b1, $a1, $c1, 2, 22);`
+	stmts = quotedPath.ReplaceAllStringFunc(stmts, func(q string) string { return "'" + osPath(q[1:len(q)-1]) + "'" })
 	if err := runWriterCase(ctx, s.db, s.d, p, writerCase{ok: true, name: "install rows", steps: stepsOf(stmts)}); err != nil {
 		t.Fatal(err)
 	}
 }
 
 // stepsOf is a case's statements, one to a line, ids as the cases write them.
+// quotedPath is a folder's path quoted in installRows' statements.
+var quotedPath = regexp.MustCompile(`'/Users/[^']*'`)
+
+// osPath is the Unix path p in this system's form: on Windows under the
+// drive C:, with backslashes.
+func osPath(p string) string {
+	if runtime.GOOS == "windows" {
+		return "C:" + filepath.FromSlash(p)
+	}
+	return p
+}
+
 func stepsOf(stmts string) []writerStep {
 	var steps []writerStep
 	for line := range strings.Lines(stmts) {
@@ -250,6 +266,12 @@ func TestTheInstallReadsOfTheAgents(t *testing.T) {
 			t.Errorf("occupancy of binding 2: %d, %v", n, err)
 		}
 
+		folded := func(ids ...string) []string {
+			if foldPaths {
+				return ids
+			}
+			return nil
+		}
 		overlap := func(canonical, commonID, except string) []string {
 			t.Helper()
 			srcs, err := in.SourceOverlap(ctx, canonical, commonID, except)
@@ -276,19 +298,20 @@ func TestTheInstallReadsOfTheAgents(t *testing.T) {
 			{"/", "", u("301"), []string{u("302"), u("309")}},                    // the root holds every one
 			{"/Users/x/notes/../devel/game", "", "", []string{u("301")}},         // cleaned
 			{"/Users/x/devel/game-two/a", "dev:9:ino:9", "", []string{u("309")}}, // its own repository named by no other
+			{"/users/X/Devel/GAME/sub", "", "", folded(u("301"))},                // case-folded where folders are named so
 		} {
-			if got := overlap(c.canonical, c.commonID, c.except); !slices.Equal(got, c.want) {
+			if got := overlap(osPath(c.canonical), c.commonID, c.except); !slices.Equal(got, c.want) {
 				t.Errorf("overlap of %s %q except %q: %v, want %v", c.canonical, c.commonID, c.except, got, c.want)
 			}
 		}
 		// A folder named in more than ASCII holds what is inside it (S23).
-		if _, err := s.db.Exec(`UPDATE project_sources SET canonical = '/Users/é/child' WHERE id = '` + u("309") + `'`); err != nil {
+		if _, err := s.db.Exec(`UPDATE project_sources SET canonical = '` + osPath("/Users/é/child") + `' WHERE id = '` + u("309") + `'`); err != nil {
 			t.Fatal(err)
 		}
-		if got := overlap("/Users/é", "", ""); !slices.Equal(got, []string{u("309")}) {
+		if got := overlap(osPath("/Users/é"), "", ""); !slices.Equal(got, []string{u("309")}) {
 			t.Errorf("overlap of /Users/é: %v", got)
 		}
-		if _, err := s.db.Exec(`UPDATE project_sources SET canonical = '/Users/x/devel/game-two' WHERE id = '` + u("309") + `'`); err != nil {
+		if _, err := s.db.Exec(`UPDATE project_sources SET canonical = '` + osPath("/Users/x/devel/game-two") + `' WHERE id = '` + u("309") + `'`); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := in.SourceOverlap(ctx, "relative/path", "", ""); err == nil {
