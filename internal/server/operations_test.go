@@ -83,7 +83,7 @@ func holdMerges(r *runner) <-chan error {
 							Parents: []string{mergeBase, mergeHead}}})
 					},
 					func() error {
-						return r.Finish(r.fence, q.ID, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed, Words: "merged at the base's tip"})
+						return r.Finish(r.fence, q.ID, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed, Reason: core.NotPushedNever, Words: "merged at the base's tip"})
 					},
 				}
 				for _, step := range steps {

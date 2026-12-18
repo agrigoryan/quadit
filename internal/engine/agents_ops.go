@@ -509,6 +509,9 @@ type opResult struct {
 	Decision   string            `json:"decision,omitempty"`
 	// PushedCommits is how many commits a pushed merge's push carried.
 	PushedCommits *int `json:"pushed_commits,omitempty"`
+	// BaseAhead is, for base_ahead, how many commits no merge made a push
+	// would have published.
+	BaseAhead int `json:"base_ahead,omitempty"`
 }
 
 // mergeTuple is what an --ask checked: what a person is asked to approve.
@@ -818,22 +821,6 @@ func (r *Runner) Finish(fence seam.Fence, opID string, o seam.Outcome) error {
 	})
 }
 
-// pushWhy is why a merge that merged did not push, as a code
-// (core.NotPushedWhys): never when it might not push (may false), whatever
-// the runner says; else the runner's; else, not proven, push_unknown; ""
-// when the runner gave none.
-func pushWhy(o seam.Outcome, may bool) string {
-	switch {
-	case !may:
-		return core.NotPushedNever
-	case o.Reason != "":
-		return o.Reason
-	case o.Outcome == seam.MergedPushUnknown:
-		return core.NotPushedUnknown
-	}
-	return ""
-}
-
 // finish writes an operation's end and what follows from it.
 func (c *cx) finish(op *core.Operation, o seam.Outcome) error {
 	res := opResult{Paths: o.Paths, Merged: o.Merged, Recovered: o.Recovered}
@@ -863,14 +850,11 @@ func (c *cx) finish(op *core.Operation, o seam.Outcome) error {
 	if err != nil {
 		return err
 	}
+	// A merge not pushed keeps why, as the runner gave it (endRefusal
+	// holds it to core.NotPushedWhys), and base_ahead's count.
 	why := o.Reason
 	if o.State == seam.OpDone && (o.Outcome == seam.MergedNotPushed || o.Outcome == seam.MergedPushUnknown) {
-		var src core.ProjectSource
-		if err := c.tx.Get(c.ctx, &src, store.Eq("id", op.SourceID)); err != nil {
-			return err
-		}
-		why = pushWhy(o, m != nil && mayPush(*m, src))
-		res.Reason = why
+		res.Reason, res.BaseAhead = why, o.BaseAhead
 	}
 	if o.State == seam.OpDone && o.Outcome == seam.Asked {
 		res.Asked = &mergeTuple{Head: m.Head, Base: m.Base, MayPush: m.MayPush}

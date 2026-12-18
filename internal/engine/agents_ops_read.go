@@ -175,6 +175,9 @@ type publicResult struct {
 	// PushedCommits, how many its push carried (0: origin held them).
 	Commits       int      `json:"commits,omitempty"`
 	PushedCommits *int     `json:"pushed_commits,omitempty"`
+	// BaseAhead is, for why base_ahead, how many commits no merge made a
+	// push would have published.
+	BaseAhead int `json:"base_ahead,omitempty"`
 	Paths         []string `json:"paths,omitempty"`
 	Inventory     string   `json:"inventory,omitempty"`
 	AtRisk        *atRisk  `json:"at_risk,omitempty"`
@@ -283,7 +286,7 @@ func ViewOperation(f OpFacts, sight OperationSight) OperationView {
 	if f.Stranded() {
 		v.State, res.Reason = strandedState(op), cmp.Or(res.Reason, ReasonAgentsMoved)
 	}
-	pub := publicResult{Why: res.Reason, Paths: res.Paths, Inventory: res.Inventory, AtRisk: atRiskOf(f.Inventory)}
+	pub := publicResult{Why: res.Reason, BaseAhead: res.BaseAhead, Paths: res.Paths, Inventory: res.Inventory, AtRisk: atRiskOf(f.Inventory)}
 	if sight.Origin {
 		// The decision put to the chat's person, or why none was: the
 		// chat's, for whoever reaches it (A2).

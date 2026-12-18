@@ -5,6 +5,8 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
+	"strconv"
 	"strings"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -147,7 +149,7 @@ func (c *cx) tellMerge(op core.Operation, why string, paths []string) error {
 		return err
 	}
 	t := TaskWork(task)
-	body := mergeWords(op, *m, t.Key, why, paths)
+	body := mergeWords(op, *m, t.Key, why, baseAhead(op), paths)
 	if err := c.asOp(op); err != nil {
 		return err
 	}
@@ -166,7 +168,7 @@ func (c *cx) tellMerge(op core.Operation, why string, paths []string) error {
 
 // mergeWords say how merge op of task key ended, in fixed words: a merge
 // by itself "as the task finished", an approval's "as approved".
-func mergeWords(op core.Operation, m core.OperationMerge, key, why string, paths []string) string {
+func mergeWords(op core.Operation, m core.OperationMerge, key, why string, ahead int, paths []string) string {
 	what := key + " (" + m.Branch + " at " + shortOID(m.Head) + ") into " + m.Base
 	as, again := "as the task finished", " The next run of the task that ends done tries again."
 	if op.Origin == core.OpByApproval {
@@ -176,11 +178,26 @@ func mergeWords(op core.Operation, m core.OperationMerge, key, why string, paths
 	case seam.MergedPushed:
 		return "Quadit merged " + what + " and pushed it to origin, " + as + "."
 	case seam.MergedNotPushed, seam.MergedPushUnknown:
-		return "Quadit merged " + what + " " + as + "; " + PushWords(why, m.Base) + "."
+		return "Quadit merged " + what + " " + as + "; " + PushWords(why, m.Base, ahead) + "."
 	case seam.AlreadyIn:
 		return "Quadit found " + what + " merged already."
 	}
 	return "Quadit did not merge " + what + ": " + mergeWhy(why, m.Base, paths) + "." + again
+}
+
+// baseAhead is base_ahead's count in op's result, 0 for none.
+func baseAhead(op core.Operation) int {
+	var res opResult
+	_ = json.Unmarshal(op.Result, &res)
+	return res.BaseAhead
+}
+
+// commits is n commits, in words.
+func commits(n int) string {
+	if n == 1 {
+		return "1 commit"
+	}
+	return strconv.Itoa(n) + " commits"
 }
 
 // tellApproval says on the chat an approved merge was asked from, in
@@ -201,7 +218,7 @@ func (c *cx) tellApproval(op core.Operation, why string, paths []string) error {
 	if there, err := store.Find(c.ctx, c.tx, &chat, store.Eq("thread_id", m.ChatThreadID)); err != nil || !there || chat.DeletedAt != 0 {
 		return err
 	}
-	body := mergeWords(op, *m, task.Key, why, paths)
+	body := mergeWords(op, *m, task.Key, why, baseAhead(op), paths)
 	actor, system, pend := c.actor, c.system, c.pendFor
 	ref, key := c.ref, c.key
 	defer func() { c.actor, c.system, c.pendFor, c.ref, c.key = actor, system, pend, ref, key }()
@@ -232,14 +249,18 @@ func (c *cx) tellApproval(op core.Operation, why string, paths []string) error {
 }
 
 // PushWords say, in a sentence a person can act on, why a merge into base
-// did not push (core.NotPushedWhys).
-func PushWords(why, base string) string {
+// did not push (core.NotPushedWhys); ahead is base_ahead's count, 0 when
+// not known.
+func PushWords(why, base string, ahead int) string {
 	switch why {
 	case core.NotPushedNever:
 		return "the project does not push after a merge, so Quadit did not push: push " + base + " yourself when you want it on origin"
 	case core.NotPushedNoRemote:
 		return "the source has no origin to push to"
 	case core.NotPushedBaseAhead:
+		if ahead > 0 {
+			return base + " has " + commits(ahead) + " that no task made, so Quadit did not push: push it yourself"
+		}
 		return base + " has commits that no task made, so Quadit did not push: push it yourself"
 	case core.NotPushedDestination:
 		return "the source's push settings send it somewhere Quadit does not push to: push " + base + " yourself"

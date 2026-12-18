@@ -229,8 +229,15 @@ func (ev opEvidence) endRefusal(o seam.Outcome) *seam.Refused {
 	if !slices.Contains(opDoneMerge, o.Outcome) {
 		return refused("bad_args", "a merge ends done %v, not %q", opDoneMerge, o.Outcome)
 	}
-	if o.Reason != "" && (o.Outcome != seam.MergedNotPushed && o.Outcome != seam.MergedPushUnknown || !slices.Contains(core.NotPushedWhys, o.Reason)) {
-		return refused("bad_args", "a merge done %s gives no reason %q (a merge not pushed: one of %v)", o.Outcome, o.Reason, core.NotPushedWhys)
+	// A merge that did not push says why, as the runner found it; no other
+	// done merge gives a reason; a count of commits no merge made is
+	// base_ahead's alone.
+	notPushed := o.Outcome == seam.MergedNotPushed || o.Outcome == seam.MergedPushUnknown
+	if notPushed != (o.Reason != "") || notPushed && !slices.Contains(core.NotPushedWhys, o.Reason) {
+		return refused("bad_args", "a merge done %s gives reason %q (a merge not pushed: one of %v; any other, none)", o.Outcome, o.Reason, core.NotPushedWhys)
+	}
+	if o.BaseAhead < 0 || o.BaseAhead > 0 && o.Reason != core.NotPushedBaseAhead {
+		return refused("bad_args", "base_ahead %d with reason %q", o.BaseAhead, o.Reason)
 	}
 	checked := ev.facts(seam.StepChecked).Checked
 	switch o.Outcome {

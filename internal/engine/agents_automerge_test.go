@@ -272,20 +272,22 @@ func TestAMergeThatDidNotPushSaysWhy(t *testing.T) {
 		as.ok("merged", as.r.Step(as.fence(), op.ID, seam.StepMergingBefore, seam.StepMerged,
 			seam.StepFacts{Merged: &seam.MergeResult{OID: mergeM1, Tree: previewT1, Parents: []string{baseB0, headH1}}}))
 		for _, bad := range []seam.Outcome{{State: seam.OpDone, Outcome: seam.MergedNotPushed, Reason: "pushy"},
-			{State: seam.OpDone, Outcome: seam.MergedPushed, Reason: core.NotPushedBaseAhead}} {
+			{State: seam.OpDone, Outcome: seam.MergedPushed, Reason: core.NotPushedBaseAhead},
+			{State: seam.OpDone, Outcome: seam.MergedNotPushed}, // the runner always says why
+			{State: seam.OpDone, Outcome: seam.MergedNotPushed, Reason: core.NotPushedNever, BaseAhead: 2}} {
 			if err := as.r.Finish(as.fence(), op.ID, bad); err == nil {
 				t.Fatalf("finished %+v", bad)
 			}
 		}
 		as.ok("finish", as.r.Finish(as.fence(), op.ID, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed, Reason: core.NotPushedBaseAhead,
-			Words: "not pushed: main has 1 commit no merge made"}))
-		if said := as.said(); !strings.Contains(said.Body, "main has commits that no task made, so Quadit did not push: push it yourself") ||
+			BaseAhead: 2, Words: "not pushed: main has 2 commits no merge made"}))
+		if said := as.said(); !strings.Contains(said.Body, "main has 2 commits that no task made, so Quadit did not push: push it yourself") ||
 			strings.Contains(said.Body, "says why") {
 			t.Fatalf("said: %q", said.Body)
 		}
 		f, _, err := as.e.OperationFacts(as.ctx(), as.ws.ID, op.ID)
 		as.ok("facts", err)
-		if v := engine.ViewOperation(f, engine.OperationSight{}); !strings.Contains(string(v.Result), `"why":"base_ahead"`) {
+		if v := engine.ViewOperation(f, engine.OperationSight{}); !strings.Contains(string(v.Result), `"why":"base_ahead"`) || !strings.Contains(string(v.Result), `"base_ahead":2`) {
 			t.Fatalf("the public result: %s", v.Result)
 		}
 	})

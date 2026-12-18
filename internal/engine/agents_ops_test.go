@@ -135,7 +135,7 @@ func TestAMergeIsAskedApprovedAndMerged(t *testing.T) {
 			t.Fatal("a removal's step in a merge")
 		}
 		ms.ok("checked", ms.r.Step(ms.fence(), ask, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: headH1, PreviewTree: previewT1}}))
-		if _, ok := seam.AsRefused(ms.r.Finish(ms.fence(), ask, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed})); !ok {
+		if _, ok := seam.AsRefused(ms.r.Finish(ms.fence(), ask, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed, Reason: core.NotPushedNever})); !ok {
 			t.Fatal("merged without the step that shows it")
 		}
 		ms.ok("asked", ms.r.Finish(ms.fence(), ask, seam.Outcome{State: seam.OpDone, Outcome: seam.Asked}))
@@ -176,7 +176,7 @@ func TestAMergeIsAskedApprovedAndMerged(t *testing.T) {
 		ms.ok("merged", ms.r.Step(ms.fence(), merge, seam.StepMergingBefore, seam.StepMerged, seam.StepFacts{Merged: &seam.MergeResult{OID: mergeM1, Tree: previewT1, Parents: []string{baseB0, headH1}}}))
 		runsBefore, err := ms.db().Count(ms.ctx(), "runs")
 		ms.ok("the runs", err)
-		ms.ok("finish", ms.r.Finish(ms.fence(), merge, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed}))
+		ms.ok("finish", ms.r.Finish(ms.fence(), merge, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed, Reason: core.NotPushedNever}))
 		// The chat it was asked from says how it ended, as its agent, in
 		// the words a merge by itself uses; the agent hears it with the
 		// chat's next run, which it does not start; and the person who
@@ -531,7 +531,7 @@ func TestAMergeActsOnWhatItWasAskedFor(t *testing.T) {
 			seam.StepFacts{Push: &seam.PushIntent{URL: "origin", Base: "main", Expected: baseB0, Result: mergeM1}}); err == nil {
 			t.Fatal("a push its project no longer makes")
 		}
-		ms.ok("not pushed", ms.r.Finish(ms.fence(), res.Ref, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed}))
+		ms.ok("not pushed", ms.r.Finish(ms.fence(), res.Ref, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed, Reason: core.NotPushedNever}))
 		if op := ms.op(res.Ref); op.Outcome != seam.MergedNotPushed || !strings.Contains(string(op.Result), core.NotPushedNever) {
 			t.Fatalf("the merge's end: %+v %s", op, op.Result)
 		}
@@ -740,7 +740,7 @@ func TestACleanUpStartsOnItsTreeAlone(t *testing.T) {
 		ms.ok("merging", ms.r.Step(ms.fence(), res.Ref, seam.StepChecked, seam.StepMergingBefore, seam.StepFacts{}))
 		ms.ok("merged", ms.r.Step(ms.fence(), res.Ref, seam.StepMergingBefore, seam.StepMerged,
 			seam.StepFacts{Merged: &seam.MergeResult{OID: mergeM1, Tree: previewT1, Parents: []string{baseB0, headH1}}}))
-		ms.ok("finish", ms.r.Finish(ms.fence(), res.Ref, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed}))
+		ms.ok("finish", ms.r.Finish(ms.fence(), res.Ref, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed, Reason: core.NotPushedNever}))
 		work := ms.pending()
 		if len(work.Cleanups) != 1 {
 			t.Fatalf("the clean-ups: %+v", work.Cleanups)
@@ -844,7 +844,7 @@ func TestAMergeIsGivenTheMergesBeforeIt(t *testing.T) {
 			ms.ok("merging", ms.r.Step(ms.fence(), res.Ref, seam.StepChecked, seam.StepMergingBefore, seam.StepFacts{}))
 			ms.ok("merged", ms.r.Step(ms.fence(), res.Ref, seam.StepMergingBefore, seam.StepMerged,
 				seam.StepFacts{Merged: &seam.MergeResult{OID: result, Tree: previewT1, Parents: []string{before, head}}}))
-			ms.ok("finish", ms.r.Finish(ms.fence(), res.Ref, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed}))
+			ms.ok("finish", ms.r.Finish(ms.fence(), res.Ref, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed, Reason: core.NotPushedNever}))
 			ms.k.pass(time.Second)
 		}
 		// another is a second done task of the chat with a made tree.
