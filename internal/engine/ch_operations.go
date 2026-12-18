@@ -518,7 +518,9 @@ func operationClose(c *cx, a operationCloseArgs) error {
 	if err := c.tx.Get(c.ctx, &src, store.Eq("id", op.SourceID)); err != nil {
 		return err
 	}
-	q, err := askHost(c.ctx, c.tx, c.at, c.actor.UserID, c.ws, project, core.RequestOpClose,
+	// An op_close names its workspace, not its project (only a source's
+	// requests do: the host_requests CHECK).
+	q, err := askHost(c.ctx, c.tx, c.at, c.actor.UserID, c.ws, "", core.RequestOpClose,
 		seam.OpCloseArgs{Op: op.ID, Source: mergeSource(src, m), Head: m.Head})
 	if err != nil {
 		return err
@@ -548,7 +550,7 @@ func (r *Runner) answerOpClose(c *cx, q core.HostRequest, a seam.Answer) error {
 		if err != nil {
 			return err
 		}
-		return r.answered(c.tx, q, seam.AnswerRefused, "changed_since", nil)
+		return r.answered(c.tx, q, seam.AnswerRefused, "not_found", nil) // no unresolved operation of that id now
 	}
 	if err := c.as(q.AskedBy); err != nil {
 		return err

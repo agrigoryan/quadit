@@ -574,3 +574,63 @@ func TestNoOperationStartsWhileNoWorkIsAdmitted(t *testing.T) {
 		ms.ok("start", ms.r.Start(ms.fence(), start))
 	})
 }
+
+// TestAnUnresolvedMergeIsClosedThroughTheHolder (S10): an unresolved
+// merge of this binding is closed by a request the holder takes and
+// answers with the base's tip: the merge closed, its tree merged when the
+// tip holds the head; an answer once the merge is no longer unresolved is
+// refused not_found.
+func TestAnUnresolvedMergeIsClosedThroughTheHolder(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ms := mergeWorld(t, st)
+		unresolved := func() string {
+			t.Helper()
+			res, err := ms.merge(false, id.New())
+			ms.ok("merge", err)
+			q := ms.queued(res.Ref)
+			ms.ok("start", ms.r.Start(ms.fence(), seam.OpStart{ID: res.Ref, Kind: seam.OpMerge, Tree: ms.tree, Version: q.Version}))
+			ms.ok("checked", ms.r.Step(ms.fence(), res.Ref, seam.StepNone, seam.StepChecked,
+				seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: headH1, PreviewTree: previewT1}}))
+			ms.ok("merging", ms.r.Step(ms.fence(), res.Ref, seam.StepChecked, seam.StepMergingBefore, seam.StepFacts{}))
+			ms.ok("unresolved", ms.r.Finish(ms.fence(), res.Ref, seam.Outcome{State: seam.OpUnresolved, Reason: "act_failed", Words: "git stopped"}))
+			return res.Ref
+		}
+		op := unresolved()
+		asked := ms.do(ms.owner.ID, "operation.close", M{"id": op})
+		if asked.Key != "request" {
+			t.Fatalf("the close: %+v", asked)
+		}
+		ms.ok("take", ms.r.Take(ms.fence(), asked.Ref))
+		ms.ok("answer", ms.r.Answer(ms.fence(), asked.Ref, seam.Answer{State: seam.AnswerDone, Body: json.RawMessage(`{"tip":"` + mergeM1 + `","contains":true}`)}))
+		if o := ms.op(op); o.State != core.OpClosed || o.EndedBy != ms.owner.ID {
+			t.Fatalf("closed: %+v", o)
+		}
+		if tree := ms.worktree(); tree.EndState != core.TreeMerged {
+			t.Fatalf("the tree: %+v", tree)
+		}
+		q, there, err := ms.e.HostRequest(ms.ctx(), asked.Ref)
+		if err != nil || !there || q.State != core.RequestDone || q.ProjectID != "" {
+			t.Fatalf("the request: %+v %v %v", q, there, err)
+		}
+	})
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ms := mergeWorld(t, st)
+		res, err := ms.merge(false, id.New())
+		ms.ok("merge", err)
+		q := ms.queued(res.Ref)
+		ms.ok("start", ms.r.Start(ms.fence(), seam.OpStart{ID: res.Ref, Kind: seam.OpMerge, Tree: ms.tree, Version: q.Version}))
+		ms.ok("checked", ms.r.Step(ms.fence(), res.Ref, seam.StepNone, seam.StepChecked,
+			seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: headH1, PreviewTree: previewT1}}))
+		ms.ok("merging", ms.r.Step(ms.fence(), res.Ref, seam.StepChecked, seam.StepMergingBefore, seam.StepFacts{}))
+		ms.ok("unresolved", ms.r.Finish(ms.fence(), res.Ref, seam.Outcome{State: seam.OpUnresolved, Reason: "act_failed", Words: "git stopped"}))
+		asked := ms.do(ms.owner.ID, "operation.close", M{"id": res.Ref}).Ref
+		ms.ok("take", ms.r.Take(ms.fence(), asked))
+		// The merge closed meanwhile (its row, as another machine's is).
+		ms.install("operations", map[string]any{"state": core.OpClosed, "ended_at": 1, "ended_by": ms.owner.ID}, store.Eq("id", res.Ref))
+		ms.ok("answer", ms.r.Answer(ms.fence(), asked, seam.Answer{State: seam.AnswerDone, Body: json.RawMessage(`{"tip":"x","contains":false}`)}))
+		if q, _, err := ms.e.HostRequest(ms.ctx(), asked); err != nil || q.State != core.RequestRefused || q.Reason != "not_found" {
+			t.Fatalf("a stale answer: %+v %v", q, err)
+		}
+	})
+}
