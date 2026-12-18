@@ -290,15 +290,18 @@ func revokeRunToken(row map[string]any, now int64) {
 }
 
 // interrupt ends, at now, a run an archive holds open, as failed,
-// interrupted, and says whether it did: no computer holds it on the
-// restored install, whose clock would otherwise wait on a claim nobody
-// renews. What it carried stays with it, as with any run interrupted, and
+// interrupted, and says whether it did: no host holds it on the restored
+// install. Its claim stays, as its sources' rows name it (run_sources),
+// reaped at now, so that it holds no capacity and no host's scan waits on
+// it. What it carried stays with it, as with any run interrupted, and
 // what waited on its conversation is settled with it (settle).
 func interrupt(row map[string]any, now int64) bool {
 	switch str(row, "state") {
 	case core.RunRequested, core.RunClaimed, core.RunRunning:
 		row["state"], row["reason"], row["ended_at"] = core.RunFailed, core.RunInterrupted, now
-		row["claim_id"], row["claimed_until"] = nil, nil
+		if str(row, "claim_id") != "" && row["reaped_at"] == nil {
+			row["reaped_at"] = now
+		}
 		return true
 	}
 	return false
