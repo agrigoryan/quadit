@@ -98,7 +98,6 @@ type Want struct {
 // entry is one lock file held in this process.
 type entry struct {
 	key  string
-	path string
 	file *os.File
 	mode Mode
 	refs int
@@ -118,6 +117,7 @@ func NewTable() *Table { return &Table{held: map[string]*entry{}, poll: 25 * tim
 type Hold struct {
 	t       *Table
 	entries []*entry
+	paths   []string // the path each entry was asked by: one lock file may be reached by more than one (a link, a second name)
 }
 
 // Acquire takes wants in order. The first may wait until ctx ends or wait
@@ -146,7 +146,7 @@ func (t *Table) Acquire(ctx context.Context, wait time.Duration, wants ...Want) 
 			h.Release()
 			return nil, err
 		}
-		h.entries = append(h.entries, e)
+		h.entries, h.paths = append(h.entries, e), append(h.paths, w.Path)
 	}
 	return h, nil
 }
@@ -199,7 +199,7 @@ func (t *Table) try(w Want) (*entry, error) {
 		}
 		return nil, err
 	}
-	e := &entry{key: key, path: w.Path, file: f, mode: w.Mode, refs: 1}
+	e := &entry{key: key, file: f, mode: w.Mode, refs: 1}
 	t.held[key] = e
 	return e, nil
 }
@@ -223,7 +223,7 @@ func (h *Hold) Release() {
 	for _, e := range slices.Backward(h.entries) {
 		h.t.release(e)
 	}
-	h.entries = nil
+	h.entries, h.paths = nil, nil
 }
 
 // Lend is a hold of its own on the locks of h at paths: another act (an
@@ -240,14 +240,16 @@ func (h *Hold) Lend(paths ...string) (*Hold, error) {
 		h.t.mu.Lock()
 		e.refs++
 		h.t.mu.Unlock()
-		lent.entries = append(lent.entries, e)
+		lent.entries, lent.paths = append(lent.entries, e), append(lent.paths, p)
 	}
 	return lent, nil
 }
 
+// find is the entry asked by path, as it was asked: not the path the
+// lock file was first taken by in this process.
 func (h *Hold) find(path string) *entry {
-	for _, e := range h.entries {
-		if e.path == path {
+	for i, e := range h.entries {
+		if h.paths[i] == path {
 			return e
 		}
 	}

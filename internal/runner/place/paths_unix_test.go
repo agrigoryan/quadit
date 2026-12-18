@@ -73,7 +73,7 @@ func TestAPathEndingInASpaceIsKeptWhole(t *testing.T) {
 	s := newScratch(t)
 	dir := filepath.Join(t.TempDir(), "repo ")
 	s.git(filepath.Dir(dir), "init", "-q", dir)
-	got, err := GitRun{Exe: s.exe}.In(dir, s.env).Line(context.Background(), "rev-parse", "--show-toplevel")
+	got, err := Ungrouped(GitRun{Exe: s.exe}).In(dir, s.env).Line(context.Background(), "rev-parse", "--show-toplevel")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestACopyLeavesAPersonsFileOfItsWorkingNameAlone(t *testing.T) {
 	s.write(s.main, ".worktreeinclude", "config\n")
 	s.write(s.main, "config", "the person's settings\n")
 	s.write(s.tree, "config.quadit-copy", "a file of the person's\n")
-	inc, err := CopyIncluded(context.Background(), GitRun{Exe: s.exe}.In(s.main, s.env), s.main, s.tree, MaxIncludeFiles)
+	inc, err := CopyIncluded(context.Background(), Ungrouped(GitRun{Exe: s.exe}).In(s.main, s.env), s.main, s.tree, MaxIncludeFiles)
 	if err != nil || inc.Copied != 1 {
 		t.Fatalf("%+v %v", inc, err)
 	}

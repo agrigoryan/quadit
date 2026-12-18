@@ -259,3 +259,36 @@ func TestAFolderInNoRepositoryIsLockedByItsIdentity(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+// R28: a hold asked by another spelling of a lock file's path than the
+// one this process first took it by gives its file, and lends it, by the
+// path it was asked by.
+func TestAHoldGivesItsFilesByThePathItAskedBy(t *testing.T) {
+	t.Parallel()
+	mainGit, _, _ := repo(t)
+	a := NewTable()
+	ctx := context.Background()
+	first, err := a.Acquire(ctx, 0, Want{Path: Presence(mainGit), Mode: Shared})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Release()
+	link := filepath.Join(t.TempDir(), "git")
+	if err := os.Symlink(mainGit, link); err != nil {
+		t.Skip("no link here:", err)
+	}
+	alias := filepath.Join(link, PresenceName)
+	second, err := a.Acquire(ctx, 0, Want{Path: alias, Mode: Shared})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Release()
+	if files := second.Files(alias); len(files) != 1 {
+		t.Fatalf("files by the path asked by: %d", len(files))
+	}
+	lent, err := second.Lend(alias)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lent.Release()
+}

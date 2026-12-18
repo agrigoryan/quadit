@@ -41,7 +41,7 @@ func (r *repo) commitIn(dir, name, content string) string {
 
 func (r *repo) merge(e *seamtest.Engine, push bool) *Merge {
 	return &Merge{
-		Engine: e, Fence: 1, Op: "op1", Git: place.GitRun{Exe: r.exe}, Env: r.env, HooksEnv: r.env,
+		Engine: e, Fence: 1, Op: "op1", Git: place.Ungrouped(place.GitRun{Exe: r.exe}), Env: r.env, HooksEnv: r.env,
 		Dir: r.main, FolderID: r.id(r.main), CommonID: r.in.CommonID, Base: "main",
 		Key: "T-1", Branch: r.branch, Head: r.git(r.tree, "rev-parse", "HEAD"),
 		BaseCommit: r.git(r.main, "merge-base", "main", r.branch), Tree: r.tree, Push: push,

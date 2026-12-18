@@ -59,7 +59,7 @@ func testGit(t *testing.T, dir string, env []string) place.GitCall {
 	if err != nil {
 		t.Skip("no git")
 	}
-	return place.GitCall{Exe: exe, Dir: dir, Env: env}
+	return place.UngroupedCall(place.GitCall{Exe: exe, Dir: dir, Env: env})
 }
 
 // testGitEnv is the environment the runner's git is given in a test: no

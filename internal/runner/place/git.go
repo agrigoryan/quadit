@@ -60,6 +60,8 @@ type GitCall struct {
 	Ladders *system.Ladders   // how a git that outlives its time is stopped; nil: the defaults
 	stdin   []byte
 	reads   *Reads
+
+	ungrouped bool // a test's (UngroupedCall): run without groups
 }
 
 // In is g in dir.
@@ -81,11 +83,14 @@ type GitRun struct {
 	// Reads, when set, bounds the calls made through it: past its Most,
 	// a call fails without running.
 	Reads *Reads
+
+	ungrouped bool // a test's (Ungrouped): run without groups
 }
 
 // In is a call in dir, with env.
 func (r GitRun) In(dir string, env []string) GitCall {
-	return GitCall{Exe: r.Exe, Dir: dir, Env: env, Hooks: r.Hooks, Groups: r.Groups, Owner: r.Owner, Locks: r.Locks, Ladders: r.Ladders, reads: r.Reads}
+	return GitCall{Exe: r.Exe, Dir: dir, Env: env, Hooks: r.Hooks, Groups: r.Groups, Owner: r.Owner, Locks: r.Locks, Ladders: r.Ladders, reads: r.Reads,
+		ungrouped: r.ungrouped}
 }
 
 // Reads counts the git calls of one piece of work (a merge's 64, §6.5).
@@ -182,6 +187,9 @@ func (g GitCall) RunCode(ctx context.Context, args ...string) ([]byte, int, erro
 	if g.Dir == "" {
 		return nil, -1, errNoDir
 	}
+	if g.Groups == nil && !g.ungrouped {
+		return nil, -1, errUngrouped
+	}
 	if g.reads != nil && !g.reads.take() {
 		return nil, -1, ErrTooManyReads
 	}
@@ -198,6 +206,10 @@ func (g GitCall) RunCode(ctx context.Context, args ...string) ([]byte, int, erro
 		cmd.Stdout, cmd.Stderr = out, said
 		cmd.WaitDelay = time.Second
 		err = g.runGrouped(ctx, cmd)
+		if errors.Is(err, errGitLeft) {
+			// Its output is still being copied: neither buffer is read.
+			return nil, -1, &gitError{args: args, err: err}
+		}
 	} else {
 		cmd := exec.CommandContext(ctx, g.Exe, append(pre, args...)...)
 		cmd.Dir, cmd.Env, cmd.Stdin = g.Dir, gitEnvFor(g.Env, g.Network, g.Person), bytes.NewReader(g.stdin)
@@ -225,6 +237,10 @@ func (g GitCall) RunCode(ctx context.Context, args ...string) ([]byte, int, erro
 	}
 	return out.b.Bytes(), 0, nil
 }
+
+// errUngrouped is a git call with no groups to be written down in: every
+// git the runner runs is (a test's alone runs without, Ungrouped).
+var errUngrouped = errors.New("a git call is run through the runner's groups, and none were given")
 
 // errGitLeft is a git whose group could not be proven gone: its record
 // stays, and the recovery pass quarantines what it holds.
