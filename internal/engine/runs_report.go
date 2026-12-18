@@ -141,7 +141,14 @@ func (end *RunEnd) check(reasons []string) error {
 	return nil
 }
 
-// endRun ends run as end says (EndRun), in the write c.
+// endRun ends run as the agents say (RunEnd), in the write c: the run's
+// token is revoked; a run done with a last message posts it as its reply,
+// a comment on the task by the agent for the person the run was for, when
+// the run may still go on (goOn); a lost session gives the conversation's
+// session up; a usage limit holds the account (holdAccount); a missing
+// sign-in marks the program not signed in on the host, unless a later
+// observation said otherwise (signedOut). What comes next on the
+// conversation is then started (end).
 func (c *cx) endRun(run core.Run, end RunEnd) error {
 	// A done after a stop is not taken, for the stop: the computer ends
 	// the run stopped.

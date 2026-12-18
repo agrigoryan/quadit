@@ -1,8 +1,7 @@
-// The install's agents claim a run: the oldest run of a workspace nothing
-// keeps them from (offer.why, runs_offer.go), fixed with what it carries
-// and given a token of its own. The reads that say why a run waits ask the
-// same question (runs_offer.go, runs_outlook.go). The grant (design note
-// v3.2, 3.2) takes its place.
+// What a claimed run is given beside its place: what it carries, fixed
+// when it is granted (agents_grant.go, design note v3.2, 3.2), a token of
+// its own, and the facts its grant says. The reads that say why a run
+// waits ask the grant's question (runs_offer.go, runs_outlook.go).
 
 package engine
 

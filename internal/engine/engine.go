@@ -63,7 +63,7 @@ type Engine struct {
 	// must not block; it is not called for a dry run or a write that failed.
 	OnCommit func(workspaceID string, seq int64)
 	// OnTranscript, when set, is called after a write of a run's
-	// transcript commits (WriteTranscript), with the run, as OnCommit is.
+	// transcript commits (Runner.Items), with the run, as OnCommit is.
 	OnTranscript func(runID string)
 	// QuitPaused, when set, says the desktop's quit pause holds: the
 	// agents' grants wait paused, as the admin's pause makes them.

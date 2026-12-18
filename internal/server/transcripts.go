@@ -3,8 +3,8 @@ package server
 // A run's transcript as people read it: a page of it after a rev, and a
 // live stream of the same pages as it moves. Whoever may read the run's
 // task may read it; a run's own token reads none (its routes' group is not
-// one a run's token opens: runTokenTags). The computer that holds the run
-// writes it (runner_runs.go, engine.WriteTranscript), beside the
+// one a run's token opens: runTokenTags). The agents' holder writes it
+// (engine.Runner.Items), beside the
 // workspace's feed: a stream is woken by the run's moves (hub.Transcripts)
 // and by the workspace's, which may change who may read it or end the run.
 

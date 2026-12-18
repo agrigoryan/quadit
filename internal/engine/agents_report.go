@@ -268,7 +268,7 @@ func convert(from, to any) error {
 }
 
 // End ends the run as the runner says (3.3), once by its report id: as
-// EndRun does, and the run's tree (its head, ahead, behind, dirty) and
+// endRun does, and the run's tree (its head, ahead, behind, dirty) and
 // its session's list and mark, as Items writes the list.
 func (r *Runner) End(ref seam.ClaimRef, e seam.Ended) error {
 	end := RunEnd{State: e.State, Reason: e.Reason, Final: e.Final, SessionState: e.SessionState, ResetsAt: e.ResetsAt, Model: e.Model,

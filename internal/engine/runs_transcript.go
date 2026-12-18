@@ -357,7 +357,7 @@ func nextOrdinal(ctx context.Context, db store.DB, runID string) (int64, error) 
 // closeTranscript takes the row lock of a run's transcript in the write
 // that ends the run or takes it from its claim (unclaim), so that a
 // transcript write under way finishes first, and one that comes after
-// reads the run ended or claimed no more (WriteTranscript). It makes the
+// reads the run ended or claimed no more (writeTranscript). It makes the
 // transcript's head when the run has none yet: a first write racing the
 // end then waits for it too.
 func (c *cx) closeTranscript(runID string) error {
