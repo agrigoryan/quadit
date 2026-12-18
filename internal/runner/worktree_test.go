@@ -322,7 +322,9 @@ func TestASetupRunsOnceAndAFailedOneFailsTheRunAndIsTriedAgain(t *testing.T) {
 	}
 	w, repo := worktreeWorld(t, false)
 	w.times.setupWithin = 2 * time.Second
-	script := "#!/bin/sh\necho preparing\nenv | grep -E '^QUADIT_(TASK|SLOT|WORKTREE|MAIN_CHECKOUT)=' | sort > \"$QUADIT_WORKTREE.env\"\n" +
+	// A provider's key of the runner's is the program's alone (B7).
+	w.env = append(w.env, "ANTHROPIC_API_KEY=sk-of-the-program")
+	script := "#!/bin/sh\necho preparing\nenv | grep -E '^(QUADIT_(TASK|SLOT|WORKTREE|MAIN_CHECKOUT)|ANTHROPIC_API_KEY)=' | sort > \"$QUADIT_WORKTREE.env\"\n" +
 		"if [ \"$QUADIT_TASK\" = SVA-2 ] && [ ! -e \"$QUADIT_WORKTREE/fixed\" ]; then echo one; echo \"two $QUADIT_TOKEN\"; exit 3; fi\n" +
 		"if [ \"$QUADIT_TASK\" = SVA-3 ]; then sleep 30; fi\n"
 	write(t, filepath.Join(repo, ".quadit", "setup"), script)

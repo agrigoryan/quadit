@@ -174,7 +174,16 @@ func (c *capped) bytes() []byte {
 // workspace, the run's token, with which its quadit commands act for that
 // run, the run's id (QUADIT_RUN), with which they know they work for one,
 // and the runner's folder (QUADIT_RUNNER_DIR), where quadit runner merge
-// finds the run (C8c). A probe is given none.
+// finds the run (C8c). A probe is given none; a setup script all of them.
 type RunVars struct {
 	URL, Workspace, Token, Run, Dir string
+}
+
+// Env is the run's variables as a program's, or a setup script's, are
+// given them: none for nil.
+func (v *RunVars) Env() []string {
+	if v == nil {
+		return nil
+	}
+	return []string{"QUADIT_URL=" + v.URL, "QUADIT_WORKSPACE=" + v.Workspace, "QUADIT_TOKEN=" + v.Token, "QUADIT_RUN=" + v.Run, "QUADIT_RUNNER_DIR=" + v.Dir}
 }

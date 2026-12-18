@@ -17,6 +17,7 @@ import (
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/agent"
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/place"
 	"github.com/agrigoryan/quadit/internal/runner/system"
 	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
@@ -120,6 +121,41 @@ func TestAProgramGetsOnlyTheVariablesNamed(t *testing.T) {
 		"GIT_AUTHOR_NAME=Bea", "GOPATH=/go", "JAVA_HOME=/j", "SSH_AUTH_SOCK=/s", "MY_PROVIDER_KEY=k", "TEAM_A=1", "TEAM_B=2"}
 	if !slices.Equal(env, want) {
 		t.Fatalf("got  %q\nwant %q", env, want)
+	}
+}
+
+// B7: three environments, each from its own list. Git gets the least
+// (where things are, who runs it, the network, its own settings); a setup
+// script or a hook that and what a person's commands build with, and the
+// names passed; a program that and its sign-in and provider. No provider
+// key reaches a script or git, and nothing passed reaches git.
+func TestGitScriptsAndProgramsEachGetTheirOwnList(t *testing.T) {
+	t.Parallel()
+	base := []string{"PATH=/usr/bin", "HOME=/h", "LANG=en_US.UTF-8", "LC_CTYPE=UTF-8", "TMPDIR=/t", "HTTPS_PROXY=http://p", "SSH_AUTH_SOCK=/s",
+		"XDG_CONFIG_HOME=/x", "GIT_SSL_NO_VERIFY=0", "SHELL=/bin/zsh", "TZ=UTC", "GOPATH=/go", "JAVA_HOME=/j", "NODE_EXTRA_CA_CERTS=/n",
+		"TERM=xterm", "ANTHROPIC_API_KEY=a", "OPENAI_API_KEY=o", "AWS_PROFILE=dev", "CLAUDE_CODE_OAUTH_TOKEN=c", "GH_TOKEN=g", "MY_TOOL=m",
+		"QUADIT_TOKEN=q", "GIT_DIR=/elsewhere"}
+	pass := []string{"MY_TOOL"}
+	git := place.GitAllowed(base)
+	gitWant := []string{"PATH=/usr/bin", "HOME=/h", "LANG=en_US.UTF-8", "LC_CTYPE=UTF-8", "TMPDIR=/t", "HTTPS_PROXY=http://p", "SSH_AUTH_SOCK=/s",
+		"XDG_CONFIG_HOME=/x", "GIT_SSL_NO_VERIFY=0"}
+	if !slices.Equal(git, gitWant) {
+		t.Errorf("git's:\ngot  %q\nwant %q", git, gitWant)
+	}
+	script := place.ScriptEnv(base, pass, "")
+	scriptWant := append(slices.Clone(gitWant), "SHELL=/bin/zsh", "TZ=UTC", "GOPATH=/go", "JAVA_HOME=/j", "NODE_EXTRA_CA_CERTS=/n", "MY_TOOL=m")
+	if !slices.Equal(script, scriptWant) {
+		t.Errorf("a script's:\ngot  %q\nwant %q", script, scriptWant)
+	}
+	program := agent.ProgramEnv(base, pass, "", nil)
+	programWant := append(slices.Clone(gitWant), "SHELL=/bin/zsh", "TZ=UTC", "GOPATH=/go", "JAVA_HOME=/j", "NODE_EXTRA_CA_CERTS=/n",
+		"TERM=xterm", "ANTHROPIC_API_KEY=a", "OPENAI_API_KEY=o", "AWS_PROFILE=dev", "CLAUDE_CODE_OAUTH_TOKEN=c", "MY_TOOL=m")
+	if !slices.Equal(program, programWant) {
+		t.Errorf("a program's:\ngot  %q\nwant %q", program, programWant)
+	}
+	// The runner's git pins what it must do on top of its list.
+	if env := place.GitEnv(base); slices.Contains(env, "MY_TOOL=m") || slices.Contains(env, "GOPATH=/go") || !slices.Contains(env, "GIT_TERMINAL_PROMPT=0") {
+		t.Errorf("the runner's git: %q", env)
 	}
 }
 

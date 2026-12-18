@@ -34,17 +34,20 @@ const (
 	maxGitError  = 4 << 10
 )
 
-// GitCall is how one git command runs: in dir, with the program's
-// environment made safe (GitEnv). hooks, when set, is an empty hooks
-// folder of the runner's (NoHooksDir), which keeps the person's hooks
-// from running (a worktree made, a branch checked out); network keeps
-// what reaching a remote needs (the person's ssh command) for a fetch;
-// stdin is what git reads, nothing when nil.
+// GitCall is how one git command runs: in dir, with git's environment of
+// env (GitEnv). hooks, when set, is an empty hooks folder of the runner's
+// (NoHooksDir), which keeps the person's hooks from running (a worktree
+// made, a branch checked out); network keeps what reaching a remote needs
+// (the person's ssh command) for a fetch; person is the person's own git
+// (a merge, a push): their hooks run, so env is taken as the caller built
+// it (ScriptEnv), not cut to git's; stdin is what git reads, nothing when
+// nil.
 type GitCall struct {
 	Dir     string
 	Env     []string
 	Hooks   string
 	Network bool
+	Person  bool
 	Within  time.Duration // 0: GitWithin
 	stdin   []byte
 }
@@ -93,7 +96,7 @@ func (g GitCall) Run(ctx context.Context, args ...string) ([]byte, error) {
 		pre = append(pre, "-c", "core.hooksPath="+g.Hooks)
 	}
 	cmd := exec.CommandContext(ctx, "git", append(pre, args...)...)
-	cmd.Dir, cmd.Env, cmd.Stdin = g.Dir, gitEnvFor(g.Env, g.Network), bytes.NewReader(g.stdin)
+	cmd.Dir, cmd.Env, cmd.Stdin = g.Dir, gitEnvFor(g.Env, g.Network, g.Person), bytes.NewReader(g.stdin)
 	system.GitGroup(cmd)
 	cmd.WaitDelay = time.Second // a helper that holds its output does not hold the runner
 	out := &BoundedBuffer{Most: maxGitOutput, Over: cancel}
@@ -205,16 +208,22 @@ func (w *TailBuffer) Tail() (string, bool) {
 	return string(w.b), w.cut
 }
 
-// GitEnv is the environment git runs in: the program's, without what
-// would point git at another repository, index, object store or
-// configuration than the folder's, taking no lock a program in the folder
-// could find held, asking nothing, fetching nothing.
-func GitEnv(env []string) []string { return gitEnvFor(env, false) }
+// GitEnv is the environment the runner's git runs in: of env, only what
+// git is allowed (GitAllowed), without what would point it at another
+// repository, index, object store or configuration than the folder's,
+// taking no lock a program in the folder could find held, asking nothing,
+// fetching nothing.
+func GitEnv(env []string) []string { return gitEnvFor(env, false, false) }
 
 // gitEnvFor is GitEnv; network keeps the person's ssh command, which a
-// fetch needs to reach the remote as they do. Git speaks English to the
-// runner, which tells "not a repository" from other failures by its words.
-func gitEnvFor(env []string, network bool) []string {
+// fetch needs to reach the remote as they do; person takes env as it is
+// (the person's own git: ScriptEnv), not cut to what git is allowed. Git
+// speaks English to the runner, which tells "not a repository" from other
+// failures by its words.
+func gitEnvFor(env []string, network, person bool) []string {
+	if !person {
+		env = GitAllowed(env)
+	}
 	out := slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
 		name = system.EnvName(name)

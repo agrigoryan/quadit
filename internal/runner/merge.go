@@ -153,6 +153,9 @@ type mergeCheck struct {
 	base   string
 	g      place.GitCall // the runner's own: no hooks of the person's
 	pushes bool          // the folder pushes after a merge, and has origin
+	// hooksEnv is what the person's hooks run with: of the command's own
+	// environment (a program's), what a setup script gets.
+	hooksEnv []string
 }
 
 // MergeTask is quadit runner merge KEY [--ask]. Everything it holds a
@@ -322,6 +325,7 @@ func checkMerge(ctx context.Context, q MergeRequest, key string) (mergeCheck, er
 		return m, mergeRefused("%v", err)
 	}
 	m.g = place.GitCall{Dir: m.folder.Repo, Env: q.Env, Hooks: hooks}
+	m.hooksEnv = place.ScriptEnv(q.Env, nil, "")
 	b, err := place.FindBase(ctx, m.g, m.folder.Base)
 	if err != nil {
 		return m, mergeRefused("the base of %s cannot be read: %s", m.folder.Label, place.GitWords(err))
@@ -514,10 +518,12 @@ func (m mergeCheck) tracked(ctx context.Context) (bool, error) {
 }
 
 // personsGit is the command's git as the person's own: their hooks run
-// (a pre-push check, Git LFS's upload), within a generous time.
+// (a pre-push check, Git LFS's upload), in the environment of setup
+// scripts and hooks (place.ScriptEnv: no provider's key or sign-in),
+// within a generous time.
 func (m mergeCheck) personsGit(within time.Duration) place.GitCall {
 	g := m.g
-	g.Hooks, g.Within = "", within
+	g.Hooks, g.Within, g.Person, g.Env = "", within, true, m.hooksEnv
 	return g
 }
 

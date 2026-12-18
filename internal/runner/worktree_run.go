@@ -540,7 +540,7 @@ func (r *run) runSetup(prep context.Context, rec place.WorktreeRecord, setup str
 		return "", fmt.Errorf("it could not be started: %w", err)
 	}
 	cmd.Dir = rec.Path
-	cmd.Env = append(r.programEnv(), "QUADIT_TASK="+r.c.Task.Key, "QUADIT_SLOT="+strconv.Itoa(rec.Slot), "QUADIT_WORKTREE="+rec.Path, "QUADIT_MAIN_CHECKOUT="+rec.Repo)
+	cmd.Env = append(r.scriptEnv(), "QUADIT_TASK="+r.c.Task.Key, "QUADIT_SLOT="+strconv.Itoa(rec.Slot), "QUADIT_WORKTREE="+rec.Path, "QUADIT_MAIN_CHECKOUT="+rec.Repo)
 	out := &place.TailBuffer{Most: 16 << 10}
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.WaitDelay = 2 * time.Second // what it left holding its output does not hold the run
@@ -691,9 +691,24 @@ func (r *run) withTree(ctx context.Context, end ending) ending {
 	return end
 }
 
-// ProgramEnv is the environment of what the run starts: the program, and
-// a worktree's setup.
+// programEnv is the environment of the run's program (B7): the runner's
+// as agent.ProgramEnv keeps it, the run's variables, the run's home, and
+// the program's own.
 func (r *run) programEnv() []string {
 	s := r.s
-	return append(agent.WithHome(agent.ProgramEnv(s.env, s.cfg.PassEnv, s.cfg.Quadit, &agent.RunVars{URL: r.setup.Server, Workspace: r.setup.Workspace.ID, Token: r.c.Token, Run: r.c.Run.ID, Dir: s.cfg.Dir}), r.home), r.prog.Env()...)
+	return append(agent.WithHome(agent.ProgramEnv(s.env, s.cfg.PassEnv, s.cfg.Quadit, r.vars()), r.home), r.prog.Env()...)
+}
+
+// scriptEnv is the environment of a worktree's setup (B7): the runner's
+// as place.ScriptEnv keeps it (never a provider's key or sign-in), the
+// run's variables and the run's home. The caller adds the worktree's.
+func (r *run) scriptEnv() []string {
+	s := r.s
+	return append(agent.WithHome(place.ScriptEnv(s.env, s.cfg.PassEnv, s.cfg.Quadit), r.home), r.vars().Env()...)
+}
+
+// vars are the run's variables: what its program and its setup are
+// given of Quadit.
+func (r *run) vars() *agent.RunVars {
+	return &agent.RunVars{URL: r.setup.Server, Workspace: r.setup.Workspace.ID, Token: r.c.Token, Run: r.c.Run.ID, Dir: r.s.cfg.Dir}
 }

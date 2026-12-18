@@ -56,12 +56,14 @@ type Config struct {
 	// program signed in on this computer runs with (run.home); "", the
 	// user's (os.UserHomeDir).
 	Home string
-	// Env is the environment the programs start from; nil, the runner's.
-	// A program gets of it only what envKept keeps.
+	// Env is the environment what the runner starts is built from; nil,
+	// the runner's. Each gets of it only its own allowlist (B7): a program
+	// (agent.ProgramEnv), a setup script or the person's hooks
+	// (place.ScriptEnv), git (place.GitEnv).
 	Env []string
-	// PassEnv names more variables of Env a program gets, beyond envKept's:
-	// each a name, or NAME* for every one starting so (QUADIT_RUNNER_PASS_ENV,
-	// read by the quadit command).
+	// PassEnv names more variables of Env a program and a setup script get,
+	// beyond their allowlists (never git): each a name, or NAME* for every
+	// one starting so (QUADIT_RUNNER_PASS_ENV, read by the quadit command).
 	PassEnv []string
 
 	clock clock    // nil: the system's
