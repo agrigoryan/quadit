@@ -45,6 +45,8 @@ type Store struct {
 	// listen hears of writes made through other servers; nil when the
 	// database cannot tell.
 	listen func(ctx context.Context, feed func(workspaceID string, seq int64), transcript func(runID string)) error
+	// holdLock takes the agents' hold's lock; nil on SQLite (HoldLock).
+	holdLock func(ctx context.Context) (store.HoldLock, bool, error)
 	// idle is the most connections the pool keeps while idle (SetMaxIdleConns).
 	idle int
 }

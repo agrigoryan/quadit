@@ -317,6 +317,12 @@ type Store interface {
 	// In returns a DB bound to one workspace.
 	In(workspaceID string) DB
 
+	// HoldLock tries the lock of the agents' hold (design note v3.2, 3.1):
+	// on Postgres an advisory lock on a connection of its own, outside the
+	// pool, kept until Close; on SQLite the data folder's lock, always
+	// taken here. Another process's is not taken: false.
+	HoldLock(ctx context.Context) (HoldLock, bool, error)
+
 	// Write runs fn in one transaction. Writes to the same workspace run one
 	// at a time on every database, so "read, check, then write" inside fn is
 	// safe, and events get their numbers in the order they commit.

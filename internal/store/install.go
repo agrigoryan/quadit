@@ -62,6 +62,14 @@ type Install interface {
 	Recovery(ctx context.Context, binding int64, cursor string, limit int) (RecoveryPage, error)
 }
 
+// HoldLock is the lock of the agents' hold, once taken. Ping asks its
+// connection whether it is still there (an error: the lock may be gone);
+// Close ends the connection and with it the lock.
+type HoldLock interface {
+	Ping(ctx context.Context) error
+	Close() error
+}
+
 // Lapse is when an unreaped claim has lapsed (3.1): its fence is below
 // Fence; or it was claimed before Claimed and is not preparing; or it
 // began preparing before Preparing and was not launched; or it was

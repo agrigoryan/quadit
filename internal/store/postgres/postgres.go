@@ -18,6 +18,7 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" driver
 
+	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/store/sqlstore"
 )
 
@@ -108,8 +109,33 @@ func OpenAt(ctx context.Context, url string, upTo int) (*sqlstore.Store, error) 
 	st.SetListen(func(ctx context.Context, feed func(workspaceID string, seq int64), transcript func(runID string)) error {
 		return listen(ctx, url, feed, transcript)
 	})
+	st.SetHoldLock(func(ctx context.Context) (store.HoldLock, bool, error) { return holdLock(ctx, url) })
 	return st, nil
 }
+
+// holdLock tries the agents' hold's lock on a connection of its own,
+// outside the pool and never returned to it: the lock lasts as long as the
+// connection (design note v3.2, 3.1 step 4).
+func holdLock(ctx context.Context, url string) (store.HoldLock, bool, error) {
+	conn, err := pgx.Connect(ctx, url)
+	if err != nil {
+		return nil, false, err
+	}
+	var taken bool
+	if err := conn.QueryRow(ctx, sqlstore.HoldLockSQL, sqlstore.HoldLockClass).Scan(&taken); err != nil || !taken {
+		closeConn(ctx, conn)
+		return nil, false, err
+	}
+	return pgHoldLock{conn}, true, nil
+}
+
+// pgHoldLock is the hold's lock: its connection.
+type pgHoldLock struct{ conn *pgx.Conn }
+
+func (l pgHoldLock) Ping(ctx context.Context) error { return l.conn.Ping(ctx) }
+
+// Close closes the connection, even when it is in doubt: it is never used again.
+func (l pgHoldLock) Close() error { return l.conn.Close(context.Background()) }
 
 // The connections kept open while idle, and how long one stays unused
 // before it is closed. Go's default keeps 2: a server that answers a burst
