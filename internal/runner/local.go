@@ -9,8 +9,8 @@
 //	locks/<folder>.lock  held by the run working in a folder
 //	sessions.json        each session's file as the last run left it (the session_open check)
 //	plans.json           each session's to-do list as its last run left it (a resumed one goes on from it)
-//	work/<task id>/      a task's worktree, its record <task id>.json beside it (worktree.go), and merges.json, removed.json, branches-kept.json
-//	chats/<chat id>/     a chat of no project's own folder (anywhere.go)
+//	work/<worktree id>/  a task's worktree, its record <worktree id>.json beside it (worktree.go), and merges.json, removed.json, branches-kept.json
+//	chats/<thread id>/   a chat of no project's own folder, by its thread's id (anywhere.go)
 
 package runner
 

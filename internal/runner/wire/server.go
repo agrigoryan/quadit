@@ -218,6 +218,9 @@ type ClaimOwner struct {
 	// (C18f) says neither: it works in a folder of its own (Anywhere).
 	ProjectKey string `json:"project,omitempty"`
 	ProjectID  string `json:"project_id,omitempty"` // what the computer's folder is found by
+	// ThreadID is its thread's id: server-made and never reused, what a
+	// chat of no project's own folder is kept by.
+	ThreadID string `json:"thread_id,omitempty"`
 }
 
 // IsChat is whether the run is a chat's.
@@ -252,8 +255,8 @@ func (c *Claim) CheckOwner() string {
 		return fmt.Sprintf("the chat's key %q is not C-N", c.Chat.Key)
 	case !c.IsChat() && (c.Task.Key == "" || ChatKeyForm.MatchString(c.Task.Key)):
 		return fmt.Sprintf("the task's key %q is not a task's", c.Task.Key)
-	case c.Anywhere() && !id.Valid(c.Chat.ID):
-		return "the claim of a chat of no project says no chat id, which its folder is kept by"
+	case c.Anywhere() && !id.Valid(c.Chat.ThreadID):
+		return "the claim of a chat of no project says no thread id, which its folder is kept by"
 	case c.Anywhere():
 	case c.Owner().ProjectID == "":
 		return "the claim names no project"

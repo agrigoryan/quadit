@@ -35,7 +35,10 @@ const WorktreeFormat = 1
 // WorktreeRecord is a worktree's record, <path>.json: what it was made
 // for, from and on.
 type WorktreeRecord struct {
-	Format    int    `json:"format"`
+	Format int `json:"format"`
+	// ID is the worktree's id, the name of its folder: an opaque id the
+	// runner is given (id.Valid), never made from a key.
+	ID        string `json:"id"`
 	Machine   string `json:"machine"`
 	ProjectID string `json:"project_id"`
 	Project   string `json:"project"`
@@ -83,11 +86,12 @@ const (
 // WorktreesDir is where the worktrees and their records lie.
 func WorktreesDir(dir string) string { return filepath.Join(dir, "work") }
 
-// WorktreePath is a task's worktree, by the task's id (id.Valid): stable,
-// as a session hangs on it, whatever its project's or its own key becomes,
-// and of a form every system takes as a folder's name.
-func WorktreePath(dir, task string) string {
-	return filepath.Join(WorktreesDir(dir), task)
+// WorktreePath is a worktree's folder, by the opaque id the caller gives
+// it (id.Valid): stable, as a session hangs on it, whatever its task's or
+// its project's key becomes, and of a form every system takes as a
+// folder's name.
+func WorktreePath(dir, worktree string) string {
+	return filepath.Join(WorktreesDir(dir), worktree)
 }
 
 // RecordOf is the file of the record of the worktree at path, beside it.
@@ -165,6 +169,9 @@ func ReadWorktree(path string) (WorktreeRecord, error) {
 	if w.Path != path {
 		return w, errors.New("its record names another path")
 	}
+	if w.ID != filepath.Base(path) {
+		return w, errors.New("its record names another worktree")
+	}
 	return w, nil
 }
 
@@ -174,11 +181,11 @@ func WorktreeRecords(dir string) []WorktreeRecord {
 	var out []WorktreeRecord
 	files, _ := os.ReadDir(WorktreesDir(dir))
 	for _, f := range files {
-		task, ok := strings.CutSuffix(f.Name(), ".json")
-		if !ok || !id.Valid(task) {
+		worktree, ok := strings.CutSuffix(f.Name(), ".json")
+		if !ok || !id.Valid(worktree) {
 			continue
 		}
-		if w, err := ReadWorktree(WorktreePath(dir, task)); err == nil {
+		if w, err := ReadWorktree(WorktreePath(dir, worktree)); err == nil {
 			out = append(out, w)
 		}
 	}

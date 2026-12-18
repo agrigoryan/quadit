@@ -30,7 +30,7 @@ func TestAChatOfNoProjectWorksInAFolderOfItsOwnWithEveryProjectFolderOpen(t *tes
 	c := w.anywhere("C-40")
 	first := w.srv.request(c)
 	w.serve()
-	folder := chatFolderPath(w.dir, c.Chat.ID)
+	folder := chatFolderPath(w.dir, c.Chat.ThreadID)
 	eventually(t, "the program started", func() bool { return len(w.starts()) == 1 })
 	rec := liveRecordOf(t, w.dir, "C-40")
 	if rec.Chat == nil || !rec.Chat.Anywhere || rec.Chat.Key != "C-40" || rec.Folder != folder || rec.FolderID != chatLockKey(folder) {
@@ -147,16 +147,17 @@ func TestAChatOfNoProjectOnAComputerWithNoFolder(t *testing.T) {
 	}
 }
 
-// C18c, Windows: the chat's folder is named by its id alone, of a form
-// every system takes as a folder's name; a claim whose id is not one is
-// refused before any folder is made.
-func TestTheChatsFolderIsNamedByItsID(t *testing.T) {
+// C18c, B4, Windows: the chat's folder is named by its thread's id alone
+// (never the chat's own id, which may be given and used again), of a form
+// every system takes as a folder's name; a claim whose thread id is not
+// one is refused before any folder is made.
+func TestTheChatsFolderIsNamedByItsThreadsID(t *testing.T) {
 	t.Parallel()
-	chatID := id.New()
-	if got := chatFolderPath("/r", chatID); got != filepath.Join("/r", "chats", chatID) {
+	thread := id.New()
+	if got := chatFolderPath("/r", thread); got != filepath.Join("/r", "chats", thread) {
 		t.Fatalf("the chat's folder: %s", got)
 	}
-	for _, bad := range []wire.ClaimOwner{{ID: "../../x", Key: "C-1"}, {ID: chatID, Key: "C-1/.."}, {Key: "C-1"}} {
+	for _, bad := range []wire.ClaimOwner{{ID: id.New(), ThreadID: "../../x", Key: "C-1"}, {ID: id.New(), ThreadID: thread, Key: "C-1/.."}, {ID: id.New(), Key: "C-1"}} {
 		c := wire.Claim{Chat: bad}
 		if c.CheckOwner() == "" {
 			t.Errorf("%+v taken", bad)

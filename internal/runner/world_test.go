@@ -260,7 +260,7 @@ func (w *world) chat(key string, items ...wire.Item) wire.Claim {
 		items = []wire.Item{{ID: id.New(), Seq: 80, Type: "comment", Author: "@bea", Text: "Add a settings page; split it up."}}
 	}
 	c := w.claim("SVA-1", items...)
-	c.Task, c.Chat = wire.ClaimOwner{}, wire.ClaimOwner{ID: "c-" + key, Key: key, Title: "Add a settings page", ProjectKey: "SVA", ProjectID: "p-SVA"}
+	c.Task, c.Chat = wire.ClaimOwner{}, wire.ClaimOwner{ID: "c-" + key, ThreadID: "t-" + key, Key: key, Title: "Add a settings page", ProjectKey: "SVA", ProjectID: "p-SVA"}
 	c.Work = []wire.WorkItem{{Key: "SVA-1", Title: "A task", Assignee: "@builder", State: "working", Branch: "quadit/SVA-1-a-task", FromChat: true}}
 	return c
 }
@@ -269,7 +269,7 @@ func (w *world) chat(key string, items ...wire.Item) wire.Claim {
 // neither project nor folder.
 func (w *world) anywhere(key string, items ...wire.Item) wire.Claim {
 	c := w.chat(key, items...)
-	c.Chat = wire.ClaimOwner{ID: id.New(), Key: key, Title: "Look around"}
+	c.Chat = wire.ClaimOwner{ID: id.New(), ThreadID: id.New(), Key: key, Title: "Look around"}
 	c.FolderLabel, c.Work = "", nil
 	return c
 }

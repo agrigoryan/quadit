@@ -34,7 +34,7 @@ func (r *run) worktreePlace(folder LocalFolder) (LocalFolder, ending, bool) {
 		return LocalFolder{}, failed(wire.ReasonStartFailed, fmt.Sprintf("The folder %s on %s was added for worktrees by a Quadit that did not say its repository: quadit runner add %s FOLDER on %s adds it again.",
 			folder.Label, r.setup.Name, c.Task.ProjectKey, r.setup.Name), "the folder "+folder.Label+" says no repository: add it again"), false
 	}
-	if !id.Valid(c.Task.ID) {
+	if !id.Valid(c.Task.ID) || !id.Valid(worktreeID(c)) {
 		return LocalFolder{}, failed(wire.ReasonStartFailed, fmt.Sprintf("The server did not say the id of %s, which a worktree is kept by, so no worktree was made and it did not start on %s.", c.Task.Key, r.setup.Name),
 			"the claim says no task id: no worktree is made without it"), false
 	}
@@ -42,7 +42,7 @@ func (r *run) worktreePlace(folder LocalFolder) (LocalFolder, ending, bool) {
 		return LocalFolder{}, failed(wire.ReasonStartFailed, fmt.Sprintf("The task's key %q is not of a form Quadit names a branch by, so it did not start on %s.", c.Task.Key, r.setup.Name),
 			"the task's key is not of a form a branch is named by"), false
 	}
-	path := place.WorktreePath(r.s.cfg.Dir, c.Task.ID)
+	path := place.WorktreePath(r.s.cfg.Dir, worktreeID(c))
 	r.wtPath = path
 	start := path
 	if folder.Sub != "" {
@@ -51,6 +51,10 @@ func (r *run) worktreePlace(folder LocalFolder) (LocalFolder, ending, bool) {
 	return LocalFolder{ProjectID: folder.ProjectID, Project: folder.Project, Path: start, Label: place.HomeLabel(r.s.home, start), Identity: place.WorktreeLockKey(path),
 		Mode: wire.ModeWorktree, Base: folder.Base, Repo: folder.Repo, Sub: folder.Sub}, ending{}, true
 }
+
+// worktreeID is the id the task's worktree is kept by: the task's own,
+// until the claim names the server's worktree row (B3).
+func worktreeID(c *wire.Claim) string { return c.Task.ID }
 
 // insideWorktree says whether the folder the program starts in resolves
 // inside the run's worktree: a subfolder made a symlink leads elsewhere.
@@ -399,7 +403,7 @@ func baseWords(b place.Base) string {
 // newWorktreeRecord is the record of the task's worktree made now.
 func (r *run) newWorktreeRecord(branch string, b place.Base) place.WorktreeRecord {
 	c := r.c
-	return place.WorktreeRecord{Format: place.WorktreeFormat, Machine: r.setup.MachineID, ProjectID: c.Task.ProjectID, Project: c.Task.ProjectKey, Task: c.Task.ID, Key: c.Task.Key,
+	return place.WorktreeRecord{Format: place.WorktreeFormat, ID: filepath.Base(r.wtPath), Machine: r.setup.MachineID, ProjectID: c.Task.ProjectID, Project: c.Task.ProjectKey, Task: c.Task.ID, Key: c.Task.Key,
 		Branch: branch, Base: b.Name, BaseRef: b.Ref, BaseCommit: b.Commit, BaseAhead: b.Ahead, Path: r.wtPath, Repo: r.main.Repo, Sub: r.main.Sub, Folder: r.main.Identity,
 		Label: place.HomeLabel(r.s.home, r.wtPath), Slot: place.FreeSlot(r.s.cfg.Dir, r.main.Identity, r.wtPath), Made: r.s.clock.Now().UTC().Format(time.RFC3339)}
 }

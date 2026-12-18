@@ -161,7 +161,7 @@ func (m *mergeWorld) task(key, from, file string) place.WorktreeRecord {
 	if from == "main" || m.origin == "" {
 		baseRef = "refs/heads/main"
 	}
-	w := place.WorktreeRecord{Format: place.WorktreeFormat, Machine: m.setup.MachineID, ProjectID: "p1", Project: "SVA", Task: taskID(key), Key: key, Branch: branch,
+	w := place.WorktreeRecord{Format: place.WorktreeFormat, ID: filepath.Base(path), Machine: m.setup.MachineID, ProjectID: "p1", Project: "SVA", Task: taskID(key), Key: key, Branch: branch,
 		Base: "main", BaseRef: baseRef, BaseCommit: baseCommit, Path: path, Repo: m.repo, Folder: m.identity, Label: "~/" + key, Head: gitT(m.t, path, "rev-parse", "HEAD")}
 	if err := system.WriteJSONFile(place.RecordOf(path), w); err != nil {
 		m.t.Fatal(err)
@@ -264,7 +264,7 @@ func TestATaskTheClaimNeverNamedIsMergedOnTheServersWord(t *testing.T) {
 	t.Parallel()
 	m := newMergeWorld(t, true)
 	var c wire.Claim
-	c.Chat.ID, c.Chat.Key, c.AskedBy = id.New(), "C-30", "@bea" // no work, no news: SVA-1 is not named
+	c.Chat.ID, c.Chat.ThreadID, c.Chat.Key, c.AskedBy = id.New(), id.New(), "C-30", "@bea" // no work, no news: SVA-1 is not named
 	run := m.chatRun(chatOf(c))
 	w := m.task("SVA-1", "origin/main", "a.txt")
 	m.reads.from["SVA-1"] = []string{"C-12", "C-30"}

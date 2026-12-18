@@ -26,11 +26,12 @@ import (
 // project's repository.
 func chatsDir(dir string) string { return filepath.Join(dir, "chats") }
 
-// chatFolderPath is a chat's folder, by its id (id.Valid), of a form
-// every system takes as a folder's name. Stable, as the program's session
-// hangs on it.
-func chatFolderPath(dir, chatID string) string {
-	return filepath.Join(chatsDir(dir), chatID)
+// chatFolderPath is a chat's folder, by its thread's id (id.Valid): made
+// by the server and never reused, as a chat's own id may be, and of a
+// form every system takes as a folder's name. Stable, as the program's
+// session hangs on it.
+func chatFolderPath(dir, threadID string) string {
+	return filepath.Join(chatsDir(dir), threadID)
 }
 
 // chatLockKey is the lock key of a chat's folder: its runs one at a time,
@@ -52,11 +53,11 @@ type attachedFolder struct {
 // still the very folders added, each once, by its project's key.
 func (r *run) anywherePlace() (LocalFolder, ending, bool) {
 	c := r.c
-	if !wire.ChatKeyForm.MatchString(c.Chat.Key) || !id.Valid(c.Chat.ID) {
-		return LocalFolder{}, failed(wire.ReasonStartFailed, fmt.Sprintf("The chat's key %q or id is not of a form Quadit names a folder by, so it did not start on %s.", c.Chat.Key, r.setup.Name),
-			"the chat's key or id is not of a form its folder is named by"), false
+	if !wire.ChatKeyForm.MatchString(c.Chat.Key) || !id.Valid(c.Chat.ThreadID) {
+		return LocalFolder{}, failed(wire.ReasonStartFailed, fmt.Sprintf("The chat's key %q or thread's id is not of a form Quadit names a folder by, so it did not start on %s.", c.Chat.Key, r.setup.Name),
+			"the chat's key or thread's id is not of a form its folder is named by"), false
 	}
-	path := chatFolderPath(r.s.cfg.Dir, c.Chat.ID)
+	path := chatFolderPath(r.s.cfg.Dir, c.Chat.ThreadID)
 	if err := os.MkdirAll(path, 0o700); err != nil {
 		return LocalFolder{}, failed(wire.ReasonStartFailed, "Quadit could not make the chat's folder on "+r.setup.Name+": "+err.Error(), "the chat's folder: "+err.Error()), false
 	}

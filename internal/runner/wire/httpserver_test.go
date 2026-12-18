@@ -166,8 +166,8 @@ func TestAClaimNamesATaskOrAChatNeverBoth(t *testing.T) {
 		t.Fatalf("a task's claim: %+v, %v", c, err)
 	}
 	// C18f: a chat of no project says neither project nor project_id.
-	const chatID = "0b6f9a52-3c1d-4e8f-9a7b-2d5c6e1f0a93"
-	if c, err := claimOf(`"chat":{"id":"` + chatID + `","key":"C-8","title":"Look around"}`); err != nil || !c.IsChat() || !c.Anywhere() || c.Owner().Key != "C-8" {
+	const chatID, threadID = "0b6f9a52-3c1d-4e8f-9a7b-2d5c6e1f0a93", "1c7e0b63-4d2e-4f9a-8b8c-3e6d7f2a1b04"
+	if c, err := claimOf(`"chat":{"id":"` + chatID + `","thread_id":"` + threadID + `","key":"C-8","title":"Look around"}`); err != nil || !c.IsChat() || !c.Anywhere() || c.Owner().Key != "C-8" {
 		t.Fatalf("a chat of no project's claim: %+v, %v", c, err)
 	}
 	if c.Anywhere() {
@@ -175,13 +175,13 @@ func TestAClaimNamesATaskOrAChatNeverBoth(t *testing.T) {
 	}
 	for owner, words := range map[string]string{
 		`"task":{"key":"SVA-1","project_id":"p1"},"chat":{"key":"C-7","project_id":"p1"}`: "exactly one of a task and a chat",
-		`"folder":"~/game"`:                        "exactly one of a task and a chat",
-		`"task":{"key":"C-7","project_id":"p1"}`:   `the task's key "C-7" is not a task's`,
-		`"chat":{"key":"SVA-7","project_id":"p1"}`: `the chat's key "SVA-7" is not C-N`,
-		`"chat":{"key":"C-7","project":"SVA"}`:     "names no project",
-		`"chat":{"key":"C-7"}`:                     "says no chat id",
-		`"chat":{"id":"../x","key":"C-7"}`:         "says no chat id",
-		`"task":{"id":"t1","key":"SVA-1"}`:         "names no project",
+		`"folder":"~/game"`:                                             "exactly one of a task and a chat",
+		`"task":{"key":"C-7","project_id":"p1"}`:                        `the task's key "C-7" is not a task's`,
+		`"chat":{"key":"SVA-7","project_id":"p1"}`:                      `the chat's key "SVA-7" is not C-N`,
+		`"chat":{"key":"C-7","project":"SVA"}`:                          "names no project",
+		`"chat":{"key":"C-7"}`:                                          "says no thread id",
+		`"chat":{"id":"` + chatID + `","thread_id":"../x","key":"C-7"}`: "says no thread id",
+		`"task":{"id":"t1","key":"SVA-1"}`:                              "names no project",
 	} {
 		if c, err := claimOf(owner); err == nil || !strings.Contains(err.Error(), words) {
 			t.Errorf("%s: %+v, %v", owner, c, err)
