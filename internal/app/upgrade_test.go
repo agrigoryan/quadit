@@ -43,6 +43,10 @@ const releasedVersion = store.OldestSchema
 // into a new install given the install secret, and "quadit upgrade --undo"
 // puts the database back as it was.
 func TestAnInstallOfAnOlderVersionIsUpgradedAndKeepsWorking(t *testing.T) {
+	// While no version newer than the oldest taken exists, the upgrade is
+	// to one that changes nothing: what is tested is the upgrade's copy,
+	// the install working after it, and its undo.
+	t.Cleanup(sqlstore.NextVersionForTests())
 	t.Setenv("QUADIT_SECRET", "")
 	t.Setenv("QUADIT_DATA", "")
 	t.Setenv("QUADIT_DB", "")
@@ -107,21 +111,6 @@ func TestADataFolderOfQuadit012IsRefused(t *testing.T) {
 			t.Fatalf("exit %d: %s", code, said)
 		}
 	})
-}
-
-// newestSchema is the schema version this binary migrates to.
-func newestSchema(t *testing.T) int {
-	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "empty.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	_, latest, err := sqlstore.New(db, sqlstore.SQLite).Pending(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return latest
 }
 
 // postgresDatabase makes an empty database of its own on the test server,
@@ -447,11 +436,7 @@ func upgradeAndUse(t *testing.T, dir, db string) {
 	}
 	st.Close()
 
-	// quadit upgrade --undo puts the database back as the older version had
-	// it, once there is an older version to go back to.
-	if releasedVersion == newestSchema(t) {
-		return
-	}
+	// quadit upgrade --undo puts the database back as the older version had it.
 	stdoutOf(t, func() { code = Upgrade([]string{"--undo", "--data", dir, "--db", db}, "test") })
 	if code != 0 {
 		t.Fatalf("quadit upgrade --undo: exit %d", code)

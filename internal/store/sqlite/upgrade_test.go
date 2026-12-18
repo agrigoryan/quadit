@@ -15,6 +15,7 @@ import (
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
+	"github.com/agrigoryan/quadit/internal/store/sqlstore"
 )
 
 // TestADatabaseFromBeforeTheOldestSchemaIsRefused: this binary does not
@@ -97,6 +98,7 @@ func TestADatabaseAndItsCopyAreTheirOwnersAlone(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows keeps no such mode")
 	}
+	withAnUpgrade(t)
 	ctx := context.Background()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "quadit.sqlite")
@@ -105,7 +107,6 @@ func TestADatabaseAndItsCopyAreTheirOwnersAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, latest, _ := old.Pending(ctx)
-	skipWithoutAnUpgrade(t, latest)
 	if err := insertWorkspace(ctx, old); err != nil {
 		t.Fatal(err)
 	}
@@ -150,6 +151,7 @@ func TestADatabaseAndItsCopyAreTheirOwnersAlone(t *testing.T) {
 // folder and in one whose name has the characters a file pattern gives
 // meaning to, and in one whose name looks like a copy's.
 func TestUpgradeAndBack(t *testing.T) {
+	withAnUpgrade(t)
 	pattern := "data [1] *?"
 	if runtime.GOOS == "windows" {
 		pattern = "data [1]" // no name on Windows holds * or ?
@@ -174,7 +176,6 @@ func upgradeAndBack(t *testing.T, path string) {
 	}
 	_, latest, _ := old.Pending(ctx)
 	old.Close()
-	skipWithoutAnUpgrade(t, latest)
 	if old, err = OpenAt(ctx, path, latest-1); err != nil {
 		t.Fatal(err)
 	}
@@ -222,6 +223,7 @@ func upgradeAndBack(t *testing.T, path string) {
 // The next start makes it again, and the copy is never seen half made: it
 // is written beside its place and moved there whole.
 func TestACopyCutShortIsMadeAgain(t *testing.T) {
+	withAnUpgrade(t)
 	ctx := context.Background()
 	for name, cutShort := range map[string][]byte{"empty": nil, "half written": []byte("SQLite format 3\x00 and then nothing")} {
 		t.Run(name, func(t *testing.T) {
@@ -231,7 +233,6 @@ func TestACopyCutShortIsMadeAgain(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, latest, _ := old.Pending(ctx)
-			skipWithoutAnUpgrade(t, latest)
 			if err := insertWorkspace(ctx, old); err != nil {
 				t.Fatal(err)
 			}
@@ -385,12 +386,10 @@ func insertWorkspace(ctx context.Context, db interface {
 	return db.Exec(ctx, "INSERT INTO workspaces (id, slug, name, created_at, updated_at) VALUES ('"+id.New()+"', 'games', 'Games', 1, 1)")
 }
 
-// skipWithoutAnUpgrade skips a test of an upgrade until this binary
-// upgrades from a version older than its newest: version 51 recreated what
-// is said on a task, and the versions before it were never released.
-func skipWithoutAnUpgrade(t *testing.T, latest int) {
+// withAnUpgrade gives the test an upgrade to make from the oldest
+// version this binary takes: while no version newer than it exists, a
+// version after the newest that changes nothing (sqlstore.NextVersionForTests).
+func withAnUpgrade(t *testing.T) {
 	t.Helper()
-	if latest-1 < store.OldestSchema {
-		t.Skipf("no version this Quadit upgrades from is older than the newest (%d): it upgrades from %d on", latest, store.OldestSchema)
-	}
+	t.Cleanup(sqlstore.NextVersionForTests())
 }

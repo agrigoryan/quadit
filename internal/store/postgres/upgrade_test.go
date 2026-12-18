@@ -14,6 +14,7 @@ import (
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
+	"github.com/agrigoryan/quadit/internal/store/sqlstore"
 )
 
 // TestADatabaseFromBeforeTheOldestSchemaIsRefused: this binary does not
@@ -70,6 +71,7 @@ func TestUpgradeAndBack(t *testing.T) {
 	if base == "" {
 		t.Skip("QUADIT_TEST_POSTGRES is not set")
 	}
+	withAnUpgrade(t)
 	ctx := context.Background()
 	admin, err := sql.Open("pgx", base)
 	if err != nil {
@@ -115,7 +117,6 @@ func TestUpgradeAndBack(t *testing.T) {
 	}
 	_, latest, _ = old.Pending(ctx)
 	old.Close()
-	skipWithoutAnUpgrade(t, latest)
 	if old, err = OpenAt(ctx, dbURL, latest-1); err != nil {
 		t.Fatal(err)
 	}
@@ -200,12 +201,10 @@ func insertWorkspace(ctx context.Context, db interface {
 	return db.Exec(ctx, "INSERT INTO workspaces (id, slug, name, created_at, updated_at) VALUES ('"+id.New()+"', 'games', 'Games', 1, 1)")
 }
 
-// skipWithoutAnUpgrade skips a test of an upgrade until this binary
-// upgrades from a version older than its newest: version 51 recreated what
-// is said on a task, and the versions before it were never released.
-func skipWithoutAnUpgrade(t *testing.T, latest int) {
+// withAnUpgrade gives the test an upgrade to make from the oldest
+// version this binary takes: while no version newer than it exists, a
+// version after the newest that changes nothing (sqlstore.NextVersionForTests).
+func withAnUpgrade(t *testing.T) {
 	t.Helper()
-	if latest-1 < store.OldestSchema {
-		t.Skipf("no version this Quadit upgrades from is older than the newest (%d): it upgrades from %d on", latest, store.OldestSchema)
-	}
+	t.Cleanup(sqlstore.NextVersionForTests())
 }

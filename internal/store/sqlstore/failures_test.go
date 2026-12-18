@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/id"
-	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/store/postgres"
 	"github.com/agrigoryan/quadit/internal/store/sqlite"
 	"github.com/agrigoryan/quadit/internal/store/sqlstore"
@@ -114,12 +113,10 @@ func TestUndoUpgradeGivesTheNameBackWhenTheCopyIsInUse(t *testing.T) {
 	// Cleanups run last first: the databases are dropped, then the
 	// connection that drops them is closed.
 	t.Cleanup(func() { admin.Close() })
+	t.Cleanup(sqlstore.NextVersionForTests()) // an upgrade to undo, from the oldest version taken
 	_, latest, err := sqlstore.New(admin, sqlstore.Postgres).Pending(ctx)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if latest-1 < store.OldestSchema {
-		t.Skipf("no version this Quadit upgrades from is older than the newest (%d): it upgrades from %d on", latest, store.OldestSchema)
 	}
 	name := fmt.Sprintf("quadit_undo_%d", time.Now().UnixNano())
 	if _, err := admin.Exec(`CREATE DATABASE ` + name); err != nil {
@@ -186,8 +183,11 @@ func TestUndoUpgradeGivesTheNameBackWhenTheCopyIsInUse(t *testing.T) {
 
 // upgradedSQLite makes a database the way an upgrade leaves it: at the
 // newest schema version, with the copy from the version before beside it.
+// While no version newer than the oldest taken exists, the newest is one
+// that changes nothing (sqlstore.NextVersionForTests).
 func upgradedSQLite(t *testing.T) (path string, latest int) {
 	t.Helper()
+	t.Cleanup(sqlstore.NextVersionForTests())
 	ctx := context.Background()
 	empty, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
@@ -196,9 +196,6 @@ func upgradedSQLite(t *testing.T) (path string, latest int) {
 	defer empty.Close()
 	if _, latest, err = sqlstore.New(empty, sqlstore.SQLite).Pending(ctx); err != nil {
 		t.Fatal(err)
-	}
-	if latest-1 < store.OldestSchema {
-		t.Skipf("no version this Quadit upgrades from is older than the newest (%d): it upgrades from %d on", latest, store.OldestSchema)
 	}
 	path = filepath.Join(t.TempDir(), "quadit.sqlite")
 	old, err := sqlite.OpenAt(ctx, path, latest-1)
