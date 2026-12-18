@@ -55,6 +55,37 @@ func (e *Engine) ExpireRuns(ctx context.Context) error {
 		if err := e.reconsiderOutcomes(ctx, ws.ID); err != nil {
 			failed = append(failed, fmt.Errorf("the clock on the held outcomes of %s: %w", ws.Slug, err))
 		}
+		if err := e.expireApprovals(ctx, ws.ID); err != nil {
+			failed = append(failed, fmt.Errorf("the clock on the approved merges of %s: %w", ws.Slug, err))
+		}
+	}
+	return errors.Join(failed...)
+}
+
+// expireApprovals cancels, expired, the workspace's approved merges still
+// queued a day after they were approved (approvalLasts; design note v3.2,
+// 1138, S28): neither started nor stepped, so the tree is free again,
+// whether or not the holder ever takes them up. Each is one conditional
+// write.
+func (e *Engine) expireApprovals(ctx context.Context, workspaceID string) error {
+	var due []core.Operation
+	if err := e.st.In(workspaceID).List(ctx, &due, store.Where(store.Eq("origin", core.OpByApproval), store.Eq("state", core.OpQueued),
+		store.Lt("created_at", e.now().UnixMilli()-approvalLasts.Milliseconds()))); err != nil {
+		return err
+	}
+	var failed []error
+	for _, op := range due {
+		err := e.runWrite(ctx, workspaceID, "operation.expire", func(c *cx) error {
+			c.system = true
+			err := c.setOp(&op, map[string]any{"state": core.OpCanceled, "outcome": "expired", "ended_at": c.at}, store.Eq("state", core.OpQueued))
+			if ee, ok := errors.AsType[*Error](err); ok && ee.Reason == "changed_since" {
+				return nil // started or ended meanwhile
+			}
+			return err
+		})
+		if err != nil {
+			failed = append(failed, err)
+		}
 	}
 	return errors.Join(failed...)
 }

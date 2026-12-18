@@ -719,3 +719,40 @@ func TestACleanUpStartsOnItsTreeAlone(t *testing.T) {
 		ms.ok("the clean-up", ms.r.Start(ms.fence(), clean))
 	})
 }
+
+// TestAnApprovedMergeExpiresByTheClock (S28): an approved merge no holder
+// started within the day is canceled expired by the clock, never started
+// nor stepped.
+func TestAnApprovedMergeExpiresByTheClock(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ms := mergeWorld(t, st)
+		ms.install("project_sources", map[string]any{"merge_policy": core.MergeAsk}, store.Eq("project_id", ms.projectID("SVA")))
+		res, err := ms.merge(false, id.New())
+		ms.ok("merge", err)
+		q := ms.queued(res.Ref)
+		ms.ok("start", ms.r.Start(ms.fence(), seam.OpStart{ID: res.Ref, Kind: seam.OpMerge, Tree: ms.tree, Version: q.Version}))
+		ms.ok("checked", ms.r.Step(ms.fence(), res.Ref, seam.StepNone, seam.StepChecked,
+			seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: headH1, PreviewTree: previewT1}}))
+		ms.ok("asked", ms.r.Finish(ms.fence(), res.Ref, seam.Outcome{State: seam.OpDone, Outcome: seam.Asked}))
+		var result struct {
+			Decision string `json:"decision"`
+		}
+		_ = json.Unmarshal(ms.op(res.Ref).Result, &result)
+		ms.do(ms.owner.ID, "decision.merge.pick", M{"id": result.Decision, "answer": "yes"})
+		var approved []core.Operation
+		ms.ok("the approved merge", ms.db().List(ms.ctx(), &approved, store.Where(store.Eq("origin", core.OpByApproval))))
+		if len(approved) != 1 {
+			t.Fatalf("approved: %+v", approved)
+		}
+		ms.ok("the clock", ms.e.ExpireRuns(ms.ctx()))
+		if op := ms.op(approved[0].ID); op.State != core.OpQueued {
+			t.Fatalf("expired within its day: %+v", op)
+		}
+		ms.k.pass(25 * time.Hour)
+		ms.ok("the clock", ms.e.ExpireRuns(ms.ctx()))
+		if op := ms.op(approved[0].ID); op.State != core.OpCanceled || op.Outcome != "expired" || op.StartedAt != 0 || op.Steps != 0 {
+			t.Fatalf("after the day: %+v", op)
+		}
+	})
+}
