@@ -269,7 +269,9 @@ func convert(from, to any) error {
 
 // End ends the run as the runner says (3.3), once by its report id: as
 // endRun does, and the run's tree (its head, ahead, behind, dirty) and
-// its session's list and mark, as Items writes the list.
+// its session's list and mark, as Items writes the list. Like every claim
+// write it is held to the claim (ClaimHolds): one lapsed, or past the stop
+// window, is a lost claim, not applied.
 func (r *Runner) End(ref seam.ClaimRef, e seam.Ended) error {
 	end := RunEnd{State: e.State, Reason: e.Reason, Final: e.Final, SessionState: e.SessionState, ResetsAt: e.ResetsAt, Model: e.Model,
 		FilesMore: e.FilesMore}
@@ -287,6 +289,9 @@ func (r *Runner) End(ref seam.ClaimRef, e seam.Ended) error {
 	}
 	args := map[string]any{"end": end, "tree": e.Tree, "plan": e.Plan, "mark": e.Mark}
 	return r.onReport(ref, e.ID, "run.end", args, true, func(c *cx, run *core.Run) error {
+		if !ClaimHolds(*run, c.at) {
+			return claimLost()
+		}
 		if err := c.endRun(*run, end); err != nil {
 			return err
 		}
