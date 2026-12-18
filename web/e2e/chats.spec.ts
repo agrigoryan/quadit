@@ -78,7 +78,8 @@ test("a new chat is the empty chat: written in the project picked, it opens as t
   project,
 }) => {
   await standInComputer(page.request, `E2E Mac ${randomUUID().slice(0, 4)}`, project.key);
-  await page.goto(`/${WORKSPACE.slug}/chats/new?project=${project.key}`);
+  // The agent asked for: agents other tests make may come before it by name.
+  await page.goto(`/${WORKSPACE.slug}/chats/new?project=${project.key}&agent=${AGENT.handle}`);
   await expect(page.getByRole("heading", { name: /^What should we work on in/ })).toContainText(project.name);
   await expect(page.getByRole("button", { name: `Agent: @${AGENT.handle}` })).toBeVisible();
   await expect(page.getByText(/^Runs on E2E Mac/)).toBeVisible();
