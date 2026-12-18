@@ -1,0 +1,111 @@
+package engine_test
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/engine"
+	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/store"
+	"github.com/agrigoryan/quadit/internal/testdb"
+)
+
+// request is a request by its id, as stored.
+func (sw *seamWorld) request(requestID string) core.HostRequest {
+	sw.t.Helper()
+	q, there, err := sw.e.HostRequest(sw.ctx(), requestID)
+	if err != nil || !there {
+		sw.t.Fatalf("request %s: %v", requestID, err)
+	}
+	return q
+}
+
+// TestTheHostsAnswersAreKeptByKind: a quarantine refused still_held
+// keeps the processes and stays open; cleared, it closes by its asker. A
+// leftovers answer keeps the folders no row names. A tree's inspection
+// keeps its disk and facts, the facts for admins alone; an answer that
+// cannot be read is refused bad_args.
+func TestTheHostsAnswersAreKeptByKind(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		sw.worktrees(host{}, "SVA")
+		sw.install("project_sources", map[string]any{"checked_binding": sw.h.Binding()}, store.Eq("project_id", sw.projectID("SVA")))
+		sw.k.pass(engine.HoldQuiet + time.Second)
+
+		sw.ok("quarantine", sw.r.Quarantine(sw.fence(), seam.QuarantineRow{Why: "not_gone", Record: system.GroupRecord{ID: "g1"}}))
+		open, err := sw.st.Install().Quarantines(sw.ctx())
+		if err != nil || len(open) != 1 {
+			t.Fatalf("quarantines: %+v %v", open, err)
+		}
+		if _, err := sw.e.AskClearQuarantine(sw.ctx(), sw.owner.ID, id.New(), true); err == nil {
+			t.Fatal("a clear of no quarantine")
+		}
+		q, err := sw.e.AskClearQuarantine(sw.ctx(), sw.owner.ID, open[0].ID, true)
+		sw.ok("clear", err)
+		sw.serve(q.ID, seam.Answer{State: seam.AnswerRefused, Reason: seam.AnswerStillHeld,
+			Body: json.RawMessage(`{"processes":[{"pid":41,"command":"sleep"}]}`)})
+		var held seam.StillHeld
+		if q = sw.request(q.ID); q.Reason != seam.AnswerStillHeld || json.Unmarshal(q.Answer, &held) != nil || len(held.Processes) != 1 ||
+			held.Processes[0].PID != 41 {
+			t.Fatalf("still held: %s %s", q.Reason, q.Answer)
+		}
+		if open, _ = sw.st.Install().Quarantines(sw.ctx()); len(open) != 1 {
+			t.Fatal("a quarantine still held was closed")
+		}
+		q, err = sw.e.AskClearQuarantine(sw.ctx(), sw.owner.ID, open[0].ID, false)
+		sw.ok("clear", err)
+		sw.serve(q.ID, seam.Answer{State: seam.AnswerDone, Body: json.RawMessage(`{}`)})
+		if open, _ = sw.st.Install().Quarantines(sw.ctx()); len(open) != 0 {
+			t.Fatalf("cleared, still open: %+v", open)
+		}
+		var closed core.Quarantine
+		sw.ok("closed", sw.st.Get(sw.ctx(), &closed, store.Eq("record", "g1")))
+		if closed.ClearedWhy != core.QuarantineCleared || closed.ClearedBy != sw.owner.ID {
+			t.Fatalf("closed: %+v", closed)
+		}
+
+		sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+		g := sw.grant()
+		if g.Tree == nil {
+			t.Fatal("no tree")
+		}
+		q, err = sw.e.AskHost(sw.ctx(), sw.owner.ID, core.RequestLeftovers, struct{}{})
+		sw.ok("leftovers", err)
+		sw.serve(q.ID, seam.Answer{State: seam.AnswerDone, Body: json.RawMessage(`{"entries":[
+			{"path":"/data/agents/work/` + g.Tree.ID + `","size":10,"mtime":5},
+			{"path":"/data/agents/work/stray","size":3,"mtime":6},
+			{"path":"/data/agents/chats/` + id.New() + `","size":1,"mtime":7}]}`)})
+		var left struct {
+			Folders []engine.LeftoverFolder `json:"folders"`
+		}
+		_ = json.Unmarshal(sw.request(q.ID).Answer, &left)
+		if len(left.Folders) != 2 || left.Folders[0].Path != "/data/agents/work/stray" || left.Folders[0].Modified != 6 {
+			t.Fatalf("leftovers: %+v", left)
+		}
+
+		res := sw.do(sw.owner.ID, "worktree.inspect", M{"worktree": g.Tree.ID})
+		if res.Key != "request" {
+			t.Fatalf("inspect: %+v", res)
+		}
+		sw.serve(res.Ref, seam.Answer{State: seam.AnswerDone, Body: json.RawMessage(`[1]`)})
+		if q = sw.request(res.Ref); q.State != core.RequestRefused || q.Reason != seam.AnswerBadArgs {
+			t.Fatalf("an answer that cannot be read: %+v", q)
+		}
+		res = sw.do(sw.owner.ID, "worktree.inspect", M{"worktree": g.Tree.ID})
+		sw.serve(res.Ref, seam.Answer{State: seam.AnswerDone, Body: json.RawMessage(`{"disk":"made","facts":{"folder":"yes"}}`)})
+		q = sw.request(res.Ref)
+		if v := engine.ViewRequest(q); !strings.Contains(string(v.Answer), `"facts"`) || !strings.Contains(string(v.Answer), `"made"`) {
+			t.Fatalf("inspected, as an admin: %s", v.Answer)
+		}
+		if v := engine.ViewRequestFor(q, false); strings.Contains(string(v.Answer), `"facts"`) || !strings.Contains(string(v.Answer), `"disk"`) {
+			t.Fatalf("inspected, as another: %s", v.Answer)
+		}
+		sw.refused(engine.CodeForbidden, sw.person("pat"), "worktree.inspect", M{"worktree": g.Tree.ID})
+	})
+}

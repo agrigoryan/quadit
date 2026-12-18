@@ -41,6 +41,7 @@ func (s *Server) operationRoutes() []route {
 		{"POST " + w + "/worktrees/{id}/remove", s.workspaceMember(s.handleRemoveTree), "Remove a worktree's folder and branch, as a project admin: {request_id, confirms?: inventory id}. {operation}, waiting at most 30 s.", "", "admin"},
 		{"POST " + w + "/worktrees/{id}/abandon", s.workspaceMember(s.handleAbandonTree), "End a worktree abandoned, its folder kept as it is: {expect: {version}, words}. {worktree}.", "", "admin"},
 		{"POST " + w + "/worktrees/{id}/accept-loss", s.workspaceMember(s.handleAcceptLoss), "Accept that a lost worktree is gone. {worktree}.", "", "admin"},
+		{"POST " + w + "/worktrees/{id}/inspect", s.workspaceMember(s.handleInspectTree), "Ask the machine that runs the agents to look at a worktree again, as a project admin: 202 {request}; its answer carries the tree's disk state and facts.", "", "admin"},
 		{"GET " + w + "/operations/{id}", s.workspaceMember(s.handleShowOperation), "One operation on a worktree, with its diagnostics and steps for who may see them. ?wait=SECONDS waits for its end, at most 30 s.", "wait: seconds to wait for its end, at most 30", "follow"},
 		{"POST " + w + "/operations/{id}/cancel", s.workspaceMember(s.handleCancelOperation), "Cancel a queued operation. {operation}.", "", "admin"},
 		{"POST " + w + "/operations/{id}/close", s.workspaceMember(s.handleCloseOperation), "Close an unresolved operation, or another machine's: {words, request_id?}. A removal: {operation}; a merge: 202 {request}.", "", "admin"},
@@ -297,6 +298,19 @@ func (s *Server) handleAcceptLoss(x *c) error {
 		return err
 	}
 	return s.answerTree(x, res.Ref)
+}
+
+func (s *Server) handleInspectTree(x *c) error {
+	res, err := s.apply(x, "worktree.inspect", map[string]any{"worktree": x.r.PathValue("id")})
+	if err != nil {
+		return err
+	}
+	q, _, err := s.eng.HostRequest(x.ctx(), res.Ref)
+	if err != nil {
+		return err
+	}
+	s.agentsHost().Wake()
+	return x.json(http.StatusAccepted, map[string]any{"request": engine.ViewRequest(q)})
 }
 
 func (s *Server) handleShowOperation(x *c) error {

@@ -231,6 +231,7 @@ workspace.delete (owner): confirm (required)
 workspace.update (admin): name, icon, settings
 worktree.abandon (admin): worktree (required), expect (required), words
 worktree.accept_loss (admin): worktree (required)
+worktree.inspect (admin): worktree (required)
 worktree.remove (admin): worktree (required), request_id (required), confirms
 surface: 7.0 (within 7.x nothing is removed or renamed)
 

@@ -412,7 +412,7 @@ func (e *Engine) ReadProjectSource(ctx context.Context, workspaceID, projectID s
 		if q, ok, err := in.ProjectRequest(ctx, projectID); err != nil {
 			return err
 		} else if ok {
-			v := ViewRequest(q)
+			v := ViewRequestFor(q, admin)
 			out.Request = &v
 		}
 		if !there {

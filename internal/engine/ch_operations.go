@@ -23,6 +23,7 @@ func init() {
 	register("worktree.remove", core.RoleAdmin, worktreeRemove)
 	register("worktree.abandon", core.RoleAdmin, worktreeAbandon)
 	register("worktree.accept_loss", core.RoleAdmin, worktreeAcceptLoss)
+	register("worktree.inspect", core.RoleAdmin, worktreeInspect)
 	register("operation.cancel", core.RoleMember, operationCancel)
 	register("operation.close", core.RoleAdmin, operationClose)
 	register("decision.merge.pick", core.RoleMember, decisionMergePick)
@@ -232,6 +233,37 @@ func (c *cx) insertOp(op core.Operation, m *core.OperationMerge) error {
 		}
 	}
 	c.answerOp(op)
+	return nil
+}
+
+// worktreeInspect asks the host to look at a worktree again (3.11): a
+// project admin of its source's project, for a tree of this binding; the
+// holder observes it (a lost tree: its facts in the answer alone). The
+// change's answer is the request.
+func worktreeInspect(c *cx, a struct {
+	Worktree string `json:"worktree" quadit:"required"`
+}) error {
+	tree, err := c.treeFor(a.Worktree, "inspecting a worktree")
+	if err != nil {
+		return err
+	}
+	binding, err := c.holdBinding()
+	if err != nil {
+		return err
+	}
+	if tree.Binding != binding {
+		return &Error{Code: CodeTreeForeign, Message: "the worktree is another machine's: abandon it, or run the agents there"}
+	}
+	var src core.ProjectSource
+	if err := c.tx.Get(c.ctx, &src, store.Eq("id", tree.SourceID)); err != nil {
+		return err
+	}
+	q, err := askHost(c.ctx, c.tx, c.at, c.actor.UserID, c.ws, "", core.RequestTreeInspect,
+		seam.TreeArgs{Tree: tree.ID, Version: tree.UpdatedSeq, Source: opSource(src), Branch: tree.Branch})
+	if err != nil {
+		return err
+	}
+	c.ref, c.key = q.ID, "request"
 	return nil
 }
 
@@ -555,8 +587,8 @@ func (r *Runner) answerOpClose(c *cx, q core.HostRequest, a seam.Answer) error {
 const mergeIsPersons = "a merge decision is a person's: an agent neither answers nor closes one"
 
 type decisionMergePickArgs struct {
-	ID string `json:"id" quadit:"required"`
-	Answer   string `json:"answer" quadit:"required"` // yes or no
+	ID     string `json:"id" quadit:"required"`
+	Answer string `json:"answer" quadit:"required"` // yes or no
 }
 
 // mergeDecision reads a merge decision and its link, for a person who

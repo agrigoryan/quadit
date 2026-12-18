@@ -77,6 +77,9 @@ decision.merge.pick -id others wrong: invalid [id] id is required
 decision.merge.close {}: invalid [id] id is required
 decision.merge.close -id: invalid [id] id is required
 decision.merge.close -id others wrong: invalid [id] id is required
+worktree.inspect {}: invalid [worktree] worktree is required
+worktree.inspect -worktree: invalid [worktree] worktree is required
+worktree.inspect -worktree others wrong: invalid [worktree] worktree is required
 worktree.remove {}: invalid [worktree] worktree is required
 worktree.remove -request_id: invalid [request_id] request_id is required
 worktree.remove -request_id others wrong: invalid [request_id] request_id is required

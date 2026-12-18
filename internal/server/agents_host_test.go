@@ -100,3 +100,59 @@ func TestTheAgentsAreReadAndSetByTheInstallAdmin(t *testing.T) {
 		s.call(t, bea, "", "GET", w+"/agents/host", nil, 200, nil)
 	})
 }
+
+// TestTheAppPausesTheAgentsToQuit: only the app that runs the server,
+// with its key, reads what is under way and pauses the agents while it
+// asks about quitting; the pause stops a new run's grant and ends with
+// resume. The install admin asks the holder to clear a quarantine and
+// for its leftovers.
+func TestTheAppPausesTheAgentsToQuit(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		a := &hostHere{host: id.New()}
+		s := startSite(t, st, nil, func(cfg *server.Config) { cfg.Agents = a; cfg.AppKey = appKey })
+		a.e = s.srv.Engine
+		app, other := theApp(appKey, ""), theApp("d3Jvbmcta2V5LXdyb25nLWtleS13cm9uZy1rZXktd3Jvbmcta2V5LXdy", "")
+		// The owner, signed in by the app, in its window: a page of the
+		// server's own.
+		owner := theApp(appKey, "same-origin")
+		s.call(t, owner, "", "POST", "/api/v1/auth/setup", M{"name": "Owner", "workspace_name": "Personal"}, 201, nil)
+		type open struct {
+			Runs        *int   `json:"runs_open"`
+			Operations  *int   `json:"operations_open"`
+			PausedUntil *int64 `json:"quit_paused_until"`
+			Holds       bool   `json:"holds"`
+		}
+		var got open
+		s.call(t, other, "", "GET", "/api/v1/app/agents", nil, 404, nil)
+		s.call(t, browser(), "", "POST", "/api/v1/app/agents/pause", nil, 404, nil)
+		s.call(t, app, "", "GET", "/api/v1/app/agents", nil, 200, &got)
+		if got.Runs == nil || got.Operations == nil || got.PausedUntil != nil || got.Holds {
+			t.Fatalf("the app's read: %+v", got)
+		}
+		s.call(t, owner, "", "POST", "/api/v1/admin/agents/here", M{"understood": true, "seen": M{"host_id": nil, "fence": 0}}, 200, nil)
+		t.Cleanup(func() { a.h.Close() })
+		s.call(t, app, "", "POST", "/api/v1/app/agents/pause", nil, 200, &got)
+		if got.PausedUntil == nil || !got.Holds {
+			t.Fatalf("paused: %+v", got)
+		}
+		if s.srv.Engine().QuitPaused == nil || !s.srv.Engine().QuitPaused() {
+			t.Fatal("the engine does not see the quit pause")
+		}
+		s.call(t, app, "", "POST", "/api/v1/app/agents/resume", nil, 200, &got)
+		if got.PausedUntil != nil || s.srv.Engine().QuitPaused() {
+			t.Fatalf("resumed: %+v", got)
+		}
+
+		s.call(t, owner, "", "POST", "/api/v1/admin/agents/quarantine/"+id.New()+"/clear", nil, 404, nil)
+		var asked struct {
+			Request engine.HostRequestView `json:"request"`
+		}
+		s.call(t, browser(), "", "POST", "/api/v1/admin/agents/leftovers", nil, 401, nil)
+		s.call(t, owner, "", "POST", "/api/v1/admin/agents/leftovers", nil, 202, &asked)
+		if asked.Request.Kind != "leftovers" || asked.Request.State != "open" {
+			t.Fatalf("leftovers: %+v", asked.Request)
+		}
+		s.call(t, owner, "", "GET", "/api/v1/host-requests/"+asked.Request.ID, nil, 200, nil)
+	})
+}

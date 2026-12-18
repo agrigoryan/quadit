@@ -1124,6 +1124,7 @@ var notRecorded = map[string]string{
 	"GET /api/v1/w/{ws}/events/stream": "recorded by its own reader (stream), which stops at the last event instead of waiting",
 	"GET /api/v1/w/{ws}/export":        "recorded by its own reader (export), which unpacks the archive",
 	"GET /licenses":                    "the same text for everyone, signed in or not, and checked by TestTheLicensesAreServed",
+	"GET /api/v1/app/agents":           "the desktop app's alone, on a server it runs, checked by TestTheAppPausesTheAgentsToQuit",
 }
 
 // collectionNames are the lists /list/{collection} has, in the order they

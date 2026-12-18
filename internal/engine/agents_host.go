@@ -8,9 +8,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -103,10 +105,43 @@ type HostRequestView struct {
 	AskedBy    string          `json:"-"`
 }
 
-// ViewRequest is q as its readers see it.
-func ViewRequest(q core.HostRequest) HostRequestView {
-	return HostRequestView{ID: q.ID, Kind: q.Kind, State: q.State, Reason: q.Reason, Answer: q.Answer, AskedAt: q.AskedAt, TakenAt: q.TakenAt,
-		AnsweredAt: q.AnsweredAt, ProjectID: q.ProjectID, AskedBy: q.AskedBy}
+// ViewRequest is q as an admin who may see paths reads it: an install
+// admin, or a project's for a project's request.
+func ViewRequest(q core.HostRequest) HostRequestView { return ViewRequestFor(q, true) }
+
+// ViewRequestFor is q as its reader sees it (3.9): the answer never with
+// the holder's ids of a folder or repository; with paths only when paths
+// (an install admin, a project's admin).
+func ViewRequestFor(q core.HostRequest, paths bool) HostRequestView {
+	return HostRequestView{ID: q.ID, Kind: q.Kind, State: q.State, Reason: q.Reason, Answer: answerFor(q.Answer, paths), AskedAt: q.AskedAt,
+		TakenAt: q.TakenAt, AnsweredAt: q.AnsweredAt, ProjectID: q.ProjectID, AskedBy: q.AskedBy}
+}
+
+// answerHides are the answer fields no reader sees: the holder's ids of
+// a folder and a repository. answerPaths are those only an admin sees:
+// paths on the holder's machine, and a tree's facts, which list the paths
+// inside it.
+var answerHides, answerPaths = []string{"folder_id", "common_id"}, []string{"path", "toplevel", "common", "facts", "folders"}
+
+// answerFor is a request's answer as a reader sees it; one that is no
+// object is shown as it is.
+func answerFor(answer json.RawMessage, paths bool) json.RawMessage {
+	var fields map[string]json.RawMessage
+	if len(answer) == 0 || json.Unmarshal(answer, &fields) != nil {
+		return answer
+	}
+	hide := answerHides
+	if !paths {
+		hide = append(slices.Clip(hide), answerPaths...)
+	}
+	for _, f := range hide {
+		delete(fields, f)
+	}
+	out, err := json.Marshal(fields)
+	if err != nil {
+		return nil
+	}
+	return out
 }
 
 func msOrNil(ms int64) *int64 {
@@ -275,4 +310,39 @@ func heldBy(ctx context.Context, in store.Install) (core.AgentHold, error) {
 		return core.AgentHold{}, nil
 	}
 	return hold, err
+}
+
+// AskClearQuarantine asks the host to clear an open quarantine, as by
+// (an install admin): with stop, its group's members signaled first.
+func (e *Engine) AskClearQuarantine(ctx context.Context, by, quarantineID string, stop bool) (core.HostRequest, error) {
+	var q core.HostRequest
+	err := e.st.Atomic(ctx, func(db store.DB) error {
+		open, err := db.Install().Quarantines(ctx)
+		if err != nil {
+			return err
+		}
+		i := slices.IndexFunc(open, func(o core.Quarantine) bool { return o.ID == quarantineID })
+		if i < 0 {
+			return notFound("quarantine", quarantineID)
+		}
+		q, err = askHost(ctx, db, e.now().UnixMilli(), by, "", "", core.RequestQuarantineClear, seam.QuarantineArgs{Record: open[i].Record, Stop: stop})
+		return err
+	})
+	return q, err
+}
+
+// OpenNow counts the runs and operations under way under the hold's
+// binding: what the desktop asks about before it quits.
+func (e *Engine) OpenNow(ctx context.Context) (OpenCounts, error) {
+	var out OpenCounts
+	in := e.st.Install()
+	hold, err := heldBy(ctx, in)
+	if err != nil {
+		return out, err
+	}
+	if out.Runs, err = in.Occupancy(ctx, hold.Binding); err != nil {
+		return out, err
+	}
+	out.Operations, err = in.OpenOperations(ctx, hold.Binding)
+	return out, err
 }

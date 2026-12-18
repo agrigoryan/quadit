@@ -69,6 +69,7 @@ func (s *Server) allRoutes() []route {
 		s.agentSettingsRoutes(),  // agent_settings.go
 		s.agentsHostRoutes(),     // agents_host.go
 		s.operationRoutes(),      // operations.go
+		s.appAgentsRoutes(),      // agents_app.go
 		s.runOutlookRoutes(),     // run_outlook.go
 		s.transcriptRoutes(),     // transcripts.go
 		s.openAPIRoutes(),        // openapi.go

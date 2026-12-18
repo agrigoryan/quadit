@@ -60,7 +60,7 @@ func (s *Server) appKeyed(r *http.Request) bool {
 	switch r.URL.Path {
 	case "/api/v1/auth/app-proof":
 		return true
-	case "/api/v1/auth/setup", "/api/v1/auth/app-session":
+	case "/api/v1/auth/setup", "/api/v1/auth/app-session", "/api/v1/app/agents/pause", "/api/v1/app/agents/resume":
 		return s.isTheApp(r)
 	}
 	return false

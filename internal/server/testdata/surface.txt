@@ -18,6 +18,7 @@ api GET /api/v1/admin/health
 api GET /api/v1/admin/settings
 api GET /api/v1/admin/users
 api GET /api/v1/admin/workspaces
+api GET /api/v1/app/agents
 api GET /api/v1/auth/config
 api GET /api/v1/auth/identities
 api GET /api/v1/auth/invite/{token}
@@ -99,11 +100,15 @@ api PATCH /api/v1/auth/passkeys/{id}
 api PATCH /api/v1/w/{workspace}/files/{id}
 api POST /api/v1/admin/agents/check
 api POST /api/v1/admin/agents/here
+api POST /api/v1/admin/agents/leftovers
+api POST /api/v1/admin/agents/quarantine/{id}/clear
 api POST /api/v1/admin/backups
 api POST /api/v1/admin/backups/{id}/restore-item
 api POST /api/v1/admin/mail/test
 api POST /api/v1/admin/workspaces/{id}/join
 api POST /api/v1/admin/workspaces/{id}/restore
+api POST /api/v1/app/agents/pause
+api POST /api/v1/app/agents/resume
 api POST /api/v1/auth/app-proof
 api POST /api/v1/auth/app-session
 api POST /api/v1/auth/invite/{token}
@@ -146,6 +151,7 @@ api POST /api/v1/w/{workspace}/tokens
 api POST /api/v1/w/{workspace}/webhooks/{id}/test
 api POST /api/v1/w/{workspace}/worktrees/{id}/abandon
 api POST /api/v1/w/{workspace}/worktrees/{id}/accept-loss
+api POST /api/v1/w/{workspace}/worktrees/{id}/inspect
 api POST /api/v1/w/{workspace}/worktrees/{id}/remove
 api POST /api/v1/workspaces
 api POST /desktop/connect
@@ -1195,6 +1201,8 @@ change worktree.abandon arg words optional
 change worktree.abandon arg worktree
 change worktree.accept_loss
 change worktree.accept_loss arg worktree
+change worktree.inspect
+change worktree.inspect arg worktree
 change worktree.remove
 change worktree.remove arg confirms
 change worktree.remove arg confirms optional

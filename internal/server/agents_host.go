@@ -148,17 +148,35 @@ func (s *Server) handleShowHostRequest(x *c) error {
 	if err != nil {
 		return err
 	}
-	if !there || !s.mayReadRequest(x, q) {
+	if !there {
 		return errNotFound("request")
 	}
-	return x.ok(map[string]any{"request": engine.ViewRequest(q)})
+	admin := s.requestAdmin(x, q)
+	if !admin && (q.AskedBy == "" || q.AskedBy != x.user.ID || x.user.Kind != core.KindPerson) {
+		return errNotFound("request")
+	}
+	return x.ok(map[string]any{"request": engine.ViewRequestFor(q, admin)})
 }
 
-func (s *Server) mayReadRequest(x *c, q core.HostRequest) bool {
-	if x.isInstallAdmin() || q.AskedBy != "" && q.AskedBy == x.user.ID && x.user.Kind == core.KindPerson {
+// requestAdmin says the caller reads q as an admin, paths and all: an
+// install admin, or an admin of the workspace of a project's request.
+// Its asker reads it too, without them once no longer one.
+func (s *Server) requestAdmin(x *c, q core.HostRequest) bool {
+	if x.isInstallAdmin() {
 		return true
 	}
-	if q.WorkspaceID == "" || q.ProjectID == "" || x.user.Kind != core.KindPerson {
+	project := q.ProjectID
+	if q.Kind == core.RequestTreeInspect && q.WorkspaceID != "" {
+		// A tree's: its project's admins, as for a source's.
+		var args seam.TreeArgs
+		var tree core.Worktree
+		if json.Unmarshal(q.Args, &args) == nil && id.Valid(args.Tree) {
+			if there, err := store.Find(x.ctx(), s.st.In(q.WorkspaceID), &tree, store.Eq("id", args.Tree)); err == nil && there {
+				project = tree.ProjectID
+			}
+		}
+	}
+	if q.WorkspaceID == "" || project == "" || x.user.Kind != core.KindPerson {
 		return false
 	}
 	var m core.Member

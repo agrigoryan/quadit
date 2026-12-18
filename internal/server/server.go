@@ -160,6 +160,7 @@ type Server struct {
 	origin string         // cfg.BaseURL's origin: the pages a browser's write may come from (origin.go)
 	st     store.Store    // the database
 	eng    *engine.Engine // applies every change
+	paused quitPause      // the desktop's quit pause (agents_app.go)
 	hub    *hub.Hub       // wakes the requests waiting for the feed to move
 	// transcripts wakes the live streams of a run's transcript when it
 	// moves (transcripts.go).
@@ -240,6 +241,7 @@ func New(ctx context.Context, cfg Config, st store.Store, files blob.Store, seal
 		previews: newTurns(previewsAtOnce, cmp.Or(cfg.BusyWait, busyWait)), sheets: newTurns(sheetsAtOnce, cmp.Or(cfg.BusyWait, busyWait)),
 		pictures: newTurns(picturesAtOnce, cmp.Or(cfg.BusyWait, busyWait))}
 	s.eng.OnCommit = s.hub.Notify
+	s.eng.QuitPaused = func() bool { return s.paused.holds(time.Now()) }
 	s.eng.OnTranscript = s.transcripts.Moved
 	if cfg.Clock != nil {
 		s.eng.SetClock(cfg.Clock)

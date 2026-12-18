@@ -392,6 +392,7 @@ func merges(t *testing.T, e *engine.Engine, st store.Store, ws string, runs map[
 	do("decision.merge.pick", M{"id": asked(), "answer": "no"})
 	do("decision.merge.close", M{"id": asked()})
 
+	do("worktree.inspect", M{"worktree": tree.ID})
 	removal := do("worktree.remove", M{"worktree": tree.ID, "request_id": id.New()}).Ref
 	// Another machine's now: closed by its row.
 	ok("foreign", st.Write(ctx, ws, func(tx store.Tx) error {

@@ -92,6 +92,7 @@ var runClasses = map[string]string{
 	"workspace.delete": ownsIt, "workspace.update": administers,
 	"task.merge":      chatMerges,
 	"worktree.remove": administers, "worktree.abandon": administers, "worktree.accept_loss": administers,
+	"worktree.inspect": administers,
 	"operation.cancel": cancelsOps, "operation.close": administers,
 }
 

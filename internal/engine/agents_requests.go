@@ -48,7 +48,105 @@ func (r *Runner) Answer(fence seam.Fence, request string, a seam.Answer) error {
 	case core.RequestOpClose:
 		return seamErr(r.write(q.WorkspaceID, "request.answer", func(c *cx) error { return r.answerOpClose(c, q, a) }))
 	}
-	return seamErr(r.h.Install(r.ctx, func(db store.DB) error { return r.answered(db, q, a.State, a.Reason, a.Body) }))
+	return seamErr(r.h.Install(r.ctx, func(db store.DB) error {
+		state, reason, body, err := r.answerBody(db, q, a)
+		if err != nil {
+			return err
+		}
+		if err := r.answered(db, q, state, reason, body); err != nil {
+			return err
+		}
+		if q.Kind != core.RequestQuarantineClear || state != seam.AnswerDone {
+			return nil
+		}
+		// Both proofs held (H7): the quarantine closes cleared, by its
+		// asker, in the answer's own write (H20).
+		var args seam.QuarantineArgs
+		if err := json.Unmarshal(q.Args, &args); err != nil {
+			return err
+		}
+		return db.Install().Unquarantine(r.ctx, q.Binding, args.Record, core.QuarantineCleared, q.AskedBy, r.now())
+	}))
+}
+
+// LeftoverFolder is a leftovers answer's folder: under the agents' data,
+// named by no row.
+type LeftoverFolder struct {
+	Path     string `json:"path"`
+	Size     int64  `json:"size"`
+	Modified int64  `json:"modified"`
+}
+
+// answerBody is an install request's answer as it is kept: a done body
+// read as its kind's (one that cannot be read is refused bad_args); a
+// leftovers list kept to the folders no row names; a refusal's body as
+// the holder gave it, a still_held one read as such.
+func (r *Runner) answerBody(db store.DB, q core.HostRequest, a seam.Answer) (state, reason string, body []byte, err error) {
+	bad := func() (string, string, []byte, error) { return seam.AnswerRefused, seam.AnswerBadArgs, nil, nil }
+	if a.State == seam.AnswerRefused {
+		// A still_held answer keeps what remains, read as such; any other
+		// refusal keeps no body.
+		var held seam.StillHeld
+		if a.Reason != seam.AnswerStillHeld || !readsAs(a.Body, &held) {
+			return a.State, a.Reason, nil, nil
+		}
+		body, err := json.Marshal(held)
+		return a.State, a.Reason, body, err
+	}
+	switch q.Kind {
+	case core.RequestTreeInspect:
+		var seen seam.TreeSeen
+		if !readsAs(a.Body, &seen) {
+			return bad()
+		}
+		body, err := json.Marshal(seen)
+		return a.State, "", body, err
+	case core.RequestLeftovers:
+		var left seam.Leftovers
+		if !readsAs(a.Body, &left) {
+			return bad()
+		}
+		folders, err := r.unnamed(db, left.Entries)
+		if err != nil {
+			return "", "", nil, err
+		}
+		body, err := json.Marshal(map[string]any{"folders": folders})
+		return a.State, "", body, err
+	}
+	return a.State, "", []byte("{}"), nil
+}
+
+// readsAs says body reads as v: a JSON object of its fields.
+func readsAs(body json.RawMessage, v any) bool {
+	return len(body) > 0 && body[0] == '{' && json.Unmarshal(body, v) == nil
+}
+
+// unnamed are the leftovers no row names: a folder of work/ or removed/
+// named by no worktree's id, one of chats/ by no chat's thread.
+func (r *Runner) unnamed(db store.DB, entries []seam.Leftover) ([]LeftoverFolder, error) {
+	out := []LeftoverFolder{}
+	for _, e := range entries {
+		name, under := filepath.Base(e.Path), filepath.Base(filepath.Dir(e.Path))
+		named := false
+		if id.Valid(name) {
+			var n int
+			var err error
+			switch under {
+			case "work", "removed":
+				n, err = db.Count(r.ctx, "worktrees", store.Eq("id", name))
+			case "chats":
+				n, err = db.Count(r.ctx, "chats", store.Eq("thread_id", core.ThreadID(name)))
+			}
+			if err != nil {
+				return nil, err
+			}
+			named = n > 0
+		}
+		if !named {
+			out = append(out, LeftoverFolder{Path: e.Path, Size: e.Size, Modified: e.MTime})
+		}
+	}
+	return out, nil
 }
 
 // answered writes the answer, refused when the request is not open and
