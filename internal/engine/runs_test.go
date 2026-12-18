@@ -6,12 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -50,8 +53,7 @@ func (w *world) tokenOf(run string) string {
 	return tokens[0].ID
 }
 
-// host stands for the install's agents in a test, made ready by w.ready:
-// the claims are made under the hold's first fence and binding.
+// host stands for the install's agents in a test, made ready by w.ready.
 type host struct{}
 
 // ready makes the install's agents ready to take runs of the projects
@@ -62,45 +64,278 @@ func (w *world) ready(projects ...string) host {
 	return host{}
 }
 
-// claim claims the next run, failing when there is none.
-func (w *world) claim(host) *engine.Claim {
+// holds are the agents' holds the tests took, one per database: the
+// worlds made on one database share it, under one host, so that a test
+// after another on the same database takes it again as the same machine.
+var holds sync.Map // store.Store → *heldOn
+
+// heldOn is the hold on one database, while a test uses it.
+type heldOn struct {
+	mu    sync.Mutex
+	host  string
+	h     *engine.Hold
+	users map[*testing.T]bool
+}
+
+// agentsHold is the agents' hold on w's database, taken at the first
+// need, with no quiet to wait out.
+func (w *world) agentsHold() *engine.Hold {
 	w.t.Helper()
-	c, err := w.e.ClaimRun(w.ctx(), w.ws.ID, 1, 1)
-	if err != nil || c == nil {
-		w.t.Fatalf("claim: %s, %v", seen(c), err)
+	return holdOn(w.t, w.e, w.st)
+}
+
+// holdOn is the agents' hold on st (holds), taken by e at the first need
+// and let go once no test uses it.
+func holdOn(t *testing.T, e *engine.Engine, st store.Store) *engine.Hold {
+	t.Helper()
+	v, _ := holds.LoadOrStore(st, &heldOn{host: id.New(), users: map[*testing.T]bool{}})
+	on := v.(*heldOn)
+	on.mu.Lock()
+	defer on.mu.Unlock()
+	if on.h == nil {
+		h, err := e.TakeHold(context.Background(), engine.HoldOptions{Host: on.host, Quiet: -1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		on.h = h
+	}
+	if !on.users[t] {
+		on.users[t] = true
+		t.Cleanup(func() {
+			on.mu.Lock()
+			defer on.mu.Unlock()
+			if delete(on.users, t); len(on.users) == 0 && on.h != nil {
+				on.h.Close()
+				on.h = nil
+			}
+		})
+	}
+	return on.h
+}
+
+// launch grants the next run on st, as the runner does, and launches it,
+// its program taking the prompt at once.
+func launch(t *testing.T, e *engine.Engine, st store.Store) *seam.Grant {
+	t.Helper()
+	h := holdOn(t, e, st)
+	r := e.Runner(context.Background(), h)
+	g, wait, err := r.Grant(seam.Fence(h.Fence()), id.New())
+	if err != nil || g == nil {
+		t.Fatalf("no grant: %v, %v", wait, err)
+	}
+	if err := r.Preparing(g.Ref); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Launched(g.Ref); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Accept(g.Ref, seam.Accepted{ID: id.New(), ProgramSession: id.New(), SessionGen: g.Session.Generation}); err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+// rebind is "run agents here" on another machine: the hold moves to a
+// new host, under a new binding and fence, and the sources are checked
+// under it.
+func (w *world) rebind() {
+	w.t.Helper()
+	old := w.agentsHold()
+	v, _ := holds.Load(w.st)
+	on := v.(*heldOn)
+	on.mu.Lock()
+	old.Close()
+	on.host = id.New()
+	h, err := w.e.RebindHold(w.ctx(), engine.HoldOptions{Host: on.host, Quiet: -1}, old.Host(), old.Fence())
+	on.h = h
+	on.mu.Unlock()
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.install("project_sources", map[string]any{"checked_binding": h.Binding()})
+}
+
+// runners are the engine's sides of the seam the tests made, one for each
+// engine and hold, kept as the runner keeps its own: a grant's scan goes
+// on where the last one stopped.
+var runners sync.Map // runnerKey → *engine.Runner
+
+type runnerKey struct {
+	e *engine.Engine
+	h *engine.Hold
+}
+
+// agents is the engine's side of the seam under w's hold, on w's clock.
+func (w *world) agents() *engine.Runner {
+	w.t.Helper()
+	key := runnerKey{w.e, w.agentsHold()}
+	if r, ok := runners.Load(key); ok {
+		return r.(*engine.Runner)
+	}
+	r, _ := runners.LoadOrStore(key, w.e.Runner(context.Background(), key.h))
+	w.t.Cleanup(func() { runners.Delete(key) })
+	return r.(*engine.Runner)
+}
+
+// fence is the hold's fence.
+func (w *world) fence() seam.Fence { return seam.Fence(w.agentsHold().Fence()) }
+
+// claimed is a grant as the tests read it: its run, its source's folder
+// and place, and a chat's history read in whole.
+type claimed struct {
+	*seam.Grant
+	Run struct {
+		ID      string
+		ClaimID string
+		Attempt int
+	}
+	Folder string
+	Place  struct {
+		Mode, Branch, Base string
+		Siblings           []wire.Sibling
+	}
+	// History is a fresh chat session's history, every page of it.
+	History []wire.Item
+}
+
+// Owner is the task or the chat the run works on.
+func (c *claimed) Owner() wire.ClaimOwner {
+	if c.Chat != (wire.ClaimOwner{}) {
+		return c.Chat
+	}
+	return c.Task
+}
+
+// grant is the next grant, or nil with the reasons none was made.
+func (w *world) grant() (*claimed, []string) {
+	w.t.Helper()
+	r := w.agents()
+	g, wait, err := r.Grant(w.fence(), id.New())
+	if err != nil {
+		w.t.Fatalf("grant: %v", err)
+	}
+	if g == nil {
+		return nil, wait.Reasons
+	}
+	c := &claimed{Grant: g}
+	c.Run.ID, c.Run.ClaimID, c.Run.Attempt = g.Ref.Run, g.Ref.ClaimID, g.Attempt
+	if len(g.Sources) > 0 {
+		// A chat works in a worktree source's main checkout.
+		c.Folder, c.Place.Mode = g.Sources[0].Path, g.Sources[0].Mode
+		if g.Chat != (wire.ClaimOwner{}) && c.Place.Mode == core.FolderWorktree {
+			c.Place.Mode = core.PlaceMain
+		}
+	}
+	if g.Tree != nil {
+		c.Place.Branch, c.Place.Base = g.Tree.Branch, g.Tree.Base
+	}
+	c.Place.Siblings = g.Siblings
+	for cursor := g.History; cursor != ""; {
+		page, err := r.History(g.Ref, cursor, seam.MaxHistoryPage)
+		if err != nil {
+			w.t.Fatalf("history: %v", err)
+		}
+		c.History = append(c.History, page.Items...)
+		cursor = page.Next
+	}
+	return c, nil
+}
+
+// claim is the next grant, failing when there is none.
+func (w *world) claim(host) *claimed {
+	w.t.Helper()
+	c, why := w.grant()
+	if c == nil {
+		w.t.Fatalf("claim: none (%v)", why)
 	}
 	return c
 }
 
-// noClaim checks that the agents find no run to claim.
+// noClaim checks that the agents are granted no run.
 func (w *world) noClaim(host) {
 	w.t.Helper()
-	if c, err := w.e.ClaimRun(w.ctx(), w.ws.ID, 1, 1); err != nil || c != nil {
-		w.t.Fatalf("claim: want none, got %s, %v", seen(c), err)
+	if c, _ := w.grant(); c != nil {
+		w.t.Fatalf("claim: want none, got %s", seen(c))
 	}
 }
 
 // seen is what a failing test prints of a claim: chosen fields, never its
 // token.
-func seen(c *engine.Claim) string {
+func seen(c *claimed) string {
 	if c == nil {
 		return "no claim"
 	}
 	return fmt.Sprintf("run %s (attempt %d) of %s for %s, %d items, continues %q", c.Run.ID, c.Run.Attempt, c.Owner().Key, c.AskedBy, len(c.Items), c.ContinuesRun)
 }
 
-// report is a new report on a claimed run.
-func report(_ host, c *engine.Claim) engine.Report {
-	return engine.Report{ID: id.New(), RunID: c.Run.ID, ClaimID: c.Run.ClaimID}
+// acceptRun says, as the runner does, that the run's program was launched
+// and took the prompt in session (a new one when fresh).
+func (w *world) acceptRun(c *claimed, session string, fresh bool) error {
+	w.t.Helper()
+	r := w.agents()
+	if err := r.Preparing(c.Ref); err != nil {
+		return err
+	}
+	if err := r.Launched(c.Ref); err != nil {
+		return err
+	}
+	_, err := r.Accept(c.Ref, seam.Accepted{ID: id.New(), ProgramSession: session, Fresh: fresh, SessionGen: c.Session.Generation})
+	return err
+}
+
+// endRun ends the run as end says and, once that is written, reaps its
+// claim as the runner does when its groups are gone.
+func (w *world) endRun(c *claimed, end engine.RunEnd) error {
+	w.t.Helper()
+	return w.endRef(c.Ref, c.Session.Generation, end)
+}
+
+// endRef is endRun of the claim ref names.
+func (w *world) endRef(ref seam.ClaimRef, generation int, end engine.RunEnd) error {
+	w.t.Helper()
+	var ended seam.Ended
+	raw, err := json.Marshal(end)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(raw, &ended); err != nil {
+		return err
+	}
+	ended.ID, ended.SessionGen = id.New(), generation
+	r := w.agents()
+	if err := r.End(ref, ended); err != nil {
+		return err
+	}
+	return r.Reaped(ref.Fence, ref.ClaimID)
+}
+
+// reap says, as the runner does once its scan finds c's run ended and
+// nothing of it is left, that its claim is reaped.
+func (w *world) reap(c *claimed) {
+	w.t.Helper()
+	w.ok("reaped", w.agents().Reaped(c.Ref.Fence, c.Ref.ClaimID))
+}
+
+// ok fails the test when err is one, saying what it was doing.
+func (w *world) ok(what string, err error) {
+	w.t.Helper()
+	if err != nil {
+		w.t.Fatalf("%s: %v", what, err)
+	}
+}
+
+// refOf is the claim a claimed run is held under now.
+func refOf(run core.Run) seam.ClaimRef {
+	return seam.ClaimRef{Run: run.ID, ClaimID: run.ClaimID, Fence: seam.Fence(run.Fence), SessionGen: run.SessionGen}
 }
 
 // finish accepts a claimed run and ends it done with final.
-func (w *world) finish(r host, c *engine.Claim, final string) {
+func (w *world) finish(_ host, c *claimed, final string) {
 	w.t.Helper()
-	if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), id.New(), c.Folder, false); err != nil {
+	if err := w.acceptRun(c, id.New(), false); err != nil {
 		w.t.Fatal(err)
 	}
-	if err := w.e.EndRun(w.ctx(), w.ws.ID, report(r, c), engine.RunEnd{State: core.RunDone, Final: final}); err != nil {
+	if err := w.endRun(c, engine.RunEnd{State: core.RunDone, Final: final}); err != nil {
 		w.t.Fatal(err)
 	}
 }
@@ -164,6 +399,9 @@ func (w *world) lastItem(userID string) core.Notification {
 // claimLost checks that err is the refusal of a report whose claim is gone.
 func claimLost(t *testing.T, err error) {
 	t.Helper()
+	if r, ok := seam.AsRefused(err); ok && r.Reason == engine.ReasonClaimLost {
+		return
+	}
 	var ee *engine.Error
 	if !errors.As(err, &ee) || ee.Code != engine.CodeConflict || ee.Reason != engine.ReasonClaimLost {
 		t.Fatalf("want claim_lost, got %v", err)
@@ -424,10 +662,7 @@ func TestTheCapsCountAcrossComputers(t *testing.T) {
 		computers := []host{one, two}
 		for i := 0; ; i++ {
 			comp := computers[i%2]
-			c, err := w.e.ClaimRun(w.ctx(), w.ws.ID, 1, 1)
-			if err != nil {
-				t.Fatal(err)
-			}
+			c, _ := w.grant()
 			if c == nil {
 				break
 			}

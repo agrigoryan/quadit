@@ -31,7 +31,7 @@ func TestAMoveLeavesAStoppedRunsWorkStopped(t *testing.T) {
 		w.accept(laptop, c)
 		w.do(w.owner.ID, "run.stop", M{"id": c.Run.ID})
 		w.do(w.owner.ID, "task.move", M{"id": key, "project": "OPS"})
-		if err := w.e.EndRun(w.ctx(), w.ws.ID, report(laptop, c), engine.RunEnd{State: core.RunStopped}); err != nil {
+		if err := w.endRun(c, engine.RunEnd{State: core.RunStopped}); err != nil {
 			t.Fatal(err)
 		}
 		for _, r := range w.runsOf(alpha) {

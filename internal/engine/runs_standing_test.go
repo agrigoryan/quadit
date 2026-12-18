@@ -67,7 +67,8 @@ func TestAPersonWhoLeftOneWorkspaceIsGoneFromIt(t *testing.T) {
 }
 
 // TestARunGoesOnOnlyWhileItMay: a run whose agent may no longer reach its
-// project is not claimed; one whose person may no longer write there takes
+// project is not claimed, the grant that finds it ends it, no longer asked;
+// one whose person may no longer write there takes
 // no transcript, and its end is kept but posts no reply; one of a project
 // in the trash is not claimed.
 func TestARunGoesOnOnlyWhileItMay(t *testing.T) {
@@ -76,13 +77,18 @@ func TestARunGoesOnOnlyWhileItMay(t *testing.T) {
 		w := newWorld(t, st)
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
-		w.agent("alpha")
+		alpha := w.agent("alpha")
 		bea := w.person("bea")
 		comp := w.ready("SVA", "OPS")
-		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+		boss := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		w.do(w.owner.ID, "agent.update", M{"id": "@alpha", "scope": M{"projects": []string{"OPS"}}})
+		gone := w.openRun(alpha)
 		w.noClaim(comp)
+		if r := w.run(gone.ID); r.State != core.RunNotStarted || r.Reason != core.RunNoLongerAsked {
+			t.Fatalf("a run its agent may no longer reach, after a grant: %+v", r)
+		}
 		w.do(w.owner.ID, "agent.update", M{"id": "@alpha", "scope": nil})
+		w.do(w.owner.ID, "message.create", M{"task": boss, "body": "@alpha draw it after all"})
 		w.finish(comp, w.claim(comp), "Drawn.")
 
 		beas := comp
@@ -90,9 +96,9 @@ func TestARunGoesOnOnlyWhileItMay(t *testing.T) {
 		c := w.claim(beas)
 		w.accept(beas, c)
 		w.do(w.owner.ID, "member.update", M{"id": "@bea", "scope": M{"read_only": true}})
-		_, err := w.e.WriteTranscript(w.ctx(), w.ws.ID, report(beas, c), engine.TranscriptWrite{})
+		_, err := w.write(beas, c, engine.TranscriptWrite{})
 		claimLost(t, err)
-		if err := w.e.EndRun(w.ctx(), w.ws.ID, report(beas, c), engine.RunEnd{State: core.RunDone, Final: "Rotated."}); err != nil {
+		if err := w.endRun(c, engine.RunEnd{State: core.RunDone, Final: "Rotated."}); err != nil {
 			t.Fatal(err)
 		}
 		if r := w.run(c.Run.ID); r.State != core.RunDone || r.Summary != "Rotated." {
@@ -131,9 +137,10 @@ func TestAMovedTasksRunsStopAndAskAgain(t *testing.T) {
 		if r := w.run(waiting.Run.ID); r.State != core.RunStopped {
 			t.Fatalf("a claimed run of a task moved: %+v", r)
 		}
+		w.reap(waiting) // its claim kept until the runner reaps it
 		c := w.claim(ops)
-		if c.Owner().Project != "OPS" || len(c.Items) != 1 || c.Items[0].Type != core.NoteAssigned {
-			t.Fatalf("the run asked again after the move: %s %d", c.Owner().Project, len(c.Items))
+		if c.Owner().ProjectKey != "OPS" || len(c.Items) != 1 || c.Items[0].Type != core.NoteAssigned {
+			t.Fatalf("the run asked again after the move: %s %d", c.Owner().ProjectKey, len(c.Items))
 		}
 		w.accept(ops, c)
 		opsID := w.run(c.Run.ID).ProjectID
@@ -154,11 +161,11 @@ func TestAMovedTasksRunsStopAndAskAgain(t *testing.T) {
 		if conv.SessionState == core.SessionOK || conv.NativeSession != "" {
 			t.Fatalf("the conversation of a task moved: %+v", conv)
 		}
-		if err := w.e.EndRun(w.ctx(), w.ws.ID, report(ops, c), engine.RunEnd{State: core.RunStopped}); err != nil {
+		if err := w.endRun(c, engine.RunEnd{State: core.RunStopped}); err != nil {
 			t.Fatal(err)
 		}
 		again := w.claim(sva)
-		if again.Owner().Project != "SVA" || again.Session.Resume || again.ContinuesRun != "" || len(again.Items) == 0 {
+		if again.Owner().ProjectKey != "SVA" || again.Session.Resume || again.ContinuesRun != "" || len(again.Items) == 0 {
 			t.Fatalf("the run asked again after a running run was moved: %s", seen(again))
 		}
 		w.accept(sva, again)
@@ -170,7 +177,7 @@ func TestAMovedTasksRunsStopAndAskAgain(t *testing.T) {
 		if r := w.run(again.Run.ID); r.State != core.RunStopped {
 			t.Fatalf("a moved run whose stop was not said: %+v", r)
 		}
-		if last := w.claim(ops); last.Owner().Project != "OPS" || last.Session.Resume {
+		if last := w.claim(ops); last.Owner().ProjectKey != "OPS" || last.Session.Resume {
 			t.Fatalf("after the clock stopped a moved run: %s", seen(last))
 		}
 
@@ -189,17 +196,17 @@ func TestAMovedTasksRunsStopAndAskAgain(t *testing.T) {
 }
 
 // finish2 ends a running run done with final.
-func (w *world) finish2(r host, c *engine.Claim, final string) {
+func (w *world) finish2(r host, c *claimed, final string) {
 	w.t.Helper()
-	if err := w.e.EndRun(w.ctx(), w.ws.ID, report(r, c), engine.RunEnd{State: core.RunDone, Final: final}); err != nil {
+	if err := w.endRun(c, engine.RunEnd{State: core.RunDone, Final: final}); err != nil {
 		w.t.Fatal(err)
 	}
 }
 
 // limited ends a running run with a usage limit.
-func (w *world) limited(r host, c *engine.Claim) {
+func (w *world) limited(r host, c *claimed) {
 	w.t.Helper()
-	if err := w.e.EndRun(w.ctx(), w.ws.ID, report(r, c), engine.RunEnd{State: core.RunFailed, Reason: core.RunUsageLimit}); err != nil {
+	if err := w.endRun(c, engine.RunEnd{State: core.RunFailed, Reason: core.RunUsageLimit}); err != nil {
 		w.t.Fatal(err)
 	}
 }
@@ -241,10 +248,8 @@ func TestAContinuationThatCannotResumeStartsAfresh(t *testing.T) {
 		// that keeps the session.
 		k.pass(5 * time.Hour)
 		desk := laptop
-		fresh, err := w.e.ClaimRun(w.ctx(), w.ws.ID, 1, 2)
-		if err != nil || fresh == nil {
-			t.Fatalf("the claim under another binding: %s, %v", seen(fresh), err)
-		}
+		w.rebind()
+		fresh := w.claim(desk)
 		if fresh.ContinuesRun != "" || fresh.Session.Resume || fresh.Session.NativeSession != "" || !fresh.Interrupted || len(fresh.Items) == 0 {
 			t.Fatalf("a continuation claimed under another binding: continues %q, resume %v, session %q, interrupted %v, %d items",
 				fresh.ContinuesRun, fresh.Session.Resume, fresh.Session.NativeSession, fresh.Interrupted, len(fresh.Items))
@@ -258,10 +263,7 @@ func TestAContinuationThatCannotResumeStartsAfresh(t *testing.T) {
 			t.Fatal(err)
 		}
 		k.pass(5 * time.Hour)
-		lost, err := w.e.ClaimRun(w.ctx(), w.ws.ID, 1, 2)
-		if err != nil || lost == nil {
-			t.Fatalf("the claim after the session was given up: %s, %v", seen(lost), err)
-		}
+		lost := w.claim(desk)
 		if lost.ContinuesRun != "" || lost.Session.Resume || lost.Session.NativeSession != "" || len(lost.Items) == 0 {
 			t.Fatalf("a continuation whose session was lost: continues %q, resume %v, %d items", lost.ContinuesRun, lost.Session.Resume, len(lost.Items))
 		}
@@ -300,7 +302,7 @@ func TestWorkThatNoLongerAsksIsSettled(t *testing.T) {
 		w.do(w.owner.ID, "task.restore", M{"id": key})
 		w.do(w.owner.ID, "message.create", M{"task": key, "body": "@alpha once more"})
 		w.do(w.owner.ID, "task.update", M{"id": key, "status": "todo"})
-		if err := w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunStopped}); err != nil {
+		if err := w.endRun(c, engine.RunEnd{State: core.RunStopped}); err != nil {
 			t.Fatal(err)
 		}
 		open := w.openRun(alpha)
@@ -513,7 +515,7 @@ func TestAnAskedStopComesFirst(t *testing.T) {
 				t.Fatalf("a run asked to stop, after the clock within its two minutes: %+v", r)
 			}
 			if said {
-				if err := w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunStopped}); err != nil {
+				if err := w.endRun(c, engine.RunEnd{State: core.RunStopped}); err != nil {
 					t.Fatal(err)
 				}
 			} else {

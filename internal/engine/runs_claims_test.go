@@ -5,7 +5,6 @@ package engine_test
 // obeyed, and each report applied once, under its own claim.
 
 import (
-	"encoding/json"
 	"errors"
 	"strconv"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -34,12 +34,12 @@ func TestOneRunOneClaim(t *testing.T) {
 		// Two engines on one database are two servers.
 		other := engine.New(st, nil)
 		w.set(w.ready("SVA"), map[string]any{"parallel": 8})
-		claims := race(t, 8, func(i int) (*engine.Claim, error) {
-			e := w.e
-			if i%2 == 1 {
-				e = other
-			}
-			return e.ClaimRun(w.ctx(), w.ws.ID, 1, 1)
+		// Each server has its runner, under the one hold.
+		fence := w.fence()
+		runners := []*engine.Runner{w.agents(), other.Runner(w.ctx(), w.agentsHold())}
+		claims := race(t, 8, func(i int) (*seam.Grant, error) {
+			g, _, err := runners[i%2].Grant(fence, id.New())
+			return g, err
 		})
 		if claims != 1 {
 			t.Fatalf("%d claims of one run", claims)
@@ -54,20 +54,22 @@ func TestOneRunOneClaim(t *testing.T) {
 		if err := w.db().Get(w.ctx(), &open, store.In("state", []string{core.RunClaimed})); err != nil {
 			t.Fatal(err)
 		}
-		if err := w.e.EndRun(w.ctx(), w.ws.ID, engine.Report{ID: id.New(), RunID: open.ID, ClaimID: open.ClaimID},
-			engine.RunEnd{State: core.RunFailed, Reason: core.RunProgramError}); err != nil {
+		if err := w.endRef(refOf(open), 0, engine.RunEnd{State: core.RunFailed, Reason: core.RunProgramError}); err != nil {
 			t.Fatal(err)
 		}
-		if claims := race(t, 2, func(int) (*engine.Claim, error) { return w.e.ClaimRun(w.ctx(), w.ws.ID, 1, 1) }); claims != 1 {
+		if claims := race(t, 2, func(i int) (*seam.Grant, error) {
+			g, _, err := runners[i%2].Grant(fence, id.New())
+			return g, err
+		}); claims != 1 {
 			t.Fatalf("%d claims for one source", claims)
 		}
 	})
 }
 
 // race runs claim n times at once and counts the claims made.
-func race(t *testing.T, n int, claim func(i int) (*engine.Claim, error)) int {
+func race(t *testing.T, n int, claim func(i int) (*seam.Grant, error)) int {
 	t.Helper()
-	got := make(chan *engine.Claim, n)
+	got := make(chan *seam.Grant, n)
 	errs := make(chan error, n)
 	start := make(chan struct{})
 	for i := range n {
@@ -121,7 +123,7 @@ func TestClaimsLapseAndLateReportsAreRefused(t *testing.T) {
 		if _, err := w.asRun(alpha, r.ID, "message.create", M{"task": key, "body": "late"}); err == nil {
 			t.Fatalf("a lapsed claim's token still works")
 		}
-		claimLost(t, w.e.AcceptRun(w.ctx(), w.ws.ID, report(comp, first), id.New(), "/src/SVA", false))
+		claimLost(t, w.acceptRun(first, id.New(), false))
 
 		// It is claimed again, under a new claim, and carries the same item.
 		second := w.claim(comp)
@@ -145,7 +147,7 @@ func TestClaimsLapseAndLateReportsAreRefused(t *testing.T) {
 		// or for the recovery of the agents' hold.
 		w.do(w.owner.ID, "message.create", M{"task": key, "body": "@alpha once more"})
 		run := w.claim(comp)
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(comp, run), id.New(), "/src/SVA", false); err != nil {
+		if err := w.acceptRun(run, id.New(), false); err != nil {
 			t.Fatal(err)
 		}
 		k.pass(time.Hour)
@@ -168,7 +170,7 @@ func TestClaimsLapseAndLateReportsAreRefused(t *testing.T) {
 		if r := w.run(run.Run.ID); r.State != core.RunStopped || r.StopRequestedBy != w.owner.ID {
 			t.Fatalf("a stopped run never confirmed: %+v", r)
 		}
-		claimLost(t, w.e.EndRun(w.ctx(), w.ws.ID, report(comp, run), engine.RunEnd{State: core.RunDone, Final: "late"}))
+		claimLost(t, w.endRun(run, engine.RunEnd{State: core.RunDone, Final: "late"}))
 	})
 }
 
@@ -183,17 +185,21 @@ func TestAReportSentTwiceIsAppliedOnce(t *testing.T) {
 		comp := w.ready("SVA")
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
 		c := w.claim(comp)
-		accept, session := report(comp, c), id.New()
+		r := w.agents()
+		w.ok("preparing", r.Preparing(c.Ref))
+		w.ok("launched", r.Launched(c.Ref))
+		accept := seam.Accepted{ID: id.New(), ProgramSession: id.New(), Fresh: true, SessionGen: c.Session.Generation}
 		for range 2 {
-			if err := w.e.AcceptRun(w.ctx(), w.ws.ID, accept, session, "/src/SVA", true); err != nil {
+			if _, err := r.Accept(c.Ref, accept); err != nil {
 				t.Fatal(err)
 			}
 		}
 		var conv core.AgentSession
-		if err := w.db().Get(w.ctx(), &conv, store.Eq("id", w.run(c.Run.ID).SessionID)); err != nil || conv.Generation != 1 || conv.NativeSession != session {
+		if err := w.db().Get(w.ctx(), &conv, store.Eq("id", w.run(c.Run.ID).SessionID)); err != nil || conv.Generation != 1 || conv.NativeSession != accept.ProgramSession {
 			t.Fatalf("accepted twice: %+v, %v", conv, err)
 		}
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, accept, id.New(), "/src/SVA", true); err == nil {
+		accept.ProgramSession = id.New()
+		if _, err := r.Accept(c.Ref, accept); err == nil {
 			t.Fatalf("a report id was taken again for another session")
 		}
 	})
@@ -208,17 +214,19 @@ func (w *world) expire() {
 }
 
 // accept says the program took the run's prompt.
-func (w *world) accept(r host, c *engine.Claim) {
+func (w *world) accept(_ host, c *claimed) {
 	w.t.Helper()
-	if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), id.New(), c.Folder, false); err != nil {
+	if err := w.acceptRun(c, id.New(), false); err != nil {
 		w.t.Fatal(err)
 	}
 }
 
-// TestAClaimMustBeTakenUpInTime: a claim whose program never takes the
-// prompt is lost ten minutes after the claim, before the clock comes: an
-// accept is refused, and so is its token. The clock puts the run back, one
-// attempt spent.
+// TestAClaimMustBeTakenUpInTime: a claim whose program, launched, never
+// takes the prompt lapses ten minutes after the launch, before the clock
+// comes: its token no longer acts, and an accept after it is superseded,
+// the run ended failed, interrupted (no launched run is asked again). A
+// claim never prepared lapses a minute after the grant; the clock puts its
+// run back, one attempt spent.
 func TestAClaimMustBeTakenUpInTime(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -229,15 +237,30 @@ func TestAClaimMustBeTakenUpInTime(t *testing.T) {
 		comp := w.ready("SVA")
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
 		c := w.claim(comp)
+		r := w.agents()
+		w.ok("launched", errors.Join(r.Preparing(c.Ref), r.Launched(c.Ref)))
 		k.pass(10*time.Minute + time.Second)
-		claimLost(t, w.e.AcceptRun(w.ctx(), w.ws.ID, report(comp, c), id.New(), c.Folder, false))
 		// Its token knows the same deadline.
 		if _, err := w.asRun(alpha, c.Run.ID, "message.create", M{"task": "SVA-1", "body": "Late."}); err == nil {
 			t.Fatal("a claim's token acted past the time its program had to take the prompt")
 		}
+		if _, err := r.Accept(c.Ref, seam.Accepted{ID: id.New(), ProgramSession: id.New(), SessionGen: c.Session.Generation}); !errors.Is(err, seam.ErrSuperseded) {
+			t.Fatalf("an accept past its time: %v", err)
+		}
+		if run := w.run(c.Run.ID); run.State != core.RunFailed || run.Reason != core.RunInterrupted {
+			t.Fatalf("a launched claim never taken up: %+v", run)
+		}
+		w.ok("reaped", r.Reaped(c.Ref.Fence, c.Ref.ClaimID))
+
+		w.do(w.owner.ID, "message.create", M{"task": "SVA-1", "body": "@alpha again"})
+		c = w.claim(comp)
+		k.pass(time.Minute + time.Second)
+		if _, err := w.asRun(alpha, c.Run.ID, "message.create", M{"task": "SVA-1", "body": "Late."}); err == nil {
+			t.Fatal("a claim's token acted past the time it had to be prepared")
+		}
 		w.expire()
-		if r := w.run(c.Run.ID); r.State != core.RunRequested || r.Attempt != 2 {
-			t.Fatalf("a claim never taken up, after the clock: %+v", r)
+		if run := w.run(c.Run.ID); run.State != core.RunRequested || run.Attempt != 2 {
+			t.Fatalf("a claim never prepared, after the clock: %+v", run)
 		}
 	})
 }
@@ -259,11 +282,11 @@ func TestStopIsObeyed(t *testing.T) {
 		c := w.claim(comp)
 		w.accept(comp, c)
 		w.do(w.owner.ID, "run.stop", M{"id": c.Run.ID})
-		err := w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunDone, Final: "Done anyway."})
-		if ee := (*engine.Error)(nil); !errors.As(err, &ee) || ee.Reason != engine.ReasonStopRequested {
+		err := w.endRun(c, engine.RunEnd{State: core.RunDone, Final: "Done anyway."})
+		if r, ok := seam.AsRefused(err); !ok || r.Reason != engine.ReasonStopRequested {
 			t.Fatalf("a stopped run ended done: %v", err)
 		}
-		if err := w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunFailed, Reason: core.RunUsageLimit, Final: "Out of credit."}); err != nil {
+		if err := w.endRun(c, engine.RunEnd{State: core.RunFailed, Reason: core.RunUsageLimit, Final: "Out of credit."}); err != nil {
 			t.Fatal(err)
 		}
 		if runs := w.runsOf(alpha); len(runs) != 1 || runs[0].State != core.RunFailed {
@@ -286,8 +309,8 @@ func TestStopIsObeyed(t *testing.T) {
 		// Past the two minutes, the claim is lost before the clock comes:
 		// no end is taken.
 		k.pass(30 * time.Second)
-		claimLost(t, w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunFailed, Reason: core.RunProgramError}))
-		claimLost(t, w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunStopped}))
+		claimLost(t, w.endRun(c, engine.RunEnd{State: core.RunFailed, Reason: core.RunProgramError}))
+		claimLost(t, w.endRun(c, engine.RunEnd{State: core.RunStopped}))
 		w.expire()
 		if r := w.run(c.Run.ID); r.State != core.RunStopped {
 			t.Fatalf("a stop not confirmed in two minutes: %+v", r)
@@ -306,23 +329,33 @@ func (w *world) commentsOn(key string) []core.Message {
 }
 
 // TestAClaimFindsItsRunBehindOthers: the agents, with a source for one
-// project, find a run there behind as many older runs in a project with no
-// source as a claim looks at.
+// project, find a run there behind 210 older runs in a project with no
+// source: each grant looks at a page of the queue, the next going on where
+// it stopped, so a few grants in a row find it.
 func TestAClaimFindsItsRunBehindOthers(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		w := newWorld(t, st)
+		k := w.withClock()
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
 		w.agent("alpha")
-		changes := make([]engine.Change, 0, 210)
 		for range 210 {
-			raw, _ := json.Marshal(M{"project": "OPS", "title": "Older", "assignee": "@alpha"})
-			changes = append(changes, engine.Change{ID: id.New(), Type: "task.create", Args: raw})
+			k.pass(time.Millisecond)
+			w.do(w.owner.ID, "task.create", M{"project": "OPS", "title": "Older", "assignee": "@alpha"})
 		}
-		w.batch(w.owner.ID, changes...)
+		k.pass(time.Millisecond)
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
-		c := w.claim(w.ready("SVA"))
+		w.ready("SVA")
+		var c *claimed
+		for range 12 {
+			if c, _ = w.grant(); c != nil {
+				break
+			}
+		}
+		if c == nil {
+			t.Fatal("twelve grants did not find the run")
+		}
 		if c.Owner().Key != key {
 			t.Fatalf("claimed %s, want %s", c.Owner().Key, key)
 		}
@@ -343,14 +376,15 @@ func TestAReportIDIsItsRunsAndClaims(t *testing.T) {
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Rotate the keys", "assignee": "@beta"})
 		one, two := w.claim(comp), w.claim(comp2)
-		session := id.New()
-		rep := report(comp, one)
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, rep, session, "/src/SVA", false); err != nil {
+		r := w.agents()
+		w.ok("one launched", errors.Join(r.Preparing(one.Ref), r.Launched(one.Ref)))
+		w.ok("two launched", errors.Join(r.Preparing(two.Ref), r.Launched(two.Ref)))
+		accept := seam.Accepted{ID: id.New(), ProgramSession: id.New(), SessionGen: one.Session.Generation}
+		if _, err := r.Accept(one.Ref, accept); err != nil {
 			t.Fatal(err)
 		}
-		other := report(comp2, two)
-		other.ID = rep.ID
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, other, session, "/src/SVA", false); err == nil {
+		accept.SessionGen = two.Session.Generation
+		if _, err := r.Accept(two.Ref, accept); err == nil {
 			t.Fatalf("a report id of one run was answered as done on another")
 		}
 	})
@@ -424,8 +458,10 @@ func TestAnOpenRunKeepsItsReportRecords(t *testing.T) {
 		comp := w.ready("SVA")
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
 		c := w.claim(comp)
-		rep, session := report(comp, c), id.New()
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, rep, session, "/src/SVA", false); err != nil {
+		r := w.agents()
+		w.ok("launched", errors.Join(r.Preparing(c.Ref), r.Launched(c.Ref)))
+		accept := seam.Accepted{ID: id.New(), ProgramSession: id.New(), SessionGen: c.Session.Generation}
+		if _, err := r.Accept(c.Ref, accept); err != nil {
 			t.Fatal(err)
 		}
 		k.pass(25 * time.Hour)
@@ -433,7 +469,7 @@ func TestAnOpenRunKeepsItsReportRecords(t *testing.T) {
 			t.Fatal(err)
 		}
 		// Applied again, it would be refused: the run is no longer claimed.
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, rep, session, "/src/SVA", false); err != nil {
+		if _, err := r.Accept(c.Ref, accept); err != nil {
 			t.Fatalf("a day-old report sent again: %v", err)
 		}
 	})

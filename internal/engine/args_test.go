@@ -131,7 +131,7 @@ type runAs struct {
 	e     *engine.Engine
 	ws    string
 	agent string
-	held  engine.Report
+	run   string
 	token string
 }
 
@@ -150,20 +150,13 @@ func newRunAs(t *testing.T, e *engine.Engine, st store.Store, ws, owner string) 
 	apply("project.create", M{"key": "RUN", "name": "Runs"})
 	apply("task.create", M{"project": "RUN", "title": "Work in a run", "assignee": "@runner"})
 	testdb.Agents(t, st, ws, "RUN")
-	claim, err := e.ClaimRun(ctx, ws, 1, 1)
-	if err != nil || claim == nil {
-		t.Fatalf("the probe's claim: %s, %v", seen(claim), err)
-	}
 	// Taken up at once, so that a slow machine does not lapse the claim.
-	held := engine.Report{ID: id.New(), RunID: claim.Run.ID, ClaimID: claim.Run.ClaimID}
-	if err := e.AcceptRun(ctx, ws, held, id.New(), claim.Folder, false); err != nil {
-		t.Fatal(err)
-	}
+	g := launch(t, e, st)
 	var token core.APIToken
-	if err := st.In(ws).Get(ctx, &token, store.Eq("run_id", claim.Run.ID)); err != nil {
+	if err := st.In(ws).Get(ctx, &token, store.Eq("run_id", g.Ref.Run)); err != nil {
 		t.Fatal(err)
 	}
-	return &runAs{t: t, e: e, ws: ws, agent: agent, token: token.ID, held: held}
+	return &runAs{t: t, e: e, ws: ws, agent: agent, token: token.ID, run: g.Ref.Run}
 }
 
 // do makes a change with the run's token (as a dry run when dry): its
@@ -172,7 +165,7 @@ func (r *runAs) do(typ string, args map[string]any, dry bool) (*engine.Result, s
 	r.t.Helper()
 	ctx := context.Background()
 	raw, _ := json.Marshal(args)
-	res, err := r.e.Batch(ctx, r.ws, engine.Actor{UserID: r.agent, Run: r.held.RunID, Token: r.token}, []engine.Change{{ID: id.New(), Type: typ, Args: raw}}, dry)
+	res, err := r.e.Batch(ctx, r.ws, engine.Actor{UserID: r.agent, Run: r.run, Token: r.token}, []engine.Change{{ID: id.New(), Type: typ, Args: raw}}, dry)
 	var ee *engine.Error
 	switch {
 	case err == nil && len(res) == 1:

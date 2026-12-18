@@ -164,11 +164,7 @@ func TestASourceIsSetThroughTheHolder(t *testing.T) {
 func sources(t *testing.T, e *engine.Engine, st store.Store, ws string, do func(string, M) *engine.Result) {
 	t.Helper()
 	ctx := context.Background()
-	h, err := e.TakeHold(ctx, engine.HoldOptions{Host: id.New()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(h.Close)
+	h := holdOn(t, e, st)
 	do("project.create", M{"key": "SRC", "name": "Sources"})
 	put := func(key, state string) core.ProjectSource {
 		t.Helper()

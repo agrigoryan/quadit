@@ -132,7 +132,7 @@ func TestAChatIsToldATaskLeftOpen(t *testing.T) {
 				w.accept(o.r, c)
 				reason = core.RunProgramError
 			}
-			if err := w.e.EndRun(w.ctx(), w.ws.ID, report(o.r, c), engine.RunEnd{State: core.RunFailed, Reason: reason}); err != nil {
+			if err := w.endRun(c, engine.RunEnd{State: core.RunFailed, Reason: reason}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -142,7 +142,7 @@ func TestAChatIsToldATaskLeftOpen(t *testing.T) {
 		c = o.claimOf("SVA-1")
 		w.accept(o.r, c)
 		w.do(o.mia, "run.stop", M{"id": c.Run.ID})
-		if err := w.e.EndRun(w.ctx(), w.ws.ID, report(o.r, c), engine.RunEnd{State: core.RunStopped}); err != nil {
+		if err := w.endRun(c, engine.RunEnd{State: core.RunStopped}); err != nil {
 			t.Fatal(err)
 		}
 		if got := len(o.told()); got != before {
@@ -607,66 +607,80 @@ func TestAResultOnAHandedOffTaskIsTheChats(t *testing.T) {
 // back to the task's creator as before.
 func TestAResultIsToldHoweverTheRunEnds(t *testing.T) {
 	t.Parallel()
-	testdb.Each(t, func(t *testing.T, st store.Store) {
-		ends := map[string]func(w *world, o *outcomeWorld, c *engine.Claim){
-			"failed": func(w *world, o *outcomeWorld, c *engine.Claim) {
-				if err := w.e.EndRun(w.ctx(), w.ws.ID, report(o.r, c), engine.RunEnd{State: core.RunFailed, Reason: core.RunProgramError}); err != nil {
+	ends := map[string]func(w *world, o *outcomeWorld, c *claimed){
+		"failed": func(w *world, o *outcomeWorld, c *claimed) {
+			if err := w.endRun(c, engine.RunEnd{State: core.RunFailed, Reason: core.RunProgramError}); err != nil {
+				w.t.Fatal(err)
+			}
+		},
+		"stopped": func(w *world, o *outcomeWorld, c *claimed) {
+			w.do(o.mia, "run.stop", M{"id": c.Run.ID})
+			if err := w.endRun(c, engine.RunEnd{State: core.RunStopped}); err != nil {
+				w.t.Fatal(err)
+			}
+		},
+		"at a usage limit": func(w *world, o *outcomeWorld, c *claimed) {
+			if err := w.endRun(c, engine.RunEnd{State: core.RunFailed, Reason: core.RunUsageLimit}); err != nil {
+				w.t.Fatal(err)
+			}
+		},
+	}
+	// Each on a database of its own: the agents' grant is the install's.
+	for name, end := range ends {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			testdb.Each(t, func(t *testing.T, st store.Store) {
+				o := newOutcomeWorld(t, st)
+				w := o.world
+				c := o.claimOf("SVA-1")
+				w.accept(o.r, c)
+				if _, err := w.asRun(o.beta, c.Run.ID, "message.create", M{"task": "SVA-1", "body": "Built.", "kind": "result"}); err != nil {
 					t.Fatal(err)
 				}
-			},
-			"stopped": func(w *world, o *outcomeWorld, c *engine.Claim) {
-				w.do(o.mia, "run.stop", M{"id": c.Run.ID})
-				if err := w.e.EndRun(w.ctx(), w.ws.ID, report(o.r, c), engine.RunEnd{State: core.RunStopped}); err != nil {
-					t.Fatal(err)
+				if len(o.told()) != 0 {
+					t.Fatalf("%s: told while the run works", name)
 				}
-			},
-			"at a usage limit": func(w *world, o *outcomeWorld, c *engine.Claim) {
-				if err := w.e.EndRun(w.ctx(), w.ws.ID, report(o.r, c), engine.RunEnd{State: core.RunFailed, Reason: core.RunUsageLimit}); err != nil {
-					t.Fatal(err)
+				end(w, o, c)
+				if out := o.lastOutcome(); len(o.told()) != 1 || out == nil || out.Outcome != core.OutcomeLeftOpen || !out.Result {
+					t.Fatalf("%s: %d told, %+v", name, len(o.told()), out)
 				}
-			},
-		}
-		for name, end := range ends {
+			})
+		})
+	}
+
+	// No run at work: told at once, each result once.
+	t.Run("no run at work", func(t *testing.T) {
+		t.Parallel()
+		testdb.Each(t, func(t *testing.T, st store.Store) {
 			o := newOutcomeWorld(t, st)
 			w := o.world
+			for i, body := range []string{"Built by hand.", "Built again by hand."} {
+				w.do(o.mia, "message.create", M{"task": "SVA-1", "body": body, "kind": "result"})
+				if out := o.lastOutcome(); len(o.told()) != i+1 || out == nil || out.Outcome != core.OutcomeLeftOpen || !out.Result || out.By != o.mia {
+					t.Fatalf("result %d with no run: %d told, %+v", i+1, len(o.told()), out)
+				}
+			}
+		})
+	})
+
+	// The chat archived: it hears nothing, and the result goes back to
+	// its creator, alpha, as to any creator.
+	t.Run("archived", func(t *testing.T) {
+		t.Parallel()
+		testdb.Each(t, func(t *testing.T, st store.Store) {
+			o := newOutcomeWorld(t, st)
+			w := o.world
+			w.do(o.mia, "chat.update", M{"id": o.chat, "archived": true})
 			c := o.claimOf("SVA-1")
 			w.accept(o.r, c)
 			if _, err := w.asRun(o.beta, c.Run.ID, "message.create", M{"task": "SVA-1", "body": "Built.", "kind": "result"}); err != nil {
 				t.Fatal(err)
 			}
-			if len(o.told()) != 0 {
-				t.Fatalf("%s: told while the run works", name)
+			w.finish2(o.r, c, "Built.")
+			if waits := w.task("SVA-1").WaitingOnID; waits != o.alpha || len(o.told()) != 0 {
+				t.Fatalf("archived chat: waiting on %q, %d told", waits, len(o.told()))
 			}
-			end(w, o, c)
-			if out := o.lastOutcome(); len(o.told()) != 1 || out == nil || out.Outcome != core.OutcomeLeftOpen || !out.Result {
-				t.Fatalf("%s: %d told, %+v", name, len(o.told()), out)
-			}
-		}
-
-		// No run at work: told at once, each result once.
-		o := newOutcomeWorld(t, st)
-		w := o.world
-		for i, body := range []string{"Built by hand.", "Built again by hand."} {
-			w.do(o.mia, "message.create", M{"task": "SVA-1", "body": body, "kind": "result"})
-			if out := o.lastOutcome(); len(o.told()) != i+1 || out == nil || out.Outcome != core.OutcomeLeftOpen || !out.Result || out.By != o.mia {
-				t.Fatalf("result %d with no run: %d told, %+v", i+1, len(o.told()), out)
-			}
-		}
-
-		// The chat archived: it hears nothing, and the result goes back to
-		// its creator, alpha, as to any creator.
-		o = newOutcomeWorld(t, st)
-		w = o.world
-		w.do(o.mia, "chat.update", M{"id": o.chat, "archived": true})
-		c := o.claimOf("SVA-1")
-		w.accept(o.r, c)
-		if _, err := w.asRun(o.beta, c.Run.ID, "message.create", M{"task": "SVA-1", "body": "Built.", "kind": "result"}); err != nil {
-			t.Fatal(err)
-		}
-		w.finish2(o.r, c, "Built.")
-		if waits := w.task("SVA-1").WaitingOnID; waits != o.alpha || len(o.told()) != 0 {
-			t.Fatalf("archived chat: waiting on %q, %d told", waits, len(o.told()))
-		}
+		})
 	})
 }
 

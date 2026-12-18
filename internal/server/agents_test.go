@@ -8,20 +8,22 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
 
 // agents stands for the install's agents in a server test: the server
-// runs them, with no route of theirs, so a test makes their claims and
-// reports through the server's engine, as they do, under the hold's first
-// fence and binding.
+// runs them, with no route of theirs, so a test makes their grants and
+// reports through the server's engine, as the runner does (seam), under
+// the hold the first of them takes, with no quiet to wait out.
 type agents struct {
 	s  *site
 	ws string
@@ -36,46 +38,122 @@ func (s *site) readyAgents(t *testing.T, projects ...string) *agents {
 	return &agents{s: s, ws: ws}
 }
 
-// claim claims the next run, as the agents do; nil when there is none.
+// holds are the agents' holds the tests took, one per database, under
+// one host, so that a test after another on the same database takes it
+// again as the same machine; runners, the engine's sides of the seam,
+// one for each server's engine and hold.
+var (
+	holds   sync.Map // store.Store → *heldOn
+	runners sync.Map // runnerKey → *runner
+)
+
+// heldOn is the hold on one database, while a test uses it.
+type heldOn struct {
+	mu    sync.Mutex
+	host  string
+	h     *engine.Hold
+	users map[*testing.T]bool
+}
+
+type runnerKey struct {
+	e *engine.Engine
+	h *engine.Hold
+}
+
+// runner is the engine's side of the seam and the fence of the hold it is
+// under.
+type runner struct {
+	*engine.Runner
+	fence seam.Fence
+}
+
+// runner is the server's side of the seam, made at the first need, under
+// the hold on the site's database, taken with no quiet to wait out and
+// let go once no test uses it.
+func (a *agents) runner(t *testing.T) *runner {
+	t.Helper()
+	e := a.s.srv.Engine()
+	v, _ := holds.LoadOrStore(a.s.st, &heldOn{host: id.New(), users: map[*testing.T]bool{}})
+	on := v.(*heldOn)
+	on.mu.Lock()
+	defer on.mu.Unlock()
+	if on.h == nil {
+		h, err := e.TakeHold(context.Background(), engine.HoldOptions{Host: on.host, Quiet: -1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		on.h = h
+	}
+	if !on.users[t] {
+		on.users[t] = true
+		t.Cleanup(func() {
+			on.mu.Lock()
+			defer on.mu.Unlock()
+			if delete(on.users, t); len(on.users) == 0 && on.h != nil {
+				runners.Delete(runnerKey{e, on.h})
+				on.h.Close()
+				on.h = nil
+			}
+		})
+	}
+	key := runnerKey{e, on.h}
+	r, _ := runners.LoadOrStore(key, &runner{Runner: e.Runner(context.Background(), on.h), fence: seam.Fence(on.h.Fence())})
+	return r.(*runner)
+}
+
+// claim is the next grant, as the agents get it; nil when there is none.
 func (a *agents) claim(t *testing.T) *claimAnswer {
 	t.Helper()
-	c, err := a.s.srv.Engine().ClaimRun(context.Background(), a.ws, 1, 1)
+	r := a.runner(t)
+	g, _, err := r.Grant(r.fence, id.New())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c == nil {
+	if g == nil {
 		return nil
 	}
-	raw, err := json.Marshal(map[string]any{"claim": c})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out claimAnswer
-	if err := json.Unmarshal(raw, &out); err != nil {
-		t.Fatal(err)
-	}
-	return &out
+	return answerOf(g)
 }
 
-// report is a new report on claim c's run.
-func report(c *claimAnswer) engine.Report {
-	return engine.Report{ID: id.New(), RunID: c.Claim.Run.ID, ClaimID: c.Claim.Run.ClaimID}
-}
-
-// accept says the program took the prompt of claim c's run.
+// accept says the program of claim c's run was launched and took the
+// prompt.
 func (a *agents) accept(t *testing.T, c *claimAnswer) {
 	t.Helper()
-	if err := a.s.srv.Engine().AcceptRun(context.Background(), a.ws, report(c), id.New(), c.Claim.Folder, false); err != nil {
+	r := a.runner(t)
+	if err := errors.Join(r.Preparing(c.ref), r.Launched(c.ref)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Accept(c.ref, seam.Accepted{ID: id.New(), ProgramSession: id.New(), SessionGen: c.ref.SessionGen}); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// end ends claim c's run as end says.
+// end ends claim c's run as end says and, once that is written, reaps
+// its claim, as the runner does once its groups are gone.
 func (a *agents) end(t *testing.T, c *claimAnswer, end engine.RunEnd) {
 	t.Helper()
-	if err := a.s.srv.Engine().EndRun(context.Background(), a.ws, report(c), end); err != nil {
+	if err := a.endErr(t, c, end); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// endErr is end, its refusal returned.
+func (a *agents) endErr(t *testing.T, c *claimAnswer, end engine.RunEnd) error {
+	t.Helper()
+	raw, err := json.Marshal(end)
+	if err != nil {
+		return err
+	}
+	var ended seam.Ended
+	if err := json.Unmarshal(raw, &ended); err != nil {
+		return err
+	}
+	ended.ID, ended.SessionGen = id.New(), c.ref.SessionGen
+	r := a.runner(t)
+	if err := r.End(c.ref, ended); err != nil {
+		return err
+	}
+	return r.Reaped(c.ref.Fence, c.ref.ClaimID)
 }
 
 // endWith ends claim c's run as end, given as its JSON, says.
@@ -90,22 +168,37 @@ func (a *agents) endWith(t *testing.T, c *claimAnswer, end map[string]any) {
 }
 
 // write writes w, given as its JSON, to the transcript of the run runID
-// under claimID, and says how the engine answered: the status a refusal
-// of its code stands for, or 200.
-func (a *agents) write(t *testing.T, runID, claimID string, w map[string]any) (int, engine.TranscriptAnswer, error) {
+// under claimID, as the runner's Items does, and says how the engine
+// answered: the status a refusal stands for, or 200, and as a write once
+// answered, the run's rev and whether it was asked to stop, read back.
+func (a *agents) write(t *testing.T, runID, claimID string, w map[string]any) (int, transcriptAnswer, error) {
 	t.Helper()
 	raw, _ := json.Marshal(w)
-	var tw engine.TranscriptWrite
-	if err := json.Unmarshal(raw, &tw); err != nil {
-		return http.StatusBadRequest, engine.TranscriptAnswer{}, err
+	var iw seam.ItemsWrite
+	if err := json.Unmarshal(raw, &iw); err != nil {
+		return http.StatusBadRequest, transcriptAnswer{}, err
 	}
-	answer, err := a.s.srv.Engine().WriteTranscript(context.Background(), a.ws, engine.Report{RunID: runID, ClaimID: claimID}, tw)
-	return statusOf(err), answer, err
+	r := a.runner(t)
+	if err := r.Items(seam.ClaimRef{Run: runID, ClaimID: claimID, Fence: r.fence}, iw); err != nil {
+		return statusOf(err), transcriptAnswer{}, err
+	}
+	var run core.Run
+	if err := a.s.st.In(a.ws).Get(t.Context(), &run, store.Eq("id", runID)); err != nil {
+		t.Fatal(err)
+	}
+	var head core.RunTranscript
+	if _, err := store.Find(t.Context(), a.s.st.In(a.ws), &head, store.Eq("run_id", runID)); err != nil {
+		t.Fatal(err)
+	}
+	return http.StatusOK, transcriptAnswer{Rev: head.Rev, Stop: run.StopRequestedAt != 0, Force: run.Forced}, nil
 }
 
 // claimLost says err is the engine's refusal of a report on a run that is
 // no longer the claim's.
 func claimLost(err error) bool {
+	if r, ok := seam.AsRefused(err); ok {
+		return r.Reason == engine.ReasonClaimLost
+	}
 	var ee *engine.Error
 	return errors.As(err, &ee) && ee.Reason == engine.ReasonClaimLost
 }
@@ -125,6 +218,13 @@ func (a *agents) worktrees(t *testing.T, key string) {
 // statusOf is the status a route answers an engine's refusal with.
 func statusOf(err error) int {
 	var ee *engine.Error
+	if r, ok := seam.AsRefused(err); ok {
+		ee = &engine.Error{Code: r.Reason}
+		if r.Reason == engine.ReasonClaimLost {
+			ee.Code = engine.CodeConflict
+		}
+		err = ee
+	}
 	switch {
 	case err == nil:
 		return http.StatusOK

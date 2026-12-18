@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"testing"
 	"time"
@@ -13,6 +14,8 @@ import (
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -38,42 +41,54 @@ func withRuns(t *testing.T, st store.Store, files blob.Store) (core.Workspace, c
 	do("agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
 	now := time.Now().UnixMilli()
 	testdb.Agents(t, st, ws.ID, "SVA")
-	claim := func() engine.Report {
+	h, err := e.TakeHold(ctx, engine.HoldOptions{Host: id.New(), Quiet: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(h.Close)
+	r := e.Runner(ctx, h)
+	claim := func() seam.ClaimRef {
 		t.Helper()
-		c, err := e.ClaimRun(ctx, ws.ID, 1, 1)
-		if err != nil || c == nil {
-			t.Fatalf("no claim: %v", err)
+		g, wait, err := r.Grant(seam.Fence(h.Fence()), id.New())
+		if err != nil || g == nil {
+			t.Fatalf("no claim: %v, %v", wait, err)
 		}
-		rep := engine.Report{ID: id.New(), RunID: c.Run.ID, ClaimID: c.Run.ClaimID}
-		if err := e.AcceptRun(ctx, ws.ID, rep, id.New(), c.Folder, false); err != nil {
+		if err := errors.Join(r.Preparing(g.Ref), r.Launched(g.Ref)); err != nil {
 			t.Fatal(err)
 		}
-		rep.ID = id.New()
+		if _, err := r.Accept(g.Ref, seam.Accepted{ID: id.New(), ProgramSession: id.New(), SessionGen: g.Session.Generation}); err != nil {
+			t.Fatal(err)
+		}
 		// Each writes two items of its transcript, a subagent's at the
 		// highest ordinals one may have (numbers a restore must not round),
 		// and all a head holds.
-		exit := 0
-		if _, err := e.WriteTranscript(ctx, ws.ID, rep, engine.TranscriptWrite{Items: []core.RunItem{
+		exit, added, removed := 0, 3, 1
+		if err := r.Items(g.Ref, seam.ItemsWrite{Items: []wire.RunItem{
 			{Ordinal: 9_999_999, Kind: core.ItemSubagent, State: core.ItemOK, Tool: "Task", Title: "Look around", Body: "Found it.", StartedAt: now, EndedAt: now + 1},
 			{Ordinal: 10_000_000, Parent: 9_999_999, Kind: core.ItemTool, State: core.ItemFailed, Tool: "Bash", Title: "ls", Body: "a\nb",
-				Meta: &core.RunItemMeta{Path: "main.go", Added: 3, Removed: 1, Exit: &exit, Cut: true, MS: 1 << 40}},
-		}, Usage: &core.RunUsage{Model: "opus", InputTokens: 1<<53 - 1, OutputTokens: 10, CacheReadTokens: 11, CacheWriteTokens: 12,
+				Meta: &wire.Meta{Path: "main.go", Added: &added, Removed: &removed, Exit: &exit, Cut: true, MS: 1 << 40}},
+		}, Usage: &wire.Usage{Model: "opus", InputTokens: 1<<53 - 1, OutputTokens: 10, CacheReadTokens: 11, CacheWriteTokens: 12,
 			ContextTokens: 13, ContextWindow: 14, CostUSD: 0.1 + 0.2, Turns: 3}, Stage: core.StageWorking}); err != nil {
 			t.Fatal(err)
 		}
-		return rep
+		return g.Ref
+	}
+	end := func(ref seam.ClaimRef, state string, final string) {
+		t.Helper()
+		if err := r.End(ref, seam.Ended{ID: id.New(), State: state, Final: final, SessionGen: ref.SessionGen}); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.Reaped(ref.Fence, ref.ClaimID); err != nil {
+			t.Fatal(err)
+		}
 	}
 	do("task.create", M{"project": "SVA", "title": "Explosion effect", "assignee": "@artist"})
-	if err := e.EndRun(ctx, ws.ID, claim(), engine.RunEnd{State: core.RunDone, Final: "Exploded."}); err != nil {
-		t.Fatal(err)
-	}
+	end(claim(), core.RunDone, "Exploded.")
 	// The second was stopped, and said so.
 	do("task.create", M{"project": "SVA", "title": "Rain", "assignee": "@artist"})
 	stopped := claim()
-	do("run.stop", M{"id": stopped.RunID})
-	if err := e.EndRun(ctx, ws.ID, stopped, engine.RunEnd{State: core.RunStopped}); err != nil {
-		t.Fatal(err)
-	}
+	do("run.stop", M{"id": stopped.Run})
+	end(stopped, core.RunStopped, "")
 	do("task.create", M{"project": "SVA", "title": "Boss", "assignee": "@artist"})
 	claim()
 	return ws, owner, e

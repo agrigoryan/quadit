@@ -7,45 +7,90 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
 
-// claimAnswer is a claim the agents were given (engine.Claim), as JSON.
+// claimAnswer is a grant the agents were given (seam.Grant), as the tests
+// read it, and the claim it is under.
 type claimAnswer struct {
+	ref   seam.ClaimRef
 	Claim *struct {
 		Run struct {
 			ID      string
 			Attempt int
-			ClaimID string `json:"claim_id"`
+			ClaimID string
 		}
-		NextOrdinal int64 `json:"next_ordinal"`
+		NextOrdinal int64
 		Token       string
-		Agent       struct {
-			Handle, Name, Program, Model, Effort, Instructions string
-		}
-		Task, Chat claimOwner
-		Folder     string
-		Place      struct {
+		Agent       seam.GrantAgent
+		Task, Chat  claimOwner
+		Folder      string
+		Place       struct {
 			Mode, Branch, Base string
-			Siblings           []struct{ Key, Title, Agent, Branch string }
+			Siblings           []wire.Sibling
 		}
-		AskedBy string `json:"asked_by"`
-		Session struct {
-			NativeSession string `json:"native_session"`
-			Generation    int
-			Resume        bool
-		}
+		AskedBy      string
+		Session      seam.GrantSession
 		Interrupted  bool
-		ContinuesRun string `json:"continues_run"`
-		Items        []struct{ ID, Type, Author, Text, Decision string }
+		ContinuesRun string
+		Items        []wire.Item
 	}
+}
+
+// answerOf is grant g as the tests read it.
+func answerOf(g *seam.Grant) *claimAnswer {
+	c := &claimAnswer{ref: g.Ref}
+	c.Claim = &struct {
+		Run struct {
+			ID      string
+			Attempt int
+			ClaimID string
+		}
+		NextOrdinal int64
+		Token       string
+		Agent       seam.GrantAgent
+		Task, Chat  claimOwner
+		Folder      string
+		Place       struct {
+			Mode, Branch, Base string
+			Siblings           []wire.Sibling
+		}
+		AskedBy      string
+		Session      seam.GrantSession
+		Interrupted  bool
+		ContinuesRun string
+		Items        []wire.Item
+	}{}
+	k := c.Claim
+	k.Run.ID, k.Run.Attempt, k.Run.ClaimID = g.Ref.Run, g.Attempt, g.Ref.ClaimID
+	k.NextOrdinal, k.Token, k.Agent = int64(g.NextOrdinal), g.Token, g.Agent
+	k.Task, k.Chat = ownerOf(g.Task), ownerOf(g.Chat)
+	if len(g.Sources) > 0 {
+		// A chat works in a worktree source's main checkout.
+		k.Folder, k.Place.Mode = g.Sources[0].Path, g.Sources[0].Mode
+		if g.Chat != (wire.ClaimOwner{}) && k.Place.Mode == core.FolderWorktree {
+			k.Place.Mode = core.PlaceMain
+		}
+	}
+	if g.Tree != nil {
+		k.Place.Branch, k.Place.Base = g.Tree.Branch, g.Tree.Base
+	}
+	k.Place.Siblings = g.Siblings
+	k.AskedBy, k.Session, k.Interrupted, k.ContinuesRun, k.Items = g.AskedBy, g.Session, g.Interrupted, g.ContinuesRun, g.Items
+	return c
 }
 
 // claimOwner is the task or the chat a claim's run works on.
 type claimOwner struct {
 	ID, Key, Title, Project string
-	ProjectID               string `json:"project_id"`
+	ProjectID               string
+}
+
+func ownerOf(o wire.ClaimOwner) claimOwner {
+	return claimOwner{ID: o.ID, Key: o.Key, Title: o.Title, Project: o.ProjectKey, ProjectID: o.ProjectID}
 }
 
 // owner is the task or the chat the claim's run works on: the one set.

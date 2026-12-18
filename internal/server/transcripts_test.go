@@ -22,7 +22,8 @@ import (
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
 
-// transcriptAnswer is what a transcript's write answers.
+// transcriptAnswer is what a transcript's write once answered, read back
+// once it is written (agents.write).
 type transcriptAnswer struct {
 	Rev   int64
 	Stop  bool
@@ -75,7 +76,7 @@ func (s *site) write(t *testing.T, r runAtWork, want int, items []M, extra M) tr
 	if status != want {
 		t.Fatalf("a transcript's write: %d (%v), want %d", status, err, want)
 	}
-	return transcriptAnswer{Rev: a.Rev, Stop: a.Stop, Force: a.Force}
+	return a
 }
 
 // texts are n text items from ordinal from on, each with a body of size

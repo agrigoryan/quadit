@@ -76,13 +76,6 @@ func (sw *seamWorld) noGrant(reasons ...string) {
 	}
 }
 
-func (sw *seamWorld) ok(what string, err error) {
-	sw.t.Helper()
-	if err != nil {
-		sw.t.Fatalf("%s: %v", what, err)
-	}
-}
-
 func (sw *seamWorld) pending() seam.Work {
 	sw.t.Helper()
 	work, err := sw.r.Pending(sw.fence())

@@ -77,7 +77,7 @@ func TestAContinuationStartedAfreshCarriesItsWholeLine(t *testing.T) {
 		if run, first := w.run(fresh.Run.ID), w.run(c.Run.ID); run.CauseSeq != first.CauseSeq || run.CauseType != core.NoteAssigned {
 			t.Fatalf("the cause of a continuation started afresh: %d %s, the first's %d", run.CauseSeq, run.CauseType, first.CauseSeq)
 		}
-		if err := w.e.EndRun(w.ctx(), w.ws.ID, report(laptop, fresh), engine.RunEnd{State: core.RunFailed, Reason: core.RunStartFailed}); err != nil {
+		if err := w.endRun(fresh, engine.RunEnd{State: core.RunFailed, Reason: core.RunStartFailed}); err != nil {
 			t.Fatal(err)
 		}
 		retried := w.run(w.do(w.owner.ID, "run.retry", M{"id": fresh.Run.ID}).Ref)
@@ -190,8 +190,8 @@ func TestAnAnswerSettledSinceIsNotDeliveredAgain(t *testing.T) {
 			t.Fatal(err)
 		}
 		k.pass(5 * time.Hour)
-		if c, err := w.e.ClaimRun(w.ctx(), w.ws.ID, 1, 1); err != nil || c != nil {
-			t.Fatalf("a settled answer started afresh: %s, %v", seen(c), err)
+		if c, _ := w.grant(); c != nil {
+			t.Fatalf("a settled answer started afresh: %s", seen(c))
 		}
 	})
 }
@@ -203,9 +203,12 @@ func TestAnAnswerSettledSinceIsNotDeliveredAgain(t *testing.T) {
 // asked.
 func TestAContinuationGoesOnOnlyInItsSessionsPlace(t *testing.T) {
 	t.Parallel()
-	testdb.Each(t, func(t *testing.T, st store.Store) {
-		for _, change := range []string{"none", "binding", "source"} {
-			t.Run(change, func(t *testing.T) {
+	// Each case on a database of its own: the agents' hold is the
+	// install's.
+	for _, change := range []string{"none", "binding", "source"} {
+		t.Run(change, func(t *testing.T) {
+			t.Parallel()
+			testdb.Each(t, func(t *testing.T, st store.Store) {
 				w := newWorld(t, st)
 				k := w.withClock()
 				w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
@@ -216,21 +219,17 @@ func TestAContinuationGoesOnOnlyInItsSessionsPlace(t *testing.T) {
 				w.accept(laptop, c)
 				w.limited(laptop, c)
 				k.pass(5 * time.Hour)
-				binding := int64(1)
 				switch change {
 				case "binding":
-					binding = 2
+					w.rebind()
 				case "source":
 					w.install("project_sources", map[string]any{"path": "/src/elsewhere"}, store.Eq("project_id", c.Owner().ProjectID))
 				}
-				next, err := w.e.ClaimRun(w.ctx(), w.ws.ID, 1, binding)
-				if err != nil || next == nil {
-					t.Fatalf("the claim after the limit: %s, %v", seen(next), err)
-				}
+				next := w.claim(laptop)
 				if goesOn := change == "none"; (next.ContinuesRun != "") != goesOn || next.Session.Resume != goesOn || !goesOn && len(next.Items) != 1 {
 					t.Fatalf("a continuation after its %s changed: %s, resume %v", change, seen(next), next.Session.Resume)
 				}
 			})
-		}
-	})
+		})
+	}
 }

@@ -13,6 +13,8 @@ import (
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -31,14 +33,41 @@ func (w *world) transcriptOf(runID string) ([]core.RunItem, core.RunTranscript) 
 	return items, head
 }
 
-// write writes a run's transcript under claim c of computer r.
-func (w *world) write(r host, c *engine.Claim, tw engine.TranscriptWrite) (engine.TranscriptAnswer, error) {
-	return w.e.WriteTranscript(w.ctx(), w.ws.ID, report(r, c), tw)
+// answer is what a transcript's write once answered: the run's rev, and
+// whether a person asked the run to stop, and killed at once.
+type answer struct {
+	Rev         int64
+	Stop, Force bool
+}
+
+// write writes a run's transcript under claim c, as the runner's Items
+// does, and answers as a write once did: the run's rev, and whether it
+// was asked to stop, read back once it is written.
+func (w *world) write(_ host, c *claimed, tw engine.TranscriptWrite) (answer, error) {
+	w.t.Helper()
+	var iw seam.ItemsWrite
+	raw, err := json.Marshal(tw)
+	if err != nil {
+		return answer{}, err
+	}
+	if err := json.Unmarshal(raw, &iw); err != nil {
+		return answer{}, err
+	}
+	iw.SessionGen = c.Session.Generation
+	if err := w.agents().Items(c.Ref, iw); err != nil {
+		return answer{}, err
+	}
+	_, head := w.transcriptOf(c.Run.ID)
+	run := w.run(c.Run.ID)
+	return answer{Rev: head.Rev, Stop: run.StopRequestedAt != 0, Force: run.Forced}, nil
 }
 
 // refused checks that err is a refusal of field.
 func refused(t *testing.T, what string, err error, field string) {
 	t.Helper()
+	if r, ok := seam.AsRefused(err); ok && (r.Reason == engine.CodeInvalid || r.Reason == "bad_args") {
+		return // a refusal through the seam says no field
+	}
 	var ee *engine.Error
 	if !errors.As(err, &ee) || ee.Code != engine.CodeInvalid || ee.Field != field {
 		t.Fatalf("%s: want %s refused, got %v", what, field, err)
@@ -209,7 +238,7 @@ func TestATranscriptIsTakenWhileTheClaimHolds(t *testing.T) {
 		// claimed again, and its transcript goes on.
 		c := w.claim(comp)
 		for n := range int64(3) {
-			if _, err := w.write(comp, c, text(c.NextOrdinal+n)); err != nil {
+			if _, err := w.write(comp, c, text(int64(c.NextOrdinal)+n)); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -231,7 +260,7 @@ func TestATranscriptIsTakenWhileTheClaimHolds(t *testing.T) {
 		if err != nil || !a.Stop || a.Force || a.Rev != 4 {
 			t.Fatalf("a write after a stop: %+v, %v", a, err)
 		}
-		if err := w.e.EndRun(w.ctx(), w.ws.ID, report(other, again), engine.RunEnd{State: core.RunStopped, Final: "Stopped halfway."}); err != nil {
+		if err := w.endRun(again, engine.RunEnd{State: core.RunStopped, Final: "Stopped halfway."}); err != nil {
 			t.Fatal(err)
 		}
 		_, err = w.write(other, again, text(5))
@@ -261,7 +290,7 @@ func TestAForceStopKillsAtOnce(t *testing.T) {
 		alpha := w.agent("alpha")
 		comp := w.ready("SVA")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
-		next := func() *engine.Claim {
+		next := func() *claimed {
 			t.Helper()
 			w.do(w.owner.ID, "message.create", M{"task": key, "body": "@alpha again"})
 			return w.claim(comp)
@@ -277,7 +306,7 @@ func TestAForceStopKillsAtOnce(t *testing.T) {
 				t.Fatalf("the answer after a force: %+v, %v", a, err)
 			}
 			k.pass(20 * time.Second)
-			if err := w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunStopped}); err != nil {
+			if err := w.endRun(c, engine.RunEnd{State: core.RunStopped}); err != nil {
 				t.Fatal(err)
 			}
 			if r := w.run(c.Run.ID); r.State != core.RunStopped || !r.Forced || !confirmed(r, true) || r.StopRequestedBy != w.owner.ID {
@@ -355,7 +384,7 @@ func TestARunsEndKeepsWhatItsComputerSaid(t *testing.T) {
 		}
 		end := func(e engine.RunEnd) error {
 			e.State, e.Reason, e.Final, e.Model = core.RunFailed, core.RunProgramError, "It broke here.", "opus"
-			return w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), e)
+			return w.endRun(c, e)
 		}
 		usage := &core.RunUsage{Model: "opus", InputTokens: 10, OutputTokens: 5, CostUSD: 0.25, Turns: 2}
 		for _, bad := range []struct {
@@ -526,7 +555,7 @@ func TestATranscriptIsHeldToItsClaimAsItWaits(t *testing.T) {
 		text := func(n int64) engine.TranscriptWrite {
 			return engine.TranscriptWrite{Items: []core.RunItem{{Ordinal: n, Kind: core.ItemText, State: core.ItemOK, Body: "words"}}}
 		}
-		start := func(asker string) *engine.Claim {
+		start := func(asker string) *claimed {
 			t.Helper()
 			w.do(asker, "task.create", M{"project": "SVA", "title": "Work " + id.New()[:6], "assignee": "@alpha"})
 			c := w.claim(comp)
@@ -536,17 +565,15 @@ func TestATranscriptIsHeldToItsClaimAsItWaits(t *testing.T) {
 
 		c := start(w.owner.ID)
 		// Not there, or another's: the same refusal.
-		_, err := w.e.WriteTranscript(w.ctx(), w.ws.ID, engine.Report{RunID: id.New(), ClaimID: c.Run.ClaimID}, text(1))
-		claimLost(t, err)
-		_, err = w.e.WriteTranscript(w.ctx(), w.ws.ID, engine.Report{RunID: "not-a-run", ClaimID: c.Run.ClaimID}, text(1))
-		claimLost(t, err)
-		_, err = w.e.WriteTranscript(w.ctx(), w.ws.ID, engine.Report{RunID: c.Run.ID, ClaimID: id.New()}, text(1))
-		claimLost(t, err)
+		for _, ref := range []seam.ClaimRef{{Run: id.New(), ClaimID: c.Run.ClaimID}, {Run: "not-a-run", ClaimID: c.Run.ClaimID}, {Run: c.Run.ID, ClaimID: id.New()}} {
+			ref.Fence, ref.SessionGen = c.Ref.Fence, c.Ref.SessionGen
+			claimLost(t, w.agents().Items(ref, seam.ItemsWrite{Items: []wire.RunItem{{Ordinal: 1, Kind: core.ItemText, State: core.ItemOK, Body: "words"}}}))
+		}
 
 		// A stop's time passes as the write waits for its lock.
 		w.do(w.owner.ID, "run.stop", M{"id": c.Run.ID})
 		passing.pass = func() { k.pass(2*time.Minute + time.Second) }
-		_, err = w.write(comp, c, text(1))
+		_, err := w.write(comp, c, text(1))
 		if err == nil {
 			t.Fatal("a write whose stop's time passed while it waited was taken")
 		}

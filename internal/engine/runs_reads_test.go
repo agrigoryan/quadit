@@ -64,36 +64,43 @@ func (t countedTx) List(ctx context.Context, dst any, q store.Q) error {
 
 // TestTheQueueReadsAFewTimesWhateverItsLength: with 200 runs waiting for a
 // program no computer has, and one behind them that a computer may take,
-// the claim finds that one, and the claim and the clock each read a
-// bounded few times, not some for every run.
+// the grants find that one, a page of the queue each, and each grant and
+// the clock read a bounded few times, not some for every run.
 func TestTheQueueReadsAFewTimesWhateverItsLength(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		reads := &atomic.Int64{}
 		counted := countedStore{st, reads}
 		w := newWorld(t, counted)
+		k := w.withClock()
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		w.do(w.owner.ID, "agent.create", M{"program": "codex", "name": "Codie", "handle": "codie"})
 		w.agent("alpha")
 		w.ready("SVA")
 		w.install("programs", map[string]any{"found": false, "version": "", "path": ""}, store.Eq("program", core.ProgramCodex))
 		for range 200 {
+			k.pass(time.Millisecond)
 			w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Port a level", "assignee": "@codie"})
 		}
 		last := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 
+		w.agentsHold()
 		reads.Store(0)
 		w.expire()
 		swept := reads.Load()
-		reads.Store(0)
-		c, err := w.e.ClaimRun(w.ctx(), w.ws.ID, 1, 1)
-		claimed := reads.Load()
-		t.Logf("for 201 runs waiting: the clock read %d times, the claim %d", swept, claimed)
-		if err != nil || c == nil || c.Owner().Key != last {
-			t.Fatalf("the claim behind 200 runs the agents cannot take: %s, %v", seen(c), err)
+		var c *claimed
+		claimed, grants := int64(0), 0
+		for ; c == nil && grants < 15; grants++ {
+			reads.Store(0)
+			c, _ = w.grant()
+			claimed = max(claimed, reads.Load())
+		}
+		t.Logf("for 201 runs waiting: the clock read %d times, %d grants at most %d each", swept, grants, claimed)
+		if c == nil || c.Owner().Key != last {
+			t.Fatalf("the claim behind 200 runs the agents cannot take: %s", seen(c))
 		}
 		if swept > 40 || claimed > 60 {
-			t.Errorf("the clock read %d times and the claim %d, for 201 runs waiting", swept, claimed)
+			t.Errorf("the clock read %d times and a grant %d, for 201 runs waiting", swept, claimed)
 		}
 	})
 }
@@ -134,10 +141,17 @@ func TestTheClockGoesOnPastABatchThatFails(t *testing.T) {
 		laptop := w.ready("SVA")
 		w.install("programs", map[string]any{"found": false, "version": "", "path": ""}, store.Eq("program", core.ProgramCodex))
 		for range 600 {
+			k.pass(time.Millisecond)
 			w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Port a level", "assignee": "@codie"})
 		}
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
-		c := w.claim(laptop)
+		var c *claimed
+		for grants := 0; c == nil && grants < 40; grants++ {
+			c, _ = w.grant()
+		}
+		if c == nil {
+			w.claim(laptop)
+		}
 		k.pass(11 * time.Minute)
 		armed.Store(true)
 		if err := w.e.ExpireAndReap(w.ctx()); err == nil {

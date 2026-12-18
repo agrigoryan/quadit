@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -190,7 +192,7 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 	// of policy on OPS's (written as a holder's answers leave it), its
 	// re-pin, a change of place on SVA, a clear of SRC's: the requests
 	// write no event.
-	hold, err := e.TakeHold(ctx, HoldOptions{Host: id.New()})
+	hold, err := e.TakeHold(ctx, HoldOptions{Host: id.New(), Quiet: -1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +293,7 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 		}
 		do("session.fresh", M{"task": "SVA-1", "agent": "@artist"})
 	} else {
-		eventRuns(t, e, st, ws.ID, owner.ID, artist, do)
+		eventRuns(t, e, hold, st, ws.ID, owner.ID, artist, do)
 	}
 	do("task.move", M{"id": "SVA-3", "project": "OPS"})
 	do("task.delete", M{"id": "SVA-2"})
@@ -511,22 +513,37 @@ func (openSecrets) Digest(plain string) string        { return "d(" + plain + ")
 // agents claim the artist's run the owner's words on SVA-1 asked for, in
 // the project's source, and end it with a reply. The owner's next words
 // make another run, which is stopped.
-func eventRuns(t *testing.T, e *Engine, st store.Store, ws, owner, artist string, do func(typ string, args any) *Result) {
+func eventRuns(t *testing.T, e *Engine, h *Hold, st store.Store, ws, owner, artist string, do func(typ string, args any) *Result) {
 	t.Helper()
 	ctx := context.Background()
 	type M = map[string]any
 	testdb.Agents(t, st, ws, "SVA")
-	claim, err := e.ClaimRun(ctx, ws, 1, 1)
-	if err != nil || claim == nil {
-		t.Fatalf("claim: %v, %v", claim, err)
-	}
-	report := func() Report {
-		return Report{ID: id.New(), RunID: claim.Run.ID, ClaimID: claim.Run.ClaimID}
-	}
-	if err := e.AcceptRun(ctx, ws, report(), id.New(), claim.Folder, false); err != nil {
+	r := e.Runner(ctx, h)
+	// The scenario's open request on SVA's source, which keeps its runs,
+	// is refused by the holder.
+	work, err := r.Pending(seam.Fence(h.Fence()))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.EndRun(ctx, ws, report(), RunEnd{State: core.RunDone, Final: "It explodes now."}); err != nil {
+	for _, q := range work.Requests {
+		if err := errors.Join(r.Take(seam.Fence(h.Fence()), q.ID), r.Answer(seam.Fence(h.Fence()), q.ID, seam.Answer{State: "refused", Reason: "not_found"})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	g, wait, err := r.Grant(seam.Fence(h.Fence()), id.New())
+	if err != nil || g == nil {
+		t.Fatalf("grant: %v, %v", wait, err)
+	}
+	if err := errors.Join(r.Preparing(g.Ref), r.Launched(g.Ref)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Accept(g.Ref, seam.Accepted{ID: id.New(), ProgramSession: id.New(), SessionGen: g.Session.Generation}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.End(g.Ref, seam.Ended{ID: id.New(), State: core.RunDone, Final: "It explodes now.", SessionGen: g.Session.Generation}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Reaped(g.Ref.Fence, g.Ref.ClaimID); err != nil {
 		t.Fatal(err)
 	}
 	do("message.create", M{"task": "SVA-1", "body": "@artist louder, please"})

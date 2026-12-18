@@ -13,6 +13,7 @@ import (
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -188,7 +189,7 @@ func TestAChatWorksInTheMainCheckout(t *testing.T) {
 		if c.Owner().Key != first || c.Place.Mode != core.PlaceMain || c.Place.Branch != "" || c.Place.Base != "" || len(c.Place.Siblings) != 0 {
 			t.Fatalf("a chat's claim on a worktree folder: %s, place %+v", seen(c), c.Place)
 		}
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(r, c), session, c.Folder, false); err != nil {
+		if err := w.acceptRun(c, session, false); err != nil {
 			t.Fatal(err)
 		}
 		if run := w.run(c.Run.ID); core.ModeOf(run.Place) != core.PlaceMain || run.Place.Branch != "" {
@@ -231,7 +232,7 @@ func TestAChatWorksInTheMainCheckout(t *testing.T) {
 			}
 		}
 		// The first chat's run ends: the second's takes the folder.
-		if err := w.e.EndRun(w.ctx(), w.ws.ID, report(r, c), engine.RunEnd{State: core.RunDone, Final: "Two phases."}); err != nil {
+		if err := w.endRun(c, engine.RunEnd{State: core.RunDone, Final: "Two phases."}); err != nil {
 			t.Fatal(err)
 		}
 		next := w.claim(r)
@@ -567,7 +568,7 @@ func (o *outcomeWorld) told() []core.Notification {
 
 // claimOf claims runs on r, finishing those of other tasks, until one of
 // the task with key.
-func (o *outcomeWorld) claimOf(key string) *engine.Claim {
+func (o *outcomeWorld) claimOf(key string) *claimed {
 	o.t.Helper()
 	for {
 		c := o.claim(o.r)
@@ -615,13 +616,13 @@ func TestAChatIsToldHowItsTasksTurnOut(t *testing.T) {
 			t.Fatalf("the activity line: %+v", line)
 		}
 		back := o.claimOf(o.chat)
-		var item *engine.ClaimItem
+		var item *wire.Item
 		for i := range back.Items {
 			if back.Items[i].Type == core.NoteHandoff {
 				item = &back.Items[i]
 			}
 		}
-		want := core.HandoffOutcome{Task: "SVA-1", Title: "The arena", Outcome: core.OutcomeDone, By: "@beta", Assignee: "@beta"}
+		want := wire.Outcome{Task: "SVA-1", Title: "The arena", Outcome: core.OutcomeDone, By: "@beta", Assignee: "@beta"}
 		if item == nil || item.Outcome == nil || *item.Outcome != want {
 			t.Fatalf("the claim's outcome: %+v", back.Items)
 		}
@@ -669,10 +670,10 @@ func TestAChatIsToldHowItsTasksTurnOut(t *testing.T) {
 		for i := range 2 {
 			w.do(o.mia, "message.create", M{"task": "SVA-1", "body": "@beta try " + strconv.Itoa(i)})
 			c = o.claimOf("SVA-1")
-			if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(o.r, c), id.New(), "/src/SVA", false); err != nil {
+			if err := w.acceptRun(c, id.New(), false); err != nil {
 				t.Fatal(err)
 			}
-			if err := w.e.EndRun(w.ctx(), w.ws.ID, report(o.r, c), engine.RunEnd{State: core.RunFailed, Reason: core.RunProgramError}); err != nil {
+			if err := w.endRun(c, engine.RunEnd{State: core.RunFailed, Reason: core.RunProgramError}); err != nil {
 				t.Fatal(err)
 			}
 			if got := len(o.told()); got != 3+i {
@@ -734,7 +735,7 @@ func TestAChatIsToldNothingItCannotHear(t *testing.T) {
 		}
 		w.do(o.mia, "message.create", M{"chat": o.chat, "body": "And the arena?"})
 		c := o.claimOf(o.chat)
-		if !slices.ContainsFunc(c.Items, func(i engine.ClaimItem) bool { return i.Type == core.NoteHandoff }) {
+		if !slices.ContainsFunc(c.Items, func(i wire.Item) bool { return i.Type == core.NoteHandoff }) {
 			t.Fatalf("the next run carries the waiting outcome: %+v", c.Items)
 		}
 		w.finish(o.r, c, "Canceled, I see.")
@@ -833,7 +834,7 @@ func TestAChatsClaimCarriesItsWorkAndItsHistory(t *testing.T) {
 		w.do(o.mia, "task.create", M{"project": "SVA", "title": "Nobody's"})                    // SVA-4, not an agent's
 
 		task := o.claimOf("SVA-3")
-		if task.Task.Key != "SVA-3" || task.Chat != (engine.ClaimOwner{}) || task.Work != nil || task.History != nil {
+		if task.Task.Key != "SVA-3" || task.Chat != (wire.ClaimOwner{}) || len(task.Work) != 0 || task.History != nil {
 			t.Fatalf("a task's claim: task %+v, chat %+v, work %+v, history %+v", task.Task, task.Chat, task.Work, task.History)
 		}
 		w.finish(o.r, task, "Sounds.")
@@ -841,7 +842,7 @@ func TestAChatsClaimCarriesItsWorkAndItsHistory(t *testing.T) {
 		// Resumed: the work, no history.
 		w.do(o.mia, "message.create", M{"chat": o.chat, "body": "Where are we?"})
 		c := o.claimOf(o.chat)
-		if c.Chat.Key != o.chat || c.Task != (engine.ClaimOwner{}) || !c.Session.Resume || c.History != nil {
+		if c.Chat.Key != o.chat || c.Task != (wire.ClaimOwner{}) || !c.Session.Resume || c.History != nil {
 			t.Fatalf("a resumed chat's claim: task %+v, chat %+v, resume %v, history %+v", c.Task, c.Chat, c.Session.Resume, c.History)
 		}
 		var keys []string
@@ -851,7 +852,7 @@ func TestAChatsClaimCarriesItsWorkAndItsHistory(t *testing.T) {
 				t.Fatalf("from the chat: %+v", wi)
 			}
 		}
-		if !slices.Equal(keys, []string{"SVA-2", "SVA-1", "SVA-3"}) || c.WorkMore {
+		if !slices.Equal(keys, []string{"SVA-2", "SVA-1", "SVA-3"}) || c.WorkMore != 0 {
 			t.Fatalf("the work: %+v (more %v)", c.Work, c.WorkMore)
 		}
 		if c.Work[2].Assignee != "@gamma" || c.Work[2].State != engine.WorkOpen || c.Work[0].State != engine.WorkOpen {
@@ -868,12 +869,12 @@ func TestAChatsClaimCarriesItsWorkAndItsHistory(t *testing.T) {
 			said = append(said, h.Author+": "+h.Text)
 		}
 		want := []string{"@mia: Plan the boss fight", "@alpha: The arena is beta's, the lights yours.", "@mia: Where are we?", "@alpha: Three tasks."}
-		if c.Session.Resume || !slices.Equal(said, want) || c.HistoryMore {
-			t.Fatalf("a fresh session's history: %q (more %v), resume %v", said, c.HistoryMore, c.Session.Resume)
+		if c.Session.Resume || !slices.Equal(said, want) {
+			t.Fatalf("a fresh session's history: %q, resume %v", said, c.Session.Resume)
 		}
 		w.finish(o.r, c, "Starting over.")
 
-		// Past 40 messages, the latest 40, and more said.
+		// Past 40 messages, the latest 40.
 		for i := range 40 {
 			w.do(o.mia, "message.create", M{"chat": o.chat, "body": "Note " + strconv.Itoa(i)})
 		}
@@ -881,8 +882,8 @@ func TestAChatsClaimCarriesItsWorkAndItsHistory(t *testing.T) {
 		w.do(o.mia, "session.fresh", M{"chat": o.chat, "agent": "@alpha"})
 		w.do(o.mia, "message.create", M{"chat": o.chat, "body": "Again"})
 		c = o.claimOf(o.chat)
-		if len(c.History) != 40 || !c.HistoryMore || c.History[39].Text == "Again" {
-			t.Fatalf("a long history: %d messages, more %v", len(c.History), c.HistoryMore)
+		if len(c.History) != 40 || c.History[39].Text == "Again" {
+			t.Fatalf("a long history: %d messages", len(c.History))
 		}
 	})
 }

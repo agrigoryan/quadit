@@ -264,9 +264,12 @@ func TestWhyARunWaits(t *testing.T) {
 		}, want: core.WaitsPaused},
 		{name: "a hold past is no hold", before: func(w *world, s *waitScene) { w.hold(w.ready("SVA"), -time.Minute) }},
 	}
-	testdb.Each(t, func(t *testing.T, st store.Store) {
-		for _, tc := range cases {
-			t.Run(tc.name, func(t *testing.T) {
+	// Each case on a database of its own: the agents' grant is the
+	// install's, across workspaces.
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			testdb.Each(t, func(t *testing.T, st store.Store) {
 				w := newWorld(t, st)
 				w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 				w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
@@ -304,10 +307,7 @@ func TestWhyARunWaits(t *testing.T) {
 				// they claim, something keeps it, and once nothing does, they
 				// have taken it.
 				why := got.Reason
-				c, err := w.e.ClaimRun(w.ctx(), w.ws.ID, 1, 1)
-				if err != nil {
-					t.Fatal(err)
-				}
+				c, _ := w.grant()
 				taken := c != nil && c.Run.ID == s.run.ID
 				if taken && why != "" {
 					t.Fatalf("the agents took a run that waited for %s", why)
@@ -317,8 +317,8 @@ func TestWhyARunWaits(t *testing.T) {
 					t.Fatal("the agents did not take a run nothing keeps")
 				}
 			})
-		}
-	})
+		})
+	}
 }
 
 // TestAReasonIsOnlyForARunStillQueued: a run read as requested, but claimed

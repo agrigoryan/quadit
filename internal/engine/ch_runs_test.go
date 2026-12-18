@@ -33,7 +33,7 @@ func TestARunThatCameToNothingIsAskedAgain(t *testing.T) {
 		w.accept(comp, c)
 		w.do(w.owner.ID, "message.create", M{"task": key, "body": "In ink."})
 		w.refused(engine.CodeConflict, w.owner.ID, "run.retry", M{"id": c.Run.ID}) // still running
-		if err := w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunFailed, Reason: core.RunProgramError}); err != nil {
+		if err := w.endRun(c, engine.RunEnd{State: core.RunFailed, Reason: core.RunProgramError}); err != nil {
 			t.Fatal(err)
 		}
 		failed := w.run(c.Run.ID)
@@ -99,7 +99,7 @@ func TestARunThatFailedBeforeItsProgramTookThePromptGivesItsItemsBack(t *testing
 		if len(c.Items) != 2 {
 			t.Fatalf("the claim: %s", seen(c))
 		}
-		if err := w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunFailed, Reason: core.RunStartFailed}); err != nil {
+		if err := w.endRun(c, engine.RunEnd{State: core.RunFailed, Reason: core.RunStartFailed}); err != nil {
 			t.Fatal(err)
 		}
 		if slices.ContainsFunc(w.runsOf(alpha), core.Run.Open) {
@@ -137,11 +137,11 @@ func TestANewSessionStartsWhenNothingIsOpen(t *testing.T) {
 			t.Fatalf("a conversation never begun: %+v", res)
 		}
 		c := w.claim(comp)
-		if err := w.e.AcceptRun(w.ctx(), w.ws.ID, report(comp, c), id.New(), "/src/SVA", true); err != nil {
+		if err := w.acceptRun(c, id.New(), true); err != nil {
 			t.Fatal(err)
 		}
 		w.refused(engine.CodeConflict, w.owner.ID, "session.fresh", M{"task": key, "agent": "@alpha"})
-		if err := w.e.EndRun(w.ctx(), w.ws.ID, report(comp, c), engine.RunEnd{State: core.RunDone, Final: "Drawn."}); err != nil {
+		if err := w.endRun(c, engine.RunEnd{State: core.RunDone, Final: "Drawn."}); err != nil {
 			t.Fatal(err)
 		}
 		w.refused(engine.CodeForbidden, alpha, "session.fresh", M{"task": key, "agent": "@alpha"})

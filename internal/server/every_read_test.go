@@ -548,22 +548,15 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 		}
 	}
 	// A worktree of a task the agents made: SVA-1's, and OPS-1's, which a
-	// reader of SVA alone does not see.
+	// reader of SVA alone does not see. Its grant made its row; it is
+	// seen made, with these facts.
 	tree := func(c *claimAnswer, branch, head string, ahead, dirty int, bytes int64) {
 		t.Helper()
-		var src core.ProjectSource
-		if err := st.Get(t.Context(), &src, store.Eq("project_id", c.Claim.Task.ProjectID), store.Null("retired_at")); err != nil {
-			t.Fatal(err)
-		}
-		var run core.Run
-		if err := st.In(laptop.ws).Get(t.Context(), &run, store.Eq("id", c.Claim.Run.ID)); err != nil {
-			t.Fatal(err)
-		}
 		now := time.Now().UnixMilli()
-		if err := st.In(laptop.ws).Insert(t.Context(), core.Worktree{ID: id.New(), WorkspaceID: laptop.ws, ProjectID: src.ProjectID, SourceID: src.ID,
-			SourceRev: src.Rev, Binding: 1, TaskID: c.Claim.Task.ID, Generation: 1, Slot: 1, AgentID: run.AgentID, Branch: branch, Base: "main", Setup: "none",
-			Disk: core.DiskMade, SeenHead: head, Ahead: ahead, Dirty: dirty, Bytes: bytes, SeenAt: now, CreatedAt: now, OpenedAt: now, UpdatedSeq: 1}); err != nil {
-			t.Fatal(err)
+		n, err := st.In(laptop.ws).Update(t.Context(), "worktrees", map[string]any{"branch": branch, "disk": core.DiskMade, "seen_head": head,
+			"ahead": ahead, "dirty": dirty, "bytes": bytes, "seen_at": now, "opened_at": now}, store.Eq("task_id", c.Claim.Task.ID), store.Null("ended_at"))
+		if err != nil || n != 1 {
+			t.Fatalf("the tree of %s: %d, %v", c.Claim.Task.Key, n, err)
 		}
 	}
 	if c := laptop.claim(t); c != nil {
