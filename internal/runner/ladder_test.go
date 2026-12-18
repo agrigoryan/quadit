@@ -27,7 +27,8 @@ func fakeInGroup(t *testing.T, script []fakeagent.Step) (group *system.ProcessGr
 		t.Fatal(err)
 	}
 	cmd = exec.Command(exe)
-	cmd.Env = append(os.Environ(), "FAKEAGENT=claude", "FAKEAGENT_SCRIPTS="+scripts, "FAKEAGENT_RECORD="+record)
+	// Marked as Groups.Start marks a group's children, by the record's path.
+	cmd.Env = append(os.Environ(), "FAKEAGENT=claude", "FAKEAGENT_SCRIPTS="+scripts, "FAKEAGENT_RECORD="+record, system.GroupMarker+"="+record)
 	group, err = system.StartGroup(cmd, false)
 	if err != nil {
 		t.Fatal(err)
@@ -346,7 +347,9 @@ func TestTheFolderStaysLockedWhileAnythingTheProgramStartedLives(t *testing.T) {
 
 // A group left by an earlier server is signaled only while its leader is
 // the one recorded: once the leader is gone, what is left of its group is
-// left (a quarantine), until a person looks (StuckGroup).
+// left (a quarantine), until a person looks (StuckGroup); then only the
+// processes that carry its record's marker are signaled (R17: its id may
+// be another group's by then).
 func TestOnceALeftLeaderIsGoneItsGroupIsLeftUntilAPersonLooks(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS == "windows" {
@@ -365,7 +368,10 @@ func TestOnceALeftLeaderIsGoneItsGroupIsLeftUntilAPersonLooks(t *testing.T) {
 	if !alive(child(record)) {
 		t.Fatal("the child was signaled once the leader was gone")
 	}
-	looked := system.StuckGroup(group.ID(), group.Started())
+	if l.Ladder(system.StuckGroup(group.ID(), group.Started(), "another record"), l.Infra, nil) || !alive(child(record)) {
+		t.Fatal("a member that does not carry the record's marker was signaled")
+	}
+	looked := system.StuckGroup(group.ID(), group.Started(), record)
 	if !l.Ladder(looked, l.Infra, nil) {
 		t.Fatal("the group a person looked at was not stopped by its members")
 	}

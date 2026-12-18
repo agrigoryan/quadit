@@ -115,17 +115,3 @@ func groupMembers(pgid int) ([]int, error) {
 	}
 	return pids, nil
 }
-
-// sameBoot is whether a process start (ProcessInfo's) is of this boot:
-// the boot's id it names is this one's.
-func sameBoot(start string) (bool, error) {
-	parts := strings.SplitN(start, ":", 3)
-	if len(parts) < 3 || parts[0] != "linux" || parts[1] == "" {
-		return false, fmt.Errorf("the start %q cannot be read", start)
-	}
-	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
-	if err != nil {
-		return false, err
-	}
-	return parts[1] == strings.TrimSpace(string(boot)), nil
-}

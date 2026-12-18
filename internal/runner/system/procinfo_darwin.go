@@ -54,17 +54,3 @@ func groupMembers(pgid int) ([]int, error) {
 	}
 	return pids, nil
 }
-
-// sameBoot is whether a process start (ProcessInfo's) is of this boot:
-// it started after the system did.
-func sameBoot(start string) (bool, error) {
-	var sec, usec int64
-	if _, err := fmt.Sscanf(start, "darwin:%d.%d", &sec, &usec); err != nil {
-		return false, fmt.Errorf("the start %q cannot be read", start)
-	}
-	boot, err := unix.SysctlTimeval("kern.boottime")
-	if err != nil {
-		return false, err
-	}
-	return sec >= boot.Sec, nil
-}

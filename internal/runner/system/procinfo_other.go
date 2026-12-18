@@ -15,5 +15,3 @@ func processInfo(int) (string, bool, error) { return "", false, errCannotTell }
 func groupLive(int) (int, error) { return 0, errCannotTell }
 
 func groupMembers(int) ([]int, error) { return nil, errCannotTell }
-
-func sameBoot(string) (bool, error) { return false, errCannotTell }

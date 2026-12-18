@@ -220,7 +220,7 @@ func (r *Runner) clearQuarantine(args seam.QuarantineArgs) reply {
 	}
 	rec := entries[i].Record
 	if args.Stop {
-		r.t.ladders.Ladder(system.StuckGroup(rec.Pgid, rec.LeaderStart), r.t.ladders.Infra, nil)
+		r.t.ladders.Ladder(system.StuckGroup(rec.Pgid, rec.LeaderStart, rec.ID), r.t.ladders.Infra, nil)
 		r.stopHolders(r.groups.HoldPath(rec.ID))
 	}
 	if r.groups.Gone(rec) == nil {
@@ -237,8 +237,8 @@ func (r *Runner) clearQuarantine(args seam.QuarantineArgs) reply {
 
 // stillHeld are the processes that keep rec from being gone, as far as
 // this system tells: its members while its id is still its own (its
-// leader the one recorded, or gone in this boot), and the holders of its
-// hold file.
+// leader the one recorded), the processes that carry its marker, and the
+// holders of its hold file.
 func (r *Runner) stillHeld(rec system.GroupRecord) []seam.HeldProcess {
 	var out []seam.HeldProcess
 	seen := map[int]bool{}
@@ -250,10 +250,13 @@ func (r *Runner) stillHeld(rec system.GroupRecord) []seam.HeldProcess {
 			}
 		}
 	}
-	if system.StuckGroup(rec.Pgid, rec.LeaderStart).IDOurs() {
+	if system.LeftGroup(rec.Pgid, rec.LeaderStart).IDOurs() {
 		if ps, err := system.GroupProcesses(rec.Pgid); err == nil {
 			add(ps)
 		}
+	}
+	if ps, err := system.MarkedProcesses(rec.ID); err == nil {
+		add(ps)
 	}
 	if ps, err := system.HoldHolders(r.groups.HoldPath(rec.ID)); err == nil {
 		add(ps)

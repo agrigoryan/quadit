@@ -260,7 +260,7 @@ func resumeProcess(pid int) error {
 
 // StuckGroup is the group a stuck record names: on Windows its process
 // alone (its job ended with the runner that held it).
-func StuckGroup(pid int, start string) *ProcessGroup { return LeftGroup(pid, start) }
+func StuckGroup(pid int, start, _ string) *ProcessGroup { return LeftGroup(pid, start) }
 
 // IDOurs is whether the group's leader is still the process recorded.
 func (g *ProcessGroup) IDOurs() bool { return g.Check() == ProcessOurs }

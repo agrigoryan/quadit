@@ -159,6 +159,7 @@ func (gs *Groups) Start(cmd *exec.Cmd, spec GroupSpec) (*Child, error) {
 		return nil, err
 	}
 	id := newGroupID()
+	cmd.Env = marked(cmd.Env, id)
 	hold, err := takeHold(gs.HoldPath(id))
 	if err != nil {
 		return nil, fmt.Errorf("the group's hold file: %w", err)
@@ -231,15 +232,20 @@ func (gs *Groups) List() (entries []GroupEntry, holdsAlone []string, err error) 
 // ErrNotGone is a group that may still have a process: its records stay.
 var ErrNotGone = errors.New("the group may still have a process")
 
-// Gone proves the group of rec gone: both no process left in its id
-// (verified, not taken from its leader alone) and its hold file free (no
-// process that kept it lives, whatever group it is in now). Either one
-// unclear is ErrNotGone, with what was found.
+// Gone proves the group of rec gone: no process left in its id
+// (verified, not taken from its leader alone), its hold file free (no
+// process that kept it lives, whatever group it is in now), and no
+// process of this user that carries its marker (GroupMarker: what it
+// started, wherever it went, its descriptors closed). Any one unclear is
+// ErrNotGone, with what was found.
 func (gs *Groups) Gone(rec GroupRecord) error {
 	if err := groupEmpty(rec); err != nil {
 		return err
 	}
-	return holdFree(gs.HoldPath(rec.ID))
+	if err := holdFree(gs.HoldPath(rec.ID)); err != nil {
+		return err
+	}
+	return noneMarked(rec.ID)
 }
 
 // Remove takes a group's record and hold file away, once Gone proved it

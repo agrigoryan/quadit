@@ -66,6 +66,9 @@ type ProcessGroup struct {
 	Back     *os.File // what the launcher says back (LaunchSaid)
 	Verified bool     // the leader was the process recorded when the group was first signaled
 	own      bool     // this process's child, not reaped yet: its pid, and so the group's id, is its own
+	// marker is, for a group whose leader is gone (StuckGroup), the
+	// record's id: only the processes that carry it are signaled.
+	marker string
 }
 
 // StartGroup starts cmd at once as the leader of a group of its own; with
@@ -237,11 +240,26 @@ func (g *ProcessGroup) Check() ProcessCheck { return CheckProcess(g.Pgid, g.star
 // told to be the one recorded; it says whether it did. A group this
 // process started and has not reaped is its own: once its leader was
 // checked, it goes by its members (its id is no other's while the leader
-// is unreaped). A group a person looked at (StuckGroup) goes by its
-// members too. Any other (LeftGroup) is checked by its leader's pid and
-// start right before every signal, and is never signaled once its leader
-// is gone: its members are then left, never taken for gone (Gone).
+// is unreaped). A group a person looked at (StuckGroup) whose leader is
+// gone has its id no longer proven its own (another group may have taken
+// it): only the processes that carry its marker are signaled, each
+// checked by its start right before; one whose environment the system
+// does not show is not, and keeps the group from being gone. Any other
+// (LeftGroup) is checked by its leader's pid and start right before
+// every signal, and is never signaled once its leader is gone: its
+// members are then left, never taken for gone (Gone).
 func (g *ProcessGroup) Signal(sig groupSignal) bool {
+	if g.marker != "" {
+		ps, err := MarkedProcesses(g.marker)
+		if err != nil {
+			return false
+		}
+		sent := false
+		for _, p := range ps {
+			sent = p.Signal(sig) || sent
+		}
+		return sent
+	}
 	switch {
 	case g.Verified:
 		if n, err := GroupLive(g.Pgid); err != nil || n == 0 {
@@ -257,21 +275,22 @@ func (g *ProcessGroup) Signal(sig groupSignal) bool {
 	return true
 }
 
-// StuckGroup is the group a stuck record names, for quadit runner forget
-// --force, which a person asked after a fresh look: with its leader gone
-// in this boot, it goes by its members (a group's id is no other's while
-// it has any). A leader gone in another boot, or whose boot cannot be
-// told, leaves a group never signaled.
-func StuckGroup(pid int, start string) *ProcessGroup {
+// StuckGroup is the group a stuck record (of id) names, for quadit runner
+// forget --force, which a person asked after a fresh look: with its
+// leader the process recorded, it is signaled as LeftGroup; with its
+// leader gone, only the processes that carry the record's marker are
+// (Signal), wherever they are.
+func StuckGroup(pid int, start, id string) *ProcessGroup {
 	g := LeftGroup(pid, start)
-	same, err := sameBoot(start)
-	g.Verified = g.Check() == ProcessAbsent && err == nil && same
+	if g.Check() == ProcessAbsent {
+		g.marker = id
+	}
 	return g
 }
 
-// IDOurs is whether the group's id is still the one recorded: its leader
-// the process recorded, or (StuckGroup) gone in this boot.
-func (g *ProcessGroup) IDOurs() bool { return g.Verified || g.Check() == ProcessOurs }
+// IDOurs is whether the group's leader is still the process recorded:
+// only then are its members its own.
+func (g *ProcessGroup) IDOurs() bool { return g.Check() == ProcessOurs }
 
 // Alive reports whether any process is left in the group's id that has
 // not ended. Members that cannot be read are taken as left, never as
