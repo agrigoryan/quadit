@@ -32,10 +32,12 @@ const changedAt = (f: Leftover) => f.modified ?? f.mtime ?? 0;
 /** What still holds a quarantined group, in words: its processes, and what else the answer says. */
 function stillHeldWords(request: HostRequest | undefined): string {
   const procs = request?.answer?.processes ?? [];
+  const unreadable = request?.answer?.unreadable ?? [];
   const by = procs.map((p) => t("admin.agents.quarantine.process", { command: p.command, pid: String(p.pid) }));
   return [
     t("admin.agents.quarantine.stillHeld"),
     by.length > 0 ? t("admin.agents.quarantine.heldBy", { what: by.join(", ") }) : "",
+    unreadable.length > 0 ? t("admin.agents.quarantine.unreadable", { files: unreadable.join(", ") }) : "",
     request?.answer?.words ?? "",
   ]
     .filter(Boolean)

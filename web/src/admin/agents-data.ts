@@ -73,6 +73,8 @@ export interface AgentsAdmin {
   quarantine: Quarantine[];
   /** Recent requests to the host, newest first, open ones and answered ones. */
   requests: HostRequest[];
+  /** The names of the variables of the server's own environment its agents' programs are given; a server that does not say gives none. */
+  pass_env?: string[];
 }
 
 export type AgentsChange = Partial<Pick<AgentsAdmin, "enabled" | "parallel" | "paused">>;

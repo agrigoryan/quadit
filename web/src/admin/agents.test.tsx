@@ -214,12 +214,13 @@ describe("what is held", () => {
         state: "refused",
         reason: "still_held",
         answered_at: now,
-        answer: { processes: [{ pid: 4242, command: "claude" }] },
+        answer: { processes: [{ pid: 4242, command: "claude" }], unreadable: ["run.lock", "group.pid"] },
       }),
     });
     fireEvent.click(await screen.findByRole("button", { name: "Clear: A run of SVA-12 that did not end" }));
     expect(await screen.findByText(/^Still held: something it started is still running there/)).toBeInTheDocument();
     expect(screen.getByText(/Held by claude \(process 4242\)\./)).toBeInTheDocument();
+    expect(screen.getByText(/Files it could not read: run\.lock, group\.pid\./)).toBeInTheDocument();
   });
 
   it("follows a clear by reading the page again when the request cannot be read by its id", async () => {

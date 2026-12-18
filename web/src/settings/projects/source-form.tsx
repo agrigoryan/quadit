@@ -229,7 +229,7 @@ export function SourceForm({
         <ul className="mt-2 flex list-disc flex-col gap-1 pl-5 text-sm text-ink-2">
           {live.map((w) => (
             <li key={w.id} className="font-mono text-xs">
-              {t("source.tree", { key: w.task_key ?? "", branch: w.branch, base: w.base })}
+              {t("source.tree", { key: w.task_key ?? t("source.treeHiddenTask"), branch: w.branch, base: w.base })}
             </li>
           ))}
         </ul>

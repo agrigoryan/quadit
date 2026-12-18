@@ -277,6 +277,20 @@ describe("changing it", () => {
     expect(await within(dialog).findByText("In use: 1 run and 1 held. Try again once they end.")).toBeInTheDocument();
   });
 
+  it("lists a live worktree of a task the reader cannot see without its key", async () => {
+    const tree = {
+      id: "w2",
+      disk: "made" as const,
+      generation: 1,
+      foreign: false,
+      branch: "quadit/HID-4-9c1d",
+      base: "main",
+      updated_seq: 3,
+    };
+    show(read({ worktrees: [tree] }));
+    expect(await screen.findByText("A task you cannot see: quadit/HID-4-9c1d from main")).toBeInTheDocument();
+  });
+
   it("says the folder changed meanwhile and reads it again", async () => {
     show(read());
     sent("PUT", PATH, refuse(409, "changed", "source_changed"));

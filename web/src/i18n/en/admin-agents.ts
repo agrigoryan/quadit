@@ -84,6 +84,7 @@ export const adminAgentsStrings = {
   "admin.agents.leftoversLead":
     "Folders in the agents' data folder that Quadit has no record of, from runs or chats it could not clean up. Quadit never deletes them: look inside, and delete them by hand on that machine.",
   "admin.agents.quarantine.heldBy": "Held by {what}.",
+  "admin.agents.quarantine.unreadable": "Files it could not read: {files}.",
   "admin.agents.quarantine.process": "{command} (process {pid})",
   "admin.agents.leftovers.list": "List them",
   "admin.agents.leftovers.listing": "Listing…",

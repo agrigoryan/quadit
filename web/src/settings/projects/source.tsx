@@ -201,10 +201,10 @@ function LiveTrees({ read }: { read: SourceRead }) {
         {live.map((w) => (
           <Row
             key={w.id}
-            title={<span className="font-mono text-xs">{w.task_key}</span>}
+            title={<span className="font-mono text-xs">{w.task_key ?? t("source.treeHiddenTask")}</span>}
             sub={
               <span className="font-mono">
-                {t("source.tree", { key: w.task_key ?? "", branch: w.branch, base: w.base })}
+                {t("source.tree", { key: w.task_key ?? t("source.treeHiddenTask"), branch: w.branch, base: w.base })}
               </span>
             }
             meta={w.foreign ? <Badge tone="wait">{t("source.treeForeign")}</Badge> : undefined}

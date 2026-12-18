@@ -100,6 +100,8 @@ export const sourceStrings = {
     "A change of place, a removal or a re-pin abandons them: they stay on that machine as they are, no longer Quadit's.",
   "source.tree": "{key}: {branch} from {base}",
   "source.treeForeign": "of an earlier machine",
+  // A tree of a task in a project the reader cannot read: the server leaves its key out.
+  "source.treeHiddenTask": "A task you cannot see",
 
   "source.formTitle": "The folder of {project}",
   "source.save": "Save",

@@ -40,7 +40,7 @@ import { baseWords, isOpenOperation, operationWords, treeWords } from "@/insight
 import type { Task } from "@/types/core";
 import type { HostRequest, TreeFacts } from "@/types/host-requests";
 import { isOpenRun } from "@/types/runs";
-import { type Inventory, isLive, type Operation, type Worktree } from "@/types/worktrees";
+import { type Inventory, type InventoryCounts, isLive, type Operation, type Worktree } from "@/types/worktrees";
 import { Button } from "@/ui/button";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
 import { FormAlert, Note } from "@/ui/form";
@@ -76,6 +76,25 @@ function inspectedWords(request: HostRequest, tree: Worktree): string {
 function some(items: string[], max = 8): string {
   const shown = items.slice(0, max).join(", ");
   return items.length > max ? `${shown} ${t("trees.atRisk.more", { n: items.length - max })}` : shown;
+}
+
+/** What a removal found that is at risk, in counts: what a reader the server shows no inventory to is told. */
+function AtRiskCounts({ counts }: { counts: InventoryCounts }) {
+  const all: { key: keyof InventoryCounts; head: Key }[] = [
+    { key: "commits", head: "trees.atRisk.commits" },
+    { key: "changed", head: "trees.atRisk.changed" },
+    { key: "untracked", head: "trees.atRisk.untracked" },
+    { key: "refs", head: "trees.atRisk.refs" },
+  ];
+  return (
+    <ul className="flex list-disc flex-col gap-0.5 pl-5 text-xs">
+      {all
+        .filter((l) => counts[l.key] > 0)
+        .map((l) => (
+          <li key={l.key}>{t(l.head, { n: counts[l.key] })}</li>
+        ))}
+    </ul>
+  );
 }
 
 /** What a removal found that is at risk, from its inventory. */
@@ -124,6 +143,8 @@ function AtRisk({ op, tree, admin }: { op: Operation; tree: Worktree; admin: boo
       <p>{t(op.outcome === "digest_changed" ? "trees.atRiskChanged" : "trees.atRisk")}</p>
       {inventory ? (
         <AtRiskList inventory={inventory} />
+      ) : read.data && op.result?.at_risk ? (
+        <AtRiskCounts counts={op.result.at_risk} />
       ) : read.error ? (
         <p className="text-xs">{errorMessage(read.error)}</p>
       ) : (

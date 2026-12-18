@@ -20,7 +20,11 @@ export type TreeDisk = Server.DiskState;
  * (rows.gen.ts Worktree, held to it in rows.check.ts) with its words
  * narrowed, and what the view adds.
  */
-export type Worktree = Omit<Server.Worktree, "setup" | "end_state" | "disk"> & {
+export type Worktree = Omit<Server.Worktree, "setup" | "end_state" | "disk" | "untracked" | "bytes"> & {
+  /** Files not committed and not ignored, as last seen; the server stops sending it (taken as none). */
+  untracked?: number;
+  /** Its size on disk, as last seen; the server stops sending it. */
+  bytes?: number;
   /** The project's setup script in it. */
   setup: "none" | "running" | "done" | "failed";
   /** Absent while live (isLive). */
@@ -63,6 +67,9 @@ export interface OperationResult {
   merged?: string;
   /** Whether it was pushed to origin. */
   pushed?: boolean;
+  /** A merge's: the commits it brought into the base, and how many of them were pushed. */
+  commits?: number;
+  pushed_commits?: number;
   /** Its reason by name (a failure's, a refusal's). */
   why?: string;
   /** A conflict's paths, or those in the way, or changed in the checkout. */

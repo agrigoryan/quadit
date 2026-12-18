@@ -91,6 +91,8 @@ export interface HostRequestAnswer extends Partial<InUse> {
   folders?: Leftover[];
   words?: string;
   processes?: HeldProcess[];
+  /** A refused `still_held`'s: the files of the group it could not read, by name. */
+  unreadable?: string[];
   disk?: "none" | "making" | "made" | "gone" | "unknown";
   facts?: TreeFacts;
   tip?: string;

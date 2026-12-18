@@ -21,7 +21,7 @@ export type { Source, SourceState } from "@/types/sources";
 /** A worktree of the source, as the page lists it: the live ones are abandoned by a change of place. */
 export interface SourceWorktree {
   id: string;
-  /** Absent once its task is purged. */
+  /** Absent once its task is purged, and for a reader who cannot read its task's project. */
   task_key?: string;
   /** Absent while live; how it ended once ended. */
   end_state?: TreeEnd;

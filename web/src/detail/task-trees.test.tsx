@@ -289,6 +289,15 @@ describe("a task's worktrees", () => {
     await waitFor(() => expect(bodies).toEqual([{ request_id: expect.any(String), confirms: "inv-1" }]));
   });
 
+  it("says what a removal found at risk in counts when the read shows no inventory", async () => {
+    const at_risk = { commits: 2, changed: 0, untracked: 1, refs: 0 };
+    const stopped = op({ state: "failed", outcome: "needs_confirmation", result: { at_risk, inventory: "inv-1" } });
+    server.get(`${W}/operations/o1`, { operation: { ...stopped, steps: [{ n: 1, step: "inspected", at: now }] } });
+    show([tree()], [stopped]);
+    expect(await screen.findByText("2 commits on no other branch")).toBeInTheDocument();
+    expect(screen.getByText("1 new file not committed")).toBeInTheDocument();
+  });
+
   it("closes an interrupted merge after a look, and says what the checkout holds", async () => {
     show([tree()], [op({ kind: "merge", state: "unresolved", step: "merging:before", started_at: now - 5000 })]);
     expect(screen.getByText(/^Merge interrupted: Quadit cannot tell how far it got\./)).toBeInTheDocument();

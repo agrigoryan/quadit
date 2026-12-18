@@ -21,7 +21,7 @@ export function holdsWords(tree: Worktree): string {
   const parts: string[] = [];
   if (tree.ahead > 0) parts.push(t("worktree.commits", { n: tree.ahead }));
   if (tree.dirty > 0) parts.push(t("worktree.changed", { n: tree.dirty }));
-  if (tree.untracked > 0) parts.push(t("worktree.untracked", { n: tree.untracked }));
+  if (tree.untracked) parts.push(t("worktree.untracked", { n: tree.untracked }));
   return parts.length > 0 ? parts.join(" · ") : t("worktree.nothingNew");
 }
 

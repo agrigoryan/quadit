@@ -35,6 +35,8 @@ interface Deliberate {
   Worktree: {
     foreign: "engine.TreeView adds it: of an earlier machine that ran the agents, as the binding reads to its reader";
     path: "engine.TreeView adds it for the admins of its project: where it is on that machine";
+    untracked: "optional here: the server drops it from the row (taken as none until then)";
+    bytes: "optional here: the server drops it from the row";
   };
 }
 
