@@ -102,24 +102,12 @@ func (r *Runner) Grant(fence seam.Fence, claimID string) (*seam.Grant, seam.Wait
 }
 
 // installWait is what keeps the install's agents from any grant (3.2):
-// agents off, paused, the quiet after a bind, or as many claims as they
+// what keeps them from any work (admission), or as many claims as they
 // take at once. db is read outside the write, and again in it.
 func (r *Runner) installWait(db store.DB) (seam.Wait, bool, error) {
-	var s core.AgentSettings
-	if _, err := store.Find(r.ctx, db, &s, store.Eq("id", 1)); err != nil {
-		return seam.Wait{}, false, err
-	}
-	now := r.e.now()
-	switch {
-	case !s.Enabled:
-		return seam.Wait{Reasons: []string{core.WaitsAgentsOff}}, true, nil
-	case s.Paused || r.e.QuitPaused != nil && r.e.QuitPaused():
-		return seam.Wait{Reasons: []string{core.WaitsPaused}}, true, nil
-	case r.h.Why() != nil:
-		return seam.Wait{}, false, fmt.Errorf("%w: %w", seam.ErrFence, r.h.Why())
-	case !r.h.Admitting(now):
-		// Asked again as the quiet ends, not a whole quiet later.
-		return seam.Wait{Reasons: []string{core.WaitsQuiet}, After: r.h.quietLeft(now)}, true, nil
+	w, waits, s, err := r.admission(db)
+	if err != nil || waits {
+		return w, waits, err
 	}
 	occupied, err := db.Install().Occupancy(r.ctx, r.h.Binding())
 	if err != nil {
@@ -129,6 +117,29 @@ func (r *Runner) installWait(db store.DB) (seam.Wait, bool, error) {
 		return seam.Wait{Reasons: []string{core.WaitsBusy}}, true, nil
 	}
 	return seam.Wait{}, false, nil
+}
+
+// admission is what keeps the install's agents from any work, a grant, an
+// operation's start or a clean-up's (3.2, S9): agents off, paused by an
+// admin or by the app's quit, the hold lost, or the quiet after a bind.
+func (r *Runner) admission(db store.DB) (seam.Wait, bool, core.AgentSettings, error) {
+	var s core.AgentSettings
+	if _, err := store.Find(r.ctx, db, &s, store.Eq("id", 1)); err != nil {
+		return seam.Wait{}, false, s, err
+	}
+	now := r.e.now()
+	switch {
+	case !s.Enabled:
+		return seam.Wait{Reasons: []string{core.WaitsAgentsOff}}, true, s, nil
+	case s.Paused || r.e.QuitPaused != nil && r.e.QuitPaused():
+		return seam.Wait{Reasons: []string{core.WaitsPaused}}, true, s, nil
+	case r.h.Why() != nil:
+		return seam.Wait{}, false, s, fmt.Errorf("%w: %w", seam.ErrFence, r.h.Why())
+	case !r.h.Admitting(now):
+		// Asked again as the quiet ends, not a whole quiet later.
+		return seam.Wait{Reasons: []string{core.WaitsQuiet}, After: r.h.quietLeft(now)}, true, s, nil
+	}
+	return seam.Wait{}, false, s, nil
 }
 
 // candidates are up to grantPage requested runs of the workspace db is

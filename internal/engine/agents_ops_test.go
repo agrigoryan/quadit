@@ -500,3 +500,45 @@ func TestAMergeActsOnWhatItWasAskedFor(t *testing.T) {
 		}
 	})
 }
+
+// TestNoOperationStartsWhileNoWorkIsAdmitted (S9): while the app's quit
+// pauses the agents, an admin pauses them or turns them off, a queued
+// merge is not listed and its start is refused, and it stays queued; once
+// work is admitted it starts.
+func TestNoOperationStartsWhileNoWorkIsAdmitted(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ms := mergeWorld(t, st)
+		res, err := ms.merge(false, id.New())
+		ms.ok("merge", err)
+		q := ms.queued(res.Ref)
+		start := seam.OpStart{ID: res.Ref, Kind: seam.OpMerge, Tree: ms.tree, Version: q.Version}
+		settings := func(set map[string]any) {
+			ms.t.Helper()
+			if _, err := ms.st.Update(ms.ctx(), "agent_settings", set, store.Eq("id", 1)); err != nil {
+				ms.t.Fatal(err)
+			}
+		}
+		for _, c := range []struct {
+			why        string
+			stop, back func()
+		}{
+			{core.WaitsPaused, func() { ms.e.QuitPaused = func() bool { return true } }, func() { ms.e.QuitPaused = nil }},
+			{core.WaitsPaused, func() { settings(map[string]any{"paused": true}) }, func() { settings(map[string]any{"paused": false}) }},
+			{core.WaitsAgentsOff, func() { settings(map[string]any{"enabled": false}) }, func() { settings(map[string]any{"enabled": true}) }},
+		} {
+			c.stop()
+			if work := ms.pending(); len(work.Operations) != 0 {
+				t.Fatalf("%s: listed %+v", c.why, work.Operations)
+			}
+			if no, _ := seam.AsRefused(ms.r.Start(ms.fence(), start)); no == nil || no.Reason != c.why {
+				t.Fatalf("%s: the start: %+v", c.why, no)
+			}
+			if op := ms.op(res.Ref); op.State != core.OpQueued {
+				t.Fatalf("%s: the merge left %s", c.why, op.State)
+			}
+			c.back()
+		}
+		ms.ok("start", ms.r.Start(ms.fence(), start))
+	})
+}

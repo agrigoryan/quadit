@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
@@ -161,9 +162,18 @@ func TestTheAppPausesTheAgentsToQuit(t *testing.T) {
 		if s.srv.Engine().QuitPaused == nil || !s.srv.Engine().QuitPaused() {
 			t.Fatal("the engine does not see the quit pause")
 		}
+		// Admission is tried: nothing is granted while the quit pauses it.
+		s.call(t, owner, "", "PATCH", "/api/v1/admin/agents", M{"enabled": true}, 200, nil)
+		r := s.srv.Engine().Runner(t.Context(), a.h)
+		if g, wait, err := r.Grant(seam.Fence(a.h.Fence()), id.New()); g != nil || err != nil || len(wait.Reasons) != 1 || wait.Reasons[0] != core.WaitsPaused {
+			t.Fatalf("a grant in the quit's pause: %v %+v %v", g, wait, err)
+		}
 		s.call(t, app, "", "POST", "/api/v1/app/agents/resume", nil, 200, &got)
 		if got.PausedUntil != nil || s.srv.Engine().QuitPaused() {
 			t.Fatalf("resumed: %+v", got)
+		}
+		if g, wait, err := r.Grant(seam.Fence(a.h.Fence()), id.New()); g != nil || err != nil || len(wait.Reasons) != 0 {
+			t.Fatalf("a grant once resumed (nothing asked): %v %+v %v", g, wait, err)
 		}
 
 		s.call(t, owner, "", "POST", "/api/v1/admin/agents/quarantine/"+id.New()+"/clear", nil, 404, nil)

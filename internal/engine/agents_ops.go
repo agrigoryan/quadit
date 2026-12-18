@@ -585,6 +585,11 @@ func (r *Runner) Start(fence seam.Fence, s seam.OpStart) error {
 		case op.State != core.OpQueued:
 			return refused("not_queued", "the operation is %s", op.State)
 		}
+		if wait, waits, _, err := r.admission(c.tx); err != nil {
+			return err
+		} else if waits {
+			return notAdmitted(wait) // it stays queued
+		}
 		m, err := c.opMerge(*op)
 		if err != nil {
 			return err
@@ -601,6 +606,13 @@ func (r *Runner) Start(fence seam.Fence, s seam.OpStart) error {
 		return no.refused()
 	}
 	return err
+}
+
+// notAdmitted is a start refused while no work is admitted (S9): the
+// operation is left as it was, to start once it is; the reason is the
+// wait's.
+func notAdmitted(w seam.Wait) error {
+	return refused(cmpStr(strings.Join(w.Reasons, ","), "not_admitted"), "no work is admitted now: it waits, queued")
 }
 
 // refuseStart ends an operation refused at its start: failed with the
@@ -649,6 +661,11 @@ func (r *Runner) startCleanup(s seam.OpStart) error {
 	return seamErr(r.write(tree.WorkspaceID, "operation.start", func(c *cx) error {
 		if n, err := c.tx.Count(c.ctx, "operations", store.Eq("id", s.ID), store.Eq("state", core.OpRunning)); err != nil || n > 0 {
 			return err // a replay
+		}
+		if wait, waits, _, err := r.admission(c.tx); err != nil {
+			return err
+		} else if waits {
+			return notAdmitted(wait)
 		}
 		p, err := c.e.st.Install().Pending(c.ctx, r.h.Binding(), store.Lapse{Fence: r.h.Fence()})
 		if err != nil {
