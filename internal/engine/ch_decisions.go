@@ -388,6 +388,7 @@ func decisionUpdate(c *cx, a decisionUpdateArgs) error {
 		p.setText("recommended_option_id", a.Recommended, &d.RecommendedOptionID)
 	}
 	if p.empty() {
+		c.ref = d.ID
 		return nil // nothing to change: no event, and the work is not touched
 	}
 	p.set["updated_at"] = c.at

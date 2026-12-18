@@ -143,3 +143,24 @@ func TestTasksAreFoundByTheirOpenQuestions(t *testing.T) {
 		}
 	})
 }
+
+// TestAnUpdateThatChangesNothingNamesItsDecision: a decision.update that
+// leaves the decision as it was writes nothing, and still answers with the
+// decision's id, the first time and when the same change comes again.
+func TestAnUpdateThatChangesNothingNamesItsDecision(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Explosion effect"})
+		dec := w.do(w.owner.ID, "decision.open", M{"task": "SVA-1", "question": "Which vault?", "kind": "approval"}).Ref
+		raw, _ := json.Marshal(M{"id": dec, "question": "Which vault?"})
+		change := engine.Change{ID: id.New(), Type: "decision.update", Args: raw}
+		for _, time := range []string{"first", "again"} {
+			res, err := w.e.Apply(context.Background(), w.ws.ID, engine.Actor{UserID: w.owner.ID}, change)
+			if err != nil || res.Ref != dec || len(res.Events) != 0 {
+				t.Errorf("%s: %+v, %v; want ref %s and no event", time, res, err, dec)
+			}
+		}
+	})
+}
