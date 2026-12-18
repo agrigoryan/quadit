@@ -99,7 +99,8 @@ func withRuns(t *testing.T, st store.Store, files blob.Store) (core.Workspace, c
 // no run's token live, and brings back every run's transcript; one task
 // brought back after its runs were purged keeps its reply as a comment,
 // linked to no run, and the purge took the runs' transcripts with them.
-// What waited on a run interrupted is settled with it.
+// What waited on a run interrupted is settled with it, and a run in its
+// busy backoff is brought back ended, its backoff with it (S12).
 func TestARestoreBringsBackNoRunUnderWay(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, src store.Store) {
 		ctx := context.Background()
@@ -118,6 +119,15 @@ func TestARestoreBringsBackNoRunUnderWay(t *testing.T) {
 		}
 		if _, err := src.Update(ctx, "runs", M{"continues_run": ran[0].ID, "line": ran[0].ID}, store.Eq("id", ran[1].ID)); err != nil {
 			t.Fatal(err)
+		}
+		// A run asked again after a busy lock waits its backoff (S12).
+		boss, _ := json.Marshal(M{"project": "SVA", "title": "Boss's gate", "assignee": "@artist"})
+		if _, err := e.Apply(ctx, ws.ID, engine.Actor{UserID: owner.ID}, engine.Change{ID: id.New(), Type: "task.create", Args: boss}); err != nil {
+			t.Fatal(err)
+		}
+		if n, err := src.Update(ctx, "runs", M{"not_before": time.Now().UnixMilli() + 5000, "busy_reason": core.WaitsSourceBusy},
+			store.In("state", []string{core.RunRequested, core.RunClaimed}), store.Null("launched_at")); err != nil || n == 0 {
+			t.Fatalf("a run in its backoff: %d %v", n, err)
 		}
 		// The host's own: a request to it, which no archive holds.
 		if _, err := e.AskHost(ctx, owner.ID, core.RequestLeftovers, struct{}{}); err != nil {

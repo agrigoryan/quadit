@@ -301,6 +301,8 @@ func interrupt(row map[string]any, now int64) bool {
 	switch str(row, "state") {
 	case core.RunRequested, core.RunClaimed, core.RunRunning:
 		row["state"], row["reason"], row["ended_at"], row["claim_end"] = core.RunFailed, core.RunInterrupted, now, ""
+		// A busy backoff is of an open run alone (the runs CHECK).
+		row["not_before"], row["busy_reason"] = nil, nil
 		if str(row, "claim_id") != "" && row["reaped_at"] == nil {
 			row["reaped_at"] = now
 		}
