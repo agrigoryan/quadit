@@ -21,11 +21,11 @@ const tree = (over: Partial<Worktree> = {}): Worktree => ({
   source_rev: 1,
   task_id: "t1",
   generation: 1,
+  slot: 0,
   agent_id: "a1",
   branch: "quadit/SVA-12-fix-login",
   base: "main",
   setup: "done",
-  end_state: "",
   disk: "made",
   ahead: 0,
   behind: 0,
@@ -54,7 +54,7 @@ describe("treeWords", () => {
   it("says what a live, made tree holds as last seen", () => {
     expect(treeWords(tree({ ahead: 3, dirty: 2, untracked: 1 }))).toBe("3 commits · 2 files changed · 1 new file");
     expect(treeWords(tree())).toBe("nothing new");
-    expect(holdsWords(tree({ seen_at: null }))).toBe("not looked at yet");
+    expect(holdsWords(tree({ seen_at: undefined }))).toBe("not looked at yet");
   });
 
   it("says what is on disk while it is not made", () => {

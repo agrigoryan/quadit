@@ -5,7 +5,7 @@
 // each can hold are generated from the server (types/runs.gen.ts).
 
 import type { NotificationType } from "@/types/plan";
-import { type blockedCauses, type outlooks, type runReasons, type runStates, waitsReasons } from "@/types/runs.gen";
+import type { blockedCauses, outlooks, runReasons, runStates, waitsReasons } from "@/types/runs.gen";
 import type { SourceMode } from "@/types/sources";
 
 /**
@@ -105,54 +105,16 @@ export interface RunFile {
 
 export const isOpenRun = (run: Run) => run.state === "requested" || run.state === "claimed" || run.state === "running";
 
-/**
- * The reasons a run waits that went with the computers (runners design v3.2, 3.4): the server
- * runs the agents itself. Still in runs.gen.ts until it is generated again; never said.
- */
-export type GoneWaitsReason = "no_computer" | "no_folder" | "folder_busy" | "offline";
-const GONE: readonly string[] = ["no_computer", "no_folder", "folder_busy", "offline"] satisfies GoneWaitsReason[];
-
-/** The reasons runs.gen.ts lists that are still said. */
-export const keptWaitsReasons = waitsReasons.filter(
-  (r): r is Exclude<(typeof waitsReasons)[number], GoneWaitsReason> => !GONE.includes(r),
-);
-
-/**
- * The reasons a run waits that came with the server running the agents itself (runners design
- * v3.2, 3.4 and 3.14), one disposition each. In runs.gen.ts once it is generated again.
- */
-export const hostWaitsReasons = [
-  "no_source",
-  "source_not_ready",
-  "source_changing",
-  "source_busy",
-  "agents_off",
-  "agents_elsewhere",
-  "agents_unbound",
-  "quiet",
-  "tree_busy",
-  "tree_unknown",
-  "tree_foreign",
-  "tree_lost",
-  "merge_unresolved",
-] as const;
-
 /** Why a requested run waits (core.Waits*, 3.4), or "" when it starts next. */
-export type WaitsReason =
-  "" | Exclude<(typeof waitsReasons)[number], GoneWaitsReason> | (typeof hostWaitsReasons)[number];
+export type WaitsReason = "" | (typeof waitsReasons)[number];
 
 /**
  * Why a task that blocks a run's task keeps it waiting (core.BlockedCauses):
- * it is open, or closed with its work maybe not in its base yet.
+ * it is open, a run of it is at work, or it is closed with its worktree
+ * holding commits not in its base (not_merged) or not known to hold none
+ * (not_known: being made, or not known on disk).
  */
-export type BlockedCause = (typeof blockedCauses)[number] | (typeof treeBlockedCauses)[number];
-
-/**
- * The causes that came with the server's own worktrees (runners design v3.2, 3.6): the blocker's
- * latest tree not known on disk, or lost and the loss not accepted. In runs.gen.ts once it is
- * generated again.
- */
-export const treeBlockedCauses = ["work_unknown", "work_lost"] as const;
+export type BlockedCause = (typeof blockedCauses)[number];
 
 /**
  * Why a requested run has not started yet (engine.WaitsFor): until when its

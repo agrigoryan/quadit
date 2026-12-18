@@ -10,6 +10,8 @@ export type Chat = {
   thread_id: string;
   project_id: string;
   number: number;
+  /** Its person's standing chat with its agent, of no project (C18): one per person and agent. */
+  standing?: boolean;
   /** "C-" and its number. */
   key: string;
   title: string;

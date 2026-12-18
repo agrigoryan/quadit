@@ -115,6 +115,8 @@ export const adminAgentsStrings = {
   "request.reason.in_use": "In use: {what}. Try again once they end.",
   "request.reason.source_changed": "The folder was changed meanwhile. Look at it as it is now, then try again.",
   "request.reason.not_found": "It is no longer there.",
+  "request.reason.path_taken": "Another project's folder is already there. Choose a folder no other project uses.",
+  "request.reason.changed_since": "It changed since it was asked about. Look at it as it is now, then ask again.",
   "request.reason.still_held": "Still held.",
   "request.reason.not_allowed": "You may no longer do this.",
   "request.reason.busy": "Its folder was in use. It is left as a leftover folder.",

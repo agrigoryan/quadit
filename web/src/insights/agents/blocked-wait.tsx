@@ -17,7 +17,7 @@ import { removeRelation } from "@/detail/relations";
 import { baseWords, latestTree } from "@/insights/agents/worktree-words";
 import { useTaskLink } from "@/nav/task-link";
 import type { Relation, Task } from "@/types/core";
-import type { Worktree } from "@/types/worktrees";
+import { isLive, type Worktree } from "@/types/worktrees";
 import type { WaitsFor } from "@/types/runs";
 import { Button } from "@/ui/button";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
@@ -58,11 +58,11 @@ function KeyLink({ task, taskKey }: { task: Task | undefined; taskKey: string })
 /** The blocker's worktree the wait is for: its latest, while live. */
 function waitedTree(trees: readonly Worktree[], blocker: Task | undefined): Worktree | undefined {
   const tree = latestTree(trees, blocker?.id);
-  return tree?.end_state === "" ? tree : undefined;
+  return tree && isLive(tree) ? tree : undefined;
 }
 
 /** The causes of a closed blocker whose work is waited for, and of them those where its worktree is. */
-const CLOSED = new Set(["working", "not_merged", "not_known", "work_unknown", "work_lost"]);
+const CLOSED = new Set(["working", "not_merged", "not_known"]);
 const IN_TREE = new Set(["not_merged", "not_known"]);
 
 /**

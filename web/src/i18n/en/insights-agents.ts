@@ -138,7 +138,8 @@ export const agentsStrings = {
     "Waits for {key}: it is still open. It can start once {key} is closed and its work is merged.",
   "agents.waits.blocked.working": "Waits for {key}: it is closed, and its agent is still working on it.",
   "agents.waits.blocked.not_merged": "Waits for {key}: it is closed, but its work is not merged into {base} yet.",
-  "agents.waits.blocked.not_known": "Waits for {key}: it is closed, but its work is not known to be merged yet.",
+  "agents.waits.blocked.not_known":
+    "Waits for {key}: it is closed, but what its worktree holds is not known yet (it is being made, or not known on disk).",
   "agents.waits.blocked.hidden": "Waits for a task you cannot see.",
   // The ways out of a wait for a closed task's work (insights/agents/blocked-wait.tsx).
   "agents.waits.mergeBranch": "Merge its branch {branch} into {base}, or remove the relation.",
@@ -163,7 +164,6 @@ export const agentsStrings = {
   "agents.waits.agents_off": "Agents are turned off. An install admin turns them on.",
   "agents.waits.agents_elsewhere":
     "Agents run on another machine, which is not taking work. An install admin moves them here, or starts Quadit there again.",
-  "agents.waits.agents_unbound": "No machine runs agents yet. An install admin starts one that runs them.",
   "agents.waits.quiet": "The agents just moved to another machine: nothing starts for 30 seconds.",
   "agents.waits.tree_busy": "Its worktree is in use by a run, a merge or a removal. It starts once that ends.",
   "agents.waits.tree_unknown":
@@ -187,10 +187,6 @@ export const agentsStrings = {
   "agents.waits.source.state.changed": "it changed since it was set. A project admin takes it as it is now.",
   "agents.waits.source.state.conflict": "it overlaps another project's folder.",
   "agents.waits.source.state.other": "it is not ready.",
-  "agents.waits.blocked.work_unknown":
-    "Waits for {key}: it is closed, but it is not known what is on disk of its worktree.",
-  "agents.waits.blocked.work_lost":
-    "Waits for {key}: it is closed, and its worktree was lost. It goes on once a project admin accepts the loss.",
 
   // Why a run did not start or failed (core.Run*), and what to do about it.
   "agents.run.reason.no_asker": "Not started: an agent wrote this outside a run, so it was for no one.",

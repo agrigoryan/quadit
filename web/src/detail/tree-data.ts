@@ -13,7 +13,7 @@ import { useMe } from "@/data/selectors";
 import { newId } from "@/lib/ids";
 import type { Task } from "@/types/core";
 import type { HostRequest } from "@/types/host-requests";
-import type { Operation, OperationRead, Worktree } from "@/types/worktrees";
+import type { Inventory, InventoryFacts, Operation, OperationRead, PathFact, Worktree } from "@/types/worktrees";
 
 const tree = (slug: string, id: string, act: string) =>
   workspacePath(slug, `/worktrees/${encodeURIComponent(id)}/${act}`);
@@ -75,6 +75,61 @@ export function useOperation(slug: string, id: string | null) {
     enabled: !!id,
     staleTime: 60_000,
   });
+}
+
+/** A step's facts as sent: a Go []byte is base64 of the JSON; anything else is taken as it is. */
+function decoded(facts: unknown): unknown {
+  if (typeof facts !== "string") return facts;
+  try {
+    const bytes = Uint8Array.from(atob(facts), (c) => c.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+type Part = Pick<InventoryFacts, "at_risk" | "refs"> & { entries?: PathFact[] };
+type ModeFacts = Omit<InventoryFacts, "branch" | "admin"> & {
+  folder?: Part | null;
+  admin?: PathFact[] | Part | null;
+  branch?: InventoryFacts["branch"] | (Part & { branch?: InventoryFacts["branch"] }) | null;
+};
+
+/** A mode's facts (runner/place) brought to one shape: see inventoryOf. */
+function factsOf(mode: Inventory["mode"], raw: unknown): InventoryFacts | null {
+  if (!raw || typeof raw !== "object") return null;
+  if (mode === "tree") return raw;
+  const m = raw as ModeFacts;
+  const ofBranch = m.branch && "digest" in m.branch ? (m.branch as Part & { branch?: InventoryFacts["branch"] }) : null;
+  const admin = m.admin && !Array.isArray(m.admin) ? m.admin : null;
+  return {
+    branch: mode === "branch" ? (m.branch as InventoryFacts["branch"]) : ofBranch?.branch,
+    at_risk: [...(admin?.at_risk ?? []), ...(ofBranch?.at_risk ?? []), ...(mode === "branch" ? (m.at_risk ?? []) : [])],
+    refs: admin?.refs ?? [],
+    untracked: m.folder?.entries ?? [],
+    admin: admin?.entries ?? [],
+  };
+}
+
+/**
+ * What a removal that stopped found, from the operation as its project's
+ * admins read it: its inventory, or, where the read has none, the
+ * inspected step's (seam.InventoryRecord, its facts base64 of their JSON).
+ * Its mode's facts (runner/place) are brought to one shape: a registered
+ * tree's as they are; a plain folder's entries as untracked; a git
+ * record's entries as its folder's files, with its commits and refs at
+ * risk; the branch's commits at risk with them. Named by the id a
+ * confirmation sends (the result's inventory); null when it is not there
+ * to read.
+ */
+export function inventoryOf(read: OperationRead | undefined, op: Operation): Inventory | null {
+  const id = op.result?.inventory ?? read?.operation.inventory?.id ?? op.inventory_id;
+  const top = read?.operation.inventory;
+  const record =
+    top ?? read?.operation.steps?.findLast((s) => s.step === "inspected" && s.data?.inventory)?.data?.inventory;
+  if (!id || !record) return null;
+  const facts = factsOf(record.mode, decoded(record.facts));
+  return facts ? { id, mode: record.mode, facts } : null;
 }
 
 /** Whether the reader may act on the trees of project `projectId`: an admin of it, as a person. */

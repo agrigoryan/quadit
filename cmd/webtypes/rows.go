@@ -70,7 +70,7 @@ var valueLists = []struct {
 	{"Category", "A status's type: Status.category (core.Categories).", core.Categories},
 	{"EstimateScale", "What a project estimates in: Project.estimate_scale (core.EstimateScales).", core.EstimateScales},
 	{"EpicState", "Where an epic stands: Epic.state (core.EpicStates).", core.EpicStates},
-	{"Program", "What the agents start for an agent: Member.program (core.Programs).", core.Programs},
+	{"ProgramName", "What the agents start for an agent: Member.program (core.Programs).", core.Programs},
 	{"FolderMode", "How the agents work in a project's source: ProjectSource.mode (core.FolderModes); a run's RunPlace.mode is one of them, or main for a chat's run in a worktree source.", core.FolderModes},
 	{"DiskState", "Where a worktree stands on disk: Worktree.disk (core.DiskStates).", core.DiskStates},
 	{"TreeEnd", "How a worktree ended: Worktree.end_state (core.TreeEnds).", core.TreeEnds},

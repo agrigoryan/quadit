@@ -46,11 +46,11 @@ const tree = (over: Partial<Worktree> = {}): Worktree => ({
   source_rev: 1,
   task_id: "t1",
   generation: 1,
+  slot: 0,
   agent_id: "a1",
   branch: BRANCH,
   base: "main",
   setup: "done",
-  end_state: "",
   disk: "made",
   ahead: 3,
   behind: 0,
@@ -219,10 +219,14 @@ describe("a run that waits for a task that blocks it", () => {
     expect(screen.getByRole("button", { name: "Remove the relation" })).toBeInTheDocument();
   });
 
-  it("says a closed blocker's work is not known to be merged yet, before it was told", () => {
+  it("says what a closed blocker's worktree holds is not known yet, before it was told", () => {
     load(bea, { worktrees: [tree({ ...blockerTree, seen_at: undefined })], relations: [blocks] });
     show(run("requested"), waitsOn("not_known"));
-    expect(sentence("Waits for SVA-11: it is closed, but its work is not known to be merged yet.")).toBeInTheDocument();
+    expect(
+      sentence(
+        "Waits for SVA-11: it is closed, but what its worktree holds is not known yet (it is being made, or not known on disk).",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("says a closed blocker's work is not merged, and the ways out: merge its branch, or remove the relation, tried again", async () => {

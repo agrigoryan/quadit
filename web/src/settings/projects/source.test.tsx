@@ -254,12 +254,12 @@ describe("changing it", () => {
     const tree = {
       id: "w1",
       task_key: "SVA-12",
-      end_state: "" as const,
       disk: "made" as const,
       generation: 1,
       foreign: false,
       branch: "quadit/SVA-12-3f2a",
       base: "main",
+      updated_seq: 3,
     };
     show(read({ worktrees: [tree] }));
     const bodies = sent(

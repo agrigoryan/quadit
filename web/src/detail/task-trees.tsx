@@ -26,6 +26,7 @@ import {
   cancelOperation,
   closeOperation,
   inspectTree,
+  inventoryOf,
   mergeTask,
   removeTree,
   treeRefusalCode,
@@ -39,7 +40,7 @@ import { baseWords, isOpenOperation, operationWords, treeWords } from "@/insight
 import type { Task } from "@/types/core";
 import type { HostRequest, TreeFacts } from "@/types/host-requests";
 import { isOpenRun } from "@/types/runs";
-import type { Inventory, Operation, Worktree } from "@/types/worktrees";
+import { type Inventory, isLive, type Operation, type Worktree } from "@/types/worktrees";
 import { Button } from "@/ui/button";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
 import { FormAlert, Note } from "@/ui/form";
@@ -82,7 +83,11 @@ function AtRiskList({ inventory }: { inventory: Inventory }) {
   const f = inventory.facts;
   const all: { key: string; head: Key; items: string[] }[] = [
     { key: "commits", head: "trees.atRisk.commits", items: (f.at_risk ?? []).map((c) => c.slice(0, 10)) },
-    { key: "changed", head: "trees.atRisk.changed", items: (f.working ?? []).map((w) => w.fact.path) },
+    {
+      key: "changed",
+      head: "trees.atRisk.changed",
+      items: [...new Set([...(f.staged ?? []), ...(f.working ?? []).map((w) => w.fact.path)])],
+    },
     { key: "untracked", head: "trees.atRisk.untracked", items: (f.untracked ?? []).map((p) => p.path) },
     { key: "conflicts", head: "trees.atRisk.conflicts", items: f.conflicts ?? [] },
     { key: "admin", head: "trees.atRisk.admin", items: (f.admin ?? []).map((p) => p.path) },
@@ -113,7 +118,7 @@ function AtRisk({ op, tree, admin }: { op: Operation; tree: Worktree; admin: boo
   const slug = useSlug();
   const read = useOperation(slug, op.id);
   const [asking, setAsking] = useState(false);
-  const inventory = read.data?.operation.inventory;
+  const inventory = inventoryOf(read.data, op);
   return (
     <div className="mt-1.5 flex flex-col gap-2 rounded-md bg-wait-soft px-2.5 py-2 text-sm text-wait">
       <p>{t(op.outcome === "digest_changed" ? "trees.atRiskChanged" : "trees.atRisk")}</p>
@@ -242,7 +247,7 @@ function TreeItem({
   const wordsId = useId();
   const open = ops.find(isOpenOperation);
   const last = open ?? ops[0];
-  const live = tree.end_state === "";
+  const live = isLive(tree);
   const atRisk =
     !open &&
     last?.kind === "remove" &&

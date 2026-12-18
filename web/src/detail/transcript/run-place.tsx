@@ -9,7 +9,7 @@ import { useRowEvenIfGone, useRows } from "@/data/selectors";
 import { useThreadTask } from "@/data/threads";
 import { cx } from "@/lib/cx";
 import { placeWords, treeOfRun, treeWords } from "@/insights/agents/worktree-words";
-import type { Worktree } from "@/types/worktrees";
+import { isLive, type Worktree } from "@/types/worktrees";
 import { isOpenRun, type Run } from "@/types/runs";
 
 /** Whether a run of the task of `tree` works in it now: claimed or running. */
@@ -18,7 +18,7 @@ export function useWorkingIn(tree: Pick<Worktree, "task_id" | "end_state"> | und
   const thread = useRowEvenIfGone("tasks", tree?.task_id ?? undefined)?.thread_id;
   return (
     !!tree &&
-    tree.end_state === "" &&
+    isLive(tree) &&
     !!thread &&
     runs.some(
       (r) => r.thread_id === thread && r.place?.mode === "worktree" && (r.state === "claimed" || r.state === "running"),

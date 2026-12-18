@@ -16,6 +16,7 @@ import type * as Chats from "@/types/chats";
 import type * as Docs from "@/types/docs";
 import type * as Plan from "@/types/plan";
 import type * as Runs from "@/types/runs";
+import type * as Worktrees from "@/types/worktrees";
 import type * as Server from "@/types/rows.gen";
 
 /** The fields a web type has, or leaves out, on purpose: by row, each field with the reason. */
@@ -31,16 +32,9 @@ interface Deliberate {
   DBProperty: { updated_seq: "absent on a property made here until the server's row arrives" };
   DBView: { updated_seq: "absent on a view made here until the server's row arrives" };
   DocVersion: { snapshot: "versions are listed without it; a version's content is read on its own" };
-  // The merge approval (runners design v3.2, 2.7): until the next make generate.
-  Decision: {
-    kind: "a merge approval is a decision of its own kind, merge";
-    merge: "what a merge approval asks and what its answer did";
-  };
-  // Gone with the computers: the server runs the agents itself (runners design v3.2, 4.3). Delete with the next
-  // make generate, whose rows.gen.ts no longer has them.
-  Run: {
-    runner_id: "gone with the computers; the server runs the agents itself";
-    machine_name: "gone with the computers; the server runs the agents itself";
+  Worktree: {
+    foreign: "engine.TreeView adds it: of an earlier machine that ran the agents, as the binding reads to its reader";
+    path: "engine.TreeView adds it for the admins of its project: where it is on that machine";
   };
 }
 
@@ -114,8 +108,10 @@ export type RowsAgree = [
   Check<Agrees<Drift<"Ref", Docs.DocRef, Server.Ref>>>,
   Check<Agrees<Drift<"DocSource", Docs.DocSource, Server.DocSource>>>,
   Check<Agrees<Drift<"Presence", Docs.PresenceEntry, Server.Presence>>>,
-  // Worktree: its row is the 2.5 shape of the runners design v3.2 (types/worktrees.ts), not 0048's that rows.gen.ts
-  // still has; its check, and one for Operation and Source, come back with the next make generate.
+  Check<Agrees<Drift<"Worktree", Worktrees.Worktree, Server.Worktree>>>,
+  // An operation and a source are sent as views of their own (engine.OperationView, engine.SourceView: steps,
+  // origin and asker by reader; merge and push for merge_policy and push_policy, checking), not as the rows here:
+  // types/worktrees.ts and types/sources.ts follow those views by hand.
 ];
 
 /**
@@ -135,5 +131,5 @@ export type WordsAgree = [
   Check<SameWords<"Category", Web.Category, Server.Category>>,
   Check<SameWords<"EstimateScale", Web.EstimateScale, Server.EstimateScale>>,
   Check<SameWords<"EpicState", Plan.Epic["state"], Server.EpicState>>,
-  Check<SameWords<"Program", Web.Program, Server.Program>>,
+  Check<SameWords<"ProgramName", Web.Program, Server.ProgramName>>,
 ];

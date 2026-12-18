@@ -7,54 +7,33 @@
 // the agents; a removal that finds work at risk stops, and a person confirms
 // against what it found (its inventory, read with GET /operations/{id}).
 
-/** "" while live; how it ended otherwise. */
-export type TreeEnd = "" | "merged" | "removed" | "abandoned" | "lost";
+import type * as Server from "@/types/rows.gen";
+
+/** How a tree ended; absent while it is live. */
+export type TreeEnd = Server.TreeEnd;
 
 /** What is known to be on disk: nothing, being made, made, gone, or not proven either way. */
-export type TreeDisk = "none" | "making" | "made" | "gone" | "unknown";
+export type TreeDisk = Server.DiskState;
 
-export type Worktree = {
-  id: string;
-  workspace_id?: string;
-  project_id: string;
-  source_id: string;
-  source_rev: number;
-  /** Null once the task is purged (ended trees only). */
-  task_id?: string | null;
-  /** Orders a task's trees: its latest is the highest. */
-  generation: number;
-  agent_id: string;
-  branch: string;
-  base: string;
-  base_oid?: string;
+/**
+ * The tree as its task's readers see it (engine.TreeView): the row
+ * (rows.gen.ts Worktree, held to it in rows.check.ts) with its words
+ * narrowed, and what the view adds.
+ */
+export type Worktree = Omit<Server.Worktree, "setup" | "end_state" | "disk"> & {
   /** The project's setup script in it. */
   setup: "none" | "running" | "done" | "failed";
-  end_state: TreeEnd;
+  /** Absent while live (isLive). */
+  end_state?: TreeEnd;
   disk: TreeDisk;
-  /** The head its last run left. */
-  run_head?: string;
-  run_head_at?: number | null;
-  seen_head?: string;
-  /** Commits not in its base, its base's commits not in it, files changed, files untracked: as last seen. */
-  ahead: number;
-  behind: number;
-  dirty: number;
-  untracked: number;
-  bytes: number;
-  seen_at?: number | null;
-  seen_words?: string;
-  created_at: number;
-  /** When it was first made on disk. */
-  opened_at?: number | null;
-  ended_at?: number | null;
-  ended_by?: string | null;
-  end_words?: string;
   /** Of an earlier machine that ran the agents: it can only be abandoned (the binding, as the reader sees it). */
   foreign: boolean;
   /** Where it is on that machine: to the admins of its source's project only. */
   path?: string;
-  updated_seq: number;
 };
+
+/** Whether a tree is live: it has not ended. */
+export const isLive = (tree: Pick<Worktree, "end_state">) => !tree.end_state;
 
 export type OperationKind = "merge" | "remove";
 
@@ -78,16 +57,14 @@ export type OperationStep =
   | "deleting_branch:before"
   | "branch_deleted";
 
-/** What an operation's end tells a reader of its task (3.9: the public result). */
+/** What an operation's end tells a reader of its task (3.9: the public result, engine.publicResult). */
 export interface OperationResult {
   /** A merge's commit in the base. */
   merged?: string;
   /** Whether it was pushed to origin. */
   pushed?: boolean;
-  /** Its reason by name (a failure's, a refusal's), or words about the end, masked. */
+  /** Its reason by name (a failure's, a refusal's). */
   why?: string;
-  /** Commits it merged. */
-  commits?: number;
   /** A conflict's paths, or those in the way, or changed in the checkout. */
   paths?: string[];
   /** A removal's: what it found at risk, in counts. */
@@ -132,15 +109,17 @@ export type Operation = {
   ended_at?: number | null;
   /** Of an earlier machine: it reads unresolved and can only be closed. */
   foreign?: boolean;
+  /** A merge asked by an agent, to a reader who does not see its origin. */
+  by_agent?: boolean;
   updated_seq: number;
 };
 
 /** Counts of what a removal would lose. */
 export interface InventoryCounts {
-  commits?: number;
-  changed?: number;
-  untracked?: number;
-  refs?: number;
+  commits: number;
+  changed: number;
+  untracked: number;
+  refs: number;
 }
 
 /** A ref that a removal deletes, by name, type and full id. */
@@ -165,6 +144,8 @@ export interface InventoryFacts {
   /** Commits on no other ref: lost with the branch. */
   at_risk?: string[];
   conflicts?: string[];
+  /** Paths whose index entry differs from HEAD's. */
+  staged?: string[];
   working?: { fact: PathFact; deleted?: boolean }[];
   untracked?: PathFact[];
   /** Files in its git folder a person may have put there (H2). */
@@ -173,21 +154,38 @@ export interface InventoryFacts {
   ignored_bytes?: number;
 }
 
-/** What a removal found, once: a confirmation names it, and holds only if a new look finds the same. */
+/**
+ * What a removal found, once, as the page reads it from the operation
+ * (detail/tree-data.ts inventoryOf): `id` is what a confirmation names (the
+ * result's inventory), and it holds only if a new look finds the same.
+ */
 export interface Inventory {
   id: string;
   /** tree: a registered worktree; folder: a plain folder; admin_dir: git's record alone; branch: a branch alone. */
   mode: "tree" | "folder" | "admin_dir" | "branch";
-  digest: string;
-  at: number;
   facts: InventoryFacts;
 }
 
-/** GET /operations/{id}: the operation, and for whom may read them its words, steps and inventory. */
+/**
+ * A step as its readers see it; `data` its facts (seam.StepFacts): the
+ * inspected step's is the inventory the removal took, its mode's facts as
+ * base64 of their JSON (a Go []byte).
+ */
+export interface OperationStepRead {
+  n: number;
+  step: OperationStep;
+  at: number;
+  data?: {
+    inventory?: { id: string; mode: Inventory["mode"]; digest: string; at_risk: boolean; facts?: string | null };
+  } | null;
+}
+
+/** GET /operations/{id}: the operation, and for whom may read them its words, steps and a removal's inventory. */
 export interface OperationRead {
   operation: Operation & {
     diagnostics?: string;
-    steps?: { n: number; step: OperationStep; at: number }[];
-    inventory?: Inventory | null;
+    steps?: OperationStepRead[];
+    /** A removal's inventory, its facts its mode's (runner/place); read from its inspected step where absent. */
+    inventory?: { id: string; mode: Inventory["mode"]; digest: string; at: number; facts: unknown } | null;
   };
 }

@@ -115,7 +115,7 @@ function SourceCard({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const expect = { id: source.id, rev: source.rev };
-  const abandon = read.worktrees.filter((w) => w.end_state === "").map((w) => w.id);
+  const abandon = read.worktrees.filter((w) => !w.end_state).map((w) => w.id);
 
   async function check() {
     setError("");
@@ -193,7 +193,7 @@ function SourceCard({
 
 /** The source's live worktrees, which a change of place abandons. */
 function LiveTrees({ read }: { read: SourceRead }) {
-  const live = read.worktrees.filter((w) => w.end_state === "");
+  const live = read.worktrees.filter((w) => !w.end_state);
   if (live.length === 0) return null;
   return (
     <Section title={t("source.trees")} lead={t("source.treesHint")}>
@@ -203,7 +203,9 @@ function LiveTrees({ read }: { read: SourceRead }) {
             key={w.id}
             title={<span className="font-mono text-xs">{w.task_key}</span>}
             sub={
-              <span className="font-mono">{t("source.tree", { key: w.task_key, branch: w.branch, base: w.base })}</span>
+              <span className="font-mono">
+                {t("source.tree", { key: w.task_key ?? "", branch: w.branch, base: w.base })}
+              </span>
             }
             meta={w.foreign ? <Badge tone="wait">{t("source.treeForeign")}</Badge> : undefined}
           />

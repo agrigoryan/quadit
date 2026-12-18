@@ -28,6 +28,9 @@ export type HostRequestReason =
   | "not_found"
   | "still_held"
   | "not_allowed"
+  // A source set whose folder another project's source has (path_taken), or a tree changed since it was asked about (changed_since).
+  | "path_taken"
+  | "changed_since"
   // The holder's own (internal/runner/seam): a chat folder's lock busy, arguments it cannot read, a place it could not read.
   | "busy"
   | "bad_args"

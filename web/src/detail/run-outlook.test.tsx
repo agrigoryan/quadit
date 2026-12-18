@@ -17,8 +17,8 @@ import { addressedAgents, outlookWords } from "@/detail/run-outlook";
 import { type FakeServer, fakeServer } from "@/test/fake-server";
 import { WithQuery } from "@/test/query";
 import type { Message, Member, Task, User, Workspace } from "@/types/core";
-import { hostWaitsReasons, keptWaitsReasons, type Outlook } from "@/types/runs";
-import { outlooks } from "@/types/runs.gen";
+import type { Outlook } from "@/types/runs";
+import { outlooks, waitsReasons } from "@/types/runs.gen";
 import { TooltipProvider } from "@/ui/tooltip";
 
 const me = { user_id: "u1", role: "member", name: "Me", kind: "person", handle: "me" } as Member;
@@ -111,12 +111,9 @@ describe("whom a comment is for", () => {
 describe("the words for every outlook", () => {
   // Reasons only an agent's words meet never come to a person, and say nothing.
   const forAgents = ["no_asker", "run_cap", "no_progress"];
-  it.each([...outlooks, ...keptWaitsReasons, ...hostWaitsReasons, "no_program"] as const)(
-    "says what %s means",
-    (outlook) => {
-      expect(outlookWords({ outlook }, claude, "SVA", 0)).toBeTruthy();
-    },
-  );
+  it.each([...outlooks, ...waitsReasons, "no_program"] as const)("says what %s means", (outlook) => {
+    expect(outlookWords({ outlook }, claude, "SVA", 0)).toBeTruthy();
+  });
   it.each(forAgents)("says nothing of %s", (outlook) => {
     expect(outlookWords({ outlook } as Outlook, claude, "SVA", 0)).toBe("");
   });

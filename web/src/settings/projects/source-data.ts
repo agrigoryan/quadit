@@ -14,21 +14,24 @@ import { useRows, useSlug } from "@/data/selectors";
 import type { HostRequest, InUse } from "@/types/host-requests";
 import { useHostRequest } from "@/data/host-request";
 import type { MergePolicy, PushPolicy, Source, SourceMode } from "@/types/sources";
+import type { TreeDisk, TreeEnd } from "@/types/worktrees";
 
 export type { Source, SourceState } from "@/types/sources";
 
 /** A worktree of the source, as the page lists it: the live ones are abandoned by a change of place. */
 export interface SourceWorktree {
   id: string;
-  task_key: string;
-  /** "" while live; merged, removed, abandoned or lost once ended. */
-  end_state: "" | "merged" | "removed" | "abandoned" | "lost";
-  disk: "none" | "making" | "made" | "gone" | "unknown";
+  /** Absent once its task is purged. */
+  task_key?: string;
+  /** Absent while live; how it ended once ended. */
+  end_state?: TreeEnd;
+  disk: TreeDisk;
   generation: number;
   /** Of an earlier machine: it can only be abandoned. */
   foreign: boolean;
   branch: string;
   base: string;
+  updated_seq: number;
 }
 
 export interface SourceRead {

@@ -36,11 +36,11 @@ const tree = (over: Partial<Worktree> = {}): Worktree => ({
   source_rev: 1,
   task_id: "t1",
   generation: 1,
+  slot: 0,
   agent_id: "a1",
   branch: "quadit/SVA-12-boss",
   base: "main",
   setup: "done",
-  end_state: "",
   disk: "made",
   ahead: 2,
   behind: 0,
@@ -237,6 +237,34 @@ describe("a task's worktrees", () => {
     const dialog = screen.getByRole("dialog", { name: "Delete this for good?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove anyway" }));
     await waitFor(() => expect(bodies).toEqual([{ request_id: expect.any(String), confirms: "inv1" }]));
+  });
+
+  it("reads what a removal found from its inspected step where the read has no inventory, as the server sends it", async () => {
+    const at_risk = { commits: 1, changed: 0, untracked: 1, refs: 0 };
+    const stopped = op({ state: "failed", outcome: "needs_confirmation", result: { at_risk, inventory: "inv-1" } });
+    const facts = btoa(JSON.stringify({ at_risk: ["0123456789abcdef"], untracked: [{ path: "notes.md" }] }));
+    server.get(`${W}/operations/o1`, {
+      operation: {
+        ...stopped,
+        steps: [
+          {
+            n: 1,
+            step: "inspected",
+            at: now,
+            data: { inventory: { id: "inv1", mode: "tree", digest: "d", at_risk: true, facts } },
+          },
+        ],
+      },
+    });
+    show([tree()], [stopped]);
+    expect(await screen.findByText(/^1 commit on no other branch/)).toBeInTheDocument();
+    expect(screen.getByText("notes.md")).toBeInTheDocument();
+    const bodies = posted(`${W}/worktrees/w1/remove`, {
+      operation: op({ id: "o2", state: "done", outcome: "removed" }),
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Remove anyway" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove anyway" }));
+    await waitFor(() => expect(bodies).toEqual([{ request_id: expect.any(String), confirms: "inv-1" }]));
   });
 
   it("closes an interrupted merge after a look, and says what the checkout holds", async () => {

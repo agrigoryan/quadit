@@ -122,6 +122,13 @@ export interface Changes {
   "decision.delete": {
     id: string;
   };
+  "decision.merge.close": {
+    id: string;
+  };
+  "decision.merge.pick": {
+    id: string;
+    answer: string;
+  };
   "decision.open": {
     id?: string;
     task?: string;
@@ -391,6 +398,14 @@ export interface Changes {
     task?: string;
     message: string;
   };
+  "operation.cancel": {
+    id: string;
+  };
+  "operation.close": {
+    id: string;
+    words?: string;
+    request_id?: string;
+  };
   "preference.create": {
     id?: string;
     body: string;
@@ -418,6 +433,30 @@ export interface Changes {
   };
   "project.delete": {
     id: string;
+  };
+  "project.source.check": {
+    project: string;
+    expect: SourceExpect | null;
+  };
+  "project.source.clear": {
+    project: string;
+    expect: SourceExpect | null;
+    abandon?: string[];
+  };
+  "project.source.repin": {
+    project: string;
+    expect: SourceExpect | null;
+    abandon?: string[];
+  };
+  "project.source.set": {
+    project: string;
+    expect?: SourceExpect | null;
+    path: string;
+    mode: string;
+    base?: string;
+    merge?: string;
+    push?: string;
+    abandon?: string[];
   };
   "project.update": {
     id: string;
@@ -606,6 +645,11 @@ export interface Changes {
   "task.delete": {
     id: string;
   };
+  "task.merge": {
+    task: string;
+    ask?: boolean;
+    request_id: string;
+  };
   "task.move": {
     id: string;
     project: string;
@@ -724,6 +768,24 @@ export interface Changes {
     icon?: string | null;
     settings?: unknown;
   };
+  "worktree.abandon": {
+    worktree: string;
+    expect: {
+      version?: number;
+    };
+    words?: string;
+  };
+  "worktree.accept_loss": {
+    worktree: string;
+  };
+  "worktree.inspect": {
+    worktree: string;
+  };
+  "worktree.remove": {
+    worktree: string;
+    request_id: string;
+    confirms?: string;
+  };
 }
 
 export interface AttachArgs {
@@ -834,6 +896,11 @@ export interface ScopeArgs {
   projects?: string[];
   read_only?: boolean | null;
   needs_approval?: string[];
+}
+
+export interface SourceExpect {
+  id?: string;
+  rev?: number;
 }
 
 export interface TaskLinkArgs {

@@ -17,7 +17,6 @@ export interface APIToken {
   scopes?: string;
   kind: string;
   client_id?: string;
-  runner_id?: string;
   run_id?: string;
   created_by: string;
   created_at: number;
@@ -30,11 +29,10 @@ export interface Account {
   id: string;
   kind: string;
   program: string;
-  runner_id: string;
-  owner_id: string;
-  billing: string;
   held_until?: number;
   held_reason?: string;
+  limit_streak?: number;
+  created_at: number;
 }
 
 export interface AgentSession {
@@ -44,12 +42,19 @@ export interface AgentSession {
   program?: string;
   native_session?: string;
   session_state: string;
-  runner_id?: string;
-  folder_label?: string;
-  folder_mode?: string;
+  folder?: string;
+  binding?: number;
   generation: number;
   created_at: number;
   updated_seq: number;
+}
+
+export interface AgentSettings {
+  enabled: boolean;
+  parallel: number;
+  paused: boolean;
+  updated_at: number;
+  updated_by?: string;
 }
 
 export interface AppliedChange {
@@ -139,6 +144,7 @@ export interface Chat {
   archived_at?: number;
   deleted_at?: number;
   deleted_by?: string;
+  standing?: boolean;
   key: string;
 }
 
@@ -218,6 +224,7 @@ export interface Decision {
   outcome_note?: string;
   decided_by?: string;
   decided_at?: number;
+  merge?: MergeAsked;
   rank: string;
   created_by: string;
   created_at: number;
@@ -358,6 +365,14 @@ export interface Handoff {
   updated_seq: number;
 }
 
+export interface HostLogin {
+  account_id: string;
+  program: string;
+  signed_in: boolean;
+  sign_in: string;
+  checked_at?: number;
+}
+
 export interface Identity {
   id: string;
   user_id: string;
@@ -380,6 +395,16 @@ export interface Integration {
   updated_seq: number;
   deleted_at?: number;
   has_secret: boolean;
+}
+
+export interface Inventory {
+  id: string;
+  operation_id: string;
+  worktree_id: string;
+  mode: string;
+  digest: string;
+  facts: unknown;
+  at: number;
 }
 
 export interface Invite {
@@ -443,6 +468,32 @@ export interface Member {
   suspended_at?: number;
   removed_at?: number;
   email?: string;
+}
+
+export interface MergeApproval {
+  decision_id: string;
+  thread_id: string;
+  ask_operation_id: string;
+  worktree_id: string;
+  source_id: string;
+  source_rev: number;
+  branch: string;
+  head: string;
+  base: string;
+  may_push: boolean;
+  answer?: string;
+  answered_at?: number;
+}
+
+export interface MergeAsked {
+  task_key: string;
+  branch: string;
+  head: string;
+  base: string;
+  may_push: boolean;
+  answer?: string;
+  reason?: string;
+  operation_id?: string;
 }
 
 export interface Message {
@@ -521,6 +572,52 @@ export interface OneTimeToken {
   UsedAt: number;
 }
 
+export interface Operation {
+  id: string;
+  kind: string;
+  origin: string;
+  source_id: string;
+  worktree_id: string;
+  task_id?: string;
+  state: string;
+  step?: string;
+  steps: number;
+  outcome?: string;
+  result?: unknown;
+  diagnostics?: string;
+  asked_by?: string;
+  inventory_id?: string;
+  ended_by?: string;
+  created_at: number;
+  started_at?: number;
+  ended_at?: number;
+  updated_seq: number;
+}
+
+export interface OperationMerge {
+  operation_id: string;
+  origin: string;
+  worktree_id: string;
+  source_id: string;
+  source_rev: number;
+  branch: string;
+  head: string;
+  base: string;
+  may_push: boolean;
+  ask: boolean;
+  chat_thread_id?: string;
+  run_id?: string;
+  decision_id?: string;
+}
+
+export interface OperationStep {
+  operation_id: string;
+  n: number;
+  step: string;
+  data?: unknown;
+  at: number;
+}
+
 export interface Option {
   id: string;
   decision_id: string;
@@ -556,6 +653,13 @@ export interface Presence {
   at: number;
 }
 
+export interface Program {
+  program: string;
+  found: boolean;
+  version?: string;
+  checked_at?: number;
+}
+
 export interface Project {
   id: string;
   workspace_id: string;
@@ -584,6 +688,27 @@ export interface ProjectSettings {
   estimate_extended?: boolean;
   estimate_zero?: boolean;
   estimate_ignore_unestimated?: boolean;
+}
+
+export interface ProjectSource {
+  id: string;
+  project_id: string;
+  path: string;
+  mode: string;
+  base?: string;
+  merge_policy?: string;
+  push_policy?: string;
+  rev: number;
+  state: string;
+  state_words?: string;
+  conflict_with?: string;
+  checked_at?: number;
+  set_by: string;
+  set_at: number;
+  retired_at?: number;
+  retired_by?: string;
+  retired_why?: string;
+  updated_seq: number;
 }
 
 export interface PushSubscription {
@@ -705,7 +830,6 @@ export interface Run {
   continues_run?: string;
   retry_of?: string;
   generation: number;
-  runner_id?: string;
   attempt: number;
   program?: string;
   changes: number;
@@ -716,7 +840,6 @@ export interface Run {
   stop_requested_at?: number;
   stop_requested_by?: string;
   resets_at?: number;
-  machine_name?: string;
   place?: RunPlace;
   summary?: string;
   model?: string;
@@ -729,6 +852,7 @@ export interface Run {
 }
 
 export interface RunFile {
+  project?: string;
   path: string;
   added: number;
   removed: number;
@@ -765,6 +889,15 @@ export interface RunPlace {
   base?: string;
 }
 
+export interface RunSource {
+  run_id: string;
+  source_id: string;
+  project_id: string;
+  rev: number;
+  role: string;
+  worktree_id?: string;
+}
+
 export interface RunTranscript {
   run_id: string;
   rev: number;
@@ -783,38 +916,6 @@ export interface RunUsage {
   context_window?: number;
   cost_usd?: number;
   turns?: number;
-}
-
-export interface Runner {
-  id: string;
-  owner_id: string;
-  name: string;
-  version?: string;
-  programs?: RunnerProgram[];
-  parallel: number;
-  paused: boolean;
-  seen_at?: number;
-  created_at: number;
-  removed_at?: number;
-}
-
-export interface RunnerFolder {
-  id: string;
-  runner_id: string;
-  project_id: string;
-  label: string;
-  mode: string;
-  base?: string;
-  merge?: string;
-  push?: string;
-  created_at: number;
-}
-
-export interface RunnerProgram {
-  program: string;
-  version?: string;
-  signed_in: boolean;
-  checked_at: number;
 }
 
 export interface Scope {
@@ -1057,23 +1158,34 @@ export interface Workspace {
 
 export interface Worktree {
   id: string;
-  runner_id: string;
   project_id: string;
-  task_id: string;
+  source_id: string;
+  source_rev: number;
+  task_id?: string;
+  generation: number;
+  slot: number;
+  agent_id: string;
   branch: string;
-  base?: string;
-  base_commit?: string;
-  head?: string;
+  base: string;
+  base_oid?: string;
+  setup: string;
+  end_state?: string;
+  disk: string;
+  run_head?: string;
+  run_head_at?: number;
+  seen_head?: string;
   ahead: number;
   behind: number;
   dirty: number;
-  pushed: boolean;
-  merged: boolean;
+  untracked: number;
   bytes?: number;
-  kept?: string;
-  told_at?: number;
+  seen_at?: number;
+  seen_words?: string;
   created_at: number;
-  removed_at?: number;
+  opened_at?: number;
+  ended_at?: number;
+  ended_by?: string;
+  end_words?: string;
   updated_seq: number;
 }
 
@@ -1089,17 +1201,20 @@ export type EstimateScale = "fibonacci" | "exponential" | "linear" | "tshirt" | 
 /** Where an epic stands: Epic.state (core.EpicStates). */
 export type EpicState = "planned" | "active" | "paused" | "done" | "canceled";
 
-/** What a computer starts for an agent: Member.program (core.Programs). */
-export type Program = "claude" | "codex";
+/** What the agents start for an agent: Member.program (core.Programs). */
+export type ProgramName = "claude" | "codex";
 
-/** How a computer works in a folder: RunnerFolder.mode (core.FolderModes); a run's RunPlace.mode is one of them, or main for a chat's run in a worktree folder. */
+/** How the agents work in a project's source: ProjectSource.mode (core.FolderModes); a run's RunPlace.mode is one of them, or main for a chat's run in a worktree source. */
 export type FolderMode = "in_place" | "worktree";
 
-/** Why a computer keeps a worktree: Worktree.kept (core.KeptReasons). */
-export type KeptReason = "not_committed" | "not_pushed" | "in_use" | "stuck";
+/** Where a worktree stands on disk: Worktree.disk (core.DiskStates). */
+export type DiskState = "none" | "making" | "made" | "gone" | "unknown";
 
-/** Whether a chat's agent merges a worktree folder's finished branches by itself or asks first: RunnerFolder.merge (core.MergeModes). */
+/** How a worktree ended: Worktree.end_state (core.TreeEnds). */
+export type TreeEnd = "merged" | "removed" | "abandoned" | "lost";
+
+/** Whether a chat's agent merges a worktree source's finished branches by itself or asks first: ProjectSource.merge_policy (core.MergeModes). */
 export type MergeMode = "auto" | "ask";
 
-/** Whether it then pushes the base to origin: RunnerFolder.push (core.PushModes). */
+/** Whether it then pushes the base to origin: ProjectSource.push_policy (core.PushModes). */
 export type PushMode = "after_merge" | "never";

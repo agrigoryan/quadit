@@ -22,6 +22,7 @@ export const runReasons = [
   "interrupted",
   "usage_limit",
   "not_signed_in",
+  "workspace_deleted",
 ] as const;
 
 export const waitsReasons = [
@@ -29,15 +30,23 @@ export const waitsReasons = [
   "no_program",
   "no_longer_asked",
   "blocked",
-  "no_computer",
-  "no_folder",
+  "no_source",
+  "source_not_ready",
+  "source_changing",
+  "agents_off",
+  "agents_elsewhere",
+  "quiet",
   "not_installed",
   "not_signed_in",
   "paused",
   "account_held",
   "busy",
-  "folder_busy",
-  "offline",
+  "source_busy",
+  "tree_busy",
+  "tree_unknown",
+  "tree_foreign",
+  "tree_lost",
+  "merge_unresolved",
 ] as const;
 
 export const blockedCauses = ["open", "working", "not_merged", "not_known"] as const;

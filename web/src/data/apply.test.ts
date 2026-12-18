@@ -326,7 +326,7 @@ describe("applyEvent on a worktree, an operation and a source", () => {
     event(seq, { type: `${entity}.updated`, entity_type: entity, entity_id: String(row.id), data: { row } });
 
   it("puts a tree's row, and keeps it once ended: it is the task's history", () => {
-    const live = apply(emptyCollections(), told(1, "worktree", { id: "w1", task_id: "t1", ahead: 2, end_state: "" }));
+    const live = apply(emptyCollections(), told(1, "worktree", { id: "w1", task_id: "t1", ahead: 2 }));
     expect(live.worktrees.w1).toMatchObject({ ahead: 2 });
     expect(
       apply(live, told(2, "worktree", { id: "w1", task_id: "t1", end_state: "removed" })).worktrees.w1,

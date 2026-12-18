@@ -7,7 +7,8 @@ import { describe, expect, it } from "vitest";
 import { isKey } from "@/lib/i18n";
 import { reasonWords, runTitle, waitsWords } from "@/insights/agents/run-words";
 import type { Member } from "@/types/core";
-import { hostWaitsReasons, keptWaitsReasons, type Run } from "@/types/runs";
+import type { Run } from "@/types/runs";
+import { waitsReasons } from "@/types/runs.gen";
 import { runReasons, runStates } from "@/types/runs.gen";
 
 const agent = { user_id: "a1", handle: "claude", name: "Claude", kind: "agent", program: "claude" } as Member;
@@ -38,7 +39,7 @@ describe("the words for every run the server can send", () => {
     }
   });
 
-  it.each(["", ...keptWaitsReasons, ...hostWaitsReasons] as const)("says why a queued run waits for %s", (reason) => {
+  it.each(["", ...waitsReasons] as const)("says why a queued run waits for %s", (reason) => {
     expect(waitsWords({ reason }, about, 0)).toBeTruthy();
     expect(waitsWords({ reason }, { ...about, person: "Bea" }, 0)).toBeTruthy();
     // Nothing left blank, and no computer nor command to run: the server runs the agents itself.
@@ -58,11 +59,10 @@ describe("the words for every run the server can send", () => {
     );
   });
 
-  it("says a blocker's worktree not known on disk, or lost", () => {
-    expect(waitsWords({ reason: "blocked", task: "SVA-11", cause: "work_unknown" }, about, 0)).toMatch(
-      /not known what is on disk of its worktree/,
+  it("says a blocker's worktree not known on disk", () => {
+    expect(waitsWords({ reason: "blocked", task: "SVA-11", cause: "not_known" }, about, 0)).toMatch(
+      /what its worktree holds is not known yet/,
     );
-    expect(waitsWords({ reason: "blocked", task: "SVA-11", cause: "work_lost" }, about, 0)).toMatch(/accepts the loss/);
   });
 
   it("says a retry was asked again, by whom, whatever caused the run it asks again", () => {
