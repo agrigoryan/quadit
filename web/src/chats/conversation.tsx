@@ -1,0 +1,217 @@
+// A chat's conversation, filling its page between the header and the message
+// box docked at its foot: people's messages as bubbles, each turn of its
+// agent as one block (chats/agent-turn.tsx) with the tasks it made under
+// it, its questions as cards, and what happened around it (a task of it
+// came to something, a session made fresh, the chat renamed) as thin
+// centred lines. The list scrolls and opens at its end; while the reader is
+// at the bottom it keeps there as things come, and once they scroll up it
+// stays put and offers the way back to the latest. The list is a log;
+// what is new in it (someone else's message, a run starting, ending) is
+// told politely to screen readers, not every row a working agent writes.
+
+import { memo, useMemo } from "react";
+import { ArrowDown } from "lucide-react";
+import { AgentTurn, TaskCards } from "@/chats/agent-turn";
+import { ChatComposer } from "@/chats/chat-composer";
+import { useChatTasks } from "@/chats/data";
+import { MessageBubble } from "@/chats/message-bubble";
+import { OutcomeThinLine } from "@/chats/outcome-line";
+import { chatTurns } from "@/chats/turns";
+import { useCan } from "@/data/access";
+import { useNow } from "@/data/live";
+import { useAttachmentsOn, useLookup, useMe, useMember, useRows } from "@/data/selectors";
+import { useEarlierHistory, useQueuedFor, useRetryable, useRunWaits, useTaskEvents } from "@/data/task-detail";
+import { chatOwner } from "@/data/threads";
+import { When } from "@/detail/comment-card";
+import { nameOf } from "@/detail/data";
+import { ShowEarlier } from "@/detail/timeline";
+import { useTimelineNews } from "@/detail/timeline-announce";
+import { useStoredRows } from "@/detail/timeline-known";
+import { buildTimeline, type FreshItem, type LineItem } from "@/detail/timeline-model";
+import { useFollowBottom } from "@/detail/transcript/follow";
+import { useTranscriptShows } from "@/detail/transcript/shows";
+import { useAnswerKey } from "@/decisions/answer-key";
+import { useTaskDecisions } from "@/decisions/data";
+import { DecisionBlock } from "@/decisions/decision-block";
+import { joinPhrases, t } from "@/lib/i18n";
+import type { Chat } from "@/types/chats";
+import type { Attached } from "@/types/core";
+import { isOpenRun } from "@/types/runs";
+import { Loading } from "@/ui/spinner";
+
+/** A thin centred line: something that happened around the conversation. */
+const ThinLine = memo(function ThinLine({ item }: { item: LineItem | FreshItem }) {
+  const actor = useMember(item.actorId);
+  const agent = useMember(item.kind === "fresh" ? item.agentId : undefined);
+  const words =
+    item.kind === "fresh"
+      ? t("timeline.fresh", { agent: agent ? `@${agent.handle}` : t("common.agent"), name: nameOf(actor) })
+      : `${nameOf(actor)} ${joinPhrases(item.phrases)}`;
+  return (
+    <li className="px-6 text-center text-xs leading-5 text-ink-3 [overflow-wrap:anywhere]">
+      {words} <When at={item.at} />
+    </li>
+  );
+});
+
+const NO_FILES: Attached[] = [];
+
+interface Props {
+  chat: Chat;
+  /** The chat's contents have not arrived yet. */
+  loading: boolean;
+  /** Nor are they being asked for, until the server can be reached. */
+  waiting: boolean;
+}
+
+export function Conversation({ chat, loading, waiting }: Props) {
+  const task = chatOwner(chat);
+  const me = useMe().user_id;
+  const events = useTaskEvents(chat.id);
+  const earlier = useEarlierHistory(chat.id);
+  const comments = useLookup("messages");
+  const stored = useStoredRows();
+  const files = useAttachmentsOn("message");
+  const allRuns = useRows("runs");
+  const runs = useMemo(() => allRuns.filter((run) => run.thread_id === chat.thread_id), [allRuns, chat.thread_id]);
+  const decisions = useTaskDecisions(chat.thread_id);
+  const allHandoffs = useRows("handoffs");
+  const handoffs = useMemo(
+    () => allHandoffs.filter((h) => h.thread_id === chat.thread_id),
+    [allHandoffs, chat.thread_id],
+  );
+  const owner = useMemo(() => ({ id: chat.id, thread_id: chat.thread_id }), [chat.id, chat.thread_id]);
+  const timeline = useMemo(
+    () => buildTimeline(owner, { events, earlier, comments, stored, runs, decisions }),
+    [owner, events, earlier, comments, stored, runs, decisions],
+  );
+  const items = useMemo(
+    () => chatTurns(timeline, { me, agentId: chat.agent_id, handoffs }),
+    [timeline, me, chat.agent_id, handoffs],
+  );
+  const chatTasks = useChatTasks(chat);
+  const tasks = useMemo(() => new Map(chatTasks.map((item) => [item.task.id, item])), [chatTasks]);
+  const can = useCan();
+  const readOnly = !can.editTask(chat);
+  const on = useMemo(() => ({ chat }), [chat]);
+  // The clock only has to run while a run is open.
+  const now = useNow(runs.some(isOpenRun) ? 15_000 : 600_000);
+  const waits = useRunWaits(
+    chat.id,
+    runs.some((run) => run.state === "requested"),
+  );
+  const retryable = useRetryable(chat.id);
+  const queued = useQueuedFor(chat.id);
+  const answers = useAnswerKey(task, decisions);
+  const ready = !loading;
+  const { said, news } = useTimelineNews(timeline, ready, queued, events[0]?.seq ?? 0);
+  const runIds = useMemo(() => runs.map((run) => run.id), [runs]);
+  // It opens at its newest; one opened at an anchor (#decision-…) goes there instead (detail/reveal-hash.ts).
+  const { attach, behind, away, toBottom } = useFollowBottom(
+    ready,
+    news,
+    runIds,
+    useTranscriptShows(),
+    !window.location.hash,
+    { scrollerResizes: true },
+  );
+
+  return (
+    <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+      <div data-task-scroll className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        {/* There from the first paint, list or not: following hangs on it (detail/transcript/follow.ts). */}
+        <div ref={attach} className="mx-auto flex w-full max-w-3xl flex-col px-4 pt-6 pb-6 md:px-6">
+          {earlier && <ShowEarlier taskId={chat.id} />}
+          {loading && !waiting && items.length === 0 ? (
+            <Loading />
+          ) : (
+            <ol
+              // A log, whose news is told by the line below it: the rows a working agent adds are not each read out.
+              role="log"
+              aria-live="off"
+              aria-label={t("chats.conversation")}
+              className="flex flex-col gap-6"
+            >
+              {items.map((item) => {
+                switch (item.kind) {
+                  case "message":
+                    return (
+                      <li key={item.id}>
+                        <MessageBubble
+                          item={item}
+                          on={on}
+                          files={files[item.message.id] ?? NO_FILES}
+                          readOnly={readOnly}
+                          queuedFor={queued[item.message.id]}
+                        />
+                      </li>
+                    );
+                  case "turn":
+                    return (
+                      <li key={item.id} data-run={item.run?.id}>
+                        <AgentTurn
+                          turn={item}
+                          tasks={tasks}
+                          waits={item.run ? waits[item.run.id] : undefined}
+                          now={now}
+                          retryable={!!item.run && retryable.has(item.run.id)}
+                          readOnly={readOnly}
+                          files={files}
+                        />
+                      </li>
+                    );
+                  case "question":
+                    return (
+                      <li key={item.id}>
+                        <DecisionBlock decision={item.decision} answerKey={item.decision.id === answers} />
+                      </li>
+                    );
+                  case "handoffs": {
+                    const cards = item.handoffs.flatMap((h) => tasks.get(h.task_id) ?? []);
+                    return cards.length > 0 ? (
+                      <li key={item.id}>
+                        <TaskCards cards={cards} />
+                      </li>
+                    ) : null;
+                  }
+                  case "line":
+                    return item.line.kind === "outcome" ? (
+                      <OutcomeThinLine
+                        key={item.id}
+                        taskId={item.line.taskId}
+                        outcome={item.line.outcome}
+                        at={item.line.at}
+                      />
+                    ) : (
+                      <ThinLine key={item.id} item={item.line} />
+                    );
+                }
+              })}
+            </ol>
+          )}
+          {waiting && (
+            <output className="mt-3 block text-center text-sm text-ink-2">{t("timeline.noConnection")}</output>
+          )}
+        </div>
+      </div>
+      <p className="sr-only" aria-live="polite">
+        {said}
+      </p>
+      <div className="relative mx-auto w-full max-w-3xl shrink-0 px-4 pb-4 md:px-6">
+        {away && (
+          <div className="pointer-events-none absolute inset-x-0 -top-12 flex justify-center">
+            <button
+              type="button"
+              onClick={toBottom}
+              className="pointer-events-auto flex h-8 items-center gap-1.5 rounded-full border border-line bg-surface px-3 text-xs font-medium text-ink shadow-pop hover:bg-hover max-md:h-9"
+            >
+              <ArrowDown className="size-3.5" aria-hidden />
+              {behind ? t("transcript.newActivity") : t("chats.jumpToLatest")}
+            </button>
+          </div>
+        )}
+        {!readOnly && <ChatComposer chat={chat} />}
+      </div>
+    </div>
+  );
+}
