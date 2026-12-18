@@ -1025,3 +1025,51 @@ func TestAnItemMadeAgainIsNotOverwritten(t *testing.T) {
 		}
 	})
 }
+
+// TestATaskMovedOverALiveTreeIsNotBroughtBack (S14): a task archived in
+// one project, moved since to another where its worktree is live, is not
+// moved back by its restore, which is refused as the move would be.
+func TestATaskMovedOverALiveTreeIsNotBroughtBack(t *testing.T) {
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ctx := context.Background()
+		files, _ := blob.NewDisk(t.TempDir())
+		ws, owner, e := fill(t, st, files)
+		do := func(typ string, args M) {
+			t.Helper()
+			raw, _ := json.Marshal(args)
+			if _, err := e.Apply(ctx, ws.ID, engine.Actor{UserID: owner.ID}, engine.Change{ID: id.New(), Type: typ, Args: raw}); err != nil {
+				t.Fatalf("%s: %v", typ, err)
+			}
+		}
+		do("project.create", M{"key": "GAL", "name": "Galaxy"})
+		var archive bytes.Buffer
+		if _, err := backup.Write(ctx, st, files, nil, "test", &archive); err != nil {
+			t.Fatal(err)
+		}
+		do("task.move", M{"id": "SVA-1", "project": "GAL"})
+		testdb.Agents(t, st, ws.ID, "GAL")
+		var task core.Task
+		var src core.ProjectSource
+		db := st.In(ws.ID)
+		if err := db.Get(ctx, &task, store.Eq("key", "GAL-1")); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Get(ctx, &src, store.Eq("project_id", task.ProjectID), store.Null("retired_at")); err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now().UnixMilli()
+		tree := core.Worktree{ID: id.New(), WorkspaceID: ws.ID, ProjectID: task.ProjectID, SourceID: src.ID, SourceRev: src.Rev, Binding: src.CheckedBinding,
+			TaskID: task.ID, Generation: 1, Slot: 1, AgentID: task.CreatedBy, Branch: "quadit/GAL-1-boom", Base: "main", Setup: "none",
+			Disk: core.DiskNone, CreatedAt: now, OpenedAt: now, UpdatedSeq: 1}
+		if err := db.Insert(ctx, tree); err != nil {
+			t.Fatal(err)
+		}
+		_, err := backup.RestoreItem(ctx, e, files, bytes.NewReader(archive.Bytes()), backup.Item{Workspace: "games", Kind: "task", Ref: "SVA-1"})
+		if !errors.Is(err, backup.ErrLiveTree) {
+			t.Fatalf("restoring a task over its live tree elsewhere: %v", err)
+		}
+		if err := db.Get(ctx, &task, store.Eq("id", task.ID)); err != nil || task.Key != "GAL-1" {
+			t.Fatalf("the task after the refusal: %+v %v", task, err)
+		}
+	})
+}

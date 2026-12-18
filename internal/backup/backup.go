@@ -143,6 +143,11 @@ var ErrNotInArchive = errors.New("not in the archive")
 // one's place and leave the new one's thread without its owner.
 var ErrMadeAgain = errors.New("made again since the backup")
 
+// ErrLiveTree is RestoreItem's answer for a task moved to another project
+// since the backup whose worktree there is live: a restore would move it
+// back as a move may not (S14).
+var ErrLiveTree = errors.New("its worktree is live")
+
 // Write makes an archive of everything: every table read from one
 // snapshot of the database, then the stored files its rows name. sealer
 // is the install's secret, which seals the archive's key check; nil
@@ -1228,6 +1233,41 @@ func (ir *itemRestore) isPart(table string, row map[string]any) bool {
 	return false
 }
 
+// noMoveOverLiveTree refuses a task's restore that moves it back to the
+// project the archive has, as a move would be refused (taskMove): while a
+// worktree of it is live, or an operation on one is open.
+func (ir *itemRestore) noMoveOverLiveTree(tx store.Tx) error {
+	if ir.item.table != "tasks" {
+		return nil
+	}
+	var now core.Task
+	there, err := store.Find(ir.ctx, tx, &now, store.Eq("id", str(ir.item.row, "id")))
+	if err != nil || !there || now.ProjectID == str(ir.item.row, "project_id") {
+		return err
+	}
+	var trees []core.Worktree
+	if err := tx.List(ir.ctx, &trees, store.Where(store.Eq("task_id", now.ID))); err != nil {
+		return err
+	}
+	ids := make([]string, 0, len(trees))
+	live := false
+	for _, t := range trees {
+		ids = append(ids, t.ID)
+		live = live || t.Live()
+	}
+	if !live && len(ids) > 0 {
+		n, err := tx.Count(ir.ctx, "operations", store.In("worktree_id", ids), store.In("state", core.OpenOpStates))
+		if err != nil {
+			return err
+		}
+		live = n > 0
+	}
+	if live {
+		return fmt.Errorf("%s was moved to another project since the backup, and %w there: remove or abandon it first, then restore the task", now.Key, ErrLiveTree)
+	}
+	return nil
+}
+
 // setBack writes what was read, in tx: the item under its parent if that
 // is still there, then its parts, each over its row if it is still here or
 // in again if it is gone. In a page, the blocks written after the archive
@@ -1239,6 +1279,9 @@ func (ir *itemRestore) setBack(tx store.Tx) error {
 	} else if n > 0 {
 		return fmt.Errorf("this %s was deleted for good and another was %w, with the same id: restoring it would take the new one's place; "+
 			"delete the new one for good first, or restore the whole archive into an empty install", kindWords[ir.it.Kind], ErrMadeAgain)
+	}
+	if err := ir.noMoveOverLiveTree(tx); err != nil {
+		return err
 	}
 	if parent := str(ir.item.row, "parent_id"); parent != "" {
 		n, err := tx.Count(ir.ctx, ir.item.table, store.Eq("id", parent))

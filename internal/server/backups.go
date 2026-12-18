@@ -543,7 +543,8 @@ func (s *Server) handleRestoreItemFromBackup(x *c) error {
 		return &engine.Error{Code: engine.CodeNotFound, Message: err.Error()}
 	case errors.Is(err, backup.ErrOldArchive):
 		return &engine.Error{Code: engine.CodeConflict, Message: err.Error() + ". " + oldArchiveWords}
-	case errors.Is(err, backup.ErrNewerArchive), errors.Is(err, backup.ErrOlderArchive), errors.Is(err, backup.ErrDamaged), errors.Is(err, backup.ErrMadeAgain):
+	case errors.Is(err, backup.ErrNewerArchive), errors.Is(err, backup.ErrOlderArchive), errors.Is(err, backup.ErrDamaged), errors.Is(err, backup.ErrMadeAgain),
+		errors.Is(err, backup.ErrLiveTree):
 		return &engine.Error{Code: engine.CodeConflict, Message: err.Error()}
 	case err != nil:
 		return err
