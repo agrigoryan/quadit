@@ -66,52 +66,55 @@ func runnerMerge(ctx context.Context, args []string, stdout, stderr io.Writer) i
 }
 
 // mergeReads read the server with the run's token: a task's status and
-// the chats that handed it off, and the chat's approvals (GET
-// /tasks/{key}, with its details); an approval is asked with
-// decision.open.
+// the chats that handed it off (GET /tasks/{key}, with its details), and
+// the chat's approvals (GET /chats/{key}); an approval is asked on the
+// chat with decision.open.
 type mergeReads struct{ c *Client }
 
-type taskRead struct {
-	Task struct {
-		ID        string   `json:"id"`
-		Category  string   `json:"category"`
-		FromChats []string `json:"from_chats"`
-	} `json:"task"`
-	Decisions []struct {
-		ID        string `json:"id"`
-		Kind      string `json:"kind"`
-		Question  string `json:"question"`
-		State     string `json:"state"`
-		Outcome   string `json:"outcome"`
-		DeletedAt int64  `json:"deleted_at"`
-	} `json:"decisions"`
+// mergeDecisions are the decisions of a read, as the command reads them.
+type mergeDecisions []struct {
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	Question  string `json:"question"`
+	State     string `json:"state"`
+	Outcome   string `json:"outcome"`
+	DeletedAt int64  `json:"deleted_at"`
 }
 
-func (r mergeReads) read(ctx context.Context, key string) (taskRead, error) {
-	var t taskRead
-	raw, err := r.c.JSON(ctx, "/tasks/"+url.PathEscape(key), nil)
+func (r mergeReads) read(ctx context.Context, path string, v any) error {
+	raw, err := r.c.JSON(ctx, path, nil)
 	if err == nil {
-		err = json.Unmarshal(raw, &t)
+		err = json.Unmarshal(raw, v)
 	}
-	return t, err
+	return err
 }
 
 func (r mergeReads) Task(ctx context.Context, key string) (agentrunner.MergeTaskRead, error) {
-	t, err := r.read(ctx, key)
-	return agentrunner.MergeTaskRead{ID: t.Task.ID, Category: t.Task.Category, FromChats: t.Task.FromChats}, err
+	var t struct {
+		Task struct {
+			ID        string   `json:"id"`
+			Category  string   `json:"category"`
+			FromChats []string `json:"from_chats"`
+		} `json:"task"`
+		FromChats []string `json:"from_chats"` // beside the task, as the threads note lists it
+	}
+	err := r.read(ctx, "/tasks/"+url.PathEscape(key), &t)
+	return agentrunner.MergeTaskRead{ID: t.Task.ID, Category: t.Task.Category, FromChats: append(t.Task.FromChats, t.FromChats...)}, err
 }
 
 func (r mergeReads) OpenApproval(ctx context.Context, chat, decision, person, question string) error {
-	_, err := r.c.Change(ctx, "decision.open", map[string]any{"id": decision, "task": chat, "kind": "approval", "question": question, "ask": "@" + person}, ChangeOptions{})
+	_, err := r.c.Change(ctx, "decision.open", map[string]any{"id": decision, "chat": chat, "kind": "approval", "question": question, "ask": "@" + person}, ChangeOptions{})
 	return err
 }
 
 func (r mergeReads) Decision(ctx context.Context, chat, decision string) (agentrunner.MergeDecision, error) {
-	t, err := r.read(ctx, chat)
-	if err != nil {
+	var c struct {
+		Decisions mergeDecisions `json:"decisions"`
+	}
+	if err := r.read(ctx, "/chats/"+url.PathEscape(chat), &c); err != nil {
 		return agentrunner.MergeDecision{}, err
 	}
-	for _, d := range t.Decisions {
+	for _, d := range c.Decisions {
 		if d.ID != decision || d.DeletedAt != 0 {
 			continue
 		}
