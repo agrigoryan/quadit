@@ -270,6 +270,11 @@ func (c *cx) insertDecision(d *core.Decision, t Work, a decisionOpenArgs) error 
 	if err := c.touchWork(t, seq); err != nil {
 		return err
 	}
+	if d.Kind == core.DecisionMerge {
+		if err := fillMerge(c.ctx, c.tx, d); err != nil {
+			return err
+		}
+	}
 	data := core.EventData{Row: *d, Key: &t.Key, Attachments: atts}
 	c.ref, c.key = d.ID, t.Key
 	if err := c.emit(event{seq: seq, typ: "decision.opened", entity: "decision", entityID: d.ID, place: t.place(), data: data}); err != nil {
@@ -778,6 +783,11 @@ func (c *cx) closeQuestion(d *core.Decision, t Work, note string) error {
 		return err
 	}
 	c.ref, c.key = d.ID, t.Key
+	if d.Kind == core.DecisionMerge {
+		if err := fillMerge(c.ctx, c.tx, d); err != nil {
+			return err
+		}
+	}
 	if err := c.emit(event{seq: seq, typ: "decision.closed", entity: "decision", entityID: d.ID, place: t.place(), data: core.EventData{Row: *d, Key: &t.Key}}); err != nil {
 		return err
 	}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -296,7 +297,7 @@ var rowKinds = []rowKind{
 		listed("rank").copied(toEveryone(live("rank"))).exported(live("")),
 	kindOf("cycles", ofProject(func(cy core.Cycle) string { return cy.ProjectID })).
 		listed("starts_on").copied(toEveryone(live("starts_on"))).exported(live("")),
-	kindOf("decisions", onThread(func(d core.Decision) core.ThreadID { return d.ThreadID })).
+	filled(kindOf("decisions", onThread(func(d core.Decision) core.ThreadID { return d.ThreadID })), fillDecisions).
 		copied(toEveryone(live("created_seq"))).exported(live("created_seq")),
 	exportOnly[core.Option]("decision_options", live("rank")),
 	exportOnly[core.Thread]("threads", store.Q{Order: "created_at,id"}),
@@ -357,6 +358,11 @@ var rowKinds = []rowKind{
 		}
 		return nil
 	}).listed("created_at").adminsOnly(),
+}
+
+// fillDecisions fills in each merge decision's tuple and answer.
+func fillDecisions(ctx context.Context, who *viewer, decisions []core.Decision) error {
+	return engine.FillMerges(ctx, who.db, decisions)
 }
 
 // rowKindNamed finds a kind by its name.

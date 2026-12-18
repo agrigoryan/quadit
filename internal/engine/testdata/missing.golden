@@ -69,14 +69,14 @@ task.merge -task others wrong: invalid [task] task is required
 operation.cancel {}: not_found [] operation "" does not exist in this workspace
 operation.cancel -id: not_found [] operation "" does not exist in this workspace
 operation.cancel -id others wrong: not_found [] operation "" does not exist in this workspace
-decision.merge.pick {}: invalid [decision] decision is required
+decision.merge.pick {}: invalid [id] id is required
 decision.merge.pick -answer: invalid [answer] answer is required
 decision.merge.pick -answer others wrong: invalid [answer] answer is required
-decision.merge.pick -decision: invalid [decision] decision is required
-decision.merge.pick -decision others wrong: invalid [decision] decision is required
-decision.merge.close {}: invalid [decision] decision is required
-decision.merge.close -decision: invalid [decision] decision is required
-decision.merge.close -decision others wrong: invalid [decision] decision is required
+decision.merge.pick -id: invalid [id] id is required
+decision.merge.pick -id others wrong: invalid [id] id is required
+decision.merge.close {}: invalid [id] id is required
+decision.merge.close -id: invalid [id] id is required
+decision.merge.close -id others wrong: invalid [id] id is required
 worktree.remove {}: invalid [worktree] worktree is required
 worktree.remove -request_id: invalid [request_id] request_id is required
 worktree.remove -request_id others wrong: invalid [request_id] request_id is required

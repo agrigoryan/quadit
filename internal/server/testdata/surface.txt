@@ -299,10 +299,10 @@ change decision.close arg note optional
 change decision.delete
 change decision.delete arg id
 change decision.merge.close
-change decision.merge.close arg decision
+change decision.merge.close arg id
 change decision.merge.pick
 change decision.merge.pick arg answer
-change decision.merge.pick arg decision
+change decision.merge.pick arg id
 change decision.open
 change decision.open arg action
 change decision.open arg action optional

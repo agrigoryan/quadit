@@ -334,6 +334,8 @@ type decisionView struct {
 	DecidedAt      string           `json:"decided_at,omitempty"`
 	UnclearNote    string           `json:"unclear_note,omitempty"`
 	AskedAt        string           `json:"asked_at,omitempty"`
+	// Merge is a merge decision's tuple and answer.
+	Merge *core.MergeAsked `json:"merge,omitempty"`
 }
 
 // fileLine is a file of a decision in text: its name and address.

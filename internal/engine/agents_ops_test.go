@@ -151,7 +151,7 @@ func TestAMergeIsAskedApprovedAndMerged(t *testing.T) {
 		ms.refused(engine.CodeInvalid, ms.owner.ID, "decision.pick", M{"id": d.ID, "option": "yes"})
 		ms.refused(engine.CodeInvalid, ms.owner.ID, "decision.close", M{"id": d.ID})
 
-		picked := ms.do(ms.owner.ID, "decision.merge.pick", M{"decision": d.ID, "answer": "yes"})
+		picked := ms.do(ms.owner.ID, "decision.merge.pick", M{"id": d.ID, "answer": "yes"})
 		if picked.Key != "queued" {
 			t.Fatalf("the approval: %+v", picked)
 		}
@@ -389,8 +389,8 @@ func merges(t *testing.T, e *engine.Engine, st store.Store, ws string, runs map[
 		ok("the merge decision", db.Get(ctx, &link, store.Eq("ask_operation_id", op)))
 		return link.DecisionID
 	}
-	do("decision.merge.pick", M{"decision": asked(), "answer": "no"})
-	do("decision.merge.close", M{"decision": asked()})
+	do("decision.merge.pick", M{"id": asked(), "answer": "no"})
+	do("decision.merge.close", M{"id": asked()})
 
 	removal := do("worktree.remove", M{"worktree": tree.ID, "request_id": id.New()}).Ref
 	// Another machine's now: closed by its row.

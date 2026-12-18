@@ -555,7 +555,7 @@ func (r *Runner) answerOpClose(c *cx, q core.HostRequest, a seam.Answer) error {
 const mergeIsPersons = "a merge decision is a person's: an agent neither answers nor closes one"
 
 type decisionMergePickArgs struct {
-	Decision string `json:"decision" quadit:"required"`
+	ID string `json:"id" quadit:"required"`
 	Answer   string `json:"answer" quadit:"required"` // yes or no
 }
 
@@ -595,7 +595,7 @@ func decisionMergePick(c *cx, a decisionMergePickArgs) error {
 	if a.Answer != "yes" && a.Answer != "no" {
 		return oneOf("answer", "answer", a.Answer, []string{"yes", "no"})
 	}
-	d, l, chat, err := c.mergeDecision(a.Decision)
+	d, l, chat, err := c.mergeDecision(a.ID)
 	if err != nil {
 		return err
 	}
@@ -668,11 +668,11 @@ func decisionMergePick(c *cx, a decisionMergePickArgs) error {
 			c.warnings = append(c.warnings, "changed since it was asked: ask again ("+no.words+")")
 		}
 	}
-	if err := c.pickMerge(&d, chat, outcome); err != nil {
-		return err
-	}
 	if _, err := c.tx.Update(c.ctx, "merge_approvals", map[string]any{"answer": answer, "answered_at": c.at}, store.Eq("decision_id", d.ID),
 		store.Eq("answer", "")); err != nil {
+		return err
+	}
+	if err := c.pickMerge(&d, chat, outcome); err != nil {
 		return err
 	}
 	if queued != nil {
@@ -694,6 +694,9 @@ func (c *cx) pickMerge(d *core.Decision, t Work, outcome string) error {
 	if err := c.touchWork(t, seq); err != nil {
 		return err
 	}
+	if err := fillMerge(c.ctx, c.tx, d); err != nil {
+		return err
+	}
 	if err := c.emit(event{seq: seq, typ: "decision.picked", entity: "decision", entityID: d.ID, place: t.place(), data: core.EventData{Row: *d, Key: &t.Key}}); err != nil {
 		return err
 	}
@@ -704,12 +707,12 @@ func (c *cx) pickMerge(d *core.Decision, t Work, outcome string) error {
 // person or a project admin who reaches the chat; never the agent that
 // asked.
 func decisionMergeClose(c *cx, a struct {
-	Decision string `json:"decision" quadit:"required"`
+	ID string `json:"id" quadit:"required"`
 }) error {
 	if c.run != nil || c.actor.Kind != core.KindPerson {
 		return forbidden(mergeIsPersons)
 	}
-	d, l, chat, err := c.mergeDecision(a.Decision)
+	d, l, chat, err := c.mergeDecision(a.ID)
 	if err != nil {
 		return err
 	}
@@ -726,12 +729,11 @@ func decisionMergeClose(c *cx, a struct {
 	if d.State != core.StateOpen {
 		return nil
 	}
-	if err := c.closeQuestion(&d, chat, ""); err != nil {
+	if _, err := c.tx.Update(c.ctx, "merge_approvals", map[string]any{"answer": "closed", "answered_at": c.at}, store.Eq("decision_id", d.ID),
+		store.Eq("answer", "")); err != nil {
 		return err
 	}
-	_, err = c.tx.Update(c.ctx, "merge_approvals", map[string]any{"answer": "closed", "answered_at": c.at}, store.Eq("decision_id", d.ID),
-		store.Eq("answer", ""))
-	return err
+	return c.closeQuestion(&d, chat, "")
 }
 
 // notMerge refuses a generic decision handler on a merge decision (2.7).

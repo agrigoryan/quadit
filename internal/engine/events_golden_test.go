@@ -659,8 +659,8 @@ func eventMerges(t *testing.T, e *Engine, h *Hold, st store.Store, ws, owner str
 		ok("the merge decision", db.Get(ctx, &link, store.Eq("ask_operation_id", op)))
 		return link.DecisionID
 	}
-	do("decision.merge.pick", M{"decision": asked(), "answer": "no"})
-	do("decision.merge.close", M{"decision": asked()})
+	do("decision.merge.pick", M{"id": asked(), "answer": "no"})
+	do("decision.merge.close", M{"id": asked()})
 	removal := do("worktree.remove", M{"worktree": tree.ID, "request_id": id.New()}).Ref
 	ok("foreign", st.Write(ctx, ws, func(tx store.Tx) error {
 		_, err := tx.Update(ctx, "operations", map[string]any{"binding": h.Binding() + 100}, store.Eq("id", removal))

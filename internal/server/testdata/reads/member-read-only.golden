@@ -128,8 +128,8 @@ dbview.delete (member): id (required)
 dbview.update (member): id, database, name, type, config, rank
 decision.close (member): id (required), note
 decision.delete (member): id (required)
-decision.merge.close (member): decision (required)
-decision.merge.pick (member): decision (required), answer (required)
+decision.merge.close (member): id (required)
+decision.merge.pick (member): id (required), answer (required)
 decision.open (member): id, task, chat, kind, question (required), details, options, recommended, recommendation, ask, action, args
 decision.pick (member): id (required), option, outcome, note
 decision.restore (member): id (required)

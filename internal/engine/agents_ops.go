@@ -896,7 +896,8 @@ func (c *cx) askMerge(op core.Operation, m core.OperationMerge) (decision, why s
 		q += " and push to origin"
 	}
 	d := core.Decision{ID: id.New(), WorkspaceID: c.ws, ThreadID: m.ChatThreadID, Kind: core.DecisionMerge, Question: q + "?", State: core.StateOpen,
-		AskedID: run.AskedBy, CreatedBy: run.AgentID, CreatedAt: c.at, UpdatedAt: c.at}
+		AskedID: run.AskedBy, CreatedBy: run.AgentID, CreatedAt: c.at, UpdatedAt: c.at,
+		Merge: &core.MergeAsked{TaskKey: task.Key, Branch: m.Branch, Head: m.Head, Base: m.Base, MayPush: m.MayPush}}
 	if err := c.insertDecision(&d, t, decisionOpenArgs{}); err != nil {
 		return "", "", err
 	}
@@ -922,6 +923,10 @@ func (c *cx) closeMergeDecisions(cond store.Cond, answer string) error {
 		if err := c.tx.Get(c.ctx, &d, store.Eq("id", l.DecisionID)); err != nil {
 			return err
 		}
+		if _, err := c.tx.Update(c.ctx, "merge_approvals", map[string]any{"answer": answer, "answered_at": c.at},
+			store.Eq("decision_id", l.DecisionID), store.Eq("answer", "")); err != nil {
+			return err
+		}
 		if d.State == core.StateOpen {
 			t, err := c.work(d.ThreadID)
 			if err != nil {
@@ -930,10 +935,6 @@ func (c *cx) closeMergeDecisions(cond store.Cond, answer string) error {
 			if err := c.closeQuestion(&d, t, ""); err != nil {
 				return err
 			}
-		}
-		if _, err := c.tx.Update(c.ctx, "merge_approvals", map[string]any{"answer": answer, "answered_at": c.at},
-			store.Eq("decision_id", l.DecisionID), store.Eq("answer", "")); err != nil {
-			return err
 		}
 	}
 	return nil

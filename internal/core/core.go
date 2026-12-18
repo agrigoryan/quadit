@@ -530,6 +530,22 @@ const (
 
 // Decision is a question in a task's or a chat's thread, its options and
 // its answer.
+// MergeAsked is what a merge decision asks and how it was answered:
+// the task, its branch at head into base, whether the merge would push;
+// the link's answer (queued, declined, expired, tree_busy, changed_since,
+// closed, tree_ended, gone), the approved merge's operation, and why it
+// did not merge when it failed or was canceled.
+type MergeAsked struct {
+	TaskKey     string `json:"task_key"`
+	Branch      string `json:"branch"`
+	Head        string `json:"head"`
+	Base        string `json:"base"`
+	MayPush     bool   `json:"may_push"`
+	Answer      string `json:"answer,omitempty"`
+	Reason      string `json:"reason,omitempty"`
+	OperationID string `json:"operation_id,omitempty"`
+}
+
 type Decision struct {
 	ID          string   `json:"id" db:"id"`
 	WorkspaceID string   `json:"-" db:"workspace_id"`
@@ -558,14 +574,17 @@ type Decision struct {
 	// nil on an answered approval is one given before this was kept: how
 	// far it reaches is unknown, so it is not used.
 	ApproverProjects []string `json:"-" db:"approver_projects,json"`
-	Rank             string   `json:"rank" db:"rank"`
-	CreatedBy        string   `json:"created_by" db:"created_by"`
-	CreatedAt        int64    `json:"created_at" db:"created_at"`
-	UpdatedAt        int64    `json:"updated_at" db:"updated_at"`
-	CreatedSeq       int64    `json:"-" db:"created_seq"`
-	UpdatedSeq       int64    `json:"updated_seq" db:"updated_seq"`
-	DeletedAt        int64    `json:"deleted_at,omitempty" db:"deleted_at,null"`
-	Options          []Option `json:"options,omitempty"`
+	// Merge is a merge decision's tuple and answer, read from its link
+	// (merge_approvals) and shown with it; never stored on the row.
+	Merge      *MergeAsked `json:"merge,omitempty"`
+	Rank       string      `json:"rank" db:"rank"`
+	CreatedBy  string      `json:"created_by" db:"created_by"`
+	CreatedAt  int64       `json:"created_at" db:"created_at"`
+	UpdatedAt  int64       `json:"updated_at" db:"updated_at"`
+	CreatedSeq int64       `json:"-" db:"created_seq"`
+	UpdatedSeq int64       `json:"updated_seq" db:"updated_seq"`
+	DeletedAt  int64       `json:"deleted_at,omitempty" db:"deleted_at,null"`
+	Options    []Option    `json:"options,omitempty"`
 }
 
 // DigestMark starts what an approval keeps of a secret argument of the

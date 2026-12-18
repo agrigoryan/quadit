@@ -134,6 +134,9 @@ func (who *viewer) decisionViewsOf(ctx context.Context, decisions []core.Decisio
 		}
 	}
 
+	if err := engine.FillMerges(ctx, who.db, decisions); err != nil {
+		return nil, err
+	}
 	// The task or chat of each, by its thread: named even in the trash.
 	works, err := engine.WorksOf(ctx, who.db, threads)
 	if err != nil {
@@ -147,7 +150,7 @@ func (who *viewer) decisionViewsOf(ctx context.Context, decisions []core.Decisio
 		w := works[d.ThreadID]
 		v := decisionView{N: ordinal[d.ThreadID], ID: d.ID, ThreadID: d.ThreadID, DeletedAt: d.DeletedAt, Kind: d.Kind, Question: d.Question, Details: d.Details, Action: d.Action,
 			State: d.State, By: names.handle(d.CreatedBy), Asked: names.handle(d.AskedID), Recommendation: d.Recommendation, Outcome: d.Outcome,
-			Note: d.OutcomeNote, DecidedBy: names.handle(d.DecidedBy), DecidedAt: formatTime(d.DecidedAt), UnclearNote: d.UnclearNote, AskedAt: formatTime(d.CreatedAt),
+			Merge: d.Merge, Note: d.OutcomeNote, DecidedBy: names.handle(d.DecidedBy), DecidedAt: formatTime(d.DecidedAt), UnclearNote: d.UnclearNote, AskedAt: formatTime(d.CreatedAt),
 			Attachments: files[d.ID]}
 		if w.IsChat() {
 			v.Chat = w.Key

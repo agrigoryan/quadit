@@ -4,6 +4,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -254,4 +255,55 @@ func intPtr(n int64) *int64 {
 		return nil
 	}
 	return &n
+}
+
+// FillMerges fills in each merge decision's tuple and answer from its
+// link, as every reader of the decision is shown it.
+func FillMerges(ctx context.Context, db store.DB, decisions []core.Decision) error {
+	for i := range decisions {
+		if decisions[i].Kind != core.DecisionMerge {
+			continue
+		}
+		if err := fillMerge(ctx, db, &decisions[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// fillMerge fills in a merge decision's tuple (FillMerges).
+func fillMerge(ctx context.Context, db store.DB, d *core.Decision) error {
+	var l core.MergeApproval
+	if there, err := store.Find(ctx, db, &l, store.Eq("decision_id", d.ID)); err != nil || !there {
+		return err
+	}
+	m := &core.MergeAsked{Branch: l.Branch, Head: l.Head, Base: l.Base, MayPush: l.MayPush, Answer: l.Answer}
+	var tree core.Worktree
+	if there, err := store.Find(ctx, db, &tree, store.Eq("id", l.WorktreeID)); err != nil {
+		return err
+	} else if there && tree.TaskID != "" {
+		var t core.Task
+		if there, err := store.Find(ctx, db, &t, store.Eq("id", tree.TaskID)); err != nil {
+			return err
+		} else if there {
+			m.TaskKey = t.Key
+		}
+	}
+	var om core.OperationMerge
+	if there, err := store.Find(ctx, db, &om, store.Eq("decision_id", d.ID)); err != nil {
+		return err
+	} else if there {
+		m.OperationID = om.OperationID
+		var op core.Operation
+		if err := db.Get(ctx, &op, store.Eq("id", om.OperationID)); err != nil {
+			return err
+		}
+		if op.State == core.OpFailed || op.State == core.OpCanceled || op.State == core.OpUnresolved {
+			var res opResult
+			_ = json.Unmarshal(op.Result, &res)
+			m.Reason = cmp.Or(res.Reason, op.Outcome, op.State)
+		}
+	}
+	d.Merge = m
+	return nil
 }
