@@ -27,3 +27,17 @@ func FolderIdentity(path string) (string, error) {
 	// Printed, not converted: the device number is a different integer type on each system.
 	return fmt.Sprintf("%d:%d", sys.Dev, sys.Ino), nil
 }
+
+// FileIdentity is the identity of the file f holds open (its device and
+// inode), whatever path it was opened by.
+func FileIdentity(f *os.File) (string, error) {
+	st, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	sys, ok := st.Sys().(*syscall.Stat_t)
+	if !ok {
+		return "", errors.New("no identity for " + f.Name())
+	}
+	return fmt.Sprintf("%d:%d", sys.Dev, sys.Ino), nil
+}

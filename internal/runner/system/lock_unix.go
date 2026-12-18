@@ -20,3 +20,13 @@ func TryLock(f *os.File) error {
 	}
 	return err
 }
+
+// TryLockShared takes f's lock shared with other shared holders, or
+// answers ErrLocked at once when an exclusive holder has it.
+func TryLockShared(f *os.File) error {
+	err := syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB)
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return ErrLocked
+	}
+	return err
+}

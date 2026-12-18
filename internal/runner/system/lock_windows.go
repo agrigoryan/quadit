@@ -24,3 +24,15 @@ func TryLock(f *os.File) error {
 	}
 	return err
 }
+
+// TryLockShared takes f's lock shared with other shared holders, or
+// answers ErrLocked at once when an exclusive holder has it: the same
+// byte as TryLock's.
+func TryLockShared(f *os.File) error {
+	at := windows.Overlapped{OffsetHigh: 0x7fffffff}
+	err := windows.LockFileEx(windows.Handle(f.Fd()), windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &at)
+	if errors.Is(err, windows.ERROR_LOCK_VIOLATION) {
+		return ErrLocked
+	}
+	return err
+}

@@ -62,3 +62,9 @@ func holdFolder(path string) (windows.Handle, string, error) {
 	}
 	return h, identity, nil
 }
+
+// FileIdentity is the identity of the file f holds open (its volume and
+// file index), whatever path it was opened by.
+func FileIdentity(f *os.File) (string, error) {
+	return handleIdentity(windows.Handle(f.Fd()), f.Name())
+}
