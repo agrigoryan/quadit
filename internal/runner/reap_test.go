@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -317,5 +318,32 @@ func TestACheckoutRepointedAtAnotherRepositoryIsNotThePinnedSource(t *testing.T)
 	op := seam.OpSource{Path: linked, FolderID: s.FolderID, Common: common, CommonID: s.CommonID}
 	if err := opSourceCheck(op)(); err == nil {
 		t.Fatal("an operation's check passed it too")
+	}
+}
+
+// R9: a worktree add that made its branch and then failed (here its
+// checkout's filter) is no branch taken before: no other name is asked
+// for or made; the tree's making is left unknown, observed.
+func TestAWorktreeAddThatFailedAfterItsBranchMakesNoOtherName(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude", working)
+	g, repo := w.treeGrant("SVA-12")
+	write(t, filepath.Join(repo, ".gitattributes"), "* filter=broken\n")
+	git(t, repo, "add", ".gitattributes")
+	git(t, repo, "commit", "-q", "-m", "attributes")
+	git(t, repo, "config", "filter.broken.smudge", "false")
+	git(t, repo, "config", "filter.broken.required", "true")
+	g.Tree.BaseOID = gitOut(t, repo, "rev-parse", "HEAD")
+	run := w.request(g)
+	w.serve()
+	end := w.waitEnd(t, run)
+	if len(w.eng.Of("BranchTaken")) != 0 || end.Reason != wire.ReasonTreeUnknown {
+		t.Fatalf("names asked %d, the end %+v", len(w.eng.Of("BranchTaken")), end)
+	}
+	if branches := gitOut(t, repo, "branch", "--list", "quadit/*"); strings.Count(branches, "quadit/") != 1 {
+		t.Fatalf("the branches %q", branches)
+	}
+	if len(w.eng.Of("Observed")) == 0 {
+		t.Fatal("what git left was not observed")
 	}
 }

@@ -8,6 +8,8 @@ package place
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -513,8 +515,12 @@ func copyFileIn(ctx context.Context, src, dst *os.Root, e includeEntry) (int64, 
 	if _, err := dst.Lstat(e.rel); !IsGone(err) {
 		return 0, cmp.Or(err, fs.ErrExist)
 	}
-	part := e.rel + ".quadit-copy"
-	_ = dst.Remove(part) // one an earlier start left
+	// A name of this call's own, made exclusively: nothing already there
+	// (a person's file of that name) is touched, and only what this call
+	// made is removed on failure.
+	var nonce [8]byte
+	_, _ = rand.Read(nonce[:]) // crypto/rand does not fail
+	part := e.rel + ".quadit-copy-" + hex.EncodeToString(nonce[:])
 	out, err := dst.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_EXCL, e.info.Mode().Perm())
 	if err != nil {
 		return 0, err

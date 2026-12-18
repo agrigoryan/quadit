@@ -128,3 +128,25 @@ func TestBeneathRemovesNothingThroughALink(t *testing.T) {
 		t.Fatal("what the link names was removed")
 	}
 }
+
+// R29: copying what .worktreeinclude names leaves alone a person's file
+// whose name is the copy's working name: its part file is its own.
+func TestACopyLeavesAPersonsFileOfItsWorkingNameAlone(t *testing.T) {
+	t.Parallel()
+	s := newScratch(t)
+	s.write(s.main, ".gitignore", "config\nconfig.*\n")
+	s.write(s.tree, ".gitignore", "config\nconfig.*\n")
+	s.write(s.main, ".worktreeinclude", "config\n")
+	s.write(s.main, "config", "the person's settings\n")
+	s.write(s.tree, "config.quadit-copy", "a file of the person's\n")
+	inc, err := CopyIncluded(context.Background(), GitRun{Exe: s.exe}.In(s.main, s.env), s.main, s.tree, MaxIncludeFiles)
+	if err != nil || inc.Copied != 1 {
+		t.Fatalf("%+v %v", inc, err)
+	}
+	if b, err := os.ReadFile(filepath.Join(s.tree, "config.quadit-copy")); err != nil || string(b) != "a file of the person's\n" {
+		t.Fatalf("the person's file: %q %v", b, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(s.tree, "config")); string(b) != "the person's settings\n" {
+		t.Fatalf("the copy: %q", b)
+	}
+}

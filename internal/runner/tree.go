@@ -272,8 +272,18 @@ func (c *claim) makeTree(ctx context.Context, s seam.GrantSource, t *treePlace, 
 			from = seam.DiskMaking
 		}
 		if _, err := g.Run(ctx, "worktree", "add", "-b", t.branch, t.path, t.baseOID); err != nil {
-			if g.OK(ctx, "rev-parse", "--verify", "--quiet", "refs/heads/"+t.branch) && try <= branchTries {
-				continue // add -b refuses a branch that is there before it makes anything (§16 #27)
+			if g.OK(ctx, "rev-parse", "--verify", "--quiet", "refs/heads/"+t.branch) {
+				if branchWasThere(err) && try <= branchTries {
+					continue // git's own refusal: the branch was there before it made anything (§16 #27)
+				}
+				// Git made the branch and failed after (a checkout that
+				// failed, its time out): what it left is observed, and
+				// the tree's making stays unknown; no other name is made.
+				if _, oerr := c.observe(ctx, s, t); oerr != nil && errors.Is(oerr, seam.ErrFence) {
+					return ending{none: true, line: "the hold is lost"}, false, false
+				}
+				end, _ := c.treeNotMade("git made its branch " + t.branch + " and then failed: " + place.GitWords(err))
+				return end, false, false
 			}
 			if end, ok := c.endedYet(); !ok {
 				return end, false, false
@@ -572,4 +582,11 @@ func (c *claim) programEnv() []string {
 func (c *claim) scriptEnv() []string {
 	r := c.r
 	return append(agent.WithHome(place.ScriptEnv(r.env, r.d.PassEnv, r.d.Quadit), c.home), c.vars().Env()...)
+}
+
+// branchWasThere is whether git refused worktree add -b because the
+// branch was there already: its own words (its messages are C's), the
+// one proof the branch is not of this call's making.
+func branchWasThere(err error) bool {
+	return strings.Contains(place.GitWords(err), "a branch named") && strings.Contains(place.GitWords(err), "already exists")
 }
