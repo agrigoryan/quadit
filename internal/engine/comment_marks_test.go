@@ -3,6 +3,7 @@ package engine_test
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -596,6 +597,32 @@ func TestARootInTheTrashHandsItsThreadOn(t *testing.T) {
 		}
 		if marks := md.Threads(w.blocksOf(page)[1].Content); !slices.Contains(marks, answer) || slices.Contains(marks, other) {
 			t.Errorf("the thread's words are marked %v, want its new head's", marks)
+		}
+	})
+}
+
+// TestAFileGivenWithAMessageIsOnIt: a file in message.create's attachments
+// that names a place of its own is refused, not quietly put on the message.
+func TestAFileGivenWithAMessageIsOnIt(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		me := w.owner.ID
+		w.do(me, "project.create", M{"key": "SVA", "name": "Samurai vs Aliens"})
+		w.do(me, "task.create", M{"project": "SVA", "title": "Arena"})
+		w.do(me, "task.create", M{"project": "SVA", "title": "Lights"})
+		page := w.do(me, "doc.create", M{"title": "Boss", "markdown": "Three phases.\n"}).Ref
+		for _, place := range []M{{"task": "SVA-2"}, {"doc": page}, {"task": "SVA-1"}} {
+			file := M{"file": w.uploaded(me, "notes.txt", "text/plain", 10)}
+			maps.Copy(file, place)
+			if e := w.refused(engine.CodeInvalid, me, "message.create", M{"task": "SVA-1", "body": "See the file", "attachments": []M{file}}); e.Field != "attachments" {
+				t.Errorf("a file naming %v: %+v", place, e)
+			}
+		}
+		ok := w.do(me, "message.create", M{"task": "SVA-1", "body": "See the file", "attachments": []M{{"file": w.uploaded(me, "notes.txt", "text/plain", 10)}}}).Ref
+		var atts []core.Attachment
+		if err := w.db().List(w.ctx(), &atts, store.Where(store.Eq("message_id", ok))); err != nil || len(atts) != 1 {
+			t.Errorf("a file given with a message: %+v, %v", atts, err)
 		}
 	})
 }

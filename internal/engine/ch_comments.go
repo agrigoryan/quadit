@@ -336,8 +336,18 @@ func (c *cx) workMessage(cm core.Message, t Work, a commentCreateArgs) error {
 	return c.index(taskCommentEntry(*t.Task, cm))
 }
 
-// attachAll attaches the files given with message cm, on it.
+// attachAll attaches the files given with message cm, on it. A file given
+// with a message is shown on that message alone: one that names a place of
+// its own (a task, a chat, a page, a message, a decision, an option) is
+// refused, not quietly put on the message.
 func (c *cx) attachAll(cm core.Message, files []attachArgs) ([]core.Attachment, error) {
+	for _, aa := range files {
+		for _, named := range []struct{ field, ref string }{{"task", aa.Task}, {"chat", aa.Chat}, {"doc", aa.Doc}, {"message", aa.Message}, {"decision", aa.Decision}, {"option", aa.Option}} {
+			if named.ref != "" {
+				return nil, invalid("attachments", "a file given with a message is shown on that message: leave %s out of attachments[]", named.field)
+			}
+		}
+	}
 	var atts []core.Attachment
 	for _, aa := range files {
 		at, err := c.attach(aa, core.Attachment{ThreadID: cm.ThreadID, MessageID: cm.ID})
