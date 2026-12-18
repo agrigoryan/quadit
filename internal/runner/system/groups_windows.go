@@ -4,10 +4,11 @@ package system
 
 import "fmt"
 
-// groupEmpty: on Windows a group is its job, which ends with the server
-// that made it, so only the leader recorded can be left. The known gap
-// until every child is made inside its job: what a leader started is
-// not looked at.
+// groupEmpty: on Windows a group is its job, which nothing in it can
+// leave (no breakaway is allowed) and which ends what it holds once
+// closed. A group this process holds is proven by its job (jobProof);
+// one it does not hold is proven by its leader gone here and by its hold
+// file free (holdFree: the runner that had its job closed it, or ended).
 func groupEmpty(rec GroupRecord) error {
 	switch CheckProcess(rec.Pgid, rec.LeaderStart) {
 	case ProcessAbsent, ProcessOthers:

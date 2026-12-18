@@ -3,6 +3,7 @@
 package runner
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -208,5 +209,115 @@ func TestAFileStatusHoldsOpenIsReadAndRewrittenOnceItIsLetGo(t *testing.T) {
 	}
 	if raw, err := system.ReadFile(path); err != nil || string(raw) != `{"a":2}` {
 		t.Fatalf("read after the rewrite %q, %v", raw, err)
+	}
+}
+
+// On Windows a group is its job, and its hold file is the runner's that
+// has the job, let go after it: a group whose leader ended is not gone
+// while its job holds what the leader started, neither to the runner
+// that holds the job (its count) nor to another (the hold, locked); once
+// released, the job ended what it held and the group is proven gone. No
+// process is found by its marker on Windows (none leaves a job): the job
+// stands for that proof.
+func TestAGroupOnWindowsIsItsJobAndItsHoldIsKeptWithIt(t *testing.T) {
+	dir := t.TempDir()
+	record := filepath.Join(dir, "record.jsonl")
+	scripts := filepath.Join(dir, "scripts.json")
+	writeJSON(t, scripts, [][]fakeagent.Step{{{Child: true}}})
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups := filepath.Join(dir, "groups")
+	gs, err := system.OpenGroups(groups)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := system.OpenGroups(groups) // another runner's view of the same folder
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe)
+	cmd.Dir, cmd.Env = t.TempDir(), append(os.Environ(), "FAKEAGENT=claude", "FAKEAGENT_SCRIPTS="+scripts, "FAKEAGENT_RECORD="+record)
+	started, err := gs.Start(cmd, system.GroupSpec{Kind: system.GroupProgram, Owner: "run/r/c", Folders: []system.GroupFolder{{Path: cmd.Dir}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := started.Run(); err != nil {
+		started.Group.Release()
+		t.Fatal(err)
+	}
+	child := 0
+	for deadline := time.Now().Add(10 * time.Second); child == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			started.Group.Release()
+			t.Fatal("the program started no child")
+		}
+		for _, r := range fakeagent.Records(record) {
+			child = max(child, r.Child)
+		}
+	}
+	_ = cmd.Wait() // the leader ends; its child stays in the job
+	rec := started.Record
+	if err := gs.Gone(rec); !errors.Is(err, system.ErrNotGone) {
+		started.Group.Release()
+		t.Fatalf("held here, a job with a child was taken for gone: %v (%s)", err, groupSays(started.Group, child))
+	}
+	if err := other.Gone(rec); !errors.Is(err, system.ErrNotGone) {
+		started.Group.Release()
+		t.Fatalf("to another runner, a group whose job is held was taken for gone: %v", err)
+	}
+	if marked, err := system.MarkedProcesses(rec.ID); err != nil || len(marked) != 0 {
+		t.Fatalf("Windows read markers: %v, %v", marked, err)
+	}
+	started.Group.Release() // the job closes: what it held ends
+	for deadline := time.Now().Add(10 * time.Second); alive(child); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the child outlived its job")
+		}
+	}
+	if err := other.Gone(rec); err != nil {
+		t.Fatalf("released, the group is not proven gone: %v", err)
+	}
+	if err := gs.Settle(rec); err != nil {
+		t.Fatal(err)
+	}
+	if entries, holds, err := gs.List(); err != nil || len(entries) != 0 || len(holds) != 0 {
+		t.Fatalf("left: %+v, holds %v, %v", entries, holds, err)
+	}
+}
+
+// A group this runner holds is proven gone by its job's count while its
+// hold is still its own, and its record and hold file are removed then
+// (git's group is settled before it is released).
+func TestAGroupHeldHereIsSettledByItsJobBeforeItIsReleased(t *testing.T) {
+	gs, err := system.OpenGroups(filepath.Join(t.TempDir(), "groups"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(filepath.Join(system.SystemRoot(), "System32", "cmd.exe"), "/d", "/c", "exit 0")
+	cmd.Dir = t.TempDir()
+	started, err := gs.Start(cmd, system.GroupSpec{Kind: system.GroupGit, Owner: "op/o", Folders: []system.GroupFolder{{Path: cmd.Dir}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer started.Group.Release()
+	if err := started.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	var settled error
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if settled = gs.Settle(started.Record); settled == nil || time.Now().After(deadline) {
+			break
+		}
+	}
+	if settled != nil {
+		t.Fatalf("an ended group held here is not settled: %v", settled)
+	}
+	if entries, holds, err := gs.List(); err != nil || len(entries) != 0 || len(holds) != 0 {
+		t.Fatalf("left: %+v, holds %v, %v", entries, holds, err)
 	}
 }

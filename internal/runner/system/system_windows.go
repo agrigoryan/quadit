@@ -126,7 +126,33 @@ type ProcessGroup struct {
 	start   string
 	process windows.Handle
 	Job     windows.Handle
-	held    bool // started suspended: run lets it go
+	held    bool     // started suspended: run lets it go
+	hold    *os.File // its hold file, locked, kept with the job (keepHold)
+	untrack func()   // its Groups' (track): it is no longer this process's
+}
+
+// keepHold keeps the group's hold file, locked, with its job: a process
+// on Windows does not inherit it (StartHeld), and the job is what holds
+// the group; so the hold is the runner's that has the job, let go only
+// after the job (Release). Its lock free then proves the job closed,
+// by Release or by the runner's end: what the job held was ended with it
+// (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE), whatever its leader started.
+func (g *ProcessGroup) keepHold(hold *os.File) bool {
+	g.hold = hold
+	return true
+}
+
+// jobProof is, for a group this process holds the job of, whether its
+// job counts no process: the hold file is this process's own meanwhile,
+// and proves nothing.
+func (g *ProcessGroup) jobProof() (bool, error) {
+	if g.Job == 0 {
+		return false, nil
+	}
+	if g.Alive() {
+		return true, fmt.Errorf("%w: its job still has a process", ErrNotGone)
+	}
+	return true, nil
 }
 
 // StartGroup starts cmd in a job object of its own, and lets it run.
@@ -154,8 +180,9 @@ func StartGroup(cmd *exec.Cmd, session bool) (*ProcessGroup, error) {
 // no window, so a runner with no console of its own (the desktop app's)
 // opens no window for it, and Ctrl-C in the terminal of a runner started
 // by hand reaches the runner, which stops it, not the program. On Windows
-// the job, not a file it inherits, ends what it started: inherit is not
-// passed on (the known gap until children are made inside their job).
+// the job, not a file it inherits, holds what it started: inherit is not
+// passed on (a lock on Windows is its handle's in the process that took
+// it), and the runner keeps the group's hold with the job (keepHold).
 func StartHeld(cmd *exec.Cmd, _ []*os.File, identity string, _ bool) (*ProcessGroup, error) {
 	// The folder (when given), checked once more right before the process
 	// is made in it, and held so from the check through the start: it can
@@ -372,8 +399,12 @@ type JobAccounting struct {
 }
 
 // Release lets go of the group's handles; what is still in its job ends
-// with it.
+// with it. Its hold is let go last.
 func (g *ProcessGroup) Release() {
+	if g.untrack != nil {
+		g.untrack()
+		g.untrack = nil
+	}
 	if g.Job != 0 {
 		CloseHandle(g.Job)
 		g.Job = 0
@@ -381,6 +412,10 @@ func (g *ProcessGroup) Release() {
 	if g.process != 0 {
 		CloseHandle(g.process)
 		g.process = 0
+	}
+	if g.hold != nil {
+		g.hold.Close() // after the job: its lock free proves the job closed
+		g.hold = nil
 	}
 }
 

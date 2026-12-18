@@ -68,8 +68,16 @@ type ProcessGroup struct {
 	own      bool     // this process's child, not reaped yet: its pid, and so the group's id, is its own
 	// marker is, for a group whose leader is gone (StuckGroup), the
 	// record's id: only the processes that carry it are signaled.
-	marker string
+	marker  string
+	untrack func() // its Groups' (track): it is no longer this process's
 }
+
+// keepHold: the group holds its own copy of its hold file (inherited);
+// this process keeps none.
+func (g *ProcessGroup) keepHold(*os.File) bool { return false }
+
+// jobProof: Unix has no job; the files prove a group gone (Gone).
+func (g *ProcessGroup) jobProof() (bool, error) { return false, nil }
 
 // StartGroup starts cmd at once as the leader of a group of its own; with
 // session, of a session of its own (git's: no terminal to ask on), which
@@ -327,6 +335,10 @@ func (g *ProcessGroup) LeaderEnded() <-chan struct{} {
 
 // Release lets go of the group once nothing more is asked of it.
 func (g *ProcessGroup) Release() {
+	if g.untrack != nil {
+		g.untrack()
+		g.untrack = nil
+	}
 	if g.gate != nil {
 		g.gate.Close()
 		g.gate = nil

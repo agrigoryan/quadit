@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // GroupKind is what a process group is.
@@ -91,6 +92,9 @@ type Groups struct {
 	Admit func() error
 
 	writeFault func(path string) bool // a test's: a record write fails where it says so
+
+	mu   sync.Mutex
+	live map[string]*ProcessGroup // the groups this process started and has not released, by id
 }
 
 // OpenGroups is the group records in dir, made when it is not there.
@@ -166,13 +170,19 @@ func (gs *Groups) Start(cmd *exec.Cmd, spec GroupSpec) (*Child, error) {
 	}
 	inherit := append(slices.Clone(spec.Inherit), hold)
 	group, err := StartHeld(cmd, inherit, identity, spec.Session)
-	// The group holds its own copy of the hold now (Unix): this process's
-	// is let go, so a try of the lock succeeds once no member holds it.
-	hold.Close()
 	if err != nil {
-		_ = os.Remove(gs.HoldPath(id))
+		hold.Close()
+		_ = RemoveFile(gs.HoldPath(id))
 		return nil, err
 	}
+	// Unix: the group holds its own copy of the hold now; this process's
+	// is let go, so a try of the lock succeeds once no member holds it.
+	// Windows: the runner keeps it with the group's job until it releases
+	// the group (keepHold).
+	if !group.keepHold(hold) {
+		hold.Close()
+	}
+	gs.track(id, group)
 	rec := GroupRecord{
 		ID: id, Kind: spec.Kind, Owner: spec.Owner, Pgid: group.ID(), LeaderStart: group.Started(),
 		Locks: spec.Locks, Folders: spec.Folders,
@@ -182,7 +192,7 @@ func (gs *Groups) Start(cmd *exec.Cmd, spec GroupSpec) (*Child, error) {
 		group.Release()
 		group.Signal(SigKill)
 		_ = cmd.Wait()
-		_ = os.Remove(gs.HoldPath(id))
+		_ = RemoveFile(gs.HoldPath(id))
 		return nil, fmt.Errorf("the group could not be written down: %w", err)
 	}
 	return &Child{Cmd: cmd, Group: group, Record: rec, admit: gs.Admit}, nil
@@ -240,8 +250,21 @@ var ErrNotGone = errors.New("the group may still have a process")
 // process that kept it lives, whatever group it is in now), and no
 // process of this user that carries its marker (GroupMarker: what it
 // started, wherever it went, its descriptors closed). Any one unclear is
-// ErrNotGone, with what was found.
+// ErrNotGone, with what was found. On Windows a group this process still
+// holds is proven by its job's own count (jobProof): the runner keeps its
+// hold file meanwhile.
 func (gs *Groups) Gone(rec GroupRecord) error {
+	gs.mu.Lock()
+	g := gs.live[rec.ID]
+	var proven bool
+	var err error
+	if g != nil {
+		proven, err = g.jobProof()
+	}
+	gs.mu.Unlock()
+	if proven {
+		return err
+	}
 	if err := groupEmpty(rec); err != nil {
 		return err
 	}
@@ -284,15 +307,30 @@ func (gs *Groups) RemoveHoldAlone(id string) error {
 	return RemoveFile(gs.HoldPath(id))
 }
 
+// track keeps group as this process's until it is released.
+func (gs *Groups) track(id string, group *ProcessGroup) {
+	gs.mu.Lock()
+	defer gs.mu.Unlock()
+	if gs.live == nil {
+		gs.live = map[string]*ProcessGroup{}
+	}
+	gs.live[id] = group
+	group.untrack = func() {
+		gs.mu.Lock()
+		defer gs.mu.Unlock()
+		delete(gs.live, id)
+	}
+}
+
 // takeHold makes a group's hold file and locks it.
 func takeHold(path string) (*os.File, error) {
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := OpenLockFile(path, os.O_CREATE|os.O_EXCL)
 	if err != nil {
 		return nil, err
 	}
 	if err := TryLock(f); err != nil {
 		f.Close()
-		_ = os.Remove(path)
+		_ = RemoveFile(path)
 		return nil, err
 	}
 	return f, nil
@@ -301,7 +339,7 @@ func takeHold(path string) (*os.File, error) {
 // holdFree says whether no process holds the hold file at path: a lock of
 // it taken and let go at once. A file not there proves nothing.
 func holdFree(path string) error {
-	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	f, err := OpenLockFile(path, 0)
 	if err != nil {
 		return fmt.Errorf("%w: its hold file cannot be opened: %w", ErrNotGone, err)
 	}
