@@ -45,7 +45,7 @@ func planned(sealed bool) *Import {
 		who:     map[string]string{ada: "Ada (ada@example.com)"},
 		persons: map[string]bool{}, withPassword: map[string]bool{}, withPasskey: map[string]bool{},
 		withTOTP: map[string]bool{}, withIdentity: map[string]bool{}, turnedOff: map[string]bool{}, admin: map[string]bool{},
-		optionDecision: map[string]string{"o-1": "d-1"}, threadOf: map[string]core.ThreadID{"t-1": "th-1", "d-1": "th-1", "c-1": "th-1"},
+		optionDecision: map[string]string{"o-1": "d-1"}, threadOf: map[rowOf]core.ThreadID{{"task", "t-1"}: "th-1", {"decision", "d-1"}: "th-1", {"comment", "c-1"}: "th-1"},
 		report: Report{NotCarried: map[string]int{}}}
 }
 
@@ -155,7 +155,7 @@ func TestEachChangedTableHasItsRule(t *testing.T) {
 		}
 		// Each with a thread of its own, of a fresh id, to load before it.
 		if len(im.newThreads) != 2 || held["thread_id"] == "" || held["thread_id"] == waits["thread_id"] || held["thread_id"] == "t-1" ||
-			im.newThreads[0]["id"] != held["thread_id"] || im.newThreads[0]["kind"] != core.ThreadTask || im.threadOf["t-1"] != core.ThreadID(str(held, "thread_id")) {
+			im.newThreads[0]["id"] != held["thread_id"] || im.newThreads[0]["kind"] != core.ThreadTask || im.threadOf[rowOf{"task", "t-1"}] != core.ThreadID(str(held, "thread_id")) {
 			t.Errorf("the tasks' threads: %v, %v, %v", held, waits, im.newThreads)
 		}
 	})
@@ -423,6 +423,76 @@ func TestEveryTableIsNamed(t *testing.T) {
 	for _, table := range asTheyAre {
 		if tb, ok := store.TableNamed(table); ok && tb.Global {
 			t.Errorf("%s is the install's, not a workspace's: it needs a rule for whose rows come", table)
+		}
+	}
+}
+
+// TestWhatAnOldRowNamesByTypeIsNamedAnew: an agent that had to have
+// comment.create approved has to have message.create approved; a webhook
+// or a rule that heard comments hears messages.
+func TestWhatAnOldRowNamesByTypeIsNamedAnew(t *testing.T) {
+	im := planned(true)
+	agent := M{"workspace_id": games, "user_id": "u-artist", "kind": "agent", "handle": "artist",
+		"scope": M{"projects": []any{"p-1"}, "needs_approval": []any{"comment.create", "comment.delete", "conversation.fresh", "task.delete"}}}
+	if !memberRow(im, agent) {
+		t.Fatal("the agent did not come")
+	}
+	scope := agent["scope"].(M)
+	if !reflect.DeepEqual(scope["needs_approval"], []any{"message.create", "message.delete", "session.fresh", "task.delete"}) ||
+		!reflect.DeepEqual(scope["projects"], []any{"p-1"}) {
+		t.Errorf("the agent's scope: %v", scope)
+	}
+	hook := M{"workspace_id": games, "name": "Chat", "active": true, "event_types": []any{"comment.*", "comment.created", "task.created"}}
+	if !webhookRow(im, hook) || !reflect.DeepEqual(hook["event_types"], []any{"message.*", "message.created", "task.created"}) {
+		t.Errorf("the webhook: %v", hook)
+	}
+	every := M{"workspace_id": games, "name": "All", "active": true}
+	if !webhookRow(im, every) {
+		t.Fatal("a webhook of every type did not come")
+	}
+	if _, ok := every["event_types"]; ok {
+		t.Errorf("a webhook of every type was given types: %v", every)
+	}
+	rule := M{"workspace_id": games, "name": "Replies", "match_on": M{"event_types": []any{"comment.updated", "conversation.*"}, "project_id": "p-1"}}
+	if !ruleRow(im, rule) || !reflect.DeepEqual(rule["match_on"], M{"event_types": []any{"message.updated", "session.*"}, "project_id": "p-1"}) {
+		t.Errorf("the rule: %v", rule)
+	}
+	if ruleRow(im, M{"workspace_id": "w-other", "name": "Not chosen"}) {
+		t.Error("a rule of a workspace that does not come came")
+	}
+}
+
+// TestATaskAndAPageOfOneIDKeepTheirOwnThreads: ids are unique within a
+// kind only, so a task and a page that share one each come with their own
+// thread, and what was on each lands in that one's thread.
+func TestATaskAndAPageOfOneIDKeepTheirOwnThreads(t *testing.T) {
+	im := planned(true)
+	im.threadOf = nil
+	task := M{"id": "x-1", "workspace_id": games, "project_id": "p-secret", "created_at": float64(1)}
+	page := M{"id": "x-1", "workspace_id": games, "created_at": float64(2)}
+	if !taskRow(im, task) || !docRow(im, page) || task["thread_id"] == page["thread_id"] {
+		t.Fatalf("the threads: task %v, page %v", task["thread_id"], page["thread_id"])
+	}
+	onTask := M{"id": "c-1", "workspace_id": games, "task_id": "x-1", "subject_type": "task", "subject_id": "x-1"}
+	onPage := M{"id": "c-2", "workspace_id": games, "doc_id": "x-1", "subject_type": "doc", "subject_id": "x-1"}
+	if !commentRow(im, onTask) || !commentRow(im, onPage) || onTask["thread_id"] != task["thread_id"] || onPage["thread_id"] != page["thread_id"] {
+		t.Errorf("the comments: on the task %v, on the page %v", onTask["thread_id"], onPage["thread_id"])
+	}
+	question := M{"id": "x-1", "workspace_id": games, "task_id": "x-1", "state": "picked"}
+	if !decisionRow(im, question) || question["thread_id"] != task["thread_id"] {
+		t.Errorf("the question: %v", question["thread_id"])
+	}
+	for _, tc := range []struct {
+		row  M
+		want any
+	}{
+		{M{"id": "a-1", "workspace_id": games, "subject_type": "task", "subject_id": "x-1", "task_id": "x-1"}, task["thread_id"]},
+		{M{"id": "a-2", "workspace_id": games, "subject_type": "doc", "subject_id": "x-1"}, page["thread_id"]},
+		{M{"id": "a-3", "workspace_id": games, "subject_type": "comment", "subject_id": "c-2"}, page["thread_id"]},
+		{M{"id": "a-4", "workspace_id": games, "subject_type": "decision", "subject_id": "x-1"}, task["thread_id"]},
+	} {
+		if !attachmentRow(im, tc.row) || tc.row["thread_id"] != tc.want {
+			t.Errorf("the file %s: %v, want %v", tc.row["id"], tc.row["thread_id"], tc.want)
 		}
 	}
 }

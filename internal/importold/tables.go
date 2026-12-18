@@ -12,7 +12,7 @@ var asTheyAre = []string{
 	"projects", "statuses", "labels", "milestones", "cycles", "task_labels", "task_relations",
 	"decision_options", "doc_blocks", "doc_versions", "db_properties", "db_views", "doc_sources",
 	"views", "watchers", "task_links", "templates", "preferences", "files",
-	"custom_emoji", "rules", "resources", "task_keys",
+	"custom_emoji", "resources", "task_keys",
 	// What answers a change sent again: a browser that sent one just before
 	// the backup and never heard back sends it again after.
 	"changes",
@@ -38,6 +38,7 @@ var rules = map[string]func(im *Import, row map[string]any) bool{
 	"settings":        settingRow,
 	"audit_log":       auditRow,
 	"webhooks":        webhookRow,
+	"rules":           ruleRow,
 	"integrations":    integrationRow,
 	"secrets":         secretRow,
 	"resource_claims": claimRow,
@@ -64,6 +65,18 @@ var newSinceOld = []string{"threads", "chats", "runners", "accounts", "runner_fo
 // renamed are the tables of Quadit 0.12.1 whose rows load into a table of
 // another name in this version.
 var renamed = map[string]string{"comments": "messages"}
+
+// renamedTypes are the change and event types of Quadit 0.12.1 that this
+// version calls by another name, with the families ("comment.*") a
+// webhook or a rule may name. Wherever an old row names a type (what an
+// agent must have approved, what a webhook or a rule hears) it names the
+// new one, so nothing it held to stops holding (renameTypes).
+var renamedTypes = map[string]string{
+	"comment.create": "message.create", "comment.update": "message.update", "comment.delete": "message.delete",
+	"comment.created": "message.created", "comment.updated": "message.updated", "comment.deleted": "message.deleted",
+	"comment.*":          "message.*",
+	"conversation.fresh": "session.fresh", "conversation.*": "session.*",
+}
 
 // owners are the tables whose rows own a thread, by the thread's kind:
 // each row comes with a thread of its own, loaded just before it.

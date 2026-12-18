@@ -74,9 +74,11 @@ type Import struct {
 	optionDecision    map[string]string // option id -> its decision's id
 
 	// Of one pass: the thread each owner (task, epic, page) comes with, by
-	// the owner's id; the threads of decisions and comments, by their ids;
-	// and the threads made for the table being taken, to load before it.
-	threadOf   map[string]core.ThreadID
+	// the owner's kind and id; the threads of decisions and comments, by
+	// theirs (ids are unique within a kind only: a task and a page may
+	// share one); and the threads made for the table being taken, to load
+	// before it.
+	threadOf   map[rowOf]core.ThreadID
 	newThreads []map[string]any
 	taskKeys   map[string]string  // task id -> key
 	openTask   map[string]bool    // task id -> it is neither done nor canceled, nor in the trash
@@ -372,7 +374,7 @@ func (im *Import) pass(table func(name string, rows []map[string]any) error, fil
 		im.report.Rows[slug] = map[string]int{}
 	}
 	im.report.Rows[""] = map[string]int{}
-	im.threadOf = map[string]core.ThreadID{}
+	im.threadOf = map[rowOf]core.ThreadID{}
 	err := im.archive.Read(func(name string, rows []map[string]any) error {
 		im.newThreads = nil
 		kept, err := im.take(name, rows)

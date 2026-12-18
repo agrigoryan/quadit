@@ -87,6 +87,11 @@ func memberRow(im *Import, row map[string]any) bool {
 	if !im.inChosen(row) {
 		return false
 	}
+	if scope, ok := row["scope"].(map[string]any); ok {
+		if types, ok := scope["needs_approval"]; ok {
+			scope["needs_approval"] = renameTypes(types)
+		}
+	}
 	helper := str(row, "delegated_by") != ""
 	for _, col := range []string{"listening_until", "connected_at", "delegated_by", "delegated_task"} {
 		delete(row, col)
@@ -156,14 +161,14 @@ func decisionRow(im *Import, row map[string]any) bool {
 		return false
 	}
 	task := str(row, "task_id")
-	th := im.threadOf[task]
+	th := im.threadOf[rowOf{core.ThreadTask, task}]
 	if th == "" {
 		im.report.NotCarried["decisions"]++
 		return false
 	}
 	row["thread_id"] = string(th)
 	delete(row, "task_id")
-	im.inThread(str(row, "id"), th)
+	im.inThread("decision", str(row, "id"), th)
 	if str(row, "state") != core.StateOpen {
 		return true
 	}
@@ -207,7 +212,15 @@ func commentRow(im *Import, row map[string]any) bool {
 	if !im.inChosen(row) {
 		return false
 	}
-	th := im.threadOf[cmp.Or(str(row, "task_id"), str(row, "doc_id"), str(row, "epic_id"))]
+	var th core.ThreadID
+	switch {
+	case str(row, "task_id") != "":
+		th = im.threadOf[rowOf{core.ThreadTask, str(row, "task_id")}]
+	case str(row, "doc_id") != "":
+		th = im.threadOf[rowOf{core.ThreadDoc, str(row, "doc_id")}]
+	default:
+		th = im.threadOf[rowOf{core.ThreadEpic, str(row, "epic_id")}]
+	}
 	if th == "" {
 		im.report.NotCarried["comments"]++
 		return false
@@ -230,16 +243,20 @@ func commentRow(im *Import, row map[string]any) bool {
 	for _, col := range []string{"task_id", "doc_id", "epic_id", "subject_type", "subject_id", "session_id", "evidence"} {
 		delete(row, col)
 	}
-	im.inThread(str(row, "id"), th)
+	im.inThread("comment", str(row, "id"), th)
 	return true
 }
 
-// inThread says the row of id came in thread th.
-func (im *Import) inThread(id string, th core.ThreadID) {
+// rowOf names a row of the old archive by its kind (task, doc, epic,
+// comment, decision) and its id.
+type rowOf struct{ kind, id string }
+
+// inThread says the row of kind and id came in thread th.
+func (im *Import) inThread(kind, id string, th core.ThreadID) {
 	if im.threadOf == nil {
-		im.threadOf = map[string]core.ThreadID{}
+		im.threadOf = map[rowOf]core.ThreadID{}
 	}
-	im.threadOf[id] = th
+	im.threadOf[rowOf{kind, id}] = th
 }
 
 // epicRow, taskRow, docRow: each owner comes with a thread of its own, of
@@ -261,7 +278,7 @@ func (im *Import) ownThread(table string, row map[string]any) bool {
 		thread["project_id"] = p
 	}
 	im.newThreads = append(im.newThreads, thread)
-	im.inThread(str(row, "id"), th)
+	im.inThread(owners[table], str(row, "id"), th)
 	row["thread_id"] = string(th)
 	return true
 }
@@ -278,14 +295,14 @@ func attachmentRow(im *Import, row map[string]any) bool {
 	var th core.ThreadID
 	switch str(row, "subject_type") {
 	case "comment":
-		th, row["message_id"] = im.threadOf[on], on
+		th, row["message_id"] = im.threadOf[rowOf{"comment", on}], on
 	case "decision":
-		th, row["decision_id"] = im.threadOf[on], on
+		th, row["decision_id"] = im.threadOf[rowOf{"decision", on}], on
 	case "decision_option":
 		d := im.optionDecision[on]
-		th, row["decision_id"], row["option_id"] = im.threadOf[d], d, on
-	default: // a task, a page or an epic itself
-		th = im.threadOf[on]
+		th, row["decision_id"], row["option_id"] = im.threadOf[rowOf{"decision", d}], d, on
+	case core.ThreadTask, core.ThreadDoc, core.ThreadEpic: // the owner itself
+		th = im.threadOf[rowOf{str(row, "subject_type"), on}]
 	}
 	if th == "" {
 		im.report.NotCarried["attachments"]++
@@ -463,6 +480,9 @@ func webhookRow(im *Import, row map[string]any) bool {
 	if !im.inChosen(row) {
 		return false
 	}
+	if types, ok := row["event_types"]; ok {
+		row["event_types"] = renameTypes(types)
+	}
 	switch {
 	case !sealedValue(row["secret"]):
 	case im.opens(row["secret"]):
@@ -538,4 +558,35 @@ func claimRow(im *Import, row map[string]any) bool {
 		im.report.ClaimsLetGo++
 	}
 	return true
+}
+
+// ruleRow: a rule comes hearing the events it heard, by their names now.
+func ruleRow(im *Import, row map[string]any) bool {
+	if !im.inChosen(row) {
+		return false
+	}
+	if match, ok := row["match_on"].(map[string]any); ok {
+		if types, ok := match["event_types"]; ok {
+			match["event_types"] = renameTypes(types)
+		}
+	}
+	return true
+}
+
+// renameTypes gives a list of change or event types (or families) by the
+// names this version has for them (renamedTypes). What is not a list is
+// left as it is: a column that held none still holds none.
+func renameTypes(v any) any {
+	list, ok := v.([]any)
+	if !ok {
+		return v
+	}
+	out := make([]any, len(list))
+	for i, t := range list {
+		if s, ok := t.(string); ok && renamedTypes[s] != "" {
+			t = renamedTypes[s]
+		}
+		out[i] = t
+	}
+	return out
 }
