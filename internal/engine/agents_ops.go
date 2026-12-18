@@ -451,6 +451,8 @@ type opResult struct {
 	NoDecision string            `json:"no_decision,omitempty"`
 	Asked      *mergeTuple       `json:"asked,omitempty"`
 	Decision   string            `json:"decision,omitempty"`
+	// PushedCommits is how many commits a pushed merge's push carried.
+	PushedCommits *int `json:"pushed_commits,omitempty"`
 }
 
 // mergeTuple is what an --ask checked: what a person is asked to approve.
@@ -826,6 +828,9 @@ func pushWhy(o seam.Outcome, m *core.OperationMerge) string {
 // finish writes an operation's end and what follows from it.
 func (c *cx) finish(op *core.Operation, o seam.Outcome) error {
 	res := opResult{Paths: o.Paths, Merged: o.Merged, Recovered: o.Recovered}
+	if o.State == seam.OpDone && o.Outcome == seam.MergedPushed {
+		res.PushedCommits = o.PushedCommits
+	}
 	if o.Inventory != "" {
 		res.Inventory = inventoryID(o.Inventory)
 	}

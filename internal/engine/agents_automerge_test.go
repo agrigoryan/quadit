@@ -139,11 +139,18 @@ func TestATaskMergesByItselfWhenItsAgentFinishes(t *testing.T) {
 		as.ok("checked", as.r.Step(as.fence(), op.ID, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: headH1}}))
 		as.ok("merging", as.r.Step(as.fence(), op.ID, seam.StepChecked, seam.StepMergingBefore, seam.StepFacts{}))
 		as.ok("merged", as.r.Step(as.fence(), op.ID, seam.StepMergingBefore, seam.StepMerged,
-			seam.StepFacts{Merged: &seam.MergeResult{OID: mergeM1, Parents: []string{baseB0, headH1}}}))
+			seam.StepFacts{Merged: &seam.MergeResult{OID: mergeM1, Parents: []string{baseB0, headH1}, Commits: 2}}))
 		as.ok("pushing", as.r.Step(as.fence(), op.ID, seam.StepMerged, seam.StepPushingBefore,
-			seam.StepFacts{Push: &seam.PushIntent{URL: "origin", Base: "main", Expected: baseB0, Result: mergeM1}}))
+			seam.StepFacts{Push: &seam.PushIntent{URL: "origin", Base: "main", Expected: baseB0, Result: mergeM1, Commits: 3}}))
 		as.ok("pushed", as.r.Step(as.fence(), op.ID, seam.StepPushingBefore, seam.StepPushed, seam.StepFacts{Pushed: &seam.PushResult{}}))
-		as.ok("finish", as.r.Finish(as.fence(), op.ID, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedPushed}))
+		pushed := 3
+		as.ok("finish", as.r.Finish(as.fence(), op.ID, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedPushed, PushedCommits: &pushed}))
+		f, _, err := as.e.OperationFacts(as.ctx(), as.ws.ID, op.ID)
+		as.ok("facts", err)
+		if v := engine.ViewOperation(f, engine.OperationSight{}); !strings.Contains(string(v.Result), `"commits":2`) ||
+			!strings.Contains(string(v.Result), `"pushed_commits":3`) {
+			t.Fatalf("the public result: %s", v.Result)
+		}
 
 		var tree core.Worktree
 		as.ok("the tree", as.db().Get(as.ctx(), &tree, store.Eq("id", q.Tree)))
