@@ -2,10 +2,6 @@
 
 package runner
 
-// End to end, the runner's commands as the desktop app uses them: the
-// quadit binary (the test binary as quadit), started as a process of its
-// own against the real server in process.
-
 import (
 	"encoding/json"
 	"fmt"
@@ -25,6 +21,10 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/agrigoryan/quadit/internal/runner/agent"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 func TestE2EServeStopsWhenItsStandardInputEndsAsOnSIGTERM(t *testing.T) {
@@ -43,7 +43,7 @@ func TestE2EServeStopsWhenItsStandardInputEndsAsOnSIGTERM(t *testing.T) {
 	if exit := cmd.ended(t); exit != 0 {
 		t.Fatalf("serve ended %d:\n%s", exit, cmd.out.String())
 	}
-	if run := e.rs.runOf(key); run.State != StateFailed || run.Reason != ReasonInterrupted {
+	if run := e.rs.runOf(key); run.State != wire.StateFailed || run.Reason != wire.ReasonInterrupted {
 		t.Fatalf("the run, as a stop leaves it: %+v", run)
 	}
 	if running(t, e.starts()) != 0 {
@@ -59,7 +59,7 @@ func TestE2EServeWithoutTheFlagNeverReadsItsStandardInput(t *testing.T) {
 	first := e.serveCLIWith(e.settings("3f9c"), nil) // its standard input at its end at once, as under nohup or launchd
 	key := e.rs.task("SVA", "Add hello to the readme")
 	e.rs.assign(key, "builder")
-	e.rs.waitFor("the run done", func() bool { return e.rs.runOf(key).State == StateDone })
+	e.rs.waitFor("the run done", func() bool { return e.rs.runOf(key).State == wire.StateDone })
 	_ = first.cmd.Process.Signal(os.Interrupt)
 	if exit := first.ended(t); exit != 0 {
 		t.Fatalf("serve ended %d:\n%s", exit, first.out.String())
@@ -76,7 +76,7 @@ func TestE2EServeWithoutTheFlagNeverReadsItsStandardInput(t *testing.T) {
 	e.play(steps("Added it again."))
 	again := e.rs.task("SVA", "Add hello again")
 	e.rs.assign(again, "builder")
-	e.rs.waitFor("the second run done", func() bool { return e.rs.runOf(again).State == StateDone })
+	e.rs.waitFor("the second run done", func() bool { return e.rs.runOf(again).State == wire.StateDone })
 	if err := stdin.SetReadDeadline(time.Now().Add(2 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func TestE2EJoinThenServeThenStatusWithNoLoginAnywhere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	identity, err := FolderIdentity(e.folders["SVA"])
+	identity, err := system.FolderIdentity(e.folders["SVA"])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,10 +300,10 @@ func TestE2EJoinThenServeThenStatusWithNoLoginAnywhere(t *testing.T) {
 		!st.Serving || st.Version == "" {
 		t.Fatalf("status: %+v", st)
 	}
-	if len(st.Folders) != 1 || st.Folders[0] != (StatusFolder{ProjectID: e.ids["SVA"], Project: "SVA", Path: e.folders["SVA"], Label: "~/sva", Tied: true, Mode: ModeInPlace}) {
+	if len(st.Folders) != 1 || st.Folders[0] != (StatusFolder{ProjectID: e.ids["SVA"], Project: "SVA", Path: e.folders["SVA"], Label: "~/sva", Tied: true, Mode: wire.ModeInPlace}) {
 		t.Fatalf("the folders: %+v", st.Folders)
 	}
-	if len(st.Programs) != 2 || !st.Programs[0].Found || !st.Programs[0].SignedIn || st.Programs[0].SignIn != SignInSubscription || st.Programs[1].SignIn != SignInSubscription {
+	if len(st.Programs) != 2 || !st.Programs[0].Found || !st.Programs[0].SignedIn || st.Programs[0].SignIn != agent.SignInSubscription || st.Programs[1].SignIn != agent.SignInSubscription {
 		t.Fatalf("the programs: %+v", st.Programs)
 	}
 	if len(st.Runs) != 1 || st.Runs[0].Key != key || st.Runs[0].Agent != "@builder" || st.Runs[0].State != RunWorking || st.Runs[0].Since == "" || len(st.Closed) != 0 {
@@ -510,7 +510,7 @@ func TestE2EServeStopsWholeWhenTheAppHoldingItsPipesIsKilledHard(t *testing.T) {
 	<-appDone
 	e.rs.waitFor("the runner gone", func() bool { return syscall.Kill(pid, 0) == syscall.ESRCH })
 	saidRaw, _ := os.ReadFile(said)
-	if run := e.rs.runOf(key); run.State != StateFailed || run.Reason != ReasonInterrupted {
+	if run := e.rs.runOf(key); run.State != wire.StateFailed || run.Reason != wire.ReasonInterrupted {
 		t.Fatalf("the run, as a stop leaves it: %+v\nthe runner said, while the app lived:\n%s", run, saidRaw)
 	}
 	if n := running(t, e.starts()); n != 0 {

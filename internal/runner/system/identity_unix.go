@@ -3,7 +3,7 @@
 // What a runner and the commands need of the file system on macOS and
 // Linux: what names a file whatever its spelling.
 
-package runner
+package system
 
 import (
 	"errors"

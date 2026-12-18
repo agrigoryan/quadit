@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agrigoryan/quadit/internal/runner/agent"
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // Lines of Claude Code's task tools, written as it writes them.
@@ -33,10 +35,10 @@ func taskUpdated(id, input string) []string {
 // planOf reads lines as Claude Code's output, from the list spec gives,
 // and says the transcript they make: an item a line, kind, state, tool,
 // title and body.
-func planOf(t *testing.T, spec runSpec, parts ...[]string) ([]string, *transcript) {
+func planOf(t *testing.T, spec agent.RunSpec, parts ...[]string) ([]string, *transcript) {
 	t.Helper()
 	spec.Now = time.Now
-	reader := claudeCode{}.Reader(spec)
+	reader := agent.ClaudeCode{}.Reader(spec)
 	tr := newPlainTranscript()
 	for _, part := range parts {
 		for _, line := range part {
@@ -65,7 +67,7 @@ func wantSaid(t *testing.T, said, want []string) {
 // result says so as an error or as success false.
 func TestTheTaskToolsMakeOnePlan(t *testing.T) {
 	t.Parallel()
-	said, tr := planOf(t, runSpec{},
+	said, tr := planOf(t, agent.RunSpec{},
 		[]string{`{"type":"assistant","message":{"content":[{"type":"text","text":"A plan."}]}}`},
 		taskCreated("1", "1", "Read the code"), taskCreated("2", "2", "Write the test"), taskCreated("3", "3", "Gone soon"), taskCreated("4", "4", "Ship it"),
 		taskUpdated("5", `{"taskId":"1","status":"completed"}`), taskUpdated("6", `{"taskId":2,"status":"in_progress","subject":"Write the tests"}`),
@@ -87,20 +89,20 @@ func TestTheTaskToolsMakeOnePlan(t *testing.T) {
 		"tool failed TaskCreate TaskCreate Phantom | r",
 	})
 	tr.endOpen()
-	if ended := transcriptOf(tr); len(ended) != 1 || ended[0].Kind != ItemPlan || ended[0].State != ItemOK || ended[0].Ordinal != 2 {
+	if ended := transcriptOf(tr); len(ended) != 1 || ended[0].Kind != wire.ItemPlan || ended[0].State != wire.ItemOK || ended[0].Ordinal != 2 {
 		t.Fatalf("at the end %+v", ended)
 	}
 }
 
 // The plan is the main thread's: a subagent's task calls are tools as any
 // other, under it. A subject is masked whole before it is cut. A list
-// past maxPlan entries counts the rest.
+// past MaxPlan entries counts the rest.
 func TestThePlanIsTheMainThreadsMaskedAndBounded(t *testing.T) {
 	t.Parallel()
 	sub := func(line string) string {
 		return strings.Replace(line, `{"type":"assistant",`, `{"type":"assistant","parent_tool_use_id":"toolu_a",`, 1)
 	}
-	said, _ := planOf(t, runSpec{},
+	said, _ := planOf(t, agent.RunSpec{},
 		[]string{`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_a","name":"Agent","input":{"description":"Help"}}]}}`,
 			sub(taskUse("1", "TaskCreate", `{"subject":"Its own"}`)), taskResult("1", `{"task":{"id":"1","subject":"Its own"}}`, false)},
 	)
@@ -108,19 +110,19 @@ func TestThePlanIsTheMainThreadsMaskedAndBounded(t *testing.T) {
 
 	const token = "qd_0123456789abcdefghij"
 	mask := func(s string) string { return strings.ReplaceAll(s, token, "[run token]") }
-	long := strings.Repeat(" ", maxSubject-10) + token
+	long := strings.Repeat(" ", agent.MaxSubject-10) + token
 	quoted, _ := json.Marshal(long)
-	said, _ = planOf(t, runSpec{Mask: mask}, []string{taskUse("1", "TaskCreate", `{"subject":`+string(quoted)+`}`), taskResult("1", `{"task":{"id":"1"}}`, false)})
+	said, _ = planOf(t, agent.RunSpec{Mask: mask}, []string{taskUse("1", "TaskCreate", `{"subject":`+string(quoted)+`}`), taskResult("1", `{"task":{"id":"1"}}`, false)})
 	if len(said) != 1 || strings.Contains(said[0], "qd_") || !strings.Contains(said[0], "[ ] [run") {
 		t.Fatalf("a secret at a subject's cut: %q", said)
 	}
 
 	var many []string
-	for i := range maxPlan + 5 {
+	for i := range agent.MaxPlan + 5 {
 		many = append(many, taskCreated(fmt.Sprint(i), fmt.Sprint(i), "x")...)
 	}
-	said, _ = planOf(t, runSpec{}, many)
-	if len(said) != 1 || !strings.Contains(said[0], fmt.Sprintf("0 of %d done", maxPlan+5)) || !strings.HasSuffix(said[0], "… and 5 more") {
+	said, _ = planOf(t, agent.RunSpec{}, many)
+	if len(said) != 1 || !strings.Contains(said[0], fmt.Sprintf("0 of %d done", agent.MaxPlan+5)) || !strings.HasSuffix(said[0], "… and 5 more") {
 		t.Fatalf("past the bound: %.200q", said)
 	}
 }
@@ -131,15 +133,15 @@ func TestThePlanIsTheMainThreadsMaskedAndBounded(t *testing.T) {
 // its place; an update of an entry not known is passed over.
 func TestAResumedSessionGoesOnWithItsList(t *testing.T) {
 	t.Parallel()
-	kept := []planTask{{ID: "1", Subject: "Read", Status: planDone}, {ID: "2", Subject: "Write", Status: planPending}}
-	said, _ := planOf(t, runSpec{Plan: kept}, taskUpdated("1", `{"taskId":"2","status":"in_progress"}`))
+	kept := []agent.PlanTask{{ID: "1", Subject: "Read", Status: agent.PlanDone}, {ID: "2", Subject: "Write", Status: agent.PlanPending}}
+	said, _ := planOf(t, agent.RunSpec{Plan: kept}, taskUpdated("1", `{"taskId":"2","status":"in_progress"}`))
 	wantSaid(t, said, []string{"plan running  1 of 2 done | [x] Read / [~] Write"})
 
-	said, _ = planOf(t, runSpec{Plan: kept}, []string{taskUse("1", "TaskList", `{}`), taskResult("1", `{"tasks":[{"id":"1","subject":"Read","status":"completed"}]}`, false)},
+	said, _ = planOf(t, agent.RunSpec{Plan: kept}, []string{taskUse("1", "TaskList", `{}`), taskResult("1", `{"tasks":[{"id":"1","subject":"Read","status":"completed"}]}`, false)},
 		taskUpdated("2", `{"taskId":"7","status":"completed"}`))
 	wantSaid(t, said, nil)
 
-	said, _ = planOf(t, runSpec{Plan: kept}, []string{taskUse("1", "TaskList", `{}`), taskResult("1", `{"tasks":[{"id":"1","subject":"Read","status":"completed"}]}`, false)},
+	said, _ = planOf(t, agent.RunSpec{Plan: kept}, []string{taskUse("1", "TaskList", `{}`), taskResult("1", `{"tasks":[{"id":"1","subject":"Read","status":"completed"}]}`, false)},
 		taskCreated("2", "3", "Ship"))
 	wantSaid(t, said, []string{"plan running  1 of 2 done | [x] Read / [ ] Ship"})
 }
@@ -161,13 +163,13 @@ func TestTheRunsOfASessionShareTheirList(t *testing.T) {
 	w := newWorld(t, "claude", fixture("claude-recorded-plan-resume-1", 0, ""), second, fixture("claude-recorded-plan-resume-2", 0, ""))
 	first := w.srv.request(w.claim("SVA-12"))
 	w.serve()
-	if end := w.srv.waitEnd(t, first); end.State != StateDone {
+	if end := w.srv.waitEnd(t, first); end.State != wire.StateDone {
 		t.Fatalf("run 1 ended %+v\n%s", end, w.out.String())
 	}
 	session := w.starts()[0].Argv[slices.Index(w.starts()[0].Argv, "--session-id")+1]
 	plan := func(run string) string {
 		for _, it := range w.srv.transcript(run) {
-			if it.Kind == ItemPlan {
+			if it.Kind == wire.ItemPlan {
 				return it.State + " " + it.Title + " | " + strings.ReplaceAll(it.Body, "\n", " / ")
 			}
 		}
@@ -179,7 +181,7 @@ func TestTheRunsOfASessionShareTheirList(t *testing.T) {
 	c := w.claim("SVA-12")
 	c.Session.NativeSession, c.Session.Resume = session, true
 	again := w.srv.request(c)
-	if end := w.srv.waitEnd(t, again); end.State != StateDone {
+	if end := w.srv.waitEnd(t, again); end.State != wire.StateDone {
 		t.Fatalf("run 2 ended %+v", end)
 	}
 	if got := plan(again); got != "ok 2 of 3 done | [x] xxxxx / [x] xxxx / [ ] xxxxx" {
@@ -191,7 +193,7 @@ func TestTheRunsOfASessionShareTheirList(t *testing.T) {
 	}
 	// A fresh session: its run's list is its own, from nothing.
 	fresh := w.srv.request(w.claim("SVA-12"))
-	if end := w.srv.waitEnd(t, fresh); end.State != StateDone {
+	if end := w.srv.waitEnd(t, fresh); end.State != wire.StateDone {
 		t.Fatalf("run 3 ended %+v", end)
 	}
 	if got := plan(fresh); got != "ok 2 of 3 done | [x] xxxxx / [x] xxxx / [ ] xxxxx" {
@@ -207,16 +209,16 @@ func TestTheRunsOfASessionShareTheirList(t *testing.T) {
 func TestAPlanPastItsBoundSaysHowManyMore(t *testing.T) {
 	t.Parallel()
 	tr := newPlainTranscript()
-	tasks := make([]planTask, 2000)
+	tasks := make([]agent.PlanTask, 2000)
 	for i := range tasks {
-		tasks[i] = planTask{Subject: fmt.Sprintf("%04d %s", i, strings.Repeat("x", 150)), Status: planDone}
+		tasks[i] = agent.PlanTask{Subject: fmt.Sprintf("%04d %s", i, strings.Repeat("x", 150)), Status: agent.PlanDone}
 	}
-	tr.said([]programEvent{planSaid{Tasks: tasks, Changed: true}})
+	tr.said([]agent.Event{agent.PlanSaid{Tasks: tasks, Changed: true}})
 	items := transcriptOf(tr)
 	body := items[0].Body
 	lines := strings.Split(body, "\n")
 	last := lines[len(lines)-1]
-	if len(body) > maxTextBody || items[0].Title != "2000 of 2000 done" || last != fmt.Sprintf("… and %d more", 2000-(len(lines)-1)) || len(lines) < 300 {
+	if len(body) > wire.MaxTextBody || items[0].Title != "2000 of 2000 done" || last != fmt.Sprintf("… and %d more", 2000-(len(lines)-1)) || len(lines) < 300 {
 		t.Fatalf("%d bytes, %d lines, the last %q, titled %q", len(body), len(lines), last, items[0].Title)
 	}
 }
@@ -228,19 +230,19 @@ func TestTheListsKeptAreBounded(t *testing.T) {
 	plans := &sessionPlans{path: filepath.Join(t.TempDir(), "plans.json")}
 	start := time.Now()
 	for i := range 210 {
-		plans.set(fmt.Sprintf("s%03d", i), []planTask{{ID: "1", Subject: "x", Status: planDone}}, start.Add(time.Duration(i)*time.Second))
+		plans.set(fmt.Sprintf("s%03d", i), []agent.PlanTask{{ID: "1", Subject: "x", Status: agent.PlanDone}}, start.Add(time.Duration(i)*time.Second))
 	}
 	if len(plans.read()) != 200 || plans.get("s009") != nil || len(plans.get("s010")) != 1 {
 		t.Fatalf("%d kept", len(plans.read()))
 	}
-	big := make([]planTask, maxPlan)
+	big := make([]agent.PlanTask, agent.MaxPlan)
 	for i := range big {
-		big[i] = planTask{ID: fmt.Sprint(i), Subject: strings.Repeat("y", maxSubject), Status: planPending}
+		big[i] = agent.PlanTask{ID: fmt.Sprint(i), Subject: strings.Repeat("y", agent.MaxSubject), Status: agent.PlanPending}
 	}
 	for i := range 6 {
 		plans.set(fmt.Sprintf("big%d", i), big, start.Add(time.Hour+time.Duration(i)*time.Second))
 	}
-	if raw, _ := os.ReadFile(plans.path); len(raw) > maxPlansBytes+maxPlansBytes/4 || len(plans.get("big5")) != maxPlan || plans.get("big0") != nil {
+	if raw, _ := os.ReadFile(plans.path); len(raw) > maxPlansBytes+maxPlansBytes/4 || len(plans.get("big5")) != agent.MaxPlan || plans.get("big0") != nil {
 		t.Fatalf("%d bytes kept", len(raw))
 	}
 }

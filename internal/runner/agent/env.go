@@ -3,7 +3,7 @@
 // else in the runner's environment (a token of another service, a key
 // for something the run has no business with) never reaches a run.
 
-package runner
+package agent
 
 import (
 	"os"
@@ -11,10 +11,13 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+
+	"github.com/agrigoryan/quadit/internal/runner/place"
+	"github.com/agrigoryan/quadit/internal/runner/system"
 )
 
 // envNames are the variables a run gets of the runner's environment, by
-// name (as envName compares them).
+// name (as EnvName compares them).
 var envNames = []string{
 	// The system: where things are, who runs them, in what language.
 	"PATH", "HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "TMP", "TEMP", "TZ", "LANG", "LANGUAGE", "TERM", "NO_COLOR",
@@ -62,7 +65,7 @@ const envHomes = "_HOME"
 var claudeKept = []string{"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
 	"CLAUDE_CODE_SKIP_BEDROCK_AUTH", "CLAUDE_CODE_SKIP_VERTEX_AUTH", "CLAUDE_CODE_SKIP_FOUNDRY_AUTH", "CLAUDE_CODE_OAUTH_TOKEN"}
 
-// envKept is whether a run gets the variable name (envName) of the
+// envKept is whether a run gets the variable name (EnvName) of the
 // runner's environment: named in envNames or pass (a name, or NAME* for
 // those starting so), or of envFamilies or
 // envHomes, and none of another Claude Code session's (but claudeKept),
@@ -71,9 +74,9 @@ var claudeKept = []string{"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "
 func envKept(name string, pass []string) bool {
 	switch {
 	case name == "CLAUDECODE", strings.HasPrefix(name, "CLAUDE_CODE_") && !slices.Contains(claudeKept, name), strings.HasPrefix(name, "QUADIT_"),
-		strings.HasPrefix(name, "ELECTRON_"), gitRepoVar(name):
+		strings.HasPrefix(name, "ELECTRON_"), place.GitRepoVar(name):
 		return false
-	case slices.Contains(envNames, name), slices.ContainsFunc(pass, func(p string) bool { return passes(envName(p), name) }):
+	case slices.Contains(envNames, name), slices.ContainsFunc(pass, func(p string) bool { return passes(system.EnvName(p), name) }):
 		return true
 	}
 	return strings.HasSuffix(name, envHomes) || slices.ContainsFunc(envFamilies, func(f string) bool { return strings.HasPrefix(name, f) })
@@ -88,16 +91,16 @@ func passes(named, name string) bool {
 	return named == name
 }
 
-// programEnv is the environment of a program the runner starts: of the
+// ProgramEnv is the environment of a program the runner starts: of the
 // runner's own (base), what envKept keeps; then the run's own (vars); and
 // the folder of this quadit binary first in PATH, so that the quadit a
 // program's shell runs is this one.
-func programEnv(base, pass []string, quadit string, vars *runVars) []string {
+func ProgramEnv(base, pass []string, quadit string, vars *RunVars) []string {
 	env := make([]string, 0, len(base)+5)
 	pathSet := false
 	for _, kv := range base {
 		name, value, _ := strings.Cut(kv, "=")
-		upper := envName(name)
+		upper := system.EnvName(name)
 		switch {
 		case !envKept(upper, pass):
 			continue
@@ -125,11 +128,11 @@ func homeVars() []string {
 	return []string{"HOME"}
 }
 
-// withHome is env with the program's home set to home ("": env as it
+// WithHome is env with the program's home set to home ("": env as it
 // is): each of homeVars it has replaced, and the first of them added
 // when it is not there (Windows gets no HOME it did not have: git there
 // would read it).
-func withHome(env []string, home string) []string {
+func WithHome(env []string, home string) []string {
 	if home == "" {
 		return env
 	}
@@ -138,7 +141,7 @@ func withHome(env []string, home string) []string {
 	set := false
 	for _, kv := range env {
 		name, _, _ := strings.Cut(kv, "=")
-		if upper := envName(name); slices.Contains(vars, upper) {
+		if upper := system.EnvName(name); slices.Contains(vars, upper) {
 			kv, set = name+"="+home, set || upper == vars[0]
 		}
 		out = append(out, kv)

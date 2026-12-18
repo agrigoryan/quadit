@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // deliverEnds sends every end written down, until ctx ends; then each is
@@ -210,7 +212,7 @@ func (s *serving) renewFor(ctx context.Context, k runKey) {
 	_, err := s.srv.Renew(ctx, k.run, k.claim)
 	switch {
 	case err == nil || ctx.Err() != nil:
-	case errors.Is(err, ErrComputerGone):
+	case errors.Is(err, wire.ErrComputerGone):
 		s.computerGone(err)
 	default:
 		s.failing("renewing run "+k.run+" while its end waits", err)
@@ -221,7 +223,7 @@ func (s *serving) renewFor(ctx context.Context, k runKey) {
 // run and claim, and this computer (errNotOurEnd otherwise).
 func (s *serving) readEnd(k runKey) (runEnd, error) {
 	var pending runEnd
-	if err := readJSONFile(k.end(s.cfg.Dir), &pending); err != nil {
+	if err := system.ReadJSONFile(k.end(s.cfg.Dir), &pending); err != nil {
 		return pending, err
 	}
 	if pending.Format != recordFormat || pending.Run != k.run || pending.Claim != k.claim || !id.Valid(pending.End.ID) {
@@ -241,7 +243,7 @@ var errNotOurEnd = errors.New("not an end of this runner's")
 // not found or gone (404, 410), a refusal it could not be read why, or
 // the computer gone, is not plain: the files are kept aside.
 func plainlyGone(err error) bool {
-	return err == nil || (errors.Is(err, ErrNotYours) && !refused(err) && !errors.Is(err, ErrComputerGone))
+	return err == nil || (errors.Is(err, wire.ErrNotYours) && !wire.Refused(err) && !errors.Is(err, wire.ErrComputerGone))
 }
 
 // keepAside moves a run's files that hold what the server does not have
@@ -283,20 +285,20 @@ func (s *serving) sendEndOnce(ctx context.Context, k runKey) bool {
 		}
 		s.dropRun(k)
 		return false
-	case errors.Is(err, ErrComputerGone):
+	case errors.Is(err, wire.ErrComputerGone):
 		s.computerGone(err)
 		s.keepAside(k, "", fmt.Sprintf("ITS END WAS NOT SENT: the server no longer takes this computer (%v)", err))
 		return false
-	case refusedAs(err, http.StatusConflict, "stop_requested") && pending.End.State == StateDone:
-		pending.End.State, pending.End.ID = StateStopped, id.New()
-		if werr := writeJSONFile(k.end(s.cfg.Dir), pending); werr != nil {
+	case wire.RefusedAs(err, http.StatusConflict, "stop_requested") && pending.End.State == wire.StateDone:
+		pending.End.State, pending.End.ID = wire.StateStopped, id.New()
+		if werr := system.WriteJSONFile(k.end(s.cfg.Dir), pending); werr != nil {
 			s.say("", "run %s: its end could not be written down again (%v); it stays in %s and is sent at the next start", k.run, werr, k.dir(s.cfg.Dir))
 			s.holdEnd(k) // not tried again here
 			return false
 		}
 		s.say("", "run %s: a stop was asked as it ended: it ends stopped", k.run)
 		return s.sendEndOnce(ctx, k)
-	case refused(err):
+	case wire.Refused(err):
 		s.keepAside(k, "", fmt.Sprintf("THE SERVER REFUSED ITS END (%v)", err))
 		return false
 	}
@@ -309,15 +311,15 @@ func (s *serving) sendEndOnce(ctx context.Context, k runKey) bool {
 // notDone makes a done whose accept the server refused for good (as the
 // run worked, and again with its end) a failure: a run is done only once
 // its accept was taken.
-func notDone(e *Ended, why string) {
-	if e.State != StateDone {
+func notDone(e *wire.Ended, why string) {
+	if e.State != wire.StateDone {
 		return
 	}
 	final := "The server refused the report that the program took the task on (" + why + "), so the run is not done."
 	if e.Final != "" {
 		final += "\n\n" + e.Final
 	}
-	e.State, e.Reason, e.Final = StateFailed, ReasonProgramError, final
+	e.State, e.Reason, e.Final = wire.StateFailed, wire.ReasonProgramError, final
 }
 
 // sendEnd sends the accept the server does not have, then the end. An
@@ -327,17 +329,17 @@ func (s *serving) sendEnd(ctx context.Context, k runKey, pending *runEnd) error 
 	if pending.Accept != nil {
 		err := s.srv.Accept(ctx, pending.Run, pending.Claim, *pending.Accept)
 		switch {
-		case err != nil && (!refused(err) || errors.Is(err, ErrNotYours)):
+		case err != nil && (!wire.Refused(err) || errors.Is(err, wire.ErrNotYours)):
 			return err
 		case err != nil:
 			s.say("", "run %s: the server refused its accept report (%v): its end goes without it", k.run, err)
-			if pending.End.State == StateDone {
+			if pending.End.State == wire.StateDone {
 				notDone(&pending.End, err.Error())
 				pending.End.ID = id.New()
 			}
 		}
 		pending.Accept = nil
-		_ = writeJSONFile(k.end(s.cfg.Dir), *pending) // not written: the accept is sent again, under its id
+		_ = system.WriteJSONFile(k.end(s.cfg.Dir), *pending) // not written: the accept is sent again, under its id
 	}
 	return s.srv.End(ctx, pending.Run, pending.Claim, pending.End)
 }

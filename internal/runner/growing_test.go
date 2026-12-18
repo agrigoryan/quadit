@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agrigoryan/quadit/internal/runner/agent"
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // recordedLines are a fixture's output lines, its header left out.
@@ -34,10 +36,10 @@ func newPlainTranscript() *transcript {
 // ordinal. The other deltas (a tool's input, thinking) make nothing.
 func TestATextIsOneItemRunningAsItIsSaidThenEndedByItsWhole(t *testing.T) {
 	t.Parallel()
-	reader := claudeCode{}.Reader(runSpec{Now: time.Now})
+	reader := agent.ClaudeCode{}.Reader(agent.RunSpec{Now: time.Now})
 	tr := newPlainTranscript()
 	tr.workIn("/home/p/game", true)
-	seen := map[int][]RunItem{} // each ordinal's versions, as written
+	seen := map[int][]wire.RunItem{} // each ordinal's versions, as written
 	for _, line := range recordedLines(t, "claude-recorded-partial-tools") {
 		events := reader.Line([]byte(line))
 		tr.mu.Lock()
@@ -49,7 +51,7 @@ func TestATextIsOneItemRunningAsItIsSaidThenEndedByItsWhole(t *testing.T) {
 		tr.said(events)
 		words := len(events) > 0
 		for _, ev := range events {
-			_, grew := ev.(textGrew)
+			_, grew := ev.(agent.TextGrew)
 			words = words && grew
 		}
 		tr.mu.Lock()
@@ -68,17 +70,17 @@ func TestATextIsOneItemRunningAsItIsSaidThenEndedByItsWhole(t *testing.T) {
 	}
 	texts := 0
 	for _, versions := range seen {
-		if versions[0].Kind == ItemText {
+		if versions[0].Kind == wire.ItemText {
 			texts++
 		}
 	}
 	first := seen[2]
 	last := first[len(first)-1]
-	if texts != 2 || len(first) < 10 || first[0].State != ItemRunning || last.State != ItemOK || last.Body == "" {
+	if texts != 2 || len(first) < 10 || first[0].State != wire.ItemRunning || last.State != wire.ItemOK || last.Body == "" {
 		t.Fatalf("%d texts; item 2 written %d times, first %+v, last %+v", texts, len(first), first[0], last)
 	}
 	for i, it := range first[:len(first)-1] {
-		if it.Kind != ItemText || it.State != ItemRunning || !strings.HasPrefix(last.Body, it.Body) || i > 0 && len(it.Body) <= len(first[i-1].Body) {
+		if it.Kind != wire.ItemText || it.State != wire.ItemRunning || !strings.HasPrefix(last.Body, it.Body) || i > 0 && len(it.Body) <= len(first[i-1].Body) {
 			t.Fatalf("version %d of item 2 %+v, not a growing part of %q", i, it, last.Body)
 		}
 	}
@@ -91,11 +93,11 @@ func TestATextIsOneItemRunningAsItIsSaidThenEndedByItsWhole(t *testing.T) {
 func TestATextStillSaidAtTheEndIsOKAndTheLastWords(t *testing.T) {
 	t.Parallel()
 	lines := recordedLines(t, "claude-recorded-partial-tools")
-	reader := claudeCode{}.Reader(runSpec{Now: time.Now})
+	reader := agent.ClaudeCode{}.Reader(agent.RunSpec{Now: time.Now})
 	tr := newPlainTranscript()
 	tr.workIn("/home/p/game", true)
 	deltas := 0
-	var usage *Usage
+	var usage *wire.Usage
 	for _, line := range lines {
 		if strings.Contains(line, `"type":"result"`) {
 			usage = tr.usageNow()
@@ -103,7 +105,7 @@ func TestATextStillSaidAtTheEndIsOKAndTheLastWords(t *testing.T) {
 		events := reader.Line([]byte(line))
 		tr.said(events)
 		for _, ev := range events {
-			if _, ok := ev.(textGrew); ok {
+			if _, ok := ev.(agent.TextGrew); ok {
 				deltas++
 			}
 		}
@@ -115,12 +117,12 @@ func TestATextStillSaidAtTheEndIsOKAndTheLastWords(t *testing.T) {
 	tr.endOpen()
 	items := transcriptOf(tr)
 	text := items[len(items)-1]
-	if text.Kind != ItemText || text.State != ItemOK || text.Body == "" || words != text.Body || text.EndedAt == 0 {
+	if text.Kind != wire.ItemText || text.State != wire.ItemOK || text.Body == "" || words != text.Body || text.EndedAt == 0 {
 		t.Fatalf("the last item %+v, the last words %q", text, words)
 	}
 
 	// The whole run: the usage before its result is the result's.
-	reader = claudeCode{}.Reader(runSpec{Now: time.Now})
+	reader = agent.ClaudeCode{}.Reader(agent.RunSpec{Now: time.Now})
 	tr = newPlainTranscript()
 	tr.workIn("/home/p/game", true)
 	for _, line := range lines {
@@ -144,7 +146,7 @@ func TestATextBeingSaidHoldsBackWhatMayBeginASecret(t *testing.T) {
 	tr := newTranscript(1, func(s string) string { return strings.ReplaceAll(s, secret, "[run token]") },
 		func(s string) string { return heldBack(s, secret) }, time.Now)
 	grow := func(text string) string {
-		tr.said([]programEvent{textGrew{ID: "m#0", Text: text}})
+		tr.said([]agent.Event{agent.TextGrew{ID: "m#0", Text: text}})
 		w, _ := tr.take()
 		tr.sent(w)
 		tr.mu.Lock()
@@ -186,7 +188,7 @@ func TestARunStoppedMidTextEndsWithWhatWasSaid(t *testing.T) {
 	w.srv.askStop(run)
 	end := w.srv.waitEnd(t, run)
 	items := itemsSaid(w.srv.transcript(run))
-	if end.State != StateStopped || end.Final != "I will add the line" || len(items) != 1 || items[0] != "text ok I will add the line" || w.srv.run(run).accepted == nil {
+	if end.State != wire.StateStopped || end.Final != "I will add the line" || len(items) != 1 || items[0] != "text ok I will add the line" || w.srv.run(run).accepted == nil {
 		t.Fatalf("the end %+v, the transcript %q, accepted %v", end, items, w.srv.run(run).accepted)
 	}
 }
@@ -220,7 +222,7 @@ func TestARecordingPlayedAtItsPaceShowsItsTextGrowing(t *testing.T) {
 	for _, write := range w.srv.run(run).writes {
 		for _, it := range write.Items {
 			if it.Ordinal == 2 {
-				if it.Kind != ItemText {
+				if it.Kind != wire.ItemText {
 					t.Fatalf("item 2 is a %s", it.Kind)
 				}
 				bodies = append(bodies, it.State+" "+it.Body)
@@ -228,12 +230,12 @@ func TestARecordingPlayedAtItsPaceShowsItsTextGrowing(t *testing.T) {
 		}
 	}
 	last := len(bodies) - 1
-	if end.State != StateDone || last < 1 || last > 3 || !strings.HasPrefix(bodies[last], ItemOK+" ") {
+	if end.State != wire.StateDone || last < 1 || last > 3 || !strings.HasPrefix(bodies[last], wire.ItemOK+" ") {
 		t.Fatalf("ended %s; item 2 written as %q", end.State, bodies)
 	}
-	whole := strings.TrimPrefix(bodies[last], ItemOK+" ")
+	whole := strings.TrimPrefix(bodies[last], wire.ItemOK+" ")
 	for i, b := range bodies[:last] {
-		said, running := strings.CutPrefix(b, ItemRunning+" ")
+		said, running := strings.CutPrefix(b, wire.ItemRunning+" ")
 		if !running || !strings.HasPrefix(whole, said) || i > 0 && len(b) <= len(bodies[i-1]) {
 			t.Fatalf("item 2 written as %q", bodies)
 		}

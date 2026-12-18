@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // leaseDefault is how long a claim holds after it was given or renewed,
@@ -103,7 +105,7 @@ func (r *run) confirmClaim(ctx context.Context) error {
 		r.mu.Unlock()
 		switch {
 		case closed(r.lost):
-			return ErrNotYours
+			return wire.ErrNotYours
 		case r.stopped():
 			return errors.New("a stop was asked")
 		case ctx.Err() != nil:
@@ -115,7 +117,7 @@ func (r *run) confirmClaim(ctx context.Context) error {
 		switch {
 		case err == nil:
 			return nil
-		case errors.Is(err, ErrNotYours):
+		case errors.Is(err, wire.ErrNotYours):
 			r.lose(err)
 			return err
 		case ctx.Err() == nil:

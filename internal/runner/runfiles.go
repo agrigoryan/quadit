@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/system"
 )
 
 // runKey names a run's files: the run and its claim.
@@ -70,10 +71,10 @@ func (k runKey) folder(dir string) string { return filepath.Join(k.dir(dir), fol
 // its folder, from the folder file.
 func readRecord(dir string, k runKey) (runRecord, error) {
 	var rec runRecord
-	err := readJSONFile(k.record(dir), &rec)
+	err := system.ReadJSONFile(k.record(dir), &rec)
 	if err != nil {
 		rec = runRecord{}
-		if raw, ferr := readFile(k.folder(dir)); ferr == nil {
+		if raw, ferr := system.ReadFile(k.folder(dir)); ferr == nil {
 			rec.FolderID, rec.Folder, _ = strings.Cut(string(raw), "\n")
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/system"
 )
 
 // TestMain makes the test binary a launcher when started as one (as
@@ -18,11 +19,11 @@ import (
 // own folders never the person's (CLAUDE_CONFIG_DIR and CODEX_HOME are
 // unset; a test gives a home of its own).
 func TestMain(m *testing.M) {
-	Launch()
+	system.Launch()
 	if AsQuadit != nil && AsQuadit() {
 		return
 	}
-	if fakeagent.Main(processStart) {
+	if fakeagent.Main(system.ProcessStart) {
 		return
 	}
 	for _, kv := range os.Environ() {

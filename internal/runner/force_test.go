@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // stubborn is a program's work that a stop's ladder takes seconds over:
@@ -28,7 +30,7 @@ func forced(t *testing.T, w *world, run string, at time.Time) {
 	if took := time.Since(at); took > 2*time.Second {
 		t.Fatalf("the run ended %s after its force stop", took)
 	}
-	if end.State != StateStopped || end.Final != "Working." {
+	if end.State != wire.StateStopped || end.Final != "Working." {
 		t.Fatalf("the end: %+v", end)
 	}
 	if pid := w.starts()[0].PID; alive(pid) || alive(child(w.record)) {
@@ -89,7 +91,7 @@ func TestARunClaimedAgainGoesOnFromTheOrdinalTheServerHasUpTo(t *testing.T) {
 	run := w.srv.request(w.claim("SVA-12"))
 	w.srv.set(func(f *fakeServer) {
 		for ordinal := 1; ordinal <= 6; ordinal++ { // an earlier claim's
-			f.runs[run].items[ordinal] = RunItem{Ordinal: ordinal, Kind: ItemText, State: ItemOK, Body: "earlier", StartedAt: 1}
+			f.runs[run].items[ordinal] = wire.RunItem{Ordinal: ordinal, Kind: wire.ItemText, State: wire.ItemOK, Body: "earlier", StartedAt: 1}
 		}
 	})
 	w.serve()
@@ -104,7 +106,7 @@ func TestARunClaimedAgainGoesOnFromTheOrdinalTheServerHasUpTo(t *testing.T) {
 // than any force stop may: a test that ends soon proves the force cut
 // them.
 func slowInfra(w *world) {
-	w.times.ladders.infra = []ladderStep{{sigTerminate, 30 * time.Second}, {sigKill, time.Second}}
+	w.times.ladders.Infra = []system.LadderStep{{Sig: system.SigTerminate, Within: 30 * time.Second}, {Sig: system.SigKill, Within: time.Second}}
 	w.times.drain = 30 * time.Second
 }
 
@@ -120,7 +122,7 @@ func TestARunForcedAndEndedByTheServerIsKilledAtOnce(t *testing.T) {
 	at := time.Now()
 	w.srv.set(func(f *fakeServer) {
 		r := f.runs[run]
-		r.stop, r.force, r.state = true, true, StateStopped
+		r.stop, r.force, r.state = true, true, wire.StateStopped
 	})
 	eventually(t, "the program's group ended", func() bool { return !alive(w.starts()[0].PID) && !alive(child(w.record)) })
 	if took := time.Since(at); took > 10*time.Second {
@@ -157,7 +159,7 @@ func TestAForceDuringTheIdleLadderEndsTheRunStopped(t *testing.T) {
 		t.Skip("every signal ends the whole job at once: there is no ladder to cut")
 	}
 	w := newWorld(t, "claude", stubborn(fakeagent.Step{SleepMS: 60_000}))
-	w.times.ladders.stop = []ladderStep{{sigInterrupt, 30 * time.Second}, {sigKill, time.Second}}
+	w.times.ladders.Stop = []system.LadderStep{{Sig: system.SigInterrupt, Within: 30 * time.Second}, {Sig: system.SigKill, Within: time.Second}}
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
 	w.srv.waitFor(t, "the accept", func(f *fakeServer) bool { return f.runs[run].accepted != nil })
@@ -171,7 +173,7 @@ func TestAForceDuringTheIdleLadderEndsTheRunStopped(t *testing.T) {
 		}
 	}
 	w.srv.askForce(run)
-	if end := w.srv.waitEnd(t, run); end.State != StateStopped {
+	if end := w.srv.waitEnd(t, run); end.State != wire.StateStopped {
 		t.Fatalf("the end: %+v", end)
 	}
 }

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	agentrunner "github.com/agrigoryan/quadit/internal/runner"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // computerServer is a server with a person's routes for computers and a
@@ -285,7 +286,7 @@ func TestStatusSaysAComputerRemovedOnTheServer(t *testing.T) {
 	srv := newComputerServer(t)
 	writeJSON(t, w.base, map[string]string{"url": srv.url, "token": personToken})
 	srv.removed = true
-	if err := agentrunner.WriteSetup(testRunnerDir(t), agentrunner.Setup{Server: srv.url, Workspace: agentrunner.SetupWorkspace{ID: acme.ID, Name: "Acme"},
+	if err := agentrunner.WriteSetup(testRunnerDir(t), agentrunner.Setup{Server: srv.url, Workspace: wire.SetupWorkspace{ID: acme.ID, Name: "Acme"},
 		Computer: "0199cccc-0000-7000-8000-000000000001", Name: "Test Mac", MachineID: "3f9c0a7d5e21b864", Token: computerToken,
 		Folders: []agentrunner.LocalFolder{{ProjectID: "0199bbbb-0000-7000-8000-000000000001", Project: "SVA", Path: w.work, Label: "~/work", Identity: "x"}}}); err != nil {
 		t.Fatal(err)
@@ -302,7 +303,7 @@ func TestAClosedRunIsShownAndClearedOnceThePersonLooked(t *testing.T) {
 	w := newToolWorld(t)
 	srv := newComputerServer(t)
 	writeJSON(t, w.base, map[string]string{"url": srv.url, "token": personToken})
-	if err := agentrunner.WriteSetup(testRunnerDir(t), agentrunner.Setup{Server: srv.url, Workspace: agentrunner.SetupWorkspace{ID: acme.ID, Name: "Acme"},
+	if err := agentrunner.WriteSetup(testRunnerDir(t), agentrunner.Setup{Server: srv.url, Workspace: wire.SetupWorkspace{ID: acme.ID, Name: "Acme"},
 		Computer: "0199cccc-0000-7000-8000-000000000001", Name: "Test Mac", MachineID: "3f9c0a7d5e21b864", Token: computerToken}); err != nil {
 		t.Fatal(err)
 	}
@@ -565,7 +566,7 @@ func TestPauseActsOnlyWithALoginOfTheComputersServerAndWorkspace(t *testing.T) {
 	w := newToolWorld(t)
 	srv := newComputerServer(t)
 	writeJSON(t, w.base, map[string]string{"url": srv.url, "token": personToken})
-	setup := agentrunner.Setup{Server: "https://elsewhere.example", Workspace: agentrunner.SetupWorkspace{ID: acme.ID, Name: "Acme"},
+	setup := agentrunner.Setup{Server: "https://elsewhere.example", Workspace: wire.SetupWorkspace{ID: acme.ID, Name: "Acme"},
 		Computer: "0199cccc-0000-7000-8000-000000000001", Name: "Test Mac", MachineID: "3f9c0a7d5e21b864", Token: computerToken}
 	if err := agentrunner.WriteSetup(testRunnerDir(t), setup); err != nil {
 		t.Fatal(err)
@@ -574,7 +575,7 @@ func TestPauseActsOnlyWithALoginOfTheComputersServerAndWorkspace(t *testing.T) {
 		slices.ContainsFunc(srv.sent(), func(s string) bool { return strings.HasPrefix(s, "PATCH") }) {
 		t.Fatalf("pause with a login of another server (exit %d): %s\n%v", code, out, srv.sent())
 	}
-	setup.Server, setup.Workspace = srv.url, agentrunner.SetupWorkspace{ID: "0199eeee-0000-7000-8000-000000000001", Name: "Other"}
+	setup.Server, setup.Workspace = srv.url, wire.SetupWorkspace{ID: "0199eeee-0000-7000-8000-000000000001", Name: "Other"}
 	if err := agentrunner.WriteSetup(testRunnerDir(t), setup); err != nil {
 		t.Fatal(err)
 	}
@@ -582,7 +583,7 @@ func TestPauseActsOnlyWithALoginOfTheComputersServerAndWorkspace(t *testing.T) {
 		slices.ContainsFunc(srv.sent(), func(s string) bool { return strings.HasPrefix(s, "PATCH") }) {
 		t.Fatalf("pause with a login of another workspace (exit %d): %s\n%v", code, out, srv.sent())
 	}
-	setup.Workspace = agentrunner.SetupWorkspace{ID: acme.ID, Name: "Acme"}
+	setup.Workspace = wire.SetupWorkspace{ID: acme.ID, Name: "Acme"}
 	if err := agentrunner.WriteSetup(testRunnerDir(t), setup); err != nil {
 		t.Fatal(err)
 	}
@@ -606,7 +607,7 @@ func TestJoinAgainRefusesAnotherWorkspaceUnderTheSameSlug(t *testing.T) {
 			"workspace": map[string]string{"id": "0199ffff-0000-7000-8000-000000000002", "slug": "acme", "name": "Acme"}})
 	}))
 	t.Cleanup(srv.Close)
-	before := agentrunner.Setup{Server: srv.URL, Workspace: agentrunner.SetupWorkspace{ID: acme.ID, Slug: "acme", Name: "Acme"},
+	before := agentrunner.Setup{Server: srv.URL, Workspace: wire.SetupWorkspace{ID: acme.ID, Slug: "acme", Name: "Acme"},
 		Computer: computer, Name: "Test Mac", MachineID: "3f9c0a7d5e21b864", Token: computerToken}
 	if err := agentrunner.WriteSetup(testRunnerDir(t), before); err != nil {
 		t.Fatal(err)
@@ -710,7 +711,7 @@ func TestACommandForAComputerActsOnlyOnThatOne(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(testRunnerDir(t), "runner.json")); !os.IsNotExist(err) {
 		t.Fatalf("a setup was made: %v", err)
 	}
-	setup := agentrunner.Setup{Server: srv.url, Workspace: agentrunner.SetupWorkspace{ID: acme.ID, Name: "Acme"},
+	setup := agentrunner.Setup{Server: srv.url, Workspace: wire.SetupWorkspace{ID: acme.ID, Name: "Acme"},
 		Computer: other, Name: "Another Mac", MachineID: "3f9c0a7d5e21b864", Token: computerToken}
 	if err := agentrunner.WriteSetup(testRunnerDir(t), setup); err != nil {
 		t.Fatal(err)
@@ -742,7 +743,7 @@ func TestACommandForAComputerActsOnlyOnThatOne(t *testing.T) {
 func TestForgetSaysTheServerNotReachedApart(t *testing.T) {
 	newToolWorld(t)
 	srv := newComputerServer(t)
-	setup := agentrunner.Setup{Server: srv.url, Workspace: agentrunner.SetupWorkspace{ID: acme.ID, Name: "Acme"},
+	setup := agentrunner.Setup{Server: srv.url, Workspace: wire.SetupWorkspace{ID: acme.ID, Name: "Acme"},
 		Computer: "0199cccc-0000-7000-8000-000000000001", Name: "Test Mac", MachineID: "3f9c0a7d5e21b864", Token: computerToken}
 	if err := agentrunner.WriteSetup(testRunnerDir(t), setup); err != nil {
 		t.Fatal(err)

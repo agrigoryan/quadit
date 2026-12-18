@@ -2,10 +2,6 @@
 
 package runner
 
-// End to end: the real server in process on SQLite, the real Serve over
-// HTTP, fakeagent as Claude Code and Codex, the test binary as quadit
-// (e2e_world_test.go).
-
 import (
 	"errors"
 	"fmt"
@@ -17,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 func TestE2EAnAssignedTaskIsWorkedAndRepliedTo(t *testing.T) {
@@ -28,13 +25,13 @@ func TestE2EAnAssignedTaskIsWorkedAndRepliedTo(t *testing.T) {
 	key := e.rs.task("SVA", "Add hello to the readme")
 	e.rs.assign(key, "builder")
 
-	e.rs.waitFor("the run done", func() bool { return e.rs.runOf(key).State == StateDone })
+	e.rs.waitFor("the run done", func() bool { return e.rs.runOf(key).State == wire.StateDone })
 	run := e.rs.runOf(key)
 	page := e.rs.page(key)
 	if len(page.Runs) != 1 || run.Reason != "" || run.Summary != "Added hello to the readme." {
 		t.Fatalf("the run: %+v", page.Runs)
 	}
-	if got := e.rs.items(run.ID); len(got.Items) != 2 || got.Stage != StageWorking || !got.Ended {
+	if got := e.rs.items(run.ID); len(got.Items) != 2 || got.Stage != wire.StageWorking || !got.Ended {
 		t.Fatalf("the run's transcript: %+v", got)
 	}
 	if n := len(page.Comments); n != 1 || page.Comments[0].Body != run.Summary || page.Comments[0].RunID != run.ID || page.Comments[0].AuthorID != page.Task.AssigneeID {
@@ -56,7 +53,7 @@ func TestE2EAQuaditCallFromTheProgramIsTheAgentsAndEndsWithTheRun(t *testing.T) 
 	key := e.rs.task("SVA", "Say something")
 	e.rs.assign(key, "builder")
 
-	e.rs.waitFor("the run done", func() bool { return e.rs.runOf(key).State == StateDone })
+	e.rs.waitFor("the run done", func() bool { return e.rs.runOf(key).State == wire.StateDone })
 	var calls []fakeagent.Record
 	for _, r := range e.records() {
 		if r.Ran != nil {
@@ -100,7 +97,7 @@ func TestE2EACommentWhileTheRunWorksStartsOneNextRunInItsSession(t *testing.T) {
 
 	e.rs.waitFor("two runs done", func() bool {
 		runs := e.rs.page(key).Runs
-		return len(runs) == 2 && runs[0].State == StateDone && runs[1].State == StateDone
+		return len(runs) == 2 && runs[0].State == wire.StateDone && runs[1].State == wire.StateDone
 	})
 	e.claimCycle() // no third run comes: a whole claim since handed out none
 	page := e.rs.page(key)
@@ -129,7 +126,7 @@ func TestE2EAStopEndsTheRunStoppedWithNoReplyAndFreesTheFolder(t *testing.T) {
 	e.rs.waitFor("the run working", func() bool { return e.rs.runOf(key).State == "running" })
 	e.rs.change("run.stop", map[string]any{"id": e.rs.runOf(key).ID})
 
-	e.rs.waitFor("the run stopped", func() bool { return e.rs.runOf(key).State == StateStopped })
+	e.rs.waitFor("the run stopped", func() bool { return e.rs.runOf(key).State == wire.StateStopped })
 	if page := e.rs.page(key); len(page.Comments) != 0 || len(page.Runs) != 1 {
 		t.Fatalf("after the stop: %+v", page)
 	}
@@ -138,7 +135,7 @@ func TestE2EAStopEndsTheRunStoppedWithNoReplyAndFreesTheFolder(t *testing.T) {
 	}
 	other := e.rs.task("SVA", "Test it")
 	e.rs.assign(other, "tester")
-	e.rs.waitFor("the next run in the folder done", func() bool { return e.rs.runOf(other).State == StateDone })
+	e.rs.waitFor("the next run in the folder done", func() bool { return e.rs.runOf(other).State == wire.StateDone })
 }
 
 func TestE2EAUsageLimitEndsTheRunUntilItsResetAndTheContinuationGoesOn(t *testing.T) {
@@ -161,7 +158,7 @@ func TestE2EAUsageLimitEndsTheRunUntilItsResetAndTheContinuationGoesOn(t *testin
 
 	e.rs.waitFor("the run ended", func() bool { return len(e.rs.page(key).Runs) == 2 })
 	first := e.rs.page(key).Runs[0]
-	if first.State != StateFailed || first.Reason != ReasonUsageLimit || first.ResetsAt != resets.UnixMilli() {
+	if first.State != wire.StateFailed || first.Reason != wire.ReasonUsageLimit || first.ResetsAt != resets.UnixMilli() {
 		t.Fatalf("the first run: %+v (resets %d)", first, resets.UnixMilli())
 	}
 	time.Sleep(3 * time.Second) // two claims: the account is held
@@ -169,7 +166,7 @@ func TestE2EAUsageLimitEndsTheRunUntilItsResetAndTheContinuationGoesOn(t *testin
 		t.Fatalf("before the reset: %+v, %d starts", next, len(e.starts()))
 	}
 	e.rs.advance(time.Hour + time.Minute)
-	e.rs.waitFor("the continuation done", func() bool { return e.rs.page(key).Runs[1].State == StateDone })
+	e.rs.waitFor("the continuation done", func() bool { return e.rs.page(key).Runs[1].State == wire.StateDone })
 	starts := e.starts()
 	session := starts[0].Argv[slices.Index(starts[0].Argv, "--session-id")+1]
 	if i := slices.Index(starts[1].Argv, "--resume"); len(starts) != 2 || i < 0 || starts[1].Argv[i+1] != session {
@@ -201,7 +198,7 @@ func TestE2ETwoRunsShareNoFolderButTwoFoldersWorkAtOnce(t *testing.T) {
 		t.Fatalf("%d programs in one folder at once", n)
 	}
 	touch(t, barrier)
-	e.rs.waitFor("both done", func() bool { return e.rs.runOf(a).State == StateDone && e.rs.runOf(b).State == StateDone })
+	e.rs.waitFor("both done", func() bool { return e.rs.runOf(a).State == wire.StateDone && e.rs.runOf(b).State == wire.StateDone })
 	if starts := e.starts(); len(starts) != 2 || starts[0].Dir != e.folders["SVA"] || starts[1].Dir != e.folders["SVA"] {
 		t.Fatalf("the starts: %+v", starts)
 	}
@@ -217,7 +214,7 @@ func TestE2ETwoRunsShareNoFolderButTwoFoldersWorkAtOnce(t *testing.T) {
 		t.Fatalf("two programs in %s", starts[0].Dir)
 	}
 	touch(t, barrier)
-	e.rs.waitFor("both done", func() bool { return e.rs.runOf(c).State == StateDone && e.rs.runOf(d).State == StateDone })
+	e.rs.waitFor("both done", func() bool { return e.rs.runOf(c).State == wire.StateDone && e.rs.runOf(d).State == wire.StateDone })
 }
 
 func TestE2EAComputerRemovedWhileARunWorksStopsItAndServe(t *testing.T) {
@@ -231,7 +228,7 @@ func TestE2EAComputerRemovedWhileARunWorksStopsItAndServe(t *testing.T) {
 	e.ready(1)
 	e.rs.do(nil, e.rs.owner, "DELETE", ws+"/runners/"+mac.id, nil, 200, nil)
 
-	if err := mac.ended(); !errors.Is(err, ErrComputerGone) {
+	if err := mac.ended(); !errors.Is(err, wire.ErrComputerGone) {
 		t.Fatalf("serve ended with %v", err)
 	}
 	if n := running(t, e.starts()); n != 0 {
@@ -260,7 +257,7 @@ func TestE2EATaskMovedWhileItsRunWorksIsTakenAgainOnlyWithAFolderForItsProject(t
 		t.Fatalf("moved: %v", moved)
 	}
 
-	e.rs.waitFor("the run stopped", func() bool { return e.rs.page(newKey).Runs[0].State == StateStopped })
+	e.rs.waitFor("the run stopped", func() bool { return e.rs.page(newKey).Runs[0].State == wire.StateStopped })
 	if n := running(t, e.starts()); n != 0 {
 		t.Fatal("the program still runs")
 	}
@@ -271,7 +268,7 @@ func TestE2EATaskMovedWhileItsRunWorksIsTakenAgainOnlyWithAFolderForItsProject(t
 	}
 	gam := e.computer("GAM Mac", "9a8b7c6d5e4f3021", "GAM")
 	gam.serve()
-	e.rs.waitFor("the run in GAM done", func() bool { return e.rs.page(newKey).Runs[1].State == StateDone })
+	e.rs.waitFor("the run in GAM done", func() bool { return e.rs.page(newKey).Runs[1].State == wire.StateDone })
 	if run := e.rs.page(newKey).Runs[1]; run.RunnerID != gam.id || e.starts()[1].Dir != e.folders["GAM"] {
 		t.Fatalf("the run in GAM: %+v in %s", run, e.starts()[1].Dir)
 	}
@@ -299,14 +296,14 @@ func TestE2EARunnerKilledWhileAProgramRunsStopsTheSurvivorOnRestart(t *testing.T
 	e.serveCLI(config, "Test Mac")
 	e.rs.waitFor("the run interrupted", func() bool {
 		run := e.rs.runOf(key)
-		return run.State == StateFailed && run.Reason == ReasonInterrupted
+		return run.State == wire.StateFailed && run.Reason == wire.ReasonInterrupted
 	})
 	if running(t, e.starts()[:1]) != 0 {
 		t.Fatal("the survivor still runs")
 	}
 	next := e.rs.task("SVA", "Add goodbye to the readme")
 	e.rs.assign(next, "builder")
-	e.rs.waitFor("the next run done", func() bool { return e.rs.runOf(next).State == StateDone })
+	e.rs.waitFor("the next run done", func() bool { return e.rs.runOf(next).State == wire.StateDone })
 	if page := e.rs.page(key); len(page.Comments) != 0 {
 		t.Fatalf("a reply to the interrupted run: %+v", page.Comments)
 	}
@@ -324,7 +321,7 @@ func TestE2EAnAssignedTaskIsWorkedAndRepliedToWithEverythingAsItComes(t *testing
 	mac.serve()
 	key := e.rs.task("SVA", "Add hello to the readme")
 	e.rs.assign(key, "builder")
-	e.rs.waitFor("the run done", func() bool { return e.rs.runOf(key).State == StateDone })
+	e.rs.waitFor("the run done", func() bool { return e.rs.runOf(key).State == wire.StateDone })
 	page := e.rs.page(key)
 	if len(page.Runs) != 1 || len(page.Comments) != 1 || page.Comments[0].Body != "Added hello to the readme." || page.Comments[0].AuthorID != page.Task.AssigneeID {
 		t.Fatalf("the run %+v, the reply %+v", page.Runs, page.Comments)

@@ -1,4 +1,4 @@
-package runner
+package system
 
 import (
 	"bytes"
@@ -24,7 +24,7 @@ type procStat struct {
 func readProcStat(pid int) (procStat, error) {
 	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ESRCH) {
-		return procStat{}, errNoProcess
+		return procStat{}, ErrNoProcess
 	}
 	if err != nil {
 		return procStat{}, err
@@ -44,11 +44,11 @@ func readProcStat(pid int) (procStat, error) {
 	return procStat{state: fields[0][0], pgrp: pgrp, ticks: fields[19]}, nil
 }
 
-// processInfo is what the kernel keeps of the process pid: its start, as
+// ProcessInfo is what the kernel keeps of the process pid: its start, as
 // the boot's id, the pid namespace its pid is read in (containers share
 // a boot) and the clock ticks after the boot, and whether it ended
 // unreaped.
-func processInfo(pid int) (start string, ended bool, err error) {
+func ProcessInfo(pid int) (start string, ended bool, err error) {
 	st, err := readProcStat(pid)
 	if err != nil {
 		return "", false, err
@@ -68,18 +68,18 @@ func processInfo(pid int) (start string, ended bool, err error) {
 	return "linux:" + bootID + ":" + ns + ":" + st.ticks, st.state == 'Z' || st.state == 'X', nil
 }
 
-// groupLive counts the processes of the group pgid that have not ended.
+// GroupLive counts the processes of the group pgid that have not ended.
 // The kernel is asked first whether the group has any process at all; only
 // then is /proc read, where a process that cannot be read is passed over
 // unless no live member was seen (it may be the one): "not known" then,
 // never a reason to take every other group for not known.
-func groupLive(pgid int) (int, error) {
+func GroupLive(pgid int) (int, error) {
 	pids, err := groupMembers(pgid)
 	return len(pids), err
 }
 
 // groupMembers are the processes of the group pgid that have not ended,
-// as groupLive counts them.
+// as GroupLive counts them.
 func groupMembers(pgid int) ([]int, error) {
 	if pgid <= 1 {
 		return nil, fmt.Errorf("no group %d to look at", pgid)
@@ -99,7 +99,7 @@ func groupMembers(pgid int) ([]int, error) {
 			continue
 		}
 		st, err := readProcStat(pid)
-		if errors.Is(err, errNoProcess) {
+		if errors.Is(err, ErrNoProcess) {
 			continue // it ended meanwhile
 		}
 		if err != nil {
@@ -116,7 +116,7 @@ func groupMembers(pgid int) ([]int, error) {
 	return pids, nil
 }
 
-// sameBoot is whether a process start (processInfo's) is of this boot:
+// sameBoot is whether a process start (ProcessInfo's) is of this boot:
 // the boot's id it names is this one's.
 func sameBoot(start string) (bool, error) {
 	parts := strings.SplitN(start, ":", 3)

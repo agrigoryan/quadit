@@ -16,6 +16,8 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/auth"
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/place"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // fakeServer is the server's side of the protocol, as a little state
@@ -25,11 +27,11 @@ import (
 type fakeServer struct {
 	mu       sync.Mutex
 	changed  chan struct{} // closed and made again on every change
-	computer Computer
+	computer wire.Computer
 	queue    []*fakeRun // requested, oldest first
 	runs     map[string]*fakeRun
 	calls    []string // every call, in order: "claim", "end <run>", …
-	regs     []Registration
+	regs     []wire.Registration
 	away     bool // every call fails as if the server could not be reached
 	gone     bool // the computer was removed
 	// anyFolder hands out a run whatever runs already work in its folder:
@@ -44,8 +46,8 @@ type fakeServer struct {
 	// refuseItem makes every write holding an item it says of refused
 	// (400), as the real routes refuse a write for one bad item; refused
 	// are the writes refused so.
-	refuseItem func(RunItem) bool
-	refused    [][]RunItem
+	refuseItem func(wire.RunItem) bool
+	refused    [][]wire.RunItem
 	// itemLoses makes refuseItem's refusal a claim lost (409).
 	itemLoses bool
 	// awayFor makes every call of a kind fail as if the server could not
@@ -79,7 +81,7 @@ type fakeServer struct {
 	lease, acceptWithin time.Duration
 	// again are claims handed out once more as they are, the next claims
 	// first: a server that hands out the same claim twice.
-	again []Claim
+	again []wire.Claim
 	// renewGate, when set, holds each renewal's answer, taken, until it
 	// is closed: an answer slow on its way back.
 	renewGate chan struct{}
@@ -99,33 +101,33 @@ type fakeServer struct {
 	// (by id) the server calls closed; branches, each task's worktree
 	// branch on this computer as the accepts told it (by key), which a
 	// claim then carries; siblings, what every claim names.
-	sweeps   []WorktreesReport
+	sweeps   []wire.WorktreesReport
 	closed   map[string]bool
 	branches map[string]string
 	bases    map[string]string // the base each task's worktree was made from, as its accept told it
-	siblings []Sibling
+	siblings []wire.Sibling
 }
 
 type fakeRun struct {
-	claim Claim
+	claim wire.Claim
 	// claimedAt and leaseFrom are the server's: when the claim was given,
 	// and when it was last given or renewed.
 	claimedAt, leaseFrom time.Time
 	state                string // requested, claimed, running, done, failed, stopped
 	stop, force          bool
 	stopAt, forceAt      time.Time // by the server's clock
-	accepted             *Accepted
+	accepted             *wire.Accepted
 	accepts              int
 	// placed is whether the test said the claim's place itself; else the
 	// server places it on every claim, as the folder is then.
 	placed bool
 	// items are the transcript as stored, by ordinal; writes every write
 	// taken, in order; stages every stage told, in order; usage the last.
-	items  map[int]RunItem
-	writes []ItemsWrite
+	items  map[int]wire.RunItem
+	writes []wire.ItemsWrite
 	stages []string
-	usage  *Usage
-	end    *Ended
+	usage  *wire.Usage
+	end    *wire.Ended
 	ends   int
 	// writesAfterStop counts the writes taken after a stop was asked.
 	writesAfterStop int
@@ -133,7 +135,7 @@ type fakeRun struct {
 
 func newFakeServer() *fakeServer {
 	return &fakeServer{changed: make(chan struct{}), runs: map[string]*fakeRun{}, refuse: map[string]bool{}, refuseHard: map[string]int{}, failAs: map[string]int{}, applied: map[string]string{}, closed: map[string]bool{}, branches: map[string]string{}, bases: map[string]string{}, awayFor: map[string]bool{}, goneFor: map[string]bool{}, loseAnswer: map[string]bool{},
-		computer: Computer{ID: "computer-1", Name: "Test Mac", Parallel: 2}, now: time.Now}
+		computer: wire.Computer{ID: "computer-1", Name: "Test Mac", Parallel: 2}, now: time.Now}
 }
 
 // changeLocked wakes whoever waits for a change.
@@ -143,13 +145,13 @@ func (f *fakeServer) changeLocked() {
 }
 
 // request queues a run as the server would make it.
-func (f *fakeServer) request(c Claim) string {
+func (f *fakeServer) request(c wire.Claim) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if c.Run.ID == "" {
 		c.Run.ID = id.New()
 	}
-	r := &fakeRun{claim: c, state: "requested", items: map[int]RunItem{}, placed: c.Place.Mode != ""}
+	r := &fakeRun{claim: c, state: "requested", items: map[int]wire.RunItem{}, placed: c.Place.Mode != ""}
 	f.runs[c.Run.ID] = r
 	f.queue = append(f.queue, r)
 	f.changeLocked()
@@ -158,11 +160,11 @@ func (f *fakeServer) request(c Claim) string {
 
 // claimed puts a run straight in the claimed state, as one a runner took
 // before it stopped.
-func (f *fakeServer) claimed(c Claim) {
+func (f *fakeServer) claimed(c wire.Claim) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	now := f.now()
-	f.runs[c.Run.ID] = &fakeRun{claim: c, state: "claimed", claimedAt: now, leaseFrom: now, items: map[int]RunItem{}, placed: c.Place.Mode != ""}
+	f.runs[c.Run.ID] = &fakeRun{claim: c, state: "claimed", claimedAt: now, leaseFrom: now, items: map[int]wire.RunItem{}, placed: c.Place.Mode != ""}
 }
 
 func (f *fakeServer) set(change func(f *fakeServer)) {
@@ -198,7 +200,7 @@ func (f *fakeServer) askStop(run string) {
 		r := f.runs[run]
 		r.stop, r.stopAt = true, f.now()
 		if r.state == "requested" || r.state == "claimed" {
-			r.state = StateStopped
+			r.state = wire.StateStopped
 		}
 	})
 }
@@ -216,7 +218,7 @@ func (f *fakeServer) askForce(run string) {
 }
 
 func (f *fakeServer) endByServer(run string) {
-	f.set(func(f *fakeServer) { f.runs[run].state = StateFailed })
+	f.set(func(f *fakeServer) { f.runs[run].state = wire.StateFailed })
 }
 
 func (f *fakeServer) call(name string) error {
@@ -254,7 +256,7 @@ func (f *fakeServer) call(name string) error {
 // answered is what the HTTP server makes of an answer of the real
 // routes': the fake fails as the real client would.
 func answered(status int, reason, message string) error {
-	return judge(status, fmt.Sprintf("%d %s", status, http.StatusText(status)), reason, message)
+	return wire.Judge(status, fmt.Sprintf("%d %s", status, http.StatusText(status)), reason, message)
 }
 
 // runOf is the run a report names, refused when its claim is not the
@@ -283,11 +285,11 @@ func (f *fakeServer) runOf(run, claim string) (*fakeRun, error) {
 	return r, nil
 }
 
-func (f *fakeServer) Register(_ context.Context, reg Registration) (Computer, error) {
+func (f *fakeServer) Register(_ context.Context, reg wire.Registration) (wire.Computer, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.call("register"); err != nil {
-		return Computer{}, err
+		return wire.Computer{}, err
 	}
 	f.regs = append(f.regs, reg)
 	if reg.Name != "" {
@@ -296,21 +298,21 @@ func (f *fakeServer) Register(_ context.Context, reg Registration) (Computer, er
 	return f.computer, nil
 }
 
-func (f *fakeServer) SetFolder(_ context.Context, project string, spec FolderSpec) (Folder, error) {
+func (f *fakeServer) SetFolder(_ context.Context, project string, spec wire.FolderSpec) (wire.Folder, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	key := strings.TrimPrefix(project, "p-") // by its id (p-KEY) or its key
 	if err := f.call("folder " + key); err != nil {
-		return Folder{}, err
+		return wire.Folder{}, err
 	}
-	if spec.Mode != ModeInPlace && spec.Mode != ModeWorktree {
-		return Folder{}, answered(400, "", "mode: in_place or worktree")
+	if spec.Mode != wire.ModeInPlace && spec.Mode != wire.ModeWorktree {
+		return wire.Folder{}, answered(400, "", "mode: in_place or worktree")
 	}
-	if spec.Mode == ModeInPlace && (spec.Merge != "" || spec.Push != "") {
-		return Folder{}, answered(400, "", "merge and push: worktree mode only")
+	if spec.Mode == wire.ModeInPlace && (spec.Merge != "" || spec.Push != "") {
+		return wire.Folder{}, answered(400, "", "merge and push: worktree mode only")
 	}
-	folder := Folder{ProjectID: "p-" + key, ProjectKey: key, Label: spec.Label, Mode: spec.Mode, Base: spec.Base, Merge: spec.Merge, Push: spec.Push}
-	f.computer.Folders = append(slices.DeleteFunc(f.computer.Folders, func(x Folder) bool { return x.ProjectKey == key }), folder)
+	folder := wire.Folder{ProjectID: "p-" + key, ProjectKey: key, Label: spec.Label, Mode: spec.Mode, Base: spec.Base, Merge: spec.Merge, Push: spec.Push}
+	f.computer.Folders = append(slices.DeleteFunc(f.computer.Folders, func(x wire.Folder) bool { return x.ProjectKey == key }), folder)
 	return folder, nil
 }
 
@@ -326,11 +328,11 @@ func (f *fakeServer) RemoveFolder(_ context.Context, project string) error {
 	if err := f.call("unfolder " + project); err != nil {
 		return err
 	}
-	f.computer.Folders = slices.DeleteFunc(f.computer.Folders, func(x Folder) bool { return x.ProjectID == project || x.ProjectKey == project })
+	f.computer.Folders = slices.DeleteFunc(f.computer.Folders, func(x wire.Folder) bool { return x.ProjectID == project || x.ProjectKey == project })
 	return nil
 }
 
-func (f *fakeServer) Claim(ctx context.Context, wait time.Duration) (*Claim, error) {
+func (f *fakeServer) Claim(ctx context.Context, wait time.Duration) (*wire.Claim, error) {
 	deadline := time.NewTimer(wait)
 	defer deadline.Stop()
 	for {
@@ -375,12 +377,12 @@ func (f *fakeServer) Claim(ctx context.Context, wait time.Duration) (*Claim, err
 			// each claim, a chat on a folder of worktree mode in its main
 			// checkout.
 			if folder, ok := f.folderLocked(r.claim.Owner().ProjectID); ok && !r.placed {
-				r.claim.Place = ClaimPlace{Mode: f.modeLocked(r), Base: folder.Base}
-				if r.claim.Place.Mode != ModeWorktree {
+				r.claim.Place = wire.ClaimPlace{Mode: f.modeLocked(r), Base: folder.Base}
+				if r.claim.Place.Mode != wire.ModeWorktree {
 					r.claim.Place.Base = ""
 				}
 			}
-			if r.claim.Place.Mode == ModeWorktree {
+			if r.claim.Place.Mode == wire.ModeWorktree {
 				r.claim.Place.Branch, r.claim.Place.Siblings = f.branches[r.claim.Owner().Key], f.siblings
 				// As the real server: the base of a worktree it knows is the one that worktree was made from.
 				if base := f.bases[r.claim.Owner().Key]; base != "" {
@@ -436,8 +438,8 @@ func (f *fakeServer) nextLocked() *fakeRun {
 				busy = busy || other.claim.Owner().Key == r.claim.Owner().Key
 			case !sameFolder:
 			case other.claim.Owner().Key == r.claim.Owner().Key,
-				mode == ModeInPlace || theirs == ModeInPlace || theirs == "",
-				mode == ModeMain && theirs == ModeMain:
+				mode == wire.ModeInPlace || theirs == wire.ModeInPlace || theirs == "",
+				mode == wire.ModeMain && theirs == wire.ModeMain:
 				busy = true
 			}
 		}
@@ -472,19 +474,19 @@ func (f *fakeServer) Renew(_ context.Context, run, claim string) (time.Duration,
 func (f *fakeServer) leaseOf() time.Duration  { return cmp.Or(f.lease, 45*time.Second) }
 func (f *fakeServer) acceptOf() time.Duration { return cmp.Or(f.acceptWithin, 10*time.Minute) }
 
-func (f *fakeServer) Watch(ctx context.Context, run, claim string, wait time.Duration) (Watched, error) {
+func (f *fakeServer) Watch(ctx context.Context, run, claim string, wait time.Duration) (wire.Watched, error) {
 	deadline := time.NewTimer(wait)
 	defer deadline.Stop()
 	for {
 		f.mu.Lock()
 		if err := f.call("watch " + run); err != nil {
 			f.mu.Unlock()
-			return Watched{}, err
+			return wire.Watched{}, err
 		}
 		r, err := f.runOf(run, claim)
 		// What is answered is read while the lock is held.
 		if r != nil && err != nil {
-			w := Watched{State: r.state, Stop: r.stop, Force: r.force, Ended: true}
+			w := wire.Watched{State: r.state, Stop: r.stop, Force: r.force, Ended: true}
 			if r.stop {
 				f.calls = append(f.calls, "stop answered "+run)
 			}
@@ -493,10 +495,10 @@ func (f *fakeServer) Watch(ctx context.Context, run, claim string, wait time.Dur
 		}
 		if err != nil {
 			f.mu.Unlock()
-			return Watched{}, err
+			return wire.Watched{}, err
 		}
 		if r.stop {
-			w := Watched{State: r.state, Stop: true, Force: r.force}
+			w := wire.Watched{State: r.state, Stop: true, Force: r.force}
 			f.calls = append(f.calls, "stop answered "+run)
 			f.mu.Unlock()
 			return w, nil
@@ -506,14 +508,14 @@ func (f *fakeServer) Watch(ctx context.Context, run, claim string, wait time.Dur
 		select {
 		case <-changed:
 		case <-deadline.C:
-			return Watched{}, nil
+			return wire.Watched{}, nil
 		case <-ctx.Done():
-			return Watched{}, ctx.Err()
+			return wire.Watched{}, ctx.Err()
 		}
 	}
 }
 
-func (f *fakeServer) Accept(_ context.Context, run, claim string, a Accepted) error {
+func (f *fakeServer) Accept(_ context.Context, run, claim string, a wire.Accepted) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.call("accept " + run); err != nil {
@@ -538,9 +540,9 @@ func (f *fakeServer) Accept(_ context.Context, run, claim string, a Accepted) er
 	// As the real route: the accepted place is the claim's, a worktree's
 	// with its branch.
 	switch mode := r.claim.Place.Mode; {
-	case mode == ModeWorktree && (a.Place == nil || a.Place.Mode != ModeWorktree || a.Place.Branch == "" || a.Place.Path == ""),
-		mode == ModeMain && (a.Place == nil || *a.Place != Place{Mode: ModeMain}),
-		mode != ModeWorktree && mode != ModeMain && a.Place != nil:
+	case mode == wire.ModeWorktree && (a.Place == nil || a.Place.Mode != wire.ModeWorktree || a.Place.Branch == "" || a.Place.Path == ""),
+		mode == wire.ModeMain && (a.Place == nil || *a.Place != wire.Place{Mode: wire.ModeMain}),
+		mode != wire.ModeWorktree && mode != wire.ModeMain && a.Place != nil:
 		return answered(400, "", fmt.Sprintf("place: the claim's is %q, the accept's %+v", mode, a.Place))
 	}
 	r.accepts++
@@ -591,51 +593,51 @@ func (f *fakeServer) answerLocked(kind string) error {
 // Items writes a run's transcript as the real route does: an upsert of
 // items by ordinal, kept while the claim holds (a stop asked or not), its
 // answer saying whether a stop was asked.
-func (f *fakeServer) Items(_ context.Context, run, claim string, w ItemsWrite) (ItemsTaken, error) {
+func (f *fakeServer) Items(_ context.Context, run, claim string, w wire.ItemsWrite) (wire.ItemsTaken, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.call("items " + run); err != nil {
-		return ItemsTaken{}, err
+		return wire.ItemsTaken{}, err
 	}
 	r, err := f.runOf(run, claim)
 	if err != nil {
-		return ItemsTaken{}, err
+		return wire.ItemsTaken{}, err
 	}
-	if len(w.Items) > maxItemsWrite || w.Items == nil {
-		return ItemsTaken{}, answered(400, "", "items: 0 to 100, never null")
+	if len(w.Items) > wire.MaxItemsWrite || w.Items == nil {
+		return wire.ItemsTaken{}, answered(400, "", "items: 0 to 100, never null")
 	}
 	subagents := map[int]bool{}
 	for ordinal, it := range r.items {
-		subagents[ordinal] = it.Kind == ItemSubagent
+		subagents[ordinal] = it.Kind == wire.ItemSubagent
 	}
 	for _, it := range w.Items {
 		if old, ok := r.items[it.Ordinal]; ok && old.Kind != it.Kind {
-			return ItemsTaken{}, answered(400, "", "an item's kind may not change")
+			return wire.ItemsTaken{}, answered(400, "", "an item's kind may not change")
 		}
-		subagents[it.Ordinal] = it.Kind == ItemSubagent
+		subagents[it.Ordinal] = it.Kind == wire.ItemSubagent
 	}
 	for _, it := range w.Items {
 		if f.refuseItem != nil && f.refuseItem(it) {
 			f.refused = append(f.refused, w.Items)
 			if f.itemLoses {
-				return ItemsTaken{}, answered(409, "claim_lost", "this run is no longer this claim's; drop it")
+				return wire.ItemsTaken{}, answered(409, "claim_lost", "this run is no longer this claim's; drop it")
 			}
-			return ItemsTaken{}, answered(400, "", fmt.Sprintf("item %d is refused", it.Ordinal))
+			return wire.ItemsTaken{}, answered(400, "", fmt.Sprintf("item %d is refused", it.Ordinal))
 		}
 	}
 	for _, it := range w.Items {
 		switch {
-		case it.Ordinal < 1 || it.Ordinal > 10_000_000 || !slices.Contains([]string{ItemText, ItemTool, ItemSubagent, ItemThinking, ItemNotice, ItemPlan}, it.Kind) ||
-			!slices.Contains([]string{ItemRunning, ItemOK, ItemFailed}, it.State):
-			return ItemsTaken{}, answered(400, "", fmt.Sprintf("item %d is not of the form", it.Ordinal))
+		case it.Ordinal < 1 || it.Ordinal > 10_000_000 || !slices.Contains([]string{wire.ItemText, wire.ItemTool, wire.ItemSubagent, wire.ItemThinking, wire.ItemNotice, wire.ItemPlan}, it.Kind) ||
+			!slices.Contains([]string{wire.ItemRunning, wire.ItemOK, wire.ItemFailed}, it.State):
+			return wire.ItemsTaken{}, answered(400, "", fmt.Sprintf("item %d is not of the form", it.Ordinal))
 		case it.Parent != 0 && (!subagents[it.Parent] || it.Parent >= it.Ordinal):
-			return ItemsTaken{}, answered(400, "", fmt.Sprintf("item %d's parent is no subagent made before it", it.Ordinal))
-		case len(it.Body) > 64<<10 || len([]rune(it.Title)) > maxTitle:
-			return ItemsTaken{}, answered(413, "", fmt.Sprintf("item %d is too large", it.Ordinal))
+			return wire.ItemsTaken{}, answered(400, "", fmt.Sprintf("item %d's parent is no subagent made before it", it.Ordinal))
+		case len(it.Body) > 64<<10 || len([]rune(it.Title)) > wire.MaxTitle:
+			return wire.ItemsTaken{}, answered(413, "", fmt.Sprintf("item %d is too large", it.Ordinal))
 		}
 	}
-	if w.Stage != "" && !slices.Contains([]string{StagePreparing, StageResuming, StageStarting, StageWorking}, w.Stage) {
-		return ItemsTaken{}, answered(400, "", "no such stage")
+	if w.Stage != "" && !slices.Contains([]string{wire.StagePreparing, wire.StageResuming, wire.StageStarting, wire.StageWorking}, w.Stage) {
+		return wire.ItemsTaken{}, answered(400, "", "no such stage")
 	}
 	for _, it := range w.Items {
 		r.items[it.Ordinal] = it
@@ -651,21 +653,21 @@ func (f *fakeServer) Items(_ context.Context, run, claim string, w ItemsWrite) (
 		r.writesAfterStop++
 	}
 	f.changeLocked()
-	return ItemsTaken{Stop: r.stop, Force: r.force}, f.answerLocked("items")
+	return wire.ItemsTaken{Stop: r.stop, Force: r.force}, f.answerLocked("items")
 }
 
 // transcript is a run's items as stored, in ordinal order.
-func (f *fakeServer) transcript(run string) []RunItem {
+func (f *fakeServer) transcript(run string) []wire.RunItem {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	var out []RunItem
+	var out []wire.RunItem
 	for _, ordinal := range slices.Sorted(maps.Keys(f.runs[run].items)) {
 		out = append(out, f.runs[run].items[ordinal])
 	}
 	return out
 }
 
-func (f *fakeServer) End(ctx context.Context, run, claim string, e Ended) error {
+func (f *fakeServer) End(ctx context.Context, run, claim string, e wire.Ended) error {
 	f.mu.Lock()
 	if gate := f.endGate; gate != nil {
 		f.calls = append(f.calls, "end held "+run)
@@ -690,16 +692,16 @@ func (f *fakeServer) End(ctx context.Context, run, claim string, e Ended) error 
 		return err
 	}
 	switch {
-	case len(e.Files) > maxFiles || e.FilesMore < 0:
+	case len(e.Files) > place.MaxFiles || e.FilesMore < 0:
 		return answered(400, "", "files: at most 200, the rest counted in files_more")
-	case r.stop && e.State == StateDone:
+	case r.stop && e.State == wire.StateDone:
 		return answered(409, "stop_requested", "this run was asked to stop: stop the program and end the run stopped")
-	case e.State == StateDone && r.accepted == nil:
+	case e.State == wire.StateDone && r.accepted == nil:
 		return answered(400, "", "a run is done only once its program took the prompt (accept)")
-	case e.State == StateStopped && !r.stop:
+	case e.State == wire.StateStopped && !r.stop:
 		return answered(400, "", "a run is stopped only when a person asked it to stop; one that ended otherwise failed, with its reason")
-	case e.State == StateFailed && !slices.Contains([]string{ReasonStartFailed, ReasonProgramError, ReasonIdle, "time_limit", ReasonInterrupted, ReasonUsageLimit, ReasonNotSignedIn}, e.Reason),
-		e.State != StateDone && e.State != StateStopped && e.State != StateFailed:
+	case e.State == wire.StateFailed && !slices.Contains([]string{wire.ReasonStartFailed, wire.ReasonProgramError, wire.ReasonIdle, "time_limit", wire.ReasonInterrupted, wire.ReasonUsageLimit, wire.ReasonNotSignedIn}, e.Reason),
+		e.State != wire.StateDone && e.State != wire.StateStopped && e.State != wire.StateFailed:
 		return answered(400, "", fmt.Sprintf("unknown reason a run failed %q", e.Reason))
 	}
 	f.applyLocked(e.ID, "end", run, claim, e)
@@ -716,38 +718,38 @@ func (f *fakeServer) modeLocked(r *fakeRun) string {
 		return r.claim.Place.Mode
 	}
 	folder, _ := f.folderLocked(r.claim.Owner().ProjectID)
-	return placeFor(cmp.Or(folder.Mode, ModeInPlace), r.claim.IsChat())
+	return placeFor(cmp.Or(folder.Mode, wire.ModeInPlace), r.claim.IsChat())
 }
 
 // folderLocked is the computer's folder for a project, by its id or key.
-func (f *fakeServer) folderLocked(project string) (Folder, bool) {
+func (f *fakeServer) folderLocked(project string) (wire.Folder, bool) {
 	for _, folder := range f.computer.Folders {
 		if folder.ProjectID == project || folder.ProjectKey == project {
 			return folder, true
 		}
 	}
-	return Folder{}, false
+	return wire.Folder{}, false
 }
 
 // Worktrees takes a sweep's report as the real route does: at most 500
 // held, one entry a task (a task named twice is refused), and answers
 // which of the tasks held are closed.
-func (f *fakeServer) Worktrees(_ context.Context, w WorktreesReport) (WorktreesAnswer, error) {
+func (f *fakeServer) Worktrees(_ context.Context, w wire.WorktreesReport) (wire.WorktreesAnswer, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.call("worktrees"); err != nil {
-		return WorktreesAnswer{}, err
+		return wire.WorktreesAnswer{}, err
 	}
-	if len(w.Held) > maxHeldReport {
-		return WorktreesAnswer{}, answered(400, "", "held: at most 500")
+	if len(w.Held) > wire.MaxHeldReport {
+		return wire.WorktreesAnswer{}, answered(400, "", "held: at most 500")
 	}
 	f.sweeps = append(f.sweeps, w)
-	answer := WorktreesAnswer{Closed: []string{}}
+	answer := wire.WorktreesAnswer{Closed: []string{}}
 	seen := map[string]bool{}
 	for _, h := range w.Held {
 		switch {
 		case seen[h.Task]:
-			answer.Refused = append(answer.Refused, RefusedHeld{Task: h.Task, Why: "named twice"})
+			answer.Refused = append(answer.Refused, wire.RefusedHeld{Task: h.Task, Why: "named twice"})
 		case f.closed[h.Task]:
 			answer.Closed = append(answer.Closed, h.Task)
 		}
@@ -801,11 +803,11 @@ func (f *fakeServer) waitWithin(t *testing.T, d time.Duration, what string, ok f
 // report, or at once, when the stop came before its accept.
 func (f *fakeServer) waitStopped(t *testing.T, run string) {
 	t.Helper()
-	f.waitFor(t, "run "+run+" stopped", func(f *fakeServer) bool { return f.runs[run].state == StateStopped })
+	f.waitFor(t, "run "+run+" stopped", func(f *fakeServer) bool { return f.runs[run].state == wire.StateStopped })
 }
 
 // waitEnd waits for a run's end report and gives it.
-func (f *fakeServer) waitEnd(t *testing.T, run string) Ended {
+func (f *fakeServer) waitEnd(t *testing.T, run string) wire.Ended {
 	t.Helper()
 	f.waitFor(t, "end of run "+run, func(f *fakeServer) bool { return f.runs[run].end != nil })
 	return *f.run(run).end

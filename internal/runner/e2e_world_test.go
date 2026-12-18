@@ -2,11 +2,6 @@
 
 package runner
 
-// The end-to-end tests' world: the real server in process
-// (realserver_test.go), the real Serve against it over HTTP, fakeagent as
-// both programs (links named claude and codex to the test binary), and the
-// test binary as quadit (e2e_quadit_test.go), in folders of the test's own.
-
 import (
 	"context"
 	"encoding/json"
@@ -22,6 +17,8 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // e2e is one test's world.
@@ -129,10 +126,10 @@ func (e *e2e) computer(name, machine string, projects ...string) *e2eComputer {
 	e.t.Helper()
 	computerID, token := e.rs.computer(name)
 	c := &e2eComputer{e: e, id: computerID, dir: filepath.Join(filepath.Dir(e.settings(machine[:4])), "runner"), out: &syncBuffer{}, times: e2eTimings()}
-	setup := Setup{Server: e.rs.url, Workspace: SetupWorkspace{ID: e.rs.workspaceID(), Slug: "games", Name: "Games"}, Computer: computerID,
+	setup := Setup{Server: e.rs.url, Workspace: wire.SetupWorkspace{ID: e.rs.workspaceID(), Slug: "games", Name: "Games"}, Computer: computerID,
 		Name: name, MachineID: machine, Token: token}
 	for _, key := range projects {
-		identity, err := FolderIdentity(e.folders[key])
+		identity, err := system.FolderIdentity(e.folders[key])
 		if err != nil {
 			e.t.Fatal(err)
 		}
@@ -303,9 +300,9 @@ func running(t *testing.T, starts []fakeagent.Record) int {
 	t.Helper()
 	n := 0
 	for _, s := range starts {
-		start, ended, err := processInfo(s.PID)
+		start, ended, err := system.ProcessInfo(s.PID)
 		switch {
-		case errors.Is(err, errNoProcess):
+		case errors.Is(err, system.ErrNoProcess):
 		case err != nil:
 			t.Fatalf("whether program %d runs cannot be told: %v", s.PID, err)
 		case start == s.Started && !ended:

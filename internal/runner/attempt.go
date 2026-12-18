@@ -16,24 +16,11 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/agrigoryan/quadit/internal/runner/agent"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
-
-// launchFolderMoved is what a launcher says back when the folder it is in
-// is not the one it was given: it starts nothing then.
-const launchFolderMoved = "folder"
-
-// launchStalled is a launcher that said nothing within launchWithin: it
-// may have started the program, or may yet, so the attempt goes on as if
-// it did (its watchdog and its stop see to it); launchWithin bounds the
-// wait.
-const (
-	launchStalled = "stalled"
-	launchWithin  = 30 * time.Second
-)
-
-// errFolderMoved is a program not started: its folder is no longer the one
-// added.
-var errFolderMoved = errors.New("the folder is no longer the one added")
 
 // attemptEnd is what ended an attempt besides its program ending itself.
 type attemptEnd int
@@ -54,24 +41,24 @@ const (
 // attempt starts the program once and waits for its end. It gives the
 // outcome its reader read, and what ended it when the program did not
 // end by itself; an error with endedNotStarted.
-func (r *run) attempt(ctx context.Context, spec runSpec, prompt string, n int) (outcome, attemptEnd, error) {
+func (r *run) attempt(ctx context.Context, spec agent.RunSpec, prompt string, n int) (agent.Outcome, attemptEnd, error) {
 	s := r.s
 	t := s.times
 	args := r.prog.Command(spec)
 	r.log.Line("attempt", fmt.Sprintf("%d: %s %s", n, r.path, strings.Join(args, " ")))
 
 	// The program is stopped by its group, never by a context.
-	cmd, err := programCommand(context.WithoutCancel(ctx), r.path, args)
+	cmd, err := system.ProgramCommand(context.WithoutCancel(ctx), r.path, args)
 	if err == nil {
-		err = canStartIn(r.path, r.folder.Path)
+		err = system.CanStartIn(r.path, r.folder.Path)
 	}
 	if err != nil {
 		r.log.Line("attempt", "not started: "+err.Error())
-		return outcome{Kind: outcomeFailed, Detail: err.Error()}, endedItself, nil
+		return agent.Outcome{Kind: agent.OutcomeFailed, Detail: err.Error()}, endedItself, nil
 	}
 	pipes, err := newProgramPipes()
 	if err != nil {
-		return outcome{Kind: outcomeFailed, Detail: err.Error()}, endedItself, nil
+		return agent.Outcome{Kind: agent.OutcomeFailed, Detail: err.Error()}, endedItself, nil
 	}
 	defer pipes.close()
 	cmd.Dir = r.folder.Path
@@ -81,72 +68,72 @@ func (r *run) attempt(ctx context.Context, spec runSpec, prompt string, n int) (
 	// The start is written down before it happens; a start that cannot be
 	// written down does not happen.
 	if err := r.saveRecord(func(rec *runRecord) { rec.Attempt, rec.PID, rec.Started = n, 0, "" }); err != nil {
-		return outcome{Kind: outcomeFailed, Detail: err.Error()}, endedNotStarted, fmt.Errorf("the run's record: %w", err)
+		return agent.Outcome{Kind: agent.OutcomeFailed, Detail: err.Error()}, endedNotStarted, fmt.Errorf("the run's record: %w", err)
 	}
 	// The last look before the start: nothing slow lies between it and the
 	// start.
 	if end := r.endNow(ctx); end != endedItself {
-		return outcome{Kind: outcomeFailed}, end, nil
+		return agent.Outcome{Kind: agent.OutcomeFailed}, end, nil
 	}
 	// The program is started held: its group is written down before it
 	// runs, and one that cannot be written down never runs.
-	group, err := startHeld(cmd, r.lock, r.startID)
+	group, err := system.StartHeld(cmd, r.lock, r.startID)
 	pipes.started()
-	if errors.Is(err, errFolderMoved) {
-		return outcome{Kind: outcomeFailed, Detail: err.Error()}, endedFolderMoved, nil
+	if errors.Is(err, system.ErrFolderMoved) {
+		return agent.Outcome{Kind: agent.OutcomeFailed, Detail: err.Error()}, endedFolderMoved, nil
 	}
 	if err != nil {
 		r.log.Line("attempt", "not started: "+err.Error())
-		return outcome{Kind: outcomeFailed, Detail: err.Error()}, endedItself, nil
+		return agent.Outcome{Kind: agent.OutcomeFailed, Detail: err.Error()}, endedItself, nil
 	}
-	defer group.release()
+	defer group.Release()
 	// Held, it ran nothing: let go of without running (its gate closed
 	// first, so a launcher that was not signaled ends by itself), and
 	// reaped.
 	abandon := func() {
-		group.release()
-		group.signal(sigKill)
+		group.Release()
+		group.Signal(system.SigKill)
 		_ = cmd.Wait()
 	}
-	err = r.saveRecord(func(rec *runRecord) { rec.PID, rec.Started = group.id(), group.started() })
+	err = r.saveRecord(func(rec *runRecord) { rec.PID, rec.Started = group.ID(), group.Started() })
 	if err != nil {
 		abandon()
-		return outcome{Kind: outcomeFailed, Detail: err.Error()}, endedNotStarted, fmt.Errorf("the program could not be written down: %w", err)
+		return agent.Outcome{Kind: agent.OutcomeFailed, Detail: err.Error()}, endedNotStarted, fmt.Errorf("the program could not be written down: %w", err)
 	}
 	// A stop, the claim lost or the runner stopping, while the record
 	// was written: the program is not let go.
 	if end := r.endNow(ctx); end != endedItself {
 		abandon()
-		return outcome{Kind: outcomeFailed}, end, nil
+		return agent.Outcome{Kind: agent.OutcomeFailed}, end, nil
 	}
-	if err := group.run(); err != nil {
+	if err := group.Run(); err != nil {
 		abandon()
-		return outcome{Kind: outcomeFailed, Detail: err.Error()}, endedNotStarted, fmt.Errorf("the program could not be let go: %w", err)
+		return agent.Outcome{Kind: agent.OutcomeFailed, Detail: err.Error()}, endedNotStarted, fmt.Errorf("the program could not be let go: %w", err)
 	}
-	switch group.launchSaid(launchWithin, r.forceAsked) { // a force stop waits on nothing
-	case launchFolderMoved:
+	switch group.LaunchSaid(system.LaunchWithin, r.forceAsked) { // a force stop waits on nothing
+	case system.LaunchFolderMoved:
 		_ = cmd.Wait() // the launcher ended, nothing started
-		return outcome{Kind: outcomeFailed, Detail: errFolderMoved.Error()}, endedFolderMoved, nil
-	case launchStalled:
-		r.log.Line("attempt", fmt.Sprintf("%d: the launcher did not say within %s whether it started the program: taken as started", n, launchWithin))
+		return agent.Outcome{Kind: agent.OutcomeFailed, Detail: system.ErrFolderMoved.Error()}, endedFolderMoved, nil
+	case system.LaunchStalled:
+		r.log.Line("attempt", fmt.Sprintf("%d: the launcher did not say within %s whether it started the program: taken as started", n, system.LaunchWithin))
 	}
-	stage := StageStarting
+	stage := wire.StageStarting
 	if spec.Resume != "" {
-		stage = StageResuming
+		stage = wire.StageResuming
 	}
 	r.transcript.setStage(stage)
 	go pipes.give(prompt, t.promptWrite)
-	awake := keepAwake(ctx, group.id())
+	awake := system.KeepAwake(ctx, group.ID())
 
 	reader := r.prog.Reader(spec)
 	var lastOutput atomic.Int64
 	lastOutput.Store(int64(s.clock.Awake()))
-	var stderr tail
+	var stderr agent.Tail
 	// The protocol's lines are read off the pipe by one goroutine and acted
 	// on by another, in order: what a line leads to holds the reading back
 	// only once maxQueued bytes wait, so everything the program wrote
 	// before it ended is read before the pipe is let go.
-	lines := newLineQueue()
+	lines := agent.NewLineQueue()
 	acted := make(chan struct{})
 	// abandoned is the attempt having let go of what acts on its lines:
 	// what that still reads after changes nothing of the run.
@@ -154,43 +141,43 @@ func (r *run) attempt(ctx context.Context, spec runSpec, prompt string, n int) (
 	go func() {
 		defer close(acted)
 		for {
-			line, ok := lines.next()
+			line, ok := lines.Next()
 			if !ok || abandoned.Load() {
 				return
 			}
-			if line.discarded {
+			if line.Discarded {
 				// A record that could not be read may have been a tool's:
 				// the attempt is not safe to repeat.
 				r.log.Line("out", "(a line too long to read, passed over)")
 				reader.Lost()
-				r.sawEvents([]programEvent{unreadableLine{}})
+				r.sawEvents([]agent.Event{agent.UnreadableLine{}})
 				continue
 			}
 			// The token goes before anything reads the line: what it leads
 			// to (an item, a tool's name, the reply) is cut only after.
-			r.log.Line("out", r.loggable(r.prog.Logged(line.text)))
-			r.sawEvents(reader.Line(line.text))
+			r.log.Line("out", r.loggable(r.prog.Logged(line.Text)))
+			r.sawEvents(reader.Line(line.Text))
 		}
 	}()
 	var readers sync.WaitGroup
 	readers.Go(func() {
-		defer lines.end()
-		eachLine(pipes.outRead, func(line []byte, discarded bool) {
+		defer lines.End()
+		agent.EachLine(pipes.outRead, func(line []byte, discarded bool) {
 			lastOutput.Store(int64(s.clock.Awake()))
-			lines.add(outputLine{text: line, discarded: discarded})
+			lines.Add(agent.OutputLine{Text: line, Discarded: discarded})
 		})
 	})
 	readers.Go(func() {
-		eachLine(pipes.errRead, func(line []byte, _ bool) {
+		agent.EachLine(pipes.errRead, func(line []byte, _ bool) {
 			lastOutput.Store(int64(s.clock.Awake()))
 			masked := r.loggable(line)
 			r.log.Line("err", masked)
-			stderr.add([]byte(masked))
+			stderr.Add([]byte(masked))
 		})
 	})
 	// The leader is reaped only once its group is stopped (cmd.Wait below):
 	// until then its pid, and the group's, are its own.
-	exited := group.leaderEnded()
+	exited := group.LeaderEnded()
 
 	how := endedItself
 	finished := true // nothing of the group is left once it is stopped
@@ -202,19 +189,19 @@ func (r *run) attempt(ctx context.Context, spec runSpec, prompt string, n int) (
 	// stop (ctx); the runner's own ladder gives way to a force stop. A
 	// force stop asked with the run lost (the server ended a run it
 	// forced) is the ladder all the same, and wins over any other.
-	cuts := []ladderCut{{r.forceAsked, t.ladders.force}, {ctx.Done(), t.ladders.infra}}
-	infraCut := ladderCut{r.forceAsked, t.ladders.force}
+	cuts := []system.LadderCut{{When: r.forceAsked, Steps: t.ladders.Force}, {When: ctx.Done(), Steps: t.ladders.Infra}}
+	infraCut := system.LadderCut{When: r.forceAsked, Steps: t.ladders.Force}
 	infra := func() bool {
 		if closed(r.forceAsked) {
-			return t.ladders.ladder(group, t.ladders.force, exited)
+			return t.ladders.Ladder(group, t.ladders.Force, exited)
 		}
-		return t.ladders.ladder(group, t.ladders.infra, exited, infraCut)
+		return t.ladders.Ladder(group, t.ladders.Infra, exited, infraCut)
 	}
 watch:
 	for {
 		if closed(r.forceAsked) { // first, whatever else is ready
 			how = endedByStop
-			finished = t.ladders.ladder(group, t.ladders.force, exited)
+			finished = t.ladders.Ladder(group, t.ladders.Force, exited)
 		} else {
 			select {
 			case <-exited:
@@ -226,7 +213,7 @@ watch:
 				continue
 			case <-r.stopAsked:
 				how = endedByStop
-				finished = t.ladders.ladder(group, t.ladders.stop, exited, cuts...)
+				finished = t.ladders.Ladder(group, t.ladders.Stop, exited, cuts...)
 			case <-r.lost:
 				how = endedLost
 				finished = infra()
@@ -239,7 +226,7 @@ watch:
 					finished = infra()
 				} else if s.clock.Awake()-time.Duration(lastOutput.Load()) >= t.idle {
 					how = endedIdle
-					finished = t.ladders.ladder(group, t.ladders.stop, exited, cuts...)
+					finished = t.ladders.Ladder(group, t.ladders.Stop, exited, cuts...)
 					if r.stopped() || closed(r.forceAsked) {
 						how = endedByStop // a member's stop won while it went
 					}
@@ -281,7 +268,7 @@ watch:
 			cut = true
 		}
 	}
-	if chanOpen(exited) || group.alive() {
+	if system.ChanOpen(exited) || group.Alive() {
 		finished = infra() && finished
 	}
 	pipes.closeReads()
@@ -296,24 +283,24 @@ watch:
 	}()
 	stuckReading := false
 	if !within(joined, t.drain) {
-		lines.abandon()
+		lines.Abandon()
 		stuckReading = !within(joined, t.drain)
 	}
-	cut = cut || lines.lost()
+	cut = cut || lines.Lost()
 	if stuckReading {
 		abandoned.Store(true)
 	}
 	if cut || stuckReading {
 		// What it wrote and was not read may have been a tool's call: its
 		// work is not known, so the attempt is never made again.
-		r.sawEvents([]programEvent{unreadableLine{}})
+		r.sawEvents([]agent.Event{agent.UnreadableLine{}})
 		r.log.Line("attempt", fmt.Sprintf("%d: its output was not all read: what it did is not known, so it is not started again", n))
 	}
 	awake()
 	if !finished {
 		// Something of the program may still run: the folder stays closed
 		// while this runner runs, and the leader is not waited for.
-		r.stuck, r.stuckPID, r.stuckStart = true, group.id(), group.started()
+		r.stuck, r.stuckPID, r.stuckStart = true, group.ID(), group.Started()
 		r.log.Line("attempt", fmt.Sprintf("%d: the program's group could not be stopped", n))
 		s.say(r.c.Owner().Key, "run %s: something of %s may still run in %s; that folder stays closed until it ended, or quadit runner clear %s",
 			r.c.Run.ID, r.prog.Title(), r.folder.Label, r.c.Run.ID)
@@ -328,23 +315,23 @@ watch:
 	if !finished {
 		go func() { _ = cmd.Wait() }() // the leader reaped once it ended: the group's members keep its id
 	}
-	var out outcome
+	var out agent.Outcome
 	if stuckReading {
 		// Its lines are still being acted on: the reader is not asked.
-		out = outcome{Kind: outcomeFailed, Detail: "its output could not all be read: what acts on it did not end"}
+		out = agent.Outcome{Kind: agent.OutcomeFailed, Detail: "its output could not all be read: what acts on it did not end"}
 	} else {
-		out = reader.End(exit, stderr.bytes())
+		out = reader.End(exit, stderr.Bytes())
 		out.Final, out.Detail = r.masked(out.Final), r.masked(out.Detail)
 	}
-	if cut && out.Kind == outcomeOK {
+	if cut && out.Kind == agent.OutcomeOK {
 		// What it wrote after was not read: a failure may be in it.
-		out.Kind, out.Detail = outcomeFailed, "its output was not all read before it was let go of"
+		out.Kind, out.Detail = agent.OutcomeFailed, "its output was not all read before it was let go of"
 	}
 	if err := pipes.promptGiven(); err != nil {
 		r.log.Line("attempt", err.Error())
-		if out.Kind == outcomeOK {
+		if out.Kind == agent.OutcomeOK {
 			// It says it did well what it was not all told: not so.
-			out.Kind, out.Detail = outcomeFailed, err.Error()
+			out.Kind, out.Detail = agent.OutcomeFailed, err.Error()
 		}
 	}
 	r.log.Line("attempt", fmt.Sprintf("%d ended: exit %d, %s", n, exit, out.Detail))

@@ -27,6 +27,9 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/place"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // MergeReads are what quadit runner merge asks the server, with the run's
@@ -75,7 +78,7 @@ type MergeRequest struct {
 	Reads MergeReads
 	// Server is the computer's own, to tell the worktrees with; nil: made
 	// from the setup.
-	Server Server
+	Server wire.Server
 }
 
 // MergeResult is what the command did: asked, or merged and maybe pushed,
@@ -134,8 +137,10 @@ type mergeAsk struct {
 	Question string `json:"question"` // the command's words, as asked
 }
 
-func mergesFile(dir string) string    { return filepath.Join(worktreesDir(dir), "merges.json") }
-func mergeAsksFile(dir string) string { return filepath.Join(worktreesDir(dir), "merge-asks.json") }
+func mergesFile(dir string) string { return filepath.Join(place.WorktreesDir(dir), "merges.json") }
+func mergeAsksFile(dir string) string {
+	return filepath.Join(place.WorktreesDir(dir), "merge-asks.json")
+}
 
 // mergeCheck is what the checks found: the run, its folder, the task's
 // worktree, the base and the folder's settings as read now.
@@ -143,11 +148,11 @@ type mergeCheck struct {
 	setup  Setup
 	chat   runChat
 	folder LocalFolder
-	wt     worktreeRecord
+	wt     place.WorktreeRecord
 	taskID string // the server's
 	base   string
-	g      gitCall // the runner's own: no hooks of the person's
-	pushes bool    // the folder pushes after a merge, and has origin
+	g      place.GitCall // the runner's own: no hooks of the person's
+	pushes bool          // the folder pushes after a merge, and has origin
 }
 
 // MergeTask is quadit runner merge KEY [--ask]. Everything it holds a
@@ -155,7 +160,7 @@ type mergeCheck struct {
 // to make and remove worktrees.
 func MergeTask(ctx context.Context, q MergeRequest) (MergeResult, error) {
 	key := strings.ToUpper(strings.TrimSpace(q.Key))
-	if !taskKeyForm.MatchString(key) {
+	if !wire.TaskKeyForm.MatchString(key) {
 		return MergeResult{}, mergeRefused("%q is not a task's key (SVA-12)", q.Key)
 	}
 	if q.Run == "" || q.Dir == "" {
@@ -199,12 +204,12 @@ func MergeTask(ctx context.Context, q MergeRequest) (MergeResult, error) {
 	if err != nil {
 		return MergeResult{}, err
 	}
-	if m.g.ok(ctx, "merge-base", "--is-ancestor", m.wt.Head, before) {
+	if m.g.OK(ctx, "merge-base", "--is-ancestor", m.wt.Head, before) {
 		// Merged before: the push is tried again, but never on an
 		// approval already spent.
 		words := fmt.Sprintf("%s (%s at %s) is in %s already: nothing to merge", m.wt.Key, m.wt.Branch, short(m.wt.Head), m.base)
 		unlock()
-		if m.folder.merge() == MergeAsk {
+		if m.folder.merge() == wire.MergeAsk {
 			return MergeResult{Merged: true, Words: words + "; nothing pushed: the approval was spent on its merge (the person pushes)"}, nil
 		}
 		pushed, pushWords := m.push(ctx, q, before, m.pushes, "")
@@ -212,7 +217,7 @@ func MergeTask(ctx context.Context, q MergeRequest) (MergeResult, error) {
 		return MergeResult{Merged: true, Pushed: pushed, Words: words + "; " + pushWords}, nil
 	}
 	push, noPush := m.pushes, ""
-	if m.folder.merge() == MergeAsk {
+	if m.folder.merge() == wire.MergeAsk {
 		a, err := m.approved(ctx, q)
 		if err != nil {
 			return MergeResult{}, err
@@ -261,7 +266,7 @@ func runFolder(q MergeRequest, setup Setup, key string) (runRecord, LocalFolder,
 		return rec, f, err
 	}
 	i := slices.IndexFunc(setup.Folders, func(f LocalFolder) bool { return f.Identity == rec.FolderID })
-	if i < 0 || setup.Folders[i].mode() != ModeWorktree {
+	if i < 0 || setup.Folders[i].mode() != wire.ModeWorktree {
 		return rec, LocalFolder{}, mergeRefused("the folder of run %s is no longer one of worktrees on this computer", q.Run)
 	}
 	return rec, setup.Folders[i], nil
@@ -273,7 +278,7 @@ func runFolder(q MergeRequest, setup Setup, key string) (runRecord, LocalFolder,
 func taskFolder(q MergeRequest, setup Setup, key string) (LocalFolder, error) {
 	project, _, _ := strings.Cut(key, "-")
 	i := -1
-	for _, w := range worktreeRecords(q.Dir) {
+	for _, w := range place.WorktreeRecords(q.Dir) {
 		if w.Machine == setup.MachineID && w.Key == key {
 			i = slices.IndexFunc(setup.Folders, func(f LocalFolder) bool { return f.Identity == w.Folder })
 			break
@@ -285,7 +290,7 @@ func taskFolder(q MergeRequest, setup Setup, key string) (LocalFolder, error) {
 	if i < 0 {
 		return LocalFolder{}, mergeRefused("this computer has no folder for project %s, so %s is not merged here: quadit runner add %s FOLDER adds one", project, key, project)
 	}
-	if f := setup.Folders[i]; f.mode() != ModeWorktree {
+	if f := setup.Folders[i]; f.mode() != wire.ModeWorktree {
 		return LocalFolder{}, mergeRefused("the folder of %s on this computer, %s, is worked in place: only a task worked in a worktree of its own is merged", f.Project, f.Label)
 	}
 	return setup.Folders[i], nil
@@ -306,23 +311,23 @@ func checkMerge(ctx context.Context, q MergeRequest, key string) (mergeCheck, er
 		return m, err
 	}
 	m.chat, m.folder = *rec.Chat, folder
-	if now, err := FolderIdentity(m.folder.Path); err != nil || now != m.folder.Identity {
+	if now, err := system.FolderIdentity(m.folder.Path); err != nil || now != m.folder.Identity {
 		return m, mergeRefused("the folder %s is no longer the one added: it was moved or replaced", m.folder.Label)
 	}
-	if err := checkGit(ctx, q.Env); err != nil {
+	if err := place.CheckGit(ctx, q.Env); err != nil {
 		return m, mergeRefused("%v", err)
 	}
-	hooks, err := noHooksDir(q.Dir)
+	hooks, err := place.NoHooksDir(q.Dir)
 	if err != nil {
 		return m, mergeRefused("%v", err)
 	}
-	m.g = gitCall{dir: m.folder.Repo, env: q.Env, hooks: hooks}
-	b, err := findBase(ctx, m.g, m.folder.Base)
+	m.g = place.GitCall{Dir: m.folder.Repo, Env: q.Env, Hooks: hooks}
+	b, err := place.FindBase(ctx, m.g, m.folder.Base)
 	if err != nil {
-		return m, mergeRefused("the base of %s cannot be read: %s", m.folder.Label, gitWords(err))
+		return m, mergeRefused("the base of %s cannot be read: %s", m.folder.Label, place.GitWords(err))
 	}
-	m.base = b.name
-	wts := slices.DeleteFunc(worktreeRecords(q.Dir), func(w worktreeRecord) bool {
+	m.base = b.Name
+	wts := slices.DeleteFunc(place.WorktreeRecords(q.Dir), func(w place.WorktreeRecord) bool {
 		return w.Machine != setup.MachineID || w.Key != key || w.Folder != m.folder.Identity
 	})
 	if len(wts) != 1 {
@@ -335,7 +340,7 @@ func checkMerge(ctx context.Context, q MergeRequest, key string) (mergeCheck, er
 	if m.wt.Head == "" {
 		return m, mergeRefused("no run of %s has ended since its worktree was made, so the commit to merge is not known", key)
 	}
-	if now, _ := m.g.line(ctx, "rev-parse", "--verify", "-q", "refs/heads/"+m.wt.Branch+"^{commit}"); now != m.wt.Head {
+	if now, _ := m.g.Line(ctx, "rev-parse", "--verify", "-q", "refs/heads/"+m.wt.Branch+"^{commit}"); now != m.wt.Head {
 		return m, mergeRefused("the branch %s moved since the last run of %s ended (at %s, now %s): only what a run of the task ended at is merged",
 			m.wt.Branch, key, short(m.wt.Head), cmp.Or(short(now), "gone"))
 	}
@@ -353,7 +358,7 @@ func checkMerge(ctx context.Context, q MergeRequest, key string) (mergeCheck, er
 		return m, mergeRefused("%s is not done (its status is %s): a task is merged once it is done", key, cmp.Or(task.Category, "unknown"))
 	}
 	m.taskID = task.ID
-	m.pushes = m.folder.push() == PushAfterMerge && hasOrigin(ctx, m.g)
+	m.pushes = m.folder.push() == wire.PushAfterMerge && place.HasOrigin(ctx, m.g)
 	return m, nil
 }
 
@@ -372,10 +377,10 @@ func liveRun(dir, machine, run string) (runRecord, error) {
 		if err != nil || rec.Machine != machine || rec.Run != run {
 			continue
 		}
-		if _, err := readFile(k.end(dir)); err == nil {
+		if _, err := system.ReadFile(k.end(dir)); err == nil {
 			return rec, mergeRefused("run %s has ended", run)
 		}
-		if checkProcess(rec.PID, rec.Started) != processOurs {
+		if system.CheckProcess(rec.PID, rec.Started) != system.ProcessOurs {
 			return rec, mergeRefused("run %s is not under way on this computer", run)
 		}
 		return rec, nil
@@ -386,17 +391,17 @@ func liveRun(dir, machine, run string) (runRecord, error) {
 // taskRunLive is the id of a run of the task's worktree under way on this
 // computer: one whose program is still the process it started, or not
 // started yet; "" when none is.
-func taskRunLive(dir, machine string, wt worktreeRecord) string {
+func taskRunLive(dir, machine string, wt place.WorktreeRecord) string {
 	keys, _ := openRuns(dir)
 	for _, k := range keys {
 		rec, err := readRecord(dir, k)
 		if err != nil || rec.Machine != machine || rec.Key != wt.Key && rec.Worktree != wt.Path {
 			continue
 		}
-		if _, err := readFile(k.end(dir)); err == nil {
+		if _, err := system.ReadFile(k.end(dir)); err == nil {
 			continue
 		}
-		if rec.PID == 0 && rec.Started == "" || checkProcess(rec.PID, rec.Started) == processOurs {
+		if rec.PID == 0 && rec.Started == "" || system.CheckProcess(rec.PID, rec.Started) == system.ProcessOurs {
 			return rec.Run
 		}
 	}
@@ -414,7 +419,7 @@ func (m mergeCheck) question() string {
 
 // ask asks the person to approve this merge, and writes the ask down.
 func (m mergeCheck) ask(ctx context.Context, q MergeRequest) (MergeResult, error) {
-	if m.folder.merge() != MergeAsk {
+	if m.folder.merge() != wire.MergeAsk {
 		return MergeResult{}, mergeRefused("this folder merges without asking: quadit runner merge %s merges", m.wt.Key)
 	}
 	ask := mergeAsk{Machine: m.setup.MachineID, Folder: m.folder.Identity, Chat: m.chat.Key, ChatID: m.chat.ID, Task: m.wt.Key, TaskID: m.taskID,
@@ -478,41 +483,41 @@ func (m mergeCheck) approved(ctx context.Context, q MergeRequest) (mergeAsk, err
 // checkout holds the person's checkout to being on the base, with no
 // change to a tracked file and nothing under way; it gives its commit.
 func (m mergeCheck) checkout(ctx context.Context) (string, error) {
-	branch, err := m.g.line(ctx, "branch", "--show-current")
+	branch, err := m.g.Line(ctx, "branch", "--show-current")
 	if err != nil {
-		return "", mergeRefused("the checkout cannot be read: %s", gitWords(err))
+		return "", mergeRefused("the checkout cannot be read: %s", place.GitWords(err))
 	}
 	if branch != m.base {
 		return "", mergeRefused("the checkout %s is on %s, not on %s: nothing is merged into another branch", m.folder.Label, cmp.Or(branch, "no branch"), m.base)
 	}
-	busy, err := gitBusy(ctx, m.g)
+	busy, err := place.GitBusy(ctx, m.g)
 	switch {
 	case err != nil:
-		return "", mergeRefused("what git is doing in %s cannot be read: %s", m.folder.Label, gitWords(err))
+		return "", mergeRefused("what git is doing in %s cannot be read: %s", m.folder.Label, place.GitWords(err))
 	case busy != "":
 		return "", mergeRefused("%s: finish or abort it first", busy)
 	}
 	if dirty, err := m.tracked(ctx); err != nil || dirty {
 		return "", mergeRefused("%s has changes to tracked files: nothing is merged into a checkout with work in it", m.folder.Label)
 	}
-	before, err := m.g.line(ctx, "rev-parse", "--verify", "HEAD^{commit}")
+	before, err := m.g.Line(ctx, "rev-parse", "--verify", "HEAD^{commit}")
 	if err != nil {
-		return "", mergeRefused("the checkout cannot be read: %s", gitWords(err))
+		return "", mergeRefused("the checkout cannot be read: %s", place.GitWords(err))
 	}
 	return before, nil
 }
 
 // tracked is whether the checkout has a change to a tracked file.
 func (m mergeCheck) tracked(ctx context.Context) (bool, error) {
-	status, err := m.g.line(ctx, "status", "--porcelain", "--untracked-files=no")
+	status, err := m.g.Line(ctx, "status", "--porcelain", "--untracked-files=no")
 	return status != "", err
 }
 
 // personsGit is the command's git as the person's own: their hooks run
 // (a pre-push check, Git LFS's upload), within a generous time.
-func (m mergeCheck) personsGit(within time.Duration) gitCall {
+func (m mergeCheck) personsGit(within time.Duration) place.GitCall {
 	g := m.g
-	g.hooks, g.within = "", within
+	g.Hooks, g.Within = "", within
 	return g
 }
 
@@ -523,18 +528,18 @@ func (m mergeCheck) personsGit(within time.Duration) gitCall {
 // is the command's merge commit. A merge that failed is aborted only when
 // it is the command's own (MERGE_HEAD the task's head), and checked.
 func (m mergeCheck) merge(ctx context.Context, before string) (result string, own bool, err error) {
-	_, mergeErr := m.personsGit(mergeWithin).run(ctx, "merge", "--commit", "--no-squash", "--no-autostash", "--no-edit", "--no-overwrite-ignore",
+	_, mergeErr := m.personsGit(mergeWithin).Run(ctx, "merge", "--commit", "--no-squash", "--no-autostash", "--no-edit", "--no-overwrite-ignore",
 		"-m", fmt.Sprintf("Merge %s (%s)", m.wt.Key, m.wt.Branch), m.wt.Head)
 	if mergeErr != nil {
 		return "", false, m.afterFailed(context.WithoutCancel(ctx), before, mergeErr)
 	}
-	result, err = m.g.line(ctx, "rev-parse", "--verify", "HEAD^{commit}")
+	result, err = m.g.Line(ctx, "rev-parse", "--verify", "HEAD^{commit}")
 	if err != nil {
-		return "", false, fmt.Errorf("%s was merged, but what it made cannot be read (%s): nothing is written down or pushed; look at it with git log", m.wt.Key, gitWords(err))
+		return "", false, fmt.Errorf("%s was merged, but what it made cannot be read (%s): nothing is written down or pushed; look at it with git log", m.wt.Key, place.GitWords(err))
 	}
-	branch, _ := m.g.line(ctx, "branch", "--show-current")
-	busy, busyErr := gitBusy(ctx, m.g)
-	parents, _ := m.g.line(ctx, "rev-parse", result+"^@")
+	branch, _ := m.g.Line(ctx, "branch", "--show-current")
+	busy, busyErr := place.GitBusy(ctx, m.g)
+	parents, _ := m.g.Line(ctx, "rev-parse", result+"^@")
 	switch {
 	case branch != m.base || busy != "" || busyErr != nil:
 		return "", false, fmt.Errorf("the merge of %s did not end as asked (the checkout is on %s; %s): nothing is written down or pushed; tell the person, who looks at it with git status",
@@ -553,27 +558,27 @@ func (m mergeCheck) merge(ctx context.Context, before string) (result string, ow
 // as it was, an error that says what the person runs when it is not.
 func (m mergeCheck) afterFailed(ctx context.Context, before string, mergeErr error) error {
 	asWas := func() bool {
-		head, _ := m.g.line(ctx, "rev-parse", "--verify", "HEAD^{commit}")
-		branch, _ := m.g.line(ctx, "branch", "--show-current")
-		busy, busyErr := gitBusy(ctx, m.g)
+		head, _ := m.g.Line(ctx, "rev-parse", "--verify", "HEAD^{commit}")
+		branch, _ := m.g.Line(ctx, "branch", "--show-current")
+		busy, busyErr := place.GitBusy(ctx, m.g)
 		dirty, err := m.tracked(ctx)
 		return head == before && branch == m.base && busy == "" && busyErr == nil && !dirty && err == nil
 	}
-	underWay, _ := m.g.line(ctx, "rev-parse", "--verify", "-q", "MERGE_HEAD")
+	underWay, _ := m.g.Line(ctx, "rev-parse", "--verify", "-q", "MERGE_HEAD")
 	switch {
 	case underWay == "" && asWas():
-		return mergeRefused("%s did not merge into %s (%s): the checkout is as it was; tell the person", m.wt.Key, m.base, gitWords(mergeErr))
+		return mergeRefused("%s did not merge into %s (%s): the checkout is as it was; tell the person", m.wt.Key, m.base, place.GitWords(mergeErr))
 	case underWay == "":
-		return fmt.Errorf("%s did not merge into %s (%s), and the checkout is not as it was: tell the person, who looks at it with git status", m.wt.Key, m.base, gitWords(mergeErr))
+		return fmt.Errorf("%s did not merge into %s (%s), and the checkout is not as it was: tell the person, who looks at it with git status", m.wt.Key, m.base, place.GitWords(mergeErr))
 	case underWay != m.wt.Head:
-		return fmt.Errorf("%s did not merge into %s (%s); a merge of another commit is under way there and is left as it is: tell the person", m.wt.Key, m.base, gitWords(mergeErr))
+		return fmt.Errorf("%s did not merge into %s (%s); a merge of another commit is under way there and is left as it is: tell the person", m.wt.Key, m.base, place.GitWords(mergeErr))
 	}
-	_, abortErr := m.g.run(ctx, "merge", "--abort")
+	_, abortErr := m.g.Run(ctx, "merge", "--abort")
 	if abortErr == nil && asWas() {
-		return mergeRefused("%s did not merge into %s (%s): the merge was aborted and the checkout is as it was; tell the person", m.wt.Key, m.base, gitWords(mergeErr))
+		return mergeRefused("%s did not merge into %s (%s): the merge was aborted and the checkout is as it was; tell the person", m.wt.Key, m.base, place.GitWords(mergeErr))
 	}
 	return fmt.Errorf("%s did not merge into %s (%s), and the checkout is left in the middle of that merge: tell the person, who runs git merge --abort there (or resolves it and commits)",
-		m.wt.Key, m.base, gitWords(mergeErr))
+		m.wt.Key, m.base, place.GitWords(mergeErr))
 }
 
 // push pushes the result to origin's base when push says so and
@@ -583,43 +588,43 @@ func (m mergeCheck) push(ctx context.Context, q MergeRequest, result string, pus
 	switch {
 	case noPush != "":
 		return false, noPush
-	case m.folder.push() == PushNever:
+	case m.folder.push() == wire.PushNever:
 		return false, "not pushed: this folder never pushes (the person does)"
-	case !push || !hasOrigin(ctx, m.g):
+	case !push || !place.HasOrigin(ctx, m.g):
 		return false, "not pushed: the repository has no remote origin"
 	}
 	if why := m.pushWhere(ctx); why != "" {
 		return false, "not pushed: " + why + " (the person pushes)"
 	}
-	if err := fetchBase(ctx, m.g, m.base); err != nil {
-		return false, fmt.Sprintf("not pushed: origin's %s could not be fetched (%s)", m.base, gitWords(err))
+	if err := place.FetchBase(ctx, m.g, m.base); err != nil {
+		return false, fmt.Sprintf("not pushed: origin's %s could not be fetched (%s)", m.base, place.GitWords(err))
 	}
 	remote := "refs/remotes/origin/" + m.base
-	if !m.g.ok(ctx, "rev-parse", "--verify", "-q", remote+"^{commit}") {
+	if !m.g.OK(ctx, "rev-parse", "--verify", "-q", remote+"^{commit}") {
 		return false, fmt.Sprintf("not pushed: origin has no branch %s", m.base)
 	}
-	if m.g.ok(ctx, "merge-base", "--is-ancestor", result, remote) {
+	if m.g.OK(ctx, "merge-base", "--is-ancestor", result, remote) {
 		return false, fmt.Sprintf("origin's %s holds it already", m.base)
 	}
-	going, err := m.g.run(ctx, "rev-list", "--reverse", remote+".."+result)
+	going, err := m.g.Run(ctx, "rev-list", "--reverse", remote+".."+result)
 	if err != nil {
-		return false, "not pushed: what it would publish cannot be read (" + gitWords(err) + ")"
+		return false, "not pushed: what it would publish cannot be read (" + place.GitWords(err) + ")"
 	}
 	commits := strings.Fields(string(going))
 	if foreign, err := m.notTheTasks(ctx, q, commits, result); err != nil {
-		return false, "not pushed: what it would publish cannot be read (" + gitWords(err) + ")"
+		return false, "not pushed: what it would publish cannot be read (" + place.GitWords(err) + ")"
 	} else if len(foreign) > 0 {
 		return false, fmt.Sprintf("not pushed: %s has commits that are not the tasks' (%s), and a push would publish them: the person pushes", m.base, strings.Join(foreign, "; "))
 	}
 	g := m.personsGit(pushWithin)
-	g.network = true
-	if _, err := g.run(ctx, "push", "--no-follow-tags", "--recurse-submodules=no", "origin", result+":refs/heads/"+m.base); err != nil {
-		return false, fmt.Sprintf("the push was refused (%s): the merge stays here, nothing else was done", gitWords(err))
+	g.Network = true
+	if _, err := g.Run(ctx, "push", "--no-follow-tags", "--recurse-submodules=no", "origin", result+":refs/heads/"+m.base); err != nil {
+		return false, fmt.Sprintf("the push was refused (%s): the merge stays here, nothing else was done", place.GitWords(err))
 	}
 	// Merges origin holds now are no longer needed to judge a push.
 	_ = changeList(ctx, q.Dir, "merges", mergesFile(q.Dir), func(have []mergeRecord) []mergeRecord {
 		return slices.DeleteFunc(have, func(r mergeRecord) bool {
-			return r.Folder == m.folder.Identity && r.Base == m.base && m.g.ok(ctx, "merge-base", "--is-ancestor", r.Result, result)
+			return r.Folder == m.folder.Identity && r.Base == m.base && m.g.OK(ctx, "merge-base", "--is-ancestor", r.Result, result)
 		})
 	})
 	return true, fmt.Sprintf("pushed %s to origin's %s: %s", short(result), m.base, m.named(ctx, commits, 8))
@@ -638,8 +643,8 @@ func (m mergeCheck) named(ctx context.Context, commits []string, most int) strin
 			each = append(each, fmt.Sprintf("and %d more", len(commits)-most))
 			break
 		}
-		subject, _ := m.g.line(ctx, "log", "-1", "--format=%s", c)
-		each = append(each, short(c)+" "+oneLine(subject, 60))
+		subject, _ := m.g.Line(ctx, "log", "-1", "--format=%s", c)
+		each = append(each, short(c)+" "+wire.OneLine(subject, 60))
 	}
 	return words + " (" + strings.Join(each, "; ") + ")"
 }
@@ -648,8 +653,8 @@ func (m mergeCheck) named(ctx context.Context, commits []string, most int) strin
 // "" when it cannot: one push URL, the fetch's; no push refspec of its
 // own; the base following origin's, or nothing.
 func (m mergeCheck) pushWhere(ctx context.Context) string {
-	fetch, err1 := m.g.run(ctx, "remote", "get-url", "--all", "origin")
-	push, err2 := m.g.run(ctx, "remote", "get-url", "--push", "--all", "origin")
+	fetch, err1 := m.g.Run(ctx, "remote", "get-url", "--all", "origin")
+	push, err2 := m.g.Run(ctx, "remote", "get-url", "--push", "--all", "origin")
 	fetchURLs, pushURLs := strings.Fields(string(fetch)), strings.Fields(string(push))
 	switch {
 	case err1 != nil || err2 != nil:
@@ -657,11 +662,11 @@ func (m mergeCheck) pushWhere(ctx context.Context) string {
 	case len(fetchURLs) != 1 || len(pushURLs) != 1 || fetchURLs[0] != pushURLs[0]:
 		return "origin pushes elsewhere than it fetches from, or to several places"
 	}
-	if refspecs, _ := m.g.line(ctx, "config", "--get-all", "remote.origin.push"); refspecs != "" {
+	if refspecs, _ := m.g.Line(ctx, "config", "--get-all", "remote.origin.push"); refspecs != "" {
 		return "origin has a push setting of its own (remote.origin.push)"
 	}
-	remote, _ := m.g.line(ctx, "config", "--get", "branch."+m.base+".remote")
-	merge, _ := m.g.line(ctx, "config", "--get", "branch."+m.base+".merge")
+	remote, _ := m.g.Line(ctx, "config", "--get", "branch."+m.base+".remote")
+	merge, _ := m.g.Line(ctx, "config", "--get", "branch."+m.base+".merge")
 	if remote != "" && remote != "origin" || merge != "" && merge != "refs/heads/"+m.base {
 		return fmt.Sprintf("%s follows %s of %s, not origin's %s", m.base, cmp.Or(merge, "a branch"), cmp.Or(remote, "a remote"), m.base)
 	}
@@ -679,7 +684,7 @@ func (m mergeCheck) notTheTasks(ctx context.Context, q MergeRequest, commits []s
 		return nil, err
 	}
 	revs := func(from, to string) (map[string]bool, error) {
-		out, err := m.g.run(ctx, "rev-list", from+".."+to)
+		out, err := m.g.Run(ctx, "rev-list", from+".."+to)
 		set := map[string]bool{}
 		for c := range strings.FieldsSeq(string(out)) {
 			set[c] = true
@@ -689,7 +694,7 @@ func (m mergeCheck) notTheTasks(ctx context.Context, q MergeRequest, commits []s
 	ours := map[string]bool{}
 	for _, r := range records {
 		if r.Machine != m.setup.MachineID || r.Folder != m.folder.Identity || r.Base != m.base || r.BaseCommit == "" ||
-			!m.g.ok(ctx, "merge-base", "--is-ancestor", r.Result, result) {
+			!m.g.OK(ctx, "merge-base", "--is-ancestor", r.Result, result) {
 			continue
 		}
 		made, err := revs(r.BaseCommit, r.Head)
@@ -726,7 +731,7 @@ func (m mergeCheck) notTheTasks(ctx context.Context, q MergeRequest, commits []s
 func (m mergeCheck) tell(ctx context.Context, q MergeRequest) {
 	srv := q.Server
 	if srv == nil {
-		srv = NewHTTPServer(m.setup.Server, m.setup.Token, &http.Client{Timeout: time.Minute})
+		srv = wire.NewHTTPServer(m.setup.Server, m.setup.Token, &http.Client{Timeout: time.Minute})
 	}
 	s := &serving{cfg: Config{Dir: q.Dir, Server: srv}, times: defaultTimings(), srv: srv, env: q.Env, setup: m.setup, machine: m.setup.MachineID}
 	s.tellFolder(ctx, m.folder.Identity)

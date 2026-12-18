@@ -1,7 +1,7 @@
 // What a runner asks of Quadit, and what Quadit answers: the Server
 // interface and the shapes of its calls (runs-1a2-brief.md section 4).
 
-package runner
+package wire
 
 import (
 	"context"
@@ -89,7 +89,7 @@ type ProgramFound struct {
 	Version  string `json:"version,omitempty"`
 	SignedIn bool   `json:"signed_in"`
 	SignIn   string `json:"-"` // its kind of sign-in (SignInSubscription…): said here, never sent
-	path     string // where it is: never sent
+	Path     string `json:"-"` // where it is: never sent
 }
 
 // Computer is the computer as the server holds it.
@@ -238,19 +238,19 @@ func (c *Claim) Owner() ClaimOwner {
 	return c.Task
 }
 
-// chatKeyForm is the form of a chat's key: C-N, from the workspace's
+// ChatKeyForm is the form of a chat's key: C-N, from the workspace's
 // counter (C16).
-var chatKeyForm = regexp.MustCompile(`^C-[1-9][0-9]{0,9}$`)
+var ChatKeyForm = regexp.MustCompile(`^C-[1-9][0-9]{0,9}$`)
 
-// checkOwner is why the claim's task or chat cannot be worked on: ""
+// CheckOwner is why the claim's task or chat cannot be worked on: ""
 // when exactly one is set, with its key of its form and its project.
-func (c *Claim) checkOwner() string {
+func (c *Claim) CheckOwner() string {
 	switch {
 	case c.IsChat() == (c.Task != ClaimOwner{}):
 		return "a claim must name exactly one of a task and a chat"
-	case c.IsChat() && !chatKeyForm.MatchString(c.Chat.Key):
+	case c.IsChat() && !ChatKeyForm.MatchString(c.Chat.Key):
 		return fmt.Sprintf("the chat's key %q is not C-N", c.Chat.Key)
-	case !c.IsChat() && (c.Task.Key == "" || chatKeyForm.MatchString(c.Task.Key)):
+	case !c.IsChat() && (c.Task.Key == "" || ChatKeyForm.MatchString(c.Task.Key)):
 		return fmt.Sprintf("the task's key %q is not a task's", c.Task.Key)
 	case c.Anywhere() && !id.Valid(c.Chat.ID):
 		return "the claim of a chat of no project says no chat id, which its folder is kept by"
@@ -366,7 +366,7 @@ type Tree struct {
 }
 
 // WorktreesReport is the sweep's report: the worktrees held, at most
-// maxHeldReport a call, and the tasks whose worktree was removed.
+// MaxHeldReport a call, and the tasks whose worktree was removed.
 type WorktreesReport struct {
 	Held    []HeldWorktree `json:"held"`
 	Removed []string       `json:"removed"`
@@ -398,8 +398,8 @@ type HeldWorktree struct {
 	Kept  string `json:"kept"`
 }
 
-// maxHeldReport is the most worktrees one sweep call tells.
-const maxHeldReport = 500
+// MaxHeldReport is the most worktrees one sweep call tells.
+const MaxHeldReport = 500
 
 // Why a worktree is kept.
 const (
@@ -420,7 +420,7 @@ type Ended struct {
 	SessionState string `json:"session_state,omitempty"`
 	ResetsAt     int64  `json:"resets_at,omitempty"` // usage_limit: when the account may work again (Unix milliseconds)
 	// Usage and Model are what the program told of its use, the last it
-	// told; Files what changed in the folder while it ran (maxFiles at
+	// told; Files what changed in the folder while it ran (MaxFiles at
 	// most, FilesMore the others), none when the folder is not a git
 	// repository.
 	Usage     *Usage       `json:"usage,omitempty"`
@@ -517,7 +517,7 @@ const (
 	StageWorking   = "working"   // its program said something
 )
 
-// ItemsWrite is a write of a run's transcript: at most maxItemsWrite
+// ItemsWrite is a write of a run's transcript: at most MaxItemsWrite
 // items, and its usage and stage when they changed.
 type ItemsWrite struct {
 	Items []RunItem `json:"items"`
@@ -550,4 +550,19 @@ const (
 	ReasonInterrupted  = "interrupted"
 	ReasonUsageLimit   = "usage_limit"
 	ReasonNotSignedIn  = "not_signed_in"
+)
+
+// SetupWorkspace is the workspace a computer works in.
+type SetupWorkspace struct {
+	ID   string `json:"id"`
+	Slug string `json:"slug"`
+	Name string `json:"name"`
+}
+
+// The forms a project key, a task key, a branch of Quadit's and a base
+// must have to be used in a path, a branch or the prompt.
+var (
+	ProjectKeyForm = regexp.MustCompile(`^[A-Z][A-Z0-9]{1,9}$`)
+	TaskKeyForm    = regexp.MustCompile(`^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$`)
+	BaseForm       = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._/-]{0,199}$`)
 )

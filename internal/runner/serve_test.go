@@ -15,7 +15,10 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/agent"
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 func TestARunIsClaimedAcceptedReportedAndEndsDone(t *testing.T) {
@@ -24,7 +27,7 @@ func TestARunIsClaimedAcceptedReportedAndEndsDone(t *testing.T) {
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
 	end := w.srv.waitEnd(t, run)
-	if end.State != StateDone || end.Final != "Added a line saying hello to README." || end.SessionState != SessionOK {
+	if end.State != wire.StateDone || end.Final != "Added a line saying hello to README." || end.SessionState != wire.SessionOK {
 		t.Fatalf("the end: %+v", end)
 	}
 	r := w.srv.run(run)
@@ -58,8 +61,8 @@ func TestARunIsClaimedAcceptedReportedAndEndsDone(t *testing.T) {
 	}
 	// Each stage as it changed, or the one after it when both came between
 	// two writes; working last.
-	stages := slices.DeleteFunc([]string{StagePreparing, StageStarting, StageWorking}, func(s string) bool { return !slices.Contains(r.stages, s) })
-	if !slices.Equal(r.stages, stages) || !slices.Contains(r.stages, StageWorking) {
+	stages := slices.DeleteFunc([]string{wire.StagePreparing, wire.StageStarting, wire.StageWorking}, func(s string) bool { return !slices.Contains(r.stages, s) })
+	if !slices.Equal(r.stages, stages) || !slices.Contains(r.stages, wire.StageWorking) {
 		t.Fatalf("the stages %q", r.stages)
 	}
 	if end.Usage == nil || end.Model != "claude-x" || end.Usage.Turns != 3 {
@@ -73,7 +76,7 @@ func TestARunIsClaimedAcceptedReportedAndEndsDone(t *testing.T) {
 
 // itemsSaid are a transcript's items in short: kind, tool, state, and the
 // title, else the body; each with its time.
-func itemsSaid(items []RunItem) []string {
+func itemsSaid(items []wire.RunItem) []string {
 	var out []string
 	for _, it := range items {
 		kind := it.Kind
@@ -91,8 +94,8 @@ func itemsSaid(items []RunItem) []string {
 
 func TestTheProgramFindsThisQuaditFirstOnItsPath(t *testing.T) {
 	t.Parallel()
-	env := programEnv([]string{"PATH=/usr/bin", "HOME=/h", "QUADIT_URL=x", "QUADIT_CONFIG=y", "CLAUDE_CODE_ENTRYPOINT=z", "ELECTRON_RUN_AS_NODE=1", "ANTHROPIC_BASE_URL=u"},
-		nil, filepath.Join("/opt", "q", "quadit"), &runVars{URL: "https://q", Workspace: "w", Token: "t", Run: "r", Dir: "/d"})
+	env := agent.ProgramEnv([]string{"PATH=/usr/bin", "HOME=/h", "QUADIT_URL=x", "QUADIT_CONFIG=y", "CLAUDE_CODE_ENTRYPOINT=z", "ELECTRON_RUN_AS_NODE=1", "ANTHROPIC_BASE_URL=u"},
+		nil, filepath.Join("/opt", "q", "quadit"), &agent.RunVars{URL: "https://q", Workspace: "w", Token: "t", Run: "r", Dir: "/d"})
 	want := []string{"PATH=" + filepath.Join("/opt", "q") + string(os.PathListSeparator) + "/usr/bin", "HOME=/h", "ANTHROPIC_BASE_URL=u", "QUADIT_URL=https://q",
 		"QUADIT_WORKSPACE=w", "QUADIT_TOKEN=t", "QUADIT_RUN=r", "QUADIT_RUNNER_DIR=/d"}
 	if !slices.Equal(env, want) {
@@ -111,7 +114,7 @@ func TestAProgramGetsOnlyTheVariablesNamed(t *testing.T) {
 		"GIT_AUTHOR_NAME=Bea", "GOPATH=/go", "JAVA_HOME=/j", "SSH_AUTH_SOCK=/s",
 		"GITHUB_TOKEN=g", "NPM_TOKEN=n", "STRIPE_SECRET_KEY=s", "DATABASE_URL=d", "MY_PROVIDER_KEY=k", "TEAM_A=1", "TEAM_B=2", "TEAMS=3",
 		"CLAUDE_CODE_ENTRYPOINT=cli", "CLAUDECODE=1", "QUADIT_TOKEN=q", "ELECTRON_RUN_AS_NODE=1", "GIT_DIR=/g"}
-	env := programEnv(base, []string{"MY_PROVIDER_KEY", "TEAM_*", "*"}, "", nil)
+	env := agent.ProgramEnv(base, []string{"MY_PROVIDER_KEY", "TEAM_*", "*"}, "", nil)
 	want := []string{"PATH=/usr/bin", "HOME=/h", "LANG=en_US.UTF-8", "LC_ALL=C", "TMPDIR=/t", "HTTPS_PROXY=http://p", "SSL_CERT_FILE=/c",
 		"ANTHROPIC_BASE_URL=u", "CLAUDE_CONFIG_DIR=/cc", "CLAUDE_CODE_USE_VERTEX=1", "AWS_PROFILE=dev", "CODEX_HOME=/x", "OPENAI_BASE_URL=o",
 		"GIT_AUTHOR_NAME=Bea", "GOPATH=/go", "JAVA_HOME=/j", "SSH_AUTH_SOCK=/s", "MY_PROVIDER_KEY=k", "TEAM_A=1", "TEAM_B=2"}
@@ -124,7 +127,7 @@ func TestAProgramGetsOnlyTheVariablesNamed(t *testing.T) {
 // USERPROFILE, and HOME only where there was one.
 func TestTheProgramRunsWithTheRunsHome(t *testing.T) {
 	t.Parallel()
-	if got := withHome([]string{"PATH=/bin", "HOME=/old"}, ""); !slices.Equal(got, []string{"PATH=/bin", "HOME=/old"}) {
+	if got := agent.WithHome([]string{"PATH=/bin", "HOME=/old"}, ""); !slices.Equal(got, []string{"PATH=/bin", "HOME=/old"}) {
 		t.Fatalf("no home: %q", got)
 	}
 	cases := map[string][2][]string{
@@ -138,7 +141,7 @@ func TestTheProgramRunsWithTheRunsHome(t *testing.T) {
 		if strings.HasPrefix(name, "windows") != (runtime.GOOS == "windows") {
 			continue
 		}
-		if got := withHome(c[0], "/h"); !slices.Equal(got, c[1]) {
+		if got := agent.WithHome(c[0], "/h"); !slices.Equal(got, c[1]) {
 			t.Errorf("%s: %q", name, got)
 		}
 	}
@@ -157,7 +160,7 @@ func TestItemsAreSentAHundredAWriteEachAsItIsNow(t *testing.T) {
 	w.times.items = time.Hour // only the end sends what is left, then all of it
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
-	if end := w.srv.waitEnd(t, run); end.State != StateDone {
+	if end := w.srv.waitEnd(t, run); end.State != wire.StateDone {
 		t.Fatalf("the end: %+v", end)
 	}
 	r := w.srv.run(run)
@@ -166,12 +169,12 @@ func TestItemsAreSentAHundredAWriteEachAsItIsNow(t *testing.T) {
 		t.Fatalf("%d items", len(items))
 	}
 	for _, it := range items {
-		if it.State != ItemOK || it.Body != "ok" {
+		if it.State != wire.ItemOK || it.Body != "ok" {
 			t.Fatalf("an item not as it ended: %+v", it)
 		}
 	}
 	for _, write := range r.writes {
-		if len(write.Items) > maxItemsWrite {
+		if len(write.Items) > wire.MaxItemsWrite {
 			t.Fatalf("a write of %d", len(write.Items))
 		}
 	}
@@ -198,7 +201,7 @@ func TestAStopEndsTheRunStoppedWithTheProgramGone(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		want = "Working."
 	}
-	if end.State != StateStopped || end.Final != want {
+	if end.State != wire.StateStopped || end.Final != want {
 		t.Fatalf("the end: %+v", end)
 	}
 	if pid := w.starts()[0].PID; alive(pid) || alive(child(w.record)) {
@@ -217,9 +220,9 @@ func TestAPromptTheProgramNeverReadsHoldsNothingUp(t *testing.T) {
 		{Child: true},
 		{Out: `{"type":"result","subtype":"success","is_error":false,"result":"Done."}`},
 	})
-	var items []Item
+	var items []wire.Item
 	for i := range maxPromptItems { // past what a Linux pipe holds
-		items = append(items, Item{ID: id.New(), Seq: int64(40 + i), Type: "comment", Author: "bea", Text: strings.Repeat("\U0001F600", 300)})
+		items = append(items, wire.Item{ID: id.New(), Seq: int64(40 + i), Type: "comment", Author: "bea", Text: strings.Repeat("\U0001F600", 300)})
 	}
 	run := w.srv.request(w.claim("SVA-12", items...))
 	w.serve()
@@ -228,8 +231,8 @@ func TestAPromptTheProgramNeverReadsHoldsNothingUp(t *testing.T) {
 	end := w.srv.waitEnd(t, run)
 	log, _ := os.ReadFile(filepath.Join(w.dir, "logs", run+".log"))
 	cut := strings.Contains(string(log), "the prompt was not all given")
-	done := end.State == StateDone && !cut
-	failedSo := end.State == StateFailed && end.Reason == ReasonProgramError && cut
+	done := end.State == wire.StateDone && !cut
+	failedSo := end.State == wire.StateFailed && end.Reason == wire.ReasonProgramError && cut
 	if !done && !failedSo {
 		t.Fatalf("the end: %+v; the prompt cut: %v", end, cut)
 	}
@@ -253,7 +256,7 @@ func TestTheRunnerStoppingEndsEachRunInterruptedNeverStopped(t *testing.T) {
 		t.Fatal(err)
 	}
 	end := w.srv.run(run).end
-	if end == nil || end.State != StateFailed || end.Reason != ReasonInterrupted {
+	if end == nil || end.State != wire.StateFailed || end.Reason != wire.ReasonInterrupted {
 		t.Fatalf("the end: %+v", end)
 	}
 	if alive(w.starts()[0].PID) || len(w.open()) != 0 {
@@ -276,11 +279,11 @@ func TestASecondRunnerOnTheComputerIsRefused(t *testing.T) {
 func TestTheComputerRegistersWhatItFoundAndItsFolders(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "codex")
-	w.srv.computer.Folders = []Folder{{ProjectID: "p-OLD", ProjectKey: "OLD", Label: "~/old"}}
+	w.srv.computer.Folders = []wire.Folder{{ProjectID: "p-OLD", ProjectKey: "OLD", Label: "~/old"}}
 	w.serve()
 	// The folders as they end, read under the server's lock: two of them
 	// are there halfway too (the old one not yet removed).
-	var reg Registration
+	var reg wire.Registration
 	w.srv.waitFor(t, "this computer's folders and none other", func(f *fakeServer) bool {
 		labels := make([]string, 0, len(f.computer.Folders))
 		for _, folder := range f.computer.Folders {
@@ -293,7 +296,7 @@ func TestTheComputerRegistersWhatItFoundAndItsFolders(t *testing.T) {
 		return slices.Equal(labels, []string{"~/gam", "~/sva"}) && len(f.regs) > 0
 	})
 	if reg.MachineID != "3f9c0a7d5e21b864" || reg.Version != "1.0.0-test" || len(reg.Programs) != 1 ||
-		reg.Programs[0] != (ProgramFound{Program: "codex", Version: "0.170.0", SignedIn: true, SignIn: SignInSubscription, path: reg.Programs[0].path}) {
+		reg.Programs[0] != (wire.ProgramFound{Program: "codex", Version: "0.170.0", SignedIn: true, SignIn: agent.SignInSubscription, Path: reg.Programs[0].Path}) {
 		t.Fatalf("registered %+v", reg)
 	}
 }
@@ -307,10 +310,10 @@ func TestARunWithNoFolderOnTheComputerFailsToStartSayingWhich(t *testing.T) {
 	gone := w.srv.request(w.claim("GAM-3"))
 	none := w.srv.request(w.claim("XYZ-1"))
 	w.serve()
-	if end := w.srv.waitEnd(t, gone); end.Reason != ReasonStartFailed || !strings.Contains(end.Final, "~/gam") {
+	if end := w.srv.waitEnd(t, gone); end.Reason != wire.ReasonStartFailed || !strings.Contains(end.Final, "~/gam") {
 		t.Fatalf("the end: %+v", end)
 	}
-	if end := w.srv.waitEnd(t, none); end.Reason != ReasonStartFailed || !strings.Contains(end.Final, "XYZ") {
+	if end := w.srv.waitEnd(t, none); end.Reason != wire.ReasonStartFailed || !strings.Contains(end.Final, "XYZ") {
 		t.Fatalf("the end: %+v", end)
 	}
 	if len(w.starts()) != 0 {
@@ -361,7 +364,7 @@ func TestALostSessionGivesOneFreshStartThatSaysSo(t *testing.T) {
 	c.Session.NativeSession, c.Session.Resume = old, true
 	run := w.srv.request(c)
 	w.serve()
-	if end := w.srv.waitEnd(t, run); end.State != StateDone || end.SessionState != SessionOK {
+	if end := w.srv.waitEnd(t, run); end.State != wire.StateDone || end.SessionState != wire.SessionOK {
 		t.Fatalf("the end: %+v", end)
 	}
 	starts := w.starts()
@@ -383,7 +386,7 @@ func TestAUsageLimitEndsTheRunWithItsResetTime(t *testing.T) {
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
 	end := w.srv.waitEnd(t, run)
-	if end.State != StateFailed || end.Reason != ReasonUsageLimit || end.ResetsAt != time.Unix(1732471200, 0).UnixMilli() || end.Final != "Looking at the code." {
+	if end.State != wire.StateFailed || end.Reason != wire.ReasonUsageLimit || end.ResetsAt != time.Unix(1732471200, 0).UnixMilli() || end.Final != "Looking at the code." {
 		t.Fatalf("the end: %+v", end)
 	}
 }
@@ -393,7 +396,7 @@ func TestNotSignedInEndsTheRunAndProbesAgain(t *testing.T) {
 	w := newWorld(t, "claude", fixture("claude-signedout", 1, ""))
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
-	if end := w.srv.waitEnd(t, run); end.Reason != ReasonNotSignedIn {
+	if end := w.srv.waitEnd(t, run); end.Reason != wire.ReasonNotSignedIn {
 		t.Fatalf("the end: %+v", end)
 	}
 	w.srv.waitFor(t, "a second registration", func(f *fakeServer) bool { return len(f.regs) >= 2 })
@@ -438,20 +441,20 @@ func TestAProgramSilentForHalfAnHourAwakeIsStoppedAsIdle(t *testing.T) {
 		w.clock.advance(30 * time.Second)
 		time.Sleep(3 * w.times.renew)
 	}
-	if end := w.srv.waitEnd(t, run); end.Reason != ReasonIdle {
+	if end := w.srv.waitEnd(t, run); end.Reason != wire.ReasonIdle {
 		t.Fatalf("the end: %+v", end)
 	}
 }
 
 func TestTheRunTokenIsNeverInTheLogTheTranscriptOrTheReply(t *testing.T) {
 	t.Parallel()
-	long := strings.Repeat("a", maxTitle-20) // a cut leaves 20 characters of the token
+	long := strings.Repeat("a", wire.MaxTitle-20) // a cut leaves 20 characters of the token
 	w := newWorld(t, "claude", []fakeagent.Step{
 		{Out: `{"type":"system","subtype":"init","session_id":"{session}"}`},
 		{Out: `{"type":"assistant","message":{"content":[{"type":"text","text":"My token is {token}."}]}}`},
 		{Out: `{"type":"assistant","message":{"content":[{"type":"text","text":"Spelled: {token_escaped}."}]}}`},
 		{Out: `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t0","name":"Bash","input":{"command":"` + long + `{token}"}}]}}`},
-		{Out: `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t0","content":"` + strings.Repeat("c", 2*maxOutputBody) + `{token}"}]}}`},
+		{Out: `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t0","content":"` + strings.Repeat("c", 2*wire.MaxOutputBody) + `{token}"}]}}`},
 		// A field Go reads as no number: the line is still read, its token
 		// withheld from the log.
 		{Out: `{"type":"assistant","n":1e999,"message":{"content":[{"type":"text","text":"Odd: {token_escaped}."}]}}`},
@@ -462,7 +465,7 @@ func TestTheRunTokenIsNeverInTheLogTheTranscriptOrTheReply(t *testing.T) {
 		{Err: "token {token}"},
 		{Err: "escaped {token_escaped}"},
 		{Err: "escaped twice {token_escaped_twice}"},
-		{Out: `{"type":"result","subtype":"success","is_error":false,"result":"` + strings.Repeat("b", maxFinal-20) + `{token}"}`},
+		{Out: `{"type":"result","subtype":"success","is_error":false,"result":"` + strings.Repeat("b", agent.MaxFinal-20) + `{token}"}`},
 	})
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
@@ -488,8 +491,8 @@ func TestTheRunTokenIsNeverInTheLogTheTranscriptOrTheReply(t *testing.T) {
 		t.Fatalf("the run token is out:\n%s", everything)
 	}
 	if !strings.Contains(string(log), "[run token]") || !strings.Contains(string(log), lineWithheld) || !strings.HasPrefix(end.Final, "bbb") ||
-		!slices.ContainsFunc(items, func(it RunItem) bool { return it.Body == "Odd: [run token]." }) ||
-		!slices.ContainsFunc(items, func(it RunItem) bool { return it.Title == textWithheld }) || strings.Count(string(log), lineWithheld) < 3 {
+		!slices.ContainsFunc(items, func(it wire.RunItem) bool { return it.Body == "Odd: [run token]." }) ||
+		!slices.ContainsFunc(items, func(it wire.RunItem) bool { return it.Title == textWithheld }) || strings.Count(string(log), lineWithheld) < 3 {
 		t.Fatalf("the token was not masked where it was: %q\n%s", itemsSaid(items), log)
 	}
 }
@@ -552,7 +555,7 @@ func TestAComputerRemovedStopsWhatRunsAndServesNoMore(t *testing.T) {
 	select {
 	case err := <-w.done:
 		w.cancel = nil
-		if !errors.Is(err, ErrComputerGone) {
+		if !errors.Is(err, wire.ErrComputerGone) {
 			t.Fatalf("serve ended with %v", err)
 		}
 	case <-time.After(30 * time.Second):
@@ -597,7 +600,7 @@ func TestTheServerAwayAndBackGetsEveryReport(t *testing.T) {
 		sent[kind]++
 	}
 	items := itemsSaid(w.srv.transcript(run))
-	if end.State != StateDone || r.accepted == nil || r.accepts != 1 || r.ends != 1 || sent["accept"] < 2 || sent["end"] < 2 || sent["items"] < 2 ||
+	if end.State != wire.StateDone || r.accepted == nil || r.accepts != 1 || r.ends != 1 || sent["accept"] < 2 || sent["end"] < 2 || sent["items"] < 2 ||
 		!slices.Equal(items, []string{"text ok I'll add the line.", "tool:Bash ok cat README.md", "tool:Edit ok README.md"}) {
 		t.Fatalf("the end %+v, accepted %+v (%d), %d ends, sent %v, the transcript %q", end, r.accepted, r.accepts, r.ends, sent, items)
 	}
@@ -652,7 +655,7 @@ func TestTwoRunsWorkAtOnceInTwoFoldersButNeverTwoInOne(t *testing.T) {
 func TestARunWaitsWhileSomethingFromAnEarlierRunStillWorksInItsFolder(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
-	identity, err := FolderIdentity(w.folders["SVA"])
+	identity, err := system.FolderIdentity(w.folders["SVA"])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -660,7 +663,7 @@ func TestARunWaitsWhileSomethingFromAnEarlierRunStillWorksInItsFolder(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := tryLock(left); err != nil {
+	if err := system.TryLock(left); err != nil {
 		t.Fatal(err)
 	}
 	run := w.srv.request(w.claim("SVA-12"))
@@ -672,7 +675,7 @@ func TestARunWaitsWhileSomethingFromAnEarlierRunStillWorksInItsFolder(t *testing
 		t.Fatal("the program started in a folder still in use")
 	}
 	left.Close()
-	if end := w.srv.waitEnd(t, run); end.State != StateDone {
+	if end := w.srv.waitEnd(t, run); end.State != wire.StateDone {
 		t.Fatalf("the end: %+v", end)
 	}
 }
@@ -683,7 +686,7 @@ func TestASessionWrittenOutsideQuaditAMomentAgoIsWaitedFor(t *testing.T) {
 	c := w.claim("SVA-12")
 	session := id.New()
 	c.Session.NativeSession, c.Session.Resume = session, true
-	file := filepath.Join(claudeHome(w.home), "projects", claudeProjectName(w.folders["SVA"]), session+".jsonl")
+	file := filepath.Join(agent.ClaudeHome(w.home), "projects", agent.ClaudeProjectName(w.folders["SVA"]), session+".jsonl")
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -705,7 +708,7 @@ func TestASessionWrittenOutsideQuaditAMomentAgoIsWaitedFor(t *testing.T) {
 	if err := os.Chtimes(file, long, long); err != nil {
 		t.Fatal(err)
 	}
-	if end := w.srv.waitEnd(t, run); end.State != StateDone || !slices.Contains(w.starts()[0].Argv, session) {
+	if end := w.srv.waitEnd(t, run); end.State != wire.StateDone || !slices.Contains(w.starts()[0].Argv, session) {
 		t.Fatalf("the end %+v", end)
 	}
 }
@@ -713,7 +716,7 @@ func TestASessionWrittenOutsideQuaditAMomentAgoIsWaitedFor(t *testing.T) {
 func TestFoldersAreReconciledOnlyWhileNoCommandChangesTheSetup(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "codex")
-	w.srv.computer.Folders = []Folder{{ProjectID: "p-OLD", ProjectKey: "OLD", Label: "~/old"}}
+	w.srv.computer.Folders = []wire.Folder{{ProjectID: "p-OLD", ProjectKey: "OLD", Label: "~/old"}}
 	held, err := HoldSetup(w.dir)
 	if err != nil {
 		t.Fatal(err)
@@ -735,7 +738,7 @@ func TestTheServerIsReachedWithTheSetupReadUnderTheServeLock(t *testing.T) {
 	srv := cfg.Server
 	cfg.Server = nil
 	var given atomic.Pointer[Setup]
-	cfg.Connect = func(s Setup) Server { given.Store(&s); return srv }
+	cfg.Connect = func(s Setup) wire.Server { given.Store(&s); return srv }
 	setup, err := ReadSetup(w.dir)
 	if err != nil {
 		t.Fatal(err)
@@ -758,15 +761,15 @@ func TestTheServerIsReachedWithTheSetupReadUnderTheServeLock(t *testing.T) {
 func TestAPromptLargerThanAPipeHoldsArrivesWhole(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
-	var items []Item
+	var items []wire.Item
 	// The most a prompt holds: its items, each of 200 characters of four
 	// bytes, past the 64 KiB a Linux pipe holds.
 	for i := range maxPromptItems {
-		items = append(items, Item{ID: id.New(), Seq: int64(40 + i), Type: "comment", Author: "bea", Text: fmt.Sprintf("c%03d", i) + strings.Repeat("\U0001F600", 300)})
+		items = append(items, wire.Item{ID: id.New(), Seq: int64(40 + i), Type: "comment", Author: "bea", Text: fmt.Sprintf("c%03d", i) + strings.Repeat("\U0001F600", 300)})
 	}
 	run := w.srv.request(w.claim("SVA-12", items...))
 	w.serve()
-	if end := w.srv.waitEnd(t, run); end.State != StateDone {
+	if end := w.srv.waitEnd(t, run); end.State != wire.StateDone {
 		t.Fatalf("the end: %+v", end)
 	}
 	if got := w.starts()[0].Stdin; len(got) < 64<<10 || !strings.Contains(got, fmt.Sprintf("c%03d", maxPromptItems-1)) {

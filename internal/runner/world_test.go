@@ -14,6 +14,8 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // testTimings are the runner's times made short, so no test waits on the
@@ -22,8 +24,8 @@ func testTimings() *timings {
 	return &timings{
 		claimWait: 200 * time.Millisecond, watchWait: 200 * time.Millisecond, renew: 20 * time.Millisecond, unrenewed: 5 * time.Minute, items: 10 * time.Millisecond, forceWatch: 20 * time.Millisecond,
 		idle: 30 * time.Minute, watchdogTick: 5 * time.Millisecond,
-		ladders: ladders{stop: []ladderStep{{sigInterrupt, 2 * time.Second}, {sigTerminate, time.Second}, {sigKill, time.Second}},
-			infra: []ladderStep{{sigTerminate, time.Second}, {sigKill, time.Second}}, force: []ladderStep{{sigKill, time.Second}}, poll: 2 * time.Millisecond},
+		ladders: system.Ladders{Stop: []system.LadderStep{{Sig: system.SigInterrupt, Within: 2 * time.Second}, {Sig: system.SigTerminate, Within: time.Second}, {Sig: system.SigKill, Within: time.Second}},
+			Infra: []system.LadderStep{{Sig: system.SigTerminate, Within: time.Second}, {Sig: system.SigKill, Within: time.Second}}, Force: []system.LadderStep{{Sig: system.SigKill, Within: time.Second}}, Poll: 2 * time.Millisecond},
 		drain: 2 * time.Second, attemptWaits: []time.Duration{5 * time.Millisecond, 5 * time.Millisecond},
 		sessionQuiet: 5 * time.Minute, sessionCheck: 10 * time.Millisecond, folderPoll: 5 * time.Millisecond,
 		probe: time.Hour, probeWithin: 10 * time.Second, awayFirst: 5 * time.Millisecond, awayMax: 20 * time.Millisecond,
@@ -130,7 +132,7 @@ func newWorld(t *testing.T, program string, scripts ...[]fakeagent.Step) *world 
 		out: &syncBuffer{}, clock: &testClock{start: time.Now()}, times: testTimings(), folders: map[string]string{}}
 	w.srv.now = w.clock.Now
 	w.srv.said = w.said
-	setup := Setup{Server: "https://quadit.test", Workspace: SetupWorkspace{ID: id.New(), Slug: "acme", Name: "Acme"}, Computer: "computer-1",
+	setup := Setup{Server: "https://quadit.test", Workspace: wire.SetupWorkspace{ID: id.New(), Slug: "acme", Name: "Acme"}, Computer: "computer-1",
 		Name: "Test Mac", MachineID: "3f9c0a7d5e21b864", Token: "qrunner_test"}
 	for _, key := range []string{"SVA", "GAM"} {
 		folder := filepath.Join(root, strings.ToLower(key))
@@ -138,7 +140,7 @@ func newWorld(t *testing.T, program string, scripts ...[]fakeagent.Step) *world 
 			t.Fatal(err)
 		}
 		w.folders[key] = folder
-		identity, err := FolderIdentity(folder)
+		identity, err := system.FolderIdentity(folder)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -232,8 +234,8 @@ func (w *world) stop() error {
 }
 
 // claim is a run of the world's agent on task key, asked by @bea.
-func (w *world) claim(key string, items ...Item) Claim {
-	var c Claim
+func (w *world) claim(key string, items ...wire.Item) wire.Claim {
+	var c wire.Claim
 	c.Run.ID = id.New()
 	c.Agent.Handle, c.Agent.Name, c.Agent.Program = "@builder", "Builder", w.program // handles as the real route gives them
 	c.Task.ID, c.Task.Key, c.Task.Title = taskID(key), key, "A task"
@@ -242,7 +244,7 @@ func (w *world) claim(key string, items ...Item) Claim {
 	c.FolderLabel = "~/" + strings.ToLower(c.Task.ProjectKey)
 	c.AskedBy = "@bea"
 	if len(items) == 0 {
-		items = []Item{{ID: id.New(), Seq: 41, Type: "assigned", Author: "@bea", Text: "Please add hello to the readme."}}
+		items = []wire.Item{{ID: id.New(), Seq: 41, Type: "assigned", Author: "@bea", Text: "Please add hello to the readme."}}
 	}
 	c.Items = items
 	return c
@@ -253,21 +255,21 @@ func taskID(key string) string { return id.From("task", key) }
 
 // chat is a run of the world's agent in chat key (C-N) of project SVA,
 // asked by @bea: a chat's claim, with the project's work in progress.
-func (w *world) chat(key string, items ...Item) Claim {
+func (w *world) chat(key string, items ...wire.Item) wire.Claim {
 	if len(items) == 0 {
-		items = []Item{{ID: id.New(), Seq: 80, Type: "comment", Author: "@bea", Text: "Add a settings page; split it up."}}
+		items = []wire.Item{{ID: id.New(), Seq: 80, Type: "comment", Author: "@bea", Text: "Add a settings page; split it up."}}
 	}
 	c := w.claim("SVA-1", items...)
-	c.Task, c.Chat = ClaimOwner{}, ClaimOwner{ID: "c-" + key, Key: key, Title: "Add a settings page", ProjectKey: "SVA", ProjectID: "p-SVA"}
-	c.Work = []WorkItem{{Key: "SVA-1", Title: "A task", Assignee: "@builder", State: "working", Branch: "quadit/SVA-1-a-task", FromChat: true}}
+	c.Task, c.Chat = wire.ClaimOwner{}, wire.ClaimOwner{ID: "c-" + key, Key: key, Title: "Add a settings page", ProjectKey: "SVA", ProjectID: "p-SVA"}
+	c.Work = []wire.WorkItem{{Key: "SVA-1", Title: "A task", Assignee: "@builder", State: "working", Branch: "quadit/SVA-1-a-task", FromChat: true}}
 	return c
 }
 
 // anywhere is a run in chat key of no project (C18f): its claim says
 // neither project nor folder.
-func (w *world) anywhere(key string, items ...Item) Claim {
+func (w *world) anywhere(key string, items ...wire.Item) wire.Claim {
 	c := w.chat(key, items...)
-	c.Chat = ClaimOwner{ID: id.New(), Key: key, Title: "Look around"}
+	c.Chat = wire.ClaimOwner{ID: id.New(), Key: key, Title: "Look around"}
 	c.FolderLabel, c.Work = "", nil
 	return c
 }

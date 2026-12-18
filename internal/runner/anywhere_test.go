@@ -9,7 +9,10 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/agent"
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // C18c, C18d: a chat of no project works in a folder of its own, made on
@@ -35,7 +38,7 @@ func TestAChatOfNoProjectWorksInAFolderOfItsOwnWithEveryProjectFolderOpen(t *tes
 	}
 	write(t, goOn, "")
 	end := w.srv.waitEnd(t, first)
-	if end.State != StateDone || end.Tree != nil || len(end.Files) != 1 || end.Files[0] != (FileChange{Project: "SVA", Path: "notes.txt", Added: 1}) {
+	if end.State != wire.StateDone || end.Tree != nil || len(end.Files) != 1 || end.Files[0] != (wire.FileChange{Project: "SVA", Path: "notes.txt", Added: 1}) {
 		t.Fatalf("the end: %+v", end)
 	}
 	start := w.startOf(t, first)
@@ -76,7 +79,7 @@ func TestAChatOfNoProjectWorksInAFolderOfItsOwnWithEveryProjectFolderOpen(t *tes
 	next := c
 	next.Run.ID = id.New()
 	second := w.srv.request(next)
-	if end := w.srv.waitEnd(t, second); end.State != StateDone || len(end.Files) != 0 {
+	if end := w.srv.waitEnd(t, second); end.State != wire.StateDone || len(end.Files) != 0 {
 		t.Fatalf("the second end: %+v", end)
 	}
 	if got := w.startOf(t, second); got.Dir != folder || !slices.Contains(got.Argv, "--add-dir") {
@@ -113,7 +116,7 @@ func TestAChatOfNoProjectTakesNoFoldersTurnButNeverOverlapsItself(t *testing.T) 
 	}
 	write(t, goOn, "")
 	for _, run := range []string{task, chat, again.Run.ID} {
-		if end := w.srv.waitEnd(t, run); end.State != StateDone {
+		if end := w.srv.waitEnd(t, run); end.State != wire.StateDone {
 			t.Fatalf("the end of %s: %+v", run, end)
 		}
 	}
@@ -135,7 +138,7 @@ func TestAChatOfNoProjectOnAComputerWithNoFolder(t *testing.T) {
 	w.play(fresh())
 	run := w.srv.request(w.anywhere("C-42"))
 	w.serve()
-	if end := w.srv.waitEnd(t, run); end.State != StateDone {
+	if end := w.srv.waitEnd(t, run); end.State != wire.StateDone {
 		t.Fatalf("the end: %+v", end)
 	}
 	start := w.startOf(t, run)
@@ -153,9 +156,9 @@ func TestTheChatsFolderIsNamedByItsID(t *testing.T) {
 	if got := chatFolderPath("/r", chatID); got != filepath.Join("/r", "chats", chatID) {
 		t.Fatalf("the chat's folder: %s", got)
 	}
-	for _, bad := range []ClaimOwner{{ID: "../../x", Key: "C-1"}, {ID: chatID, Key: "C-1/.."}, {Key: "C-1"}} {
-		c := Claim{Chat: bad}
-		if c.checkOwner() == "" {
+	for _, bad := range []wire.ClaimOwner{{ID: "../../x", Key: "C-1"}, {ID: chatID, Key: "C-1/.."}, {Key: "C-1"}} {
+		c := wire.Claim{Chat: bad}
+		if c.CheckOwner() == "" {
 			t.Errorf("%+v taken", bad)
 		}
 	}
@@ -167,16 +170,16 @@ func TestTheProgramsAreGivenTheFoldersTheyNeed(t *testing.T) {
 	t.Parallel()
 	dirs := []string{"/p/gam", "/p/sva"}
 	for _, resume := range []string{"", "s"} {
-		args := claudeCode{}.Command(runSpec{Session: "s", Resume: resume, Title: "C-1", Folder: "/c", Dirs: dirs})
+		args := agent.ClaudeCode{}.Command(agent.RunSpec{Session: "s", Resume: resume, Title: "C-1", Folder: "/c", Dirs: dirs})
 		i := slices.Index(args, "--add-dir")
 		if i < 0 || !slices.Equal(args[i:i+4], []string{"--add-dir", "/p/gam", "--add-dir", "/p/sva"}) || !slices.Contains(args, "bypassPermissions") {
 			t.Fatalf("claude, resume %q: %q", resume, args)
 		}
-		if got := (codex{}).Command(runSpec{Session: "s", Resume: resume, Folder: "/c", Dirs: dirs}); slices.Contains(got, "--add-dir") || slices.Contains(got, "/p/gam") {
+		if got := (agent.Codex{}).Command(agent.RunSpec{Session: "s", Resume: resume, Folder: "/c", Dirs: dirs}); slices.Contains(got, "--add-dir") || slices.Contains(got, "/p/gam") {
 			t.Fatalf("codex, resume %q: %q", resume, got)
 		}
 	}
-	if args := (claudeCode{}).Command(runSpec{Session: "s", Title: "SVA-1", Folder: "/c"}); slices.Contains(args, "--add-dir") {
+	if args := (agent.ClaudeCode{}).Command(agent.RunSpec{Session: "s", Title: "SVA-1", Folder: "/c"}); slices.Contains(args, "--add-dir") {
 		t.Fatalf("a run of a project's folder is given no further folder: %q", args)
 	}
 }
@@ -206,14 +209,14 @@ func (m *mergeWorld) anywhereRun() string {
 	if err != nil {
 		m.t.Fatal(err)
 	}
-	start, err := processStart(os.Getpid())
+	start, err := system.ProcessStart(os.Getpid())
 	if err != nil {
 		m.t.Skipf("the start of a process cannot be read here: %v", err)
 	}
 	folder := chatFolderPath(m.dir, id.New())
 	rec := runRecord{Format: recordFormat, Machine: m.setup.MachineID, Host: hostName(), Run: k.run, Claim: k.claim, Key: "C-30",
 		Folder: folder, FolderID: chatLockKey(folder), PID: os.Getpid(), Started: start, Chat: &runChat{ID: id.New(), Key: "C-30", Asker: "bea", Anywhere: true}}
-	if err := writeJSONFile(k.record(m.dir), rec); err != nil {
+	if err := system.WriteJSONFile(k.record(m.dir), rec); err != nil {
 		m.t.Fatal(err)
 	}
 	return k.run
@@ -236,7 +239,7 @@ func TestAChatOfNoProjectMergesInTheFolderOfTheTasksProject(t *testing.T) {
 	}
 
 	// The folder's own rule: its merges are approved first.
-	m.settings(MergeAsk, PushNever)
+	m.settings(wire.MergeAsk, wire.PushNever)
 	w2 := m.task("SVA-2", "main", "b.txt")
 	before := m.head("HEAD")
 	res, err = m.merge("SVA-2", false)

@@ -1,4 +1,4 @@
-package runner
+package system
 
 import (
 	"fmt"
@@ -11,16 +11,16 @@ import (
 // (SZOMB in sys/proc.h).
 const zombie = 5
 
-// processInfo is what the kernel keeps of the process pid (sysctl
+// ProcessInfo is what the kernel keeps of the process pid (sysctl
 // kern.proc.pid): its start, seconds and microseconds, and whether it
 // ended unreaped.
-func processInfo(pid int) (start string, ended bool, err error) {
+func ProcessInfo(pid int) (start string, ended bool, err error) {
 	raw, err := unix.SysctlRaw("kern.proc.pid", pid)
 	if err != nil {
 		return "", false, err
 	}
 	if len(raw) == 0 {
-		return "", false, errNoProcess
+		return "", false, ErrNoProcess
 	}
 	if len(raw) != int(unsafe.Sizeof(unix.KinfoProc{})) {
 		return "", false, fmt.Errorf("the kernel's record of process %d has %d bytes", pid, len(raw))
@@ -33,8 +33,8 @@ func processInfo(pid int) (start string, ended bool, err error) {
 	return fmt.Sprintf("darwin:%d.%06d", t.Sec, t.Usec), k.Proc.P_stat == zombie, nil
 }
 
-// groupLive counts the processes of the group pgid that have not ended.
-func groupLive(pgid int) (int, error) {
+// GroupLive counts the processes of the group pgid that have not ended.
+func GroupLive(pgid int) (int, error) {
 	pids, err := groupMembers(pgid)
 	return len(pids), err
 }
@@ -55,7 +55,7 @@ func groupMembers(pgid int) ([]int, error) {
 	return pids, nil
 }
 
-// sameBoot is whether a process start (processInfo's) is of this boot:
+// sameBoot is whether a process start (ProcessInfo's) is of this boot:
 // it started after the system did.
 func sameBoot(start string) (bool, error) {
 	var sec, usec int64

@@ -11,7 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agrigoryan/quadit/internal/runner/agent"
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // The desktop app reads these names: they change only with it.
@@ -21,9 +24,9 @@ func TestTheStatusJSONKeepsItsFieldNames(t *testing.T) {
 	st := Status{Version: "1.2.3",
 		Setup:    &StatusSetup{Server: "https://q.example", Workspace: StatusWorkspace{ID: "w1", Slug: "acme", Name: "Acme"}, Computer: StatusComputer{ID: "c1", Name: "Desk"}},
 		Serving:  true,
-		Folders:  []StatusFolder{{ProjectID: "p1", Project: "SVA", Path: "/home/a/game", Label: "~/game", Tied: true, Mode: ModeWorktree, Base: "develop", Merge: MergeAuto, Push: PushAfterMerge}},
+		Folders:  []StatusFolder{{ProjectID: "p1", Project: "SVA", Path: "/home/a/game", Label: "~/game", Tied: true, Mode: wire.ModeWorktree, Base: "develop", Merge: wire.MergeAuto, Push: wire.PushAfterMerge}},
 		ProbedAt: &probed,
-		Programs: []StatusProgram{{Program: "claude", Found: true, Version: "2.1", SignedIn: true, SignIn: SignInSubscription}},
+		Programs: []StatusProgram{{Program: "claude", Found: true, Version: "2.1", SignedIn: true, SignIn: agent.SignInSubscription}},
 		Runs:     []StatusRun{{Run: "r1", Key: "SVA-12", Agent: "@builder", State: RunWorking, Words: "working", Since: "2026-12-16T10:00:00Z", Folder: "~/game"}},
 		Closed:   []StatusClosed{{Why: ClosedStuck, Folder: "~/game", Run: "r0", Key: "SVA-11", Words: "stays closed"}},
 	}
@@ -99,8 +102,8 @@ func TestTheStatusSaysTheSetupTheRunsAndTheProgramsAsTheyAreHere(t *testing.T) {
 			t.Fatalf("a folder: %+v", f)
 		}
 	}
-	if len(st.Programs) != 2 || st.Programs[0] != (StatusProgram{Program: "claude", Found: true, Version: st.Programs[0].Version, SignedIn: true, SignIn: SignInSubscription}) ||
-		st.Programs[0].Version == "" || st.Programs[1] != (StatusProgram{Program: "codex", SignIn: SignInUnknown}) {
+	if len(st.Programs) != 2 || st.Programs[0] != (StatusProgram{Program: "claude", Found: true, Version: st.Programs[0].Version, SignedIn: true, SignIn: agent.SignInSubscription}) ||
+		st.Programs[0].Version == "" || st.Programs[1] != (StatusProgram{Program: "codex", SignIn: agent.SignInUnknown}) {
 		t.Fatalf("the programs: %+v", st.Programs)
 	}
 	if len(st.Runs) != 1 {
@@ -141,13 +144,13 @@ func TestStatusEnumsAreTheseWordsAndNoOthers(t *testing.T) {
 		RunWorking: "working", RunWaiting: "waiting", RunEnding: "ending", RunProgramEnded: "program_ended",
 		RunClosed: "closed", RunUnreadable: "unreadable", RunAnotherComputers: "another_computers",
 		ClosedStuck: "stuck", ClosedCannotTell: "cannot_tell",
-		SignInSubscription: "subscription", SignInAPIKey: "api_key", SignInUnknown: "unknown",
+		agent.SignInSubscription: "subscription", agent.SignInAPIKey: "api_key", agent.SignInUnknown: "unknown",
 	} {
 		if got != want {
 			t.Errorf("%q is said where the app reads %q", got, want)
 		}
 	}
-	raw, err := json.Marshal(Status{Folders: []StatusFolder{}, Programs: []StatusProgram{{Program: "claude", SignIn: SignInAPIKey}},
+	raw, err := json.Marshal(Status{Folders: []StatusFolder{}, Programs: []StatusProgram{{Program: "claude", SignIn: agent.SignInAPIKey}},
 		Runs:   []StatusRun{{State: RunProgramEnded}, {State: RunAnotherComputers}},
 		Closed: []StatusClosed{{Why: ClosedCannotTell}}})
 	if err != nil {
@@ -179,21 +182,21 @@ func TestAFileBusyForAMomentIsReadOnceItIsFree(t *testing.T) {
 	}
 
 	read, tries := failing(2, errBusy)
-	if raw, err := readTrying("record.json", read, busy); err != nil || string(raw) != "{}" || *tries != 3 {
+	if raw, err := system.ReadTrying("record.json", read, busy); err != nil || string(raw) != "{}" || *tries != 3 {
 		t.Fatalf("busy twice: %q, %v after %d tries", raw, err, *tries)
 	}
 
 	read, tries = failing(1, fs.ErrNotExist)
-	if _, err := readTrying("record.json", read, busy); !errors.Is(err, fs.ErrNotExist) || *tries != 1 {
+	if _, err := system.ReadTrying("record.json", read, busy); !errors.Is(err, fs.ErrNotExist) || *tries != 1 {
 		t.Fatalf("missing: %v after %d tries", err, *tries)
 	}
 
 	start := time.Now()
 	read, tries = failing(1000, errBusy)
-	if _, err := readTrying("record.json", read, busy); !errors.Is(err, errBusy) || *tries < 2 {
+	if _, err := system.ReadTrying("record.json", read, busy); !errors.Is(err, errBusy) || *tries < 2 {
 		t.Fatalf("busy throughout: %v after %d tries", err, *tries)
 	}
-	if took := time.Since(start); took < busyFor || took > busyFor+time.Second {
-		t.Fatalf("busy throughout took %v, want about %v", took, busyFor)
+	if took := time.Since(start); took < system.BusyFor || took > system.BusyFor+time.Second {
+		t.Fatalf("busy throughout took %v, want about %v", took, system.BusyFor)
 	}
 }

@@ -76,7 +76,7 @@
 //   - the tool_use of tools other than Bash and Write (Edit, Read,
 //     MultiEdit, NotebookEdit and the rest), and permission denials;
 //   - `claude auth status` exiting 0 when signed in and 1 when not;
-//   - where a session is kept: <config>/projects/<claudeProjectName of
+//   - where a session is kept: <config>/projects/<ClaudeProjectName of
 //     the folder>/<id>.jsonl, read in the Agent SDK's code, not in Claude
 //     Code's own (a compiled program), nor seen on Windows.
 // testdata/programs/claude-{fresh,resume,lost,limit,signedout,error}.jsonl
@@ -104,7 +104,7 @@
 // completed. A SIGINT while a command runs ends the turn with a result
 // error_during_execution, exit 0.
 
-package runner
+package agent
 
 import (
 	"bytes"
@@ -121,14 +121,22 @@ import (
 	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
-type claudeCode struct{}
+// ClaudeCode is Claude Code, the program claude.
+type ClaudeCode struct{}
 
-func (claudeCode) Name() string  { return "claude" }
-func (claudeCode) Title() string { return "Claude Code" }
+// Name is the program's name (Program).
+func (ClaudeCode) Name() string { return "claude" }
 
-func (claudeCode) Command(spec runSpec) []string {
+// Title is the program's name as a person reads it.
+func (ClaudeCode) Title() string { return "Claude Code" }
+
+// Command is the program's arguments for the run of spec, in print mode
+// with its stream of JSON.
+func (ClaudeCode) Command(spec RunSpec) []string {
 	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"}
 	if spec.Resume != "" {
 		args = append(args, "--resume", spec.Resume)
@@ -153,7 +161,7 @@ func (claudeCode) Command(spec runSpec) []string {
 // not its text: a secret said in two pieces is not whole in two lines of
 // the log (the whole block's line, masked, follows); every other line as
 // it is.
-func (claudeCode) Logged(line []byte) []byte {
+func (ClaudeCode) Logged(line []byte) []byte {
 	if !bytes.Contains(line, []byte(`"content_block_delta"`)) {
 		return line
 	}
@@ -175,27 +183,31 @@ func (claudeCode) Logged(line []byte) []byte {
 		}
 	}
 	kind, _ := l.Event.Delta["type"].(string)
-	quoted, _ := json.Marshal(oneLine(kind, maxTitle))
+	quoted, _ := json.Marshal(wire.OneLine(kind, wire.MaxTitle))
 	return fmt.Appendf(nil, `{"type":"stream_event","event":{"type":"content_block_delta","index":%d,"delta":{"type":%s,"bytes":%d}}}`, l.Event.Index, quoted, size)
 }
 
 // Env turns the task tools on (TaskCreate, TaskUpdate, …): the plan.
-func (claudeCode) Env() []string { return []string{"CLAUDE_CODE_ENABLE_TODO_TOOLS=1"} }
+func (ClaudeCode) Env() []string { return []string{"CLAUDE_CODE_ENABLE_TODO_TOOLS=1"} }
 
-func (claudeCode) Reader(spec runSpec) streamReader {
-	return &claudeReader{spec: spec, plan: slices.Clone(spec.Plan[:min(len(spec.Plan), maxPlan)])}
+// Reader reads the stream of a run of spec, its to-do list going on from
+// the one the session left.
+func (ClaudeCode) Reader(spec RunSpec) StreamReader {
+	return &claudeReader{spec: spec, plan: slices.Clone(spec.Plan[:min(len(spec.Plan), MaxPlan)])}
 }
 
-func (claudeCode) SignedIn() []string { return []string{"auth", "status"} }
+// SignedIn is the command that says whether someone is signed in.
+func (ClaudeCode) SignedIn() []string { return []string{"auth", "status"} }
 
-func (claudeCode) ReadSignedIn(exit int, _ []byte) (bool, error) {
+// ReadSignedIn reads what SignedIn's command said: by its exit.
+func (ClaudeCode) ReadSignedIn(exit int, _ []byte) (bool, error) {
 	switch exit {
 	case 0:
 		return true, nil
 	case 1:
 		return false, nil
 	}
-	return false, fmt.Errorf("%s could not check its sign-in", claudeCode{}.Title())
+	return false, fmt.Errorf("%s could not check its sign-in", ClaudeCode{}.Title())
 }
 
 // claudeAuth is what `claude auth status` prints (JSON, its default):
@@ -215,7 +227,7 @@ type claudeAuth struct {
 // prints for one, with nothing against it: signed in, to Anthropic
 // itself, by a plan's method, with no key. A key it names is an API key;
 // anything else, or anything not read whole, cannot be told.
-func (claudeCode) SignInKind(output []byte) string {
+func (ClaudeCode) SignInKind(output []byte) string {
 	var a claudeAuth
 	dec := json.NewDecoder(bytes.NewReader(bytes.TrimSpace(output)))
 	if dec.Decode(&a) != nil || dec.More() || a.LoggedIn == nil || !*a.LoggedIn || a.APIProvider != "firstParty" {
@@ -242,7 +254,7 @@ func (claudeCode) SignInKind(output []byte) string {
 // apiKeyHelper"); another provider chosen (Bedrock, Vertex, Foundry), a
 // token of a gateway (ANTHROPIC_AUTH_TOKEN) or another address
 // (ANTHROPIC_BASE_URL) is billed by rules not known here.
-func (claudeCode) KeyInEnv(env []string) (string, bool) {
+func (ClaudeCode) KeyInEnv(env []string) (string, bool) {
 	switch {
 	case envSet(env, "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL"):
 		return SignInUnknown, true
@@ -252,21 +264,21 @@ func (claudeCode) KeyInEnv(env []string) (string, bool) {
 	return "", false
 }
 
-// claudeHome is where Claude Code keeps its settings and sessions.
-func claudeHome(home string) string {
+// ClaudeHome is where Claude Code keeps its settings and sessions.
+func ClaudeHome(home string) string {
 	if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
 		return dir
 	}
 	return filepath.Join(home, ".claude")
 }
 
-// claudeProjectName is the name Claude Code gives the folder it keeps a
+// ClaudeProjectName is the name Claude Code gives the folder it keeps a
 // project's sessions in, from the project folder's path: every UTF-16 unit
 // that is not an ASCII letter or digit made "-" (C:\Users\ann\game is
 // C--Users-ann-game), and a name longer than 200 cut there, followed by
 // "-" and a hash of the whole path in base 36 (a Java string hash, made
 // positive). As the Agent SDK's published code does it (0.3.332).
-func claudeProjectName(folder string) string {
+func ClaudeProjectName(folder string) string {
 	units := utf16.Encode([]rune(folder))
 	name := make([]byte, len(units))
 	var hash int32
@@ -288,8 +300,10 @@ func claudeProjectName(folder string) string {
 	return string(name[:most]) + "-" + strconv.FormatInt(positive, 36)
 }
 
-func (claudeCode) SessionFile(home, session, folder string) (string, bool) {
-	path := filepath.Join(claudeHome(home), "projects", claudeProjectName(folder), session+".jsonl")
+// SessionFile is the file Claude Code keeps session in, for the folder
+// the run works in: under the project's folder of its home.
+func (ClaudeCode) SessionFile(home, session, folder string) (string, bool) {
+	path := filepath.Join(ClaudeHome(home), "projects", ClaudeProjectName(folder), session+".jsonl")
 	if st, err := os.Stat(path); err == nil && st.Mode().IsRegular() {
 		return path, true
 	}
@@ -306,7 +320,7 @@ var claudeWords = errorWords{
 
 // claudeReader reads Claude Code's stream-json output.
 type claudeReader struct {
-	spec     runSpec
+	spec     RunSpec
 	accepted bool
 	session  bool // the session was said: by the first init, the one a later init repeats
 	// apiError is the kind the last assistant message with an error gave.
@@ -323,8 +337,8 @@ type claudeReader struct {
 	streaming map[string]claudeStream
 	// plan is the agent's to-do list (the main thread's) as its task
 	// tools told it, from the list its session kept when resumed; more
-	// counts its entries past maxPlan, not kept.
-	plan []planTask
+	// counts its entries past MaxPlan, not kept.
+	plan []PlanTask
 	more int
 }
 
@@ -375,14 +389,14 @@ func (c *claudeID) UnmarshalJSON(raw []byte) error {
 // edit, its input (its diff, when Claude Code gives none of its own).
 type claudeCall struct {
 	name     string
-	class    toolClass
+	class    ToolClass
 	subagent bool
 	// background is a subagent put in the background: its call's result
 	// comes at once, and its end with its task's notification.
 	background bool
-	// inputDiff is an edit's change as its input says it, made when it
+	// InputDiff is an edit's change as its input says it, made when it
 	// began: the input itself is not held.
-	inputDiff *diffWriter
+	inputDiff *DiffWriter
 	// task is a task tool's call: an item only when it fails.
 	task *claudeTaskCall
 }
@@ -391,7 +405,7 @@ type claudeCall struct {
 // fails.
 type claudeTaskCall struct {
 	parent  string
-	call    toolCall
+	call    ToolCall
 	id      string  // the entry it changes (taskId)
 	subject *string // the subject it gives, if it gives one, masked and cut
 	status  string
@@ -401,9 +415,9 @@ type claudeTaskCall struct {
 // last result (its modelUsage, the process's own sums since it began),
 // and the messages told since.
 type claudeUsage struct {
-	model   string // the agent's: of its last message, else of its init
-	results Usage  // the sums at the last result
-	since   Usage  // the messages' since then
+	model   string     // the agent's: of its last message, else of its init
+	results wire.Usage // the sums at the last result
+	since   wire.Usage // the messages' since then
 	// counted is each message's usage as counted so far, by the subagent
 	// it is of and its id: its lines (one a block, its start, its end)
 	// each tell it again, as far as it got.
@@ -418,7 +432,7 @@ type claudeUsage struct {
 type claudeMessage struct{ parent, id string }
 
 // now is the usage as told so far.
-func (u *claudeUsage) now() Usage {
+func (u *claudeUsage) now() wire.Usage {
 	total := u.results
 	total.Model = u.model
 	total.InputTokens += u.since.InputTokens
@@ -577,7 +591,7 @@ func saysSomething(b claudeBlock) bool {
 	return false
 }
 
-func (r *claudeReader) Line(line []byte) []programEvent {
+func (r *claudeReader) Line(line []byte) []Event {
 	var l claudeLine
 	if !utf8.Valid(line) || json.Unmarshal(line, &l) != nil {
 		if events := unreadable(line); events != nil {
@@ -607,10 +621,10 @@ func (r *claudeReader) Line(line []byte) []programEvent {
 		if l.Message == nil || !slices.ContainsFunc(l.Message.Content, saysSomething) {
 			return nil // nothing said (no content, "", null, empty blocks): not an answer
 		}
-		var events []programEvent
+		var events []Event
 		if !r.accepted && l.Subagent == "" {
 			r.accepted = true
-			events = append(events, turnTaken{})
+			events = append(events, TurnTaken{})
 		}
 		messageID := ""
 		if d.Message != nil {
@@ -619,9 +633,9 @@ func (r *claudeReader) Line(line []byte) []programEvent {
 		for _, block := range l.Message.Content {
 			switch block.Type {
 			case "text":
-				events = append(events, textSaid{ID: r.whole(l.Subagent, messageID, "text"), Parent: l.Subagent, Text: block.Text})
+				events = append(events, TextSaid{ID: r.whole(l.Subagent, messageID, "text"), Parent: l.Subagent, Text: block.Text})
 			case "thinking", "redacted_thinking":
-				events = append(events, thought{ID: r.whole(l.Subagent, messageID, "thinking"), Parent: l.Subagent, MS: max(d.ThinkingMS, 0)})
+				events = append(events, Thought{ID: r.whole(l.Subagent, messageID, "thinking"), Parent: l.Subagent, MS: max(d.ThinkingMS, 0)})
 			case "tool_use":
 				if ev := r.call(l.Subagent, block); ev != nil {
 					events = append(events, ev)
@@ -637,7 +651,7 @@ func (r *claudeReader) Line(line []byte) []programEvent {
 		if l.Message == nil {
 			return nil
 		}
-		var events []programEvent
+		var events []Event
 		for _, block := range l.Message.Content {
 			if block.Type == "tool_result" {
 				events = append(events, r.ended(block, d.ToolUseResult)...)
@@ -656,7 +670,7 @@ func (r *claudeReader) Line(line []byte) []programEvent {
 		case "rejected":
 			r.limited, r.resetsAt = true, resets
 		case "allowed_warning":
-			return []programEvent{limitNear{ResetsAt: resets}}
+			return []Event{LimitNear{ResetsAt: resets}}
 		}
 	case "result":
 		if l.Subagent != "" {
@@ -669,9 +683,9 @@ func (r *claudeReader) Line(line []byte) []programEvent {
 		if json.Unmarshal(line, &res) == nil {
 			r.result = &res
 		}
-		var events []programEvent
+		var events []Event
 		for _, denial := range l.PermissionDenials {
-			events = append(events, noticed{Text: "Not allowed: " + denial.ToolName})
+			events = append(events, Noticed{Text: "Not allowed: " + denial.ToolName})
 		}
 		if d.ModelUsage != nil || d.Turns > 0 || d.Cost > 0 {
 			events = append(events, r.resulted(d))
@@ -688,26 +702,26 @@ func (r *claudeReader) Line(line []byte) []programEvent {
 // followed (its whole lines alone are read); an event of another message
 // than the one its parent says now is late, and passed over; a block a
 // new block or message leaves before its whole came is ended as it is.
-func (r *claudeReader) streamed(parent string, d claudeDetail) []programEvent {
+func (r *claudeReader) streamed(parent string, d claudeDetail) []Event {
 	e := d.Event
 	if e == nil {
 		return nil
 	}
 	s, ok := r.streaming[parent]
-	var events []programEvent
+	var events []Event
 	if e.Type == "message_start" {
 		if e.Message == nil {
 			return nil
 		}
 		if ok && s.block >= 0 {
-			events = append(events, blockLeft{ID: s.key()})
+			events = append(events, BlockLeft{ID: s.key()})
 		}
 		id := cmp.Or(d.APIMessage, e.Message.ID)
 		if id == "" {
 			delete(r.streaming, parent)
 			return events
 		}
-		if !ok && len(r.streaming) >= maxOpen {
+		if !ok && len(r.streaming) >= wire.MaxOpen {
 			clear(r.streaming)
 		}
 		r.streaming[parent] = claudeStream{parent: parent, message: id, block: -1}
@@ -719,7 +733,7 @@ func (r *claudeReader) streamed(parent string, d claudeDetail) []programEvent {
 	if e.Type == "message_delta" {
 		// Its own message's, by the id it carries, even past another's start.
 		if message := cmp.Or(d.APIMessage, s.message); e.Usage != nil && (ok || d.APIMessage != "") {
-			return []programEvent{r.counted(parent, message, "", *e.Usage)}
+			return []Event{r.counted(parent, message, "", *e.Usage)}
 		}
 		return nil
 	}
@@ -729,7 +743,7 @@ func (r *claudeReader) streamed(parent string, d claudeDetail) []programEvent {
 	switch e.Type {
 	case "content_block_start":
 		if s.block >= 0 {
-			events = append(events, blockLeft{ID: s.key()})
+			events = append(events, BlockLeft{ID: s.key()})
 		}
 		s.block, s.kind = -1, ""
 		if b := e.ContentBlock; b != nil && slices.Contains([]string{"text", "thinking", "redacted_thinking"}, b.Type) {
@@ -737,7 +751,7 @@ func (r *claudeReader) streamed(parent string, d claudeDetail) []programEvent {
 		}
 		r.streaming[parent] = s
 		if s.kind == "thinking" {
-			events = append(events, thoughtBegun{ID: s.key(), Parent: parent})
+			events = append(events, ThoughtBegun{ID: s.key(), Parent: parent})
 		}
 	case "content_block_delta":
 		if s.kind != "text" || s.block != e.Index || e.Delta == nil || e.Delta.Type != "text_delta" || e.Delta.Text == "" {
@@ -745,34 +759,34 @@ func (r *claudeReader) streamed(parent string, d claudeDetail) []programEvent {
 		}
 		if !r.accepted && parent == "" && strings.TrimSpace(e.Delta.Text) != "" {
 			r.accepted = true
-			events = append(events, turnTaken{})
+			events = append(events, TurnTaken{})
 		}
-		events = append(events, textGrew{ID: s.key(), Parent: parent, Text: e.Delta.Text})
+		events = append(events, TextGrew{ID: s.key(), Parent: parent, Text: e.Delta.Text})
 	}
 	return events
 }
 
 // system reads a system line: the session, the model, a compaction, a
 // subagent's task.
-func (r *claudeReader) system(l claudeLine, d claudeDetail) []programEvent {
+func (r *claudeReader) system(l claudeLine, d claudeDetail) []Event {
 	if l.Subagent != "" {
 		return nil
 	}
-	var events []programEvent
+	var events []Event
 	switch l.Subtype {
 	case "init":
 		if l.SessionID != "" && !r.session {
 			r.session = true
-			events = append(events, sessionSaid{Session: l.SessionID})
+			events = append(events, SessionSaid{Session: l.SessionID})
 		}
 		if d.Model != "" && r.usage.model == "" {
 			r.usage.model = d.Model
-			events = append(events, usageSaid{Usage: r.usage.now()})
+			events = append(events, UsageSaid{Usage: r.usage.now()})
 		}
 	case "compact_boundary":
-		var c compacted
+		var c Compacted
 		if d.Compact != nil {
-			c = compacted{Before: d.Compact.Pre, After: d.Compact.Post}
+			c = Compacted{Before: d.Compact.Pre, After: d.Compact.Post}
 		}
 		events = append(events, c)
 	case "task_started":
@@ -786,7 +800,7 @@ func (r *claudeReader) system(l claudeLine, d claudeDetail) []programEvent {
 		// one in the foreground, with its call's result after it.
 		if id := toolKey(d.ToolUseID); r.calls[id].background {
 			delete(r.calls, id)
-			events = append(events, subagentEnded{ID: id, Failed: d.Status != "completed", Result: d.Summary})
+			events = append(events, SubagentEnded{ID: id, Failed: d.Status != "completed", Result: d.Summary})
 		}
 	}
 	return events
@@ -794,7 +808,7 @@ func (r *claudeReader) system(l claudeLine, d claudeDetail) []programEvent {
 
 // call is a tool's call begun: a subagent (Agent, Task) or a tool, as the
 // kind of work each of Claude Code's tools does; nil for a task tool's.
-func (r *claudeReader) call(parent string, block claudeBlock) programEvent {
+func (r *claudeReader) call(parent string, block claudeBlock) Event {
 	var in struct {
 		Command      string `json:"command"`
 		Description  string `json:"description"`
@@ -804,12 +818,12 @@ func (r *claudeReader) call(parent string, block claudeBlock) programEvent {
 		Query        string `json:"query"`
 	}
 	_ = json.Unmarshal(block.Input, &in) // an input of another form: the tool's name alone
-	c := toolCall{Tool: block.Name}
+	c := ToolCall{Tool: block.Name}
 	id := toolKey(block.ID)
 	switch block.Name {
 	case "Agent", "Task":
 		r.keep(id, claudeCall{name: block.Name, subagent: true})
-		return subagentBegun{ID: id, Parent: parent, Tool: block.Name, Task: in.Description, Timed: true}
+		return SubagentBegun{ID: id, Parent: parent, Tool: block.Name, Task: in.Description, Timed: true}
 	case "TaskCreate", "TaskUpdate", "TaskGet", "TaskList":
 		if parent != "" {
 			c.Input = firstWords(block.Input) // a subagent's list is its own: its calls are tools as any other
@@ -823,7 +837,7 @@ func (r *claudeReader) call(parent string, block claudeBlock) programEvent {
 		}
 		_ = json.Unmarshal(block.Input, &task) // of another form: changes nothing
 		c.Input = firstWords(block.Input)
-		call := &claudeTaskCall{parent: parent, call: c, id: string(task.TaskID), status: cutText(task.Status, maxTitle)}
+		call := &claudeTaskCall{parent: parent, call: c, id: string(task.TaskID), status: CutText(task.Status, wire.MaxTitle)}
 		if task.Subject != nil {
 			subject := r.subject(*task.Subject)
 			call.subject = &subject
@@ -831,26 +845,26 @@ func (r *claudeReader) call(parent string, block claudeBlock) programEvent {
 		r.keep(id, claudeCall{name: block.Name, task: call})
 		return nil
 	case "Bash":
-		c.Class, c.Command = toolCommand, in.Command
+		c.Class, c.Command = ToolCommand, in.Command
 	case "Edit", "MultiEdit", "Write":
-		c.Class, c.Path = toolEdit, in.FilePath
+		c.Class, c.Path = ToolEdit, in.FilePath
 	case "NotebookEdit":
-		c.Class, c.Path = toolEdit, in.NotebookPath
+		c.Class, c.Path = ToolEdit, in.NotebookPath
 	case "Read":
-		c.Class, c.Path = toolRead, in.FilePath
+		c.Class, c.Path = ToolRead, in.FilePath
 	case "Grep", "Glob":
-		c.Class, c.Pattern = toolSearch, in.Pattern
+		c.Class, c.Pattern = ToolSearch, in.Pattern
 	case "ToolSearch", "WebSearch":
-		c.Class, c.Pattern = toolSearch, in.Query
+		c.Class, c.Pattern = ToolSearch, in.Query
 	default:
 		c.Input = firstWords(block.Input)
 	}
 	call := claudeCall{name: block.Name, class: c.Class}
-	if c.Class == toolEdit {
-		call.inputDiff = inputDiff(block.Name, block.Input)
+	if c.Class == ToolEdit {
+		call.inputDiff = InputDiff(block.Name, block.Input)
 	}
 	r.keep(id, call)
-	return toolBegun{ID: id, Parent: parent, Call: c, Timed: true}
+	return ToolBegun{ID: id, Parent: parent, Call: c, Timed: true}
 }
 
 // keep keeps a call begun, by its id, until it ends.
@@ -858,7 +872,7 @@ func (r *claudeReader) keep(id string, call claudeCall) {
 	if id == "" {
 		return
 	}
-	if len(r.calls) >= maxOpen {
+	if len(r.calls) >= wire.MaxOpen {
 		clear(r.calls) // their ends are read as of no call known
 	}
 	r.calls[id] = call
@@ -867,7 +881,7 @@ func (r *claudeReader) keep(id string, call claudeCall) {
 // ended is a tool's result: the end of its call, or of a subagent's in
 // the foreground; a subagent in the background goes on (its notification
 // ends it). A result of a call not known still says a tool ran.
-func (r *claudeReader) ended(block claudeBlock, kept json.RawMessage) []programEvent {
+func (r *claudeReader) ended(block claudeBlock, kept json.RawMessage) []Event {
 	id := toolKey(block.ToolUseID)
 	call := r.calls[id]
 	if call.background {
@@ -879,7 +893,7 @@ func (r *claudeReader) ended(block claudeBlock, kept json.RawMessage) []programE
 		var res claudeTaskResult
 		_ = json.Unmarshal(kept, &res) // of another form: what the input says
 		if block.IsError || res.Success != nil && !*res.Success {
-			return []programEvent{toolBegun{ID: id, Parent: call.task.parent, Call: call.task.call}, toolEnded{ID: id, Result: toolResult{Failed: true, Output: text}}}
+			return []Event{ToolBegun{ID: id, Parent: call.task.parent, Call: call.task.call}, ToolEnded{ID: id, Result: ToolResult{Failed: true, Output: text}}}
 		}
 		return r.planned(call.name, *call.task, res)
 	}
@@ -892,9 +906,9 @@ func (r *claudeReader) ended(block claudeBlock, kept json.RawMessage) []programE
 		if json.Unmarshal(kept, &answer) == nil && len(answer.Content) > 0 {
 			text = cmp.Or(resultText(answer.Content), text)
 		}
-		return []programEvent{subagentEnded{ID: id, Failed: block.IsError, Result: text}}
+		return []Event{SubagentEnded{ID: id, Failed: block.IsError, Result: text}}
 	}
-	res := toolResult{Failed: block.IsError, Output: text}
+	res := ToolResult{Failed: block.IsError, Output: text}
 	var structured struct {
 		Stdout  *string `json:"stdout"`
 		Stderr  string  `json:"stderr"`
@@ -913,7 +927,7 @@ func (r *claudeReader) ended(block claudeBlock, kept json.RawMessage) []programE
 	}
 	_ = json.Unmarshal(kept, &structured) // none, or of another form: what the model was given
 	switch call.class {
-	case toolCommand:
+	case ToolCommand:
 		if structured.Stdout != nil {
 			res.Output = strings.TrimRight(*structured.Stdout+"\n"+structured.Stderr, "\n")
 		}
@@ -924,12 +938,12 @@ func (r *claudeReader) ended(block claudeBlock, kept json.RawMessage) []programE
 				res.Exit = &exit
 			}
 		}
-	case toolEdit:
-		diff := &diffWriter{}
+	case ToolEdit:
+		diff := &DiffWriter{}
 		for _, h := range structured.Patch {
-			diff.line(fmt.Sprintf("@@ -%d,%d +%d,%d @@", h.OldStart, h.OldLines, h.NewStart, h.NewLines))
+			diff.Line(fmt.Sprintf("@@ -%d,%d +%d,%d @@", h.OldStart, h.OldLines, h.NewStart, h.NewLines))
 			for _, line := range h.Lines {
-				diff.line(line)
+				diff.Line(line)
 			}
 		}
 		if diff.empty() && structured.Type == "create" {
@@ -938,11 +952,11 @@ func (r *claudeReader) ended(block claudeBlock, kept json.RawMessage) []programE
 		if diff.empty() && !block.IsError && call.inputDiff != nil {
 			diff = call.inputDiff
 		}
-		diff.told(&res)
-	case toolSearch:
+		diff.Told(&res)
+	case ToolSearch:
 		res.Found = max(structured.NumFiles, len(structured.Filenames), len(structured.Matches))
 	}
-	return []programEvent{toolEnded{ID: id, Result: res}}
+	return []Event{ToolEnded{ID: id, Result: res}}
 }
 
 // claudeTaskResult is what Claude Code keeps of a task tool's result: a
@@ -965,12 +979,12 @@ type claudeTaskKept struct {
 
 // subject is a task's subject as it is kept: masked whole, then cut.
 func (r *claudeReader) subject(s string) string {
-	return strings.Clone(cutText(r.spec.masked(s), maxSubject))
+	return strings.Clone(CutText(r.spec.masked(s), MaxSubject))
 }
 
 // task is a task as a result keeps it.
-func (r *claudeReader) task(t claudeTaskKept) planTask {
-	return planTask{ID: cutText(string(t.ID), maxTitle), Subject: r.subject(t.Subject), Status: cmp.Or(cutText(t.Status, maxTitle), planPending)}
+func (r *claudeReader) task(t claudeTaskKept) PlanTask {
+	return PlanTask{ID: CutText(string(t.ID), wire.MaxTitle), Subject: r.subject(t.Subject), Status: cmp.Or(CutText(t.Status, wire.MaxTitle), PlanPending)}
 }
 
 // planned is the plan as a task tool's call that succeeded told it:
@@ -978,11 +992,11 @@ func (r *claudeReader) task(t claudeTaskKept) planTask {
 // subject, or deletes it (an entry not known is passed over); TaskList's
 // list takes the place of the plan, and TaskGet's task fills its entry:
 // they change nothing the run did (Changed false).
-func (r *claudeReader) planned(tool string, call claudeTaskCall, res claudeTaskResult) []programEvent {
+func (r *claudeReader) planned(tool string, call claudeTaskCall, res claudeTaskResult) []Event {
 	changed := true
 	switch tool {
 	case "TaskCreate":
-		task := planTask{Status: planPending}
+		task := PlanTask{Status: PlanPending}
 		if call.subject != nil {
 			task.Subject = *call.subject
 		}
@@ -990,19 +1004,19 @@ func (r *claudeReader) planned(tool string, call claudeTaskCall, res claudeTaskR
 			kept := r.task(*res.Task)
 			task.ID, task.Subject = kept.ID, cmp.Or(kept.Subject, task.Subject)
 		}
-		if len(r.plan) >= maxPlan {
+		if len(r.plan) >= MaxPlan {
 			r.more++
 			break
 		}
 		r.plan = append(r.plan, task)
 	case "TaskUpdate":
-		i := slices.IndexFunc(r.plan, func(t planTask) bool { return t.ID != "" && t.ID == call.id })
+		i := slices.IndexFunc(r.plan, func(t PlanTask) bool { return t.ID != "" && t.ID == call.id })
 		if i < 0 {
 			return nil
 		}
 		status := call.status
 		if res.StatusChange != nil {
-			status = cmp.Or(status, cutText(res.StatusChange.To, maxTitle))
+			status = cmp.Or(status, CutText(res.StatusChange.To, wire.MaxTitle))
 		}
 		if status == "deleted" {
 			r.plan = slices.Delete(r.plan, i, i+1)
@@ -1018,8 +1032,8 @@ func (r *claudeReader) planned(tool string, call claudeTaskCall, res claudeTaskR
 		if res.Tasks == nil {
 			return nil
 		}
-		changed, r.plan, r.more = false, r.plan[:0], max(len(res.Tasks)-maxPlan, 0)
-		for _, t := range res.Tasks[:min(len(res.Tasks), maxPlan)] {
+		changed, r.plan, r.more = false, r.plan[:0], max(len(res.Tasks)-MaxPlan, 0)
+		for _, t := range res.Tasks[:min(len(res.Tasks), MaxPlan)] {
 			r.plan = append(r.plan, r.task(t))
 		}
 	case "TaskGet":
@@ -1028,10 +1042,10 @@ func (r *claudeReader) planned(tool string, call claudeTaskCall, res claudeTaskR
 		}
 		changed = false
 		task := r.task(*res.Task)
-		switch i := slices.IndexFunc(r.plan, func(t planTask) bool { return t.ID == task.ID }); {
+		switch i := slices.IndexFunc(r.plan, func(t PlanTask) bool { return t.ID == task.ID }); {
 		case i >= 0:
 			r.plan[i] = task
-		case len(r.plan) < maxPlan:
+		case len(r.plan) < MaxPlan:
 			r.plan = append(r.plan, task)
 		default:
 			r.more++
@@ -1039,7 +1053,7 @@ func (r *claudeReader) planned(tool string, call claudeTaskCall, res claudeTaskR
 	default:
 		return nil
 	}
-	return []programEvent{planSaid{Tasks: slices.Clone(r.plan), More: r.more, Changed: changed}}
+	return []Event{PlanSaid{Tasks: slices.Clone(r.plan), More: r.more, Changed: changed}}
 }
 
 // claudeExit is how a failed command's result begins: "Exit code 2".
@@ -1063,10 +1077,10 @@ func resultText(raw json.RawMessage) string {
 	return strings.Join(texts, "\n")
 }
 
-// inputDiff is an edit's change as its call's input says it, the lines
+// InputDiff is an edit's change as its call's input says it, the lines
 // removed and added without where: what Claude Code's own patch would
 // say, when it gives none (a subagent's edits).
-func inputDiff(tool string, input json.RawMessage) *diffWriter {
+func InputDiff(tool string, input json.RawMessage) *DiffWriter {
 	var in struct {
 		OldString string `json:"old_string"`
 		NewString string `json:"new_string"`
@@ -1088,14 +1102,14 @@ func inputDiff(tool string, input json.RawMessage) *diffWriter {
 		OldString string `json:"old_string"`
 		NewString string `json:"new_string"`
 	}{{in.OldString, in.NewString}}, in.Edits...)
-	d := &diffWriter{}
+	d := &DiffWriter{}
 	for _, e := range edits {
 		for _, pair := range []struct{ mark, text string }{{"-", e.OldString}, {"+", e.NewString}} {
 			if pair.text == "" {
 				continue
 			}
 			for line := range strings.SplitSeq(strings.TrimSuffix(pair.text, "\n"), "\n") {
-				d.line(pair.mark + line)
+				d.Line(pair.mark + line)
 			}
 		}
 	}
@@ -1103,36 +1117,37 @@ func inputDiff(tool string, input json.RawMessage) *diffWriter {
 }
 
 // addedHunk is a new file's text as a diff's hunk: every line added.
-func addedHunk(text string) *diffWriter {
-	d := &diffWriter{}
+func addedHunk(text string) *DiffWriter {
+	d := &DiffWriter{}
 	if text == "" {
 		return d
 	}
 	text = strings.TrimSuffix(text, "\n")
-	d.line(fmt.Sprintf("@@ -0,0 +1,%d @@", strings.Count(text, "\n")+1))
+	d.Line(fmt.Sprintf("@@ -0,0 +1,%d @@", strings.Count(text, "\n")+1))
 	for line := range strings.SplitSeq(text, "\n") {
-		d.line("+" + line)
+		d.Line("+" + line)
 	}
 	return d
 }
 
-// diffWriter makes an edit's diff line by line, counting the lines it
+// DiffWriter makes an edit's diff line by line, counting the lines it
 // adds and removes, and keeping at most twice what an item carries of it
 // (the rest counted, not kept): the transcript masks it, then cuts it.
-type diffWriter struct {
+type DiffWriter struct {
 	b              strings.Builder
 	added, removed int
 	cut            bool
 }
 
-func (d *diffWriter) line(s string) {
+// Line adds a line of the diff.
+func (d *DiffWriter) Line(s string) {
 	switch {
 	case strings.HasPrefix(s, "+"):
 		d.added++
 	case strings.HasPrefix(s, "-"):
 		d.removed++
 	}
-	if d.cut || d.b.Len()+len(s)+1 > 2*maxDiffBody {
+	if d.cut || d.b.Len()+len(s)+1 > 2*wire.MaxDiffBody {
 		d.cut = true
 		return
 	}
@@ -1142,10 +1157,10 @@ func (d *diffWriter) line(s string) {
 	d.b.WriteString(s)
 }
 
-func (d *diffWriter) empty() bool { return d.b.Len() == 0 && !d.cut }
+func (d *DiffWriter) empty() bool { return d.b.Len() == 0 && !d.cut }
 
-// told puts the diff in a tool's result.
-func (d *diffWriter) told(res *toolResult) {
+// Told puts the diff in a tool's result.
+func (d *DiffWriter) Told(res *ToolResult) {
 	res.Diff, res.Added, res.Removed, res.DiffCut = d.b.String(), d.added, d.removed, d.cut
 }
 
@@ -1153,7 +1168,7 @@ func (d *diffWriter) told(res *toolResult) {
 // what was counted of that message (its lines each tell it again, a later
 // one more), never taking a count back; a message with no id is counted
 // as each line tells it. It gives the usage as told now.
-func (r *claudeReader) counted(subagent, message, model string, t claudeTokens) programEvent {
+func (r *claudeReader) counted(subagent, message, model string, t claudeTokens) Event {
 	u := &r.usage
 	was, newest := claudeTokens{}, subagent == ""
 	if message != "" {
@@ -1162,7 +1177,7 @@ func (r *claudeReader) counted(subagent, message, model string, t claudeTokens) 
 		}
 		key := claudeMessage{subagent, message}
 		counted, seen := u.counted[key]
-		if !seen && len(u.counted) >= maxOpen {
+		if !seen && len(u.counted) >= wire.MaxOpen {
 			clear(u.counted) // a message counted before and told again is counted again
 		}
 		was = counted
@@ -1193,13 +1208,13 @@ func (r *claudeReader) counted(subagent, message, model string, t claudeTokens) 
 			u.model = model
 		}
 	}
-	return usageSaid{Usage: u.now()}
+	return UsageSaid{Usage: u.now()}
 }
 
 // resulted takes what a result tells: its turns (this turn's), the
 // process's cost so far, and its sums by model since it began, which take
 // the place of the messages counted.
-func (r *claudeReader) resulted(d claudeDetail) programEvent {
+func (r *claudeReader) resulted(d claudeDetail) Event {
 	u := &r.usage
 	u.results.Turns += d.Turns
 	if d.Cost > 0 {
@@ -1219,10 +1234,10 @@ func (r *claudeReader) resulted(d claudeDetail) programEvent {
 				u.window[model] = m.ContextWindow
 			}
 		}
-		u.since = Usage{}
+		u.since = wire.Usage{}
 		clear(u.counted)
 	}
-	return usageSaid{Usage: u.now()}
+	return UsageSaid{Usage: u.now()}
 }
 
 // errorKind is the kind an "error" field names: the string itself, or an
@@ -1241,16 +1256,16 @@ func errorKind(raw json.RawMessage) string {
 	return "unknown"
 }
 
-func (r *claudeReader) End(exit int, stderr []byte) outcome {
+func (r *claudeReader) End(exit int, stderr []byte) Outcome {
 	switch {
 	case r.result != nil && r.result.StartupFailure == "resume_target_not_found":
-		return outcome{Kind: outcomeLostSession, Detail: "the session to resume is not on this computer"}
+		return Outcome{Kind: OutcomeLostSession, Detail: "the session to resume is not on this computer"}
 	case r.limited || r.apiError == "rate_limit" || r.apiError == "billing_error":
-		return outcome{Kind: outcomeUsageLimit, ResetsAt: r.resetsAt, Detail: "the provider refused the turn: " + r.apiError}
+		return Outcome{Kind: OutcomeUsageLimit, ResetsAt: r.resetsAt, Detail: "the provider refused the turn: " + r.apiError}
 	case r.apiError == "authentication_failed":
-		return outcome{Kind: outcomeNotSignedIn, Detail: "the provider refused the sign-in"}
+		return Outcome{Kind: OutcomeNotSignedIn, Detail: "the provider refused the sign-in"}
 	case r.result != nil && r.result.Subtype == "success" && r.result.IsError != nil && !*r.result.IsError && exit == 0:
-		return outcome{Kind: outcomeOK, Final: cutText(r.spec.masked(r.result.Result), maxFinal)}
+		return Outcome{Kind: OutcomeOK, Final: CutText(r.spec.masked(r.result.Result), MaxFinal)}
 	}
 	text := []string{string(stderr)}
 	if r.result != nil && (r.result.IsError == nil || *r.result.IsError) {

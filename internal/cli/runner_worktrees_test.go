@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	agentrunner "github.com/agrigoryan/quadit/internal/runner"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // gitRepoAt makes a git repository with one commit at dir, with no
@@ -63,7 +64,7 @@ func TestAFolderInARepositoryIsAddedForWorktrees(t *testing.T) {
 		t.Fatal(err)
 	}
 	canon, _ := filepath.EvalSymlinks(game)
-	if f := setup.Folders[0]; f.Mode != agentrunner.ModeWorktree || f.Repo != canon || f.Sub != "web" || f.Base != "" || f.Merge != "" || f.Push != "" {
+	if f := setup.Folders[0]; f.Mode != wire.ModeWorktree || f.Repo != canon || f.Sub != "web" || f.Base != "" || f.Merge != "" || f.Push != "" {
 		t.Fatalf("the folder kept: %+v", f)
 	}
 	if !strings.Contains(said.String(), "each task in a worktree of its own made from origin's default branch") ||
@@ -366,7 +367,7 @@ func TestAFolderOfAKeyThatNamesAnotherProjectNowIsAnothers(t *testing.T) {
 func TestAWorktreeIsRemovedByItsTasksIdAndExits3WhenItHoldsWork(t *testing.T) {
 	w := newToolWorld(t)
 	dir := testRunnerDir(t)
-	if err := agentrunner.WriteSetup(dir, agentrunner.Setup{Server: "https://quadit.example", Workspace: agentrunner.SetupWorkspace{ID: acme.ID, Name: "Acme"},
+	if err := agentrunner.WriteSetup(dir, agentrunner.Setup{Server: "https://quadit.example", Workspace: wire.SetupWorkspace{ID: acme.ID, Name: "Acme"},
 		Computer: "0199cccc-0000-7000-8000-000000000001", Name: "Test Mac", MachineID: "3f9c0a7d5e21b864", Token: computerToken}); err != nil {
 		t.Fatal(err)
 	}

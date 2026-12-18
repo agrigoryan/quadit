@@ -17,6 +17,7 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/auth"
 	agentrunner "github.com/agrigoryan/quadit/internal/runner"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // joining is what join reads on standard input: one JSON object. The
@@ -162,12 +163,12 @@ func (rc *runnerCommand) join(server, slug string) error {
 			return err
 		}
 	}
-	srv := agentrunner.NewHTTPServerIn(base, slug, given.Token, &http.Client{CheckRedirect: onlyToTheSameServer})
-	reg := agentrunner.Registration{MachineID: machine, Computer: given.Computer, Name: given.Name, Version: Version, Programs: agentrunner.FindPrograms(rc.ctx, agentrunner.Config{Quadit: executable(), Programs: programPaths, PassEnv: passEnv()})}
+	srv := wire.NewHTTPServerIn(base, slug, given.Token, &http.Client{CheckRedirect: onlyToTheSameServer})
+	reg := wire.Registration{MachineID: machine, Computer: given.Computer, Name: given.Name, Version: Version, Programs: agentrunner.FindPrograms(rc.ctx, agentrunner.Config{Quadit: executable(), Programs: programPaths, PassEnv: passEnv()})}
 	computer, err := srv.Register(rc.ctx, reg)
-	var refused *agentrunner.RefusedError
+	var refused *wire.RefusedError
 	switch {
-	case err != nil && (errors.As(err, &refused) || errors.Is(err, agentrunner.ErrNotYours)):
+	case err != nil && (errors.As(err, &refused) || errors.Is(err, wire.ErrNotYours)):
 		// The server's words, a token it may have echoed blanked.
 		return fmt.Errorf("%s did not take this computer in %s (%s): nothing was saved", serverHost(base), slug, auth.BlankTokens(err.Error()))
 	case err != nil:

@@ -3,7 +3,7 @@
 // What a runner and the commands need of the file system on Windows:
 // what names a file whatever its spelling.
 
-package runner
+package system
 
 import (
 	"fmt"
@@ -28,7 +28,7 @@ func FolderIdentity(path string) (string, error) {
 	if err != nil {
 		return "", &os.PathError{Op: "open", Path: path, Err: err}
 	}
-	defer closeHandle(h)
+	defer CloseHandle(h)
 	return handleIdentity(h, path)
 }
 
@@ -57,7 +57,7 @@ func holdFolder(path string) (windows.Handle, string, error) {
 	}
 	identity, err := handleIdentity(h, path)
 	if err != nil {
-		closeHandle(h)
+		CloseHandle(h)
 		return 0, "", err
 	}
 	return h, identity, nil

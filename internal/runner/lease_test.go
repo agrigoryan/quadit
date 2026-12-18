@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 func TestAClaimThatLapsesBeforeTheAcceptIsDroppedHere(t *testing.T) {
@@ -43,7 +45,7 @@ func TestARunningRunTheServerTookNoRenewalOfIsStopped(t *testing.T) {
 	k := w.key(w.srv.run(run).claim)
 	eventually(t, "the accept taken, as the runner knows it", func() bool {
 		var rec runRecord
-		return readJSONFile(k.record(w.dir), &rec) == nil && rec.AcceptSent
+		return system.ReadJSONFile(k.record(w.dir), &rec) == nil && rec.AcceptSent
 	})
 	// The server away for every report of the run's: one that got through
 	// after the jump (a write of its transcript, say) would be answered
@@ -76,7 +78,7 @@ func TestAClaimIsCountedByThisComputersClockAlone(t *testing.T) {
 	w.srv.now = func() time.Time { return w.clock.Now().Add(-time.Minute) }
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
-	if end := w.srv.waitEnd(t, run); end.State != StateDone {
+	if end := w.srv.waitEnd(t, run); end.State != wire.StateDone {
 		t.Fatalf("the end: %+v", end)
 	}
 }
@@ -192,7 +194,7 @@ func TestAProgramIsNotStartedNineMinutesAfterItsClaim(t *testing.T) {
 	}
 	folder, _ := setup.FolderFor("SVA")
 	held, err := folderLock(w.dir, folder.Identity)
-	if err != nil || tryLock(held) != nil {
+	if err != nil || system.TryLock(held) != nil {
 		t.Fatalf("the folder's lock: %v", err)
 	}
 	run := w.srv.request(w.claim("SVA-12"))
@@ -253,7 +255,7 @@ func TestAClaimGrantedLateInItsWaitIsCountedFromItsAnswer(t *testing.T) {
 	})
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
-	if end := w.srv.waitEnd(t, run); end.State != StateDone {
+	if end := w.srv.waitEnd(t, run); end.State != wire.StateDone {
 		t.Fatalf("the end: %+v\n%s", end, w.out.String())
 	}
 }
@@ -293,7 +295,7 @@ func TestAProgramStartsOnlyOnceARenewalOfItsClaimWasTaken(t *testing.T) {
 		t.Fatal("started on a claim no renewal of was taken")
 	}
 	w.srv.set(func(f *fakeServer) { delete(f.failAs, "renew") })
-	if end := w.srv.waitEnd(t, run); end.State != StateDone || len(w.starts()) != 1 {
+	if end := w.srv.waitEnd(t, run); end.State != wire.StateDone || len(w.starts()) != 1 {
 		t.Fatalf("the end %+v, %d starts\n%s", end, len(w.starts()), w.out.String())
 	}
 }
@@ -309,7 +311,7 @@ func TestAfterALongWaitForTheFolderTheClaimIsConfirmedAgain(t *testing.T) {
 	}
 	folder, _ := setup.FolderFor("SVA")
 	held, err := folderLock(w.dir, folder.Identity)
-	if err != nil || tryLock(held) != nil {
+	if err != nil || system.TryLock(held) != nil {
 		t.Fatalf("the folder's lock: %v", err)
 	}
 	run := w.srv.request(w.claim("SVA-12"))
@@ -323,7 +325,7 @@ func TestAfterALongWaitForTheFolderTheClaimIsConfirmedAgain(t *testing.T) {
 		t.Fatal("started after a long wait on a claim not confirmed again")
 	}
 	w.srv.set(func(f *fakeServer) { delete(f.failAs, "renew") })
-	if end := w.srv.waitEnd(t, run); end.State != StateDone || len(w.starts()) != 1 {
+	if end := w.srv.waitEnd(t, run); end.State != wire.StateDone || len(w.starts()) != 1 {
 		t.Fatalf("the end %+v, %d starts", end, len(w.starts()))
 	}
 }

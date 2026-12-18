@@ -1,9 +1,9 @@
 // A worktree per task: in a folder of worktree mode each task works in a
 // worktree of its own, on a branch of its own, made from the base branch,
 // in the runner's folder. Its record lies beside it, and whether its setup
-// ran beside that. Git is the runner's own here (gitCall), hooks off.
+// ran beside that. Git is the runner's own here (GitCall), hooks off.
 
-package runner
+package place
 
 import (
 	"cmp"
@@ -24,15 +24,17 @@ import (
 	"unicode/utf8"
 
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
-// worktreeFormat is the format of a worktree's record: one of another
+// WorktreeFormat is the format of a worktree's record: one of another
 // format is not this runner's to read.
-const worktreeFormat = 1
+const WorktreeFormat = 1
 
-// worktreeRecord is a worktree's record, <path>.json: what it was made
+// WorktreeRecord is a worktree's record, <path>.json: what it was made
 // for, from and on.
-type worktreeRecord struct {
+type WorktreeRecord struct {
 	Format    int    `json:"format"`
 	Machine   string `json:"machine"`
 	ProjectID string `json:"project_id"`
@@ -65,54 +67,53 @@ type worktreeRecord struct {
 	Head string `json:"head,omitempty"`
 }
 
-// setupState is whether a worktree's setup ran: <path>.setup.json.
-type setupState struct {
-	State   string `json:"state"` // setupDone or setupFailed
+// SetupState is whether a worktree's setup ran: <path>.setup.json.
+type SetupState struct {
+	State   string `json:"state"` // SetupDone or SetupFailed
 	At      string `json:"at"`
 	Seconds int    `json:"seconds"`
 }
 
+// The states of a worktree's setup.
 const (
-	setupDone   = "done"
-	setupFailed = "failed"
+	SetupDone   = "done"
+	SetupFailed = "failed"
 )
 
-// worktreesDir is where the worktrees and their records lie.
-func worktreesDir(dir string) string { return filepath.Join(dir, "work") }
+// WorktreesDir is where the worktrees and their records lie.
+func WorktreesDir(dir string) string { return filepath.Join(dir, "work") }
 
-// worktreePath is a task's worktree, by the task's id (id.Valid): stable,
+// WorktreePath is a task's worktree, by the task's id (id.Valid): stable,
 // as a session hangs on it, whatever its project's or its own key becomes,
 // and of a form every system takes as a folder's name.
-func worktreePath(dir, task string) string {
-	return filepath.Join(worktreesDir(dir), task)
+func WorktreePath(dir, task string) string {
+	return filepath.Join(WorktreesDir(dir), task)
 }
 
-func recordOf(path string) string { return path + ".json" }
-func setupOf(path string) string  { return path + ".setup.json" }
+// RecordOf is the file of the record of the worktree at path, beside it.
+func RecordOf(path string) string { return path + ".json" }
 
-// The lock keys of a worktree (its runs, one at a time) and of a
-// repository (its worktrees made, found and removed, one at a time):
-// never a folder's identity, so neither is ever a folder's lock.
-func worktreeLockKey(path string) string { return "worktree\x00" + path }
-func repoLockKey(repo string) string     { return "repository\x00" + repo }
+// SetupOf is the file that says whether the setup of the worktree at path
+// ran, beside it.
+func SetupOf(path string) string { return path + ".setup.json" }
 
-// The forms a project key, a task key, a branch of Quadit's and a base
-// must have to be used in a path, a branch or the prompt.
-var (
-	projectKeyForm = regexp.MustCompile(`^[A-Z][A-Z0-9]{1,9}$`)
-	taskKeyForm    = regexp.MustCompile(`^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]{0,9}$`)
-	baseForm       = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._/-]{0,199}$`)
-)
+// WorktreeLockKey is the lock key of a worktree (its runs, one at a time):
+// never a folder's identity, so never a folder's lock.
+func WorktreeLockKey(path string) string { return "worktree\x00" + path }
 
-// validBase is whether name is a branch name the runner takes as a base.
-func validBase(name string) bool {
-	return baseForm.MatchString(name) && !strings.Contains(name, "..") && !strings.Contains(name, "//") &&
+// RepoLockKey is the lock key of a repository (its worktrees made, found
+// and removed, one at a time): never a folder's identity either.
+func RepoLockKey(repo string) string { return "repository\x00" + repo }
+
+// ValidBase is whether name is a branch name the runner takes as a base.
+func ValidBase(name string) bool {
+	return wire.BaseForm.MatchString(name) && !strings.Contains(name, "..") && !strings.Contains(name, "//") &&
 		!strings.HasSuffix(name, "/") && !strings.HasSuffix(name, ".lock") && !strings.HasSuffix(name, ".") && !strings.Contains(name, "/.")
 }
 
-// branchFor is a task's branch: quadit/<KEY>-<slug of its title>, the
+// BranchFor is a task's branch: quadit/<KEY>-<slug of its title>, the
 // slug at most 40 letters.
-func branchFor(key, title string) string {
+func BranchFor(key, title string) string {
 	var b strings.Builder
 	dash := false
 	for _, c := range strings.ToLower(title) {
@@ -138,9 +139,9 @@ func branchFor(key, title string) string {
 	return "quadit/" + key + "-" + slug
 }
 
-// ourBranch is whether branch is of the form branchFor gives for key: a
+// OurBranch is whether branch is of the form BranchFor gives for key: a
 // branch the server names is taken only so.
-func ourBranch(key, branch string) bool {
+func OurBranch(key, branch string) bool {
 	rest, ok := strings.CutPrefix(branch, "quadit/"+key)
 	if !ok {
 		return false
@@ -152,13 +153,13 @@ func ourBranch(key, branch string) bool {
 	return ok && len(slug) <= 40 && regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`).MatchString(slug)
 }
 
-// readWorktree reads the record of the worktree at path.
-func readWorktree(path string) (worktreeRecord, error) {
-	var w worktreeRecord
-	if err := readJSONFile(recordOf(path), &w); err != nil {
+// ReadWorktree reads the record of the worktree at path.
+func ReadWorktree(path string) (WorktreeRecord, error) {
+	var w WorktreeRecord
+	if err := system.ReadJSONFile(RecordOf(path), &w); err != nil {
 		return w, err
 	}
-	if w.Format != worktreeFormat {
+	if w.Format != WorktreeFormat {
 		return w, fmt.Errorf("its record is of another version of Quadit (format %d)", w.Format)
 	}
 	if w.Path != path {
@@ -167,47 +168,47 @@ func readWorktree(path string) (worktreeRecord, error) {
 	return w, nil
 }
 
-// worktreeRecords are the records of the worktrees in the runner's
+// WorktreeRecords are the records of the worktrees in the runner's
 // folder dir; what cannot be read is passed over.
-func worktreeRecords(dir string) []worktreeRecord {
-	var out []worktreeRecord
-	files, _ := os.ReadDir(worktreesDir(dir))
+func WorktreeRecords(dir string) []WorktreeRecord {
+	var out []WorktreeRecord
+	files, _ := os.ReadDir(WorktreesDir(dir))
 	for _, f := range files {
 		task, ok := strings.CutSuffix(f.Name(), ".json")
 		if !ok || !id.Valid(task) {
 			continue
 		}
-		if w, err := readWorktree(worktreePath(dir, task)); err == nil {
+		if w, err := ReadWorktree(WorktreePath(dir, task)); err == nil {
 			out = append(out, w)
 		}
 	}
 	return out
 }
 
-// readSetupState is whether the worktree's setup ran.
-func readSetupState(path string) setupState {
-	var st setupState
-	_ = readJSONFile(setupOf(path), &st)
+// ReadSetupState is whether the worktree's setup ran.
+func ReadSetupState(path string) SetupState {
+	var st SetupState
+	_ = system.ReadJSONFile(SetupOf(path), &st)
 	return st
 }
 
-// base is a worktree's base found: its name, the ref it is recorded as
-// read from (origin's branch, with a remote), and its commit as readBase
+// Base is a worktree's base found: its name, the ref it is recorded as
+// read from (origin's branch, with a remote), and its commit as ReadBase
 // reads it: ahead is how far the local branch read in place of origin's
 // is ahead of it.
-type base struct {
-	name, ref, commit string
-	ahead             int
+type Base struct {
+	Name, Ref, Commit string
+	Ahead             int
 }
 
-// baseRead is a base as one look reads it (readBase): the ref chosen, its
+// baseRead is a base as one look reads it (ReadBase): the ref chosen, its
 // commit, and how far that local branch is ahead of origin's.
 type baseRead struct {
-	ref, commit string
-	ahead       int
+	Ref, Commit string
+	Ahead       int
 }
 
-// readBase reads a base recorded as ref now (W4): with a remote, the
+// ReadBase reads a base recorded as ref now (W4): with a remote, the
 // local branch of its name when it holds origin's (the same commit, or
 // ahead of it), else origin's (the local branch behind, diverged, or
 // missing). A base of a repository with no remote is its local branch
@@ -215,29 +216,29 @@ type baseRead struct {
 // alone are compared and given: every reading of a base goes through it,
 // what a worktree is cut from, and what its branch is ahead of, behind,
 // and merged into.
-func readBase(ctx context.Context, g gitCall, ref string) (baseRead, error) {
-	theirs, err := g.line(ctx, "rev-parse", "--verify", "-q", ref+"^{commit}")
+func ReadBase(ctx context.Context, g GitCall, ref string) (baseRead, error) {
+	theirs, err := g.Line(ctx, "rev-parse", "--verify", "-q", ref+"^{commit}")
 	if err != nil || theirs == "" {
 		return baseRead{}, fmt.Errorf("its base %s cannot be read: %w", refWords(ref), cmp.Or(err, errors.New("no commit")))
 	}
-	read := baseRead{ref: ref, commit: theirs}
+	read := baseRead{Ref: ref, Commit: theirs}
 	name, ok := strings.CutPrefix(ref, "refs/remotes/origin/")
 	if !ok {
 		return read, nil
 	}
 	local := "refs/heads/" + name
-	if ours, ok := g.lineOK(ctx, "rev-parse", "--verify", "-q", local+"^{commit}"); ok && (ours == theirs || g.ok(ctx, "merge-base", "--is-ancestor", theirs, ours)) {
+	if ours, ok := g.lineOK(ctx, "rev-parse", "--verify", "-q", local+"^{commit}"); ok && (ours == theirs || g.OK(ctx, "merge-base", "--is-ancestor", theirs, ours)) {
 		if n, ok := g.lineOK(ctx, "rev-list", "--count", theirs+".."+ours); ok {
 			ahead, _ := strconv.Atoi(n)
-			return baseRead{ref: local, commit: ours, ahead: ahead}, nil
+			return baseRead{Ref: local, Commit: ours, Ahead: ahead}, nil
 		}
 	}
 	return read, nil // the local branch behind, diverged, missing or not read
 }
 
-// hasOrigin is whether the repository has a remote named origin.
-func hasOrigin(ctx context.Context, g gitCall) bool {
-	return g.ok(ctx, "config", "--get", "remote.origin.url")
+// HasOrigin is whether the repository has a remote named origin.
+func HasOrigin(ctx context.Context, g GitCall) bool {
+	return g.OK(ctx, "config", "--get", "remote.origin.url")
 }
 
 // refWords is a ref as a person reads it: origin/main, or main.
@@ -245,103 +246,103 @@ func refWords(ref string) string {
 	return strings.TrimPrefix(strings.TrimPrefix(ref, "refs/remotes/"), "refs/heads/")
 }
 
-// findBase finds the base (W4): the branch asked, else origin/HEAD, else
+// FindBase finds the base (W4): the branch asked, else origin/HEAD, else
 // origin/main or origin/master, else with no remote the branch the main
-// checkout is on; its commit as readBase reads it.
-func findBase(ctx context.Context, g gitCall, asked string) (base, error) {
+// checkout is on; its commit as ReadBase reads it.
+func FindBase(ctx context.Context, g GitCall, asked string) (Base, error) {
 	b, err := findBaseRef(ctx, g, asked)
 	if err != nil {
 		return b, err
 	}
-	read, err := readBase(ctx, g, b.ref)
+	read, err := ReadBase(ctx, g, b.Ref)
 	if err != nil {
-		return base{}, err
+		return Base{}, err
 	}
-	b.commit, b.ahead = read.commit, read.ahead
+	b.Commit, b.Ahead = read.Commit, read.Ahead
 	return b, nil
 }
 
-// findBaseRef is findBase's branch, as recorded: origin's, with a remote.
-func findBaseRef(ctx context.Context, g gitCall, asked string) (base, error) {
+// findBaseRef is FindBase's branch, as recorded: origin's, with a remote.
+func findBaseRef(ctx context.Context, g GitCall, asked string) (Base, error) {
 	commitOf := func(ref string) (string, bool) {
-		c, err := g.line(ctx, "rev-parse", "--verify", "-q", ref+"^{commit}")
+		c, err := g.Line(ctx, "rev-parse", "--verify", "-q", ref+"^{commit}")
 		return c, err == nil && c != ""
 	}
-	origin := hasOrigin(ctx, g)
+	origin := HasOrigin(ctx, g)
 	if asked != "" {
-		if !validBase(asked) {
-			return base{}, fmt.Errorf("the base %q is not a branch name Quadit takes", asked)
+		if !ValidBase(asked) {
+			return Base{}, fmt.Errorf("the base %q is not a branch name Quadit takes", asked)
 		}
 		for _, ref := range []string{"refs/remotes/origin/" + asked, "refs/heads/" + asked} {
 			if strings.HasPrefix(ref, "refs/remotes/") && !origin {
 				continue
 			}
 			if c, ok := commitOf(ref); ok {
-				return base{name: asked, ref: ref, commit: c}, nil
+				return Base{Name: asked, Ref: ref, Commit: c}, nil
 			}
 		}
-		return base{}, fmt.Errorf("the base %s is not a branch of the repository", asked)
+		return Base{}, fmt.Errorf("the base %s is not a branch of the repository", asked)
 	}
 	if origin {
 		names := []string{"main", "master"}
-		if head, err := g.line(ctx, "symbolic-ref", "-q", "refs/remotes/origin/HEAD"); err == nil {
-			if name, ok := strings.CutPrefix(head, "refs/remotes/origin/"); ok && validBase(name) {
+		if head, err := g.Line(ctx, "symbolic-ref", "-q", "refs/remotes/origin/HEAD"); err == nil {
+			if name, ok := strings.CutPrefix(head, "refs/remotes/origin/"); ok && ValidBase(name) {
 				names = append([]string{name}, names...)
 			}
 		}
 		for _, name := range names {
 			if c, ok := commitOf("refs/remotes/origin/" + name); ok {
-				return base{name: name, ref: "refs/remotes/origin/" + name, commit: c}, nil
+				return Base{Name: name, Ref: "refs/remotes/origin/" + name, Commit: c}, nil
 			}
 		}
-		return base{}, errors.New("origin has no default branch here (origin/HEAD, origin/main or origin/master): quadit runner add with --base BRANCH chooses one")
+		return Base{}, errors.New("origin has no default branch here (origin/HEAD, origin/main or origin/master): quadit runner add with --base BRANCH chooses one")
 	}
-	head, err := g.line(ctx, "symbolic-ref", "-q", "HEAD")
+	head, err := g.Line(ctx, "symbolic-ref", "-q", "HEAD")
 	name, ok := strings.CutPrefix(head, "refs/heads/")
-	if err != nil || !ok || !validBase(name) {
-		return base{}, errors.New("the repository has no remote and its main checkout is on no branch: quadit runner add with --base BRANCH chooses one")
+	if err != nil || !ok || !ValidBase(name) {
+		return Base{}, errors.New("the repository has no remote and its main checkout is on no branch: quadit runner add with --base BRANCH chooses one")
 	}
 	c, ok := commitOf(head)
 	if !ok {
-		return base{}, fmt.Errorf("the branch %s has no commit", name)
+		return Base{}, fmt.Errorf("the branch %s has no commit", name)
 	}
-	return base{name: name, ref: head, commit: c}, nil
+	return Base{Name: name, Ref: head, Commit: c}, nil
 }
 
 // fetchWithin bounds a fetch of the base.
 const fetchWithin = time.Minute
 
-// fetchBase fetches the base branch name of origin into its own
+// FetchBase fetches the base branch name of origin into its own
 // remote-tracking branch, bounded, and nothing else: the repository's
 // configured refspecs are not followed (--refmap=), nothing is pruned, no
 // tag, submodule or FETCH_HEAD is written, no maintenance runs after.
-func fetchBase(ctx context.Context, g gitCall, name string) error {
-	if !validBase(name) {
+func FetchBase(ctx context.Context, g GitCall, name string) error {
+	if !ValidBase(name) {
 		return fmt.Errorf("%q is not a branch name Quadit takes", name)
 	}
-	g.network, g.within = true, fetchWithin
-	_, err := g.run(ctx, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-prune", "--no-write-fetch-head", "--no-auto-maintenance",
+	g.Network, g.Within = true, fetchWithin
+	_, err := g.Run(ctx, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-prune", "--no-write-fetch-head", "--no-auto-maintenance",
 		"--refmap=", "origin", "+refs/heads/"+name+":refs/remotes/origin/"+name)
 	return err
 }
 
-// pushedNow is whether origin, asked now (ls-remote, bounded), has a
+// PushedNow is whether origin, asked now (ls-remote, bounded), has a
 // branch that holds head: one whose remote-tracking branch here holds it
 // and whose commit there is still that one, or one that has head in its
 // history. No answer is not pushed; why is said.
-func pushedNow(ctx context.Context, g gitCall, head string) (bool, string) {
-	if !hasOrigin(ctx, g) {
+func PushedNow(ctx context.Context, g GitCall, head string) (bool, string) {
+	if !HasOrigin(ctx, g) {
 		return false, "the repository has no remote"
 	}
-	cached, err := g.run(ctx, "for-each-ref", "--contains", head, "--format=%(objectname) %(refname)", "refs/remotes/origin/")
+	cached, err := g.Run(ctx, "for-each-ref", "--contains", head, "--format=%(objectname) %(refname)", "refs/remotes/origin/")
 	if err != nil {
-		return false, gitWords(err)
+		return false, GitWords(err)
 	}
 	asked := g
-	asked.network, asked.within = true, fetchWithin
-	out, err := asked.run(ctx, "ls-remote", "--heads", "origin")
+	asked.Network, asked.Within = true, fetchWithin
+	out, err := asked.Run(ctx, "ls-remote", "--heads", "origin")
 	if err != nil {
-		return false, "origin could not be asked: " + gitWords(err)
+		return false, "origin could not be asked: " + GitWords(err)
 	}
 	there := map[string]string{} // a branch of origin → its commit there
 	for line := range strings.Lines(string(out)) {
@@ -355,7 +356,7 @@ func pushedNow(ctx context.Context, g gitCall, head string) (bool, string) {
 		commit, ref, _ := strings.Cut(strings.TrimSpace(line), " ")
 		name := strings.TrimPrefix(ref, "refs/remotes/origin/")
 		now, ok := there[name]
-		if ok && (now == commit || g.ok(ctx, "merge-base", "--is-ancestor", head, now)) {
+		if ok && (now == commit || g.OK(ctx, "merge-base", "--is-ancestor", head, now)) {
 			return true, ""
 		}
 	}
@@ -365,14 +366,14 @@ func pushedNow(ctx context.Context, g gitCall, head string) (bool, string) {
 // urlSecrets are the user and password of a URL as git may say it.
 var urlSecrets = regexp.MustCompile(`://[^/@\s]+@`)
 
-// gitWords is a git error as a line a person reads: no credentials of a
+// GitWords is a git error as a line a person reads: no credentials of a
 // remote's URL in it.
-func gitWords(err error) string {
-	return oneLine(urlSecrets.ReplaceAllString(err.Error(), "://…@"), 300)
+func GitWords(err error) string {
+	return wire.OneLine(urlSecrets.ReplaceAllString(err.Error(), "://…@"), 300)
 }
 
-// realPath is path with its symlinks resolved, or path when it cannot be.
-func realPath(path string) string {
+// RealPath is path with its symlinks resolved, or path when it cannot be.
+func RealPath(path string) string {
 	if p, err := filepath.EvalSymlinks(path); err == nil {
 		return p
 	}
@@ -381,66 +382,66 @@ func realPath(path string) string {
 
 // commonDir is the git folder the repository at dir shares with its
 // worktrees, resolved.
-func commonDir(ctx context.Context, g gitCall) (string, error) {
-	dir, err := g.line(ctx, "rev-parse", "--git-common-dir")
+func commonDir(ctx context.Context, g GitCall) (string, error) {
+	dir, err := g.Line(ctx, "rev-parse", "--git-common-dir")
 	if err != nil {
 		return "", err
 	}
 	if !filepath.IsAbs(dir) {
-		dir = filepath.Join(g.dir, dir)
+		dir = filepath.Join(g.Dir, dir)
 	}
-	return realPath(dir), nil
+	return RealPath(dir), nil
 }
 
-// isWorktreeOf is whether path is the root of a worktree of the
+// IsWorktreeOf is whether path is the root of a worktree of the
 // repository whose main checkout is repo.
-func isWorktreeOf(ctx context.Context, env []string, path, repo string) bool {
+func IsWorktreeOf(ctx context.Context, env []string, path, repo string) bool {
 	if st, err := os.Lstat(filepath.Join(path, ".git")); err != nil || st.IsDir() {
 		return false
 	}
-	g := gitCall{dir: path, env: env}
-	top, err := g.line(ctx, "rev-parse", "--show-toplevel")
-	if err != nil || !samePath(top, path) {
+	g := GitCall{Dir: path, Env: env}
+	top, err := g.Line(ctx, "rev-parse", "--show-toplevel")
+	if err != nil || !SamePath(top, path) {
 		return false
 	}
 	here, err := commonDir(ctx, g)
-	there, err2 := commonDir(ctx, gitCall{dir: repo, env: env})
-	return err == nil && err2 == nil && samePath(here, there)
+	there, err2 := commonDir(ctx, GitCall{Dir: repo, Env: env})
+	return err == nil && err2 == nil && SamePath(here, there)
 }
 
-// branchThere is whether the repository has the branch.
-func branchThere(ctx context.Context, g gitCall, branch string) bool {
-	return g.ok(ctx, "rev-parse", "--verify", "-q", "refs/heads/"+branch+"^{commit}")
+// BranchThere is whether the repository has the branch.
+func BranchThere(ctx context.Context, g GitCall, branch string) bool {
+	return g.OK(ctx, "rev-parse", "--verify", "-q", "refs/heads/"+branch+"^{commit}")
 }
 
-// gitWorktree is a worktree as the repository has it (git worktree list
+// GitWorktree is a worktree as the repository has it (git worktree list
 // --porcelain): its path, and the branch its HEAD is on ("" when on none).
-type gitWorktree struct {
-	path, branch string
+type GitWorktree struct {
+	Path, Branch string
 }
 
-// listWorktrees are the repository's worktrees, its main checkout first.
-func listWorktrees(ctx context.Context, g gitCall) ([]gitWorktree, error) {
-	out, err := g.run(ctx, "worktree", "list", "--porcelain")
+// ListWorktrees are the repository's worktrees, its main checkout first.
+func ListWorktrees(ctx context.Context, g GitCall) ([]GitWorktree, error) {
+	out, err := g.Run(ctx, "worktree", "list", "--porcelain")
 	if err != nil {
 		return nil, err
 	}
-	var all []gitWorktree
+	var all []GitWorktree
 	for line := range strings.Lines(string(out)) {
 		line = strings.TrimRight(line, "\r\n")
 		if path, ok := strings.CutPrefix(line, "worktree "); ok {
-			all = append(all, gitWorktree{path: path})
+			all = append(all, GitWorktree{Path: path})
 		} else if ref, ok := strings.CutPrefix(line, "branch "); ok && len(all) > 0 {
-			all[len(all)-1].branch = strings.TrimPrefix(ref, "refs/heads/")
+			all[len(all)-1].Branch = strings.TrimPrefix(ref, "refs/heads/")
 		}
 	}
 	return all, nil
 }
 
-// samePath is whether a and b are one path, their symlinks resolved as
+// SamePath is whether a and b are one path, their symlinks resolved as
 // far as they are there: in one form whichever separator git printed (/
 // on Windows too), without case on Windows, whose folders have none.
-func samePath(a, b string) bool {
+func SamePath(a, b string) bool {
 	ra, rb := resolved(a), resolved(b)
 	return ra == rb || runtime.GOOS == "windows" && strings.EqualFold(ra, rb)
 }
@@ -459,45 +460,45 @@ func resolved(path string) string {
 	return filepath.Join(resolved(parent), filepath.Base(path))
 }
 
-// errNotRegistered is a path the repository has no worktree at.
-var errNotRegistered = errors.New("the repository has no worktree there")
+// ErrNotRegistered is a path the repository has no worktree at.
+var ErrNotRegistered = errors.New("the repository has no worktree there")
 
-// registration is the repository's own worktree at path, which must be on
-// branch, with branch checked out nowhere else: errNotRegistered when it
-// has none there; an offBranch when it has one there on another branch or
+// Registration is the repository's own worktree at path, which must be on
+// branch, with branch checked out nowhere else: ErrNotRegistered when it
+// has none there; an OffBranch when it has one there on another branch or
 // none, or branch is checked out elsewhere too. What else a worktree at
 // the path is, git alone says.
-func registration(ctx context.Context, g gitCall, path, branch string) error {
-	all, err := listWorktrees(ctx, g)
+func Registration(ctx context.Context, g GitCall, path, branch string) error {
+	all, err := ListWorktrees(ctx, g)
 	if err != nil {
 		return err
 	}
-	var at *gitWorktree
+	var at *GitWorktree
 	for i, w := range all {
 		switch {
-		case samePath(w.path, path):
+		case SamePath(w.Path, path):
 			at = &all[i]
-		case w.branch == branch:
-			return offBranch(fmt.Sprintf("its branch %s is checked out at %s too", branch, w.path))
+		case w.Branch == branch:
+			return OffBranch(fmt.Sprintf("its branch %s is checked out at %s too", branch, w.Path))
 		}
 	}
 	switch {
 	case at == nil:
-		return errNotRegistered
-	case at.branch == "":
-		return offBranch("git has it on no branch (a detached HEAD), not on its branch " + branch)
-	case at.branch != branch:
-		return offBranch(fmt.Sprintf("git has it on the branch %s, not on its branch %s", at.branch, branch))
+		return ErrNotRegistered
+	case at.Branch == "":
+		return OffBranch("git has it on no branch (a detached HEAD), not on its branch " + branch)
+	case at.Branch != branch:
+		return OffBranch(fmt.Sprintf("git has it on the branch %s, not on its branch %s", at.Branch, branch))
 	}
 	return nil
 }
 
-// offBranch is a worktree that is not as it was made: its HEAD off its
+// OffBranch is a worktree that is not as it was made: its HEAD off its
 // branch, git doing something in it, or its branch checked out elsewhere
 // too. It is kept, and nothing of it is reused or removed but by a person.
-type offBranch string
+type OffBranch string
 
-func (o offBranch) Error() string { return string(o) }
+func (o OffBranch) Error() string { return string(o) }
 
 // gitBusyFiles are what git leaves in a worktree's git folder while a
 // rebase, merge, cherry-pick, revert, bisect or am goes on there.
@@ -506,14 +507,14 @@ var gitBusyFiles = []struct{ file, words string }{
 	{"CHERRY_PICK_HEAD", "a cherry-pick"}, {"REVERT_HEAD", "a revert"}, {"BISECT_LOG", "a bisect"},
 }
 
-// gitBusy is what git is in the middle of in the worktree at g.dir ("":
+// GitBusy is what git is in the middle of in the worktree at g.dir ("":
 // nothing). One whose files cannot be looked at is taken as busy.
-func gitBusy(ctx context.Context, g gitCall) (string, error) {
+func GitBusy(ctx context.Context, g GitCall) (string, error) {
 	args := []string{"rev-parse"}
 	for _, b := range gitBusyFiles {
 		args = append(args, "--git-path", b.file)
 	}
-	out, err := g.run(ctx, args...)
+	out, err := g.Run(ctx, args...)
 	if err != nil {
 		return "", err
 	}
@@ -523,20 +524,20 @@ func gitBusy(ctx context.Context, g gitCall) (string, error) {
 	}
 	for i, p := range paths {
 		if !filepath.IsAbs(p) {
-			p = filepath.Join(g.dir, p)
+			p = filepath.Join(g.Dir, p)
 		}
-		if _, err := os.Lstat(p); err == nil || !isGone(err) {
+		if _, err := os.Lstat(p); err == nil || !IsGone(err) {
 			return gitBusyFiles[i].words + " is in progress in it", nil
 		}
 	}
 	return "", nil
 }
 
-// freeSlot is the smallest whole number from 1 no other worktree of the
+// FreeSlot is the smallest whole number from 1 no other worktree of the
 // folder of identity has (W7).
-func freeSlot(dir, identity, path string) int {
+func FreeSlot(dir, identity, path string) int {
 	used := map[int]bool{}
-	for _, w := range worktreeRecords(dir) {
+	for _, w := range WorktreeRecords(dir) {
 		if w.Folder == identity && w.Path != path {
 			used[w.Slot] = true
 		}
@@ -548,40 +549,40 @@ func freeSlot(dir, identity, path string) int {
 	return slot
 }
 
-// readTree is what the worktree's branch holds against its base (W9):
+// ReadTree is what the worktree's branch holds against its base (W9):
 // its commit, ahead and behind, merged, and pushed as of the last fetch;
 // dirty is counted in the worktree at g.dir when inTree. What it read
 // before an error is given with it: a base that cannot be read leaves
 // ahead, behind and merged unknown.
-func readTree(ctx context.Context, g gitCall, branch, baseRef string, inTree bool) (Tree, baseRead, error) {
-	var t Tree
-	head, err := g.line(ctx, "rev-parse", "--verify", "-q", "refs/heads/"+branch+"^{commit}")
+func ReadTree(ctx context.Context, g GitCall, branch, baseRef string, inTree bool) (wire.Tree, baseRead, error) {
+	var t wire.Tree
+	head, err := g.Line(ctx, "rev-parse", "--verify", "-q", "refs/heads/"+branch+"^{commit}")
 	if err != nil {
 		return t, baseRead{}, fmt.Errorf("its branch %s cannot be read: %w", branch, err)
 	}
 	t.Head = head
-	remote, err := g.line(ctx, "for-each-ref", "--count=1", "--contains", head, "--format=%(refname)", "refs/remotes/")
+	remote, err := g.Line(ctx, "for-each-ref", "--count=1", "--contains", head, "--format=%(refname)", "refs/remotes/")
 	t.Pushed = err == nil && remote != ""
 	if inTree {
-		out, err := g.run(ctx, "status", "--porcelain", "-z", "--untracked-files=all", "--ignore-submodules=none")
+		out, err := g.Run(ctx, "status", "--porcelain", "-z", "--untracked-files=all", "--ignore-submodules=none")
 		if err != nil {
 			return t, baseRead{}, err
 		}
 		t.Dirty = len(statusEntries(out, ""))
 	}
-	b, err := readBase(ctx, g, baseRef)
+	b, err := ReadBase(ctx, g, baseRef)
 	if err != nil {
 		return t, b, err
 	}
-	counts, err := g.line(ctx, "rev-list", "--left-right", "--count", b.commit+"..."+head)
+	counts, err := g.Line(ctx, "rev-list", "--left-right", "--count", b.Commit+"..."+head)
 	if err != nil {
-		return t, b, fmt.Errorf("its base %s cannot be read: %w", refWords(b.ref), err)
+		return t, b, fmt.Errorf("its base %s cannot be read: %w", refWords(b.Ref), err)
 	}
 	if f := strings.Fields(counts); len(f) == 2 {
 		t.Behind, _ = strconv.Atoi(f[0])
 		t.Ahead, _ = strconv.Atoi(f[1])
 	}
-	t.Merged = head == b.commit || g.ok(ctx, "merge-base", "--is-ancestor", head, b.commit)
+	t.Merged = head == b.Commit || g.OK(ctx, "merge-base", "--is-ancestor", head, b.Commit)
 	return t, b, nil
 }
 
@@ -606,121 +607,121 @@ func statusEntries(out []byte, kind string) []string {
 	return paths
 }
 
-// worktreeLook is a look at a worktree: what its branch holds, and why it
+// WorktreeLook is a look at a worktree: what its branch holds, and why it
 // is kept whatever that is.
-type worktreeLook struct {
-	tree Tree
-	gone bool // its folder is not there: what its branch holds is told
-	// off is why it is not as it was made (offBranch): kept, and removed
+type WorktreeLook struct {
+	Tree wire.Tree
+	Gone bool // its folder is not there: what its branch holds is told
+	// Off is why it is not as it was made (OffBranch): kept, and removed
 	// only by a person's --discard.
-	off    string
-	unread error // what could not be read; tree has what could
-	// base is the base as the look read it (readBase): what is merged
+	Off    string
+	Unread error // what could not be read; tree has what could
+	// Base is the base as the look read it (ReadBase): what is merged
 	// into a local base ahead of origin's is on this computer only until
 	// it is pushed.
-	base baseRead
+	Base baseRead
 	// Its size, and the files in it git ignores and their size, when sizes
 	// were asked.
-	bytes, ignoredBytes int64
-	ignored             int
+	Bytes, IgnoredBytes int64
+	Ignored             int
 }
 
-// lookAt looks at a worktree: its folder (only a folder that is not there
+// LookAt looks at a worktree: its folder (only a folder that is not there
 // at all is gone; one that cannot be looked at is not read), the
 // repository's own worktree at its path (registration), what git is in
 // the middle of there, and what its branch holds; with sizes, its size
 // and what git ignores there (never under a removal's locks: slow).
-func lookAt(ctx context.Context, env []string, w worktreeRecord, sizes bool) worktreeLook {
-	var l worktreeLook
+func LookAt(ctx context.Context, env []string, w WorktreeRecord, sizes bool) WorktreeLook {
+	var l WorktreeLook
 	_, err := os.Lstat(w.Path)
 	switch {
-	case isGone(err):
-		l.gone = true
+	case IsGone(err):
+		l.Gone = true
 	case err != nil:
-		l.unread = err
+		l.Unread = err
 		return l
 	}
-	g := gitCall{dir: w.Repo, env: env}
-	err = registration(ctx, g, w.Path, w.Branch)
-	var off offBranch
+	g := GitCall{Dir: w.Repo, Env: env}
+	err = Registration(ctx, g, w.Path, w.Branch)
+	var off OffBranch
 	switch {
 	case errors.As(err, &off):
-		l.off = string(off)
-	case errors.Is(err, errNotRegistered):
-		if !l.gone {
-			l.off = "git has no worktree of this repository at its path"
+		l.Off = string(off)
+	case errors.Is(err, ErrNotRegistered):
+		if !l.Gone {
+			l.Off = "git has no worktree of this repository at its path"
 		}
 	case err != nil:
-		l.unread = err
+		l.Unread = err
 		return l
 	}
-	ours := !l.gone && err == nil
-	if ours && !isWorktreeOf(ctx, env, w.Path, w.Repo) {
-		l.off, ours = "it is no worktree of the repository it was made from", false
+	ours := !l.Gone && err == nil
+	if ours && !IsWorktreeOf(ctx, env, w.Path, w.Repo) {
+		l.Off, ours = "it is no worktree of the repository it was made from", false
 	}
-	in := gitCall{dir: w.Path, env: env}
+	in := GitCall{Dir: w.Path, Env: env}
 	if ours {
-		busy, err := gitBusy(ctx, in)
+		busy, err := GitBusy(ctx, in)
 		if err != nil {
-			l.unread = err
+			l.Unread = err
 			return l
 		}
-		l.off = busy
+		l.Off = busy
 	}
 	switch {
-	case branchThere(ctx, g, w.Branch) && ours:
-		l.tree, l.base, l.unread = readTree(ctx, in, w.Branch, w.BaseRef, true)
-	case branchThere(ctx, g, w.Branch):
-		l.tree, l.base, l.unread = readTree(ctx, g, w.Branch, w.BaseRef, false)
-	case l.gone:
-		l.tree = Tree{Merged: true} // nothing of it is left anywhere
-	case l.off == "":
-		l.off = "its branch " + w.Branch + " is gone"
+	case BranchThere(ctx, g, w.Branch) && ours:
+		l.Tree, l.Base, l.Unread = ReadTree(ctx, in, w.Branch, w.BaseRef, true)
+	case BranchThere(ctx, g, w.Branch):
+		l.Tree, l.Base, l.Unread = ReadTree(ctx, g, w.Branch, w.BaseRef, false)
+	case l.Gone:
+		l.Tree = wire.Tree{Merged: true} // nothing of it is left anywhere
+	case l.Off == "":
+		l.Off = "its branch " + w.Branch + " is gone"
 	}
-	if sizes && !l.gone {
+	if sizes && !l.Gone {
 		until := time.Now().Add(10 * time.Second)
-		_, l.bytes = treeSize(w.Path, until)
+		_, l.Bytes = treeSize(w.Path, until)
 		if ours {
-			l.ignored, l.ignoredBytes = ignoredIn(ctx, in, until)
+			l.Ignored, l.IgnoredBytes = ignoredIn(ctx, in, until)
 		}
 	}
 	return l
 }
 
-// kept is why the look keeps the worktree, runs aside (keptNow): not as
+// Kept is why the look keeps the worktree, runs aside (keptNow): not as
 // made, or not read, or what exists only there (W10); "": nothing.
-func (l worktreeLook) kept() string {
+func (l WorktreeLook) Kept() string {
 	switch {
-	case l.unread != nil || l.off != "" || l.tree.Dirty > 0:
-		return KeptNotCommitted
-	case !l.tree.Merged && !l.tree.Pushed:
-		return KeptNotPushed
+	case l.Unread != nil || l.Off != "" || l.Tree.Dirty > 0:
+		return wire.KeptNotCommitted
+	case !l.Tree.Merged && !l.Tree.Pushed:
+		return wire.KeptNotPushed
 	}
 	return ""
 }
 
-// words say what the look found, in words.
-func (l worktreeLook) words() string {
+// Words say what the look found, in words.
+func (l WorktreeLook) Words() string {
 	switch {
-	case l.unread != nil && l.off != "":
-		return l.off + "; not all read: " + gitWords(l.unread)
-	case l.unread != nil:
-		return "not read: " + gitWords(l.unread)
-	case l.off != "":
-		return l.off + ", " + keptWords(l.tree)
+	case l.Unread != nil && l.Off != "":
+		return l.Off + "; not all read: " + GitWords(l.Unread)
+	case l.Unread != nil:
+		return "not read: " + GitWords(l.Unread)
+	case l.Off != "":
+		return l.Off + ", " + KeptWords(l.Tree)
 	}
-	return keptWords(l.tree)
+	return KeptWords(l.Tree)
 }
 
-// keptWords say a tree's state in words: what exists only there. Pushed
+// KeptWords say a tree's state in words: what exists only there. Pushed
 // is as of the last fetch.
-func keptWords(t Tree) string {
+func KeptWords(t wire.Tree) string {
 	var parts []string
 	if t.Dirty > 0 {
-		parts = append(parts, plural(t.Dirty, "file", "files")+" not committed")
+		parts = append(parts, Plural(t.Dirty, "file", "files")+" not committed")
 	}
 	if t.Ahead > 0 && !t.Merged {
-		w := plural(t.Ahead, "commit", "commits")
+		w := Plural(t.Ahead, "commit", "commits")
 		if t.Pushed {
 			parts = append(parts, w+", pushed as last fetched")
 		} else {
@@ -736,9 +737,9 @@ func keptWords(t Tree) string {
 	return strings.Join(parts, ", ")
 }
 
-// ignoredWords say what git ignores in a worktree, which goes with it.
-func ignoredWords(files int, bytes int64) string {
-	return fmt.Sprintf("%s git ignores (%s)", plural(files, "file", "files"), SizeWords(bytes))
+// IgnoredWords say what git ignores in a worktree, which goes with it.
+func IgnoredWords(files int, bytes int64) string {
+	return fmt.Sprintf("%s git ignores (%s)", Plural(files, "file", "files"), SizeWords(bytes))
 }
 
 // SizeWords say a size in bytes as a person reads it.
@@ -755,7 +756,8 @@ func SizeWords(n int64) string {
 	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
 }
 
-func plural(n int, one, many string) string {
+// Plural is n with the word one or many, as n calls for.
+func Plural(n int, one, many string) string {
 	if n == 1 {
 		return "1 " + one
 	}
@@ -764,13 +766,13 @@ func plural(n int, one, many string) string {
 
 // ignoredIn counts the files git ignores in the worktree at g.dir, and
 // their bytes, walked until until.
-func ignoredIn(ctx context.Context, g gitCall, until time.Time) (files int, bytes int64) {
-	out, err := g.run(ctx, "status", "--porcelain", "-z", "--ignored=matching", "--untracked-files=normal", "--ignore-submodules=all")
+func ignoredIn(ctx context.Context, g GitCall, until time.Time) (files int, bytes int64) {
+	out, err := g.Run(ctx, "status", "--porcelain", "-z", "--ignored=matching", "--untracked-files=normal", "--ignore-submodules=all")
 	if err != nil {
 		return 0, 0
 	}
 	for _, rel := range statusEntries(out, "!!") {
-		n, b := treeSize(filepath.Join(g.dir, filepath.FromSlash(strings.TrimSuffix(rel, "/"))), until)
+		n, b := treeSize(filepath.Join(g.Dir, filepath.FromSlash(strings.TrimSuffix(rel, "/"))), until)
 		files, bytes = files+n, bytes+b
 	}
 	return files, bytes
@@ -800,15 +802,15 @@ func treeSize(path string, until time.Time) (files int, bytes int64) {
 const (
 	maxIncludeFile  = 64 << 10
 	maxIncludePaths = 1000
-	maxIncludeFiles = 10_000
+	MaxIncludeFiles = 10_000
 	maxIncludeBytes = 1 << 30
 )
 
-// included is what .worktreeinclude copied, and what it left out, why.
-type included struct {
-	copied  int
-	bytes   int64
-	leftOut []string
+// Included is what .worktreeinclude copied, and what it left out, why.
+type Included struct {
+	Copied  int
+	Bytes   int64
+	LeftOut []string
 }
 
 // includeEntry is a file or symlink .worktreeinclude names, relative to
@@ -818,7 +820,7 @@ type includeEntry struct {
 	info fs.FileInfo
 }
 
-// copyIncluded copies into the worktree what the main checkout's
+// CopyIncluded copies into the worktree what the main checkout's
 // .worktreeinclude names (W6): globs relative to the repository's root;
 // only files git ignores in the main checkout and in the worktree too (one
 // git would see in the worktree, where the agent commits what it sees, is
@@ -828,9 +830,9 @@ type includeEntry struct {
 // inside; each file opened without waiting (a pipe is no file), checked
 // to be the very file looked at, and copied whole or not at all, never
 // over what the worktree has already; bounded (most files, at most
-// maxIncludeFiles; maxIncludeBytes), and stopped once ctx ends.
-func copyIncluded(ctx context.Context, env []string, repo, worktree string, most int) (included, error) {
-	var res included
+// MaxIncludeFiles; maxIncludeBytes), and stopped once ctx ends.
+func CopyIncluded(ctx context.Context, env []string, repo, worktree string, most int) (Included, error) {
+	var res Included
 	src, err := os.OpenRoot(repo)
 	if err != nil {
 		return res, err
@@ -854,12 +856,12 @@ func copyIncluded(ctx context.Context, env []string, repo, worktree string, most
 		}
 		pat = strings.TrimPrefix(filepath.ToSlash(pat), "/")
 		if !utf8.ValidString(pat) || filepath.IsAbs(pat) || filepath.VolumeName(pat) != "" || slices.Contains(strings.Split(pat, "/"), "..") {
-			res.leftOut = append(res.leftOut, oneLine(pat, 80)+" (outside the checkout)")
+			res.LeftOut = append(res.LeftOut, wire.OneLine(pat, 80)+" (outside the checkout)")
 			continue
 		}
 		matches, err := fs.Glob(src.FS(), pat)
 		if err != nil {
-			res.leftOut = append(res.leftOut, oneLine(pat, 80)+" (not a pattern)")
+			res.LeftOut = append(res.LeftOut, wire.OneLine(pat, 80)+" (not a pattern)")
 			continue
 		}
 		for _, m := range matches {
@@ -878,11 +880,11 @@ func copyIncluded(ctx context.Context, env []string, repo, worktree string, most
 	for _, e := range slices.Concat(files, links) {
 		rels = append(rels, e.rel)
 	}
-	inMain, err := ignoredOf(ctx, gitCall{dir: repo, env: env}, rels)
+	inMain, err := ignoredOf(ctx, GitCall{Dir: repo, Env: env}, rels)
 	if err != nil {
 		return res, err
 	}
-	inTree, err := ignoredOf(ctx, gitCall{dir: worktree, env: env}, rels)
+	inTree, err := ignoredOf(ctx, GitCall{Dir: worktree, Env: env}, rels)
 	if err != nil {
 		return res, err
 	}
@@ -902,9 +904,9 @@ func copyIncluded(ctx context.Context, env []string, repo, worktree string, most
 			case errors.Is(err, errLinkOutside):
 				outside++
 			case made:
-				res.copied++
+				res.Copied++
 			}
-		case res.bytes+e.info.Size() > maxIncludeBytes:
+		case res.Bytes+e.info.Size() > maxIncludeBytes:
 			past++
 		default:
 			n, err := copyFileIn(ctx, src, dst, e)
@@ -912,26 +914,26 @@ func copyIncluded(ctx context.Context, env []string, repo, worktree string, most
 			case ctx.Err() != nil:
 				return res, ctx.Err()
 			case err == nil:
-				res.copied, res.bytes = res.copied+1, res.bytes+n
+				res.Copied, res.Bytes = res.Copied+1, res.Bytes+n
 			case !errors.Is(err, fs.ErrExist):
 				unread++
 			}
 		}
 	}
 	if len(notIgnored) > 0 {
-		res.leftOut = append(res.leftOut, fewPaths(notIgnored)+" (not ignored by git)")
+		res.LeftOut = append(res.LeftOut, fewPaths(notIgnored)+" (not ignored by git)")
 	}
 	if len(seenThere) > 0 {
-		res.leftOut = append(res.leftOut, fewPaths(seenThere)+" (git would see it in the worktree)")
+		res.LeftOut = append(res.LeftOut, fewPaths(seenThere)+" (git would see it in the worktree)")
 	}
 	if outside > 0 {
-		res.leftOut = append(res.leftOut, plural(outside, "symlink", "symlinks")+" pointing outside")
+		res.LeftOut = append(res.LeftOut, Plural(outside, "symlink", "symlinks")+" pointing outside")
 	}
 	if unread > 0 {
-		res.leftOut = append(res.leftOut, plural(unread, "file", "files")+" that changed or could not be copied")
+		res.LeftOut = append(res.LeftOut, Plural(unread, "file", "files")+" that changed or could not be copied")
 	}
 	if past > 0 {
-		res.leftOut = append(res.leftOut, fmt.Sprintf("%s past the bounds (%d files, %s in all)", plural(past, "file", "files"), most, SizeWords(maxIncludeBytes)))
+		res.LeftOut = append(res.LeftOut, fmt.Sprintf("%s past the bounds (%d files, %s in all)", Plural(past, "file", "files"), most, SizeWords(maxIncludeBytes)))
 	}
 	return res, nil
 }
@@ -949,7 +951,7 @@ func fewPaths(paths []string) string {
 // nil when there is none.
 func readInclude(src *os.Root) ([]byte, error) {
 	st, err := src.Lstat(".worktreeinclude")
-	if isGone(err) {
+	if IsGone(err) {
 		return nil, nil
 	}
 	if err != nil {
@@ -958,7 +960,7 @@ func readInclude(src *os.Root) ([]byte, error) {
 	if !st.Mode().IsRegular() || st.Size() > maxIncludeFile {
 		return nil, errors.New(".worktreeinclude is not a file of at most 64 KiB")
 	}
-	f, err := src.OpenFile(".worktreeinclude", os.O_RDONLY|openNoWait, 0)
+	f, err := src.OpenFile(".worktreeinclude", os.O_RDONLY|system.OpenNoWait, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -1030,13 +1032,13 @@ func throughLink(src *os.Root, rel string) bool {
 
 // ignoredOf is which of rels git ignores in the checkout at g.dir, asked
 // of git at once, paths with NUL between them.
-func ignoredOf(ctx context.Context, g gitCall, rels []string) (map[string]bool, error) {
+func ignoredOf(ctx context.Context, g GitCall, rels []string) (map[string]bool, error) {
 	ignored := map[string]bool{}
 	if len(rels) == 0 {
 		return ignored, nil
 	}
 	g.stdin = []byte(strings.Join(rels, "\x00") + "\x00")
-	out, err := g.run(ctx, "check-ignore", "-z", "--stdin")
+	out, err := g.Run(ctx, "check-ignore", "-z", "--stdin")
 	var ge *gitError
 	if err != nil && (!errors.As(err, &ge) || strings.TrimSpace(ge.said) != "") {
 		return nil, err // 1 with nothing said is none ignored
@@ -1063,7 +1065,7 @@ func linkIn(src, dst *os.Root, rel string) (bool, error) {
 	if filepath.IsAbs(target) || filepath.VolumeName(target) != "" || !filepath.IsLocal(filepath.Join(filepath.Dir(rel), target)) {
 		return false, errLinkOutside
 	}
-	if _, err := dst.Lstat(rel); !isGone(err) {
+	if _, err := dst.Lstat(rel); !IsGone(err) {
 		return false, err
 	}
 	if dir := filepath.Dir(rel); dir != "." {
@@ -1079,7 +1081,7 @@ func linkIn(src, dst *os.Root, rel string) (bool, error) {
 // written beside under a name of its own, then given its own;
 // fs.ErrExist when dst has something there already, which stays.
 func copyFileIn(ctx context.Context, src, dst *os.Root, e includeEntry) (int64, error) {
-	in, err := src.OpenFile(e.rel, os.O_RDONLY|openNoWait, 0)
+	in, err := src.OpenFile(e.rel, os.O_RDONLY|system.OpenNoWait, 0)
 	if err != nil {
 		return 0, err
 	}
@@ -1092,7 +1094,7 @@ func copyFileIn(ctx context.Context, src, dst *os.Root, e includeEntry) (int64, 
 			return 0, err
 		}
 	}
-	if _, err := dst.Lstat(e.rel); !isGone(err) {
+	if _, err := dst.Lstat(e.rel); !IsGone(err) {
 		return 0, cmp.Or(err, fs.ErrExist)
 	}
 	part := e.rel + ".quadit-copy"
@@ -1106,7 +1108,7 @@ func copyFileIn(ctx context.Context, src, dst *os.Root, e includeEntry) (int64, 
 		err = cerr
 	}
 	if err == nil {
-		if _, lerr := dst.Lstat(e.rel); !isGone(lerr) {
+		if _, lerr := dst.Lstat(e.rel); !IsGone(lerr) {
 			err = cmp.Or(lerr, fs.ErrExist)
 		}
 	}
@@ -1133,8 +1135,8 @@ func (c ctxReader) Read(p []byte) (int, error) {
 	return c.r.Read(p)
 }
 
-// homeLabel is path as a label: the home folder written ~.
-func homeLabel(home, path string) string {
+// HomeLabel is path as a label: the home folder written ~.
+func HomeLabel(home, path string) string {
 	if home != "" {
 		if rel, err := filepath.Rel(home, path); err == nil && filepath.IsLocal(rel) {
 			return filepath.Join("~", rel)
@@ -1146,8 +1148,8 @@ func homeLabel(home, path string) string {
 	return path
 }
 
-// shortCommit is a commit's first seven letters.
-func shortCommit(c string) string { return c[:min(len(c), 7)] }
+// ShortCommit is a commit's first seven letters.
+func ShortCommit(c string) string { return c[:min(len(c), 7)] }
 
 // RepoFolder is a folder's git repository, as a folder of worktree mode
 // needs it: the root of the checkout it is in, its subfolder there (with
@@ -1169,8 +1171,8 @@ var ErrNoRepository = errors.New("it is in no git repository with a commit")
 // refuses as another's, a broken HEAD) is an error with git's words.
 func FolderRepo(ctx context.Context, folder string) (RepoFolder, error) {
 	env := os.Environ()
-	g := gitCall{dir: folder, env: env}
-	top, err := g.line(ctx, "rev-parse", "--show-toplevel")
+	g := GitCall{Dir: folder, Env: env}
+	top, err := g.Line(ctx, "rev-parse", "--show-toplevel")
 	var ge *gitError
 	switch {
 	case errors.As(err, &ge) && strings.Contains(ge.said, "not a git repository"):
@@ -1180,9 +1182,9 @@ func FolderRepo(ctx context.Context, folder string) (RepoFolder, error) {
 	case top == "":
 		return RepoFolder{}, errors.New("git says no checkout for it (a bare repository?)")
 	}
-	root := realPath(top)
-	g.dir = root
-	if _, err := g.run(ctx, "rev-parse", "--verify", "-q", "HEAD^{commit}"); err != nil {
+	root := RealPath(top)
+	g.Dir = root
+	if _, err := g.Run(ctx, "rev-parse", "--verify", "-q", "HEAD^{commit}"); err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &ge) && strings.TrimSpace(ge.said) == "" && errors.As(err, &exit) && exit.ExitCode() == 1 {
 			return RepoFolder{}, ErrNoRepository // no commit yet: git says nothing
@@ -1193,7 +1195,7 @@ func FolderRepo(ctx context.Context, folder string) (RepoFolder, error) {
 	if err != nil {
 		return RepoFolder{}, err
 	}
-	sub, err := filepath.Rel(root, realPath(folder))
+	sub, err := filepath.Rel(root, RealPath(folder))
 	if err != nil || !filepath.IsLocal(sub) && sub != "." {
 		return RepoFolder{}, fmt.Errorf("%s is not inside its repository's checkout %s", folder, root)
 	}
@@ -1201,7 +1203,7 @@ func FolderRepo(ctx context.Context, folder string) (RepoFolder, error) {
 		return RepoFolder{Root: root, Common: common, Committed: true}, nil
 	}
 	sub = filepath.ToSlash(sub)
-	out, err := g.run(ctx, "--literal-pathspecs", "ls-tree", "-z", "HEAD", "--", sub)
+	out, err := g.Run(ctx, "--literal-pathspecs", "ls-tree", "-z", "HEAD", "--", sub)
 	if err != nil {
 		return RepoFolder{}, err
 	}
@@ -1213,18 +1215,15 @@ func FolderRepo(ctx context.Context, folder string) (RepoFolder, error) {
 	return RepoFolder{Root: root, Sub: sub, Common: common, Committed: committed}, nil
 }
 
-// CheckGit says whether the git on this computer makes worktrees.
-func CheckGit(ctx context.Context) error { return checkGit(ctx, os.Environ()) }
-
 // CheckBase says whether base is a branch the repository at root has, as
 // a base of its worktrees: on origin, or its own.
 func CheckBase(ctx context.Context, root, name string) error {
-	_, err := findBase(ctx, gitCall{dir: root, env: os.Environ()}, name)
+	_, err := FindBase(ctx, GitCall{Dir: root, Env: os.Environ()}, name)
 	return err
 }
 
-// withinRoot is whether path, cleaned, is root or lies inside it.
-func withinRoot(root, path string) bool {
+// WithinRoot is whether path, cleaned, is root or lies inside it.
+func WithinRoot(root, path string) bool {
 	rel, err := filepath.Rel(root, filepath.Clean(path))
 	return err == nil && filepath.IsLocal(rel)
 }

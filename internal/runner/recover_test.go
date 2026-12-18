@@ -15,24 +15,26 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // leave writes a run's record as a runner that stopped would have left it.
-func (w *world) leave(c Claim, pid int, started string) {
+func (w *world) leave(c wire.Claim, pid int, started string) {
 	w.t.Helper()
-	identity, err := FolderIdentity(w.folders[c.Task.ProjectKey])
+	identity, err := system.FolderIdentity(w.folders[c.Task.ProjectKey])
 	if err != nil {
 		w.t.Fatal(err)
 	}
 	rec := runRecord{Format: recordFormat, Machine: "3f9c0a7d5e21b864", Host: hostName(), Run: c.Run.ID, Claim: c.Run.ClaimID, Key: c.Task.Key, Program: w.program,
 		Folder: w.folders[c.Task.ProjectKey], FolderID: identity, Label: c.FolderLabel, Attempt: 1, PID: pid, Started: started}
-	if err := writeJSONFile(w.key(c).record(w.dir), rec); err != nil {
+	if err := system.WriteJSONFile(w.key(c).record(w.dir), rec); err != nil {
 		w.t.Fatal(err)
 	}
 }
 
 // key is the key of a claim's files.
-func (w *world) key(c Claim) runKey {
+func (w *world) key(c wire.Claim) runKey {
 	w.t.Helper()
 	k, err := newRunKey(c.Run.ID, c.Run.ClaimID)
 	if err != nil {
@@ -54,14 +56,14 @@ func (w *world) open() []string {
 func TestRecoveryStopsEveryProgramLeftAndWritesEveryEndBeforeSendingOrClaiming(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "claude")
-	var left []Claim
+	var left []wire.Claim
 	var cmds []*exec.Cmd
 	for _, key := range []string{"SVA-12", "GAM-3"} {
 		group, cmd, _, _ := fakeInGroup(t, []fakeagent.Step{{SleepMS: 60_000}})
 		c := w.claim(key)
 		c.Run.ClaimID = id.New()
 		w.srv.claimed(c)
-		w.leave(c, group.id(), group.started())
+		w.leave(c, group.ID(), group.Started())
 		left, cmds = append(left, c), append(cmds, cmd)
 	}
 	w.srv.request(w.claim("SVA-13"))
@@ -82,7 +84,7 @@ func TestRecoveryStopsEveryProgramLeftAndWritesEveryEndBeforeSendingOrClaiming(t
 	}
 	w.serve()
 	for _, c := range left {
-		if end := w.srv.waitEnd(t, c.Run.ID); end.State != StateFailed || end.Reason != ReasonInterrupted {
+		if end := w.srv.waitEnd(t, c.Run.ID); end.State != wire.StateFailed || end.Reason != wire.ReasonInterrupted {
 			t.Fatalf("the end: %+v", end)
 		}
 	}
@@ -116,7 +118,7 @@ func TestAStopAskedWhileNoRunnerServedEndsTheRunStopped(t *testing.T) {
 	w.srv.askStop(c.Run.ID)
 	w.leave(c, 0, "")
 	w.serve()
-	if end := w.srv.waitEnd(t, c.Run.ID); end.State != StateStopped {
+	if end := w.srv.waitEnd(t, c.Run.ID); end.State != wire.StateStopped {
 		t.Fatalf("the end: %+v", end)
 	}
 }
@@ -133,7 +135,7 @@ func TestARunThatCannotBeToldAboutIsLeftAsItIsWithItsFolderClosed(t *testing.T) 
 			switch how {
 			case "record unreadable":
 				w.leave(c, 0, "")
-				identity, err := FolderIdentity(w.folders["SVA"])
+				identity, err := system.FolderIdentity(w.folders["SVA"])
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -156,7 +158,7 @@ func TestARunThatCannotBeToldAboutIsLeftAsItIsWithItsFolderClosed(t *testing.T) 
 			w.srv.anyFolder = true
 			w.serve()
 			// Other folders keep working.
-			if end := w.srv.waitEnd(t, gam); end.State != StateDone {
+			if end := w.srv.waitEnd(t, gam); end.State != wire.StateDone {
 				t.Fatalf("the run in another folder: %+v", end)
 			}
 			eventually(t, "the closed folder said", func() bool {
@@ -183,7 +185,7 @@ func TestARunThatCannotBeToldAboutIsLeftAsItIsWithItsFolderClosed(t *testing.T) 
 			if err := ClearRun(w.dir, c.Run.ID, ""); err != nil {
 				t.Fatal(err)
 			}
-			if end := w.srv.waitEnd(t, sva); end.State != StateDone {
+			if end := w.srv.waitEnd(t, sva); end.State != wire.StateDone {
 				t.Fatalf("the run in the folder cleared: %+v", end)
 			}
 		})
@@ -199,22 +201,22 @@ func TestARunOfAnotherComputerIsLeftAloneAndSaid(t *testing.T) {
 	w.leave(c, os.Getpid(), "darwin:1.000000")
 	k := w.key(c)
 	var rec runRecord
-	if err := readJSONFile(k.record(w.dir), &rec); err != nil {
+	if err := system.ReadJSONFile(k.record(w.dir), &rec); err != nil {
 		t.Fatal(err)
 	}
 	rec.Machine = "0000000000000000"
-	if err := writeJSONFile(k.record(w.dir), rec); err != nil {
+	if err := system.WriteJSONFile(k.record(w.dir), rec); err != nil {
 		t.Fatal(err)
 	}
 	// Its end, written there too, is neither renewed nor sent from here.
-	other := runEnd{Format: recordFormat, Machine: rec.Machine, Host: hostName(), Run: c.Run.ID, Claim: c.Run.ClaimID, End: Ended{ID: id.New(), State: StateDone}}
-	if err := writeJSONFile(k.end(w.dir), other); err != nil {
+	other := runEnd{Format: recordFormat, Machine: rec.Machine, Host: hostName(), Run: c.Run.ID, Claim: c.Run.ClaimID, End: wire.Ended{ID: id.New(), State: wire.StateDone}}
+	if err := system.WriteJSONFile(k.end(w.dir), other); err != nil {
 		t.Fatal(err)
 	}
 	run := w.srv.request(w.claim("SVA-13"))
 	w.srv.anyFolder = true
 	w.serve()
-	if end := w.srv.waitEnd(t, run); end.State != StateDone {
+	if end := w.srv.waitEnd(t, run); end.State != wire.StateDone {
 		t.Fatalf("the end: %+v", end)
 	}
 	if !strings.Contains(w.out.String(), "written on another computer (") {
@@ -260,7 +262,7 @@ func TestRecoveryKillsNothingButTheVeryProcessItRecorded(t *testing.T) {
 	// This test's own process, with another start: not the program left.
 	w.leave(c, os.Getpid(), "darwin:0.000000")
 	w.serve()
-	if end := w.srv.waitEnd(t, c.Run.ID); end.Reason != ReasonInterrupted {
+	if end := w.srv.waitEnd(t, c.Run.ID); end.Reason != wire.ReasonInterrupted {
 		t.Fatalf("the end: %+v", end)
 	}
 	eventually(t, "the run forgotten", func() bool { return len(w.open()) == 0 })
@@ -272,11 +274,11 @@ func TestRecoveryDeliversAnEndAlreadyWrittenAsItIs(t *testing.T) {
 	c := w.claim("SVA-12")
 	c.Run.ClaimID = id.New()
 	w.srv.claimed(c)
-	accept := &Accepted{ID: id.New(), ProgramSession: id.New(), Fresh: true}
+	accept := &wire.Accepted{ID: id.New(), ProgramSession: id.New(), Fresh: true}
 	stored := runEnd{Format: recordFormat, Machine: "3f9c0a7d5e21b864", Host: hostName(), Run: c.Run.ID, Claim: c.Run.ClaimID, Accept: accept,
-		End: Ended{ID: id.New(), State: StateDone, Final: "All done.", SessionState: SessionOK}}
+		End: wire.Ended{ID: id.New(), State: wire.StateDone, Final: "All done.", SessionState: wire.SessionOK}}
 	w.leave(c, 0, "")
-	if err := writeJSONFile(w.key(c).end(w.dir), stored); err != nil {
+	if err := system.WriteJSONFile(w.key(c).end(w.dir), stored); err != nil {
 		t.Fatal(err)
 	}
 	w.serve()
@@ -293,7 +295,7 @@ func TestARunLeftThatIsNoLongerTheComputersIsDropped(t *testing.T) {
 	w := newWorld(t, "claude")
 	c := w.claim("SVA-12")
 	c.Run.ClaimID = id.New() // the server never gave this claim: it is not the run's
-	w.srv.claimed(Claim{Run: c.Run, Task: c.Task})
+	w.srv.claimed(wire.Claim{Run: c.Run, Task: c.Task})
 	w.srv.runs[c.Run.ID].claim.Run.ClaimID = id.New()
 	w.leave(c, 0, "")
 	w.serve()
@@ -334,10 +336,10 @@ func TestAnEndWrittenDoesNotSpareTheProgramLeftItsCheck(t *testing.T) {
 	c := w.claim("SVA-12")
 	c.Run.ClaimID = id.New()
 	w.srv.claimed(c)
-	w.leave(c, group.id(), group.started())
+	w.leave(c, group.ID(), group.Started())
 	stored := runEnd{Format: recordFormat, Machine: "3f9c0a7d5e21b864", Host: hostName(), Run: c.Run.ID, Claim: c.Run.ClaimID,
-		End: Ended{ID: id.New(), State: StateDone, Final: "All done."}, Accept: &Accepted{ID: id.New(), ProgramSession: id.New(), Fresh: true}} // its accept not sent yet
-	if err := writeJSONFile(w.key(c).end(w.dir), stored); err != nil {
+		End: wire.Ended{ID: id.New(), State: wire.StateDone, Final: "All done."}, Accept: &wire.Accepted{ID: id.New(), ProgramSession: id.New(), Fresh: true}} // its accept not sent yet
+	if err := system.WriteJSONFile(w.key(c).end(w.dir), stored); err != nil {
 		t.Fatal(err)
 	}
 	w.serve()
@@ -351,12 +353,12 @@ func TestARecordThatDoesNotSayWhoseItIsClosesItsRun(t *testing.T) {
 	c := w.claim("SVA-12")
 	c.Run.ClaimID = id.New()
 	w.srv.claimed(c)
-	identity, err := FolderIdentity(w.folders["SVA"])
+	identity, err := system.FolderIdentity(w.folders["SVA"])
 	if err != nil {
 		t.Fatal(err)
 	}
 	// It parses, and names its folder, but no computer.
-	if err := writeJSONFile(w.key(c).record(w.dir), runRecord{Format: recordFormat, FolderID: identity, Run: c.Run.ID, Claim: c.Run.ClaimID}); err != nil {
+	if err := system.WriteJSONFile(w.key(c).record(w.dir), runRecord{Format: recordFormat, FolderID: identity, Run: c.Run.ID, Claim: c.Run.ClaimID}); err != nil {
 		t.Fatal(err)
 	}
 	w.serve()
@@ -373,13 +375,13 @@ func TestARecordOfAnotherHostSharingTheHomeIsLeftAlone(t *testing.T) {
 	c := w.claim("SVA-12")
 	c.Run.ClaimID = id.New()
 	w.srv.claimed(c)
-	w.leave(c, group.id(), group.started())
+	w.leave(c, group.ID(), group.Started())
 	var rec runRecord
-	if err := readJSONFile(w.key(c).record(w.dir), &rec); err != nil {
+	if err := system.ReadJSONFile(w.key(c).record(w.dir), &rec); err != nil {
 		t.Fatal(err)
 	}
 	rec.Host = "another-host"
-	if err := writeJSONFile(w.key(c).record(w.dir), rec); err != nil {
+	if err := system.WriteJSONFile(w.key(c).record(w.dir), rec); err != nil {
 		t.Fatal(err)
 	}
 	w.serve()

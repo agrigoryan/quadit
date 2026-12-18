@@ -8,6 +8,7 @@ import (
 	"text/tabwriter"
 
 	agentrunner "github.com/agrigoryan/quadit/internal/runner"
+	"github.com/agrigoryan/quadit/internal/runner/place"
 )
 
 // worktrees lists the tasks' worktrees: task, branch, state, size.
@@ -24,7 +25,7 @@ func (rc *runnerCommand) worktrees() error {
 	tw := tabwriter.NewWriter(rc.out, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "TASK\tBRANCH\tSTATE\tSIZE\tFOLDER")
 	for _, w := range all {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", w.Key, w.Branch, w.Words(), agentrunner.SizeWords(w.Bytes), w.Label)
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", w.Key, w.Branch, w.Words(), place.SizeWords(w.Bytes), w.Label)
 	}
 	return tw.Flush()
 }

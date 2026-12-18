@@ -2,7 +2,7 @@
 // one for an attempt, how to read what it prints, where it keeps its
 // sessions. One file per program (claude.go, codex.go).
 
-package runner
+package agent
 
 import (
 	"bytes"
@@ -13,17 +13,17 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
-// agentProgram is one agent program a runner starts: how to start it for a
+// Program is one agent program a runner starts: how to start it for a
 // run, how to read what it prints, and where it keeps its sessions. A new
 // program is one more value of this interface, one constant in core
 // (core.Programs) and its words in the web app.
-type agentProgram interface {
+type Program interface {
 	// Name is its core.Programs name; Title what a person reads ("Claude Code").
 	Name() string
 	Title() string
@@ -32,14 +32,14 @@ type agentProgram interface {
 	// program chooses) or a resumed one (spec.Resume, a canonical UUID). The
 	// prompt is never an argument: it goes on standard input. Always an
 	// argument list, never a shell's line.
-	Command(spec runSpec) []string
+	Command(spec RunSpec) []string
 	// Env is what a run's environment adds for the program: switches its
 	// reader reads the output of.
 	Env() []string
 	// Logged is what the run's log keeps of a line of its output.
 	Logged(line []byte) []byte
 	// Reader reads one attempt's standard output, a line at a time.
-	Reader(spec runSpec) streamReader
+	Reader(spec RunSpec) StreamReader
 	// SignedIn is the argument list of its passive sign-in check, and
 	// ReadSignedIn what its exit status and output say: signed in, not, or
 	// an error when the check itself could not tell.
@@ -58,14 +58,14 @@ type agentProgram interface {
 	SessionFile(home, session, folder string) (string, bool)
 }
 
-// knownPrograms are the programs a runner starts, by their core.knownPrograms name.
-var knownPrograms = map[string]agentProgram{
-	core.ProgramClaude: claudeCode{},
-	core.ProgramCodex:  codex{},
+// KnownPrograms are the programs a runner starts, by their core.KnownPrograms name.
+var KnownPrograms = map[string]Program{
+	core.ProgramClaude: ClaudeCode{},
+	core.ProgramCodex:  Codex{},
 }
 
-// runSpec is what one attempt is started with.
-type runSpec struct {
+// RunSpec is what one attempt is started with.
+type RunSpec struct {
 	Session string // Claude Code: the UUID to start with
 	Resume  string // the session to resume ("" for a fresh one)
 	Title   string // the session's display name: the task's key only ("SVA-12")
@@ -83,24 +83,24 @@ type runSpec struct {
 	Mask func(string) string
 	// Plan is the to-do list the resumed session kept, as its last run
 	// left it.
-	Plan []planTask
+	Plan []PlanTask
 }
 
 // masked is text with Mask applied.
-func (s runSpec) masked(text string) string {
+func (s RunSpec) masked(text string) string {
 	if s.Mask == nil {
 		return text
 	}
 	return s.Mask(text)
 }
 
-// streamReader turns the program's standard output into events. Lines it
+// StreamReader turns the program's standard output into events. Lines it
 // does not know are passed over, never fatal; every line on either output
 // counts as output for the idle watchdog (the caller's).
-type streamReader interface {
+type StreamReader interface {
 	// Line reads a line; one not in UTF-8, or not of the protocol's form,
-	// is unreadable (unreadableLine) and is as a line lost.
-	Line(line []byte) []programEvent
+	// is unreadable (UnreadableLine) and is as a line lost.
+	Line(line []byte) []Event
 	// Lost says a line came that could not be read (too long): whatever
 	// it was, it may have been the end's frame, so what an earlier frame
 	// said of the end does not hold unless a later one says it again.
@@ -108,137 +108,139 @@ type streamReader interface {
 	// End is called once the program has exited and its output is drained,
 	// with its exit status (-1: ended by a signal) and its standard error,
 	// and gives the outcome.
-	End(exit int, stderr []byte) outcome
+	End(exit int, stderr []byte) Outcome
 }
 
-// programEvent is one thing the program's output said: one of the event
+// Event is one thing the program's output said: one of the event
 // types below, each a program's own way of saying it made general. What
 // happened inside a subagent names the program's id of the subagent's
 // call as its Parent ("" at the top). The texts are as the program wrote
 // them: the transcript masks and cuts them.
-type programEvent interface{ isEvent() }
+type Event interface{ isEvent() }
 
 type (
-	// sessionSaid is the program saying its session's id.
-	sessionSaid struct{ Session string }
-	// turnTaken is the provider taking the turn.
-	turnTaken struct{}
-	// unreadableLine is a line on the protocol's output that could not be
+	// SessionSaid is the program saying its session's id.
+	SessionSaid struct{ Session string }
+	// TurnTaken is the provider taking the turn.
+	TurnTaken struct{}
+	// UnreadableLine is a line on the protocol's output that could not be
 	// read: it may have been a tool's.
-	unreadableLine struct{}
-	// textSaid is the agent's words: a whole block of them. ID names the
-	// block when its words came as they were said (textGrew): the whole
+	UnreadableLine struct{}
+	// TextSaid is the agent's words: a whole block of them. ID names the
+	// block when its words came as they were said (TextGrew): the whole
 	// ends the same item.
-	textSaid struct{ ID, Parent, Text string }
-	// textGrew is a block's words as they are said: Text comes after what
+	TextSaid struct{ ID, Parent, Text string }
+	// TextGrew is a block's words as they are said: Text comes after what
 	// came before under the same ID.
-	textGrew struct{ ID, Parent, Text string }
-	// planSaid is the agent's to-do list as it is now, whole, in its
+	TextGrew struct{ ID, Parent, Text string }
+	// PlanSaid is the agent's to-do list as it is now, whole, in its
 	// order: what its task tools made of it, with More entries past those
 	// kept. Changed: the run changed it (a read of it changes nothing
 	// shown until the run changes it).
-	planSaid struct {
-		Tasks   []planTask
+	PlanSaid struct {
+		Tasks   []PlanTask
 		More    int
 		Changed bool
 	}
-	// toolBegun is a tool's call begun, ID the program's id of it: its
-	// effects may follow. toolEnded is its end, by the same id. Timed:
-	// the program tells its begin as it happens, so the time to its end
-	// is how long it took (Codex tells both at its end).
-	toolBegun struct {
+	// ToolBegun is a tool's call begun, ID the program's id of it: its
+	// effects may follow. Timed: the program tells its begin as it
+	// happens, so the time to its end is how long it took (Codex tells
+	// both at its end).
+	ToolBegun struct {
 		ID, Parent string
-		Call       toolCall
+		Call       ToolCall
 		Timed      bool
 	}
-	toolEnded struct {
+	// ToolEnded is a tool's call ended, by the id of its begin.
+	ToolEnded struct {
 		ID     string
-		Result toolResult
+		Result ToolResult
 	}
-	// subagentBegun is a subagent the agent started, on Task (one line);
-	// subagentEnded its end, Result what it answered.
-	subagentBegun struct {
+	// SubagentBegun is a subagent the agent started, on Task (one line).
+	SubagentBegun struct {
 		ID, Parent, Tool, Task string
 		Timed                  bool
 	}
-	subagentEnded struct {
+	// SubagentEnded is a subagent's end, Result what it answered.
+	SubagentEnded struct {
 		ID     string
 		Failed bool
 		Result string
 	}
-	// thought is the agent having thought, for MS milliseconds when told.
+	// Thought is the agent having thought, for MS milliseconds when told.
 	// Its words are never read: the programs withhold them.
-	// ID names the block when its start was told (thoughtBegun): this
+	// ID names the block when its start was told (ThoughtBegun): this
 	// ends the same item.
-	thought struct {
+	Thought struct {
 		ID, Parent string
 		MS         int64
 	}
-	// thoughtBegun is the agent beginning to think, its block named by
+	// ThoughtBegun is the agent beginning to think, its block named by
 	// ID: an item running until its thought.
-	thoughtBegun struct{ ID, Parent string }
-	// blockLeft is a block being said (a text, a thinking) whose whole
+	ThoughtBegun struct{ ID, Parent string }
+	// BlockLeft is a block being said (a text, a thinking) whose whole
 	// will not come: the program went on to another. It ends as it is.
-	blockLeft struct{ ID string }
-	// compacted is the conversation compacted, from Before tokens to
+	BlockLeft struct{ ID string }
+	// Compacted is the conversation compacted, from Before tokens to
 	// After when told.
-	compacted struct{ Before, After int64 }
-	// usageSaid is what the program told of its use so far, whole.
-	usageSaid struct{ Usage Usage }
-	// limitNear is the provider warning that the account nears its usage
+	Compacted struct{ Before, After int64 }
+	// UsageSaid is what the program told of its use so far, whole.
+	UsageSaid struct{ Usage wire.Usage }
+	// LimitNear is the provider warning that the account nears its usage
 	// limit, which resets at ResetsAt (zero: not said).
-	limitNear struct{ ResetsAt time.Time }
-	// noticed is something the program said of itself worth a line of
+	LimitNear struct{ ResetsAt time.Time }
+	// Noticed is something the program said of itself worth a line of
 	// the transcript, in the runner's words.
-	noticed struct{ Text string }
+	Noticed struct{ Text string }
 )
 
-func (sessionSaid) isEvent()    {}
-func (turnTaken) isEvent()      {}
-func (unreadableLine) isEvent() {}
-func (textSaid) isEvent()       {}
-func (textGrew) isEvent()       {}
-func (thoughtBegun) isEvent()   {}
-func (blockLeft) isEvent()      {}
-func (planSaid) isEvent()       {}
-func (toolBegun) isEvent()      {}
-func (toolEnded) isEvent()      {}
-func (subagentBegun) isEvent()  {}
-func (subagentEnded) isEvent()  {}
-func (thought) isEvent()        {}
-func (compacted) isEvent()      {}
-func (usageSaid) isEvent()      {}
-func (limitNear) isEvent()      {}
-func (noticed) isEvent()        {}
+func (SessionSaid) isEvent()    {}
+func (TurnTaken) isEvent()      {}
+func (UnreadableLine) isEvent() {}
+func (TextSaid) isEvent()       {}
+func (TextGrew) isEvent()       {}
+func (ThoughtBegun) isEvent()   {}
+func (BlockLeft) isEvent()      {}
+func (PlanSaid) isEvent()       {}
+func (ToolBegun) isEvent()      {}
+func (ToolEnded) isEvent()      {}
+func (SubagentBegun) isEvent()  {}
+func (SubagentEnded) isEvent()  {}
+func (Thought) isEvent()        {}
+func (Compacted) isEvent()      {}
+func (UsageSaid) isEvent()      {}
+func (LimitNear) isEvent()      {}
+func (Noticed) isEvent()        {}
 
-// planTask is one entry of the agent's to-do list: the program's id of
+// PlanTask is one entry of the agent's to-do list: the program's id of
 // it, its subject (masked), and its status as the program says it:
-// planPending, planDoing, planDone (any other read as pending). A
+// PlanPending, PlanDoing, PlanDone (any other read as pending). A
 // session's list is kept as these (sessionPlans).
-type planTask struct {
+type PlanTask struct {
 	ID      string `json:"id"`
 	Subject string `json:"subject"`
 	Status  string `json:"status"`
 }
 
-// maxPlan is the most entries of a list kept; maxSubject the most of an
+// MaxPlan is the most entries of a list kept; MaxSubject the most of an
 // entry's subject (a plan's line shows less).
 const (
-	maxPlan    = 1000
-	maxSubject = 4 * maxTitle
+	MaxPlan    = 1000
+	MaxSubject = 4 * wire.MaxTitle
 )
 
+// The states of an entry of a to-do list.
 const (
-	planPending = "pending"
-	planDoing   = "in_progress"
-	planDone    = "completed"
+	PlanPending = "pending"
+	PlanDoing   = "in_progress"
+	PlanDone    = "completed"
 )
 
-// toolCall is a tool's call as its program said it, made general: what
+// ToolCall is a tool's call as its program said it, made general: what
 // kind of work it is and what it works on, for its title.
-type toolCall struct {
+type ToolCall struct {
 	Tool  string    // the program's name of the tool
-	Class toolClass // what kind of work it is
+	Class ToolClass // what kind of work it is
 	// Command is a command's line; Path a file tool's file, absolute or
 	// in the folder; Pattern what a search looks for; Input, for any
 	// other tool, the first words of its input.
@@ -248,20 +250,21 @@ type toolCall struct {
 	Change string
 }
 
-// toolClass is what kind of work a tool does: the transcript titles and
+// ToolClass is what kind of work a tool does: the transcript titles and
 // cuts each kind its own way.
-type toolClass int
+type ToolClass int
 
+// The kinds of work a tool does.
 const (
-	toolOther   toolClass = iota
-	toolCommand           // runs a command: its output's end is kept
-	toolEdit              // changes a file: its diff is kept
-	toolRead              // reads a file: nothing of it is kept
-	toolSearch            // looks for files or words: only how many it found
+	toolOther   ToolClass = iota
+	ToolCommand           // runs a command: its output's end is kept
+	ToolEdit              // changes a file: its diff is kept
+	ToolRead              // reads a file: nothing of it is kept
+	ToolSearch            // looks for files or words: only how many it found
 )
 
-// toolResult is how a tool's call ended.
-type toolResult struct {
+// ToolResult is how a tool's call ended.
+type ToolResult struct {
 	Failed bool
 	// Output is what it printed, whole (a command's two outputs, or any
 	// other tool's text).
@@ -276,44 +279,44 @@ type toolResult struct {
 	Found          int // a search's results, when told
 }
 
-// outcome is how an attempt ended, decided once the program exited: from
+// Outcome is how an attempt ended, decided once the program exited: from
 // structured error fields first, then from the program's own error output
 // (its standard error, and the error text of its structured error events),
 // never from the model's text.
-type outcome struct {
-	Kind     outcomeKind
-	ResetsAt time.Time // outcomeUsageLimit, when said
+type Outcome struct {
+	Kind     OutcomeKind
+	ResetsAt time.Time // OutcomeUsageLimit, when said
 	Final    string    // the final message: Claude Code's last result text, Codex's last final answer
 	Detail   string    // for the log
 }
 
-// outcomeKind is how an attempt ended.
-type outcomeKind int
+// OutcomeKind is how an attempt ended.
+type OutcomeKind int
 
 // The ways an attempt ends.
 const (
-	outcomeFailed outcomeKind = iota
-	outcomeOK
-	outcomeUsageLimit
-	outcomeNotSignedIn
-	outcomeLostSession
+	OutcomeFailed OutcomeKind = iota
+	OutcomeOK
+	OutcomeUsageLimit
+	OutcomeNotSignedIn
+	OutcomeLostSession
 )
 
 // unreadable is what a line of the protocol's output that could not be
 // read says: nothing for a blank line, else that it may have been a
 // tool's (the attempt is not repeated).
-func unreadable(line []byte) []programEvent {
+func unreadable(line []byte) []Event {
 	if len(bytes.TrimSpace(line)) == 0 {
 		return nil
 	}
-	return []programEvent{unreadableLine{}}
+	return []Event{UnreadableLine{}}
 }
 
-// maxFinal is the most of a program's last message read.
-const maxFinal = 64 << 10
+// MaxFinal is the most of a program's last message read.
+const MaxFinal = 64 << 10
 
-// cutText is s cut to at most most bytes, between two characters.
-func cutText(s string, most int) string {
+// CutText is s cut to at most most bytes, between two characters.
+func CutText(s string, most int) string {
 	if len(s) <= most {
 		return s
 	}
@@ -322,39 +325,6 @@ func cutText(s string, most int) string {
 		cut--
 	}
 	return s[:cut]
-}
-
-// lineOf is words written by someone else as one line: each run of
-// spaces, line breaks and controls one space, the characters that do not
-// show (unseen) left out, no space at either end. Every one-line value a
-// member or a program wrote is put so before it is quoted or cut.
-func lineOf(s string) string {
-	return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
-		switch {
-		case unicode.IsSpace(r) || unicode.IsControl(r):
-			return ' '
-		case unseen(r):
-			return -1
-		}
-		return r
-	}, s)), " ")
-}
-
-// unseen is a character words lose when they are shown: a format
-// character (bidi controls, zero-width marks), but the joiners an emoji or
-// a script needs.
-func unseen(r rune) bool {
-	return unicode.Is(unicode.Cf, r) && r != '\u200c' && r != '\u200d'
-}
-
-// oneLine is s on one line, without control characters, at most most
-// characters: a title as a transcript carries it.
-func oneLine(s string, most int) string {
-	s = lineOf(s)
-	if r := []rune(s); len(r) > most {
-		s = string(r[:most-1]) + "…"
-	}
-	return s
 }
 
 // firstWords are the first words of a tool's input, for its title: the
@@ -392,10 +362,10 @@ func firstWords(input json.RawMessage) string {
 	}
 }
 
-// relativeIn is path relative to folder, written with / on every system,
+// RelativeIn is path relative to folder, written with / on every system,
 // when it is inside it; a path outside the folder (or one that climbs out
 // of it) is not given.
-func relativeIn(folder, path string) (string, bool) {
+func RelativeIn(folder, path string) (string, bool) {
 	switch {
 	case path == "":
 		return "", false
@@ -424,32 +394,32 @@ type errorWords struct {
 // classify reads text (the program's standard error and the text of its
 // error events, never the model's), masked already, for what ended an
 // attempt that did not end well; its detail is the text's last 500 bytes.
-func (w errorWords) classify(text string, now time.Time) outcome {
+func (w errorWords) classify(text string, now time.Time) Outcome {
 	detail := strings.TrimSpace(text)
 	if len(detail) > 500 {
 		detail = detail[len(detail)-500:]
 	}
 	switch {
 	case w.lostSession.MatchString(text):
-		return outcome{Kind: outcomeLostSession, Detail: detail}
+		return Outcome{Kind: OutcomeLostSession, Detail: detail}
 	case w.usageLimit.MatchString(text):
-		out := outcome{Kind: outcomeUsageLimit, Detail: detail}
+		out := Outcome{Kind: OutcomeUsageLimit, Detail: detail}
 		if m := w.resetAt.FindStringSubmatch(text); m != nil {
-			out.ResetsAt, _ = nextTimeOfDay(m[w.resetAt.SubexpIndex("time")], m[w.resetAt.SubexpIndex("zone")], now) // a time not read: the back-off decides
+			out.ResetsAt, _ = NextTimeOfDay(m[w.resetAt.SubexpIndex("time")], m[w.resetAt.SubexpIndex("zone")], now) // a time not read: the back-off decides
 		}
 		return out
 	case w.notSignedIn.MatchString(text):
-		return outcome{Kind: outcomeNotSignedIn, Detail: detail}
+		return Outcome{Kind: OutcomeNotSignedIn, Detail: detail}
 	}
-	return outcome{Kind: outcomeFailed, Detail: detail}
+	return Outcome{Kind: OutcomeFailed, Detail: detail}
 }
 
 // timeOfDay is a time of day as programs say it: 6pm, 6:30 pm, 18:00, 6:30 PM.
 var timeOfDay = regexp.MustCompile(`(?i)(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s*m\b|(\d{1,2}):(\d{2})`)
 
-// nextTimeOfDay is the next moment after now at the time of day the last
+// NextTimeOfDay is the next moment after now at the time of day the last
 // such time in text says, in the zone named (an IANA name), else in now's.
-func nextTimeOfDay(text, zone string, now time.Time) (time.Time, bool) {
+func NextTimeOfDay(text, zone string, now time.Time) (time.Time, bool) {
 	loc := now.Location()
 	if zone != "" {
 		if l, err := time.LoadLocation(strings.TrimSpace(zone)); err == nil {
@@ -491,9 +461,9 @@ func nextTimeOfDay(text, zone string, now time.Time) (time.Time, bool) {
 // ("2.1.331 (Claude Code)", "codex-cli 0.170.0").
 var versionForm = regexp.MustCompile(`\d+\.\d+(?:\.\d+)?(?:[-+.][0-9A-Za-z.+-]*)?`)
 
-// programVersion is the version in what a program's --version printed, in
+// ProgramVersion is the version in what a program's --version printed, in
 // the form a server takes (at most 32 characters), or "" for none.
-func programVersion(out []byte) string {
+func ProgramVersion(out []byte) string {
 	v := versionForm.FindString(string(out))
 	if len(v) > 32 {
 		v = v[:32]

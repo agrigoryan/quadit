@@ -77,7 +77,7 @@
 // whole output comes in one line (109 KB seen); a stop (SIGTERM to the
 // group) exits 1 with no final frame and nothing on standard error.
 
-package runner
+package agent
 
 import (
 	"crypto/sha256"
@@ -91,19 +91,24 @@ import (
 	"unicode/utf8"
 
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
-type codex struct{}
+// Codex is Codex, the program codex.
+type Codex struct{}
 
-func (codex) Name() string  { return "codex" }
-func (codex) Title() string { return "Codex" }
+// Name is the program's name (Program).
+func (Codex) Name() string { return "codex" }
 
-// Command gives no further folder (runSpec.Dirs): the runner starts Codex
+// Title is the program's name as a person reads it.
+func (Codex) Title() string { return "Codex" }
+
+// Command gives no further folder (RunSpec.Dirs): the runner starts Codex
 // with its sandbox off (--dangerously-bypass-approvals-and-sandbox), so it
 // may write anywhere already and a further writable root (--add-dir, which
 // `codex exec` has) adds nothing; `exec resume` has no such flag. The
 // prompt names the folders.
-func (codex) Command(spec runSpec) []string {
+func (Codex) Command(spec RunSpec) []string {
 	flags := []string{"--json", "--dangerously-bypass-approvals-and-sandbox", "--skip-git-repo-check"}
 	if spec.Model != "" {
 		flags = append(flags, "-m", spec.Model)
@@ -119,25 +124,31 @@ func (codex) Command(spec runSpec) []string {
 	return append(append([]string{"exec"}, flags...), "-")
 }
 
-func (codex) Env() []string { return nil }
+// Env is nothing more: Codex is given only the runner's environment.
+func (Codex) Env() []string { return nil }
 
-func (codex) Logged(line []byte) []byte { return line }
+// Logged is a line of its output as the log keeps it: as it is.
+func (Codex) Logged(line []byte) []byte { return line }
 
-func (codex) Reader(spec runSpec) streamReader { return &codexReader{spec: spec} }
+// Reader reads the stream of a run of spec.
+func (Codex) Reader(spec RunSpec) StreamReader { return &CodexReader{spec: spec} }
 
-func (codex) SignedIn() []string { return []string{"login", "status"} }
+// SignedIn is the command that says whether someone is signed in.
+func (Codex) SignedIn() []string { return []string{"login", "status"} }
 
 // codexSignedOut is what `codex login status` says when nobody is signed in.
 var codexSignedOut = regexp.MustCompile(`(?i)not logged in`)
 
-func (codex) ReadSignedIn(exit int, output []byte) (bool, error) {
+// ReadSignedIn reads what SignedIn's command said: by its exit and its
+// words.
+func (Codex) ReadSignedIn(exit int, output []byte) (bool, error) {
 	switch {
 	case exit == 0:
 		return true, nil
 	case codexSignedOut.Match(output):
 		return false, nil
 	}
-	return false, fmt.Errorf("%s could not check its sign-in", codex{}.Title())
+	return false, fmt.Errorf("%s could not check its sign-in", Codex{}.Title())
 }
 
 // codexKey is the whole of what `codex login status` says of a key it
@@ -150,7 +161,7 @@ var codexKey = regexp.MustCompile(`\A(Logged in using an API key - [^\n]*|API ke
 // "Logged in using ChatGPT", and an API key on its whole lines for one;
 // anything else, a warning beside them among it, cannot be told. Codex's
 // check says only what it keeps: a key in its environment is KeyInEnv's.
-func (codex) SignInKind(output []byte) string {
+func (Codex) SignInKind(output []byte) string {
 	out := strings.ReplaceAll(strings.TrimSpace(string(output)), "\r\n", "\n")
 	switch {
 	case out == "Logged in using ChatGPT":
@@ -166,7 +177,7 @@ func (codex) SignInKind(output []byte) string {
 // ("Not logged in. Run `codex login` or set CODEX_API_KEY."); what it
 // does with OPENAI_API_KEY or a token given so (CODEX_ACCESS_TOKEN) is
 // not known here.
-func (codex) KeyInEnv(env []string) (string, bool) {
+func (Codex) KeyInEnv(env []string) (string, bool) {
 	switch {
 	case envSet(env, "OPENAI_API_KEY", "CODEX_ACCESS_TOKEN", "OPENAI_BASE_URL"):
 		return SignInUnknown, true
@@ -187,7 +198,7 @@ func codexHome(home string) string {
 // SessionFile is Codex's file of session: sessions/YYYY/MM/DD/rollout-…-
 // <session>.jsonl, looked for by listing each folder, never by a pattern,
 // so a home whose path holds [ or * is read as it is.
-func (codex) SessionFile(home, session, _ string) (string, bool) {
+func (Codex) SessionFile(home, session, _ string) (string, bool) {
 	if !id.Valid(session) {
 		return "", false
 	}
@@ -225,14 +236,14 @@ var codexWords = errorWords{
 	notSignedIn: regexp.MustCompile(`(?i)not logged in|please log in|401 unauthorized`),
 }
 
-// codexReader reads `codex exec --json` output.
-type codexReader struct {
-	spec      runSpec
+// CodexReader reads `codex exec --json` output.
+type CodexReader struct {
+	spec      RunSpec
 	started   bool // turn.started was seen: the turn began
 	accepted  bool
 	completed bool            // the last turn frame was turn.completed
-	errors    tail            // the messages of turn.failed and error lines, their last keptStderr bytes
-	begun     map[string]bool // the items begun and not completed, by id: each is begun once, on either edge
+	errors    Tail            // the messages of turn.failed and error lines, their last keptStderr bytes
+	Begun     map[string]bool // the items begun and not completed, by id: each is begun once, on either edge
 	// changes are a file change's files, by its id and the file's path:
 	// true while begun, false once ended (a completion told again ends
 	// nothing more).
@@ -301,9 +312,11 @@ type codexLine struct {
 	} `json:"usage"`
 }
 
-func (r *codexReader) Lost() { r.completed = false }
+// Lost is a line lost: a turn's end may have been in it.
+func (r *CodexReader) Lost() { r.completed = false }
 
-func (r *codexReader) Line(line []byte) []programEvent {
+// Line reads one line of the stream.
+func (r *CodexReader) Line(line []byte) []Event {
 	var l codexLine
 	if !utf8.Valid(line) || json.Unmarshal(line, &l) != nil {
 		if events := unreadable(line); events != nil {
@@ -312,11 +325,11 @@ func (r *codexReader) Line(line []byte) []programEvent {
 		}
 		return nil
 	}
-	var events []programEvent
+	var events []Event
 	switch l.Type {
 	case "thread.started":
 		if l.ThreadID != "" {
-			events = append(events, sessionSaid{Session: l.ThreadID})
+			events = append(events, SessionSaid{Session: l.ThreadID})
 		}
 	case "turn.started":
 		// A turn of its own: what an earlier one answered is not this one's.
@@ -330,7 +343,7 @@ func (r *codexReader) Line(line []byte) []programEvent {
 		// the turn starts, then fails it.
 		if !r.accepted && r.started && !r.completed && l.Item.ID != "" && codexItemKinds[l.Item.Type] {
 			r.accepted = true
-			events = append(events, turnTaken{})
+			events = append(events, TurnTaken{})
 		}
 		events = append(events, r.item(l.Type == "item.started", *l.Item)...)
 	case "turn.completed":
@@ -338,7 +351,7 @@ func (r *codexReader) Line(line []byte) []programEvent {
 		if l.Usage != nil {
 			// The thread's sums since it began, over every process of it:
 			// Codex tells no more, nor its model or window.
-			events = append(events, usageSaid{Usage: Usage{InputTokens: l.Usage.Input, OutputTokens: l.Usage.Output,
+			events = append(events, UsageSaid{Usage: wire.Usage{InputTokens: l.Usage.Input, OutputTokens: l.Usage.Output,
 				CacheReadTokens: l.Usage.CacheRead, CacheWriteTokens: l.Usage.CacheWrite}})
 		}
 	case "turn.failed":
@@ -346,34 +359,34 @@ func (r *codexReader) Line(line []byte) []programEvent {
 		// until another turn starts.
 		r.started, r.completed = false, false
 		if l.Error != nil {
-			r.errors.add([]byte(r.spec.masked(l.Error.Message)))
+			r.errors.Add([]byte(r.spec.masked(l.Error.Message)))
 		}
 	case "error":
-		r.errors.add([]byte(r.spec.masked(l.Message)))
+		r.errors.Add([]byte(r.spec.masked(l.Message)))
 	}
 	return events
 }
 
 // item is what an item says: a tool's call begun or ended, a subagent, a
 // thought, or the agent's message.
-func (r *codexReader) item(started bool, it codexItem) []programEvent {
+func (r *CodexReader) item(started bool, it codexItem) []Event {
 	// An item is begun on whichever of its edges is seen first, once.
 	// Only the items begun and not yet completed are kept, and at most
-	// maxOpen of them (past that, one may begin twice).
+	// MaxOpen of them (past that, one may begin twice).
 	begin := func() bool {
 		if it.ID == "" {
 			return true
 		}
 		key := toolKey(it.ID)
-		seen := r.begun[key]
+		seen := r.Begun[key]
 		switch {
 		case !started:
-			delete(r.begun, key)
+			delete(r.Begun, key)
 		case !seen:
-			if r.begun == nil || len(r.begun) >= maxOpen {
-				r.begun = map[string]bool{}
+			if r.Begun == nil || len(r.Begun) >= wire.MaxOpen {
+				r.Begun = map[string]bool{}
 			}
-			r.begun[key] = true
+			r.Begun[key] = true
 		}
 		return !seen
 	}
@@ -382,27 +395,27 @@ func (r *codexReader) item(started bool, it codexItem) []programEvent {
 	// A tool's call: begun once, ended on its completion. A message of
 	// no phase that a tool's call follows was said on the way: not the
 	// answer.
-	tool := func(c toolCall, end toolResult) []programEvent {
+	tool := func(c ToolCall, end ToolResult) []Event {
 		if !r.finalSure {
 			r.final = ""
 		}
-		var events []programEvent
+		var events []Event
 		if begin() {
-			events = append(events, toolBegun{ID: id, Call: c})
+			events = append(events, ToolBegun{ID: id, Call: c})
 		}
 		if !started {
-			events = append(events, toolEnded{ID: id, Result: end})
+			events = append(events, ToolEnded{ID: id, Result: end})
 		}
 		return events
 	}
 	switch it.Type {
 	case "command_execution":
-		return tool(toolCall{Tool: "shell", Class: toolCommand, Command: it.Command},
-			toolResult{Failed: failed || it.Exit != nil && *it.Exit != 0, Output: it.Output, Exit: it.Exit})
+		return tool(ToolCall{Tool: "shell", Class: ToolCommand, Command: it.Command},
+			ToolResult{Failed: failed || it.Exit != nil && *it.Exit != 0, Output: it.Output, Exit: it.Exit})
 	case "mcp_tool_call":
-		return tool(toolCall{Tool: it.Server + "." + it.Tool}, toolResult{Failed: failed})
+		return tool(ToolCall{Tool: it.Server + "." + it.Tool}, ToolResult{Failed: failed})
 	case "web_search":
-		return tool(toolCall{Tool: "web_search", Class: toolSearch, Pattern: it.Query}, toolResult{Failed: failed})
+		return tool(ToolCall{Tool: "web_search", Class: ToolSearch, Pattern: it.Query}, ToolResult{Failed: failed})
 	case "file_change":
 		// One item of the transcript for each file, by the change's id and
 		// the file's path, begun on whichever edge first names the file:
@@ -410,20 +423,20 @@ func (r *codexReader) item(started bool, it codexItem) []programEvent {
 		if !r.finalSure {
 			r.final = ""
 		}
-		var events []programEvent
+		var events []Event
 		for _, change := range it.Changes {
 			key := toolKey(it.ID + "#" + change.Path)
 			running, seen := r.changes[key]
 			if !seen {
-				if r.changes == nil || len(r.changes) >= maxOpen {
+				if r.changes == nil || len(r.changes) >= wire.MaxOpen {
 					r.changes = map[string]bool{}
 				}
 				r.changes[key], running = true, true
-				events = append(events, toolBegun{ID: key, Call: toolCall{Tool: "apply_patch", Class: toolEdit, Path: change.Path, Change: codexChanges[change.Kind]}})
+				events = append(events, ToolBegun{ID: key, Call: ToolCall{Tool: "apply_patch", Class: ToolEdit, Path: change.Path, Change: codexChanges[change.Kind]}})
 			}
 			if !started && running {
 				r.changes[key] = false
-				events = append(events, toolEnded{ID: key, Result: toolResult{Failed: failed}})
+				events = append(events, ToolEnded{ID: key, Result: ToolResult{Failed: failed}})
 			}
 		}
 		return events
@@ -431,19 +444,19 @@ func (r *codexReader) item(started bool, it codexItem) []programEvent {
 		// A subagent Codex spawned shows nothing of what it does: the
 		// spawn is the subagent's item, any other call to it (wait) a tool.
 		if it.Tool != "spawn_agent" {
-			return tool(toolCall{Tool: it.Tool}, toolResult{Failed: failed})
+			return tool(ToolCall{Tool: it.Tool}, ToolResult{Failed: failed})
 		}
-		var events []programEvent
+		var events []Event
 		if begin() {
-			events = append(events, subagentBegun{ID: id, Tool: it.Tool, Task: firstLine(it.Prompt)})
+			events = append(events, SubagentBegun{ID: id, Tool: it.Tool, Task: wire.FirstLine(it.Prompt)})
 		}
 		if !started {
-			events = append(events, subagentEnded{ID: id, Failed: failed})
+			events = append(events, SubagentEnded{ID: id, Failed: failed})
 		}
 		return events
 	case "reasoning":
 		if !started {
-			return []programEvent{thought{}}
+			return []Event{Thought{}}
 		}
 	case "agent_message":
 		switch {
@@ -455,15 +468,16 @@ func (r *codexReader) item(started bool, it codexItem) []programEvent {
 			r.final, r.finalSure = it.Text, false
 		}
 		// Commentary, or a phase not known: said on the way.
-		return []programEvent{textSaid{Text: it.Text}}
+		return []Event{TextSaid{Text: it.Text}}
 	}
 	return nil
 }
 
-func (r *codexReader) End(exit int, stderr []byte) outcome {
+// End is the run's outcome once the program ended with exit.
+func (r *CodexReader) End(exit int, stderr []byte) Outcome {
 	if r.completed && exit == 0 {
-		return outcome{Kind: outcomeOK, Final: cutText(r.spec.masked(r.final), maxFinal)}
+		return Outcome{Kind: OutcomeOK, Final: CutText(r.spec.masked(r.final), MaxFinal)}
 	}
 	// Masked before classify cuts it: a cut could leave part of the token.
-	return codexWords.classify(r.spec.masked(string(stderr)+"\n"+string(r.errors.bytes())), r.spec.Now())
+	return codexWords.classify(r.spec.masked(string(stderr)+"\n"+string(r.errors.Bytes())), r.spec.Now())
 }

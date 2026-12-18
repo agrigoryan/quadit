@@ -14,6 +14,10 @@ import (
 	"path/filepath"
 	"slices"
 	"time"
+
+	"github.com/agrigoryan/quadit/internal/runner/agent"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // Status is this computer's runner, as quadit runner status --json prints
@@ -137,15 +141,15 @@ type programsRecord struct {
 }
 
 // statusPrograms are the programs a runner knows, as found.
-func statusPrograms(found []ProgramFound) []StatusProgram {
-	byName := map[string]ProgramFound{}
+func statusPrograms(found []wire.ProgramFound) []StatusProgram {
+	byName := map[string]wire.ProgramFound{}
 	for _, p := range found {
 		byName[p.Program] = p
 	}
 	out := []StatusProgram{}
-	for _, name := range slices.Sorted(maps.Keys(knownPrograms)) {
+	for _, name := range slices.Sorted(maps.Keys(agent.KnownPrograms)) {
 		p, ok := byName[name]
-		sp := StatusProgram{Program: name, Found: ok, SignIn: SignInUnknown}
+		sp := StatusProgram{Program: name, Found: ok, SignIn: agent.SignInUnknown}
 		if ok {
 			sp.Version, sp.SignedIn = p.Version, p.SignedIn
 			if p.SignedIn {
@@ -158,8 +162,8 @@ func statusPrograms(found []ProgramFound) []StatusProgram {
 }
 
 // writePrograms writes down the programs as just probed.
-func writePrograms(dir string, now time.Time, found []ProgramFound) error {
-	return writeJSONFile(filepath.Join(dir, programsFile), programsRecord{Format: recordFormat, ProbedAt: now.UTC().Format(time.RFC3339), Programs: statusPrograms(found)})
+func writePrograms(dir string, now time.Time, found []wire.ProgramFound) error {
+	return system.WriteJSONFile(filepath.Join(dir, programsFile), programsRecord{Format: recordFormat, ProbedAt: now.UTC().Format(time.RFC3339), Programs: statusPrograms(found)})
 }
 
 // ReadStatus is the runner's status from what is here: cfg's Dir (the
@@ -178,7 +182,7 @@ func ReadStatus(ctx context.Context, cfg Config, probe bool) (Status, error) {
 			return st, err
 		}
 		rec = programsRecord{ProbedAt: now.UTC().Format(time.RFC3339), Programs: statusPrograms(found)}
-	} else if err := readJSONFile(filepath.Join(cfg.Dir, programsFile), &rec); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	} else if err := system.ReadJSONFile(filepath.Join(cfg.Dir, programsFile), &rec); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return st, fmt.Errorf("the programs as last probed cannot be read: %w", err)
 	}
 	if rec.ProbedAt != "" {
@@ -199,7 +203,7 @@ func ReadStatus(ctx context.Context, cfg Config, probe bool) (Status, error) {
 		return st, err
 	}
 	for _, f := range s.Folders {
-		now, err := FolderIdentity(f.Path)
+		now, err := system.FolderIdentity(f.Path)
 		st.Folders = append(st.Folders, StatusFolder{ProjectID: f.ProjectID, Project: f.Project, Path: f.Path, Label: f.Label, Tied: err == nil && f.Identity != "" && now == f.Identity,
 			Mode: f.mode(), Base: f.Base, Merge: f.merge(), Push: f.push()})
 	}

@@ -1,4 +1,4 @@
-package runner
+package wire
 
 import (
 	"encoding/json"
@@ -67,7 +67,7 @@ func TestTheHTTPServerCallsTheComputersOwnRoutes(t *testing.T) {
 		"POST " + base + "/runs/r1/renew": answer(200, `{"claimed_until":1765900845000,"lease_ms":45000}`),
 	})
 	ctx := t.Context()
-	c, err := srv.Register(ctx, Registration{MachineID: "3f9c0a7d5e21b864", Version: "1.0", Programs: []ProgramFound{{Program: "claude", Version: "2.1", SignedIn: true, path: "/secret/path"}}})
+	c, err := srv.Register(ctx, Registration{MachineID: "3f9c0a7d5e21b864", Version: "1.0", Programs: []ProgramFound{{Program: "claude", Version: "2.1", SignedIn: true, Path: "/secret/path"}}})
 	if err != nil || c.ID != "c1" || c.Parallel != 3 || len(c.Folders) != 1 || c.Folders[0].ProjectKey != "SVA" || c.Workspace != (SetupWorkspace{ID: "w1", Slug: "acme", Name: "Acme"}) {
 		t.Fatalf("registered %+v, %v", c, err)
 	}
@@ -209,13 +209,13 @@ func TestTheHTTPServerTellsTheComputerGoneFromNoLongerYoursFromAwayAndRefused(t 
 	if _, err := srv.Renew(ctx, "r1", "k"); !errors.Is(err, ErrNotYours) || errors.Is(err, ErrComputerGone) || !strings.Contains(err.Error(), "no longer this claim's") {
 		t.Fatalf("renew: %v", err)
 	}
-	if err := srv.Accept(ctx, "r1", "k", Accepted{}); err == nil || errors.Is(err, ErrNotYours) || refused(err) {
+	if err := srv.Accept(ctx, "r1", "k", Accepted{}); err == nil || errors.Is(err, ErrNotYours) || Refused(err) {
 		t.Fatalf("accept: %v", err)
 	}
-	if _, err := srv.Items(ctx, "r1", "k", ItemsWrite{}); !refused(err) || errors.Is(err, ErrNotYours) {
+	if _, err := srv.Items(ctx, "r1", "k", ItemsWrite{}); !Refused(err) || errors.Is(err, ErrNotYours) {
 		t.Fatalf("items: %v", err)
 	}
-	if err := srv.End(ctx, "r1", "k", Ended{}); !refused(err) || errors.Is(err, ErrNotYours) {
+	if err := srv.End(ctx, "r1", "k", Ended{}); !Refused(err) || errors.Is(err, ErrNotYours) {
 		t.Fatalf("an id used twice: %v", err)
 	}
 	if err := srv.End(ctx, "r3", "k", Ended{}); !errors.Is(err, ErrComputerGone) || !errors.Is(err, ErrNotYours) {
@@ -223,13 +223,13 @@ func TestTheHTTPServerTellsTheComputerGoneFromNoLongerYoursFromAwayAndRefused(t 
 	}
 	// A 401 without the agreed reason is not the computer gone: it is tried
 	// again, and said.
-	if err := srv.End(ctx, "r2", "k", Ended{}); err == nil || errors.Is(err, ErrNotYours) || refused(err) || !strings.Contains(err.Error(), "401") {
+	if err := srv.End(ctx, "r2", "k", Ended{}); err == nil || errors.Is(err, ErrNotYours) || Refused(err) || !strings.Contains(err.Error(), "401") {
 		t.Fatalf("end r2: %v", err)
 	}
 	if _, err := srv.Watch(ctx, "r4", "k", time.Second); !errors.Is(err, ErrNotYours) || errors.Is(err, ErrComputerGone) {
 		t.Fatalf("a run not found: %v", err)
 	}
-	if err := srv.End(ctx, "r6", "k", Ended{}); !refused(err) || errors.Is(err, ErrNotYours) {
+	if err := srv.End(ctx, "r6", "k", Ended{}); !Refused(err) || errors.Is(err, ErrNotYours) {
 		t.Fatalf("a call this computer may not make: %v", err)
 	}
 	if err := srv.End(ctx, "r7", "k", Ended{}); !errors.Is(err, ErrNotYours) || errors.Is(err, ErrComputerGone) {
@@ -242,7 +242,7 @@ func TestTheHTTPServerTellsTheComputerGoneFromNoLongerYoursFromAwayAndRefused(t 
 		t.Fatalf("claim: %+v, %v", c, err)
 	}
 	away := NewHTTPServer("http://127.0.0.1:1", "t", nil)
-	if _, err := away.Renew(ctx, "r1", "k"); err == nil || errors.Is(err, ErrNotYours) || refused(err) {
+	if _, err := away.Renew(ctx, "r1", "k"); err == nil || errors.Is(err, ErrNotYours) || Refused(err) {
 		t.Fatalf("a server away: %v", err)
 	}
 }
@@ -292,7 +292,7 @@ func TestASuccessThatIsNotTheRoutesAnswerIsAPassingFailure(t *testing.T) {
 			if name == "null" && call == "claim" {
 				continue // {"claim":null} is nothing to claim; a bare null is checked below
 			}
-			if err := do(); !errors.Is(err, errBadAnswer) || refused(err) || errors.Is(err, ErrNotYours) {
+			if err := do(); !errors.Is(err, ErrBadAnswer) || Refused(err) || errors.Is(err, ErrNotYours) {
 				t.Errorf("%s answered to %s: %v", name, call, err)
 			}
 		}
@@ -302,13 +302,13 @@ func TestASuccessThatIsNotTheRoutesAnswerIsAPassingFailure(t *testing.T) {
 		"POST " + base + "/runs/r1/renew": answer(200, `{"lease_ms":45000}`),
 		"GET " + base + "/runs/r1/watch":  answer(200, `{"stop":false}`),
 	})
-	if c, err := srv.Claim(t.Context(), 0); c != nil || !errors.Is(err, errBadAnswer) {
+	if c, err := srv.Claim(t.Context(), 0); c != nil || !errors.Is(err, ErrBadAnswer) {
 		t.Fatalf("a claim without its fields: %+v, %v", c, err)
 	}
-	if _, err := srv.Renew(t.Context(), "r1", "k"); !errors.Is(err, errBadAnswer) {
+	if _, err := srv.Renew(t.Context(), "r1", "k"); !errors.Is(err, ErrBadAnswer) {
 		t.Fatalf("a renewal without claimed_until: %v", err)
 	}
-	if _, err := srv.Watch(t.Context(), "r1", "k", 0); !errors.Is(err, errBadAnswer) {
+	if _, err := srv.Watch(t.Context(), "r1", "k", 0); !errors.Is(err, ErrBadAnswer) {
 		t.Fatalf("a watch without its state: %v", err)
 	}
 }
@@ -354,7 +354,7 @@ func TestEveryCallHasADeadline(t *testing.T) {
 		func() error { _, err := srv.Register(t.Context(), Registration{}); return err },
 		func() error { _, err := srv.Watch(t.Context(), "r1", "k", 0); return err },
 	} {
-		if err := call(); err == nil || refused(err) || errors.Is(err, ErrNotYours) {
+		if err := call(); err == nil || Refused(err) || errors.Is(err, ErrNotYours) {
 			t.Fatalf("a call that hangs: %v", err)
 		}
 	}
@@ -365,24 +365,24 @@ func TestEveryCallHasADeadline(t *testing.T) {
 
 func TestARefusalKeepsItsStatusAndReason(t *testing.T) {
 	t.Parallel()
-	err := judge(http.StatusConflict, "409 Conflict", "stop_requested", "a stop was asked")
-	if !refusedAs(err, http.StatusConflict, "stop_requested") || refusedAs(err, http.StatusBadRequest, "invalid") || errors.Is(err, ErrNotYours) {
+	err := Judge(http.StatusConflict, "409 Conflict", "stop_requested", "a stop was asked")
+	if !RefusedAs(err, http.StatusConflict, "stop_requested") || RefusedAs(err, http.StatusBadRequest, "invalid") || errors.Is(err, ErrNotYours) {
 		t.Fatalf("%v", err)
 	}
 }
 
 func TestAnAnswerLargerThanTheLimitIsRefusedNotCut(t *testing.T) {
 	t.Parallel()
-	big := `{"claim":{"run":{"id":"r1"},"pad":"` + strings.Repeat("x", maxAnswer) + `"}}`
+	big := `{"claim":{"run":{"id":"r1"},"pad":"` + strings.Repeat("x", MaxAnswer) + `"}}`
 	srv, _ := testHTTP(t, map[string]func(http.ResponseWriter){
 		"POST /api/v1/w/-/runner/claim":       answer(200, big),
-		"POST /api/v1/w/-/runner/runs/r1/end": answer(409, `{"error":{"code":"conflict","reason":"stop_requested","message":"stop"}}`+strings.Repeat(" ", maxAnswer)),
+		"POST /api/v1/w/-/runner/runs/r1/end": answer(409, `{"error":{"code":"conflict","reason":"stop_requested","message":"stop"}}`+strings.Repeat(" ", MaxAnswer)),
 	})
 	if c, err := srv.Claim(t.Context(), time.Second); c != nil || err == nil || !strings.Contains(err.Error(), "larger than") {
 		t.Fatalf("an answer too large: %+v, %v", c, err)
 	}
 	// A refusal too large to read is still a refusal by its status.
-	if err := srv.End(t.Context(), "r1", "k", Ended{}); !refused(err) {
+	if err := srv.End(t.Context(), "r1", "k", Ended{}); !Refused(err) {
 		t.Fatalf("a refusal too large: %v", err)
 	}
 }

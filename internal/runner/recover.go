@@ -22,6 +22,9 @@ import (
 	"os"
 
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/place"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // closedRun is a run whose folder stays closed, and why (the closed file).
@@ -121,29 +124,29 @@ func (s *serving) stopLeft(k runKey, rec runRecord) bool {
 	if rec.PID == 0 && rec.Started == "" {
 		return true // its program never started
 	}
-	group := leftGroup(rec.PID, rec.Started)
-	defer group.release()
-	switch group.check() {
-	case processOthers:
+	group := system.LeftGroup(rec.PID, rec.Started)
+	defer group.Release()
+	switch group.Check() {
+	case system.ProcessOthers:
 		return true // the pid is another's: no group of that id was left
-	case processAbsent:
+	case system.ProcessAbsent:
 		// Its leader gone: what is left of its group in this boot cannot
 		// be told to be its, so it is never signaled, and keeps the
 		// folder closed until a person looked.
-		pids, err := leftMembers(rec.PID, rec.Started)
+		pids, err := system.LeftMembers(rec.PID, rec.Started)
 		switch {
 		case err != nil:
 			s.closeRun(k, rec, fmt.Sprintf("its program (pid %d) is gone, and whether something of its group still runs cannot be told (%v)", rec.PID, err))
 			return false
 		case len(pids) > 0:
 			s.closeRun(k, rec, fmt.Sprintf("its program (pid %d) is gone, but processes of its group are left (pids %s): they cannot be told to be its, so they are not stopped; quadit runner clear %s once you looked",
-				rec.PID, joinPIDs(pids), k.run))
+				rec.PID, system.JoinPIDs(pids), k.run))
 			return false
 		}
 		return true
-	case processOurs:
+	case system.ProcessOurs:
 		s.say(rec.Key, "run %s: stopping its program (pid %d), left running by an earlier start", k.run, rec.PID)
-		if s.times.ladders.ladder(group, s.times.ladders.infra, nil) {
+		if s.times.ladders.Ladder(group, s.times.ladders.Infra, nil) {
 			return true
 		}
 		s.closeRun(k, rec, fmt.Sprintf("its program (pid %d) could not be stopped", rec.PID))
@@ -162,7 +165,7 @@ func (s *serving) endLeft(ctx context.Context, left leftRun) bool {
 	lookCtx, cancel := context.WithTimeout(ctx, s.times.probeWithin)
 	w, err := s.srv.Watch(lookCtx, k.run, k.claim, 0)
 	cancel()
-	if errors.Is(err, ErrNotYours) || (err == nil && w.Ended) {
+	if errors.Is(err, wire.ErrNotYours) || (err == nil && w.Ended) {
 		s.computerGone(err)
 		if !plainlyGone(err) {
 			s.keepAside(k, rec.Key, fmt.Sprintf("left by an earlier start, the server no longer knows it as this computer's (%v)", err))
@@ -173,18 +176,18 @@ func (s *serving) endLeft(ctx context.Context, left leftRun) bool {
 		return false
 	}
 	pending := runEnd{Format: recordFormat, Machine: s.machine, Host: hostName(), Run: k.run, Claim: k.claim,
-		End: Ended{ID: id.New(), State: StateFailed, Reason: ReasonInterrupted, Final: "Quadit stopped on " + s.readSetup().Name + " while this run worked."}}
+		End: wire.Ended{ID: id.New(), State: wire.StateFailed, Reason: wire.ReasonInterrupted, Final: "Quadit stopped on " + s.readSetup().Name + " while this run worked."}}
 	if err == nil && w.Stop {
-		pending.End = Ended{ID: pending.End.ID, State: StateStopped}
+		pending.End = wire.Ended{ID: pending.End.ID, State: wire.StateStopped}
 	}
 	if rec.Accepted != nil && !rec.AcceptSent {
 		pending.Accept = rec.Accepted
 	}
 	if rec.Accepted != nil && rec.Session != "" {
-		pending.End.SessionState = SessionOK
+		pending.End.SessionState = wire.SessionOK
 	}
 	pending.End.Tree = s.leftTree(ctx, rec.Worktree)
-	if err := writeJSONFile(k.end(s.cfg.Dir), pending); err != nil {
+	if err := system.WriteJSONFile(k.end(s.cfg.Dir), pending); err != nil {
 		s.closeRun(k, rec, "its end could not be written down: "+err.Error())
 		return false
 	}
@@ -193,15 +196,15 @@ func (s *serving) endLeft(ctx context.Context, left leftRun) bool {
 
 // leftTree is what the worktree of a run left holds, in worktree mode;
 // nil in place, or when it cannot be read.
-func (s *serving) leftTree(ctx context.Context, path string) *Tree {
+func (s *serving) leftTree(ctx context.Context, path string) *wire.Tree {
 	if path == "" {
 		return nil
 	}
-	w, err := readWorktree(path)
+	w, err := place.ReadWorktree(path)
 	if err != nil {
 		return nil
 	}
-	t, _, err := readTree(ctx, gitCall{dir: w.Path, env: s.env}, w.Branch, w.BaseRef, true)
+	t, _, err := place.ReadTree(ctx, place.GitCall{Dir: w.Path, Env: s.env}, w.Branch, w.BaseRef, true)
 	if err != nil {
 		return nil
 	}
@@ -222,7 +225,7 @@ func (s *serving) closeRun(k runKey, rec runRecord, reason string) {
 	}
 	s.closedRuns[k] = c
 	s.localMu.Unlock()
-	if err := writeJSONFile(k.closed(s.cfg.Dir), c); err != nil {
+	if err := system.WriteJSONFile(k.closed(s.cfg.Dir), c); err != nil {
 		// Kept closed in this runner only: the next start would not know.
 		reason += "; and this could not be written down: " + err.Error()
 		defer s.notKeptClosed(fmt.Errorf("run %s: %w", k.run, err))
@@ -238,7 +241,7 @@ func (s *serving) closeRun(k runKey, rec runRecord, reason string) {
 // readClosed is a run's closed file, when it has one.
 func (s *serving) readClosed(k runKey) (closedRun, bool) {
 	var c closedRun
-	err := readJSONFile(k.closed(s.cfg.Dir), &c)
+	err := system.ReadJSONFile(k.closed(s.cfg.Dir), &c)
 	if errors.Is(err, fs.ErrNotExist) {
 		return c, false
 	}
@@ -274,7 +277,7 @@ func (s *serving) closedOver(identity string) (closedRun, bool) {
 }
 
 // endWords say an end in a few words.
-func endWords(e Ended) string {
+func endWords(e wire.Ended) string {
 	if e.Reason != "" {
 		return e.State + ", " + e.Reason
 	}

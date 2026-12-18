@@ -10,6 +10,8 @@ import (
 	"io/fs"
 	"os"
 	"strings"
+
+	"github.com/agrigoryan/quadit/internal/runner/system"
 )
 
 // RunLook is a run's files as a person's command sees them.
@@ -55,7 +57,7 @@ func LookAtRuns(dir, machine string) ([]RunLook, error) {
 		rec, recErr := readRecord(dir, k)
 		look.Key, look.Agent, look.Since, look.Label = rec.Key, rec.Agent, rec.Claimed, cmp.Or(rec.Label, rec.Folder)
 		var c closedRun
-		closedErr := readJSONFile(k.closed(dir), &c)
+		closedErr := system.ReadJSONFile(k.closed(dir), &c)
 		_, endErr := os.Stat(k.end(dir))
 		switch {
 		case !errors.Is(closedErr, fs.ErrNotExist):
@@ -141,7 +143,7 @@ func ClearRun(dir, run, claim string) error {
 			return fmt.Errorf("a runner serves this computer and run %s is not closed: it finishes the run itself", run)
 		}
 		var rec runRecord
-		if readJSONFile(k.record(dir), &rec) == nil && checkProcess(rec.PID, rec.Started) == processOurs {
+		if system.ReadJSONFile(k.record(dir), &rec) == nil && system.CheckProcess(rec.PID, rec.Started) == system.ProcessOurs {
 			return fmt.Errorf("the program of run %s still runs (pid %d): stop it, then clear the run", run, rec.PID)
 		}
 	}
@@ -170,7 +172,7 @@ func StopLeftPrograms(dir, machine string) []string {
 	}
 	for _, k := range keys {
 		var rec runRecord
-		if err := readJSONFile(k.record(dir), &rec); err != nil {
+		if err := system.ReadJSONFile(k.record(dir), &rec); err != nil {
 			if !errors.Is(err, fs.ErrNotExist) {
 				left = append(left, fmt.Sprintf("run %s: its record cannot be read (%v), so whether its program still runs cannot be told", k.run, err))
 			}
@@ -179,18 +181,18 @@ func StopLeftPrograms(dir, machine string) []string {
 		if rec.Machine != machine || rec.Host != hostName() || (rec.PID == 0 && rec.Started == "") {
 			continue
 		}
-		group := leftGroup(rec.PID, rec.Started)
-		l := defaultLadders()
-		switch group.check() {
-		case processOurs:
-			if !l.ladder(group, l.infra, nil) {
+		group := system.LeftGroup(rec.PID, rec.Started)
+		l := system.DefaultLadders()
+		switch group.Check() {
+		case system.ProcessOurs:
+			if !l.Ladder(group, l.Infra, nil) {
 				left = append(left, fmt.Sprintf("run %s: its program (pid %d) could not be stopped", k.run, rec.PID))
 			}
-		case processUnknown:
+		case system.ProcessUnknown:
 			left = append(left, fmt.Sprintf("run %s: whether its program (pid %d) still runs cannot be told", k.run, rec.PID))
-		case processAbsent, processOthers:
+		case system.ProcessAbsent, system.ProcessOthers:
 		}
-		group.release()
+		group.Release()
 	}
 	stuck, err := stuckRuns(dir)
 	if err != nil {
@@ -200,12 +202,12 @@ func StopLeftPrograms(dir, machine string) []string {
 		if st.Host != hostName() || !st.left() {
 			continue
 		}
-		group := stuckGroup(st.PID, st.Started)
-		l := defaultLadders()
-		if !l.ladder(group, l.infra, nil) {
+		group := system.StuckGroup(st.PID, st.Started)
+		l := system.DefaultLadders()
+		if !l.Ladder(group, l.Infra, nil) {
 			left = append(left, fmt.Sprintf("run %s: something of its program (group %d) could not be stopped", st.Run, st.PID))
 		}
-		group.release()
+		group.Release()
 	}
 	return left
 }

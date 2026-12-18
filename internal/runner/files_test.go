@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/place"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // gitRepo is a git repository in a temporary folder, with one commit of
@@ -34,7 +36,7 @@ func gitRepo(t *testing.T, files map[string]string) string {
 func git(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", args...)
-	cmd.Dir, cmd.Env = dir, gitEnv(append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1"))
+	cmd.Dir, cmd.Env = dir, place.GitEnv(append(os.Environ(), "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1"))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)
 	}
@@ -64,7 +66,7 @@ func TestTheFilesARunChangedAreWhatChangedInItsFolderSinceItBegan(t *testing.T) 
 	write(t, filepath.Join(dir, "dirty.txt"), "1\n2\n")
 	write(t, filepath.Join(dir, "before.txt"), "already here\n")
 	ctx := context.Background()
-	st := gitNow(ctx, dir, testGitEnv())
+	st := place.GitNow(ctx, dir, testGitEnv())
 	if st == nil {
 		t.Fatal("a repository read as none")
 	}
@@ -78,8 +80,8 @@ func TestTheFilesARunChangedAreWhatChangedInItsFolderSinceItBegan(t *testing.T) 
 	write(t, filepath.Join(dir, "logo.png"), "\x89PNG\x00\x01\x02")
 	write(t, filepath.Join(dir, ".gitignore"), "*.log\n")
 	write(t, filepath.Join(dir, "debug.log"), "noise\n")
-	files, more := st.changed(ctx)
-	want := []FileChange{{Path: ".gitignore", Added: 1}, {Path: "README.md", Added: 2}, {Path: "logo.png"}, {Path: "new/file.go", Added: 3},
+	files, more := st.Changed(ctx)
+	want := []wire.FileChange{{Path: ".gitignore", Added: 1}, {Path: "README.md", Added: 2}, {Path: "logo.png"}, {Path: "new/file.go", Added: 3},
 		{Path: "old.txt", Removed: 2}}
 	if !reflect.DeepEqual(files, want) || more != 0 {
 		t.Fatalf("changed %+v (%d more), want %+v", files, more, want)
@@ -91,12 +93,12 @@ func TestTheFilesOfARunAreOnlyThoseOfItsFolderInTheRepository(t *testing.T) {
 	root := gitRepo(t, map[string]string{"game/a.txt": "a\n", "other/b.txt": "b\n"})
 	dir := filepath.Join(root, "game")
 	ctx := context.Background()
-	st := gitNow(ctx, dir, testGitEnv())
+	st := place.GitNow(ctx, dir, testGitEnv())
 	write(t, filepath.Join(root, "game", "a.txt"), "a\nmore\n")
 	write(t, filepath.Join(root, "other", "b.txt"), "b\nmore\n")
 	write(t, filepath.Join(root, "game", "sub", "c.txt"), "c\n")
-	files, _ := st.changed(ctx)
-	if want := []FileChange{{Path: "a.txt", Added: 1}, {Path: "sub/c.txt", Added: 1}}; !reflect.DeepEqual(files, want) {
+	files, _ := st.Changed(ctx)
+	if want := []wire.FileChange{{Path: "a.txt", Added: 1}, {Path: "sub/c.txt", Added: 1}}; !reflect.DeepEqual(files, want) {
 		t.Fatalf("changed %+v, want %+v", files, want)
 	}
 }
@@ -105,22 +107,22 @@ func TestARepositoryWithNoCommitCountsEverythingNewAndAFolderNotOneNothing(t *te
 	t.Parallel()
 	dir := gitRepo(t, nil)
 	ctx := context.Background()
-	st := gitNow(ctx, dir, testGitEnv())
+	st := place.GitNow(ctx, dir, testGitEnv())
 	if st == nil {
 		t.Fatal("a repository with no commit read as none")
 	}
 	write(t, filepath.Join(dir, "a.txt"), "1\n2\n")
 	git(t, dir, "add", "a.txt") // staged, not committed
 	write(t, filepath.Join(dir, "b.txt"), "1\n")
-	if files, _ := st.changed(ctx); !reflect.DeepEqual(files, []FileChange{{Path: "a.txt", Added: 2}, {Path: "b.txt", Added: 1}}) {
+	if files, _ := st.Changed(ctx); !reflect.DeepEqual(files, []wire.FileChange{{Path: "a.txt", Added: 2}, {Path: "b.txt", Added: 1}}) {
 		t.Fatalf("changed %+v", files)
 	}
 	plain := t.TempDir()
-	if st := gitNow(ctx, plain, append(testGitEnv(), "GIT_CEILING_DIRECTORIES="+filepath.Dir(plain))); st != nil {
+	if st := place.GitNow(ctx, plain, append(testGitEnv(), "GIT_CEILING_DIRECTORIES="+filepath.Dir(plain))); st != nil {
 		t.Fatalf("a folder that is no repository read as one: %+v", st)
 	}
-	var none *gitState
-	if files, more := none.changed(ctx); files != nil || more != 0 {
+	var none *place.GitState
+	if files, more := none.Changed(ctx); files != nil || more != 0 {
 		t.Fatalf("no repository changed %+v", files)
 	}
 }
@@ -129,12 +131,12 @@ func TestTheFilesOfARunAreAtMostTwoHundred(t *testing.T) {
 	t.Parallel()
 	dir := gitRepo(t, map[string]string{"README.md": "x\n"})
 	ctx := context.Background()
-	st := gitNow(ctx, dir, testGitEnv())
+	st := place.GitNow(ctx, dir, testGitEnv())
 	for i := range 250 {
 		write(t, filepath.Join(dir, "gen", strings.Repeat("f", 1+i%5)+string(rune('a'+i%26))+strings.Repeat("0", i/26)+".txt"), "x\n")
 	}
-	files, more := st.changed(ctx)
-	if len(files) != maxFiles || more != 50 {
+	files, more := st.Changed(ctx)
+	if len(files) != place.MaxFiles || more != 50 {
 		t.Fatalf("%d files, %d more", len(files), more)
 	}
 }
@@ -151,7 +153,7 @@ func TestARunsEndNamesTheFilesItsProgramChanged(t *testing.T) {
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
 	end := w.srv.waitEnd(t, run)
-	if end.State != StateDone || !reflect.DeepEqual(end.Files, []FileChange{{Path: "made.txt", Added: 1}}) || end.FilesMore != 0 {
+	if end.State != wire.StateDone || !reflect.DeepEqual(end.Files, []wire.FileChange{{Path: "made.txt", Added: 1}}) || end.FilesMore != 0 {
 		t.Fatalf("the end %+v", end)
 	}
 }
@@ -164,18 +166,18 @@ func TestANewFilesLinesAreCountedWithinWhatIsRead(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "late-nul"), strings.Repeat("a\n", 2500)+"\x00")
 	write(t, filepath.Join(dir, "text"), "a\nb\nc")
-	write(t, filepath.Join(dir, "big"), strings.Repeat("a\n", maxFileRead/2+1))
-	left := int64(maxNewFileRead)
+	write(t, filepath.Join(dir, "big"), strings.Repeat("a\n", place.MaxFileRead/2+1))
+	left := int64(place.MaxNewFileRead)
 	for name, want := range map[string]int{"late-nul": 0, "text": 3, "big": 0} {
-		if got := linesOf(filepath.Join(dir, name), &left); got != want {
+		if got := place.LinesOf(filepath.Join(dir, name), &left); got != want {
 			t.Fatalf("%s: %d lines, want %d", name, got, want)
 		}
 	}
-	if left != maxNewFileRead-5 { // only the text was read
+	if left != place.MaxNewFileRead-5 { // only the text was read
 		t.Fatalf("%d left", left)
 	}
 	none := int64(2)
-	if got := linesOf(filepath.Join(dir, "text"), &none); got != 0 {
+	if got := place.LinesOf(filepath.Join(dir, "text"), &none); got != 0 {
 		t.Fatalf("a file past what is left: %d lines", got)
 	}
 }
@@ -185,7 +187,7 @@ func TestANewFilesLinesAreCountedWithinWhatIsRead(t *testing.T) {
 // speaks English, whatever the runner's language.
 func TestGitRunsWithNothingThatCouldHangOrRedirectIt(t *testing.T) {
 	t.Parallel()
-	env := gitEnv([]string{"PATH=/bin", "GIT_DIR=/x", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.fsmonitor", "GIT_CONFIG_VALUE_0=evil",
+	env := place.GitEnv([]string{"PATH=/bin", "GIT_DIR=/x", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.fsmonitor", "GIT_CONFIG_VALUE_0=evil",
 		"GIT_CONFIG_PARAMETERS='a.b=c'", "GIT_ASKPASS=/bin/ask", "GIT_EXTERNAL_DIFF=/bin/diff", "LC_ALL=fr_FR.UTF-8", "LANGUAGE=fr"})
 	want := []string{"PATH=/bin", "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "LC_MESSAGES=C", "GIT_NO_LAZY_FETCH=1"}
 	if !reflect.DeepEqual(env, want) {
@@ -198,16 +200,16 @@ func TestGitRunsWithNothingThatCouldHangOrRedirectIt(t *testing.T) {
 func TestAScanCutTellsNoFiles(t *testing.T) {
 	t.Parallel()
 	dir := gitRepo(t, map[string]string{"a.txt": "a\n"})
-	st := gitNow(context.Background(), dir, testGitEnv())
+	st := place.GitNow(context.Background(), dir, testGitEnv())
 	write(t, filepath.Join(dir, "a.txt"), "b\n")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if files, more := st.changed(ctx); files != nil || more != 0 {
+	if files, more := st.Changed(ctx); files != nil || more != 0 {
 		t.Fatalf("a cut scan told %+v", files)
 	}
 	var cut bool
-	w := &boundedBuffer{most: 4, over: func() { cut = true }}
-	if _, err := w.Write([]byte("12345")); err == nil || !cut || !w.full {
+	w := &place.BoundedBuffer{Most: 4, Over: func() { cut = true }}
+	if _, err := w.Write([]byte("12345")); err == nil || !cut || !w.Full {
 		t.Fatalf("past the bound: %v, cut %v", err, cut)
 	}
 }

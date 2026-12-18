@@ -1,9 +1,5 @@
 package runner
 
-// The real server, in process on SQLite, for the tests that hold the
-// runner to the real routes (realroutes_test.go) and run it end to end
-// (e2e_test.go): no fake in between.
-
 import (
 	"bytes"
 	"context"
@@ -22,6 +18,7 @@ import (
 	"github.com/agrigoryan/quadit/internal/auth"
 	"github.com/agrigoryan/quadit/internal/blob"
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 	"github.com/agrigoryan/quadit/internal/server"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -302,8 +299,8 @@ func (rs *realServer) page(key string) taskPage {
 
 // runItems is a run's transcript as a member reads it, and its usage.
 type runItems struct {
-	Items []RunItem
-	Usage *Usage
+	Items []wire.RunItem
+	Usage *wire.Usage
 	Stage string
 	Ended bool
 	More  bool  // a page: more after Rev

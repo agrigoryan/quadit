@@ -2,7 +2,7 @@
 // the worktrees and the commands that add a folder. What an agent runs is
 // its own business and runs as usual.
 
-package runner
+package place
 
 import (
 	"bytes"
@@ -20,29 +20,32 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // The bounds of a git command: its time (a folder git is slow in has
 // nothing told, nothing worse), what it may print, and what is kept of
 // what it says went wrong.
 const (
-	gitWithin    = 30 * time.Second
+	GitWithin    = 30 * time.Second
 	maxGitOutput = 16 << 20
 	maxGitError  = 4 << 10
 )
 
-// gitCall is how one git command runs: in dir, with the program's
-// environment made safe (gitEnv). hooks, when set, is an empty hooks
-// folder of the runner's (noHooksDir), which keeps the person's hooks
+// GitCall is how one git command runs: in dir, with the program's
+// environment made safe (GitEnv). hooks, when set, is an empty hooks
+// folder of the runner's (NoHooksDir), which keeps the person's hooks
 // from running (a worktree made, a branch checked out); network keeps
 // what reaching a remote needs (the person's ssh command) for a fetch;
 // stdin is what git reads, nothing when nil.
-type gitCall struct {
-	dir     string
-	env     []string
-	hooks   string
-	network bool
-	within  time.Duration // 0: gitWithin
+type GitCall struct {
+	Dir     string
+	Env     []string
+	Hooks   string
+	Network bool
+	Within  time.Duration // 0: GitWithin
 	stdin   []byte
 }
 
@@ -58,25 +61,25 @@ func (e *gitError) Error() string {
 	if said == "" {
 		return fmt.Sprintf("git %s: %v", e.args[0], e.err)
 	}
-	return fmt.Sprintf("git %s: %s", e.args[0], oneLine(said, 300))
+	return fmt.Sprintf("git %s: %s", e.args[0], wire.OneLine(said, 300))
 }
 
 func (e *gitError) Unwrap() error { return e.err }
 
-// run runs git with args, g.stdin on its standard input, and gives what
+// Run runs git with args, g.stdin on its standard input, and gives what
 // it printed: an error past maxGitOutput, past its time, or once ctx
 // ends. Past its time, or once ctx ends, what git started (an ssh, a
 // helper) is stopped with it: on macOS and Linux git leads a session of
-// its own (gitGroup), with no terminal to ask on.
+// its own (GitGroup), with no terminal to ask on.
 //
 // What is turned off keeps git from hanging or asking (a file system
 // monitor, a diff or text conversion helper, a password prompt, a lock,
 // a hook): hardening, not a sandbox. The program runs in the same folders
 // as the same person, with the same rights.
-func (g gitCall) run(ctx context.Context, args ...string) ([]byte, error) {
-	within := g.within
+func (g GitCall) Run(ctx context.Context, args ...string) ([]byte, error) {
+	within := g.Within
 	if within == 0 {
-		within = gitWithin
+		within = GitWithin
 	}
 	ctx, cancel := context.WithTimeout(ctx, within)
 	defer cancel()
@@ -86,52 +89,52 @@ func (g gitCall) run(ctx context.Context, args ...string) ([]byte, error) {
 		// 260 characters git would refuse them.
 		pre = append(pre, "-c", "core.longpaths=true")
 	}
-	if g.hooks != "" {
-		pre = append(pre, "-c", "core.hooksPath="+g.hooks)
+	if g.Hooks != "" {
+		pre = append(pre, "-c", "core.hooksPath="+g.Hooks)
 	}
 	cmd := exec.CommandContext(ctx, "git", append(pre, args...)...)
-	cmd.Dir, cmd.Env, cmd.Stdin = g.dir, gitEnvFor(g.env, g.network), bytes.NewReader(g.stdin)
-	gitGroup(cmd)
+	cmd.Dir, cmd.Env, cmd.Stdin = g.Dir, gitEnvFor(g.Env, g.Network), bytes.NewReader(g.stdin)
+	system.GitGroup(cmd)
 	cmd.WaitDelay = time.Second // a helper that holds its output does not hold the runner
-	out := &boundedBuffer{most: maxGitOutput, over: cancel}
-	said := &tailBuffer{most: maxGitError}
+	out := &BoundedBuffer{Most: maxGitOutput, Over: cancel}
+	said := &TailBuffer{Most: maxGitError}
 	cmd.Stdout, cmd.Stderr = out, said
 	if err := cmd.Run(); err != nil {
-		if ctx.Err() != nil && !out.full {
+		if ctx.Err() != nil && !out.Full {
 			err = fmt.Errorf("%w (git took longer than %s)", err, within)
 		}
 		return nil, &gitError{args: args, err: err, said: said.String()}
 	}
-	if out.full {
+	if out.Full {
 		return nil, errors.New("git printed more than is read")
 	}
 	return out.b.Bytes(), nil
 }
 
-// line is run's output as one trimmed line.
-func (g gitCall) line(ctx context.Context, args ...string) (string, error) {
-	out, err := g.run(ctx, args...)
+// Line is run's output as one trimmed line.
+func (g GitCall) Line(ctx context.Context, args ...string) (string, error) {
+	out, err := g.Run(ctx, args...)
 	return strings.TrimSpace(string(out)), err
 }
 
 // lineOK is line, and whether git ended well with a line to give.
-func (g gitCall) lineOK(ctx context.Context, args ...string) (string, bool) {
-	out, err := g.line(ctx, args...)
+func (g GitCall) lineOK(ctx context.Context, args ...string) (string, bool) {
+	out, err := g.Line(ctx, args...)
 	return out, err == nil && out != ""
 }
 
-// ok is whether git with args ended well (a question git answers by its
+// OK is whether git with args ended well (a question git answers by its
 // status: an ancestor, a ref that is there).
-func (g gitCall) ok(ctx context.Context, args ...string) bool {
-	_, err := g.run(ctx, args...)
+func (g GitCall) OK(ctx context.Context, args ...string) bool {
+	_, err := g.Run(ctx, args...)
 	return err == nil
 }
 
-// noHooksDir is the runner's hooks folder with no hook in it, in its
+// NoHooksDir is the runner's hooks folder with no hook in it, in its
 // folder dir, made when it is not there: the hooks folder of the git that
 // changes a repository's refs or trees, on every system. One that holds
 // anything is not used.
-func noHooksDir(dir string) (string, error) {
+func NoHooksDir(dir string) (string, error) {
 	path := filepath.Join(dir, "no-hooks")
 	if err := os.MkdirAll(path, 0o700); err != nil {
 		return "", err
@@ -149,72 +152,72 @@ func noHooksDir(dir string) (string, error) {
 	return path, nil
 }
 
-// isGone is whether err says a path is not there at all: what cannot be
+// IsGone is whether err says a path is not there at all: what cannot be
 // read for another reason (a disk away, no right to read) is not gone.
-func isGone(err error) bool { return errors.Is(err, fs.ErrNotExist) }
+func IsGone(err error) bool { return errors.Is(err, fs.ErrNotExist) }
 
-// boundedBuffer keeps what is written up to most bytes; past it, over is
+// BoundedBuffer keeps what is written up to most bytes; past it, over is
 // called and the writes fail.
-type boundedBuffer struct {
+type BoundedBuffer struct {
 	b    bytes.Buffer
-	most int
-	over func()
-	full bool
+	Most int
+	Over func()
+	Full bool
 }
 
-func (w *boundedBuffer) Write(p []byte) (int, error) {
-	if w.full || w.b.Len()+len(p) > w.most {
-		w.full = true
-		w.over()
+func (w *BoundedBuffer) Write(p []byte) (int, error) {
+	if w.Full || w.b.Len()+len(p) > w.Most {
+		w.Full = true
+		w.Over()
 		return 0, errors.New("past what is read")
 	}
 	return w.b.Write(p)
 }
 
-// tailBuffer keeps the last most bytes written to it.
-type tailBuffer struct {
+// TailBuffer keeps the last most bytes written to it.
+type TailBuffer struct {
 	mu   sync.Mutex
 	b    []byte
-	most int
+	Most int
 	cut  bool // bytes before the tail kept were dropped
 }
 
-func (w *tailBuffer) Write(p []byte) (int, error) {
+func (w *TailBuffer) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.b = append(w.b, p...)
-	if over := len(w.b) - w.most; over > 0 {
+	if over := len(w.b) - w.Most; over > 0 {
 		w.b = append(w.b[:0], w.b[over:]...)
 		w.cut = true
 	}
 	return len(p), nil
 }
 
-func (w *tailBuffer) String() string {
-	text, _ := w.tail()
+func (w *TailBuffer) String() string {
+	text, _ := w.Tail()
 	return text
 }
 
-// tail is what is kept, and whether anything before it was dropped.
-func (w *tailBuffer) tail() (string, bool) {
+// Tail is what is kept, and whether anything before it was dropped.
+func (w *TailBuffer) Tail() (string, bool) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return string(w.b), w.cut
 }
 
-// gitEnv is the environment git runs in: the program's, without what
+// GitEnv is the environment git runs in: the program's, without what
 // would point git at another repository, index, object store or
 // configuration than the folder's, taking no lock a program in the folder
 // could find held, asking nothing, fetching nothing.
-func gitEnv(env []string) []string { return gitEnvFor(env, false) }
+func GitEnv(env []string) []string { return gitEnvFor(env, false) }
 
-// gitEnvFor is gitEnv; network keeps the person's ssh command, which a
+// gitEnvFor is GitEnv; network keeps the person's ssh command, which a
 // fetch needs to reach the remote as they do. Git speaks English to the
 // runner, which tells "not a repository" from other failures by its words.
 func gitEnvFor(env []string, network bool) []string {
 	out := slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
-		name = envName(name)
+		name = system.EnvName(name)
 		if network && (name == "GIT_SSH" || name == "GIT_SSH_COMMAND") {
 			return false
 		}
@@ -222,7 +225,7 @@ func gitEnvFor(env []string, network bool) []string {
 	})
 	out = slices.DeleteFunc(out, func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
-		return slices.Contains([]string{"LC_ALL", "LANGUAGE", "LC_MESSAGES"}, envName(name))
+		return slices.Contains([]string{"LC_ALL", "LANGUAGE", "LC_MESSAGES"}, system.EnvName(name))
 	})
 	out = append(out, "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=", "SSH_ASKPASS=", "LC_MESSAGES=C")
 	if !network {
@@ -232,7 +235,7 @@ func gitEnvFor(env []string, network bool) []string {
 }
 
 // gitElsewhere are the variables that point git at another repository,
-// index or object store than the folder's, or that gitEnv sets.
+// index or object store than the folder's, or that GitEnv sets.
 var gitElsewhere = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
 	"GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_OPTIONAL_LOCKS", "GIT_TERMINAL_PROMPT", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_NO_LAZY_FETCH",
 	"GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS", "GIT_SSH", "GIT_SSH_COMMAND"}
@@ -244,8 +247,8 @@ var gitElsewhere = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_O
 var gitRepoVars = []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
 	"GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"}
 
-// gitRepoVar is whether the variable name (envName) is one of gitRepoVars.
-func gitRepoVar(name string) bool {
+// GitRepoVar is whether the variable name (EnvName) is one of gitRepoVars.
+func GitRepoVar(name string) bool {
 	return slices.Contains(gitRepoVars, name) || strings.HasPrefix(name, "GIT_CONFIG_KEY_") || strings.HasPrefix(name, "GIT_CONFIG_VALUE_")
 }
 
@@ -261,18 +264,18 @@ var gitVersionForm = regexp.MustCompile(`^git version (\d+)\.(\d+)`)
 // with it.
 var ErrOldGit = fmt.Errorf("worktrees need git %d.%d or later", gitLeast[0], gitLeast[1])
 
-// checkGit says whether the git on PATH is new enough for worktrees.
-func checkGit(ctx context.Context, env []string) error {
-	v, err := gitCall{env: env}.line(ctx, "version")
+// CheckGit says whether the git on PATH is new enough for worktrees.
+func CheckGit(ctx context.Context, env []string) error {
+	v, err := GitCall{Env: env}.Line(ctx, "version")
 	if err != nil {
 		return fmt.Errorf("%w: git could not be run (%w)", ErrOldGit, err)
 	}
-	return gitVersionOK(v)
+	return GitVersionOK(v)
 }
 
-// gitVersionOK says whether what `git version` printed is gitLeast or
+// GitVersionOK says whether what `git version` printed is gitLeast or
 // later.
-func gitVersionOK(v string) error {
+func GitVersionOK(v string) error {
 	m := gitVersionForm.FindStringSubmatch(v)
 	if m == nil {
 		return fmt.Errorf("%w: %q is not a version git gives", ErrOldGit, v)

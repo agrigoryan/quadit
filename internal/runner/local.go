@@ -31,32 +31,28 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/privatefile"
+	"github.com/agrigoryan/quadit/internal/runner/agent"
+	"github.com/agrigoryan/quadit/internal/runner/place"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // Setup is this computer as its runner keeps it (runner.json): written by
 // the person's commands (quadit runner add, remove, forget), read by the
 // serving runner, which never writes it.
 type Setup struct {
-	Server    string         `json:"server"` // the server's URL
-	Workspace SetupWorkspace `json:"workspace"`
-	Computer  string         `json:"computer"` // the computer's id on the server
-	Name      string         `json:"name"`
-	MachineID string         `json:"machine_id"` // made once (NewMachineID)
+	Server    string              `json:"server"` // the server's URL
+	Workspace wire.SetupWorkspace `json:"workspace"`
+	Computer  string              `json:"computer"` // the computer's id on the server
+	Name      string              `json:"name"`
+	MachineID string              `json:"machine_id"` // made once (NewMachineID)
 	// Token is the computer's token: good for the computer's own routes
 	// and nothing else. The file is kept to its owner (privatefile).
 	Token   string        `json:"token"`
 	Folders []LocalFolder `json:"folders"`
-}
-
-// SetupWorkspace is the workspace a computer works in.
-type SetupWorkspace struct {
-	ID   string `json:"id"`
-	Slug string `json:"slug"`
-	Name string `json:"name"`
 }
 
 // LocalFolder is the folder an agent works in for one project, kept by
@@ -87,53 +83,53 @@ type LocalFolder struct {
 // placeFor is where a run works in a folder of mode: ModeMain for a
 // chat's in a folder of worktree mode, else the folder's mode.
 func placeFor(mode string, chat bool) string {
-	if mode == ModeWorktree && chat {
-		return ModeMain
+	if mode == wire.ModeWorktree && chat {
+		return wire.ModeMain
 	}
 	return mode
 }
 
 // mode is the folder's mode, ModeInPlace when not said.
 func (f LocalFolder) mode() string {
-	if f.Mode == ModeWorktree {
-		return ModeWorktree
+	if f.Mode == wire.ModeWorktree {
+		return wire.ModeWorktree
 	}
-	return ModeInPlace
+	return wire.ModeInPlace
 }
 
 // merge is how a chat merges its tasks' branches in the folder: MergeAsk
 // when set so, else MergeAuto; "" for a folder in place.
 func (f LocalFolder) merge() string {
 	switch {
-	case f.mode() != ModeWorktree:
+	case f.mode() != wire.ModeWorktree:
 		return ""
-	case f.Merge == MergeAsk:
-		return MergeAsk
+	case f.Merge == wire.MergeAsk:
+		return wire.MergeAsk
 	}
-	return MergeAuto
+	return wire.MergeAuto
 }
 
 // push is whether a chat pushes the base after its merge: PushNever when
 // set so, else PushAfterMerge; "" for a folder in place.
 func (f LocalFolder) push() string {
 	switch {
-	case f.mode() != ModeWorktree:
+	case f.mode() != wire.ModeWorktree:
 		return ""
-	case f.Push == PushNever:
-		return PushNever
+	case f.Push == wire.PushNever:
+		return wire.PushNever
 	}
-	return PushAfterMerge
+	return wire.PushAfterMerge
 }
 
 // Spec is the folder as the server is told it.
-func (f LocalFolder) Spec() FolderSpec {
-	return FolderSpec{Label: f.Label, Mode: f.mode(), Base: f.Base, Merge: f.merge(), Push: f.push()}
+func (f LocalFolder) Spec() wire.FolderSpec {
+	return wire.FolderSpec{Label: f.Label, Mode: f.mode(), Base: f.Base, Merge: f.merge(), Push: f.push()}
 }
 
 // Settings say how a chat merges and pushes in the folder, in words, for
 // a listing: "" for a folder in place.
 func (f LocalFolder) Settings() string {
-	if f.mode() != ModeWorktree {
+	if f.mode() != wire.ModeWorktree {
 		return ""
 	}
 	return "merge " + f.merge() + ", push " + f.push()
@@ -145,11 +141,11 @@ func (f LocalFolder) Settings() string {
 // in place takes neither.
 func CheckFolderSettings(mode, merge, push string) error {
 	switch {
-	case merge != "" && merge != MergeAsk && merge != MergeAuto:
-		return fmt.Errorf("--merge is %s or %s, not %q", MergeAuto, MergeAsk, merge)
-	case push != "" && push != PushAfterMerge && push != PushNever:
-		return fmt.Errorf("--push is %s or %s, not %q", PushAfterMerge, PushNever, push)
-	case mode != ModeWorktree && (merge != "" || push != ""):
+	case merge != "" && merge != wire.MergeAsk && merge != wire.MergeAuto:
+		return fmt.Errorf("--merge is %s or %s, not %q", wire.MergeAuto, wire.MergeAsk, merge)
+	case push != "" && push != wire.PushAfterMerge && push != wire.PushNever:
+		return fmt.Errorf("--push is %s or %s, not %q", wire.PushAfterMerge, wire.PushNever, push)
+	case mode != wire.ModeWorktree && (merge != "" || push != ""):
 		return errors.New("--merge and --push are for worktree mode: a folder in place has no tasks' branches to merge")
 	}
 	return nil
@@ -161,7 +157,7 @@ const setupFile = "runner.json"
 // fs.ErrNotExist when this computer was never set up.
 func ReadSetup(dir string) (Setup, error) {
 	var s Setup
-	raw, err := readFile(filepath.Join(dir, setupFile))
+	raw, err := system.ReadFile(filepath.Join(dir, setupFile))
 	if err != nil {
 		return s, err
 	}
@@ -246,11 +242,11 @@ func ForgetSetup(dir string) error {
 // sharing this home (its record's, or its end's, host).
 func anotherHosts(dir string, k runKey) bool {
 	var rec runRecord
-	if readJSONFile(k.record(dir), &rec) == nil && rec.Host != "" {
+	if system.ReadJSONFile(k.record(dir), &rec) == nil && rec.Host != "" {
 		return rec.Host != hostName()
 	}
 	var end runEnd
-	if readJSONFile(k.end(dir), &end) == nil && end.Host != "" {
+	if system.ReadJSONFile(k.end(dir), &end) == nil && end.Host != "" {
 		return end.Host != hostName()
 	}
 	return false
@@ -274,7 +270,7 @@ func removeFolderState(dir string) error {
 		}
 		if strings.HasSuffix(e.Name(), ".stuck") {
 			var st stuckRun
-			if readJSONFile(path, &st) == nil && st.Host != hostName() {
+			if system.ReadJSONFile(path, &st) == nil && st.Host != hostName() {
 				continue // another host's, sharing this home: left alone
 			}
 		}
@@ -304,7 +300,7 @@ type joiningRecord struct {
 // not finish, else a new one, written down before it is used.
 func JoiningMachine(dir, server, workspace, computer string) (string, error) {
 	var was joiningRecord
-	if readJSONFile(filepath.Join(dir, joiningFile), &was) == nil && was.Format == 1 &&
+	if system.ReadJSONFile(filepath.Join(dir, joiningFile), &was) == nil && was.Format == 1 &&
 		was.Server == server && was.Workspace == workspace && was.Computer == computer && checkMachineID(was.MachineID) {
 		return was.MachineID, nil
 	}
@@ -385,9 +381,6 @@ func OpenRuns(dir string) ([]string, error) {
 	return out, err
 }
 
-// errLocked is a lock another holds.
-var errLocked = errors.New("held by another")
-
 // ErrAnotherServes is a second runner asked to serve the computer one
 // already serves.
 var ErrAnotherServes = errors.New("another runner already serves this computer")
@@ -401,9 +394,9 @@ func takeServeLock(dir string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := tryLock(f); err != nil {
+	if err := system.TryLock(f); err != nil {
 		f.Close()
-		if errors.Is(err, errLocked) {
+		if errors.Is(err, system.ErrLocked) {
 			return nil, ErrAnotherServes
 		}
 		return nil, err
@@ -463,13 +456,13 @@ func HoldSetup(dir string) (io.Closer, error) {
 		return nil, err
 	}
 	for until := time.Now().Add(setupWait); ; {
-		err := tryLock(f)
+		err := system.TryLock(f)
 		switch {
 		case err == nil:
 			return f, nil
-		case !errors.Is(err, errLocked) || time.Now().After(until):
+		case !errors.Is(err, system.ErrLocked) || time.Now().After(until):
 			f.Close()
-			if errors.Is(err, errLocked) {
+			if errors.Is(err, system.ErrLocked) {
 				return nil, fmt.Errorf("another quadit runner command has changed the setup in %s for a minute now; try again once it is done", dir)
 			}
 			return nil, err
@@ -525,12 +518,12 @@ type runRecord struct {
 	Worktree string `json:"worktree,omitempty"` // in worktree mode, the task's worktree
 	Attempt  int    `json:"attempt"`            // the program's start in this run, from 1
 	PID      int    `json:"pid,omitempty"`      // the program's process (its group's) id, once started
-	Started  string `json:"start,omitempty"`    // that process's start, as the kernel keeps it (processStart)
+	Started  string `json:"start,omitempty"`    // that process's start, as the kernel keeps it (ProcessStart)
 	Session  string `json:"session,omitempty"`
 	// Accepted is the accept report, once made; AcceptSent whether the
 	// server took it.
-	Accepted   *Accepted `json:"accepted,omitempty"`
-	AcceptSent bool      `json:"accept_sent,omitempty"`
+	Accepted   *wire.Accepted `json:"accepted,omitempty"`
+	AcceptSent bool           `json:"accept_sent,omitempty"`
 	// Chat is set for a chat's run in the main checkout of a folder of
 	// worktree mode: what quadit runner merge holds a merge to (C8c).
 	Chat *runChat `json:"chat,omitempty"`
@@ -549,7 +542,7 @@ type runChat struct {
 }
 
 // chatOf is a chat's claim as its run's record keeps it.
-func chatOf(c Claim) *runChat {
+func chatOf(c wire.Claim) *runChat {
 	return &runChat{ID: c.Chat.ID, Key: c.Chat.Key, Asker: strings.TrimPrefix(c.AskedBy, "@"), Anywhere: c.Anywhere()}
 }
 
@@ -557,72 +550,13 @@ func chatOf(c Claim) *runChat {
 // and kept until the server took it or said the run is no longer this
 // computer's.
 type runEnd struct {
-	Format  int       `json:"format"`
-	Machine string    `json:"machine"`
-	Host    string    `json:"host"`
-	Run     string    `json:"run"`
-	Claim   string    `json:"claim"`
-	Accept  *Accepted `json:"accept,omitempty"` // an accept report not yet delivered, sent first
-	End     Ended     `json:"end"`
-}
-
-func writeJSONFile(path string, v any) error {
-	raw, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	return writeFile(path, raw)
-}
-
-// writeFault, for tests, makes a write fail where it says so.
-var writeFault atomic.Pointer[func(path string, data []byte) bool]
-
-// writeFile writes a file of the runner's whole, its folder made first.
-func writeFile(path string, data []byte) error {
-	if fault := writeFault.Load(); fault != nil && (*fault)(path, data) {
-		return errors.New("the write failed (a test's fault)")
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	return privatefile.Write(path, data)
-}
-
-func readJSONFile(path string, v any) error {
-	raw, err := readFile(path)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(raw, v)
-}
-
-// readFile reads a file the runner writes. Windows refuses to open a file
-// while another holds it in a way that shuts others out (a sharing
-// violation): the serving runner's rename over the file, or another read
-// in a program that shares no writes; that is over in moments, so the read
-// is tried again for a while (busyFor) before the error is given.
-func readFile(path string) ([]byte, error) {
-	return readTrying(path, os.ReadFile, fileBusy)
-}
-
-// busyFor is how long a read is tried again while the file is busy, and
-// busyPause the pause between tries.
-const (
-	busyFor   = 200 * time.Millisecond
-	busyPause = 20 * time.Millisecond
-)
-
-// readTrying reads path with read, again while busy says the error is the
-// file being busy, until busyFor is over.
-func readTrying(path string, read func(string) ([]byte, error), busy func(error) bool) ([]byte, error) {
-	until := time.Now().Add(busyFor)
-	for {
-		raw, err := read(path)
-		if err == nil || !busy(err) || time.Now().After(until) {
-			return raw, err
-		}
-		time.Sleep(busyPause)
-	}
+	Format  int            `json:"format"`
+	Machine string         `json:"machine"`
+	Host    string         `json:"host"`
+	Run     string         `json:"run"`
+	Claim   string         `json:"claim"`
+	Accept  *wire.Accepted `json:"accept,omitempty"` // an accept report not yet delivered, sent first
+	End     wire.Ended     `json:"end"`
 }
 
 // keptLogs is how many runs' logs are kept.
@@ -659,24 +593,18 @@ type sessionMarks struct {
 	path string
 }
 
-// fileMark is what a session file looked like.
-type fileMark struct {
-	MTime int64 `json:"mtime"` // Unix milliseconds
-	Size  int64 `json:"size"`
-}
-
-func (m *sessionMarks) read() map[string]fileMark {
-	marks := map[string]fileMark{}
+func (m *sessionMarks) read() map[string]place.FileMark {
+	marks := map[string]place.FileMark{}
 	// None yet, or unreadable: no marks, so no wait; a file holding null
 	// leaves none too, never a map that cannot be written.
-	if readJSONFile(m.path, &marks) != nil || marks == nil {
-		marks = map[string]fileMark{}
+	if system.ReadJSONFile(m.path, &marks) != nil || marks == nil {
+		marks = map[string]place.FileMark{}
 	}
 	return marks
 }
 
 // get is the mark of session, if any.
-func (m *sessionMarks) get(session string) (fileMark, bool) {
+func (m *sessionMarks) get(session string) (place.FileMark, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	mark, ok := m.read()[session]
@@ -689,7 +617,7 @@ func (m *sessionMarks) set(session, file string) {
 	defer m.mu.Unlock()
 	marks := m.read()
 	if st, err := os.Stat(file); err == nil {
-		marks[session] = fileMark{MTime: st.ModTime().UnixMilli(), Size: st.Size()}
+		marks[session] = place.FileMark{MTime: st.ModTime().UnixMilli(), Size: st.Size()}
 	} else {
 		delete(marks, session)
 	}
@@ -700,7 +628,7 @@ func (m *sessionMarks) set(session, file string) {
 			delete(marks, k)
 		}
 	}
-	_ = writeJSONFile(m.path, marks) // a mark not kept: the next run of the session does not wait
+	_ = system.WriteJSONFile(m.path, marks) // a mark not kept: the next run of the session does not wait
 }
 
 // sessionPlans are the agents' to-do lists by session, as each session's
@@ -717,35 +645,35 @@ const maxPlansBytes = 4 << 20
 
 // keptPlan is a session's list, and when it was written.
 type keptPlan struct {
-	At    int64      `json:"at"` // Unix milliseconds
-	Tasks []planTask `json:"tasks"`
+	At    int64            `json:"at"` // Unix milliseconds
+	Tasks []agent.PlanTask `json:"tasks"`
 }
 
 func (p *sessionPlans) read() map[string]keptPlan {
 	plans := map[string]keptPlan{}
-	if readJSONFile(p.path, &plans) != nil || plans == nil {
+	if system.ReadJSONFile(p.path, &plans) != nil || plans == nil {
 		plans = map[string]keptPlan{} // none yet, or unreadable: a resumed session's list starts empty
 	}
 	return plans
 }
 
-// get is the list session's last run left, at most maxPlan entries.
-func (p *sessionPlans) get(session string) []planTask {
+// get is the list session's last run left, at most MaxPlan entries.
+func (p *sessionPlans) get(session string) []agent.PlanTask {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	tasks := p.read()[session].Tasks
-	return tasks[:min(len(tasks), maxPlan)]
+	return tasks[:min(len(tasks), agent.MaxPlan)]
 }
 
 // set keeps session's list as it is now.
-func (p *sessionPlans) set(session string, tasks []planTask, now time.Time) {
+func (p *sessionPlans) set(session string, tasks []agent.PlanTask, now time.Time) {
 	if session == "" {
 		return
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	plans := p.read()
-	plans[session] = keptPlan{At: now.UnixMilli(), Tasks: tasks[:min(len(tasks), maxPlan)]}
+	plans[session] = keptPlan{At: now.UnixMilli(), Tasks: tasks[:min(len(tasks), agent.MaxPlan)]}
 	size := 0
 	for i, k := range slices.SortedFunc(maps.Keys(plans), func(a, b string) int { return cmp.Compare(plans[b].At, plans[a].At) }) {
 		for _, task := range plans[k].Tasks {
@@ -755,5 +683,5 @@ func (p *sessionPlans) set(session string, tasks []planTask, now time.Time) {
 			delete(plans, k) // newest first: what is let go of is older
 		}
 	}
-	_ = writeJSONFile(p.path, plans) // a list not kept: the session's next run starts from what it reads of it
+	_ = system.WriteJSONFile(p.path, plans) // a list not kept: the session's next run starts from what it reads of it
 }

@@ -19,24 +19,26 @@ import (
 	"unicode"
 
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/place"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // promptFacts are what a prompt is built from.
 type promptFacts struct {
-	Agent, AskedBy string // handles, with or without their @
-	Key            string // the task's key, or the chat's (C-N)
-	Run            string // the run's id
-	Machine        string // this computer's name
-	Folder         string // the folder's label
-	Program        string // the program's title
-	Items          []Item // the claim's items, the cause first
-	ItemsLeft      int    // the items the server left out, after the cause
-	Instructions   string // the agent's standing instructions: given on a fresh session only
-	Resuming       bool   // the conversation's session is resumed
-	Continues      bool   // the run goes on with one that stopped at a usage limit or a sign-in
-	Lost           bool   // the conversation had a session this one cannot resume: it starts fresh
-	Interrupted    bool   // the conversation's last run was cut short
-	Again          bool   // an earlier start of this same run was handed out before (its attempt above 1)
+	Agent, AskedBy string      // handles, with or without their @
+	Key            string      // the task's key, or the chat's (C-N)
+	Run            string      // the run's id
+	Machine        string      // this computer's name
+	Folder         string      // the folder's label
+	Program        string      // the program's title
+	Items          []wire.Item // the claim's items, the cause first
+	ItemsLeft      int         // the items the server left out, after the cause
+	Instructions   string      // the agent's standing instructions: given on a fresh session only
+	Resuming       bool        // the conversation's session is resumed
+	Continues      bool        // the run goes on with one that stopped at a usage limit or a sign-in
+	Lost           bool        // the conversation had a session this one cannot resume: it starts fresh
+	Interrupted    bool        // the conversation's last run was cut short
+	Again          bool        // an earlier start of this same run was handed out before (its attempt above 1)
 	// Worktree is the run's own worktree, in a folder of worktree mode;
 	// nil in place.
 	Worktree *promptWorktree
@@ -52,7 +54,7 @@ type promptWorktree struct {
 	// BaseAhead is how far the local base it was cut from was ahead of
 	// origin's, then: the prompt then says so (W4).
 	BaseAhead int
-	Siblings  []Sibling
+	Siblings  []wire.Sibling
 }
 
 // maxSiblings is the most other tasks a prompt names.
@@ -70,18 +72,18 @@ func (f promptFacts) placeText() string {
 		return chatInPlaceText
 	}
 	w := f.Worktree
-	if w == nil || !ourBranch(f.Key, w.Branch) && !baseForm.MatchString(w.Branch) || !validBase(strings.TrimPrefix(w.Base, "origin/")) {
+	if w == nil || !place.OurBranch(f.Key, w.Branch) && !wire.BaseForm.MatchString(w.Branch) || !place.ValidBase(strings.TrimPrefix(w.Base, "origin/")) {
 		return ""
 	}
 	from := w.Base
 	if name, ok := strings.CutPrefix(w.Base, "origin/"); ok && w.BaseAhead > 0 {
-		from = fmt.Sprintf("your local %s, %s ahead of origin's", name, plural(w.BaseAhead, "commit", "commits"))
+		from = fmt.Sprintf("your local %s, %s ahead of origin's", name, place.Plural(w.BaseAhead, "commit", "commits"))
 	}
 	text := strings.NewReplacer("{branch}", w.Branch, "{base}", from).Replace(promptWorktreeText)
 	var others []string
 	for _, s := range w.Siblings {
 		agent := strings.TrimPrefix(s.Agent, "@")
-		if s.Key == f.Key || !taskKeyForm.MatchString(s.Key) || (agent != "" && !handleForm.MatchString(agent)) || (s.Branch != "" && !ourBranch(s.Key, s.Branch)) {
+		if s.Key == f.Key || !wire.TaskKeyForm.MatchString(s.Key) || (agent != "" && !handleForm.MatchString(agent)) || (s.Branch != "" && !place.OurBranch(s.Key, s.Branch)) {
 			continue
 		}
 		var with []string
@@ -138,18 +140,18 @@ var retried = map[string]string{"retry_failed": "failed", "retry_stopped": "was 
 // buildPrompt is the prompt of a run, with nonce between the items' lines.
 func buildPrompt(f promptFacts, nonce string) (string, error) {
 	agent, asker := strings.TrimPrefix(f.Agent, "@"), strings.TrimPrefix(f.AskedBy, "@")
-	keyForm := taskKeyForm
+	keyForm := wire.TaskKeyForm
 	if f.Chat != nil {
-		keyForm = chatKeyForm
+		keyForm = wire.ChatKeyForm
 	}
 	if !handleForm.MatchString(agent) || !handleForm.MatchString(asker) || !keyForm.MatchString(f.Key) || !id.Valid(f.Run) ||
-		f.Chat != nil && (!f.Chat.Anywhere || f.Chat.Project != "") && !projectKeyForm.MatchString(f.Chat.Project) {
+		f.Chat != nil && (!f.Chat.Anywhere || f.Chat.Project != "") && !wire.ProjectKeyForm.MatchString(f.Chat.Project) {
 		return "", errPromptFacts
 	}
 	if f.Chat != nil {
 		return buildChatPrompt(f, nonce)
 	}
-	var head Item
+	var head wire.Item
 	if len(f.Items) > 0 {
 		head = f.Items[0]
 	}
@@ -214,7 +216,7 @@ func buildPrompt(f promptFacts, nonce string) (string, error) {
 
 // interruptedText is what the prompt says of a retry (by its cause, head),
 // a last run cut short, and an earlier start of the same run.
-func (f promptFacts) interruptedText(head Item) string {
+func (f promptFacts) interruptedText(head wire.Item) string {
 	text := ""
 	if how := retried[head.Type]; how != "" {
 		text = strings.Replace(promptRetry, "{how}", how, 1) + " "
@@ -239,9 +241,9 @@ func (f promptFacts) records(room int) (records []string, ok bool) {
 	if len(f.Items) == 0 {
 		return nil, true
 	}
-	take := func(item Item) string {
+	take := func(item wire.Item) string {
 		for _, whole := range []bool{true, false} {
-			if r := item.record(f.Key, whole); len(r)+1 <= room {
+			if r := itemRecord(item, f.Key, whole); len(r)+1 <= room {
 				room -= len(r) + 1
 				return r
 			}
@@ -268,7 +270,7 @@ func (f promptFacts) records(room int) (records []string, ok bool) {
 	return append(records, newest...), true
 }
 
-// record is the item as a prompt gives it: its line, then its words, quoted
+// itemRecord is the item as a prompt gives it: its line, then its words, quoted
 // whole, each of their lines behind "> " so that none reads as a line of
 // the prompt's own, as written (their indentation and the spaces that end
 // a line kept), or when they are not to be whole, on its line between
@@ -276,12 +278,12 @@ func (f promptFacts) records(room int) (records []string, ok bool) {
 // decision, the decision's id. Words the server cut end with its line
 // saying so (its cutNotice): that line is put after the quote, as the
 // prompt's own.
-func (item Item) record(key string, whole bool) string {
-	line := item.headLine(key)
+func itemRecord(item wire.Item, key string, whole bool) string {
+	line := itemHeadLine(item, key)
 	if item.Type == "handoff" {
 		// The server's news of a task: its facts alone, never the item's
 		// words in their place.
-		facts := item.Outcome.facts()
+		facts := outcomeFacts(item.Outcome)
 		if facts == "" {
 			facts = strings.ReplaceAll(chatNewsNotOfItsForm, "{key}", key)
 		}
@@ -298,7 +300,7 @@ func (item Item) record(key string, whole bool) string {
 			return '\n'
 		case unicode.IsControl(r):
 			return ' '
-		case unseen(r):
+		case wire.Unseen(r):
 			return -1
 		}
 		return r
@@ -337,9 +339,9 @@ func (item Item) record(key string, whole bool) string {
 	return line
 }
 
-// headLine is the line an item's record begins with: its sequence, type,
+// itemHeadLine is the line an item's record begins with: its sequence, type,
 // task and author, each of its form.
-func (item Item) headLine(key string) string {
+func itemHeadLine(item wire.Item, key string) string {
 	parts := []string{"ITEM", "#" + strconv.FormatInt(item.Seq, 10)}
 	if itemTypeForm.MatchString(item.Type) {
 		parts = append(parts, item.Type)
@@ -355,7 +357,7 @@ func (item Item) headLine(key string) string {
 // one line, their own double quotes made single, at most 200 characters;
 // cut says some were left out.
 func quotable(text string) (quote string, cut bool) {
-	runes := []rune(lineOf(strings.ReplaceAll(text, `"`, "'")))
+	runes := []rune(wire.LineOf(strings.ReplaceAll(text, `"`, "'")))
 	return string(runes[:min(len(runes), 200)]), len(runes) > 200
 }
 

@@ -14,6 +14,10 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/agrigoryan/quadit/internal/runner/place"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // alive reports whether a process lives (a zombie not reaped counts as gone).
@@ -21,28 +25,28 @@ func alive(pid int) bool {
 	if pid <= 1 {
 		return false
 	}
-	_, zombie, err := processInfo(pid)
+	_, zombie, err := system.ProcessInfo(pid)
 	return err == nil && !zombie
 }
 
 // groupLeft reports whether anything of the process group pid leads is
 // left that has not ended.
 func groupLeft(pid int) bool {
-	n, err := groupLive(pid)
+	n, err := system.GroupLive(pid)
 	return err == nil && n > 0
 }
 
 // killLeft kills what a failed test left, a process and its group, when
 // pid is still the process started at start.
 func killLeft(pid int, start string) {
-	if pid <= 1 || start == "" || checkProcess(pid, start) != processOurs {
+	if pid <= 1 || start == "" || system.CheckProcess(pid, start) != system.ProcessOurs {
 		return
 	}
 	_ = syscall.Kill(-pid, syscall.SIGKILL) // the group, when it leads one
 	_ = syscall.Kill(pid, syscall.SIGKILL)
 }
 
-// launch runs this binary as a launcher with args after launchArg, in
+// launch runs this binary as a launcher with args after LaunchArg, in
 // folder, the gate opened at once; it gives what the launcher said back
 // and whether the program (touch marker) ran.
 func launch(t *testing.T, folder string, args ...string) (said string, ran bool) {
@@ -60,7 +64,7 @@ func launch(t *testing.T, folder string, args ...string) (said string, ran bool)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(exe, append(append([]string{launchArg}, args...), "/usr/bin/touch", marker)...)
+	cmd := exec.Command(exe, append(append([]string{system.LaunchArg}, args...), "/usr/bin/touch", marker)...)
 	cmd.Dir = folder
 	cmd.ExtraFiles = []*os.File{gateRead, nil, backWrite} // fd 3, (4: no lock), 5
 	if err := cmd.Start(); err != nil {
@@ -79,14 +83,14 @@ func launch(t *testing.T, folder string, args ...string) (said string, ran bool)
 func TestTheLauncherStartsNothingInAFolderNotTheOneGivenNorOfAnotherVersion(t *testing.T) {
 	t.Parallel()
 	folder := t.TempDir()
-	identity, err := FolderIdentity(folder)
+	identity, err := system.FolderIdentity(folder)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if said, ran := launch(t, folder, launchVersion, identity); !ran || said != "" {
+	if said, ran := launch(t, folder, system.LaunchVersion, identity); !ran || said != "" {
 		t.Fatalf("the very folder: ran %v, said %q", ran, said)
 	}
-	if said, ran := launch(t, folder, launchVersion, identity+"0"); ran || said != launchFolderMoved {
+	if said, ran := launch(t, folder, system.LaunchVersion, identity+"0"); ran || said != system.LaunchFolderMoved {
 		t.Fatalf("another folder: ran %v, said %q", ran, said)
 	}
 	if _, ran := launch(t, folder, "0", identity); ran {
@@ -103,7 +107,7 @@ func TestKeepingAwakeEndsWhenToldThoughTheProgramRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = sleeper.Process.Kill(); _ = sleeper.Wait() }()
-	done := keepAwake(t.Context(), sleeper.Process.Pid)
+	done := system.KeepAwake(t.Context(), sleeper.Process.Pid)
 	ended := make(chan struct{})
 	go func() { done(); close(ended) }()
 	select {
@@ -120,9 +124,9 @@ func TestALauncherThatSaysNothingIsWaitedForABoundedWhile(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer keep.Close()
-	g := &processGroup{back: back}
+	g := &system.ProcessGroup{Back: back}
 	began := time.Now()
-	if said := g.launchSaid(100*time.Millisecond, nil); said != launchStalled || time.Since(began) > 5*time.Second {
+	if said := g.LaunchSaid(100*time.Millisecond, nil); said != system.LaunchStalled || time.Since(began) > 5*time.Second {
 		t.Fatalf("said %q after %s", said, time.Since(began))
 	}
 }
@@ -154,10 +158,10 @@ func TestALogThatCannotBeWrittenHoldsNothingUp(t *testing.T) {
 
 // groupSays is what the system says of a child and its program's group,
 // for a failure's message.
-func groupSays(g *processGroup, pid int) string {
+func groupSays(g *system.ProcessGroup, pid int) string {
 	pgid, err := syscall.Getpgid(pid)
-	live, liveErr := groupLive(g.pgid)
-	return fmt.Sprintf("child %d in group %d (%v), the program's %d with %d live (%v)", pid, pgid, err, g.pgid, live, liveErr)
+	live, liveErr := system.GroupLive(g.Pgid)
+	return fmt.Sprintf("child %d in group %d (%v), the program's %d with %d live (%v)", pid, pgid, err, g.Pgid, live, liveErr)
 }
 
 // An untracked link is not followed, nor a pipe waited on: neither is
@@ -165,7 +169,7 @@ func groupSays(g *processGroup, pid int) string {
 func TestTheFilesOfARunFollowNoLinkAndWaitOnNoPipe(t *testing.T) {
 	t.Parallel()
 	dir := gitRepo(t, map[string]string{"a.txt": "a\n"})
-	st := gitNow(context.Background(), dir, testGitEnv())
+	st := place.GitNow(context.Background(), dir, testGitEnv())
 	outside := filepath.Join(t.TempDir(), "secret.txt")
 	write(t, outside, "x\ny\n")
 	if err := os.Symlink(outside, filepath.Join(dir, "link.txt")); err != nil {
@@ -175,18 +179,18 @@ func TestTheFilesOfARunFollowNoLinkAndWaitOnNoPipe(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(dir, "new.txt"), "n\n")
-	done := make(chan []FileChange, 1)
-	go func() { files, _ := st.changed(context.Background()); done <- files }()
+	done := make(chan []wire.FileChange, 1)
+	go func() { files, _ := st.Changed(context.Background()); done <- files }()
 	select {
 	case files := <-done:
-		if !reflect.DeepEqual(files, []FileChange{{Path: "new.txt", Added: 1}}) {
+		if !reflect.DeepEqual(files, []wire.FileChange{{Path: "new.txt", Added: 1}}) {
 			t.Fatalf("changed %+v", files)
 		}
 	case <-time.After(20 * time.Second):
 		t.Fatal("the scan waited on a pipe")
 	}
-	left := int64(maxNewFileRead)
-	if n := linesOf(filepath.Join(dir, "link.txt"), &left); n != 0 {
+	left := int64(place.MaxNewFileRead)
+	if n := place.LinesOf(filepath.Join(dir, "link.txt"), &left); n != 0 {
 		t.Fatalf("a link followed: %d lines", n)
 	}
 }

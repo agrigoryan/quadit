@@ -11,7 +11,7 @@ import (
 	"github.com/agrigoryan/quadit/internal/cli"
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
-	"github.com/agrigoryan/quadit/internal/runner"
+	"github.com/agrigoryan/quadit/internal/runner/system"
 )
 
 // version is set when a release is built.
@@ -20,7 +20,7 @@ var version = "dev"
 // main sends serve, admin, version and the commands run on the server's
 // machine to app, and everything else to the command-line client.
 func main() {
-	runner.Launch() // a program a runner starts, held until it is written down
+	system.Launch() // a program a runner starts, held until it is written down
 	args := os.Args[1:]
 	if len(args) > 0 && core.InsideRun() && installSide(args) {
 		fmt.Fprintln(os.Stderr, core.NotInRun(args[0]))

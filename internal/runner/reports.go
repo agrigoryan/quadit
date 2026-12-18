@@ -9,6 +9,9 @@ import (
 	"errors"
 	"net/http"
 	"time"
+
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // lastSends sends, within a short time in all, the accept the server
@@ -19,17 +22,17 @@ func (r *run) lastSends(ctx context.Context, pending *runEnd) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), r.s.times.lastSends)
 	defer cancel()
 	away := r.s.times.awayFirst
-	settled := func(err error) bool { return err == nil || refused(err) || errors.Is(err, ErrNotYours) }
+	settled := func(err error) bool { return err == nil || wire.Refused(err) || errors.Is(err, wire.ErrNotYours) }
 	for !closed(r.lost) {
 		var acceptErr, itemsErr error
 		if pending.Accept != nil {
 			var taken bool
 			if taken, acceptErr = r.sendAccept(ctx); taken {
 				pending.Accept = nil
-				_ = writeJSONFile(r.key.end(r.s.cfg.Dir), *pending) // not written: sent again, under its id
+				_ = system.WriteJSONFile(r.key.end(r.s.cfg.Dir), *pending) // not written: sent again, under its id
 			}
 		}
-		if !errors.Is(acceptErr, ErrNotYours) {
+		if !errors.Is(acceptErr, wire.ErrNotYours) {
 			itemsErr = r.sendItems(ctx, true)
 		}
 		if settled(acceptErr) && settled(itemsErr) || !sleepCtx(ctx, jitter(away)) {
@@ -69,7 +72,7 @@ func (r *run) renewClaim(ctx context.Context) {
 		case <-tick.C:
 		}
 		err := r.renewOnce(ctx)
-		if errors.Is(err, ErrNotYours) {
+		if errors.Is(err, wire.ErrNotYours) {
 			r.lose(err)
 			return
 		}
@@ -98,7 +101,7 @@ func (r *run) watch(ctx context.Context) {
 		began := time.Now()
 		w, err := s.srv.Watch(ctx, r.c.Run.ID, r.c.Run.ClaimID, s.times.watchWait)
 		switch {
-		case errors.Is(err, ErrNotYours) || (err == nil && w.Ended):
+		case errors.Is(err, wire.ErrNotYours) || (err == nil && w.Ended):
 			if err == nil && w.Force {
 				r.askForce()
 			}
@@ -148,13 +151,13 @@ func (r *run) sendReports(ctx context.Context) {
 		}
 		if accept.due() {
 			_, err := r.sendAccept(ctx)
-			if errors.Is(err, ErrNotYours) || !accept.after(ctx, r, err) {
+			if errors.Is(err, wire.ErrNotYours) || !accept.after(ctx, r, err) {
 				return // the run is no longer this computer's: nothing more is sent
 			}
 		}
 		if items.due() {
 			err := r.sendItems(ctx, false) // what is not sent goes on the next try
-			if errors.Is(err, ErrNotYours) || !items.after(ctx, r, err) {
+			if errors.Is(err, wire.ErrNotYours) || !items.after(ctx, r, err) {
 				return
 			}
 		}
@@ -175,7 +178,7 @@ func (t *retry) after(ctx context.Context, r *run, err error) bool {
 	switch {
 	case closed(r.lost):
 		return false
-	case err == nil || refused(err):
+	case err == nil || wire.Refused(err):
 		t.away, t.next = 0, time.Time{}
 		return true
 	}
@@ -211,13 +214,13 @@ func (r *run) sendAccept(ctx context.Context) (bool, error) {
 	}
 	err := r.s.srv.Accept(ctx, r.c.Run.ID, r.c.Run.ClaimID, *accept)
 	switch {
-	case errors.Is(err, ErrNotYours):
+	case errors.Is(err, wire.ErrNotYours):
 		r.lose(err)
 		return false, err
-	case refusedAs(err, http.StatusConflict, "stop_requested"):
+	case wire.RefusedAs(err, http.StatusConflict, "stop_requested"):
 		r.askStop() // the server's word: the program stops now
 		return false, err
-	case refused(err):
+	case wire.Refused(err):
 		r.log.Line("report", "the accept report was refused: "+err.Error())
 		r.mu.Lock()
 		r.acceptRefused = true
@@ -254,10 +257,10 @@ func (r *run) sendItems(ctx context.Context, last bool) error {
 		}
 		taken, err := r.s.srv.Items(ctx, r.c.Run.ID, r.c.Run.ClaimID, w.ItemsWrite)
 		switch {
-		case errors.Is(err, ErrNotYours):
+		case errors.Is(err, wire.ErrNotYours):
 			r.lose(err)
 			return err
-		case err != nil && !refused(err):
+		case err != nil && !wire.Refused(err):
 			return err
 		case err != nil:
 			r.log.Line("report", "a write of the transcript was refused: "+err.Error())

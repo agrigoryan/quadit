@@ -2,27 +2,28 @@
 // their version and whether they are signed in; and the environment a
 // program is started with.
 
-package runner
+package agent
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"os/exec"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
-// findPrograms finds each program (paths: a test's own, by name; else on
+// FindPrograms finds each program (paths: a test's own, by name; else on
 // PATH) and probes it. A program not found is not listed.
-func findPrograms(ctx context.Context, paths map[string]string, env []string, within time.Duration) []ProgramFound {
-	found := []ProgramFound{} // none: an empty list, never null
-	for _, name := range slices.Sorted(maps.Keys(knownPrograms)) {
+func FindPrograms(ctx context.Context, paths map[string]string, env []string, within time.Duration) []wire.ProgramFound {
+	found := []wire.ProgramFound{} // none: an empty list, never null
+	for _, name := range slices.Sorted(maps.Keys(KnownPrograms)) {
 		path, ok := paths[name]
 		if paths == nil {
 			p, err := exec.LookPath(name)
@@ -31,11 +32,11 @@ func findPrograms(ctx context.Context, paths map[string]string, env []string, wi
 		if !ok || path == "" {
 			continue
 		}
-		p := ProgramFound{Program: name, path: path}
+		p := wire.ProgramFound{Program: name, Path: path}
 		if v, err := programVersionOf(ctx, path, env, within); err == nil {
 			p.Version = v
 		}
-		p.SignedIn, p.SignIn, _ = signedIn(ctx, knownPrograms[name], path, env, within) // a check that could not tell: not signed in
+		p.SignedIn, p.SignIn, _ = signedIn(ctx, KnownPrograms[name], path, env, within) // a check that could not tell: not signed in
 		found = append(found, p)
 	}
 	return found
@@ -50,7 +51,7 @@ func programVersionOf(ctx context.Context, path string, env []string, within tim
 	if err != nil {
 		return "", fmt.Errorf("%s --version did not answer: %w", path, err)
 	}
-	v := programVersion(out)
+	v := ProgramVersion(out)
 	if v == "" {
 		return "", fmt.Errorf("%s --version said no version", path)
 	}
@@ -69,7 +70,7 @@ const (
 // what kind of sign-in: never by starting a session. The program is asked
 // in the environment it is started with, so a key there is seen as the
 // program itself sees it.
-func signedIn(ctx context.Context, p agentProgram, path string, env []string, within time.Duration) (bool, string, error) {
+func signedIn(ctx context.Context, p Program, path string, env []string, within time.Duration) (bool, string, error) {
 	exit, out, err := probe(ctx, path, p.SignedIn(), env, within)
 	if err != nil {
 		return false, SignInUnknown, fmt.Errorf("%s could not check its sign-in: %w", p.Title(), err)
@@ -88,7 +89,7 @@ func signedIn(ctx context.Context, p agentProgram, path string, env []string, wi
 func envSet(env []string, names ...string) bool {
 	for _, kv := range env {
 		name, value, _ := strings.Cut(kv, "=")
-		if value != "" && slices.Contains(names, envName(name)) {
+		if value != "" && slices.Contains(names, system.EnvName(name)) {
 			return true
 		}
 	}
@@ -109,28 +110,28 @@ func probe(ctx context.Context, path string, args, env []string, within time.Dur
 	ctx, cancel := context.WithTimeout(ctx, within)
 	defer cancel()
 	out := &capped{max: maxProbeOutput}
-	cmd, err := programCommand(context.WithoutCancel(ctx), path, args)
+	cmd, err := system.ProgramCommand(context.WithoutCancel(ctx), path, args)
 	if err != nil {
 		return -1, nil, err
 	}
 	cmd.Env, cmd.Stdout, cmd.Stderr = env, out, out
 	cmd.WaitDelay = time.Second // what it left holding its output is stopped below
-	group, err := startGroup(cmd)
+	group, err := system.StartGroup(cmd)
 	if err != nil {
 		return -1, nil, err
 	}
 	select {
-	case <-group.leaderEnded():
+	case <-group.LeaderEnded():
 	case <-ctx.Done():
 	}
-	group.signal(sigKill) // what it left behind goes with it
+	group.Signal(system.SigKill) // what it left behind goes with it
 	// Reaped within a bound: a probe the kill did not end (a process the
 	// kernel holds) is reaped later, its group released only then, so its
 	// number names nothing else meanwhile.
 	waited := make(chan error, 1)
 	go func() {
 		err := cmd.Wait()
-		group.release()
+		group.Release()
 		waited <- err
 	}()
 	select {
@@ -169,31 +170,11 @@ func (c *capped) bytes() []byte {
 	return append([]byte(nil), c.buf...)
 }
 
-// runVars are what a run's program is given of Quadit: the server, the
+// RunVars are what a run's program is given of Quadit: the server, the
 // workspace, the run's token, with which its quadit commands act for that
 // run, the run's id (QUADIT_RUN), with which they know they work for one,
 // and the runner's folder (QUADIT_RUNNER_DIR), where quadit runner merge
 // finds the run (C8c). A probe is given none.
-type runVars struct {
+type RunVars struct {
 	URL, Workspace, Token, Run, Dir string
-}
-
-// envName is a variable's name as the system compares it: on Windows,
-// whatever its case (Quadit_Url is QUADIT_URL).
-func envName(name string) string {
-	if runtime.GOOS == "windows" {
-		return strings.ToUpper(name)
-	}
-	return name
-}
-
-// FindPrograms is the programs found on this computer, as Serve finds
-// them (Config's Programs, Quadit and Env): their version, and whether
-// they are signed in, by the same passive probes. No session is started.
-func FindPrograms(ctx context.Context, cfg Config) []ProgramFound {
-	env := cfg.Env
-	if env == nil {
-		env = os.Environ()
-	}
-	return findPrograms(ctx, cfg.Programs, withHome(programEnv(env, cfg.PassEnv, cfg.Quadit, nil), cfg.Home), defaultTimings().probeWithin)
 }

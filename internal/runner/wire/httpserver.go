@@ -1,7 +1,7 @@
 // The Server over HTTP: a computer's own routes, /api/v1/w/-/runner…,
 // called with the computer's token.
 
-package runner
+package wire
 
 import (
 	"bytes"
@@ -51,8 +51,8 @@ type RefusedError struct {
 	Message string
 }
 
-// refusedAs reports whether err is a refusal of that status and reason.
-func refusedAs(err error, status int, reason string) bool {
+// RefusedAs reports whether err is a refusal of that status and reason.
+func RefusedAs(err error, status int, reason string) bool {
 	var r *RefusedError
 	return errors.As(err, &r) && r.Status == status && r.Reason == reason
 }
@@ -61,10 +61,10 @@ func (e *RefusedError) Error() string {
 	return fmt.Sprintf("the server refused it (%d): %s", e.Status, e.Message)
 }
 
-// errBadAnswer is a success that is not the answer the route gives (a
+// ErrBadAnswer is a success that is not the answer the route gives (a
 // page of a proxy or of a sign-in, an empty body, a field missing): a
 // passing failure, tried again, never taken for the server's word.
-var errBadAnswer = errors.New("the answer is not the one this route of Quadit gives")
+var ErrBadAnswer = errors.New("the answer is not the one this route of Quadit gives")
 
 // callWithin is how long a call may take; a long poll (a claim, a watch)
 // that much longer than its wait.
@@ -101,27 +101,27 @@ func (s *httpServer) call(ctx context.Context, within time.Duration, method, pat
 		return fmt.Errorf("the server could not be reached: %w", err)
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
-	if resp.StatusCode/100 != 2 && (err != nil || len(raw) > maxAnswer) {
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, MaxAnswer+1))
+	if resp.StatusCode/100 != 2 && (err != nil || len(raw) > MaxAnswer) {
 		// Its words cannot be had: its status still says what it is.
-		return judge(resp.StatusCode, resp.Status, "", "")
+		return Judge(resp.StatusCode, resp.Status, "", "")
 	}
 	if err != nil {
 		return fmt.Errorf("the server's answer could not be read: %w", err)
 	}
-	if len(raw) > maxAnswer {
-		return fmt.Errorf("the server's answer is larger than %d bytes; it was not taken", maxAnswer)
+	if len(raw) > MaxAnswer {
+		return fmt.Errorf("the server's answer is larger than %d bytes; it was not taken", MaxAnswer)
 	}
 	if resp.StatusCode/100 == 2 {
 		media, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 		switch {
 		case resp.StatusCode != http.StatusOK:
-			return fmt.Errorf("%w: %s", errBadAnswer, resp.Status)
+			return fmt.Errorf("%w: %s", ErrBadAnswer, resp.Status)
 		case media != "application/json":
-			return fmt.Errorf("%w: %s, not JSON", errBadAnswer, cmp.Or(media, "no type"))
+			return fmt.Errorf("%w: %s, not JSON", ErrBadAnswer, cmp.Or(media, "no type"))
 		}
 		if err := take(raw); err != nil {
-			return fmt.Errorf("%w: %w", errBadAnswer, err)
+			return fmt.Errorf("%w: %w", ErrBadAnswer, err)
 		}
 		return nil
 	}
@@ -135,9 +135,9 @@ func (s *httpServer) call(ctx context.Context, within time.Duration, method, pat
 	if json.Unmarshal(raw, &e) != nil || e.Error.Code == "" || e.Error.Message == "" {
 		// An answer of another form: its status says enough, and no reason
 		// is believed from it.
-		return judge(resp.StatusCode, resp.Status, "", "")
+		return Judge(resp.StatusCode, resp.Status, "", "")
 	}
-	return judge(resp.StatusCode, resp.Status, e.Error.Reason, e.Error.Message)
+	return Judge(resp.StatusCode, resp.Status, e.Error.Reason, e.Error.Message)
 }
 
 // decodeAnswer reads raw into out: a JSON object, nothing after it.
@@ -166,11 +166,11 @@ func okAnswer(raw []byte) error {
 	return nil
 }
 
-// maxAnswer is the most bytes of an answer read: a larger one is refused
+// MaxAnswer is the most bytes of an answer read: a larger one is refused
 // whole, never cut.
-const maxAnswer = 8 << 20
+const MaxAnswer = 8 << 20
 
-// judge is what an answer that is not a success means, for every call
+// Judge is what an answer that is not a success means, for every call
 // alike. An answer with the reason computer_gone (401 or 403) is the
 // server no longer taking the computer (ErrComputerGone); a 401 without
 // it is tried again. 409 claim_lost, 404 and
@@ -178,7 +178,7 @@ const maxAnswer = 8 << 20
 // one call not allowed), another 409 (a report id used for another
 // report), 413 and 422 are the call refused as it is (RefusedError).
 // Anything else is temporary: the call is tried again later.
-func judge(code int, status, reason, message string) error {
+func Judge(code int, status, reason, message string) error {
 	if message == "" {
 		message = status
 	}
@@ -245,7 +245,7 @@ func (s *httpServer) SetFolder(ctx context.Context, project string, f FolderSpec
 // project's form, and the project asked, by its id or its key. What it
 // says is saved on this computer and shown in its questions.
 func folderOf(asked string, f Folder) error {
-	if !projectKeyForm.MatchString(f.ProjectKey) {
+	if !ProjectKeyForm.MatchString(f.ProjectKey) {
 		return fmt.Errorf("the project key %q is not a project's", f.ProjectKey)
 	}
 	if f.ProjectID != asked && f.ProjectKey != strings.ToUpper(asked) {
@@ -311,7 +311,7 @@ func (s *httpServer) Claim(ctx context.Context, wait time.Duration) (*Claim, err
 		if c.Run.ID == "" || c.Run.ClaimID == "" || c.Run.LeaseMS <= 0 || c.Run.AcceptMS <= 0 || c.Agent.Program == "" {
 			return errors.New("a claim without its run, claim, lease, time to start or program")
 		}
-		if why := c.checkOwner(); why != "" {
+		if why := c.CheckOwner(); why != "" {
 			return errors.New(why)
 		}
 		claim = &c
@@ -420,8 +420,8 @@ func (s *httpServer) report(ctx context.Context, run, what, claim string, body a
 // seconds is a wait as the routes take it: whole seconds.
 func seconds(d time.Duration) string { return strconv.Itoa(int(d / time.Second)) }
 
-// refused reports whether err says a report will never be taken as it is.
-func refused(err error) bool {
+// Refused reports whether err says a report will never be taken as it is.
+func Refused(err error) bool {
 	var r *RefusedError
 	return errors.As(err, &r)
 }

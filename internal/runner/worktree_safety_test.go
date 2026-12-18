@@ -10,7 +10,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agrigoryan/quadit/internal/runner/agent"
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/place"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // What the runner's git does to the person's repository, and what it
@@ -74,7 +78,7 @@ func TestTheRunnerForgetsNoWorktreeOfThePersons(t *testing.T) {
 	if err := os.RemoveAll(w.worktree("SVA-1")); err != nil { // deleted by hand
 		t.Fatal(err)
 	}
-	if end := w.srv.waitEnd(t, w.srv.request(w.claim("SVA-1"))); end.State != StateDone {
+	if end := w.srv.waitEnd(t, w.srv.request(w.claim("SVA-1"))); end.State != wire.StateDone {
 		t.Fatalf("the run in the worktree made again: %+v", end)
 	}
 	list := gitT(t, repo, "worktree", "list", "--porcelain") // in / on Windows too
@@ -100,7 +104,7 @@ func TestAWorktreeThatCannotBeLookedAtIsNotGone(t *testing.T) {
 	if err := w.stop(); err != nil {
 		t.Fatal(err)
 	}
-	rec, err := readWorktree(w.worktree("SVA-1"))
+	rec, err := place.ReadWorktree(w.worktree("SVA-1"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,8 +113,8 @@ func TestAWorktreeThatCannotBeLookedAtIsNotGone(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(parent, 0o700) })
-	if l := lookAt(t.Context(), w.env, rec, false); l.gone || l.unread == nil || l.kept() == "" {
-		t.Fatalf("the look: gone %v, unread %v, kept %q", l.gone, l.unread, l.kept())
+	if l := place.LookAt(t.Context(), w.env, rec, false); l.Gone || l.Unread == nil || l.Kept() == "" {
+		t.Fatalf("the look: gone %v, unread %v, kept %q", l.Gone, l.Unread, l.Kept())
 	}
 	if _, err := removeWorktree(t.Context(), w.env, "", w.dir, rec, true, ""); err == nil || !strings.Contains(err.Error(), "cannot be looked at") {
 		t.Fatalf("removed: %v", err)
@@ -164,7 +168,7 @@ func TestAWorktreeOffItsBranchOrMidMergeIsKept(t *testing.T) {
 	}
 	write(t, mergeHead, gitT(t, repo, "rev-parse", "HEAD")+"\n")
 	said := closeAndSweep(t, w, "SVA-1", "SVA-2")
-	if heldKept(t, w, "SVA-1") != KeptNotCommitted || heldKept(t, w, "SVA-2") != KeptNotCommitted {
+	if heldKept(t, w, "SVA-1") != wire.KeptNotCommitted || heldKept(t, w, "SVA-2") != wire.KeptNotCommitted {
 		t.Fatalf("told kept %q and %q", heldKept(t, w, "SVA-1"), heldKept(t, w, "SVA-2"))
 	}
 	for _, words := range []string{"git has it on no branch (a detached HEAD), not on its branch quadit/SVA-1-a-task", "a merge is in progress in it"} {
@@ -215,7 +219,7 @@ func TestAnotherWorktreeAtARecordedPathIsLeftAlone(t *testing.T) {
 	gitT(t, path, "add", "-A")
 	gitT(t, path, "commit", "-q", "-m", "mine")
 	run := w.srv.request(w.claim("SVA-1"))
-	if end := w.srv.waitEnd(t, run); end.Reason != ReasonStartFailed || !strings.Contains(end.Final, "git has it on the branch mine, not on its branch quadit/SVA-1-a-task") {
+	if end := w.srv.waitEnd(t, run); end.Reason != wire.ReasonStartFailed || !strings.Contains(end.Final, "git has it on the branch mine, not on its branch quadit/SVA-1-a-task") {
 		t.Fatalf("the run: %+v", end)
 	}
 	if n := len(w.starts()); n != 1 {
@@ -225,7 +229,7 @@ func TestAnotherWorktreeAtARecordedPathIsLeftAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	said := closeAndSweep(t, w, "SVA-1")
-	if heldKept(t, w, "SVA-1") != KeptNotCommitted || !strings.Contains(said, "is kept, its task closed: git has it on the branch mine") {
+	if heldKept(t, w, "SVA-1") != wire.KeptNotCommitted || !strings.Contains(said, "is kept, its task closed: git has it on the branch mine") {
 		t.Fatalf("told kept %q:%s", heldKept(t, w, "SVA-1"), said)
 	}
 	if err := RemoveWorktree(t.Context(), w.dir, "3f9c0a7d5e21b864", "SVA-1", true, func(string) {}); err == nil || !strings.Contains(err.Error(), "also with --discard") {
@@ -251,7 +255,7 @@ func TestARemovedWorktreeLeavesItsLockFile(t *testing.T) {
 	if _, err := os.Stat(w.worktree("SVA-1")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("not removed: %v", err)
 	}
-	if _, err := os.Stat(folderState(w.dir, worktreeLockKey(w.worktree("SVA-1"))) + ".lock"); err != nil {
+	if _, err := os.Stat(folderState(w.dir, place.WorktreeLockKey(w.worktree("SVA-1"))) + ".lock"); err != nil {
 		t.Fatalf("its lock file: %v", err)
 	}
 }
@@ -298,8 +302,8 @@ func TestTheIncludeIsBounded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if inc.copied != 10 || len(inc.leftOut) != 1 || !strings.Contains(inc.leftOut[0], "2 files past the bounds") {
-		t.Fatalf("copied %d, left out %q", inc.copied, inc.leftOut)
+	if inc.Copied != 10 || len(inc.LeftOut) != 1 || !strings.Contains(inc.LeftOut[0], "2 files past the bounds") {
+		t.Fatalf("copied %d, left out %q", inc.Copied, inc.LeftOut)
 	}
 	parts, _ := filepath.Glob(filepath.Join(tree, "cache", "*.quadit-copy"))
 	if len(parts) != 0 {
@@ -307,10 +311,10 @@ func TestTheIncludeIsBounded(t *testing.T) {
 	}
 }
 
-// copyIncludedWithin is copyIncluded with a bound of files of its own.
-func copyIncludedWithin(t *testing.T, repo, tree string, files int) (included, error) {
+// copyIncludedWithin is CopyIncluded with a bound of files of its own.
+func copyIncludedWithin(t *testing.T, repo, tree string, files int) (place.Included, error) {
 	t.Helper()
-	return copyIncluded(t.Context(), gitEnv(os.Environ()), repo, tree, files)
+	return place.CopyIncluded(t.Context(), place.GitEnv(os.Environ()), repo, tree, files)
 }
 
 // C3: the fetch brings the base branch alone, into its remote-tracking
@@ -334,7 +338,7 @@ func TestTheFetchBringsTheBaseBranchAlone(t *testing.T) {
 	w.play(fresh())
 	w.serve()
 	run := w.srv.request(w.claim("SVA-1"))
-	if end := w.srv.waitEnd(t, run); end.State != StateDone {
+	if end := w.srv.waitEnd(t, run); end.State != wire.StateDone {
 		t.Fatalf("the end: %+v, notices %q", end, w.notices(run))
 	}
 	if got := gitT(t, repo, "rev-parse", "refs/heads/theirs"); got != own {
@@ -382,14 +386,14 @@ func TestASetupIsRecordedAndTakesWhatItStartedWithIt(t *testing.T) {
 		var rec runRecord
 		keys, _ := openRuns(w.dir)
 		for _, k := range keys {
-			if readJSONFile(k.record(w.dir), &rec) == nil && rec.Run == run && rec.PID == pid {
+			if system.ReadJSONFile(k.record(w.dir), &rec) == nil && rec.Run == run && rec.PID == pid {
 				return true
 			}
 		}
 		return false
 	})
 	write(t, filepath.Join(marks, "go"), "")
-	if end := w.srv.waitEnd(t, run); end.State != StateDone {
+	if end := w.srv.waitEnd(t, run); end.State != wire.StateDone {
 		t.Fatalf("the end: %+v", end)
 	}
 	b, _ := os.ReadFile(filepath.Join(marks, "child"))
@@ -419,7 +423,7 @@ func TestASetupThatIsASymlinkIsNotRun(t *testing.T) {
 	w.play(fresh())
 	w.serve()
 	run := w.srv.request(w.claim("SVA-1"))
-	if end := w.srv.waitEnd(t, run); end.Reason != ReasonStartFailed || !strings.Contains(end.Final, "a symlink is not run") {
+	if end := w.srv.waitEnd(t, run); end.Reason != wire.ReasonStartFailed || !strings.Contains(end.Final, "a symlink is not run") {
 		t.Fatalf("the end: %+v", end)
 	}
 	if _, err := os.Stat(filepath.Join(w.worktree("SVA-1"), "ran")); !errors.Is(err, os.ErrNotExist) {
@@ -438,13 +442,13 @@ func TestAWorktreeIsKeptByItsTasksId(t *testing.T) {
 	renamed := w.claim("SVA-1")
 	renamed.Task.Key, renamed.Task.ProjectKey = "SVB-1", "SVB"
 	run := w.srv.request(renamed)
-	if end := w.srv.waitEnd(t, run); end.State != StateDone || w.startOf(t, run).Dir != w.worktree("SVA-1") || end.Tree == nil || end.Tree.Dirty != 1 {
+	if end := w.srv.waitEnd(t, run); end.State != wire.StateDone || w.startOf(t, run).Dir != w.worktree("SVA-1") || end.Tree == nil || end.Tree.Dirty != 1 {
 		t.Fatalf("the run after the key changed: %+v in %s", end, w.startOf(t, run).Dir)
 	}
 	noID := w.claim("SVA-2")
 	noID.Task.ID = ""
 	none := w.srv.request(noID)
-	if end := w.srv.waitEnd(t, none); end.Reason != ReasonStartFailed || !strings.Contains(end.Final, "did not say the id of SVA-2") {
+	if end := w.srv.waitEnd(t, none); end.Reason != wire.ReasonStartFailed || !strings.Contains(end.Final, "did not say the id of SVA-2") {
 		t.Fatalf("the run without a task id: %+v", end)
 	}
 	if _, err := os.Stat(w.worktree("SVA-2")); !errors.Is(err, os.ErrNotExist) {
@@ -460,20 +464,20 @@ func TestAWorktreeLeftHalfMadeIsMadeAgain(t *testing.T) {
 	w.play(fresh(), fresh())
 	w.serve()
 	w.srv.waitEnd(t, w.srv.request(w.claim("SVA-1")))
-	rec, err := readWorktree(w.worktree("SVA-1"))
+	rec, err := place.ReadWorktree(w.worktree("SVA-1"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	rec.Making = true
-	if err := writeJSONFile(recordOf(rec.Path), rec); err != nil {
+	if err := system.WriteJSONFile(place.RecordOf(rec.Path), rec); err != nil {
 		t.Fatal(err)
 	}
 	write(t, filepath.Join(rec.Path, "half.txt"), "a checkout cut short\n")
 	run := w.srv.request(w.claim("SVA-1"))
-	if end := w.srv.waitEnd(t, run); end.State != StateDone || end.Tree == nil || end.Tree.Dirty != 0 || !w.hasNotice(run, "left half made") {
+	if end := w.srv.waitEnd(t, run); end.State != wire.StateDone || end.Tree == nil || end.Tree.Dirty != 0 || !w.hasNotice(run, "left half made") {
 		t.Fatalf("the end: %+v, notices %q", end, w.notices(run))
 	}
-	if now, _ := readWorktree(rec.Path); now.Making {
+	if now, _ := place.ReadWorktree(rec.Path); now.Making {
 		t.Fatal("still being made")
 	}
 }
@@ -481,11 +485,11 @@ func TestAWorktreeLeftHalfMadeIsMadeAgain(t *testing.T) {
 // C1: no program the runner starts inherits what points git elsewhere.
 func TestAProgramInheritsNoGitRepositoryOfTheRunners(t *testing.T) {
 	t.Parallel()
-	env := programEnv([]string{"GIT_DIR=/elsewhere/.git", "GIT_WORK_TREE=/elsewhere", "GIT_INDEX_FILE=/x", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.hooksPath",
+	env := agent.ProgramEnv([]string{"GIT_DIR=/elsewhere/.git", "GIT_WORK_TREE=/elsewhere", "GIT_INDEX_FILE=/x", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.hooksPath",
 		"GIT_CONFIG_VALUE_0=/x", "GIT_CONFIG_PARAMETERS='a.b'='c'", "GIT_CONFIG_GLOBAL=/mine", "GIT_AUTHOR_NAME=Bea", "PATH=/bin"}, nil, "", nil)
 	for _, kv := range env {
 		name, _, _ := strings.Cut(kv, "=")
-		if gitRepoVar(name) {
+		if place.GitRepoVar(name) {
 			t.Fatalf("inherited %s", kv)
 		}
 	}
@@ -507,7 +511,7 @@ func TestAGitCallPastItsTimeStopsWhatItStarted(t *testing.T) {
 	alias := "!sh -c 'sleep 60 & echo $! > " + filepath.Join(marks, "child") + "; wait'"
 	gitT(t, repo, "config", "alias.slow", alias)
 	began := time.Now()
-	_, err := gitCall{dir: repo, env: os.Environ(), within: 500 * time.Millisecond}.run(t.Context(), "slow")
+	_, err := place.GitCall{Dir: repo, Env: os.Environ(), Within: 500 * time.Millisecond}.Run(t.Context(), "slow")
 	if err == nil || time.Since(began) > 10*time.Second {
 		t.Fatalf("the call: %v after %s", err, time.Since(began))
 	}
@@ -544,7 +548,7 @@ func TestASubfolderThatLeadsOutOfTheWorktreeIsRefused(t *testing.T) {
 	w.play(fresh())
 	w.serve()
 	run := w.srv.request(w.claim("SVA-1"))
-	if end := w.srv.waitEnd(t, run); end.Reason != ReasonStartFailed || !strings.Contains(end.Final, "is not in the worktree") || len(w.starts()) != 0 {
+	if end := w.srv.waitEnd(t, run); end.Reason != wire.ReasonStartFailed || !strings.Contains(end.Final, "is not in the worktree") || len(w.starts()) != 0 {
 		t.Fatalf("the end: %+v", end)
 	}
 }
@@ -565,7 +569,7 @@ func TestASetupRunsOnEverySystem(t *testing.T) {
 	w.play(fresh())
 	w.serve()
 	run := w.srv.request(w.claim("SVA-1"))
-	if end := w.srv.waitEnd(t, run); end.State != StateDone || !w.hasNotice(run, "Ran .quadit/setup in") {
+	if end := w.srv.waitEnd(t, run); end.State != wire.StateDone || !w.hasNotice(run, "Ran .quadit/setup in") {
 		t.Fatalf("the end %+v, notices %q", end, w.notices(run))
 	}
 	if b, err := os.ReadFile(filepath.Join(w.worktree("SVA-1"), "node_modules", "ran")); err != nil || string(b) != "SVA-1\n" {

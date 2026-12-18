@@ -10,12 +10,13 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/system"
 )
 
 // fakeInGroup starts the stand-in program in a group of its own, playing
 // script; exited closes once it is reaped. The test's end kills what is
 // left of it.
-func fakeInGroup(t *testing.T, script []fakeagent.Step) (group *processGroup, cmd *exec.Cmd, exited chan struct{}, record string) {
+func fakeInGroup(t *testing.T, script []fakeagent.Step) (group *system.ProcessGroup, cmd *exec.Cmd, exited chan struct{}, record string) {
 	t.Helper()
 	dir := t.TempDir()
 	scripts, record := filepath.Join(dir, "scripts.json"), filepath.Join(dir, "record.jsonl")
@@ -26,11 +27,11 @@ func fakeInGroup(t *testing.T, script []fakeagent.Step) (group *processGroup, cm
 	}
 	cmd = exec.Command(exe)
 	cmd.Env = append(os.Environ(), "FAKEAGENT=claude", "FAKEAGENT_SCRIPTS="+scripts, "FAKEAGENT_RECORD="+record)
-	group, err = startGroup(cmd)
+	group, err = system.StartGroup(cmd)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pid, start := group.id(), group.started()
+	pid, start := group.ID(), group.Started()
 	exited = make(chan struct{})
 	go func() {
 		_ = cmd.Wait() // the test looks at what is left, not at the status
@@ -39,7 +40,7 @@ func fakeInGroup(t *testing.T, script []fakeagent.Step) (group *processGroup, cm
 	t.Cleanup(func() {
 		killRecorded(record)
 		killLeft(pid, start)
-		group.release()
+		group.Release()
 	})
 	return group, cmd, exited, record
 }
@@ -47,7 +48,7 @@ func fakeInGroup(t *testing.T, script []fakeagent.Step) (group *processGroup, cm
 // identityOf is a folder's identity (FolderIdentity).
 func identityOf(t *testing.T, dir string) string {
 	t.Helper()
-	identity, err := FolderIdentity(dir)
+	identity, err := system.FolderIdentity(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,12 +110,12 @@ func TestALadderStopsTheWholeGroup(t *testing.T) {
 	// The program passes SIGINT over, starts a child, and waits to be ended.
 	group, cmd, exited, record := fakeInGroup(t, []fakeagent.Step{{Ignore: "SIGINT"}, {Child: true}, {UntilSignal: []string{"{}"}}})
 	eventually(t, "child", func() bool { return child(record) != 0 })
-	if !group.alive() {
+	if !group.Alive() {
 		t.Fatal("a group with two processes reads as gone")
 	}
-	l := ladders{stop: []ladderStep{{sigInterrupt, 300 * time.Millisecond}, {sigTerminate, 300 * time.Millisecond}, {sigKill, time.Second}},
-		infra: defaultLadders().infra, poll: 10 * time.Millisecond}
-	if !l.ladder(group, l.stop, exited) {
+	l := system.Ladders{Stop: []system.LadderStep{{Sig: system.SigInterrupt, Within: 300 * time.Millisecond}, {Sig: system.SigTerminate, Within: 300 * time.Millisecond}, {Sig: system.SigKill, Within: time.Second}},
+		Infra: system.DefaultLadders().Infra, Poll: 10 * time.Millisecond}
+	if !l.Ladder(group, l.Stop, exited) {
 		t.Fatal("the ladder says the group is left")
 	}
 	<-exited
@@ -126,14 +127,14 @@ func TestALadderStopsTheWholeGroup(t *testing.T) {
 
 func TestACutLadderGivesWayToTheQuickOne(t *testing.T) {
 	group, cmd, exited, _ := fakeInGroup(t, []fakeagent.Step{{Ignore: "SIGINT"}, {SleepMS: 60_000}})
-	l := ladders{stop: []ladderStep{{sigInterrupt, time.Minute}}, infra: []ladderStep{{sigKill, time.Second}}, poll: 10 * time.Millisecond}
+	l := system.Ladders{Stop: []system.LadderStep{{Sig: system.SigInterrupt, Within: time.Minute}}, Infra: []system.LadderStep{{Sig: system.SigKill, Within: time.Second}}, Poll: 10 * time.Millisecond}
 	cut, never := make(chan struct{}), make(chan struct{})
 	go func() {
 		time.Sleep(100 * time.Millisecond)
 		close(cut) // a force stop, or the runner stopping
 	}()
 	began := time.Now()
-	l.ladder(group, l.stop, exited, ladderCut{never, nil}, ladderCut{cut, l.infra})
+	l.Ladder(group, l.Stop, exited, system.LadderCut{When: never, Steps: nil}, system.LadderCut{When: cut, Steps: l.Infra})
 	<-exited
 	if took := time.Since(began); took > 10*time.Second || groupLeft(cmd.Process.Pid) {
 		t.Fatalf("the ladder took %s, and the group is left: %v", took, groupLeft(cmd.Process.Pid))
@@ -143,50 +144,50 @@ func TestACutLadderGivesWayToTheQuickOne(t *testing.T) {
 func TestAGroupLeftBehindIsRecognizedByItsStartNotItsID(t *testing.T) {
 	t.Parallel()
 	group, cmd, exited, _ := fakeInGroup(t, []fakeagent.Step{{SleepMS: 60_000}})
-	started, err := processStart(group.id())
-	if err != nil || started != group.started() || started == "" {
-		t.Fatalf("the start %q, recorded %q: %v", started, group.started(), err)
+	started, err := system.ProcessStart(group.ID())
+	if err != nil || started != group.Started() || started == "" {
+		t.Fatalf("the start %q, recorded %q: %v", started, group.Started(), err)
 	}
-	other := leftGroup(group.id(), started+"0")
-	if other.check() != processOthers || other.signal(sigKill) || other.alive() {
+	other := system.LeftGroup(group.ID(), started+"0")
+	if other.Check() != system.ProcessOthers || other.Signal(system.SigKill) || other.Alive() {
 		t.Fatal("a program with another start was taken as the one left")
 	}
 	if !alive(cmd.Process.Pid) {
 		t.Fatal("a program with another start was signaled")
 	}
-	left := leftGroup(group.id(), started)
-	if left.check() != processOurs {
+	left := system.LeftGroup(group.ID(), started)
+	if left.Check() != system.ProcessOurs {
 		t.Fatal("the program left was not recognized")
 	}
-	defer left.release()
-	if !left.signal(sigKill) {
+	defer left.Release()
+	if !left.Signal(system.SigKill) {
 		t.Fatal("the program left was not signaled")
 	}
 	<-exited
-	eventually(t, "end of the group", func() bool { return !left.alive() && !alive(cmd.Process.Pid) })
-	if left.check() != processAbsent {
-		t.Fatalf("a program gone reads as %s", left.check())
+	eventually(t, "end of the group", func() bool { return !left.Alive() && !alive(cmd.Process.Pid) })
+	if left.Check() != system.ProcessAbsent {
+		t.Fatalf("a program gone reads as %s", left.Check())
 	}
 }
 
 func TestNoPidButAProgramsIsEverTakenForOne(t *testing.T) {
 	t.Parallel()
-	self, err := processStart(os.Getpid())
+	self, err := system.ProcessStart(os.Getpid())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if checkProcess(os.Getpid(), self) != processOurs {
+	if system.CheckProcess(os.Getpid(), self) != system.ProcessOurs {
 		t.Fatal("this very process is not recognized")
 	}
 	for _, pid := range []int{0, 1, -1, -os.Getpid()} {
-		if got := checkProcess(pid, self); got != processUnknown {
+		if got := system.CheckProcess(pid, self); got != system.ProcessUnknown {
 			t.Fatalf("pid %d reads as %s", pid, got)
 		}
-		if leftGroup(pid, self).signal(sigKill) {
+		if system.LeftGroup(pid, self).Signal(system.SigKill) {
 			t.Fatalf("pid %d was signaled", pid)
 		}
 	}
-	if got := checkProcess(os.Getpid(), ""); got != processUnknown {
+	if got := system.CheckProcess(os.Getpid(), ""); got != system.ProcessUnknown {
 		t.Fatalf("a record with no start reads as %s", got)
 	}
 }
@@ -204,27 +205,27 @@ func TestAGroupIsStoppedWholeAfterItsLeaderEnded(t *testing.T) {
 	}
 	cmd := exec.Command(exe)
 	cmd.Env = append(os.Environ(), "FAKEAGENT=claude", "FAKEAGENT_SCRIPTS="+scripts, "FAKEAGENT_RECORD="+record)
-	group, err := startGroup(cmd)
+	group, err := system.StartGroup(cmd)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
 		killRecorded(record)
-		group.release()
+		group.Release()
 	})
-	ended := group.leaderEnded()
+	ended := group.LeaderEnded()
 	select {
 	case <-ended:
 	case <-time.After(10 * time.Second):
 		t.Fatal("the leader's end was not seen")
 	}
 	kid := child(record)
-	if kid == 0 || !alive(kid) || group.check() != processOurs || !group.alive() {
-		t.Fatalf("child %d alive %v; the group %s, alive %v", kid, alive(kid), group.check(), group.alive())
+	if kid == 0 || !alive(kid) || group.Check() != system.ProcessOurs || !group.Alive() {
+		t.Fatalf("child %d alive %v; the group %s, alive %v", kid, alive(kid), group.Check(), group.Alive())
 	}
 	before := groupSays(group, kid)
-	l := ladders{stop: defaultLadders().infra, infra: defaultLadders().infra, poll: 10 * time.Millisecond}
-	if !l.ladder(group, l.infra, ended) {
+	l := system.Ladders{Stop: system.DefaultLadders().Infra, Infra: system.DefaultLadders().Infra, Poll: 10 * time.Millisecond}
+	if !l.Ladder(group, l.Infra, ended) {
 		t.Fatalf("the ladder says the group is left: before it %s; after %s", before, groupSays(group, kid))
 	}
 	if took, gone := endsWithin(kid, 5*time.Second); !gone {
@@ -244,17 +245,17 @@ func TestAProgramHeldRunsOnlyOnceLetGoAndIsTheProcessRecorded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	start := func() (*processGroup, *exec.Cmd) {
+	start := func() (*system.ProcessGroup, *exec.Cmd) {
 		cmd := exec.Command(exe, "--print")
 		cmd.Env = append(os.Environ(), "FAKEAGENT=claude", "FAKEAGENT_SCRIPTS="+scripts, "FAKEAGENT_RECORD="+record)
 		cmd.Dir = dir
-		group, err := startHeld(cmd, nil, identityOf(t, dir))
+		group, err := system.StartHeld(cmd, nil, identityOf(t, dir))
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() {
-			killLeft(group.id(), group.started())
-			group.release()
+			killLeft(group.ID(), group.Started())
+			group.Release()
 		})
 		return group, cmd
 	}
@@ -266,22 +267,22 @@ func TestAProgramHeldRunsOnlyOnceLetGoAndIsTheProcessRecorded(t *testing.T) {
 	if len(fakeagent.Records(record)) != 0 {
 		t.Fatal("the program ran before it was let go")
 	}
-	group.release()
+	group.Release()
 	_ = cmd.Wait()
 	if len(fakeagent.Records(record)) != 0 {
 		t.Fatal("the program ran though it was never let go")
 	}
 
 	group, cmd = start()
-	if err := group.run(); err != nil {
+	if err := group.Run(); err != nil {
 		t.Fatal(err)
 	}
 	if err := cmd.Wait(); err != nil {
 		t.Fatal(err)
 	}
 	runs := fakeagent.Records(record)
-	if len(runs) != 1 || runs[0].PID != group.id() || runs[0].Started != group.started() || runs[0].Argv[0] != "--print" {
-		t.Fatalf("ran %+v, recorded pid %d started %q", runs, group.id(), group.started())
+	if len(runs) != 1 || runs[0].PID != group.ID() || runs[0].Started != group.Started() || runs[0].Argv[0] != "--print" {
+		t.Fatalf("ran %+v, recorded pid %d started %q", runs, group.ID(), group.Started())
 	}
 }
 
@@ -298,7 +299,7 @@ func TestTheFolderStaysLockedWhileAnythingTheProgramStartedLives(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := tryLock(lock); err != nil {
+	if err := system.TryLock(lock); err != nil {
 		t.Fatal(err)
 	}
 	exe, err := os.Executable()
@@ -308,15 +309,15 @@ func TestTheFolderStaysLockedWhileAnythingTheProgramStartedLives(t *testing.T) {
 	cmd := exec.Command(exe)
 	cmd.Env = append(os.Environ(), "FAKEAGENT=claude", "FAKEAGENT_SCRIPTS="+scripts, "FAKEAGENT_RECORD="+record)
 	cmd.Dir = dir
-	group, err := startHeld(cmd, lock, identityOf(t, dir))
+	group, err := system.StartHeld(cmd, lock, identityOf(t, dir))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer group.release()
-	if err := group.run(); err != nil {
+	defer group.Release()
+	if err := group.Run(); err != nil {
 		t.Fatal(err)
 	}
-	<-group.leaderEnded()
+	<-group.LeaderEnded()
 	_ = cmd.Wait()
 	lock.Close() // the runner lets go of its own
 	again, err := folderLock(dir, dir)
@@ -327,11 +328,11 @@ func TestTheFolderStaysLockedWhileAnythingTheProgramStartedLives(t *testing.T) {
 	if kid := child(record); kid == 0 || !alive(kid) {
 		t.Fatal("no child outlived the program")
 	}
-	if err := tryLock(again); !errors.Is(err, errLocked) {
+	if err := system.TryLock(again); !errors.Is(err, system.ErrLocked) {
 		t.Fatalf("the folder's lock with the program's child alive: %v", err)
 	}
 	killRecorded(record)
-	eventually(t, "the folder let go", func() bool { return tryLock(again) == nil })
+	eventually(t, "the folder let go", func() bool { return system.TryLock(again) == nil })
 }
 
 func TestOnceTheLeaderIsGoneTheLadderGoesByItsGroup(t *testing.T) {
@@ -343,9 +344,9 @@ func TestOnceTheLeaderIsGoneTheLadderGoesByItsGroup(t *testing.T) {
 	// runner's crash); its child passes SIGTERM over.
 	group, cmd, exited, record := fakeInGroup(t, []fakeagent.Step{{Child: true, Stubborn: true}, {UntilSignal: []string{"{}"}}})
 	eventually(t, "child", func() bool { return child(record) != 0 })
-	left := leftGroup(group.id(), group.started())
-	l := ladders{infra: []ladderStep{{sigTerminate, 300 * time.Millisecond}, {sigKill, time.Second}}, poll: 10 * time.Millisecond}
-	if !l.ladder(left, l.infra, nil) {
+	left := system.LeftGroup(group.ID(), group.Started())
+	l := system.Ladders{Infra: []system.LadderStep{{Sig: system.SigTerminate, Within: 300 * time.Millisecond}, {Sig: system.SigKill, Within: time.Second}}, Poll: 10 * time.Millisecond}
+	if !l.Ladder(left, l.Infra, nil) {
 		t.Fatal("the ladder says the group is left")
 	}
 	<-exited

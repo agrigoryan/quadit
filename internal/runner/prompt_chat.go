@@ -14,6 +14,8 @@ import (
 	"text/tabwriter"
 
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/place"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // promptChat is what a chat's prompt says besides a task's: its project,
@@ -31,9 +33,9 @@ type promptChat struct {
 	// Merge is the folder's (C8b): MergeAsk, or else it merges without
 	// asking; how is quadit runner merge's (C8c).
 	Merge       string
-	Work        []WorkItem
+	Work        []wire.WorkItem
 	WorkMore    int
-	History     []Item
+	History     []wire.Item
 	HistoryMore bool
 }
 
@@ -60,7 +62,7 @@ func quaditBranch(branch string) bool {
 		number = number[:digits]
 	}
 	key := project + "-" + number
-	return ok && taskKeyForm.MatchString(key) && ourBranch(key, branch)
+	return ok && wire.TaskKeyForm.MatchString(key) && place.OurBranch(key, branch)
 }
 
 // shown is a value of its form as the prompt shows it: "-" when it is not
@@ -96,14 +98,14 @@ func handleShown(handle string) string {
 func (c *promptChat) anywhereText() string {
 	var lines []string
 	for _, a := range c.Folders {
-		if !projectKeyForm.MatchString(a.Project) {
+		if !wire.ProjectKeyForm.MatchString(a.Project) {
 			continue
 		}
 		how := "worked in place"
 		switch {
-		case a.Mode == ModeWorktree && a.Merge == MergeAsk:
+		case a.Mode == wire.ModeWorktree && a.Merge == wire.MergeAsk:
 			how = "the main checkout of a folder of worktrees; its merges are approved first"
-		case a.Mode == ModeWorktree:
+		case a.Mode == wire.ModeWorktree:
 			how = "the main checkout of a folder of worktrees"
 		}
 		lines = append(lines, "- "+a.Project+": "+a.Path+" ("+how+")")
@@ -125,7 +127,7 @@ func pick(anywhere bool, text, anywhereText string) string {
 
 func (c *promptChat) mainText() string {
 	how := chatMainAuto
-	if c.Merge == MergeAsk {
+	if c.Merge == wire.MergeAsk {
 		how = chatMainAsk
 	}
 	return chatMainLead + " " + how + " " + chatMainSays + " " + chatMainTail
@@ -140,7 +142,7 @@ func (c *promptChat) workText(nonce string) string {
 	fmt.Fprintln(tw, "TASK\tASSIGNEE\tSTATE\tBRANCH\tTITLE")
 	rows, left := 0, max(c.WorkMore, 0)
 	for _, w := range c.Work {
-		if rows == maxWork || !taskKeyForm.MatchString(w.Key) {
+		if rows == maxWork || !wire.TaskKeyForm.MatchString(w.Key) {
 			left++
 			continue
 		}
@@ -155,13 +157,13 @@ func (c *promptChat) workText(nonce string) string {
 	if rows == 0 {
 		count := "none"
 		if left > 0 {
-			count = plural(left, "task", "tasks") + ", not shown here"
+			count = place.Plural(left, "task", "tasks") + ", not shown here"
 		}
 		return strings.NewReplacer("{project}", c.Project, "{count}", count).Replace(pick(c.Anywhere, chatNoWork, chatNoWorkAnywhere)) + "\n\n"
 	}
 	text := strings.Replace(pick(c.Anywhere, chatWork, chatWorkAnywhere), "{project}", c.Project, 1) + "\nQUADIT-WORK-" + nonce + "\n" + strings.TrimRight(b.String(), "\n") + "\nQUADIT-WORK-" + nonce
 	if left > 0 {
-		text += "\n(" + plural(left, "more task", "more tasks") + " in progress, not shown here.)"
+		text += "\n(" + place.Plural(left, "more task", "more tasks") + " in progress, not shown here.)"
 	}
 	return text + "\n\n"
 }
@@ -179,7 +181,7 @@ func (c *promptChat) historyText(key, nonce string) string {
 	for _, item := range slices.Backward(c.History) {
 		r := ""
 		for _, whole := range []bool{true, false} {
-			if rec := item.record(key, whole); len(rec)+1 <= room {
+			if rec := itemRecord(item, key, whole); len(rec)+1 <= room {
 				r = rec
 				break
 			}
@@ -198,12 +200,12 @@ func (c *promptChat) historyText(key, nonce string) string {
 	return head + ":\nQUADIT-HISTORY-" + nonce + "\n" + strings.Join(kept, "\n") + "\nQUADIT-HISTORY-" + nonce + "\n\n"
 }
 
-// facts is an outcome as one line of facts: the task, what it came to and
+// outcomeFacts is an outcome as one line of facts: the task, what it came to and
 // who caused it, its assignee, its branch with what its worktree held,
 // then its title, the decision it waits on and the reason its runs ended,
 // quoted and cut (members' words); "" for none, or one not of its form.
-func (o *Outcome) facts() string {
-	if o == nil || !taskKeyForm.MatchString(o.Task) || !itemTypeForm.MatchString(o.Outcome) {
+func outcomeFacts(o *wire.Outcome) string {
+	if o == nil || !wire.TaskKeyForm.MatchString(o.Task) || !itemTypeForm.MatchString(o.Outcome) {
 		return ""
 	}
 	what := o.Task + " " + strings.ReplaceAll(o.Outcome, "_", " ")
@@ -232,7 +234,7 @@ func (o *Outcome) facts() string {
 		branch := "branch " + shown(o.Branch, quaditBranch)
 		var held []string
 		if o.Ahead != nil {
-			held = append(held, plural(*o.Ahead, "commit", "commits")+" ahead")
+			held = append(held, place.Plural(*o.Ahead, "commit", "commits")+" ahead")
 		}
 		if o.Pushed != nil {
 			held = append(held, map[bool]string{true: "pushed", false: "not pushed"}[*o.Pushed])
@@ -270,7 +272,7 @@ func shortQuote(words string, n int) string {
 func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 	agent, asker := strings.TrimPrefix(f.Agent, "@"), strings.TrimPrefix(f.AskedBy, "@")
 	c := f.Chat
-	var asks, news []Item
+	var asks, news []wire.Item
 	for _, it := range f.Items {
 		if it.Type == "handoff" {
 			news = append(news, it)
@@ -278,7 +280,7 @@ func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 			asks = append(asks, it)
 		}
 	}
-	var head Item
+	var head wire.Item
 	if len(asks) > 0 {
 		head = asks[0]
 	}
@@ -324,7 +326,7 @@ func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 		switch {
 		case c.Anywhere:
 			merge, mergeShort = chatNewsMergeAnywhere, chatNewsMergeAnywhereShort
-		case c.Merge == MergeAsk:
+		case c.Merge == wire.MergeAsk:
 			merge, mergeShort = chatNewsMergeAsk, chatNewsMergeAskShort
 		}
 		todo := chatNewsDo + "\n" + chatNewsLeftOpen + "\n"
@@ -388,7 +390,7 @@ func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 	parts := strings.NewReplacer("{interrupted}", f.interruptedText(head), "{reply}", chatReply)
 	filled := parts.Replace(text)
 	work, history, base := c.workText(nonce), "", "the base"
-	if c.Main && validBase(c.Base) {
+	if c.Main && place.ValidBase(c.Base) {
 		base = c.Base
 	}
 	if !f.Resuming {
@@ -398,7 +400,7 @@ func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 	// the only one told, so what members ask gets the room left after it.
 	var newsLines []string
 	for _, it := range news {
-		newsLines = append(newsLines, it.record(f.Key, false))
+		newsLines = append(newsLines, itemRecord(it, f.Key, false))
 	}
 	newsText := strings.Join(newsLines, "\n")
 	render := func(items string) string {

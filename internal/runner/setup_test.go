@@ -8,6 +8,7 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 func TestASetupThatNamesAnotherComputerIsPassedOverWhileServing(t *testing.T) {
@@ -25,7 +26,7 @@ func TestASetupThatNamesAnotherComputerIsPassedOverWhileServing(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := w.srv.request(w.claim("SVA-12"))
-	if end := w.srv.waitEnd(t, run); end.State != StateDone {
+	if end := w.srv.waitEnd(t, run); end.State != wire.StateDone {
 		t.Fatalf("the end: %+v", end)
 	}
 	if env := w.starts()[0].Env; env["QUADIT_WORKSPACE"] != workspace || env["QUADIT_URL"] != "https://quadit.test" {
@@ -43,7 +44,7 @@ func TestAClaimWithNoTokenOfQuaditsFormIsNotStarted(t *testing.T) {
 		w.srv.token = token
 		run := w.srv.request(w.claim("SVA-12"))
 		w.serve()
-		if end := w.srv.waitEnd(t, run); end.State != StateFailed || end.Reason != ReasonStartFailed || !strings.Contains(end.Final, "no token of Quadit's form") {
+		if end := w.srv.waitEnd(t, run); end.State != wire.StateFailed || end.Reason != wire.ReasonStartFailed || !strings.Contains(end.Final, "no token of Quadit's form") {
 			t.Fatalf("token %q, the end: %+v", token, end)
 		}
 		if len(w.starts()) != 0 {
@@ -72,13 +73,13 @@ func TestARunIsMatchedToItsFolderByTheProjectsIDAndOnlyThatVeryFolder(t *testing
 	}
 	replaced := w.srv.request(w.claim("GAM-1"))
 	w.serve()
-	if end := w.srv.waitEnd(t, byID); end.State != StateDone || w.starts()[0].Dir != w.folders["SVA"] {
+	if end := w.srv.waitEnd(t, byID); end.State != wire.StateDone || w.starts()[0].Dir != w.folders["SVA"] {
 		t.Fatalf("the run of the renamed project: %+v", end)
 	}
-	if end := w.srv.waitEnd(t, labels); end.Reason != ReasonStartFailed || !strings.Contains(end.Final, "disagree") || !strings.Contains(end.Final, "~/elsewhere") {
+	if end := w.srv.waitEnd(t, labels); end.Reason != wire.ReasonStartFailed || !strings.Contains(end.Final, "disagree") || !strings.Contains(end.Final, "~/elsewhere") {
 		t.Fatalf("the run whose folder the server labels otherwise: %+v", end)
 	}
-	if end := w.srv.waitEnd(t, replaced); end.Reason != ReasonStartFailed || !strings.Contains(end.Final, "no longer the one added") {
+	if end := w.srv.waitEnd(t, replaced); end.Reason != wire.ReasonStartFailed || !strings.Contains(end.Final, "no longer the one added") {
 		t.Fatalf("the run in a folder replaced: %+v", end)
 	}
 	if len(w.starts()) != 1 {
@@ -94,7 +95,7 @@ func TestARetryKeepsTheSessionOfTheAttemptThatWorked(t *testing.T) {
 		fixture("codex-fresh", 0, ""))
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
-	if end := w.srv.waitEnd(t, run); end.State != StateDone || end.SessionState != SessionOK {
+	if end := w.srv.waitEnd(t, run); end.State != wire.StateDone || end.SessionState != wire.SessionOK {
 		t.Fatalf("the end: %+v", end)
 	}
 	if r := w.srv.run(run); len(w.starts()) != 2 || r.accepted == nil || r.accepted.ProgramSession != "44444444-4444-4444-4444-444444444444" {
@@ -116,7 +117,7 @@ func TestNothingIsTriedAgainOnceTheProgramAccepted(t *testing.T) {
 	run := w.srv.request(c)
 	w.serve()
 	end := w.srv.waitEnd(t, run)
-	if r := w.srv.run(run); len(w.starts()) != 1 || end.State != StateFailed || end.SessionState != SessionLost || r.accepted == nil {
+	if r := w.srv.run(run); len(w.starts()) != 1 || end.State != wire.StateFailed || end.SessionState != wire.SessionLost || r.accepted == nil {
 		t.Fatalf("%d starts, the end %+v, accepted %+v", len(w.starts()), end, r.accepted)
 	}
 }
@@ -125,11 +126,11 @@ func TestAnAgentNotOfTheFormsTheServerChecksIsNotStarted(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "codex", fixture("codex-fresh", 0, ""))
 	var runs []string
-	for i, set := range []func(c *Claim){
-		func(c *Claim) { c.Agent.Model = "--config=x" },
-		func(c *Claim) { c.Agent.Effort = "high reasoning" },
-		func(c *Claim) { c.Agent.Instructions = strings.Repeat("a", 8001) },
-		func(c *Claim) { c.Agent.Instructions = "ok\x1b[2J" },
+	for i, set := range []func(c *wire.Claim){
+		func(c *wire.Claim) { c.Agent.Model = "--config=x" },
+		func(c *wire.Claim) { c.Agent.Effort = "high reasoning" },
+		func(c *wire.Claim) { c.Agent.Instructions = strings.Repeat("a", 8001) },
+		func(c *wire.Claim) { c.Agent.Instructions = "ok\x1b[2J" },
 	} {
 		c := w.claim(fmt.Sprintf("SVA-%d", i+1))
 		set(&c)
@@ -137,7 +138,7 @@ func TestAnAgentNotOfTheFormsTheServerChecksIsNotStarted(t *testing.T) {
 	}
 	w.serve()
 	for _, run := range runs {
-		if end := w.srv.waitEnd(t, run); end.Reason != ReasonStartFailed || !strings.Contains(end.Final, "not of a form") {
+		if end := w.srv.waitEnd(t, run); end.Reason != wire.ReasonStartFailed || !strings.Contains(end.Final, "not of a form") {
 			t.Fatalf("the end: %+v", end)
 		}
 	}
@@ -150,10 +151,10 @@ func TestAnAgentNotOfTheFormsTheServerChecksIsNotStarted(t *testing.T) {
 // refused with words, never read as the default; a missing one is.
 func TestAFoldersSettingNotOfTheFormsIsRefusedNotDefaulted(t *testing.T) {
 	t.Parallel()
-	for _, f := range []LocalFolder{{Mode: ModeWorktree, Push: "nevr"}, {Mode: ModeWorktree, Merge: "ASK"}, {Mode: ModeInPlace, Push: PushNever}} {
+	for _, f := range []LocalFolder{{Mode: wire.ModeWorktree, Push: "nevr"}, {Mode: wire.ModeWorktree, Merge: "ASK"}, {Mode: wire.ModeInPlace, Push: wire.PushNever}} {
 		dir := t.TempDir()
 		f.ProjectID, f.Project, f.Path, f.Label, f.Identity = "p1", "SVA", "/x", "~/x", "i"
-		s := Setup{Server: "https://q", Workspace: SetupWorkspace{ID: "w"}, Computer: "c", Token: "t", MachineID: "m", Folders: []LocalFolder{f}}
+		s := Setup{Server: "https://q", Workspace: wire.SetupWorkspace{ID: "w"}, Computer: "c", Token: "t", MachineID: "m", Folders: []LocalFolder{f}}
 		if err := WriteSetup(dir, s); err != nil {
 			t.Fatal(err)
 		}
@@ -162,12 +163,12 @@ func TestAFoldersSettingNotOfTheFormsIsRefusedNotDefaulted(t *testing.T) {
 		}
 	}
 	dir := t.TempDir()
-	s := Setup{Server: "https://q", Workspace: SetupWorkspace{ID: "w"}, Computer: "c", Token: "t", MachineID: "m",
-		Folders: []LocalFolder{{ProjectID: "p1", Project: "SVA", Path: "/x", Label: "~/x", Identity: "i", Mode: ModeWorktree}}}
+	s := Setup{Server: "https://q", Workspace: wire.SetupWorkspace{ID: "w"}, Computer: "c", Token: "t", MachineID: "m",
+		Folders: []LocalFolder{{ProjectID: "p1", Project: "SVA", Path: "/x", Label: "~/x", Identity: "i", Mode: wire.ModeWorktree}}}
 	if err := WriteSetup(dir, s); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := ReadSetup(dir); err != nil || got.Folders[0].Spec().Merge != MergeAuto || got.Folders[0].Spec().Push != PushAfterMerge {
+	if got, err := ReadSetup(dir); err != nil || got.Folders[0].Spec().Merge != wire.MergeAuto || got.Folders[0].Spec().Push != wire.PushAfterMerge {
 		t.Fatalf("missing ones: %+v, %v", got.Folders, err)
 	}
 }
@@ -177,30 +178,30 @@ func TestAFoldersSettingNotOfTheFormsIsRefusedNotDefaulted(t *testing.T) {
 // takes neither when asked.
 func TestAFoldersMergeAndPushDefaultAndAreForWorktreesOnly(t *testing.T) {
 	t.Parallel()
-	for f, want := range map[LocalFolder]FolderSpec{
-		{Label: "~/a", Mode: ModeWorktree}:                                   {Label: "~/a", Mode: ModeWorktree, Merge: MergeAuto, Push: PushAfterMerge},
-		{Label: "~/a", Mode: ModeWorktree, Merge: MergeAsk, Push: PushNever}: {Label: "~/a", Mode: ModeWorktree, Merge: MergeAsk, Push: PushNever},
-		{Label: "~/a", Mode: ModeWorktree, Base: "dev"}:                      {Label: "~/a", Mode: ModeWorktree, Base: "dev", Merge: MergeAuto, Push: PushAfterMerge},
-		{Label: "~/a"}: {Label: "~/a", Mode: ModeInPlace},
-		{Label: "~/a", Mode: ModeInPlace, Merge: MergeAsk}: {Label: "~/a", Mode: ModeInPlace},
+	for f, want := range map[LocalFolder]wire.FolderSpec{
+		{Label: "~/a", Mode: wire.ModeWorktree}:                                             {Label: "~/a", Mode: wire.ModeWorktree, Merge: wire.MergeAuto, Push: wire.PushAfterMerge},
+		{Label: "~/a", Mode: wire.ModeWorktree, Merge: wire.MergeAsk, Push: wire.PushNever}: {Label: "~/a", Mode: wire.ModeWorktree, Merge: wire.MergeAsk, Push: wire.PushNever},
+		{Label: "~/a", Mode: wire.ModeWorktree, Base: "dev"}:                                {Label: "~/a", Mode: wire.ModeWorktree, Base: "dev", Merge: wire.MergeAuto, Push: wire.PushAfterMerge},
+		{Label: "~/a"}: {Label: "~/a", Mode: wire.ModeInPlace},
+		{Label: "~/a", Mode: wire.ModeInPlace, Merge: wire.MergeAsk}: {Label: "~/a", Mode: wire.ModeInPlace},
 	} {
 		if got := f.Spec(); got != want {
 			t.Errorf("%+v told as %+v", f, got)
 		}
 	}
-	if got := (LocalFolder{Mode: ModeWorktree, Push: PushNever}).Settings(); got != "merge auto, push never" {
+	if got := (LocalFolder{Mode: wire.ModeWorktree, Push: wire.PushNever}).Settings(); got != "merge auto, push never" {
 		t.Errorf("the settings listed: %q", got)
 	}
-	for _, c := range [][3]string{{ModeWorktree, "", ""}, {ModeWorktree, MergeAsk, PushNever}, {"", "", ""}, {ModeInPlace, "", ""}} {
+	for _, c := range [][3]string{{wire.ModeWorktree, "", ""}, {wire.ModeWorktree, wire.MergeAsk, wire.PushNever}, {"", "", ""}, {wire.ModeInPlace, "", ""}} {
 		if err := CheckFolderSettings(c[0], c[1], c[2]); err != nil {
 			t.Errorf("%q refused: %v", c, err)
 		}
 	}
 	for c, words := range map[[3]string]string{
-		{ModeInPlace, MergeAsk, ""}:  "--merge and --push are for worktree mode",
-		{ModeInPlace, "", PushNever}: "--merge and --push are for worktree mode",
-		{ModeWorktree, "always", ""}: `--merge is auto or ask, not "always"`,
-		{ModeWorktree, "", "now"}:    `--push is after_merge or never, not "now"`,
+		{wire.ModeInPlace, wire.MergeAsk, ""}:  "--merge and --push are for worktree mode",
+		{wire.ModeInPlace, "", wire.PushNever}: "--merge and --push are for worktree mode",
+		{wire.ModeWorktree, "always", ""}:      `--merge is auto or ask, not "always"`,
+		{wire.ModeWorktree, "", "now"}:         `--push is after_merge or never, not "now"`,
 	} {
 		if err := CheckFolderSettings(c[0], c[1], c[2]); err == nil || !strings.Contains(err.Error(), words) {
 			t.Errorf("%q: %v", c, err)

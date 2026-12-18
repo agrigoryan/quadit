@@ -15,6 +15,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/agrigoryan/quadit/internal/runner/system"
 )
 
 // servingFile is the record of the runner serving, beside serve.lock.
@@ -25,18 +27,18 @@ type servingRecord struct {
 	Format int    `json:"format"`
 	Host   string `json:"host"`  // hostName: a record of another host sharing the home cannot be looked at here
 	PID    int    `json:"pid"`   // the runner's own process
-	Start  string `json:"start"` // its start, as the kernel keeps it (processStart)
+	Start  string `json:"start"` // its start, as the kernel keeps it (ProcessStart)
 	Since  string `json:"since"` // when it began to serve (RFC 3339)
 }
 
 // writeServing writes down this process as the runner serving dir; it is
 // called with the serve lock held.
 func writeServing(dir string, now time.Time) error {
-	start, err := processStart(os.Getpid())
+	start, err := system.ProcessStart(os.Getpid())
 	if err != nil {
 		return err
 	}
-	return writeJSONFile(filepath.Join(dir, servingFile), servingRecord{Format: recordFormat, Host: hostName(), PID: os.Getpid(), Start: start,
+	return system.WriteJSONFile(filepath.Join(dir, servingFile), servingRecord{Format: recordFormat, Host: hostName(), PID: os.Getpid(), Start: start,
 		Since: now.UTC().Format(time.RFC3339)})
 }
 
@@ -51,7 +53,7 @@ func dropServing(dir string) {
 // which cannot be looked at). It takes nothing and creates nothing.
 func ServingNow(dir string) (bool, error) {
 	var rec servingRecord
-	err := readJSONFile(filepath.Join(dir, servingFile), &rec)
+	err := system.ReadJSONFile(filepath.Join(dir, servingFile), &rec)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return false, nil
@@ -60,8 +62,8 @@ func ServingNow(dir string) (bool, error) {
 	case rec.Host != hostName():
 		return true, nil
 	}
-	switch checkProcess(rec.PID, rec.Start) {
-	case processAbsent, processOthers:
+	switch system.CheckProcess(rec.PID, rec.Start) {
+	case system.ProcessAbsent, system.ProcessOthers:
 		return false, nil // a runner that stopped without removing it: killed, or its system restarted
 	}
 	return true, nil

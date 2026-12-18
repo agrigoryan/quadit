@@ -15,6 +15,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/agrigoryan/quadit/internal/runner/system"
 )
 
 // stuckRun is a folder's stuck record.
@@ -36,7 +38,7 @@ func stuckPath(dir, identity string) string { return folderState(dir, identity) 
 // writeStuck writes a folder's stuck record.
 func writeStuck(dir string, st stuckRun) error {
 	st.Format = recordFormat
-	return writeJSONFile(stuckPath(dir, st.Folder), st)
+	return system.WriteJSONFile(stuckPath(dir, st.Folder), st)
 }
 
 // stuckRuns are the stuck records in dir; one that cannot be read keeps
@@ -58,7 +60,7 @@ func stuckRuns(dir string) ([]stuckRun, error) {
 		}
 		p := filepath.Join(dir, "locks", e.Name())
 		var st stuckRun
-		if err := readJSONFile(p, &st); err != nil {
+		if err := system.ReadJSONFile(p, &st); err != nil {
 			return out, fmt.Errorf("the stuck record %s cannot be read: %w", p, err)
 		}
 		out = append(out, st)
@@ -70,7 +72,7 @@ func stuckRuns(dir string) ([]stuckRun, error) {
 // names processes surely gone, it is removed and none is given.
 func stuckOver(dir, identity string) (stuckRun, bool, error) {
 	var st stuckRun
-	err := readJSONFile(stuckPath(dir, identity), &st)
+	err := system.ReadJSONFile(stuckPath(dir, identity), &st)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return st, false, nil
@@ -86,18 +88,18 @@ func stuckOver(dir, identity string) (stuckRun, bool, error) {
 
 // left reports whether something of the group may still run: its leader
 // still the process recorded, or, its leader gone in this boot, the group's
-// id with members (leftMembers). Gone only when surely gone: the pid
+// id with members (LeftMembers). Gone only when surely gone: the pid
 // another's, or the leader gone in another boot.
 func (st stuckRun) left() bool {
-	g := leftGroup(st.PID, st.Started)
-	defer g.release()
-	switch g.check() {
-	case processOurs, processUnknown:
+	g := system.LeftGroup(st.PID, st.Started)
+	defer g.Release()
+	switch g.Check() {
+	case system.ProcessOurs, system.ProcessUnknown:
 		return true
-	case processOthers:
+	case system.ProcessOthers:
 		return false // the pid is another's: no group of that id was left
 	}
-	pids, err := leftMembers(st.PID, st.Started)
+	pids, err := system.LeftMembers(st.PID, st.Started)
 	return err != nil || len(pids) > 0
 }
 

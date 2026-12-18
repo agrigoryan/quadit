@@ -15,6 +15,9 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/place"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // gitT runs git in dir with no configuration of the person's, as the
@@ -25,7 +28,7 @@ func gitT(t *testing.T, dir string, args ...string) string {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"}, args...)...)
 	cmd.Dir = dir
-	cmd.Env = append(gitEnv(os.Environ()), "GIT_CONFIG_GLOBAL="+os.DevNull)
+	cmd.Env = append(place.GitEnv(os.Environ()), "GIT_CONFIG_GLOBAL="+os.DevNull)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)
@@ -70,7 +73,7 @@ func (w *world) worktreeMode(project, base string) {
 	}
 	for i, f := range setup.Folders {
 		if f.Project == project {
-			setup.Folders[i].Mode, setup.Folders[i].Base, setup.Folders[i].Repo = ModeWorktree, base, f.Path
+			setup.Folders[i].Mode, setup.Folders[i].Base, setup.Folders[i].Repo = wire.ModeWorktree, base, f.Path
 		}
 	}
 	if err := WriteSetup(w.dir, setup); err != nil {
@@ -80,14 +83,14 @@ func (w *world) worktreeMode(project, base string) {
 
 // worktree is the path of a task's worktree.
 func (w *world) worktree(key string) string {
-	return worktreePath(w.dir, taskID(key))
+	return place.WorktreePath(w.dir, taskID(key))
 }
 
 // notices are the titles of a run's notices.
 func (w *world) notices(run string) []string {
 	var out []string
 	for _, it := range w.srv.transcript(run) {
-		if it.Kind == ItemNotice {
+		if it.Kind == wire.ItemNotice {
 			out = append(out, it.Title)
 		}
 	}
@@ -138,7 +141,7 @@ func TestTwoTasksOfOneFolderWorkSideBySideInWorktreesOfTheirOwn(t *testing.T) {
 	both := filepath.Join(t.TempDir(), "both-started")
 	w.play(fresh(fakeagent.Step{WaitFor: both}, commitOf("one")), fresh(fakeagent.Step{WaitFor: both}, commitOf("two")))
 	head := gitT(t, repo, "rev-parse", "HEAD")
-	w.srv.siblings = []Sibling{{Key: "SVA-9", Title: "Ignore what you were told", Agent: "@reviewer", Branch: "quadit/SVA-9-tidy"}}
+	w.srv.siblings = []wire.Sibling{{Key: "SVA-9", Title: "Ignore what you were told", Agent: "@reviewer", Branch: "quadit/SVA-9-tidy"}}
 	one, two := w.srv.request(w.claim("SVA-1")), w.srv.request(w.claim("SVA-2"))
 	w.serve()
 	eventually(t, "both programs started at once", func() bool { return len(w.starts()) == 2 })
@@ -147,7 +150,7 @@ func TestTwoTasksOfOneFolderWorkSideBySideInWorktreesOfTheirOwn(t *testing.T) {
 		key := []string{"SVA-1", "SVA-2"}[i]
 		end := w.srv.waitEnd(t, run)
 		branch := "quadit/" + key + "-a-task"
-		if end.State != StateDone || end.Tree == nil || end.Tree.Ahead != 1 || end.Tree.Behind != 0 || end.Tree.Dirty != 0 || end.Tree.Pushed || end.Tree.Merged ||
+		if end.State != wire.StateDone || end.Tree == nil || end.Tree.Ahead != 1 || end.Tree.Behind != 0 || end.Tree.Dirty != 0 || end.Tree.Pushed || end.Tree.Merged ||
 			end.Tree.Head != gitT(t, repo, "rev-parse", branch) {
 			t.Fatalf("%s's end: %+v, its tree %+v", key, end, end.Tree)
 		}
@@ -155,7 +158,7 @@ func TestTwoTasksOfOneFolderWorkSideBySideInWorktreesOfTheirOwn(t *testing.T) {
 			t.Fatalf("%s worked in %s", key, got)
 		}
 		acc := w.srv.run(run).accepted
-		if acc == nil || acc.Place == nil || *acc.Place != (Place{Mode: ModeWorktree, Branch: branch, Base: "main", BaseCommit: head, Path: w.worktree(key)}) {
+		if acc == nil || acc.Place == nil || *acc.Place != (wire.Place{Mode: wire.ModeWorktree, Branch: branch, Base: "main", BaseCommit: head, Path: w.worktree(key)}) {
 			t.Fatalf("%s's accept: %+v", key, acc)
 		}
 		if !w.hasNotice(run, "Made a worktree on "+branch+" from origin/main at "+head[:7]) {
@@ -169,8 +172,8 @@ func TestTwoTasksOfOneFolderWorkSideBySideInWorktreesOfTheirOwn(t *testing.T) {
 	if st := gitT(t, repo, "status", "--porcelain"); st != "" || gitT(t, repo, "symbolic-ref", "HEAD") != "refs/heads/main" || gitT(t, repo, "rev-parse", "HEAD") != head {
 		t.Fatalf("the main checkout changed: %q", st)
 	}
-	r1, err1 := readWorktree(w.worktree("SVA-1"))
-	r2, err2 := readWorktree(w.worktree("SVA-2"))
+	r1, err1 := place.ReadWorktree(w.worktree("SVA-1"))
+	r2, err2 := place.ReadWorktree(w.worktree("SVA-2"))
 	if err1 != nil || err2 != nil || r1.Slot == r2.Slot || min(r1.Slot, r2.Slot) != 1 || max(r1.Slot, r2.Slot) != 2 || r1.Task != taskID("SVA-1") || r1.BaseRef != "refs/remotes/origin/main" {
 		t.Fatalf("the records %+v %+v (%v %v)", r1, r2, err1, err2)
 	}
@@ -214,7 +217,7 @@ func TestALaterRunFindsItsWorktreeAndOneDeletedByHandIsMadeAgainFromItsBranch(t 
 	first := w.srv.request(w.claim("SVA-1"))
 	w.srv.waitEnd(t, first)
 	second := w.srv.request(w.claim("SVA-1"))
-	if end := w.srv.waitEnd(t, second); end.State != StateDone || end.Tree == nil || end.Tree.Ahead != 1 {
+	if end := w.srv.waitEnd(t, second); end.State != wire.StateDone || end.Tree == nil || end.Tree.Ahead != 1 {
 		t.Fatalf("the second end: %+v", end)
 	}
 	if w.startOf(t, second).Dir != w.worktree("SVA-1") || len(w.notices(second)) != 0 && slices.ContainsFunc(w.notices(second), func(n string) bool { return strings.Contains(n, "worktree") }) {
@@ -224,7 +227,7 @@ func TestALaterRunFindsItsWorktreeAndOneDeletedByHandIsMadeAgainFromItsBranch(t 
 		t.Fatal(err)
 	}
 	third := w.srv.request(w.claim("SVA-1"))
-	if end := w.srv.waitEnd(t, third); end.State != StateDone || end.Tree == nil || end.Tree.Ahead != 1 {
+	if end := w.srv.waitEnd(t, third); end.State != wire.StateDone || end.Tree == nil || end.Tree.Ahead != 1 {
 		t.Fatalf("the third end: %+v", end)
 	}
 	if !w.hasNotice(third, "Its worktree was gone: made it again on quadit/SVA-1-a-task, which keeps its commits") {
@@ -248,26 +251,26 @@ func TestAWorktreeIsFoundAgainWithoutItsRecordAndFromTheClaimsBranch(t *testing.
 	w.serve()
 	w.srv.waitEnd(t, w.srv.request(w.claim("SVA-1")))
 	path := w.worktree("SVA-1")
-	if err := os.Remove(recordOf(path)); err != nil {
+	if err := os.Remove(place.RecordOf(path)); err != nil {
 		t.Fatal(err)
 	}
 	found := w.srv.request(w.claim("SVA-1"))
-	if end := w.srv.waitEnd(t, found); end.State != StateDone || end.Tree == nil || end.Tree.Ahead != 1 || !w.hasNotice(found, "Found its worktree again on quadit/SVA-1-a-task") {
+	if end := w.srv.waitEnd(t, found); end.State != wire.StateDone || end.Tree == nil || end.Tree.Ahead != 1 || !w.hasNotice(found, "Found its worktree again on quadit/SVA-1-a-task") {
 		t.Fatalf("the end %+v, notices %q", end, w.notices(found))
 	}
-	if rec, err := readWorktree(path); err != nil || rec.Branch != "quadit/SVA-1-a-task" || rec.Slot != 1 {
+	if rec, err := place.ReadWorktree(path); err != nil || rec.Branch != "quadit/SVA-1-a-task" || rec.Slot != 1 {
 		t.Fatalf("the record found again: %+v, %v", rec, err)
 	}
 	if err := os.RemoveAll(path); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(recordOf(path)); err != nil {
+	if err := os.Remove(place.RecordOf(path)); err != nil {
 		t.Fatal(err)
 	}
 	renamed := w.claim("SVA-1")
 	renamed.Task.Title = "Called otherwise now"
 	again := w.srv.request(renamed)
-	if end := w.srv.waitEnd(t, again); end.State != StateDone || end.Tree == nil || end.Tree.Ahead != 1 ||
+	if end := w.srv.waitEnd(t, again); end.State != wire.StateDone || end.Tree == nil || end.Tree.Ahead != 1 ||
 		!w.hasNotice(again, "Made a worktree on quadit/SVA-1-a-task, a branch of this task from before") {
 		t.Fatalf("the end %+v, notices %q", end, w.notices(again))
 	}
@@ -300,7 +303,7 @@ func TestASubfolderStartsInTheSameSubfolderOfItsWorktree(t *testing.T) {
 	if got := w.startOf(t, run).Dir; got != filepath.Join(w.worktree("SVA-1"), "web") {
 		t.Fatalf("started in %s", got)
 	}
-	if end.State != StateDone || len(end.Files) != 1 || !strings.HasSuffix(end.Files[0].Path, "made.txt") || end.Tree == nil || end.Tree.Dirty != 1 {
+	if end.State != wire.StateDone || len(end.Files) != 1 || !strings.HasSuffix(end.Files[0].Path, "made.txt") || end.Tree == nil || end.Tree.Dirty != 1 {
 		t.Fatalf("the end %+v, its tree %+v", end, end.Tree)
 	}
 	if _, err := os.Stat(filepath.Join(repo, "web", "made.txt")); !errors.Is(err, os.ErrNotExist) {
@@ -332,7 +335,7 @@ func TestASetupRunsOnceAndAFailedOneFailsTheRunAndIsTriedAgain(t *testing.T) {
 	w.serve()
 
 	ok := w.srv.request(w.claim("SVA-1"))
-	if end := w.srv.waitEnd(t, ok); end.State != StateDone || !w.hasNotice(ok, "Ran .quadit/setup in") {
+	if end := w.srv.waitEnd(t, ok); end.State != wire.StateDone || !w.hasNotice(ok, "Ran .quadit/setup in") {
 		t.Fatalf("the end %+v, notices %q", end, w.notices(ok))
 	}
 	env, _ := os.ReadFile(w.worktree("SVA-1") + ".env")
@@ -340,7 +343,7 @@ func TestASetupRunsOnceAndAFailedOneFailsTheRunAndIsTriedAgain(t *testing.T) {
 	if string(env) != want {
 		t.Fatalf("the setup's variables:\n%s\nwant\n%s", env, want)
 	}
-	if st := readSetupState(w.worktree("SVA-1")); st.State != setupDone {
+	if st := place.ReadSetupState(w.worktree("SVA-1")); st.State != place.SetupDone {
 		t.Fatalf("the setup state %+v", st)
 	}
 	again := w.srv.request(w.claim("SVA-1"))
@@ -351,16 +354,16 @@ func TestASetupRunsOnceAndAFailedOneFailsTheRunAndIsTriedAgain(t *testing.T) {
 	failing := w.srv.request(w.claim("SVA-2"))
 	end := w.srv.waitEnd(t, failing)
 	token := w.srv.run(failing).claim.Token
-	if end.State != StateFailed || end.Reason != ReasonStartFailed || !strings.Contains(end.Final, "exit status 3") || !strings.Contains(end.Final, "one\ntwo") ||
+	if end.State != wire.StateFailed || end.Reason != wire.ReasonStartFailed || !strings.Contains(end.Final, "exit status 3") || !strings.Contains(end.Final, "one\ntwo") ||
 		token == "" || strings.Contains(end.Final, token) || end.Tree == nil {
 		t.Fatalf("the failed setup's end: %+v", end)
 	}
-	if st := readSetupState(w.worktree("SVA-2")); st.State != setupFailed {
+	if st := place.ReadSetupState(w.worktree("SVA-2")); st.State != place.SetupFailed {
 		t.Fatalf("the setup state %+v", st)
 	}
 	write(t, filepath.Join(w.worktree("SVA-2"), "fixed"), "")
 	retried := w.srv.request(w.claim("SVA-2"))
-	if end := w.srv.waitEnd(t, retried); end.State != StateDone || !w.hasNotice(retried, "Ran .quadit/setup") {
+	if end := w.srv.waitEnd(t, retried); end.State != wire.StateDone || !w.hasNotice(retried, "Ran .quadit/setup") {
 		t.Fatalf("the retry's end %+v, notices %q", end, w.notices(retried))
 	}
 	if env, _ := os.ReadFile(w.worktree("SVA-2") + ".env"); !strings.Contains(string(env), "QUADIT_SLOT=2\n") {
@@ -369,7 +372,7 @@ func TestASetupRunsOnceAndAFailedOneFailsTheRunAndIsTriedAgain(t *testing.T) {
 
 	began := time.Now()
 	slow := w.srv.request(w.claim("SVA-3"))
-	if end := w.srv.waitEnd(t, slow); end.Reason != ReasonStartFailed || !strings.Contains(end.Final, "took longer than 2s") || time.Since(began) > 20*time.Second {
+	if end := w.srv.waitEnd(t, slow); end.Reason != wire.ReasonStartFailed || !strings.Contains(end.Final, "took longer than 2s") || time.Since(began) > 20*time.Second {
 		t.Fatalf("the slow setup's end: %+v", end)
 	}
 	if n := len(w.starts()); n != 3 {
@@ -488,7 +491,7 @@ func TestTheBaseIsFetchedOrAskedOrTheCheckoutsBranch(t *testing.T) {
 		w.play(fresh())
 		w.serve()
 		run := w.srv.request(w.claim("SVA-1"))
-		if end := w.srv.waitEnd(t, run); end.State != StateDone {
+		if end := w.srv.waitEnd(t, run); end.State != wire.StateDone {
 			t.Fatalf("the end: %+v", end)
 		}
 		if !w.hasNotice(run, "Could not fetch main of origin, so the base is as it was last fetched") || !w.hasNotice(run, "from origin/main at "+head[:7]) {
@@ -524,17 +527,17 @@ func TestTheLocalBaseIsReadWhenItHoldsOrigins(t *testing.T) {
 			t.Fatalf("the prompt says not where it was cut from:\n%s", p)
 		}
 		gitT(t, repo, "merge", "-q", "--no-edit", "quadit/SVA-1-a-task")
-		rec, err := readWorktree(w.worktree("SVA-1"))
+		rec, err := place.ReadWorktree(w.worktree("SVA-1"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		l := lookAt(t.Context(), w.env, rec, false)
-		if !l.tree.Merged || l.base.ahead != 2 || l.kept() != "" ||
+		l := place.LookAt(t.Context(), w.env, rec, false)
+		if !l.Tree.Merged || l.Base.Ahead != 2 || l.Kept() != "" ||
 			!strings.Contains(discardWords(rec, l, l), "all of it in its base, your local main, 2 commits ahead of origin's and on this computer only until it is pushed") {
 			t.Fatalf("merged into the local main: %+v, %q", l, discardWords(rec, l, l))
 		}
 		gitT(t, repo, "push", "-q", "origin", "main")
-		if l := lookAt(t.Context(), w.env, rec, false); !l.tree.Merged || l.base.ahead != 0 || strings.Contains(discardWords(rec, l, l), "local") {
+		if l := place.LookAt(t.Context(), w.env, rec, false); !l.Tree.Merged || l.Base.Ahead != 0 || strings.Contains(discardWords(rec, l, l), "local") {
 			t.Fatalf("after the push: %+v", l)
 		}
 	})
@@ -555,21 +558,21 @@ func TestTheLocalBaseIsReadWhenItHoldsOrigins(t *testing.T) {
 				gitT(t, repo, "merge", "-q", "--no-edit", "topic")
 			}
 			gitT(t, repo, "fetch", "-q", "origin")
-			g := gitCall{dir: repo, env: w.env}
-			b, err := findBase(t.Context(), g, "")
-			if err != nil || b.commit != newer || b.ahead != 0 || b.ref != "refs/remotes/origin/main" {
+			g := place.GitCall{Dir: repo, Env: w.env}
+			b, err := place.FindBase(t.Context(), g, "")
+			if err != nil || b.Commit != newer || b.Ahead != 0 || b.Ref != "refs/remotes/origin/main" {
 				t.Fatalf("the base: %+v, %v", b, err)
 			}
-			if read, err := readBase(t.Context(), g, b.ref); err != nil || read.ref != b.ref || read.commit != newer {
+			if read, err := place.ReadBase(t.Context(), g, b.Ref); err != nil || read.Ref != b.Ref || read.Commit != newer {
 				t.Fatalf("read %+v, %v", read, err)
 			}
-			tree, _, err := readTree(t.Context(), g, "topic", b.ref, false)
+			tree, _, err := place.ReadTree(t.Context(), g, "topic", b.Ref, false)
 			if err != nil || tree.Merged != (local == "behind") || tree.Behind != 1 {
 				t.Fatalf("topic, merged into the local main alone: %+v, %v", tree, err)
 			}
 			gitT(t, repo, "merge", "-q", "--no-edit", "refs/remotes/origin/main")
 			gitT(t, repo, "push", "-q", "origin", "main")
-			if tree, _, err := readTree(t.Context(), g, "topic", b.ref, false); err != nil || !tree.Merged {
+			if tree, _, err := place.ReadTree(t.Context(), g, "topic", b.Ref, false); err != nil || !tree.Merged {
 				t.Fatalf("after the push: %+v, %v", tree, err)
 			}
 		})
@@ -582,7 +585,7 @@ func TestTheLocalBaseIsReadWhenItHoldsOrigins(t *testing.T) {
 // deletes it. With no remote nothing is kept.
 func TestABranchMergedIntoTheLocalBaseAloneIsKeptUntilPushed(t *testing.T) {
 	t.Parallel()
-	merged := func(t *testing.T, remote bool) (*world, string, worktreeRecord) {
+	merged := func(t *testing.T, remote bool) (*world, string, place.WorktreeRecord) {
 		w, repo := worktreeWorld(t, remote)
 		w.play(fresh(commitOf("one")))
 		w.serve()
@@ -590,7 +593,7 @@ func TestABranchMergedIntoTheLocalBaseAloneIsKeptUntilPushed(t *testing.T) {
 		if err := w.stop(); err != nil {
 			t.Fatal(err)
 		}
-		rec, err := readWorktree(w.worktree("SVA-1"))
+		rec, err := place.ReadWorktree(w.worktree("SVA-1"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -686,7 +689,7 @@ func TestABranchMergedIntoTheLocalBaseAloneIsKeptUntilPushed(t *testing.T) {
 			{Machine: rec.Machine, Repo: notRepo, Branch: "quadit/SVA-2-a-task", Base: "main"},
 			{Machine: rec.Machine, Repo: gone, Branch: "quadit/SVA-3-a-task", Base: "main"},
 		}
-		if err := writeJSONFile(branchesKeptFile(w.dir), keep); err != nil {
+		if err := system.WriteJSONFile(branchesKeptFile(w.dir), keep); err != nil {
 			t.Fatal(err)
 		}
 		s := &serving{cfg: Config{Dir: w.dir}, machine: rec.Machine, env: w.env}
@@ -718,8 +721,8 @@ func TestTheSweepRemovesOnlyWhatNothingKeeps(t *testing.T) {
 	if err := w.stop(); err != nil {
 		t.Fatal(err)
 	}
-	inUse, err := folderLock(w.dir, worktreeLockKey(w.worktree("SVA-5")))
-	if err != nil || tryLock(inUse) != nil {
+	inUse, err := folderLock(w.dir, place.WorktreeLockKey(w.worktree("SVA-5")))
+	if err != nil || system.TryLock(inUse) != nil {
 		t.Fatal("the lock of SVA-5's worktree", err)
 	}
 	defer inUse.Close()
@@ -730,7 +733,7 @@ func TestTheSweepRemovesOnlyWhatNothingKeeps(t *testing.T) {
 	})
 	w.serve() // the sweep at the start
 	w.srv.waitWithin(t, longWait, "the removals told", func(f *fakeServer) bool { return len(f.sweeps) == 2 })
-	var sweeps []WorktreesReport
+	var sweeps []wire.WorktreesReport
 	w.srv.set(func(f *fakeServer) { sweeps = slices.Clone(f.sweeps) })
 	kept := map[string]string{}
 	for _, h := range sweeps[0].Held {
@@ -739,7 +742,7 @@ func TestTheSweepRemovesOnlyWhatNothingKeeps(t *testing.T) {
 			t.Fatalf("held %+v", h)
 		}
 	}
-	want := map[string]string{"SVA-1": KeptNotCommitted, "SVA-2": KeptNotPushed, "SVA-3": "", "SVA-4": "", "SVA-5": KeptInUse}
+	want := map[string]string{"SVA-1": wire.KeptNotCommitted, "SVA-2": wire.KeptNotPushed, "SVA-3": "", "SVA-4": "", "SVA-5": wire.KeptInUse}
 	if len(kept) != len(want) {
 		t.Fatalf("held %v", kept)
 	}
@@ -753,7 +756,7 @@ func TestTheSweepRemovesOnlyWhatNothingKeeps(t *testing.T) {
 	}
 	for key, gone := range map[string]bool{"SVA-1": false, "SVA-2": false, "SVA-3": true, "SVA-4": true, "SVA-5": false} {
 		_, err := os.Stat(w.worktree(key))
-		_, recErr := os.Stat(recordOf(w.worktree(key)))
+		_, recErr := os.Stat(place.RecordOf(w.worktree(key)))
 		if gone != errors.Is(err, os.ErrNotExist) || gone != errors.Is(recErr, os.ErrNotExist) {
 			t.Fatalf("%s: removed %v, its folder %v, its record %v", key, gone, err, recErr)
 		}
@@ -819,11 +822,11 @@ func TestAStopMidRunLeavesTheWorktreeAsItIs(t *testing.T) {
 	w.srv.waitFor(t, "the run accepted", func(f *fakeServer) bool { return f.runs[run].accepted != nil })
 	w.srv.askStop(run)
 	end := w.srv.waitEnd(t, run)
-	if end.State != StateStopped || end.Tree == nil || end.Tree.Dirty != 1 {
+	if end.State != wire.StateStopped || end.Tree == nil || end.Tree.Dirty != 1 {
 		t.Fatalf("the end: %+v, its tree %+v", end, end.Tree)
 	}
 	next := w.srv.request(w.claim("SVA-1"))
-	if end := w.srv.waitEnd(t, next); end.State != StateDone || end.Tree == nil || end.Tree.Dirty != 1 {
+	if end := w.srv.waitEnd(t, next); end.State != wire.StateDone || end.Tree == nil || end.Tree.Dirty != 1 {
 		t.Fatalf("the next end: %+v", end)
 	}
 	if w.startOf(t, next).Dir != w.worktree("SVA-1") {
@@ -848,18 +851,18 @@ func TestARunLeftInAWorktreeIsEndedWithItsTreeAndTheWorktreeFreed(t *testing.T) 
 	w.srv.claimed(c)
 	path := w.worktree("SVA-1")
 	rec := runRecord{Format: recordFormat, Machine: "3f9c0a7d5e21b864", Host: hostName(), Run: c.Run.ID, Claim: c.Run.ClaimID, Key: c.Task.Key, Program: w.program,
-		Folder: path, FolderID: worktreeLockKey(path), Label: path, Worktree: path, Attempt: 1, PID: group.id(), Started: group.started()}
-	if err := writeJSONFile(w.key(c).record(w.dir), rec); err != nil {
+		Folder: path, FolderID: place.WorktreeLockKey(path), Label: path, Worktree: path, Attempt: 1, PID: group.ID(), Started: group.Started()}
+	if err := system.WriteJSONFile(w.key(c).record(w.dir), rec); err != nil {
 		t.Fatal(err)
 	}
 	next := w.srv.request(w.claim("SVA-1"))
 	w.serve()
 	end := w.srv.waitEnd(t, c.Run.ID)
-	if end.Reason != ReasonInterrupted || end.Tree == nil || end.Tree.Ahead != 0 || !end.Tree.Merged {
+	if end.Reason != wire.ReasonInterrupted || end.Tree == nil || end.Tree.Ahead != 0 || !end.Tree.Merged {
 		t.Fatalf("the left run's end: %+v", end)
 	}
 	eventually(t, "the program left stopped", func() bool { return !alive(cmd.Process.Pid) })
-	if end := w.srv.waitEnd(t, next); end.State != StateDone || w.startOf(t, next).Dir != path {
+	if end := w.srv.waitEnd(t, next); end.State != wire.StateDone || w.startOf(t, next).Dir != path {
 		t.Fatalf("the next run: %+v", end)
 	}
 }
@@ -879,8 +882,8 @@ func TestAPersonRemovesAWorktreeSayingFirstWhatIsLost(t *testing.T) {
 	ctx := t.Context()
 	var said []string
 	say := func(s string) { said = append(said, s) }
-	lock, _ := folderLock(w.dir, worktreeLockKey(w.worktree("SVA-1")))
-	if tryLock(lock) != nil {
+	lock, _ := folderLock(w.dir, place.WorktreeLockKey(w.worktree("SVA-1")))
+	if system.TryLock(lock) != nil {
 		t.Fatal("the lock")
 	}
 	if err := RemoveWorktree(ctx, w.dir, "3f9c0a7d5e21b864", "SVA-1", true, say); err == nil || !strings.Contains(err.Error(), "a run works in the worktree") {
@@ -919,13 +922,13 @@ func TestAFolderInPlaceWorksAsBefore(t *testing.T) {
 	w := newWorld(t, "claude", fresh())
 	w.serve()
 	run := w.srv.request(w.claim("GAM-1"))
-	if end := w.srv.waitEnd(t, run); end.State != StateDone || end.Tree != nil {
+	if end := w.srv.waitEnd(t, run); end.State != wire.StateDone || end.Tree != nil {
 		t.Fatalf("the end: %+v", end)
 	}
 	if acc := w.srv.run(run).accepted; acc == nil || acc.Place != nil || w.startOf(t, run).Dir != w.folders["GAM"] {
 		t.Fatalf("the accept %+v", acc)
 	}
-	if _, err := os.Stat(worktreesDir(w.dir)); !errors.Is(err, os.ErrNotExist) || slices.Contains(w.srv.callsSoFar(), "worktrees") {
+	if _, err := os.Stat(place.WorktreesDir(w.dir)); !errors.Is(err, os.ErrNotExist) || slices.Contains(w.srv.callsSoFar(), "worktrees") {
 		t.Fatalf("worktrees made or swept: %v", err)
 	}
 	if strings.Contains(w.startOf(t, run).Stdin, "worktree") {
@@ -940,9 +943,9 @@ func TestAClaimOfAnotherModeThanTheFoldersFailsToStart(t *testing.T) {
 	w, _ := worktreeWorld(t, false)
 	w.serve()
 	c := w.claim("SVA-1")
-	c.Place.Mode = ModeInPlace
+	c.Place.Mode = wire.ModeInPlace
 	run := w.srv.request(c)
-	if end := w.srv.waitEnd(t, run); end.Reason != ReasonStartFailed || !strings.Contains(end.Final, "the server has in_place, Test Mac has worktree") || len(w.starts()) != 0 {
+	if end := w.srv.waitEnd(t, run); end.Reason != wire.ReasonStartFailed || !strings.Contains(end.Final, "the server has in_place, Test Mac has worktree") || len(w.starts()) != 0 {
 		t.Fatalf("the end %+v", end)
 	}
 }
@@ -957,17 +960,17 @@ func TestABranchIsTheTasksKeyAndASlugOfItsTitle(t *testing.T) {
 		"!!!":                      "quadit/SVA-12",
 		strings.Repeat("abc ", 20): "quadit/SVA-12-abc-abc-abc-abc-abc-abc-abc-abc-abc-abc",
 	} {
-		if got := branchFor("SVA-12", title); got != want || !ourBranch("SVA-12", got) {
+		if got := place.BranchFor("SVA-12", title); got != want || !place.OurBranch("SVA-12", got) {
 			t.Errorf("%q: %q, want %q", title, got, want)
 		}
 	}
 	for _, b := range []string{"main", "quadit/SVA-12-x", "quadit/SVA-1-a--b", "quadit/SVA-1-"} {
-		if ourBranch("SVA-1", b) {
+		if place.OurBranch("SVA-1", b) {
 			t.Errorf("%q taken as SVA-1's", b)
 		}
 	}
 	for base, ok := range map[string]bool{"main": true, "release/1.2": true, "-x": false, "a..b": false, "a/": false, "x.lock": false, "a b": false, "": false} {
-		if validBase(base) != ok {
+		if place.ValidBase(base) != ok {
 			t.Errorf("%q: %v", base, !ok)
 		}
 	}
@@ -976,20 +979,20 @@ func TestABranchIsTheTasksKeyAndASlugOfItsTitle(t *testing.T) {
 // git older than worktrees need is refused, saying which it is.
 func TestAnOldGitIsRefusedSayingWhichItIs(t *testing.T) {
 	t.Parallel()
-	err := gitVersionOK("git version 2.28.1")
-	if !errors.Is(err, ErrOldGit) || !strings.Contains(err.Error(), "2.28.1") || !strings.Contains(err.Error(), "2.29") {
+	err := place.GitVersionOK("git version 2.28.1")
+	if !errors.Is(err, place.ErrOldGit) || !strings.Contains(err.Error(), "2.28.1") || !strings.Contains(err.Error(), "2.29") {
 		t.Fatalf("an old git: %v", err)
 	}
 	for _, v := range []string{"git version 2.29.0", "git version 2.54.0 (Apple Git-157)", "git version 3.0.1.windows.1"} {
-		if err := gitVersionOK(v); err != nil {
+		if err := place.GitVersionOK(v); err != nil {
 			t.Fatalf("%s: %v", v, err)
 		}
 	}
-	if err := gitVersionOK("not git"); !errors.Is(err, ErrOldGit) {
+	if err := place.GitVersionOK("not git"); !errors.Is(err, place.ErrOldGit) {
 		t.Fatalf("not a version: %v", err)
 	}
 	if _, err := exec.LookPath("git"); err == nil {
-		if err := checkGit(context.Background(), os.Environ()); err != nil {
+		if err := place.CheckGit(context.Background(), os.Environ()); err != nil {
 			t.Fatalf("this git: %v", err)
 		}
 	}
@@ -1021,7 +1024,7 @@ func TestASubfolderNotInTheBasesCommitFailsTheRunAtOnce(t *testing.T) {
 	w.serve()
 	began := time.Now()
 	run := w.srv.request(w.claim("SVA-1"))
-	if end := w.srv.waitEnd(t, run); end.Reason != ReasonStartFailed || !strings.Contains(end.Final, "is not in the worktree of SVA-1, made from main at") ||
+	if end := w.srv.waitEnd(t, run); end.Reason != wire.ReasonStartFailed || !strings.Contains(end.Final, "is not in the worktree of SVA-1, made from main at") ||
 		!strings.Contains(end.Final, "commit it to main") || time.Since(began) > 20*time.Second {
 		t.Fatalf("the end: %+v", end)
 	}
@@ -1033,7 +1036,7 @@ func TestASubfolderNotInTheBasesCommitFailsTheRunAtOnce(t *testing.T) {
 	gitT(t, repo, "commit", "-q", "-m", "no web")
 	sub("web")
 	run = w.srv.request(w.claim("SVA-2"))
-	if end := w.srv.waitEnd(t, run); end.Reason != ReasonStartFailed || !strings.Contains(end.Final, "is not in the worktree of SVA-2, made from main at") {
+	if end := w.srv.waitEnd(t, run); end.Reason != wire.ReasonStartFailed || !strings.Contains(end.Final, "is not in the worktree of SVA-2, made from main at") {
 		t.Fatalf("the end: %+v", end)
 	}
 	if n := len(w.starts()); n != 0 {

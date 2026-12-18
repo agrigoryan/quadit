@@ -28,6 +28,9 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/auth"
 	agentrunner "github.com/agrigoryan/quadit/internal/runner"
+	"github.com/agrigoryan/quadit/internal/runner/agent"
+	"github.com/agrigoryan/quadit/internal/runner/place"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // Version is this quadit's version, which the computer registers with;
@@ -175,7 +178,7 @@ func runnerCmd(ctx context.Context, args []string, sw switches, stdin io.Reader,
 	case cmd == "forget" && errors.Is(err, errNotReached):
 		fmt.Fprintln(stderr, err)
 		return exitNotReached
-	case cmd == "serve" && (errors.Is(err, agentrunner.ErrComputerGone) || errors.Is(err, agentrunner.ErrNotThatComputer)):
+	case cmd == "serve" && (errors.Is(err, wire.ErrComputerGone) || errors.Is(err, agentrunner.ErrNotThatComputer)):
 		fmt.Fprintln(stderr, err)
 		return exitComputerGone
 	case err != nil:
@@ -300,13 +303,13 @@ func (rc *runnerCommand) makeSetup(name string) (agentrunner.Setup, error) {
 	if err := c.sendJSON(rc.ctx, http.MethodPost, "/runners", map[string]string{"name": name}, &made); err != nil {
 		return s, fmt.Errorf("cannot add this computer to %s: %w", ws.Name, err)
 	}
-	s = agentrunner.Setup{Server: c.URL, Workspace: agentrunner.SetupWorkspace{ID: ws.ID, Slug: ws.Slug, Name: ws.Name},
+	s = agentrunner.Setup{Server: c.URL, Workspace: wire.SetupWorkspace{ID: ws.ID, Slug: ws.Slug, Name: ws.Name},
 		Computer: made.Runner.ID, Name: made.Runner.Name, MachineID: agentrunner.NewMachineID(), Token: made.Token}
 	if err := agentrunner.WriteSetup(rc.dir, s); err != nil {
 		return s, fmt.Errorf("this computer was added to %s, but its setup could not be written (%w): remove it there, then try again", ws.Name, err)
 	}
 	fmt.Fprintf(rc.out, "this computer is now %s in %s\n%s\n", s.Name, ws.Name, runnerLimits)
-	reg := agentrunner.Registration{MachineID: s.MachineID, Version: Version, Programs: agentrunner.FindPrograms(rc.ctx, agentrunner.Config{Quadit: executable(), Programs: programPaths, PassEnv: passEnv()})}
+	reg := wire.Registration{MachineID: s.MachineID, Version: Version, Programs: agentrunner.FindPrograms(rc.ctx, agentrunner.Config{Quadit: executable(), Programs: programPaths, PassEnv: passEnv()})}
 	if _, err := rc.computer(s).Register(rc.ctx, reg); err != nil {
 		fmt.Fprintf(rc.out, "it registers when it serves (%v)\n", err)
 	}
@@ -314,8 +317,8 @@ func (rc *runnerCommand) makeSetup(name string) (agentrunner.Setup, error) {
 }
 
 // computer is the Server the computer's own token calls.
-func (rc *runnerCommand) computer(s agentrunner.Setup) agentrunner.Server {
-	return agentrunner.NewHTTPServer(s.Server, s.Token, &http.Client{CheckRedirect: onlyToTheSameServer})
+func (rc *runnerCommand) computer(s agentrunner.Setup) wire.Server {
+	return wire.NewHTTPServer(s.Server, s.Token, &http.Client{CheckRedirect: onlyToTheSameServer})
 }
 
 // computerName is the name a computer gets when none is given: its host
@@ -452,7 +455,7 @@ func (rc *runnerCommand) serve(ctx context.Context, opts serveOpts) error {
 	// The login is the setup's that Serve reads under its lock: never an
 	// older one read here.
 	err := agentrunner.Serve(ctx, agentrunner.Config{Dir: rc.dir, Connect: rc.computer, Name: opts.name, Computer: rc.expect, Version: Version, Quadit: executable(), Out: rc.out, Programs: programPaths, PassEnv: passEnv()})
-	if errors.Is(err, agentrunner.ErrComputerGone) {
+	if errors.Is(err, wire.ErrComputerGone) {
 		return fmt.Errorf("%w\nthis computer is no longer set up on the server: quadit runner forget, then quadit runner serve sets it up again", err)
 	}
 	return err
@@ -493,9 +496,9 @@ func addArgs(args []string) (adding, bool) {
 		seen[name], *target = true, value
 	}
 	a.baseSet = seen["--base"]
-	if len(plain) != 2 || a.mode != "" && a.mode != agentrunner.ModeWorktree && a.mode != agentrunner.ModeInPlace ||
-		a.merge != "" && a.merge != agentrunner.MergeAuto && a.merge != agentrunner.MergeAsk ||
-		a.push != "" && a.push != agentrunner.PushAfterMerge && a.push != agentrunner.PushNever {
+	if len(plain) != 2 || a.mode != "" && a.mode != wire.ModeWorktree && a.mode != wire.ModeInPlace ||
+		a.merge != "" && a.merge != wire.MergeAuto && a.merge != wire.MergeAsk ||
+		a.push != "" && a.push != wire.PushAfterMerge && a.push != wire.PushNever {
 		return a, false
 	}
 	a.project, a.folder = plain[0], plain[1]
@@ -522,7 +525,7 @@ func (rc *runnerCommand) addWith(rules folderRules, a adding) error {
 		return errors.New(strings.Replace(err.Error(), "folder= must be", "the folder must be", 1))
 	}
 	a, kept := rc.keeping(a, canon)
-	place, err := rc.placeOf(a, canon, label)
+	where, err := rc.placeOf(a, canon, label)
 	if err != nil {
 		return err
 	}
@@ -535,17 +538,17 @@ func (rc *runnerCommand) addWith(rules folderRules, a adding) error {
 	if err != nil {
 		return err
 	}
-	if err := rc.apart(s, project, "", canon, label, identity, place); err != nil {
+	if err := rc.apart(s, project, "", canon, label, identity, where); err != nil {
 		return err
 	}
-	told := agentrunner.LocalFolder{Label: label, Mode: place.mode, Base: a.base, Merge: a.merge, Push: a.push}
+	told := agentrunner.LocalFolder{Label: label, Mode: where.mode, Base: a.base, Merge: a.merge, Push: a.push}
 	// The project's folder changed in place is written here first: what a
 	// run here does is what this computer holds, whatever the server was
 	// told (C8b).
 	changed := false
 	if i := sameFolder(s, project, canon); i >= 0 && s.Folders[i].Identity == identity {
 		f := &s.Folders[i]
-		f.Label, f.Mode, f.Base, f.Repo, f.Sub, f.Merge, f.Push = label, place.mode, a.base, place.repo.Root, place.repo.Sub, a.merge, a.push
+		f.Label, f.Mode, f.Base, f.Repo, f.Sub, f.Merge, f.Push = label, where.mode, a.base, where.repo.Root, where.repo.Sub, a.merge, a.push
 		if err := agentrunner.WriteSetup(rc.dir, s); err != nil {
 			return err
 		}
@@ -564,7 +567,7 @@ func (rc *runnerCommand) addWith(rules folderRules, a adding) error {
 	key := cmp.Or(f.ProjectKey, strings.ToUpper(project))
 	// The project's own folder is the one of its id: a key this computer
 	// knows may name another project since.
-	if err := rc.apart(s, "", f.ProjectID, canon, label, identity, place); err != nil {
+	if err := rc.apart(s, "", f.ProjectID, canon, label, identity, where); err != nil {
 		return fmt.Errorf("%w. The server has %s for %s already: its runs fail to start until this computer agrees", err, label, key)
 	}
 	// The folder kept is the one the rules approved: looked at once more
@@ -574,12 +577,12 @@ func (rc *runnerCommand) addWith(rules folderRules, a adding) error {
 	}
 	s.Folders = slices.DeleteFunc(s.Folders, func(l agentrunner.LocalFolder) bool { return l.ProjectID == f.ProjectID })
 	s.Folders = append(s.Folders, agentrunner.LocalFolder{ProjectID: f.ProjectID, Project: key, Path: canon, Label: label, Identity: identity,
-		Mode: place.mode, Base: a.base, Repo: place.repo.Root, Sub: place.repo.Sub, Merge: a.merge, Push: a.push})
+		Mode: where.mode, Base: a.base, Repo: where.repo.Root, Sub: where.repo.Sub, Merge: a.merge, Push: a.push})
 	if err := agentrunner.WriteSetup(rc.dir, s); err != nil {
 		return err
 	}
 	switch {
-	case place.mode == agentrunner.ModeWorktree:
+	case where.mode == wire.ModeWorktree:
 		from := "origin's default branch (or, with no remote, the branch the checkout is on)"
 		if a.base != "" {
 			from = a.base
@@ -587,8 +590,8 @@ func (rc *runnerCommand) addWith(rules folderRules, a adding) error {
 		fmt.Fprintf(rc.out, "agents work on %s's tasks from %s on this computer, each task in a worktree of its own made from %s; %s%s\n", key, label, from, settingsWords(told), kept.words(told))
 	case kept.mode:
 		fmt.Fprintf(rc.out, "agents work on %s's tasks in %s on this computer, one run at a time (in place kept as it was: --mode worktree changes it)\n", key, label)
-	case place.why != "":
-		fmt.Fprintf(rc.out, "agents work on %s's tasks in %s on this computer, one run at a time (%s)\n", key, label, place.why)
+	case where.why != "":
+		fmt.Fprintf(rc.out, "agents work on %s's tasks in %s on this computer, one run at a time (%s)\n", key, label, where.why)
 	default:
 		fmt.Fprintf(rc.out, "agents work on %s's tasks in %s on this computer, one run at a time\n", key, label)
 	}
@@ -628,16 +631,16 @@ func (rc *runnerCommand) keeping(a adding, canon string) (adding, keptSettings) 
 	was := s.Folders[i]
 	a.baseSet = a.baseSet || a.base != ""
 	if a.mode == "" && !a.baseSet && a.merge == "" && a.push == "" {
-		a.mode, k.mode = cmp.Or(was.Mode, agentrunner.ModeInPlace), true
+		a.mode, k.mode = cmp.Or(was.Mode, wire.ModeInPlace), true
 	}
-	if a.mode == agentrunner.ModeInPlace {
+	if a.mode == wire.ModeInPlace {
 		return a, k
 	}
 	if !a.baseSet && was.Base != "" {
 		a.base, k.base = was.Base, true
 	}
 	// Kept only from a folder of worktree mode: one in place had none.
-	if cmp.Or(was.Mode, agentrunner.ModeInPlace) == agentrunner.ModeWorktree {
+	if cmp.Or(was.Mode, wire.ModeInPlace) == wire.ModeWorktree {
 		if a.merge == "" {
 			a.merge, k.merge = was.Merge, true
 		}
@@ -653,11 +656,11 @@ func (rc *runnerCommand) keeping(a adding, canon string) (adding, keptSettings) 
 func (k keptSettings) words(f agentrunner.LocalFolder) string {
 	spec := f.Spec()
 	merge := "merges without asking"
-	if spec.Merge == agentrunner.MergeAsk {
+	if spec.Merge == wire.MergeAsk {
 		merge = "asks first"
 	}
 	push := "pushes after"
-	if spec.Push == agentrunner.PushNever {
+	if spec.Push == wire.PushNever {
 		push = "never pushes"
 	}
 	var out string
@@ -680,10 +683,10 @@ func (k keptSettings) words(f agentrunner.LocalFolder) string {
 func settingsWords(f agentrunner.LocalFolder) string {
 	spec := f.Spec()
 	words := "a chat's agent merges a finished task's branch into the base in your checkout without asking"
-	if spec.Merge == agentrunner.MergeAsk {
+	if spec.Merge == wire.MergeAsk {
 		words = "a chat's agent merges a task's branch into the base in your checkout once you approve it"
 	}
-	if spec.Push == agentrunner.PushNever {
+	if spec.Push == wire.PushNever {
 		return words + " and never pushes (--merge, --push change it)"
 	}
 	return words + ", then pushes the base to origin (--merge, --push change it)"
@@ -694,7 +697,7 @@ func settingsWords(f agentrunner.LocalFolder) string {
 // asked.
 type folderPlace struct {
 	mode string
-	repo agentrunner.RepoFolder
+	repo place.RepoFolder
 	why  string
 }
 
@@ -703,21 +706,21 @@ type folderPlace struct {
 // unless in place is asked; worktree asked of any other folder is
 // refused, with why.
 func (rc *runnerCommand) placeOf(a adding, canon, label string) (folderPlace, error) {
-	if a.mode == agentrunner.ModeInPlace {
+	if a.mode == wire.ModeInPlace {
 		if a.base != "" {
 			return folderPlace{}, errors.New("--base is for worktree mode: a folder in place works on what it has checked out")
 		}
 		if err := agentrunner.CheckFolderSettings(a.mode, a.merge, a.push); err != nil {
 			return folderPlace{}, err
 		}
-		return folderPlace{mode: agentrunner.ModeInPlace}, nil
+		return folderPlace{mode: wire.ModeInPlace}, nil
 	}
-	asked := a.mode == agentrunner.ModeWorktree || a.base != "" || a.merge != "" || a.push != ""
-	repo, err := agentrunner.FolderRepo(rc.ctx, canon)
+	asked := a.mode == wire.ModeWorktree || a.base != "" || a.merge != "" || a.push != ""
+	repo, err := place.FolderRepo(rc.ctx, canon)
 	switch {
-	case errors.Is(err, agentrunner.ErrNoRepository) && !asked:
-		return folderPlace{mode: agentrunner.ModeInPlace}, nil
-	case err != nil && !errors.Is(err, agentrunner.ErrNoRepository):
+	case errors.Is(err, place.ErrNoRepository) && !asked:
+		return folderPlace{mode: wire.ModeInPlace}, nil
+	case err != nil && !errors.Is(err, place.ErrNoRepository):
 		// Only git saying it is no repository works in place: what else
 		// went wrong is said, and nothing is added.
 		return folderPlace{}, fmt.Errorf("git could not look at %s (%w): nothing was added; quadit runner add %s %s --mode in_place adds it to work in place", label, err, a.project, a.folder)
@@ -728,21 +731,21 @@ func (rc *runnerCommand) placeOf(a adding, canon, label string) (folderPlace, er
 		if asked {
 			return folderPlace{}, fmt.Errorf("%s cannot work in worktrees: it is not in the repository's commit (ignored or not committed yet), so no worktree made from it holds it; nothing was added. Commit it, or add it with --mode in_place", label)
 		}
-		return folderPlace{mode: agentrunner.ModeInPlace, why: "it is not in the repository's commit (ignored or not committed yet): agents work in the folder itself"}, nil
+		return folderPlace{mode: wire.ModeInPlace, why: "it is not in the repository's commit (ignored or not committed yet): agents work in the folder itself"}, nil
 	}
 	if err == nil {
-		err = agentrunner.CheckGit(rc.ctx)
+		err = place.CheckGit(rc.ctx, os.Environ())
 	}
 	if err == nil && a.base != "" {
-		err = agentrunner.CheckBase(rc.ctx, repo.Root, a.base)
+		err = place.CheckBase(rc.ctx, repo.Root, a.base)
 	}
 	switch {
 	case err == nil:
-		return folderPlace{mode: agentrunner.ModeWorktree, repo: repo}, nil
+		return folderPlace{mode: wire.ModeWorktree, repo: repo}, nil
 	case asked:
 		return folderPlace{}, fmt.Errorf("%s cannot work in worktrees: %w", label, err)
 	}
-	return folderPlace{mode: agentrunner.ModeInPlace, why: err.Error()}, nil
+	return folderPlace{mode: wire.ModeInPlace, why: err.Error()}, nil
 }
 
 // apart refuses a folder that is, holds or lies inside another folder of
@@ -751,15 +754,15 @@ func (rc *runnerCommand) placeOf(a adding, canon, label string) (folderPlace, er
 // folder, where its worktrees would be made (W2). The project's own
 // folder, replaced, is no other: by its key (project) before the server
 // said its id, by its id (projectID) after.
-func (rc *runnerCommand) apart(s agentrunner.Setup, project, projectID, canon, label, identity string, place folderPlace) error {
+func (rc *runnerCommand) apart(s agentrunner.Setup, project, projectID, canon, label, identity string, where folderPlace) error {
 	up := identitiesUp(canon)
 	ownUp := identitiesUp(realDir(rc.dir))
 	if own, err := fileIdentity(rc.dir); err == nil && (slices.Contains(up, own) || slices.Contains(ownUp, identity)) {
 		return fmt.Errorf("%s is, holds or lies inside Quadit's own runner folder: pick the project's own folder", label)
 	}
-	if place.mode == agentrunner.ModeWorktree {
-		if root, err := fileIdentity(place.repo.Root); err != nil || slices.Contains(ownUp, root) {
-			return fmt.Errorf("the runner's own folder %s lies inside the checkout %s, where its worktrees would be made: pick another runner folder, or add %s with --mode in_place", rc.dir, place.repo.Root, label)
+	if where.mode == wire.ModeWorktree {
+		if root, err := fileIdentity(where.repo.Root); err != nil || slices.Contains(ownUp, root) {
+			return fmt.Errorf("the runner's own folder %s lies inside the checkout %s, where its worktrees would be made: pick another runner folder, or add %s with --mode in_place", rc.dir, where.repo.Root, label)
 		}
 	}
 	for _, f := range s.Folders {
@@ -774,17 +777,17 @@ func (rc *runnerCommand) apart(s agentrunner.Setup, project, projectID, canon, l
 		case slices.Contains(identitiesUp(f.Path), identity):
 			return fmt.Errorf("%s holds %s, the folder of %s: two projects' runs would share files", label, f.Label, f.Project)
 		}
-		if place.mode != agentrunner.ModeWorktree || f.Mode != agentrunner.ModeWorktree {
+		if where.mode != wire.ModeWorktree || f.Mode != wire.ModeWorktree {
 			continue
 		}
-		other, err := agentrunner.FolderRepo(rc.ctx, f.Path)
+		other, err := place.FolderRepo(rc.ctx, f.Path)
 		switch {
-		case errors.Is(err, agentrunner.ErrNoRepository):
+		case errors.Is(err, place.ErrNoRepository):
 			continue
 		case err != nil:
 			return fmt.Errorf("the repository of %s, the folder of %s, cannot be looked at (%w): whether it is the same as %s's is not known, so nothing was added", f.Label, f.Project, err, label)
 		}
-		if a, err := fileIdentity(other.Common); err == nil && a == mustIdentity(place.repo.Common) {
+		if a, err := fileIdentity(other.Common); err == nil && a == mustIdentity(where.repo.Common) {
 			return fmt.Errorf("%s is in the same repository as %s, the folder of %s, and both work in worktrees: one repository works for one project", label, f.Label, f.Project)
 		}
 	}
@@ -841,9 +844,9 @@ func (rc *runnerCommand) remove(project string) error {
 		return fmt.Errorf("this computer has no folder for %s: nothing was removed, here or on the server (quadit runner status lists its folders; one the server alone holds is removed from the computer's page in Quadit)", project)
 	}
 	switch err := rc.computer(s).RemoveFolder(rc.ctx, local.ProjectID); {
-	case errors.Is(err, agentrunner.ErrComputerGone):
+	case errors.Is(err, wire.ErrComputerGone):
 		return fmt.Errorf("this computer is no longer set up on the server (%w): quadit runner forget, then add its folders again", err)
-	case err != nil && !errors.Is(err, agentrunner.ErrNotYours):
+	case err != nil && !errors.Is(err, wire.ErrNotYours):
 		return fmt.Errorf("cannot remove the folder of %s: %w", project, err)
 	}
 	s.Folders = slices.DeleteFunc(s.Folders, func(l agentrunner.LocalFolder) bool { return l == local })
@@ -883,12 +886,12 @@ func folderOnServer(f agentrunner.LocalFolder, view computerView, asked bool) st
 			switch {
 			case there.Label != f.Label:
 				return fmt.Sprintf(" (the server has %s: runs there fail to start until quadit runner add %s sets it again)", there.Label, f.Project)
-			case there.Mode != "" && there.Mode != cmp.Or(f.Mode, agentrunner.ModeInPlace):
-				return fmt.Sprintf(" (the server has it %s, this computer %s: runs there fail to start until quadit runner add %s sets it again)", there.Mode, cmp.Or(f.Mode, agentrunner.ModeInPlace), f.Project)
-			case there.Mode == agentrunner.ModeWorktree && there.Base != f.Base:
+			case there.Mode != "" && there.Mode != cmp.Or(f.Mode, wire.ModeInPlace):
+				return fmt.Sprintf(" (the server has it %s, this computer %s: runs there fail to start until quadit runner add %s sets it again)", there.Mode, cmp.Or(f.Mode, wire.ModeInPlace), f.Project)
+			case there.Mode == wire.ModeWorktree && there.Base != f.Base:
 				return fmt.Sprintf(" (the server has its base %q, this computer %q: runs there fail to start until quadit runner add %s sets it again)", there.Base, f.Base, f.Project)
-			case there.Mode == agentrunner.ModeWorktree && (cmp.Or(there.Merge, agentrunner.MergeAuto) != f.Spec().Merge || cmp.Or(there.Push, agentrunner.PushAfterMerge) != f.Spec().Push):
-				return fmt.Sprintf(" (the server has merge %s, push %s: quadit runner serve sets it again)", cmp.Or(there.Merge, agentrunner.MergeAuto), cmp.Or(there.Push, agentrunner.PushAfterMerge))
+			case there.Mode == wire.ModeWorktree && (cmp.Or(there.Merge, wire.MergeAuto) != f.Spec().Merge || cmp.Or(there.Push, wire.PushAfterMerge) != f.Spec().Push):
+				return fmt.Sprintf(" (the server has merge %s, push %s: quadit runner serve sets it again)", cmp.Or(there.Merge, wire.MergeAuto), cmp.Or(there.Push, wire.PushAfterMerge))
 			}
 			return ""
 		}
@@ -962,7 +965,7 @@ func (rc *runnerCommand) status() error {
 		if i > 0 {
 			head = ""
 		}
-		mode := cmp.Or(f.Mode, agentrunner.ModeInPlace)
+		mode := cmp.Or(f.Mode, wire.ModeInPlace)
 		if f.Base != "" {
 			mode += ", base " + f.Base
 		}
@@ -1015,9 +1018,9 @@ func (rc *runnerCommand) status() error {
 
 // signInWords say a program's kind of sign-in in status.
 var signInWords = map[string]string{
-	agentrunner.SignInSubscription: "with a subscription",
-	agentrunner.SignInAPIKey:       "with an API key (billed by use)",
-	agentrunner.SignInUnknown:      "how is not known",
+	agent.SignInSubscription: "with a subscription",
+	agent.SignInAPIKey:       "with an API key (billed by use)",
+	agent.SignInUnknown:      "how is not known",
 }
 
 // statusJSON prints the runner's status as the desktop app reads it
@@ -1132,11 +1135,11 @@ func (rc *runnerCommand) forget(force, local bool) error {
 	where := serverHost(s.Server)
 	if !local {
 		err := rc.computer(s).Remove(rc.ctx)
-		var refused *agentrunner.RefusedError
+		var refused *wire.RefusedError
 		switch {
-		case errors.Is(err, agentrunner.ErrComputerGone):
+		case errors.Is(err, wire.ErrComputerGone):
 			fmt.Fprintf(rc.out, "%s had this computer removed already\n", where)
-		case err != nil && (errors.As(err, &refused) || errors.Is(err, agentrunner.ErrNotYours)):
+		case err != nil && (errors.As(err, &refused) || errors.Is(err, wire.ErrNotYours)):
 			return fmt.Errorf("%s refused to remove this computer from %s, so nothing was forgotten (%s)", where, s.Workspace.Name, auth.BlankTokens(err.Error()))
 		case err != nil:
 			return fmt.Errorf("%w: %s could not be reached, or its answer could not be read (%s), so nothing was forgotten; quadit runner forget --local forgets it here alone, and it stays on the server until removed in Settings, Computers",

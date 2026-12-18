@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agrigoryan/quadit/internal/runner/agent"
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // streamLine is a stream_event of a message (no id: "") under a parent
@@ -44,9 +46,9 @@ func wholeText(message, text string) string {
 // readLines reads lines through Claude Code's reader into a transcript,
 // taking a write after each, and gives the items as the server would
 // hold them.
-func readLines(t *testing.T, lines ...string) []RunItem {
+func readLines(t *testing.T, lines ...string) []wire.RunItem {
 	t.Helper()
-	reader := claudeCode{}.Reader(runSpec{Now: time.Now})
+	reader := agent.ClaudeCode{}.Reader(agent.RunSpec{Now: time.Now})
 	tr := newPlainTranscript()
 	for _, line := range lines {
 		tr.said(reader.Line([]byte(line)))
@@ -91,14 +93,14 @@ func TestTextsBeingSaidAreTheirMessagesOwn(t *testing.T) {
 // ends ok.
 func TestAThinkingRunsFromItsStart(t *testing.T) {
 	t.Parallel()
-	reader := claudeCode{}.Reader(runSpec{Now: time.Now})
+	reader := agent.ClaudeCode{}.Reader(agent.RunSpec{Now: time.Now})
 	tr := newPlainTranscript()
 	var seen []string
 	for _, line := range recordedLines(t, "claude-recorded-partial") {
 		tr.said(reader.Line([]byte(line)))
 		if w, ok := tr.take(); ok {
 			for _, it := range w.Items {
-				if it.Kind == ItemThinking {
+				if it.Kind == wire.ItemThinking {
 					seen = append(seen, itemLine(it))
 				}
 			}
@@ -110,12 +112,12 @@ func TestAThinkingRunsFromItsStart(t *testing.T) {
 	}
 	items := readLines(t, streamLine("", "msg_1", messageStart("msg_1", 1)), streamLine("", "msg_1", blockStart(0, "thinking")))
 	tr = newPlainTranscript()
-	reader = claudeCode{}.Reader(runSpec{Now: time.Now})
+	reader = agent.ClaudeCode{}.Reader(agent.RunSpec{Now: time.Now})
 	for _, line := range []string{streamLine("", "msg_1", messageStart("msg_1", 1)), streamLine("", "msg_1", blockStart(0, "thinking"))} {
 		tr.said(reader.Line([]byte(line)))
 	}
 	tr.endOpen()
-	if ended := transcriptOf(tr); len(items) != 1 || items[0].State != ItemRunning || len(ended) != 1 || ended[0].State != ItemOK {
+	if ended := transcriptOf(tr); len(items) != 1 || items[0].State != wire.ItemRunning || len(ended) != 1 || ended[0].State != wire.ItemOK {
 		t.Fatalf("running %+v, at the end %+v", items, ended)
 	}
 }
@@ -125,7 +127,7 @@ func TestAThinkingRunsFromItsStart(t *testing.T) {
 // message alone, and a later whole line telling more counts the more.
 func TestUsageIsEachMessagesOwn(t *testing.T) {
 	t.Parallel()
-	reader := claudeCode{}.Reader(runSpec{Now: time.Now})
+	reader := agent.ClaudeCode{}.Reader(agent.RunSpec{Now: time.Now})
 	tr := newPlainTranscript()
 	tr.workIn("/home/p/game", true)
 	for _, line := range []string{
@@ -142,7 +144,7 @@ func TestUsageIsEachMessagesOwn(t *testing.T) {
 	}
 }
 
-// What is held stays bounded with texts being said: past maxHeld (the
+// What is held stays bounded with texts being said: past MaxHeld (the
 // texts counted in), nothing more of a text is kept, and a text cut once
 // takes nothing more, which would leave a hole.
 func TestTextsBeingSaidAreHeldWithinTheBound(t *testing.T) {
@@ -151,7 +153,7 @@ func TestTextsBeingSaidAreHeldWithinTheBound(t *testing.T) {
 	chunk := strings.Repeat("a", 64<<10)
 	for i := range 400 {
 		for range 3 {
-			tr.said([]programEvent{textGrew{ID: strconv.Itoa(i), Text: chunk}})
+			tr.said([]agent.Event{agent.TextGrew{ID: strconv.Itoa(i), Text: chunk}})
 		}
 	}
 	tr.mu.Lock()
@@ -162,13 +164,13 @@ func TestTextsBeingSaidAreHeldWithinTheBound(t *testing.T) {
 		}
 	}
 	tr.mu.Unlock()
-	if held > maxHeld+(64<<10) || cut < 300 {
+	if held > wire.MaxHeld+(64<<10) || cut < 300 {
 		t.Fatalf("%d bytes held, %d texts cut", held, cut)
 	}
 	tr = newPlainTranscript()
-	tr.said([]programEvent{textGrew{ID: "a", Text: strings.Repeat("b", maxGrowing-1) + "é"}, textGrew{ID: "a", Text: "c"}})
+	tr.said([]agent.Event{agent.TextGrew{ID: "a", Text: strings.Repeat("b", wire.MaxGrowing-1) + "é"}, agent.TextGrew{ID: "a", Text: "c"}})
 	w, _ := tr.take()
-	if body := w.Items[0].Body; !w.Items[0].Meta.Cut || strings.HasSuffix(body, "c") || len(body) > maxTextBody {
+	if body := w.Items[0].Body; !w.Items[0].Meta.Cut || strings.HasSuffix(body, "c") || len(body) > wire.MaxTextBody {
 		t.Fatalf("after a cut: %d bytes ending %q", len(body), body[len(body)-3:])
 	}
 }
@@ -178,9 +180,9 @@ func TestTextsBeingSaidAreHeldWithinTheBound(t *testing.T) {
 func TestARefusedWriteIsSplitPastATextBeingSaid(t *testing.T) {
 	t.Parallel()
 	tr := newPlainTranscript()
-	tr.said([]programEvent{textGrew{ID: "a", Text: "Going"}})
+	tr.said([]agent.Event{agent.TextGrew{ID: "a", Text: "Going"}})
 	for i := range 4 {
-		tr.said([]programEvent{toolBegun{ID: strconv.Itoa(i), Call: toolCall{Tool: "Bash", Class: toolCommand, Command: "ls"}}, toolEnded{ID: strconv.Itoa(i)}})
+		tr.said([]agent.Event{agent.ToolBegun{ID: strconv.Itoa(i), Call: agent.ToolCall{Tool: "Bash", Class: agent.ToolCommand, Command: "ls"}}, agent.ToolEnded{ID: strconv.Itoa(i)}})
 	}
 	bad, took := 4, map[int]bool{}
 	for range 20 {
@@ -196,15 +198,15 @@ func TestARefusedWriteIsSplitPastATextBeingSaid(t *testing.T) {
 			tr.refused(w)
 		} else {
 			for _, it := range w.Items {
-				took[it.Ordinal] = took[it.Ordinal] || it.Kind == ItemTool || it.Kind == ItemNotice
+				took[it.Ordinal] = took[it.Ordinal] || it.Kind == wire.ItemTool || it.Kind == wire.ItemNotice
 			}
 			tr.sent(w)
 		}
-		tr.said([]programEvent{textGrew{ID: "a", Text: " on"}})
+		tr.said([]agent.Event{agent.TextGrew{ID: "a", Text: " on"}})
 	}
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
-	if tr.held[bad] != nil || !took[2] || !took[3] || !took[5] || !took[6] || took[bad] || tr.suspects != nil || tr.writeMost != maxItemsWrite {
+	if tr.held[bad] != nil || !took[2] || !took[3] || !took[5] || !took[6] || took[bad] || tr.suspects != nil || tr.writeMost != wire.MaxItemsWrite {
 		t.Fatalf("the refused item held %v, taken %v, suspects %v", tr.held[bad] != nil, took, tr.suspects)
 	}
 }
@@ -221,22 +223,22 @@ func TestATextBeingSaidKeepsSecretsAtItsEdges(t *testing.T) {
 			func(s string) string { return heldBack(s, secret) }, time.Now)
 	}
 	tr := newTr()
-	tr.said([]programEvent{textGrew{ID: "a", Text: strings.Repeat("a", maxTextBody-6) + " qd_0123456"}})
+	tr.said([]agent.Event{agent.TextGrew{ID: "a", Text: strings.Repeat("a", wire.MaxTextBody-6) + " qd_0123456"}})
 	if w, _ := tr.take(); strings.Contains(w.Items[0].Body, "qd_") {
 		t.Fatalf("the cut shows %q", w.Items[0].Body[len(w.Items[0].Body)-8:])
 	}
 	tr = newTr()
-	tr.said([]programEvent{textGrew{ID: "a", Text: "The letter q"}})
+	tr.said([]agent.Event{agent.TextGrew{ID: "a", Text: "The letter q"}})
 	words := tr.lastText()
 	tr.endOpen()
-	if items := transcriptOf(tr); words != "The letter q" || items[0].Body != words || items[0].State != ItemOK {
+	if items := transcriptOf(tr); words != "The letter q" || items[0].Body != words || items[0].State != wire.ItemOK {
 		t.Fatalf("ended as %+v, the last words %q", items, words)
 	}
-	logged := string(claudeCode{}.Logged([]byte(streamLine("", "msg_1", textDelta(0, "qd_01234")))))
+	logged := string(agent.ClaudeCode{}.Logged([]byte(streamLine("", "msg_1", textDelta(0, "qd_01234")))))
 	if strings.Contains(logged, "qd_") || !strings.Contains(logged, `"type":"text_delta","bytes":8`) {
 		t.Fatalf("logged %s", logged)
 	}
-	if line := `{"type":"assistant"}`; string(claudeCode{}.Logged([]byte(line))) != line {
+	if line := `{"type":"assistant"}`; string(agent.ClaudeCode{}.Logged([]byte(line))) != line {
 		t.Fatal("a whole line not logged as it is")
 	}
 }
@@ -259,7 +261,7 @@ func TestARunInterruptedMidTextEndsWithItsWords(t *testing.T) {
 		t.Fatal(err)
 	}
 	end := w.srv.run(run).end
-	if end == nil || end.State != StateFailed || end.Reason != ReasonInterrupted || end.Final != "Halfway" {
+	if end == nil || end.State != wire.StateFailed || end.Reason != wire.ReasonInterrupted || end.Final != "Halfway" {
 		t.Fatalf("the end: %+v", end)
 	}
 	raw, _ := os.ReadFile(filepath.Join(w.dir, "logs", run+".log"))

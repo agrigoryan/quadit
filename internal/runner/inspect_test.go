@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 func TestClearNamesTheClaimOfARunWithSeveralAndSparesTheOthersEnd(t *testing.T) {
@@ -14,10 +16,10 @@ func TestClearNamesTheClaimOfARunWithSeveralAndSparesTheOthersEnd(t *testing.T) 
 	dir := t.TempDir()
 	run := id.New()
 	closedOne, pending := runKey{run, id.New()}, runKey{run, id.New()}
-	if err := writeJSONFile(closedOne.closed(dir), closedRun{Run: run, Reason: "its record cannot be read"}); err != nil {
+	if err := system.WriteJSONFile(closedOne.closed(dir), closedRun{Run: run, Reason: "its record cannot be read"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := writeJSONFile(pending.end(dir), runEnd{Format: recordFormat, Run: run, Claim: pending.claim, End: Ended{ID: id.New(), State: StateDone}}); err != nil {
+	if err := system.WriteJSONFile(pending.end(dir), runEnd{Format: recordFormat, Run: run, Claim: pending.claim, End: wire.Ended{ID: id.New(), State: wire.StateDone}}); err != nil {
 		t.Fatal(err)
 	}
 	err := ClearRun(dir, run, "")
@@ -39,7 +41,7 @@ func TestForgettingNeverRemovesALock(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	held, err := folderLock(dir, "dev:1")
-	if err != nil || tryLock(held) != nil {
+	if err != nil || system.TryLock(held) != nil {
 		t.Fatalf("the lock: %v", err)
 	}
 	defer held.Close()
@@ -68,7 +70,7 @@ func TestStatusSaysARunWaitsForItsFolder(t *testing.T) {
 	folder := LocalFolder{Project: "SVA", ProjectID: id.New(), Path: t.TempDir(), Label: "~/sva", Identity: "dev:1"}
 	k := runKey{id.New(), id.New()}
 	rec := runRecord{Format: recordFormat, Machine: "m1", Host: hostName(), Run: k.run, Claim: k.claim, FolderID: folder.Identity, Label: folder.Label}
-	if err := writeJSONFile(k.record(dir), rec); err != nil {
+	if err := system.WriteJSONFile(k.record(dir), rec); err != nil {
 		t.Fatal(err)
 	}
 	looks, _ := LookAtRuns(dir, "m1")
@@ -76,7 +78,7 @@ func TestStatusSaysARunWaitsForItsFolder(t *testing.T) {
 		t.Fatalf("the run waiting: %+v", looks)
 	}
 	rec.Holding = true
-	if err := writeJSONFile(k.record(dir), rec); err != nil {
+	if err := system.WriteJSONFile(k.record(dir), rec); err != nil {
 		t.Fatal(err)
 	}
 	if looks, _ := LookAtRuns(dir, "m1"); len(looks) != 1 || looks[0].Is != RunWorking {
@@ -97,7 +99,7 @@ func TestAnotherHostsStateIsLeftAlone(t *testing.T) {
 	}
 	host := map[runKey]string{theirs: "elsewhere", ours: hostName()}
 	for k, h := range host {
-		if err := writeJSONFile(k.record(dir), runRecord{Format: recordFormat, Machine: "m1", Host: h, Run: k.run, Claim: k.claim}); err != nil {
+		if err := system.WriteJSONFile(k.record(dir), runRecord{Format: recordFormat, Machine: "m1", Host: h, Run: k.run, Claim: k.claim}); err != nil {
 			t.Fatal(err)
 		}
 	}

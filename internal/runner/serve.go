@@ -19,6 +19,10 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/agrigoryan/quadit/internal/runner/agent"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // Config is what Serve is given.
@@ -27,11 +31,11 @@ type Config struct {
 	// (local.go). The person's commands write runner.json first.
 	Dir string
 	// Server is the server to serve; nil, Connect's.
-	Server Server
+	Server wire.Server
 	// Connect makes the server of a setup: the one Serve reads while it
 	// holds the serve lock, so no newer setup is served with an older
 	// login. Nil: over HTTP, as NewHTTPServer.
-	Connect func(Setup) Server
+	Connect func(Setup) wire.Server
 	// Name, when given, renames the computer.
 	Name string
 	// Computer, when given, is the only computer this runner serves as
@@ -106,7 +110,7 @@ type timings struct {
 	forceWatch           time.Duration    // a run asked to stop asks again, this often, whether to stop at once
 	idle                 time.Duration    // the idle watchdog, in time awake
 	watchdogTick         time.Duration
-	ladders              ladders
+	ladders              system.Ladders
 	drain                time.Duration   // the pipes after the program exited
 	attemptWaits         []time.Duration // before the second and third attempt
 	sessionQuiet         time.Duration   // a session written outside the runner more recently is not resumed yet
@@ -127,7 +131,7 @@ type timings struct {
 func defaultTimings() timings {
 	return timings{
 		claimWait: 30 * time.Second, watchWait: 30 * time.Second, renew: 15 * time.Second, unrenewed: 5 * time.Minute, items: 400 * time.Millisecond, forceWatch: time.Second,
-		idle: 30 * time.Minute, watchdogTick: 10 * time.Second, ladders: defaultLadders(), drain: 5 * time.Second,
+		idle: 30 * time.Minute, watchdogTick: 10 * time.Second, ladders: system.DefaultLadders(), drain: 5 * time.Second,
 		attemptWaits: []time.Duration{10 * time.Second, time.Minute}, sessionQuiet: 5 * time.Minute, sessionCheck: 30 * time.Second,
 		folderPoll: time.Second, probe: 10 * time.Minute, probeWithin: 10 * time.Second,
 		awayFirst: time.Second, awayMax: time.Minute, endOnStop: 5 * time.Second, lastSends: 10 * time.Second, syncFolders: 30 * time.Second, promptWrite: time.Minute,
@@ -140,7 +144,7 @@ type serving struct {
 	cfg   Config
 	times timings
 	clock clock
-	srv   Server
+	srv   wire.Server
 	env   []string
 	home  string
 	marks *sessionMarks
@@ -164,7 +168,7 @@ type serving struct {
 	mu      sync.Mutex
 	setup   Setup
 	machine string // the setup's machine id, as Serve began: it never changes while it serves
-	found   []ProgramFound
+	found   []wire.ProgramFound
 	reprobe chan struct{}
 
 	// gone ends the serving's work, the server no longer taking the
@@ -285,7 +289,7 @@ func (s *serving) openResolved(identity string) {
 // the computer: no more claims, and each run's program stopped with the
 // ladder. Any other error is passed over.
 func (s *serving) computerGone(err error) {
-	if !errors.Is(err, ErrComputerGone) || s.gone == nil {
+	if !errors.Is(err, wire.ErrComputerGone) || s.gone == nil {
 		return
 	}
 	s.goneOnce.Do(func() {
@@ -348,7 +352,7 @@ func Serve(ctx context.Context, cfg Config) (err error) {
 		s.srv = cfg.Connect(setup)
 	}
 	if s.srv == nil {
-		s.srv = NewHTTPServer(setup.Server, setup.Token, &http.Client{})
+		s.srv = wire.NewHTTPServer(setup.Server, setup.Token, &http.Client{})
 	}
 	if s.env == nil {
 		s.env = os.Environ()
@@ -362,9 +366,9 @@ func Serve(ctx context.Context, cfg Config) (err error) {
 		unkept := s.unkeptErr()
 		switch {
 		case unkept == nil:
-		case errors.Is(err, ErrComputerGone):
+		case errors.Is(err, wire.ErrComputerGone):
 			err = errors.Join(err, unkept) // still the computer gone (exit 4), with this said
-		case err == nil, errors.Is(err, context.Canceled), errors.Is(err, ErrNotKeptClosed):
+		case err == nil, errors.Is(err, context.Canceled), errors.Is(err, wire.ErrNotKeptClosed):
 			err = unkept // the stop asked, or what unkept says already
 		default:
 			err = errors.Join(unkept, err)
@@ -395,7 +399,7 @@ func Serve(ctx context.Context, cfg Config) (err error) {
 	if err := s.recoverLeft(ctx); err != nil {
 		return goneOr(ctx, err)
 	}
-	if cause := context.Cause(ctx); errors.Is(cause, ErrComputerGone) || errors.Is(cause, ErrNotKeptClosed) {
+	if cause := context.Cause(ctx); errors.Is(cause, wire.ErrComputerGone) || errors.Is(cause, wire.ErrNotKeptClosed) {
 		return cause
 	}
 	// The ends on disk, the recovered ones among them, go out beside the
@@ -421,7 +425,7 @@ func Serve(ctx context.Context, cfg Config) (err error) {
 // goneOr is err, or what ended ctx when that was the computer gone or a
 // folder not kept closed.
 func goneOr(ctx context.Context, err error) error {
-	if cause := context.Cause(ctx); errors.Is(cause, ErrComputerGone) || errors.Is(cause, ErrNotKeptClosed) {
+	if cause := context.Cause(ctx); errors.Is(cause, wire.ErrComputerGone) || errors.Is(cause, wire.ErrNotKeptClosed) {
 		return cause
 	}
 	return err
@@ -453,7 +457,7 @@ func (s *serving) unkeptErr() error {
 // notKeptClosed stops serving: a folder something may still run in could
 // not be written down as closed (err says what and why).
 func (s *serving) notKeptClosed(err error) {
-	err = fmt.Errorf("%w: %w", ErrNotKeptClosed, err)
+	err = fmt.Errorf("%w: %w", wire.ErrNotKeptClosed, err)
 	s.notKept(err)
 	s.say("", "QUADIT STOPS SERVING THIS COMPUTER: %v. Free the disk, look at the folder, then start quadit runner serve again", err)
 	if s.gone != nil {
@@ -499,7 +503,7 @@ func (s *serving) claimRuns(ctx context.Context, parallel int) error {
 		// the wait. Its first renewal, before anything else, checks it.
 		answered := s.now()
 		switch {
-		case errors.Is(err, ErrComputerGone):
+		case errors.Is(err, wire.ErrComputerGone):
 			s.computerGone(err)
 			return err
 		case err != nil:
@@ -555,7 +559,7 @@ func (s *serving) refresh(ctx context.Context, parallel int) int {
 
 // probePrograms finds the programs and asks each its version and sign-in.
 func (s *serving) probePrograms(ctx context.Context) {
-	found := findPrograms(ctx, s.cfg.Programs, withHome(programEnv(s.env, s.cfg.PassEnv, s.cfg.Quadit, nil), s.home), s.times.probeWithin)
+	found := agent.FindPrograms(ctx, s.cfg.Programs, agent.WithHome(agent.ProgramEnv(s.env, s.cfg.PassEnv, s.cfg.Quadit, nil), s.home), s.times.probeWithin)
 	s.mu.Lock()
 	s.found = found
 	s.mu.Unlock()
@@ -566,7 +570,7 @@ func (s *serving) probePrograms(ctx context.Context) {
 }
 
 // program is the program of name found on this computer.
-func (s *serving) program(name string) (ProgramFound, bool) {
+func (s *serving) program(name string) (wire.ProgramFound, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, p := range s.found {
@@ -574,7 +578,7 @@ func (s *serving) program(name string) (ProgramFound, bool) {
 			return p, true
 		}
 	}
-	return ProgramFound{}, false
+	return wire.ProgramFound{}, false
 }
 
 // probeAgain asks for the programs to be probed, and the computer
@@ -586,20 +590,20 @@ func (s *serving) probeAgain() {
 	}
 }
 
-func (s *serving) registration() Registration {
+func (s *serving) registration() wire.Registration {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	name := s.cfg.Name
 	if s.named {
 		name = ""
 	}
-	return Registration{MachineID: s.machine, Name: name, Version: s.cfg.Version, Programs: append([]ProgramFound(nil), s.found...)}
+	return wire.Registration{MachineID: s.machine, Name: name, Version: s.cfg.Version, Programs: append([]wire.ProgramFound(nil), s.found...)}
 }
 
 // registered is a registration the server took: the name asked for is not
 // sent again, and the computer's name as the server has it (renamed
 // there, or here) is the one this setup keeps.
-func (s *serving) registered(ctx context.Context, computer Computer) {
+func (s *serving) registered(ctx context.Context, computer wire.Computer) {
 	s.mu.Lock()
 	s.named = true
 	s.mu.Unlock()
@@ -635,7 +639,7 @@ func (s *serving) otherSetupSeen() bool {
 
 // register registers the computer, trying again while the server is away.
 // Ended by ctx, it gives nothing and no error: the runner is stopping.
-func (s *serving) register(ctx context.Context) (Computer, error) {
+func (s *serving) register(ctx context.Context) (wire.Computer, error) {
 	away := s.times.awayFirst
 	for {
 		computer, err := s.srv.Register(ctx, s.registration())
@@ -643,10 +647,10 @@ func (s *serving) register(ctx context.Context) (Computer, error) {
 		case err == nil:
 			s.registered(ctx, computer)
 			return computer, nil
-		case errors.Is(err, ErrComputerGone):
+		case errors.Is(err, wire.ErrComputerGone):
 			s.computerGone(err)
 			return computer, err
-		case refused(err):
+		case wire.Refused(err):
 			return computer, err
 		case ctx.Err() != nil:
 			return computer, nil //nolint:nilerr // the runner is stopping: a call it cut short is no failure
@@ -664,7 +668,7 @@ func (s *serving) register(ctx context.Context) (Computer, error) {
 // holder of both takes them in; a command that holds the setup only tries
 // the serve lock), so no folder added or removed meanwhile is undone; and
 // it holds it a bounded while.
-func (s *serving) syncFolders(ctx context.Context, computer Computer) {
+func (s *serving) syncFolders(ctx context.Context, computer wire.Computer) {
 	held, err := holdSetupCtx(ctx, s.cfg.Dir)
 	if err != nil {
 		if ctx.Err() == nil {
@@ -682,7 +686,7 @@ func (s *serving) syncFolders(ctx context.Context, computer Computer) {
 			// A server that says no mode is one that knows only in place.
 			// One that says no merge or push has them as their defaults.
 			same = same || (there.ProjectID == f.ProjectID && there.Label == f.Label && (there.Mode == "" || there.Mode == f.mode()) && there.Base == f.Base &&
-				(f.mode() != ModeWorktree || cmp.Or(there.Merge, MergeAuto) == f.merge() && cmp.Or(there.Push, PushAfterMerge) == f.push()))
+				(f.mode() != wire.ModeWorktree || cmp.Or(there.Merge, wire.MergeAuto) == f.merge() && cmp.Or(there.Push, wire.PushAfterMerge) == f.push()))
 		}
 		if same {
 			continue
@@ -789,4 +793,15 @@ func jitter(d time.Duration) time.Duration {
 		return d
 	}
 	return d - d/5 + rand.N(2*d/5+1)
+}
+
+// FindPrograms is the programs found on this computer, as Serve finds
+// them (Config's Programs, Quadit and Env): their version, and whether
+// they are signed in, by the same passive probes. No session is started.
+func FindPrograms(ctx context.Context, cfg Config) []wire.ProgramFound {
+	env := cfg.Env
+	if env == nil {
+		env = os.Environ()
+	}
+	return agent.FindPrograms(ctx, cfg.Programs, agent.WithHome(agent.ProgramEnv(env, cfg.PassEnv, cfg.Quadit, nil), cfg.Home), defaultTimings().probeWithin)
 }

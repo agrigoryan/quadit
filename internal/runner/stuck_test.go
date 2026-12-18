@@ -17,6 +17,8 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 func TestAProgramThatCannotBeStoppedEndsItsRunAndKeepsItsFolderClosedAcrossRestarts(t *testing.T) {
@@ -25,14 +27,14 @@ func TestAProgramThatCannotBeStoppedEndsItsRunAndKeepsItsFolderClosedAcrossResta
 	// fails before it took the task on; the ladders have no SIGKILL.
 	w := newWorld(t, "claude", []fakeagent.Step{working[0], {Child: true, Stubborn: true}, {Exit: new(1)}},
 		fixture("claude-fresh", 0, ""), fixture("claude-fresh", 0, ""))
-	w.times.ladders = ladders{stop: []ladderStep{{sigInterrupt, 100 * time.Millisecond}, {sigTerminate, 100 * time.Millisecond}},
-		infra: []ladderStep{{sigTerminate, 100 * time.Millisecond}}, poll: 10 * time.Millisecond}
+	w.times.ladders = system.Ladders{Stop: []system.LadderStep{{Sig: system.SigInterrupt, Within: 100 * time.Millisecond}, {Sig: system.SigTerminate, Within: 100 * time.Millisecond}},
+		Infra: []system.LadderStep{{Sig: system.SigTerminate, Within: 100 * time.Millisecond}}, Poll: 10 * time.Millisecond}
 	w.times.drain = 100 * time.Millisecond
 	t.Cleanup(func() { killRecorded(w.record) })
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
 	end := w.srv.waitEnd(t, run)
-	if end.State != StateFailed || end.Reason != ReasonInterrupted || !strings.Contains(end.Final, "may still run") || len(w.starts()) != 1 {
+	if end.State != wire.StateFailed || end.Reason != wire.ReasonInterrupted || !strings.Contains(end.Final, "may still run") || len(w.starts()) != 1 {
 		t.Fatalf("the end %+v, %d starts", end, len(w.starts()))
 	}
 	stuck, _ := filepath.Glob(filepath.Join(w.dir, "locks", "*.stuck"))
@@ -54,7 +56,7 @@ func TestAProgramThatCannotBeStoppedEndsItsRunAndKeepsItsFolderClosedAcrossResta
 	}
 	next := w.srv.request(w.claim("SVA-13"))
 	w.serve()
-	if end := w.srv.waitEnd(t, next); end.State != StateFailed || end.Reason != ReasonStartFailed || !strings.Contains(end.Final, "closed") || len(w.starts()) != 1 {
+	if end := w.srv.waitEnd(t, next); end.State != wire.StateFailed || end.Reason != wire.ReasonStartFailed || !strings.Contains(end.Final, "closed") || len(w.starts()) != 1 {
 		t.Fatalf("the next end %+v, %d starts", end, len(w.starts()))
 	}
 	if !strings.Contains(w.out.String(), "stays closed") {
@@ -69,7 +71,7 @@ func TestAProgramThatCannotBeStoppedEndsItsRunAndKeepsItsFolderClosedAcrossResta
 	killLeft(kid, start)
 	eventually(t, "the child gone", func() bool { return !alive(child(w.record)) })
 	last := w.srv.request(w.claim("SVA-14"))
-	if end := w.srv.waitEnd(t, last); end.State != StateDone {
+	if end := w.srv.waitEnd(t, last); end.State != wire.StateDone {
 		t.Fatalf("the last end %+v", end)
 	}
 	if stuck, _ := filepath.Glob(filepath.Join(w.dir, "locks", "*.stuck")); len(stuck) != 0 {
@@ -81,7 +83,7 @@ func TestClearingARunOpensTheFolderItKeptClosed(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	st := stuckRun{Host: hostName(), Folder: "dev:1", Label: "~/game", Run: "0199dddd-0000-7000-8000-000000000001", Key: "SVA-12", PID: os.Getpid()}
-	st.Started, _ = processStart(os.Getpid()) // this very process: surely left
+	st.Started, _ = system.ProcessStart(os.Getpid()) // this very process: surely left
 	if err := writeStuck(dir, st); err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +109,7 @@ func TestAnAttemptWhoseOutputWasClosedByForceIsNotMadeAgain(t *testing.T) {
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
 	end := w.srv.waitEnd(t, run)
-	if end.State != StateFailed || len(w.starts()) != 1 {
+	if end.State != wire.StateFailed || len(w.starts()) != 1 {
 		t.Fatalf("the end %+v, %d starts", end, len(w.starts()))
 	}
 }
@@ -120,7 +122,7 @@ func TestClearingAClaimOpensOnlyItsOwnFolder(t *testing.T) {
 	run := "0199dddd-0000-7000-8000-000000000001"
 	for i, claim := range []string{"0199eeee-0000-7000-8000-000000000001", "0199eeee-0000-7000-8000-000000000002"} {
 		st := stuckRun{Host: hostName(), Folder: fmt.Sprintf("dev:%d", i), Label: "~/game", Run: run, Claim: claim, Key: "SVA-12", PID: os.Getpid()}
-		st.Started, _ = processStart(os.Getpid()) // this very process: surely left
+		st.Started, _ = system.ProcessStart(os.Getpid()) // this very process: surely left
 		if err := writeStuck(dir, st); err != nil {
 			t.Fatal(err)
 		}
@@ -150,7 +152,7 @@ func TestAGroupWhoseLeaderIsGoneIsNeverTakenForTheProgramsUnlooked(t *testing.T)
 	if gone.left() {
 		t.Fatal("a group of another boot is taken as left")
 	}
-	if g := stuckGroup(gone.PID, gone.Started); g.verified {
+	if g := system.StuckGroup(gone.PID, gone.Started); g.Verified {
 		t.Fatal("a group of another boot is taken for the program's")
 	}
 
@@ -166,11 +168,11 @@ func TestAGroupWhoseLeaderIsGoneIsNeverTakenForTheProgramsUnlooked(t *testing.T)
 	}
 	pgid := sh.Process.Pid
 	t.Cleanup(func() { _ = syscall.Kill(-pgid, syscall.SIGKILL) })
-	started, err := processStart(pgid)
+	started, err := system.ProcessStart(pgid)
 	if err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "the child started", func() bool { n, _ := groupLive(pgid); return n == 2 })
+	eventually(t, "the child started", func() bool { n, _ := system.GroupLive(pgid); return n == 2 })
 	in.Close()
 	_ = sh.Wait()
 
@@ -183,7 +185,7 @@ func TestAGroupWhoseLeaderIsGoneIsNeverTakenForTheProgramsUnlooked(t *testing.T)
 	eventually(t, "the run closed with the pids", func() bool {
 		return strings.Contains(w.out.String(), "processes of its group are left (pids ") && strings.Contains(w.out.String(), "quadit runner clear "+c.Run.ID)
 	})
-	if n, err := groupLive(pgid); err != nil || n != 1 {
+	if n, err := system.GroupLive(pgid); err != nil || n != 1 {
 		t.Fatalf("the group's child was signaled: %d, %v", n, err)
 	}
 	if w.srv.run(c.Run.ID).end != nil {
@@ -199,8 +201,8 @@ func TestAStuckMarkNotWrittenClosesTheRunOrStopsServing(t *testing.T) {
 		t.Run(fmt.Sprint("both=", both), func(t *testing.T) {
 			barrier := filepath.Join(t.TempDir(), "go")
 			w := newWorld(t, "claude", []fakeagent.Step{working[0], {Child: true, Stubborn: true}, {WaitFor: barrier}, {Exit: new(1)}})
-			w.times.ladders = ladders{stop: []ladderStep{{sigInterrupt, 100 * time.Millisecond}, {sigTerminate, 100 * time.Millisecond}},
-				infra: []ladderStep{{sigTerminate, 100 * time.Millisecond}}, poll: 10 * time.Millisecond}
+			w.times.ladders = system.Ladders{Stop: []system.LadderStep{{Sig: system.SigInterrupt, Within: 100 * time.Millisecond}, {Sig: system.SigTerminate, Within: 100 * time.Millisecond}},
+				Infra: []system.LadderStep{{Sig: system.SigTerminate, Within: 100 * time.Millisecond}}, Poll: 10 * time.Millisecond}
 			w.times.drain = 100 * time.Millisecond
 			t.Cleanup(func() { killRecorded(w.record) })
 			c := w.claim("SVA-12")
@@ -229,7 +231,7 @@ func TestAStuckMarkNotWrittenClosesTheRunOrStopsServing(t *testing.T) {
 				select {
 				case err := <-w.done:
 					w.cancel = nil
-					if !errors.Is(err, ErrNotKeptClosed) {
+					if !errors.Is(err, wire.ErrNotKeptClosed) {
 						t.Fatalf("serving ended with %v", err)
 					}
 				case <-time.After(20 * time.Second):
@@ -255,13 +257,13 @@ func TestAFolderKeptClosedOpensOnceWhatWasLeftIsGone(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "claude", []fakeagent.Step{working[0], {Child: true, Stubborn: true}, {Exit: new(1)}},
 		fixture("claude-fresh", 0, ""))
-	w.times.ladders = ladders{stop: []ladderStep{{sigInterrupt, 100 * time.Millisecond}, {sigTerminate, 100 * time.Millisecond}},
-		infra: []ladderStep{{sigTerminate, 100 * time.Millisecond}}, poll: 10 * time.Millisecond}
+	w.times.ladders = system.Ladders{Stop: []system.LadderStep{{Sig: system.SigInterrupt, Within: 100 * time.Millisecond}, {Sig: system.SigTerminate, Within: 100 * time.Millisecond}},
+		Infra: []system.LadderStep{{Sig: system.SigTerminate, Within: 100 * time.Millisecond}}, Poll: 10 * time.Millisecond}
 	w.times.drain = 100 * time.Millisecond
 	t.Cleanup(func() { killRecorded(w.record) })
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
-	if end := w.srv.waitEnd(t, run); end.State != StateFailed {
+	if end := w.srv.waitEnd(t, run); end.State != wire.StateFailed {
 		t.Fatalf("the end %+v", end)
 	}
 	kid, start := childOf(w.record)
@@ -271,7 +273,7 @@ func TestAFolderKeptClosedOpensOnceWhatWasLeftIsGone(t *testing.T) {
 	killLeft(kid, start)
 	eventually(t, "the child gone", func() bool { return !alive(child(w.record)) })
 	next := w.srv.request(w.claim("SVA-13"))
-	if end := w.srv.waitEnd(t, next); end.State != StateDone {
+	if end := w.srv.waitEnd(t, next); end.State != wire.StateDone {
 		t.Fatalf("the next end %+v\n%s", end, w.out.String())
 	}
 }

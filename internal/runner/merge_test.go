@@ -13,6 +13,9 @@ import (
 	"testing"
 
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/place"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // mergeWorld is a folder of worktree mode with its main checkout on main,
@@ -90,13 +93,13 @@ func newMergeWorld(t *testing.T, remote bool) *mergeWorld {
 		gitT(t, m.repo, "push", "-q", "-u", "origin", "main")
 		gitT(t, m.repo, "remote", "set-head", "origin", "main")
 	}
-	identity, err := FolderIdentity(m.repo)
+	identity, err := system.FolderIdentity(m.repo)
 	if err != nil {
 		t.Fatal(err)
 	}
 	m.identity = identity
-	m.setup = Setup{Server: "http://127.0.0.1:1", Workspace: SetupWorkspace{ID: "w"}, Computer: "c", Token: "t", MachineID: NewMachineID(),
-		Folders: []LocalFolder{{ProjectID: "p1", Project: "SVA", Path: m.repo, Label: "~/game", Identity: identity, Mode: ModeWorktree, Repo: m.repo}}}
+	m.setup = Setup{Server: "http://127.0.0.1:1", Workspace: wire.SetupWorkspace{ID: "w"}, Computer: "c", Token: "t", MachineID: NewMachineID(),
+		Folders: []LocalFolder{{ProjectID: "p1", Project: "SVA", Path: m.repo, Label: "~/game", Identity: identity, Mode: wire.ModeWorktree, Repo: m.repo}}}
 	m.writeSetup()
 	m.run = m.chatRun(&runChat{ID: id.New(), Key: "C-30", Asker: "bea"})
 	return m
@@ -128,13 +131,13 @@ func (m *mergeWorld) runOf(task string, chat *runChat) string {
 	if err != nil {
 		m.t.Fatal(err)
 	}
-	start, err := processStart(os.Getpid())
+	start, err := system.ProcessStart(os.Getpid())
 	if err != nil {
 		m.t.Skipf("the start of a process cannot be read here: %v", err)
 	}
 	rec := runRecord{Format: recordFormat, Machine: m.setup.MachineID, Host: hostName(), Run: k.run, Claim: k.claim, Key: task,
 		Folder: m.repo, FolderID: m.identity, PID: os.Getpid(), Started: start, Chat: chat}
-	if err := writeJSONFile(k.record(m.dir), rec); err != nil {
+	if err := system.WriteJSONFile(k.record(m.dir), rec); err != nil {
 		m.t.Fatal(err)
 	}
 	return k.run
@@ -143,9 +146,9 @@ func (m *mergeWorld) runOf(task string, chat *runChat) string {
 // task is a task's worktree cut from from (origin/main or main), with a
 // commit of its own writing file (none when file is ""), its last run
 // ended at its head.
-func (m *mergeWorld) task(key, from, file string) worktreeRecord {
+func (m *mergeWorld) task(key, from, file string) place.WorktreeRecord {
 	m.t.Helper()
-	path := worktreePath(m.dir, taskID(key))
+	path := place.WorktreePath(m.dir, taskID(key))
 	branch := "quadit/" + key + "-work"
 	baseCommit := gitT(m.t, m.repo, "rev-parse", from)
 	gitT(m.t, m.repo, "worktree", "add", "-q", "-b", branch, path, baseCommit)
@@ -158,9 +161,9 @@ func (m *mergeWorld) task(key, from, file string) worktreeRecord {
 	if from == "main" || m.origin == "" {
 		baseRef = "refs/heads/main"
 	}
-	w := worktreeRecord{Format: worktreeFormat, Machine: m.setup.MachineID, ProjectID: "p1", Project: "SVA", Task: taskID(key), Key: key, Branch: branch,
+	w := place.WorktreeRecord{Format: place.WorktreeFormat, Machine: m.setup.MachineID, ProjectID: "p1", Project: "SVA", Task: taskID(key), Key: key, Branch: branch,
 		Base: "main", BaseRef: baseRef, BaseCommit: baseCommit, Path: path, Repo: m.repo, Folder: m.identity, Label: "~/" + key, Head: gitT(m.t, path, "rev-parse", "HEAD")}
-	if err := writeJSONFile(recordOf(path), w); err != nil {
+	if err := system.WriteJSONFile(place.RecordOf(path), w); err != nil {
 		m.t.Fatal(err)
 	}
 	m.reads.category[key] = "done"
@@ -260,7 +263,7 @@ func TestTheRunnerMergesADoneTaskAndPushesIt(t *testing.T) {
 func TestATaskTheClaimNeverNamedIsMergedOnTheServersWord(t *testing.T) {
 	t.Parallel()
 	m := newMergeWorld(t, true)
-	var c Claim
+	var c wire.Claim
 	c.Chat.ID, c.Chat.Key, c.AskedBy = id.New(), "C-30", "@bea" // no work, no news: SVA-1 is not named
 	run := m.chatRun(chatOf(c))
 	w := m.task("SVA-1", "origin/main", "a.txt")
@@ -299,7 +302,7 @@ func TestTheRunnerMergesTwoTasksAndPushesTheirMerge(t *testing.T) {
 func TestTheSecondTaskCutFromTheLocalBaseIsPushedWithTheFirst(t *testing.T) {
 	t.Parallel()
 	m := newMergeWorld(t, true)
-	m.settings("", PushNever)
+	m.settings("", wire.PushNever)
 	m.task("SVA-1", "origin/main", "a.txt")
 	m.personCommits("x.txt", "x\n", "not pushed either") // so the first is a true merge
 	gitT(t, m.repo, "push", "-q", "origin", "main")
@@ -505,7 +508,7 @@ func TestAPushGitRefusesIsSaidAndLeft(t *testing.T) {
 func TestAFolderThatAsksMergesOnlyOnThePersonsApproval(t *testing.T) {
 	t.Parallel()
 	m := newMergeWorld(t, true)
-	m.settings(MergeAsk, "")
+	m.settings(wire.MergeAsk, "")
 	w := m.task("SVA-1", "origin/main", "a.txt")
 	before := m.head("HEAD")
 	res, err := m.merge("SVA-1", false)
@@ -543,12 +546,12 @@ func TestAFolderThatAsksMergesOnlyOnThePersonsApproval(t *testing.T) {
 	// Asked without the push, then the folder pushes: merged on that
 	// approval, never pushed (T3); merged again, the approval is spent
 	// (P10).
-	m.settings(MergeAsk, PushNever)
+	m.settings(wire.MergeAsk, wire.PushNever)
 	m.task("SVA-2", "origin/main", "b.txt")
 	if _, err := m.merge("SVA-2", true); err != nil || strings.Contains(m.reads.asked[len(m.reads.asked)-1], "push") {
 		t.Fatalf("asked without the push: %v, %q", err, m.reads.asked)
 	}
-	m.settings(MergeAsk, "")
+	m.settings(wire.MergeAsk, "")
 	was := m.originMain()
 	res, err = m.merge("SVA-2", false)
 	m.merged(res, err, false, "not pushed: the approval did not say the base is pushed")
@@ -564,7 +567,7 @@ func TestAFolderThatAsksMergesOnlyOnThePersonsApproval(t *testing.T) {
 func TestAnApprovalIsOfItsWordsAndItsChat(t *testing.T) {
 	t.Parallel()
 	m := newMergeWorld(t, true)
-	m.settings(MergeAsk, "")
+	m.settings(wire.MergeAsk, "")
 	m.task("SVA-1", "origin/main", "a.txt")
 	m.reads.approval = ApprovalApproved
 	if _, err := m.merge("SVA-1", true); err != nil {
@@ -703,7 +706,7 @@ func TestACommitIsATasksOnlyWhenItsMergeAddedIt(t *testing.T) {
 	t.Run("a merge gone from the base", func(t *testing.T) {
 		t.Parallel()
 		m := newMergeWorld(t, true)
-		m.settings("", PushNever)
+		m.settings("", wire.PushNever)
 		one := m.task("SVA-1", "origin/main", "a.txt")
 		m.personCommits("x.txt", "x\n", "pushed by the person")
 		gitT(t, m.repo, "push", "-q", "origin", "main")
@@ -768,7 +771,7 @@ func TestAMergeIsRefusedWhileTheTaskOrTheCheckoutIsBusy(t *testing.T) {
 func TestAMergeIsNotPushedWhenTheFolderNeverPushesOrHasNoRemote(t *testing.T) {
 	t.Parallel()
 	m := newMergeWorld(t, true)
-	m.settings("", PushNever)
+	m.settings("", wire.PushNever)
 	m.task("SVA-1", "origin/main", "a.txt")
 	was := m.originMain()
 	res, err := m.merge("SVA-1", false)
@@ -797,7 +800,7 @@ func TestAKeptBranchThatMovedIsNotDeleted(t *testing.T) {
 		t.Fatal(err)
 	}
 	gitT(t, m.repo, "worktree", "remove", "--force", w.Path)
-	if err := os.Remove(recordOf(w.Path)); err != nil {
+	if err := os.Remove(place.RecordOf(w.Path)); err != nil {
 		t.Fatal(err)
 	}
 	gitT(t, m.repo, "branch", "-f", w.Branch, "origin/main") // moved by hand, onto what origin holds

@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // working is a program that says it started and works until stopped.
@@ -41,7 +43,7 @@ func TestAnEndTheServerRefusesIsKeptAsideAndSaid(t *testing.T) {
 			t.Fatalf("%d: kept %v (%v), open %v", status, kept, err, w.open())
 		}
 		var e runEnd
-		if err := readJSONFile(kept[0], &e); err != nil || e.End.State != StateDone || w.srv.run(run).ends != 0 {
+		if err := system.ReadJSONFile(kept[0], &e); err != nil || e.End.State != wire.StateDone || w.srv.run(run).ends != 0 {
 			t.Fatalf("%d: the end kept %+v (%v)", status, e, err)
 		}
 		_ = w.stop()
@@ -101,7 +103,7 @@ func TestStepsAnsweredStopRequestedStopTheProgramAtOnce(t *testing.T) {
 	w.serve()
 	w.srv.waitFor(t, "the accept", func(f *fakeServer) bool { return f.runs[run].accepted != nil })
 	w.srv.askStop(run)
-	if end := w.srv.waitEnd(t, run); end.State != StateStopped {
+	if end := w.srv.waitEnd(t, run); end.State != wire.StateStopped {
 		t.Fatalf("the end: %+v", end)
 	}
 	if alive(w.starts()[0].PID) {
@@ -158,7 +160,7 @@ func TestAnAcceptRefusedOnceIsSentAgainOnlyWithTheEnd(t *testing.T) {
 			t.Errorf("the accept was sent %d times", n)
 		}
 	})
-	if end := w.srv.waitEnd(t, run); end.State != StateDone || w.srv.run(run).accepted == nil {
+	if end := w.srv.waitEnd(t, run); end.State != wire.StateDone || w.srv.run(run).accepted == nil {
 		t.Fatalf("the end: %+v, accepted %v", end, w.srv.run(run).accepted)
 	}
 }
@@ -171,7 +173,7 @@ func TestAnAcceptRefusedForGoodEndsTheRunFailed(t *testing.T) {
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
 	end := w.srv.waitEnd(t, run)
-	if end.State != StateFailed || end.Reason != ReasonProgramError || !strings.Contains(end.Final, "refused the report that the program took the task on") {
+	if end.State != wire.StateFailed || end.Reason != wire.ReasonProgramError || !strings.Contains(end.Final, "refused the report that the program took the task on") {
 		t.Fatalf("the end: %+v", end)
 	}
 }
@@ -193,26 +195,26 @@ func TestCodexsAcceptWaitsForItsSession(t *testing.T) {
 	w.srv.anyFolder = true
 	first := w.srv.request(w.claim("SVA-12"))
 	w.serve()
-	if end := w.srv.waitEnd(t, first); end.State != StateDone || w.srv.run(first).accepted == nil || w.srv.run(first).accepted.ProgramSession != thread {
+	if end := w.srv.waitEnd(t, first); end.State != wire.StateDone || w.srv.run(first).accepted == nil || w.srv.run(first).accepted.ProgramSession != thread {
 		t.Fatalf("the end %+v, accepted %+v", end, w.srv.run(first).accepted)
 	}
 	second := w.srv.request(w.claim("SVA-13"))
 	end := w.srv.waitEnd(t, second)
-	if end.State != StateFailed || end.Reason != ReasonProgramError || w.srv.run(second).accepted != nil || len(w.starts()) != 2 {
+	if end.State != wire.StateFailed || end.Reason != wire.ReasonProgramError || w.srv.run(second).accepted != nil || len(w.starts()) != 2 {
 		t.Fatalf("the end %+v, accepted %+v, %d starts", end, w.srv.run(second).accepted, len(w.starts()))
 	}
 }
 
 // lostNotice is the notice a transcript's items let go of make, and how
 // many it says; -1 for none.
-func lostNotice(items []RunItem) (RunItem, int) {
+func lostNotice(items []wire.RunItem) (wire.RunItem, int) {
 	for _, it := range items {
 		var n int
-		if _, err := fmt.Sscanf(it.Title, "%d items of this run could not be sent", &n); err == nil && it.Kind == ItemNotice {
+		if _, err := fmt.Sscanf(it.Title, "%d items of this run could not be sent", &n); err == nil && it.Kind == wire.ItemNotice {
 			return it, n
 		}
 	}
-	return RunItem{}, -1
+	return wire.RunItem{}, -1
 }
 
 // An item the server refuses is let go of alone: its neighbors in the
@@ -228,14 +230,14 @@ func TestAnItemRefusedIsSaidAndItsNeighborsAreSent(t *testing.T) {
 		fakeagent.Step{Out: `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t9","content":"ok"}]}}`},
 		fakeagent.Step{Out: `{"type":"result","subtype":"success","is_error":false,"result":"ok"}`})
 	w := newWorld(t, "claude", steps)
-	w.srv.set(func(f *fakeServer) { f.refuseItem = func(it RunItem) bool { return it.Body == "Saying 1." } })
+	w.srv.set(func(f *fakeServer) { f.refuseItem = func(it wire.RunItem) bool { return it.Body == "Saying 1." } })
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
 	w.srv.waitEnd(t, run)
 	items := w.srv.transcript(run)
-	texts := itemsSaid(slices.DeleteFunc(slices.Clone(items), func(it RunItem) bool { return it.Kind != ItemText }))
+	texts := itemsSaid(slices.DeleteFunc(slices.Clone(items), func(it wire.RunItem) bool { return it.Kind != wire.ItemText }))
 	_, lost := lostNotice(items)
-	if lost != 1 || !slices.Equal(texts, []string{"text ok Saying 0.", "text ok Saying 2."}) || !slices.ContainsFunc(items, func(it RunItem) bool { return it.Title == "make last" && it.State == ItemOK }) {
+	if lost != 1 || !slices.Equal(texts, []string{"text ok Saying 0.", "text ok Saying 2."}) || !slices.ContainsFunc(items, func(it wire.RunItem) bool { return it.Title == "make last" && it.State == wire.ItemOK }) {
 		t.Fatalf("the transcript %q", itemsSaid(items))
 	}
 }
@@ -252,7 +254,7 @@ func TestAnEndBeingSentHoldsNeitherASlotNorAFolder(t *testing.T) {
 	eventually(t, "the second run's start", func() bool { return len(w.starts()) == 2 })
 	w.srv.set(func(f *fakeServer) { delete(f.awayFor, "end") })
 	for _, run := range []string{first, second} {
-		if end := w.srv.waitEnd(t, run); end.State != StateDone {
+		if end := w.srv.waitEnd(t, run); end.State != wire.StateDone {
 			t.Fatalf("the end: %+v", end)
 		}
 	}
@@ -274,7 +276,7 @@ func TestTheComputerGoneHeardWhileAnEndWaitsStopsServing(t *testing.T) {
 	select {
 	case err := <-w.done:
 		w.cancel = nil
-		if !errors.Is(err, ErrComputerGone) {
+		if !errors.Is(err, wire.ErrComputerGone) {
 			t.Fatalf("serving ended with %v", err)
 		}
 	case <-time.After(30 * time.Second):
@@ -292,7 +294,7 @@ func TestARunClaimedAgainIsWorkedByItsNewClaimAlone(t *testing.T) {
 	w.serve()
 	eventually(t, "the program's start", func() bool { return len(w.starts()) == 1 })
 	w.srv.lapse(run) // handed out again: to this computer, as the next claim
-	if end := w.srv.waitEnd(t, run); end.State != StateDone {
+	if end := w.srv.waitEnd(t, run); end.State != wire.StateDone {
 		t.Fatalf("the end: %+v", end)
 	}
 	if len(w.starts()) != 2 || alive(w.starts()[0].PID) {
@@ -338,7 +340,7 @@ func TestAnEndDoneThatRacedAStopIsSentAgainStoppedAndItsTranscriptIsStillTaken(t
 		return err == nil && len(left) == 0
 	})
 	r := w.srv.run(run)
-	if end.State != StateStopped || end.Final != "Added a line saying hello to README." || r.ends != 1 || r.writesAfterStop == 0 || len(r.items) == 0 {
+	if end.State != wire.StateStopped || end.Final != "Added a line saying hello to README." || r.ends != 1 || r.writesAfterStop == 0 || len(r.items) == 0 {
 		t.Fatalf("the end %+v, %d ends, %d writes after the stop, %d items", end, r.ends, r.writesAfterStop, len(r.items))
 	}
 	if _, err := os.Stat(filepath.Join(w.dir, "refused")); !errors.Is(err, os.ErrNotExist) {
@@ -355,8 +357,8 @@ func failWrites(t *testing.T, fail func(path string) bool) {
 // failWritesOf is failWrites, told what is written too.
 func failWritesOf(t *testing.T, fail func(path string, data []byte) bool) {
 	t.Helper()
-	writeFault.Store(&fail)
-	t.Cleanup(func() { writeFault.Store(nil) })
+	system.WriteFault.Store(&fail)
+	t.Cleanup(func() { system.WriteFault.Store(nil) })
 }
 
 // heldRecord is whether data is a run's record naming its program, held
@@ -389,7 +391,7 @@ func TestTheLastItemsRefusedAreSaidToo(t *testing.T) {
 	text := `{"type":"assistant","message":{"content":[{"type":"text","text":"Done."}]}}`
 	w := newWorld(t, "claude", []fakeagent.Step{working[0], {SleepMS: 200}, {Out: text}, {Out: text}, {Out: `{"type":"result","subtype":"success","is_error":false,"result":"ok"}`}})
 	w.times.items = time.Hour
-	w.srv.set(func(f *fakeServer) { f.refuseItem = func(it RunItem) bool { return it.Body == "Done." } })
+	w.srv.set(func(f *fakeServer) { f.refuseItem = func(it wire.RunItem) bool { return it.Body == "Done." } })
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()
 	w.srv.waitEnd(t, run)
@@ -402,11 +404,11 @@ func TestTheLastItemsRefusedAreSaidToo(t *testing.T) {
 	})
 	lost, last := 0, 0
 	for _, it := range items {
-		if _, n := lostNotice([]RunItem{it}); n > 0 {
+		if _, n := lostNotice([]wire.RunItem{it}); n > 0 {
 			lost, last = lost+n, it.Ordinal
 		}
 	}
-	if lost != 2 || !slices.Contains(refused, "text ok Done.") || slices.ContainsFunc(items, func(it RunItem) bool { return it.Body == "Done." || it.Ordinal > last }) {
+	if lost != 2 || !slices.Contains(refused, "text ok Done.") || slices.ContainsFunc(items, func(it wire.RunItem) bool { return it.Body == "Done." || it.Ordinal > last }) {
 		t.Fatalf("the transcript %+v, refused %q", items, refused)
 	}
 }
@@ -429,7 +431,7 @@ func TestATranscriptThatCannotBeSentDoesNotHoldTheEndBackAndTheClaimIsRenewedUnt
 		t.Fatal("the claim was not renewed while its end waited")
 	}
 	w.srv.set(func(f *fakeServer) { f.awayFor["end"] = false }) // the items stay away
-	if end := w.srv.waitEnd(t, run); end.State != StateDone {
+	if end := w.srv.waitEnd(t, run); end.State != wire.StateDone {
 		t.Fatalf("the end: %+v", end)
 	}
 }
@@ -518,7 +520,7 @@ func TestAProgramThatCannotBeWrittenDownIsLetGoOfUnrun(t *testing.T) {
 	failWritesOf(t, func(path string, data []byte) bool { return heldRecord(path, data) && !held.Swap(true) })
 	w.serve()
 	end := w.srv.waitEnd(t, run)
-	if end.State != StateFailed || end.Reason != ReasonStartFailed || len(w.starts()) != 0 {
+	if end.State != wire.StateFailed || end.Reason != wire.ReasonStartFailed || len(w.starts()) != 0 {
 		t.Fatalf("the end: %+v; %d starts", end, len(w.starts()))
 	}
 }
@@ -568,14 +570,14 @@ func TestARunThatEndedSaysItHoldsItsFolderNoMore(t *testing.T) {
 	eventually(t, "the record let the folder go", func() bool {
 		rec = runRecord{}
 		paths, _ := filepath.Glob(filepath.Join(w.dir, "runs", "*", "record.json"))
-		return len(paths) == 1 && readJSONFile(paths[0], &rec) == nil && !rec.Holding && rec.FolderID != ""
+		return len(paths) == 1 && system.ReadJSONFile(paths[0], &rec) == nil && !rec.Holding && rec.FolderID != ""
 	})
 	lock, err := folderLock(w.dir, rec.FolderID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer lock.Close()
-	if err := tryLock(lock); err != nil { // nothing of the run holds it
+	if err := system.TryLock(lock); err != nil { // nothing of the run holds it
 		t.Fatal(err)
 	}
 }
@@ -635,7 +637,7 @@ func TestARunsFolderThatCannotBeReadIsReadAgainSoon(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.srv.set(func(f *fakeServer) { delete(f.awayFor, "end") })
-	if end := w.srv.waitEnd(t, run); end.State != StateDone {
+	if end := w.srv.waitEnd(t, run); end.State != wire.StateDone {
 		t.Fatalf("the end %+v", end)
 	}
 }
@@ -648,7 +650,7 @@ func TestARunLostInItsLastItemsSendsNothingMore(t *testing.T) {
 	w := newWorld(t, "claude", []fakeagent.Step{working[0], {SleepMS: 300}, {Out: text}, {Out: `{"type":"result","subtype":"success","is_error":false,"result":"ok"}`}})
 	w.times.items = time.Hour // the words go in the last writes
 	w.srv.set(func(f *fakeServer) {
-		f.refuseItem, f.itemLoses = func(it RunItem) bool { return it.Body == "Done." }, true
+		f.refuseItem, f.itemLoses = func(it wire.RunItem) bool { return it.Body == "Done." }, true
 	})
 	run := w.srv.request(w.claim("SVA-12"))
 	w.serve()

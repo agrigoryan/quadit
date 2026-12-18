@@ -1,6 +1,6 @@
 //go:build unix && !darwin && !linux
 
-package runner
+package system
 
 import "errors"
 
@@ -8,7 +8,7 @@ import "errors"
 // process's start.
 var errCannotTell = errors.New("the start of a process cannot be read on this system")
 
-// processInfo cannot be read here: a process recorded is never taken for
+// ProcessInfo cannot be read here: a process recorded is never taken for
 // the program's, so never signaled.
 func processInfo(int) (string, bool, error) { return "", false, errCannotTell }
 
