@@ -154,10 +154,10 @@ describe("useReadWhenSeen", () => {
     expect(readAt("n1")).toBeUndefined();
   });
 
-  it("reads a chat's items by the chat, up to the newest", async () => {
+  it("reads a chat's items by their ids: notification.read names no chat", async () => {
     renderHook(() => useReadWhenSeen({ chatId: "c1", threadId: "th-c1", ready: true }));
     await vi.advanceTimersByTimeAsync(SEEN_AFTER_MS);
-    expect(sent).toEqual([{ type: "notification.read", args: { chat: "c1", up_to: 4 } }]);
+    expect(sent).toEqual([{ type: "notification.read", args: { ids: ["n8"] } }]);
   });
 
   it("reads a page's items by their ids", async () => {

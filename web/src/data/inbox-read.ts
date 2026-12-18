@@ -37,7 +37,7 @@ export function useReadWhenSeen({ taskId, chatId, docId, threadId, ready }: Open
       timer = undefined;
       if (document.visibilityState !== "visible") return;
       const unread = unreadAbout(threadId);
-      if (unread.length > 0) timer = setTimeout(() => read(unread, { taskId, chatId }), SEEN_AFTER_MS);
+      if (unread.length > 0) timer = setTimeout(() => read(unread, { taskId }), SEEN_AFTER_MS);
     };
     count();
     document.addEventListener("visibilitychange", count);
@@ -57,17 +57,13 @@ function unreadAbout(threadId: string): Notification[] {
 }
 
 /**
- * Marks the items read: a task's by the task and a chat's by the chat, up
- * to the newest of them; a page's by their ids (the change names no page).
+ * Marks the items read: a task's by the task, up to the newest of them; a
+ * chat's or a page's by their ids (the change names neither a chat nor a page).
  * Nothing is shown ahead of the server and nothing is said if it refuses.
  */
-function read(items: Notification[], { taskId, chatId }: { taskId?: string; chatId?: string }) {
+function read(items: Notification[], { taskId }: { taskId?: string }) {
   const upTo = Math.max(...items.map((n) => n.seq));
-  const args = taskId
-    ? { task: taskId, up_to: upTo }
-    : chatId
-      ? { chat: chatId, up_to: upTo }
-      : { ids: items.map((n) => n.id) };
+  const args = taskId ? { task: taskId, up_to: upTo } : { ids: items.map((n) => n.id) };
   // A refusal is nobody's to hear about: the person only looked.
   mutate({ type: "notification.read", args }, undefined, { quiet: true }).catch(() => {});
 }
