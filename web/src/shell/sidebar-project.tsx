@@ -1,10 +1,12 @@
 // One project in the sidebar: its name, which leads to its own page, and
-// under it the pages every project has, which a chevron folds away. A menu
-// beside the name holds what is done with the project as a whole.
+// under it the pages every project has, which a chevron folds away. Beside
+// the name, "+" starts a chat in the project, and a menu holds what is done
+// with the project as a whole.
 
 import { useId } from "react";
-import { ChevronDown, Ellipsis, Link2, Settings } from "lucide-react";
+import { ChevronDown, Ellipsis, Link2, Plus, Settings } from "lucide-react";
 import { Link, matchPath, useLocation, useNavigate } from "react-router";
+import { useMayStartChat } from "@/chats/data";
 import { useCan } from "@/data/access";
 import { copyAndSay } from "@/data/files";
 import { cx } from "@/lib/cx";
@@ -69,6 +71,7 @@ export function SidebarProject({ project, slug, collapsed }: { project: Project;
           <ProjectGlyph project={project} />
           <span className="min-w-0 truncate">{project.name}</span>
         </Link>
+        <NewChatIn project={project} slug={slug} />
         <ProjectMenu project={project} home={home} />
         <button
           type="button"
@@ -92,6 +95,27 @@ export function SidebarProject({ project, slug, collapsed }: { project: Project;
         </ul>
       )}
     </div>
+  );
+}
+
+/** "+": a new chat with the project picked, for one who may start one there; shown on hover, as the menu is. */
+function NewChatIn({ project, slug }: { project: Project; slug: string }) {
+  const can = useCan();
+  const mayStart = useMayStartChat();
+  if (!mayStart || !can.edit(project.id)) return null;
+  return (
+    <Link
+      to={`/${slug}/chats/new?project=${project.key}`}
+      onClick={() => ui.setDrawer(false)}
+      aria-label={t("chats.newIn", { project: project.name })}
+      title={t("chats.newIn", { project: project.name })}
+      className={cx(
+        control,
+        "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100",
+      )}
+    >
+      <Plus className="size-3.5" aria-hidden />
+    </Link>
   );
 }
 

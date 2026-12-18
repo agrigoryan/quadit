@@ -19,6 +19,7 @@ import {
   Link2,
   ListPlus,
   Maximize2,
+  MessageSquarePlus,
   LogOut,
   Monitor,
   Moon,
@@ -40,7 +41,8 @@ import { projectDocs, workspaceDocs } from "@/nav/page-link";
 import { useCan } from "@/data/access";
 import { copyAndSay } from "@/data/files";
 import { t } from "@/lib/i18n";
-import { useMe, useProjects, useRow, useRowEvenIfGone, useViews } from "@/data/selectors";
+import { useMe, useMembers, useProjects, useRow, useRowEvenIfGone, useViews } from "@/data/selectors";
+import { useMayStartChat } from "@/chats/data";
 import { useStore } from "@/data/store";
 import { askToUndo, redo, useUndo } from "@/data/undo";
 import { keyHint, MOD } from "@/hooks/hotkeys";
@@ -118,6 +120,9 @@ export function useCommands({ slug, task, expand, project, run, go, openTask, op
   const lastUndone = useUndo((s) => s.undone.findLast((d) => d.slug === slug));
   const admin = can.administer;
   const me = useMe();
+  const mayStartChat = useMayStartChat();
+  // The agents a chat can be started with: those with a program, not suspended.
+  const chatAgents = useMembers().filter((m) => m.kind === "agent" && !!m.program && !m.suspended_at && !m.removed_at);
   const watching = !!useRow("watchers", task ? `${me.user_id}:${task.id}` : undefined);
   // What the task's project has (cycles, estimates) decides what it can be given; an archived project still has a say.
   const taskProject = useRowEvenIfGone("projects", task?.project_id);
@@ -244,9 +249,31 @@ export function useCommands({ slug, task, expand, project, run, go, openTask, op
       ),
   };
 
+  // A chat in the project on screen; "with" an agent, listed once something is typed.
+  const chatIn = project && can.edit(project.id) ? `project=${project.key}` : "";
+  const newChats: Cmd[] = [
+    {
+      id: "new:chat",
+      label: chatIn && project ? t("chats.newIn", { project: project.name }) : t("chats.new"),
+      words: "new start chat talk agent conversation",
+      icon: <MessageSquarePlus />,
+      hint: "Shift N",
+      run: at(`chats/new${chatIn ? `?${chatIn}` : ""}`),
+    },
+    ...chatAgents.map((agent) => ({
+      id: `new:chat:${agent.user_id}`,
+      label: t("chats.newWith", { agent: agent.name }),
+      words: `new start chat talk @${agent.handle}`,
+      icon: <MessageSquarePlus />,
+      deep: true,
+      run: at(`chats/new?agent=${agent.handle}${chatIn ? `&${chatIn}` : ""}`),
+    })),
+  ];
+
   // Each is offered only to someone who may make it where it would go.
   const make: Cmd[] = [
     ...(can.edit(project?.id) ? newTasks : []),
+    ...(mayStartChat ? newChats : []),
     ...(can.edit(docsOf?.id) ? [newPage] : []),
     ...(project && can.edit(project.id)
       ? [

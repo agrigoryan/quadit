@@ -12,6 +12,7 @@ import { RootPage } from "@/palette/palette-root";
 import { WithQuery } from "@/test/query";
 import type { Member, Task, User, Workspace } from "@/types/core";
 import type { SearchHit } from "@/types/feed";
+import type { Chat } from "@/types/chats";
 
 const task = { id: "t1", key: "SVA-1", project_id: "p1", status_id: "s1", title: "Boss", rank: "a" } as Task;
 
@@ -33,7 +34,31 @@ beforeEach(() => {
     user: { id: "u1" } as User,
     workspace: { id: "w", slug: "acme" } as Workspace,
     projects: [{ id: "p1", key: "SVA", name: "Game", rank: "a" }],
+    members: [
+      { user_id: "u1", handle: "ann", name: "Ann", kind: "person", role: "owner" } as Member,
+      { user_id: "a1", handle: "ada", name: "Ada", kind: "agent", role: "member", program: "claude" } as Member,
+    ],
     tasks: [task],
+    chats: [
+      {
+        id: "c1",
+        thread_id: "th-c1",
+        key: "C-1",
+        title: "Plan the arena",
+        project_id: "p1",
+        agent_id: "a1",
+        activity_seq: 2,
+      } as Chat,
+      {
+        id: "c2",
+        thread_id: "th-c2",
+        key: "C-2",
+        title: "Boss fight notes",
+        project_id: "p1",
+        agent_id: "a1",
+        activity_seq: 1,
+      } as Chat,
+    ],
   });
 });
 
@@ -87,5 +112,39 @@ describe("RootPage", () => {
     expect(openTask).toHaveBeenCalledWith("SVA-1");
     await waitFor(() => expect(scrolled).toHaveBeenCalled());
     page.remove();
+  });
+
+  it("finds chats by title and key, and offers a new chat with an agent", () => {
+    const go = vi.fn();
+    const page = (query: string) => (
+      <MemoryRouter>
+        <WithQuery>
+          <Command shouldFilter={false}>
+            <Command.List>
+              <RootPage
+                query={query}
+                hits={[]}
+                searching={false}
+                slug="acme"
+                task={undefined}
+                project={undefined}
+                run={(action) => action()}
+                go={go}
+                openTask={vi.fn()}
+                openPage={vi.fn()}
+              />
+            </Command.List>
+          </Command>
+        </WithQuery>
+      </MemoryRouter>
+    );
+    const { rerender } = render(page("arena"));
+    fireEvent.click(screen.getByText("Plan the arena"));
+    expect(go).toHaveBeenCalledWith("/acme/chat/C-1");
+    rerender(page("c-2"));
+    expect(screen.getByText("Boss fight notes")).toBeTruthy();
+    expect(screen.queryByText("Plan the arena")).toBeNull();
+    rerender(page("chat"));
+    expect(screen.getByText("New chat with Ada")).toBeTruthy();
   });
 });

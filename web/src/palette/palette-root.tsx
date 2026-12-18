@@ -1,6 +1,9 @@
 import { FileText, ListTodo, MessageSquare } from "lucide-react";
 import { t } from "@/lib/i18n";
-import { useLiveTasks, useLookupEvenIfGone, useRowEvenIfGone } from "@/data/selectors";
+import { useMemo } from "react";
+import { useLiveTasks, useLookupEvenIfGone, useRowEvenIfGone, useRows } from "@/data/selectors";
+import { chatPath } from "@/nav/task-link";
+import type { Chat } from "@/types/chats";
 import { useRestLoaded } from "@/data/store";
 import type { SearchHit } from "@/types/core";
 import { type Cmd, type CommandContext, useCommands } from "@/palette/palette-commands";
@@ -43,6 +46,7 @@ export function RootPage({ query, hits, searching, ...context }: Props) {
   );
 
   const foundTasks = searchTasks(tasks, q);
+  const foundChats = useFoundChats(q);
   const listed = new Set(foundTasks.map((tk) => tk.key));
   // What the server found that is not already a row above; only things inside a task or a page can be opened.
   const inText = hitsOnLiveTasks(hits, everyTask)
@@ -61,6 +65,7 @@ export function RootPage({ query, hits, searching, ...context }: Props) {
       settingsRows.length +
       generalRows.length +
       foundTasks.length +
+      foundChats.length +
       inText.length ===
     0;
 
@@ -90,6 +95,19 @@ export function RootPage({ query, hits, searching, ...context }: Props) {
           </Item>
         ))}
       </Group>
+      <Group heading={t("palette.group.chats")}>
+        {foundChats.map((chat) => (
+          <Item
+            key={chat.id}
+            value={`chat:${chat.id}`}
+            icon={<MessageSquare />}
+            onSelect={() => go(chatPath(slug, chat.key))}
+          >
+            <span className="mr-2.5 text-xs text-ink-3 tnum">{chat.key}</span>
+            {chat.title}
+          </Item>
+        ))}
+      </Group>
       <Group heading={t("palette.group.found")}>
         {inText.map((hit) => (
           <HitRow
@@ -105,6 +123,28 @@ export function RootPage({ query, hits, searching, ...context }: Props) {
         ))}
       </Group>
     </>
+  );
+}
+
+/** How many chats the palette lists at most. */
+const CHATS_FOUND = 8;
+
+/**
+ * The chats whose title or key has what is typed, newest activity first: from
+ * the copy, which holds every chat the reader may read (the server's search
+ * does not look in chats).
+ */
+function useFoundChats(q: string): Chat[] {
+  const chats = useRows("chats");
+  return useMemo(
+    () =>
+      q
+        ? chats
+            .filter((c) => !c.deleted_at && matches(q, `${c.key} ${c.title}`))
+            .sort((a, b) => b.activity_seq - a.activity_seq)
+            .slice(0, CHATS_FOUND)
+        : [],
+    [chats, q],
   );
 }
 

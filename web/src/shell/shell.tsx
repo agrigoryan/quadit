@@ -32,6 +32,7 @@ import type { Member } from "@/types/core";
 import { MemberCard } from "@/tasks/member-card";
 import { ProjectTasksPage, ViewPage } from "@/tasks/tasks-page";
 import { MemberMention } from "@/ui/member-mention";
+import { useMayStartChat } from "@/chats/data";
 
 // The larger parts of the app are fetched when first opened.
 /** A member's mention in Markdown opens the card about them. */
@@ -131,6 +132,7 @@ export function Shell() {
   // A new task goes in the project in view (and the epic or cycle of the page): offered only to someone who may make one there.
   const projectId = projectInView(location)?.id;
   const mayCreate = useCan().edit(projectId);
+  const mayStartChat = useMayStartChat();
   const openNewTask = () => {
     if (mayCreate) ui.newTask(draftInView(location));
   };
@@ -160,6 +162,13 @@ export function Shell() {
       c: (e) => {
         e.preventDefault();
         openNewTask();
+      },
+      // A new chat, in the project on screen (a browser keeps Cmd+N for a window of its own).
+      "shift+n": (e) => {
+        if (!mayStartChat) return;
+        e.preventDefault();
+        const project = projectInView(location);
+        void navigate(`/${slug}/chats/new${project ? `?project=${project.key}` : ""}`);
       },
       "/": (e) => {
         e.preventDefault(); // or a page that takes typing gets the slash

@@ -42,6 +42,7 @@ const sections: Section[] = [
     rows: [
       { what: "shortcuts.palette", keys: [`${MOD} K`, "/"], join: "or" },
       { what: "shortcuts.newTask", keys: ["C"] },
+      { what: "shortcuts.newChat", keys: ["Shift N"] },
       { what: "shortcuts.sheet", keys: ["?"] },
       { what: "shortcuts.undo", keys: [`${MOD} Z`] },
       { what: "shortcuts.redo", keys: [`Shift ${MOD} Z`] },
@@ -72,6 +73,15 @@ const sections: Section[] = [
       { what: "shortcuts.filter", keys: ["F"] },
       { what: "shortcuts.layout", keys: [`${MOD} B`] },
       { what: "shortcuts.lift", keys: ["Shift Space"] },
+    ],
+  },
+  {
+    title: "shortcuts.group.chat",
+    rows: [
+      { what: "shortcuts.chatNext", keys: ["J", "K"], join: "or" },
+      { what: "shortcuts.send", keys: ["Enter"] },
+      { what: "shortcuts.newLine", keys: ["Shift Enter"] },
+      { what: "shortcuts.leaveBox", keys: ["Esc"] },
     ],
   },
   {
