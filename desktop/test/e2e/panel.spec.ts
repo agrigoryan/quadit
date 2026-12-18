@@ -1,10 +1,9 @@
 // The menu-bar panel: what waits on the person, per workspace a window
-// shows, answered from the panel by the workspace's own page; the runs open
-// now, with Stop; the agents; New task and Open Quadit.
+// shows, answered from the panel by the workspace's own page; the agents;
+// New task and Open Quadit.
 
-import { randomUUID } from "node:crypto";
 import { expect, test } from "./desktop";
-import { AGENT, firstDecision, newTask, OWNER, quadit, type Run } from "./run";
+import { AGENT, firstDecision, newTask, OWNER, quadit } from "./run";
 
 test.afterEach(async ({ run }) => {
   await quadit(run, ["do", "notification.read", JSON.stringify({ all: true })]);
@@ -73,62 +72,6 @@ test("the panel says first what waits on the person: a task that waits on them, 
   // Done with it: nothing waits.
   await quadit(run, ["do", "task.update", JSON.stringify({ id: key, waiting_on: "" })]);
   await expect(task).toBeHidden({ timeout: 20_000 });
-});
-
-/** Sends one call of a computer's (or the owner's) to the run's server and gives its answer. */
-async function api(run: Run, token: string, method: string, path: string, body?: unknown): Promise<unknown> {
-  const res = await fetch(`${run.direct}/api/v1/w/e2e${path}`, {
-    method,
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${await res.text()}`);
-  return res.json();
-}
-
-test("the panel lists a run open now, and Stop asks it to stop through the workspace's page", async ({
-  desktop,
-  run,
-}) => {
-  const { project, key } = await newTask(run, "Make the boss harder");
-  // The owner's computer, with the agent's program signed in and the project's folder.
-  const { token } = (await api(run, run.token, "POST", "/runners", { name: "E2E Mac" })) as { token: string };
-  await api(run, token, "PUT", "/runner", {
-    machine_id: randomUUID().replaceAll("-", "").slice(0, 16),
-    version: "0.13.0",
-    programs: [{ program: AGENT.program, version: "2.1.347", signed_in: true }],
-  });
-  await api(run, token, "PUT", `/runner/folders/${project}`, { label: "~/devel/game", mode: "in_place" });
-  // Assigned, the agent's run is asked for; the computer takes it and the program takes the prompt.
-  await quadit(run, ["do", "task.update", JSON.stringify({ id: key, assignee: `@${AGENT.handle}` })]);
-  const { claim } = (await api(run, token, "POST", "/runner/claim?wait=10")) as {
-    claim: { run: { id: string; claim_id: string } } | null;
-  };
-  if (!claim) throw new Error("the computer took no run");
-  const { id, claim_id } = claim.run;
-  await api(run, token, "POST", `/runner/runs/${id}/accept`, {
-    id: randomUUID(),
-    claim_id,
-    program_session: randomUUID(),
-  });
-
-  await desktop.addServer(run.server);
-  await desktop.signedIn(run.server);
-  await desktop.chooseMenuItem("panel");
-  const panel = await desktop.appPage("panel.html");
-  await expect(panel.getByRole("heading", { name: "Working now" })).toBeVisible({ timeout: 20_000 });
-  const row = panel.getByRole("listitem").filter({ hasText: `@${AGENT.handle} ${key} Make the boss harder` });
-  await expect(row.getByText(/^Working, for \d+m$/)).toBeVisible();
-  await row.getByRole("button", { name: `Stop @${AGENT.handle} on ${key}` }).click();
-  // The computer hears it is asked to stop.
-  await expect
-    .poll(async () => {
-      const watched = (await api(run, token, "GET", `/runner/runs/${id}/watch?wait=0&claim_id=${claim_id}`)) as {
-        stop: boolean;
-      };
-      return watched.stop;
-    })
-    .toBe(true);
 });
 
 test("the panel ends with New task and Open Quadit, and sizes itself to what it shows", async ({ desktop, run }) => {

@@ -310,11 +310,11 @@ export class Desktop {
    * under Playwright, which attaches to every worker before it may run, a
    * worker is not always let run, and the next start's first page waits for
    * it for ever. The app on its own starts them again without fail.
-   * `allowQuit`: the app's question before it quits with agents serving
-   * here is answered Quit.
+   * `allowQuit`: the app's question before it quits with agents working in
+   * the server on this computer is answered Quit.
    */
   async close({ allowQuit = false }: { allowQuit?: boolean } = {}) {
-    // Agents may be serving: the app asks before it quits then (Cancel by default), and is let quit.
+    // Agents may be working: the app asks before it quits then (Cancel by default), and is let quit.
     if (allowQuit) await this.answerNextDialog(0).catch(() => {});
     const errors = await this.app
       .evaluate(() => (globalThis as unknown as { e2e: { errors: string[] } }).e2e.errors)
