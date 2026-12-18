@@ -175,6 +175,28 @@ describe("a task's worktrees", () => {
     expect(screen.queryByRole("button", { name: merge })).toBeNull();
   });
 
+  it("tells the merge, not the clean-up Quadit did after it", () => {
+    const merged = op({
+      id: "o1",
+      kind: "merge",
+      origin: "system",
+      state: "done",
+      outcome: "merged",
+      created_at: now - 2000,
+    });
+    const cleaned = op({
+      id: "o2",
+      kind: "remove",
+      origin: "system",
+      state: "done",
+      outcome: "removed",
+      created_at: now - 1000,
+    });
+    show([tree({ end_state: "merged", disk: "gone" })], [cleaned, merged], member);
+    expect(screen.getByText("Merged into main · by Quadit, when the task finished")).toBeInTheDocument();
+    expect(screen.queryByText("Removed")).toBeNull();
+  });
+
   it("says who asked a person's merge", () => {
     show([tree()], [op({ kind: "merge", origin: "person", asked_by: "u2", state: "running" })], member);
     expect(screen.getByText(/Merging · asked by Ann/)).toBeInTheDocument();

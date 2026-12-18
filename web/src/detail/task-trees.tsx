@@ -246,7 +246,9 @@ function TreeItem({
   const pushes = source?.push === "after_merge";
   const wordsId = useId();
   const open = ops.find(isOpenOperation);
-  const last = open ?? ops[0];
+  // The clean-up Quadit does after a merge says nothing the tree's words do not ("merged into main"): the
+  // merge before it is what is told, and who asked it. A clean-up that did not end well is told.
+  const last = open ?? ops.find((o) => !(o.origin === "system" && o.kind === "remove" && o.state === "done")) ?? ops[0];
   const live = isLive(tree);
   const atRisk =
     !open &&
