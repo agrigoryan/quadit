@@ -9,11 +9,10 @@ import { type FormEvent, useId, useState } from "react";
 import { ApiError, errorMessage } from "@/data/api";
 import { useSlug } from "@/data/selectors";
 import { t } from "@/lib/i18n";
-import { askRefusalWords, inUseWords } from "@/insights/agents/request-words";
+import { askRefusalWords, inUseOf, inUseWords } from "@/insights/agents/request-words";
 import {
   absolutePath,
   BASE_BRANCH,
-  inUseOf,
   type SourceAnswer,
   type SourceRead,
   type SourceWrite,

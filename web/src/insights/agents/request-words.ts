@@ -36,3 +36,9 @@ export function askRefusalWords(err: unknown): string | null {
   if (err.code === "agents_elsewhere") return t("request.agents_elsewhere");
   return null;
 }
+
+/** The counts an `in_use` refusal carries (`error.counts`); null for any other refusal. */
+export function inUseOf(err: unknown): Partial<InUse> | null {
+  if (!(err instanceof ApiError) || err.code !== "in_use") return null;
+  return err.counts ?? {};
+}

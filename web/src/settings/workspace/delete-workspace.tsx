@@ -1,15 +1,20 @@
 // Deleting the workspace: only an owner can, and only by typing its address.
 // Everyone loses access at once; an admin of the install can bring it back
-// for 30 days, after which it is removed for good.
+// for 30 days, after which it is removed for good. It is refused while its
+// agents are at work, or a merge or removal is open (runners design v3.2,
+// 3.5): the dialog says what, as counts, and offers to stop the runs.
 
 import { type FormEvent, useState } from "react";
 import { useNavigate } from "react-router";
 import { loadSession } from "@/auth/session";
 import { t } from "@/lib/i18n";
 import { mutate } from "@/data/mutate";
+import { useRows } from "@/data/selectors";
+import { inUseOf, inUseWords } from "@/insights/agents/request-words";
 import { toast } from "@/lib/toast";
 import type { Workspace } from "@/types/core";
 import { FormAlert, FormField, useFieldErrors } from "@/ui/form";
+import type { InUse } from "@/types/host-requests";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Input } from "@/ui/input";
@@ -20,16 +25,34 @@ export function DeleteWorkspaceDialog({ workspace, onClose }: { workspace: Works
   const [busy, setBusy] = useState(false);
   const errors = useFieldErrors(["confirm"]);
   const matches = typed.trim() === workspace.slug;
+  // What was at work when it was refused, and the runs stopped since.
+  const [inUse, setInUse] = useState<Partial<InUse> | null>(null);
+  const [stopping, setStopping] = useState(0);
+  const runs = useRows("runs");
+  const atWork = runs.filter((r) => (r.state === "claimed" || r.state === "running") && !r.stop_requested_at);
+
+  async function stopAll() {
+    if (atWork.length === 0) return;
+    setStopping(atWork.length);
+    await mutate(
+      atWork.map((r) => ({ type: "run.stop" as const, args: { id: r.id } })),
+      undefined,
+      { quiet: true },
+    ).catch((err: unknown) => errors.fail(err));
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!matches || busy) return;
     errors.clear();
+    setInUse(null);
     setBusy(true);
     try {
       await mutate({ type: "workspace.delete", args: { confirm: workspace.slug } }, undefined, { quiet: true });
     } catch (err) {
-      errors.fail(err);
+      const busyWith = inUseOf(err);
+      if (busyWith) setInUse(busyWith);
+      else errors.fail(err);
       setBusy(false);
       return;
     }
@@ -79,6 +102,23 @@ export function DeleteWorkspaceDialog({ workspace, onClose }: { workspace: Works
             placeholder={workspace.slug}
           />
         </FormField>
+        {inUse && (
+          <div role="alert" className="flex flex-col gap-2 rounded-md bg-wait-soft px-2.5 py-2 text-sm text-wait">
+            <p>{t("general.delete.inUse", { what: inUseWords(inUse) || "?" })}</p>
+            {(inUse.operations ?? 0) > 0 && <p>{t("general.delete.inUseOperations")}</p>}
+            {stopping > 0 ? (
+              <p>{t("general.delete.stopping", { n: stopping })}</p>
+            ) : (
+              atWork.length > 0 && (
+                <div>
+                  <Button size="sm" onClick={() => void stopAll()}>
+                    {t("general.delete.stopAll", { n: atWork.length })}
+                  </Button>
+                </div>
+              )
+            )}
+          </div>
+        )}
         <FormAlert>{errors.form}</FormAlert>
       </form>
     </Dialog>

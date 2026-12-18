@@ -8,7 +8,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { ApiError, api, workspacePath } from "@/data/api";
+import { api, workspacePath } from "@/data/api";
 import { liveKey, useLive } from "@/data/live";
 import { useRows, useSlug } from "@/data/selectors";
 import type { HostRequest, InUse } from "@/types/host-requests";
@@ -116,12 +116,6 @@ export const repinSource = (slug: string, key: string, body: Pick<SourceWrite, "
 /** Has the machine check the source again. */
 export const checkSource = (slug: string, key: string, expect: SourceWrite["expect"]) =>
   api.post<SourceAnswer>(`${base(slug, key)}/check`, { expect });
-
-/** The counts an `in_use` refusal carries (`error.counts`); null for any other refusal. */
-export function inUseOf(err: unknown): Partial<InUse> | null {
-  if (!(err instanceof ApiError) || err.code !== "in_use") return null;
-  return err.counts ?? {};
-}
 
 /** An absolute path on the machine that runs the agents: POSIX, or a Windows drive or share. */
 export const absolutePath = (path: string) => /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(path.trim());
