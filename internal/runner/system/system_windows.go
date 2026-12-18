@@ -314,22 +314,20 @@ func (g *ProcessGroup) Signal(groupSignal) bool {
 	return true
 }
 
-// Alive reports whether any process of the group is left.
-func (g *ProcessGroup) Alive() bool {
-	if g.Job != 0 {
-		var accounting JobAccounting
-		err := windows.QueryInformationJobObject(g.Job, windows.JobObjectBasicAccountingInformation,
-			uintptr(unsafe.Pointer(&accounting)), uint32(unsafe.Sizeof(accounting)), nil)
-		return err != nil || accounting.ActiveProcesses > 0 // not known: taken as left, so it is ended
-	}
-	return g.Check() == ProcessOurs
-}
+// Alive reports whether any process of the group is left: one its job
+// counts, or not known (taken as left, so it is ended). A group found by
+// LeftGroup is alive while any process has its id, the one recorded or
+// another that took the id since (never gone either way, as on Unix).
+func (g *ProcessGroup) Alive() bool { return !g.gone() }
 
 // gone reports whether the group surely has nothing left: what a ladder
 // whose signal could not go asks.
 func (g *ProcessGroup) gone() bool {
 	if g.Job != 0 {
-		return !g.Alive()
+		var accounting JobAccounting
+		err := windows.QueryInformationJobObject(g.Job, windows.JobObjectBasicAccountingInformation,
+			uintptr(unsafe.Pointer(&accounting)), uint32(unsafe.Sizeof(accounting)), nil)
+		return err == nil && accounting.ActiveProcesses == 0
 	}
 	return g.Check() == ProcessAbsent
 }
