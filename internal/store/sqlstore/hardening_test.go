@@ -353,3 +353,15 @@ func TestNamesOutsideTheSchemaAreRefused(t *testing.T) {
 		}
 	}
 }
+
+// TestTheCleanUpScanSearchesATreesHistory (S31): the clean-up scan's
+// reads of a tree's removals, the system's refused and a person's after
+// it, search the index of a tree's operations rather than scan them.
+func TestTheCleanUpScanSearchesATreesHistory(t *testing.T) {
+	s := sqliteStore(t)
+	plan := queryPlan(t, s.db, "SELECT t.id FROM worktrees t WHERE "+cleanupDue, cleanupArgs(1))
+	t.Log(plan)
+	if n := strings.Count(plan, "operations_tree_history (worktree_id=? AND kind=? AND origin=?"); n < 2 {
+		t.Errorf("the removals of a tree are read without the index of its history (%d searches):\n%s", n, plan)
+	}
+}

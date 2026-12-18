@@ -410,6 +410,8 @@ CREATE UNIQUE INDEX operations_confirms ON operations (inventory_id) WHERE inven
 CREATE INDEX operations_open ON operations (binding, state, created_at) WHERE state IN ('queued', 'running', 'unresolved');
 CREATE INDEX operations_unresolved_merge ON operations (source_id) WHERE kind = 'merge' AND state = 'unresolved';
 CREATE INDEX operations_source ON operations (source_id, created_at);
+-- A tree's history of operations, as the clean-up scan reads it (S31).
+CREATE INDEX operations_tree_history ON operations (worktree_id, kind, origin, created_at);
 CREATE INDEX operations_task ON operations (workspace_id, task_id, created_at) WHERE task_id IS NOT NULL;
 
 CREATE TABLE operation_steps (
