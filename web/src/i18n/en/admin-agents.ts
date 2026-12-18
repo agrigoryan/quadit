@@ -22,6 +22,32 @@ export const adminAgentsStrings = {
   "admin.agents.openRuns": "{n} run | {n} runs",
   "admin.agents.openOperations": "{n} merge or removal | {n} merges or removals",
 
+  "admin.agents.newWorkspaces": "New workspaces may run agents",
+  "admin.agents.newWorkspacesHint":
+    "Off, a workspace made from now on runs no agents until you allow it below. Turn it off when the workspaces on this install belong to different people.",
+
+  "admin.agents.ws": "Workspaces",
+  "admin.agents.wsLead":
+    "Which workspaces may run this install's agents, how many runs at once each may have, and the folders their admins may point projects into. Every allowed workspace uses the sign-ins above.",
+  "admin.agents.ws.none": "No workspaces yet.",
+  "admin.agents.ws.runs": "{n} run under way | {n} runs under way",
+  "admin.agents.ws.offByItsAdmins": "Turned off by its admins",
+  "admin.agents.ws.allowed": "{name} may run agents",
+  "admin.agents.ws.allowedHint": "Off, no new run starts there. Runs under way go on to their end.",
+  "admin.agents.ws.ceiling": "Most runs at once in {name}",
+  "admin.agents.ws.ceilingHint": "Empty: the install's own limit.",
+  "admin.agents.ws.ceilingNone": "Install's",
+  "admin.agents.ws.ceilingBad": "At least 1, or empty for the install's own limit",
+  "admin.agents.ws.roots": "Folders its admins may point projects into",
+  "admin.agents.ws.rootsNone": "None: only an install admin can set its projects' folders.",
+  "admin.agents.ws.rootsOf": "Folders of {name}",
+  "admin.agents.ws.rootRemove": "Remove {path}",
+  "admin.agents.ws.rootAdd": "Add a folder to {name}",
+  "admin.agents.ws.rootAddButton": "Add",
+  "admin.agents.ws.rootBad": "A full path, starting at the top of the disk",
+  "admin.agents.ws.outside":
+    "{n} project's folder lies outside these folders. It stays as it is. | {n} projects' folders lie outside these folders. They stay as they are.",
+
   "admin.agents.host": "Where agents run",
   "admin.agents.host.none":
     "No machine runs agents yet. The first Quadit server that may run them takes them when it starts.",

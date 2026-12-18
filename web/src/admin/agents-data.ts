@@ -13,6 +13,7 @@ import { api } from "@/data/api";
 import { queryClient } from "@/data/query";
 import type { Program } from "@/types/core";
 import type { HostRequest } from "@/types/host-requests";
+import type { WorkspaceGrant, WorkspaceGrantChange } from "@/types/workspace-agents";
 
 /** Which machine runs the agents, and whether it is this server. */
 export interface AgentHold {
@@ -75,11 +76,13 @@ export interface AgentsAdmin {
   quarantine: Quarantine[];
   /** Recent requests to the host, newest first, open ones and answered ones. */
   requests: HostRequest[];
+  /** Whether a workspace made from now on may run agents (its grant's `allowed`); a server before the workspace agents says none. HAND-WRITTEN until the join. */
+  new_workspaces_allowed?: boolean;
   /** The names (NAME* for those starting so) of the variables of the server's own environment its agents' programs are given (--agents-pass-env). */
   pass_env?: string[] | null;
 }
 
-export type AgentsChange = Partial<Pick<AgentsAdmin, "enabled" | "parallel" | "paused">>;
+export type AgentsChange = Partial<Pick<AgentsAdmin, "enabled" | "parallel" | "paused" | "new_workspaces_allowed">>;
 
 export const PARALLEL_MIN = 1;
 export const PARALLEL_MAX = 16;
@@ -123,5 +126,25 @@ export function useRunHere() {
     mutationFn: (seen: Pick<AgentHold, "host_id" | "fence">) =>
       api.post<object>(`${PATH}/here`, { understood: true, seen: { host_id: seen.host_id, fence: seen.fence } }),
     onSettled: readAgain,
+  });
+}
+
+/** Every workspace's grant of the install's agents (workspace agents design, "API"), with its runs under way. */
+export const useWorkspaceGrants = () =>
+  useQuery({
+    queryKey: adminKeys.agentsWorkspaces,
+    queryFn: ({ signal }) => api.get<WorkspaceGrant[]>(`${PATH}/workspaces`, signal),
+    refetchInterval: IDLE_EVERY,
+  });
+
+/** Changes one workspace's grant (allowed, ceiling, folders); the answer is its row, put in the list at once. Throws the server's refusal. */
+export function useChangeGrant() {
+  return useMutation({
+    mutationFn: ({ id, change }: { id: string; change: WorkspaceGrantChange }) =>
+      api.patch<WorkspaceGrant>(`${PATH}/workspaces/${encodeURIComponent(id)}`, change),
+    onSuccess: (row) =>
+      queryClient.setQueryData<WorkspaceGrant[]>(adminKeys.agentsWorkspaces, (list) =>
+        list?.map((g) => (g.workspace.id === row.workspace.id ? { ...g, ...row } : g)),
+      ),
   });
 }

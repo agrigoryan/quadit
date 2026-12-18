@@ -71,6 +71,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 function open(answer: AgentsAdmin = base()) {
   server.get(PATH, answer);
+  server.get(`${PATH}/workspaces`, []);
   render(
     <MemoryRouter>
       <TooltipProvider>
@@ -111,6 +112,22 @@ describe("running agents", () => {
     fireEvent.change(field, { target: { value: "4" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(sent).toEqual([{ parallel: 4 }]));
+  });
+
+  it("saves whether new workspaces may run agents, and shows no switch to a server that has none", async () => {
+    open(base({ new_workspaces_allowed: true }));
+    const sent: unknown[] = [];
+    server.patch(PATH, (body: unknown) => {
+      sent.push(body);
+      return base({ new_workspaces_allowed: false });
+    });
+    const sw = await screen.findByRole("switch", { name: /^New workspaces may run agents/ });
+    expect(sw).toBeChecked();
+    fireEvent.click(sw);
+    await waitFor(() => expect(sent).toEqual([{ new_workspaces_allowed: false }]));
+    await waitFor(() =>
+      expect(screen.getByRole("switch", { name: /^New workspaces may run agents/ })).not.toBeChecked(),
+    );
   });
 
   it("says what is under way now", async () => {

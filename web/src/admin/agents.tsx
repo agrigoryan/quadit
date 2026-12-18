@@ -24,6 +24,7 @@ import {
 } from "@/admin/agents-data";
 import { useHostRequest } from "@/data/host-request";
 import { HostSection } from "@/admin/agents-host";
+import { WorkspacesSection } from "@/admin/agents-workspaces";
 import { LeftoversSection, QuarantineSection, RequestsSection } from "@/admin/agents-held";
 import { NumberField } from "@/admin/setting-form";
 import { Badge } from "@/ui/badge";
@@ -76,6 +77,17 @@ function SettingsSection({ data }: { data: AgentsAdmin }) {
               onChange={(paused) => void save({ paused })}
             />
           </div>
+          {data.new_workspaces_allowed !== undefined && (
+            <div className="px-3 py-2">
+              <SwitchRow
+                title={t("admin.agents.newWorkspaces")}
+                hint={t("admin.agents.newWorkspacesHint")}
+                checked={data.new_workspaces_allowed}
+                disabled={change.isPending}
+                onChange={(allowed) => void save({ new_workspaces_allowed: allowed })}
+              />
+            </div>
+          )}
         </Rows>
         <Card>
           <form onSubmit={submit} className="flex flex-col gap-3.5" noValidate>
@@ -202,6 +214,7 @@ export function AgentsPage() {
         {(data) => (
           <>
             <SettingsSection data={data} />
+            <WorkspacesSection />
             <HostSection hold={data.hold} canHold={data.can_hold} now={now} />
             <ProgramsSection data={data} now={now} />
             <QuarantineSection data={data} />

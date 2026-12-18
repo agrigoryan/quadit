@@ -9,4 +9,5 @@ export const adminKeys = {
   backups: ["admin", "backups"],
   health: ["admin", "health"],
   agents: ["admin", "agents"],
+  agentsWorkspaces: ["admin", "agents", "workspaces"],
 } as const;

@@ -120,6 +120,7 @@ export const changeWords = {
   "did.webhook.create": "added a webhook",
   "did.webhook.delete": "removed a webhook",
   "did.webhook.update": "changed a webhook",
+  "did.workspace.agents.set": "changed the workspace's agents",
   "did.workspace.delete": "deleted the workspace",
   "did.workspace.update": "changed the workspace",
   "did.worktree.abandon": "abandoned a worktree",
