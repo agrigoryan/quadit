@@ -246,8 +246,51 @@ func commentRow(im *Import, row map[string]any) bool {
 	for _, col := range []string{"task_id", "doc_id", "epic_id", "subject_type", "subject_id", "session_id", "evidence"} {
 		delete(row, col)
 	}
+	im.rootAnchor(row)
 	im.inThread("comment", str(row, "id"), th)
 	return true
+}
+
+// anchor is a comment's parent and what it is on.
+type anchor struct{ parent, decision, option, block string }
+
+// rootAnchor keeps what comment row is on, and puts a reply on what its
+// root, the top of its parents, is on, as a reply made now is: an old
+// reply may have kept a block its root's words left since. A reply
+// answers its root (threads are one level deep) and has no words of its
+// own: those are its root's. The reading pass sees every comment, so the
+// writing pass knows every root, wherever it lies in the archive.
+func (im *Import) rootAnchor(row map[string]any) {
+	if im.anchors == nil {
+		im.anchors = map[string]anchor{}
+	}
+	if _, seen := im.anchors[str(row, "id")]; !seen {
+		im.anchors[str(row, "id")] = anchor{parent: str(row, "parent_id"), decision: str(row, "decision_id"), option: str(row, "option_id"), block: str(row, "block_id")}
+	}
+	if str(row, "parent_id") == "" {
+		return
+	}
+	root, at := str(row, "parent_id"), im.anchors[str(row, "parent_id")]
+	for steps := 0; at.parent != "" && steps < len(im.anchors); steps++ {
+		next, ok := im.anchors[at.parent]
+		if !ok {
+			break
+		}
+		root, at = at.parent, next
+	}
+	if _, known := im.anchors[root]; !known {
+		return // a parent that does not come: the key refuses the reply as before
+	}
+	row["parent_id"] = root
+	for col, v := range map[string]string{"decision_id": at.decision, "option_id": at.option, "block_id": at.block} {
+		if v == "" {
+			delete(row, col)
+		} else {
+			row[col] = v
+		}
+	}
+	delete(row, "quote")
+	delete(row, "detached_at")
 }
 
 // rowOf names a row of the old archive by its kind (task, doc, epic,

@@ -144,6 +144,22 @@ func (c *cx) replyTo(cm *core.Message, a *commentCreateArgs) error {
 		if _, err := store.Find(c.ctx, c.tx, &root, store.Eq("id", parent.ParentID)); err != nil {
 			return err
 		}
+		// A root in the trash with live replies (an archive or an import
+		// may hold one) heads no new reply: its thread goes to its first
+		// live reply first, as a deletion does, and the reply answers that.
+		if root.DeletedAt != 0 {
+			row, err := c.commentTarget(root)
+			if err != nil {
+				return err
+			}
+			head, ok, err := c.promoteReplies(root, row)
+			if err != nil {
+				return err
+			}
+			if ok {
+				root, cm.ParentID = head, head.ID
+			}
+		}
 	}
 	// The reply is where its thread is; the task, chat, page or epic the
 	// caller names is checked against this once it is found (inThread).
@@ -965,43 +981,63 @@ func commentDelete(c *cx, a idArgs) error {
 	if cm.ParentID != "" {
 		return nil
 	}
-	var replies []core.Message
-	if err := c.tx.List(c.ctx, &replies, store.Q{Where: []store.Cond{store.Eq("parent_id", cm.ID), store.Live}, Order: "created_seq"}); err != nil {
+	if _, _, err := c.promoteReplies(cm, row); err != nil {
 		return err
 	}
-	if cm.Quote != "" {
+	c.ref = cm.ID
+	return nil
+}
+
+// promoteReplies gives the thread that root, deleted, headed to its first
+// live reply: the new head carries what the thread is on (resolved or not,
+// its decision, option, block, words and whether they were taken out), the
+// other replies answer it, each on that same anchor, and the thread's
+// marker in the page's words is renamed to it. It says the new head, as it
+// now is, and false when no reply is live. row is where the replies'
+// events belong.
+func (c *cx) promoteReplies(root core.Message, row target) (core.Message, bool, error) {
+	var replies []core.Message
+	if err := c.tx.List(c.ctx, &replies, store.Q{Where: []store.Cond{store.Eq("parent_id", root.ID), store.Live}, Order: "created_seq"}); err != nil {
+		return core.Message{}, false, err
+	}
+	if root.Quote != "" {
 		// The thread's words keep its marker under its new head's id, or
 		// lose it with the thread.
 		heir := ""
 		if len(replies) > 0 {
 			heir = replies[0].ID
 		}
-		if err := c.rethread(cm, heir); err != nil {
-			return err
+		if err := c.rethread(root, heir); err != nil {
+			return core.Message{}, false, err
 		}
 	}
+	if len(replies) == 0 {
+		return core.Message{}, false, nil
+	}
+	head := replies[0]
 	for i, reply := range replies {
 		p := newPatch()
 		if i == 0 {
-			// The new head carries what the thread is on.
 			p.put("parent_id", reply.ParentID, "")
-			p.put("resolved_at", reply.ResolvedAt, cm.ResolvedAt)
-			p.putRef("decision_id", reply.DecisionID, cm.DecisionID)
-			p.putRef("option_id", reply.OptionID, cm.OptionID)
-			p.putRef("block_id", reply.BlockID, cm.BlockID)
-			p.put("quote", reply.Quote, cm.Quote)
-			p.put("detached_at", reply.DetachedAt, cm.DetachedAt)
+			p.put("resolved_at", reply.ResolvedAt, root.ResolvedAt)
+			p.put("quote", reply.Quote, root.Quote)
+			p.put("detached_at", reply.DetachedAt, root.DetachedAt)
 		} else {
-			p.put("parent_id", reply.ParentID, replies[0].ID)
+			p.put("parent_id", reply.ParentID, head.ID)
 		}
+		// Every reply, the head too, is on what the thread is on.
+		p.putRef("decision_id", reply.DecisionID, root.DecisionID)
+		p.putRef("option_id", reply.OptionID, root.OptionID)
+		p.putRef("block_id", reply.BlockID, root.BlockID)
 		moved := row
 		moved.id = reply.ID
 		if err := c.save(p, moved); err != nil {
-			return err
+			return core.Message{}, false, err
 		}
 	}
-	c.ref = cm.ID
-	return nil
+	head.ParentID, head.ResolvedAt, head.Quote, head.DetachedAt = "", root.ResolvedAt, root.Quote, root.DetachedAt
+	head.DecisionID, head.OptionID, head.BlockID = root.DecisionID, root.OptionID, root.BlockID
+	return head, true, nil
 }
 
 // chatHearsAsCreator reports whether task t's creator is the agent of a

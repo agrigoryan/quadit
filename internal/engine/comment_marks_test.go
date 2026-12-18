@@ -548,3 +548,54 @@ func TestAMessageAndAFileAreInOnePlace(t *testing.T) {
 		}
 	})
 }
+
+// TestARootInTheTrashHandsItsThreadOn: a deleted root's thread goes to its
+// first live reply, and every reply after it is on the new head's anchor,
+// even one that was on another. A root in the trash that still has a live
+// reply (an archive or an import may hold one) keeps its words through an
+// edit, and a reply through its live reply hands the thread on first
+// rather than answer the root in the trash.
+func TestARootInTheTrashHandsItsThreadOn(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		me := w.owner.ID
+		set := func(msg string, cols map[string]any) {
+			t.Helper()
+			if err := w.st.Write(w.ctx(), w.ws.ID, func(tx store.Tx) error {
+				_, err := tx.Update(w.ctx(), "messages", cols, store.Eq("id", msg))
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		page := w.do(me, "doc.create", M{"title": "Boss", "markdown": "The boss has three phases.\n\nThen it runs.\n"}).Ref
+		blocks := w.blocksOf(page)
+		root := w.do(me, "message.create", M{"doc": page, "block": blocks[0].ID, "quote": "three phases", "body": "Four?"}).Ref
+		first := w.do(me, "message.create", M{"parent": root, "body": "Three"}).Ref
+		second := w.do(me, "message.create", M{"parent": root, "body": "Two"}).Ref
+		set(second, map[string]any{"block_id": blocks[1].ID}) // as an old archive may have it
+		w.do(me, "message.delete", M{"id": root})
+		if head, next := w.comment(first), w.comment(second); head.ParentID != "" || head.BlockID != blocks[0].ID || head.Quote != "three phases" ||
+			next.ParentID != first || next.BlockID != blocks[0].ID {
+			t.Errorf("after the root's deletion: head %+v, next %+v", head, next)
+		}
+
+		// A root put in the trash with no hand-on, as an import may hold it.
+		other := w.do(me, "message.create", M{"doc": page, "block": blocks[1].ID, "quote": "it runs", "body": "Where?"}).Ref
+		answer := w.do(me, "message.create", M{"parent": other, "body": "Away"}).Ref
+		set(other, map[string]any{"deleted_at": w.e.Now()})
+		w.do(me, "doc.edit", M{"doc": page, "ops": []M{{"op": "update", "id": blocks[1].ID, "content": plainContent("Then it runs. Fast.")}}})
+		if marks := md.Threads(w.blocksOf(page)[1].Content); !slices.Contains(marks, other) {
+			t.Errorf("an edit took the words of a thread with a live reply off the page: %v", marks)
+		}
+		late := w.do(me, "message.create", M{"parent": answer, "body": "Far away"}).Ref
+		if head, cm := w.comment(answer), w.comment(late); head.ParentID != "" || head.Quote != "it runs" || head.BlockID != blocks[1].ID ||
+			cm.ParentID != answer || cm.BlockID != blocks[1].ID {
+			t.Errorf("a reply through the live reply of a root in the trash: head %+v, reply %+v", head, cm)
+		}
+		if marks := md.Threads(w.blocksOf(page)[1].Content); !slices.Contains(marks, answer) || slices.Contains(marks, other) {
+			t.Errorf("the thread's words are marked %v, want its new head's", marks)
+		}
+	})
+}

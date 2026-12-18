@@ -309,14 +309,27 @@ func (c *cx) settleMarks(d core.Doc, ed *editor) error {
 	return c.placeThreads(ed, all)
 }
 
-// wordThreads is a page's live threads on words, by id.
+// wordThreads is a page's live threads on words, by id: a root that is
+// live, and one in the trash that still has a live reply (an archive or an
+// import may hold one; a deletion hands the thread on). Its marker is the
+// thread's still, so an edit keeps it on its words and its replies with
+// it, rather than taking it off as a stranger's; the next reply to the
+// thread hands it on (replyTo).
 func (c *cx) wordThreads(d core.Doc) (map[string]core.Message, error) {
 	var roots []core.Message
-	if err := c.tx.List(c.ctx, &roots, store.Where(store.Eq("thread_id", d.ThreadID), store.Null("parent_id"), store.NotNull("quote"), store.Live)); err != nil {
+	if err := c.tx.List(c.ctx, &roots, store.Where(store.Eq("thread_id", d.ThreadID), store.Null("parent_id"), store.NotNull("quote"))); err != nil {
 		return nil, err
 	}
 	threads := map[string]core.Message{}
 	for _, cm := range roots {
+		if cm.DeletedAt != 0 {
+			if n, err := c.tx.Count(c.ctx, "messages", store.Eq("parent_id", cm.ID), store.Live); err != nil || n == 0 {
+				if err != nil {
+					return nil, err
+				}
+				continue
+			}
+		}
 		threads[cm.ID] = cm
 	}
 	return threads, nil

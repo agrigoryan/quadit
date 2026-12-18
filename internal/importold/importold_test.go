@@ -1476,3 +1476,44 @@ func TestAReplyAheadOfItsParentComes(t *testing.T) {
 		}
 	})
 }
+
+// TestAnOldReplyComesOnItsRootsWords: an old reply that kept another block
+// than its root's (the root's words moved since), or words of its own, or
+// that answered a reply, comes answering its root, on the root's block,
+// with no words of its own, as a reply made now is; even when it lies in
+// the archive before its root.
+func TestAnOldReplyComesOnItsRootsWords(t *testing.T) {
+	archive, sealer := oldArchive(t)
+	const root = "01a280c1-7fc3-72a7-974b-e4c6a18eaafc" // on "three phases" of a page
+	was := rowOf(t, archive, "comments", "id", root)
+	// Another block than the root's, as a reply kept when its root's words
+	// moved.
+	var elsewhere string
+	for _, b := range rowsWhere(t, archive, "doc_blocks", "deleted_at", nil) {
+		if b["id"] != was["subject_id"] && b["doc_id"] != nil {
+			elsewhere = b["id"].(string)
+			break
+		}
+	}
+	if elsewhere == "" {
+		t.Fatal("the archive has one block")
+	}
+	reply, deeper := id.New(), id.New()
+	archive = edited(t, archive, map[string]func([]M) []M{"comments": func(rows []M) []M {
+		r := maps.Clone(was)
+		r["id"], r["parent_id"], r["subject_id"], r["quote"], r["body"] = reply, root, elsewhere, "it runs", "Two, then."
+		d := maps.Clone(r)
+		d["id"], d["parent_id"], d["body"] = deeper, reply, "Agreed."
+		return append([]M{d, r}, rows...)
+	}})
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		files, _ := blob.NewDisk(t.TempDir())
+		importInto(t, st, files, sealer, archive)
+		head := get[core.Message](t, st, store.Eq("id", root))
+		for _, msg := range []string{reply, deeper} {
+			if cm := get[core.Message](t, st, store.Eq("id", msg)); cm.ParentID != root || cm.BlockID != head.BlockID || cm.Quote != "" || cm.BlockID == "" {
+				t.Errorf("reply %s came as %+v; its root is on %s", msg, cm, head.BlockID)
+			}
+		}
+	})
+}

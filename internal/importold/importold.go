@@ -80,13 +80,17 @@ type Import struct {
 	// before it.
 	threadOf   map[rowOf]core.ThreadID
 	newThreads []map[string]any
-	taskKeys   map[string]string  // task id -> key
-	openTask   map[string]bool    // task id -> it is neither done nor canceled, nor in the trash
-	helpers    map[string]bool    // agents made by an agent for one task, which come removed
-	handles    map[string]string  // user id -> handle
-	seq        map[string]float64 // workspace id -> its sequence
-	who        map[string]string  // user id -> how the report names them
-	ready      map[string]bool    // storage keys of the files all of which was stored, and of their previews
+	// anchors is each comment's parent and what it is on, by id, as it
+	// comes: kept from the reading pass to the writing one, which puts
+	// every reply on its root's (rootAnchor).
+	anchors  map[string]anchor
+	taskKeys map[string]string  // task id -> key
+	openTask map[string]bool    // task id -> it is neither done nor canceled, nor in the trash
+	helpers  map[string]bool    // agents made by an agent for one task, which come removed
+	handles  map[string]string  // user id -> handle
+	seq      map[string]float64 // workspace id -> its sequence
+	who      map[string]string  // user id -> how the report names them
+	ready    map[string]bool    // storage keys of the files all of which was stored, and of their previews
 
 	// slugTaken names the workspaces in the trash that come with a slug
 	// another took.
