@@ -286,7 +286,8 @@ function ChatHeader({ chat, side, onSide }: { chat: Chat; side: boolean; onSide:
       <span className="shrink-0 text-xs text-ink-3 tnum">{chat.key}</span>
       {project && (
         <Link
-          to={`/${slug}/p/${project.key}/tasks`}
+          // The project's chats.
+          to={`/${slug}/p/${project.key}/chats`}
           className="flex min-w-0 shrink items-center gap-1.5 text-xs text-ink-2 hover:text-ink max-md:hidden"
         >
           <ProjectGlyph project={project} />
