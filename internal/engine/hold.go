@@ -93,7 +93,9 @@ func (e *Engine) TakeHold(ctx context.Context, o HoldOptions) (*Hold, error) {
 	if seen.HostID != "" && seen.HostID != o.Host {
 		return nil, ErrHeldElsewhere
 	}
-	return e.holdWith(ctx, o, func(in store.Install, now func() int64) (core.AgentHold, bool, error) { return in.HoldTake(ctx, o.Host, now) },
+	return e.holdWith(ctx, o, func(in store.Install, now func() int64) (core.AgentHold, bool, error) {
+		return in.HoldTake(ctx, o.Host, now)
+	},
 		ErrHeldElsewhere)
 }
 
