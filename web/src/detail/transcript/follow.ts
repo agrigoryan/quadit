@@ -36,7 +36,17 @@ interface Follow {
   attach: (element: HTMLElement | null) => void;
   /** There is activity below the reader. */
   behind: boolean;
+  /** The reader is away from the bottom, news or not. */
+  away: boolean;
   toBottom: () => void;
+}
+
+interface FollowOptions {
+  /**
+   * The scroll itself changes size (a box under it that grows as it is
+   * written in): followed too, as the timeline growing is.
+   */
+  scrollerResizes?: boolean;
 }
 
 /**
@@ -53,9 +63,11 @@ export function useFollowBottom(
   runs: readonly string[],
   shows: TranscriptShows,
   atEnd = false,
+  { scrollerResizes = false }: FollowOptions = {},
 ): Follow {
   const [box, setBox] = useState<HTMLElement | null>(null);
   const [behind, setBehind] = useState(false);
+  const [away, setAway] = useState(false);
   const following = useRef(false);
   const paused = useRef(false);
   const holding = useRef(false);
@@ -81,6 +93,7 @@ export function useFollowBottom(
       if (!latest.current.ready) return;
       const there = atBottom(scroller);
       following.current = there;
+      setAway(!there);
       if (there) {
         paused.current = false;
         setBehind(false);
@@ -117,6 +130,7 @@ export function useFollowBottom(
     // Whatever makes the timeline taller (a block's rows, a picture that loads) is followed, never said.
     const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => keep.current(false));
     resized?.observe(box);
+    if (scrollerResizes) resized?.observe(scroller);
     return () => {
       scroller.removeEventListener("scroll", look);
       for (const type of acts) page.removeEventListener(type, acted);
@@ -129,7 +143,7 @@ export function useFollowBottom(
       off();
       keep.current = () => {};
     };
-  }, [box]);
+  }, [box, scrollerResizes]);
 
   // What the page opened on has arrived: following starts where the reader is, or at the bottom, taken there.
   const opened = useRef(false);
@@ -153,7 +167,8 @@ export function useFollowBottom(
     following.current = true;
     paused.current = false;
     setBehind(false);
+    setAway(false);
     scroller?.scrollTo({ top: scroller.scrollHeight, behavior: scrollBehavior() });
   };
-  return { attach: setBox, behind, toBottom };
+  return { attach: setBox, behind, away, toBottom };
 }
