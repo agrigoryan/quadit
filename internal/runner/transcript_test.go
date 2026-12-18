@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/runner/agent"
+	"github.com/agrigoryan/quadit/internal/runner/masker"
 	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
@@ -437,7 +438,7 @@ func TestTheRunsSecretsAreMaskedAndTheirEscapedFormsFound(t *testing.T) {
 	if got != "[run token] [secret] [secret] [secret] /usr/bin/long/enough" || len(secrets) != 4 || secrets[0] != "qd_runtoken123" {
 		t.Fatalf("masked %q; secrets %q", got, secrets)
 	}
-	if !hides(`\u0071runner_computer`, secrets...) || hides(`\u0071uiet`, secrets...) {
+	if !masker.Hides(`\u0071runner_computer`, secrets...) || masker.Hides(`\u0071uiet`, secrets...) {
 		t.Fatal("an escaped secret not found, or one found that is not there")
 	}
 }

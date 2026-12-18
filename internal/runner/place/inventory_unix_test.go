@@ -11,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/agrigoryan/quadit/internal/runner/system"
 )
 
 // scratch is a repository with a linked worktree on its own branch, in a
@@ -18,6 +20,7 @@ import (
 type scratch struct {
 	t      *testing.T
 	env    []string
+	exe    string // git, found once
 	main   string // the main checkout
 	tree   string // P
 	branch string
@@ -33,7 +36,11 @@ func newScratch(t *testing.T, initArgs ...string) *scratch {
 	env := append(slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		return strings.HasPrefix(kv, "GIT_") || strings.HasPrefix(kv, "HOME=") || strings.HasPrefix(kv, "XDG_CONFIG_HOME=")
 	}), "HOME="+home, "XDG_CONFIG_HOME="+home, "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
-	s := &scratch{t: t, env: env, main: filepath.Join(dir, "main"), tree: filepath.Join(dir, "work", "t1"), branch: "quadit/t1"}
+	tools, err := FindTools(context.Background(), system.EnvironmentOf(env))
+	if err != nil {
+		t.Skip(err)
+	}
+	s := &scratch{t: t, env: env, exe: tools.Git, main: filepath.Join(dir, "main"), tree: filepath.Join(dir, "work", "t1"), branch: "quadit/t1"}
 	s.git(dir, append([]string{"init", "-q", "-b", "main"}, append(initArgs, s.main)...)...)
 	s.write(s.main, "base.txt", "base\n")
 	s.git(s.main, "add", "-A")
@@ -75,7 +82,7 @@ func (s *scratch) commit(msg string) string {
 func (s *scratch) admin() string { return s.git(s.tree, "rev-parse", "--absolute-git-dir") }
 
 func (s *scratch) inventory(caps ...Caps) (*Inventory, error) {
-	in := InventoryInput{Tree: s.tree, Branch: s.branch, Env: s.env}
+	in := InventoryInput{Git: s.exe, Tree: s.tree, Branch: s.branch, Env: s.env}
 	if len(caps) > 0 {
 		in.Caps = caps[0]
 	}

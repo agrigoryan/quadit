@@ -10,6 +10,7 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/runner/agent"
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/masker"
 	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
@@ -220,7 +221,7 @@ func TestATextBeingSaidKeepsSecretsAtItsEdges(t *testing.T) {
 	const secret = "qd_0123456789abcdef"
 	newTr := func() *transcript {
 		return newTranscript(1, func(s string) string { return strings.ReplaceAll(s, secret, "[run token]") },
-			func(s string) string { return heldBack(s, secret) }, time.Now)
+			func(s string) string { return masker.HeldBack(s, secret) }, time.Now)
 	}
 	tr := newTr()
 	tr.said([]agent.Event{agent.TextGrew{ID: "a", Text: strings.Repeat("a", wire.MaxTextBody-6) + " qd_0123456"}})

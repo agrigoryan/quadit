@@ -107,7 +107,7 @@ func TestKeepingAwakeEndsWhenToldThoughTheProgramRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = sleeper.Process.Kill(); _ = sleeper.Wait() }()
-	done := system.KeepAwake(t.Context(), sleeper.Process.Pid)
+	done := system.KeepAwake(t.Context(), "/usr/bin/caffeinate", sleeper.Process.Pid)
 	ended := make(chan struct{})
 	go func() { done(); close(ended) }()
 	select {

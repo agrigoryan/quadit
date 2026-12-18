@@ -26,7 +26,7 @@ func FindPrograms(ctx context.Context, paths map[string]string, env []string, wi
 	for _, name := range slices.Sorted(maps.Keys(KnownPrograms)) {
 		path, ok := paths[name]
 		if paths == nil {
-			p, err := exec.LookPath(name)
+			p, err := system.LookPathIn(name, system.EnvironmentOf(env))
 			path, ok = p, err == nil
 		}
 		if !ok || path == "" {

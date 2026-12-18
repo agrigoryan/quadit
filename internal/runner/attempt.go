@@ -123,7 +123,7 @@ func (r *run) attempt(ctx context.Context, spec agent.RunSpec, prompt string, n 
 	}
 	r.transcript.setStage(stage)
 	go pipes.give(prompt, t.promptWrite)
-	awake := system.KeepAwake(ctx, group.ID())
+	awake := system.KeepAwake(ctx, s.caffeinate, group.ID())
 
 	reader := r.prog.Reader(spec)
 	var lastOutput atomic.Int64

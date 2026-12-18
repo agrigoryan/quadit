@@ -307,17 +307,14 @@ func (g *ProcessGroup) Release() {
 }
 
 // KeepAwake keeps the computer from idle sleep while pid runs, on macOS
-// (`caffeinate -i -w`, which ends by itself with pid); a closed lid still
-// sleeps. Elsewhere it does nothing. The caller calls done once the
-// attempt is over: the helper is ended then, whether or not pid is (a
-// program that survived its stop must not hold the attempt's end back),
-// and reaped.
-func KeepAwake(ctx context.Context, pid int) (done func()) {
-	const caffeinate = "/usr/bin/caffeinate"
-	if runtime.GOOS != "darwin" {
-		return func() {}
-	}
-	if _, err := os.Stat(caffeinate); err != nil {
+// (`caffeinate -i -w`, which ends by itself with pid), caffeinate being
+// the one found once on the runner's PATH ("": none, nothing done); a
+// closed lid still sleeps. Elsewhere it does nothing. The caller calls
+// done once the attempt is over: the helper is ended then, whether or not
+// pid is (a program that survived its stop must not hold the attempt's
+// end back), and reaped.
+func KeepAwake(ctx context.Context, caffeinate string, pid int) (done func()) {
+	if runtime.GOOS != "darwin" || caffeinate == "" {
 		return func() {}
 	}
 	ctx, cancel := context.WithCancel(ctx)

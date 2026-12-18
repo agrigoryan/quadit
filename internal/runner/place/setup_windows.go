@@ -17,18 +17,19 @@ import (
 // Windows whose git the runner runs (env is the runner's) runs it. It is
 // stopped by its group, never by a context.
 func SetupCommand(prep context.Context, env []string, setup string) (*exec.Cmd, error) {
-	sh, err := gitSh(prep, env)
+	sh, err := gitSh(prep, "", env)
 	if err != nil {
 		return nil, err
 	}
 	return exec.CommandContext(context.WithoutCancel(prep), sh, filepath.ToSlash(setup)), nil
 }
 
-// gitSh is the sh of the Git for Windows the runner's git is of: its exec
-// path is <git>\mingw64\libexec\git-core, its sh <git>\bin\sh.exe (which
-// puts its tools on the PATH) or <git>\usr\bin\sh.exe.
-func gitSh(ctx context.Context, env []string) (string, error) {
-	execPath, err := GitCall{Env: env}.Line(ctx, "--exec-path")
+// gitSh is the sh of the Git for Windows the runner's git (exe; "": the
+// one on this process's PATH) is of: its exec path is
+// <git>\mingw64\libexec\git-core, its sh <git>\bin\sh.exe (which puts its
+// tools on the PATH) or <git>\usr\bin\sh.exe.
+func gitSh(ctx context.Context, exe string, env []string) (string, error) {
+	execPath, err := GitCall{Exe: exe, Env: env}.Line(ctx, "--exec-path")
 	if err != nil {
 		return "", fmt.Errorf("git does not say where it is: %w", err)
 	}

@@ -43,6 +43,7 @@ const (
 // it (ScriptEnv), not cut to git's; stdin is what git reads, nothing when
 // nil.
 type GitCall struct {
+	Exe     string // git, found once (Tools); "": looked up on this process's PATH (the old runner's)
 	Dir     string
 	Env     []string
 	Hooks   string
@@ -96,7 +97,11 @@ func (g GitCall) Run(ctx context.Context, args ...string) ([]byte, error) {
 	if g.Hooks != "" {
 		pre = append(pre, "-c", "core.hooksPath="+g.Hooks)
 	}
-	cmd := exec.CommandContext(ctx, "git", append(pre, args...)...)
+	exe := g.Exe
+	if exe == "" {
+		exe = "git"
+	}
+	cmd := exec.CommandContext(ctx, exe, append(pre, args...)...)
 	cmd.Dir, cmd.Env, cmd.Stdin = g.Dir, gitEnvFor(g.Env, g.Network, g.Person), bytes.NewReader(g.stdin)
 	system.GitGroup(cmd)
 	cmd.WaitDelay = time.Second // a helper that holds its output does not hold the runner

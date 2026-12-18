@@ -427,7 +427,7 @@ var setThreadExecutionState = windows.NewLazySystemDLL("kernel32.dll").NewProc("
 // holds while that thread says so (SetThreadExecutionState); a closed lid
 // or the power button still sleeps. The caller calls done once the
 // program ended.
-func KeepAwake(context.Context, int) (done func()) {
+func KeepAwake(context.Context, string, int) (done func()) {
 	const continuous, systemRequired = 0x80000000, 0x00000001
 	if setThreadExecutionState.Find() != nil {
 		return func() {}

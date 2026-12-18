@@ -110,6 +110,7 @@ type entryFact struct {
 // InventoryInput is the tree to inventory: P, its branch, and git's
 // environment.
 type InventoryInput struct {
+	Git    string   // git, found once (Tools.Git)
 	Tree   string   // P: the folder of a linked worktree
 	Branch string   // <b>: the branch's name under refs/heads/
 	Env    []string // what git's environment is made of (GitEnv)
@@ -207,6 +208,9 @@ type inventorying struct {
 // TakeInventory inventories the linked worktree at in.Tree, or refuses
 // (a *Refusal) with why. It changes nothing.
 func TakeInventory(ctx context.Context, in InventoryInput) (*Inventory, error) {
+	if !filepath.IsAbs(in.Git) {
+		return nil, errors.New("the inventory runs the git found once, by its full path")
+	}
 	caps := in.Caps
 	if caps == (Caps{}) {
 		caps = DefaultCaps
@@ -223,7 +227,7 @@ func TakeInventory(ctx context.Context, in InventoryInput) (*Inventory, error) {
 
 // git runs git in dir, reading only.
 func (iv *inventorying) git(dir string, stdin []byte, args ...string) ([]byte, error) {
-	return GitCall{Dir: dir, Env: iv.env, Within: iv.caps.Within, Most: 1 << 30, stdin: stdin}.Run(iv.ctx, args...)
+	return GitCall{Exe: iv.in.Git, Dir: dir, Env: iv.env, Within: iv.caps.Within, Most: 1 << 30, stdin: stdin}.Run(iv.ctx, args...)
 }
 
 // gitMaybe is git, with exit status 1 (a config not set, a ref not

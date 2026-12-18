@@ -68,6 +68,7 @@ const (
 
 // InspectInput is the tree to inspect and what was recorded of it.
 type InspectInput struct {
+	Git        string // git, found once (Tools.Git)
 	ID         string // the tree's folder name under work/ and removed/
 	WorkDir    string // <data>/agents/work
 	WorkID     string // its identity, recorded
@@ -135,7 +136,7 @@ func Inspect(ctx context.Context, in InspectInput) (Inspection, error) {
 		if ins.Mode == ModeRegisteredRemoved {
 			tree = filepath.Join(in.RemovedDir, in.ID)
 		}
-		ins.Tree, err = TakeInventory(ctx, InventoryInput{Tree: tree, Branch: in.Branch, Env: in.Env, Caps: caps})
+		ins.Tree, err = TakeInventory(ctx, InventoryInput{Git: in.Git, Tree: tree, Branch: in.Branch, Env: in.Env, Caps: caps})
 		if err == nil && (ins.Tree.FolderID != pick(ins.Mode == ModeRegisteredWork, facts.FolderID, facts.RemovedID) || ins.Tree.AdminID != facts.AdminID) {
 			err = refuse(RefusedChanging, "the tree changed while it was inspected")
 		}
@@ -200,6 +201,9 @@ func modeOf(f WorktreeFacts) RemovalMode {
 // ObserveWorktree reads the facts of a tree; what cannot be proven is
 // unknown, never absent.
 func ObserveWorktree(ctx context.Context, in InspectInput) WorktreeFacts {
+	if !filepath.IsAbs(in.Git) {
+		return allUnknown("git is not given by its full path")
+	}
 	if !sameFolder(in.WorkDir, in.WorkID) || !sameFolder(in.RemovedDir, in.RemovedID) {
 		return allUnknown("work/ or removed/ is not the folder recorded")
 	}
@@ -211,7 +215,7 @@ func ObserveWorktree(ctx context.Context, in InspectInput) WorktreeFacts {
 		f.Why = "the repository is not the one recorded"
 		return f
 	}
-	iv := &inventorying{ctx: ctx, in: InventoryInput{Tree: in.Common, Branch: in.Branch, Env: in.Env}, caps: DefaultCaps,
+	iv := &inventorying{ctx: ctx, in: InventoryInput{Git: in.Git, Tree: in.Common, Branch: in.Branch, Env: in.Env}, caps: DefaultCaps,
 		env: append(slices.Clone(in.Env), "GIT_NO_REPLACE_OBJECTS=1")}
 	registration(&f, in)
 	branchFacts(iv, &f, in)
@@ -496,7 +500,7 @@ func (iv *inventorying) walkAll(rel string) ([]PathFact, error) {
 func adminInventory(ctx context.Context, in InspectInput, facts WorktreeFacts, caps Caps) (*AdminInventory, error) {
 	ctx, cancel := context.WithTimeout(ctx, caps.Within)
 	defer cancel()
-	iv := &inventorying{ctx: ctx, in: InventoryInput{Tree: in.Common, Branch: in.Branch, Env: in.Env}, caps: caps,
+	iv := &inventorying{ctx: ctx, in: InventoryInput{Git: in.Git, Tree: in.Common, Branch: in.Branch, Env: in.Env}, caps: caps,
 		env: append(slices.Clone(in.Env), "GIT_NO_REPLACE_OBJECTS=1")}
 	if err := iv.formats(&Inventory{}); err != nil {
 		return nil, err
@@ -586,7 +590,7 @@ func (iv *inventorying) negatives(common, except string) ([]string, error) {
 func branchInventory(ctx context.Context, in InspectInput, caps Caps) (*BranchInventory, error) {
 	ctx, cancel := context.WithTimeout(ctx, caps.Within)
 	defer cancel()
-	iv := &inventorying{ctx: ctx, in: InventoryInput{Tree: in.Common, Branch: in.Branch, Env: in.Env}, caps: caps,
+	iv := &inventorying{ctx: ctx, in: InventoryInput{Git: in.Git, Tree: in.Common, Branch: in.Branch, Env: in.Env}, caps: caps,
 		env: append(slices.Clone(in.Env), "GIT_NO_REPLACE_OBJECTS=1")}
 	if err := iv.formats(&Inventory{}); err != nil {
 		return nil, err

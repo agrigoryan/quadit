@@ -35,7 +35,7 @@ func newInspected(t *testing.T) *inspected {
 	}
 	common := s.git(s.main, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	return &inspected{scratch: s, in: InspectInput{
-		ID: "t1", WorkDir: filepath.Join(data, "work"), WorkID: id(filepath.Join(data, "work")),
+		Git: s.exe, ID: "t1", WorkDir: filepath.Join(data, "work"), WorkID: id(filepath.Join(data, "work")),
 		RemovedDir: removed, RemovedID: id(removed), Common: common, CommonID: id(common), Branch: s.branch, Env: s.env,
 	}}
 }

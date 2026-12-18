@@ -10,6 +10,7 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/runner/agent"
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/masker"
 	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
@@ -144,7 +145,7 @@ func TestATextBeingSaidHoldsBackWhatMayBeginASecret(t *testing.T) {
 	t.Parallel()
 	const secret = "qd_0123456789abcdef"
 	tr := newTranscript(1, func(s string) string { return strings.ReplaceAll(s, secret, "[run token]") },
-		func(s string) string { return heldBack(s, secret) }, time.Now)
+		func(s string) string { return masker.HeldBack(s, secret) }, time.Now)
 	grow := func(text string) string {
 		tr.said([]agent.Event{agent.TextGrew{ID: "m#0", Text: text}})
 		w, _ := tr.take()
@@ -155,7 +156,7 @@ func TestATextBeingSaidHoldsBackWhatMayBeginASecret(t *testing.T) {
 	}
 	// Inside a word, a short end is the word's.
 	for text, want := range map[string]string{"the tests": "the tests", "the s": "the ", "costsk-ant-0": "cost"} {
-		if got := heldBack(text, "sk-ant-0123456789"); got != want {
+		if got := masker.HeldBack(text, "sk-ant-0123456789"); got != want {
 			t.Fatalf("%q held back as %q, want %q", text, got, want)
 		}
 	}

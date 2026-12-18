@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -149,8 +150,10 @@ type serving struct {
 	srv   wire.Server
 	env   []string
 	home  string
-	marks *sessionMarks
-	plans *sessionPlans // the sessions' to-do lists
+	// caffeinate is keep-awake's helper, found once on env's PATH ("": none).
+	caffeinate string
+	marks      *sessionMarks
+	plans      *sessionPlans // the sessions' to-do lists
 
 	outMu sync.Mutex
 
@@ -358,6 +361,9 @@ func Serve(ctx context.Context, cfg Config) (err error) {
 	}
 	if s.env == nil {
 		s.env = os.Environ()
+	}
+	if runtime.GOOS == "darwin" {
+		s.caffeinate, _ = system.LookPathIn("caffeinate", system.EnvironmentOf(s.env))
 	}
 	if s.home == "" {
 		s.home, _ = os.UserHomeDir() // no home: no session file is found, so no session_open wait

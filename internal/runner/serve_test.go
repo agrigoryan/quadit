@@ -17,6 +17,7 @@ import (
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/agent"
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
+	"github.com/agrigoryan/quadit/internal/runner/masker"
 	"github.com/agrigoryan/quadit/internal/runner/place"
 	"github.com/agrigoryan/quadit/internal/runner/system"
 	"github.com/agrigoryan/quadit/internal/runner/wire"
@@ -523,12 +524,12 @@ func TestTheRunTokenIsNeverInTheLogTheTranscriptOrTheReply(t *testing.T) {
 	for _, c := range token[:8] {
 		fmt.Fprintf(&escaped, `\u%04x`, c)
 	}
-	if token == "" || strings.Contains(everything, token[:len("qd_")+8]) || strings.Contains(everything, escaped.String()) || hides(everything, token) {
+	if token == "" || strings.Contains(everything, token[:len("qd_")+8]) || strings.Contains(everything, escaped.String()) || masker.Hides(everything, token) {
 		t.Fatalf("the run token is out:\n%s", everything)
 	}
-	if !strings.Contains(string(log), "[run token]") || !strings.Contains(string(log), lineWithheld) || !strings.HasPrefix(end.Final, "bbb") ||
+	if !strings.Contains(string(log), "[run token]") || !strings.Contains(string(log), masker.LineWithheld) || !strings.HasPrefix(end.Final, "bbb") ||
 		!slices.ContainsFunc(items, func(it wire.RunItem) bool { return it.Body == "Odd: [run token]." }) ||
-		!slices.ContainsFunc(items, func(it wire.RunItem) bool { return it.Title == textWithheld }) || strings.Count(string(log), lineWithheld) < 3 {
+		!slices.ContainsFunc(items, func(it wire.RunItem) bool { return it.Title == masker.TextWithheld }) || strings.Count(string(log), masker.LineWithheld) < 3 {
 		t.Fatalf("the token was not masked where it was: %q\n%s", itemsSaid(items), log)
 	}
 }
