@@ -16,12 +16,12 @@ func TestAFenceRefusedOnAnyCallStopsTheRunner(t *testing.T) {
 	w := newWorld(t, "claude", working)
 	g, repo := w.treeGrant("SVA-12")
 	git(t, repo, "branch", g.Tree.Branch) // the name is git's already: BranchTaken is asked
-	w.eng.Fail = func(c seamtest.Call) error {
+	w.eng.SetFail(func(c seamtest.Call) error {
 		if c.Method == "BranchTaken" {
 			return seam.ErrFence
 		}
 		return nil
-	}
+	})
 	w.request(g)
 	w.serve()
 	select {
@@ -44,7 +44,7 @@ func TestAnAbandonmentInFlightIsJoinedBeforeRunReturns(t *testing.T) {
 		return nil, seam.Wait{}, errors.New("the connection dropped")
 	}
 	inAbandon, release := make(chan struct{}), make(chan struct{})
-	w.eng.Fail = func(c seamtest.Call) error {
+	w.eng.SetFail(func(c seamtest.Call) error {
 		if c.Method == "Abandon" {
 			select {
 			case inAbandon <- struct{}{}:
@@ -53,7 +53,7 @@ func TestAnAbandonmentInFlightIsJoinedBeforeRunReturns(t *testing.T) {
 			<-release
 		}
 		return nil
-	}
+	})
 	w.serve()
 	select {
 	case <-inAbandon:

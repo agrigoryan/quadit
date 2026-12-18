@@ -81,12 +81,23 @@ type Engine struct {
 // seam.ErrFence for another fence.
 func (e *Engine) claimCall(f seam.Fence, c Call) error {
 	err := e.fenced(f)
-	if err == nil && e.Fail != nil {
-		err = e.Fail(c)
+	e.mu.Lock()
+	fail := e.Fail
+	e.mu.Unlock()
+	if err == nil && fail != nil {
+		err = fail(c)
 	}
 	c.Err = err
 	e.record(c)
 	return err
+}
+
+// SetFail sets Fail while the engine is in use (a test's fault from now
+// on).
+func (e *Engine) SetFail(fail func(c Call) error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.Fail = fail
 }
 
 // Of are the calls of method taken, in order.

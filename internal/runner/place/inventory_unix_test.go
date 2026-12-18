@@ -130,11 +130,25 @@ func TestTheCommitsAtRiskAreEnumeratedWithBothSidesOfTheReflogs(t *testing.T) {
 	}
 	lost := s.commit("lost")
 	s.git(s.tree, "reset", "-q", "--hard", "HEAD~1")
-	// The entry that made it is deleted, without --rewrite: lost is left
-	// only as the old side of the reset's line.
+	// The entries that made it are deleted, without --rewrite, and the
+	// ORIG_HEAD the reset left: lost is left only as the old side of the
+	// resets' lines (R40: no other evidence of it).
 	s.git(s.tree, "reflog", "delete", "HEAD@{1}")
-	s.git(s.main, "reflog", "delete", "refs/heads/"+s.branch+"@{0}")
+	s.git(s.main, "reflog", "delete", "refs/heads/"+s.branch+"@{1}")
+	s.git(s.tree, "update-ref", "-d", "ORIG_HEAD")
 	s.git(s.main, "branch", "other", "main") // a negative of its own
+	for _, log := range []string{"HEAD", "refs/heads/" + s.branch} {
+		in := s.tree
+		if log != "HEAD" {
+			in = s.main
+		}
+		if news := s.git(in, "log", "-g", "--format=%H", log); strings.Contains(news, lost) {
+			t.Fatalf("lost is still the new side of a line of %s", log)
+		}
+	}
+	if refs := s.git(s.main, "for-each-ref", "--contains", lost); refs != "" {
+		t.Fatalf("a ref holds lost: %s", refs)
+	}
 	inv := s.take()
 	want := append(slices.Clone(mine), lost)
 	slices.Sort(want)

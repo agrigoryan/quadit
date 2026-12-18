@@ -81,12 +81,12 @@ func TestAClaimsLifeIsWrittenOnTheSeamInItsOrder(t *testing.T) {
 	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
 	var startedAtLaunch atomic.Int32
 	startedAtLaunch.Store(-1)
-	w.eng.Fail = func(c seamtest.Call) error {
+	w.eng.SetFail(func(c seamtest.Call) error {
 		if c.Method == "Launched" {
 			startedAtLaunch.Store(int32(len(w.starts())))
 		}
 		return nil
-	}
+	})
 	g := w.grant("SVA-12")
 	run := w.request(g)
 	w.serve()
@@ -140,12 +140,12 @@ func TestAGrantOfUnknownResultIsAbandonedUnderItsOwnID(t *testing.T) {
 	w.eng.GrantFor = func(string) (*seam.Grant, seam.Wait, error) {
 		return nil, seam.Wait{}, errors.New("the connection broke")
 	}
-	w.eng.Fail = func(c seamtest.Call) error {
+	w.eng.SetFail(func(c seamtest.Call) error {
 		if c.Method == "Abandon" && abandons.Add(1) < 3 {
 			return errors.New("the connection broke")
 		}
 		return nil
-	}
+	})
 	w.serve()
 	w.waitFor(t, "abandon committed", func() bool {
 		return slices.ContainsFunc(w.eng.Of("Abandon"), func(c seamtest.Call) bool { return c.Err == nil })
@@ -183,14 +183,14 @@ func TestAClaimStoppedAtTheGateStartsNothing(t *testing.T) {
 		t.Run(at, func(t *testing.T) {
 			t.Parallel()
 			w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
-			w.eng.Fail = func(c seamtest.Call) error {
+			w.eng.SetFail(func(c seamtest.Call) error {
 				if c.Method == at {
 					w.r.mu.Lock()
 					w.r.stopped[c.Op] = false // Pending said it must end, as this was written
 					w.r.mu.Unlock()
 				}
 				return nil
-			}
+			})
 			run := w.request(w.grant("SVA-12"))
 			w.serve()
 			end := w.waitEnd(t, run)
@@ -231,12 +231,12 @@ func TestAnEndingPendingStopsTheProgram(t *testing.T) {
 func TestAnAcceptSupersededStopsTheProgramAndWritesNoEnd(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "claude", working)
-	w.eng.Fail = func(c seamtest.Call) error {
+	w.eng.SetFail(func(c seamtest.Call) error {
 		if c.Method == "Accept" {
 			return seam.ErrSuperseded
 		}
 		return nil
-	}
+	})
 	run := w.request(w.grant("SVA-12"))
 	w.serve()
 	w.waitReaped(t, run)
@@ -255,7 +255,7 @@ func TestTheTranscriptHasOneBatchInFlightAndOneNotCommittedIsWrittenAgain(t *tes
 	t.Parallel()
 	w := newWorld(t, "claude", fixture("claude-recorded-tools", 0, ""))
 	var inFlight, most, items atomic.Int32
-	w.eng.Fail = func(c seamtest.Call) error {
+	w.eng.SetFail(func(c seamtest.Call) error {
 		if c.Method != "Items" {
 			return nil
 		}
@@ -268,7 +268,7 @@ func TestTheTranscriptHasOneBatchInFlightAndOneNotCommittedIsWrittenAgain(t *tes
 			return errors.New("the connection broke")
 		}
 		return nil
-	}
+	})
 	run := w.request(w.grant("SVA-12"))
 	w.serve()
 	end := w.waitEnd(t, run)
@@ -378,12 +378,12 @@ func TestAGroupNotProvenGoneIsQuarantinedAndTheClaimNotReaped(t *testing.T) {
 	}
 	defer hold.Close()
 	held := make(chan error, 1)
-	w.eng.Fail = func(c seamtest.Call) error {
+	w.eng.SetFail(func(c seamtest.Call) error {
 		if c.Method == "End" {
 			held <- system.TryLockShared(hold) // as a process the program left would, once its group was stopped
 		}
 		return nil
-	}
+	})
 	w.askStop(run, false)
 	w.waitFor(t, "the quarantine", func() bool {
 		return slices.ContainsFunc(w.eng.Of("Quarantine"), func(c seamtest.Call) bool { return c.Op == rec.ID && c.Err == nil })
@@ -430,12 +430,12 @@ func TestAPanicInAClaimEndsItFailedInternal(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "claude", working)
 	var once sync.Once
-	w.eng.Fail = func(c seamtest.Call) error {
+	w.eng.SetFail(func(c seamtest.Call) error {
 		if c.Method == "Accept" {
 			once.Do(func() { panic("a fault of the runner's") })
 		}
 		return nil
-	}
+	})
 	run := w.request(w.grant("SVA-12"))
 	w.serve()
 	end := w.waitEnd(t, run)
@@ -617,7 +617,7 @@ func TestARefusedFenceStopsEveryClaimAndWritesNothingMore(t *testing.T) {
 	w.waitFor(t, "the accept", func() bool { return w.accepted(run) != nil })
 	w.ready(t)
 	before := len(w.eng.Calls())
-	w.eng.Fail = func(seamtest.Call) error { return seam.ErrFence }
+	w.eng.SetFail(func(seamtest.Call) error { return seam.ErrFence })
 	w.askStop(run, false) // the next write is refused
 	select {
 	case err := <-w.done:
@@ -628,10 +628,22 @@ func TestARefusedFenceStopsEveryClaimAndWritesNothingMore(t *testing.T) {
 	case <-time.After(20 * time.Second):
 		t.Fatal("the runner did not stop")
 	}
+	// R41: the first refused write is the last one tried: none is tried
+	// again, nor any other, once the fence was refused.
+	refused := false
 	for _, c := range w.eng.Calls()[before:] {
-		if c.Err == nil && c.Method != "Pending" {
+		switch {
+		case c.Method == "Pending":
+		case refused:
+			t.Fatalf("a write tried after the fence was refused: %+v", c)
+		case c.Err == nil:
 			t.Fatalf("written after the fence was refused: %+v", c)
+		default:
+			refused = true
 		}
+	}
+	if !refused {
+		t.Fatal("no write was refused")
 	}
 	if alive(w.starts()[0].PID) {
 		t.Fatal("the program runs on")

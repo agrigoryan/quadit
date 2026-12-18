@@ -137,12 +137,12 @@ func TestNoRecordGoesWithoutItsWritesCommitted(t *testing.T) {
 		w := newWorld(t, "claude", working)
 		rec := w.leaveGroup(t, "c-1")
 		syscallKill(t, rec)
-		w.eng.Fail = func(c seamtest.Call) error {
+		w.eng.SetFail(func(c seamtest.Call) error {
 			if c.Method == "Settle" {
 				return &seam.Refused{Reason: "not_now"}
 			}
 			return nil
-		}
+		})
 		w.serve()
 		select {
 		case err := <-w.done:
@@ -162,12 +162,12 @@ func TestNoRecordGoesWithoutItsWritesCommitted(t *testing.T) {
 		w := newWorld(t, "claude", working)
 		rec := w.leaveGroup(t, "c-2")
 		syscallKill(t, rec)
-		w.eng.Fail = func(c seamtest.Call) error {
+		w.eng.SetFail(func(c seamtest.Call) error {
 			if c.Method == "Reaped" {
 				return &seam.Refused{Reason: "not_now"}
 			}
 			return nil
-		}
+		})
 		w.serve()
 		w.waitFor(t, "the reap tried", func() bool { return called(w.eng, "Reaped", "c-2") })
 		time.Sleep(50 * time.Millisecond)
@@ -222,13 +222,13 @@ func TestAPanicInTheReapKeepsTheClaim(t *testing.T) {
 	var panics atomic.Bool
 	var tried atomic.Int32
 	panics.Store(true)
-	w.eng.Fail = func(c seamtest.Call) error {
+	w.eng.SetFail(func(c seamtest.Call) error {
 		if c.Method == "Reaped" && panics.Load() {
 			tried.Add(1)
 			panic("a reap that panics")
 		}
 		return nil
-	}
+	})
 	run := w.request(w.grant("SVA-12"))
 	w.serve()
 	w.waitFor(t, "the accept", func() bool { return w.accepted(run) != nil })

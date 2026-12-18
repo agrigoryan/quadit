@@ -19,7 +19,8 @@ import (
 )
 
 // leaveGroup starts sleep as a recorded group of claim, as a holder that
-// ended without reaping it would leave it, and gives its record.
+// ended without reaping it would leave it, and gives its record: let go
+// of its gate and become sleep (R42), not a launcher held.
 func (w *world) leaveGroup(t *testing.T, claim string) system.GroupRecord {
 	t.Helper()
 	gs, err := system.OpenGroups(filepath.Join(w.dir, dirGroups))
@@ -33,11 +34,16 @@ func (w *world) leaveGroup(t *testing.T, claim string) system.GroupRecord {
 		t.Fatal(err)
 	}
 	waited := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(waited) }() // its parent reaps it, as launchd would
 	t.Cleanup(func() {
 		_ = c.Cmd.Process.Kill()
 		<-waited
 	})
+	if err := c.Run(); err != nil {
+		close(waited)
+		t.Fatal(err)
+	}
+	go func() { _ = cmd.Wait(); close(waited) }() // its parent reaps it, as launchd would
+	eventuallyWithin(t, 5*time.Second, "sleep started", func() bool { return system.ProcessCommand(c.Record.Pgid) == "sleep" })
 	return c.Record
 }
 
@@ -119,7 +125,10 @@ func TestAGroupLeftNotGoneIsQuarantinedAndKeepsItsClaimsPlace(t *testing.T) {
 	w.waitFor(t, "the claim reaped", func() bool {
 		return slices.ContainsFunc(w.eng.Of("Reaped"), func(c seamtest.Call) bool { return c.Op == "c-held" }) && len(w.eng.Of("Grant")) > 0
 	})
-	if !slices.ContainsFunc(w.eng.Of("Unquarantined"), func(c seamtest.Call) bool { return c.Op == rec.ID }) || len(w.groupRecords()) != 0 {
+	// Its record is gone (the grant that followed may have a git of its
+	// own recorded meanwhile).
+	if !slices.ContainsFunc(w.eng.Of("Unquarantined"), func(c seamtest.Call) bool { return c.Op == rec.ID }) ||
+		slices.ContainsFunc(w.groupRecords(), func(e system.GroupEntry) bool { return e.ID == rec.ID }) {
 		t.Fatalf("unquarantined %v, records %v", w.eng.Of("Unquarantined"), w.groupRecords())
 	}
 }

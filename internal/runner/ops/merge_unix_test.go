@@ -355,10 +355,20 @@ func TestASpentBudgetStopsTheMerge(t *testing.T) {
 	}
 }
 
-// --ask: the checks and the preview, no fetch, nothing written.
+// --ask: the checks and the preview, no fetch, nothing written. Origin's
+// main moved on: a fetch would move the tracking ref (R43).
 func TestAnAskChecksWithoutActing(t *testing.T) {
 	t.Parallel()
 	r := newRepo(t)
+	origin := r.withOrigin()
+	other := filepath.Join(r.dir, "other")
+	r.git(r.dir, "clone", "-q", origin, other)
+	r.commitIn(other, "theirs.txt", "theirs\n")
+	r.git(other, "push", "-q", "origin", "main")
+	tracking := r.tip(r.main, "refs/remotes/origin/main")
+	if tracking == r.tip(origin, "main") {
+		t.Fatal("origin did not move on")
+	}
 	r.commitIn(r.tree, "task.txt", "task\n")
 	before := r.tip(r.main, "main")
 	e := &seamtest.Engine{}
@@ -366,6 +376,9 @@ func TestAnAskChecksWithoutActing(t *testing.T) {
 	m.Ask = true
 	if out := r.runMerge(m); out.Outcome != seam.Asked || len(e.Steps("op1")) != 0 || r.tip(r.main, "main") != before {
 		t.Fatalf("%+v", out)
+	}
+	if r.tip(r.main, "refs/remotes/origin/main") != tracking {
+		t.Fatal("an ask fetched")
 	}
 }
 
