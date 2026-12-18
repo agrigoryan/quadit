@@ -94,6 +94,7 @@ func (w *itemsWriter) round() bool {
 		if !ok {
 			return true
 		}
+		batch.SessionGen = c.g.Session.Generation
 		err := c.r.eng.Items(c.ref, batch.ItemsWrite)
 		switch _, refused := seam.AsRefused(err); {
 		case err == nil:
@@ -121,7 +122,7 @@ func (w *itemsWriter) sendPlan() bool {
 	if plan == nil {
 		return true
 	}
-	err := c.r.eng.Items(c.ref, wire.ItemsWrite{Items: []wire.RunItem{}, Plan: plan})
+	err := c.r.eng.Items(c.ref, wire.ItemsWrite{Items: []wire.RunItem{}, Plan: plan, SessionGen: c.g.Session.Generation})
 	switch _, refused := seam.AsRefused(err); {
 	case err == nil, refused:
 		c.planWritten(version)

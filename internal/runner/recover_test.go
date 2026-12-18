@@ -143,7 +143,7 @@ func TestTheRecoveryPassChecksSourcesFinishesOperationsAndObservesTrees(t *testi
 	tree := seam.TreeToSee{Tree: treeID, Version: 4, Source: src, Branch: branch}
 	w.sources = []string{src.ID}
 	w.eng.SourceFor = func(string) seam.SourceRef {
-		return seam.SourceRef{Path: src.Path, Mode: wire.ModeInPlace, Base: "main"}
+		return seam.SourceRef{Path: src.Path, Mode: wire.ModeInPlace, Base: "main", AskedSeq: 9}
 	}
 	pages := map[string]seam.RecoveryPage{
 		"": {Operations: []seam.RunningOp{{ID: "op-1", Kind: seam.OpRemoval, Tree: tree.Tree, Source: tree.Source,
@@ -154,7 +154,8 @@ func TestTheRecoveryPassChecksSourcesFinishesOperationsAndObservesTrees(t *testi
 	w.serve()
 	w.waitFor(t, "the probe", func() bool { return len(w.eng.Of("ProbeBegin")) > 0 })
 	checked := w.eng.Of("SourceChecked")
-	if len(checked) != 1 || checked[0].Source.State != "ready" {
+	// The asking it answers goes back as it came (asked_seq).
+	if len(checked) != 1 || checked[0].Source.State != "ready" || checked[0].SourceRef.AskedSeq != 9 {
 		t.Fatalf("the source checks %+v", checked)
 	}
 	if o, _ := w.eng.Outcome("op-1"); o.State != seam.OpUnresolved || o.Reason != seam.ReasonInterrupted {

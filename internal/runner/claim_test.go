@@ -700,3 +700,43 @@ func TestTheGrantSaysTheAttemptTheMergePolicyAndTheTreeEndsRead(t *testing.T) {
 		t.Fatal("a first attempt said it was handed out again")
 	}
 }
+
+// What a run says of its session (the accept, its items and their list,
+// its end with its list and mark) names the session generation the grant
+// gave: the engine applies it to that generation alone.
+func TestEveryWriteOfTheSessionNamesTheGenerationGranted(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
+	g := w.grant("SVA-12")
+	g.Session.Generation = 7
+	run := w.request(g)
+	w.serve()
+	w.waitEnd(t, run)
+	claim := w.claimOf(run)
+	n := 0
+	for _, c := range w.eng.Calls() {
+		if c.Op != claim {
+			continue
+		}
+		switch {
+		case c.Accept != nil:
+			n++
+			if c.Accept.SessionGen != 7 {
+				t.Fatalf("the accept names generation %d", c.Accept.SessionGen)
+			}
+		case c.Items != nil:
+			n++
+			if c.Items.SessionGen != 7 {
+				t.Fatalf("items name generation %d", c.Items.SessionGen)
+			}
+		case c.End != nil:
+			n++
+			if c.End.SessionGen != 7 {
+				t.Fatalf("the end names generation %d", c.End.SessionGen)
+			}
+		}
+	}
+	if n < 3 {
+		t.Fatalf("%d writes of the session", n)
+	}
+}

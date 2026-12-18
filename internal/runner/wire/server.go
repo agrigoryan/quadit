@@ -109,6 +109,9 @@ type Accepted struct {
 	ID             string `json:"id"`              // the report's own id
 	ProgramSession string `json:"program_session"` // the program's own session id
 	Fresh          bool   `json:"fresh"`           // a new session, not the conversation's
+	// SessionGen is the session generation the grant gave: the engine
+	// applies what the run says of its session to that generation alone.
+	SessionGen int `json:"session_gen"`
 	// Place is where the run works, in worktree mode: none in place.
 	Place *Place `json:"place,omitempty"`
 }
@@ -182,6 +185,9 @@ type Ended struct {
 	// row (written only while the run's session_gen is the row's).
 	Plan *SessionPlan `json:"plan,omitempty"`
 	Mark *SessionMark `json:"mark,omitempty"`
+	// SessionGen is the session generation the grant gave: Plan and Mark
+	// are of that generation alone.
+	SessionGen int `json:"session_gen"`
 }
 
 // FileChange is a file that changed in a run's folder, by its path in the
@@ -279,6 +285,9 @@ type ItemsWrite struct {
 	// Plan is the session's to-do list as it is now, when it changed since
 	// the last write: for the session's row, as End's.
 	Plan *SessionPlan `json:"plan,omitempty"`
+	// SessionGen is the session generation the grant gave: Plan is of
+	// that generation alone.
+	SessionGen int `json:"session_gen"`
 }
 
 // The end states and session states a runner reports.

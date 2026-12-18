@@ -582,7 +582,7 @@ func (c *claim) sawEvents(events []agent.Event) {
 
 // makeAccept makes the accept, of the session known; c.mu held.
 func (c *claim) makeAccept() bool {
-	c.accept = &wire.Accepted{ID: id.New(), ProgramSession: c.session, Fresh: c.fresh, Place: c.place.wirePlace()}
+	c.accept = &wire.Accepted{ID: id.New(), ProgramSession: c.session, Fresh: c.fresh, Place: c.place.wirePlace(), SessionGen: c.g.Session.Generation}
 	return true
 }
 
@@ -627,7 +627,7 @@ func (c *claim) finish(end ending) {
 		if e.SessionState == "" && c.accept != nil && c.acceptDone && c.session != "" {
 			e.SessionState = wire.SessionOK
 		}
-		e.Plan = c.plan
+		e.Plan, e.SessionGen = c.plan, c.g.Session.Generation
 		session := c.session
 		c.mu.Unlock()
 		e.Mark = c.sessionMark(session)

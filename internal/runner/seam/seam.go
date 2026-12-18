@@ -485,6 +485,10 @@ type SourceRef struct {
 	Path string `json:"path"`
 	Mode string `json:"mode"`
 	Base string `json:"base,omitempty"`
+	// AskedSeq is the source's revision the check answers, as granted or
+	// as taken with the request: SourceChecked gives it back as it came,
+	// so an answer to an older asking does not overwrite a newer one.
+	AskedSeq int64 `json:"asked_seq"`
 }
 
 // SourceFacts are a source check's result (§8).

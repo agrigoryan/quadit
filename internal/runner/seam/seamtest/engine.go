@@ -33,6 +33,7 @@ type Call struct {
 	// The holder's: a source check's facts, a request's answer, a tree's
 	// facts as Observed was given them, a quarantine's row.
 	Source     *seam.SourceFacts
+	SourceRef  *seam.SourceRef // SourceChecked's ref, as it was given back
 	Answer     *seam.Answer
 	Observed   *seam.WorktreeFacts
 	Quarantine *seam.QuarantineRow
@@ -388,7 +389,7 @@ func (e *Engine) SourceBegin(f seam.Fence, source string) (seam.SourceRef, error
 // SourceChecked records its call, with the facts; it answers
 // seam.ErrFence for another fence.
 func (e *Engine) SourceChecked(ref seam.SourceRef, facts seam.SourceFacts) error {
-	e.record(Call{Method: "SourceChecked", Op: ref.Source, Source: &facts})
+	e.record(Call{Method: "SourceChecked", Op: ref.Source, Source: &facts, SourceRef: &ref})
 	return e.fenced(ref.Fence)
 }
 
