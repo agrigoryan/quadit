@@ -49,11 +49,18 @@ func TestTheHostsAnswersAreKeptByKind(t *testing.T) {
 		q, err := sw.e.AskClearQuarantine(sw.ctx(), sw.owner.ID, open[0].ID, true)
 		sw.ok("clear", err)
 		sw.serve(q.ID, seam.Answer{State: seam.AnswerRefused, Reason: seam.AnswerStillHeld,
-			Body: json.RawMessage(`{"processes":[{"pid":41,"command":"sleep"}]}`)})
+			Body: json.RawMessage(`{"processes":[{"pid":41,"command":"sleep"}],"unreadable":["g7.json"]}`)})
 		var held seam.StillHeld
 		if q = sw.request(q.ID); q.Reason != seam.AnswerStillHeld || json.Unmarshal(q.Answer, &held) != nil || len(held.Processes) != 1 ||
-			held.Processes[0].PID != 41 {
+			held.Processes[0].PID != 41 || len(held.Unreadable) != 1 {
 			t.Fatalf("still held: %s %s", q.Reason, q.Answer)
+		}
+		// The records unread, by file name, to the install's admin alone.
+		if v := engine.ViewRequestFor(q, true); !strings.Contains(string(v.Answer), "g7.json") {
+			t.Fatalf("the admin's read: %s", v.Answer)
+		}
+		if v := engine.ViewRequestFor(q, false); strings.Contains(string(v.Answer), "g7.json") {
+			t.Fatalf("another's read: %s", v.Answer)
 		}
 		if open, _ = sw.st.Install().Quarantines(sw.ctx()); len(open) != 1 {
 			t.Fatal("a quarantine still held was closed")

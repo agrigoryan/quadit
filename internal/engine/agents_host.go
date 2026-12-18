@@ -123,9 +123,10 @@ func ViewRequestFor(q core.HostRequest, paths bool) HostRequestView {
 
 // answerHides are the answer fields no reader sees: the holder's ids of
 // a folder and a repository. answerPaths are those only an admin sees:
-// paths on the holder's machine, and a tree's facts, which list the paths
-// inside it.
-var answerHides, answerPaths = []string{"folder_id", "common_id"}, []string{"path", "toplevel", "common", "facts", "folders"}
+// paths on the holder's machine, a tree's facts, which list the paths
+// inside it, and the group records a clear could not read (file names in
+// the agents' folder).
+var answerHides, answerPaths = []string{"folder_id", "common_id"}, []string{"path", "toplevel", "common", "facts", "folders", "unreadable"}
 
 // answerFor is a request's answer as a reader sees it; one that is no
 // object is shown as it is.
