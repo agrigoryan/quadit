@@ -43,6 +43,11 @@ import (
 // path of its own, so only such a character in the person's folder names
 // can refuse a start. The guard applies the same rule to what it starts.
 func ProgramCommand(ctx context.Context, path string, args []string) (*exec.Cmd, error) {
+	if !filepath.IsAbs(path) {
+		// Relative, it would be found by the server's own folder or PATH
+		// here, and by another's where it starts.
+		return nil, fmt.Errorf("%s is no full path: a program is started by its full path", path)
+	}
 	st, err := os.Stat(path)
 	if err != nil {
 		return nil, err

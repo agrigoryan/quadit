@@ -191,9 +191,7 @@ func TestAGroupThatCannotBeWrittenDownNeverRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fault := func(path string, _ []byte) bool { return filepath.Dir(path) == gs.Dir() }
-	WriteFault.Store(&fault)
-	defer WriteFault.Store(nil)
+	gs.writeFault = func(path string) bool { return filepath.Dir(path) == gs.Dir() }
 	marker := filepath.Join(t.TempDir(), "ran")
 	cmd := exec.Command("/bin/sh", "-c", "touch "+marker)
 	cmd.Dir = t.TempDir()
@@ -246,4 +244,32 @@ func TestAGroupRefusedByAdmitNeverRuns(t *testing.T) {
 	if _, err := os.Stat(marker); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("a group refused by Admit ran")
 	}
+}
+
+// R39: a fault set on one folder of groups is that folder's alone: the
+// records of another are written down meanwhile.
+func TestAWriteFaultIsOneGroupsFoldersAlone(t *testing.T) {
+	t.Parallel()
+	faulty, err := OpenGroups(filepath.Join(t.TempDir(), "groups"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	faulty.writeFault = func(string) bool { return true }
+	other, err := OpenGroups(filepath.Join(t.TempDir(), "groups"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := faulty.Start(exec.Command("/usr/bin/true"), GroupSpec{Kind: GroupProgram}); err == nil {
+		t.Fatal("the faulty folder wrote a record")
+	}
+	cmd := exec.Command("/usr/bin/true")
+	cmd.Dir = t.TempDir()
+	child, err := other.Start(cmd, GroupSpec{Kind: GroupProgram})
+	if err != nil {
+		t.Fatalf("another folder's record: %v", err)
+	}
+	child.Group.Release()
+	child.Group.Signal(SigKill)
+	_ = cmd.Wait()
+	_ = other.Settle(child.Record)
 }

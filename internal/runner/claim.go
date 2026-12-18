@@ -237,7 +237,7 @@ func (c *claim) live(ctx context.Context) ending {
 		return failed(wire.ReasonStartFailed, fmt.Sprintf("The agent's %s is not of a form Quadit starts a program with (%s), so it did not start.", field, why),
 			"the agent's "+field+" is not of a form Quadit starts a program with")
 	}
-	prog, ok := agent.KnownPrograms[g.Agent.Program]
+	prog, ok := agent.Known(g.Agent.Program)
 	found, there := r.program(g.Agent.Program)
 	if !ok || !there {
 		name := g.Agent.Program
@@ -385,7 +385,7 @@ func (c *claim) waitForQuietSession(session string) (ending, bool) {
 	}
 	said := false
 	for {
-		st, err := statFile(path)
+		st, err := os.Stat(path)
 		if err != nil || (wire.SessionMark{MTime: st.ModTime().UnixMilli(), Size: st.Size()}) == *mark || r.d.Clock.Now().Sub(st.ModTime()) >= r.t.sessionQuiet {
 			return ending{}, true
 		}
@@ -729,7 +729,7 @@ func (c *claim) sessionMark(session string) *wire.SessionMark {
 	if !ok {
 		return nil
 	}
-	st, err := statFile(file)
+	st, err := os.Stat(file)
 	if err != nil {
 		return nil
 	}
@@ -753,6 +753,3 @@ func (c *claim) planWritten(v int) {
 	defer c.mu.Unlock()
 	c.planSent = max(c.planSent, v)
 }
-
-// statFile is os.Stat: the session check's.
-var statFile = os.Stat

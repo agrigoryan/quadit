@@ -64,3 +64,30 @@ func TestTheAwakeHelperGetsNoneOfTheServersEnvironment(t *testing.T) {
 		t.Fatalf("the helper's environment %q", cmd.Env)
 	}
 }
+
+// R35: a program is started by its full path only: a relative one would
+// be found by the server's own folder here, by another's where it runs.
+func TestAProgramIsStartedByItsFullPathOnly(t *testing.T) {
+	t.Parallel()
+	agent := filepath.Join(t.TempDir(), "agent")
+	if err := os.WriteFile(agent, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	here, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(here, agent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ProgramCommand(t.Context(), rel, nil); err == nil {
+		t.Fatal("a relative path was taken")
+	}
+	if _, err := ProgramCommand(t.Context(), "sh", nil); err == nil {
+		t.Fatal("a bare name was taken")
+	}
+	if _, err := ProgramCommand(t.Context(), "/bin/sh", nil); err != nil {
+		t.Fatal(err)
+	}
+}

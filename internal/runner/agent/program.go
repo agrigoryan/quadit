@@ -7,9 +7,11 @@ package agent
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -58,11 +60,21 @@ type Program interface {
 	SessionFile(home, session, folder string) (string, bool)
 }
 
-// KnownPrograms are the programs a runner starts, by their core.KnownPrograms name.
-var KnownPrograms = map[string]Program{
+// knownPrograms are the programs a runner starts, by their
+// core.KnownPrograms name: fixed, read by Known and KnownNames alone.
+var knownPrograms = map[string]Program{
 	core.ProgramClaude: ClaudeCode{},
 	core.ProgramCodex:  Codex{},
 }
+
+// Known is the program a runner starts by name.
+func Known(name string) (Program, bool) {
+	p, ok := knownPrograms[name]
+	return p, ok
+}
+
+// KnownNames are the names of the programs a runner starts, sorted.
+func KnownNames() []string { return slices.Sorted(maps.Keys(knownPrograms)) }
 
 // RunSpec is what one attempt is started with.
 type RunSpec struct {

@@ -14,6 +14,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
@@ -25,6 +26,11 @@ import (
 // ProgramCommand is the command that starts the program at path with
 // args, each given as it is: a regular file the system may run.
 func ProgramCommand(ctx context.Context, path string, args []string) (*exec.Cmd, error) {
+	if !filepath.IsAbs(path) {
+		// Relative, it would be found by the server's own folder or PATH
+		// here, and by another's where it starts.
+		return nil, fmt.Errorf("%s is no full path: a program is started by its full path", path)
+	}
 	st, err := os.Stat(path)
 	if err != nil {
 		return nil, err

@@ -89,6 +89,8 @@ type Groups struct {
 	// Admit, when set, is asked as each child's gate is about to open: an
 	// error keeps it shut (Run answers it), as the hold lost does.
 	Admit func() error
+
+	writeFault func(path string) bool // a test's: a record write fails where it says so
 }
 
 // OpenGroups is the group records in dir, made when it is not there.
@@ -97,6 +99,14 @@ func OpenGroups(dir string) (*Groups, error) {
 		return nil, err
 	}
 	return &Groups{dir: dir}, nil
+}
+
+// writeRecord writes rec down as the record of id.
+func (gs *Groups) writeRecord(id string, rec GroupRecord) error {
+	if gs.writeFault != nil && gs.writeFault(gs.recordPath(id)) {
+		return errors.New("the write failed (a test's fault)")
+	}
+	return WriteJSONFile(gs.recordPath(id), rec)
 }
 
 // Dir is the folder of the records.
@@ -166,7 +176,7 @@ func (gs *Groups) Start(cmd *exec.Cmd, spec GroupSpec) (*Child, error) {
 		ID: id, Kind: spec.Kind, Owner: spec.Owner, Pgid: group.ID(), LeaderStart: group.Started(),
 		Locks: spec.Locks, Folders: spec.Folders,
 	}
-	if err := WriteJSONFile(gs.recordPath(id), rec); err != nil {
+	if err := gs.writeRecord(id, rec); err != nil {
 		// Held, it ran nothing: its gate closed, the launcher ends by itself.
 		group.Release()
 		group.Signal(SigKill)

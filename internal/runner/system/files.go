@@ -8,7 +8,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"sync/atomic"
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/privatefile"
@@ -26,14 +25,8 @@ func WriteJSONFile(path string, v any) error {
 	return WriteFile(path, raw)
 }
 
-// WriteFault is, for tests, makes a write fail where it says so.
-var WriteFault atomic.Pointer[func(path string, data []byte) bool]
-
 // WriteFile writes a file of the runner's whole, its folder made first.
 func WriteFile(path string, data []byte) error {
-	if fault := WriteFault.Load(); fault != nil && (*fault)(path, data) {
-		return errors.New("the write failed (a test's fault)")
-	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}

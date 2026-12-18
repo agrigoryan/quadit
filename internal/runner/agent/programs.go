@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"os/exec"
 	"slices"
 	"strings"
@@ -34,7 +33,7 @@ type Prober struct {
 // p.Env's PATH) and probes it. A program not found is not listed.
 func FindPrograms(ctx context.Context, paths map[string]string, p Prober) []wire.ProgramFound {
 	found := []wire.ProgramFound{} // none: an empty list, never null
-	for _, name := range slices.Sorted(maps.Keys(KnownPrograms)) {
+	for _, name := range KnownNames() {
 		path, ok := paths[name]
 		if paths == nil {
 			lp, err := system.LookPathIn(name, system.EnvironmentOf(p.Env))
@@ -47,7 +46,7 @@ func FindPrograms(ctx context.Context, paths map[string]string, p Prober) []wire
 		if v, err := programVersionOf(ctx, path, p); err == nil {
 			f.Version = v
 		}
-		f.SignedIn, f.SignIn, _ = signedIn(ctx, KnownPrograms[name], path, p) // a check that could not tell: not signed in
+		f.SignedIn, f.SignIn, _ = signedIn(ctx, knownPrograms[name], path, p) // a check that could not tell: not signed in
 		found = append(found, f)
 	}
 	return found

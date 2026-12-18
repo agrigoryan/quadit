@@ -452,7 +452,7 @@ func TestOnlyARejectedRateLimitIsAUsageLimit(t *testing.T) {
 func TestEveryProgramIsKnownByItsName(t *testing.T) {
 	t.Parallel()
 	for _, name := range core.Programs {
-		if p, ok := agent.KnownPrograms[name]; !ok || p.Name() != name {
+		if p, ok := agent.Known(name); !ok || p.Name() != name {
 			t.Fatalf("%s: %v", name, p)
 		}
 	}

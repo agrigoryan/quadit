@@ -159,6 +159,11 @@ func New(d Deps) (*Runner, error) {
 	case d.Masker == nil:
 		return nil, errors.New("the runner needs the masker")
 	}
+	for name, path := range d.Programs {
+		if !filepath.IsAbs(path) {
+			return nil, fmt.Errorf("the program %s is given by %q: a program is given by its full path", name, path)
+		}
+	}
 	t := d.times
 	if t == nil {
 		t = defaultTimings()
