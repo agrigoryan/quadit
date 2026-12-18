@@ -15,8 +15,9 @@ import { NewChat } from "@/chats/new-chat";
 import { useCan } from "@/data/access";
 import { useNow } from "@/data/live";
 import { mutate, send } from "@/data/mutate";
-import { useLookup, useMe, useMembers, useProjects, useRows } from "@/data/selectors";
+import { useLookup, useMembers, useRows } from "@/data/selectors";
 import { RunRow } from "@/insights/agents/run-row";
+import { useLastProjectWith } from "@/insights/agents/sidebar-agents";
 import { t } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/ui-state";
 import { useTaskLink } from "@/nav/task-link";
@@ -82,20 +83,6 @@ function OnOff({ agent }: { agent: Member }) {
       />
     </>
   );
-}
-
-/** The project of the reader's last chat with the agent: the new chat starts there. */
-function useLastProjectWith(agent: Member): string | null {
-  const me = useMe().user_id;
-  const chats = useRows("chats");
-  const projects = useProjects();
-  return useMemo(() => {
-    let last: { project_id: string; activity_seq: number } | undefined;
-    for (const c of chats)
-      if (c.agent_id === agent.user_id && c.created_by === me && (!last || c.activity_seq > last.activity_seq))
-        last = c;
-    return projects.find((p) => p.id === last?.project_id)?.key ?? null;
-  }, [chats, projects, agent.user_id, me]);
 }
 
 function TaskLine({ task }: { task: Task }) {

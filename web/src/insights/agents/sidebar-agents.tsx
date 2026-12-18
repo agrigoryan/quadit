@@ -53,6 +53,13 @@ function Mark({ mark }: { mark: AgentMark }) {
 
 /** The new chat's address with this agent: in the project of the reader's last chat with it, if any. */
 function useNewChatWith(agent: Member, slug: string): string {
+  const project = useLastProjectWith(agent);
+  // With no chat with it yet, New chat opens on the project last used.
+  return `/${slug}/chats/new?agent=${agent.handle}${project ? `&project=${project}` : ""}`;
+}
+
+/** The key of the project of the reader's last chat with the agent, if any. */
+export function useLastProjectWith(agent: Member): string | null {
   const me = useMe().user_id;
   const chats = useRows("chats");
   const projects = useProjects();
@@ -61,10 +68,8 @@ function useNewChatWith(agent: Member, slug: string): string {
     for (const c of chats)
       if (c.agent_id === agent.user_id && c.created_by === me && (!last || c.activity_seq > last.activity_seq))
         last = c;
-    const project = projects.find((p) => p.id === last?.project_id);
-    // With no chat with it yet, New chat opens on the project last used.
-    return `/${slug}/chats/new?agent=${agent.handle}${project ? `&project=${project.key}` : ""}`;
-  }, [chats, projects, agent, me, slug]);
+    return projects.find((p) => p.id === last?.project_id)?.key ?? null;
+  }, [chats, projects, agent.user_id, me]);
 }
 
 function AgentRow({
@@ -117,7 +122,7 @@ export function SidebarAgents({ slug, collapsed }: { slug: string; collapsed: bo
   const { on, off } = useMemo(() => splitAgents(members), [members]);
   const [folded, setFolded] = useState(() => readKept<boolean>(FOLDED, false) === true);
   const [all, setAll] = useState(false);
-  const shown = all ? [...on, ...off] : on;
+  const shown = useMemo(() => (all ? [...on, ...off] : on), [all, on, off]);
   const marks = useAgentMarks(shown, !collapsed && !folded);
   const mayStart = useMayStartChat();
   if (collapsed)
