@@ -281,6 +281,16 @@ func TestTheInstallReadsOfTheAgents(t *testing.T) {
 				t.Errorf("overlap of %s %q except %q: %v, want %v", c.canonical, c.commonID, c.except, got, c.want)
 			}
 		}
+		// A folder named in more than ASCII holds what is inside it (S23).
+		if _, err := s.db.Exec(`UPDATE project_sources SET canonical = '/Users/é/child' WHERE id = '` + u("309") + `'`); err != nil {
+			t.Fatal(err)
+		}
+		if got := overlap("/Users/é", "", ""); !slices.Equal(got, []string{u("309")}) {
+			t.Errorf("overlap of /Users/é: %v", got)
+		}
+		if _, err := s.db.Exec(`UPDATE project_sources SET canonical = '/Users/x/devel/game-two' WHERE id = '` + u("309") + `'`); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := in.SourceOverlap(ctx, "relative/path", "", ""); err == nil {
 			t.Error("a relative path is no canonical one")
 		}

@@ -13,6 +13,7 @@ import (
 	"path"
 	"reflect"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
@@ -201,7 +202,7 @@ func (in install) SourceOverlap(ctx context.Context, canonical, commonID, except
 	prefix := strings.TrimSuffix(canonical, "/") + "/"
 	where := "retired_at IS NULL AND (canonical IN (" + strings.TrimSuffix(strings.Repeat("?, ", len(held)), ", ") + ")" +
 		" OR (canonical <> '' AND substr(canonical, 1, ?) = ?)"
-	args := append(held, len(prefix), prefix)
+	args := append(held, utf8.RuneCountInString(prefix), prefix) // substr counts characters (S23)
 	if commonID != "" {
 		where += " OR common_id = ?"
 		args = append(args, commonID)
