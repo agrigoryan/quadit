@@ -1,0 +1,200 @@
+// A chat's conversation as turns (chats/turns.ts): a run and the reply it
+// made are one turn, joined by the reply's run_id; a run with no reply yet
+// is a turn of its own; a message its agent wrote outside a run is a turn
+// with no run; people's messages are messages, the reader's own apart;
+// replies follow in order; lines and questions stay where they are; and
+// tasks handed off go under the turn whose run made them, else under the
+// first reply after them, else at the end.
+
+import { describe, expect, it } from "vitest";
+import { buildTimeline, type TimelineSources } from "@/detail/timeline-model";
+import { chatTurns, type ChatItem } from "@/chats/turns";
+import type { Handoff } from "@/types/chats";
+import type { FeedEvent, Message } from "@/types/core";
+import type { Run } from "@/types/runs";
+
+const NO_ROWS = { comments: {}, attachments: {}, links: {}, relations: {}, decisions: {} };
+
+const message = (id: string, seq: number, over: Partial<Message> = {}): Message =>
+  ({
+    id,
+    thread_id: "th-c1",
+    kind: "plain",
+    author_id: "u1",
+    body: id,
+    created_at: seq * 1000,
+    created_seq: seq,
+    ...over,
+  }) as Message;
+
+const run = (id: string, seq: number, over: Partial<Run> = {}): Run => ({
+  id,
+  session_id: "s",
+  agent_id: "a1",
+  thread_id: "th-c1",
+  project_id: "p1",
+  state: "done",
+  reason: "",
+  by_agent: false,
+  generation: 1,
+  attempt: 1,
+  changes: 0,
+  requested_at: seq * 1000,
+  cause_seq: seq,
+  updated_seq: seq,
+  ...over,
+});
+
+const handoff = (id: string, at: number, runId?: string): Handoff => ({
+  id,
+  thread_id: "th-c1",
+  task_id: `t-${id}`,
+  run_id: runId,
+  how: "created",
+  created_at: at * 1000,
+  updated_seq: at,
+});
+
+function turns(sources: Partial<TimelineSources> & { messages?: Message[] }, handoffs: Handoff[] = []) {
+  const comments = Object.fromEntries((sources.messages ?? []).map((m) => [m.id, m]));
+  const items = buildTimeline(
+    { id: "c1", thread_id: "th-c1" },
+    { events: [], stored: NO_ROWS, runs: [], decisions: [], comments, ...sources },
+  );
+  return chatTurns(items, { me: "u1", agentId: "a1", handoffs });
+}
+
+/** Each item in a word: "me:m1", "them:m2", "turn:r1+m2[h1]", "turn:+m3", "line:…", "later[h2]". */
+const shape = (items: ChatItem[]) =>
+  items.map((item) => {
+    switch (item.kind) {
+      case "message":
+        return `${item.mine ? "me" : "them"}:${item.message.id}`;
+      case "turn": {
+        const tasks = item.handoffs.length ? `[${item.handoffs.map((h) => h.id).join(",")}]` : "";
+        return `turn:${item.run?.id ?? ""}${item.reply ? `+${item.reply.id}` : ""}${tasks}`;
+      }
+      case "question":
+        return `question:${item.decision.id}`;
+      case "handoffs":
+        return `later[${item.handoffs.map((h) => h.id).join(",")}]`;
+      case "line":
+        return `line:${item.line.kind}`;
+    }
+  });
+
+describe("a chat's turns", () => {
+  it("joins a run and the reply it made into one turn, after the message that asked it", () => {
+    const items = turns({
+      messages: [message("m1", 1), message("m2", 3, { author_id: "a1", run_id: "r1" })],
+      runs: [run("r1", 1)],
+    });
+    expect(shape(items)).toEqual(["me:m1", "turn:r1+m2"]);
+  });
+
+  it("makes a run with no reply yet a turn of its own, the live one", () => {
+    const items = turns({ messages: [message("m1", 1)], runs: [run("r1", 1, { state: "running" })] });
+    expect(shape(items)).toEqual(["me:m1", "turn:r1"]);
+  });
+
+  it("keeps turns apart, each with its own reply, in the order they were asked", () => {
+    const items = turns({
+      messages: [
+        message("m1", 1),
+        message("m2", 3, { author_id: "a1", run_id: "r1" }),
+        message("m3", 4),
+        message("m4", 6, { author_id: "a1", run_id: "r2" }),
+      ],
+      runs: [run("r1", 1), run("r2", 4)],
+    });
+    expect(shape(items)).toEqual(["me:m1", "turn:r1+m2", "me:m3", "turn:r2+m4"]);
+  });
+
+  it("makes a message its agent wrote outside a run a turn with no run, and another person's message not mine", () => {
+    const items = turns({
+      messages: [message("m1", 1, { author_id: "u2" }), message("m2", 2, { author_id: "a1" })],
+    });
+    expect(shape(items)).toEqual(["them:m1", "turn:+m2"]);
+  });
+
+  it("lets the replies in a thread follow it in order, a reply to a run's reply after its turn", () => {
+    const items = turns({
+      messages: [
+        message("m1", 1),
+        message("m2", 3, { author_id: "a1", run_id: "r1" }),
+        message("m3", 4, { parent_id: "m2" }),
+        message("m4", 5, { parent_id: "m1" }),
+      ],
+      runs: [run("r1", 1)],
+    });
+    expect(shape(items)).toEqual(["me:m1", "me:m4", "turn:r1+m2", "me:m3"]);
+  });
+
+  it("puts a task under the turn whose run made it, else under the first reply after it, else at the end", () => {
+    const items = turns(
+      {
+        messages: [
+          message("m1", 1),
+          message("m2", 3, { author_id: "a1", run_id: "r1" }),
+          message("m3", 4),
+          message("m4", 8, { author_id: "a1", run_id: "r2" }),
+        ],
+        runs: [run("r1", 1), run("r2", 4)],
+      },
+      [
+        // Made by the second run, whatever its time.
+        handoff("h1", 2, "r2"),
+        // Made by a run that is not one of the chat's turns: under the first reply at or after it.
+        handoff("h2", 5, "r-elsewhere"),
+        // No run told: the same.
+        handoff("h3", 2),
+        // After every reply: at the end, until one comes.
+        handoff("h4", 9, "r-elsewhere"),
+      ],
+    );
+    expect(shape(items)).toEqual(["me:m1", "turn:r1+m2[h3]", "me:m3", "turn:r2+m4[h1,h2]", "later[h4]"]);
+  });
+
+  it("puts a task under a live run that made it, before its reply comes", () => {
+    const items = turns(
+      { messages: [message("m1", 1)], runs: [run("r1", 1, { state: "running" })] },
+      [handoff("h1", 2, "r1")],
+    );
+    expect(shape(items)).toEqual(["me:m1", "turn:r1[h1]"]);
+  });
+
+  it("keeps what a task came to and a fresh session as lines where they happened", () => {
+    const events: FeedEvent[] = [
+      {
+        seq: 5,
+        at: 5000,
+        actor_id: "u1",
+        change_id: "ch5",
+        type: "handoff.updated",
+        entity_type: "handoff",
+        entity_id: "h1",
+        scope_type: "chat",
+        scope_id: "c1",
+        data: { row: handoff("h1", 2), outcome: { task: "SVA-1", title: "T", outcome: "done" } },
+      },
+      {
+        seq: 6,
+        at: 6000,
+        actor_id: "u1",
+        change_id: "ch6",
+        type: "session.fresh",
+        entity_type: "session",
+        entity_id: "s",
+        scope_type: "chat",
+        scope_id: "c1",
+        data: { agent_id: "a1" },
+      },
+    ];
+    const items = turns({
+      events,
+      messages: [message("m1", 1), message("m2", 3, { author_id: "a1", run_id: "r1" }), message("m3", 7)],
+      runs: [run("r1", 1)],
+    });
+    expect(shape(items)).toEqual(["me:m1", "turn:r1+m2", "line:outcome", "line:fresh", "me:m3"]);
+  });
+});
