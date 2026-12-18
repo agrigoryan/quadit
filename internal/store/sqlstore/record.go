@@ -108,11 +108,11 @@ func metaOf(t reflect.Type) (*meta, error) {
 	return m, nil
 }
 
-// textIDs are the *_id columns that do not hold UUIDs. A runner's machine
-// id is 16 hex digits it chose itself.
+// textIDs are the *_id columns that do not hold UUIDs. A source's
+// common_id is its repository's dev:ino.
 var textIDs = map[string]bool{
 	"oauth_clients.id": true, "audit_log.target_id": true, "api_tokens.client_id": true,
-	"runners.machine_id": true,
+	"project_sources.common_id": true,
 }
 
 // metaNamed returns the meta of a registered table, by its name.

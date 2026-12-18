@@ -283,6 +283,10 @@ type DB interface {
 
 	// Tally counts rows of a table grouped by the given columns.
 	Tally(ctx context.Context, table string, groupBy []string, where ...Cond) ([]TallyRow, error)
+
+	// Install is the typed view of the install's rows of the agents, in
+	// the same transaction (or none), whatever workspace the DB is bound to.
+	Install() Install
 }
 
 // Tx is one write to one workspace. It reads its own writes.

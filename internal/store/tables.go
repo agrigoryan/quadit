@@ -69,11 +69,20 @@ var tables = []*Table{
 	table[core.Worktree]("worktrees", "worktree", inWorkspace),
 	table[core.AgentSession]("agent_sessions", "agent session", inWorkspace),
 	table[core.Run]("runs", "run", inWorkspace),
+	table[core.RunSource]("run_sources", "run's source", inWorkspace),
 	table[core.RunItem]("run_items", "transcript item", inWorkspace),
 	table[core.RunTranscript]("run_transcripts", "transcript", inWorkspace),
 	table[core.Handoff]("handoffs", "hand-off", inWorkspace),
 	table[core.Decision]("decisions", "decision", inWorkspace),
 	table[core.Option]("decision_options", "option", inWorkspace),
+	// Two pairs refer to each other through deferred keys, loaded in one
+	// transaction: operations with inventories, operation_merges with
+	// merge_approvals.
+	table[core.Operation]("operations", "operation", inWorkspace),
+	table[core.OperationStep]("operation_steps", "operation step", inWorkspace),
+	table[core.Inventory]("inventories", "inventory", inWorkspace),
+	table[core.OperationMerge]("operation_merges", "merge", inWorkspace),
+	table[core.MergeApproval]("merge_approvals", "merge approval", inWorkspace),
 	table[core.Doc]("docs", "page", inWorkspace),
 	table[core.Block]("doc_blocks", "block", inWorkspace),
 	table[core.DocVersion]("doc_versions", "version", inWorkspace),
@@ -131,16 +140,27 @@ var views = []*Table{
 	table[core.RunItemHead]("run_items", "transcript item", inWorkspace),
 }
 
+// hostRows are the install's rows of the host that holds the agents:
+// neither archived nor loaded (a backup is the data's, they are the
+// host's), and written only by the typed methods of Install. They are
+// found by row type, for reading, never by name.
+var hostRows = []*Table{
+	table[core.AgentHold]("agent_hold", "hold", global),
+	table[core.Quarantine]("quarantines", "quarantine", global),
+	table[core.QuarantinePlace]("quarantine_places", "quarantined place", global),
+	table[core.HostRequest]("host_requests", "request", global),
+}
+
 var byType, byName = indexTables()
 
-// indexTables finds the tables by row type and by name; a view by its row
-// type only.
+// indexTables finds the tables by row type and by name; a view and a host
+// row by its row type only.
 func indexTables() (map[reflect.Type]*Table, map[string]*Table) {
 	byType, byName := map[reflect.Type]*Table{}, map[string]*Table{}
 	for _, t := range tables {
 		byType[t.Type], byName[t.Name] = t, t
 	}
-	for _, v := range views {
+	for _, v := range slices.Concat(views, hostRows) {
 		byType[v.Type] = v
 	}
 	return byType, byName

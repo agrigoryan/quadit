@@ -1,0 +1,1229 @@
+# The v3.2 cases, written by hand: writer-level sequences with affected rows and resulting values.
+# cases.txt is made from this file by expand.py ({H40x} = 40 hex x, {I64x} = 64 hex x, {SHAx} = sha256:64 x).
+# Cases run in order on one database.
+ok setup parents
+INSERT INTO workspaces VALUES ($a1, NULL);
+INSERT INTO workspaces VALUES ($a2, NULL);
+INSERT INTO users VALUES ($b1);
+INSERT INTO users VALUES ($b2);
+INSERT INTO users VALUES ($b3);
+INSERT INTO projects VALUES ($c1, $a1);
+INSERT INTO projects VALUES ($c2, $a1);
+INSERT INTO projects VALUES ($c3, $a1);
+INSERT INTO projects VALUES ($c9, $a2);
+INSERT INTO threads VALUES ($d1, $a1, $c1, 'task');
+INSERT INTO threads VALUES ($d2, $a1, NULL, 'chat');
+INSERT INTO threads VALUES ($d3, $a1, $c1, 'chat');
+INSERT INTO threads VALUES ($d4, $a1, $c1, 'task');
+INSERT INTO threads VALUES ($d5, $a1, $c1, 'task');
+INSERT INTO threads VALUES ($d6, $a1, $c1, 'task');
+INSERT INTO tasks VALUES ($e1, $a1, $d1, $c1);
+INSERT INTO tasks VALUES ($e2, $a1, $d4, $c1);
+INSERT INTO tasks VALUES ($e3, $a1, $d5, $c1);
+INSERT INTO tasks VALUES ($e4, $a1, $d6, $c1);
+INSERT INTO threads VALUES ($d7, $a1, $c1, 'task');
+INSERT INTO tasks VALUES ($e5, $a1, $d7, $c1);
+INSERT INTO chats (id, workspace_id, thread_id, project_id, agent_id, created_by, standing) VALUES ($f1, $a1, $d2, NULL, $b2, $b1, TRUE);
+INSERT INTO chats (id, workspace_id, thread_id, project_id, agent_id, created_by, standing) VALUES ($f2, $a1, $d3, $c1, $b2, $b1, FALSE);
+
+fail standing chat with a project
+UPDATE chats SET standing = TRUE WHERE id = $f2;
+
+ok start-up rows: programs, host-login accounts, settings, the hold never taken
+INSERT INTO programs (program) VALUES ('claude');
+INSERT INTO programs (program) VALUES ('codex');
+INSERT INTO accounts (id, kind, program, created_at) VALUES ($101, 'host_login', 'claude', 1);
+INSERT INTO accounts (id, kind, program, created_at) VALUES ($102, 'host_login', 'codex', 1);
+INSERT INTO host_logins (account_id, program) VALUES ($101, 'claude');
+INSERT INTO host_logins (account_id, program) VALUES ($102, 'codex');
+INSERT INTO agent_settings (id, enabled, updated_at) VALUES (1, TRUE, 1);
+INSERT INTO agent_hold (id) VALUES (1);
+?eq SELECT fence FROM agent_hold WHERE id = 1 => 0
+
+fail a second host login of one program
+INSERT INTO accounts (id, kind, program, created_at) VALUES ($103, 'host_login', 'claude', 1);
+INSERT INTO host_logins (account_id, program) VALUES ($103, 'claude');
+
+fail host login on another program's account (the composite key, with no other login of that program)
+DELETE FROM host_logins WHERE account_id = $102;
+UPDATE host_logins SET program = 'codex' WHERE account_id = $101;
+
+ok hold: the first take binds this machine: fence 1, binding 1
+UPDATE agent_hold SET host_id = $1e1, fence = fence + 1, binding = binding + 1, taken_at = 10, bound_at = 10 WHERE id = 1 AND host_id IS NULL;
+?rows 1
+?eq SELECT fence || '/' || binding FROM agent_hold WHERE id = 1 => 1/1
+
+ok hold: a process on another host takes nothing (not the holder: it serves people only)
+UPDATE agent_hold SET host_id = $1e2, fence = fence + 1, binding = binding + 1, taken_at = 11, bound_at = 11 WHERE id = 1 AND host_id IS NULL;
+?rows 0
+UPDATE agent_hold SET fence = fence + 1, taken_at = 11 WHERE id = 1 AND host_id = $1e2;
+?rows 0
+?eq SELECT fence FROM agent_hold WHERE id = 1 => 1
+
+ok hold: a retake on the same machine (restart, or the lock connection lost and taken again) grows the fence, not the binding
+UPDATE agent_hold SET fence = fence + 1, taken_at = 12 WHERE id = 1 AND host_id = $1e1;
+?rows 1
+?eq SELECT fence || '/' || binding FROM agent_hold WHERE id = 1 => 2/1
+
+fail hold: taken with no binding
+UPDATE agent_hold SET binding = 0 WHERE id = 1;
+
+fail hold: a host with no fence
+UPDATE agent_hold SET fence = 0 WHERE id = 1;
+
+fail hold: a second row
+INSERT INTO agent_hold (id) VALUES (2);
+
+fail a second settings row
+INSERT INTO agent_settings (id, enabled, updated_at) VALUES (2, TRUE, 1);
+
+fail parallel 0
+UPDATE agent_settings SET parallel = 0;
+
+ok programs: two probes begun, the later written first; the earlier then writes nothing
+UPDATE programs SET obs_seq = obs_seq + 1 WHERE program = 'claude';
+UPDATE programs SET obs_seq = obs_seq + 1 WHERE program = 'claude';
+UPDATE programs SET found = TRUE, version = '2.1.1', path = '/usr/local/bin/claude', seen_seq = 2, checked_at = 6 WHERE program = 'claude' AND seen_seq < 2;
+?rows 1
+UPDATE programs SET found = FALSE, version = '', path = '', seen_seq = 1, checked_at = 7 WHERE program = 'claude' AND seen_seq < 1;
+?rows 0
+?eq SELECT version FROM programs WHERE program = 'claude' => 2.1.1
+
+fail programs: found without an observation
+UPDATE programs SET found = TRUE, version = '1' WHERE program = 'codex';
+
+ok sign-in: a probe (seq 1, phase 0) signs in
+UPDATE host_logins SET obs_seq = obs_seq + 1 WHERE account_id = $101;
+UPDATE host_logins SET signed_in = TRUE, sign_in = 'subscription', signed_seq = 1, signed_phase = 0, checked_at = 5 WHERE account_id = $101 AND (signed_seq < 1 OR (signed_seq = 1 AND signed_phase < 0));
+?rows 1
+
+ok sign-in: one launch (seq 2): its accept (phase 1) then its end's sign-out (phase 2) both count
+UPDATE host_logins SET obs_seq = obs_seq + 1 WHERE account_id = $101;
+UPDATE host_logins SET signed_in = TRUE, sign_in = 'subscription', signed_seq = 2, signed_phase = 1, checked_at = 8 WHERE account_id = $101 AND (signed_seq < 2 OR (signed_seq = 2 AND signed_phase < 1));
+?rows 1
+UPDATE host_logins SET signed_in = FALSE, signed_seq = 2, signed_phase = 2, checked_at = 9 WHERE account_id = $101 AND (signed_seq < 2 OR (signed_seq = 2 AND signed_phase < 2));
+?rows 1
+?eq SELECT CASE WHEN signed_in THEN 1 ELSE 0 END FROM host_logins WHERE account_id = $101 => 0
+
+ok sign-in: a probe begun before that launch, written late, changes nothing; one begun after it wins
+UPDATE host_logins SET signed_in = TRUE, signed_seq = 1, signed_phase = 0, checked_at = 10 WHERE account_id = $101 AND (signed_seq < 1 OR (signed_seq = 1 AND signed_phase < 0));
+?rows 0
+UPDATE host_logins SET obs_seq = obs_seq + 1 WHERE account_id = $101;
+UPDATE host_logins SET signed_in = TRUE, signed_seq = 3, signed_phase = 0, checked_at = 11 WHERE account_id = $101 AND (signed_seq < 3 OR (signed_seq = 3 AND signed_phase < 0));
+?rows 1
+?eq SELECT signed_seq || '/' || signed_phase FROM host_logins WHERE account_id = $101 => 3/0
+
+fail sign-in written ahead of the observation begun
+UPDATE host_logins SET signed_seq = 9, checked_at = 12 WHERE account_id = $101;
+
+fail sign-in: a phase with no observation
+UPDATE host_logins SET signed_phase = 1 WHERE account_id = $102;
+
+ok usage hold: a limit at launch 4 holds the account
+UPDATE accounts SET held_until = 100, held_reason = 'usage_limit', limit_streak = limit_streak + 1, limit_seq = 4 WHERE id = $101 AND limit_seq < 4;
+?rows 1
+
+ok usage hold: a success of launch 5 before the hold passed leaves it; after, clears it and advances limit_seq
+UPDATE accounts SET held_until = NULL, held_reason = NULL, limit_streak = 0, limit_seq = 5 WHERE id = $101 AND limit_seq < 5 AND (held_until IS NULL OR held_until <= 50);
+?rows 0
+UPDATE accounts SET held_until = NULL, held_reason = NULL, limit_streak = 0, limit_seq = 5 WHERE id = $101 AND limit_seq < 5 AND (held_until IS NULL OR held_until <= 150);
+?rows 1
+?eq SELECT limit_streak || '/' || limit_seq || '/' || COALESCE(held_until, 0) FROM accounts WHERE id = $101 => 0/5/0
+
+ok usage hold: a delayed limit of launch 3 changes nothing
+UPDATE accounts SET held_until = 300, held_reason = 'usage_limit', limit_streak = limit_streak + 1, limit_seq = 3 WHERE id = $101 AND limit_seq < 3;
+?rows 0
+
+fail usage hold with no streak
+UPDATE accounts SET held_until = 100, held_reason = 'usage_limit', limit_streak = 0 WHERE id = $102;
+
+
+ok host request: a person's server asks a probe under the current binding; the holder's scan takes it by compare-and-set on taken_fence, then answers by compare-and-set
+INSERT INTO host_requests (id, kind, args, asked_by, binding, asked_at) VALUES ($201, 'probe', '{}', $b1, (SELECT binding FROM agent_hold WHERE id = 1), 20);
+UPDATE host_requests SET taken_fence = (SELECT fence FROM agent_hold WHERE id = 1), taken_at = 21 WHERE id = $201 AND state = 'open' AND taken_fence = 0 AND binding = (SELECT binding FROM agent_hold WHERE id = 1);
+?rows 1
+UPDATE host_requests SET taken_fence = (SELECT fence FROM agent_hold WHERE id = 1), taken_at = 21 WHERE id = $201 AND state = 'open' AND taken_fence = 0 AND binding = (SELECT binding FROM agent_hold WHERE id = 1);
+?rows 0
+UPDATE host_requests SET state = 'done', answer = '{"programs": 2}', answered_at = 22 WHERE id = $201 AND state = 'open' AND taken_fence = (SELECT fence FROM agent_hold WHERE id = 1);
+?rows 1
+
+ok quarantine: the holder writes a group it could not reap, with every place its record lists; a person asks a clear; the holder's answer closes it
+INSERT INTO quarantines (id, binding, record, words, since) VALUES ($211, (SELECT binding FROM agent_hold WHERE id = 1), 'g-7.json', 'a process still holds the group', 20);
+INSERT INTO quarantine_places (quarantine_id, n, path, source_id) VALUES ($211, 1, '/Users/x/devel/game', $301);
+INSERT INTO quarantine_places (quarantine_id, n, path, worktree_id) VALUES ($211, 2, '/data/agents/work/702', $702);
+INSERT INTO host_requests (id, kind, args, asked_by, binding, asked_at) VALUES ($202, 'quarantine_clear', '{"quarantine_id": "211"}', $b1, (SELECT binding FROM agent_hold WHERE id = 1), 21);
+UPDATE host_requests SET taken_fence = (SELECT fence FROM agent_hold WHERE id = 1), taken_at = 22 WHERE id = $202 AND state = 'open' AND taken_fence = 0 AND binding = (SELECT binding FROM agent_hold WHERE id = 1);
+?rows 1
+UPDATE quarantines SET cleared_at = 22, cleared_why = 'cleared', cleared_by = (SELECT asked_by FROM host_requests WHERE id = $202) WHERE id = $211 AND cleared_at IS NULL AND binding = (SELECT binding FROM agent_hold WHERE id = 1);
+?rows 1
+UPDATE host_requests SET state = 'done', answer = '{"cleared": true}', answered_at = 22 WHERE id = $202 AND state = 'open' AND taken_fence = (SELECT fence FROM agent_hold WHERE id = 1);
+?rows 1
+
+ok host request: leftovers, computed by the holder when asked; the answer is the list, and nothing else is written
+INSERT INTO host_requests (id, kind, args, asked_by, binding, asked_at) VALUES ($203, 'leftovers', '{}', $b1, (SELECT binding FROM agent_hold WHERE id = 1), 23);
+UPDATE host_requests SET taken_fence = (SELECT fence FROM agent_hold WHERE id = 1), taken_at = 23 WHERE id = $203 AND state = 'open' AND taken_fence = 0;
+UPDATE host_requests SET state = 'done', answer = '[{"path": "work/0190a1b2", "bytes": 4096, "modified": 17}]', answered_at = 24 WHERE id = $203 AND state = 'open' AND taken_fence = (SELECT fence FROM agent_hold WHERE id = 1);
+?rows 1
+
+ok host request: one still open, taken under an earlier fence, is answered refused interrupted by the recovery pass
+INSERT INTO host_requests (id, kind, args, asked_by, binding, state, taken_fence, taken_at, asked_at) VALUES ($204, 'probe', '{}', $b1, (SELECT binding FROM agent_hold WHERE id = 1), 'open', 1, 5, 4);
+UPDATE host_requests SET state = 'refused', reason = 'interrupted', answered_at = 25 WHERE state = 'open' AND binding = (SELECT binding FROM agent_hold WHERE id = 1) AND taken_fence > 0 AND taken_fence < (SELECT fence FROM agent_hold WHERE id = 1);
+?rows 1
+
+fail host request: a source request naming no project
+INSERT INTO host_requests (id, kind, args, asked_by, workspace_id, binding, asked_at) VALUES ($209, 'source_clear', '{}', $b1, $a1, 1, 20);
+
+fail host request: a probe naming a workspace
+INSERT INTO host_requests (id, kind, args, asked_by, workspace_id, binding, asked_at) VALUES ($209, 'probe', '{}', $b1, $a1, 1, 20);
+
+fail host request: answered, never taken
+INSERT INTO host_requests (id, kind, args, asked_by, binding, state, answer, asked_at, answered_at) VALUES ($209, 'probe', '{}', $b1, 1, 'done', '{}', 20, 21);
+
+fail host request: refused with no reason
+INSERT INTO host_requests (id, kind, args, asked_by, binding, state, taken_fence, taken_at, asked_at, answered_at) VALUES ($209, 'probe', '{}', $b1, 1, 'refused', 2, 21, 20, 21);
+
+fail host request: done with no answer
+INSERT INTO host_requests (id, kind, args, asked_by, binding, state, taken_fence, taken_at, asked_at, answered_at) VALUES ($209, 'probe', '{}', $b1, 1, 'done', 2, 21, 20, 21);
+
+fail host request: under no binding
+INSERT INTO host_requests (id, kind, args, asked_by, binding, asked_at) VALUES ($209, 'probe', '{}', $b1, 0, 20);
+
+ok quarantine: a later reap finds the group's .hold free with no one asking: the holder closes it, gone, with no person
+INSERT INTO quarantines (id, binding, record, words, since) VALUES ($214, (SELECT binding FROM agent_hold WHERE id = 1), 'g-10.json', 'a process still holds the group', 20);
+UPDATE quarantines SET cleared_at = 23, cleared_why = 'gone' WHERE id = $214 AND cleared_at IS NULL;
+?rows 1
+
+fail quarantine: closed with no why
+INSERT INTO quarantines (id, binding, record, words, since, cleared_at) VALUES ($212, 1, 'g-8.json', 'x', 20, 21);
+
+fail quarantine: cleared (a person's clear) with no person
+INSERT INTO quarantines (id, binding, record, words, since, cleared_at, cleared_why) VALUES ($212, 1, 'g-8.json', 'x', 20, 21, 'cleared');
+
+fail quarantine: gone, naming a person
+INSERT INTO quarantines (id, binding, record, words, since, cleared_at, cleared_why, cleared_by) VALUES ($212, 1, 'g-8.json', 'x', 20, 21, 'gone', $b1);
+
+fail quarantine: two open quarantines of one record in one binding
+INSERT INTO quarantines (id, binding, record, words, since) VALUES ($212, 1, 'g-9.json', 'x', 20);
+INSERT INTO quarantines (id, binding, record, words, since) VALUES ($213, 1, 'g-9.json', 'y', 21);
+
+ok source set: the request; the holder takes it; its answer is the completing write (presence tries held): the new source, unchecked, and the request done naming it
+INSERT INTO host_requests (id, kind, args, asked_by, workspace_id, project_id, binding, asked_at) VALUES ($205, 'source_set', '{"path": "/Users/x/devel/game", "mode": "worktree", "base": "main"}', $b1, $a1, $c1, (SELECT binding FROM agent_hold WHERE id = 1), 1);
+UPDATE host_requests SET taken_fence = (SELECT fence FROM agent_hold WHERE id = 1), taken_at = 1 WHERE id = $205 AND state = 'open' AND taken_fence = 0 AND binding = (SELECT binding FROM agent_hold WHERE id = 1);
+?rows 1
+INSERT INTO project_sources (id, workspace_id, project_id, path, mode, base, merge_policy, push_policy, set_by, set_at, updated_seq) VALUES ($301, $a1, $c1, '/Users/x/devel/game', 'worktree', 'main', 'auto', 'after_merge', $b1, 1, 1);
+UPDATE host_requests SET state = 'done', answer = '{"source_id": "301"}', answered_at = 1 WHERE id = $205 AND state = 'open' AND taken_fence = (SELECT fence FROM agent_hold WHERE id = 1);
+?rows 1
+
+fail source request: two open for one project in one binding
+INSERT INTO host_requests (id, kind, args, asked_by, workspace_id, project_id, binding, asked_at) VALUES ($206, 'source_clear', '{}', $b1, $a1, $c1, 1, 2);
+INSERT INTO host_requests (id, kind, args, asked_by, workspace_id, project_id, binding, asked_at) VALUES ($207, 'source_repin', '{}', $b1, $a1, $c1, 1, 2);
+
+ok source: the holder's observation 1 writes ready, pins both identities, and records the binding it checked under
+UPDATE project_sources SET obs_seq = obs_seq + 1 WHERE id = $301;
+UPDATE project_sources SET state = 'ready', canonical = '/Users/x/devel/game', common_dir = '/Users/x/devel/game/.git', base_ref = 'refs/heads/main', identity = 'dev:1:ino:2', common_id = 'dev:1:ino:3', checked_binding = (SELECT binding FROM agent_hold WHERE id = 1), seen_seq = 1, answered_seq = 0, checked_at = 2 WHERE id = $301 AND rev = 1 AND retired_at IS NULL AND seen_seq < 1 AND identity = '';
+?rows 1
+
+ok source: a person asks a check again; the holder's next observation answers it; a stale one writes nothing
+UPDATE project_sources SET asked_seq = asked_seq + 1 WHERE id = $301;
+?eq SELECT count(*) FROM project_sources WHERE retired_at IS NULL AND (asked_seq > answered_seq OR state = 'unchecked' OR checked_binding <> (SELECT binding FROM agent_hold WHERE id = 1)) => 1
+UPDATE project_sources SET obs_seq = obs_seq + 1 WHERE id = $301;
+UPDATE project_sources SET checked_at = 3, seen_seq = 2, answered_seq = 1, checked_binding = (SELECT binding FROM agent_hold WHERE id = 1) WHERE id = $301 AND rev = 1 AND seen_seq < 2 AND identity = 'dev:1:ino:2' AND common_id = 'dev:1:ino:3';
+?rows 1
+UPDATE project_sources SET state = 'missing', checked_at = 4, seen_seq = 1 WHERE id = $301 AND rev = 1 AND seen_seq < 1;
+?rows 0
+?eq SELECT state || '/' || (asked_seq - answered_seq) FROM project_sources WHERE id = $301 => ready/0
+
+ok source: an in_place folder outside any repository, ready; then its repository identity appears: changed, the pins kept
+INSERT INTO project_sources (id, workspace_id, project_id, path, mode, set_by, set_at, updated_seq) VALUES ($302, $a1, $c2, '/Users/x/notes', 'in_place', $b1, 1, 1);
+UPDATE project_sources SET obs_seq = obs_seq + 1 WHERE id = $302;
+UPDATE project_sources SET state = 'ready', canonical = '/Users/x/notes', identity = 'dev:1:ino:20', checked_binding = (SELECT binding FROM agent_hold WHERE id = 1), seen_seq = 1, checked_at = 2 WHERE id = $302 AND seen_seq < 1 AND identity = '';
+?rows 1
+UPDATE project_sources SET obs_seq = obs_seq + 1 WHERE id = $302;
+UPDATE project_sources SET state = 'changed', state_words = 'the folder is now inside a repository', seen_seq = 2, checked_at = 3 WHERE id = $302 AND seen_seq < 2 AND identity = 'dev:1:ino:20' AND common_id = '';
+?rows 1
+?eq SELECT identity || '|' || common_id FROM project_sources WHERE id = $302 => dev:1:ino:20|
+
+ok source: re-pin from changed retires it and makes a new incarnation (the answer of a source_repin request)
+UPDATE project_sources SET retired_at = 5, retired_by = $b1, retired_why = 'repinned', updated_seq = 2 WHERE id = $302 AND rev = 1 AND state = 'changed' AND retired_at IS NULL;
+?rows 1
+INSERT INTO project_sources (id, workspace_id, project_id, path, mode, set_by, set_at, updated_seq) VALUES ($303, $a1, $c2, '/Users/x/notes', 'in_place', $b1, 5, 3);
+
+ok source: re-pin refused when the state is not changed
+UPDATE project_sources SET retired_at = 5, retired_by = $b1, retired_why = 'repinned' WHERE id = $301 AND state = 'changed' AND retired_at IS NULL;
+?rows 0
+
+fail source: worktree mode with no base
+INSERT INTO project_sources (id, workspace_id, project_id, path, mode, merge_policy, push_policy, set_by, set_at, updated_seq) VALUES ($399, $a1, $c3, '/x', 'worktree', 'auto', 'never', $b1, 1, 1);
+
+fail source: in_place with a merge policy
+INSERT INTO project_sources (id, workspace_id, project_id, path, mode, merge_policy, set_by, set_at, updated_seq) VALUES ($399, $a1, $c3, '/x', 'in_place', 'auto', $b1, 1, 1);
+
+fail source: a second live source of one project
+INSERT INTO project_sources (id, workspace_id, project_id, path, mode, set_by, set_at, updated_seq) VALUES ($399, $a1, $c1, '/elsewhere', 'in_place', $b1, 1, 1);
+
+fail source: the same path in another workspace
+INSERT INTO project_sources (id, workspace_id, project_id, path, mode, set_by, set_at, updated_seq) VALUES ($399, $a2, $c9, '/Users/x/devel/game', 'in_place', $b1, 1, 1);
+
+fail source: changed with no pinned identity
+UPDATE project_sources SET state = 'changed', checked_at = 9, checked_binding = 1 WHERE id = $303;
+
+fail source: checked with no binding
+UPDATE project_sources SET state = 'ready', canonical = '/Users/x/notes', identity = 'dev:1:ino:20', checked_at = 9 WHERE id = $303;
+
+fail source: a repository identity with no folder identity
+UPDATE project_sources SET common_id = 'dev:1:ino:9' WHERE id = $303;
+
+fail source: an observation answered ahead of the ask
+UPDATE project_sources SET answered_seq = 5 WHERE id = $303;
+
+fail source: ready worktree source without its common identity
+UPDATE project_sources SET common_id = '', common_dir = '' WHERE id = $301;
+
+ok source: another workspace's source on the same repository yields (conflict)
+INSERT INTO project_sources (id, workspace_id, project_id, path, mode, base, merge_policy, push_policy, set_by, set_at, updated_seq) VALUES ($391, $a2, $c9, '/Users/x/game-link', 'worktree', 'main', 'ask', 'never', $b1, 2, 1);
+UPDATE project_sources SET obs_seq = obs_seq + 1 WHERE id = $391;
+UPDATE project_sources SET state = 'conflict', conflict_with = $301, canonical = '/Users/x/devel/game', identity = 'dev:1:ino:2', common_id = 'dev:1:ino:3', checked_binding = (SELECT binding FROM agent_hold WHERE id = 1), seen_seq = 1, checked_at = 3 WHERE id = $391 AND seen_seq < 1;
+?rows 1
+
+ok trash of workspace a2 (no unreaped claim, no open operation): its source keeps its path, untouched
+?eq SELECT (SELECT count(*) FROM runs WHERE workspace_id = $a2 AND claimed_at IS NOT NULL AND reaped_at IS NULL) + (SELECT count(*) FROM operations WHERE workspace_id = $a2 AND state IN ('queued', 'running', 'unresolved')) => 0
+UPDATE workspaces SET deleted_at = 4 WHERE id = $a2;
+?eq SELECT state FROM project_sources WHERE id = $391 => conflict
+
+fail trash: another workspace's source at the trashed workspace's path (overlap refused)
+INSERT INTO project_sources (id, workspace_id, project_id, path, mode, set_by, set_at, updated_seq) VALUES ($399, $a1, $c3, '/Users/x/game-link', 'in_place', $b1, 5, 1);
+
+ok untrash needs nothing more
+UPDATE workspaces SET deleted_at = NULL WHERE id = $a2;
+?rows 1
+
+ok sessions on the task, a second task, the chat of no project and the project's chat
+INSERT INTO agent_sessions (id, workspace_id, thread_id, agent_id, created_at, updated_seq) VALUES ($501, $a1, $d1, $b2, 1, 1);
+INSERT INTO agent_sessions (id, workspace_id, thread_id, agent_id, created_at, updated_seq) VALUES ($502, $a1, $d2, $b2, 1, 1);
+INSERT INTO agent_sessions (id, workspace_id, thread_id, agent_id, created_at, updated_seq) VALUES ($503, $a1, $d4, $b2, 1, 1);
+INSERT INTO agent_sessions (id, workspace_id, thread_id, agent_id, created_at, updated_seq) VALUES ($504, $a1, $d3, $b2, 1, 1);
+INSERT INTO runs (id, workspace_id, session_id, thread_id, agent_id, project_id, state, requested_at, updated_seq) VALUES ($601, $a1, $501, $d1, $b2, $c1, 'requested', 1, 1);
+INSERT INTO runs (id, workspace_id, session_id, thread_id, agent_id, project_id, state, requested_at, updated_seq) VALUES ($602, $a1, $503, $d4, $b2, $c1, 'requested', 1, 1);
+
+fail session on another workspace's thread
+INSERT INTO agent_sessions (id, workspace_id, thread_id, agent_id, created_at, updated_seq) VALUES ($509, $a2, $d1, $b3, 1, 1);
+
+ok grant: nothing is admitted in the 30 s after a binding was made (bound_at 10, now 20)
+UPDATE runs SET state = 'claimed', claim_id = $611, fence = (SELECT fence FROM agent_hold WHERE id = 1), binding = (SELECT binding FROM agent_hold WHERE id = 1), claimed_at = 20, account_id = $101, login_seq = 4 WHERE id = $601 AND state = 'requested' AND (SELECT bound_at FROM agent_hold WHERE id = 1) + 30 <= 20;
+?rows 0
+
+ok grant: at the current fence, after the quiet, within capacity (this binding's unreaped claims plus this one at most parallel), no open source request on the project; the generation snapshotted after the invalidations; the tree allocated under this binding; the claim's run_sources
+UPDATE runs SET state = 'claimed', claim_id = $611, fence = (SELECT fence FROM agent_hold WHERE id = 1), binding = (SELECT binding FROM agent_hold WHERE id = 1), session_gen = (SELECT generation FROM agent_sessions WHERE id = $501), claimed_at = 100, account_id = $101, login_seq = 4 WHERE id = $601 AND state = 'requested' AND (SELECT fence FROM agent_hold WHERE id = 1) = 2 AND (SELECT bound_at FROM agent_hold WHERE id = 1) + 30 <= 100 AND (SELECT count(*) FROM runs u WHERE u.binding = (SELECT binding FROM agent_hold WHERE id = 1) AND u.claimed_at IS NOT NULL AND u.reaped_at IS NULL) + 1 <= (SELECT parallel FROM agent_settings WHERE id = 1) AND NOT EXISTS (SELECT 1 FROM host_requests q WHERE q.project_id = $c1 AND q.state = 'open' AND q.binding = (SELECT binding FROM agent_hold WHERE id = 1));
+?rows 1
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, created_at, updated_seq) VALUES ($701, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e1, 1, $b2, 'quadit/G-1-3f2a9c1b7e04', 'main', 100, 1);
+INSERT INTO run_sources (run_id, claim_id, workspace_id, source_id, project_id, rev, role, worktree_id) VALUES ($601, $611, $a1, $301, $c1, 1, 'own', $701);
+
+ok grant: a write at an old fence changes nothing
+UPDATE runs SET state = 'claimed', claim_id = $612, fence = 1, binding = 1, claimed_at = 100, account_id = $101, login_seq = 5 WHERE id = $602 AND state = 'requested' AND (SELECT fence FROM agent_hold WHERE id = 1) = 1;
+?rows 0
+
+ok source request open on the project: no grant on it (G11); the holder takes it, its presence tries are busy (claim 611): refused in_use with counts; then the grant may go on
+INSERT INTO host_requests (id, kind, args, asked_by, workspace_id, project_id, binding, asked_at) VALUES ($206, 'source_clear', '{"source_id": "301", "rev": 1}', $b1, $a1, $c1, (SELECT binding FROM agent_hold WHERE id = 1), 100);
+UPDATE runs SET state = 'claimed', claim_id = $612, fence = (SELECT fence FROM agent_hold WHERE id = 1), binding = (SELECT binding FROM agent_hold WHERE id = 1), claimed_at = 101, account_id = $101, login_seq = 5 WHERE id = $602 AND state = 'requested' AND NOT EXISTS (SELECT 1 FROM host_requests q WHERE q.project_id = $c1 AND q.state = 'open' AND q.binding = (SELECT binding FROM agent_hold WHERE id = 1));
+?rows 0
+UPDATE host_requests SET taken_fence = (SELECT fence FROM agent_hold WHERE id = 1), taken_at = 101 WHERE id = $206 AND state = 'open' AND taken_fence = 0 AND binding = (SELECT binding FROM agent_hold WHERE id = 1);
+?rows 1
+?eq SELECT count(*) FROM runs r JOIN run_sources x ON x.run_id = r.id AND x.claim_id = r.claim_id WHERE x.source_id = $301 AND r.claimed_at IS NOT NULL AND r.reaped_at IS NULL => 1
+UPDATE host_requests SET state = 'refused', reason = 'in_use', answer = '{"runs": 1, "operations": 0, "quarantined": 0, "elsewhere": 0}', answered_at = 101 WHERE id = $206 AND state = 'open' AND taken_fence = (SELECT fence FROM agent_hold WHERE id = 1);
+?rows 1
+
+fail claimed with no fence
+UPDATE runs SET fence = 0 WHERE id = $601;
+
+fail claimed with no binding
+UPDATE runs SET binding = 0 WHERE id = $601;
+
+ok preparing; the claim makes its tree (none to making before worktree add, making to made after); launched before the gate opens; the accept grows the generation once and the session records the binding
+UPDATE runs SET preparing_at = 101 WHERE id = $601 AND claim_id = $611 AND state = 'claimed' AND fence = (SELECT fence FROM agent_hold WHERE id = 1);
+?rows 1
+UPDATE worktrees SET disk = 'making', base_oid = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', updated_seq = 2 WHERE id = $701 AND end_state = '' AND disk = 'none' AND binding = (SELECT binding FROM agent_hold WHERE id = 1) AND EXISTS (SELECT 1 FROM run_sources x JOIN runs r ON r.id = x.run_id AND r.claim_id = x.claim_id WHERE x.worktree_id = $701 AND r.claim_id = $611 AND r.fence = (SELECT fence FROM agent_hold WHERE id = 1) AND r.reaped_at IS NULL AND r.claim_end = '');
+?rows 1
+UPDATE worktrees SET disk = 'made', opened_at = COALESCE(opened_at, 102), updated_seq = 3 WHERE id = $701 AND end_state = '' AND disk = 'making' AND binding = (SELECT binding FROM agent_hold WHERE id = 1);
+?rows 1
+UPDATE runs SET launched_at = 103 WHERE claim_id = $611 AND state = 'claimed' AND preparing_at IS NOT NULL AND fence = (SELECT fence FROM agent_hold WHERE id = 1) AND stop_requested_at IS NULL AND claim_end = '';
+?rows 1
+UPDATE agent_sessions SET generation = generation + 1, session_state = 'ok', program = 'claude', native_session = 'n1', folder = 'work:701', binding = (SELECT binding FROM agent_hold WHERE id = 1) WHERE id = $501 AND generation = 0;
+?rows 1
+UPDATE runs SET state = 'running', accepted_at = 104, session_gen = session_gen + 1 WHERE claim_id = $611 AND state = 'claimed' AND fence = (SELECT fence FROM agent_hold WHERE id = 1) AND claim_end = '';
+?rows 1
+?eq SELECT session_gen FROM runs WHERE id = $601 => 1
+
+ok Observed is refused on a tree a live claim owns, unless that claim is the owner (it observes its own tree before use)
+UPDATE worktrees SET disk = 'unknown', updated_seq = 4 WHERE id = $701 AND updated_seq = 3 AND binding = (SELECT binding FROM agent_hold WHERE id = 1) AND NOT EXISTS (SELECT 1 FROM run_sources x JOIN runs r ON r.id = x.run_id AND r.claim_id = x.claim_id WHERE x.worktree_id = $701 AND r.reaped_at IS NULL) AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.worktree_id = $701 AND o.state IN ('queued', 'running', 'unresolved'));
+?rows 0
+UPDATE worktrees SET seen_head = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', seen_at = 104, updated_seq = 4 WHERE id = $701 AND updated_seq = 3 AND binding = (SELECT binding FROM agent_hold WHERE id = 1) AND NOT EXISTS (SELECT 1 FROM run_sources x JOIN runs r ON r.id = x.run_id AND r.claim_id = x.claim_id WHERE x.worktree_id = $701 AND r.reaped_at IS NULL AND r.claim_id <> $611) AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.worktree_id = $701 AND o.state IN ('queued', 'running', 'unresolved'));
+?rows 1
+
+ok a session write of the old generation changes nothing
+UPDATE agent_sessions SET file_mark = 'm1' WHERE id = $501 AND generation = 0;
+?rows 0
+
+fail accepted before the launch
+UPDATE runs SET launched_at = NULL WHERE id = $601;
+
+fail launched before preparing
+UPDATE runs SET preparing_at = NULL WHERE id = $601;
+
+fail running with no accept
+UPDATE runs SET accepted_at = NULL WHERE id = $601;
+
+ok second task granted: claim 612, tree 702 allocated
+UPDATE runs SET state = 'claimed', claim_id = $612, fence = (SELECT fence FROM agent_hold WHERE id = 1), binding = (SELECT binding FROM agent_hold WHERE id = 1), session_gen = 0, claimed_at = 105, account_id = $101, login_seq = 6 WHERE id = $602 AND state = 'requested' AND (SELECT count(*) FROM runs u WHERE u.binding = (SELECT binding FROM agent_hold WHERE id = 1) AND u.claimed_at IS NOT NULL AND u.reaped_at IS NULL) + 1 <= (SELECT parallel FROM agent_settings WHERE id = 1);
+?rows 1
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, created_at, updated_seq) VALUES ($702, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e2, 1, $b2, 'quadit/G-2-0c4d1e2f3a5b', 'main', 105, 1);
+INSERT INTO run_sources (run_id, claim_id, workspace_id, source_id, project_id, rev, role, worktree_id) VALUES ($602, $612, $a1, $301, $c1, 1, 'own', $702);
+
+ok capacity: parallel 2 and two unreaped claims of this binding: a third grant changes nothing
+INSERT INTO runs (id, workspace_id, session_id, thread_id, agent_id, project_id, state, requested_at, updated_seq) VALUES ($604, $a1, $502, $d2, $b2, NULL, 'requested', 1, 1);
+UPDATE runs SET state = 'claimed', claim_id = $616, fence = (SELECT fence FROM agent_hold WHERE id = 1), binding = (SELECT binding FROM agent_hold WHERE id = 1), claimed_at = 106, account_id = $101, login_seq = 7 WHERE id = $604 AND state = 'requested' AND (SELECT count(*) FROM runs u WHERE u.binding = (SELECT binding FROM agent_hold WHERE id = 1) AND u.claimed_at IS NOT NULL AND u.reaped_at IS NULL) + 1 <= (SELECT parallel FROM agent_settings WHERE id = 1);
+?rows 0
+
+ok superseded at accept: claim_end give_up, the claim columns kept; the stop scan lists it (unreaped, of this binding, must end)
+UPDATE runs SET claim_end = 'give_up' WHERE claim_id = $612 AND state = 'claimed' AND claim_end = '';
+?rows 1
+?eq SELECT count(*) FROM runs WHERE binding = (SELECT binding FROM agent_hold WHERE id = 1) AND claimed_at IS NOT NULL AND reaped_at IS NULL AND (state NOT IN ('claimed', 'running') OR stop_requested_at IS NOT NULL OR claim_end = 'give_up') => 1
+
+fail give_up on a requested run
+INSERT INTO runs (id, workspace_id, session_id, thread_id, agent_id, project_id, state, claim_end, requested_at, updated_seq) VALUES ($609, $a1, $504, $d3, $b2, $c1, 'requested', 'give_up', 1, 1);
+
+fail give_up with the reap written
+UPDATE runs SET reaped_at = 107 WHERE claim_id = $612;
+
+ok Reaped of a give_up claim: its run_sources deleted, the run back to requested with its claim columns cleared; a replay is harmless
+DELETE FROM run_sources WHERE run_id = $602 AND claim_id = $612 AND EXISTS (SELECT 1 FROM runs r WHERE r.id = $602 AND r.claim_id = $612 AND r.claim_end = 'give_up' AND r.reaped_at IS NULL);
+?rows 1
+UPDATE runs SET state = 'requested', claim_id = NULL, account_id = NULL, login_seq = 0, fence = 0, binding = 0, session_gen = 0, claimed_at = NULL, preparing_at = NULL, launched_at = NULL, claim_end = '' WHERE claim_id = $612 AND claim_end = 'give_up' AND reaped_at IS NULL;
+?rows 1
+UPDATE runs SET state = 'requested', claim_id = NULL, account_id = NULL, login_seq = 0, fence = 0, binding = 0, session_gen = 0, claimed_at = NULL, preparing_at = NULL, launched_at = NULL, claim_end = '' WHERE claim_id = $612 AND claim_end = 'give_up' AND reaped_at IS NULL;
+?rows 0
+UPDATE runs SET reaped_at = 108 WHERE claim_id = $612 AND reaped_at IS NULL;
+?rows 0
+
+ok C19z (d): a busy host lock met before the launch: the claim is given up with a backoff (busy_reason, not_before, busy_count + 1); Reaped gives it back to requested keeping the backoff; no grant before not_before, and the grant that claims it clears it
+UPDATE runs SET state = 'claimed', claim_id = $62a, fence = (SELECT fence FROM agent_hold WHERE id = 1), binding = (SELECT binding FROM agent_hold WHERE id = 1), claimed_at = 108, account_id = $101, login_seq = 7 WHERE id = $602 AND state = 'requested' AND (not_before IS NULL OR not_before <= 108);
+?rows 1
+UPDATE runs SET preparing_at = 108 WHERE claim_id = $62a AND fence = (SELECT fence FROM agent_hold WHERE id = 1);
+UPDATE runs SET claim_end = 'give_up', busy_reason = 'tree_busy', busy_count = busy_count + 1, not_before = 5108 WHERE claim_id = $62a AND state = 'claimed' AND launched_at IS NULL AND claim_end = '' AND fence = (SELECT fence FROM agent_hold WHERE id = 1);
+?rows 1
+UPDATE runs SET state = 'requested', claim_id = NULL, account_id = NULL, login_seq = 0, fence = 0, binding = 0, session_gen = 0, claimed_at = NULL, preparing_at = NULL, launched_at = NULL, claim_end = '' WHERE claim_id = $62a AND claim_end = 'give_up' AND launched_at IS NULL AND reaped_at IS NULL;
+?rows 1
+?eq SELECT busy_reason || ' ' || not_before || ' ' || busy_count FROM runs WHERE id = $602 => tree_busy 5108 1
+UPDATE runs SET state = 'claimed', claim_id = $62b, fence = (SELECT fence FROM agent_hold WHERE id = 1), binding = (SELECT binding FROM agent_hold WHERE id = 1), claimed_at = 109, account_id = $101, login_seq = 7, not_before = NULL, busy_reason = NULL WHERE id = $602 AND state = 'requested' AND (not_before IS NULL OR not_before <= 109);
+?rows 0
+UPDATE runs SET state = 'claimed', claim_id = $62b, fence = (SELECT fence FROM agent_hold WHERE id = 1), binding = (SELECT binding FROM agent_hold WHERE id = 1), claimed_at = 5108, account_id = $101, login_seq = 7, not_before = NULL, busy_reason = NULL WHERE id = $602 AND state = 'requested' AND (not_before IS NULL OR not_before <= 5108);
+?rows 1
+?eq SELECT coalesce(busy_reason, '-') || ' ' || busy_count FROM runs WHERE id = $602 => - 1
+UPDATE runs SET state = 'requested', claim_id = NULL, account_id = NULL, login_seq = 0, fence = 0, binding = 0, session_gen = 0, claimed_at = NULL, preparing_at = NULL, claim_end = '' WHERE claim_id = $62b AND launched_at IS NULL AND reaped_at IS NULL;
+?rows 1
+
+fail C19z (d): a backoff without its reason
+UPDATE runs SET not_before = 5200 WHERE id = $602;
+
+fail C19z (d): a backoff on a launched run
+UPDATE runs SET not_before = 5200, busy_reason = 'source_busy' WHERE claim_id = $611;
+
+fail C19z (d): a backoff on an ended run
+INSERT INTO runs (id, workspace_id, session_id, thread_id, agent_id, project_id, state, reason, requested_at, ended_at, not_before, busy_reason, updated_seq) VALUES ($609, $a1, $504, $d3, $b2, $c1, 'not_started', 'no_longer_asked', 1, 2, 5200, 'source_busy', 1);
+
+ok Abandon: a grant of unknown result (claim 613) is settled by its claim id; nothing was launched, so it ends reaped in the same write: back to requested; a replay is harmless
+UPDATE runs SET state = 'claimed', claim_id = $613, fence = (SELECT fence FROM agent_hold WHERE id = 1), binding = (SELECT binding FROM agent_hold WHERE id = 1), claimed_at = 109, account_id = $101, login_seq = 7 WHERE id = $602 AND state = 'requested';
+INSERT INTO run_sources (run_id, claim_id, workspace_id, source_id, project_id, rev, role, worktree_id) VALUES ($602, $613, $a1, $301, $c1, 1, 'own', $702);
+DELETE FROM run_sources WHERE claim_id = $613 AND EXISTS (SELECT 1 FROM runs r WHERE r.claim_id = $613 AND r.launched_at IS NULL AND r.reaped_at IS NULL);
+?rows 1
+UPDATE runs SET state = 'requested', claim_id = NULL, account_id = NULL, login_seq = 0, fence = 0, binding = 0, session_gen = 0, claimed_at = NULL, preparing_at = NULL, claim_end = '' WHERE claim_id = $613 AND launched_at IS NULL AND reaped_at IS NULL;
+?rows 1
+UPDATE runs SET state = 'requested', claim_id = NULL, account_id = NULL, login_seq = 0, fence = 0, binding = 0, session_gen = 0, claimed_at = NULL, preparing_at = NULL, claim_end = '' WHERE claim_id = $613 AND launched_at IS NULL AND reaped_at IS NULL;
+?rows 0
+
+fail a row naming the abandoned claim
+INSERT INTO run_sources (run_id, claim_id, workspace_id, source_id, project_id, rev, role, worktree_id) VALUES ($602, $613, $a1, $301, $c1, 1, 'own', $702);
+
+ok regrant with a new claim (614); the claim makes its tree (none to making), then a stop asked before the launch: Launched is refused, the gate stays shut; the scan lists it; the run ends stopped, the claim kept until Reaped
+UPDATE runs SET state = 'claimed', claim_id = $614, fence = (SELECT fence FROM agent_hold WHERE id = 1), binding = (SELECT binding FROM agent_hold WHERE id = 1), claimed_at = 110, account_id = $101, login_seq = 8 WHERE id = $602 AND state = 'requested';
+?rows 1
+INSERT INTO run_sources (run_id, claim_id, workspace_id, source_id, project_id, rev, role, worktree_id) VALUES ($602, $614, $a1, $301, $c1, 1, 'own', $702);
+UPDATE runs SET preparing_at = 110 WHERE claim_id = $614 AND fence = (SELECT fence FROM agent_hold WHERE id = 1);
+UPDATE worktrees SET disk = 'making', base_oid = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', updated_seq = 2 WHERE id = $702 AND end_state = '' AND disk = 'none' AND binding = (SELECT binding FROM agent_hold WHERE id = 1) AND EXISTS (SELECT 1 FROM run_sources x JOIN runs r ON r.id = x.run_id AND r.claim_id = x.claim_id WHERE x.worktree_id = $702 AND r.claim_id = $614 AND r.reaped_at IS NULL);
+?rows 1
+UPDATE runs SET stop_requested_at = 111 WHERE id = $602 AND state IN ('claimed', 'running');
+UPDATE runs SET launched_at = 111 WHERE claim_id = $614 AND state = 'claimed' AND preparing_at IS NOT NULL AND fence = (SELECT fence FROM agent_hold WHERE id = 1) AND stop_requested_at IS NULL AND claim_end = '';
+?rows 0
+?eq SELECT count(*) FROM runs WHERE binding = (SELECT binding FROM agent_hold WHERE id = 1) AND claimed_at IS NOT NULL AND reaped_at IS NULL AND (state NOT IN ('claimed', 'running') OR stop_requested_at IS NOT NULL OR claim_end = 'give_up') => 1
+UPDATE runs SET state = 'stopped', ended_at = 112 WHERE claim_id = $614 AND state = 'claimed';
+?rows 1
+UPDATE runs SET reaped_at = 113 WHERE claim_id = $614 AND reaped_at IS NULL;
+?rows 1
+
+fail a second run carrying one claim id
+INSERT INTO runs (id, workspace_id, session_id, thread_id, agent_id, project_id, state, claim_id, fence, binding, claimed_at, account_id, login_seq, requested_at, updated_seq) VALUES ($609, $a1, $504, $d3, $b2, $c1, 'claimed', $614, 2, 1, 114, $101, 9, 1, 1);
+
+fail requested with a reap time
+INSERT INTO runs (id, workspace_id, session_id, thread_id, agent_id, project_id, state, requested_at, reaped_at, updated_seq) VALUES ($609, $a1, $504, $d3, $b2, $c1, 'requested', 1, 5, 1);
+
+ok logical end then physical end: unreaped until the group is gone
+UPDATE runs SET state = 'done', ended_at = 115 WHERE claim_id = $611 AND state = 'running';
+?rows 1
+?eq SELECT count(*) FROM runs WHERE id = $601 AND claimed_at IS NOT NULL AND reaped_at IS NULL => 1
+UPDATE runs SET reaped_at = 116 WHERE claim_id = $611 AND reaped_at IS NULL;
+?rows 1
+?eq SELECT count(*) FROM runs WHERE id = $601 AND claimed_at IS NOT NULL AND reaped_at IS NULL => 0
+
+ok the in-use check of a source change reads rows: unreaped claims that name the source, open operations, and open quarantines of it
+?eq SELECT count(*) FROM runs r JOIN run_sources x ON x.run_id = r.id AND x.claim_id = r.claim_id WHERE x.source_id = $301 AND r.claimed_at IS NOT NULL AND r.reaped_at IS NULL => 0
+?eq SELECT count(*) FROM quarantine_places p JOIN quarantines q ON q.id = p.quarantine_id WHERE q.cleared_at IS NULL AND (p.source_id = $301 OR p.worktree_id IN (SELECT id FROM worktrees WHERE source_id = $301)) => 0
+
+ok a chat of no project, granted now that capacity is free: no project, attached sources of its claim
+UPDATE runs SET state = 'claimed', claim_id = $616, fence = (SELECT fence FROM agent_hold WHERE id = 1), binding = (SELECT binding FROM agent_hold WHERE id = 1), claimed_at = 117, account_id = $101, login_seq = 9 WHERE id = $604 AND state = 'requested' AND (SELECT count(*) FROM runs u WHERE u.binding = (SELECT binding FROM agent_hold WHERE id = 1) AND u.claimed_at IS NOT NULL AND u.reaped_at IS NULL) + 1 <= (SELECT parallel FROM agent_settings WHERE id = 1);
+?rows 1
+INSERT INTO run_sources (run_id, claim_id, workspace_id, source_id, project_id, rev, role) VALUES ($604, $616, $a1, $301, $c1, 1, 'attached');
+
+fail an attached row with a tree
+INSERT INTO run_sources (run_id, claim_id, workspace_id, source_id, project_id, rev, role, worktree_id) VALUES ($604, $616, $a1, $303, $c2, 1, 'attached', $702);
+
+fail a tree of another source on a run row
+UPDATE run_sources SET source_id = $303, project_id = $c2 WHERE run_id = $602;
+
+ok the project's chat runs (claim 615); task 1's tree has the run's head
+INSERT INTO runs (id, workspace_id, session_id, thread_id, agent_id, project_id, state, claim_id, fence, binding, claimed_at, preparing_at, launched_at, accepted_at, account_id, login_seq, requested_at, updated_seq) VALUES ($605, $a1, $504, $d3, $b2, $c1, 'running', $615, 2, 1, 118, 118, 118, 119, $101, 10, 1, 1);
+INSERT INTO run_sources (run_id, claim_id, workspace_id, source_id, project_id, rev, role) VALUES ($605, $615, $a1, $301, $c1, 1, 'own');
+UPDATE worktrees SET run_head = 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', run_head_at = 119, updated_seq = 5 WHERE id = $701;
+
+ok Observed (G14): tree 702 was left making when its claim stopped and was reaped; nothing owns it; all there with HEAD on the branch: made, opened now; a stale version writes nothing
+UPDATE worktrees SET disk = 'made', opened_at = COALESCE(opened_at, 120), seen_head = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', seen_at = 120, updated_seq = 3 WHERE id = $702 AND updated_seq = 1 AND binding = (SELECT binding FROM agent_hold WHERE id = 1);
+?rows 0
+UPDATE worktrees SET disk = 'made', opened_at = COALESCE(opened_at, 120), seen_head = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', seen_at = 120, updated_seq = 3 WHERE id = $702 AND updated_seq = 2 AND binding = (SELECT binding FROM agent_hold WHERE id = 1) AND NOT EXISTS (SELECT 1 FROM run_sources x JOIN runs r ON r.id = x.run_id AND r.claim_id = x.claim_id WHERE x.worktree_id = $702 AND r.reaped_at IS NULL) AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.worktree_id = $702 AND o.state IN ('queued', 'running', 'unresolved'));
+?rows 1
+?eq SELECT disk FROM worktrees WHERE id = $702 => made
+
+ok Observed: anything else (an error, a timeout, a half-made tree) gives unknown; a later complete observation gives made again
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, base_oid, disk, run_head, run_head_at, created_at, opened_at, updated_seq) VALUES ($703, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e3, 1, $b2, 'quadit/G-3-77aa00bb11cc', 'main', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'made', 'cccccccccccccccccccccccccccccccccccccccc', 121, 121, 121, 1);
+UPDATE worktrees SET disk = 'unknown', seen_words = 'git worktree list timed out', seen_at = 122, updated_seq = 2 WHERE id = $703 AND updated_seq = 1 AND binding = (SELECT binding FROM agent_hold WHERE id = 1) AND NOT EXISTS (SELECT 1 FROM run_sources x JOIN runs r ON r.id = x.run_id AND r.claim_id = x.claim_id WHERE x.worktree_id = $703 AND r.reaped_at IS NULL) AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.worktree_id = $703 AND o.state IN ('queued', 'running', 'unresolved'));
+?rows 1
+UPDATE worktrees SET disk = 'made', seen_words = '', seen_at = 123, updated_seq = 3 WHERE id = $703 AND updated_seq = 2 AND binding = (SELECT binding FROM agent_hold WHERE id = 1);
+?rows 1
+
+ok Observed: a live made tree, all proven absent: gone, and the tree ends lost (wait tree_lost)
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, base_oid, disk, created_at, opened_at, updated_seq) VALUES ($705, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e4, 1, $b2, 'quadit/G-4-55aa66bb77cc', 'main', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'made', 124, 124, 1);
+UPDATE worktrees SET disk = 'gone', end_state = CASE WHEN end_state = '' AND disk = 'made' THEN 'lost' ELSE end_state END, ended_at = CASE WHEN end_state = '' AND disk = 'made' THEN 125 ELSE ended_at END, updated_seq = 2 WHERE id = $705 AND updated_seq = 1 AND binding = (SELECT binding FROM agent_hold WHERE id = 1);
+?rows 1
+?eq SELECT end_state || '/' || disk FROM worktrees WHERE id = $705 => lost/gone
+
+ok Observed: a making tree never opened, all proven absent: none (the next claim makes it again)
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, base_oid, disk, created_at, updated_seq) VALUES ($706, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e5, 1, $b2, 'quadit/G-5-1a2b3c4d5e6f', 'main', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'making', 126, 1);
+UPDATE worktrees SET disk = 'none', updated_seq = 2 WHERE id = $706 AND updated_seq = 1 AND binding = (SELECT binding FROM agent_hold WHERE id = 1) AND (disk = 'making' OR opened_at IS NULL);
+?rows 1
+
+ok BranchTaken: a git name collision keeps the tree id and gives the row a new branch name
+UPDATE worktrees SET branch = 'quadit/G-5-1a2b3c4d5e6f-2', updated_seq = 3 WHERE id = $706 AND disk = 'none' AND end_state = '' AND binding = (SELECT binding FROM agent_hold WHERE id = 1);
+?rows 1
+
+fail lost while the disk is unknown
+UPDATE worktrees SET disk = 'unknown' WHERE id = $705;
+
+fail making on an ended tree
+UPDATE worktrees SET disk = 'making' WHERE id = $705;
+
+fail merged, never opened
+UPDATE worktrees SET end_state = 'merged', ended_at = 127 WHERE id = $706;
+
+fail ended with no time
+UPDATE worktrees SET end_state = 'abandoned' WHERE id = $706;
+
+fail a live tree without its task
+UPDATE worktrees SET task_id = NULL WHERE id = $702;
+
+fail a second live tree of one task
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, created_at, updated_seq) VALUES ($794, $a1, $c1, $301, 1, 1, $e2, 2, $b2, 'quadit/y', 'main', 127, 1);
+
+fail a reused branch name of a source
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, created_at, updated_seq) VALUES ($793, $a1, $c1, $301, 1, 1, $e4, 2, $b2, 'quadit/G-2-0c4d1e2f3a5b', 'main', 127, 1);
+
+fail a tree under no binding
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, created_at, updated_seq) VALUES ($793, $a1, $c1, $301, 1, 0, $e4, 2, $b2, 'quadit/z', 'main', 127, 1);
+
+fail a disk state that is cut (moved_out)
+UPDATE worktrees SET disk = 'moved_out' WHERE id = $702;
+
+ok merge asked by the chat's run: queued, origin run, under this binding; the intent names run and claim; the same request is found before any precondition (a duplicate joins)
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, created_at, updated_seq) VALUES ($801, $a1, 'merge', 'run', $301, $701, $e1, (SELECT binding FROM agent_hold WHERE id = 1), $b2, $901, 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', 130, 1);
+INSERT INTO operation_merges (operation_id, origin, workspace_id, worktree_id, source_id, source_rev, branch, head, base, may_push, ask, chat_thread_id, run_id) VALUES ($801, 'run', $a1, $701, $301, 1, 'quadit/G-1-3f2a9c1b7e04', 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', 'main', TRUE, FALSE, $d3, $605);
+?eq SELECT CASE WHEN intent = 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd' THEN 'same' ELSE 'other' END FROM operations WHERE origin = 'run' AND asked_by = $b2 AND request_id = $901 => same
+
+fail the same request id with another intent (request_reused)
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, created_at, updated_seq) VALUES ($802, $a1, 'merge', 'run', $301, $702, $e2, 1, $b2, $901, 'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff', 130, 1);
+
+fail a merge whose child names another origin
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, created_at, updated_seq) VALUES ($802, $a1, 'merge', 'run', $301, $702, $e2, 1, $b2, $902, 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', 130, 1);
+INSERT INTO operation_merges (operation_id, origin, workspace_id, worktree_id, source_id, source_rev, branch, head, base, may_push, ask, chat_thread_id, decision_id) VALUES ($802, 'approval', $a1, $702, $301, 1, 'quadit/G-2-0c4d1e2f3a5b', 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', 'main', TRUE, FALSE, $d3, $499);
+
+fail a merge from a person
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, created_at, updated_seq) VALUES ($802, $a1, 'merge', 'person', $301, $702, $e2, 1, $b1, $902, 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', 130, 1);
+
+ok Start (fenced; this binding; no unresolved merge on the source; the tree live and made), then each step and its record, compare-and-set on the step before
+UPDATE operations SET state = 'running', started_at = 131 WHERE id = $801 AND state = 'queued' AND binding = (SELECT binding FROM agent_hold WHERE id = 1) AND (SELECT fence FROM agent_hold WHERE id = 1) = 2 AND NOT EXISTS (SELECT 1 FROM operations u WHERE u.source_id = $301 AND u.kind = 'merge' AND u.state = 'unresolved') AND EXISTS (SELECT 1 FROM worktrees w WHERE w.id = $701 AND w.end_state = '' AND w.disk = 'made' AND w.binding = (SELECT binding FROM agent_hold WHERE id = 1));
+?rows 1
+INSERT INTO operation_steps (operation_id, workspace_id, n, step, data, at) SELECT id, workspace_id, steps + 1, 'checked', '{"base_before": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "head": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", "preview_tree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}', 132 FROM operations WHERE id = $801 AND state = 'running' AND step = '';
+?rows 1
+UPDATE operations SET step = 'checked', steps = steps + 1 WHERE id = $801 AND state = 'running' AND step = '';
+?rows 1
+UPDATE operations SET step = 'merged', steps = steps + 1 WHERE id = $801 AND state = 'running' AND step = 'merging:before';
+?rows 0
+INSERT INTO operation_steps (operation_id, workspace_id, n, step, data, at) SELECT id, workspace_id, steps + 1, 'merging:before', '{"base_before": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "head": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"}', 133 FROM operations WHERE id = $801 AND state = 'running' AND step = 'checked';
+UPDATE operations SET step = 'merging:before', steps = steps + 1 WHERE id = $801 AND state = 'running' AND step = 'checked';
+?rows 1
+INSERT INTO operation_steps (operation_id, workspace_id, n, step, data, at) SELECT id, workspace_id, steps + 1, 'merged', '{"result": "ffffffffffffffffffffffffffffffffffffffff", "tree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "trailer": "801"}', 134 FROM operations WHERE id = $801 AND state = 'running' AND step = 'merging:before';
+UPDATE operations SET step = 'merged', steps = steps + 1 WHERE id = $801 AND state = 'running' AND step = 'merging:before';
+?rows 1
+INSERT INTO operation_steps (operation_id, workspace_id, n, step, data, at) SELECT id, workspace_id, steps + 1, 'pushing:before', '{"expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "new": "ffffffffffffffffffffffffffffffffffffffff"}', 135 FROM operations WHERE id = $801 AND state = 'running' AND step = 'merged';
+UPDATE operations SET step = 'pushing:before', steps = steps + 1 WHERE id = $801 AND state = 'running' AND step = 'merged';
+?rows 1
+
+fail a record whose number is taken
+INSERT INTO operation_steps (operation_id, workspace_id, n, step, at) VALUES ($801, $a1, 2, 'merged', 136);
+
+ok the pass finds it running at pushing:before; the remote names neither the result nor a descendant: Finish writes done merged_push_unknown and the tree merged, in one write
+UPDATE operations SET state = 'done', outcome = 'merged_push_unknown', ended_at = 140 WHERE id = $801 AND state = 'running' AND step = 'pushing:before' AND binding = (SELECT binding FROM agent_hold WHERE id = 1);
+?rows 1
+UPDATE worktrees SET end_state = 'merged', ended_at = 140, updated_seq = 6 WHERE id = $701 AND end_state = '' AND opened_at IS NOT NULL;
+?rows 1
+?eq SELECT count(*) FROM operation_steps WHERE operation_id = $801 => 4
+
+fail a merge outcome on a removal step domain (removed on a merge)
+UPDATE operations SET outcome = 'removed' WHERE id = $801;
+
+fail a done merge back at a removal step
+UPDATE operations SET step = 'moved' WHERE id = $801;
+
+ok the clean-up obligation is the tree state (merged, something on disk, not held); the holder's scan starts one with a fresh id; it finds risk: inspected writes the inventory once; Finish: failed needs_confirmation; the obligation is then not due again (a risk refusal holds it for a person)
+?eq SELECT count(*) FROM worktrees w WHERE w.end_state = 'merged' AND w.disk IN ('made', 'unknown') AND w.binding = (SELECT binding FROM agent_hold WHERE id = 1) AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.worktree_id = w.id AND o.state IN ('queued', 'running', 'unresolved')) AND NOT EXISTS (SELECT 1 FROM run_sources x JOIN runs r ON r.id = x.run_id AND r.claim_id = x.claim_id WHERE x.worktree_id = w.id AND r.reaped_at IS NULL) AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.worktree_id = w.id AND o.origin = 'system' AND o.state = 'failed' AND o.outcome IN ('needs_confirmation', 'too_large', 'unsafe', 'branch_checked_out')) => 1
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, request_id, intent, created_at, updated_seq) VALUES ($804, $a1, 'remove', 'system', $301, $701, $e1, (SELECT binding FROM agent_hold WHERE id = 1), $904, 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 141, 1);
+UPDATE operations SET state = 'running', started_at = 141 WHERE id = $804 AND state = 'queued' AND binding = (SELECT binding FROM agent_hold WHERE id = 1);
+?rows 1
+INSERT INTO operation_steps (operation_id, workspace_id, n, step, data, at) VALUES ($804, $a1, 1, 'inspected', '{"inventory": "8a1"}', 142);
+INSERT INTO inventories (id, workspace_id, operation_id, worktree_id, binding, mode, digest, facts, at) VALUES ($8a1, $a1, $804, $701, (SELECT binding FROM agent_hold WHERE id = 1), 'tree', 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '{"commits": ["cccccccccccccccccccccccccccccccccccccccc"], "refs": [], "dirty": 2}', 142);
+UPDATE operations SET step = 'inspected', steps = 1 WHERE id = $804 AND state = 'running' AND step = '';
+?rows 1
+UPDATE operations SET state = 'failed', outcome = 'needs_confirmation', result = '{"inventory": "8a1"}', ended_at = 143 WHERE id = $804 AND state = 'running';
+?rows 1
+?eq SELECT count(*) FROM worktrees w WHERE w.end_state = 'merged' AND w.disk IN ('made', 'unknown') AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.worktree_id = w.id AND o.state IN ('queued', 'running', 'unresolved')) AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.worktree_id = w.id AND o.origin = 'system' AND o.state = 'failed' AND o.outcome IN ('needs_confirmation', 'too_large', 'unsafe', 'branch_checked_out')) => 0
+
+fail a system clean-up with an asker
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, created_at, updated_seq) VALUES ($805, $a1, 'remove', 'system', $301, $702, $e2, 1, $b1, $905, 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 144, 1);
+
+fail a system clean-up that names an inventory (only a person confirms)
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, request_id, intent, inventory_id, created_at, updated_seq) VALUES ($805, $a1, 'remove', 'system', $301, $701, $e1, 1, $905, 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', $8a1, 144, 1);
+
+fail an inventory of a merge
+INSERT INTO inventories (id, workspace_id, operation_id, worktree_id, binding, mode, digest, facts, at) VALUES ($8a9, $a1, $801, $701, 1, 'tree', 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '{}', 144);
+
+fail a second inventory of one operation (written once)
+INSERT INTO inventories (id, workspace_id, operation_id, worktree_id, binding, mode, digest, facts, at) VALUES ($8a9, $a1, $804, $701, 1, 'tree', 'sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', '{}', 144);
+
+fail an inventory with a malformed digest
+INSERT INTO inventories (id, workspace_id, operation_id, worktree_id, binding, mode, digest, facts, at) VALUES ($8a9, $a1, $801, $701, 1, 'tree', 'aaaa', '{}', 144);
+
+fail a confirming removal naming another tree's inventory
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, inventory_id, created_at, updated_seq) VALUES ($807, $a1, 'remove', 'person', $301, $702, $e2, 1, $b1, $907, 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', $8a1, 145, 1);
+
+ok the person's confirming removal: a new operation naming inventory 8a1 (by worktree id); its inspection finds the same digest and identities and writes its own inventory; every step; Finish: done removed, the tree's disk gone (it stays merged)
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, inventory_id, created_at, updated_seq) VALUES ($807, $a1, 'remove', 'person', $301, $701, $e1, (SELECT binding FROM agent_hold WHERE id = 1), $b1, $907, 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', $8a1, 145, 1);
+UPDATE operations SET state = 'running', started_at = 146 WHERE id = $807 AND state = 'queued' AND binding = (SELECT binding FROM agent_hold WHERE id = 1);
+INSERT INTO inventories (id, workspace_id, operation_id, worktree_id, binding, mode, digest, facts, at) VALUES ($8a2, $a1, $807, $701, (SELECT binding FROM agent_hold WHERE id = 1), 'tree', 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '{"commits": ["cccccccccccccccccccccccccccccccccccccccc"], "refs": [], "dirty": 2}', 146);
+?eq SELECT count(*) FROM inventories a JOIN inventories b ON b.worktree_id = a.worktree_id AND b.digest = a.digest AND b.mode = a.mode WHERE a.id = $8a1 AND b.id = $8a2 => 1
+INSERT INTO operation_steps (operation_id, workspace_id, n, step, at) VALUES ($807, $a1, 1, 'inspected', 146);
+INSERT INTO operation_steps (operation_id, workspace_id, n, step, at) VALUES ($807, $a1, 2, 'moving:before', 147);
+INSERT INTO operation_steps (operation_id, workspace_id, n, step, at) VALUES ($807, $a1, 3, 'moved', 148);
+INSERT INTO operation_steps (operation_id, workspace_id, n, step, at) VALUES ($807, $a1, 4, 'verified', 149);
+INSERT INTO operation_steps (operation_id, workspace_id, n, step, at) VALUES ($807, $a1, 5, 'removing:before', 150);
+INSERT INTO operation_steps (operation_id, workspace_id, n, step, at) VALUES ($807, $a1, 6, 'folder_removed', 151);
+INSERT INTO operation_steps (operation_id, workspace_id, n, step, at) VALUES ($807, $a1, 7, 'deleting_branch:before', 152);
+INSERT INTO operation_steps (operation_id, workspace_id, n, step, at) VALUES ($807, $a1, 8, 'branch_deleted', 153);
+UPDATE operations SET step = 'branch_deleted', steps = 8 WHERE id = $807 AND state = 'running';
+UPDATE operations SET state = 'done', outcome = 'removed', ended_at = 154 WHERE id = $807 AND state = 'running' AND step = 'branch_deleted';
+?rows 1
+UPDATE worktrees SET disk = 'gone', end_state = CASE WHEN end_state = '' THEN 'removed' ELSE end_state END, ended_by = CASE WHEN end_state = '' THEN $b1 ELSE ended_by END, ended_at = COALESCE(ended_at, 154), updated_seq = 7 WHERE id = $701;
+?rows 1
+?eq SELECT end_state || '/' || disk FROM worktrees WHERE id = $701 => merged/gone
+
+fail a second confirmation of one inventory
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, inventory_id, created_at, state, outcome, ended_by, ended_at, updated_seq) VALUES ($808, $a1, 'remove', 'person', $301, $701, $e1, 1, $b1, $908, 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', $8a1, 155, 'canceled', 'by_person', $b1, 156, 1);
+
+ok a person cancels a queued removal (only queued can be canceled)
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, created_at, updated_seq) VALUES ($809, $a1, 'remove', 'person', $301, $702, $e2, (SELECT binding FROM agent_hold WHERE id = 1), $b1, $909, 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 157, 1);
+UPDATE operations SET state = 'canceled', outcome = 'by_person', ended_by = $b1, ended_at = 158 WHERE id = $809 AND state = 'queued';
+?rows 1
+
+fail a started operation canceled
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, state, outcome, ended_by, created_at, started_at, ended_at, updated_seq) VALUES ($80a, $a1, 'remove', 'person', $301, $702, $e2, 1, $b1, $90a, 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 'canceled', 'by_person', $b1, 158, 158, 159, 1);
+
+fail a canceled operation carrying a step
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, state, step, steps, outcome, created_at, ended_at, updated_seq) VALUES ($80a, $a1, 'merge', 'run', $301, $702, $e2, 1, $b2, $90a, 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', 'canceled', 'pushed', 5, 'run_ended', 158, 159, 1);
+
+fail a canceled by a person with no person
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, state, outcome, created_at, ended_at, updated_seq) VALUES ($80a, $a1, 'remove', 'person', $301, $702, $e2, 1, $b1, $90a, 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 'canceled', 'by_person', 158, 159, 1);
+
+fail a queued operation carrying evidence
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, step, steps, created_at, updated_seq) VALUES ($80a, $a1, 'remove', 'person', $301, $702, $e2, 1, $b1, $90a, 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 'inspected', 1, 158, 1);
+
+fail a merge refusal reason on a removal (conflict)
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, state, outcome, created_at, started_at, ended_at, updated_seq) VALUES ($80a, $a1, 'remove', 'person', $301, $702, $e2, 1, $b1, $90a, 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 'failed', 'conflict', 158, 158, 159, 1);
+
+fail a removal refusal reason on a merge (needs_confirmation)
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, state, outcome, created_at, started_at, ended_at, updated_seq) VALUES ($80a, $a1, 'merge', 'run', $301, $702, $e2, 1, $b2, $90a, 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', 'failed', 'needs_confirmation', 158, 158, 159, 1);
+
+fail a cut outcome (requeued attempt, abandoned)
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, state, outcome, ended_by, created_at, started_at, ended_at, updated_seq) VALUES ($80a, $a1, 'merge', 'run', $301, $702, $e2, 1, $b2, $90a, 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', 'canceled', 'abandoned', NULL, 158, NULL, 159, 1);
+
+ok a person's removal of tree 702 (named by its worktree id): nothing at risk; it passes moving:before; the process dies; the pass finds it running past moving:before: Finish writes unresolved and the tree unknown, in one write
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, created_at, updated_seq) VALUES ($820, $a1, 'remove', 'person', $301, $702, $e2, (SELECT binding FROM agent_hold WHERE id = 1), $b1, $920, 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 160, 1);
+UPDATE operations SET state = 'running', started_at = 161 WHERE id = $820 AND state = 'queued' AND binding = (SELECT binding FROM agent_hold WHERE id = 1);
+INSERT INTO inventories (id, workspace_id, operation_id, worktree_id, binding, mode, digest, facts, at) VALUES ($8a3, $a1, $820, $702, (SELECT binding FROM agent_hold WHERE id = 1), 'tree', 'sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', '{"commits": [], "refs": []}', 161);
+INSERT INTO operation_steps (operation_id, workspace_id, n, step, at) VALUES ($820, $a1, 1, 'inspected', 161);
+INSERT INTO operation_steps (operation_id, workspace_id, n, step, at) VALUES ($820, $a1, 2, 'moving:before', 162);
+UPDATE operations SET step = 'moving:before', steps = 2 WHERE id = $820 AND state = 'running';
+UPDATE operations SET state = 'unresolved', result = '{"F": "absent", "R": "present"}' WHERE id = $820 AND state = 'running' AND binding = (SELECT binding FROM agent_hold WHERE id = 1);
+?rows 1
+UPDATE worktrees SET disk = 'unknown', updated_seq = 4 WHERE id = $702 AND disk <> 'unknown';
+?rows 1
+
+fail new work on the tree of an open (unresolved) operation
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, created_at, updated_seq) VALUES ($821, $a1, 'remove', 'person', $301, $702, $e2, 1, $b1, $921, 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 163, 1);
+
+fail unresolved and ended
+UPDATE operations SET ended_at = 163 WHERE id = $820;
+
+ok ask again: one write closes the unresolved removal (closed, by the person) and inserts a new one, which will make its own inventory and confirmation
+UPDATE operations SET state = 'closed', ended_by = $b1, ended_at = 164 WHERE id = $820 AND state = 'unresolved';
+?rows 1
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, created_at, updated_seq) VALUES ($821, $a1, 'remove', 'person', $301, $702, $e2, (SELECT binding FROM agent_hold WHERE id = 1), $b1, $921, 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 164, 1);
+
+fail closed by no one
+UPDATE operations SET ended_by = NULL WHERE id = $820;
+
+fail closed carrying an outcome
+UPDATE operations SET outcome = 'removed' WHERE id = $820;
+
+ok an archive loads a confirming removal before the inventory it names, in one transaction (deferred key)
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, inventory_id, state, outcome, ended_by, created_at, ended_at, updated_seq) VALUES ($80d, $a1, 'remove', 'person', $301, $702, $e2, 1, $b1, $90d, 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', $8a5, 'canceled', 'by_person', $b1, 165, 166, 1);
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, state, step, steps, outcome, result, created_at, started_at, ended_at, updated_seq) VALUES ($80c, $a1, 'remove', 'person', $301, $702, $e2, 1, $b1, $90c, 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 'failed', 'inspected', 1, 'needs_confirmation', '{"inventory": "8a5"}', 163, 163, 164, 1);
+INSERT INTO inventories (id, workspace_id, operation_id, worktree_id, binding, mode, digest, facts, at) VALUES ($8a5, $a1, $80c, $702, 1, 'tree', 'sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', '{}', 163);
+
+fail a confirming removal naming no inventory that exists
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, inventory_id, state, outcome, ended_by, created_at, ended_at, updated_seq) VALUES ($80e, $a1, 'remove', 'person', $301, $702, $e2, 1, $b1, $90e, 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', $8af, 'canceled', 'by_person', $b1, 165, 166, 1);
+
+ok --ask by the chat's run on task 3's tree: done asked at checked; the merge decision and its link carry the tuple
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, state, step, steps, outcome, created_at, started_at, ended_at, updated_seq) VALUES ($810, $a1, 'merge', 'run', $301, $703, $e3, (SELECT binding FROM agent_hold WHERE id = 1), $b2, $910, 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', 'done', 'checked', 1, 'asked', 170, 170, 171, 1);
+INSERT INTO operation_merges (operation_id, origin, workspace_id, worktree_id, source_id, source_rev, branch, head, base, may_push, ask, chat_thread_id, run_id) VALUES ($810, 'run', $a1, $703, $301, 1, 'quadit/G-3-77aa00bb11cc', 'cccccccccccccccccccccccccccccccccccccccc', 'main', TRUE, TRUE, $d3, $605);
+INSERT INTO decisions (id, workspace_id, thread_id, kind, state, asked_id, created_by) VALUES ($401, $a1, $d3, 'merge', 'open', $b1, $b2);
+
+fail an approval link whose head is not its ask's
+INSERT INTO decisions (id, workspace_id, thread_id, kind, state, asked_id, created_by) VALUES ($402, $a1, $d3, 'merge', 'open', $b1, $b2);
+INSERT INTO merge_approvals (decision_id, workspace_id, thread_id, ask_operation_id, worktree_id, source_id, source_rev, branch, head, base, may_push) VALUES ($402, $a1, $d3, $810, $703, $301, 1, 'quadit/G-3-77aa00bb11cc', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'main', TRUE);
+
+fail an approval link in another workspace than its decision
+INSERT INTO decisions (id, workspace_id, thread_id, kind, state, asked_id, created_by) VALUES ($402, $a1, $d3, 'merge', 'open', $b1, $b2);
+INSERT INTO merge_approvals (decision_id, workspace_id, thread_id, ask_operation_id, worktree_id, source_id, source_rev, branch, head, base, may_push) VALUES ($402, $a2, $d3, $810, $703, $301, 1, 'quadit/G-3-77aa00bb11cc', 'cccccccccccccccccccccccccccccccccccccccc', 'main', TRUE);
+
+ok the link from the merge decision to its --ask, made in the --ask's finish write
+INSERT INTO merge_approvals (decision_id, workspace_id, thread_id, ask_operation_id, worktree_id, source_id, source_rev, branch, head, base, may_push) VALUES ($401, $a1, $d3, $810, $703, $301, 1, 'quadit/G-3-77aa00bb11cc', 'cccccccccccccccccccccccccccccccccccccccc', 'main', TRUE);
+
+fail an approval link to a merge that did not ask
+INSERT INTO decisions (id, workspace_id, thread_id, kind, state, asked_id, created_by) VALUES ($402, $a1, $d3, 'merge', 'open', $b1, $b2);
+INSERT INTO merge_approvals (decision_id, workspace_id, thread_id, ask_operation_id, worktree_id, source_id, source_rev, branch, head, base, may_push) VALUES ($402, $a1, $d3, $801, $701, $301, 1, 'quadit/G-1-3f2a9c1b7e04', 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', 'main', TRUE);
+
+fail a merge decision sent back
+UPDATE decisions SET state = 'sent_back' WHERE id = $401;
+
+fail a merge decision picked with no outcome
+UPDATE decisions SET state = 'picked' WHERE id = $401;
+
+fail a merge decision deleted
+UPDATE decisions SET deleted_at = 172 WHERE id = $401;
+
+fail a merge decision carrying a generic action
+UPDATE decisions SET action = 'task.update' WHERE id = $401;
+
+fail an approved merge whose tuple is not the approval's (head)
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, created_at, updated_seq) VALUES ($812, $a1, 'merge', 'approval', $301, $703, $e3, 1, $b1, $401, 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', 173, 1);
+INSERT INTO operation_merges (operation_id, origin, workspace_id, worktree_id, source_id, source_rev, branch, head, base, may_push, ask, chat_thread_id, decision_id) VALUES ($812, 'approval', $a1, $703, $301, 1, 'quadit/G-3-77aa00bb11cc', 'ffffffffffffffffffffffffffffffffffffffff', 'main', TRUE, FALSE, $d3, $401);
+
+fail an approval's merge ending asked
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, state, step, steps, outcome, created_at, started_at, ended_at, updated_seq) VALUES ($812, $a1, 'merge', 'approval', $301, $703, $e3, 1, $b1, $412, 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', 'done', 'checked', 1, 'asked', 173, 173, 174, 1);
+
+ok the answer yes: picked approved, the link answered queued, the approval's operation copies the tuple
+UPDATE decisions SET state = 'picked', outcome = 'approved', decided_by = $b1, decided_at = 175 WHERE id = $401 AND kind = 'merge' AND state = 'open';
+?rows 1
+UPDATE merge_approvals SET answer = 'queued', answered_at = 175 WHERE decision_id = $401 AND answer = '';
+?rows 1
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, created_at, updated_seq) VALUES ($811, $a1, 'merge', 'approval', $301, $703, $e3, (SELECT binding FROM agent_hold WHERE id = 1), $b1, $401, 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', 175, 1);
+INSERT INTO operation_merges (operation_id, origin, workspace_id, worktree_id, source_id, source_rev, branch, head, base, may_push, ask, chat_thread_id, decision_id) SELECT $811, 'approval', workspace_id, worktree_id, source_id, source_rev, branch, head, base, may_push, FALSE, thread_id, decision_id FROM merge_approvals WHERE decision_id = $401;
+?rows 1
+
+ok G1: the approval's merge passes merging:before; the process dies; the pass reads the base tip unchanged: unresolved, never run again (one attempt)
+UPDATE operations SET state = 'running', started_at = 176 WHERE id = $811 AND state = 'queued' AND binding = (SELECT binding FROM agent_hold WHERE id = 1) AND NOT EXISTS (SELECT 1 FROM operations u WHERE u.source_id = $301 AND u.kind = 'merge' AND u.state = 'unresolved');
+?rows 1
+INSERT INTO operation_steps (operation_id, workspace_id, n, step, at) VALUES ($811, $a1, 1, 'checked', 177);
+INSERT INTO operation_steps (operation_id, workspace_id, n, step, data, at) VALUES ($811, $a1, 2, 'merging:before', '{"base_before": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "head": "cccccccccccccccccccccccccccccccccccccccc"}', 178);
+UPDATE operations SET step = 'merging:before', steps = 2 WHERE id = $811 AND state = 'running' AND step = '';
+UPDATE operations SET state = 'unresolved', result = '{"tip": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}' WHERE id = $811 AND state = 'running' AND step = 'merging:before';
+?rows 1
+
+ok G9: while a merge of the source is unresolved, its checkout takes no new merge (submission) and no main-chat grant
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, created_at, updated_seq) SELECT $814, $a1, 'merge', 'run', $301, $706, $e5, (SELECT binding FROM agent_hold WHERE id = 1), $b2, $914, 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', 180, 1 WHERE NOT EXISTS (SELECT 1 FROM operations u WHERE u.source_id = $301 AND u.kind = 'merge' AND u.state = 'unresolved');
+?rows 0
+?eq SELECT count(*) FROM operations WHERE source_id = $301 AND kind = 'merge' AND state = 'unresolved' => 1
+
+ok a person closes it ("I have looked") by an op_close request; the holder reads the tip: the head is contained; one answer write closes the operation (by the asker), ends the tree merged, and answers the request
+INSERT INTO host_requests (id, kind, args, asked_by, workspace_id, binding, asked_at) VALUES ($208, 'op_close', '{"operation_id": "811"}', $b1, $a1, (SELECT binding FROM agent_hold WHERE id = 1), 181);
+UPDATE host_requests SET taken_fence = (SELECT fence FROM agent_hold WHERE id = 1), taken_at = 181 WHERE id = $208 AND state = 'open' AND taken_fence = 0 AND binding = (SELECT binding FROM agent_hold WHERE id = 1);
+?rows 1
+UPDATE operations SET state = 'closed', ended_by = (SELECT asked_by FROM host_requests WHERE id = $208), ended_at = 182 WHERE id = $811 AND state = 'unresolved';
+?rows 1
+UPDATE worktrees SET end_state = 'merged', ended_at = 182, updated_seq = 4 WHERE id = $703 AND end_state = '' AND opened_at IS NOT NULL;
+?rows 1
+UPDATE host_requests SET state = 'done', answer = '{"head_contained": true, "tree": "merged"}', answered_at = 182 WHERE id = $208 AND state = 'open' AND taken_fence = (SELECT fence FROM agent_hold WHERE id = 1);
+?rows 1
+?eq SELECT count(*) FROM operations WHERE source_id = $301 AND kind = 'merge' AND state = 'unresolved' => 0
+
+fail a second operation from one approval (an approval is used up)
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, created_at, updated_seq) VALUES ($813, $a1, 'merge', 'approval', $301, $703, $e3, 1, $b3, $401, 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', 179, 1);
+INSERT INTO operation_merges (operation_id, origin, workspace_id, worktree_id, source_id, source_rev, branch, head, base, may_push, ask, chat_thread_id, decision_id) SELECT $813, 'approval', workspace_id, worktree_id, source_id, source_rev, branch, head, base, may_push, FALSE, thread_id, decision_id FROM merge_approvals WHERE decision_id = $401;
+
+fail G28: a workspace purge that nulls an approved merge's decision and keeps its chat
+UPDATE operation_merges SET decision_id = NULL WHERE operation_id = $811;
+
+fail chat purge: the approvals deleted before the approved merge lets go
+DELETE FROM merge_approvals WHERE thread_id = $d3;
+
+fail chat purge: the ask let go while its approval still names it
+UPDATE operation_merges SET chat_thread_id = NULL, run_id = NULL WHERE operation_id = $810;
+
+ok chat purge (and a workspace purge, G28): approved merges let go of the decision and the chat together, the links go, the run merges let go; the operations stay with their source
+UPDATE operation_merges SET chat_thread_id = NULL, decision_id = NULL WHERE chat_thread_id = $d3 AND origin = 'approval';
+?rows 1
+DELETE FROM merge_approvals WHERE thread_id = $d3;
+?rows 1
+UPDATE operation_merges SET chat_thread_id = NULL, run_id = NULL WHERE chat_thread_id = $d3;
+?rows 2
+DELETE FROM decisions WHERE thread_id = $d3;
+DELETE FROM run_sources WHERE run_id = $605;
+DELETE FROM runs WHERE id = $605;
+DELETE FROM agent_sessions WHERE id = $504;
+DELETE FROM chats WHERE id = $f2;
+DELETE FROM threads WHERE id = $d3;
+?eq SELECT count(*) FROM operations WHERE id IN ($801, $810, $811) => 3
+
+fail a merge let go that still names a run
+UPDATE operation_merges SET run_id = $604 WHERE operation_id = $811;
+
+ok task purge: its ended trees, operations and inventories stay with the source, without the task
+UPDATE worktrees SET task_id = NULL WHERE task_id = $e1 AND end_state <> '';
+?rows 1
+UPDATE operations SET task_id = NULL WHERE task_id = $e1;
+?rows 3
+DELETE FROM run_sources WHERE run_id = $601;
+DELETE FROM runs WHERE id = $601;
+DELETE FROM agent_sessions WHERE id = $501;
+DELETE FROM tasks WHERE id = $e1;
+DELETE FROM threads WHERE id = $d1;
+?eq SELECT count(*) FROM worktrees WHERE id = $701 AND task_id IS NULL => 1
+
+fail a source purged under the trees and operations that name it
+DELETE FROM project_sources WHERE id = $301;
+
+fail an ok session with no binding
+UPDATE agent_sessions SET session_state = 'ok', program = 'claude', native_session = 'n3', folder = 'work:702' WHERE id = $503;
+
+fail a boolean outside 0/1
+UPDATE quarantines SET everything = 2 WHERE id = $211;
+
+ok setup for the pass: a run of task 2 launched and accepted at fence 2; tree 703's clean-up started at fence 2 and stopped at step ''
+INSERT INTO runs (id, workspace_id, session_id, thread_id, agent_id, project_id, state, claim_id, fence, binding, claimed_at, preparing_at, launched_at, accepted_at, account_id, login_seq, requested_at, updated_seq) VALUES ($60a, $a1, $503, $d4, $b2, $c1, 'running', $61a, 2, 1, 185, 185, 185, 186, $101, 12, 185, 1);
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, request_id, intent, created_at, updated_seq) VALUES ($817, $a1, 'remove', 'system', $301, $703, $e3, (SELECT binding FROM agent_hold WHERE id = 1), $917, 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 186, 1);
+UPDATE operations SET state = 'running', started_at = 186 WHERE id = $817 AND state = 'queued' AND binding = (SELECT binding FROM agent_hold WHERE id = 1);
+?rows 1
+
+ok the pass, on a retake by the same machine (fence 3, binding 1), after the reap: claims of earlier fences not launched give up (claims kept); launched ones end failed interrupted; an operation running at '' (before its first irreversible intent) ends failed interrupted, never run again
+UPDATE agent_hold SET fence = fence + 1, taken_at = 187 WHERE id = 1 AND host_id = $1e1;
+?rows 1
+UPDATE runs SET claim_end = 'give_up' WHERE binding = (SELECT binding FROM agent_hold WHERE id = 1) AND fence < (SELECT fence FROM agent_hold WHERE id = 1) AND state = 'claimed' AND launched_at IS NULL AND claim_end = '' AND reaped_at IS NULL;
+?rows 1
+UPDATE runs SET state = 'failed', reason = 'interrupted', ended_at = 187 WHERE binding = (SELECT binding FROM agent_hold WHERE id = 1) AND fence < (SELECT fence FROM agent_hold WHERE id = 1) AND state IN ('claimed', 'running') AND launched_at IS NOT NULL;
+?rows 1
+UPDATE operations SET state = 'failed', outcome = 'interrupted', ended_at = 187 WHERE id = $817 AND state = 'running' AND step IN ('', 'inspected', 'checked') AND binding = (SELECT binding FROM agent_hold WHERE id = 1);
+?rows 1
+?eq SELECT count(*) FROM runs WHERE binding = (SELECT binding FROM agent_hold WHERE id = 1) AND claimed_at IS NOT NULL AND reaped_at IS NULL AND (state NOT IN ('claimed', 'running') OR stop_requested_at IS NOT NULL OR claim_end = 'give_up') => 2
+
+ok the reap settles both: the give_up claim goes back to requested and is granted again at fence 3; the ended one is reaped
+DELETE FROM run_sources WHERE claim_id = $616 AND EXISTS (SELECT 1 FROM runs r WHERE r.claim_id = $616 AND r.claim_end = 'give_up' AND r.reaped_at IS NULL);
+?rows 1
+UPDATE runs SET state = 'requested', claim_id = NULL, account_id = NULL, login_seq = 0, fence = 0, binding = 0, session_gen = 0, claimed_at = NULL, preparing_at = NULL, launched_at = NULL, claim_end = '' WHERE claim_id = $616 AND claim_end = 'give_up' AND reaped_at IS NULL;
+?rows 1
+UPDATE runs SET reaped_at = 188 WHERE claim_id = $61a AND reaped_at IS NULL;
+?rows 1
+UPDATE runs SET state = 'claimed', claim_id = $619, fence = (SELECT fence FROM agent_hold WHERE id = 1), binding = (SELECT binding FROM agent_hold WHERE id = 1), claimed_at = 189, account_id = $101, login_seq = 13 WHERE id = $604 AND state = 'requested' AND (SELECT count(*) FROM runs u WHERE u.binding = (SELECT binding FROM agent_hold WHERE id = 1) AND u.claimed_at IS NOT NULL AND u.reaped_at IS NULL) + 1 <= (SELECT parallel FROM agent_settings WHERE id = 1);
+?rows 1
+INSERT INTO run_sources (run_id, claim_id, workspace_id, source_id, project_id, rev, role) VALUES ($604, $619, $a1, $301, $c1, 1, 'attached');
+
+ok the clean-up obligation is derived from the tree's last system removal, with no column: clean-up 817 ended failed interrupted (a transient end), so tree 703 is due again; a risk refusal (clean-up 804 of tree 701, needs_confirmation) held its tree until the person's confirmation
+?eq SELECT count(*) FROM worktrees w WHERE w.id = $703 AND w.end_state = 'merged' AND w.disk IN ('made', 'unknown') AND w.binding = (SELECT binding FROM agent_hold WHERE id = 1) AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.worktree_id = w.id AND o.state IN ('queued', 'running', 'unresolved')) AND NOT EXISTS (SELECT 1 FROM run_sources x JOIN runs r ON r.id = x.run_id AND r.claim_id = x.claim_id WHERE x.worktree_id = w.id AND r.reaped_at IS NULL) AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.worktree_id = w.id AND o.origin = 'system' AND o.state = 'failed' AND o.outcome IN ('needs_confirmation', 'too_large', 'unsafe', 'branch_checked_out') AND NOT EXISTS (SELECT 1 FROM operations p WHERE p.worktree_id = w.id AND p.origin = 'person' AND p.created_at > o.created_at)) => 1
+?eq SELECT count(*) FROM operations WHERE worktree_id = $703 AND origin = 'system' AND state = 'failed' AND outcome = 'interrupted' => 1
+
+ok before the rebind: a session kept under binding 1, and a source request asked under binding 1 and never taken
+INSERT INTO agent_sessions (id, workspace_id, thread_id, agent_id, session_state, program, native_session, folder, binding, generation, created_at, updated_seq) VALUES ($505, $a1, $d7, $b2, 'ok', 'claude', 'n5', 'work:706', (SELECT binding FROM agent_hold WHERE id = 1), 1, 190, 1);
+INSERT INTO runs (id, workspace_id, session_id, thread_id, agent_id, project_id, state, requested_at, updated_seq) VALUES ($607, $a1, $505, $d7, $b2, $c1, 'requested', 190, 1);
+INSERT INTO host_requests (id, kind, args, asked_by, workspace_id, project_id, binding, asked_at) VALUES ($20a, 'source_clear', '{"source_id": "303", "rev": 1}', $b1, $a1, $c2, (SELECT binding FROM agent_hold WHERE id = 1), 191);
+
+ok trash of workspace a1 is refused while it has an unreaped claim or an open operation (the page offers "stop its agents")
+?eq SELECT (SELECT count(*) FROM runs WHERE workspace_id = $a1 AND claimed_at IS NOT NULL AND reaped_at IS NULL) || '/' || (SELECT count(*) FROM operations WHERE workspace_id = $a1 AND state IN ('queued', 'running', 'unresolved')) => 1/1
+UPDATE workspaces SET deleted_at = 192 WHERE id = $a1 AND NOT EXISTS (SELECT 1 FROM runs WHERE workspace_id = $a1 AND claimed_at IS NOT NULL AND reaped_at IS NULL) AND NOT EXISTS (SELECT 1 FROM operations WHERE workspace_id = $a1 AND state IN ('queued', 'running', 'unresolved'));
+?rows 0
+
+ok run agents here: the rebind takes the lock, then one write: host, fence + 1, binding + 1, bound_at; nothing else is written (no marking pass)
+UPDATE agent_hold SET host_id = $1e2, fence = fence + 1, binding = binding + 1, taken_at = 200, bound_at = 200 WHERE id = 1 AND host_id = $1e1 AND fence = 3;
+?rows 1
+?eq SELECT fence || '/' || binding FROM agent_hold WHERE id = 1 => 4/2
+
+ok after the rebind, binding is a comparison at read: two live foreign trees, one foreign open operation (unresolved elsewhere), no source checked under this binding, no resumable session, no claim of this binding, no open request of this binding
+?eq SELECT count(*) FROM worktrees WHERE end_state = '' AND binding <> (SELECT binding FROM agent_hold WHERE id = 1) => 2
+?eq SELECT count(*) FROM operations WHERE state IN ('queued', 'running', 'unresolved') AND binding <> (SELECT binding FROM agent_hold WHERE id = 1) => 1
+?eq SELECT count(*) FROM project_sources WHERE retired_at IS NULL AND state <> 'unchecked' AND checked_binding = (SELECT binding FROM agent_hold WHERE id = 1) => 0
+?eq SELECT count(*) FROM agent_sessions WHERE session_state = 'ok' AND binding = (SELECT binding FROM agent_hold WHERE id = 1) => 0
+?eq SELECT count(*) FROM runs WHERE binding = (SELECT binding FROM agent_hold WHERE id = 1) AND claimed_at IS NOT NULL AND reaped_at IS NULL => 0
+?eq SELECT count(*) FROM host_requests WHERE state = 'open' AND binding = (SELECT binding FROM agent_hold WHERE id = 1) => 0
+
+ok a rebind made from a stale look changes nothing
+UPDATE agent_hold SET host_id = $1e3, fence = fence + 1, binding = binding + 1, taken_at = 201, bound_at = 201 WHERE id = 1 AND host_id = $1e1 AND fence = 3;
+?rows 0
+
+ok the old machine's process, still alive, is refused at its next fenced write
+UPDATE runs SET state = 'claimed', claim_id = $618, fence = 2, binding = 1, claimed_at = 202, account_id = $101, login_seq = 11 WHERE id = $607 AND state = 'requested' AND (SELECT fence FROM agent_hold WHERE id = 1) = 2;
+?rows 0
+
+ok nothing is admitted in the 30 s after the rebind
+UPDATE runs SET state = 'claimed', claim_id = $618, fence = (SELECT fence FROM agent_hold WHERE id = 1), binding = (SELECT binding FROM agent_hold WHERE id = 1), claimed_at = 210, account_id = $101, login_seq = 11 WHERE id = $607 AND state = 'requested' AND (SELECT bound_at FROM agent_hold WHERE id = 1) + 30 <= 210;
+?rows 0
+
+ok the first recovery pass of a new binding, after the 30 s quiet, ends the old binding's unreaped claims: not launched, back to requested with their run_sources deleted; launched, failed interrupted; reaped_at there means no longer this binding's (not a verified reap), and no tree is released by it (the old binding's trees stay foreign)
+DELETE FROM run_sources WHERE EXISTS (SELECT 1 FROM runs r WHERE r.id = run_sources.run_id AND r.claim_id = run_sources.claim_id AND r.binding > 0 AND r.binding <> (SELECT binding FROM agent_hold WHERE id = 1) AND r.state = 'claimed' AND r.launched_at IS NULL AND r.reaped_at IS NULL) AND (SELECT bound_at FROM agent_hold WHERE id = 1) + 30 <= 230;
+?rows 1
+UPDATE runs SET state = 'requested', claim_id = NULL, account_id = NULL, login_seq = 0, fence = 0, binding = 0, session_gen = 0, claimed_at = NULL, preparing_at = NULL, launched_at = NULL, claim_end = '' WHERE binding > 0 AND binding <> (SELECT binding FROM agent_hold WHERE id = 1) AND state = 'claimed' AND launched_at IS NULL AND reaped_at IS NULL AND (SELECT bound_at FROM agent_hold WHERE id = 1) + 30 <= 230;
+?rows 1
+UPDATE runs SET state = 'failed', reason = 'interrupted', ended_at = 230, reaped_at = 230 WHERE binding > 0 AND binding <> (SELECT binding FROM agent_hold WHERE id = 1) AND state IN ('claimed', 'running') AND reaped_at IS NULL;
+?rows 0
+UPDATE runs SET reaped_at = 230 WHERE binding > 0 AND binding <> (SELECT binding FROM agent_hold WHERE id = 1) AND claimed_at IS NOT NULL AND reaped_at IS NULL;
+?rows 0
+?eq SELECT count(*) FROM runs WHERE claimed_at IS NOT NULL AND reaped_at IS NULL => 0
+?eq SELECT count(*) FROM worktrees WHERE end_state = '' AND binding <> (SELECT binding FROM agent_hold WHERE id = 1) => 2
+
+ok a foreign open operation is not started; it can only be closed by a person
+UPDATE operations SET state = 'running', started_at = 231 WHERE id = $821 AND state = 'queued' AND binding = (SELECT binding FROM agent_hold WHERE id = 1);
+?rows 0
+UPDATE operations SET state = 'closed', ended_by = $b1, ended_at = 232 WHERE id = $821 AND state IN ('queued', 'running', 'unresolved') AND binding <> (SELECT binding FROM agent_hold WHERE id = 1);
+?rows 1
+
+ok a foreign tree with something on disk: Observed is refused; a person abandons it (any disk)
+UPDATE worktrees SET disk = 'made', updated_seq = 5 WHERE id = $702 AND updated_seq = 4 AND binding = (SELECT binding FROM agent_hold WHERE id = 1);
+?rows 0
+UPDATE worktrees SET end_state = 'abandoned', ended_by = $b1, ended_at = 233, updated_seq = 5 WHERE id = $702 AND end_state = '';
+?rows 1
+
+ok a foreign tree with nothing on disk reads never made; the first write that meets it, the next grant of its task, abandons it (by Quadit) and allocates generation 2 under this binding; the foreign session is not resumed
+UPDATE worktrees SET end_state = 'abandoned', ended_at = 240, end_words = 'never made under this binding', updated_seq = 4 WHERE task_id = $e5 AND end_state = '' AND disk = 'none' AND binding <> (SELECT binding FROM agent_hold WHERE id = 1);
+?rows 1
+UPDATE runs SET state = 'claimed', claim_id = $617, fence = (SELECT fence FROM agent_hold WHERE id = 1), binding = (SELECT binding FROM agent_hold WHERE id = 1), session_gen = (SELECT generation FROM agent_sessions WHERE id = $505), claimed_at = 240, account_id = $101, login_seq = 11 WHERE id = $607 AND state = 'requested' AND (SELECT bound_at FROM agent_hold WHERE id = 1) + 30 <= 240;
+?rows 1
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, created_at, updated_seq) VALUES ($707, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e5, 2, $b2, 'quadit/G-5-9f8e7d6c5b4a', 'main', 240, 1);
+INSERT INTO run_sources (run_id, claim_id, workspace_id, source_id, project_id, rev, role, worktree_id) VALUES ($607, $617, $a1, $301, $c1, 1, 'own', $707);
+?eq SELECT count(*) FROM agent_sessions WHERE id = $505 AND session_state = 'ok' AND binding = (SELECT binding FROM agent_hold WHERE id = 1) => 0
+
+ok a foreign request is dead: never listed, and it does not block a new request of the same project under this binding
+INSERT INTO host_requests (id, kind, args, asked_by, workspace_id, project_id, binding, asked_at) VALUES ($20b, 'source_clear', '{"source_id": "303", "rev": 1}', $b1, $a1, $c2, (SELECT binding FROM agent_hold WHERE id = 1), 241);
+?eq SELECT count(*) FROM host_requests WHERE state = 'open' AND binding = (SELECT binding FROM agent_hold WHERE id = 1) => 1
+
+fail G28: a restore that marks an unclaimed (requested) run reaped
+INSERT INTO runs (id, workspace_id, session_id, thread_id, agent_id, project_id, state, requested_at, updated_seq) VALUES ($608, $a1, $503, $d4, $b2, $c1, 'requested', 250, 1);
+UPDATE runs SET state = 'failed', reason = 'interrupted', ended_at = 300, reaped_at = 300 WHERE id = $608;
+
+ok restore of an install backup (H3, H4): the binding one above every binding it loads and the target's, and bound_at (a host holds); every open run ends failed interrupted, requested ones included (H4); reaped_at is written only on claimed ones; claim ids are kept for the run_sources that name them
+INSERT INTO runs (id, workspace_id, session_id, thread_id, agent_id, project_id, state, requested_at, updated_seq) VALUES ($608, $a1, $503, $d4, $b2, $c1, 'requested', 250, 1);
+UPDATE agent_hold SET binding = 1 + (SELECT max(b) FROM (SELECT binding AS b FROM agent_hold WHERE id = 1 UNION ALL SELECT binding FROM worktrees UNION ALL SELECT binding FROM operations UNION ALL SELECT binding FROM inventories UNION ALL SELECT binding FROM agent_sessions WHERE binding IS NOT NULL UNION ALL SELECT binding FROM runs UNION ALL SELECT checked_binding FROM project_sources) x), bound_at = CASE WHEN host_id IS NULL THEN NULL ELSE 300 END WHERE id = 1;
+?rows 1
+UPDATE runs SET state = 'failed', reason = 'interrupted', ended_at = 300, claim_end = '', reaped_at = CASE WHEN claimed_at IS NOT NULL THEN COALESCE(reaped_at, 300) ELSE NULL END WHERE state IN ('requested', 'claimed', 'running');
+?rows 3
+?eq SELECT count(*) FROM runs WHERE id = $608 AND state = 'failed' AND reaped_at IS NULL => 1
+?eq SELECT count(*) FROM run_sources x JOIN runs r ON r.id = x.run_id AND r.claim_id = x.claim_id WHERE r.id IN ($604, $607) => 1
+?eq SELECT count(*) FROM worktrees WHERE end_state = '' AND binding <> (SELECT binding FROM agent_hold WHERE id = 1) => 1
+
+# C19y: the last check's findings H3-H29 as writer cases (codex-review-11), after the restore of p7.
+ok C19y setup: tasks 6, 7 and 8, a chat of project c1 (thread d9), their sessions; source 301 checked under this binding
+INSERT INTO threads VALUES ($d8, $a1, $c1, 'task');
+INSERT INTO tasks VALUES ($e6, $a1, $d8, $c1);
+INSERT INTO threads VALUES ($d10, $a1, $c1, 'task');
+INSERT INTO tasks VALUES ($e7, $a1, $d10, $c1);
+INSERT INTO threads VALUES ($d11, $a1, $c1, 'task');
+INSERT INTO tasks VALUES ($e8, $a1, $d11, $c1);
+INSERT INTO threads VALUES ($d9, $a1, $c1, 'chat');
+INSERT INTO chats (id, workspace_id, thread_id, project_id, agent_id, created_by, standing) VALUES ($f3, $a1, $d9, $c1, $b2, $b1, FALSE);
+INSERT INTO agent_sessions (id, workspace_id, thread_id, agent_id, created_at, updated_seq) VALUES ($511, $a1, $d8, $b2, 400, 1);
+INSERT INTO agent_sessions (id, workspace_id, thread_id, agent_id, created_at, updated_seq) VALUES ($512, $a1, $d9, $b2, 400, 1);
+INSERT INTO agent_sessions (id, workspace_id, thread_id, agent_id, created_at, updated_seq) VALUES ($513, $a1, $d8, $b3, 400, 1);
+INSERT INTO agent_sessions (id, workspace_id, thread_id, agent_id, created_at, updated_seq) VALUES ($515, $a1, $d11, $b2, 400, 1);
+INSERT INTO agent_sessions (id, workspace_id, thread_id, agent_id, created_at, updated_seq) VALUES ($516, $a1, $d11, $b3, 400, 1);
+UPDATE project_sources SET checked_binding = (SELECT binding FROM agent_hold WHERE id = 1), checked_at = 400 WHERE id = $301 AND retired_at IS NULL;
+?rows 1
+
+ok H5: a launched claim superseded at its accept ends failed interrupted, claim_end clear, its claim kept; Reaped's return to requested needs launched_at NULL, so it never gives a launched run back; the reap only acknowledges
+INSERT INTO runs (id, workspace_id, session_id, thread_id, agent_id, project_id, state, claim_id, fence, binding, claimed_at, preparing_at, launched_at, account_id, login_seq, requested_at, updated_seq) VALUES ($620, $a1, $511, $d8, $b2, $c1, 'claimed', $630, (SELECT fence FROM agent_hold WHERE id = 1), (SELECT binding FROM agent_hold WHERE id = 1), 401, 401, 402, $101, 20, 400, 1);
+UPDATE runs SET state = 'failed', reason = 'interrupted', ended_at = 403, claim_end = '' WHERE claim_id = $630 AND state = 'claimed' AND launched_at IS NOT NULL AND fence = (SELECT fence FROM agent_hold WHERE id = 1);
+?rows 1
+UPDATE runs SET state = 'requested', claim_id = NULL, account_id = NULL, login_seq = 0, fence = 0, binding = 0, session_gen = 0, claimed_at = NULL, preparing_at = NULL, launched_at = NULL, claim_end = '' WHERE claim_id = $630 AND claim_end = 'give_up' AND launched_at IS NULL AND reaped_at IS NULL;
+?rows 0
+UPDATE runs SET reaped_at = 404 WHERE claim_id = $630 AND reaped_at IS NULL;
+?rows 1
+?eq SELECT state || '/' || reason FROM runs WHERE id = $620 => failed/interrupted
+
+fail H9 (the old order): Reaped before Settle on a preparing claim; the give-up after the reap is refused
+INSERT INTO runs (id, workspace_id, session_id, thread_id, agent_id, project_id, state, claim_id, fence, binding, claimed_at, preparing_at, account_id, login_seq, requested_at, updated_seq) VALUES ($621, $a1, $513, $d8, $b3, $c1, 'claimed', $631, (SELECT fence FROM agent_hold WHERE id = 1), (SELECT binding FROM agent_hold WHERE id = 1), 405, 405, $101, 21, 404, 1);
+UPDATE runs SET reaped_at = 407 WHERE claim_id = $631 AND reaped_at IS NULL;
+UPDATE runs SET claim_end = 'give_up' WHERE claim_id = $631;
+
+ok H9: proofs first, then Settle, then Reaped: on a retake, a preparing claim of the earlier fence is given up, and its Reaped (after Settle's commit) gives it back to requested
+INSERT INTO runs (id, workspace_id, session_id, thread_id, agent_id, project_id, state, claim_id, fence, binding, claimed_at, preparing_at, account_id, login_seq, requested_at, updated_seq) VALUES ($621, $a1, $513, $d8, $b3, $c1, 'claimed', $631, (SELECT fence FROM agent_hold WHERE id = 1), (SELECT binding FROM agent_hold WHERE id = 1), 405, 405, $101, 21, 404, 1);
+UPDATE agent_hold SET fence = fence + 1, taken_at = 406 WHERE id = 1 AND host_id = $1e2;
+?rows 1
+UPDATE runs SET claim_end = 'give_up' WHERE binding = (SELECT binding FROM agent_hold WHERE id = 1) AND fence < (SELECT fence FROM agent_hold WHERE id = 1) AND state = 'claimed' AND launched_at IS NULL AND claim_end = '' AND reaped_at IS NULL;
+?rows 1
+UPDATE runs SET state = 'requested', claim_id = NULL, account_id = NULL, login_seq = 0, fence = 0, binding = 0, session_gen = 0, claimed_at = NULL, preparing_at = NULL, launched_at = NULL, claim_end = '' WHERE claim_id = $631 AND claim_end = 'give_up' AND launched_at IS NULL AND reaped_at IS NULL;
+?rows 1
+?eq SELECT state FROM runs WHERE id = $621 => requested
+UPDATE runs SET state = 'not_started', reason = 'no_longer_asked', ended_at = 407 WHERE id = $621 AND state = 'requested';
+?rows 1
+
+fail H10: a stop ends a given-up claim and keeps claim_end
+INSERT INTO runs (id, workspace_id, session_id, thread_id, agent_id, project_id, state, claim_id, fence, binding, claimed_at, preparing_at, claim_end, account_id, login_seq, requested_at, updated_seq) VALUES ($623, $a1, $515, $d11, $b2, $c1, 'claimed', $633, (SELECT fence FROM agent_hold WHERE id = 1), (SELECT binding FROM agent_hold WHERE id = 1), 408, 408, 'give_up', $101, 22, 407, 1);
+UPDATE runs SET state = 'stopped', reason = 'by_person', ended_at = 409, stop_requested_at = 409 WHERE claim_id = $633;
+
+ok H10: every write that ends a run clears claim_end; the claim's columns stay until Reaped
+INSERT INTO runs (id, workspace_id, session_id, thread_id, agent_id, project_id, state, claim_id, fence, binding, claimed_at, preparing_at, claim_end, account_id, login_seq, requested_at, updated_seq) VALUES ($623, $a1, $515, $d11, $b2, $c1, 'claimed', $633, (SELECT fence FROM agent_hold WHERE id = 1), (SELECT binding FROM agent_hold WHERE id = 1), 408, 408, 'give_up', $101, 22, 407, 1);
+UPDATE runs SET state = 'stopped', reason = 'by_person', ended_at = 409, stop_requested_at = 409, claim_end = '' WHERE claim_id = $633 AND state = 'claimed';
+?rows 1
+UPDATE runs SET reaped_at = 410 WHERE claim_id = $633 AND reaped_at IS NULL;
+?rows 1
+?eq SELECT count(*) FROM runs WHERE id = $623 AND claim_id = $633 AND fence >= 1 => 1
+
+fail H11 (the old Abandon): a grant of unknown result whose run a person stopped before the launch, given back to requested with its end kept
+INSERT INTO runs (id, workspace_id, session_id, thread_id, agent_id, project_id, state, claim_id, fence, binding, claimed_at, account_id, login_seq, requested_at, updated_seq) VALUES ($624, $a1, $516, $d11, $b3, $c1, 'claimed', $634, (SELECT fence FROM agent_hold WHERE id = 1), (SELECT binding FROM agent_hold WHERE id = 1), 411, $101, 23, 410, 1);
+UPDATE runs SET state = 'stopped', reason = 'by_person', ended_at = 412, stop_requested_at = 412 WHERE claim_id = $634;
+UPDATE runs SET state = 'requested', claim_id = NULL, account_id = NULL, login_seq = 0, fence = 0, binding = 0, claimed_at = NULL WHERE claim_id = $634 AND launched_at IS NULL;
+
+ok H11: Abandon returns only an open, unlaunched claim to requested; a claim whose run has ended keeps its end and gets reaped_at
+INSERT INTO runs (id, workspace_id, session_id, thread_id, agent_id, project_id, state, claim_id, fence, binding, claimed_at, account_id, login_seq, requested_at, updated_seq) VALUES ($624, $a1, $516, $d11, $b3, $c1, 'claimed', $634, (SELECT fence FROM agent_hold WHERE id = 1), (SELECT binding FROM agent_hold WHERE id = 1), 411, $101, 23, 410, 1);
+UPDATE runs SET state = 'stopped', reason = 'by_person', ended_at = 412, stop_requested_at = 412 WHERE claim_id = $634;
+UPDATE runs SET state = 'requested', claim_id = NULL, account_id = NULL, login_seq = 0, fence = 0, binding = 0, claimed_at = NULL WHERE claim_id = $634 AND launched_at IS NULL AND ended_at IS NULL;
+?rows 0
+UPDATE runs SET reaped_at = 413 WHERE claim_id = $634 AND launched_at IS NULL AND ended_at IS NOT NULL AND reaped_at IS NULL;
+?rows 1
+?eq SELECT state FROM runs WHERE id = $624 => stopped
+
+fail H8 (the old abandon): a person abandons a tree left making, keeping making
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, created_at, updated_seq) VALUES ($710, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e6, 1, $b2, 'quadit/G-6-aa0000000001', 'main', 'making', 413, 1);
+UPDATE worktrees SET end_state = 'abandoned', ended_by = $b1, ended_at = 414, updated_seq = 2 WHERE id = $710 AND end_state = '';
+
+ok H8: abandoning a making tree sets disk unknown in the same write (current or foreign alike)
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, created_at, updated_seq) VALUES ($710, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e6, 1, $b2, 'quadit/G-6-aa0000000001', 'main', 'making', 413, 1);
+UPDATE worktrees SET end_state = 'abandoned', ended_by = $b1, ended_at = 414, disk = CASE WHEN disk = 'making' THEN 'unknown' ELSE disk END, end_words = 'was making', updated_seq = 2 WHERE id = $710 AND end_state = '';
+?rows 1
+?eq SELECT end_state || '/' || disk FROM worktrees WHERE id = $710 => abandoned/unknown
+
+fail H12 (the old Observed): a recovered making tree proven made with no opened_at; its merge's Finish is then refused
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, created_at, updated_seq) VALUES ($711, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e6, 2, $b2, 'quadit/G-6-aa0000000002', 'main', 'making', 415, 1);
+UPDATE worktrees SET disk = 'made', updated_seq = 2 WHERE id = $711 AND updated_seq = 1 AND binding = (SELECT binding FROM agent_hold WHERE id = 1) AND end_state <> 'lost';
+UPDATE worktrees SET end_state = 'merged', ended_at = 417, updated_seq = 3 WHERE id = $711;
+
+ok H12: Observed proving made writes opened_at = COALESCE(opened_at, now); the merge's Finish can then end it merged
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, created_at, updated_seq) VALUES ($711, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e6, 2, $b2, 'quadit/G-6-aa0000000002', 'main', 'making', 415, 1);
+UPDATE worktrees SET disk = 'made', opened_at = COALESCE(opened_at, 416), updated_seq = 2 WHERE id = $711 AND updated_seq = 1 AND binding = (SELECT binding FROM agent_hold WHERE id = 1) AND end_state <> 'lost';
+?rows 1
+UPDATE worktrees SET end_state = 'merged', ended_at = 417, updated_seq = 3 WHERE id = $711;
+?rows 1
+
+fail H13 (the old inspect): an inspection that times out writes unknown on a lost tree
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, opened_at, created_at, updated_seq) VALUES ($712, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e8, 1, $b2, 'quadit/G-1-aa0000000003', 'main', 'made', 418, 418, 1);
+UPDATE worktrees SET disk = 'gone', end_state = 'lost', ended_at = 419, updated_seq = 2 WHERE id = $712 AND updated_seq = 1;
+UPDATE worktrees SET disk = 'unknown', updated_seq = 3 WHERE id = $712 AND updated_seq = 2;
+
+ok H13: a lost tree is final: Observed skips it; "inspect again" answers with the facts only
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, opened_at, created_at, updated_seq) VALUES ($712, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e8, 1, $b2, 'quadit/G-1-aa0000000003', 'main', 'made', 418, 418, 1);
+UPDATE worktrees SET disk = 'gone', end_state = 'lost', ended_at = 419, updated_seq = 2 WHERE id = $712 AND updated_seq = 1 AND binding = (SELECT binding FROM agent_hold WHERE id = 1) AND end_state <> 'lost';
+?rows 1
+INSERT INTO host_requests (id, kind, args, asked_by, workspace_id, binding, asked_at) VALUES ($220, 'tree_inspect', '{"worktree_id": "712"}', $b1, $a1, (SELECT binding FROM agent_hold WHERE id = 1), 420);
+UPDATE host_requests SET taken_fence = (SELECT fence FROM agent_hold WHERE id = 1), taken_at = 420 WHERE id = $220 AND state = 'open' AND taken_fence = 0;
+?rows 1
+UPDATE worktrees SET disk = 'unknown', updated_seq = 3 WHERE id = $712 AND updated_seq = 2 AND binding = (SELECT binding FROM agent_hold WHERE id = 1) AND end_state <> 'lost';
+?rows 0
+UPDATE host_requests SET state = 'done', answer = '{"lost": true, "facts": {"folder": "present", "registered": false}}', answered_at = 421 WHERE id = $220 AND state = 'open' AND taken_fence = (SELECT fence FROM agent_hold WHERE id = 1);
+?rows 1
+?eq SELECT end_state || '/' || disk || '/' || updated_seq FROM worktrees WHERE id = $712 => lost/gone/2
+
+fail H16 (the old Start refusal): a queued removal whose source changed, ended failed with no started_at
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, opened_at, created_at, updated_seq) VALUES ($713, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e6, 3, $b2, 'quadit/G-6-aa0000000004', 'main', 'unknown', 421, 421, 1);
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, created_at, updated_seq) VALUES ($830, $a1, 'remove', 'person', $301, $713, $e6, (SELECT binding FROM agent_hold WHERE id = 1), $b1, $930, 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 422, 1);
+UPDATE operations SET state = 'failed', outcome = 'changed_since', ended_at = 423 WHERE id = $830 AND state = 'queued';
+
+ok H16: a rejected Start writes started_at and ended_at together with failed; a queued cancel writes neither
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, opened_at, created_at, updated_seq) VALUES ($713, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e6, 3, $b2, 'quadit/G-6-aa0000000004', 'main', 'unknown', 421, 421, 1);
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, created_at, updated_seq) VALUES ($830, $a1, 'remove', 'person', $301, $713, $e6, (SELECT binding FROM agent_hold WHERE id = 1), $b1, $930, 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 422, 1);
+UPDATE operations SET state = 'failed', outcome = 'changed_since', started_at = 423, ended_at = 423 WHERE id = $830 AND state = 'queued';
+?rows 1
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, created_at, updated_seq) VALUES ($837, $a1, 'remove', 'person', $301, $713, $e6, (SELECT binding FROM agent_hold WHERE id = 1), $b1, $937, 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 423, 1);
+UPDATE operations SET state = 'canceled', outcome = 'by_person', ended_by = $b1, ended_at = 424 WHERE id = $837 AND state = 'queued';
+?rows 1
+?eq SELECT count(*) FROM operations WHERE id = $837 AND started_at IS NULL AND steps = 0 => 1
+
+ok H21: a person's removal asked again after an interrupted move: the tree is live and unknown; Start's removal guard admits any tree of this binding that is not lost (made, unknown, or making with no live claim); the old guard (live and made) admitted nothing; a lost tree is not admitted
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, created_at, updated_seq) VALUES ($831, $a1, 'remove', 'person', $301, $713, $e6, (SELECT binding FROM agent_hold WHERE id = 1), $b1, $931, 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 425, 1);
+UPDATE operations SET state = 'running', started_at = 426 WHERE id = $831 AND state = 'queued' AND binding = (SELECT binding FROM agent_hold WHERE id = 1) AND EXISTS (SELECT 1 FROM worktrees w WHERE w.id = operations.worktree_id AND w.end_state = '' AND w.disk = 'made');
+?rows 0
+UPDATE operations SET state = 'running', started_at = 426 WHERE id = $831 AND state = 'queued' AND binding = (SELECT binding FROM agent_hold WHERE id = 1) AND EXISTS (SELECT 1 FROM worktrees w WHERE w.id = operations.worktree_id AND w.binding = (SELECT binding FROM agent_hold WHERE id = 1) AND w.end_state <> 'lost' AND (w.disk IN ('made', 'unknown') OR (w.disk = 'making' AND NOT EXISTS (SELECT 1 FROM run_sources x JOIN runs r ON r.id = x.run_id AND r.claim_id = x.claim_id WHERE x.worktree_id = w.id AND r.reaped_at IS NULL))));
+?rows 1
+?eq SELECT count(*) FROM worktrees w WHERE w.id = $712 AND w.binding = (SELECT binding FROM agent_hold WHERE id = 1) AND w.end_state <> 'lost' => 0
+
+ok H23: the last durable step decides, live as after a crash: a removal past an intent (moved) with its budget spent is not out_of_time but unresolved, the tree unknown
+UPDATE operations SET step = 'moved', steps = 3 WHERE id = $831 AND state = 'running';
+?rows 1
+UPDATE operations SET state = 'failed', outcome = 'out_of_time', ended_at = 427 WHERE id = $831 AND state = 'running' AND step IN ('', 'inspected', 'checked');
+?rows 0
+UPDATE operations SET state = 'unresolved' WHERE id = $831 AND state = 'running' AND step NOT IN ('', 'inspected', 'checked');
+?rows 1
+UPDATE worktrees SET disk = 'unknown', updated_seq = 2 WHERE id = $713;
+?rows 1
+
+ok H23: a merge shut down at pushing:before (the push admitted, not proven) ends done merged_push_unknown, never out_of_time; the tree merged
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, opened_at, run_head, run_head_at, created_at, updated_seq) VALUES ($714, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e8, 2, $b2, 'quadit/G-1-aa0000000005', 'main', 'made', 428, 'dddddddddddddddddddddddddddddddddddddddd', 428, 428, 1);
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, state, step, steps, started_at, created_at, updated_seq) VALUES ($832, $a1, 'merge', 'run', $301, $714, $e8, (SELECT binding FROM agent_hold WHERE id = 1), $b2, $932, 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', 'running', 'pushing:before', 4, 429, 429, 1);
+UPDATE operations SET state = 'failed', outcome = 'out_of_time', ended_at = 430 WHERE id = $832 AND state = 'running' AND step IN ('', 'inspected', 'checked');
+?rows 0
+UPDATE operations SET state = 'done', outcome = 'merged_push_unknown', ended_at = 430 WHERE id = $832 AND state = 'running' AND step = 'pushing:before';
+?rows 1
+UPDATE worktrees SET end_state = 'merged', ended_at = 430, updated_seq = 2 WHERE id = $714 AND end_state = '';
+?rows 1
+
+ok H26: a chat of no project attaches only ready sources of this binding's check with no open request of this binding (nor an unresolved merge or an open quarantine): an open clear request on c1 keeps source 301 out
+?eq SELECT count(*) FROM project_sources s WHERE s.id = $301 AND s.state = 'ready' AND s.retired_at IS NULL AND s.checked_binding = (SELECT binding FROM agent_hold WHERE id = 1) AND NOT EXISTS (SELECT 1 FROM host_requests q WHERE q.project_id = s.project_id AND q.state = 'open' AND q.binding = (SELECT binding FROM agent_hold WHERE id = 1)) AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.source_id = s.id AND o.kind = 'merge' AND o.state = 'unresolved') AND NOT EXISTS (SELECT 1 FROM quarantine_places p JOIN quarantines k ON k.id = p.quarantine_id WHERE p.source_id = s.id AND k.cleared_at IS NULL) => 1
+INSERT INTO host_requests (id, kind, args, asked_by, workspace_id, project_id, binding, asked_at) VALUES ($221, 'source_clear', '{"source_id": "301", "rev": 1}', $b1, $a1, $c1, (SELECT binding FROM agent_hold WHERE id = 1), 431);
+?eq SELECT count(*) FROM project_sources s WHERE s.id = $301 AND s.state = 'ready' AND s.retired_at IS NULL AND s.checked_binding = (SELECT binding FROM agent_hold WHERE id = 1) AND NOT EXISTS (SELECT 1 FROM host_requests q WHERE q.project_id = s.project_id AND q.state = 'open' AND q.binding = (SELECT binding FROM agent_hold WHERE id = 1)) AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.source_id = s.id AND o.kind = 'merge' AND o.state = 'unresolved') AND NOT EXISTS (SELECT 1 FROM quarantine_places p JOIN quarantines k ON k.id = p.quarantine_id WHERE p.source_id = s.id AND k.cleared_at IS NULL) => 0
+UPDATE host_requests SET taken_fence = (SELECT fence FROM agent_hold WHERE id = 1), taken_at = 432 WHERE id = $221 AND state = 'open' AND taken_fence = 0;
+?rows 1
+UPDATE host_requests SET state = 'refused', reason = 'in_use', answer = '{"runs": 0, "operations": 1, "quarantined": 0}', answered_at = 433 WHERE id = $221 AND state = 'open' AND taken_fence = (SELECT fence FROM agent_hold WHERE id = 1);
+?rows 1
+
+ok H15 setup: the chat's run (thread d9) asks a merge of task 2's tree; its decision and link; then a merge of task 3's tree on the same source is left unresolved
+INSERT INTO runs (id, workspace_id, session_id, thread_id, agent_id, project_id, state, claim_id, fence, binding, claimed_at, preparing_at, launched_at, accepted_at, account_id, login_seq, requested_at, updated_seq) VALUES ($625, $a1, $512, $d9, $b2, $c1, 'running', $635, (SELECT fence FROM agent_hold WHERE id = 1), (SELECT binding FROM agent_hold WHERE id = 1), 434, 434, 434, 435, $101, 24, 433, 1);
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, opened_at, run_head, run_head_at, created_at, updated_seq) VALUES ($715, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e2, 2, $b2, 'quadit/G-2-aa0000000006', 'main', 'made', 434, 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 434, 434, 1);
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, state, step, steps, outcome, created_at, started_at, ended_at, updated_seq) VALUES ($834, $a1, 'merge', 'run', $301, $715, $e2, (SELECT binding FROM agent_hold WHERE id = 1), $b2, $934, 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', 'done', 'checked', 1, 'asked', 436, 436, 437, 1);
+INSERT INTO operation_merges (operation_id, origin, workspace_id, worktree_id, source_id, source_rev, branch, head, base, may_push, ask, chat_thread_id, run_id) VALUES ($834, 'run', $a1, $715, $301, 1, 'quadit/G-2-aa0000000006', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'main', FALSE, TRUE, $d9, $625);
+INSERT INTO decisions (id, workspace_id, thread_id, kind, state, asked_id, created_by) VALUES ($421, $a1, $d9, 'merge', 'open', $b1, $b2);
+INSERT INTO merge_approvals (decision_id, workspace_id, thread_id, ask_operation_id, worktree_id, source_id, source_rev, branch, head, base, may_push) VALUES ($421, $a1, $d9, $834, $715, $301, 1, 'quadit/G-2-aa0000000006', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'main', FALSE);
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, opened_at, run_head, run_head_at, created_at, updated_seq) VALUES ($716, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e3, 2, $b2, 'quadit/G-3-aa0000000007', 'main', 'made', 438, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 438, 438, 1);
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, state, step, steps, started_at, created_at, updated_seq) VALUES ($835, $a1, 'merge', 'run', $301, $716, $e3, (SELECT binding FROM agent_hold WHERE id = 1), $b2, $935, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'unresolved', 'merging:before', 2, 439, 439, 1);
+
+fail H15 (the old answer): the approval's link answered merge_unresolved
+UPDATE merge_approvals SET answer = 'merge_unresolved', answered_at = 440 WHERE decision_id = $421 AND answer = '';
+
+ok H15: the person answers the approval while a merge of its source is unresolved: the link's answer is tree_busy (the reason, merge_unresolved, is in the response and the page's words); nothing is queued
+UPDATE merge_approvals SET answer = 'tree_busy', answered_at = 440 WHERE decision_id = $421 AND answer = '' AND EXISTS (SELECT 1 FROM operations o WHERE o.source_id = merge_approvals.source_id AND o.kind = 'merge' AND o.state = 'unresolved');
+?rows 1
+?eq SELECT count(*) FROM operations WHERE request_id = $421 => 0
+
+ok H7, H20: a quarantine's clear is interrupted after its proofs (the holder dies before the answer): the pass answers the request refused interrupted and the quarantine stays open, so its record and .hold stay; a later clear proves both again and one write closes it cleared and answers done
+INSERT INTO quarantines (id, binding, record, words, since) VALUES ($231, (SELECT binding FROM agent_hold WHERE id = 1), 'g-20.json', 'a process still holds the group', 441);
+INSERT INTO host_requests (id, kind, args, asked_by, binding, asked_at) VALUES ($222, 'quarantine_clear', '{"quarantine_id": "231"}', $b1, (SELECT binding FROM agent_hold WHERE id = 1), 442);
+UPDATE host_requests SET taken_fence = (SELECT fence FROM agent_hold WHERE id = 1), taken_at = 442 WHERE id = $222 AND state = 'open' AND taken_fence = 0;
+?rows 1
+UPDATE agent_hold SET fence = fence + 1, taken_at = 443 WHERE id = 1 AND host_id = $1e2;
+?rows 1
+UPDATE host_requests SET state = 'refused', reason = 'interrupted', answered_at = 443 WHERE state = 'open' AND binding = (SELECT binding FROM agent_hold WHERE id = 1) AND taken_fence > 0 AND taken_fence < (SELECT fence FROM agent_hold WHERE id = 1);
+?rows 1
+?eq SELECT count(*) FROM quarantines WHERE id = $231 AND cleared_at IS NULL => 1
+INSERT INTO host_requests (id, kind, args, asked_by, binding, asked_at) VALUES ($223, 'quarantine_clear', '{"quarantine_id": "231"}', $b1, (SELECT binding FROM agent_hold WHERE id = 1), 444);
+UPDATE host_requests SET taken_fence = (SELECT fence FROM agent_hold WHERE id = 1), taken_at = 444 WHERE id = $223 AND state = 'open' AND taken_fence = 0;
+?rows 1
+UPDATE quarantines SET cleared_at = 445, cleared_why = 'cleared', cleared_by = (SELECT asked_by FROM host_requests WHERE id = $223) WHERE id = $231 AND cleared_at IS NULL AND binding = (SELECT binding FROM agent_hold WHERE id = 1);
+?rows 1
+UPDATE host_requests SET state = 'done', answer = '{"cleared": true}', answered_at = 445 WHERE id = $223 AND state = 'open' AND taken_fence = (SELECT fence FROM agent_hold WHERE id = 1);
+?rows 1
+
+ok H22: a foreign unresolved merge is closed by its row alone: no op_close request, no tree change (its tree stays foreign, to be abandoned)
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, state, step, steps, started_at, created_at, updated_seq) VALUES ($833, $a1, 'merge', 'run', $301, $702, $e2, 1, $b2, $933, 'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff', 'unresolved', 'merging:before', 2, 150, 150, 1);
+UPDATE operations SET state = 'closed', ended_by = $b1, ended_at = 446 WHERE id = $833 AND state IN ('queued', 'running', 'unresolved') AND binding <> (SELECT binding FROM agent_hold WHERE id = 1);
+?rows 1
+?eq SELECT count(*) FROM host_requests WHERE kind = 'op_close' AND binding = (SELECT binding FROM agent_hold WHERE id = 1) => 0
+?eq SELECT updated_seq FROM worktrees WHERE id = $702 => 5
+
+ok H28: a chat purge (of no project) writes chat_folder_remove: no person, no workspace, no key to the thread; the holder takes it and answers after removing the folder
+INSERT INTO host_requests (id, kind, args, binding, asked_at) VALUES ($224, 'chat_folder_remove', '{"thread_id": "00000000-0000-0000-0000-0000000000d2"}', (SELECT binding FROM agent_hold WHERE id = 1), 447);
+UPDATE host_requests SET taken_fence = (SELECT fence FROM agent_hold WHERE id = 1), taken_at = 447 WHERE id = $224 AND state = 'open' AND taken_fence = 0;
+?rows 1
+UPDATE host_requests SET state = 'done', answer = '{"removed": true}', answered_at = 448 WHERE id = $224 AND state = 'open' AND taken_fence = (SELECT fence FROM agent_hold WHERE id = 1);
+?rows 1
+
+fail H28: a chat_folder_remove naming a person
+INSERT INTO host_requests (id, kind, args, asked_by, binding, asked_at) VALUES ($225, 'chat_folder_remove', '{"thread_id": "x"}', $b1, (SELECT binding FROM agent_hold WHERE id = 1), 449);
+
+fail H28: a person's kind with no person
+INSERT INTO host_requests (id, kind, args, binding, asked_at) VALUES ($225, 'probe', '{}', (SELECT binding FROM agent_hold WHERE id = 1), 449);
+
+fail H28: a chat_folder_remove naming a workspace
+INSERT INTO host_requests (id, kind, args, workspace_id, binding, asked_at) VALUES ($225, 'chat_folder_remove', '{"thread_id": "x"}', $a1, (SELECT binding FROM agent_hold WHERE id = 1), 449);
+
+ok H29: a leftovers listing lives only in its request's answer
+INSERT INTO host_requests (id, kind, args, asked_by, binding, asked_at) VALUES ($226, 'leftovers', '{}', $b1, (SELECT binding FROM agent_hold WHERE id = 1), 450);
+UPDATE host_requests SET taken_fence = (SELECT fence FROM agent_hold WHERE id = 1), taken_at = 450 WHERE id = $226 AND state = 'open' AND taken_fence = 0;
+?rows 1
+UPDATE host_requests SET state = 'done', answer = '{"folders": [{"path": "work/stale-1", "bytes": 1024, "modified": 100}]}', answered_at = 451 WHERE id = $226 AND state = 'open' AND taken_fence = (SELECT fence FROM agent_hold WHERE id = 1);
+?rows 1
+
+ok H18, H24: the pass's one Recovery query: this binding's running operations, and its trees left making with no live claim or unknown with no unresolved operation (tree 713 is unknown under its unresolved removal: not read; tree 718 making with no claim: read)
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, created_at, updated_seq) VALUES ($718, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e7, 1, $b2, 'quadit/G-7-aa0000000008', 'main', 'making', 452, 1);
+?eq SELECT count(*) FROM operations WHERE binding = (SELECT binding FROM agent_hold WHERE id = 1) AND state = 'running' => 0
+?eq SELECT count(*) FROM worktrees w WHERE w.binding = (SELECT binding FROM agent_hold WHERE id = 1) AND w.end_state = '' AND ((w.disk = 'making' AND NOT EXISTS (SELECT 1 FROM run_sources x JOIN runs r ON r.id = x.run_id AND r.claim_id = x.claim_id WHERE x.worktree_id = w.id AND r.reaped_at IS NULL)) OR (w.disk = 'unknown' AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.worktree_id = w.id AND o.state = 'unresolved'))) => 1
+
+ok H25: a branch name collision proven after none -> making: BranchTaken takes the tree back to none with a new name, the same id
+UPDATE worktrees SET disk = 'none', branch = 'quadit/G-7-aa0000000009', updated_seq = 2 WHERE id = $718 AND end_state = '' AND disk IN ('none', 'making') AND updated_seq = 1;
+?rows 1
+
+fail H25: a database name collision within one source incarnation
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, end_state, ended_at, created_at, updated_seq) VALUES ($719, $a1, $c1, $301, 1, (SELECT binding FROM agent_hold WHERE id = 1), $e6, 4, $b2, 'quadit/G-7-aa0000000009', 'main', 'abandoned', 453, 453, 1);
+
+ok H3: an archive carrying a binding above the target's: the restore sets the binding one above every binding it loads (trees, operations, inventories, sessions, runs, source checks) and the target's, so an archived queued approval merge stays foreign and is never started
+INSERT INTO worktrees (id, workspace_id, project_id, source_id, source_rev, binding, task_id, generation, agent_id, branch, base, disk, opened_at, run_head, run_head_at, created_at, updated_seq) VALUES ($717, $a1, $c1, $301, 1, 9, $e4, 2, $b2, 'quadit/G-4-aa000000000a', 'main', 'made', 454, 'cccccccccccccccccccccccccccccccccccccccc', 454, 454, 1);
+INSERT INTO operations (id, workspace_id, kind, origin, source_id, worktree_id, task_id, binding, asked_by, request_id, intent, created_at, updated_seq) VALUES ($836, $a1, 'merge', 'approval', $301, $717, $e4, 9, $b1, $936, 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc', 454, 1);
+UPDATE agent_hold SET binding = 1 + (SELECT max(b) FROM (SELECT binding AS b FROM agent_hold WHERE id = 1 UNION ALL SELECT binding FROM worktrees UNION ALL SELECT binding FROM operations UNION ALL SELECT binding FROM inventories UNION ALL SELECT binding FROM agent_sessions WHERE binding IS NOT NULL UNION ALL SELECT binding FROM runs UNION ALL SELECT checked_binding FROM project_sources) x), bound_at = CASE WHEN host_id IS NULL THEN NULL ELSE 500 END WHERE id = 1;
+?rows 1
+?eq SELECT binding FROM agent_hold WHERE id = 1 => 10
+UPDATE operations SET state = 'running', started_at = 531 WHERE id = $836 AND state = 'queued' AND binding = (SELECT binding FROM agent_hold WHERE id = 1);
+?rows 0
+
+ok H14: (another install, never bound: no host, binding 0)
+UPDATE agent_hold SET host_id = NULL, fence = 0, binding = 0, taken_at = NULL, bound_at = NULL WHERE id = 1;
+?rows 1
+
+fail H14: a host-directed request before the first bind (refused agents_unbound by the server; the row cannot carry binding 0)
+INSERT INTO host_requests (id, kind, args, asked_by, binding, asked_at) VALUES ($227, 'probe', '{}', $b1, (SELECT binding FROM agent_hold WHERE id = 1), 600);
+
+fail H14: a restore that sets bound_at with no host
+UPDATE agent_hold SET binding = 1 + (SELECT max(b) FROM (SELECT binding AS b FROM agent_hold WHERE id = 1 UNION ALL SELECT binding FROM worktrees UNION ALL SELECT binding FROM operations UNION ALL SELECT binding FROM inventories UNION ALL SELECT binding FROM agent_sessions WHERE binding IS NOT NULL UNION ALL SELECT binding FROM runs UNION ALL SELECT checked_binding FROM project_sources) x), bound_at = 600 WHERE id = 1;
+
+ok H14: a restore into a never-bound install moves the binding with no host (bound_at stays NULL); the first take then binds above it
+UPDATE agent_hold SET binding = 1 + (SELECT max(b) FROM (SELECT binding AS b FROM agent_hold WHERE id = 1 UNION ALL SELECT binding FROM worktrees UNION ALL SELECT binding FROM operations UNION ALL SELECT binding FROM inventories UNION ALL SELECT binding FROM agent_sessions WHERE binding IS NOT NULL UNION ALL SELECT binding FROM runs UNION ALL SELECT checked_binding FROM project_sources) x), bound_at = CASE WHEN host_id IS NULL THEN NULL ELSE 600 END WHERE id = 1;
+?rows 1
+?eq SELECT CASE WHEN host_id IS NULL THEN 'none' ELSE 'host' END || '/' || binding FROM agent_hold WHERE id = 1 => none/10
+UPDATE agent_hold SET host_id = $1e3, fence = fence + 1, binding = binding + 1, taken_at = 601, bound_at = 601 WHERE id = 1 AND host_id IS NULL;
+?rows 1
+?eq SELECT fence || '/' || binding FROM agent_hold WHERE id = 1 => 1/11

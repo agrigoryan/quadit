@@ -566,3 +566,53 @@ func TestAReindexPlacesWhatWasSaidAsItsPageIsNow(t *testing.T) {
 		}
 	})
 }
+
+// TestAPurgedTasksTreesAndOperationsStayWithTheirSource: a task's purge
+// keeps its ended trees and its operations without it, and a tree so kept
+// is pruned once its time is up only when no operation names it (design
+// note v3.2, 2.9).
+func TestAPurgedTasksTreesAndOperationsStayWithTheirSource(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		k := w.withClock()
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		comp := w.ready("SVA")
+		for _, title := range []string{"Draw the boss", "Draw the hero"} {
+			w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": title})
+		}
+		w.tree(comp, "SVA-1", 0, false, true)
+		w.tree(comp, "SVA-2", 0, false, true)
+		var named core.Worktree
+		if err := w.db().Get(w.ctx(), &named, store.Eq("task_id", w.task("SVA-2").ID)); err != nil {
+			t.Fatal(err)
+		}
+		now := w.e.Now()
+		op := core.Operation{ID: id.New(), Kind: core.OpRemove, Origin: core.OpByPerson, SourceID: named.SourceID, WorktreeID: named.ID,
+			TaskID: named.TaskID, Binding: 1, State: core.OpDone, Step: "branch_deleted", Steps: 1, Outcome: "removed", AskedBy: w.owner.ID,
+			RequestID: id.New(), Intent: strings.Repeat("a", 64), CreatedAt: now, StartedAt: now, EndedAt: now, UpdatedSeq: 1}
+		if err := w.db().Insert(w.ctx(), op); err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range []string{"SVA-1", "SVA-2"} {
+			w.do(w.owner.ID, "task.delete", M{"id": key})
+		}
+		k.pass(31 * 24 * time.Hour)
+		if _, _, err := w.e.PurgeTrash(w.ctx(), 30*24*time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		var trees []core.Worktree
+		if err := w.db().List(w.ctx(), &trees, store.Q{}); err != nil || len(trees) != 2 || trees[0].TaskID != "" || trees[1].TaskID != "" {
+			t.Fatalf("trees after their tasks' purge: %+v, %v", trees, err)
+		}
+		if err := w.db().Get(w.ctx(), &op, store.Eq("id", op.ID)); err != nil || op.TaskID != "" {
+			t.Fatalf("the operation after its task's purge: %+v, %v", op, err)
+		}
+		if err := w.e.PruneRunRecords(w.ctx()); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.db().List(w.ctx(), &trees, store.Q{}); err != nil || len(trees) != 1 || trees[0].ID != named.ID {
+			t.Fatalf("trees after the prune: %+v, %v", trees, err)
+		}
+	})
+}

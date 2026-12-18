@@ -1,0 +1,341 @@
+// The typed install methods of the agents (store.Install, the design
+// note's 3.13): plain statements on the install's rows, with the row locks
+// Postgres needs named in each. On SQLite the single writer serializes
+// every transaction, and a lock clause is left out.
+
+package sqlstore
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"path"
+	"reflect"
+	"strings"
+
+	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/store"
+)
+
+// install is a conn's store.Install: the same transaction, never limited
+// to the conn's workspace.
+type install struct{ r runner }
+
+// Install is c's typed view of the install's rows of the agents.
+func (c conn) Install() store.Install { return install{r: c.runner} }
+
+// lock is the row lock clause of a read on Postgres ("FOR SHARE", "FOR
+// UPDATE"); nothing on SQLite.
+func (in install) lock(clause string) string {
+	if in.r.dialect.Name == "postgres" {
+		return " " + clause
+	}
+	return ""
+}
+
+// list runs a SELECT of T's columns (as alias.col when alias is set)
+// followed by rest, and returns its rows.
+func list[T any](ctx context.Context, in install, alias, rest string, args ...any) ([]T, error) {
+	m, err := metaOf(reflect.TypeFor[T]())
+	if err != nil {
+		return nil, err
+	}
+	cols := m.cols
+	if alias != "" {
+		cols = alias + "." + strings.ReplaceAll(m.cols, ", ", ", "+alias+".")
+	}
+	rows, err := in.r.query(ctx, "SELECT "+cols+" "+rest, args...)
+	if err != nil {
+		return nil, err
+	}
+	var out []T
+	if err := scanAll(rows, m, reflect.ValueOf(&out).Elem()); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (in install) EnsureInstallRows(ctx context.Context, enabled bool, now int64) error {
+	for _, program := range core.Programs {
+		if _, err := in.r.exec(ctx, `INSERT INTO programs (program) VALUES (?) ON CONFLICT DO NOTHING`, program); err != nil {
+			return err
+		}
+		var n int
+		if err := in.r.row(ctx, `SELECT COUNT(*) FROM host_logins WHERE program = ?`, program).Scan(&n); err != nil {
+			return err
+		}
+		if n > 0 {
+			continue
+		}
+		account := id.New()
+		if _, err := in.r.exec(ctx, `INSERT INTO accounts (id, kind, program, created_at) VALUES (?, ?, ?, ?)`,
+			account, core.AccountHostLogin, program, now); err != nil {
+			return err
+		}
+		if _, err := in.r.exec(ctx, `INSERT INTO host_logins (account_id, program) VALUES (?, ?)`, account, program); err != nil {
+			return err
+		}
+	}
+	if _, err := in.r.exec(ctx, `INSERT INTO agent_settings (id, enabled, updated_at) VALUES (1, ?, ?) ON CONFLICT DO NOTHING`, enabled, now); err != nil {
+		return err
+	}
+	_, err := in.r.exec(ctx, `INSERT INTO agent_hold (id) VALUES (1) ON CONFLICT DO NOTHING`)
+	return err
+}
+
+// readHold reads the hold with the lock clause given.
+func (in install) readHold(ctx context.Context, lock string) (core.AgentHold, error) {
+	holds, err := list[core.AgentHold](ctx, in, "", "FROM agent_hold WHERE id = 1"+in.lock(lock))
+	if err != nil {
+		return core.AgentHold{}, err
+	}
+	if len(holds) == 0 {
+		return core.AgentHold{}, &store.NotFoundError{What: "hold"}
+	}
+	return holds[0], nil
+}
+
+func (in install) HoldRead(ctx context.Context, share bool) (core.AgentHold, error) {
+	if share {
+		return in.readHold(ctx, "FOR SHARE")
+	}
+	return in.readHold(ctx, "")
+}
+
+func (in install) HoldTake(ctx context.Context, host string, now int64) (core.AgentHold, bool, error) {
+	if !looksUUID(host) {
+		return core.AgentHold{}, false, fmt.Errorf("store: %q is no host's id", host)
+	}
+	hold, err := in.readHold(ctx, "FOR UPDATE")
+	if err != nil {
+		return hold, false, err
+	}
+	var res sql.Result
+	switch hold.HostID {
+	case "":
+		// The first take binds.
+		res, err = in.r.exec(ctx, `UPDATE agent_hold SET host_id = ?, fence = fence + 1, binding = binding + 1, taken_at = ?, bound_at = ?
+			WHERE id = 1 AND host_id IS NULL`, host, now, now)
+	case host:
+		res, err = in.r.exec(ctx, `UPDATE agent_hold SET fence = fence + 1, taken_at = ? WHERE id = 1 AND host_id = ?`, now, host)
+	default:
+		return hold, false, nil
+	}
+	return in.afterHoldWrite(ctx, hold, res, err)
+}
+
+func (in install) HoldRebind(ctx context.Context, seenHost string, seenFence int64, host string, now int64) (core.AgentHold, bool, error) {
+	if !looksUUID(host) || !looksUUID(seenHost) {
+		return core.AgentHold{}, false, errors.New("store: a rebind names the host seen and its own")
+	}
+	hold, err := in.readHold(ctx, "FOR UPDATE")
+	if err != nil {
+		return hold, false, err
+	}
+	res, err := in.r.exec(ctx, `UPDATE agent_hold SET host_id = ?, fence = fence + 1, binding = binding + 1, taken_at = ?, bound_at = ?
+		WHERE id = 1 AND host_id = ? AND fence = ?`, host, now, now, seenHost, seenFence)
+	return in.afterHoldWrite(ctx, hold, res, err)
+}
+
+// afterHoldWrite is the hold after a conditional write of it: read again
+// when the write took (true), as it was when it did not.
+func (in install) afterHoldWrite(ctx context.Context, was core.AgentHold, res sql.Result, err error) (core.AgentHold, bool, error) {
+	if err != nil {
+		return was, false, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil || n == 0 {
+		return was, false, err
+	}
+	now, err := in.readHold(ctx, "")
+	return now, err == nil, err
+}
+
+func (in install) LockAccount(ctx context.Context, accountID string) (core.Account, error) {
+	if !looksUUID(accountID) {
+		return core.Account{}, &store.NotFoundError{What: "account"}
+	}
+	accounts, err := list[core.Account](ctx, in, "", "FROM accounts WHERE id = ?"+in.lock("FOR UPDATE"), accountID)
+	if err != nil {
+		return core.Account{}, err
+	}
+	if len(accounts) == 0 {
+		return core.Account{}, &store.NotFoundError{What: "account"}
+	}
+	return accounts[0], nil
+}
+
+func (in install) Occupancy(ctx context.Context, binding int64) (int, error) {
+	var n int
+	err := in.r.row(ctx, `SELECT COUNT(*) FROM runs WHERE binding = ? AND claimed_at IS NOT NULL AND reaped_at IS NULL`, binding).Scan(&n)
+	return n, err
+}
+
+func (in install) SourceOverlap(ctx context.Context, canonical, commonID, except string) ([]core.ProjectSource, error) {
+	canonical = path.Clean(canonical)
+	if !path.IsAbs(canonical) {
+		return nil, fmt.Errorf("store: %q is no canonical path", canonical)
+	}
+	// The folders that hold it, itself first; and those it holds, by the
+	// prefix of its own path and a slash, compared as text (no pattern).
+	held := []any{canonical}
+	for p := canonical; p != "/"; {
+		p = path.Dir(p)
+		held = append(held, p)
+	}
+	prefix := strings.TrimSuffix(canonical, "/") + "/"
+	where := "retired_at IS NULL AND (canonical IN (" + strings.TrimSuffix(strings.Repeat("?, ", len(held)), ", ") + ")" +
+		" OR (canonical <> '' AND substr(canonical, 1, ?) = ?)"
+	args := append(held, len(prefix), prefix)
+	if commonID != "" {
+		where += " OR common_id = ?"
+		args = append(args, commonID)
+	}
+	where += ")"
+	if looksUUID(except) {
+		where += " AND id <> ?"
+		args = append(args, except)
+	}
+	return list[core.ProjectSource](ctx, in, "", "FROM project_sources WHERE "+where+" ORDER BY id", args...)
+}
+
+func (in install) OpenQuarantines(ctx context.Context, sources, trees []string) ([]core.Quarantine, error) {
+	var conds []string
+	var args []any
+	for _, ids := range []struct {
+		col string
+		ids []string
+	}{{"source_id", sources}, {"worktree_id", trees}} {
+		var some []any
+		for _, v := range ids.ids {
+			if looksUUID(v) {
+				some = append(some, v)
+			}
+		}
+		if len(some) > 0 {
+			conds = append(conds, "p."+ids.col+" IN ("+strings.TrimSuffix(strings.Repeat("?, ", len(some)), ", ")+")")
+			args = append(args, some...)
+		}
+	}
+	naming := "q.everything"
+	if len(conds) > 0 {
+		naming = "(q.everything OR EXISTS (SELECT 1 FROM quarantine_places p WHERE p.quarantine_id = q.id AND (" + strings.Join(conds, " OR ") + ")))"
+	}
+	return list[core.Quarantine](ctx, in, "q", "FROM quarantines q WHERE q.cleared_at IS NULL AND "+naming+" ORDER BY q.since, q.id", args...)
+}
+
+func (in install) OpenSourceRequest(ctx context.Context, projectID string, binding int64) (core.HostRequest, bool, error) {
+	if !looksUUID(projectID) {
+		return core.HostRequest{}, false, nil
+	}
+	reqs, err := list[core.HostRequest](ctx, in, "", "FROM host_requests WHERE project_id = ? AND binding = ? AND state = ?", projectID, binding,
+		core.RequestOpen)
+	if err != nil || len(reqs) == 0 {
+		return core.HostRequest{}, false, err
+	}
+	return reqs[0], true, nil
+}
+
+func (in install) ForgetWorkspace(ctx context.Context, workspaceID string) error {
+	if !looksUUID(workspaceID) {
+		return nil
+	}
+	_, err := in.r.exec(ctx, `DELETE FROM host_requests WHERE workspace_id = ?`, workspaceID)
+	return err
+}
+
+func (in install) Pending(ctx context.Context, binding int64, lapse store.Lapse) (store.Pending, error) {
+	var p store.Pending
+	var err error
+	if p.Ending, err = list[core.Run](ctx, in, "", `FROM runs WHERE binding = ? AND claimed_at IS NOT NULL AND reaped_at IS NULL
+		AND (state NOT IN ('claimed', 'running') OR stop_requested_at IS NOT NULL OR claim_end = 'give_up' OR fence < ?
+			OR (state = 'claimed' AND preparing_at IS NULL AND claimed_at < ?)
+			OR (state = 'claimed' AND launched_at IS NULL AND preparing_at < ?)
+			OR (state = 'claimed' AND launched_at < ?))
+		ORDER BY claimed_at, id`, binding, lapse.Fence, lapse.Claimed, lapse.Preparing, lapse.Launched); err != nil {
+		return p, err
+	}
+	if p.Requests, err = list[core.HostRequest](ctx, in, "", "FROM host_requests WHERE binding = ? AND state = ? ORDER BY asked_at, id",
+		binding, core.RequestOpen); err != nil {
+		return p, err
+	}
+	if p.Sources, err = list[core.ProjectSource](ctx, in, "s", `FROM project_sources s JOIN workspaces w ON w.id = s.workspace_id
+		WHERE s.retired_at IS NULL AND w.deleted_at IS NULL AND (s.checked_binding <> ? OR s.answered_seq < s.asked_seq)
+		ORDER BY s.set_at, s.id`, binding); err != nil {
+		return p, err
+	}
+	if p.Operations, err = list[core.Operation](ctx, in, "", "FROM operations WHERE binding = ? AND state = ? ORDER BY created_at, id",
+		binding, core.OpQueued); err != nil {
+		return p, err
+	}
+	p.Cleanups, err = list[core.Worktree](ctx, in, "t", `FROM worktrees t WHERE t.binding = ? AND t.end_state = ? AND t.disk IN (?, ?)
+		AND NOT EXISTS (SELECT 1 FROM run_sources x JOIN runs r ON r.id = x.run_id AND r.claim_id = x.claim_id
+			WHERE x.worktree_id = t.id AND r.reaped_at IS NULL)
+		AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.worktree_id = t.id AND o.state IN (?, ?, ?))
+		ORDER BY t.ended_at, t.id`, binding, core.TreeMerged, core.DiskMade, core.DiskUnknown, core.OpQueued, core.OpRunning, core.OpUnresolved)
+	return p, err
+}
+
+// The cursor of Recovery: the operations' part, then the trees'.
+const recoveringOps, recoveringTrees = "op:", "tree:"
+
+func (in install) Recovery(ctx context.Context, binding int64, cursor string, limit int) (store.RecoveryPage, error) {
+	var page store.RecoveryPage
+	if limit < 1 {
+		limit = 50
+	}
+	// after is the condition of the rows after the cursor's id, if any.
+	after := func(col, id string) (string, []any) {
+		if !looksUUID(id) {
+			return "", nil
+		}
+		return " AND " + col + " > ?", []any{id}
+	}
+	if !strings.HasPrefix(cursor, recoveringTrees) {
+		cond, args := after("id", strings.TrimPrefix(cursor, recoveringOps))
+		ops, err := list[core.Operation](ctx, in, "", fmt.Sprintf("FROM operations WHERE binding = ? AND state = ?%s ORDER BY id LIMIT %d",
+			cond, limit+1), append([]any{binding, core.OpRunning}, args...)...)
+		if err != nil {
+			return page, err
+		}
+		if len(ops) > limit {
+			ops = ops[:limit]
+			page.Next = recoveringOps + ops[len(ops)-1].ID
+		}
+		for _, op := range ops {
+			r := store.Recovering{Operation: op}
+			if r.Steps, err = list[core.OperationStep](ctx, in, "", "FROM operation_steps WHERE operation_id = ? ORDER BY n", op.ID); err != nil {
+				return page, err
+			}
+			invs, err := list[core.Inventory](ctx, in, "", "FROM inventories WHERE operation_id = ?", op.ID)
+			if err != nil {
+				return page, err
+			}
+			if len(invs) > 0 {
+				r.Inventory = &invs[0]
+			}
+			page.Operations = append(page.Operations, r)
+		}
+		if page.Next != "" {
+			return page, nil
+		}
+		cursor = ""
+	}
+	cond, args := after("t.id", strings.TrimPrefix(cursor, recoveringTrees))
+	trees, err := list[core.Worktree](ctx, in, "t", fmt.Sprintf(`FROM worktrees t WHERE t.binding = ? AND t.end_state = ''%s AND (
+		(t.disk = ? AND NOT EXISTS (SELECT 1 FROM run_sources x JOIN runs r ON r.id = x.run_id AND r.claim_id = x.claim_id
+			WHERE x.worktree_id = t.id AND r.reaped_at IS NULL))
+		OR (t.disk = ? AND NOT EXISTS (SELECT 1 FROM operations o WHERE o.worktree_id = t.id AND o.state = ?)))
+		ORDER BY t.id LIMIT %d`, cond, limit+1), append(append([]any{binding}, args...), core.DiskMaking, core.DiskUnknown, core.OpUnresolved)...)
+	if err != nil {
+		return page, err
+	}
+	if len(trees) > limit {
+		trees = trees[:limit]
+		page.Next = recoveringTrees + trees[len(trees)-1].ID
+	}
+	page.Trees = trees
+	return page, nil
+}

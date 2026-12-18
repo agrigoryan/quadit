@@ -231,18 +231,16 @@ const pruneBatch = 500
 // PruneRunRecords removes what a run leaves once it has ended: its token,
 // revoked when it ended, and the records of its reports, runRecordsKept
 // after its end; and the worktrees ended longer ago than
-// core.WorktreeRemovedKept whose task is purged and whose disk holds
-// nothing (gone, never made, or abandoned) (design note v3.2, 2.9).
+// core.WorktreeRemovedKept whose task is purged, whose disk holds nothing
+// (gone, never made, or abandoned) and that no operation names (design
+// note v3.2, 2.9).
 func (e *Engine) PruneRunRecords(ctx context.Context) error {
 	cutoff := e.now().Add(-runRecordsKept).UnixMilli()
 	if _, err := e.st.Delete(ctx, "api_tokens", store.Eq("kind", core.TokenRun), store.NotNull("revoked_at")); err != nil {
 		return err
 	}
-	kept := e.now().Add(-core.WorktreeRemovedKept).UnixMilli()
-	for _, nothing := range []store.Cond{store.In("disk", []string{core.DiskGone, core.DiskNone}), store.Eq("end_state", core.TreeAbandoned)} {
-		if _, err := e.st.Delete(ctx, "worktrees", store.Null("task_id"), store.Ne("end_state", ""), store.Lt("ended_at", kept), nothing); err != nil {
-			return err
-		}
+	if err := e.pruneTrees(ctx); err != nil {
+		return err
 	}
 	reports := []string{"run.accept", "run.end"}
 	for skip := 0; ; {
@@ -281,6 +279,41 @@ func (e *Engine) PruneRunRecords(ctx context.Context) error {
 			return nil
 		}
 	}
+}
+
+// pruneTrees removes the tree rows PruneRunRecords removes.
+func (e *Engine) pruneTrees(ctx context.Context) error {
+	kept := e.now().Add(-core.WorktreeRemovedKept).UnixMilli()
+	for _, nothing := range []store.Cond{store.In("disk", []string{core.DiskGone, core.DiskNone}), store.Eq("end_state", core.TreeAbandoned)} {
+		for after := ""; ; {
+			var trees []core.Worktree
+			if err := e.st.List(ctx, &trees, store.Q{Where: []store.Cond{store.Null("task_id"), store.Ne("end_state", ""), store.Lt("ended_at", kept), nothing,
+				store.Gt("id", after)}, Order: "id", Limit: pruneBatch}); err != nil {
+				return err
+			}
+			if len(trees) == 0 {
+				break
+			}
+			after = trees[len(trees)-1].ID
+			ids := make([]string, len(trees))
+			for i, t := range trees {
+				ids[i] = t.ID
+			}
+			var named []core.Operation
+			if err := e.st.List(ctx, &named, store.Where(store.In("worktree_id", ids))); err != nil {
+				return err
+			}
+			ids = slices.DeleteFunc(ids, func(id string) bool {
+				return slices.ContainsFunc(named, func(op core.Operation) bool { return op.WorktreeID == id })
+			})
+			if len(ids) > 0 {
+				if _, err := e.st.Delete(ctx, "worktrees", store.In("id", ids)); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // PurgeTrash removes for good what has been in the trash longer than keep.
@@ -464,6 +497,19 @@ func (run *purge) handoffs(cond store.Cond) error {
 // It returns the ids search held of what it said.
 func (run *purge) thread(th core.ThreadID) ([]string, error) {
 	tx := run.c.tx
+	// A chat's merges stay with their source and let go of it: an approved
+	// one of its decision and the chat together (G28), a run's of the run
+	// and the chat; its approvals go (design note v3.2, 2.9).
+	if _, err := tx.Update(run.ctx, "operation_merges", map[string]any{"chat_thread_id": nil, "decision_id": nil}, store.Eq("chat_thread_id", th),
+		store.Eq("origin", core.OpByApproval)); err != nil {
+		return nil, err
+	}
+	if err := run.delete(rowsIn("merge_approvals", store.Eq("thread_id", th))); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Update(run.ctx, "operation_merges", map[string]any{"chat_thread_id": nil, "run_id": nil}, store.Eq("chat_thread_id", th)); err != nil {
+		return nil, err
+	}
 	var runs []core.Run
 	if err := tx.List(run.ctx, &runs, store.Where(store.Eq("thread_id", th))); err != nil {
 		return nil, err
@@ -474,7 +520,7 @@ func (run *purge) thread(th core.ThreadID) ([]string, error) {
 			ids[i] = r.ID
 		}
 		if err := run.delete(rowsIn("api_tokens", store.In("run_id", ids)), rowsIn("changes", store.In("ref", ids)),
-			rowsIn("run_items", store.In("run_id", ids)), rowsIn("run_transcripts", store.In("run_id", ids))); err != nil {
+			rowsIn("run_items", store.In("run_id", ids)), rowsIn("run_transcripts", store.In("run_id", ids)), rowsIn("run_sources", store.In("run_id", ids))); err != nil {
 			return nil, err
 		}
 		for _, col := range []struct{ table, col string }{{"messages", "run_id"}, {"handoffs", "run_id"}, {"notifications", "run_id"},
@@ -554,9 +600,12 @@ func (run *purge) tasksOf(f store.TaskFilter) error {
 		if err := run.handoffs(store.Eq("task_id", t.ID)); err != nil {
 			return err
 		}
-		// Its trees, all ended, are kept without it (design note v3.2, 2.9).
-		if _, err := tx.Update(run.ctx, "worktrees", map[string]any{"task_id": nil}, store.Eq("task_id", t.ID)); err != nil {
-			return err
+		// Its trees, all ended, and its operations, all ended, are kept
+		// without it, with their source (design note v3.2, 2.9).
+		for _, table := range []string{"worktrees", "operations"} {
+			if _, err := tx.Update(run.ctx, table, map[string]any{"task_id": nil}, store.Eq("task_id", t.ID)); err != nil {
+				return err
+			}
 		}
 		if err := run.delete(rowsIn("task_labels", store.Eq("task_id", t.ID)), rowsIn("task_relations", store.Eq("task_id", t.ID)), rowsIn("task_relations", store.Eq("related_task_id", t.ID)),
 			rowsIn("task_links", store.Eq("task_id", t.ID)), rowsIn("watchers", store.Eq("subject_type", core.ThreadTask), store.Eq("subject_id", t.ID)),
@@ -739,6 +788,16 @@ func (e *Engine) PurgeWorkspaces(ctx context.Context, keep time.Duration) (prefi
 			// before anyone signs in) that name it and the member, perhaps
 			// one of its agents, who made them.
 			if _, err := db.Delete(ctx, "invites", store.Eq("workspace_id", ws.ID)); err != nil {
+				return err
+			}
+			// Its merges let go of their decisions and chats together
+			// (G28) before either goes, and the host's requests that name
+			// it go (design note v3.2, 2.9).
+			if _, err := db.Update(ctx, "operation_merges", map[string]any{"chat_thread_id": nil, "run_id": nil, "decision_id": nil},
+				store.Eq("workspace_id", ws.ID)); err != nil {
+				return err
+			}
+			if err := db.Install().ForgetWorkspace(ctx, ws.ID); err != nil {
 				return err
 			}
 			// Children before parents: the reverse of the order a restore loads in.
