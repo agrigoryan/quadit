@@ -233,19 +233,22 @@ func TestACommentIsOnlyOnThePageItNames(t *testing.T) {
 		for _, c := range []struct {
 			name string
 			args M
+			code string
 		}{
-			{"a block of another page", M{"doc": open, "block": hidden.ID}},
-			{"words of another page", M{"doc": open, "block": hidden.ID, "quote": "Bea"}},
-			{"a reply to a thread of another page", M{"doc": open, "parent": hiddenThread}},
-			{"a reply on a block of another page", M{"parent": openThread, "block": hidden.ID}},
-			{"a reply to a page's thread said to be on a task", M{"task": "SVA-1", "parent": openThread}},
+			{"a block of another page", M{"doc": open, "block": hidden.ID}, engine.CodeNotFound},
+			{"words of another page", M{"doc": open, "block": hidden.ID, "quote": "Bea"}, engine.CodeNotFound},
+			{"a reply to a thread of another page", M{"doc": open, "parent": hiddenThread}, engine.CodeNotFound},
+			// A reply is on its root's block alone: any other is refused in
+			// the same words, whether it is there or not.
+			{"a reply on a block of another page", M{"parent": openThread, "block": hidden.ID}, engine.CodeInvalid},
+			{"a reply to a page's thread said to be on a task", M{"task": "SVA-1", "parent": openThread}, engine.CodeNotFound},
 		} {
 			t.Run(c.name, func(t *testing.T) {
 				args := M{"body": "@aram what does it say?"}
 				maps.Copy(args, c.args)
 				_, err := w.try(bea, "message.create", args)
-				if ee := (*engine.Error)(nil); !errors.As(err, &ee) || ee.Code != engine.CodeNotFound {
-					t.Errorf("got %v, want it refused as not found", err)
+				if ee := (*engine.Error)(nil); !errors.As(err, &ee) || ee.Code != c.code || strings.Contains(ee.Message, secret) {
+					t.Errorf("got %v, want it refused as %s", err, c.code)
 				}
 			})
 		}

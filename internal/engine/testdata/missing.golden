@@ -164,9 +164,9 @@ message.delete -id: invalid [id] id is required
 message.delete -id others wrong: invalid [id] id is required
 attachment.add {}: invalid [task] say what the file is shown on: task, chat, message, decision, option or doc
 attachment.add -file: invalid [file] file is required
-attachment.add -file others wrong: not_found [option] option "zz" does not exist in this workspace
+attachment.add -file others wrong: invalid [chat] a file is shown in one place: give one of task, chat or doc, not task and chat and doc
 attachment.add -task: invalid [task] say what the file is shown on: task, chat, message, decision, option or doc
-attachment.add -task others wrong: not_found [option] option "zz" does not exist in this workspace
+attachment.add -task others wrong: invalid [doc] a file is shown in one place: give one of task, chat or doc, not chat and doc
 attachment.remove {}: invalid [id] id is required
 attachment.remove -id: invalid [id] id is required
 attachment.remove -id others wrong: invalid [id] id is required

@@ -107,11 +107,33 @@ func (c *cx) attach(a attachArgs, on core.Attachment) (core.Attachment, error) {
 	return at, nil
 }
 
+// oneFileOwner refuses a file named on more than one owner (task, chat,
+// doc), or on a message and a decision or option at once: it is shown in
+// one place (5.1).
+func oneFileOwner(a attachArgs) error {
+	var named []string
+	for _, o := range []struct{ field, ref string }{{"task", a.Task}, {"chat", a.Chat}, {"doc", a.Doc}} {
+		if o.ref != "" {
+			named = append(named, o.field)
+		}
+	}
+	if len(named) > 1 {
+		return invalid(named[1], "a file is shown in one place: give one of task, chat or doc, not %s", strings.Join(named, " and "))
+	}
+	if a.Message != "" && (a.Decision != "" || a.Option != "") {
+		return invalid("message", "a file is on a message, a decision or an option: give one")
+	}
+	return nil
+}
+
 // attachmentAdd attaches an uploaded file to an option, a decision, a
 // comment, a page or a task. An anchor (comment, decision, option) says
 // its thread; an owner named with it must be that thread's. In a chat a
 // file is on a message.
 func attachmentAdd(c *cx, a attachArgs) error {
+	if err := oneFileOwner(a); err != nil {
+		return err
+	}
 	var on core.Attachment
 	field := ""
 	switch {
@@ -123,6 +145,15 @@ func attachmentAdd(c *cx, a attachArgs) error {
 		d, err := loadLive[core.Decision](c, "decision", "option", o.DecisionID)
 		if err != nil {
 			return err
+		}
+		if a.Decision != "" {
+			named, err := loadLive[core.Decision](c, "decision", "decision", a.Decision)
+			if err != nil {
+				return err
+			}
+			if named.ID != d.ID {
+				return invalid("option", "that option is another decision's: give the option alone")
+			}
 		}
 		on.ThreadID, on.DecisionID, on.OptionID, field = d.ThreadID, d.ID, o.ID, "option"
 	case a.Decision != "":

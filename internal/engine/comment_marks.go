@@ -345,13 +345,16 @@ func (c *cx) placeThreads(d core.Doc, ed *editor, threads []core.Message) error 
 			}
 		}
 		p := newPatch()
+		block := cm.BlockID
 		switch {
 		case on != "":
+			block = on
 			p.putRef("block_id", cm.BlockID, on)
 			if cm.DetachedAt != 0 {
 				p.put("detached_at", cm.DetachedAt, int64(0))
 			}
 		case cm.DetachedAt == 0:
+			block = ""
 			p.putRef("block_id", cm.BlockID, "")
 			p.put("detached_at", int64(0), c.at)
 			stays := "open"
@@ -368,7 +371,30 @@ func (c *cx) placeThreads(d core.Doc, ed *editor, threads []core.Message) error 
 		if err := c.save(p, row); err != nil {
 			return err
 		}
+		// The replies are on what their root is on, in the same change.
+		if err := c.followRoot(cm, block, row); err != nil {
+			return err
+		}
 		c.ref = ref // the edit's answer is the page
+	}
+	return nil
+}
+
+// followRoot puts the live replies of a thread's root on block (or on the
+// page as a whole, ""), where the root now is.
+func (c *cx) followRoot(root core.Message, block string, row target) error {
+	var replies []core.Message
+	if err := c.tx.List(c.ctx, &replies, store.Where(store.Eq("parent_id", root.ID), store.Live)); err != nil {
+		return err
+	}
+	for _, reply := range replies {
+		p := newPatch()
+		p.putRef("block_id", reply.BlockID, block)
+		moved := row
+		moved.id = reply.ID
+		if err := c.save(p, moved); err != nil {
+			return err
+		}
 	}
 	return nil
 }

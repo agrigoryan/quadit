@@ -64,6 +64,9 @@ func commentCreate(c *cx, a commentCreateArgs) error {
 	if err != nil {
 		return err
 	}
+	if err := oneOwner(a); err != nil {
+		return err
+	}
 	cm := core.Message{ID: cid, WorkspaceID: c.ws, Kind: kind, Extras: core.MessageExtras{Evidence: a.Evidence}, AuthorID: c.actor.UserID, Body: a.Body, CreatedAt: c.at}
 	if a.Parent != "" {
 		if err := c.replyTo(&cm, &a); err != nil {
@@ -85,6 +88,30 @@ func commentCreate(c *cx, a commentCreateArgs) error {
 		return err
 	}
 	return c.workMessage(cm, w, a)
+}
+
+// oneOwner refuses a message named in more than one place (5.1: at most
+// one owner argument), and an anchor named with an owner it cannot be in:
+// a block is a page's, a decision or an option a task's or a chat's.
+func oneOwner(a commentCreateArgs) error {
+	var named []string
+	for _, o := range []struct{ field, ref string }{{"task", a.Task}, {"chat", a.Chat}, {"doc", a.Doc}, {"epic", a.Epic}} {
+		if o.ref != "" {
+			named = append(named, o.field)
+		}
+	}
+	if len(named) > 1 {
+		return invalid(named[1], "a message is in one place: give one of task, chat, doc or epic, not %s", strings.Join(named, " and "))
+	}
+	if a.Block != "" && (a.Task != "" || a.Chat != "" || a.Epic != "") {
+		return invalid("block", "a block is a page's: give it with doc, or alone")
+	}
+	for _, anchor := range []struct{ field, ref string }{{"decision", a.Decision}, {"option", a.Option}} {
+		if anchor.ref != "" && (a.Doc != "" || a.Epic != "" || a.Block != "") {
+			return invalid(anchor.field, "a %s is a task's or a chat's: give it with task or chat, or alone", anchor.field)
+		}
+	}
+	return nil
 }
 
 // commentKind is the kind of a new comment: the one given, or else a result
@@ -111,8 +138,12 @@ func (c *cx) replyTo(cm *core.Message, a *commentCreateArgs) error {
 		return err
 	}
 	cm.ParentID = parent.ID
+	root := parent
 	if parent.ParentID != "" {
 		cm.ParentID = parent.ParentID // threads are one level deep
+		if _, err := store.Find(c.ctx, c.tx, &root, store.Eq("id", parent.ParentID)); err != nil {
+			return err
+		}
 	}
 	// The reply is where its thread is; the task, chat, page or epic the
 	// caller names is checked against this once it is found (inThread).
@@ -133,18 +164,51 @@ func (c *cx) replyTo(cm *core.Message, a *commentCreateArgs) error {
 			a.Doc = o.doc.ID
 		}
 	}
-	// A reply carries its root's anchor.
-	if a.Decision == "" && a.Option == "" && a.Block == "" {
-		switch {
-		case parent.OptionID != "":
-			a.Option = parent.OptionID
-		case parent.DecisionID != "":
-			a.Decision = parent.DecisionID
-		case parent.BlockID != "":
-			// The thread's block, even one taken out of the page since: a
-			// thread outlives its block, and only a new one needs it there.
-			cm.BlockID = parent.BlockID
+	// A reply is on what its root is on, always: an anchor named with it
+	// that is not the root's is refused, not obeyed.
+	if err := c.rootsAnchor(root, *a); err != nil {
+		return err
+	}
+	a.Decision, a.Option, a.Block = "", "", ""
+	switch {
+	case root.OptionID != "":
+		a.Option = root.OptionID
+	case root.DecisionID != "":
+		a.Decision = root.DecisionID
+	case root.BlockID != "":
+		// The thread's block, even one taken out of the page since: a
+		// thread outlives its block, and only a new one needs it there.
+		cm.BlockID = root.BlockID
+	}
+	return nil
+}
+
+// rootsAnchor refuses a reply's decision, option or block that is not
+// what its thread's root is on.
+func (c *cx) rootsAnchor(root core.Message, a commentCreateArgs) error {
+	refuse := func(field string) error {
+		return invalid(field, "a reply is on what its thread is on: leave %s out, or name the thread's own", field)
+	}
+	if a.Option != "" {
+		o, err := loadLive[core.Option](c, "option", "option", a.Option)
+		if err != nil {
+			return err
 		}
+		if o.ID != root.OptionID {
+			return refuse("option")
+		}
+	}
+	if a.Decision != "" {
+		d, err := loadLive[core.Decision](c, "decision", "decision", a.Decision)
+		if err != nil {
+			return err
+		}
+		if d.ID != root.DecisionID {
+			return refuse("decision")
+		}
+	}
+	if a.Block != "" && a.Block != root.BlockID {
+		return refuse("block")
 	}
 	return nil
 }
@@ -278,6 +342,15 @@ func (c *cx) commentSubject(cm *core.Message, a commentCreateArgs) (Work, error)
 		o, err := loadLive[core.Option](c, "option", "option", a.Option)
 		if err != nil {
 			return Work{}, err
+		}
+		if a.Decision != "" {
+			d, err := loadLive[core.Decision](c, "decision", "decision", a.Decision)
+			if err != nil {
+				return Work{}, err
+			}
+			if d.ID != o.DecisionID {
+				return Work{}, invalid("option", "that option is another decision's: give the option alone")
+			}
 		}
 		cm.OptionID, a.Decision = o.ID, o.DecisionID
 	}

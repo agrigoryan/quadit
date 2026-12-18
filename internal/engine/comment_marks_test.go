@@ -447,3 +447,104 @@ func TestASpanPlacesOnlyThisPagesThreads(t *testing.T) {
 		}
 	})
 }
+
+// TestAReplyIsOnWhatItsRootIsOn: a reply takes its root's anchor, through
+// a reply too; one that names another option, decision or block is
+// refused; and a root's words moved or taken out of the page take its
+// replies with it in the same change.
+func TestAReplyIsOnWhatItsRootIsOn(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		me := w.owner.ID
+		w.do(me, "project.create", M{"key": "SVA", "name": "Samurai vs Aliens"})
+		w.do(me, "task.create", M{"project": "SVA", "title": "Arena"})
+		w.do(me, "decision.open", M{"task": "SVA-1", "question": "Which arena?", "options": []M{{"label": "Old"}, {"label": "New"}}})
+		other := w.do(me, "decision.open", M{"task": "SVA-1", "question": "Which sky?", "options": []M{{"label": "Day"}, {"label": "Night"}}}).Ref
+		var options []core.Option
+		if err := w.db().List(w.ctx(), &options, store.Q{Where: []store.Cond{store.Ne("decision_id", other)}, Order: "rank"}); err != nil {
+			t.Fatal(err)
+		}
+		old, newer := options[0], options[1]
+		root := w.do(me, "message.create", M{"task": "SVA-1", "option": old.ID, "body": "Old is darker"}).Ref
+		if e := w.refused(engine.CodeInvalid, me, "message.create", M{"parent": root, "option": newer.ID, "body": "No"}); e.Field != "option" {
+			t.Errorf("a reply on another option: %+v", e)
+		}
+		if e := w.refused(engine.CodeInvalid, me, "message.create", M{"parent": root, "decision": other, "body": "No"}); e.Field != "decision" {
+			t.Errorf("a reply on another decision: %+v", e)
+		}
+		reply := w.do(me, "message.create", M{"parent": root, "option": old.ID, "body": "Yes"}).Ref
+		deeper := w.do(me, "message.create", M{"parent": reply, "body": "Agreed"}).Ref
+		for _, id := range []string{reply, deeper} {
+			if cm := w.comment(id); cm.OptionID != old.ID || cm.DecisionID != old.DecisionID || cm.ParentID != root {
+				t.Errorf("reply %s: %+v", id, cm)
+			}
+		}
+
+		page := w.do(me, "doc.create", M{"title": "Boss", "markdown": "The boss has three phases.\n\nThen it runs.\n"}).Ref
+		blocks := w.blocksOf(page)
+		thread := w.do(me, "message.create", M{"doc": page, "block": blocks[0].ID, "quote": "three phases", "body": "Four?"}).Ref
+		if e := w.refused(engine.CodeInvalid, me, "message.create", M{"parent": thread, "block": blocks[1].ID, "body": "No"}); e.Field != "block" {
+			t.Errorf("a reply on another block: %+v", e)
+		}
+		answer := w.do(me, "message.create", M{"parent": thread, "body": "Three"}).Ref
+		w.do(me, "doc.edit", M{"doc": page, "ops": []M{
+			{"op": "update", "id": blocks[0].ID, "content": plainContent("The boss has.")},
+			{"op": "update", "id": blocks[1].ID, "content": plainContent("Then it runs. three phases")},
+		}})
+		if cm := w.comment(answer); cm.BlockID != blocks[1].ID {
+			t.Errorf("the reply stayed on %s when its root moved to %s", cm.BlockID, blocks[1].ID)
+		}
+		w.do(me, "doc.edit", M{"doc": page, "ops": []M{{"op": "update", "id": blocks[1].ID, "content": plainContent("Then it runs.")}}})
+		if root, cm := w.comment(thread), w.comment(answer); root.DetachedAt == 0 || cm.BlockID != "" {
+			t.Errorf("detached: root %+v, reply on %q", root, cm.BlockID)
+		}
+	})
+}
+
+// TestAMessageAndAFileAreInOnePlace: two owners, an anchor with an owner it
+// cannot be in, or an option with another decision, are refused (5.1).
+func TestAMessageAndAFileAreInOnePlace(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		me := w.owner.ID
+		w.do(me, "project.create", M{"key": "SVA", "name": "Samurai vs Aliens"})
+		w.do(me, "task.create", M{"project": "SVA", "title": "Arena"})
+		first := w.do(me, "decision.open", M{"task": "SVA-1", "question": "Which arena?", "options": []M{{"label": "Old"}, {"label": "New"}}}).Ref
+		second := w.do(me, "decision.open", M{"task": "SVA-1", "question": "Which sky?", "options": []M{{"label": "Day"}, {"label": "Night"}}}).Ref
+		var options []core.Option
+		if err := w.db().List(w.ctx(), &options, store.Where(store.Eq("decision_id", second))); err != nil {
+			t.Fatal(err)
+		}
+		page := w.do(me, "doc.create", M{"title": "Boss", "markdown": "Three phases.\n"}).Ref
+		block := w.blocksOf(page)[0].ID
+		for _, tc := range []struct {
+			args  M
+			field string
+		}{
+			{M{"task": "SVA-1", "doc": page}, "doc"},
+			{M{"task": "SVA-1", "block": block}, "block"},
+			{M{"doc": page, "decision": first}, "decision"},
+			{M{"task": "SVA-1", "decision": first, "option": options[0].ID}, "option"},
+		} {
+			tc.args["body"] = "where?"
+			if e := w.refused(engine.CodeInvalid, me, "message.create", tc.args); e.Field != tc.field {
+				t.Errorf("message.create %v: %+v", tc.args, e)
+			}
+		}
+		file := w.uploaded(me, "notes.txt", "text/plain", 10)
+		for _, tc := range []struct {
+			args  M
+			field string
+		}{
+			{M{"task": "SVA-1", "doc": page}, "doc"},
+			{M{"decision": first, "option": options[0].ID}, "option"},
+		} {
+			tc.args["file"] = file
+			if e := w.refused(engine.CodeInvalid, me, "attachment.add", tc.args); e.Field != tc.field {
+				t.Errorf("attachment.add %v: %+v", tc.args, e)
+			}
+		}
+	})
+}
