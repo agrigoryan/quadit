@@ -58,7 +58,10 @@ func TestTheAgentsAreReadAndSetByTheInstallAdmin(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		var s *site
 		a := &hostHere{host: id.New()}
-		s = newSiteWith(t, st, func(cfg *server.Config) { cfg.Agents = a; cfg.AgentsPassEnv = []string{"AWS_PROFILE", "VERTEX_REGION_*"} })
+		s = newSiteWith(t, st, func(cfg *server.Config) {
+			cfg.Agents = a
+			cfg.AgentsPassEnv = []string{"AWS_PROFILE", "VERTEX_REGION_*"}
+		})
 		a.e = s.srv.Engine
 		bea, _ := s.invitedPerson(t)
 		var raw map[string]any

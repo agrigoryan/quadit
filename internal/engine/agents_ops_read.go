@@ -144,11 +144,11 @@ type OperationView struct {
 	Diagnostics *string      `json:"diagnostics,omitempty"`
 	Steps       []OpStepView `json:"steps,omitempty"`
 	// Inventory is a removal's own inventory, to its Host readers.
-	Inventory *InventoryView `json:"inventory,omitempty"`
-	CreatedAt   int64        `json:"created_at"`
-	StartedAt   *int64       `json:"started_at"`
-	EndedAt     *int64       `json:"ended_at"`
-	UpdatedSeq  int64        `json:"updated_seq"`
+	Inventory  *InventoryView `json:"inventory,omitempty"`
+	CreatedAt  int64          `json:"created_at"`
+	StartedAt  *int64         `json:"started_at"`
+	EndedAt    *int64         `json:"ended_at"`
+	UpdatedSeq int64          `json:"updated_seq"`
 }
 
 // OpStepView is a step as its readers see it: its facts (host paths and
