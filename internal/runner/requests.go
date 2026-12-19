@@ -136,9 +136,13 @@ func (r *Runner) act(ctx context.Context, q seam.Request, hold **locks.Hold) rep
 // its live trees, held through the answer (§6.2). A busy try is refused
 // in_use; the person asks again.
 func (r *Runner) sourceChange(ctx context.Context, kind string, args seam.SourceArgs, authToken string, hold **locks.Hold) reply {
-	r.warm.evictPlace("", args.Source, "", args.Main)
+	if !r.warm.evictPlace("", args.Source, "", args.Main) {
+		return refused(seam.AnswerInUse, nil)
+	}
 	for _, t := range args.Trees {
-		r.warm.evictPlace(t, "", "", "")
+		if !r.warm.evictPlace(t, "", "", "") {
+			return refused(seam.AnswerInUse, nil)
+		}
 	}
 	var facts *seam.SourceFacts
 	clonedDir := ""
@@ -266,7 +270,7 @@ func (r *Runner) cloneGitSource(ctx context.Context, args seam.SourceArgs, authT
 		}
 	}
 	f := r.inspectSource(ctx, cloneDir, wire.ModeWorktree, args.Base, args.NewSourceID)
-	if f.State != sourceReady && !(args.Base == "" && f.State == sourceBaseMissing && f.DefaultBranch != "") {
+	if f.State != sourceReady && (args.Base != "" || f.State != sourceBaseMissing || f.DefaultBranch == "") {
 		_ = os.RemoveAll(cloneDir)
 		return f, "", seam.AnswerUnreadable
 	}
@@ -438,7 +442,9 @@ func (r *Runner) readTip(ctx context.Context, args seam.OpCloseArgs) reply {
 // chat's lock, its folder removed as a plain folder, never following a
 // link. Busy or cut short, the folder stays, a leftover.
 func (r *Runner) removeChatFolder(ctx context.Context, thread string) reply {
-	r.warm.evictPlace("", "", thread, r.path(dirChats, thread))
+	if !r.warm.evictPlace("", "", thread, r.path(dirChats, thread)) {
+		return refused(seam.AnswerBusy, nil)
+	}
 	h, err := r.locks.Acquire(ctx, 0, locks.Want{Path: locks.Chat(r.path(dirLocks), thread), Mode: locks.Exclusive})
 	if err != nil {
 		return refused(seam.AnswerBusy, nil)

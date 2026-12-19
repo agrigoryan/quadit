@@ -366,8 +366,9 @@ type claudeReader struct {
 	resetsAt time.Time
 	result   *claudeResult
 	// calls are the tool calls begun and not yet ended, by their id.
-	calls map[string]claudeCall
-	usage claudeUsage
+	calls         map[string]claudeCall
+	sawBackground bool // true if any background subagent ran during this turn
+	usage         claudeUsage
 	// streaming is the message each subagent ("" the agent) is saying,
 	// as its stream_events tell it.
 	streaming map[string]claudeStream
@@ -451,9 +452,10 @@ type claudeTaskCall struct {
 // last result (its modelUsage, the process's own sums since it began),
 // and the messages told since.
 type claudeUsage struct {
-	model   string     // the agent's: of its last message, else of its init
-	results wire.Usage // the sums at the last result
-	since   wire.Usage // the messages' since then
+	model      string     // the agent's: of its last message, else of its init
+	results    wire.Usage // this run's sums at the last result (delta when reused warm)
+	rawResults wire.Usage // cumulative process-lifetime sums at the last result
+	since      wire.Usage // the messages' since then
 	// counted is each message's usage as counted so far, by the subagent
 	// it is of and its id: its lines (one a block, its start, its end)
 	// each tell it again, as far as it got.
@@ -830,6 +832,7 @@ func (r *claudeReader) system(l claudeLine, d claudeDetail) []Event {
 			call := r.calls[id]
 			call.background = true
 			r.calls[id] = call
+			r.sawBackground = true
 		}
 	case "task_notification":
 		// A subagent in the background ends with its task's notification;
@@ -1252,24 +1255,35 @@ func (r *claudeReader) counted(subagent, message, model string, t claudeTokens) 
 // the place of the messages counted.
 func (r *claudeReader) resulted(d claudeDetail) Event {
 	u := &r.usage
+	prev := r.spec.PrevUsage
+	u.rawResults.Turns = prev.Turns + u.results.Turns + d.Turns
 	u.results.Turns += d.Turns
 	if d.Cost > 0 {
-		u.results.CostUSD = d.Cost
+		u.rawResults.CostUSD = d.Cost
+		u.results.CostUSD = max(0, d.Cost-prev.CostUSD)
 	}
 	if d.ModelUsage != nil {
 		if u.window == nil {
 			u.window = map[string]int64{}
 		}
-		u.results.InputTokens, u.results.OutputTokens, u.results.CacheReadTokens, u.results.CacheWriteTokens = 0, 0, 0, 0
+		var rawIn, rawOut, rawCacheRead, rawCacheWrite int64
 		for model, m := range d.ModelUsage {
-			u.results.InputTokens += m.Input
-			u.results.OutputTokens += m.Output
-			u.results.CacheReadTokens += m.CacheRead
-			u.results.CacheWriteTokens += m.CacheWrite
+			rawIn += m.Input
+			rawOut += m.Output
+			rawCacheRead += m.CacheRead
+			rawCacheWrite += m.CacheWrite
 			if m.ContextWindow > 0 {
 				u.window[model] = m.ContextWindow
 			}
 		}
+		u.rawResults.InputTokens = rawIn
+		u.rawResults.OutputTokens = rawOut
+		u.rawResults.CacheReadTokens = rawCacheRead
+		u.rawResults.CacheWriteTokens = rawCacheWrite
+		u.results.InputTokens = max(0, rawIn-prev.InputTokens)
+		u.results.OutputTokens = max(0, rawOut-prev.OutputTokens)
+		u.results.CacheReadTokens = max(0, rawCacheRead-prev.CacheReadTokens)
+		u.results.CacheWriteTokens = max(0, rawCacheWrite-prev.CacheWriteTokens)
 		u.since = wire.Usage{}
 		clear(u.counted)
 	}
@@ -1301,17 +1315,25 @@ func (r *claudeReader) hasBackgroundTask() bool {
 	return false
 }
 
+// BackgroundUsed reports whether any background subagent ran during this turn.
+func (r *claudeReader) BackgroundUsed() bool { return r.sawBackground }
+
+// RawResultUsage returns the latest cumulative process-lifetime usage reported
+// in result frames (for warm reuse delta calculation).
+func (r *claudeReader) RawResultUsage() wire.Usage { return r.usage.rawResults }
+
 // TurnEnded reports whether Claude emitted a top-level result line and no
-// background subagents remain active.
+// background subagents ran (when a background subagent ran, the caller closes
+// stdin and drains to EOF so the final post-notification result is captured).
 func (r *claudeReader) TurnEnded() bool {
-	return r.result != nil && !r.hasBackgroundTask()
+	return r.result != nil && !r.sawBackground && !r.hasBackgroundTask()
 }
 
 // TurnDone reports whether the turn ended cleanly with success and is safe to
 // park warm for a follow-up turn.
 func (r *claudeReader) TurnDone() bool {
 	return r.result != nil && r.result.Subtype == "success" && r.result.IsError != nil && !*r.result.IsError &&
-		!r.hasBackgroundTask() && !r.limited && r.apiError == ""
+		!r.sawBackground && !r.hasBackgroundTask() && !r.limited && r.apiError == ""
 }
 
 func (r *claudeReader) End(exit int, stderr []byte) Outcome {

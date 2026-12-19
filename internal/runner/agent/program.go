@@ -105,6 +105,10 @@ type RunSpec struct {
 	// Warm requests persistent multi-turn stream-json stdin/stdout mode when
 	// supported by the program (WarmProgram).
 	Warm bool
+	// PrevUsage carries the cumulative process-lifetime usage reported by
+	// previous turns on a reused warm process so the reader reports only this
+	// turn's delta.
+	PrevUsage wire.Usage
 }
 
 // masked is text with Mask applied.
@@ -147,12 +151,19 @@ type WarmProgram interface {
 type TurnReader interface {
 	StreamReader
 	// TurnEnded reports whether the current turn emitted its final result frame
-	// and has no active background subagents still running.
+	// and has no active or prior background subagents requiring EOF drain.
 	TurnEnded() bool
 	// TurnDone reports whether the turn completed cleanly (OutcomeOK with no
-	// errors or active background subagents), meaning the process is safe to
-	// park warm for a follow-up turn.
+	// errors or background subagents), meaning the process is safe to park warm
+	// for a follow-up turn.
 	TurnDone() bool
+	// BackgroundUsed reports whether a background subagent was started during
+	// this turn, meaning stdin should be closed so the process drains to its
+	// final result and exits cleanly instead of being parked warm.
+	BackgroundUsed() bool
+	// RawResultUsage returns the latest cumulative process-lifetime usage from
+	// result frames (before PrevUsage subtraction) to carry forward on warm reuse.
+	RawResultUsage() wire.Usage
 }
 
 // Event is one thing the program's output said: one of the event

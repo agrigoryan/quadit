@@ -582,7 +582,7 @@ func (e *Engine) resolveAccountKey(ctx context.Context, tx store.Tx, acc core.Ac
 	}
 	plain, err = e.openSecret(sealed)
 	if err != nil {
-		return "", 0, fmt.Errorf("%w: %v", errAccountKeyUnreadable, err)
+		return "", 0, fmt.Errorf("%w: %w", errAccountKeyUnreadable, err)
 	}
 	nextSeq := key.ObsSeq + 1
 	n, err := tx.Update(ctx, "account_api_keys", map[string]any{"obs_seq": nextSeq}, store.Eq("account_id", acc.ID), store.Eq("obs_seq", key.ObsSeq))

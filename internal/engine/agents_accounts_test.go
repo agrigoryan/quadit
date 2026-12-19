@@ -87,7 +87,7 @@ func TestPhase5BAPIKeyAccountsEngine(t *testing.T) {
 				t.Fatalf("ws2 listed ws1's private API-key account")
 			}
 		}
-		if _, err := sw.e.UpdateAccount(ctx, ws2.ID, wsAcc.ID, sw.owner.ID, engine.AccountUpdateArgs{Name: ptrStr("Hijacked")}); err == nil {
+		if _, err := sw.e.UpdateAccount(ctx, ws2.ID, wsAcc.ID, sw.owner.ID, engine.AccountUpdateArgs{Name: new("Hijacked")}); err == nil {
 			t.Fatal("ws2 was allowed to update ws1's account")
 		}
 		if err := sw.e.DeleteAccount(ctx, ws2.ID, wsAcc.ID, sw.owner.ID); err == nil {
@@ -190,5 +190,3 @@ func TestPhase5BAPIKeyAccountsEngine(t *testing.T) {
 		_ = time.Second
 	})
 }
-
-func ptrStr(s string) *string { return &s }

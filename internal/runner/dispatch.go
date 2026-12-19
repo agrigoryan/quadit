@@ -309,7 +309,7 @@ func (o *opRun) act(ctx context.Context) (seam.Outcome, error) {
 		}
 		if q.Source.AuthToken != "" {
 			if err := r.registerGitToken(q.Source.AuthToken); err != nil {
-				return seam.Outcome{State: seam.OpFailed, Reason: ops.ReasonUnreadable, Words: "git credentials could not be masked"}, nil
+				return seam.Outcome{State: seam.OpFailed, Reason: ops.ReasonUnreadable, Words: "git credentials could not be masked"}, nil //nolint:nilerr // operation fails with Outcome rather than fence error
 			}
 		}
 		m := &ops.Merge{
@@ -340,7 +340,9 @@ func (o *opRun) inspectInput(git place.GitRun) place.InspectInput {
 // turn(main) and presence(main); any other takes them.
 func (o *opRun) lock(ctx context.Context) error {
 	r, q := o.r, o.q
-	r.warm.evictPlace(q.Tree, q.Source.ID, "", q.Source.Path)
+	if !r.warm.evictPlace(q.Tree, q.Source.ID, "", q.Source.Path) {
+		return locks.ErrBusy
+	}
 	check := opSourceCheck(q.Source)
 	var wants []locks.Want
 	var held []system.HeldLock

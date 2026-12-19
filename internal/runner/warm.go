@@ -8,13 +8,14 @@
 //   - A warm process never inherits worktree/source OS lock descriptors; the
 //     active claim holds locks in r.locks for the duration of each turn, and
 //     any operation, source change, tree inspection, or chat folder removal
-//     evicts matching idle warm sessions before acting.
+//     evicts matching idle warm sessions and refuses to proceed unless every
+//     matching group is proven gone.
 //   - Per-run credentials are passed via a mode-0600 QUADIT_RUN_FILE written
-//     before each turn and wiped immediately after each turn finishes, so an
-//     idle process holds zero valid tokens.
+//     before each turn and wiped before parking (failing closed to teardown if
+//     wiping fails); teardown removes the file completely.
 //   - Every warm process is recorded under system.Groups (Owner "warm/<id>")
-//     so startup recovery reaps orphans after a crash, and teardown proves the
-//     group gone (or quarantines it) before removing its record.
+//     with full place metadata so startup recovery reaps orphans after a crash
+//     and quarantine records block conflicting runs.
 
 package runner
 
@@ -78,41 +79,62 @@ type warmRunFile struct {
 type warmProc struct {
 	id          string
 	key         warmKey
-	sourceID    string
+	sourceIDs   []string
 	treeID      string
 	threadID    string
-	folder      string
+	folders     []string
 	cmd         *exec.Cmd
 	group       *system.ProcessGroup
 	record      system.GroupRecord
 	pipes       *programPipes
 	runFile     string
-	outLines    chan agent.OutputLine
 	exited      <-chan struct{}
 	readersDone chan struct{}
 	lastOutput  *atomic.Int64
+
+	// outMu protects the currently attached per-turn byte-bounded LineQueue.
+	// While idle (queue == nil), any unexpected stdout line sets dirtyOut so
+	// the process will not be reused and the stdout reader never blocks.
+	outMu    sync.Mutex
+	queue    *agent.LineQueue
+	outEOF   bool
+	dirtyOut atomic.Bool
 
 	stderrMu sync.Mutex
 	stderr   agent.Tail
 	stderrCB func(line []byte) // active turn's log/mask sink; nil while idle
 
+	prevUsage wire.Usage // cumulative process-lifetime result usage across turns
 	parkedAt  time.Time
 	lastMark  *wire.SessionMark
 	idleTimer *time.Timer
 
 	closeOnce sync.Once
 	closed    atomic.Bool
+	gone      atomic.Bool
 }
 
-// warmPool holds idle warm processes indexed by warmKey.
+type warmClosing struct {
+	proc *warmProc
+	done chan struct{}
+}
+
+// warmPool holds idle warm processes indexed by warmKey and tracks in-flight
+// teardowns so evictions wait until termination is proven.
 type warmPool struct {
-	r    *Runner
-	mu   sync.Mutex
-	idle map[warmKey]*warmProc
+	r       *Runner
+	mu      sync.Mutex
+	closed  bool
+	idle    map[warmKey]*warmProc
+	closing map[*warmProc]*warmClosing
 }
 
 func newWarmPool(r *Runner) *warmPool {
-	return &warmPool{r: r, idle: map[warmKey]*warmProc{}}
+	return &warmPool{
+		r:       r,
+		idle:    map[warmKey]*warmProc{},
+		closing: map[*warmProc]*warmClosing{},
+	}
 }
 
 func (p *warmPool) warmTTL() time.Duration {
@@ -122,8 +144,24 @@ func (p *warmPool) warmTTL() time.Duration {
 	return defaultWarmIdle
 }
 
-// take pops an idle warm process matching key (if one exists and is still
-// alive). Returns nil on a miss.
+func (wp *warmProc) matchesPlace(treeID, sourceID, threadID, folder string) bool {
+	if treeID != "" && wp.treeID == treeID {
+		return true
+	}
+	if sourceID != "" && slices.Contains(wp.sourceIDs, sourceID) {
+		return true
+	}
+	if threadID != "" && wp.threadID == threadID {
+		return true
+	}
+	if folder != "" && slices.Contains(wp.folders, folder) {
+		return true
+	}
+	return false
+}
+
+// take pops an idle warm process matching key (if one exists, is still alive,
+// and emitted no unexpected output while idle). Returns nil on a miss.
 func (p *warmPool) take(key warmKey) *warmProc {
 	p.mu.Lock()
 	wp := p.idle[key]
@@ -138,7 +176,7 @@ func (p *warmPool) take(key warmKey) *warmProc {
 	if wp == nil {
 		return nil
 	}
-	if !system.ChanOpen(wp.exited) || wp.closed.Load() || len(wp.outLines) > 0 {
+	if !system.ChanOpen(wp.exited) || wp.closed.Load() || wp.dirtyOut.Load() {
 		p.teardown(wp, false)
 		return nil
 	}
@@ -146,19 +184,24 @@ func (p *warmPool) take(key warmKey) *warmProc {
 }
 
 // park puts a healthy warm process back into the idle pool with an expiry timer
-// and enforces maxWarmProcs by evicting the oldest idle entry.
+// and enforces maxWarmProcs by evicting the oldest idle entry. Fails closed to
+// teardown if wiping credentials fails or if the runner is shutting down.
 func (p *warmPool) park(wp *warmProc) {
-	if wp == nil || wp.closed.Load() || !system.ChanOpen(wp.exited) {
+	if wp == nil || wp.closed.Load() || !system.ChanOpen(wp.exited) || wp.dirtyOut.Load() {
 		p.teardown(wp, false)
 		return
 	}
-	_ = wipeRunFile(wp.runFile)
+	if err := wipeRunFile(wp.runFile); err != nil {
+		p.r.log.Warn("warm run file could not be wiped before parking; tearing down warm process", "warm", wp.id, "err", err)
+		p.teardown(wp, false)
+		return
+	}
 	wp.setStderrSink(nil)
 	wp.parkedAt = time.Now()
 
 	var evict []*warmProc
 	p.mu.Lock()
-	if p.r.holdLost() || p.r.closed {
+	if p.closed || p.r.holdLost() {
 		p.mu.Unlock()
 		p.teardown(wp, false)
 		return
@@ -219,21 +262,18 @@ func (p *warmPool) evictExact(key warmKey, target *warmProc) {
 	p.teardown(cur, false)
 }
 
-// evictPlace terminates and settles any idle warm sessions matching treeID,
-// sourceID, threadID, or folder so operations, source changes, tree
-// inspections, and chat folder removals never race with an idle process.
-func (p *warmPool) evictPlace(treeID, sourceID, threadID, folder string) {
+// evictPlace terminates and settles any idle or in-flight-teardown warm
+// sessions matching treeID, sourceID, threadID, or folder. Returns true only
+// when every matching warm process is proven gone.
+func (p *warmPool) evictPlace(treeID, sourceID, threadID, folder string) bool {
 	if p == nil {
-		return
+		return true
 	}
 	var victims []*warmProc
+	var inflight []*warmClosing
 	p.mu.Lock()
 	for k, wp := range p.idle {
-		match := (treeID != "" && wp.treeID == treeID) ||
-			(sourceID != "" && wp.sourceID == sourceID) ||
-			(threadID != "" && wp.threadID == threadID) ||
-			(folder != "" && wp.folder == folder)
-		if match {
+		if wp.matchesPlace(treeID, sourceID, threadID, folder) {
 			if wp.idleTimer != nil {
 				wp.idleTimer.Stop()
 				wp.idleTimer = nil
@@ -242,19 +282,36 @@ func (p *warmPool) evictPlace(treeID, sourceID, threadID, folder string) {
 			victims = append(victims, wp)
 		}
 	}
-	p.mu.Unlock()
-	for _, wp := range victims {
-		p.teardown(wp, false)
+	for _, c := range p.closing {
+		if c.proc.matchesPlace(treeID, sourceID, threadID, folder) {
+			inflight = append(inflight, c)
+		}
 	}
+	p.mu.Unlock()
+
+	allGone := true
+	for _, wp := range victims {
+		if !p.teardown(wp, false) {
+			allGone = false
+		}
+	}
+	for _, c := range inflight {
+		<-c.done
+		if !c.proc.gone.Load() {
+			allGone = false
+		}
+	}
+	return allGone
 }
 
 // evictSession removes any idle warm session for sessionID (for example when
 // warm sessions are disabled or a session is invalidated).
-func (p *warmPool) evictSession(sessionID string) {
+func (p *warmPool) evictSession(sessionID string) bool {
 	if p == nil || sessionID == "" {
-		return
+		return true
 	}
 	var victims []*warmProc
+	var inflight []*warmClosing
 	p.mu.Lock()
 	for k, wp := range p.idle {
 		if k.session == sessionID {
@@ -266,19 +323,63 @@ func (p *warmPool) evictSession(sessionID string) {
 			victims = append(victims, wp)
 		}
 	}
+	for _, c := range p.closing {
+		if c.proc.key.session == sessionID {
+			inflight = append(inflight, c)
+		}
+	}
+	p.mu.Unlock()
+
+	allGone := true
+	for _, wp := range victims {
+		if !p.teardown(wp, false) {
+			allGone = false
+		}
+	}
+	for _, c := range inflight {
+		<-c.done
+		if !c.proc.gone.Load() {
+			allGone = false
+		}
+	}
+	return allGone
+}
+
+// evictStaleForKey tears down any idle warm processes that belong to the same
+// session or accountID with an obsolete key (for example after an API-key
+// rotation or model change).
+func (p *warmPool) evictStaleForKey(key warmKey) {
+	if p == nil {
+		return
+	}
+	var victims []*warmProc
+	p.mu.Lock()
+	for k, wp := range p.idle {
+		staleSession := key.session != "" && k.session == key.session && k != key
+		staleAccountKey := key.accountID != "" && k.accountID == key.accountID && k.keyHash != key.keyHash
+		if staleSession || staleAccountKey {
+			if wp.idleTimer != nil {
+				wp.idleTimer.Stop()
+				wp.idleTimer = nil
+			}
+			delete(p.idle, k)
+			victims = append(victims, wp)
+		}
+	}
 	p.mu.Unlock()
 	for _, wp := range victims {
 		p.teardown(wp, false)
 	}
 }
 
-// closeAll terminates and settles every idle warm session (on runner shutdown
-// or fence loss).
+// closeAll marks the pool closed and terminates and settles every idle warm
+// session (on runner shutdown or fence loss).
 func (p *warmPool) closeAll() {
 	if p == nil {
 		return
 	}
 	p.mu.Lock()
+	p.closed = true
 	victims := make([]*warmProc, 0, len(p.idle))
 	for k, wp := range p.idle {
 		if wp.idleTimer != nil {
@@ -288,26 +389,52 @@ func (p *warmPool) closeAll() {
 		delete(p.idle, k)
 		victims = append(victims, wp)
 	}
+	inflight := make([]*warmClosing, 0, len(p.closing))
+	for _, c := range p.closing {
+		inflight = append(inflight, c)
+	}
 	p.mu.Unlock()
 	for _, wp := range victims {
 		p.teardown(wp, false)
 	}
+	for _, c := range inflight {
+		<-c.done
+	}
 }
 
 // teardown closes a warm process cleanly (EOF on stdin, then Infra ladder if
-// needed; or Force ladder immediately when force is true), reaps its leader,
-// removes its run file, and settles its group record (quarantining if not
-// proven gone). Returns true if the group is proven gone.
+// needed; or Force ladder immediately when force is true), abandons any active
+// line queue so readers unblock immediately, reaps its leader, deletes its run
+// file, and settles its group record (quarantining if not proven gone).
+// Returns true if the group is proven gone.
 func (p *warmPool) teardown(wp *warmProc, force bool) bool {
 	if wp == nil {
 		return true
 	}
-	gone := true
+	var entry *warmClosing
+	p.mu.Lock()
+	if existing := p.closing[wp]; existing != nil {
+		p.mu.Unlock()
+		<-existing.done
+		return wp.gone.Load()
+	}
+	entry = &warmClosing{proc: wp, done: make(chan struct{})}
+	p.closing[wp] = entry
+	p.mu.Unlock()
+
+	defer func() {
+		close(entry.done)
+		p.mu.Lock()
+		delete(p.closing, wp)
+		p.mu.Unlock()
+	}()
+
 	wp.closeOnce.Do(func() {
 		wp.closed.Store(true)
-		_ = wipeRunFile(wp.runFile)
+		wp.detachAndAbandonQueue()
 		_ = os.Remove(wp.runFile)
 		wp.pipes.closeIn.Do(func() { _ = wp.pipes.inWrite.Close() })
+		gone := true
 		if force {
 			gone = p.r.t.ladders.Ladder(wp.group, p.r.t.ladders.Force, wp.exited)
 		} else {
@@ -335,18 +462,44 @@ func (p *warmPool) teardown(wp *warmProc, force bool) bool {
 		} else {
 			go func() { _ = wp.cmd.Wait() }()
 		}
+		wp.gone.Store(gone)
 		if gone {
 			_ = p.r.groups.Remove(wp.record.ID)
 		} else {
 			k := &retained{key: "rec/" + wp.record.Owner, owns: ownedBy(wp.record.Owner), known: []system.GroupRecord{wp.record}}
-			ctx, cancel := context.WithTimeout(context.Background(), p.r.t.writesAfter)
-			if !p.r.settle(ctx, k) {
-				p.r.retain(k)
-			}
-			cancel()
+			p.r.retain(k)
+			p.r.Wake()
 		}
 	})
-	return gone
+	return wp.gone.Load()
+}
+
+func (wp *warmProc) attachQueue(q *agent.LineQueue) bool {
+	wp.outMu.Lock()
+	defer wp.outMu.Unlock()
+	if wp.outEOF {
+		return false
+	}
+	wp.queue = q
+	return true
+}
+
+func (wp *warmProc) detachQueue(q *agent.LineQueue) {
+	wp.outMu.Lock()
+	if wp.queue == q {
+		wp.queue = nil
+	}
+	wp.outMu.Unlock()
+}
+
+func (wp *warmProc) detachAndAbandonQueue() {
+	wp.outMu.Lock()
+	q := wp.queue
+	wp.queue = nil
+	wp.outMu.Unlock()
+	if q != nil {
+		q.Abandon()
+	}
 }
 
 func (wp *warmProc) setStderrSink(cb func([]byte)) {
@@ -365,6 +518,21 @@ func (wp *warmProc) stderrBytes() []byte {
 	wp.stderrMu.Lock()
 	defer wp.stderrMu.Unlock()
 	return wp.stderr.Bytes()
+}
+
+// cleanupWarmRunFiles removes abandoned warm-*.json and .warm-run-* files left
+// in locksDir after a runner crash before admitting new work.
+func cleanupWarmRunFiles(locksDir string) {
+	entries, err := os.ReadDir(locksDir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if (strings.HasPrefix(name, "warm-") && strings.HasSuffix(name, ".json")) || strings.HasPrefix(name, ".warm-run-") {
+			_ = os.Remove(filepath.Join(locksDir, name))
+		}
+	}
 }
 
 func writeRunFile(path string, rf warmRunFile) error {
@@ -465,6 +633,24 @@ func (c *claim) buildWarmKey(spec agent.RunSpec, envHash string) warmKey {
 	}
 }
 
+// dedupFolders preserves tagged Place metadata when the same path appears twice
+// (for example an in-place run where working dir == source path).
+func dedupFolders(in []system.GroupFolder) []system.GroupFolder {
+	out := make([]system.GroupFolder, 0, len(in))
+	idx := map[string]int{}
+	for _, f := range in {
+		if i, ok := idx[f.Path]; ok {
+			if out[i].Place == (system.Place{}) && f.Place != (system.Place{}) {
+				out[i] = f
+			}
+			continue
+		}
+		idx[f.Path] = len(out)
+		out = append(out, f)
+	}
+	return out
+}
+
 // attemptWarm runs one attempt using a warm persistent process (reusing an
 // idle matching process if available, or spawning a new warm process).
 func (c *claim) attemptWarm(ctx context.Context, wp agent.WarmProgram, spec agent.RunSpec, prompt string, n int) (agent.Outcome, attemptEnd, error) {
@@ -492,7 +678,7 @@ func (c *claim) attemptWarm(ctx context.Context, wp agent.WarmProgram, spec agen
 	}
 
 	if proc != nil {
-		out, how, err, retryCold := c.runOnWarm(ctx, wp, proc, spec, prompt, n, true)
+		out, how, retryCold, err := c.runOnWarm(ctx, wp, proc, spec, prompt, n, true)
 		if !retryCold {
 			return out, how, err
 		}
@@ -502,6 +688,9 @@ func (c *claim) attemptWarm(ctx context.Context, wp agent.WarmProgram, spec agen
 		reused = false
 	}
 
+	// Evict any obsolete idle warm process for the same session or rotated account key.
+	r.warm.evictStaleForKey(key)
+
 	// Start a fresh warm process.
 	proc, end, err := c.startWarmProc(ctx, spec, key, n)
 	if err != nil || end != endedItself {
@@ -510,7 +699,7 @@ func (c *claim) attemptWarm(ctx context.Context, wp agent.WarmProgram, spec agen
 		}
 		return agent.Outcome{Kind: agent.OutcomeFailed, Detail: errString(err)}, end, err
 	}
-	out, how, err, _ := c.runOnWarm(ctx, wp, proc, spec, prompt, n, reused)
+	out, how, _, err := c.runOnWarm(ctx, wp, proc, spec, prompt, n, reused)
 	return out, how, err
 }
 
@@ -562,13 +751,15 @@ func (c *claim) startWarmProc(ctx context.Context, spec agent.RunSpec, key warmK
 		return nil, endedSourceNotReady, err
 	}
 
-	// Warm processes do NOT inherit OS lock FDs (so idle processes never block
-	// merges/removals/source changes). They are tracked under "warm/<id>" so
-	// startup recovery reaps them on crash.
+	// Warm processes do NOT inherit OS lock FDs (Inherit: nil) so idle processes
+	// never block merges/removals/source changes, but they record full Locks and
+	// deduplicated tagged Folders metadata so quarantine records block conflicting
+	// runs if a warm group cannot be stopped.
 	child, err := r.groups.Start(cmd, system.GroupSpec{
 		Kind:    system.GroupProgram,
 		Owner:   "warm/" + warmID,
-		Folders: c.place.folders(),
+		Locks:   c.held(),
+		Folders: dedupFolders(c.place.folders()),
 	})
 	pipes.started()
 	if errors.Is(err, system.ErrFolderMoved) {
@@ -624,10 +815,27 @@ func (c *claim) startWarmProc(ctx context.Context, spec agent.RunSpec, key warmK
 		c.log.Line("attempt", fmt.Sprintf("%d: the launcher did not say within %s whether it started the program: taken as started", n, system.LaunchWithin))
 	}
 
-	var srcID, treeID, threadID string
-	if c.place.main != nil {
-		srcID = c.place.main.ID
+	var srcIDs, folders []string
+	if c.place.folder != "" {
+		folders = append(folders, c.place.folder)
 	}
+	if c.place.main != nil {
+		if c.place.main.ID != "" {
+			srcIDs = append(srcIDs, c.place.main.ID)
+		}
+		if c.place.main.Path != "" && !slices.Contains(folders, c.place.main.Path) {
+			folders = append(folders, c.place.main.Path)
+		}
+	}
+	for _, a := range c.place.attached {
+		if a.ID != "" && !slices.Contains(srcIDs, a.ID) {
+			srcIDs = append(srcIDs, a.ID)
+		}
+		if a.Path != "" && !slices.Contains(folders, a.Path) {
+			folders = append(folders, a.Path)
+		}
+	}
+	var treeID, threadID string
 	if c.place.tree != nil {
 		treeID = c.place.tree.id
 	}
@@ -637,16 +845,15 @@ func (c *claim) startWarmProc(ctx context.Context, spec agent.RunSpec, key warmK
 	wp := &warmProc{
 		id:          warmID,
 		key:         key,
-		sourceID:    srcID,
+		sourceIDs:   srcIDs,
 		treeID:      treeID,
 		threadID:    threadID,
-		folder:      c.place.folder,
+		folders:     folders,
 		cmd:         cmd,
 		group:       group,
 		record:      child.Record,
 		pipes:       pipes,
 		runFile:     runFile,
-		outLines:    make(chan agent.OutputLine, 256),
 		exited:      group.LeaderEnded(),
 		readersDone: make(chan struct{}),
 		lastOutput:  &atomic.Int64{},
@@ -654,14 +861,32 @@ func (c *claim) startWarmProc(ctx context.Context, spec agent.RunSpec, key warmK
 	wp.lastOutput.Store(int64(r.d.Clock.Awake()))
 
 	// Persistent stdout/stderr reader goroutines live for the lifetime of wp.
+	// Stdout feeds whichever byte-bounded LineQueue is attached for the active
+	// turn (and never blocks when idle).
 	var rwg sync.WaitGroup
 	rwg.Add(2)
 	go func() {
 		defer rwg.Done()
-		defer close(wp.outLines)
+		defer func() {
+			wp.outMu.Lock()
+			wp.outEOF = true
+			q := wp.queue
+			wp.queue = nil
+			wp.outMu.Unlock()
+			if q != nil {
+				q.End()
+			}
+		}()
 		agent.EachLine(pipes.outRead, func(line []byte, discarded bool) {
 			wp.lastOutput.Store(int64(r.d.Clock.Awake()))
-			wp.outLines <- agent.OutputLine{Text: line, Discarded: discarded}
+			wp.outMu.Lock()
+			q := wp.queue
+			wp.outMu.Unlock()
+			if q != nil {
+				q.Add(agent.OutputLine{Text: line, Discarded: discarded})
+			} else {
+				wp.dirtyOut.Store(true)
+			}
 		})
 	}()
 	go func() {
@@ -687,43 +912,54 @@ func (c *claim) startWarmProc(ctx context.Context, spec agent.RunSpec, key warmK
 // runOnWarm executes one turn on an already-started warm process. If reused is
 // true and writing the prompt fails before any work begins, retryCold returns
 // true so attemptWarm can transparently fall back to a cold start.
-func (c *claim) runOnWarm(ctx context.Context, wp agent.WarmProgram, proc *warmProc, spec agent.RunSpec, prompt string, n int, reused bool) (agent.Outcome, attemptEnd, error, bool) {
+func (c *claim) runOnWarm(ctx context.Context, wp agent.WarmProgram, proc *warmProc, spec agent.RunSpec, prompt string, n int, reused bool) (agent.Outcome, attemptEnd, bool, error) {
 	r := c.r
 	t := r.t
 
+	// Guarantee that a checked-out warm process is torn down if anything panics
+	// before ownership is explicitly returned to the pool or closed.
+	owned := true
+	defer func() {
+		if owned {
+			r.warm.teardown(proc, true)
+		}
+	}()
+
 	if reused {
 		if end := c.endNow(); end != endedItself {
+			owned = false
 			r.warm.park(proc)
-			return agent.Outcome{Kind: agent.OutcomeFailed}, end, nil, false
+			return agent.Outcome{Kind: agent.OutcomeFailed}, end, false, nil
 		}
 		if err := c.launchCheck(); err != nil {
+			owned = false
 			r.warm.teardown(proc, false)
-			return agent.Outcome{Kind: agent.OutcomeFailed, Detail: err.Error()}, endedSourceNotReady, err, false
+			return agent.Outcome{Kind: agent.OutcomeFailed, Detail: err.Error()}, endedSourceNotReady, false, err
 		}
 		if !c.launched {
 			if err := r.retry(c.until(ctx), "launched", func() error { return r.eng.Launched(c.ref) }); err != nil {
+				owned = false
 				r.warm.park(proc)
 				if end := c.endNow(); end != endedItself {
-					return agent.Outcome{Kind: agent.OutcomeFailed}, end, nil, false
+					return agent.Outcome{Kind: agent.OutcomeFailed}, end, false, nil
 				}
-				return agent.Outcome{Kind: agent.OutcomeFailed, Detail: err.Error()}, endedRefused, err, false
+				return agent.Outcome{Kind: agent.OutcomeFailed, Detail: err.Error()}, endedRefused, false, err
 			}
 			c.launched = true
 		}
 		if end := c.endNow(); end != endedItself {
+			owned = false
 			r.warm.park(proc)
-			return agent.Outcome{Kind: agent.OutcomeFailed}, end, nil, false
+			return agent.Outcome{Kind: agent.OutcomeFailed}, end, false, nil
 		}
 		if err := writeRunFile(proc.runFile, warmRunFile{URL: r.d.RunURL, Token: c.g.Token, Run: c.ref.Run, Workspace: c.g.Workspace}); err != nil {
-			return agent.Outcome{Kind: agent.OutcomeFailed, Detail: err.Error()}, endedItself, nil, true
+			owned = false
+			return agent.Outcome{Kind: agent.OutcomeFailed, Detail: err.Error()}, endedItself, true, nil
 		}
 		c.attemptN = n
 		c.log.Line("attempt", fmt.Sprintf("%d: reusing warm session %s", n, proc.id))
 		r.log.Info("a run reused a warm session", c.logAttrs("warm", proc.id)...)
 	}
-
-	// Ensure credentials are wiped from the run file the moment this turn exits.
-	defer func() { _ = wipeRunFile(proc.runFile) }()
 
 	proc.resetStderr()
 	proc.setStderrSink(func(line []byte) {
@@ -739,15 +975,36 @@ func (c *claim) runOnWarm(ctx context.Context, wp agent.WarmProgram, proc *warmP
 
 	payload, err := wp.WarmPrompt(prompt)
 	if err != nil {
+		owned = false
 		r.warm.teardown(proc, false)
-		return agent.Outcome{Kind: agent.OutcomeFailed, Detail: err.Error()}, endedItself, nil, false
+		return agent.Outcome{Kind: agent.OutcomeFailed, Detail: err.Error()}, endedItself, false, nil
 	}
-	if err := writeWarmLine(proc.pipes.inWrite, payload, t.promptWrite); err != nil {
+
+	spec.PrevUsage = proc.prevUsage
+	reader := c.prog.Reader(spec)
+	turnReader, _ := reader.(agent.TurnReader)
+
+	lines := agent.NewLineQueue()
+	if !proc.attachQueue(lines) {
 		if reused {
-			return agent.Outcome{Kind: agent.OutcomeFailed, Detail: err.Error()}, endedItself, nil, true
+			owned = false
+			return agent.Outcome{Kind: agent.OutcomeFailed, Detail: "warm process stdout already closed"}, endedItself, true, nil
 		}
+		owned = false
 		r.warm.teardown(proc, false)
-		return agent.Outcome{Kind: agent.OutcomeFailed, Detail: err.Error()}, endedItself, nil, false
+		return agent.Outcome{Kind: agent.OutcomeFailed, Detail: "warm process stdout closed before prompt"}, endedItself, false, nil
+	}
+
+	if err := writeWarmLine(proc.pipes.inWrite, payload, t.promptWrite); err != nil {
+		proc.detachQueue(lines)
+		lines.Abandon()
+		if reused {
+			owned = false
+			return agent.Outcome{Kind: agent.OutcomeFailed, Detail: err.Error()}, endedItself, true, nil
+		}
+		owned = false
+		r.warm.teardown(proc, false)
+		return agent.Outcome{Kind: agent.OutcomeFailed, Detail: err.Error()}, endedItself, false, nil
 	}
 
 	caffeinate := r.tools.Caffeinate
@@ -757,13 +1014,55 @@ func (c *claim) runOnWarm(ctx context.Context, wp agent.WarmProgram, proc *warmP
 	awake := system.KeepAwake(ctx, system.Awake{Groups: r.groups, Caffeinate: caffeinate, Dir: r.path(dirProbe), Owner: c.owner()}, proc.group.ID())
 	defer awake()
 
-	reader := c.prog.Reader(spec)
-	turnReader, _ := reader.(agent.TurnReader)
 	proc.lastOutput.Store(int64(r.d.Clock.Awake()))
 
+	// Separate output actor goroutine keeps the lifecycle watchdog responsive
+	// even if c.transcript.waitRoom() blocks under backpressure.
+	var abandoned atomic.Bool
+	var turnEnded atomic.Bool
+	var eofSeen atomic.Bool
+	acted := make(chan struct{})
+	c.goSafe("the warm program's lines", func() {
+		defer close(acted)
+		bgClosed := false
+		for {
+			line, ok := lines.Next()
+			if !ok {
+				eofSeen.Store(true)
+				return
+			}
+			if abandoned.Load() {
+				return
+			}
+			if line.Discarded {
+				c.log.Line("out", "(a line too long to read, passed over)")
+				reader.Lost()
+				c.sawEvents([]agent.Event{agent.UnreadableLine{}})
+				continue
+			}
+			c.log.Line("out", c.loggable(c.prog.Logged(line.Text)))
+			c.transcript.waitRoom()
+			if abandoned.Load() {
+				return
+			}
+			c.sawEvents(reader.Line(line.Text))
+			if turnReader != nil {
+				if turnReader.BackgroundUsed() && !bgClosed {
+					// Background subagent started: close stdin so Claude runs to
+					// its final post-notification result and exits cleanly on EOF.
+					bgClosed = true
+					proc.pipes.closeIn.Do(func() { _ = proc.pipes.inWrite.Close() })
+				}
+				if turnReader.TurnEnded() {
+					turnEnded.Store(true)
+					proc.detachQueue(lines)
+					return
+				}
+			}
+		}
+	})
+
 	how := endedItself
-	turnEnded := false
-	eof := false
 	tick := time.NewTicker(t.watchdogTick)
 	defer tick.Stop()
 
@@ -774,27 +1073,16 @@ watch:
 			break watch
 		}
 		select {
-		case line, ok := <-proc.outLines:
-			if !ok {
-				eof = true
-				if c.stopped() {
-					how = endedByStop
-				}
-				break watch
+		case <-acted:
+			if c.stopped() {
+				how = endedByStop
 			}
-			if line.Discarded {
-				c.log.Line("out", "(a line too long to read, passed over)")
-				reader.Lost()
-				c.sawEvents([]agent.Event{agent.UnreadableLine{}})
-				continue
+			break watch
+		case <-proc.exited:
+			if c.stopped() {
+				how = endedByStop
 			}
-			c.log.Line("out", c.loggable(c.prog.Logged(line.Text)))
-			c.transcript.waitRoom()
-			c.sawEvents(reader.Line(line.Text))
-			if turnReader != nil && turnReader.TurnEnded() {
-				turnEnded = true
-				break watch
-			}
+			break watch
 		case <-c.forceAsked:
 			how = endedByStop
 			break watch
@@ -821,12 +1109,40 @@ watch:
 		}
 	}
 
-	canPark := how == endedItself && turnEnded && !eof && turnReader != nil && turnReader.TurnDone() &&
+	// If the leader exited before the actor finished draining buffered lines,
+	// allow a bounded drain (matching the cold attempt path).
+	cut := false
+	stuckReading := false
+	if how == endedItself && !turnEnded.Load() && system.ChanOpen(acted) {
+		if !within(acted, t.drain) {
+			cut = true
+		}
+	}
+	if system.ChanOpen(acted) {
+		proc.detachQueue(lines)
+		abandoned.Store(true)
+		lines.Abandon()
+		if !within(acted, t.drain) {
+			stuckReading = true
+		}
+	} else {
+		proc.detachQueue(lines)
+	}
+	cut = cut || lines.Lost()
+	if cut || stuckReading {
+		c.sawEvents([]agent.Event{agent.UnreadableLine{}})
+		c.log.Line("attempt", fmt.Sprintf("%d: its output was not all read: what it did is not known, so it is not started again", n))
+	}
+
+	canPark := how == endedItself && turnEnded.Load() && !eofSeen.Load() && !cut && !stuckReading &&
+		turnReader != nil && turnReader.TurnDone() &&
 		c.g.WarmSession && !r.holdLost() && ctx.Err() == nil && system.ChanOpen(proc.exited)
 
 	if canPark {
 		out := reader.End(0, proc.stderrBytes())
 		out.Final, out.Detail = c.masked(out.Final), c.masked(out.Detail)
+		proc.prevUsage = turnReader.RawResultUsage()
+		owned = false
 		if sess := c.currentSession(); sess != "" {
 			proc.key.session = sess
 			proc.lastMark = c.sessionMark(sess)
@@ -835,10 +1151,11 @@ watch:
 			r.warm.teardown(proc, false)
 		}
 		c.log.Line("attempt", fmt.Sprintf("%d ended (warm parked): %s", n, out.Detail))
-		return out, endedItself, nil, false
+		return out, endedItself, false, nil
 	}
 
 	// Not parkable: tear down the warm process completely and settle its group.
+	owned = false
 	gone := r.warm.teardown(proc, isClosed(c.forceAsked))
 	exit := -1
 	if proc.cmd.ProcessState != nil {
@@ -847,12 +1164,18 @@ watch:
 	if !gone && how != endedLost && how != endedSuperseded {
 		how = endedLeft
 	}
-	// If the turn ended on an error result line while the process was still alive,
-	// teardown closed stdin and the process exited cleanly (0); classify via End.
-	out := reader.End(exit, proc.stderrBytes())
-	out.Final, out.Detail = c.masked(out.Final), c.masked(out.Detail)
+	var out agent.Outcome
+	if stuckReading {
+		out = agent.Outcome{Kind: agent.OutcomeFailed, Detail: "its output could not all be read: what acts on it did not end"}
+	} else {
+		out = reader.End(exit, proc.stderrBytes())
+		out.Final, out.Detail = c.masked(out.Final), c.masked(out.Detail)
+	}
+	if cut && out.Kind == agent.OutcomeOK {
+		out.Kind, out.Detail = agent.OutcomeFailed, "its output was not all read before it was let go of"
+	}
 	c.log.Line("attempt", fmt.Sprintf("%d ended (warm closed): exit %d, %s", n, exit, out.Detail))
-	return out, how, nil, false
+	return out, how, false, nil
 }
 
 func writeWarmLine(f *os.File, payload []byte, within time.Duration) error {

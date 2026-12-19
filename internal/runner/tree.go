@@ -132,11 +132,11 @@ func (c *claim) validBranch(ctx context.Context, s seam.GrantSource, name string
 // treeLocks are turn(wt) T and presence(wt) shared T: in the tree's admin
 // dir for a host worktree, or under <data>/agents/locks for a container
 // --shared clone (so the container never sees or touches lock files).
-func (c *claim) treeLocks(t *treePlace) ([]locks.Want, []system.HeldLock, error) {
+func (c *claim) treeLocks(t *treePlace) ([]locks.Want, []system.HeldLock) {
 	if t.isolation == "container" {
 		turn, presence := locks.ContainerTree(c.r.path(dirLocks), t.id)
 		return []locks.Want{{Path: turn, Mode: locks.Exclusive}, {Path: presence, Mode: locks.Shared}},
-			[]system.HeldLock{{Path: turn, Mode: system.LockExclusive, Place: system.Place{Tree: t.id}}, {Path: presence, Mode: system.LockShared, Place: system.Place{Tree: t.id}}}, nil
+			[]system.HeldLock{{Path: turn, Mode: system.LockExclusive, Place: system.Place{Tree: t.id}}, {Path: presence, Mode: system.LockShared, Place: system.Place{Tree: t.id}}}
 	}
 	check := func() error {
 		named, err := place.GitFileNames(t.path)
@@ -147,7 +147,7 @@ func (c *claim) treeLocks(t *treePlace) ([]locks.Want, []system.HeldLock, error)
 	}
 	turn, presence := locks.Turn(t.admin), locks.Presence(t.admin)
 	return []locks.Want{{Path: turn, Mode: locks.Exclusive, Check: check}, {Path: presence, Mode: locks.Shared}},
-		[]system.HeldLock{{Path: turn, Mode: system.LockExclusive, Place: system.Place{Tree: t.id}}, {Path: presence, Mode: system.LockShared, Place: system.Place{Tree: t.id}}}, nil
+		[]system.HeldLock{{Path: turn, Mode: system.LockExclusive, Place: system.Place{Tree: t.id}}, {Path: presence, Mode: system.LockShared, Place: system.Place{Tree: t.id}}}
 }
 
 // adminOf is the tree's admin dir, as its .git names it: under the
@@ -174,10 +174,7 @@ func (c *claim) useTree(ctx context.Context, s seam.GrantSource, t *treePlace) (
 		}
 		t.admin = admin
 	}
-	wants, held, err := c.treeLocks(t)
-	if err != nil {
-		return c.treeNotMade(err.Error())
-	}
+	wants, held := c.treeLocks(t)
 	if end, ok := c.take(ctx, wants, held, wire.ReasonTreeBusy); !ok {
 		return end, false
 	}
@@ -254,11 +251,7 @@ func (c *claim) makeTree(ctx context.Context, s seam.GrantSource, t *treePlace, 
 				}
 				t.admin = admin
 			}
-			wants, held, err := c.treeLocks(t)
-			if err != nil {
-				end, _ := c.treeNotMade(err.Error())
-				return end, false, false
-			}
+			wants, held := c.treeLocks(t)
 			end, ok := c.take(ctx, wants, held, wire.ReasonTreeBusy)
 			return end, false, ok
 		case got != seam.DiskNone:
@@ -364,11 +357,7 @@ func (c *claim) makeTree(ctx context.Context, s seam.GrantSource, t *treePlace, 
 		}
 		t.admin = admin
 	}
-	wants, held, err := c.treeLocks(t)
-	if err != nil {
-		end, _ := c.treeNotMade(err.Error())
-		return end, false, false
-	}
+	wants, held := c.treeLocks(t)
 	if end, ok := c.take(ctx, wants, held, wire.ReasonTreeBusy); !ok {
 		return end, false, false
 	}

@@ -109,15 +109,14 @@ func (m *Merge) Run(ctx context.Context) (seam.Outcome, error) {
 	if g.Mask == nil {
 		g.Mask = func(s string) string { return s }
 	}
-	return stopped(g.run())
+	out, err := g.run()
+	if g.tempRef != "" {
+		_, _ = g.Merge.Git.In(g.Dir, g.Env).Run(context.WithoutCancel(ctx), "update-ref", "-d", g.tempRef)
+	}
+	return stopped(out, err)
 }
 
 func (m *merging) run() (seam.Outcome, error) {
-	defer func() {
-		if m.tempRef != "" {
-			_, _ = m.Merge.Git.In(m.Dir, m.Env).Run(context.WithoutCancel(m.ctx), "update-ref", "-d", m.tempRef)
-		}
-	}()
 	if m.spent() {
 		return failed(seam.ReasonOutOfTime, "the merge's 30 minutes are spent"), nil
 	}

@@ -137,6 +137,7 @@ func (r *Runner) stopRecords() bool {
 	if err := system.ReapContainers(r.tools.Docker, r.env, r.dirTag()); err != nil {
 		r.log.Warn("orphaned managed containers could not all be reaped", "err", err)
 	}
+	cleanupWarmRunFiles(r.path(dirLocks))
 	return readable
 }
 
@@ -286,7 +287,9 @@ func (r *Runner) recoverOps(ctx context.Context) ([]seam.TreeToSee, bool) {
 // errSkipped), the tree's facts read and Observed, with owner. It gives
 // the disk the engine decided and the facts.
 func (r *Runner) observeTree(ctx context.Context, t seam.TreeToSee, owner string) (seam.Disk, place.WorktreeFacts, error) {
-	r.warm.evictPlace(t.Tree, "", "", "")
+	if !r.warm.evictPlace(t.Tree, "", "", "") {
+		return "", place.WorktreeFacts{}, errSkipped
+	}
 	var held []system.HeldLock
 	var turn string
 	if t.Isolation == "container" {

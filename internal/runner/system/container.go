@@ -35,6 +35,7 @@ type ContainerSpec struct {
 	Args         []string // arguments passed to Program
 }
 
+// Standard mount paths inside agent containers.
 const (
 	ContainerWorkDir = "/work"
 	ContainerHomeDir = "/home/quadit"
@@ -236,19 +237,44 @@ func ContainerCommand(ctx context.Context, spec ContainerSpec) (*exec.Cmd, func(
 	return cmd, cleanup, nil
 }
 
+// runDockerBounded runs a short-lived Docker CLI command (stop/inspect/ps)
+// with a hard timeout, independent of any canceled request context so cleanup
+// and recovery always finish.
+func runDockerBounded(dockerExe string, hostEnv []string, within time.Duration, args ...string) ([]byte, error) {
+	cmd := exec.Command(dockerExe, args...) //nolint:noctx // bounded by timer; cleanup must outlive canceled request ctx
+	if len(hostEnv) > 0 {
+		cmd.Env = append([]string(nil), hostEnv...)
+	}
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	var waitErr error
+	done := make(chan struct{})
+	go func() {
+		waitErr = cmd.Wait()
+		close(done)
+	}()
+	timer := time.NewTimer(within)
+	defer timer.Stop()
+	select {
+	case <-done:
+		return out.Bytes(), waitErr
+	case <-timer.C:
+		_ = cmd.Process.Kill()
+		<-done
+		return out.Bytes(), fmt.Errorf("docker %s timed out after %s", args[0], within)
+	}
+}
+
 // StopContainer forcefully stops and removes a managed container on the daemon.
 // A container that is already gone returns nil.
 func StopContainer(dockerExe string, hostEnv []string, name string) error {
 	if dockerExe == "" || name == "" {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, dockerExe, "rm", "-f", name)
-	if len(hostEnv) > 0 {
-		cmd.Env = append([]string(nil), hostEnv...)
-	}
-	out, err := cmd.CombinedOutput()
+	out, err := runDockerBounded(dockerExe, hostEnv, 10*time.Second, "rm", "-f", name)
 	if err != nil {
 		lower := strings.ToLower(string(out))
 		if strings.Contains(lower, "no such container") || strings.Contains(lower, "not found") {
@@ -270,13 +296,7 @@ func ContainerAlive(dockerExe string, hostEnv []string, name string) (bool, erro
 	if dockerExe == "" {
 		return false, errors.New("docker CLI is unavailable to verify container termination")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, dockerExe, "inspect", "-f", "{{.State.Running}}", name)
-	if len(hostEnv) > 0 {
-		cmd.Env = append([]string(nil), hostEnv...)
-	}
-	out, err := cmd.CombinedOutput()
+	out, err := runDockerBounded(dockerExe, hostEnv, 5*time.Second, "inspect", "-f", "{{.State.Running}}", name)
 	if err != nil {
 		lower := strings.ToLower(string(out))
 		if strings.Contains(lower, "no such object") || strings.Contains(lower, "no such container") || strings.Contains(lower, "not found") {
@@ -293,13 +313,7 @@ func ReapContainers(dockerExe string, hostEnv []string, dirTag string) error {
 	if dockerExe == "" || dirTag == "" {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, dockerExe, "ps", "-aq", "--filter", "label=quadit.managed=true", "--filter", "label=quadit.dir="+dirTag)
-	if len(hostEnv) > 0 {
-		cmd.Env = append([]string(nil), hostEnv...)
-	}
-	out, err := cmd.CombinedOutput()
+	out, err := runDockerBounded(dockerExe, hostEnv, 10*time.Second, "ps", "-aq", "--filter", "label=quadit.managed=true", "--filter", "label=quadit.dir="+dirTag)
 	if err != nil {
 		return fmt.Errorf("docker ps for reap: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
