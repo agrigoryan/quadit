@@ -26,7 +26,7 @@ export const adminAgentsStrings = {
     "Each run starts inside an isolated container with only API-key accounts, using a --shared clone and host-side merges.",
   "admin.agents.containerImage": "Default container image",
   "admin.agents.containerImageHint":
-    "OCI image containing git and the agent CLI (claude or codex). Individual API-key accounts can override this image.",
+    "OCI image containing git, the quadit CLI, and the agent CLI (claude or codex). Individual API-key accounts can override this image.",
   "agents.accounts.containerImage": "Container image override",
   "agents.accounts.containerImageHint":
     "Optional OCI image used when container isolation is on; leave empty to use the install's default image.",

@@ -157,7 +157,7 @@ func (r *Runner) dispatch(work context.Context, queued []seam.QueuedOp, due []se
 		if !r.cleanupDue(d.Tree) {
 			continue
 		}
-		q := seam.QueuedOp{ID: id.New(), Kind: seam.OpCleanup, Tree: d.Tree, Version: d.Version, Source: d.Source, Branch: d.Branch, Made: true}
+		q := seam.QueuedOp{ID: id.New(), Kind: seam.OpCleanup, Tree: d.Tree, Version: d.Version, Source: d.Source, Branch: d.Branch, Isolation: d.Isolation, Made: true}
 		if r.own(q.ID) {
 			r.goSafe("clean-up "+q.ID, func() {
 				defer r.disown(q.ID)
@@ -362,13 +362,7 @@ func (o *opRun) lock(ctx context.Context) error {
 	}
 	var treeTurn, treePresence string
 	if q.Isolation == "container" {
-		t, p, err := locks.Folder(r.path(dirLocks), r.path(dirWork, q.Tree))
-		if err != nil {
-			o.release()
-			o.holds = nil
-			return err
-		}
-		treeTurn, treePresence = t, p
+		treeTurn, treePresence = locks.ContainerTree(r.path(dirLocks), q.Tree)
 	} else {
 		treeAdmin, err := o.treeAdmin()
 		if err != nil {

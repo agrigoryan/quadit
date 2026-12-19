@@ -112,11 +112,11 @@ func viewAccount(a core.Account, updatedAt int64, agents int) AccountView {
 		Name:           a.Name,
 		ContainerImage: a.ContainerImage,
 		HeldUntil:      msOrNil(a.HeldUntil),
-		HeldReason:  heldReason,
-		LimitStreak: a.LimitStreak,
-		CreatedAt:   a.CreatedAt,
-		UpdatedAt:   updatedAt,
-		Agents:      agents,
+		HeldReason:     heldReason,
+		LimitStreak:    a.LimitStreak,
+		CreatedAt:      a.CreatedAt,
+		UpdatedAt:      updatedAt,
+		Agents:         agents,
 	}
 }
 

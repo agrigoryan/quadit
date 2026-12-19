@@ -439,7 +439,7 @@ func (c *claim) begun() bool {
 func (c *claim) waitForQuietSession(session string) (ending, bool) {
 	r := c.r
 	mark := c.g.Session.Mark
-	path, ok := c.prog.SessionFile(c.sessionEnv(), c.home, session, c.place.folder)
+	path, ok := c.prog.SessionFile(c.sessionEnv(), c.home, session, c.sessionFolder())
 	if !ok || mark == nil {
 		return ending{}, true
 	}
@@ -763,7 +763,7 @@ func (c *claim) reap() {
 		// Nothing is written: the records stay for the next pass, and the
 		// locks are let go only once every group is gone.
 		for _, rec := range recs {
-			if r.groups.Gone(rec) != nil {
+			if r.groupGone(rec) != nil {
 				return
 			}
 		}
@@ -781,7 +781,7 @@ func (c *claim) reap() {
 func (c *claim) provenGone(rec system.GroupRecord) bool {
 	deadline := time.Now().Add(c.r.t.goneWithin)
 	for {
-		err := c.r.groups.Gone(rec)
+		err := c.r.groupGone(rec)
 		if err == nil {
 			return true
 		}
@@ -801,13 +801,24 @@ func (c *claim) held() []system.HeldLock {
 	return c.place.held
 }
 
+// sessionFolder is the working directory path the agent program sees (and
+// keys its session files under): the container path when running isolated, or
+// the host folder otherwise.
+func (c *claim) sessionFolder() string {
+	if c.g.Container != nil {
+		_, relSub := c.containerWorkRoot()
+		return system.ContainerWorkPath(relSub)
+	}
+	return c.place.folder
+}
+
 // sessionMark is the session's file as the run leaves it, for its row;
 // nil when there is none to read.
 func (c *claim) sessionMark(session string) *wire.SessionMark {
 	if session == "" || c.prog == nil || c.place == nil {
 		return nil
 	}
-	file, ok := c.prog.SessionFile(c.sessionEnv(), c.home, session, c.place.folder)
+	file, ok := c.prog.SessionFile(c.sessionEnv(), c.home, session, c.sessionFolder())
 	if !ok {
 		return nil
 	}

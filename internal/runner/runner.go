@@ -3,6 +3,8 @@ package runner
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -630,6 +632,31 @@ func (r *Runner) program(name string) (wire.ProgramFound, bool) {
 	defer r.mu.Unlock()
 	p, ok := r.programs[name]
 	return p, ok
+}
+
+// dirTag is a short stable identifier for this runner's data directory, used
+// to label managed containers so startup recovery only reaps its own.
+func (r *Runner) dirTag() string {
+	sum := sha256.Sum256([]byte(filepath.Clean(r.d.Dir)))
+	return hex.EncodeToString(sum[:8])
+}
+
+// groupGone checks that both the host process group and (when applicable) its
+// managed Docker container are no longer running.
+func (r *Runner) groupGone(rec system.GroupRecord) error {
+	if err := r.groups.Gone(rec); err != nil {
+		return err
+	}
+	if rec.Container != "" {
+		alive, err := system.ContainerAlive(r.tools.Docker, r.env, rec.Container)
+		if err != nil {
+			return err
+		}
+		if alive {
+			return fmt.Errorf("container %s is still running", rec.Container)
+		}
+	}
+	return nil
 }
 
 func isClosed(ch <-chan struct{}) bool {

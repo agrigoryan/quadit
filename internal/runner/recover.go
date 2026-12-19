@@ -134,13 +134,22 @@ func (r *Runner) stopRecords() bool {
 	for _, id := range holdsAlone {
 		_ = r.groups.RemoveHoldAlone(id) // one still held stays, and names nothing
 	}
+	if err := system.ReapContainers(r.tools.Docker, r.env, r.dirTag()); err != nil {
+		r.log.Warn("orphaned managed containers could not all be reaped", "err", err)
+	}
 	return readable
 }
 
 // stopLeft runs the Infra ladder on a recorded group whose leader is still
-// the one recorded, then on each process that still holds its hold file,
-// each checked to be that process right before each signal.
+// the one recorded, stops any recorded managed container, then signals each
+// process that still holds its hold file, each checked to be that process
+// right before each signal.
 func (r *Runner) stopLeft(rec system.GroupRecord) {
+	if rec.Container != "" {
+		if err := system.StopContainer(r.tools.Docker, r.env, rec.Container); err != nil {
+			r.log.Warn("a recorded container could not be stopped during recovery", "container", rec.Container, "err", err)
+		}
+	}
 	g := system.LeftGroup(rec.Pgid, rec.LeaderStart)
 	if g.Check() == system.ProcessOurs {
 		r.t.ladders.Ladder(g, r.t.ladders.Infra, nil)
@@ -280,11 +289,7 @@ func (r *Runner) observeTree(ctx context.Context, t seam.TreeToSee, owner string
 	var held []system.HeldLock
 	var turn string
 	if t.Isolation == "container" {
-		lTurn, _, err := locks.Folder(r.path(dirLocks), r.path(dirWork, t.Tree))
-		if err != nil {
-			return "", place.WorktreeFacts{}, errSkipped
-		}
-		turn = lTurn
+		turn, _ = locks.ContainerTree(r.path(dirLocks), t.Tree)
 	} else {
 		admin, err := r.adminOf(t.Tree, t.Source.Common)
 		if err != nil {

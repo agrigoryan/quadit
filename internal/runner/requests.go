@@ -179,6 +179,9 @@ func (r *Runner) sourceChange(ctx context.Context, kind string, args seam.Source
 		}
 		if admin != "" {
 			wants = append(wants, locks.Want{Path: locks.Presence(admin), Mode: locks.Exclusive})
+		} else if id.Valid(t) && (dirThere(r.path(dirWork, t)) || dirThere(r.path(dirRemoved, t))) {
+			_, presence := locks.ContainerTree(r.path(dirLocks), t)
+			wants = append(wants, locks.Want{Path: presence, Mode: locks.Exclusive})
 		}
 	}
 	if len(wants) > 0 {
@@ -338,10 +341,13 @@ func (r *Runner) clearQuarantine(args seam.QuarantineArgs) reply {
 	}
 	rec := entries[i].Record
 	if args.Stop {
+		if rec.Container != "" {
+			_ = system.StopContainer(r.tools.Docker, r.env, rec.Container)
+		}
 		r.t.ladders.Ladder(system.StuckGroup(rec.Pgid, rec.LeaderStart, rec.ID), r.t.ladders.Infra, nil)
 		r.stopHolders(r.groups.HoldPath(rec.ID))
 	}
-	if r.groups.Gone(rec) == nil {
+	if r.groupGone(rec) == nil {
 		a := done(struct{}{})
 		a.after = func() {
 			if err := r.groups.Remove(rec.ID); err != nil {
@@ -386,7 +392,7 @@ func (r *Runner) stillHeld(rec system.GroupRecord) []seam.HeldProcess {
 // and facts. A busy turn is refused busy; a tree the engine refuses to
 // observe (lost: final) is answered with the facts alone.
 func (r *Runner) inspectAgain(ctx context.Context, args seam.TreeArgs) reply {
-	disk, facts, err := r.observeTree(ctx, seam.TreeToSee{Tree: args.Tree, Version: args.Version, Source: args.Source, Branch: args.Branch}, "")
+	disk, facts, err := r.observeTree(ctx, seam.TreeToSee{Tree: args.Tree, Version: args.Version, Source: args.Source, Branch: args.Branch, Isolation: args.Isolation}, "")
 	switch _, refusedNow := seam.AsRefused(err); {
 	case errors.Is(err, errSkipped):
 		return refused(seam.AnswerBusy, nil)

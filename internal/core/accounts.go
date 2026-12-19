@@ -40,18 +40,18 @@ const (
 // and LimitSeq is the observation (Run.LoginSeq) the last one or the last
 // success after an accept was written at.
 type Account struct {
-	ID          string `json:"id" db:"id"`
-	Kind        string `json:"kind" db:"kind"` // AccountHostLogin, AccountAPIKey
-	Program     string `json:"program" db:"program"`
+	ID             string `json:"id" db:"id"`
+	Kind           string `json:"kind" db:"kind"` // AccountHostLogin, AccountAPIKey
+	Program        string `json:"program" db:"program"`
 	WorkspaceID    string `json:"workspace_id,omitempty" db:"workspace_id,null"`
 	Name           string `json:"name,omitempty" db:"name"`
 	ContainerImage string `json:"container_image,omitempty" db:"container_image"`
 	HeldUntil      int64  `json:"held_until,omitempty" db:"held_until,null"`
-	HeldReason  string `json:"held_reason,omitempty" db:"held_reason,null"` // RunUsageLimit
-	LimitStreak int    `json:"limit_streak,omitempty" db:"limit_streak"`
-	LimitSeq    int64  `json:"-" db:"limit_seq"`
-	CreatedAt   int64  `json:"created_at" db:"created_at"`
-	RemovedAt   int64  `json:"removed_at,omitempty" db:"removed_at,null"`
+	HeldReason     string `json:"held_reason,omitempty" db:"held_reason,null"` // RunUsageLimit
+	LimitStreak    int    `json:"limit_streak,omitempty" db:"limit_streak"`
+	LimitSeq       int64  `json:"-" db:"limit_seq"`
+	CreatedAt      int64  `json:"created_at" db:"created_at"`
+	RemovedAt      int64  `json:"removed_at,omitempty" db:"removed_at,null"`
 }
 
 // AccountKey holds the credential link for an AccountAPIKey account: for a

@@ -54,7 +54,7 @@ type Merge struct {
 	Fence  seam.Fence
 	Op     string
 
-	Git      place.GitRun // how git is run: its reads bounded to MaxReads
+	Git       place.GitRun // how git is run: its reads bounded to MaxReads
 	Env       []string     // git's environment (GitEnv cuts it)
 	HooksEnv  []string     // the person's hooks' environment (ScriptEnv), for the merge and the push
 	AuthToken string       // optional HTTPS token for git fetch and push (never passed to local hooks/merge)
@@ -92,6 +92,7 @@ type merging struct {
 	fetched  error        // the fetch before the merge, when it may push
 	reads    place.GitRun // Git, its reads counted
 	identity string       // whose the merge commit is (place.MergeIdentity)
+	tempRef  string       // temporary host ref fetched for container merges; deleted on return
 }
 
 // Run runs the merge and gives its outcome. The error is seam.ErrFence
@@ -112,6 +113,11 @@ func (m *Merge) Run(ctx context.Context) (seam.Outcome, error) {
 }
 
 func (m *merging) run() (seam.Outcome, error) {
+	defer func() {
+		if m.tempRef != "" {
+			_, _ = m.Merge.Git.In(m.Dir, m.Env).Run(context.WithoutCancel(m.ctx), "update-ref", "-d", m.tempRef)
+		}
+	}()
 	if m.spent() {
 		return failed(seam.ReasonOutOfTime, "the merge's 30 minutes are spent"), nil
 	}
@@ -249,8 +255,9 @@ func (m *merging) physical() error {
 	}
 	if m.Isolation == "container" {
 		// Container worktrees are --shared clones whose commits live inside m.Tree.
-		// Fetch the task's branch into the host repository using hardened host git
-		// (NoHooksDir, GitEnv) so container hooks and config never touch the host.
+		// Fetch the task's branch into an operation-scoped temporary ref using
+		// hardened host git (NoHooksDir, GitEnv) so container hooks and config
+		// never touch the host and existing host branches are never overwritten.
 		if m.Tree == "" {
 			return m.refuse(ReasonHeadMoved, "container worktree folder is missing")
 		}
@@ -258,10 +265,17 @@ func (m *merging) physical() error {
 		if err != nil || !st.IsDir() {
 			return m.refuse(ReasonUnreadable, "container worktree has no standalone .git directory")
 		}
+		tempRef := "refs/quadit/merge/" + m.Op
 		if _, err := g.Run(m.ctx, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-prune",
-			"--no-write-fetch-head", "--no-auto-maintenance", "--", m.Tree, "+refs/heads/"+m.Branch+":refs/heads/"+m.Branch); err != nil {
+			"--no-write-fetch-head", "--no-auto-maintenance", "--", m.Tree, "+refs/heads/"+m.Branch+":"+tempRef); err != nil {
 			return m.refuse(ReasonUnreadable, "could not fetch container branch: %s", place.GitWords(err))
 		}
+		m.tempRef = tempRef
+		at, err := g.Line(m.ctx, "rev-parse", "--verify", "-q", tempRef+"^{commit}")
+		if err != nil || at != m.Head {
+			return m.refuse(ReasonHeadMoved, "%s is not at the operation's head", m.Branch)
+		}
+		return nil
 	}
 	at, err := g.Line(m.ctx, "rev-parse", "--verify", "-q", "refs/heads/"+m.Branch+"^{commit}")
 	if err != nil || at != m.Head {

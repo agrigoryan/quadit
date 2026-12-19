@@ -25,13 +25,13 @@ import (
 // by program, each project's live source, how many runs it has open and
 // where they work.
 type offer struct {
-	settings core.AgentSettings
-	wsAgents core.WorkspaceAgents
+	settings     core.AgentSettings
+	wsAgents     core.WorkspaceAgents
 	programs     map[string]core.Program
 	logins       map[string]core.HostLogin
-	accounts     map[string]core.Account    // host_login accounts by program
-	accountsByID map[string]core.Account    // live accounts visible to this workspace, by id
-	apiKeys      map[string]core.AccountKey // ready api_key rows, by account_id
+	accounts     map[string]core.Account       // host_login accounts by program
+	accountsByID map[string]core.Account       // live accounts visible to this workspace, by id
+	apiKeys      map[string]core.AccountKey    // ready api_key rows, by account_id
 	sources      map[string]core.ProjectSource // project id → its live source
 	// binding is the hold's (0 while no machine holds the agents: no check
 	// is of it yet); changing, the projects whose source has an open
@@ -146,6 +146,8 @@ func (o offer) why(run core.Run, l look, st standing, now int64) string {
 	case !projectless && !sourced:
 		return core.WaitsNoSource
 	case !projectless && (src.State != core.SourceReady || o.binding != 0 && src.CheckedBinding != o.binding):
+		return core.WaitsSourceNotReady
+	case !projectless && containerMode && src.Mode == core.FolderInPlace:
 		return core.WaitsSourceNotReady
 	case !projectless && o.changing[run.ProjectID]:
 		return core.WaitsSourceChanging

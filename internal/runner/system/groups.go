@@ -69,18 +69,20 @@ type GroupRecord struct {
 	Owner       string        `json:"owner"` // run/<run>/<claim> or op/<op>
 	Pgid        int           `json:"pgid"`
 	LeaderStart string        `json:"leader_start"`
+	Container   string        `json:"container,omitempty"` // managed Docker container name, when isolated
 	Locks       []HeldLock    `json:"locks"`
 	Folders     []GroupFolder `json:"folders"`
 }
 
 // GroupSpec is what Start is told of a group beside its command.
 type GroupSpec struct {
-	Kind    GroupKind
-	Owner   string
-	Session bool          // a session of its own (git), else a group of its own
-	Inherit []*os.File    // lock files the group inherits (Locks says what each is)
-	Locks   []HeldLock    // every lock it holds, inherited or not
-	Folders []GroupFolder // every folder it is given
+	Kind      GroupKind
+	Owner     string
+	Session   bool          // a session of its own (git), else a group of its own
+	Container string        // managed Docker container name, when isolated
+	Inherit   []*os.File    // lock files the group inherits (Locks says what each is)
+	Locks     []HeldLock    // every lock it holds, inherited or not
+	Folders   []GroupFolder // every folder it is given
 }
 
 // Groups is the folder of group records (`<data>/agents/groups`): one
@@ -185,7 +187,7 @@ func (gs *Groups) Start(cmd *exec.Cmd, spec GroupSpec) (*Child, error) {
 	gs.track(id, group)
 	rec := GroupRecord{
 		ID: id, Kind: spec.Kind, Owner: spec.Owner, Pgid: group.ID(), LeaderStart: group.Started(),
-		Locks: spec.Locks, Folders: spec.Folders,
+		Container: spec.Container, Locks: spec.Locks, Folders: spec.Folders,
 	}
 	if err := gs.writeRecord(id, rec); err != nil {
 		// Held, it ran nothing: its gate closed, the launcher ends by itself.

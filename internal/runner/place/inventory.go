@@ -109,11 +109,13 @@ type entryFact struct {
 // InventoryInput is the tree to inventory: P, its branch, and git's
 // environment.
 type InventoryInput struct {
-	Git    GitRun   // how git is run
-	Tree   string   // P: the folder of a linked worktree
-	Branch string   // <b>: the branch's name under refs/heads/
-	Env    []string // what git's environment is made of (GitEnv)
-	Caps   Caps     // zero: DefaultCaps
+	Git        GitRun   // how git is run
+	Tree       string   // P: the folder of a linked worktree (or standalone container clone)
+	Branch     string   // <b>: the branch's name under refs/heads/
+	Env        []string // what git's environment is made of (GitEnv)
+	Caps       Caps     // zero: DefaultCaps
+	Standalone bool     // true for container --shared clones (gitDir == commonDir)
+	BaseOID    string   // fallback base commit when refs/heads/<base> is absent in a standalone clone
 }
 
 // BoundRef is a ref the removal deletes, bound by name, object type and

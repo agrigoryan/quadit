@@ -100,7 +100,9 @@ func TestAPIKeyClaimMasksKeyAndKeepsItOutOfScripts(t *testing.T) {
 	// Verify scriptEnv for the same claim never receives the API key.
 	claude, _ := agent.Known("claude")
 	c := &claim{r: w.r, g: g, ref: g.Ref, prog: claude, home: wantHome}
-	if slices.ContainsFunc(c.scriptEnv(), func(kv string) bool { return strings.Contains(kv, secretKey) || strings.HasPrefix(kv, "ANTHROPIC_API_KEY=") }) {
+	if slices.ContainsFunc(c.scriptEnv(), func(kv string) bool {
+		return strings.Contains(kv, secretKey) || strings.HasPrefix(kv, "ANTHROPIC_API_KEY=")
+	}) {
 		t.Fatalf("scriptEnv leaked API key")
 	}
 	_ = masker.Secret

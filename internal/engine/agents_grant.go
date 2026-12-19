@@ -485,6 +485,8 @@ func (r *Runner) placeOf(c *cx, run core.Run, l look, pg grantPageReads) (grantP
 		return grantPlace{}, core.WaitsNoSource, nil
 	case src.State != core.SourceReady || src.CheckedBinding != binding:
 		return grantPlace{}, core.WaitsSourceNotReady, nil
+	case pg.o.settings.Isolation == core.IsolationContainer && src.Mode == core.FolderInPlace:
+		return grantPlace{}, core.WaitsSourceNotReady, nil
 	}
 	if _, open, err := c.tx.Install().OpenSourceRequest(c.ctx, run.ProjectID, binding); err != nil || open {
 		return grantPlace{}, core.WaitsSourceChanging, err
@@ -537,6 +539,9 @@ func (r *Runner) placeOf(c *cx, run core.Run, l look, pg grantPageReads) (grantP
 // project, reachable for writing by both the agent and the asker, and
 // free of open source requests, unresolved merges, or quarantines.
 func (r *Runner) attachedSources(c *cx, run core.Run, l look, pg grantPageReads, binding int64) ([]attachedSource, error) {
+	if pg.o.settings.Isolation == core.IsolationContainer {
+		return nil, nil
+	}
 	asker := pg.st.members[run.AskedBy]
 	if l.agent.Scope != nil && l.agent.Scope.ReadOnly {
 		return nil, nil

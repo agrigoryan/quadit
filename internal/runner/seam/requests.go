@@ -61,10 +61,11 @@ type HeldProcess struct {
 
 // TreeArgs are a tree_inspect's.
 type TreeArgs struct {
-	Tree    string   `json:"tree"`
-	Version int64    `json:"version"`
-	Source  OpSource `json:"source"`
-	Branch  string   `json:"branch"`
+	Tree      string   `json:"tree"`
+	Version   int64    `json:"version"`
+	Source    OpSource `json:"source"`
+	Branch    string   `json:"branch"`
+	Isolation string   `json:"isolation,omitempty"`
 }
 
 // TreeSeen is a tree_inspect's answer: the facts, and what Observed made

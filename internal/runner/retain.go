@@ -111,7 +111,7 @@ func (r *Runner) settle(ctx context.Context, k *retained) bool {
 	}
 	var left []system.GroupRecord
 	for _, rec := range recs {
-		if r.groups.Gone(rec) != nil {
+		if r.groupGone(rec) != nil {
 			left = append(left, rec)
 		}
 	}
@@ -130,7 +130,7 @@ func (r *Runner) settle(ctx context.Context, k *retained) bool {
 		r.mu.Unlock()
 		for _, rec := range fresh { // once a record: a round tries it again, unsaid
 			r.log.Warn("a group not proven gone is quarantined: its place stays held", "record", rec.ID, "kind", rec.Kind, "owner", rec.Owner,
-				"why", r.groups.Gone(rec))
+				"why", r.groupGone(rec))
 			r.tallied(func(t *passTally) { t.quarantined.Add(1) })
 		}
 		for _, rec := range left {

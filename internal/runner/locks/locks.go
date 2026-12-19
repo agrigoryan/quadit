@@ -75,6 +75,13 @@ func Folder(locksDir, folder string) (turn, presence string, err error) {
 // Chat is a chat folder's lock, under locksDir.
 func Chat(locksDir, thread string) string { return filepath.Join(locksDir, "t-"+thread+".lock") }
 
+// ContainerTree is the turn and presence lock paths of a container --shared
+// clone, keyed stably by its worktree ID under locksDir so recovery and removal
+// still lock the tree when its folder is absent or moved to removed/<id>.
+func ContainerTree(locksDir, treeID string) (turn, presence string) {
+	return filepath.Join(locksDir, "wt-"+treeID+".turn"), filepath.Join(locksDir, "wt-"+treeID+".presence")
+}
+
 // ErrBusy is a lock another holds, here or in another process.
 var ErrBusy = errors.New("busy")
 

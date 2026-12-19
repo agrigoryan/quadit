@@ -268,7 +268,7 @@ func worktreeInspect(c *cx, a struct {
 		return err
 	}
 	q, err := askHost(c.ctx, c.tx, c.at, c.actor.UserID, c.ws, "", core.RequestTreeInspect,
-		seam.TreeArgs{Tree: tree.ID, Version: tree.UpdatedSeq, Source: opSource(src), Branch: tree.Branch})
+		seam.TreeArgs{Tree: tree.ID, Version: tree.UpdatedSeq, Source: opSource(src), Branch: tree.Branch, Isolation: tree.Isolation})
 	if err != nil {
 		return err
 	}

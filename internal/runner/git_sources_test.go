@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/place"
@@ -133,9 +134,11 @@ func TestPhase5CGitAuthTokenPassedViaHeaderOnlyOnNetwork(t *testing.T) {
 	var gotAuth string
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
 		mu.Lock()
-		gotAuth = req.Header.Get("Authorization")
+		if gotAuth == "" {
+			gotAuth = req.Header.Get("Authorization")
+		}
 		mu.Unlock()
-		rw.WriteHeader(http.StatusUnauthorized)
+		rw.WriteHeader(http.StatusForbidden)
 	}))
 	defer srv.Close()
 
@@ -144,14 +147,15 @@ func TestPhase5CGitAuthTokenPassedViaHeaderOnlyOnNetwork(t *testing.T) {
 	g := place.Ungrouped(place.GitRun{Exe: gitExe}).In(dir, r.env)
 	g.Network = true
 	g.AuthToken = token
-	_, _ = g.Run(context.Background(), "ls-remote", srv.URL+"/repo.git")
+	g.Within = 10 * time.Second
+	out, err := g.Run(context.Background(), "ls-remote", srv.URL+"/repo.git")
 
 	mu.Lock()
 	authHdr := gotAuth
 	mu.Unlock()
 	wantHdr := "Basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:"+token))
 	if authHdr != wantHdr {
-		t.Fatalf("Authorization header = %q, want %q", authHdr, wantHdr)
+		t.Fatalf("Authorization header = %q, want %q (git out=%q err=%v)", authHdr, wantHdr, string(out), err)
 	}
 
 	// Registering the token masks both the raw token and its Base64 header encoding.

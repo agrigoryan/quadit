@@ -47,21 +47,21 @@ const (
 // is proven gone before the call returns: one that is not keeps its
 // record, for the recovery pass to quarantine.
 type GitCall struct {
-	Exe     string // git, found once (Tools.Git): never looked up here
-	Dir     string
-	Env     []string
+	Exe       string // git, found once (Tools.Git): never looked up here
+	Dir       string
+	Env       []string
 	Hooks     string
 	Network   bool
 	Person    bool
 	AuthToken string        // HTTP(S) token for network git calls; passed via GIT_CONFIG_COUNT, never on disk or argv
 	Within    time.Duration // 0: GitWithin
-	Most    int           // what it may print; 0: maxGitOutput
-	Groups  *system.Groups
-	Owner   string            // the group's owner (run/<run>/<claim>, op/<op>)
-	Locks   []system.HeldLock // the locks held while it runs, for its record
-	Ladders *system.Ladders   // how a git that outlives its time is stopped; nil: the defaults
-	stdin   []byte
-	reads   *Reads
+	Most      int           // what it may print; 0: maxGitOutput
+	Groups    *system.Groups
+	Owner     string            // the group's owner (run/<run>/<claim>, op/<op>)
+	Locks     []system.HeldLock // the locks held while it runs, for its record
+	Ladders   *system.Ladders   // how a git that outlives its time is stopped; nil: the defaults
+	stdin     []byte
+	reads     *Reads
 
 	ungrouped bool // a test's (UngroupedCall): run without groups
 }
@@ -242,14 +242,18 @@ func (g GitCall) RunCode(ctx context.Context, args ...string) ([]byte, int, erro
 
 // gitCallEnv builds the process environment for g, appending transient
 // HTTP Basic auth via GIT_CONFIG_COUNT only for network calls carrying a token.
+// It also clears credential.helper so the host's personal credential manager
+// never prompts or overrides Quadit's explicit token.
 func gitCallEnv(g GitCall) []string {
 	env := gitEnvFor(g.Env, g.Network, g.Person)
 	if g.Network && g.AuthToken != "" {
 		hdr := "Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:"+g.AuthToken))
 		env = append(env,
-			"GIT_CONFIG_COUNT=1",
+			"GIT_CONFIG_COUNT=2",
 			"GIT_CONFIG_KEY_0=http.extraHeader",
 			"GIT_CONFIG_VALUE_0="+hdr,
+			"GIT_CONFIG_KEY_1=credential.helper",
+			"GIT_CONFIG_VALUE_1=",
 		)
 	}
 	return env

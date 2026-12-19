@@ -350,10 +350,10 @@ type Work struct {
 
 // Request is an open host_requests row of this binding.
 type Request struct {
-	ID         string `json:"id"`
-	Kind       string `json:"kind"`
-	Args       []byte `json:"args"` // JSON, validated per kind
-	AskedBy    string `json:"asked_by"`
+	ID          string `json:"id"`
+	Kind        string `json:"kind"`
+	Args        []byte `json:"args"` // JSON, validated per kind
+	AskedBy     string `json:"asked_by"`
 	TakenFence  Fence  `json:"taken_fence"`
 	AuthToken   string `json:"-"` // decrypted secret for cloning a git source: masked, never serialized
 	AuthMissing bool   `json:"-"` // true when a configured git secret could not be loaded
@@ -403,12 +403,12 @@ type QueuedOp struct {
 // OpSource is the source an operation, a clean-up or an observation acts
 // in, as its row records it, with its pinned identities.
 type OpSource struct {
-	ID        string `json:"id"`
-	Path      string `json:"path"` // the toplevel: the base checkout
-	FolderID  string `json:"folder_id"`
-	Common    string `json:"common,omitempty"`
-	CommonID  string `json:"common_id,omitempty"`
-	Base      string `json:"base,omitempty"` // the base branch
+	ID          string `json:"id"`
+	Path        string `json:"path"` // the toplevel: the base checkout
+	FolderID    string `json:"folder_id"`
+	Common      string `json:"common,omitempty"`
+	CommonID    string `json:"common_id,omitempty"`
+	Base        string `json:"base,omitempty"` // the base branch
 	Push        string `json:"push,omitempty"` // its project's push policy: after_merge or never
 	AuthToken   string `json:"-"`              // decrypted secret for git fetch/push: masked, never serialized
 	AuthMissing bool   `json:"-"`              // true when a configured git secret could not be loaded

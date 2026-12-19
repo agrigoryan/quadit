@@ -144,7 +144,11 @@ func (m *removing) record() (*seam.InventoryRecord, error) {
 		rec.Branch, rec.OID = shortBranch(t.Branch.Name), t.Branch.OID
 		facts = t
 	case ins.Folder != nil:
-		rec.Digest, rec.FolderID, rec.AtRisk = ins.Folder.Digest, ins.Folder.FolderID, ins.Folder.AtRiskAnything()
+		atRisk := ins.Folder.AtRiskAnything()
+		if atRisk && m.In.Isolation == "container" && ins.Mode == place.ModePlainWork && m.containerCloneSafeToAutoRemove() {
+			atRisk = false
+		}
+		rec.Digest, rec.FolderID, rec.AtRisk = ins.Folder.Digest, ins.Folder.FolderID, atRisk
 		facts = map[string]any{"folder": ins.Folder, "branch": ins.Branch}
 	case ins.Admin != nil:
 		rec.Digest, rec.AdminID, rec.AtRisk = ins.Admin.Digest, ins.Admin.AdminID, ins.Admin.AtRiskAnything()
@@ -378,6 +382,41 @@ func (m *removing) git(dir string, args ...string) ([]byte, error) {
 	g := m.In.Git.In(dir, m.In.Env)
 	g.Within = ActWithin
 	return g.Run(m.ctx, args...)
+}
+
+// containerCloneSafeToAutoRemove reports whether a container --shared clone at
+// work/<id> is clean (no modified or untracked files) and every branch tip in
+// the clone is already contained in a branch of the host repository, so
+// automatic cleanup can remove it without requiring manual confirmation.
+func (m *removing) containerCloneSafeToAutoRemove() bool {
+	if m.In.Common == "" {
+		return false
+	}
+	workPath := filepath.Join(m.In.WorkDir, m.In.ID)
+	status, err := m.git(workPath, "--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=none")
+	if err != nil || len(status) > 0 {
+		return false
+	}
+	headsBytes, err := m.git(workPath, "for-each-ref", "--format=%(objectname)", "refs/heads/")
+	if err != nil {
+		return false
+	}
+	heads := strings.Fields(string(headsBytes))
+	if len(heads) == 0 {
+		headBytes, err := m.git(workPath, "rev-parse", "--verify", "-q", "HEAD^{commit}")
+		head := strings.TrimSpace(string(headBytes))
+		if err != nil || head == "" {
+			return false
+		}
+		heads = []string{head}
+	}
+	for _, oid := range heads {
+		refBytes, err := m.git(m.In.Common, "for-each-ref", "--count=1", "--contains", oid, "--format=%(refname)", "refs/heads/")
+		if err != nil || strings.TrimSpace(string(refBytes)) == "" {
+			return false
+		}
+	}
+	return true
 }
 
 // removeBeneath removes path, which lies under root, anchored at root: no

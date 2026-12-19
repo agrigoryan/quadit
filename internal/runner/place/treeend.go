@@ -17,6 +17,9 @@ import (
 // counted once each; whether a remote branch holds its commit, and
 // whether the base does. It changes nothing.
 func TreeAtEnd(ctx context.Context, in InventoryInput, base string) (wire.Tree, error) {
+	if in.Standalone {
+		return treeAtEndStandalone(ctx, in, base)
+	}
 	inv, err := TakeInventory(ctx, in)
 	if err != nil {
 		return wire.Tree{}, err
@@ -50,6 +53,53 @@ func TreeAtEnd(ctx context.Context, in InventoryInput, base string) (wire.Tree, 
 	remote, err := g.Line(ctx, "for-each-ref", "--count=1", "--contains", head, "--format=%(refname)", "refs/remotes/")
 	t.Pushed = err == nil && remote != ""
 	tip, err := g.Line(ctx, "rev-parse", "--verify", "-q", "refs/heads/"+base+"^{commit}")
+	if err != nil || tip == "" {
+		return t, errors.New("its base " + base + " cannot be read")
+	}
+	counts, err := g.Line(ctx, "rev-list", "--left-right", "--count", tip+"..."+head)
+	if err != nil {
+		return t, err
+	}
+	if f := strings.Fields(counts); len(f) == 2 {
+		t.Behind, _ = strconv.Atoi(f[0])
+		t.Ahead, _ = strconv.Atoi(f[1])
+	}
+	t.Merged = head == tip || g.OK(ctx, "merge-base", "--is-ancestor", head, tip)
+	return t, nil
+}
+
+// treeAtEndStandalone reads end-of-run state for a container --shared clone
+// (whose .git is a standalone directory rather than a linked worktree).
+func treeAtEndStandalone(ctx context.Context, in InventoryInput, base string) (wire.Tree, error) {
+	g := in.Git.In(in.Tree, append(slices.Clone(in.Env), "GIT_NO_REPLACE_OBJECTS=1"))
+	head, err := g.Line(ctx, "rev-parse", "--verify", "-q", "refs/heads/"+in.Branch+"^{commit}")
+	if err != nil || head == "" {
+		return wire.Tree{}, errors.New("its branch names no commit")
+	}
+	t := wire.Tree{Head: head}
+	status, err := g.Run(ctx, "--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=none")
+	if err != nil {
+		return t, err
+	}
+	dirty := 0
+	parts := strings.Split(string(status), "\x00")
+	for i := 0; i < len(parts); i++ {
+		p := parts[i]
+		if len(p) < 3 {
+			continue
+		}
+		dirty++
+		if p[0] == 'R' || p[0] == 'C' || p[1] == 'R' || p[1] == 'C' {
+			i++ // rename/copy carries the original path as the next NUL field
+		}
+	}
+	t.Dirty = dirty
+	remote, err := g.Line(ctx, "for-each-ref", "--count=1", "--contains", head, "--format=%(refname)", "refs/remotes/")
+	t.Pushed = err == nil && remote != ""
+	tip, err := g.Line(ctx, "rev-parse", "--verify", "-q", "refs/heads/"+base+"^{commit}")
+	if (err != nil || tip == "") && in.BaseOID != "" {
+		tip, err = g.Line(ctx, "rev-parse", "--verify", "-q", in.BaseOID+"^{commit}")
+	}
 	if err != nil || tip == "" {
 		return t, errors.New("its base " + base + " cannot be read")
 	}

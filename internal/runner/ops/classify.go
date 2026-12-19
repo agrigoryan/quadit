@@ -32,9 +32,9 @@ type Recovering struct {
 	Env       []string
 	AuthToken string
 	Dir       string // a merge's base checkout
-	FolderID string // its pinned identity
-	CommonID string // its common dir's
-	Base     string
+	FolderID  string // its pinned identity
+	CommonID  string // its common dir's
+	Base      string
 }
 
 // Classify gives a running operation's class by evidence only (§6.3): nothing

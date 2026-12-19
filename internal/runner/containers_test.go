@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -18,7 +19,7 @@ import (
 	"github.com/agrigoryan/quadit/internal/runner/system"
 )
 
-func TestPhase5CContainerCommandHardeningAndURLRewrite(t *testing.T) {
+func TestPhase5DContainerCommandHardeningAndURLRewrite(t *testing.T) {
 	t.Parallel()
 	if got := system.ContainerURL("http://127.0.0.1:4780"); got != "http://host.docker.internal:4780" {
 		t.Fatalf("ContainerURL loopback = %q", got)
@@ -26,19 +27,33 @@ func TestPhase5CContainerCommandHardeningAndURLRewrite(t *testing.T) {
 	if got := system.ContainerURL("https://quadit.example.com"); got != "https://quadit.example.com" {
 		t.Fatalf("ContainerURL external = %q", got)
 	}
+	if got := system.ContainerURL("http://127.0.0.1:4781", []string{"QUADIT_CONTAINER_URL=http://172.17.0.1:4781"}); got != "http://172.17.0.1:4781" {
+		t.Fatalf("ContainerURL override = %q", got)
+	}
 
+	fakeDocker, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	work := t.TempDir()
 	home := t.TempDir()
 	objs := t.TempDir()
+	envDir := t.TempDir()
 	secret := "sk-ant-super-secret-container-999"
-	cmd, err := system.ContainerCommand(context.Background(), system.ContainerSpec{
-		Docker:      "/usr/local/bin/docker",
-		Name:        "quadit-run-abc-1",
-		Image:       "ghcr.io/acme/agent:v1",
-		WorkHost:    work,
-		WorkSub:     "apps/web",
-		HomeHost:    home,
-		ObjectsHost: objs,
+	hostEnv := []string{"PATH=/usr/local/bin:/usr/bin", "HOME=/Users/operator", "DOCKER_HOST=unix:///run/user/1000/docker.sock"}
+
+	cmd, cleanup, err := system.ContainerCommand(context.Background(), system.ContainerSpec{
+		Docker:       fakeDocker,
+		HostEnv:      hostEnv,
+		EnvDir:       envDir,
+		DirTag:       "deadbeef01234567",
+		Name:         "quadit-run-abc-1",
+		Image:        "ghcr.io/acme/agent:v1",
+		WorkHost:     work,
+		WorkSub:      "apps/web",
+		WorkReadOnly: true,
+		HomeHost:     home,
+		ObjectsHost:  objs,
 		Env: []string{
 			"PATH=/usr/bin",
 			"HOME=/Users/host",
@@ -56,28 +71,75 @@ func TestPhase5CContainerCommandHardeningAndURLRewrite(t *testing.T) {
 	joinedArgs := strings.Join(cmd.Args, " ")
 	// Secrets MUST NOT appear in argv!
 	if strings.Contains(joinedArgs, secret) || strings.Contains(joinedArgs, "qd_token_12345678") {
+		cleanup()
 		t.Fatalf("secret leaked into docker argv: %s", joinedArgs)
 	}
-	// Hardening flags and mounts MUST be present.
-	for _, want := range []string{
+	// Hardening flags, labels, read-only mount, and env-file MUST be present.
+	wantFlags := []string{
 		"--rm", "--init", "--cap-drop=ALL", "--security-opt=no-new-privileges:true", "--pids-limit=512",
-		work + ":/work", home + ":/home/quadit", objs + ":" + objs + ":ro", "-w /work/apps/web",
-		"-e ANTHROPIC_API_KEY", "-e QUADIT_TOKEN",
-	} {
+		"--label quadit.managed=true", "--label quadit.dir=deadbeef01234567",
+		work + ":/work:ro", home + ":/home/quadit", objs + ":" + objs + ":ro", "-w /work/apps/web",
+		"--env-file ",
+	}
+	if runtime.GOOS != "windows" {
+		wantFlags = append(wantFlags, "--user ")
+	}
+	for _, want := range wantFlags {
 		if !strings.Contains(joinedArgs, want) {
+			cleanup()
 			t.Fatalf("missing %q in docker args: %s", want, joinedArgs)
 		}
 	}
-	// Host PATH and QUADIT_MAIN_CHECKOUT must be stripped; HOME and QUADIT_URL remapped.
-	if slices.ContainsFunc(cmd.Env, func(e string) bool { return strings.HasPrefix(e, "PATH=") || strings.HasPrefix(e, "QUADIT_MAIN_CHECKOUT=") }) {
-		t.Fatalf("host PATH or QUADIT_MAIN_CHECKOUT leaked into container env: %v", cmd.Env)
+	// Host Docker CLI environment must be preserved on cmd.Env (not overwritten with container env).
+	if !slices.Contains(cmd.Env, "DOCKER_HOST=unix:///run/user/1000/docker.sock") || !slices.Contains(cmd.Env, "HOME=/Users/operator") {
+		cleanup()
+		t.Fatalf("host Docker CLI env not preserved: %v", cmd.Env)
 	}
-	if !slices.Contains(cmd.Env, "HOME=/home/quadit") || !slices.Contains(cmd.Env, "QUADIT_URL=http://host.docker.internal:4780") || !slices.Contains(cmd.Env, "ANTHROPIC_API_KEY="+secret) {
-		t.Fatalf("unexpected container cmd.Env: %v", cmd.Env)
+	if slices.ContainsFunc(cmd.Env, func(e string) bool { return strings.Contains(e, secret) }) {
+		cleanup()
+		t.Fatalf("container secret leaked onto host Docker cmd.Env: %v", cmd.Env)
+	}
+	// Read the --env-file and check remapping + mode 0600 + cleanup removal.
+	idx := slices.Index(cmd.Args, "--env-file")
+	if idx < 0 || idx+1 >= len(cmd.Args) {
+		cleanup()
+		t.Fatalf("missing --env-file argument: %v", cmd.Args)
+	}
+	envPath := cmd.Args[idx+1]
+	if runtime.GOOS != "windows" {
+		st, err := os.Stat(envPath)
+		if err != nil {
+			cleanup()
+			t.Fatal(err)
+		}
+		if st.Mode().Perm() != 0o600 {
+			cleanup()
+			t.Fatalf("env file perm = %o, want 0600", st.Mode().Perm())
+		}
+	}
+	rawEnv, err := os.ReadFile(envPath)
+	if err != nil {
+		cleanup()
+		t.Fatal(err)
+	}
+	envLines := strings.Split(strings.TrimSpace(string(rawEnv)), "\n")
+	if slices.ContainsFunc(envLines, func(e string) bool {
+		return strings.HasPrefix(e, "PATH=") || strings.HasPrefix(e, "QUADIT_MAIN_CHECKOUT=")
+	}) {
+		cleanup()
+		t.Fatalf("host PATH or QUADIT_MAIN_CHECKOUT leaked into container env-file: %v", envLines)
+	}
+	if !slices.Contains(envLines, "HOME=/home/quadit") || !slices.Contains(envLines, "QUADIT_URL=http://host.docker.internal:4780") || !slices.Contains(envLines, "ANTHROPIC_API_KEY="+secret) {
+		cleanup()
+		t.Fatalf("unexpected container env-file lines: %v", envLines)
+	}
+	cleanup()
+	if _, err := os.Stat(envPath); !os.IsNotExist(err) {
+		t.Fatalf("expected cleanup to delete env file %s, err=%v", envPath, err)
 	}
 }
 
-func TestPhase5DContainerSharedCloneObserveHostMergeAndRemoval(t *testing.T) {
+func TestPhase5DContainerSharedCloneObserveTreeAtEndHostMergeAndAutoRemoval(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	repo := gitRepo(t, map[string]string{"README.md": "hello\n"})
@@ -117,6 +179,10 @@ func TestPhase5DContainerSharedCloneObserveHostMergeAndRemoval(t *testing.T) {
 	branch := "quadit/SVA-1-123456789abc"
 	cloneDir := filepath.Join(workRoot, treeID)
 
+	// Pre-create a same-named branch in the host repo to prove container merge
+	// uses a temp ref and NEVER overwrites host refs/heads/<branch>.
+	git(t, repo, "branch", branch, baseOID)
+
 	// 1. Create a --shared clone (not a git worktree) and verify host .git/worktrees is untouched.
 	git(t, repo, "clone", "--shared", "--no-checkout", "--no-recurse-submodules", "--", repo, cloneDir)
 	git(t, cloneDir, "checkout", "-q", "-b", branch, baseOID)
@@ -133,9 +199,26 @@ func TestPhase5DContainerSharedCloneObserveHostMergeAndRemoval(t *testing.T) {
 	git(t, cloneDir, "commit", "-m", "Container feature")
 	headOID := gitHead(t, cloneDir)
 
-	// 2. ObserveWorktree with Isolation="container" reports the clone as made (all present).
 	gitExe := findGitForTest(t)
 	gitRun := place.Ungrouped(place.GitRun{Exe: gitExe})
+
+	// 2. TreeAtEnd with Standalone=true reports the clone's commit head, ahead count, and clean status!
+	endTree, err := place.TreeAtEnd(ctx, place.InventoryInput{
+		Git:        gitRun,
+		Tree:       cloneDir,
+		Branch:     branch,
+		Env:        place.GitEnv(os.Environ()),
+		Standalone: true,
+		BaseOID:    baseOID,
+	}, "main")
+	if err != nil {
+		t.Fatalf("TreeAtEnd standalone error: %v", err)
+	}
+	if endTree.Head != headOID || endTree.Ahead != 1 || endTree.Behind != 0 || endTree.Dirty != 0 || endTree.Merged {
+		t.Fatalf("TreeAtEnd standalone = %+v, want Head=%s Ahead=1 Behind=0 Dirty=0 Merged=false", endTree, headOID)
+	}
+
+	// 3. ObserveWorktree with Isolation="container" reports the clone as made (all present).
 	in := place.InspectInput{
 		Git:        gitRun,
 		ID:         treeID,
@@ -154,7 +237,8 @@ func TestPhase5DContainerSharedCloneObserveHostMergeAndRemoval(t *testing.T) {
 		t.Fatalf("ObserveWorktree container facts = %+v", facts)
 	}
 
-	// 3. Host-side ops.Merge with Isolation="container" fetches from cloneDir on the host and merges into main!
+	// 4. Host-side ops.Merge fetches via a temp ref (leaving host refs/heads/<branch> untouched)
+	//    and merges into main!
 	eng := &seamtest.Engine{}
 	opID := id.New()
 	m := &ops.Merge{
@@ -187,8 +271,19 @@ func TestPhase5DContainerSharedCloneObserveHostMergeAndRemoval(t *testing.T) {
 	if err != nil || string(mergedContent) != "container work\n" {
 		t.Fatalf("merged feature.txt = %q, err=%v", string(mergedContent), err)
 	}
+	// Host branch refs/heads/<branch> must still point at baseOID (not overwritten by container fetch).
+	hostBranchOID, err := exec.Command("git", "-C", repo, "rev-parse", "refs/heads/"+branch).Output()
+	if err != nil || strings.TrimSpace(string(hostBranchOID)) != baseOID {
+		t.Fatalf("host branch %s was overwritten: got %q, want %q (err=%v)", branch, strings.TrimSpace(string(hostBranchOID)), baseOID, err)
+	}
+	// Temp ref refs/quadit/merge/<opID> must have been cleaned up.
+	if err := exec.Command("git", "-C", repo, "rev-parse", "--verify", "-q", "refs/quadit/merge/"+opID).Run(); err == nil {
+		t.Fatalf("expected temporary merge ref refs/quadit/merge/%s to be deleted", opID)
+	}
+	// Delete the unrelated test branch in host so auto-removal tests a clean merged container clone alone.
+	git(t, repo, "branch", "-D", branch)
 
-	// 4. Removal of the container --shared clone removes both cloneDir and the fetched host branch!
+	// 5. Removal of a clean, merged container --shared clone succeeds automatically WITHOUT confirmation!
 	rm := &ops.Removal{
 		Engine: eng,
 		Fence:  seam.Fence(1),
@@ -198,31 +293,7 @@ func TestPhase5DContainerSharedCloneObserveHostMergeAndRemoval(t *testing.T) {
 	}
 	rmOut, err := rm.Run(ctx)
 	if err != nil || rmOut.State != seam.OpDone || rmOut.Outcome != seam.Removed {
-		// Plain folder removal asks for confirmation when folder is non-empty; confirm with its inventory.
-		if rmOut.Reason != seam.ReasonNeedsConfirmation {
-			t.Fatalf("container removal first pass = (%+v, %v)", rmOut, err)
-		}
-		var inv *seam.InventoryRecord
-		for _, c := range eng.Of("Step") {
-			if c.To == seam.StepInspected && c.Facts.Inventory != nil {
-				inv = c.Facts.Inventory
-			}
-		}
-		if inv == nil {
-			t.Fatal("expected inventory record on needs_confirmation")
-		}
-		rm2 := &ops.Removal{
-			Engine:   eng,
-			Fence:    seam.Fence(1),
-			Op:       id.New(),
-			In:       in,
-			Made:     true,
-			Confirms: inv,
-		}
-		rmOut, err = rm2.Run(ctx)
-		if err != nil || rmOut.State != seam.OpDone || rmOut.Outcome != seam.Removed {
-			t.Fatalf("container removal confirmed = (%+v, %v), want done removed", rmOut, err)
-		}
+		t.Fatalf("clean merged container clone should auto-remove without confirmation, got (%+v, %v)", rmOut, err)
 	}
 	if _, err := os.Stat(cloneDir); !os.IsNotExist(err) {
 		t.Fatalf("expected cloneDir deleted after removal, err=%v", err)

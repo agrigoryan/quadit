@@ -134,10 +134,7 @@ func (c *claim) validBranch(ctx context.Context, s seam.GrantSource, name string
 // --shared clone (so the container never sees or touches lock files).
 func (c *claim) treeLocks(t *treePlace) ([]locks.Want, []system.HeldLock, error) {
 	if t.isolation == "container" {
-		turn, presence, err := locks.Folder(c.r.path(dirLocks), t.path)
-		if err != nil {
-			return nil, nil, err
-		}
+		turn, presence := locks.ContainerTree(c.r.path(dirLocks), t.id)
 		return []locks.Want{{Path: turn, Mode: locks.Exclusive}, {Path: presence, Mode: locks.Shared}},
 			[]system.HeldLock{{Path: turn, Mode: system.LockExclusive, Place: system.Place{Tree: t.id}}, {Path: presence, Mode: system.LockShared, Place: system.Place{Tree: t.id}}}, nil
 	}
@@ -310,6 +307,13 @@ func (c *claim) makeTree(ctx context.Context, s seam.GrantSource, t *treePlace, 
 		if t.isolation == "container" {
 			// Container isolation (E46): create a --shared clone at work/<id> instead of
 			// a linked git worktree so container hooks and config never reach the host repo.
+			// Refuse if work/<id> already exists so pre-existing folders are never deleted.
+			if _, err := os.Lstat(t.path); !place.IsGone(err) {
+				if err == nil {
+					return failed(wire.ReasonTreeUnknown, fmt.Sprintf("The worktree folder of %s already exists on disk, so Quadit did not overwrite it: a person inspects it first.", c.g.Task.Key), "container clone destination already exists"), false, false
+				}
+				return failed(wire.ReasonStartFailed, fmt.Sprintf("Quadit could not inspect the container worktree destination of %s: %s", c.g.Task.Key, c.masked(err.Error())), "container clone lstat: "+err.Error()), false, false
+			}
 			if _, err := g.Run(ctx, "clone", "--shared", "--no-checkout", "--no-recurse-submodules", "--", s.Path, t.path); err != nil {
 				_ = os.RemoveAll(t.path)
 				if end, ok := c.endedYet(); !ok {
@@ -410,7 +414,14 @@ func (c *claim) freshBase(ctx context.Context, g place.GitCall, name, authToken 
 // 13), with what the engine and the pages read beside it.
 func (t *treePlace) atEnd(ctx context.Context, c *claim) *wire.Tree {
 	r := c.r
-	tree, err := place.TreeAtEnd(ctx, place.InventoryInput{Git: r.gitRun(c.owner(), c.held()), Tree: t.path, Branch: t.branch, Env: place.GitEnv(r.env)}, t.base)
+	tree, err := place.TreeAtEnd(ctx, place.InventoryInput{
+		Git:        r.gitRun(c.owner(), c.held()),
+		Tree:       t.path,
+		Branch:     t.branch,
+		Env:        place.GitEnv(r.env),
+		Standalone: t.isolation == "container",
+		BaseOID:    t.baseOID,
+	}, t.base)
 	if err != nil {
 		c.log.Line("end", "its worktree could not be read: "+c.masked(err.Error()))
 		if tree.Head == "" {
@@ -541,6 +552,7 @@ func (c *claim) runSetup(prep context.Context, t *treePlace, setup string) (stri
 	var cmd *exec.Cmd
 	var err error
 	setupContainer := ""
+	envCleanup := func() {}
 	setupEnv := append(c.scriptEnv(), "QUADIT_TASK="+c.g.Task.Key, "QUADIT_WORKTREE="+t.path, "QUADIT_MAIN_CHECKOUT="+c.place.main.Path)
 	if c.g.Container != nil {
 		setupContainer = "quadit-setup-" + c.ref.ClaimID
@@ -548,8 +560,11 @@ func (c *claim) runSetup(prep context.Context, t *treePlace, setup string) (stri
 		if c.place.main != nil && c.place.main.Common != "" {
 			objectsHost = filepath.Join(c.place.main.Common, "objects")
 		}
-		cmd, err = system.ContainerCommand(prep, system.ContainerSpec{
+		cmd, envCleanup, err = system.ContainerCommand(prep, system.ContainerSpec{
 			Docker:      r.tools.Docker,
+			HostEnv:     r.env,
+			EnvDir:      r.path(dirLocks),
+			DirTag:      r.dirTag(),
 			Name:        setupContainer,
 			Image:       c.g.Container.Image,
 			WorkHost:    t.path,
@@ -568,16 +583,17 @@ func (c *claim) runSetup(prep context.Context, t *treePlace, setup string) (stri
 			cmd.Env = setupEnv
 		}
 	}
+	defer envCleanup()
 	if err != nil {
 		return "", fmt.Errorf("it could not be started: %w", err)
 	}
 	if setupContainer != "" {
-		defer system.StopContainer(r.tools.Docker, setupContainer)
+		defer func() { _ = system.StopContainer(r.tools.Docker, r.env, setupContainer) }()
 	}
 	out := &place.TailBuffer{Most: 16 << 10}
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.WaitDelay = 2 * time.Second // what it left holding its output does not hold the run
-	child, err := r.groups.Start(cmd, system.GroupSpec{Kind: system.GroupSetup, Owner: c.owner(), Inherit: c.place.files(), Locks: c.held(), Folders: c.place.folders()})
+	child, err := r.groups.Start(cmd, system.GroupSpec{Kind: system.GroupSetup, Owner: c.owner(), Container: setupContainer, Inherit: c.place.files(), Locks: c.held(), Folders: c.place.folders()})
 	if err != nil {
 		return "", fmt.Errorf("it could not be started: %w", err)
 	}

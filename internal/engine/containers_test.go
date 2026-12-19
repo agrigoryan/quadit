@@ -121,6 +121,29 @@ func TestPhase5DContainersEngine(t *testing.T) {
 		if adm.Isolation != core.IsolationContainer || adm.ContainerImage != defImg {
 			t.Fatalf("ReadAgents = (%q, %q), want (container, %q)", adm.Isolation, adm.ContainerImage, defImg)
 		}
+
+		// 4. Projectless chats in container mode do NOT attach host sources.
+		chatRes := sw.do(sw.owner.ID, "chat.create", M{"agent": cBot, "message": "hello without project"})
+		if chatRes.Ref == "" {
+			t.Fatal("expected projectless chat created")
+		}
+		gChat, _, err := sw.r.Grant(sw.fence(), id.New())
+		sw.ok("grant projectless chat in container mode", err)
+		if gChat == nil {
+			t.Fatal("expected projectless chat granted")
+		}
+		if len(gChat.Sources) != 0 {
+			t.Fatalf("expected no attached host sources in container mode, got %+v", gChat.Sources)
+		}
+
+		// 5. In-place sources are refused in container mode (source_not_ready).
+		sw.ok("switch SVA back to in_place", st.Write(ctx, sw.ws.ID, func(tx store.Tx) error {
+			_, err := tx.Update(ctx, "project_sources", map[string]any{"mode": core.FolderInPlace, "base": nil, "merge_policy": nil, "push_policy": nil},
+				store.Eq("project_id", sw.projectID("SVA")), store.Null("retired_at"))
+			return err
+		}))
+		taskInPlace := sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "In-place task", "assignee": cBot}).Ref
+		sw.waitForReason(t, taskInPlace, core.WaitsSourceNotReady)
 	})
 }
 

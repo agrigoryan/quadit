@@ -71,6 +71,7 @@ func (c *claim) attempt(ctx context.Context, spec agent.RunSpec, prompt string, 
 	var cmd *exec.Cmd
 	var err error
 	containerName := ""
+	envCleanup := func() {}
 	if c.g.Container != nil {
 		containerName = fmt.Sprintf("quadit-run-%s-%d", c.ref.ClaimID, n)
 		workHost, workSub := c.containerWorkRoot()
@@ -79,17 +80,21 @@ func (c *claim) attempt(ctx context.Context, spec agent.RunSpec, prompt string, 
 			objectsHost = filepath.Join(c.place.main.Common, "objects")
 		}
 		c.log.Line("attempt", fmt.Sprintf("%d: container %s (%s) %s %s", n, containerName, c.g.Container.Image, c.prog.Name(), c.masked(strings.Join(args, " "))))
-		cmd, err = system.ContainerCommand(context.WithoutCancel(ctx), system.ContainerSpec{
-			Docker:      r.tools.Docker,
-			Name:        containerName,
-			Image:       c.g.Container.Image,
-			WorkHost:    workHost,
-			WorkSub:     workSub,
-			HomeHost:    c.home,
-			ObjectsHost: objectsHost,
-			Env:         c.programEnv(),
-			Program:     c.prog.Name(),
-			Args:        args,
+		cmd, envCleanup, err = system.ContainerCommand(context.WithoutCancel(ctx), system.ContainerSpec{
+			Docker:       r.tools.Docker,
+			HostEnv:      r.env,
+			EnvDir:       r.path(dirLocks),
+			DirTag:       r.dirTag(),
+			Name:         containerName,
+			Image:        c.g.Container.Image,
+			WorkHost:     workHost,
+			WorkSub:      workSub,
+			WorkReadOnly: c.place.inMain,
+			HomeHost:     c.home,
+			ObjectsHost:  objectsHost,
+			Env:          c.programEnv(),
+			Program:      c.prog.Name(),
+			Args:         args,
 		})
 		if err == nil {
 			cmd.Dir = workHost
@@ -105,12 +110,13 @@ func (c *claim) attempt(ctx context.Context, spec agent.RunSpec, prompt string, 
 			cmd.Env = c.programEnv() // its family values were masked as the claim began (live)
 		}
 	}
+	defer envCleanup()
 	if err != nil {
 		c.log.Line("attempt", "not started: "+err.Error())
 		return agent.Outcome{Kind: agent.OutcomeFailed, Detail: err.Error()}, endedItself, nil
 	}
 	if containerName != "" {
-		defer system.StopContainer(r.tools.Docker, containerName)
+		defer func() { _ = system.StopContainer(r.tools.Docker, r.env, containerName) }()
 	}
 	pipes, err := newProgramPipes()
 	if err != nil {
@@ -130,7 +136,7 @@ func (c *claim) attempt(ctx context.Context, spec agent.RunSpec, prompt string, 
 	// The program is started held: its group is written down, with every
 	// lock it inherits and folder it is given, before it runs; one that
 	// cannot be written down never runs.
-	child, err := r.groups.Start(cmd, system.GroupSpec{Kind: system.GroupProgram, Owner: c.owner(), Inherit: c.place.files(), Locks: c.held(), Folders: c.place.folders()})
+	child, err := r.groups.Start(cmd, system.GroupSpec{Kind: system.GroupProgram, Owner: c.owner(), Container: containerName, Inherit: c.place.files(), Locks: c.held(), Folders: c.place.folders()})
 	pipes.started()
 	if errors.Is(err, system.ErrFolderMoved) {
 		return agent.Outcome{Kind: agent.OutcomeFailed, Detail: err.Error()}, endedSourceNotReady, err
