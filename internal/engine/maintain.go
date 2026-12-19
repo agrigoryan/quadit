@@ -823,6 +823,9 @@ func (e *Engine) PurgeWorkspaces(ctx context.Context, keep time.Duration) (prefi
 			if _, err := db.Delete(ctx, "invites", store.Eq("workspace_id", ws.ID)); err != nil {
 				return err
 			}
+			if _, err := db.Delete(ctx, "account_api_keys", store.Eq("workspace_id", ws.ID)); err != nil {
+				return err
+			}
 			// Its merges let go of their decisions and chats together
 			// (G28) before either goes, in the thread purge's order: an
 			// approved one first, then its approvals, which name the asks'
@@ -850,6 +853,10 @@ func (e *Engine) PurgeWorkspaces(ctx context.Context, keep time.Duration) (prefi
 				if _, err := db.Delete(ctx, t.Name, store.Eq("workspace_id", ws.ID)); err != nil {
 					return fmt.Errorf("%s: %w", t.Name, err)
 				}
+			}
+			// Its workspace-owned API-key accounts are gone once its members and runs are.
+			if _, err := db.Delete(ctx, "accounts", store.Eq("workspace_id", ws.ID)); err != nil {
+				return err
 			}
 			// Its agents are accounts of this workspace only.
 			if _, err := db.Delete(ctx, "users", store.Eq("workspace_id", ws.ID), store.Eq("kind", core.KindAgent)); err != nil {

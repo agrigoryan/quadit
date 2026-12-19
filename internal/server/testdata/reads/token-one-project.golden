@@ -111,8 +111,8 @@ ready
 
 === GET /api/v1/changes?format=text
 200
-agent.create (admin): id, name (required), handle, description, avatar, role, scope, handoff_limit, program (required), model, effort, instructions
-agent.update (admin): id (required), name, description, avatar, scope, handoff_limit, program, model, effort, instructions
+agent.create (admin): id, name (required), handle, description, avatar, role, scope, handoff_limit, program (required), account_id, model, effort, instructions
+agent.update (admin): id (required), name, description, avatar, scope, handoff_limit, program, account_id, model, effort, instructions
 attachment.add (member): id, file (required), role, caption, task, chat, message, decision, option, doc
 attachment.remove (member): id (required)
 attachment.restore (member): id (required)
@@ -517,6 +517,10 @@ surface: 7.0 (within 7.x nothing is removed or renamed)
  ],
  "where": "agents_elsewhere"
 }
+
+=== GET /api/v1/w/games/agents/accounts
+200
+[]
 
 === GET /api/v1/w/games/projects/SVA/source
 200

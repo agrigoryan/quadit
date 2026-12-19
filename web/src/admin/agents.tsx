@@ -24,6 +24,7 @@ import {
 } from "@/admin/agents-data";
 import { useHostRequest } from "@/data/host-request";
 import { HostSection } from "@/admin/agents-host";
+import { InstallAccountsSection } from "@/admin/agents-accounts";
 import { WorkspacesSection } from "@/admin/agents-workspaces";
 import { LeftoversSection, QuarantineSection, RequestsSection } from "@/admin/agents-held";
 import { NumberField } from "@/admin/setting-form";
@@ -217,6 +218,7 @@ export function AgentsPage() {
             <WorkspacesSection />
             <HostSection hold={data.hold} canHold={data.can_hold} now={now} />
             <ProgramsSection data={data} now={now} />
+            <InstallAccountsSection accounts={data.accounts ?? []} now={now} />
             <QuarantineSection data={data} />
             <LeftoversSection data={data} />
             <RequestsSection requests={data.requests} now={now} />

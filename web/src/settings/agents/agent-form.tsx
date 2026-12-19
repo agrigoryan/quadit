@@ -3,6 +3,7 @@
 import { t, tMaybe } from "@/lib/i18n";
 import { useProjects } from "@/data/selectors";
 import type { Program } from "@/types/core";
+import { useWorkspaceAccounts } from "@/settings/agents/workspace-accounts";
 import { ASKS_FIRST, AsksBefore } from "@/settings/agents/asks-before";
 import { type AgentMember, toLimit } from "@/settings/agents/data";
 import { AvatarInput } from "@/settings/ui/avatar-input";
@@ -25,6 +26,8 @@ export interface AgentDraft {
   handoffLimit: string;
   /** "" until one is chosen: an agent made before agents had a program has none. */
   program: Program | "";
+  /** "" uses the install's host sign-in; else an API-key account id. */
+  accountId: string;
   /** "" for the program's own. */
   model: string;
   effort: string;
@@ -53,6 +56,7 @@ export const AGENT_FIELDS = [
   "needs_approval",
   "handoff_limit",
   "program",
+  "account_id",
   "model",
   "effort",
   "instructions",
@@ -72,6 +76,7 @@ export function draftOf(agent: AgentMember | undefined, instructions = ""): Agen
     approval: agent ? (agent.scope?.needs_approval ?? []) : ASKS_FIRST,
     handoffLimit: agent?.handoff_limit ? String(agent.handoff_limit) : "",
     program: agent?.program ?? "",
+    accountId: agent?.account_id ?? "",
     model: agent?.model ?? "",
     effort: agent?.effort ?? "",
     instructions,
@@ -81,6 +86,7 @@ export function draftOf(agent: AgentMember | undefined, instructions = ""): Agen
 /** What Quadit starts an agent as, in agent.create / agent.update's words; a field left out is not changed. */
 interface RunArgs {
   program?: Program;
+  account_id?: string | null;
   model?: string;
   effort?: string;
   instructions?: string;
@@ -99,6 +105,11 @@ export function runOf(d: AgentDraft, before?: AgentDraft): RunArgs | { bad: stri
   const model = d.model.trim();
   const run: RunArgs = {};
   if (!before || d.program !== before.program) run.program = d.program || undefined;
+  if (!before) {
+    if (d.accountId) run.account_id = d.accountId;
+  } else if (d.accountId !== before.accountId) {
+    run.account_id = d.accountId || null;
+  }
   if (!before || model !== before.model.trim()) run.model = model;
   if (!before || d.effort !== before.effort) run.effort = d.effort;
   if (!before || d.instructions !== before.instructions) run.instructions = d.instructions;
@@ -216,6 +227,8 @@ export function AgentProfileFields({ draft, set, errors, creating, disabled, see
 export function AgentRunFields({ draft, set, errors, disabled, instructions = true }: Props) {
   const efforts = draft.effort && !EFFORTS.includes(draft.effort) ? [...EFFORTS, draft.effort] : EFFORTS;
   const count = characters(draft.instructions);
+  const { data: accounts } = useWorkspaceAccounts();
+  const matchingAccounts = (accounts ?? []).filter((a) => a.program === draft.program);
   return (
     <div className="flex flex-col gap-3.5">
       <div className="grid gap-3.5 sm:grid-cols-3">
@@ -223,7 +236,7 @@ export function AgentRunFields({ draft, set, errors, disabled, instructions = tr
           <NativeSelect
             id="agent-program"
             value={draft.program}
-            onChange={(v) => set({ program: v as Program })}
+            onChange={(v) => set({ program: v as Program, accountId: "" })}
             disabled={disabled}
             options={[
               ...(draft.program ? [] : [{ value: "", label: t("agent.programChoose") }]),
@@ -256,6 +269,28 @@ export function AgentRunFields({ draft, set, errors, disabled, instructions = tr
           />
         </FormField>
       </div>
+      {draft.program && (matchingAccounts.length > 0 || draft.accountId) && (
+        <FormField
+          label={t("agent.account")}
+          htmlFor="agent-account"
+          hint={t("agent.accountHint")}
+          error={errors.fields.account_id}
+        >
+          <NativeSelect
+            id="agent-account"
+            value={draft.accountId}
+            onChange={(v) => set({ accountId: v })}
+            disabled={disabled}
+            options={[
+              { value: "", label: t("agent.accountDefault") },
+              ...matchingAccounts.map((a) => ({
+                value: a.id,
+                label: `${a.name} (${t(a.scope === "install" ? "agents.accounts.scope.install" : "agents.accounts.scope.workspace")})`,
+              })),
+            ]}
+          />
+        </FormField>
+      )}
       {instructions && (
         <FormField
           label={t("agent.instructions")}

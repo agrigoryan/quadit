@@ -45,6 +45,7 @@ export function CreateAgentDialog({
       role: draft.role,
       program: run.program,
     };
+    if (run.account_id) args.account_id = run.account_id;
     if (run.model) args.model = run.model;
     if (run.effort) args.effort = run.effort;
     if (run.instructions) args.instructions = run.instructions;

@@ -17,24 +17,46 @@ type Program struct {
 	CheckedAt int64  `json:"checked_at,omitempty" db:"checked_at,null"`
 }
 
-// AccountHostLogin is the one kind of account: the program's own sign-in
-// on the host (HostLogin).
-const AccountHostLogin = "host_login"
+// Account kinds: a host_login uses the host machine's own CLI sign-in; an
+// api_key runs with an isolated home directory and its own API key.
+const (
+	AccountHostLogin = "host_login"
+	AccountAPIKey    = "api_key"
+)
 
-// Account is what one program works under, install-wide: today one per
-// program, its host's sign-in. A hold (HeldUntil, HeldReason) keeps runs
-// off it until then; LimitStreak counts the usage limits met in a row and
-// LimitSeq is the sign-in observation (Run.LoginSeq) the last one or the
-// last success after an accept was written at.
+// Account is what one program works under: either the host's sign-in
+// (install-wide, WorkspaceID == "") or an API-key account (install-wide when
+// WorkspaceID == "", or owned by one workspace). A hold (HeldUntil, HeldReason)
+// keeps runs off it until then; LimitStreak counts usage limits met in a row
+// and LimitSeq is the observation (Run.LoginSeq) the last one or the last
+// success after an accept was written at.
 type Account struct {
 	ID          string `json:"id" db:"id"`
-	Kind        string `json:"kind" db:"kind"` // AccountHostLogin
+	Kind        string `json:"kind" db:"kind"` // AccountHostLogin, AccountAPIKey
 	Program     string `json:"program" db:"program"`
+	WorkspaceID string `json:"workspace_id,omitempty" db:"workspace_id,null"`
+	Name        string `json:"name,omitempty" db:"name"`
 	HeldUntil   int64  `json:"held_until,omitempty" db:"held_until,null"`
 	HeldReason  string `json:"held_reason,omitempty" db:"held_reason,null"` // RunUsageLimit
 	LimitStreak int    `json:"limit_streak,omitempty" db:"limit_streak"`
 	LimitSeq    int64  `json:"-" db:"limit_seq"`
 	CreatedAt   int64  `json:"created_at" db:"created_at"`
+	RemovedAt   int64  `json:"removed_at,omitempty" db:"removed_at,null"`
+}
+
+// AccountKey holds the credential link for an AccountAPIKey account: for a
+// workspace-owned account it points to a row in secrets (SecretID); for an
+// install-level account it holds the sealed value directly (Value). ObsSeq
+// increments on each grant so Run.LoginSeq is monotonic for usage-limit holds.
+type AccountKey struct {
+	AccountID   string `json:"account_id" db:"account_id"`
+	Program     string `json:"program" db:"program"`
+	WorkspaceID string `json:"workspace_id,omitempty" db:"workspace_id,null"`
+	SecretID    string `json:"secret_id,omitempty" db:"secret_id,null"`
+	Value       string `json:"-" db:"value"`
+	ObsSeq      int64  `json:"-" db:"obs_seq"`
+	CreatedBy   string `json:"created_by,omitempty" db:"created_by,null"`
+	UpdatedAt   int64  `json:"updated_at" db:"updated_at"`
 }
 
 // HostLogin is a program's sign-in on the host, the account a host_login

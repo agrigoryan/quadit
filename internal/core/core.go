@@ -192,6 +192,7 @@ type Member struct {
 	// the computer alone, so never in the row as it is sent (JSON) nor in
 	// an event: an admin reads them with GET /agents/{id}/settings.
 	Program      string `json:"program,omitempty" db:"program"`
+	AccountID    string `json:"account_id,omitempty" db:"account_id,null"`
 	Model        string `json:"model,omitempty" db:"model"`
 	Effort       string `json:"effort,omitempty" db:"effort"`
 	Instructions string `json:"-" db:"instructions"`

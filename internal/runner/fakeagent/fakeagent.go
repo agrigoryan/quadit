@@ -432,7 +432,8 @@ func seenEnv() map[string]string {
 	for _, kv := range os.Environ() {
 		name, value, _ := strings.Cut(kv, "=")
 		if name == "CLAUDECODE" || strings.HasPrefix(name, "CLAUDE_CODE_") || strings.HasPrefix(name, "QUADIT_") || strings.HasPrefix(name, "ELECTRON_") ||
-			name == "CLAUDE_CONFIG_DIR" || name == "CODEX_HOME" || name == "USER" || name == "LOGNAME" || name == "HOME" {
+			name == "CLAUDE_CONFIG_DIR" || name == "CODEX_HOME" || name == "USER" || name == "LOGNAME" || name == "HOME" ||
+			name == "ANTHROPIC_API_KEY" || name == "OPENAI_API_KEY" {
 			env[name] = value
 		}
 	}

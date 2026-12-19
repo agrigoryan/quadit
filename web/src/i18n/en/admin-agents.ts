@@ -98,6 +98,11 @@ export const adminAgentsStrings = {
   "admin.agents.login.how":
     "Sign in on that machine, as the user Quadit runs as, with the program's own command. Then check again.",
 
+  "admin.agents.accounts": "API-key accounts",
+  "admin.agents.accountsLead":
+    "Install-wide API keys any allowed workspace's agents can use. Each runs in its own isolated home directory.",
+  "admin.agents.accountsNone": "No install-wide API-key accounts yet.",
+
   "admin.agents.quarantine": "Held",
   "admin.agents.quarantineLead":
     "What Quadit started and could not prove ended. It stays held, and counts against runs at once, until it is.",

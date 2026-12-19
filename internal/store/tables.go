@@ -125,6 +125,7 @@ var tables = []*Table{
 	table[core.ResourceClaim]("resource_claims", "claim", inWorkspace),
 	table[core.Integration]("integrations", "integration", inWorkspace),
 	table[core.Secret]("secrets", "secret", inWorkspace),
+	table[core.AccountKey]("account_api_keys", "account api key", global),
 	table[core.Presence]("doc_presence", "presence", inWorkspace),
 	table[core.TaskKey]("task_keys", "task key", inWorkspace),
 }

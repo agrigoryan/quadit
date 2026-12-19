@@ -1,8 +1,10 @@
 # What agents are built against, surface 7.x. Lines are only ever added here.
+api DELETE /api/v1/admin/agents/accounts/{id}
 api DELETE /api/v1/auth/identities/{id}
 api DELETE /api/v1/auth/passkeys/{id}
 api DELETE /api/v1/auth/sessions/{id}
 api DELETE /api/v1/push/subscriptions
+api DELETE /api/v1/w/{workspace}/agents/accounts/{id}
 api DELETE /api/v1/w/{workspace}/invites/{id}
 api DELETE /api/v1/w/{workspace}/projects/{key}/source
 api DELETE /api/v1/w/{workspace}/samples
@@ -37,6 +39,7 @@ api GET /api/v1/openapi.json
 api GET /api/v1/push/key
 api GET /api/v1/version
 api GET /api/v1/w/{workspace}/agents
+api GET /api/v1/w/{workspace}/agents/accounts
 api GET /api/v1/w/{workspace}/agents/host
 api GET /api/v1/w/{workspace}/agents/{id}/settings
 api GET /api/v1/w/{workspace}/audit
@@ -96,11 +99,14 @@ api GET /metrics
 api GET /oauth/authorize
 api GET /readyz
 api PATCH /api/v1/admin/agents
+api PATCH /api/v1/admin/agents/accounts/{id}
 api PATCH /api/v1/admin/agents/workspaces/{id}
 api PATCH /api/v1/admin/users/{id}
 api PATCH /api/v1/auth/me
 api PATCH /api/v1/auth/passkeys/{id}
+api PATCH /api/v1/w/{workspace}/agents/accounts/{id}
 api PATCH /api/v1/w/{workspace}/files/{id}
+api POST /api/v1/admin/agents/accounts
 api POST /api/v1/admin/agents/check
 api POST /api/v1/admin/agents/here
 api POST /api/v1/admin/agents/leftovers
@@ -133,6 +139,7 @@ api POST /api/v1/auth/totp/enable
 api POST /api/v1/auth/totp/start
 api POST /api/v1/push/subscriptions
 api POST /api/v1/push/test
+api POST /api/v1/w/{workspace}/agents/accounts
 api POST /api/v1/w/{workspace}/changes
 api POST /api/v1/w/{workspace}/deliveries/{id}/redeliver
 api POST /api/v1/w/{workspace}/docs/{id}/presence
@@ -167,6 +174,8 @@ api PUT /api/v1/admin/settings/{name}
 api PUT /api/v1/w/{workspace}/cursors/{name}
 api PUT /api/v1/w/{workspace}/projects/{key}/source
 change agent.create
+change agent.create arg account_id
+change agent.create arg account_id optional
 change agent.create arg avatar
 change agent.create arg avatar optional
 change agent.create arg description
@@ -190,6 +199,8 @@ change agent.create arg role optional
 change agent.create arg scope
 change agent.create arg scope optional
 change agent.update
+change agent.update arg account_id
+change agent.update arg account_id optional
 change agent.update arg avatar
 change agent.update arg avatar optional
 change agent.update arg description

@@ -568,12 +568,25 @@ func (c *claim) vars() *agent.RunVars {
 	return &agent.RunVars{URL: c.r.d.RunURL, Workspace: c.g.Workspace, Token: c.g.Token, Run: c.ref.Run, Slot: slot}
 }
 
-// programEnv is the environment of the run's program (§10): the base as
-// agent.ProgramEnv keeps it, the run's variables, the run's home with the
-// programs' own folders under it, and the program's own.
+// programEnv is the environment of the run's program (§10): for an api_key
+// account, an isolated environment pinned to <data>/agents/homes/<account> with
+// only this program's API key (E46); otherwise the host login environment.
 func (c *claim) programEnv() []string {
 	r := c.r
+	if c.g.Agent.APIKey != "" {
+		return agent.APIKeyEnv(c.prog, r.env, r.d.PassEnv, r.d.Quadit, c.vars(), c.home, c.g.Agent.APIKey)
+	}
 	return append(agent.ProgramHome(agent.ProgramEnv(c.prog, r.env, r.d.PassEnv, r.d.Quadit, c.vars()), c.home), c.prog.Env()...)
+}
+
+// sessionEnv is the environment used to locate the program's native session
+// files: nil for an api_key account so host CLAUDE_CONFIG_DIR / CODEX_HOME
+// overrides never redirect away from c.home.
+func (c *claim) sessionEnv() []string {
+	if c.g.Agent.APIKey != "" {
+		return nil
+	}
+	return c.r.env
 }
 
 // probeEnv is the environment prog is probed in: its program's, of no

@@ -51,6 +51,7 @@ var columnsAddedSince = map[int][]string{
 		"attachments option_id UUID", "notifications thread_id UUID", "runs session_id UUID", "runs thread_id UUID", "handoffs thread_id UUID"},
 	// A workspace made is allowed the agents as the install says.
 	53: {"agent_settings new_workspaces_allowed BOOLEAN"},
+	55: {"members account_id UUID"},
 }
 
 // tablesAddedSince are the tables today's engine reads or writes on a
@@ -198,6 +199,11 @@ func upgrade(t *testing.T, st *sqlstore.Store) {
 	// refuses a database with rows in them: no rows of today's engine pass
 	// it, so the upgrades of the versions before stop at 50.
 	if err := st.MigrateTo(ctx, 50); err != nil {
+		t.Fatal(err)
+	}
+	// Version 55 added members.account_id; re-add it as a stand-in so today's
+	// core.Member struct can read back the schema-50 database.
+	if err := st.Exec(ctx, "ALTER TABLE members ADD COLUMN account_id UUID"); err != nil {
 		t.Fatal(err)
 	}
 }

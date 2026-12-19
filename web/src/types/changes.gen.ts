@@ -24,6 +24,7 @@ export interface Changes {
     scope?: ScopeArgs | null;
     handoff_limit?: number;
     program: string;
+    account_id?: string;
     model?: string;
     effort?: string;
     instructions?: string;
@@ -36,6 +37,7 @@ export interface Changes {
     scope?: ScopeArgs | null;
     handoff_limit?: number | null;
     program?: string | null;
+    account_id?: string | null;
     model?: string | null;
     effort?: string | null;
     instructions?: string | null;

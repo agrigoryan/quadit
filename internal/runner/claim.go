@@ -103,7 +103,15 @@ func (r *Runner) start(work context.Context, g *seam.Grant) {
 		case <-c.writes.Done():
 		}
 	}()
-	c.home = cmp.Or(g.Agent.Home, r.d.Home)
+	if g.Agent.APIKey != "" {
+		if g.Agent.Home != "" {
+			c.home = g.Agent.Home
+		} else if id.Valid(g.Agent.AccountID) {
+			c.home = r.path(dirHomes, g.Agent.AccountID)
+		}
+	} else {
+		c.home = cmp.Or(g.Agent.Home, r.d.Home)
+	}
 	c.transcript = newTranscript(g.NextOrdinal, c.masked, r.d.Masker.Unfinished, r.d.Clock.Now)
 	r.mu.Lock()
 	r.reserved[g.Ref.ClaimID] = c
@@ -225,6 +233,17 @@ func (c *claim) live(ctx context.Context) ending {
 	if err := r.d.Masker.Register(g.Token, masker.RunToken); err != nil {
 		return failed(wire.ReasonStartFailed, "The run's token could not be masked, so Quadit did not start it.", err.Error())
 	}
+	if g.Agent.APIKey != "" {
+		if c.home == "" {
+			return failed(wire.ReasonStartFailed, "The API-key account has no isolated home directory, so Quadit did not start the run.", "missing account home")
+		}
+		if err := r.d.Masker.Register(g.Agent.APIKey, masker.Secret); err != nil {
+			return failed(wire.ReasonStartFailed, "The account's API key could not be masked, so Quadit did not start the run.", err.Error())
+		}
+		if err := os.MkdirAll(c.home, 0o700); err != nil {
+			return failed(wire.ReasonStartFailed, "Quadit could not create the account's home directory, so it did not start the run.", err.Error())
+		}
+	}
 	c.log = openRunLog(r.path(dirLogs), c.ref.Run, r.d.Masker.Text)
 	c.log.Line("claim", fmt.Sprintf("%s, for %s; the program's starts for it below count from 1", c.ref.ClaimID, c.key))
 	c.writer = newItemsWriter(c)
@@ -268,7 +287,7 @@ func (c *claim) live(ctx context.Context) ending {
 	if !ok {
 		return end
 	}
-	c.transcript.workIn(c.place.folder, found.SignIn == agent.SignInAPIKey)
+	c.transcript.workIn(c.place.folder, found.SignIn == agent.SignInAPIKey || g.Agent.APIKey != "")
 	resume := ""
 	if g.Session.Resume && id.Valid(g.Session.NativeSession) {
 		resume = g.Session.NativeSession
@@ -387,7 +406,7 @@ func (c *claim) begun() bool {
 func (c *claim) waitForQuietSession(session string) (ending, bool) {
 	r := c.r
 	mark := c.g.Session.Mark
-	path, ok := c.prog.SessionFile(c.r.env, c.home, session, c.place.folder)
+	path, ok := c.prog.SessionFile(c.sessionEnv(), c.home, session, c.place.folder)
 	if !ok || mark == nil {
 		return ending{}, true
 	}
@@ -749,7 +768,7 @@ func (c *claim) sessionMark(session string) *wire.SessionMark {
 	if session == "" || c.prog == nil || c.place == nil {
 		return nil
 	}
-	file, ok := c.prog.SessionFile(c.r.env, c.home, session, c.place.folder)
+	file, ok := c.prog.SessionFile(c.sessionEnv(), c.home, session, c.place.folder)
 	if !ok {
 		return nil
 	}

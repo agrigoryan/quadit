@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -30,6 +31,7 @@ type agentCreateArgs struct {
 	// Program is what the agents start for the agent (core.Programs);
 	// Model, Effort and Instructions what it is given (checkAgentRun).
 	Program      string `json:"program" quadit:"required,handler"`
+	AccountID    string `json:"account_id"`
 	Model        string `json:"model"`
 	Effort       string `json:"effort"`
 	Instructions string `json:"instructions"`
@@ -80,6 +82,10 @@ func agentCreate(c *cx, a agentCreateArgs) error {
 	if err := checkAgentRun(a.Program, a.Model, a.Effort, a.Instructions); err != nil {
 		return err
 	}
+	accountID, err := c.resolveAgentAccount(a.AccountID, a.Program)
+	if err != nil {
+		return err
+	}
 	u := core.User{ID: uid, Kind: core.KindAgent, Name: name, Description: a.Description, Avatar: a.Avatar, WorkspaceID: c.ws,
 		CreatedBy: c.actor.UserID, CreatedAt: c.at, UpdatedAt: c.at}
 	if err := c.tx.Insert(c.ctx, u); err != nil {
@@ -87,7 +93,7 @@ func agentCreate(c *cx, a agentCreateArgs) error {
 	}
 	return c.addMember(core.Member{WorkspaceID: c.ws, UserID: uid, Role: role, Handle: handle, Kind: u.Kind, Name: u.Name,
 		Avatar: u.Avatar, Title: a.Description, Scope: scope, HandoffLimit: a.HandoffLimit,
-		Program: a.Program, Model: a.Model, Effort: a.Effort, Instructions: a.Instructions, CreatedAt: c.at})
+		Program: a.Program, AccountID: accountID, Model: a.Model, Effort: a.Effort, Instructions: a.Instructions, CreatedAt: c.at})
 }
 
 // checkAgentRun refuses what a computer could not start an agent as: a
@@ -186,6 +192,7 @@ type agentUpdateArgs struct {
 	// Program changes what the agents start for the agent; it is never
 	// taken away. Model, Effort and Instructions: null or "" for none.
 	Program      Opt[string] `json:"program"`
+	AccountID    Opt[string] `json:"account_id"`
 	Model        Opt[string] `json:"model"`
 	Effort       Opt[string] `json:"effort"`
 	Instructions Opt[string] `json:"instructions"`
@@ -212,12 +219,20 @@ func agentUpdate(c *cx, a agentUpdateArgs) error {
 	if err := c.agentLimits(p, a, m); err != nil {
 		return err
 	}
-	if err := agentRun(p, a, &m); err != nil {
+	oldAccount := m.AccountID
+	if err := c.agentRun(p, a, &m); err != nil {
 		return err
 	}
 	if len(userSet) > 0 {
 		userSet["updated_at"] = c.at
 		if _, err := c.tx.Update(c.ctx, "users", userSet, store.Eq("id", m.UserID)); err != nil {
+			return err
+		}
+	}
+	if m.AccountID != oldAccount {
+		// Switching accounts changes the program's home directory, so any
+		// prior native session cannot be resumed across accounts.
+		if err := c.giveUpSession(store.Eq("agent_id", m.UserID)); err != nil {
 			return err
 		}
 	}
@@ -246,9 +261,34 @@ func (c *cx) agentProfile(p *patch, a agentUpdateArgs, m *core.Member) (map[stri
 	return userSet, nil
 }
 
+// resolveAgentAccount validates that an explicit account_id refers to a live
+// account for program that belongs to the install or this workspace (writer
+// holds: E46).
+func (c *cx) resolveAgentAccount(accountID, program string) (string, error) {
+	if accountID == "" {
+		return "", nil
+	}
+	if !id.Valid(accountID) {
+		return "", notFound("account", accountID)
+	}
+	var acc core.Account
+	there, err := store.Find(c.ctx, c.tx, &acc, store.Eq("id", accountID), store.Null("removed_at"))
+	if err != nil {
+		return "", err
+	}
+	if !there || (acc.WorkspaceID != "" && acc.WorkspaceID != c.ws) {
+		return "", notFound("account", accountID)
+	}
+	if acc.Program != program {
+		return "", invalid("account_id", "that account is for %s, not %s", acc.Program, program)
+	}
+	return acc.ID, nil
+}
+
 // agentRun applies what the agents start the agent as. An agent made
 // before agents had a program keeps none until one is given.
-func agentRun(p *patch, a agentUpdateArgs, m *core.Member) error {
+func (c *cx) agentRun(p *patch, a agentUpdateArgs, m *core.Member) error {
+	oldProgram := m.Program
 	if a.Program.Set {
 		if a.Program.Null {
 			return invalid("program", "an agent's program can be changed, not taken away")
@@ -266,6 +306,31 @@ func agentRun(p *patch, a agentUpdateArgs, m *core.Member) error {
 		m.Instructions = a.Instructions.V
 		p.set["instructions"] = m.Instructions
 		p.changes["instructions"] = core.FieldChange{To: "(changed)"}
+	}
+	if a.AccountID.Set {
+		want := ""
+		if !a.AccountID.Null {
+			want = a.AccountID.V
+		}
+		resolved, err := c.resolveAgentAccount(want, m.Program)
+		if err != nil {
+			return err
+		}
+		if resolved != m.AccountID {
+			if resolved == "" {
+				p.set["account_id"] = nil
+			} else {
+				p.set["account_id"] = resolved
+			}
+			p.changes["account_id"] = core.FieldChange{From: m.AccountID, To: resolved}
+			m.AccountID = resolved
+		}
+	} else if a.Program.Set && m.Program != oldProgram && m.AccountID != "" {
+		// Changing program without specifying a matching account resets to
+		// the install's default host login for the new program.
+		p.set["account_id"] = nil
+		p.changes["account_id"] = core.FieldChange{From: m.AccountID, To: ""}
+		m.AccountID = ""
 	}
 	if a.Program.Set || a.Model.Set || a.Effort.Set || a.Instructions.Set {
 		return checkAgentRun(m.Program, m.Model, m.Effort, m.Instructions)

@@ -51,6 +51,33 @@ export interface HostLogin {
   limit_streak: number;
 }
 
+/** An install-level or workspace-owned API-key account (never includes the key value). */
+export interface AgentAccount {
+  id: string;
+  kind: "api_key";
+  program: Program;
+  workspace_id?: string;
+  scope: "install" | "workspace";
+  name: string;
+  held_until?: number | null;
+  held_reason?: "usage_limit" | null;
+  limit_streak: number;
+  created_at: number;
+  updated_at: number;
+  agents: number;
+}
+
+export interface AccountCreateInput {
+  program: Program;
+  name: string;
+  api_key: string;
+}
+
+export interface AccountUpdateInput {
+  name?: string;
+  api_key?: string;
+}
+
 /** Something the host could not end cleanly, held until it is proven gone (a group, or everything when its record is unreadable). */
 export interface Quarantine {
   id: string;
@@ -71,6 +98,8 @@ export interface AgentsAdmin {
   hold: AgentHold;
   programs: ProgramSeen[];
   logins: HostLogin[];
+  /** Install-level API-key accounts. */
+  accounts?: AgentAccount[];
   /** What is under way now. */
   open: { runs: number; operations: number };
   quarantine: Quarantine[];
@@ -146,5 +175,27 @@ export function useChangeGrant() {
       queryClient.setQueryData<WorkspaceGrant[]>(adminKeys.agentsWorkspaces, (list) =>
         list?.map((g) => (g.workspace.id === row.workspace.id ? { ...g, ...row } : g)),
       ),
+  });
+}
+
+export function useCreateInstallAccount() {
+  return useMutation({
+    mutationFn: (input: AccountCreateInput) => api.post<AgentAccount>(`${PATH}/accounts`, input),
+    onSuccess: readAgain,
+  });
+}
+
+export function useUpdateInstallAccount() {
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: AccountUpdateInput }) =>
+      api.patch<AgentAccount>(`${PATH}/accounts/${encodeURIComponent(id)}`, input),
+    onSuccess: readAgain,
+  });
+}
+
+export function useDeleteInstallAccount() {
+  return useMutation({
+    mutationFn: (id: string) => api.del(`${PATH}/accounts/${encodeURIComponent(id)}`),
+    onSuccess: readAgain,
   });
 }

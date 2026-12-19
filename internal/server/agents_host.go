@@ -45,10 +45,17 @@ func (s *Server) agentsHostRoutes() []route {
 		{"PATCH /api/v1/admin/agents", s.signedIn(s.installAdmin(s.handleUpdateAgents)), "Change the install's agents: {enabled?, parallel?, paused?, new_workspaces_allowed?}. Answers as GET.", "", "install"},
 		{"GET /api/v1/admin/agents/workspaces", s.signedIn(s.installAdmin(s.handleListAgentWorkspaces)), "Every workspace's grant of the install's agents: allowed, ceiling, roots, enabled, parallel, runs under way and sources outside roots.", "", "install"},
 		{"PATCH /api/v1/admin/agents/workspaces/{id}", s.signedIn(s.installAdmin(s.handleUpdateAgentWorkspace)), "Change one workspace's agent grant: {allowed?, ceiling?, roots?}. Answers with the updated grant row.", "", "install"},
+		{"POST /api/v1/admin/agents/accounts", s.signedIn(s.installAdmin(s.handleCreateInstallAccount)), "Add an install-level API-key account for a program: {program, name, api_key}. Answers 201 with the account (never the key).", "", "install"},
+		{"PATCH /api/v1/admin/agents/accounts/{id}", s.signedIn(s.installAdmin(s.handleUpdateInstallAccount)), "Rename an install-level API-key account or rotate its key: {name?, api_key?}. Answers with the account.", "", "install"},
+		{"DELETE /api/v1/admin/agents/accounts/{id}", s.signedIn(s.installAdmin(s.handleDeleteInstallAccount)), "Remove an install-level API-key account; refused 409 in_use while any agent uses it.", "", "install"},
 		{"POST /api/v1/admin/agents/here", s.signedIn(s.installAdmin(s.handleRunAgentsHere)), "Run the agents on this server's machine: {understood: true, seen: {host_id, fence}}. 409 holder_alive while the old holder's connection lives, hold_changed when the hold moved since it was seen.", "", "install"},
 		{"POST /api/v1/admin/agents/check", s.signedIn(s.installAdmin(s.handleCheckAgents)), "Ask the machine that runs the agents to look for its programs again: 202 {request}.", "", "install"},
 		{"GET /api/v1/host-requests/{id}", s.signedIn(s.handleShowHostRequest), "One request to the machine that runs the agents: for its asker, an install admin, and a project's admins for a project's request.", "", "install"},
 		{"GET " + w + "/agents/host", s.workspaceMember(s.handleShowAgentsHost), "The install's agents as a member sees them: on, paused, how many at once, programs and sign-ins. No paths.", "", "orient"},
+		{"GET " + w + "/agents/accounts", s.workspaceMember(s.handleListWorkspaceAccounts), "API-key accounts usable by agents in this workspace (workspace-owned and install-level). Never returns key values.", "", "orient"},
+		{"POST " + w + "/agents/accounts", s.workspaceMember(s.handleCreateWorkspaceAccount), "Add a workspace-owned API-key account for a program: {program, name, api_key}. Workspace person admins with full access only.", "", "admin"},
+		{"PATCH " + w + "/agents/accounts/{id}", s.workspaceMember(s.handleUpdateWorkspaceAccount), "Rename a workspace-owned API-key account or rotate its key: {name?, api_key?}. Workspace person admins with full access only.", "", "admin"},
+		{"DELETE " + w + "/agents/accounts/{id}", s.workspaceMember(s.handleDeleteWorkspaceAccount), "Remove a workspace-owned API-key account; refused 409 in_use while any agent uses it.", "", "admin"},
 		{"GET " + w + "/projects/{key}/source", s.workspaceMember(s.handleShowSource), "A project's source: where its code is on the machine that runs the agents, its newest request, what uses it, and its worktrees.", "", "admin"},
 		{"PUT " + w + "/projects/{key}/source", s.workspaceMember(s.handleSetSource), "Set a project's source: {expect: {id, rev} | null, path, mode, base?, merge?, push?, abandon?: [tree ids]}. A change of policy: {source}; a change of place: 202 {request}; or 409 source_changed, in_use, worktrees_live.", "", "admin"},
 		{"DELETE " + w + "/projects/{key}/source", s.workspaceMember(s.handleClearSource), "Clear a project's source: {expect, abandon?}. 202 {request}.", "", "admin"},
@@ -136,6 +143,114 @@ func (s *Server) handleUpdateAgentWorkspace(x *c) error {
 	s.hub.Notify(wsID, seq)
 	s.agentsHost().Wake() // allowed or ceiling raised: a grant may follow
 	return x.ok(grant)
+}
+
+func (s *Server) handleCreateInstallAccount(x *c) error {
+	var a engine.AccountCreateArgs
+	if err := x.body(&a); err != nil {
+		return err
+	}
+	acc, err := s.eng.CreateAccount(x.ctx(), "", x.user.ID, a)
+	if err != nil {
+		return err
+	}
+	s.audit(x.r, "", x.user, "agents.account.created", "account", acc.ID, map[string]any{"program": acc.Program, "name": acc.Name})
+	s.agentsHost().Wake()
+	return x.json(http.StatusCreated, acc)
+}
+
+func (s *Server) handleUpdateInstallAccount(x *c) error {
+	var a engine.AccountUpdateArgs
+	if err := x.body(&a); err != nil {
+		return err
+	}
+	accID := x.r.PathValue("id")
+	acc, err := s.eng.UpdateAccount(x.ctx(), "", accID, x.user.ID, a)
+	if err != nil {
+		return err
+	}
+	s.audit(x.r, "", x.user, "agents.account.updated", "account", acc.ID, map[string]any{"name": acc.Name, "key_rotated": a.APIKey != nil})
+	s.agentsHost().Wake()
+	return x.ok(acc)
+}
+
+func (s *Server) handleDeleteInstallAccount(x *c) error {
+	accID := x.r.PathValue("id")
+	if err := s.eng.DeleteAccount(x.ctx(), "", accID); err != nil {
+		return err
+	}
+	s.audit(x.r, "", x.user, "agents.account.deleted", "account", accID, nil)
+	x.w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (x *c) requireWorkspaceAgentsAdmin() error {
+	if !x.member.Role.AtLeast(core.RoleAdmin) {
+		return errForbidden("only workspace admins can manage workspace agent accounts")
+	}
+	if x.member.Kind == core.KindAgent || x.actor.Run != "" {
+		return errForbidden("an agent cannot manage workspace agent accounts")
+	}
+	if x.limited() || x.readOnly || (x.member.Scope != nil && (len(x.member.Scope.Projects) > 0 || x.member.Scope.ReadOnly)) {
+		return errForbidden("only a workspace admin with full access can manage workspace agent accounts")
+	}
+	return nil
+}
+
+func (s *Server) handleListWorkspaceAccounts(x *c) error {
+	accounts, err := s.eng.ReadWorkspaceAccounts(x.ctx(), x.ws.ID)
+	if err != nil {
+		return err
+	}
+	return x.ok(accounts)
+}
+
+func (s *Server) handleCreateWorkspaceAccount(x *c) error {
+	if err := x.requireWorkspaceAgentsAdmin(); err != nil {
+		return err
+	}
+	var a engine.AccountCreateArgs
+	if err := x.body(&a); err != nil {
+		return err
+	}
+	acc, err := s.eng.CreateAccount(x.ctx(), x.ws.ID, x.user.ID, a)
+	if err != nil {
+		return err
+	}
+	s.audit(x.r, x.ws.ID, x.user, "workspace.agents.account.created", "account", acc.ID, map[string]any{"program": acc.Program, "name": acc.Name})
+	s.agentsHost().Wake()
+	return x.json(http.StatusCreated, acc)
+}
+
+func (s *Server) handleUpdateWorkspaceAccount(x *c) error {
+	if err := x.requireWorkspaceAgentsAdmin(); err != nil {
+		return err
+	}
+	var a engine.AccountUpdateArgs
+	if err := x.body(&a); err != nil {
+		return err
+	}
+	accID := x.r.PathValue("id")
+	acc, err := s.eng.UpdateAccount(x.ctx(), x.ws.ID, accID, x.user.ID, a)
+	if err != nil {
+		return err
+	}
+	s.audit(x.r, x.ws.ID, x.user, "workspace.agents.account.updated", "account", acc.ID, map[string]any{"name": acc.Name, "key_rotated": a.APIKey != nil})
+	s.agentsHost().Wake()
+	return x.ok(acc)
+}
+
+func (s *Server) handleDeleteWorkspaceAccount(x *c) error {
+	if err := x.requireWorkspaceAgentsAdmin(); err != nil {
+		return err
+	}
+	accID := x.r.PathValue("id")
+	if err := s.eng.DeleteAccount(x.ctx(), x.ws.ID, accID); err != nil {
+		return err
+	}
+	s.audit(x.r, x.ws.ID, x.user, "workspace.agents.account.deleted", "account", accID, nil)
+	x.w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 func (s *Server) handleRunAgentsHere(x *c) error {

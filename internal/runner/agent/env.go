@@ -7,6 +7,7 @@
 package agent
 
 import (
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -57,6 +58,55 @@ func envKept(prog Program, name string, pass []string) bool {
 func ProgramEnv(prog Program, base, pass []string, quadit string, vars *RunVars) []string {
 	env := place.KeepEnv(base, func(name string) bool { return envKept(prog, name, pass) }, quadit)
 	return append(env, vars.Env()...)
+}
+
+// APIKeyVar is the environment variable name prog reads its API key from.
+func APIKeyVar(program string) string {
+	switch program {
+	case "claude":
+		return "ANTHROPIC_API_KEY"
+	case "codex":
+		return "OPENAI_API_KEY"
+	}
+	return ""
+}
+
+// xdgHomeVars are XDG base-directory variables that could otherwise point a
+// program back at the host user's config/credentials.
+var xdgHomeVars = []string{"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"}
+
+// APIKeyEnv builds an isolated environment for a program running under an
+// API-key account (E46): all host provider/cloud credentials and XDG home
+// overrides are stripped, HOME (and USERPROFILE on Windows) and the program's
+// own config dir (CLAUDE_CONFIG_DIR / CODEX_HOME) are pinned inside home
+// (<data>/agents/homes/<account>), and ONLY this program's API key variable is
+// injected. Never used for setup scripts, hooks, or git.
+func APIKeyEnv(prog Program, base, pass []string, quadit string, vars *RunVars, home, apiKey string) []string {
+	env := place.KeepEnv(base, func(name string) bool {
+		if name == "CLAUDECODE" || place.ProviderVar(name) || place.CloudVar(name) || slices.Contains(xdgHomeVars, name) {
+			return false
+		}
+		return place.ScriptKept(name, pass) || slices.Contains(programNames, name)
+	}, quadit)
+	env = append(env, vars.Env()...)
+	env = WithHome(env, home)
+	if home != "" {
+		env = append(env,
+			"XDG_CONFIG_HOME="+filepath.Join(home, ".config"),
+			"XDG_DATA_HOME="+filepath.Join(home, ".local", "share"),
+			"XDG_CACHE_HOME="+filepath.Join(home, ".cache"),
+		)
+		switch prog.Name() {
+		case "claude":
+			env = append(env, "CLAUDE_CONFIG_DIR="+filepath.Join(home, ".claude"))
+		case "codex":
+			env = append(env, "CODEX_HOME="+filepath.Join(home, ".codex"))
+		}
+	}
+	if keyVar := APIKeyVar(prog.Name()); keyVar != "" && apiKey != "" {
+		env = append(env, keyVar+"="+apiKey)
+	}
+	return append(env, prog.Env()...)
 }
 
 // homeVars are the variables that name a program's home: HOME, and on

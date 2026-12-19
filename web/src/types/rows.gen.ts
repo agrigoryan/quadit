@@ -29,10 +29,22 @@ export interface Account {
   id: string;
   kind: string;
   program: string;
+  workspace_id?: string;
+  name?: string;
   held_until?: number;
   held_reason?: string;
   limit_streak?: number;
   created_at: number;
+  removed_at?: number;
+}
+
+export interface AccountKey {
+  account_id: string;
+  program: string;
+  workspace_id?: string;
+  secret_id?: string;
+  created_by?: string;
+  updated_at: number;
 }
 
 export interface AgentSession {
@@ -466,6 +478,7 @@ export interface Member {
   scope?: Scope;
   handoff_limit?: number;
   program?: string;
+  account_id?: string;
   model?: string;
   effort?: string;
   last_seen_at?: number;

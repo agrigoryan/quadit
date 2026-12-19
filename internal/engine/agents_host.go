@@ -54,6 +54,7 @@ type AgentsAdmin struct {
 	Hold                 HoldView          `json:"hold"`
 	Programs             []ProgramView     `json:"programs"`
 	Logins               []LoginView       `json:"logins"`
+	Accounts             []AccountView     `json:"accounts"`
 	Open                 OpenCounts        `json:"open"`
 	Quarantine           []QuarantineView  `json:"quarantine"`
 	Requests             []HostRequestView `json:"requests"`
@@ -190,7 +191,7 @@ func (e *Engine) ReadAgents(ctx context.Context, thisHost string, here, canHold 
 		}
 		out = AgentsAdmin{Enabled: settings.Enabled, CanHold: canHold, Parallel: settings.Parallel, Paused: settings.Paused,
 			NewWorkspacesAllowed: settings.NewWorkspacesAllowed, Settings: settings,
-			Programs: []ProgramView{}, Logins: []LoginView{}, Quarantine: []QuarantineView{}, Requests: []HostRequestView{},
+			Programs: []ProgramView{}, Logins: []LoginView{}, Accounts: []AccountView{}, Quarantine: []QuarantineView{}, Requests: []HostRequestView{},
 			Hold: HoldView{ThisHost: thisHost, Fence: hold.Fence, Binding: hold.Binding, TakenAt: msOrNil(hold.TakenAt), BoundAt: msOrNil(hold.BoundAt),
 				HolderHere: here}}
 		if hold.HostID != "" {
@@ -223,6 +224,9 @@ func (e *Engine) ReadAgents(ctx context.Context, thisHost string, here, canHold 
 				v.HeldReason = &a.HeldReason
 			}
 			out.Logins = append(out.Logins, v)
+		}
+		if out.Accounts, err = e.ReadInstallAccounts(ctx); err != nil {
+			return err
 		}
 		if out.Open.Runs, err = in.Occupancy(ctx, hold.Binding); err != nil {
 			return err

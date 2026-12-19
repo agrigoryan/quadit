@@ -26,10 +26,12 @@ import (
 type offer struct {
 	settings core.AgentSettings
 	wsAgents core.WorkspaceAgents
-	programs map[string]core.Program
-	logins   map[string]core.HostLogin
-	accounts map[string]core.Account
-	sources  map[string]core.ProjectSource // project id → its live source
+	programs     map[string]core.Program
+	logins       map[string]core.HostLogin
+	accounts     map[string]core.Account    // host_login accounts by program
+	accountsByID map[string]core.Account    // live accounts visible to this workspace, by id
+	apiKeys      map[string]core.AccountKey // ready api_key rows, by account_id
+	sources      map[string]core.ProjectSource // project id → its live source
 	// binding is the hold's (0 while no machine holds the agents: no check
 	// is of it yet); changing, the projects whose source has an open
 	// source_* request under it.
@@ -106,6 +108,25 @@ func (o offer) placeBusy(run core.Run, chat bool) string {
 	return ""
 }
 
+// accountFor resolves the account an agent uses and whether it is ready to run.
+// An explicit account_id uses that account (an api_key account does not require
+// the host login to be signed in); otherwise it uses the program's host_login.
+func (o offer) accountFor(agent core.Member) (core.Account, bool) {
+	if agent.AccountID != "" {
+		acc, ok := o.accountsByID[agent.AccountID]
+		if !ok || acc.Program != agent.Program {
+			return core.Account{}, false
+		}
+		if acc.Kind == core.AccountAPIKey {
+			_, hasKey := o.apiKeys[acc.ID]
+			return acc, hasKey
+		}
+		return acc, o.logins[agent.Program].SignedIn
+	}
+	acc := o.accounts[agent.Program]
+	return acc, o.logins[agent.Program].SignedIn && acc.ID != ""
+}
+
 // why is what keeps the install's agents from taking run, whose agent and
 // conversation are l and whose standing st says, at now; "" when nothing
 // does. It is the one place that says which runs the agents take: what
@@ -118,6 +139,7 @@ func (o offer) why(run core.Run, l look, st standing, now int64) string {
 	program := l.agent.Program
 	projectless := l.chat && run.ProjectID == ""
 	src, sourced := o.sources[run.ProjectID]
+	acc, signedIn := o.accountFor(l.agent)
 	switch {
 	case !projectless && !sourced:
 		return core.WaitsNoSource
@@ -133,7 +155,7 @@ func (o offer) why(run core.Run, l look, st standing, now int64) string {
 		return core.WaitsQuiet
 	case !o.programs[program].Found:
 		return core.WaitsNotInstalled
-	case !o.logins[program].SignedIn || o.accounts[program].ID == "":
+	case !signedIn:
 		return core.WaitsNotSignedIn
 	case o.settings.Paused:
 		return core.WaitsPaused
@@ -141,7 +163,7 @@ func (o offer) why(run core.Run, l look, st standing, now int64) string {
 		return core.WaitsWorkspaceNotAllowed
 	case !o.wsAgents.Enabled:
 		return core.WaitsWorkspaceOff
-	case o.accounts[program].HeldUntil > now:
+	case acc.HeldUntil > now:
 		return core.WaitsAccountHeld
 	case o.wsAgents.Limit(o.settings.Parallel) < o.settings.Parallel && o.wsOpen >= o.wsAgents.Limit(o.settings.Parallel):
 		return core.WaitsWorkspaceBusy
@@ -207,6 +229,7 @@ func (o offer) treeWhy(run core.Run, chat bool, st standing) string {
 // readOffer reads what the install offers the runs of this workspace.
 func (r runReads) readOffer() (offer, error) {
 	o := offer{programs: map[string]core.Program{}, logins: map[string]core.HostLogin{}, accounts: map[string]core.Account{},
+		accountsByID: map[string]core.Account{}, apiKeys: map[string]core.AccountKey{},
 		sources: map[string]core.ProjectSource{}, busy: map[string]bool{}, busyMain: map[string]bool{}, busyTasks: map[string]map[core.ThreadID]bool{},
 		busyThreads: map[core.ThreadID]bool{}}
 	if _, err := store.Find(r.ctx, r.db, &o.settings, store.Eq("id", 1)); err != nil {
@@ -230,12 +253,54 @@ func (r runReads) readOffer() (offer, error) {
 		o.logins[l.Program] = l
 	}
 	var accounts []core.Account
-	if err := r.db.List(r.ctx, &accounts, store.Q{}); err != nil {
+	if err := r.db.List(r.ctx, &accounts, store.Where(store.Null("removed_at"))); err != nil {
 		return o, err
 	}
+	wsID := o.wsAgents.WorkspaceID
+	var keyIDs []string
 	for _, a := range accounts {
-		if l := o.logins[a.Program]; l.AccountID == a.ID {
+		if a.WorkspaceID != "" && a.WorkspaceID != wsID {
+			continue
+		}
+		o.accountsByID[a.ID] = a
+		if l := o.logins[a.Program]; a.Kind == core.AccountHostLogin && l.AccountID == a.ID {
 			o.accounts[a.Program] = a
+		}
+		if a.Kind == core.AccountAPIKey {
+			keyIDs = append(keyIDs, a.ID)
+		}
+	}
+	if len(keyIDs) > 0 {
+		var keys []core.AccountKey
+		if err := r.db.List(r.ctx, &keys, store.Where(store.In("account_id", keyIDs))); err != nil {
+			return o, err
+		}
+		var secretIDs []string
+		for _, k := range keys {
+			if k.SecretID != "" {
+				secretIDs = append(secretIDs, k.SecretID)
+			}
+		}
+		liveSecrets := map[string]bool{}
+		if len(secretIDs) > 0 {
+			var secs []core.Secret
+			if err := r.db.List(r.ctx, &secs, store.Where(store.In("id", secretIDs), store.Live)); err != nil {
+				return o, err
+			}
+			for _, sec := range secs {
+				if sec.Value != "" {
+					liveSecrets[sec.ID] = true
+				}
+			}
+		}
+		for _, k := range keys {
+			if k.SecretID != "" {
+				if liveSecrets[k.SecretID] {
+					o.apiKeys[k.AccountID] = k
+				}
+			} else if k.Value != "" {
+				o.apiKeys[k.AccountID] = k
+			}
 		}
 	}
 	var sources []core.ProjectSource
@@ -391,7 +456,8 @@ func waitsFor(o offer, run core.Run, l look, st standing, asking bool, now int64
 			w.mode = placeMode(l.chat, o.sources[run.ProjectID].Mode)
 		}
 	case core.WaitsAccountHeld:
-		w.Until = o.accounts[l.agent.Program].HeldUntil
+		acc, _ := o.accountFor(l.agent)
+		w.Until = acc.HeldUntil
 	case core.WaitsWorkspaceBusy:
 		w.Busy = &Busy{Running: o.wsOpen, Parallel: o.wsAgents.Limit(o.settings.Parallel)}
 	case core.WaitsBusy:

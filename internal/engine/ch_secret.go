@@ -144,6 +144,11 @@ func secretDelete(c *cx, a idArgs) error {
 			return missing(err, "secret", a.ID)
 		}
 	}
+	if used, err := c.tx.Count(c.ctx, "account_api_keys", store.Eq("secret_id", s.ID)); err != nil {
+		return err
+	} else if used > 0 {
+		return conflictErr("this secret is used by an agent API-key account; remove the account instead")
+	}
 	// The value is wiped at once; the row stays in the trash for the record.
 	if _, err := c.tx.Update(c.ctx, "secrets", map[string]any{"value": ""}, store.Eq("id", s.ID)); err != nil {
 		return err

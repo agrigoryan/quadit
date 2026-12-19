@@ -98,6 +98,25 @@ func (e *Engine) sealSecret(plain string) (string, error) {
 	return e.secrets.Seal(plain)
 }
 
+// secretOpener is implemented by auth.Sealer (and test doubles that support
+// decryption) so the engine can decrypt API-key credentials at grant time.
+type secretOpener interface {
+	Open(sealed string) (string, error)
+}
+
+// openSecret decrypts a sealed secret for internal use (e.g. an API-key
+// account at grant time).
+func (e *Engine) openSecret(sealed string) (string, error) {
+	if e.secrets == nil {
+		return "", errNoSealer
+	}
+	opener, ok := e.secrets.(secretOpener)
+	if !ok {
+		return "", errors.New("this engine cannot open sealed secrets")
+	}
+	return opener.Open(sealed)
+}
+
 // sealIfGiven is sealSecret for a secret that may be left empty: none is
 // stored as none.
 func (e *Engine) sealIfGiven(plain string) (string, error) {

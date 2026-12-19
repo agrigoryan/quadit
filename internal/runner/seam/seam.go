@@ -233,7 +233,9 @@ type GrantAgent struct {
 	Model        string `json:"model"`
 	Effort       string `json:"effort"`
 	Instructions string `json:"instructions"`
-	Home         string `json:"home"` // the program's home chosen for the run
+	Home         string `json:"home"`                 // explicit home override, if any
+	AccountID    string `json:"account_id,omitempty"` // non-empty for an api_key account (<data>/agents/homes/<id>)
+	APIKey       string `json:"-"`                    // api_key account secret: masked, never written or serialized
 }
 
 // GrantSession is the agent's session the run goes on in.

@@ -429,9 +429,9 @@ func (r *Runner) tryGrant(c *cx, run core.Run, pg grantPageReads, claimID string
 		}
 	}
 	o := pg.o
-	account := o.accounts[program]
+	account, signedIn := o.accountFor(l.agent)
 	switch {
-	case !o.programs[program].Found, !o.logins[program].SignedIn || account.ID == "", account.HeldUntil > c.at:
+	case !o.programs[program].Found, !signedIn || account.ID == "", account.HeldUntil > c.at:
 		return nil, nil, nil
 	}
 	occupied, err := c.tx.Install().Occupancy(c.ctx, binding)
@@ -444,10 +444,10 @@ func (r *Runner) tryGrant(c *cx, run core.Run, pg grantPageReads, claimID string
 	if account, err = c.tx.Install().LockAccount(c.ctx, account.ID); err != nil {
 		return nil, nil, err
 	}
-	if account.HeldUntil > c.at {
+	if account.HeldUntil > c.at || account.RemovedAt != 0 {
 		return nil, nil, nil
 	}
-	g, err := r.grantRun(c, &run, l, o, pl, claimID)
+	g, err := r.grantRun(c, &run, l, o, account, pl, claimID)
 	return g, nil, err
 }
 
@@ -623,7 +623,7 @@ func branchFor(key, treeID string) string {
 // given up when it cannot be resumed here, the sign-in observation, the
 // claim, its tree and run_sources, its token; nil when nothing it carries
 // still asks, and it ended.
-func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, pl grantPlace, claimID string) (*seam.Grant, error) {
+func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, account core.Account, pl grantPlace, claimID string) (*seam.Grant, error) {
 	program, fence, binding := l.agent.Program, r.h.Fence(), r.h.Binding()
 	c.actor = l.agent
 	t, err := c.work(run.ThreadID)
@@ -644,10 +644,20 @@ func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, pl grantPlace, 
 			return nil, err
 		}
 	}
-	login := o.logins[program]
-	if n, err := c.tx.Update(c.ctx, "host_logins", map[string]any{"obs_seq": login.ObsSeq + 1}, store.Eq("account_id", login.AccountID),
-		store.Eq("obs_seq", login.ObsSeq)); err != nil || n == 0 {
-		return nil, cmpErr(err, conflictErr("the program's sign-in was observed meanwhile: grant again"))
+	var loginSeq int64
+	var apiKey string
+	if account.Kind == core.AccountAPIKey {
+		apiKey, loginSeq, err = r.e.resolveAccountKey(c.ctx, c.tx, account)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		login := o.logins[program]
+		if n, err := c.tx.Update(c.ctx, "host_logins", map[string]any{"obs_seq": login.ObsSeq + 1}, store.Eq("account_id", login.AccountID),
+			store.Eq("obs_seq", login.ObsSeq)); err != nil || n == 0 {
+			return nil, cmpErr(err, conflictErr("the program's sign-in was observed meanwhile: grant again"))
+		}
+		loginSeq = login.ObsSeq + 1
 	}
 	tree, err := r.grantTree(c, *run, t, pl)
 	if err != nil {
@@ -664,7 +674,7 @@ func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, pl grantPlace, 
 	p.put("state", run.State, core.RunClaimed)
 	p.put("claimed_at", run.ClaimedAt, c.at)
 	p.set["claim_id"], p.set["fence"], p.set["binding"] = claimID, fence, binding
-	p.set["account_id"], p.set["login_seq"], p.set["session_gen"] = o.accounts[program].ID, login.ObsSeq+1, l.conv.Generation
+	p.set["account_id"], p.set["login_seq"], p.set["session_gen"] = account.ID, loginSeq, l.conv.Generation
 	if run.NotBefore != 0 {
 		p.set["not_before"], p.set["busy_reason"] = nil, nil
 	}
@@ -697,6 +707,10 @@ func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, pl grantPlace, 
 	facts, err := c.grantFacts(*run, l, t)
 	if err != nil {
 		return nil, err
+	}
+	if account.Kind == core.AccountAPIKey {
+		facts.agent.AccountID = account.ID
+		facts.agent.APIKey = apiKey
 	}
 	resume := resumable(l.conv, pl.folder, program, binding)
 	g := &seam.Grant{

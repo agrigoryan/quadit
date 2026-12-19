@@ -90,6 +90,8 @@ export type Member = {
   handoff_limit?: number;
   /** For an agent: what Quadit starts for it; absent for an agent made before agents had a program. */
   program?: Program;
+  /** For an agent: explicit API-key account id; absent uses the install's host sign-in. */
+  account_id?: string;
   /** For an agent: passed to its program as they are; absent leaves the program's own. */
   model?: string;
   effort?: string;
