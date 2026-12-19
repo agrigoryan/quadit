@@ -272,7 +272,18 @@ func (c *claim) prepareSource(ctx context.Context) (ending, bool) {
 	if end, ok := c.take(ctx, wants, held, wire.ReasonSourceBusy); !ok {
 		return end, false
 	}
-	p.folder, p.label = s.Path, place.HomeLabel(c.home, s.Path)
+	folder := s.Path
+	if s.Subfolder != "" {
+		sub := filepath.Clean(filepath.FromSlash(s.Subfolder))
+		if !filepath.IsLocal(sub) || sub == "." {
+			return failed(wire.ReasonStartFailed, "The source's subfolder is not valid, so the agent did not start.", "invalid subfolder"), false
+		}
+		folder = filepath.Join(s.Path, sub)
+		if st, err := os.Lstat(folder); err != nil || !st.IsDir() {
+			return failed(wire.ReasonSourceNotReady, fmt.Sprintf("The subfolder %s of %s is missing.", s.Subfolder, s.Project), "missing subfolder"), false
+		}
+	}
+	p.folder, p.label = folder, place.HomeLabel(c.home, folder)
 	p.inMain = c.g.Chat.Key != "" && s.Mode == wire.ModeWorktree
 	return ending{}, true
 }

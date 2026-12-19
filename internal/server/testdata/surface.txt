@@ -769,13 +769,22 @@ change project.source.set arg base
 change project.source.set arg base optional
 change project.source.set arg expect
 change project.source.set arg expect optional
+change project.source.set arg kind
+change project.source.set arg kind optional
 change project.source.set arg merge
 change project.source.set arg merge optional
 change project.source.set arg mode
 change project.source.set arg path
+change project.source.set arg path optional
 change project.source.set arg project
 change project.source.set arg push
 change project.source.set arg push optional
+change project.source.set arg secret_id
+change project.source.set arg secret_id optional
+change project.source.set arg subfolder
+change project.source.set arg subfolder optional
+change project.source.set arg url
+change project.source.set arg url optional
 change project.update
 change project.update arg archived
 change project.update arg archived optional

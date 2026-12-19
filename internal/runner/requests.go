@@ -7,6 +7,7 @@ package runner
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,12 +16,16 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/locks"
+	"github.com/agrigoryan/quadit/internal/runner/masker"
 	"github.com/agrigoryan/quadit/internal/runner/place"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/runner/system"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // oidForm is an object id as git prints it (SHA-1 or SHA-256).
@@ -95,7 +100,7 @@ func (r *Runner) act(ctx context.Context, q seam.Request, hold **locks.Hold) rep
 	case seam.RequestSourceSet, seam.RequestSourceClear, seam.RequestSourceRepin:
 		var args seam.SourceArgs
 		if err = json.Unmarshal(q.Args, &args); err == nil {
-			return r.sourceChange(ctx, q.Kind, args, hold)
+			return r.sourceChange(ctx, q.Kind, args, q.AuthToken, hold)
 		}
 	case seam.RequestQuarantineClear:
 		var args seam.QuarantineArgs
@@ -127,10 +132,28 @@ func (r *Runner) act(ctx context.Context, q seam.Request, hold **locks.Hold) rep
 // exclusive presence tries on the current place's checkout and each of
 // its live trees, held through the answer (§6.2). A busy try is refused
 // in_use; the person asks again.
-func (r *Runner) sourceChange(ctx context.Context, kind string, args seam.SourceArgs, hold **locks.Hold) reply {
+func (r *Runner) sourceChange(ctx context.Context, kind string, args seam.SourceArgs, authToken string, hold **locks.Hold) reply {
 	var facts *seam.SourceFacts
-	if kind != seam.RequestSourceClear {
-		f := r.inspectSource(ctx, args.Path, args.Mode, args.Base)
+	clonedDir := ""
+	cleanupClone := func() {
+		if clonedDir != "" {
+			_ = os.RemoveAll(clonedDir)
+		}
+	}
+	if kind == seam.RequestSourceSet && args.Kind == "git" {
+		f, dir, reason := r.cloneGitSource(ctx, args, authToken)
+		f.Words = r.d.Masker.Text(f.Words)
+		facts = &f
+		if reason != "" {
+			return refused(reason, facts)
+		}
+		clonedDir = dir
+	} else if kind != seam.RequestSourceClear {
+		var managed []string
+		if args.Kind == "git" && args.Source != "" {
+			managed = []string{args.Source}
+		}
+		f := r.inspectSource(ctx, args.Path, args.Mode, args.Base, managed...)
 		f.Words = r.d.Masker.Text(f.Words)
 		facts = &f
 	}
@@ -138,6 +161,7 @@ func (r *Runner) sourceChange(ctx context.Context, kind string, args seam.Source
 	if args.Main != "" {
 		presence, err := r.presenceOf(ctx, args.Main)
 		if err != nil {
+			cleanupClone()
 			return refused(seam.AnswerUnreadable, facts)
 		}
 		if presence != "" {
@@ -147,6 +171,7 @@ func (r *Runner) sourceChange(ctx context.Context, kind string, args seam.Source
 	for _, t := range args.Trees {
 		admin, err := r.adminAny(t)
 		if err != nil {
+			cleanupClone()
 			return refused(seam.AnswerUnreadable, facts) // which presence is its is not known
 		}
 		if admin != "" {
@@ -156,14 +181,102 @@ func (r *Runner) sourceChange(ctx context.Context, kind string, args seam.Source
 	if len(wants) > 0 {
 		h, err := r.locks.Acquire(ctx, 0, wants...)
 		if errors.Is(err, locks.ErrBusy) {
+			cleanupClone()
 			return refused(seam.AnswerInUse, facts)
 		}
 		if err != nil {
+			cleanupClone()
 			return refused(seam.AnswerUnreadable, facts)
 		}
 		*hold = h
 	}
 	return done(facts)
+}
+
+const cloneWithin = 5 * time.Minute
+
+// registerGitToken registers a git HTTPS token (and its Basic-auth header
+// encoding) with the runner's masker so neither leaks into logs or outputs.
+func (r *Runner) registerGitToken(token string) error {
+	if token == "" {
+		return nil
+	}
+	if len(token) >= masker.MinValue {
+		if err := r.d.Masker.Register(token, masker.Secret); err != nil {
+			return err
+		}
+	}
+	b64 := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + token))
+	return r.d.Masker.Register(b64, masker.Secret)
+}
+
+// cloneGitSource clones a git source into <data>/agents/clones/<new_source_id>
+// and inspects it. On any failure, removes the partial clone directory.
+func (r *Runner) cloneGitSource(ctx context.Context, args seam.SourceArgs, authToken string) (seam.SourceFacts, string, string) {
+	if !id.Valid(args.NewSourceID) || args.URL == "" || place.CredentialURL(args.URL) {
+		return seam.SourceFacts{State: sourceUnreadable, Words: "invalid git source arguments"}, "", seam.AnswerBadArgs
+	}
+	if authToken != "" {
+		if err := r.registerGitToken(authToken); err != nil {
+			return seam.SourceFacts{State: sourceUnreadable, Words: "git credentials could not be masked"}, "", seam.AnswerUnreadable
+		}
+	}
+	clonesRoot := r.path(dirClones)
+	if err := os.MkdirAll(clonesRoot, 0o700); err != nil {
+		return seam.SourceFacts{State: sourceUnreadable, Words: err.Error()}, "", seam.AnswerUnreadable
+	}
+	cloneDir := filepath.Join(clonesRoot, args.NewSourceID)
+	_ = os.RemoveAll(cloneDir)
+	g := r.gitRun(sourceOwner, nil).In(clonesRoot, r.env)
+	g.Network, g.Within, g.AuthToken = true, cloneWithin, authToken
+	cloneArgs := []string{"-c", "protocol.ext.allow=never"}
+	if !strings.HasPrefix(args.URL, "file://") {
+		cloneArgs = append(cloneArgs, "-c", "protocol.file.allow=never")
+	}
+	cloneArgs = append(cloneArgs, "clone", "--no-recurse-submodules", "--", args.URL, cloneDir)
+	if _, err := g.Run(ctx, cloneArgs...); err != nil {
+		_ = os.RemoveAll(cloneDir)
+		return seam.SourceFacts{State: sourceUnreadable, Words: "git clone failed: " + place.GitWords(err)}, "", seam.AnswerUnreadable
+	}
+	// If a specific base branch was requested, check it out locally from origin
+	// when the default clone checked out another branch.
+	if args.Base != "" && wire.BaseForm.MatchString(args.Base) {
+		cg := r.gitRun(sourceOwner, nil).In(cloneDir, r.env)
+		if _, err := cg.Line(ctx, "rev-parse", "--verify", "-q", "refs/heads/"+args.Base+"^{commit}"); err != nil {
+			if _, err2 := cg.Run(ctx, "checkout", "-q", "-B", args.Base, "refs/remotes/origin/"+args.Base); err2 != nil {
+				_ = os.RemoveAll(cloneDir)
+				return seam.SourceFacts{State: sourceBaseMissing, Words: "the branch " + args.Base + " was not found on origin"}, "", seam.AnswerUnreadable
+			}
+		}
+	}
+	if args.Subfolder != "" {
+		sub := filepath.Clean(args.Subfolder)
+		if !filepath.IsLocal(sub) || sub == "." {
+			_ = os.RemoveAll(cloneDir)
+			return seam.SourceFacts{State: sourceUnreadable, Words: "invalid subfolder path"}, "", seam.AnswerBadArgs
+		}
+		target := filepath.Join(cloneDir, sub)
+		info, err := os.Stat(target)
+		if err != nil || !info.IsDir() {
+			_ = os.RemoveAll(cloneDir)
+			return seam.SourceFacts{State: sourceNotAFolder, Words: "subfolder " + args.Subfolder + " does not exist in the repository"}, "", seam.AnswerUnreadable
+		}
+	}
+	f := r.inspectSource(ctx, cloneDir, wire.ModeWorktree, args.Base, args.NewSourceID)
+	if f.State != sourceReady && !(args.Base == "" && f.State == sourceBaseMissing && f.DefaultBranch != "") {
+		_ = os.RemoveAll(cloneDir)
+		return f, "", seam.AnswerUnreadable
+	}
+	// When no base was asked, re-inspect with the discovered default branch so
+	// BaseRef and BaseOID are populated cleanly.
+	if args.Base == "" && f.DefaultBranch != "" {
+		f = r.inspectSource(ctx, cloneDir, wire.ModeWorktree, f.DefaultBranch, args.NewSourceID)
+		if f.State != sourceReady {
+			_ = os.RemoveAll(cloneDir)
+			return f, "", seam.AnswerUnreadable
+		}
+	}
+	return f, cloneDir, ""
 }
 
 // presenceOf is a checkout's presence lock: in its git dir for a
@@ -335,7 +448,7 @@ func (r *Runner) removeChatFolder(ctx context.Context, thread string) reply {
 // keeps those no row names. Nothing is touched.
 func (r *Runner) leftovers() reply {
 	var out seam.Leftovers
-	for _, d := range []string{dirWork, dirRemoved, dirChats} {
+	for _, d := range []string{dirWork, dirRemoved, dirChats, dirClones} {
 		entries, err := os.ReadDir(r.path(d))
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {

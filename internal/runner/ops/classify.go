@@ -28,9 +28,10 @@ type Recovering struct {
 	Kind  seam.OpKind
 	Steps []Step
 
-	Git      place.GitRun
-	Env      []string
-	Dir      string // a merge's base checkout
+	Git       place.GitRun
+	Env       []string
+	AuthToken string
+	Dir       string // a merge's base checkout
 	FolderID string // its pinned identity
 	CommonID string // its common dir's
 	Base     string
@@ -130,7 +131,7 @@ func (r Recovering) pushingBefore(ctx context.Context) Classified {
 		return unknown
 	}
 	g := r.Git.In(r.Dir, r.Env)
-	g.Network, g.Within = true, FetchWithin
+	g.Network, g.Within, g.AuthToken = true, FetchWithin, r.AuthToken
 	out, err := g.Run(ctx, "ls-remote", "--", intent.URL, "refs/heads/"+intent.Base)
 	if err != nil {
 		unknown.Outcome.Words = place.GitWords(err)

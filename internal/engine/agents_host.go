@@ -36,6 +36,9 @@ const (
 	// tried to set, change, repin or clear a project's source outside the
 	// folders the install admin gave the workspace.
 	CodeOutsideRoots = "outside_roots"
+	// CodeUnpushedWork: retiring a git source while its done merges still
+	// have unpushed commits in the server-managed clone (E46).
+	CodeUnpushedWork = "unpushed_work"
 )
 
 // agentsUnboundWords are agents_unbound's, wherever it is answered.

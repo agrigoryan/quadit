@@ -1,6 +1,8 @@
 // Where a project's code is on the host that runs the agents, and how it is
 // worked (runners design v3.2, 2.3 and 3.5): a source.
 
+/** Where a project's source comes from: a folder already on the host, or a server-managed git clone. */
+export type SourceKind = "local" | "git";
 /** How agents work in a project's folder: each task in a worktree of its own, or in the folder itself. */
 export type SourceMode = "worktree" | "in_place";
 /** A worktree source's merge: a chat's agent merges its tasks' finished branches by itself (auto) or asks first. */
@@ -32,7 +34,11 @@ export type SourceState =
 export type Source = {
   id: string;
   project_id: string;
+  kind?: SourceKind;
   path: string;
+  url?: string;
+  secret_id?: string;
+  subfolder?: string;
   mode: SourceMode;
   /** A worktree source's: the branch its tasks' worktrees are made from. */
   base?: string | null;

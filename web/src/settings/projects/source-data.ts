@@ -13,7 +13,7 @@ import { liveKey, useLive } from "@/data/live";
 import { useRows, useSlug } from "@/data/selectors";
 import type { HostRequest, InUse } from "@/types/host-requests";
 import { useHostRequest } from "@/data/host-request";
-import type { MergePolicy, PushPolicy, Source, SourceMode } from "@/types/sources";
+import type { MergePolicy, PushPolicy, Source, SourceKind, SourceMode } from "@/types/sources";
 import type { TreeDisk, TreeEnd } from "@/types/worktrees";
 
 export type { Source, SourceState } from "@/types/sources";
@@ -45,7 +45,11 @@ export interface SourceRead {
 /** What a source is written with; `expect` is the source as the page saw it, null when there was none. */
 export interface SourceWrite {
   expect: { id: string; rev: number } | null;
-  path: string;
+  kind?: SourceKind;
+  path?: string;
+  url?: string;
+  secret_id?: string;
+  subfolder?: string;
   mode: SourceMode;
   base?: string;
   merge?: MergePolicy;
@@ -122,6 +126,27 @@ export const checkSource = (slug: string, key: string, expect: SourceWrite["expe
 
 /** An absolute path on the machine that runs the agents: POSIX, or a Windows drive or share. */
 export const absolutePath = (path: string) => /^(\/|[A-Za-z]:[\\/]|\\\\)/.test(path.trim());
+
+/** A remote git URL without embedded credentials (https://, http://, ssh://, file://, or user@host:path). */
+export function validGitUrl(raw: string): boolean {
+  const u = raw.trim();
+  if (!u || u.startsWith("-") || /\s/.test(u)) return false;
+  if (/^ext::/i.test(u)) return false;
+  if (/^(https?|ssh):\/\//i.test(u)) {
+    try {
+      const parsed = new URL(u);
+      if (!parsed.hostname) return false;
+      if (parsed.password || ((parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.username)) {
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  if (/^file:\/\//i.test(u)) return true;
+  return /^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+:[^/\s].*$/.test(u);
+}
 
 /** A branch name git takes (git check-ref-format --branch, as far as a browser can tell). */
 export const BASE_BRANCH = /^(?!.*(?:\.\.|\/\/|\/\.|\.lock(?:\/|$)|[/.]$))[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;

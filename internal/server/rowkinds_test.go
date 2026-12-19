@@ -30,6 +30,7 @@ var notRowKinds = map[string]string{
 	"run_items":        "GET /runs/{id}/items and its stream, to whoever may read the run's task",
 	"run_transcripts":  "GET /runs/{id}/items and its stream, with the run's items",
 	"entity_ids":       "never read out: enforces workspace-wide unique entity ids across kinds and purges (R2)",
+	"source_git":       "GET /projects/{key}/source, alongside its project_source",
 }
 
 // kindsOfPartOfATable are the row kinds of some of a table's rows, which

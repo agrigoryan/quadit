@@ -154,6 +154,17 @@ func secretDelete(c *cx, a idArgs) error {
 	} else if used > 0 {
 		return conflictErr("this secret is used by an agent API-key account; remove the account instead")
 	}
+	var gitUses []core.SourceGit
+	if err := c.tx.List(c.ctx, &gitUses, store.Where(store.Eq("secret_id", s.ID))); err != nil {
+		return err
+	}
+	for _, gu := range gitUses {
+		if n, err := c.tx.Count(c.ctx, "project_sources", store.Eq("id", gu.SourceID), store.Null("retired_at")); err != nil {
+			return err
+		} else if n > 0 {
+			return conflictErr("this secret is used by a project git source; change or clear the source first")
+		}
+	}
 	// The value is wiped at once; the row stays in the trash for the record.
 	if _, err := c.tx.Update(c.ctx, "secrets", map[string]any{"value": ""}, store.Eq("id", s.ID)); err != nil {
 		return err

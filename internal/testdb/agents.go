@@ -93,7 +93,7 @@ func Agents(t *testing.T, st store.Store, workspaceID string, projects ...string
 			} else if taken {
 				path = "/src/" + workspaceID + "/" + key
 			}
-			if err := tx.Insert(ctx, core.ProjectSource{ID: id.New(), WorkspaceID: workspaceID, ProjectID: p.ID, Path: path,
+			if err := tx.Insert(ctx, core.ProjectSource{ID: id.New(), WorkspaceID: workspaceID, ProjectID: p.ID, Kind: core.SourceKindLocal, Path: path,
 				Mode: core.FolderInPlace, Rev: 1, State: core.SourceReady, Canonical: path, Identity: "1:" + p.ID, CheckedBinding: 1,
 				ObsSeq: 1, SeenSeq: 1, CheckedAt: 1, SetBy: p.CreatedBy, SetAt: 1}); err != nil {
 				return err

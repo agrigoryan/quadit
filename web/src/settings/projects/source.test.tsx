@@ -321,4 +321,82 @@ describe("changing it", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(bodies).toEqual([{ expect: { id: "s1", rev: 3 }, abandon: [] }]));
   });
+
+  it("configures a server-managed git repository source with secret and subfolder", async () => {
+    clearStore();
+    loadBootstrap("acme", {
+      seq: 1,
+      me: admin,
+      user: { id: admin.user_id } as User,
+      workspace: { id: "w", slug: "acme", name: "Acme" } as Workspace,
+      projects: [project],
+      secrets: [
+        {
+          id: "sec-1",
+          name: "GH_TOKEN",
+          hosts: [],
+          agents: [],
+          env: false,
+          created_by: "u1",
+          created_at: 1,
+          updated_at: 1,
+        },
+      ],
+    });
+    server.get(PATH, read({ source: null }));
+    const bodies = sent("PUT", PATH, { request: request() });
+    render(
+      <MemoryRouter>
+        <TooltipProvider>
+          <ProjectSource project={project} />
+        </TooltipProvider>
+      </MemoryRouter>,
+      { wrapper: WithQuery },
+    );
+    fireEvent.change(await screen.findByLabelText("Source type"), { target: { value: "git" } });
+    fireEvent.change(screen.getByLabelText("Repository URL"), {
+      target: { value: "https://github.com/acme/repo.git" },
+    });
+    fireEvent.change(screen.getByLabelText("Authentication secret"), { target: { value: "sec-1" } });
+    fireEvent.change(screen.getByLabelText("Subfolder"), { target: { value: "apps/web" } });
+    fireEvent.change(screen.getByLabelText("Base branch"), { target: { value: "main" } });
+    fireEvent.click(screen.getByRole("button", { name: "Clone repository" }));
+    await waitFor(() =>
+      expect(bodies).toEqual([
+        {
+          expect: null,
+          kind: "git",
+          url: "https://github.com/acme/repo.git",
+          secret_id: "sec-1",
+          subfolder: "apps/web",
+          mode: "worktree",
+          base: "main",
+          merge: "auto",
+          push: "after_merge",
+        },
+      ]),
+    );
+  });
+
+  it("renders a git source card and unpushed_work refusal words", async () => {
+    const gitSrc: Source = {
+      ...ready,
+      kind: "git",
+      url: "https://github.com/acme/repo.git",
+      subfolder: "apps/web",
+      path: "/data/agents/clones/s1",
+    };
+    show(read({ source: gitSrc }));
+    expect(await screen.findByText("https://github.com/acme/repo.git")).toBeInTheDocument();
+    expect(screen.getByText("apps/web")).toBeInTheDocument();
+    server.del(PATH, refuse(409, "unpushed", "unpushed_work"));
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    const dialog = screen.getByRole("dialog", { name: "Remove Samurai's folder?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
+    expect(
+      await within(dialog).findByText(
+        "This git source has unpushed merged commits in its server-managed clone. Push or resolve them before replacing or removing it.",
+      ),
+    ).toBeInTheDocument();
+  });
 });

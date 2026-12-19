@@ -163,6 +163,8 @@ export const adminAgentsStrings = {
     "What was to be read there could not be read. Look at it on that machine, then ask again.",
   "request.reason.outside_roots":
     "The folder, as the machine found it, leads outside the folders this workspace may use. Choose one inside them.",
+  "request.reason.unpushed_work":
+    "This git source has unpushed merged commits in its server-managed clone. Push or resolve them first.",
   "request.reason.unknown": "Refused.",
   "request.inUse.runs": "{n} run | {n} runs",
   "request.inUse.operations": "{n} merge or removal | {n} merges or removals",

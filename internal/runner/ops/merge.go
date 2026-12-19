@@ -54,9 +54,10 @@ type Merge struct {
 	Op     string
 
 	Git      place.GitRun // how git is run: its reads bounded to MaxReads
-	Env      []string     // git's environment (GitEnv cuts it)
-	HooksEnv []string     // the person's hooks' environment (ScriptEnv), for the merge and the push
-	Mask     func(string) string
+	Env       []string     // git's environment (GitEnv cuts it)
+	HooksEnv  []string     // the person's hooks' environment (ScriptEnv), for the merge and the push
+	AuthToken string       // optional HTTPS token for git fetch and push (never passed to local hooks/merge)
+	Mask      func(string) string
 
 	Dir      string // the source's toplevel: the base checkout
 	FolderID string // its pinned identity
@@ -315,7 +316,7 @@ func (m *merging) fetch() error {
 		return errors.New("the repository has no remote origin")
 	}
 	g := m.git()
-	g.Network, g.Within = true, FetchWithin
+	g.Network, g.Within, g.AuthToken = true, FetchWithin, m.AuthToken
 	_, err := g.Run(m.ctx, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-prune", "--no-write-fetch-head", "--no-auto-maintenance",
 		"--refmap=", "origin", "+refs/heads/"+m.Base+":refs/remotes/origin/"+m.Base)
 	return err
@@ -554,7 +555,9 @@ func (m *merging) pushing() (seam.Outcome, error) {
 		// merged is the last durable step: nothing was pushed (H23).
 		return m.notPushed(seam.NotPushedInterrupted, "not pushed: "+err.Error()), nil
 	}
-	out, _, pushErr := m.persons(PushWithin, true).RunCode(m.ctx, "push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no",
+	pushGit := m.persons(PushWithin, true)
+	pushGit.AuthToken = m.AuthToken
+	out, _, pushErr := pushGit.RunCode(m.ctx, "push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no",
 		"--force-with-lease=refs/heads/"+m.Base+":"+expected, url, result+":refs/heads/"+m.Base)
 	flag, words := porcelain(out, "refs/heads/"+m.Base)
 	switch {

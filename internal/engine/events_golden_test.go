@@ -220,7 +220,7 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 		if err := st.In(ws.ID).Get(ctx, &p, store.Eq("key", key)); err != nil {
 			t.Fatal(err)
 		}
-		s := core.ProjectSource{ID: id.New(), WorkspaceID: ws.ID, ProjectID: p.ID, Path: testdb.OSPath("/src/events/" + key), Mode: core.FolderWorktree, Base: "main",
+		s := core.ProjectSource{ID: id.New(), WorkspaceID: ws.ID, ProjectID: p.ID, Kind: core.SourceKindLocal, Path: testdb.OSPath("/src/events/" + key), Mode: core.FolderWorktree, Base: "main",
 			MergePolicy: core.MergeAsk, PushPolicy: core.PushNever, Rev: 1, State: state, Canonical: testdb.OSPath("/src/events/" + key), Identity: "1:" + key, CommonDir: "/src/" + key + "/.git", CommonID: "2:" + key, BaseRef: "refs/heads/main",
 			CheckedBinding: hold.Binding(), AskedSeq: 1, ObsSeq: 1, SeenSeq: 1, AnsweredSeq: 1, CheckedAt: 1, SetBy: p.CreatedBy, SetAt: 1}
 		if err := st.Write(ctx, ws.ID, func(tx store.Tx) error { return tx.Insert(ctx, s) }); err != nil {

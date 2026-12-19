@@ -11,12 +11,26 @@ export const sourceStrings = {
   "source.none": "No folder is set, so this project's agents do not start.",
   "source.noneAdmin": "Set the folder of this project's code to let its agents start.",
   "source.set": "Set its folder",
+  "source.setGit": "Clone repository",
   "source.change": "Change",
   "source.remove": "Remove",
   "source.check": "Check again",
   "source.checkingNow": "Checking…",
   "source.repin": "Take it as it is now",
 
+  "source.kind": "Source type",
+  "source.kind.local": "Local folder on host",
+  "source.kind.git": "Git repository (server-managed clone)",
+  "source.url": "Repository URL",
+  "source.urlHint":
+    "HTTPS or SSH URL (never put tokens in the URL). Quadit clones it into its own data folder and pushes after each merge.",
+  "source.urlBad": "Give a valid https://, ssh://, or git@host:path URL without embedded credentials",
+  "source.secret": "Authentication secret",
+  "source.secretNone": "None (public repo or host SSH key)",
+  "source.secretHint": "Optional workspace secret sent as an HTTPS token during clone, fetch, and push.",
+  "source.subfolder": "Subfolder",
+  "source.subfolderHint": "Optional relative folder inside the repository (for monorepos).",
+  "source.gitPushFixed": "Server-managed clones always push to origin after merging so work is never trapped on disk.",
   "source.path": "Folder",
   "source.pathHint":
     "Its full path on the machine that runs the agents, which may not be this one. For a git repository, its top folder.",
@@ -127,4 +141,6 @@ export const sourceStrings = {
 
   "source.source_changed": "The folder was changed meanwhile. It is shown as it is now: look, then try again.",
   "source.worktrees_live": "The worktrees changed meanwhile. They are shown as they are now: look, then try again.",
+  "source.unpushed_work":
+    "This git source has unpushed merged commits in its server-managed clone. Push or resolve them before replacing or removing it.",
 };

@@ -25,12 +25,16 @@ const (
 // place asked (set: the new one; repin and clear: the current one), and
 // what of the current place the exclusive presence tries are taken on.
 type SourceArgs struct {
-	Source string   `json:"source"`
-	Path   string   `json:"path"`
-	Mode   string   `json:"mode"`
-	Base   string   `json:"base,omitempty"`
-	Main   string   `json:"main,omitempty"`  // the current place's checkout; "" none
-	Trees  []string `json:"trees,omitempty"` // the current place's live trees, by id
+	Source      string   `json:"source"`
+	Kind        string   `json:"kind,omitempty"`          // ""/"local" or "git"
+	NewSourceID string   `json:"new_source_id,omitempty"` // pre-allocated UUID for a server-managed git clone
+	URL         string   `json:"url,omitempty"`           // remote git URL when kind == "git"
+	Subfolder   string   `json:"subfolder,omitempty"`     // optional relative subfolder inside repo
+	Path        string   `json:"path"`
+	Mode        string   `json:"mode"`
+	Base        string   `json:"base,omitempty"`
+	Main        string   `json:"main,omitempty"`  // the current place's checkout; "" none
+	Trees       []string `json:"trees,omitempty"` // the current place's live trees, by id
 }
 
 // QuarantineArgs are a quarantine_clear's: the group record by its id,

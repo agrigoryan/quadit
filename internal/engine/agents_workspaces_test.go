@@ -41,7 +41,7 @@ func (sw *seamWorld) addWorkspace(slug, projectKey string) (wsID, ownerID, proje
 	srcPath := testdb.OSPath("/src/" + slug + "/" + projectKey)
 	if err := sw.st.Write(sw.ctx(), ws.ID, func(tx store.Tx) error {
 		return tx.Insert(sw.ctx(), core.ProjectSource{
-			ID: id.New(), WorkspaceID: ws.ID, ProjectID: pRes.Ref,
+			ID: id.New(), WorkspaceID: ws.ID, ProjectID: pRes.Ref, Kind: core.SourceKindLocal,
 			Path: srcPath, Mode: core.FolderWorktree, Base: "main",
 			MergePolicy: core.MergeAuto, PushPolicy: core.PushAfterMerge,
 			Rev: 1, State: core.SourceReady, Canonical: srcPath,

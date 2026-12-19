@@ -7,7 +7,7 @@
 
 import { type FormEvent, useId, useState } from "react";
 import { ApiError, errorMessage } from "@/data/api";
-import { useSlug } from "@/data/selectors";
+import { useRows, useSlug } from "@/data/selectors";
 import { t } from "@/lib/i18n";
 import { askRefusalWords, inUseOf, inUseWords } from "@/insights/agents/request-words";
 import {
@@ -16,11 +16,12 @@ import {
   type SourceAnswer,
   type SourceRead,
   type SourceWrite,
+  validGitUrl,
   writeSource,
 } from "@/settings/projects/source-data";
 import { outsideRootsWords, rootsHint, useFolderRoots } from "@/settings/projects/source-roots";
 import type { Project } from "@/types/core";
-import type { MergePolicy, PushPolicy, SourceMode } from "@/types/sources";
+import type { MergePolicy, PushPolicy, SourceKind, SourceMode } from "@/types/sources";
 import { Button } from "@/ui/button";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
 import { FormAlert, FormField, FormFoot, NativeSelect, useFieldErrors } from "@/ui/form";
@@ -37,6 +38,9 @@ export function sourceRefusal(err: unknown, readAgain: () => void, roots: string
     readAgain();
     return t(`source.${err.code}`);
   }
+  if (err instanceof ApiError && err.code === "unpushed_work") {
+    return t("source.unpushed_work");
+  }
   const outside = outsideRootsWords(err, roots);
   if (outside) return outside;
   const busy = inUseOf(err);
@@ -45,13 +49,18 @@ export function sourceRefusal(err: unknown, readAgain: () => void, roots: string
 }
 
 interface Draft {
+  kind: SourceKind;
   path: string;
+  url: string;
+  secretId: string;
+  subfolder: string;
   mode: SourceMode;
   base: string;
   merge: MergePolicy;
   push: PushPolicy;
 }
 
+const KINDS: SourceKind[] = ["local", "git"];
 const MODES: SourceMode[] = ["worktree", "in_place"];
 const MERGES: MergePolicy[] = ["auto", "ask"];
 const PUSHES: PushPolicy[] = ["after_merge", "never"];
@@ -71,19 +80,35 @@ export function SourceForm({
 }) {
   const slug = useSlug();
   const roots = useFolderRoots();
-  // With no folders given, the person keeps the folder and the mode, and changes only the policy.
+  const secrets = useRows("secrets").filter((s) => !s.deleted_at);
+  // With no local folders given, the person cannot pick a new local folder (git repos are still allowed).
   const placeFixed = roots !== null && roots.length === 0;
   const source = read.source;
-  const ids = { path: useId(), mode: useId(), base: useId(), merge: useId(), push: useId() };
+  const initialKind: SourceKind = source ? (source.kind ?? "local") : placeFixed ? "git" : "local";
+  const ids = {
+    kind: useId(),
+    path: useId(),
+    url: useId(),
+    secret: useId(),
+    subfolder: useId(),
+    mode: useId(),
+    base: useId(),
+    merge: useId(),
+    push: useId(),
+  };
   const [draft, setDraft] = useState<Draft>({
+    kind: initialKind,
     path: source?.path ?? "",
+    url: source?.url ?? "",
+    secretId: source?.secret_id ?? "",
+    subfolder: source?.subfolder ?? "",
     mode: source?.mode ?? "worktree",
     base: source?.base ?? "",
     merge: source?.merge ?? "auto",
     push: source?.push ?? "after_merge",
   });
   const set = (next: Partial<Draft>) => setDraft((d) => ({ ...d, ...next }));
-  const errors = useFieldErrors(["path", "base"]);
+  const errors = useFieldErrors(["path", "url", "base"]);
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState<SourceWrite | null>(null);
   const live = read.worktrees.filter((w) => !w.end_state);
@@ -101,6 +126,19 @@ export function SourceForm({
   }
 
   function body(): SourceWrite {
+    if (draft.kind === "git") {
+      return {
+        expect: source ? { id: source.id, rev: source.rev } : null,
+        kind: "git",
+        url: draft.url.trim(),
+        ...(draft.secretId ? { secret_id: draft.secretId } : {}),
+        ...(draft.subfolder.trim() ? { subfolder: draft.subfolder.trim() } : {}),
+        mode: "worktree",
+        base: draft.base.trim() || undefined,
+        merge: draft.merge,
+        push: "after_merge",
+      };
+    }
     const worktree = draft.mode === "worktree";
     return {
       expect: source ? { id: source.id, rev: source.rev } : null,
@@ -124,10 +162,28 @@ export function SourceForm({
     e.preventDefault();
     errors.clear();
     const write = body();
-    if (!absolutePath(write.path)) errors.set("path", t("source.pathBad"));
-    if (write.base && !BASE_BRANCH.test(write.base)) errors.set("base", t("source.baseBad"));
-    if (!absolutePath(write.path) || (write.base && !BASE_BRANCH.test(write.base))) return;
-    const place = !source || write.path !== source.path || write.mode !== source.mode;
+    let bad = false;
+    if (draft.kind === "git") {
+      if (!validGitUrl(write.url ?? "")) {
+        errors.set("url", t("source.urlBad"));
+        bad = true;
+      }
+    } else if (!absolutePath(write.path ?? "")) {
+      errors.set("path", t("source.pathBad"));
+      bad = true;
+    }
+    if (write.base && !BASE_BRANCH.test(write.base)) {
+      errors.set("base", t("source.baseBad"));
+      bad = true;
+    }
+    if (bad) return;
+    const currentKind: SourceKind = source?.kind ?? "local";
+    const place =
+      !source ||
+      draft.kind !== currentKind ||
+      (draft.kind === "git"
+        ? write.url !== (source.url ?? "") || (write.subfolder ?? "") !== (source.subfolder ?? "")
+        : write.path !== source.path || write.mode !== source.mode);
     // A change of place abandons every live worktree, exactly those: asked first.
     if (source && place && live.length > 0) {
       setAsking({ ...write, abandon: live.map((w) => w.id) });
@@ -135,6 +191,12 @@ export function SourceForm({
     }
     send(write).catch((err: unknown) => errors.fail(new Error(sourceRefusal(err, readAgain, roots))));
   }
+
+  const isGit = draft.kind === "git";
+  const secretOptions = [
+    { value: "", label: t("source.secretNone") },
+    ...secrets.map((s) => ({ value: s.id, label: s.name })),
+  ];
 
   return (
     <Card>
@@ -144,41 +206,98 @@ export function SourceForm({
         noValidate
         aria-label={t("source.formTitle", { project: project.name })}
       >
-        <FormField
-          label={t("source.path")}
-          htmlFor={ids.path}
-          hint={rootsHint(roots) ?? t("source.pathHint")}
-          error={errors.fields.path}
-        >
-          <div className="flex gap-2">
-            <Input
-              id={ids.path}
-              value={draft.path}
-              onChange={(e) => set({ path: e.target.value })}
-              readOnly={placeFixed}
-              placeholder="/home/you/code/game"
-              spellCheck={false}
-              autoComplete="off"
-              className="font-mono"
-            />
-            {chooser && !placeFixed && (
-              <Button type="button" aria-label={t("source.chooseLabel")} onClick={() => void choose()}>
-                {t("source.choose")}
-              </Button>
-            )}
-          </div>
-        </FormField>
-        <FormField label={t("source.mode")} htmlFor={ids.mode} hint={t(`source.mode.${draft.mode}Hint`)}>
+        <FormField label={t("source.kind")} htmlFor={ids.kind}>
           <NativeSelect
-            id={ids.mode}
-            value={draft.mode}
-            onChange={(mode) => set({ mode: mode as SourceMode })}
-            disabled={placeFixed}
-            options={MODES.map((m) => ({ value: m, label: t(`source.mode.${m}`) }))}
+            id={ids.kind}
+            value={draft.kind}
+            onChange={(kind) => {
+              const next = kind as SourceKind;
+              set({ kind: next, ...(next === "git" ? { mode: "worktree", push: "after_merge" } : {}) });
+              errors.clear();
+            }}
+            disabled={placeFixed && !!source && (source.kind ?? "local") === "local"}
+            options={KINDS.filter((k) => !(placeFixed && !source && k === "local")).map((k) => ({
+              value: k,
+              label: t(`source.kind.${k}`),
+            }))}
             className="max-w-xs"
           />
         </FormField>
-        {draft.mode === "worktree" && (
+        {isGit ? (
+          <>
+            <FormField label={t("source.url")} htmlFor={ids.url} hint={t("source.urlHint")} error={errors.fields.url}>
+              <Input
+                id={ids.url}
+                value={draft.url}
+                onChange={(e) => set({ url: e.target.value })}
+                placeholder="https://github.com/org/repo.git"
+                spellCheck={false}
+                autoComplete="off"
+                className="font-mono"
+              />
+            </FormField>
+            <div className="flex flex-wrap gap-x-6 gap-y-3.5">
+              <FormField label={t("source.secret")} htmlFor={ids.secret} hint={t("source.secretHint")}>
+                <NativeSelect
+                  id={ids.secret}
+                  value={draft.secretId}
+                  onChange={(secretId) => set({ secretId })}
+                  options={secretOptions}
+                  className="max-w-xs"
+                />
+              </FormField>
+              <FormField label={t("source.subfolder")} htmlFor={ids.subfolder} hint={t("source.subfolderHint")}>
+                <Input
+                  id={ids.subfolder}
+                  value={draft.subfolder}
+                  onChange={(e) => set({ subfolder: e.target.value })}
+                  placeholder="apps/web"
+                  spellCheck={false}
+                  autoComplete="off"
+                  className="max-w-xs font-mono"
+                />
+              </FormField>
+            </div>
+          </>
+        ) : (
+          <>
+            <FormField
+              label={t("source.path")}
+              htmlFor={ids.path}
+              hint={rootsHint(roots) ?? t("source.pathHint")}
+              error={errors.fields.path}
+            >
+              <div className="flex gap-2">
+                <Input
+                  id={ids.path}
+                  value={draft.path}
+                  onChange={(e) => set({ path: e.target.value })}
+                  readOnly={placeFixed}
+                  placeholder="/home/you/code/game"
+                  spellCheck={false}
+                  autoComplete="off"
+                  className="font-mono"
+                />
+                {chooser && !placeFixed && (
+                  <Button type="button" aria-label={t("source.chooseLabel")} onClick={() => void choose()}>
+                    {t("source.choose")}
+                  </Button>
+                )}
+              </div>
+            </FormField>
+            <FormField label={t("source.mode")} htmlFor={ids.mode} hint={t(`source.mode.${draft.mode}Hint`)}>
+              <NativeSelect
+                id={ids.mode}
+                value={draft.mode}
+                onChange={(mode) => set({ mode: mode as SourceMode })}
+                disabled={placeFixed}
+                options={MODES.map((m) => ({ value: m, label: t(`source.mode.${m}`) }))}
+                className="max-w-xs"
+              />
+            </FormField>
+          </>
+        )}
+        {(isGit || draft.mode === "worktree") && (
           <>
             <FormField
               label={t("source.base")}
@@ -205,14 +324,20 @@ export function SourceForm({
                   options={MERGES.map((m) => ({ value: m, label: t(`source.merge.${m}`) }))}
                 />
               </FormField>
-              <FormField label={t("source.push")} htmlFor={ids.push}>
-                <NativeSelect
-                  id={ids.push}
-                  value={draft.push}
-                  onChange={(push) => set({ push: push as PushPolicy })}
-                  options={PUSHES.map((p) => ({ value: p, label: t(`source.push.${p}`) }))}
-                />
-              </FormField>
+              {isGit ? (
+                <FormField label={t("source.push")} hint={t("source.gitPushFixed")}>
+                  <span className="text-sm text-ink-2">{t("source.push.after_merge")}</span>
+                </FormField>
+              ) : (
+                <FormField label={t("source.push")} htmlFor={ids.push}>
+                  <NativeSelect
+                    id={ids.push}
+                    value={draft.push}
+                    onChange={(push) => set({ push: push as PushPolicy })}
+                    options={PUSHES.map((p) => ({ value: p, label: t(`source.push.${p}`) }))}
+                  />
+                </FormField>
+              )}
             </div>
           </>
         )}
@@ -224,7 +349,7 @@ export function SourceForm({
             </Button>
           )}
           <Button type="submit" variant="primary" disabled={busy}>
-            {busy ? t("s.saving") : t(source ? "source.save" : "source.set")}
+            {busy ? t("s.saving") : t(source ? "source.save" : isGit ? "source.setGit" : "source.set")}
           </Button>
         </FormFoot>
       </form>

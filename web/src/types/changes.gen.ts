@@ -459,7 +459,11 @@ export interface Changes {
   "project.source.set": {
     project: string;
     expect?: SourceExpect | null;
-    path: string;
+    kind?: string;
+    path?: string;
+    url?: string;
+    secret_id?: string;
+    subfolder?: string;
     mode: string;
     base?: string;
     merge?: string;

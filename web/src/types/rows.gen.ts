@@ -713,6 +713,7 @@ export interface ProjectSettings {
 export interface ProjectSource {
   id: string;
   project_id: string;
+  kind: string;
   path: string;
   mode: string;
   base?: string;
@@ -980,6 +981,13 @@ export interface Setting {
   value: unknown;
   updated_at: number;
   updated_by?: string;
+}
+
+export interface SourceGit {
+  source_id: string;
+  url: string;
+  secret_id?: string;
+  subfolder?: string;
 }
 
 export interface Status {

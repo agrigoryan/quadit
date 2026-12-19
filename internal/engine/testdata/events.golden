@@ -26,8 +26,8 @@ status.created {"row":{"id":"#21","project_id":"#19","name":"Todo","color":"#6b7
 status.created {"row":{"id":"#22","project_id":"#19","name":"In Progress","color":"#f59e0b","category":"started","rank":"00000002dc","updated_seq":26}}
 status.created {"row":{"id":"#23","project_id":"#19","name":"Done","color":"#10b981","category":"done","rank":"000000035s","updated_seq":27}}
 status.created {"row":{"id":"#24","project_id":"#19","name":"Canceled","color":"#ef4444","category":"canceled","rank":"00000003y8","updated_seq":28}}
-project_source.updated {"row":{"id":"#25","project_id":"#13","path":"/src/events/OPS","mode":"worktree","base":"main","merge":"ask","push":"never","rev":1,"state":"changed","checked_at":1,"checking":true,"set_by":"#5","set_at":1,"retired_at":null,"retired_why":null,"updated_seq":29}}
-project_source.updated {"row":{"id":"#25","project_id":"#13","path":"/src/events/OPS","mode":"worktree","base":"main","merge":"auto","push":"never","rev":2,"state":"changed","checked_at":1,"checking":true,"set_by":"#5","set_at":1,"retired_at":null,"retired_why":null,"updated_seq":30}}
+project_source.updated {"row":{"id":"#25","project_id":"#13","kind":"local","path":"/src/events/OPS","mode":"worktree","base":"main","merge":"ask","push":"never","rev":1,"state":"changed","checked_at":1,"checking":true,"set_by":"#5","set_at":1,"retired_at":null,"retired_why":null,"updated_seq":29}}
+project_source.updated {"row":{"id":"#25","project_id":"#13","kind":"local","path":"/src/events/OPS","mode":"worktree","base":"main","merge":"auto","push":"never","rev":2,"state":"changed","checked_at":1,"checking":true,"set_by":"#5","set_at":1,"retired_at":null,"retired_why":null,"updated_seq":30}}
 status.created {"row":{"id":"#26","project_id":"#4","name":"Polish","category":"started","rank":"00000002o","updated_seq":31}}
 status.updated {"changes":{"color":{"from":null,"to":"#123456"}},"id":"#26"}
 label.created {"row":{"id":"#27","project_id":"#4","name":"art","updated_seq":33}}

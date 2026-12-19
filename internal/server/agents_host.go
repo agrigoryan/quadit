@@ -459,7 +459,7 @@ func sourceBody(x *c, fields ...string) (map[string]any, error) {
 }
 
 func (s *Server) handleSetSource(x *c) error {
-	b, err := sourceBody(x, "expect", "path", "mode", "base", "merge", "push", "abandon")
+	b, err := sourceBody(x, "expect", "kind", "path", "url", "secret_id", "subfolder", "mode", "base", "merge", "push", "abandon")
 	if err != nil {
 		return err
 	}

@@ -155,7 +155,7 @@ func TestProjectlessChatGrantAttachedSourcesAndPurge(t *testing.T) {
 			srcPath := testdb.OSPath("/src/" + key)
 			if err := sw.st.Write(sw.ctx(), sw.ws.ID, func(tx store.Tx) error {
 				return tx.Insert(sw.ctx(), core.ProjectSource{
-					ID: id.New(), WorkspaceID: sw.ws.ID, ProjectID: sw.projectID(key),
+					ID: id.New(), WorkspaceID: sw.ws.ID, ProjectID: sw.projectID(key), Kind: core.SourceKindLocal,
 					Path: srcPath, Mode: core.FolderWorktree, Base: "main",
 					MergePolicy: core.MergeAuto, PushPolicy: core.PushAfterMerge,
 					Rev: 1, State: core.SourceReady, Canonical: srcPath,

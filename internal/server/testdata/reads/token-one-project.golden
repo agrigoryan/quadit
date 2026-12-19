@@ -182,7 +182,7 @@ project.delete (admin): id (required)
 project.source.check (admin): project (required), expect (required)
 project.source.clear (admin): project (required), expect (required), abandon
 project.source.repin (admin): project (required), expect (required), abandon
-project.source.set (admin): project (required), expect, path (required), mode (required), base, merge, push, abandon
+project.source.set (admin): project (required), expect, kind, path, url, secret_id, subfolder, mode (required), base, merge, push, abandon
 project.update (admin): id (required), key, name, description, icon, color, lead, rank, settings, archived
 property.create (member): id, database, name, type, config, rank, rename_option
 property.delete (member): id (required)
@@ -537,6 +537,7 @@ surface: 7.0 (within 7.x nothing is removed or renamed)
   "checked_at": 1,
   "checking": false,
   "id": "<id #163>",
+  "kind": "local",
   "merge": "ask",
   "mode": "worktree",
   "path": "/src/SVA",
@@ -16471,6 +16472,7 @@ seq: 332
    "checked_at": 1,
    "checking": false,
    "id": "<id #163>",
+   "kind": "local",
    "merge": "ask",
    "mode": "worktree",
    "path": "/src/SVA",
@@ -18009,6 +18011,7 @@ seq: 332
    "checked_at": 1,
    "checking": false,
    "id": "<id #163>",
+   "kind": "local",
    "merge": "ask",
    "mode": "worktree",
    "path": "/src/SVA",
@@ -21045,6 +21048,7 @@ nothing
    "checked_at": 1,
    "checking": false,
    "id": "<id #163>",
+   "kind": "local",
    "merge": "ask",
    "mode": "worktree",
    "path": "/src/SVA",
@@ -21063,7 +21067,7 @@ nothing
 
 === GET /api/v1/w/games/list/project_sources?format=text
 200
-ready  id=<id #163>
+local  ready  id=<id #163>
 
 === GET /api/v1/w/games/list/project_sources?trash=1
 200
@@ -21076,6 +21080,7 @@ ready  id=<id #163>
    "checked_at": 1,
    "checking": false,
    "id": "<id #163>",
+   "kind": "local",
    "merge": "ask",
    "mode": "worktree",
    "path": "/src/SVA",

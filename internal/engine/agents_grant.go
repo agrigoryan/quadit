@@ -748,10 +748,18 @@ func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, account core.Ac
 		g.Task = facts.owner
 	}
 	if pl.src.ID != "" {
-		g.Sources = []seam.GrantSource{grantSource(pl.src, facts.owner.ProjectKey, true)}
+		gs, err := c.grantSource(pl.src, facts.owner.ProjectKey, true)
+		if err != nil {
+			return nil, err
+		}
+		g.Sources = []seam.GrantSource{gs}
 	}
 	for _, a := range pl.attached {
-		g.Sources = append(g.Sources, grantSource(a.src, a.projectKey, false))
+		gs, err := c.grantSource(a.src, a.projectKey, false)
+		if err != nil {
+			return nil, err
+		}
+		g.Sources = append(g.Sources, gs)
 	}
 	if tree != nil {
 		g.Tree = grantTreeOf(*tree)
@@ -845,9 +853,18 @@ func grantTreeOf(tree core.Worktree) *seam.GrantTree {
 }
 
 // grantSource is a source as a grant gives it.
-func grantSource(s core.ProjectSource, projectKey string, main bool) seam.GrantSource {
-	return seam.GrantSource{ID: s.ID, Project: projectKey, Path: s.Path, FolderID: s.Identity, CommonID: s.CommonID, Common: s.CommonDir,
+func (c *cx) grantSource(s core.ProjectSource, projectKey string, main bool) (seam.GrantSource, error) {
+	gs := seam.GrantSource{ID: s.ID, Project: projectKey, Path: s.Path, FolderID: s.Identity, CommonID: s.CommonID, Common: s.CommonDir,
 		Base: s.Base, Mode: cmp.Or(s.Mode, core.FolderInPlace), Main: main, Merge: s.MergePolicy, Push: s.PushPolicy}
+	if s.Kind == core.SourceKindGit {
+		var sg core.SourceGit
+		if ok, err := store.Find(c.ctx, c.tx, &sg, store.Eq("source_id", s.ID)); err != nil {
+			return gs, err
+		} else if ok {
+			gs.Subfolder = sg.Subfolder
+		}
+	}
+	return gs, nil
 }
 
 // sessionRow is the session's list and mark as its row keeps them.

@@ -7,6 +7,7 @@ package place
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -49,10 +50,11 @@ type GitCall struct {
 	Exe     string // git, found once (Tools.Git): never looked up here
 	Dir     string
 	Env     []string
-	Hooks   string
-	Network bool
-	Person  bool
-	Within  time.Duration // 0: GitWithin
+	Hooks     string
+	Network   bool
+	Person    bool
+	AuthToken string        // HTTP(S) token for network git calls; passed via GIT_CONFIG_COUNT, never on disk or argv
+	Within    time.Duration // 0: GitWithin
 	Most    int           // what it may print; 0: maxGitOutput
 	Groups  *system.Groups
 	Owner   string            // the group's owner (run/<run>/<claim>, op/<op>)
@@ -202,7 +204,7 @@ func (g GitCall) RunCode(ctx context.Context, args ...string) ([]byte, int, erro
 	var err error
 	if g.Groups != nil {
 		cmd := exec.CommandContext(context.WithoutCancel(ctx), g.Exe, append(pre, args...)...) // stopped by its group's ladder, not by ctx
-		cmd.Dir, cmd.Env, cmd.Stdin = g.Dir, gitEnvFor(g.Env, g.Network, g.Person), bytes.NewReader(g.stdin)
+		cmd.Dir, cmd.Env, cmd.Stdin = g.Dir, gitCallEnv(g), bytes.NewReader(g.stdin)
 		cmd.Stdout, cmd.Stderr = out, said
 		cmd.WaitDelay = time.Second
 		err = g.runGrouped(ctx, cmd)
@@ -212,7 +214,7 @@ func (g GitCall) RunCode(ctx context.Context, args ...string) ([]byte, int, erro
 		}
 	} else {
 		cmd := exec.CommandContext(ctx, g.Exe, append(pre, args...)...)
-		cmd.Dir, cmd.Env, cmd.Stdin = g.Dir, gitEnvFor(g.Env, g.Network, g.Person), bytes.NewReader(g.stdin)
+		cmd.Dir, cmd.Env, cmd.Stdin = g.Dir, gitCallEnv(g), bytes.NewReader(g.stdin)
 		system.GitGroup(cmd)
 		cmd.WaitDelay = time.Second // a helper that holds its output does not hold the runner
 		cmd.Stdout, cmd.Stderr = out, said
@@ -236,6 +238,21 @@ func (g GitCall) RunCode(ctx context.Context, args ...string) ([]byte, int, erro
 		return nil, -1, errors.New("git printed more than is read")
 	}
 	return out.b.Bytes(), 0, nil
+}
+
+// gitCallEnv builds the process environment for g, appending transient
+// HTTP Basic auth via GIT_CONFIG_COUNT only for network calls carrying a token.
+func gitCallEnv(g GitCall) []string {
+	env := gitEnvFor(g.Env, g.Network, g.Person)
+	if g.Network && g.AuthToken != "" {
+		hdr := "Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte("x-access-token:"+g.AuthToken))
+		env = append(env,
+			"GIT_CONFIG_COUNT=1",
+			"GIT_CONFIG_KEY_0=http.extraHeader",
+			"GIT_CONFIG_VALUE_0="+hdr,
+		)
+	}
+	return env
 }
 
 // errUngrouped is a git call with no groups to be written down in: every

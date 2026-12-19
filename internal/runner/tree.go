@@ -79,13 +79,22 @@ func (c *claim) prepareTree(ctx context.Context) (ending, bool) {
 		return failed(wire.ReasonTreeUnknown, "What is on disk of the task's worktree is not known, so it did not start: a person inspects it first.", "the tree is "+string(gt.Disk)), false
 	}
 	// The folder the source is of its repository, in the worktree.
-	sub, err := c.git(s.Path).Line(ctx, "rev-parse", "--show-prefix")
-	if err != nil {
-		return c.notReady(s, err)
+	sub := strings.Trim(strings.ReplaceAll(s.Subfolder, "\\", "/"), "/")
+	if sub == "" {
+		var err error
+		sub, err = c.git(s.Path).Line(ctx, "rev-parse", "--show-prefix")
+		if err != nil {
+			return c.notReady(s, err)
+		}
+		sub = strings.TrimSuffix(sub, "/")
 	}
 	c.place.folder = t.path
-	if sub = strings.TrimSuffix(sub, "/"); sub != "" {
-		c.place.folder = filepath.Join(t.path, filepath.FromSlash(sub))
+	if sub != "" {
+		cleanSub := filepath.Clean(filepath.FromSlash(sub))
+		if !filepath.IsLocal(cleanSub) || cleanSub == "." {
+			return failed(wire.ReasonStartFailed, "The source's subfolder is not valid, so the agent did not start.", "invalid subfolder"), false
+		}
+		c.place.folder = filepath.Join(t.path, cleanSub)
 		if st, err := os.Lstat(c.place.folder); err != nil || !st.IsDir() {
 			return failed(wire.ReasonStartFailed, fmt.Sprintf("The folder %s is not in the worktree of %s (git ignores it, or it is not committed on %s), so the agent did not start.", sub, g.Task.Key, t.base),
 				"the folder "+sub+" is not in its worktree"), false

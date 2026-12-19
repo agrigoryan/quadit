@@ -140,6 +140,14 @@ func (r *Runner) unnamed(db store.DB, entries []seam.Leftover) ([]LeftoverFolder
 				n, err = db.Count(r.ctx, "worktrees", store.Eq("id", name))
 			case "chats":
 				n, err = db.Count(r.ctx, "chats", store.Eq("thread_id", core.ThreadID(name)))
+			case "clones":
+				n, err = db.Count(r.ctx, "project_sources", store.Null("retired_at"), store.Eq("id", name))
+				if err == nil && n == 0 {
+					n, err = db.Count(r.ctx, "project_sources", store.Null("retired_at"), store.Eq("path", e.Path))
+				}
+				if err == nil && n == 0 {
+					n, err = db.Count(r.ctx, "worktrees", store.Eq("source_id", name), store.Ne("disk", core.DiskGone))
+				}
 			}
 			if err != nil {
 				return nil, err
@@ -213,8 +221,27 @@ func (r *Runner) answerSource(c *cx, q core.HostRequest, a seam.Answer) error {
 			return r.answered(c.tx, q, seam.AnswerRefused, seam.AnswerInUse, body)
 		}
 	}
-	if q.Kind == core.RequestSourceSet && (!there || s.Path != args.Path) {
-		if taken, err := c.tx.Install().PathTaken(c.ctx, args.Path); err != nil || taken {
+	isGitNew := cmp.Or(args.Kind, core.SourceKindLocal) == core.SourceKindGit
+	var facts seam.SourceFacts
+	if len(a.Body) > 0 {
+		_ = json.Unmarshal(a.Body, &facts)
+	}
+	newPath := args.Path
+	if q.Kind == core.RequestSourceSet && isGitNew {
+		if !id.Valid(args.NewSourceID) || facts.Toplevel == "" {
+			return r.answered(c.tx, q, seam.AnswerRefused, seam.AnswerBadArgs, nil)
+		}
+		newPath = facts.Toplevel
+	}
+	if there && s.Kind == core.SourceKindGit && q.Kind != core.RequestSourceRepin {
+		if n, err := c.unpushedMerges(s.ID); err != nil {
+			return err
+		} else if n > 0 {
+			return r.answered(c.tx, q, seam.AnswerRefused, CodeUnpushedWork, nil)
+		}
+	}
+	if q.Kind == core.RequestSourceSet && (!there || s.Path != newPath) {
+		if taken, err := c.tx.Install().PathTaken(c.ctx, newPath); err != nil || taken {
 			if err != nil {
 				return err
 			}
@@ -224,7 +251,8 @@ func (r *Runner) answerSource(c *cx, q core.HostRequest, a seam.Answer) error {
 	// Canonical folder check (C19am): for a caller who is not an install
 	// admin, both the asked path and the holder's canonical path must lie
 	// inside the workspace's roots (catches symlinks out and roots removed
-	// while the request waited).
+	// while the request waited). Server-managed git clones live inside
+	// <data>/agents/clones and do not require workspace roots.
 	installAdmin := args.ByInstallAdmin && q.AskedBy != ""
 	if installAdmin {
 		ok, err := IsInstallAdmin(c.ctx, c.tx, q.AskedBy)
@@ -238,15 +266,17 @@ func (r *Runner) answerSource(c *cx, q core.HostRequest, a seam.Answer) error {
 		if _, err := store.Find(c.ctx, c.tx, &wa); err != nil {
 			return err
 		}
-		outside := !core.PathInRoots(args.Path, wa.Roots)
-		if !outside && there {
+		outside := false
+		if !isGitNew && q.Kind != core.RequestSourceClear {
+			outside = !core.PathInRoots(newPath, wa.Roots)
+		}
+		if !outside && there && s.Kind != core.SourceKindGit {
 			if !core.PathInRoots(s.Path, wa.Roots) || (s.Canonical != "" && !core.CanonicalInRoots(s.Canonical, wa.Roots)) {
 				outside = true
 			}
 		}
-		if !outside && (q.Kind == core.RequestSourceSet || q.Kind == core.RequestSourceRepin) {
-			var facts seam.SourceFacts
-			if json.Unmarshal(a.Body, &facts) == nil && len(facts.Path) > 0 {
+		if !outside && !isGitNew && (q.Kind == core.RequestSourceSet || q.Kind == core.RequestSourceRepin) {
+			if len(facts.Path) > 0 {
 				if canon := filepath.Join(facts.Path...); !core.CanonicalInRoots(canon, wa.Roots) {
 					outside = true
 				}
@@ -290,23 +320,48 @@ func (r *Runner) answerSource(c *cx, q core.HostRequest, a seam.Answer) error {
 		}
 	}
 	if q.Kind != core.RequestSourceClear {
-		sid, err := c.claimID("id", "project_source", "")
+		askID := ""
+		if q.Kind == core.RequestSourceSet && isGitNew {
+			askID = args.NewSourceID
+		}
+		sid, err := c.claimID("id", "project_source", askID)
 		if err != nil {
 			return err
 		}
 		seq := c.tx.NextSeq()
-		n := core.ProjectSource{ID: sid, WorkspaceID: c.ws, ProjectID: args.Project, Path: args.Path, Mode: args.Mode, Rev: 1,
+		newKind := core.SourceKindLocal
+		if isGitNew {
+			newKind = core.SourceKindGit
+		}
+		n := core.ProjectSource{ID: sid, WorkspaceID: c.ws, ProjectID: args.Project, Kind: newKind, Path: newPath, Mode: args.Mode, Rev: 1,
 			State: core.SourceUnchecked, AskedSeq: 1, SetBy: q.AskedBy, SetByInstallAdmin: installAdmin, SetAt: c.at, UpdatedSeq: seq}
 		if args.Mode == core.FolderWorktree {
 			// No base asked: the default branch the holder's check found
 			// (origin's, else the checkout's branch, else main).
-			var facts seam.SourceFacts
-			_ = json.Unmarshal(a.Body, &facts) // no facts: main
 			args.Base = cmp.Or(args.Base, facts.DefaultBranch, facts.HeadBranch, "main")
-			n.Base, n.MergePolicy, n.PushPolicy = args.Base, cmp.Or(args.Merge, core.MergeAuto), cmp.Or(args.Push, core.PushAfterMerge)
+			push := cmp.Or(args.Push, core.PushAfterMerge)
+			if isGitNew {
+				push = core.PushAfterMerge
+			}
+			n.Base, n.MergePolicy, n.PushPolicy = args.Base, cmp.Or(args.Merge, core.MergeAuto), push
 		}
 		if err := c.tx.Insert(c.ctx, n); err != nil {
-			return alreadyInUse(err, "source path", args.Path)
+			return alreadyInUse(err, "source path", newPath)
+		}
+		if isGitNew {
+			urlStr, secretID, subfolder := args.URL, args.SecretID, args.Subfolder
+			if q.Kind == core.RequestSourceRepin && there {
+				var oldGit core.SourceGit
+				if ok, err := store.Find(c.ctx, c.tx, &oldGit, store.Eq("source_id", s.ID)); err != nil {
+					return err
+				} else if ok {
+					urlStr, secretID, subfolder = oldGit.URL, oldGit.SecretID, oldGit.Subfolder
+				}
+			}
+			sg := core.SourceGit{SourceID: sid, WorkspaceID: c.ws, URL: urlStr, SecretID: secretID, Subfolder: subfolder}
+			if err := c.tx.Insert(c.ctx, sg); err != nil {
+				return err
+			}
 		}
 		if err := c.sourceEvent(seq, "project_source.created", n); err != nil {
 			return err
@@ -340,7 +395,7 @@ func (r *Runner) SourceBegin(fence seam.Fence, source string) (seam.SourceRef, e
 		if _, err := c.tx.Update(c.ctx, "project_sources", map[string]any{"obs_seq": obs}, store.Eq("id", source)); err != nil {
 			return err
 		}
-		ref.Observation, ref.Path, ref.Mode, ref.Base, ref.AskedSeq = obs, s.Path, s.Mode, s.Base, s.AskedSeq
+		ref.Observation, ref.Kind, ref.Path, ref.Mode, ref.Base, ref.AskedSeq = obs, cmp.Or(s.Kind, core.SourceKindLocal), s.Path, s.Mode, s.Base, s.AskedSeq
 		return nil
 	})
 	return ref, seamErr(err)
@@ -390,10 +445,10 @@ func (r *Runner) sourceChecked(ref seam.SourceRef, f seam.SourceFacts) error {
 		case s.Identity != "" && f.FolderID != s.Identity, s.CommonID != "" && f.CommonID != s.CommonID:
 			state, set["state_words"] = core.SourceChanged, "the folder or its repository is not the one first found here: re-pin it, or set another"
 		default:
-			// An unpinned source set by a non-install-admin whose canonical
+			// An unpinned local source set by a non-install-admin whose canonical
 			// path leaves the workspace's roots (e.g. a symlink created after
 			// an initially-missing set) must not become ready.
-			if !pinned && canonical != "" {
+			if !pinned && canonical != "" && s.Kind != core.SourceKindGit {
 				byAdmin := s.SetByInstallAdmin
 				if byAdmin {
 					var err error

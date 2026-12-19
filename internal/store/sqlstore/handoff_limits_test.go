@@ -80,6 +80,11 @@ func TestUpgradeKeepsHandoffLimitsAndDropsWhatAgentsSpent(t *testing.T) {
 			if err := st.MigrateTo(ctx, 50); err != nil {
 				t.Fatal(err)
 			}
+			// Version 55 added members.account_id; stand in for it so today's
+			// core.Member struct can read back the schema-50 database.
+			if err := st.Exec(ctx, "ALTER TABLE members ADD COLUMN account_id UUID"); err != nil {
+				t.Fatal(err)
+			}
 			db := st.In(ws)
 
 			t.Run("the hand-offs of a budget are the hand-off limit", func(t *testing.T) {

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/place"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/runner/system"
@@ -37,7 +38,7 @@ const (
 // identity (both modes), in worktree mode the base resolved and HEAD's
 // branch; and its state. Its git runs through the groups, in path, within
 // the check's 30 s in all.
-func (r *Runner) inspectSource(ctx context.Context, path, mode, base string) seam.SourceFacts {
+func (r *Runner) inspectSource(ctx context.Context, path, mode, base string, managedCloneID ...string) seam.SourceFacts {
 	ctx, cancel := context.WithTimeout(ctx, r.t.sourceWithin())
 	defer cancel()
 	f := seam.SourceFacts{State: sourceUnknown}
@@ -55,9 +56,22 @@ func (r *Runner) inspectSource(ctx context.Context, path, mode, base string) sea
 		return f
 	}
 	canon = filepath.Clean(canon)
-	if data, err := filepath.EvalSymlinks(filepath.Dir(r.d.Dir)); err == nil && (canon == data || place.WithinRoot(data, canon) || place.WithinRoot(canon, data)) {
-		f.State, f.Words = sourceInsideData, "it is inside Quadit's own data folder, or holds it"
-		return f
+	cloneID := ""
+	if len(managedCloneID) > 0 {
+		cloneID = managedCloneID[0]
+	}
+	managedOK := false
+	if cloneID != "" {
+		if clonesRoot, err := filepath.EvalSymlinks(r.path(dirClones)); err == nil {
+			clonesRoot = filepath.Clean(clonesRoot)
+			managedOK = filepath.Clean(filepath.Dir(canon)) == clonesRoot && id.Valid(filepath.Base(canon))
+		}
+	}
+	if !managedOK {
+		if data, err := filepath.EvalSymlinks(filepath.Dir(r.d.Dir)); err == nil && (canon == data || place.WithinRoot(data, canon) || place.WithinRoot(canon, data)) {
+			f.State, f.Words = sourceInsideData, "it is inside Quadit's own data folder, or holds it"
+			return f
+		}
 	}
 	f.Path = pathComponents(canon)
 	st, err := os.Lstat(canon)
@@ -166,7 +180,11 @@ func (r *Runner) checkSource(ctx context.Context, source string) bool {
 		r.log.Warn("a source check could not begin", "source", source, "err", err)
 		return true
 	}
-	f := r.inspectSource(ctx, ref.Path, ref.Mode, ref.Base)
+	managed := ""
+	if ref.Kind == "git" {
+		managed = ref.Source
+	}
+	f := r.inspectSource(ctx, ref.Path, ref.Mode, ref.Base, managed)
 	f.Words = r.d.Masker.Text(f.Words)
 	// Written until it commits: a check the engine never got leaves the
 	// source waiting for one. A refusal (a newer asking, the source gone)

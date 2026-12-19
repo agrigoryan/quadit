@@ -86,6 +86,7 @@ func TestRequiredArgumentsAreTheOnesRefused(t *testing.T) {
 		"dbview.create database":    "dbview.update reads the same arguments, where it may be left out",
 		"dbview.update id":          "dbview.create reads the same arguments, where it is made up when left out",
 		"project.source.set expect": "null when the project has no source yet",
+		"project.source.set path":   "only for a local source; a git source gives url instead",
 	}
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		p := missingScenario(t, st)

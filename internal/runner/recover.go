@@ -240,8 +240,14 @@ func (r *Runner) recoverOps(ctx context.Context) ([]seam.TreeToSee, bool) {
 			return trees, true
 		}
 		for _, op := range page.Operations {
+			if op.Source.AuthToken != "" {
+				if err := r.registerGitToken(op.Source.AuthToken); err != nil {
+					r.log.Warn("recovery git token could not be masked", "op", op.ID, "err", err)
+					continue
+				}
+			}
 			c := ops.Classify(ctx, ops.Recovering{Op: op.ID, Kind: op.Kind, Steps: op.Steps, Git: r.gitRun("op/"+op.ID, nil), Env: r.env,
-				Dir: op.Source.Path, FolderID: op.Source.FolderID, CommonID: op.Source.CommonID, Base: op.Source.Base})
+				AuthToken: op.Source.AuthToken, Dir: op.Source.Path, FolderID: op.Source.FolderID, CommonID: op.Source.CommonID, Base: op.Source.Base})
 			out := c.Outcome
 			if out.Recovered == nil {
 				out.Recovered = c.Recovered

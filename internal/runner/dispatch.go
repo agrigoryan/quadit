@@ -304,9 +304,14 @@ func (o *opRun) act(ctx context.Context) (seam.Outcome, error) {
 		if dir := r.path(dirWork, q.Tree); dirThere(dir) {
 			tree = dir
 		}
+		if q.Source.AuthToken != "" {
+			if err := r.registerGitToken(q.Source.AuthToken); err != nil {
+				return seam.Outcome{State: seam.OpFailed, Reason: ops.ReasonUnreadable, Words: "git credentials could not be masked"}, nil
+			}
+		}
 		m := &ops.Merge{
 			Engine: r.eng, Fence: r.d.Fence, Op: q.ID,
-			Git: git, Env: r.env, HooksEnv: place.ScriptEnv(r.env, nil, r.d.Quadit), Mask: r.d.Masker.Text,
+			Git: git, Env: r.env, HooksEnv: place.ScriptEnv(r.env, nil, r.d.Quadit), AuthToken: q.Source.AuthToken, Mask: r.d.Masker.Text,
 			Dir: q.Source.Path, FolderID: q.Source.FolderID, CommonID: q.Source.CommonID, Base: q.Source.Base,
 			Key: q.Merge.Key, Branch: q.Branch, Head: q.Merge.Head, BaseCommit: q.BaseOID, Tree: tree,
 			Push: q.Source.Push == wire.PushAfterMerge, Ask: q.Merge.Ask, Earlier: q.Merge.Earlier,

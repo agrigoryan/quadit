@@ -476,7 +476,16 @@ func (r *Runner) Pending(fence seam.Fence) (seam.Work, error) {
 		w.Ending = append(w.Ending, seam.Ending{Run: run.ID, ClaimID: run.ClaimID, Why: why, Force: run.Forced})
 	}
 	for _, q := range p.Requests {
-		w.Requests = append(w.Requests, seam.Request{ID: q.ID, Kind: q.Kind, Args: q.Args, AskedBy: q.AskedBy, TakenFence: seam.Fence(q.TakenFence)})
+		req := seam.Request{ID: q.ID, Kind: q.Kind, Args: q.Args, AskedBy: q.AskedBy, TakenFence: seam.Fence(q.TakenFence)}
+		if q.Kind == core.RequestSourceSet {
+			var args SourceRequestArgs
+			if json.Unmarshal(q.Args, &args) == nil && args.Kind == core.SourceKindGit && args.SecretID != "" {
+				if tok, err := r.gitAuthToken(q.WorkspaceID, args.SecretID); err == nil {
+					req.AuthToken = tok
+				}
+			}
+		}
+		w.Requests = append(w.Requests, req)
 	}
 	for _, s := range p.Sources {
 		w.Sources = append(w.Sources, s.ID)
@@ -641,6 +650,9 @@ func (r *Runner) Recovery(fence seam.Fence, cursor string) (seam.RecoveryPage, e
 				return page, err
 			}
 			op.Source = mergeSource(sources[o.Operation.SourceID], m)
+			if tok, err := r.sourceGitToken(sources[o.Operation.SourceID]); err == nil {
+				op.Source.AuthToken = tok
+			}
 		}
 		for _, st := range o.Steps {
 			rec := seam.StepRecord{Name: seam.StepName(st.Step)}
@@ -696,4 +708,30 @@ func opKind(o core.Operation) seam.OpKind {
 // opSource is a source's recorded place, as an operation acts in it.
 func opSource(s core.ProjectSource) seam.OpSource {
 	return seam.OpSource{ID: s.ID, Path: s.Path, FolderID: s.Identity, Common: s.CommonDir, CommonID: s.CommonID, Base: s.Base, Push: s.PushPolicy}
+}
+
+// gitAuthToken decrypts the workspace secret referenced by secretID.
+func (r *Runner) gitAuthToken(workspaceID, secretID string) (string, error) {
+	if secretID == "" {
+		return "", nil
+	}
+	var sec core.Secret
+	there, err := store.Find(r.ctx, r.e.st.In(workspaceID), &sec, store.Eq("id", secretID), store.Live)
+	if err != nil || !there {
+		return "", err
+	}
+	return r.e.openSecret(sec.Value)
+}
+
+// sourceGitToken decrypts the workspace secret configured for a git source.
+func (r *Runner) sourceGitToken(s core.ProjectSource) (string, error) {
+	if s.Kind != core.SourceKindGit {
+		return "", nil
+	}
+	var sg core.SourceGit
+	there, err := store.Find(r.ctx, r.e.st.In(s.WorkspaceID), &sg, store.Eq("source_id", s.ID))
+	if err != nil || !there || sg.SecretID == "" {
+		return "", err
+	}
+	return r.gitAuthToken(s.WorkspaceID, sg.SecretID)
 }

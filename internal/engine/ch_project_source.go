@@ -8,11 +8,16 @@ package engine
 import (
 	"cmp"
 	"context"
+	"net/url"
+	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/id"
+	rplace "github.com/agrigoryan/quadit/internal/runner/place"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/store"
 )
@@ -29,7 +34,11 @@ func init() {
 type SourceView struct {
 	ID            string  `json:"id"`
 	ProjectID     string  `json:"project_id"`
+	Kind          string  `json:"kind"`
 	Path          string  `json:"path"`
+	URL           string  `json:"url,omitempty"`
+	SecretID      string  `json:"secret_id,omitempty"`
+	Subfolder     string  `json:"subfolder,omitempty"`
 	Mode          string  `json:"mode"`
 	Base          *string `json:"base"`
 	Merge         *string `json:"merge"`
@@ -62,7 +71,7 @@ func strOrNil(s string) *string {
 // check of another binding reads unchecked. admin adds the canonical path
 // and the base's ref.
 func ViewSource(s core.ProjectSource, binding int64, admin bool) SourceView {
-	v := SourceView{ID: s.ID, ProjectID: s.ProjectID, Path: s.Path, Mode: s.Mode, Rev: s.Rev, State: s.State, StateWords: s.StateWords,
+	v := SourceView{ID: s.ID, ProjectID: s.ProjectID, Kind: cmp.Or(s.Kind, core.SourceKindLocal), Path: s.Path, Mode: s.Mode, Rev: s.Rev, State: s.State, StateWords: s.StateWords,
 		CheckedAt: msOrNil(s.CheckedAt), SetBy: s.SetBy, SetAt: s.SetAt, RetiredAt: msOrNil(s.RetiredAt), RetiredWhy: strOrNil(s.RetiredWhy),
 		UpdatedSeq: s.UpdatedSeq}
 	if s.Mode == core.FolderWorktree {
@@ -95,7 +104,7 @@ const conflictElsewhere = "overlaps another source on the machine that runs the 
 // flagged, while one set by a workspace admin (whose roots were all later
 // removed) is.
 func SourceOutsideRoots(ctx context.Context, db store.DB, s core.ProjectSource, roots []string) (bool, error) {
-	if s.RetiredAt != 0 {
+	if s.RetiredAt != 0 || s.Kind == core.SourceKindGit {
 		return false, nil
 	}
 	if len(roots) > 0 {
@@ -122,6 +131,17 @@ func SourceOutsideRoots(ctx context.Context, db store.DB, s core.ProjectSource, 
 // reads it, and outside_roots for install admins.
 func SourceFor(ctx context.Context, db store.DB, s core.ProjectSource, binding int64, admin, installAdmin bool, reads func(projectID string) bool) (SourceView, error) {
 	v := ViewSource(s, binding, admin)
+	if s.Kind == core.SourceKindGit {
+		var sg core.SourceGit
+		if there, err := store.Find(ctx, db, &sg, store.Eq("source_id", s.ID)); err != nil {
+			return v, err
+		} else if there {
+			v.URL, v.Subfolder = sg.URL, sg.Subfolder
+			if admin {
+				v.SecretID = sg.SecretID
+			}
+		}
+	}
 	if installAdmin && s.RetiredAt == 0 {
 		var wa core.WorkspaceAgents
 		if _, err := store.Find(ctx, db, &wa, store.Eq("workspace_id", s.WorkspaceID)); err != nil {
@@ -161,14 +181,18 @@ type SourceExpect struct {
 }
 
 type sourceSetArgs struct {
-	Project string        `json:"project" quadit:"required,handler"`
-	Expect  *SourceExpect `json:"expect"`
-	Path    string        `json:"path" quadit:"required,handler"`
-	Mode    string        `json:"mode" quadit:"required,handler"`
-	Base    string        `json:"base"`
-	Merge   string        `json:"merge"`
-	Push    string        `json:"push"`
-	Abandon []string      `json:"abandon"`
+	Project   string        `json:"project" quadit:"required,handler"`
+	Expect    *SourceExpect `json:"expect"`
+	Kind      string        `json:"kind"`
+	Path      string        `json:"path"`
+	URL       string        `json:"url"`
+	SecretID  string        `json:"secret_id"`
+	Subfolder string        `json:"subfolder"`
+	Mode      string        `json:"mode" quadit:"required,handler"`
+	Base      string        `json:"base"`
+	Merge     string        `json:"merge"`
+	Push      string        `json:"push"`
+	Abandon   []string      `json:"abandon"`
 }
 
 type sourceEndArgs struct {
@@ -188,10 +212,76 @@ type SourceRequestArgs struct {
 	seam.SourceArgs
 	Project        string        `json:"project"`
 	Expect         *SourceExpect `json:"expect"`
+	SecretID       string        `json:"secret_id,omitempty"`
 	Merge          string        `json:"merge,omitempty"`
 	Push           string        `json:"push,omitempty"`
 	Abandon        []string      `json:"abandon,omitempty"`
 	ByInstallAdmin bool          `json:"by_install_admin,omitempty"`
+}
+
+var scpGitURL = regexp.MustCompile(`^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+:[^/\s].*$`)
+
+// validateGitURL validates a git source remote URL. Credentials in the URL and
+// ext:: transports are always refused; file:// is allowed only for install admins.
+func validateGitURL(raw string, installAdmin bool) (string, error) {
+	u := strings.TrimSpace(raw)
+	if u == "" || strings.HasPrefix(u, "-") || strings.ContainsFunc(u, func(r rune) bool { return r <= 0x20 || r == 0x7f }) {
+		return "", invalid("url", "give a valid git repository URL (https://, ssh://, or git@host:path)")
+	}
+	if rplace.CredentialURL(u) {
+		return "", invalid("url", "do not embed credentials in the git URL; select a workspace secret instead")
+	}
+	lower := strings.ToLower(u)
+	switch {
+	case strings.HasPrefix(lower, "ext::"):
+		return "", invalid("url", "ext:: git URLs are not allowed")
+	case strings.HasPrefix(lower, "https://"), strings.HasPrefix(lower, "http://"), strings.HasPrefix(lower, "ssh://"):
+		parsed, err := url.Parse(u)
+		if err != nil || parsed.Host == "" {
+			return "", invalid("url", "give a valid git repository URL with a host")
+		}
+		return u, nil
+	case strings.HasPrefix(lower, "file://"):
+		if !installAdmin {
+			return "", &Error{Code: CodeOutsideRoots, Message: "only an install admin can clone a local file:// repository"}
+		}
+		return u, nil
+	case scpGitURL.MatchString(u):
+		return u, nil
+	default:
+		return "", invalid("url", "git URL must use https://, ssh://, or git@host:path")
+	}
+}
+
+// validateSubfolder validates and normalizes a relative subfolder inside a git source.
+func validateSubfolder(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+	if strings.ContainsFunc(raw, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return "", invalid("subfolder", "subfolder contains control characters")
+	}
+	slashed := strings.ReplaceAll(raw, "\\", "/")
+	if strings.HasPrefix(slashed, "/") {
+		return "", invalid("subfolder", "subfolder must be a relative path inside the repository")
+	}
+	clean := path.Clean(slashed)
+	if clean == "." || !filepath.IsLocal(filepath.FromSlash(clean)) {
+		return "", invalid("subfolder", "subfolder must be a relative path inside the repository")
+	}
+	return clean, nil
+}
+
+// unpushedMerges counts done merge operations on a git source whose commits
+// were not confirmed pushed to origin (E46).
+func (c *cx) unpushedMerges(sourceID string) (int, error) {
+	return c.tx.Count(c.ctx, "operations",
+		store.Eq("source_id", sourceID),
+		store.Eq("kind", core.OpMerge),
+		store.Eq("state", core.OpDone),
+		store.In("outcome", []string{seam.MergedNotPushed, seam.MergedPushUnknown}),
+	)
 }
 
 // outsideRootsError is the refusal when a workspace admin who is not an
@@ -342,6 +432,13 @@ func sourceSet(c *cx, a sourceSetArgs) error {
 	if err := c.noOpenRequest(p.ID); err != nil {
 		return err
 	}
+	kind := cmp.Or(strings.TrimSpace(a.Kind), core.SourceKindLocal)
+	if !slices.Contains(core.SourceKinds, kind) {
+		return oneOf("kind", "kind", kind, core.SourceKinds)
+	}
+	if kind == core.SourceKindGit {
+		return c.sourceSetGit(p, s, there, a)
+	}
 	a.Path = strings.TrimSpace(a.Path)
 	if !filepath.IsAbs(a.Path) {
 		return invalid("path", "the source's path is the folder's full path on the computer that runs the agents")
@@ -371,7 +468,7 @@ func sourceSet(c *cx, a sourceSetArgs) error {
 			return invalid("base", "the base is a branch's name")
 		}
 	}
-	if there && s.Path == a.Path && s.Mode == a.Mode {
+	if there && cmp.Or(s.Kind, core.SourceKindLocal) == core.SourceKindLocal && s.Path == a.Path && s.Mode == a.Mode {
 		// Policy only: written at once, the state kept. No root check.
 		if a.Mode == core.FolderWorktree {
 			a.Base = cmp.Or(a.Base, s.Base) // none sent: the one it has
@@ -382,9 +479,16 @@ func sourceSet(c *cx, a sourceSetArgs) error {
 	if err := c.checkSourceRoot(a.Path, ""); err != nil {
 		return err
 	}
-	if there {
+	if there && s.Kind != core.SourceKindGit {
 		if err := c.checkSourceRoot(s.Path, s.Canonical); err != nil {
 			return err
+		}
+	}
+	if there && s.Kind == core.SourceKindGit {
+		if n, err := c.unpushedMerges(s.ID); err != nil {
+			return err
+		} else if n > 0 {
+			return &Error{Code: CodeUnpushedWork, Message: "this git source has unpushed merged commits; push or resolve them before replacing it"}
 		}
 	}
 	if !there || s.Path != a.Path {
@@ -392,8 +496,102 @@ func sourceSet(c *cx, a sourceSetArgs) error {
 			return cmpErr(err, conflictErr("the folder %s is another project's source already", a.Path))
 		}
 	}
-	args := SourceRequestArgs{SourceArgs: seam.SourceArgs{Path: a.Path, Mode: a.Mode, Base: a.Base}, Project: p.ID, Expect: a.Expect,
+	args := SourceRequestArgs{SourceArgs: seam.SourceArgs{Kind: core.SourceKindLocal, Path: a.Path, Mode: a.Mode, Base: a.Base}, Project: p.ID, Expect: a.Expect,
 		Merge: a.Merge, Push: a.Push, ByInstallAdmin: c.installAdmin}
+	if there {
+		trees, err := c.placeFree(s, a.Abandon)
+		if err != nil {
+			return err
+		}
+		args.Source, args.Main, args.Trees, args.Abandon = s.ID, s.Path, trees, trees
+	} else if len(a.Abandon) > 0 {
+		return invalid("abandon", "the project has no source: nothing to abandon")
+	}
+	return c.askSource(p.ID, core.RequestSourceSet, args)
+}
+
+// sourceSetGit handles project.source.set for kind == "git". Git sources always
+// use worktree mode and push_policy == after_merge.
+func (c *cx) sourceSetGit(p core.Project, s core.ProjectSource, there bool, a sourceSetArgs) error {
+	if a.Mode != core.FolderWorktree {
+		return invalid("mode", "a git source always works in worktree mode")
+	}
+	gitURL, err := validateGitURL(a.URL, c.installAdmin)
+	if err != nil {
+		return err
+	}
+	subfolder, err := validateSubfolder(a.Subfolder)
+	if err != nil {
+		return err
+	}
+	if a.SecretID != "" {
+		if !id.Valid(a.SecretID) {
+			return invalid("secret_id", "secret_id must be a valid secret ID")
+		}
+		var sec core.Secret
+		if ok, err := store.Find(c.ctx, c.tx, &sec, store.Eq("id", a.SecretID), store.Live); err != nil {
+			return err
+		} else if !ok {
+			return notFound("secret", a.SecretID)
+		}
+	}
+	if there && s.Mode == core.FolderWorktree {
+		a.Merge = cmp.Or(a.Merge, s.MergePolicy)
+	}
+	a.Merge = cmp.Or(a.Merge, core.MergeAuto)
+	if !slices.Contains(core.MergeModes, a.Merge) {
+		return oneOf("merge", "merge", a.Merge, core.MergeModes)
+	}
+	a.Push = cmp.Or(a.Push, core.PushAfterMerge)
+	if a.Push != core.PushAfterMerge {
+		return invalid("push", "a git source must push after merge (after_merge)")
+	}
+	if strings.ContainsAny(a.Base, " \t\n~^:?*[\\") || strings.HasPrefix(a.Base, "-") {
+		return invalid("base", "the base is a branch's name")
+	}
+	if there && s.Kind == core.SourceKindGit {
+		var sg core.SourceGit
+		if ok, err := store.Find(c.ctx, c.tx, &sg, store.Eq("source_id", s.ID)); err != nil {
+			return err
+		} else if ok && sg.URL == gitURL && sg.Subfolder == subfolder {
+			// Policy / secret update on the existing git clone: written at once.
+			if sg.SecretID != a.SecretID {
+				if _, err := c.tx.Update(c.ctx, "source_git", map[string]any{"secret_id": nullable(a.SecretID)}, store.Eq("source_id", s.ID)); err != nil {
+					return err
+				}
+			}
+			a.Base = cmp.Or(a.Base, s.Base)
+			set := map[string]any{"base": nullable(a.Base), "merge_policy": nullable(a.Merge), "push_policy": core.PushAfterMerge, "rev": s.Rev + 1}
+			return c.sourceUpdated(s, set)
+		}
+		if n, err := c.unpushedMerges(s.ID); err != nil {
+			return err
+		} else if n > 0 {
+			return &Error{Code: CodeUnpushedWork, Message: "this git source has unpushed merged commits; push or resolve them before replacing it"}
+		}
+	} else if there {
+		// Replacing a local source with a git source still requires root access for the old local source.
+		if err := c.checkSourceRoot(s.Path, s.Canonical); err != nil {
+			return err
+		}
+	}
+	newID := id.New()
+	args := SourceRequestArgs{
+		SourceArgs: seam.SourceArgs{
+			Kind:        core.SourceKindGit,
+			NewSourceID: newID,
+			URL:         gitURL,
+			Subfolder:   subfolder,
+			Mode:        core.FolderWorktree,
+			Base:        a.Base,
+		},
+		Project:        p.ID,
+		Expect:         a.Expect,
+		SecretID:       a.SecretID,
+		Merge:          a.Merge,
+		Push:           core.PushAfterMerge,
+		ByInstallAdmin: c.installAdmin,
+	}
 	if there {
 		trees, err := c.placeFree(s, a.Abandon)
 		if err != nil {
@@ -427,14 +625,23 @@ func (c *cx) sourceEnd(kind string, a sourceEndArgs) error {
 	if kind == core.RequestSourceRepin && s.State != core.SourceChanged {
 		return invalid("expect", "a source is re-pinned when its folder changed (state changed); this one is %s", s.State)
 	}
-	if err := c.checkSourceRoot(s.Path, s.Canonical); err != nil {
-		return err
+	if s.Kind != core.SourceKindGit {
+		if err := c.checkSourceRoot(s.Path, s.Canonical); err != nil {
+			return err
+		}
+	}
+	if kind == core.RequestSourceClear && s.Kind == core.SourceKindGit {
+		if n, err := c.unpushedMerges(s.ID); err != nil {
+			return err
+		} else if n > 0 {
+			return &Error{Code: CodeUnpushedWork, Message: "this git source has unpushed merged commits; push or resolve them before clearing it"}
+		}
 	}
 	trees, err := c.placeFree(s, a.Abandon)
 	if err != nil {
 		return err
 	}
-	args := SourceRequestArgs{SourceArgs: seam.SourceArgs{Source: s.ID, Path: s.Path, Mode: s.Mode, Base: s.Base, Main: s.Path, Trees: trees},
+	args := SourceRequestArgs{SourceArgs: seam.SourceArgs{Kind: s.Kind, Source: s.ID, Path: s.Path, Mode: s.Mode, Base: s.Base, Main: s.Path, Trees: trees},
 		Project: p.ID, Expect: a.Expect, Merge: s.MergePolicy, Push: s.PushPolicy, Abandon: trees, ByInstallAdmin: c.installAdmin}
 	return c.askSource(p.ID, kind, args)
 }
@@ -489,8 +696,17 @@ func (c *cx) sourceEvent(seq int64, typ string, s core.ProjectSource) error {
 	if err != nil {
 		return err
 	}
+	v := ViewSource(s, hold.Binding, false)
+	if s.Kind == core.SourceKindGit {
+		var sg core.SourceGit
+		if there, err := store.Find(c.ctx, c.tx, &sg, store.Eq("source_id", s.ID)); err != nil {
+			return err
+		} else if there {
+			v.URL, v.Subfolder = sg.URL, sg.Subfolder
+		}
+	}
 	return c.emit(event{seq: seq, typ: typ, entity: "project_source", entityID: s.ID, place: inProject(s.ProjectID),
-		data: core.EventData{Row: ViewSource(s, hold.Binding, false)}})
+		data: core.EventData{Row: v}})
 }
 
 func nullable(s string) any {

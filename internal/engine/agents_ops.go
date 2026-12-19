@@ -347,6 +347,9 @@ func (r *Runner) pendingOps(p store.Pending, w *seam.Work) error {
 				return err
 			}
 			q.Source = mergeSource(sources[o.SourceID], m)
+			if tok, err := r.sourceGitToken(sources[o.SourceID]); err == nil {
+				q.Source.AuthToken = tok
+			}
 			if q.Merge, err = r.mergeAsked(db, o, m, earlier); err != nil {
 				return err
 			}

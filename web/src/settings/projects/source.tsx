@@ -143,10 +143,28 @@ function SourceCard({
   return (
     <Card className="flex flex-col gap-3">
       <div className="flex flex-col gap-0.5">
-        <span className="text-xs text-ink-3">{t("source.path")}</span>
-        <code className="font-mono text-sm break-all">{source.path}</code>
-        {admin && source.canonical && source.canonical !== source.path && (
-          <code className="font-mono text-xs break-all text-ink-3">{source.canonical}</code>
+        {source.kind === "git" ? (
+          <>
+            <span className="flex items-center gap-2 text-xs text-ink-3">
+              {t("source.url")}
+              <Badge tone="neutral">{t("source.kind.git")}</Badge>
+            </span>
+            <code className="font-mono text-sm break-all">{source.url || source.path}</code>
+            {source.subfolder && (
+              <span className="text-xs text-ink-3">
+                {t("source.subfolder")}: <code className="font-mono">{source.subfolder}</code>
+              </span>
+            )}
+            {admin && <code className="font-mono text-xs break-all text-ink-3">{source.canonical || source.path}</code>}
+          </>
+        ) : (
+          <>
+            <span className="text-xs text-ink-3">{t("source.path")}</span>
+            <code className="font-mono text-sm break-all">{source.path}</code>
+            {admin && source.canonical && source.canonical !== source.path && (
+              <code className="font-mono text-xs break-all text-ink-3">{source.canonical}</code>
+            )}
+          </>
         )}
       </div>
       {source.outside_roots && (
@@ -235,8 +253,9 @@ export function ProjectSource({ project }: { project: Project }) {
   const admin = can.administer && can.edit(project.id) && me.kind !== "agent";
   const live = useSource(project.key);
   const roots = useFolderRoots();
-  // No folders given to the workspace: only an install admin sets one, so the form for a first folder is not offered.
-  const maySet = admin && !(roots !== null && roots.length === 0);
+  // No local folders given to the workspace: only an install admin sets a local folder,
+  // while workspace admins can still clone a server-managed git repository.
+  const noLocalRoots = roots !== null && roots.length === 0;
   const [editing, setEditing] = useState(false);
   const read = live.data;
   if (!read) return live.error ? <LoadFailed error={live.error} onRetry={live.refetch} /> : <Loading />;
@@ -247,9 +266,9 @@ export function ProjectSource({ project }: { project: Project }) {
     <div className="flex flex-col gap-6">
       <p className="max-w-prose text-sm text-ink-2">{t("source.lead")}</p>
       <RequestLine request={live.request} />
-      {!source && maySet && !pending && <p className="text-sm">{t("source.noneAdmin")}</p>}
-      {!source && admin && !maySet && <Note>{t("source.rootsNone")}</Note>}
-      {editing || (!source && maySet && !pending) ? (
+      {!source && admin && !noLocalRoots && !pending && <p className="text-sm">{t("source.noneAdmin")}</p>}
+      {!source && admin && noLocalRoots && <Note>{t("source.rootsNone")}</Note>}
+      {editing || (!source && admin && !pending) ? (
         <SourceForm
           project={project}
           read={read}
