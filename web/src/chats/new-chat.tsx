@@ -18,7 +18,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, ChevronDown } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router";
-import { createChat } from "@/chats/actions";
+import { createChat, sendStandingChat } from "@/chats/actions";
 import { readLastChat } from "@/chats/data";
 import { clearNewDraft, keepNewDraft, readNewDraft } from "@/chats/new-draft";
 import { StartLine } from "@/chats/start-line";
@@ -43,6 +43,15 @@ import { Picker } from "@/ui/picker";
 import { ProjectGlyph } from "@/ui/project-glyph";
 import { Tooltip } from "@/ui/tooltip";
 
+const NO_PROJECT = "__none__";
+
+function projectPickerItems(projects: Project[]) {
+  return [
+    { id: NO_PROJECT, label: t("chats.noProject") },
+    ...projects.map((p) => ({ id: p.id, label: p.name, icon: <ProjectGlyph project={p} />, hint: p.key })),
+  ];
+}
+
 /** The project picked inside the question: its name, as a part of the sentence. */
 function ProjectInSentence({
   projects,
@@ -56,9 +65,9 @@ function ProjectInSentence({
   return (
     <Picker
       label={t("chats.project")}
-      value={project?.id}
-      items={projects.map((p) => ({ id: p.id, label: p.name, icon: <ProjectGlyph project={p} />, hint: p.key }))}
-      onPick={onPick}
+      value={project?.id ?? NO_PROJECT}
+      items={projectPickerItems(projects)}
+      onPick={(id) => onPick(id === NO_PROJECT ? "" : id)}
     >
       <button
         type="button"
@@ -66,8 +75,29 @@ function ProjectInSentence({
         className="inline-flex max-w-full items-center gap-1.5 rounded-md px-1.5 text-accent-text hover:bg-hover data-[state=open]:bg-hover"
       >
         {project && <ProjectGlyph project={project} />}
-        <span className="truncate">{project?.name ?? t("chats.project")}</span>
+        <span className="truncate">{project?.name ?? t("chats.noProject")}</span>
         <ChevronDown className="size-4 shrink-0 opacity-70" aria-hidden />
+      </button>
+    </Picker>
+  );
+}
+
+/** Compact project picker in the box's footer when "No project" is picked, so a project can be chosen again. */
+function ProjectInFooter({ projects, onPick }: { projects: Project[]; onPick: (id: string) => void }) {
+  return (
+    <Picker
+      label={t("chats.project")}
+      value={NO_PROJECT}
+      items={projectPickerItems(projects)}
+      onPick={(id) => onPick(id === NO_PROJECT ? "" : id)}
+    >
+      <button
+        type="button"
+        aria-label={`${t("chats.project")}: ${t("chats.noProject")}`}
+        className="flex h-8 min-w-0 items-center gap-1 rounded-full px-2 text-xs text-ink-3 hover:bg-hover hover:text-ink data-[state=open]:bg-hover max-md:h-9"
+      >
+        <span className="truncate">{t("chats.noProject")}</span>
+        <ChevronDown className="size-3 shrink-0" aria-hidden />
       </button>
     </Picker>
   );
@@ -112,9 +142,11 @@ function AgentPicker({
 
 /** The project the page opens on: the one in the address, else the last chat's, else the first. */
 function firstProject(projects: Project[], asked: string | null): string {
+  if (asked === "none") return "";
   const byKey = asked ? projects.find((p) => p.key === asked.toUpperCase()) : undefined;
   if (byKey) return byKey.id;
   const last = readLastChat().project;
+  if (last === "") return "";
   return projects.some((p) => p.id === last) ? (last ?? "") : (projects[0]?.id ?? "");
 }
 
@@ -134,6 +166,8 @@ interface NewChatProps {
   fixed?: boolean;
   /** The agent is the page's (an agent's own page): named, not picked; the draft is kept for it apart. */
   agent?: Member;
+  /** Sends to the person's one standing chat with this agent (C18h): no project picker. */
+  standing?: boolean;
   /** Laid out in a page among other parts (an agent's page), not as a page of its own, and takes no focus. */
   inline?: boolean;
 }
@@ -155,6 +189,7 @@ export function NewChat({
   askedAgent: askedHandle = null,
   fixed = false,
   agent: fixedAgent,
+  standing = false,
   inline = false,
 }: NewChatProps) {
   const slug = useSlug();
@@ -162,11 +197,14 @@ export function NewChat({
   const can = useCan();
   const me = useMe();
   const projects = useProjects().filter((p) => can.edit(p.id));
-  const [projectId, setProjectId] = useState(() => firstProject(projects, askedProject));
-  const project = projects.find((p) => p.id === projectId);
+  const [projectId, setProjectId] = useState(() => (standing ? "" : firstProject(projects, askedProject)));
+  const project = standing ? undefined : projects.find((p) => p.id === projectId);
   const agents = useAgentsFor(project?.id);
-  // Kept per project; with the agent fixed, per project and agent, apart from New chat's.
-  const draftKey = (id: string) => (fixedAgent ? `${id}:${fixedAgent.user_id}` : id);
+  // Kept per project ("none" for projectless, "standing" for standing); with the agent fixed, kept apart for it.
+  const draftKey = (id: string) => {
+    const scope = standing ? "standing" : id || "none";
+    return fixedAgent ? `${scope}:${fixedAgent.user_id}` : scope;
+  };
   const [draft, setDraft] = useState(() => readNewDraft(draftKey(projectId)));
   // An agent asked for in the address ("New chat with @ada"), for the project it opened on.
   const [asked] = useState(() => askedHandle?.replace(/^@/, ""));
@@ -192,12 +230,13 @@ export function NewChat({
   const ready = readyFiles(files);
   const box = useRef<HTMLTextAreaElement>(null);
   const chosen = gone ? undefined : agent;
-  const canSend = !!project && !!chosen && draft.text.trim() !== "" && !ready.uploading && !sending;
+  const canSend = (!fixed || !!project) && !!chosen && draft.text.trim() !== "" && !ready.uploading && !sending;
 
-  // Kept as it is written, per project.
+  // Kept as it is written, per project (or standing/none).
   useEffect(() => {
-    if (projectId) keepNewDraft(projectId + (fixedAgent ? `:${fixedAgent.user_id}` : ""), draft);
-  }, [projectId, draft, fixedAgent]);
+    const scope = standing ? "standing" : projectId || "none";
+    keepNewDraft(fixedAgent ? `${scope}:${fixedAgent.user_id}` : scope, draft);
+  }, [projectId, draft, fixedAgent, standing]);
 
   const pickProject = (id: string) => {
     setProjectId(id);
@@ -207,10 +246,12 @@ export function NewChat({
   };
 
   async function send() {
-    if (!canSend || !project || !chosen) return;
+    if (!canSend || !chosen) return;
+    if (fixed && !project) return;
+    const pid = standing ? "" : (project?.id ?? "");
     const starting: StartingChat = {
       id: newId(),
-      projectId: project.id,
+      projectId: pid,
       agentId: chosen.user_id,
       message: draft.text.trim(),
       at: Date.now(),
@@ -219,8 +260,15 @@ export function NewChat({
     setSending(starting);
     startingChat(starting);
     try {
-      const key = await createChat({ ...starting, files: ready.files });
-      clearNewDraft(draftKey(project.id));
+      const key = standing
+        ? await sendStandingChat({
+            id: starting.id,
+            agentId: chosen.user_id,
+            message: starting.message,
+            files: ready.files,
+          })
+        : await createChat({ ...starting, files: ready.files });
+      clearNewDraft(draftKey(pid));
       startedChat(starting.id, key);
       // The chat's page takes over showing it starting, until its row arrives: nothing reloads.
       void navigate(chatPath(slug, key), { replace: true, state: { starting: starting.id } });
@@ -234,7 +282,14 @@ export function NewChat({
   // As a page, it turns into the chat at once; among other parts, the chat's page takes over as it opens.
   if (sending && !inline) return <StartingChatView chat={sending} />;
 
-  const unusable = me.kind === "agent" ? t("chats.notForAgents") : projects.length === 0 ? t("chats.noProjects") : "";
+  const unusable =
+    me.kind === "agent"
+      ? t("chats.notForAgents")
+      : !can.write
+        ? t("chats.readOnly")
+        : fixed && !project
+          ? t("chats.noProjects")
+          : "";
 
   return (
     <div {...drop} className={inline ? "flex flex-col" : "flex h-full flex-col overflow-y-auto"}>
@@ -250,22 +305,28 @@ export function NewChat({
             inline ? "text-xl" : "text-2xl",
           )}
         >
-          <span>{fixedAgent ? t("chats.hero.questionFor", { agent: fixedAgent.name }) : t("chats.hero.question")}</span>{" "}
+          <span>
+            {fixedAgent ? t("chats.hero.questionFor", { agent: fixedAgent.name }) : t("chats.hero.question")}
+            {!project && "?"}
+          </span>
           {project && (
-            <span className="inline-flex min-w-0 items-center gap-1">
-              {t("chats.hero.in")}{" "}
-              {fixed ? (
-                <span className="inline-flex min-w-0 items-center gap-1.5 px-1.5 text-accent-text">
-                  <ProjectGlyph project={project} />
-                  <span className="truncate">{project.name}</span>
-                </span>
-              ) : (
-                <ProjectInSentence projects={projects} project={project} onPick={pickProject} />
-              )}
-            </span>
+            <>
+              {" "}
+              <span className="inline-flex min-w-0 items-center gap-1">
+                {t("chats.hero.in")}{" "}
+                {fixed ? (
+                  <span className="inline-flex min-w-0 items-center gap-1.5 px-1.5 text-accent-text">
+                    <ProjectGlyph project={project} />
+                    <span className="truncate">{project.name}</span>
+                  </span>
+                ) : (
+                  <ProjectInSentence projects={projects} project={project} onPick={pickProject} />
+                )}
+              </span>
+              {/* Against the project: back over the heading's gap and the project's padding (and a picker's chevron). */}
+              <span className={fixed ? "-ml-3" : "-ml-2.5"}>?</span>
+            </>
           )}
-          {/* Against the project: back over the heading's gap and the project's padding (and a picker's chevron). */}
-          <span className={fixed ? "-ml-3" : "-ml-2.5"}>?</span>
         </h2>
         {unusable ? (
           <p className="text-center text-sm text-ink-2">{unusable}</p>
@@ -308,6 +369,9 @@ export function NewChat({
                     onPick={(id) => setDraft((d) => ({ ...d, agentId: id }))}
                   />
                 )}
+                {!fixed && !standing && !project && projects.length > 0 && (
+                  <ProjectInFooter projects={projects} onPick={pickProject} />
+                )}
                 <span className="flex-1" />
                 <AttachButton size="sm" onFiles={addFiles} className="max-md:size-9" />
                 <Tooltip label={t("chats.start")} hint="Enter">
@@ -343,7 +407,7 @@ export function NewChat({
                 </p>
               )}
               {!fixedAgent && !chosen && !gone && agents.length === 0 && <p>{t("chats.noAgents")}</p>}
-              {project && chosen && <StartLine project={project} agent={chosen} />}
+              {chosen && <StartLine project={project} agent={chosen} />}
             </div>
           </>
         )}

@@ -15,6 +15,9 @@ export const chats = {
 
   "chats.newTitle": "New chat",
   "chats.project": "Project",
+  "chats.noProject": "No project",
+  "chats.standing": "Standing chat",
+  "chats.standingOpen": "Open standing chat",
   "chats.agent": "Agent",
   "chats.with": "With {agent}",
   "chats.pickAgent": "Pick an agent",
@@ -24,6 +27,7 @@ export const chats = {
   "chats.start": "Start chat",
   "chats.noAgents": "No agent with a program can work in this project. Add one in Settings, Agents.",
   "chats.notForAgents": "Chats are for people: an agent cannot start one.",
+  "chats.readOnly": "You have read-only access and cannot start a chat.",
   "chats.noProjects": "There is no project you can start a chat in.",
   "chats.hero.question": "What should we work on",
   "chats.hero.questionFor": "What should {agent} work on",
@@ -32,6 +36,8 @@ export const chats = {
   "chats.refused": "The chat was not started: {why}",
   "chats.start.where": "Runs in the project's folder.",
   "chats.start.whereMain": "Runs in the project's main checkout; the tasks it makes get worktrees of their own.",
+  "chats.start.whereAnywhere":
+    "Runs in this chat's own folder, with the projects you and this agent can work in open to it.",
   "chats.start.tasks": "Their branches: {how}.",
   "chats.start.agents": "Agents in Settings",
 
@@ -51,6 +57,7 @@ export const chats = {
   "chats.side.merge.ask.never": "merges after a person approves; you push",
   "chats.side.notRunYet": "It has not run yet.",
   "chats.side.ranOn": "Last ran in the project's folder",
+  "chats.side.ranAnywhere": "Last ran in this chat's own folder",
   "chats.side.tasks": "Tasks from this chat",
   "chats.side.noTasks": "None yet. Tasks its agent makes or gives out here are listed as they come.",
   "chats.newSession": "New session",

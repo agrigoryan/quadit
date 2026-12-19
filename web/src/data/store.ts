@@ -344,7 +344,7 @@ export function loadBootstrap(slug: string, data: BootstrapData, opts: LoadOptio
         old = keep.collections.tasks[row.task_id];
       }
       if (!old) return false;
-      return !partial || !projectIDs.has(old.project_id) || left.has(old.id);
+      return !partial || (old.project_id !== "" && !projectIDs.has(old.project_id)) || left.has(old.id);
     };
     for (const name of ["messages", "attachments", "links", "properties", "dbviews"] as const) {
       const table = c[name] as Dict<AnyRow>;

@@ -28,13 +28,35 @@ export async function createChat({ id = newId(), projectId, agentId, message, fi
     type: "chat.create",
     args: {
       id,
-      project: projectId,
+      project: projectId || undefined,
       agent: agentId,
       message,
       files: files.length ? files.map((file) => ({ id: newId(), file: file.id })) : undefined,
     },
   });
   keepLastChat(projectId, agentId);
+  return results[0]?.key ?? "";
+}
+
+/**
+ * Sends a person's message to their one standing chat with an agent (C18h):
+ * creates it on the first message or reuses (and un-archives) the existing one.
+ */
+export async function sendStandingChat({
+  id = newId(),
+  agentId,
+  message,
+  files = [],
+}: Omit<NewChat, "projectId">): Promise<string> {
+  const results = await mutate({
+    type: "chat.standing",
+    args: {
+      id,
+      agent: agentId,
+      message,
+      files: files.length ? files.map((file) => ({ id: newId(), file: file.id })) : undefined,
+    },
+  });
   return results[0]?.key ?? "";
 }
 

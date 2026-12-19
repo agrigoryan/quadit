@@ -12,6 +12,7 @@ export const changeWords = {
   "did.chat.create": "started a chat",
   "did.chat.delete": "deleted a chat",
   "did.chat.restore": "restored a chat",
+  "did.chat.standing": "messaged an agent",
   "did.chat.update": "changed a chat",
   "did.cycle.create": "created a cycle",
   "did.cycle.delete": "deleted a cycle",

@@ -55,6 +55,7 @@ export const CHAT_PAGE = 50;
 const MOST = 500;
 
 const ANY = "any";
+const NO_PROJECT = "__none__";
 
 function RenameDialog({ chat, onClose }: { chat: Chat; onClose: () => void }) {
   const [title, setTitle] = useState(chat.title);
@@ -147,6 +148,7 @@ function ChatRow({ view, chat, held, slug, asksMe, inProject }: RowProps) {
             {/* The copy's, where it holds the chat: a rename shows at once. */}
             {chat?.title ?? view.title}
           </Link>
+          {view.standing && <span className="shrink-0 text-xs text-ink-3">{t("chats.standing")}</span>}
           {view.archived_at && <span className="shrink-0 text-xs text-ink-3">{t("chats.list.archived")}</span>}
         </p>
         <p className="mt-0.5 flex min-w-0 gap-1.5 text-xs text-ink-3">
@@ -157,7 +159,11 @@ function ChatRow({ view, chat, held, slug, asksMe, inProject }: RowProps) {
           )}
           <span className="shrink-0">
             {/* A project's own list leaves its project out: every row is its. */}
-            {inProject ? view.agent : t("chats.list.where", { project: view.project, agent: view.agent })}
+            {inProject
+              ? view.agent
+              : view.project
+                ? t("chats.list.where", { project: view.project, agent: view.agent })
+                : t("chats.list.where", { project: t("chats.noProject"), agent: view.agent })}
           </span>
         </p>
       </div>
@@ -219,13 +225,17 @@ export function ChatList({ fixed, agent: fixedAgent, embedded = false }: ListPro
   const [shown, setShown] = useState<ChatView[]>([]);
   if (list.data && list.data.chats !== shown) setShown(list.data.chats);
   const words = query.trim().toLowerCase();
-  const chats = (list.data?.chats ?? shown).filter(
+  const filteredChats = (list.data?.chats ?? shown).filter(
     (c) =>
       (archived || !c.archived_at) &&
-      (project === ANY || c.project === project) &&
+      (project === ANY || (project === NO_PROJECT ? c.project === "" : c.project === project)) &&
       (agent === ANY || c.agent === agent) &&
       (!words || c.title.toLowerCase().includes(words) || c.key.toLowerCase() === words),
   );
+  // On an agent's page, the standing chat stays the top row of that agent's chats (C18h).
+  const chats = fixedAgent
+    ? [...filteredChats].sort((a, b) => Number(!!b.standing) - Number(!!a.standing))
+    : filteredChats;
   const more = !filtered && !!list.data && list.data.chats.length >= limit && limit < MOST;
   // Archived ones too: the list shows them on request.
   const rows = useLookupEvenIfGone("chats");
@@ -277,6 +287,7 @@ export function ChatList({ fixed, agent: fixedAgent, embedded = false }: ListPro
             value={project}
             items={[
               { id: ANY, label: t("chats.list.anyProject") },
+              { id: NO_PROJECT, label: t("chats.noProject") },
               ...projects.map((p) => ({ id: p.key, label: p.name, icon: <ProjectGlyph project={p} />, hint: p.key })),
             ]}
             onPick={setProject}

@@ -208,7 +208,7 @@ Handing on
     merge only through quadit task merge KEY.
 
 In a chat
-  - A chat is a person's conversation with you about one project. Its key is C-N (C-7). It takes
+  - A chat is a person's conversation with you about a project, or without one. Its key is C-N (C-7). It takes
     messages and decisions as a task takes comments and decisions (quadit show C-7, quadit
     comment C-7 "…", quadit ask C-7 "question" option="A" option="B"), but it is no task: no
     status, assignee, relations or move. Your last message is your reply to the person. A mention

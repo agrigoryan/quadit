@@ -92,16 +92,52 @@ function server(chats: object[] = []) {
 }
 
 describe("an agent's page", () => {
-  it("has the new chat's box with the agent fixed, in the project of my last chat with it", async () => {
+  it("has the standing chat's box with the agent fixed and no project picker, and links an existing standing chat", async () => {
     server();
-    const chat = { id: "c1", key: "C-1", project_id: "p2", agent_id: "a1", created_by: "u1", activity_seq: 4 } as Chat;
+    const chat = {
+      id: "c1",
+      key: "C-1",
+      project_id: "",
+      standing: true,
+      agent_id: "a1",
+      created_by: "u1",
+      activity_seq: 4,
+    } as Chat;
     show(mia, { chats: [chat] });
-    const question = await screen.findByRole("heading", { level: 2, name: /What should Ada work on/ });
-    // The project is picked in the question, as on New chat, from my last chat with it.
-    expect(within(question).getByRole("button")).toHaveTextContent("Arcade");
-    // The agent is the page's: named, not picked.
+    const question = await screen.findByRole("heading", { level: 2, name: "What should Ada work on?" });
+    expect(within(question).queryByRole("button")).toBeNull();
+    // The agent is the page's: named, not picked; open standing chat link is offered.
+    expect(screen.getByRole("link", { name: "Open standing chat" })).toHaveAttribute("href", "/acme/chat/C-1");
     expect(screen.getByRole("textbox", { name: "Message to @ada" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Agent/ })).toBeNull();
+  });
+
+  it("pins the standing chat at the top of the agent's chats list", async () => {
+    server([
+      {
+        id: "c1",
+        thread_id: "th-c1",
+        number: 1,
+        key: "C-1",
+        title: "Recent project chat",
+        project: "SVA",
+        agent: "@ada",
+      },
+      {
+        id: "c2",
+        thread_id: "th-c2",
+        number: 2,
+        key: "C-2",
+        title: "Ada",
+        project: "",
+        standing: true,
+        agent: "@ada",
+      },
+    ]);
+    show(mia);
+    await screen.findByRole("link", { name: "Recent project chat" });
+    const links = screen.getAllByRole("link", { name: /^(Ada|Recent project chat)$/ });
+    expect(links.map((el) => el.textContent)).toEqual(["Ada", "Recent project chat"]);
   });
 
   it("lists what it runs now, with what each is on and its Stop", async () => {

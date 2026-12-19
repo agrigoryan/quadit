@@ -69,7 +69,7 @@ export function FromTheChat({ task }: { task: Pick<Task, "id"> }) {
   const chat = useChatOfTask(task.id);
   const slug = useSlug();
   const projects = useLookup("projects");
-  if (!chat || !projects[chat.project_id]) return null;
+  if (!chat || (chat.project_id && !projects[chat.project_id])) return null;
   return (
     <p className="flex min-w-0 items-center gap-1.5 px-4 py-2 text-xs text-ink-2 md:px-6 lg:px-5">
       <MessageSquare className="size-3.5 shrink-0 text-ink-3" aria-hidden />

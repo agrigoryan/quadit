@@ -66,7 +66,12 @@ export function useLastProjectWith(agent: Member): string | null {
   return useMemo(() => {
     let last: { project_id: string; activity_seq: number } | undefined;
     for (const c of chats)
-      if (c.agent_id === agent.user_id && c.created_by === me && (!last || c.activity_seq > last.activity_seq))
+      if (
+        c.project_id &&
+        c.agent_id === agent.user_id &&
+        c.created_by === me &&
+        (!last || c.activity_seq > last.activity_seq)
+      )
         last = c;
     return projects.find((p) => p.id === last?.project_id)?.key ?? null;
   }, [chats, projects, agent.user_id, me]);

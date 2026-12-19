@@ -17,17 +17,21 @@ import { useProjectSource } from "@/settings/projects/source-data";
 import type { Member, Project } from "@/types/core";
 import type { Outlook } from "@/types/runs";
 
-export function StartLine({ project, agent }: { project: Project; agent: Member }) {
+export function StartLine({ project, agent }: { project?: Project; agent: Member }) {
   const now = useNow();
   const settings = useSettingsBase();
   // Read again as runs and members change, and on a beat: the agents' host changing is no event.
-  const { data } = useLive<Outlook>(`/projects/${project.key}/run-outlook?agent=@${agent.handle}`, {
-    only: ["run", "member", "project"],
+  const path = project
+    ? `/projects/${project.key}/run-outlook?agent=@${agent.handle}`
+    : `/chats/run-outlook?agent=@${agent.handle}`;
+  const { data } = useLive<Outlook>(path, {
+    only: ["run", "member", "project", "workspace_agents"],
     everyMs: 30_000,
   });
-  const source = useProjectSource(project.id);
+  const source = useProjectSource(project?.id ?? "");
   if (!data) return null;
   if (data.outlook === "starts") {
+    if (!project) return <p>{t("chats.start.whereAnywhere")}</p>;
     // A chat works in the main checkout of a worktree folder (its tasks in worktrees of their own), else in the folder.
     const where = t(data.mode === "worktree" ? "chats.start.whereMain" : "chats.start.where");
     const how =
@@ -38,9 +42,9 @@ export function StartLine({ project, agent }: { project: Project; agent: Member 
   }
   // A chat not made yet is not closed: its project is archived, or new work there would start closed.
   const words =
-    data.outlook === "task_closed"
+    data.outlook === "task_closed" && project
       ? t("prompt.outlookClosed", { agent: `@${agent.handle}`, project: project.key })
-      : outlookWords(data, agent, project.key, now);
+      : outlookWords(data, agent, project?.key ?? "", now);
   if (!words) return null;
   const fix = data.outlook === "no_program" ? { to: `${settings}/agents`, label: t("chats.start.agents") } : null;
   return (

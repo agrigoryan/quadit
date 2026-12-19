@@ -75,8 +75,10 @@ export interface ChatView {
   key: string;
   number: number;
   title: string;
-  /** Its project's key. */
+  /** Its project's key (empty for a chat with no project). */
   project: string;
+  /** True for the person's one standing chat with this agent. */
+  standing?: boolean;
   /** Its agent's @handle. */
   agent: string;
   /** Its person's @handle. */

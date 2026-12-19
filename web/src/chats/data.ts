@@ -113,12 +113,11 @@ export function useChatRunOpen(chat: Chat): boolean {
   return runs.some((r) => r.thread_id === chat.thread_id && isOpenRun(r));
 }
 
-/** Whether the reader may start a chat: a person (an agent starts none) who may write some project. */
+/** Whether the reader may start a chat: a person (an agent starts none) who may write. */
 export function useMayStartChat(): boolean {
   const me = useMe();
   const can = useCan();
-  const projects = useRows("projects");
-  return me.kind !== "agent" && projects.some((p) => can.edit(p.id));
+  return me.kind !== "agent" && can.write;
 }
 
 const LAST = "quadit.chat.last";

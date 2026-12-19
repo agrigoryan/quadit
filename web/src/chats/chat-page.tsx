@@ -134,7 +134,9 @@ function WhereItRuns({ chat }: { chat: Chat }) {
           <RunsAside threadId={chat.thread_id} />
         </div>
       ) : last ? (
-        <p className="text-xs text-ink-2">{placeWords(last) || t("chats.side.ranOn")}</p>
+        <p className="text-xs text-ink-2">
+          {placeWords(last) || t(chat.project_id ? "chats.side.ranOn" : "chats.side.ranAnywhere")}
+        </p>
       ) : (
         <p className="text-xs text-ink-2">{t("chats.side.notRunYet")}</p>
       )}
@@ -176,12 +178,16 @@ function ChatSide({ chat }: { chat: Chat }) {
           <Avatar member={agent} size="xs" />
           <span className="truncate">{agent ? agent.name : t("common.agent")}</span>
         </Fact>
-        {project && (
+        {project ? (
           <Fact label={t("chats.side.project")}>
             <ProjectGlyph project={project} />
             <Link to={`/${slug}/p/${project.key}/tasks`} className="truncate hover:underline">
               {project.name}
             </Link>
+          </Fact>
+        ) : (
+          <Fact label={t("chats.side.project")}>
+            <span className="truncate text-ink-2">{chat.standing ? t("chats.standing") : t("chats.noProject")}</span>
           </Fact>
         )}
       </div>
@@ -271,6 +277,7 @@ function ChatHeader({ chat, side, onSide }: { chat: Chat; side: boolean; onSide:
         <ChatTitle chat={chat} editable={can.keepChat(chat) && !chat.deleted_at} />
       </div>
       <span className="shrink-0 text-xs text-ink-3 tnum">{chat.key}</span>
+      {chat.standing && <span className="shrink-0 text-xs text-ink-3 max-md:hidden">{t("chats.standing")}</span>}
       {project && (
         <Link
           // The project's chats.

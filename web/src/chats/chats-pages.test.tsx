@@ -544,6 +544,13 @@ describe("a task from a chat", () => {
     expect(screen.getByText("From the chat")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Chat 1" }).getAttribute("href")).toBe("/acme/chat/C-1");
   });
+
+  it("links back to a projectless chat that handed off the task", () => {
+    load({ chats: [chat(1, { project_id: "" })], tasks: [task(2)], handoffs: [handoff("t2")] });
+    at("/acme/my-work", <FromTheChat task={task(2)} />);
+    expect(screen.getByText("From the chat")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Chat 1" }).getAttribute("href")).toBe("/acme/chat/C-1");
+  });
 });
 
 describe("a new chat", () => {
@@ -572,6 +579,37 @@ describe("a new chat", () => {
     await waitFor(() => expect(sent.map((c) => c.type)).toEqual(["chat.create"]));
     expect(sent[0]?.args).toEqual(expect.objectContaining({ project: "p1", agent: "a1", message: "Plan the arena" }));
     await waitFor(() => expect(screen.getAllByTestId("where")[0]?.textContent).toBe("/acme/chat/C-5"));
+  });
+
+  it("starts a chat without a project: drops the project from the heading, asks /chats/run-outlook, and sends no project", async () => {
+    load();
+    const get = vi.spyOn(api, "get").mockImplementation(async (path: string) => {
+      if (path.includes("/projects/SVA/run-outlook")) return { outlook: "starts", mode: "worktree" };
+      if (path.includes("/chats/run-outlook?agent=@ada")) return { outlook: "starts" };
+      throw new Error(`unexpected ${path}`);
+    });
+    const sent: { type: string; args: Record<string, unknown> }[] = [];
+    vi.spyOn(api, "post").mockImplementation((_path: string, body?: unknown) => {
+      const { changes } = body as { changes: { type: string; args: Record<string, unknown> }[] };
+      sent.push(...changes);
+      return Promise.resolve({ results: changes.map(() => ({ key: "C-9" })) });
+    });
+    at("/acme/chats/new", <NewChatPage />, "/acme/chats/new");
+    await userEvent.click(screen.getByRole("button", { name: "Samurai vs Aliens" }));
+    await userEvent.click(await screen.findByRole("option", { name: "No project" }));
+    expect(screen.getByRole("heading", { level: 2, name: "What should we work on?" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Project: No project" })).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Runs in this chat's own folder, with the projects you and this agent can work in open to it.",
+      ),
+    ).toBeTruthy();
+    expect(get).toHaveBeenCalledWith(expect.stringMatching(/\/chats\/run-outlook\?agent=@ada$/), expect.anything());
+    await userEvent.type(screen.getByRole("textbox"), "Check across projects{Enter}");
+    await waitFor(() => expect(sent.map((c) => c.type)).toEqual(["chat.create"]));
+    expect(sent[0]?.args).toEqual(expect.objectContaining({ agent: "a1", message: "Check across projects" }));
+    expect(sent[0]?.args.project).toBeUndefined();
+    await waitFor(() => expect(screen.getAllByTestId("where")[0]?.textContent).toBe("/acme/chat/C-9"));
   });
 });
 
@@ -851,6 +889,40 @@ describe("all chats", () => {
     expect(within(question).queryByRole("button")).toBeNull();
     expect(screen.getByRole("textbox", { name: "Message to @ada" })).toBeTruthy();
     expect(screen.queryByText("No chats yet")).toBeNull();
+  });
+
+  it("filters by No project and renders projectless and standing chats without a stray dot", async () => {
+    load();
+    const view = (n: number, over: object = {}) => ({
+      id: `c${n}`,
+      thread_id: `th-c${n}`,
+      number: n,
+      key: `C-${n}`,
+      title: `Chat ${n}`,
+      project: "SVA",
+      agent: "@ada",
+      person: "@mia",
+      ...over,
+    });
+    vi.spyOn(api, "get").mockResolvedValue({
+      chats: [
+        view(1, { title: "Project chat", project: "SVA" }),
+        view(2, { title: "Quick note", project: "" }),
+        view(3, { title: "Standing with Ada", project: "", standing: true }),
+      ],
+    });
+    at("/acme/chats", <ChatsPage />, "/acme/chats");
+    const quick = (await screen.findByRole("link", { name: "Quick note" })).closest("li") as HTMLElement;
+    expect(quick.textContent).toContain("No project · @ada");
+    const standing = screen.getByRole("link", { name: "Standing with Ada" }).closest("li") as HTMLElement;
+    expect(standing.textContent).toContain("Standing chat");
+    expect(standing.textContent).toContain("No project · @ada");
+    await userEvent.click(screen.getByRole("button", { name: "Show the chats of a project" }));
+    await userEvent.click(await screen.findByRole("option", { name: "No project" }));
+    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(2));
+    expect(screen.queryByRole("link", { name: "Project chat" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Quick note" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Standing with Ada" })).toBeTruthy();
   });
 
   it("says what a chat is for when there is none", async () => {

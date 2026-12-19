@@ -15,12 +15,11 @@ import { NewChat } from "@/chats/new-chat";
 import { useCan } from "@/data/access";
 import { useNow } from "@/data/live";
 import { mutate, send } from "@/data/mutate";
-import { useLookup, useMembers, useRows } from "@/data/selectors";
+import { useLookup, useMe, useMembers, useRows, useSlug } from "@/data/selectors";
 import { RunRow } from "@/insights/agents/run-row";
-import { useLastProjectWith } from "@/insights/agents/sidebar-agents";
 import { t } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/ui-state";
-import { useTaskLink } from "@/nav/task-link";
+import { chatPath, useTaskLink } from "@/nav/task-link";
 import { useSettingsBase } from "@/settings/base";
 import { isOpenCategory, type Member, type Task } from "@/types/core";
 import { isOpenRun } from "@/types/runs";
@@ -171,8 +170,13 @@ function RunningNow({ agent }: { agent: Member }) {
 
 function Agent({ agent }: { agent: Member }) {
   usePageTitle(agent.name);
+  const slug = useSlug();
+  const me = useMe().user_id;
   const settings = useSettingsBase();
-  const project = useLastProjectWith(agent);
+  const chats = useRows("chats");
+  const standing = chats.find(
+    (c) => c.standing && c.agent_id === agent.user_id && c.created_by === me && !c.deleted_at,
+  );
   return (
     <div className="h-full overflow-y-auto pb-10">
       <header className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
@@ -188,6 +192,11 @@ function Agent({ agent }: { agent: Member }) {
             {agent.title && <span className="text-ink-2"> · {agent.title}</span>}
           </p>
         </div>
+        {standing && (
+          <Link to={chatPath(slug, standing.key)} className={buttonLook("secondary", "sm")}>
+            {t("chats.standingOpen")}
+          </Link>
+        )}
         <OnOff agent={agent} />
         <Link to={`${settings}/agents/${agent.handle}`} className={buttonLook("secondary", "sm")}>
           <Settings2 className="size-3.5" aria-hidden />
@@ -196,8 +205,8 @@ function Agent({ agent }: { agent: Member }) {
       </header>
       {!agent.suspended_at && (
         <div className="border-b border-line bg-canvas">
-          {/* Keyed by the agent: another agent's page starts from its own project and draft. */}
-          <NewChat key={agent.user_id} agent={agent} askedProject={project} inline />
+          {/* Standing chat box at the top of the agent's page (C18h). */}
+          <NewChat key={agent.user_id} agent={agent} standing inline />
         </div>
       )}
       <RunningNow agent={agent} />

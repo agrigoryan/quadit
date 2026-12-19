@@ -77,7 +77,7 @@ var tools = []tool{
 		Read: "/tasks"},
 	{Name: "task", Desc: "One task with its description, decisions (with numbered options), comments, sub-tasks, links and files. since=<seq> returns only what changed after that feed position. A C-N key is a chat: read it with the chat tool.",
 		Props: map[string]arg{"!key": text("task key, e.g. SVA-12"), "since": integer("feed position"), "full": flag("true to not cut long text")}, Read: "/tasks/{key}"},
-	{Name: "chat", Desc: "One chat (C-7): a person's conversation with an agent about a project, with what is said in it, its decisions, its agent's runs and the tasks it handed off. A run's token reads its own chat alone. since=<seq> returns only what changed after that feed position.",
+	{Name: "chat", Desc: "One chat (C-7): a person's conversation with an agent about a project or without one, with what is said in it, its decisions, its agent's runs and the tasks it handed off. A run's token reads its own chat alone. since=<seq> returns only what changed after that feed position.",
 		Props: map[string]arg{"!key": text("chat key, e.g. C-7"), "since": integer("feed position")}, Read: "/chats/{key}"},
 	{Name: "context", Desc: "Everything needed to work on a task in one call: the task, its parents, epic, standing preferences, recent decisions in the project, linked docs.",
 		Props: map[string]arg{"!key": text("task key")}, Read: "/tasks/{key}/context"},
