@@ -38,12 +38,33 @@ func TestPhase5ASecurityPassHTTP(t *testing.T) {
 
 		// A2-1: Owner shares a private page with Bea and mentions @bea in a comment,
 		// then revokes Bea's access. Bea's /events and /events?inbox=1 must hide the
-		// notification.created event for that private page.
+		// notification.created event for that private page, without breaking paging.
 		docID := s.change(t, s.owner, "", "doc.create", M{"title": "Secret Salary Plan", "private": true, "shared_with": []string{beaID}})["ref"].(string)
 		s.change(t, s.owner, "", "message.create", M{"doc": docID, "body": "Hey @bea check this secret"})
 		s.change(t, s.owner, "", "doc.update", M{"id": docID, "shared_with": []string{}})
 
-		for _, path := range []string{w + "/events", w + "/events?inbox=1"} {
+		// P1 #2: Commenting on a public page mentioning @bea must NOT return Bea's
+		// notification.created event in the owner's POST /changes?events=1 response.
+		pubDocID := s.change(t, s.owner, "", "doc.create", M{"title": "Public Notes"})["ref"].(string)
+		var pubRes struct {
+			Results []struct {
+				Events []core.Event `json:"events"`
+			} `json:"results"`
+		}
+		s.call(t, s.owner, "", "POST", w+"/changes?events=1", M{
+			"changes": []M{{"id": id.New(), "type": "message.create", "args": M{"doc": pubDocID, "body": "Ping @bea"}}},
+		}, 200, &pubRes)
+		for _, r := range pubRes.Results {
+			for _, ev := range r.Events {
+				if ev.EntityType == "notification" && ev.AudienceID == beaID {
+					t.Fatalf("P1 #2: owner POST /changes?events=1 leaked Bea's notification %+v", ev)
+				}
+			}
+		}
+
+		// P1 #1: Paging /events?inbox=1&limit=1 after revoking docID must still return
+		// Bea's readable notification on pubDocID instead of stalling on the filtered row.
+		for _, path := range []string{w + "/events", w + "/events?inbox=1", w + "/events?inbox=1&limit=1"} {
 			var feed struct {
 				Events []core.Event `json:"events"`
 			}
@@ -53,6 +74,33 @@ func TestPhase5ASecurityPassHTTP(t *testing.T) {
 					t.Fatalf("A2-1: %s leaked revoked private doc event %s (%s)", path, ev.Type, ev.EntityType)
 				}
 			}
+			if path == w+"/events?inbox=1&limit=1" && len(feed.Events) != 1 {
+				t.Fatalf("P1 #1: paged inbox returned %d events, want 1 readable notification", len(feed.Events))
+			}
+		}
+
+		// P2 #2: A failed 0-byte upload (wrong size mismatch) releases its entity_ids
+		// claim so retrying with the same upload ID succeeds.
+		retryID := id.New()
+		reqFail, _ := http.NewRequest(http.MethodPost, s.url+w+"/files?name=retry.txt&id="+retryID+"&size=3", bytes.NewReader([]byte("toolong")))
+		reqFail.Header.Set("Origin", s.url)
+		respFail, err := s.owner.Do(reqFail)
+		if err != nil {
+			t.Fatal(err)
+		}
+		respFail.Body.Close()
+		if respFail.StatusCode == http.StatusCreated || respFail.StatusCode == http.StatusOK {
+			t.Fatalf("expected oversized upload to fail, got %d", respFail.StatusCode)
+		}
+		reqRetry, _ := http.NewRequest(http.MethodPost, s.url+w+"/files?name=retry.txt&id="+retryID+"&size=3", bytes.NewReader([]byte("abc")))
+		reqRetry.Header.Set("Origin", s.url)
+		respRetry, err := s.owner.Do(reqRetry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		respRetry.Body.Close()
+		if respRetry.StatusCode != http.StatusCreated {
+			t.Fatalf("P2 #2: retrying failed 0-byte upload under same id got %d, want 201", respRetry.StatusCode)
 		}
 
 		// R2: Uploading a file with an existing task's UUID must be refused 409 in_use.

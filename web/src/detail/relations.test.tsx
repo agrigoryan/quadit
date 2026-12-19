@@ -11,7 +11,8 @@ import { ApiError, api } from "@/data/api";
 import { clearOutbox } from "@/data/mutate";
 import { emptyCollections } from "@/data/collections";
 import { clearStore, useStore } from "@/data/store";
-import { type Adding, Relations } from "@/detail/relations";
+import { clearUndo, redo, undo } from "@/data/undo";
+import { type Adding, Relations, removeRelation } from "@/detail/relations";
 import { WithQuery } from "@/test/query";
 import type { Member, Relation, Status, Task } from "@/types/core";
 import { Toaster } from "@/ui/toast";
@@ -55,6 +56,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
+  clearUndo();
   clearStore();
   useStore.setState({
     slug: "test",
@@ -141,6 +143,35 @@ describe("Relations", () => {
     fireEvent.click(screen.getByRole("option", { name: /Task 2/ }));
     expect(await screen.findByText(circle)).toBeInTheDocument();
     await waitFor(() => expect(Object.keys(useStore.getState().collections.relations)).toEqual([]));
+    await clearOutbox();
+  });
+
+  it("allocates a fresh relation id when undoing a removal and redoing it", async () => {
+    const post = vi.spyOn(api, "post").mockResolvedValue({ results: [{}] });
+    const existing = relation("r-original", "t1", "blocks", "t2");
+    useStore.setState((s) => ({
+      ...s,
+      collections: { ...s.collections, relations: { [existing.id]: existing } },
+    }));
+
+    const sent = (callIndex: number) =>
+      (post.mock.calls[callIndex]?.[1] as { changes: { type: string; args: { id: string } }[] } | undefined)
+        ?.changes[0];
+
+    removeRelation(existing, task(2));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(sent(0)).toMatchObject({ type: "relation.remove", args: { id: "r-original" } });
+
+    expect(undo()).toBe(true);
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    const undoneAdd = sent(1);
+    expect(undoneAdd?.type).toBe("relation.add");
+    expect(undoneAdd?.args.id).toBeTruthy();
+    expect(undoneAdd?.args.id).not.toBe("r-original");
+
+    expect(redo()).toBe(true);
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(3));
+    expect(sent(2)).toMatchObject({ type: "relation.remove", args: { id: undoneAdd?.args.id } });
     await clearOutbox();
   });
 });

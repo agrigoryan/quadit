@@ -82,7 +82,7 @@ func TestTwoInstallsMeetTheSameLocksBesideGit(t *testing.T) {
 		t.Fatalf("the other install shared an exclusive lock: %v", err)
 	}
 	ha.Release()
-	hb, err := b.Acquire(ctx, 0, Want{Path: Repository(common), Mode: Exclusive})
+	hb, err := b.Acquire(ctx, time.Second, Want{Path: Repository(common), Mode: Exclusive})
 	if err != nil {
 		t.Fatalf("let go, the repository is still busy: %v", err)
 	}
@@ -103,7 +103,7 @@ func TestTwoInstallsMeetTheSameLocksBesideGit(t *testing.T) {
 	}
 	pa.Release()
 	pb.Release()
-	px, err := a.Acquire(ctx, 0, Want{Path: Presence(wtGit), Mode: Exclusive})
+	px, err := a.Acquire(ctx, time.Second, Want{Path: Presence(wtGit), Mode: Exclusive})
 	if err != nil {
 		t.Fatalf("an exclusive presence with no run: %v", err)
 	}
@@ -158,7 +158,7 @@ func TestOnlyTheFirstLockWaitsAndABusyTryLetsGoOfAll(t *testing.T) {
 	if _, _, held := b.Held(Turn(wtGit)); held {
 		t.Fatal("the first lock was kept after a busy try")
 	}
-	free, err := a.Acquire(ctx, 0, Want{Path: Turn(wtGit), Mode: Exclusive})
+	free, err := a.Acquire(ctx, time.Second, Want{Path: Turn(wtGit), Mode: Exclusive})
 	if err != nil {
 		t.Fatalf("the lock let go is still held: %v", err)
 	}
@@ -224,7 +224,7 @@ func TestHoldsAreCountedByTheFilesIdentity(t *testing.T) {
 		t.Fatal("the checkout was let go under the merge that borrowed it")
 	}
 	op.Release()
-	if h, err := other.Acquire(ctx, 0, Want{Path: Turn(mainGit), Mode: Exclusive}); err != nil {
+	if h, err := other.Acquire(ctx, time.Second, Want{Path: Turn(mainGit), Mode: Exclusive}); err != nil {
 		t.Fatalf("the checkout is still held after both let go: %v", err)
 	} else {
 		h.Release()

@@ -12,8 +12,8 @@ import { useCan } from "@/data/access";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { newId } from "@/lib/ids";
-import type { Tx } from "@/data/mutate";
-import { sendUndoable } from "@/data/undo";
+import { mutate } from "@/data/mutate";
+import { forget, remember } from "@/data/undo";
 import { getRows, useLookupEvenIfGone, useRow } from "@/data/selectors";
 import { getState } from "@/data/store";
 import { toast } from "@/lib/toast";
@@ -49,8 +49,34 @@ function storedRow(taskId: string, type: AddType, otherId: string) {
   return { task_id: taskId, related_task_id: otherId, type };
 }
 
-function addRelation(task: Task, type: AddType, otherId: string) {
+/**
+ * Adds a relation and remembers its removal, or removes an existing one and
+ * remembers adding it back. Putting a removed relation back allocates a fresh
+ * id so undo/redo never reuses a permanently reserved entity id.
+ */
+function relationStep(name: string, taskId: string, type: AddType, otherId: string, existing?: Relation) {
   const { me } = getState();
+  const row = existing
+    ? { task_id: existing.task_id, related_task_id: existing.related_task_id, type: existing.type }
+    : storedRow(taskId, type, otherId);
+  let at = existing?.id ?? "";
+  const put = () => {
+    at = newId();
+    const made = at;
+    return mutate({ type: "relation.add", args: { id: made, task: taskId, type, other: otherId } }, (tx) =>
+      tx.insert("relations", { id: made, ...row, created_by: me?.user_id, created_at: Date.now() }),
+    );
+  };
+  const takeOff = () => {
+    const gone = at;
+    return mutate({ type: "relation.remove", args: { id: gone } }, (tx) => tx.remove("relations", gone));
+  };
+  const [first, back] = existing ? [takeOff, put] : [put, takeOff];
+  const done = remember(name, back, first);
+  first().catch(() => forget(done));
+}
+
+function addRelation(task: Task, type: AddType, otherId: string) {
   const row = storedRow(task.id, type, otherId);
   const exists = getRows("relations").some(
     (r) => r.task_id === row.task_id && r.related_task_id === row.related_task_id && r.type === row.type,
@@ -59,34 +85,19 @@ function addRelation(task: Task, type: AddType, otherId: string) {
     toast.info(t("detail.relations.exists"));
     return;
   }
-  const id = newId();
   const other = getRows("tasks").find((o) => o.id === otherId)?.key ?? "";
-  sendUndoable(
-    t("undo.relate", { what: task.key, other }),
-    {
-      changes: [{ type: "relation.add", args: { id, task: task.id, type, other: otherId } }],
-      show: (tx) => tx.insert("relations", { id, ...row, created_by: me?.user_id, created_at: Date.now() }),
-    },
-    removal(id),
-  );
+  relationStep(t("undo.relate", { what: task.key, other }), task.id, type, otherId);
 }
 
-const removal = (id: string) => ({
-  changes: [{ type: "relation.remove" as const, args: { id } }],
-  show: (tx: Tx) => tx.remove("relations", id),
-});
-
-/** Takes away the relation with `other`; undone, the same row is made again, read from the task it is stored under. */
+/** Takes away the relation with `other`; undone, a new relation row is created with a fresh id. */
 export function removeRelation(relation: Relation, other: Task) {
-  sendUndoable(t("undo.unrelate", { what: other.key }), removal(relation.id), {
-    changes: [
-      {
-        type: "relation.add",
-        args: { id: relation.id, task: relation.task_id, type: relation.type, other: relation.related_task_id },
-      },
-    ],
-    show: (tx) => tx.insert("relations", { ...relation }),
-  });
+  relationStep(
+    t("undo.unrelate", { what: other.key }),
+    relation.task_id,
+    relation.type,
+    relation.related_task_id,
+    relation,
+  );
 }
 
 function RelationRow({ relation, other, readOnly }: { relation: Relation; other: Task; readOnly: boolean }) {

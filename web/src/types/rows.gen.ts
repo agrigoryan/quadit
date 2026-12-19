@@ -292,6 +292,12 @@ export interface DocVersion {
   created_at: number;
 }
 
+export interface EntityID {
+  workspace_id: string;
+  id: string;
+  kind: string;
+}
+
 export interface Epic {
   id: string;
   thread_id: string;

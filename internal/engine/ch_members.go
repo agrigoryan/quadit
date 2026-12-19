@@ -105,6 +105,10 @@ func memberAdd(c *cx, a memberAddArgs) error {
 		if _, err := c.tx.Delete(c.ctx, "members", store.Eq("user_id", u.ID)); err != nil {
 			return err
 		}
+	} else {
+		if err := ClaimID(c.ctx, c.tx, c.ws, "member", u.ID); err != nil {
+			return alreadyInUse(err, "user", u.ID)
+		}
 	}
 	scope, err := c.scopeArg(a.Scope, nil)
 	if err != nil {

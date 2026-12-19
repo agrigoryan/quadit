@@ -386,8 +386,29 @@ func (c conn) eventWhere(filter store.EventFilter) *clause {
 			ownChat = ` OR (e.scope_type = 'chat' AND e.scope_id = ? AND e.entity_type <> 'notification')`
 			args = append(args, filter.Chat)
 		}
-		where.add(`(e.audience_id IS NULL OR e.audience_id = ? OR (e.scope_type = 'doc' AND e.scope_id IN
+		where.add(`(e.audience_id IS NULL OR e.audience_id = ? OR (e.entity_type <> 'notification' AND e.scope_type = 'doc' AND e.scope_id IN
 			(SELECT d.id FROM docs d WHERE `+shared+`))`+ownChat+`)`, args...)
+	}
+	// A notification on a page is readable only while the viewer can still see
+	// the page (A2): revoking access to a private page, or purging it after
+	// revocation, hides its inbox events before LIMIT is applied.
+	if who := filter.OnlyAudience; who != "" || filter.Viewer != "" {
+		if who == "" {
+			who = filter.Viewer
+		}
+		v := idOrNone(who)
+		docWhere := &clause{}
+		if c.workspaceID != "" {
+			docWhere.add(`d.workspace_id = ?`, c.workspaceID)
+		} else {
+			docWhere.add(`d.workspace_id = e.workspace_id`)
+		}
+		docWhere.add(`(d.owner_id IS NULL OR d.owner_id = ? OR CAST(d.shared_with AS TEXT) LIKE ?)`, v, `%"`+v+`"%`)
+		if len(filter.ProjectIDs) > 0 {
+			docWhere.inOrNone(`d.project_id`, filter.ProjectIDs, filter.AllowNoProject)
+		}
+		where.add(`(e.entity_type <> 'notification' OR e.scope_type IS NULL OR e.scope_type <> 'doc' OR e.scope_id IN
+			(SELECT d.id FROM docs d WHERE `+docWhere.sql()+`))`, docWhere.args...)
 	}
 	// Events in the tasks a task filter selects.
 	if filter.Tasks != nil {

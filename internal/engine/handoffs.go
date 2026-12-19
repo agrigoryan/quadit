@@ -4,7 +4,6 @@ import (
 	"errors"
 
 	"github.com/agrigoryan/quadit/internal/core"
-	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -70,8 +69,12 @@ func (c *cx) handOff(t core.Task, how string) error {
 		if err := c.tx.Get(c.ctx, &ch, store.Eq("thread_id", thread)); err != nil {
 			return err
 		}
+		hid, err := c.claimID("id", "handoff", "")
+		if err != nil {
+			return err
+		}
 		seq := c.tx.NextSeq()
-		h := core.Handoff{ID: id.New(), WorkspaceID: c.ws, ThreadID: thread, TaskID: t.ID, RunID: c.run.ID, How: how, CreatedAt: c.at, UpdatedSeq: seq}
+		h := core.Handoff{ID: hid, WorkspaceID: c.ws, ThreadID: thread, TaskID: t.ID, RunID: c.run.ID, How: how, CreatedAt: c.at, UpdatedSeq: seq}
 		if err := c.tx.Insert(c.ctx, h); err != nil {
 			return err
 		}

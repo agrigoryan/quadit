@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/agrigoryan/quadit/internal/core"
-	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/rank"
 	"github.com/agrigoryan/quadit/internal/store"
 )
@@ -86,8 +85,12 @@ func projectCreate(c *cx, a projectCreateArgs) error {
 		return err
 	}
 	for i, status := range defaultStatuses {
+		sid, err := c.claimID("id", "status", "")
+		if err != nil {
+			return err
+		}
 		seq := c.tx.NextSeq()
-		st := core.Status{ID: id.New(), WorkspaceID: c.ws, ProjectID: project.ID, Name: status.name, Color: status.color, Category: status.category,
+		st := core.Status{ID: sid, WorkspaceID: c.ws, ProjectID: project.ID, Name: status.name, Color: status.color, Category: status.category,
 			Rank: rank.ForNumber(i + 1), IsDefault: status.category == core.CatUnstarted, CreatedAt: c.at, UpdatedSeq: seq}
 		if err := c.tx.Insert(c.ctx, st); err != nil {
 			return err

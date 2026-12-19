@@ -153,7 +153,11 @@ func (c *cx) tellMerge(op core.Operation, why string, paths []string) error {
 	if err := c.asOp(op); err != nil {
 		return err
 	}
-	cm := core.Message{ID: id.New(), WorkspaceID: c.ws, Kind: core.MessagePlain, AuthorID: c.actor.UserID, Body: body, CreatedAt: c.at}
+	mid, err := c.claimID("id", "message", "")
+	if err != nil {
+		return err
+	}
+	cm := core.Message{ID: mid, WorkspaceID: c.ws, Kind: core.MessagePlain, AuthorID: c.actor.UserID, Body: body, CreatedAt: c.at}
 	ref, key := c.ref, c.key
 	defer func() { c.ref, c.key = ref, key }()
 	if err := c.workMessage(cm, t, commentCreateArgs{Body: body}); err != nil {
@@ -227,7 +231,11 @@ func (c *cx) tellApproval(op core.Operation, why string, paths []string) error {
 	}
 	c.system = true
 	w := ChatWork(chat)
-	cm := core.Message{ID: id.New(), WorkspaceID: c.ws, Kind: core.MessagePlain, AuthorID: chat.AgentID, Body: body, CreatedAt: c.at}
+	mid, err := c.claimID("id", "message", "")
+	if err != nil {
+		return err
+	}
+	cm := core.Message{ID: mid, WorkspaceID: c.ws, Kind: core.MessagePlain, AuthorID: chat.AgentID, Body: body, CreatedAt: c.at}
 	if err := c.workMessage(cm, w, commentCreateArgs{Body: body}); err != nil {
 		return err
 	}

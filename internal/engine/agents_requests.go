@@ -290,8 +290,12 @@ func (r *Runner) answerSource(c *cx, q core.HostRequest, a seam.Answer) error {
 		}
 	}
 	if q.Kind != core.RequestSourceClear {
+		sid, err := c.claimID("id", "project_source", "")
+		if err != nil {
+			return err
+		}
 		seq := c.tx.NextSeq()
-		n := core.ProjectSource{ID: id.New(), WorkspaceID: c.ws, ProjectID: args.Project, Path: args.Path, Mode: args.Mode, Rev: 1,
+		n := core.ProjectSource{ID: sid, WorkspaceID: c.ws, ProjectID: args.Project, Path: args.Path, Mode: args.Mode, Rev: 1,
 			State: core.SourceUnchecked, AskedSeq: 1, SetBy: q.AskedBy, SetByInstallAdmin: installAdmin, SetAt: c.at, UpdatedSeq: seq}
 		if args.Mode == core.FolderWorktree {
 			// No base asked: the default branch the holder's check found

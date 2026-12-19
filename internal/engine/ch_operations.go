@@ -229,6 +229,9 @@ func (c *cx) liveSource(id string) (core.ProjectSource, bool, error) {
 
 // insertOp writes a new queued operation, and its merge's row.
 func (c *cx) insertOp(op core.Operation, m *core.OperationMerge) error {
+	if err := ClaimID(c.ctx, c.tx, c.ws, "operation", op.ID); err != nil {
+		return err
+	}
 	op.UpdatedSeq = c.tx.NextSeq()
 	if err := c.tx.Insert(c.ctx, op); err != nil {
 		return err

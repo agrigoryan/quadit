@@ -22,8 +22,7 @@ type relationArgs struct {
 // relationAdd relates two tasks (one blocks the other, …), and tells the
 // followers of both.
 func relationAdd(c *cx, a relationArgs) error {
-	rid, err := c.claimID("id", "relation", a.ID)
-	if err != nil {
+	if _, err := newID("id", a.ID); err != nil {
 		return err
 	}
 	t, err := c.task("task", a.Task)
@@ -58,6 +57,10 @@ func relationAdd(c *cx, a relationArgs) error {
 	if found {
 		c.ref = there.ID // already there: the answer is the one there
 		return nil
+	}
+	rid, err := c.claimID("id", "relation", a.ID)
+	if err != nil {
+		return err
 	}
 	if typ == core.RelBlocks {
 		if err := c.closesNoCircle(t, o); err != nil {

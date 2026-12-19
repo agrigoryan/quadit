@@ -969,7 +969,11 @@ func (c *cx) askMerge(op core.Operation, m core.OperationMerge) (decision, why s
 		// words, and no tuple (A9).
 		q, tuple = "Merge the work of a task of another project that this chat handed off", &core.MergeAsked{}
 	}
-	d := core.Decision{ID: id.New(), WorkspaceID: c.ws, ThreadID: m.ChatThreadID, Kind: core.DecisionMerge, Question: q + "?", State: core.StateOpen,
+	did, err := c.claimID("id", "decision", "")
+	if err != nil {
+		return "", "", err
+	}
+	d := core.Decision{ID: did, WorkspaceID: c.ws, ThreadID: m.ChatThreadID, Kind: core.DecisionMerge, Question: q + "?", State: core.StateOpen,
 		AskedID: run.AskedBy, CreatedBy: run.AgentID, CreatedAt: c.at, UpdatedAt: c.at, Merge: tuple}
 	if err := c.insertDecision(&d, t, decisionOpenArgs{}); err != nil {
 		return "", "", err

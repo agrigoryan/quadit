@@ -256,7 +256,11 @@ func (c *cx) reply(run core.Run, final string) error {
 	if err != nil {
 		return err
 	}
-	cm := core.Message{ID: id.New(), WorkspaceID: c.ws, Kind: core.MessagePlain, AuthorID: run.AgentID, Body: final, CreatedAt: c.at, RunID: run.ID}
+	mid, err := rc.claimID("id", "message", "")
+	if err != nil {
+		return err
+	}
+	cm := core.Message{ID: mid, WorkspaceID: c.ws, Kind: core.MessagePlain, AuthorID: run.AgentID, Body: final, CreatedAt: c.at, RunID: run.ID}
 	return rc.workMessage(cm, t, commentCreateArgs{Body: final})
 }
 

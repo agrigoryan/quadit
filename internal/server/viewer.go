@@ -262,38 +262,15 @@ func (who *viewer) feed() store.EventFilter {
 }
 
 // readFeed reads the events a filter selects, each as the viewer may see it
-// (seenEvents + asSeen). The filter says which events are the viewer's to read
-// (feed, or one made for a task or a page the viewer was let into).
+// (asSeen). The filter says which events are the viewer's to read (feed, or
+// one made for a task or a page the viewer was let into), including hiding
+// notifications on private pages the viewer can no longer read before LIMIT.
 func (who *viewer) readFeed(ctx context.Context, f store.EventFilter) ([]core.Event, error) {
 	evs, err := who.db.Events(ctx, f)
 	if err != nil {
 		return nil, err
 	}
-	return who.asSeen(ctx, who.dropLostDocNotes(ctx, evs)), nil
-}
-
-// dropLostDocNotes hides notification events on private pages the viewer no
-// longer has access to (A2): eventWhere matches notification.created by
-// audience_id, so revoking access to a private page must also hide its old
-// inbox events from the feed.
-func (who *viewer) dropLostDocNotes(ctx context.Context, evs []core.Event) []core.Event {
-	var docs map[string]bool
-	return keep(evs, func(ev core.Event) bool {
-		if ev.EntityType != "notification" || ev.ScopeType != core.ThreadDoc || ev.ScopeID == "" {
-			return true
-		}
-		if docs == nil {
-			docs = map[string]bool{}
-		}
-		ok, seen := docs[ev.ScopeID]
-		if !seen {
-			var doc core.Doc
-			there, err := store.Find(ctx, who.db, &doc, store.Eq("id", ev.ScopeID))
-			ok = err == nil && (!there || who.canSeeDoc(doc))
-			docs[ev.ScopeID] = ok
-		}
-		return ok
-	})
+	return who.asSeen(ctx, evs), nil
 }
 
 // seenEvents keeps only the events the viewer is allowed to see (R1 / N7 / A2),
@@ -338,7 +315,7 @@ func (who *viewer) seenEvents(ctx context.Context, evs []core.Event) []core.Even
 		if who.runChat != "" && ev.ScopeType == core.ThreadChat && ev.ScopeID == who.runChat && ev.EntityType != "notification" {
 			return true
 		}
-		if ev.ScopeType == core.ThreadDoc && ev.ScopeID != "" && seesDoc(ev.ScopeID) {
+		if ev.EntityType != "notification" && ev.ScopeType == core.ThreadDoc && ev.ScopeID != "" && seesDoc(ev.ScopeID) {
 			return true
 		}
 		return false

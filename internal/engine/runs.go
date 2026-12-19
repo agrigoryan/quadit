@@ -186,6 +186,9 @@ func (c *cx) openRun(run core.Run) error {
 	if err := c.chatsOwnAgent(run.AgentID, run.ThreadID); err != nil {
 		return err
 	}
+	if err := ClaimID(c.ctx, c.tx, c.ws, "run", run.ID); err != nil {
+		return err
+	}
 	seq := c.tx.NextSeq()
 	run.UpdatedSeq = seq
 	if err := c.tx.Insert(c.ctx, run); err != nil {

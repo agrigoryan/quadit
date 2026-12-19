@@ -110,5 +110,27 @@ func TestPhase5ASecurityPassEngine(t *testing.T) {
 		if !errors.As(err, &e) || e.Code != engine.CodeConflict || e.Reason != engine.ReasonInUse {
 			t.Fatalf("R2: reusing thread id for doc got %v, want conflict/in_use", err)
 		}
+
+		// P1 #4: Server-generated default status IDs are reserved in entity_ids
+		// and cannot be reused by another entity kind.
+		var statuses []core.Status
+		sw.ok("list statuses", sw.db().List(sw.ctx(), &statuses, store.Q{}))
+		if len(statuses) == 0 {
+			t.Fatal("expected default statuses")
+		}
+		_, err = sw.try(sw.owner.ID, "doc.create", M{"id": statuses[0].ID, "title": "Reuse status id"})
+		if !errors.As(err, &e) || e.Code != engine.CodeConflict || e.Reason != engine.ReasonInUse {
+			t.Fatalf("P1 #4: reusing default status id got %v, want conflict/in_use", err)
+		}
+
+		// P3 #1: relation.add idempotency returns the existing relation without
+		// failing when the caller supplies the existing relation's own id.
+		task2Key := sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Second task"}).Key
+		relID := id.New()
+		sw.do(sw.owner.ID, "relation.add", M{"id": relID, "task": taskKey, "type": "relates", "other": task2Key})
+		again := sw.do(sw.owner.ID, "relation.add", M{"id": relID, "task": taskKey, "type": "relates", "other": task2Key})
+		if again.Ref != relID {
+			t.Fatalf("P3 #1: idempotent relation.add returned %q, want %q", again.Ref, relID)
+		}
 	})
 }

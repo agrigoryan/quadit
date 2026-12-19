@@ -173,14 +173,19 @@ func (s *Server) handleUploadFile(x *c) error {
 	f := core.File{ID: fid, WorkspaceID: x.ws.ID, Name: up.name, ContentType: up.ctype, Size: size, SHA256: sum, State: core.FileUploading,
 		UploadedBy: x.member.UserID, CreatedAt: time.Now().UnixMilli()}
 	f.StorageKey = x.ws.ID + "/" + f.ID
-	// A run's request reserves nothing once its run has ended (inRun).
-	// Claim the id in entity_ids too (R2) so a file upload cannot reuse
-	// another entity's id in the workspace.
-	if err := x.inRun(ctx, func(db store.DB) error {
-		if err := engine.ClaimID(ctx, db, x.ws.ID, "file", f.ID); err != nil {
+	// A run's request reserves nothing once its run has ended. Claim the id in
+	// entity_ids (R2) and insert the file row in one transaction so a failed
+	// insert never leaves an orphan reservation.
+	if err := s.st.Write(ctx, x.ws.ID, func(tx store.Tx) error {
+		if x.actor.Run != "" {
+			if _, _, err := engine.RunReach(ctx, tx, x.actor.Run, x.user.ID, x.actor.Token, s.now().UnixMilli()); err != nil {
+				return err
+			}
+		}
+		if err := engine.ClaimID(ctx, tx, x.ws.ID, "file", f.ID); err != nil {
 			return err
 		}
-		return db.Insert(ctx, f)
+		return tx.Insert(ctx, f)
 	}); err != nil {
 		if !errors.Is(err, store.ErrConflict) || q.Get("id") == "" {
 			return err
@@ -257,7 +262,14 @@ func (s *Server) startedAgain(x *c, f core.File) error {
 func (s *Server) receiveFirstPart(ctx context.Context, x *c, f *core.File, src io.Reader, sized bool, maxSize int64) (kept bool, err error) {
 	defer func() {
 		if err != nil {
-			if _, derr := x.db.Delete(ctx, "files", store.Eq("id", f.ID), store.Eq("state", core.FileUploading), store.Eq("received", 0)); derr != nil {
+			if derr := s.st.Write(ctx, x.ws.ID, func(tx store.Tx) error {
+				n, err := tx.Delete(ctx, "files", store.Eq("id", f.ID), store.Eq("state", core.FileUploading), store.Eq("received", 0))
+				if err != nil || n == 0 {
+					return err
+				}
+				_, err = tx.Delete(ctx, "entity_ids", store.Eq("id", f.ID), store.Eq("kind", "file"))
+				return err
+			}); derr != nil {
 				s.log.Warn("upload: removing the row of one that brought nothing", "file", f.ID, "err", derr)
 			}
 		}

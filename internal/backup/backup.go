@@ -1336,6 +1336,26 @@ func (ir *itemRestore) setBack(tx store.Tx) error {
 		all = append([]archived{*ir.thread}, all...) // the thread before its owner
 	}
 	for _, a := range all {
+		// Reconcile restored IDs with entity_ids (R2): keep existing rows of
+		// the same kind, reject conflicts with a different kind, and reserve
+		// missing rows so future creations cannot reuse their IDs.
+		if kind, ok := restoreEntityKind[a.table]; ok {
+			if eid := str(a.row, "id"); eid != "" {
+				var reg core.EntityID
+				found, err := store.Find(ir.ctx, tx, &reg, store.Eq("id", eid))
+				if err != nil {
+					return fmt.Errorf("%s: %w", a.table, err)
+				}
+				if found && reg.Kind != kind {
+					return fmt.Errorf("%s %s was deleted for good and its id was %w as a %s", a.table, eid, ErrMadeAgain, reg.Kind)
+				}
+				if !found {
+					if err := tx.Insert(ir.ctx, core.EntityID{WorkspaceID: ir.wsID, ID: eid, Kind: kind}); err != nil {
+						return fmt.Errorf("%s: %w", a.table, err)
+					}
+				}
+			}
+		}
 		// A run's reply whose run is gone (its task was purged) is a
 		// comment like another.
 		if run := str(a.row, "run_id"); a.table == "messages" && run != "" {
@@ -1353,24 +1373,9 @@ func (ir *itemRestore) setBack(tx store.Tx) error {
 		}
 		if n > 0 {
 			// Guard child rows (N8): never overwrite a row now owned by another
-			// thread or page (for example, a purged message id reused elsewhere).
-			switch a.table {
-			case "messages", "decisions", "attachments":
-				if tid := str(a.row, "thread_id"); tid != "" {
-					if other, err := tx.Count(ir.ctx, a.table, append(slices.Clone(a.where), store.Ne("thread_id", core.ThreadID(tid)))...); err != nil {
-						return fmt.Errorf("%s: %w", a.table, err)
-					} else if other > 0 {
-						return fmt.Errorf("%s %s was deleted for good and another was %w on a different thread", a.table, str(a.row, "id"), ErrMadeAgain)
-					}
-				}
-			case "doc_blocks", "doc_versions", "db_properties", "db_views":
-				if did := str(a.row, "doc_id"); did != "" {
-					if other, err := tx.Count(ir.ctx, a.table, append(slices.Clone(a.where), store.Ne("doc_id", did))...); err != nil {
-						return fmt.Errorf("%s: %w", a.table, err)
-					} else if other > 0 {
-						return fmt.Errorf("%s %s was deleted for good and another was %w on a different page", a.table, str(a.row, "id"), ErrMadeAgain)
-					}
-				}
+			// thread, page, database, decision, task, or epic.
+			if err := checkRestoredOwner(ir.ctx, tx, a); err != nil {
+				return err
 			}
 			keep := kept
 			if ir.movedBack && a.table == ir.item.table && str(a.row, "id") == ir.rootID {
@@ -1394,4 +1399,71 @@ func (ir *itemRestore) setBack(tx store.Tx) error {
 	}
 	_, err := tx.Update(ir.ctx, "doc_blocks", map[string]any{"deleted_at": time.Now().UnixMilli()}, conds...)
 	return err
+}
+
+// restoreEntityKind maps each table RestoreItem can touch to its entity_ids kind.
+var restoreEntityKind = map[string]string{
+	"tasks":            "task",
+	"docs":             "doc",
+	"threads":          "thread",
+	"files":            "file",
+	"messages":         "message",
+	"decisions":        "decision",
+	"decision_options": "option",
+	"attachments":      "attachment",
+	"task_links":       "link",
+	"doc_blocks":       "block",
+	"db_properties":    "property",
+	"db_views":         "dbview",
+}
+
+// checkRestoredOwner refuses overwriting an existing child row whose parent
+// column no longer matches the archived row (N8). Counting matching rows with
+// Eq rather than Ne also catches a live row whose parent column is NULL.
+func checkRestoredOwner(ctx context.Context, tx store.Tx, a archived) error {
+	check := func(col string, val any, label string) error {
+		same, err := tx.Count(ctx, a.table, append(slices.Clone(a.where), store.Eq(col, val))...)
+		if err != nil {
+			return fmt.Errorf("%s: %w", a.table, err)
+		}
+		if same == 0 {
+			return fmt.Errorf("%s %s was deleted for good and another was %w on a different %s", a.table, str(a.row, "id"), ErrMadeAgain, label)
+		}
+		return nil
+	}
+	switch a.table {
+	case "messages", "decisions", "attachments":
+		if tid := str(a.row, "thread_id"); tid != "" {
+			return check("thread_id", core.ThreadID(tid), "thread")
+		}
+	case "doc_blocks", "doc_versions":
+		if did := str(a.row, "doc_id"); did != "" {
+			return check("doc_id", did, "page")
+		}
+	case "db_properties", "db_views":
+		if did := str(a.row, "database_id"); did != "" {
+			return check("database_id", did, "database")
+		}
+	case "decision_options":
+		if did := str(a.row, "decision_id"); did != "" {
+			return check("decision_id", did, "decision")
+		}
+	case "task_links":
+		if tid := str(a.row, "task_id"); tid != "" {
+			if err := check("task_id", tid, "task"); err != nil {
+				return err
+			}
+		}
+		if eid := str(a.row, "epic_id"); eid != "" {
+			if err := check("epic_id", eid, "epic"); err != nil {
+				return err
+			}
+		}
+		if did := str(a.row, "doc_id"); did != "" {
+			if err := check("doc_id", did, "page"); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

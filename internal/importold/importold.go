@@ -83,15 +83,15 @@ type Import struct {
 	// anchors is each comment's parent and what it is on, by id, as it
 	// comes: kept from the reading pass to the writing one, which puts
 	// every reply on its root's (rootAnchor).
-	anchors  map[string]anchor
-	taskKeys map[string]string  // task id -> key
-	openTask map[string]bool    // task id -> it is neither done nor canceled, nor in the trash
-	helpers  map[string]bool    // agents made by an agent for one task, which come removed
-	handles  map[string]string  // user id -> handle
-	seq      map[string]float64 // workspace id -> its sequence
-	who           map[string]string // user id -> how the report names them
-	ready         map[string]bool   // storage keys of the files all of which was stored, and of their previews
-	seenEntityIDs map[string]bool   // wsID+":"+id already recorded in entity_ids
+	anchors       map[string]anchor
+	taskKeys      map[string]string  // task id -> key
+	openTask      map[string]bool    // task id -> it is neither done nor canceled, nor in the trash
+	helpers       map[string]bool    // agents made by an agent for one task, which come removed
+	handles       map[string]string  // user id -> handle
+	seq           map[string]float64 // workspace id -> its sequence
+	who           map[string]string  // user id -> how the report names them
+	ready         map[string]bool    // storage keys of the files all of which was stored, and of their previews
+	seenEntityIDs map[string]bool    // wsID+":"+id already recorded in entity_ids
 
 	// slugTaken names the workspaces in the trash that come with a slug
 	// another took.
@@ -380,6 +380,7 @@ func (im *Import) pass(table func(name string, rows []map[string]any) error, fil
 	}
 	im.report.Rows[""] = map[string]int{}
 	im.threadOf = map[rowOf]core.ThreadID{}
+	im.seenEntityIDs = map[string]bool{}
 	err := im.archive.Read(func(name string, rows []map[string]any) error {
 		im.newThreads = nil
 		kept, err := im.take(name, rows)
