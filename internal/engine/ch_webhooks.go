@@ -38,7 +38,7 @@ func checkURL(field, raw string) error {
 
 // webhookCreate adds an address that is sent the events it asks for.
 func webhookCreate(c *cx, a webhookCreateArgs) error {
-	wid, err := newID("id", a.ID)
+	wid, err := c.claimID("id", "webhook", a.ID)
 	if err != nil {
 		return err
 	}

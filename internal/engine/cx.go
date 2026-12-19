@@ -4,6 +4,7 @@ package engine
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -207,4 +208,24 @@ func newID(field, given string) (string, error) {
 		return "", invalid(field, "%q is not a valid id: use a lower-case UUID, or leave it out", given)
 	}
 	return given, nil
+}
+
+// claimID validates or mints an id and reserves it in entity_ids for the
+// workspace (R2), refusing any id already used by any entity kind or purged
+// owner in this workspace.
+func (c *cx) claimID(field, kind, given string) (string, error) {
+	cid, err := newID(field, given)
+	if err != nil {
+		return "", err
+	}
+	if err := ClaimID(c.ctx, c.tx, c.ws, kind, cid); err != nil {
+		return "", alreadyInUse(err, field, cid)
+	}
+	return cid, nil
+}
+
+// ClaimID reserves id cid for kind in workspace ws (R2). Returns
+// store.ErrConflict when the id is already taken in ws.
+func ClaimID(ctx context.Context, db store.DB, ws, kind, cid string) error {
+	return db.Insert(ctx, core.EntityID{WorkspaceID: ws, ID: cid, Kind: kind})
 }

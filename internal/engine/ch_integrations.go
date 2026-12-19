@@ -32,7 +32,7 @@ var integrationKinds = []string{"github"}
 // integrationCreate connects the workspace, or a project, to another
 // service.
 func integrationCreate(c *cx, a integrationArgs) error {
-	iid, err := newID("id", a.ID)
+	iid, err := c.claimID("id", "integration", a.ID)
 	if err != nil {
 		return err
 	}

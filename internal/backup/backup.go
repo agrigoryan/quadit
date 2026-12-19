@@ -1352,6 +1352,26 @@ func (ir *itemRestore) setBack(tx store.Tx) error {
 			return fmt.Errorf("%s: %w", a.table, err)
 		}
 		if n > 0 {
+			// Guard child rows (N8): never overwrite a row now owned by another
+			// thread or page (for example, a purged message id reused elsewhere).
+			switch a.table {
+			case "messages", "decisions", "attachments":
+				if tid := str(a.row, "thread_id"); tid != "" {
+					if other, err := tx.Count(ir.ctx, a.table, append(slices.Clone(a.where), store.Ne("thread_id", core.ThreadID(tid)))...); err != nil {
+						return fmt.Errorf("%s: %w", a.table, err)
+					} else if other > 0 {
+						return fmt.Errorf("%s %s was deleted for good and another was %w on a different thread", a.table, str(a.row, "id"), ErrMadeAgain)
+					}
+				}
+			case "doc_blocks", "doc_versions", "db_properties", "db_views":
+				if did := str(a.row, "doc_id"); did != "" {
+					if other, err := tx.Count(ir.ctx, a.table, append(slices.Clone(a.where), store.Ne("doc_id", did))...); err != nil {
+						return fmt.Errorf("%s: %w", a.table, err)
+					} else if other > 0 {
+						return fmt.Errorf("%s %s was deleted for good and another was %w on a different page", a.table, str(a.row, "id"), ErrMadeAgain)
+					}
+				}
+			}
 			keep := kept
 			if ir.movedBack && a.table == ir.item.table && str(a.row, "id") == ir.rootID {
 				// Its number and key are the project's it moves back to.

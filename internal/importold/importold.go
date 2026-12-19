@@ -89,8 +89,9 @@ type Import struct {
 	helpers  map[string]bool    // agents made by an agent for one task, which come removed
 	handles  map[string]string  // user id -> handle
 	seq      map[string]float64 // workspace id -> its sequence
-	who      map[string]string  // user id -> how the report names them
-	ready    map[string]bool    // storage keys of the files all of which was stored, and of their previews
+	who           map[string]string // user id -> how the report names them
+	ready         map[string]bool   // storage keys of the files all of which was stored, and of their previews
+	seenEntityIDs map[string]bool   // wsID+":"+id already recorded in entity_ids
 
 	// slugTaken names the workspaces in the trash that come with a slug
 	// another took.
@@ -386,21 +387,64 @@ func (im *Import) pass(table func(name string, rows []map[string]any) error, fil
 			return err
 		}
 		// An owner's thread is in before it: the key is checked at once.
+		var eids []map[string]any
+		addEID := func(wsID, eid, kind string) {
+			if wsID == "" || eid == "" {
+				return
+			}
+			if im.seenEntityIDs == nil {
+				im.seenEntityIDs = map[string]bool{}
+			}
+			k := wsID + ":" + eid
+			if im.seenEntityIDs[k] {
+				return
+			}
+			im.seenEntityIDs[k] = true
+			eids = append(eids, map[string]any{"workspace_id": wsID, "id": eid, "kind": kind})
+		}
 		if len(im.newThreads) > 0 {
 			if err := table("threads", im.newThreads); err != nil {
 				return err
 			}
+			for _, th := range im.newThreads {
+				wsID, _ := th["workspace_id"].(string)
+				tid, _ := th["id"].(string)
+				addEID(wsID, tid, "thread")
+			}
 		}
-		if err := table(cmp.Or(renamed[name], name), kept); err != nil || name != "workspaces" {
+		target := cmp.Or(renamed[name], name)
+		if err := table(target, kept); err != nil {
 			return err
 		}
-		// Each workspace that comes ran the install's agents: allowed, and
-		// on, as the upgrade to 53 left every workspace there was.
-		agents := make([]map[string]any, len(kept))
-		for i, ws := range kept {
-			agents[i] = map[string]any{"workspace_id": ws["id"], "allowed": true, "enabled": true}
+		if name == "workspaces" {
+			// Each workspace that comes ran the install's agents: allowed, and
+			// on, as the upgrade to 53 left every workspace there was.
+			agents := make([]map[string]any, len(kept))
+			for i, ws := range kept {
+				agents[i] = map[string]any{"workspace_id": ws["id"], "allowed": true, "enabled": true}
+				wsID, _ := ws["id"].(string)
+				addEID(wsID, wsID, "workspace")
+			}
+			if err := table("workspace_agents", agents); err != nil {
+				return err
+			}
+		} else if target != "changes" && target != "watchers" && target != "refs" && target != "task_labels" && target != "task_keys" {
+			for _, row := range kept {
+				wsID, _ := row["workspace_id"].(string)
+				if wsID == "" {
+					continue
+				}
+				rid, _ := row["id"].(string)
+				if target == "members" {
+					rid, _ = row["user_id"].(string)
+				}
+				addEID(wsID, rid, target)
+			}
 		}
-		return table("workspace_agents", agents)
+		if len(eids) > 0 {
+			return table("entity_ids", eids)
+		}
+		return nil
 	}, func(key string, body io.Reader) error {
 		wsID, _, _ := strings.Cut(key, "/")
 		slug := im.chosen[wsID]

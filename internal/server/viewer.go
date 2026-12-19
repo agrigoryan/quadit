@@ -262,14 +262,87 @@ func (who *viewer) feed() store.EventFilter {
 }
 
 // readFeed reads the events a filter selects, each as the viewer may see it
-// (asSeen). The filter says which events are the viewer's to read (feed, or
-// one made for a task or a page the viewer was let into).
+// (seenEvents + asSeen). The filter says which events are the viewer's to read
+// (feed, or one made for a task or a page the viewer was let into).
 func (who *viewer) readFeed(ctx context.Context, f store.EventFilter) ([]core.Event, error) {
 	evs, err := who.db.Events(ctx, f)
 	if err != nil {
 		return nil, err
 	}
-	return who.asSeen(ctx, evs), nil
+	return who.asSeen(ctx, who.dropLostDocNotes(ctx, evs)), nil
+}
+
+// dropLostDocNotes hides notification events on private pages the viewer no
+// longer has access to (A2): eventWhere matches notification.created by
+// audience_id, so revoking access to a private page must also hide its old
+// inbox events from the feed.
+func (who *viewer) dropLostDocNotes(ctx context.Context, evs []core.Event) []core.Event {
+	var docs map[string]bool
+	return keep(evs, func(ev core.Event) bool {
+		if ev.EntityType != "notification" || ev.ScopeType != core.ThreadDoc || ev.ScopeID == "" {
+			return true
+		}
+		if docs == nil {
+			docs = map[string]bool{}
+		}
+		ok, seen := docs[ev.ScopeID]
+		if !seen {
+			var doc core.Doc
+			there, err := store.Find(ctx, who.db, &doc, store.Eq("id", ev.ScopeID))
+			ok = err == nil && (!there || who.canSeeDoc(doc))
+			docs[ev.ScopeID] = ok
+		}
+		return ok
+	})
+}
+
+// seenEvents keeps only the events the viewer is allowed to see (R1 / N7 / A2),
+// applying the same project, run-chat, private-chat, audience, and lost-page
+// rules as the feed query, directly over in-memory events (including dry runs).
+func (who *viewer) seenEvents(ctx context.Context, evs []core.Event) []core.Event {
+	me := who.member.UserID
+	var docs map[string]bool
+	seesDoc := func(id string) bool {
+		if docs == nil {
+			docs = map[string]bool{}
+		}
+		ok, seen := docs[id]
+		if !seen {
+			var doc core.Doc
+			there, err := store.Find(ctx, who.db, &doc, store.Eq("id", id))
+			ok = err == nil && there && who.canSeeDoc(doc)
+			docs[id] = ok
+		}
+		return ok
+	}
+	return keep(evs, func(ev core.Event) bool {
+		if ev.ProjectID != "" && !who.canProject(ev.ProjectID) {
+			return false
+		}
+		if ev.ScopeType == core.ThreadChat {
+			if who.runThread != "" && ev.ScopeID != who.runChat {
+				return false
+			}
+			if who.member.Kind == core.KindAgent && who.runThread == "" && ev.ProjectID == "" {
+				return false
+			}
+		}
+		if ev.EntityType == "notification" && ev.ScopeType == core.ThreadDoc && ev.ScopeID != "" {
+			if !seesDoc(ev.ScopeID) {
+				return false
+			}
+		}
+		if ev.AudienceID == "" || ev.AudienceID == me {
+			return true
+		}
+		if who.runChat != "" && ev.ScopeType == core.ThreadChat && ev.ScopeID == who.runChat && ev.EntityType != "notification" {
+			return true
+		}
+		if ev.ScopeType == core.ThreadDoc && ev.ScopeID != "" && seesDoc(ev.ScopeID) {
+			return true
+		}
+		return false
+	})
 }
 
 // asSeen is events the viewer was let read, each without what it says of

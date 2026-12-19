@@ -221,6 +221,9 @@ func (e *editor) insert(b md.Block, parent, rk string) error {
 		old.Plain, old.UpdatedBy = md.Plain(b), e.c.actor.UserID
 		e.setBlockState(bid, "dirty")
 	} else {
+		if err := ClaimID(e.c.ctx, e.c.tx, e.c.ws, "block", bid); err != nil {
+			return alreadyInUse(err, "ops.block.id", bid)
+		}
 		e.rows[bid] = &core.Block{ID: bid, WorkspaceID: e.c.ws, DocID: e.doc.ID, ParentID: parent, Rank: rk, Type: b.Type, Props: props,
 			Content: b.Content, Plain: md.Plain(b), CreatedBy: e.c.actor.UserID, UpdatedBy: e.c.actor.UserID}
 		e.setBlockState(bid, "new")

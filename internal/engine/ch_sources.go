@@ -53,7 +53,7 @@ func sourceCreate(c *cx, a sourceArgs) error {
 	if err != nil {
 		return err
 	}
-	sid, err := newID("id", a.ID)
+	sid, err := c.claimID("id", "doc_source", a.ID)
 	if err != nil {
 		return err
 	}

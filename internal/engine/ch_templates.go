@@ -78,7 +78,7 @@ type templateCreateArgs struct {
 
 // templateCreate keeps a template for new tasks.
 func templateCreate(c *cx, a templateCreateArgs) error {
-	tid, err := newID("id", a.ID)
+	tid, err := c.claimID("id", "template", a.ID)
 	if err != nil {
 		return err
 	}

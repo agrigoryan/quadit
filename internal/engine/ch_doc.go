@@ -47,7 +47,7 @@ var generatedKinds = []string{"decision_log", "changelog", "open_questions"}
 // docCreate makes a page, or a database, or a row of one when its parent is
 // a database.
 func docCreate(c *cx, a docCreateArgs) error {
-	did, err := newID("id", a.ID)
+	did, err := c.claimID("id", "doc", a.ID)
 	if err != nil {
 		return err
 	}

@@ -274,7 +274,7 @@ func (who *viewer) pageAnswer(ctx context.Context, page core.Doc, blocks []core.
 	for _, ref := range seen {
 		back = append(back, ref.Ref)
 	}
-	if err := who.db.List(ctx, &fwd, store.Q{Where: []store.Cond{store.Eq("from_scope_id", page.ID)}, Order: "from_id,to_id"}); err != nil {
+	if err := who.db.List(ctx, &fwd, store.Q{Where: []store.Cond{store.Eq("from_scope_type", "doc"), store.Eq("from_scope_id", page.ID)}, Order: "from_id,to_id"}); err != nil {
 		return nil, err
 	}
 	out["mentioned_in"], out["mentions"] = back, who.seenMentioned(ctx, fwd)

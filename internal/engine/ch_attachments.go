@@ -60,9 +60,10 @@ func (c *cx) attachable(ref string) (core.File, error) {
 			if err := c.tx.List(c.ctx, &atts, store.Where(store.Eq("file_id", f.ID))); err != nil {
 				return f, err
 			}
-			// An agent outside a run may not re-attach a file it uploaded
-			// inside a private projectless chat (C18b).
-			if len(atts) > 0 && FileOnHiddenChat(c.ctx, c.tx, atts, c.actor.UserID, "") {
+			// An uploader who lost access to a private page or an agent outside
+			// a run may not re-attach a file from a hidden page or private chat.
+			if len(atts) > 0 && (FileOnHiddenPage(c.ctx, c.tx, atts, c.actor.UserID) ||
+				FileOnHiddenChat(c.ctx, c.tx, atts, c.actor.UserID, "")) {
 				own = false
 			}
 		}
@@ -95,7 +96,7 @@ func (c *cx) attachable(ref string) (core.File, error) {
 // the thread on says, on the anchor it says, if any.
 func (c *cx) attach(a attachArgs, on core.Attachment) (core.Attachment, error) {
 	var at core.Attachment
-	aid, err := newID("attachments.id", a.ID)
+	aid, err := c.claimID("attachments.id", "attachment", a.ID)
 	if err != nil {
 		return at, err
 	}
@@ -260,13 +261,16 @@ func (c *cx) runMayShow(fileID string) (bool, error) {
 		case core.ThreadDoc:
 			projectID = o.doc.ProjectID
 		}
+		if !c.reaches(o) {
+			continue
+		}
 		if o.kind == core.ThreadChat {
-			if c.reaches(o) && (projectID == "" || c.reach.MayRead(projectID)) {
+			if projectID == "" || c.reach.MayRead(projectID) {
 				return true, nil
 			}
 			continue
 		}
-		if projectID != "" && c.reach.MayRead(projectID) {
+		if projectID == "" || c.reach.MayRead(projectID) {
 			return true, nil
 		}
 	}

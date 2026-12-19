@@ -24,7 +24,7 @@ type resourceCreateArgs struct {
 }
 
 func resourceCreate(c *cx, a resourceCreateArgs) error {
-	rid, err := newID("id", a.ID)
+	rid, err := c.claimID("id", "resource", a.ID)
 	if err != nil {
 		return err
 	}
@@ -193,7 +193,7 @@ func resourceAcquire(c *cx, a resourceAcquireArgs) error {
 			return nil // already queued
 		}
 	}
-	cid, err := newID("id", a.ID)
+	cid, err := c.claimID("id", "claim", a.ID)
 	if err != nil {
 		return err
 	}

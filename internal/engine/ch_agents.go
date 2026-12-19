@@ -49,7 +49,7 @@ func agentCreate(c *cx, a agentCreateArgs) error {
 	if err := c.refuseAgent(); err != nil {
 		return err
 	}
-	uid, err := newID("id", a.ID)
+	uid, err := c.claimID("id", "member", a.ID)
 	if err != nil {
 		return err
 	}

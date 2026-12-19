@@ -180,19 +180,24 @@ func taskNote(t Work, what about, addressed bool) core.Notification {
 // first per member and subject).
 func (c *cx) notifyWatchers(t Work, typ string, what about) error {
 	// Watching a task's epic or its project is watching the task; watching
-	// a project is watching its chats.
-	subjects := []string{t.ID, t.ProjectID}
-	kinds := map[string]string{t.ID: t.Kind(), t.ProjectID: "project"}
+	// a project is watching its chats. Match (subject_type, subject_id) pairs
+	// directly so a legacy id collision across kinds cannot hide a watcher.
+	type subjectKey struct{ kind, id string }
+	subjects := []string{t.ID}
+	want := map[subjectKey]bool{{t.Kind(), t.ID}: true}
+	if t.ProjectID != "" {
+		subjects = append(subjects, t.ProjectID)
+		want[subjectKey{"project", t.ProjectID}] = true
+	}
 	if t.Task != nil && t.Task.EpicID != "" {
 		subjects = append(subjects, t.Task.EpicID)
-		kinds[t.Task.EpicID] = "epic"
+		want[subjectKey{"epic", t.Task.EpicID}] = true
 	}
 	var ws []core.Watcher
 	if err := c.tx.List(c.ctx, &ws, store.Where(store.In("subject_id", subjects))); err != nil {
 		return err
 	}
-	// A subject is of one kind: a page or a chat may have a task's id.
-	ws = slices.DeleteFunc(ws, func(w core.Watcher) bool { return kinds[w.SubjectID] != w.SubjectType })
+	ws = slices.DeleteFunc(ws, func(w core.Watcher) bool { return !want[subjectKey{w.SubjectType, w.SubjectID}] })
 	for _, w := range ws {
 		if err := c.notify(w.UserID, typ, taskNote(t, what, false)); err != nil {
 			return err

@@ -46,7 +46,7 @@ var defaultStatuses = []struct{ name, category, color string }{
 
 // projectCreate makes a project with the default statuses.
 func projectCreate(c *cx, a projectCreateArgs) error {
-	pid, err := newID("id", a.ID)
+	pid, err := c.claimID("id", "project", a.ID)
 	if err != nil {
 		return err
 	}

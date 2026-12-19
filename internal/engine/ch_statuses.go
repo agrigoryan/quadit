@@ -27,7 +27,7 @@ type statusCreateArgs struct {
 
 // statusCreate adds a status to a project's workflow.
 func statusCreate(c *cx, a statusCreateArgs) error {
-	sid, err := newID("id", a.ID)
+	sid, err := c.claimID("id", "status", a.ID)
 	if err != nil {
 		return err
 	}

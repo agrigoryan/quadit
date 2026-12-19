@@ -177,7 +177,7 @@ func (who *viewer) buildTaskDetail(ctx context.Context, t core.Task, maxChars in
 // see, and not in the trash.
 func (who *viewer) taskPages(ctx context.Context, t core.Task) ([]pageView, error) {
 	var refs []core.Ref
-	if err := who.db.List(ctx, &refs, store.Where(store.Eq("from_scope_id", t.ID), store.Eq("to_type", "doc"))); err != nil {
+	if err := who.db.List(ctx, &refs, store.Where(store.Eq("from_scope_type", "task"), store.Eq("from_scope_id", t.ID), store.Eq("to_type", "doc"))); err != nil {
 		return nil, err
 	}
 	var back []core.Ref
@@ -386,7 +386,7 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 	}
 	// What the task mentions, or is linked to, of what the viewer may see.
 	var mentions []core.Ref
-	if err := who.db.List(ctx, &mentions, store.Q{Where: []store.Cond{store.Eq("from_scope_id", t.ID)}, Order: "from_id,to_id"}); err != nil {
+	if err := who.db.List(ctx, &mentions, store.Q{Where: []store.Cond{store.Eq("from_scope_type", "task"), store.Eq("from_scope_id", t.ID)}, Order: "from_id,to_id"}); err != nil {
 		return nil, err
 	}
 	var outgoing, incoming []core.Relation

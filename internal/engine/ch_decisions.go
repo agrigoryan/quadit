@@ -60,7 +60,7 @@ func (c *cx) loadOptions(d *core.Decision) error {
 // options, or an approval. The one asked is told, and a task waits on
 // them.
 func decisionOpen(c *cx, a decisionOpenArgs) error {
-	did, err := newID("id", a.ID)
+	did, err := c.claimID("id", "decision", a.ID)
 	if err != nil {
 		return err
 	}
@@ -211,7 +211,7 @@ func (c *cx) askedOf(a decisionOpenArgs, kind string, t Work) (string, error) {
 func (c *cx) newOptions(d *core.Decision, a decisionOpenArgs) error {
 	seen := map[string]bool{}
 	for i, o := range a.Options {
-		oid, err := newID("options.id", o.ID)
+		oid, err := c.claimID("options.id", "option", o.ID)
 		if err != nil {
 			return err
 		}

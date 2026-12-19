@@ -37,7 +37,7 @@ type emojiCreateArgs struct {
 // emojiCreate adds an emoji under a name that no other emoji out of the
 // trash has, from an uploaded image of this workspace.
 func emojiCreate(c *cx, a emojiCreateArgs) error {
-	eid, err := newID("id", a.ID)
+	eid, err := c.claimID("id", "emoji", a.ID)
 	if err != nil {
 		return err
 	}

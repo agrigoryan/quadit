@@ -82,7 +82,7 @@ func (c *cx) checkRule(m *core.RuleMatch, a *core.RuleAction) error {
 // ruleCreate adds a rule: an action the engine takes when a matching event
 // happens.
 func ruleCreate(c *cx, a ruleArgs) error {
-	rid, err := newID("id", a.ID)
+	rid, err := c.claimID("id", "rule", a.ID)
 	if err != nil {
 		return err
 	}

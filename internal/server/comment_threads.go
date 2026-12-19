@@ -218,7 +218,7 @@ func (who *viewer) refsOf(ctx context.Context, n core.Notification) noteRefs {
 	if n.ThreadID != "" && who.foundForLine(ctx, &th, store.Eq("id", n.ThreadID)) {
 		var epic core.Epic
 		switch {
-		case th.Kind == core.ThreadDoc && who.foundForLine(ctx, &page, store.Eq("thread_id", th.ID)):
+		case th.Kind == core.ThreadDoc && who.foundForLine(ctx, &page, store.Eq("thread_id", th.ID)) && who.canSeeDoc(page):
 			refs.Page = page.ID
 		case th.Kind == core.ThreadEpic && who.foundForLine(ctx, &epic, store.Eq("thread_id", th.ID)):
 			refs.Epic = epic.ID

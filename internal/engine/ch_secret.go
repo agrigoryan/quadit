@@ -87,7 +87,7 @@ func (c *cx) secretNew(a secretArgs, hosts, agents []string) error {
 	if a.Value.V == "" {
 		return invalid("value", "a new secret needs its value")
 	}
-	sid, err := newID("id", a.ID)
+	sid, err := c.claimID("id", "secret", a.ID)
 	if err != nil {
 		return err
 	}

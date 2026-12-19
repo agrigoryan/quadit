@@ -97,6 +97,7 @@ var tablesAddedSince = map[int][]string{
 	// install's settings say of a workspace made now.
 	52: {"agent_settings (id INTEGER PRIMARY KEY, enabled BOOLEAN, parallel INTEGER, paused BOOLEAN, updated_at BIGINT, updated_by UUID)"},
 	53: {"workspace_agents (workspace_id UUID PRIMARY KEY, allowed BOOLEAN, ceiling INTEGER, roots JSONB, enabled BOOLEAN, parallel INTEGER, updated_seq BIGINT)"},
+	54: {"entity_ids (workspace_id UUID NOT NULL, id UUID NOT NULL, kind TEXT NOT NULL, PRIMARY KEY (workspace_id, id))"},
 }
 
 // standIns makes the tables and columns of tablesAddedSince and

@@ -35,7 +35,7 @@ type epicCreateArgs struct {
 
 // epicCreate adds an epic to a project.
 func epicCreate(c *cx, a epicCreateArgs) error {
-	eid, err := newID("id", a.ID)
+	eid, err := c.claimID("id", "epic", a.ID)
 	if err != nil {
 		return err
 	}

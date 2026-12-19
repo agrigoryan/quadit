@@ -47,7 +47,7 @@ func (c *cx) cycleOverlap(projectID, skipID, starts, ends string) error {
 // cycleCreate adds a cycle to a project, numbered after the last, where it
 // overlaps no other.
 func cycleCreate(c *cx, a cycleCreateArgs) error {
-	cid, err := newID("id", a.ID)
+	cid, err := c.claimID("id", "cycle", a.ID)
 	if err != nil {
 		return err
 	}

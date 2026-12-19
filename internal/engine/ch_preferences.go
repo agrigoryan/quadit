@@ -25,7 +25,7 @@ type preferenceCreateArgs struct {
 // preferenceCreate keeps something people want done a certain way, for
 // agents to follow.
 func preferenceCreate(c *cx, a preferenceCreateArgs) error {
-	pid, err := newID("id", a.ID)
+	pid, err := c.claimID("id", "preference", a.ID)
 	if err != nil {
 		return err
 	}

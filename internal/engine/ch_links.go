@@ -75,7 +75,7 @@ func linkSet(c *cx, a linkSetArgs) error {
 		return err
 	}
 	if !there {
-		lid, err := newID("id", a.ID)
+		lid, err := c.claimID("id", "link", a.ID)
 		if err != nil {
 			return err
 		}

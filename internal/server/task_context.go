@@ -319,6 +319,8 @@ func (who *viewer) namedRefs(ctx context.Context, refs []core.Ref) ([]namedRef, 
 				continue
 			}
 			named.Title = e.Name
+		default:
+			continue
 		}
 		out = append(out, named)
 	}

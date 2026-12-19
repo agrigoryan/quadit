@@ -631,7 +631,8 @@ func (run *purge) tasksOf(f store.TaskFilter) error {
 			rowsIn("threads", store.Eq("id", t.ThreadID))); err != nil {
 			return err
 		}
-		if err := run.c.emitDeleted("task", t.ID, inTask(t)); err != nil {
+		if err := run.c.emit(event{seq: run.c.tx.NextSeq(), typ: "task.deleted", entity: "task", entityID: t.ID, place: inTask(t),
+			data: core.EventData{ID: t.ID, Gone: true, ThreadID: t.ThreadID}}); err != nil {
 			return err
 		}
 		run.removed()
@@ -650,11 +651,7 @@ func (run *purge) chats() error {
 		return err
 	}
 	for _, ch := range chats {
-		said, err := run.thread(ch.ThreadID)
-		if err != nil {
-			return err
-		}
-		if err := run.unindex(said); err != nil {
+		if _, err := run.thread(ch.ThreadID); err != nil {
 			return err
 		}
 		if err := run.delete(rowsIn("watchers", store.Eq("subject_type", core.ThreadChat), store.Eq("subject_id", ch.ID)),
@@ -662,7 +659,8 @@ func (run *purge) chats() error {
 			rowsIn("chats", store.Eq("id", ch.ID)), rowsIn("threads", store.Eq("id", ch.ThreadID))); err != nil {
 			return err
 		}
-		if err := run.c.emitDeleted("chat", string(ch.ID), inChat(ch)); err != nil {
+		if err := run.c.emit(event{seq: run.c.tx.NextSeq(), typ: "chat.deleted", entity: "chat", entityID: string(ch.ID), place: inChat(ch),
+			data: core.EventData{ID: string(ch.ID), Gone: true, ThreadID: ch.ThreadID}}); err != nil {
 			return err
 		}
 		if ch.ProjectID == "" {

@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"reflect"
 	"slices"
@@ -870,10 +871,22 @@ func TestAPageBroughtBackTakesNoAttachmentOfATaskWithTheSameId(t *testing.T) {
 		}
 		page := do("doc.create", M{"title": "Plan", "markdown": "words\n"})
 		comment := do("message.create", M{"doc": page, "body": "see the shot"})
-		do("project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		projID := do("project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		var status core.Status
+		if err := db.Get(ctx, &status, store.Eq("project_id", projID)); err != nil {
+			t.Fatal(err)
+		}
+		// Seed legacy same-id tasks directly (bypassing R2 entity_ids) to keep
+		// testing archive restore isolation on legacy databases.
 		var taskAttachments []string
-		for _, same := range []string{page, comment} {
-			do("task.create", M{"id": same, "project": "SVA", "title": "Same id"})
+		for i, same := range []string{page, comment} {
+			th := core.Thread{ID: core.ThreadID(id.New()), WorkspaceID: ws.ID, ProjectID: projID, Kind: core.ThreadTask, CreatedAt: 1}
+			if err := db.Insert(ctx, th); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Insert(ctx, core.Task{ID: same, WorkspaceID: ws.ID, ProjectID: projID, ThreadID: th.ID, Number: i + 1, Key: fmt.Sprintf("SVA-%d", i+1), Title: "Same id", StatusID: status.ID, Rank: "a", CreatedBy: owner.ID, CreatedAt: 1}); err != nil {
+				t.Fatal(err)
+			}
 			taskAttachments = append(taskAttachments, do("attachment.add", M{"task": same, "file": f.ID}))
 		}
 		var archive bytes.Buffer
@@ -1014,7 +1027,19 @@ func TestAnItemMadeAgainIsNotOverwritten(t *testing.T) {
 		if _, _, err := e.PurgeTrash(ctx, -time.Hour); err != nil {
 			t.Fatal(err)
 		}
-		do("doc.create", M{"id": page, "title": "New plan"})
+		// Under R2, creating a new page with the purged page's id is refused.
+		raw, _ := json.Marshal(M{"id": page, "title": "New plan"})
+		if _, err := e.Apply(ctx, ws.ID, engine.Actor{UserID: owner.ID}, engine.Change{ID: id.New(), Type: "doc.create", Args: raw}); err == nil {
+			t.Fatal("expected doc.create reusing purged page id to be refused")
+		}
+		// Also verify ErrMadeAgain when a legacy DB already holds a replacement page with the same id.
+		newTh := core.Thread{ID: core.ThreadID(id.New()), WorkspaceID: ws.ID, Kind: core.ThreadDoc, CreatedAt: 2}
+		if err := st.In(ws.ID).Insert(ctx, newTh); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.In(ws.ID).Insert(ctx, core.Doc{ID: page, WorkspaceID: ws.ID, ThreadID: newTh.ID, Kind: "page", Title: "New plan", Rank: "a", CreatedBy: owner.ID, UpdatedBy: owner.ID, CreatedAt: 2, UpdatedAt: 2}); err != nil {
+			t.Fatal(err)
+		}
 		_, err := backup.RestoreItem(ctx, e, files, bytes.NewReader(archive.Bytes()), backup.Item{Workspace: "games", Kind: "doc", Ref: page})
 		if !errors.Is(err, backup.ErrMadeAgain) || !strings.Contains(err.Error(), "page") {
 			t.Fatalf("restoring over a page made again: %v", err)

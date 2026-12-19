@@ -60,7 +60,7 @@ type renameOption struct {
 
 // propertyCreate adds a property, a column, to a database page.
 func propertyCreate(c *cx, a propertyArgs) error {
-	pid, err := newID("id", a.ID)
+	pid, err := c.claimID("id", "property", a.ID)
 	if err != nil {
 		return err
 	}
@@ -312,7 +312,7 @@ type dbviewArgs struct {
 
 // dbviewCreate adds a view (a table, a board, …) to a database page.
 func dbviewCreate(c *cx, a dbviewArgs) error {
-	vid, err := newID("id", a.ID)
+	vid, err := c.claimID("id", "dbview", a.ID)
 	if err != nil {
 		return err
 	}

@@ -27,7 +27,7 @@ type milestoneCreateArgs struct {
 
 // milestoneCreate adds a milestone to an epic.
 func milestoneCreate(c *cx, a milestoneCreateArgs) error {
-	mid, err := newID("id", a.ID)
+	mid, err := c.claimID("id", "milestone", a.ID)
 	if err != nil {
 		return err
 	}

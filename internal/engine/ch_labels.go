@@ -27,7 +27,7 @@ type labelCreateArgs struct {
 
 // labelCreate adds a label to a project, or to the whole workspace.
 func labelCreate(c *cx, a labelCreateArgs) error {
-	lid, err := newID("id", a.ID)
+	lid, err := c.claimID("id", "label", a.ID)
 	if err != nil {
 		return err
 	}

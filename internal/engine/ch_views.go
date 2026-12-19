@@ -51,7 +51,7 @@ func slugify(s string) string {
 // viewCreate saves a view: a filter on tasks with a name, shared or the
 // owner's own.
 func viewCreate(c *cx, a viewCreateArgs) error {
-	vid, err := newID("id", a.ID)
+	vid, err := c.claimID("id", "view", a.ID)
 	if err != nil {
 		return err
 	}

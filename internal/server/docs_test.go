@@ -507,8 +507,9 @@ func TestAPageBringsTheFilesOfItsComments(t *testing.T) {
 
 // TestAPageBringsOnlyItsOwnFilesWhateverTheirIDs: what a page's read brings
 // is matched by what a file is on as well as its id. A comment given the id
-// of another page (ids are the caller's to choose) does not bring that
-// page's files, nor their names and addresses, with it.
+// TestAPageBringsOnlyItsOwnFilesWhateverTheirIDs (R2): creating a message
+// with another page's id is refused (409 in_use), and reading a page never
+// brings files attached to other pages.
 func TestAPageBringsOnlyItsOwnFilesWhateverTheirIDs(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -521,13 +522,7 @@ func TestAPageBringsOnlyItsOwnFilesWhateverTheirIDs(t *testing.T) {
 		page := s.change(t, s.owner, "", "doc.create", M{"title": "Plan"})["ref"].(string)
 		secret := s.change(t, s.owner, "", "doc.create", M{"title": "Salaries", "private": true})["ref"].(string)
 		s.change(t, s.owner, "", "attachment.add", M{"doc": secret, "file": upload("salaries.csv")})
-		root := s.change(t, s.owner, "", "message.create", M{"id": secret, "doc": page, "body": "same id"})["ref"].(string)
-		if root != secret {
-			t.Fatalf("the comment took the id %s, want %s", root, secret)
-		}
-		page2 := s.change(t, s.owner, "", "doc.create", M{"title": "Notes"})["ref"].(string)
-		s.change(t, s.owner, "", "message.create", M{"id": page2, "doc": page, "body": "named like a page"})
-		s.change(t, s.owner, "", "attachment.add", M{"doc": page2, "file": upload("notes.txt")})
+		s.call(t, s.owner, "", "POST", w+"/changes", M{"changes": []M{{"id": id.New(), "type": "message.create", "args": M{"id": secret, "doc": page, "body": "same id"}}}}, 409, nil)
 
 		var got struct {
 			Attachments []struct{ File struct{ Name string } }

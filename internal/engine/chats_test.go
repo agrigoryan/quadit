@@ -974,9 +974,9 @@ func TestWhatIsOutOfReachIsAsWhatIsNotThere(t *testing.T) {
 	})
 }
 
-// TestAChatOfATasksIDLeavesTheTaskAlone: ids are the client's, so a chat may
-// have a task's id. A person follows both, and the chat's purge takes its
-// own followers and references, not the task's.
+// TestAChatOfATasksIDLeavesTheTaskAlone (R2): entity ids are unique across
+// kinds in a workspace, so creating a chat with a task's id is refused as
+// already in use and leaves the task untouched.
 func TestAChatOfATasksIDLeavesTheTaskAlone(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -986,41 +986,10 @@ func TestAChatOfATasksIDLeavesTheTaskAlone(t *testing.T) {
 		w.agent("alpha")
 		shared := id.New()
 		w.do(mia, "task.create", M{"id": shared, "project": "SVA", "title": "Draw the boss", "description": "@alpha look"})
-		key := w.do(mia, "chat.create", M{"id": shared, "project": "SVA", "agent": "@alpha", "message": "Plan the arena"}).Key
-		w.do(mia, "watch.set", M{"type": "chat", "subject": key, "watching": true})
-		watchers := func() map[string]bool {
-			t.Helper()
-			var ws []core.Watcher
-			if err := w.db().List(w.ctx(), &ws, store.Where(store.Eq("subject_id", shared), store.Eq("user_id", mia))); err != nil {
-				t.Fatal(err)
-			}
-			out := map[string]bool{}
-			for _, wt := range ws {
-				out[wt.SubjectType] = true
-			}
-			return out
-		}
-		if got := watchers(); !got["task"] || !got["chat"] {
-			t.Fatalf("mia follows %v, want the task and the chat", got)
-		}
-		refs := func() int {
-			t.Helper()
-			n, err := w.db().Count(w.ctx(), "refs", store.Eq("from_scope_type", "task"), store.Eq("from_scope_id", shared))
-			if err != nil {
-				t.Fatal(err)
-			}
-			return n
-		}
-		before := refs()
-		w.do(mia, "chat.delete", M{"id": key})
-		if _, _, err := w.e.PurgeTrash(w.ctx(), -time.Hour); err != nil {
-			t.Fatal(err)
-		}
-		if got := watchers(); !got["task"] || got["chat"] {
-			t.Errorf("after the chat's purge mia follows %v, want the task alone", got)
-		}
-		if n := refs(); n != before || before == 0 {
-			t.Errorf("the task's references: %d, then %d", before, n)
+		_, err := w.try(mia, "chat.create", M{"id": shared, "project": "SVA", "agent": "@alpha", "message": "Plan the arena"})
+		var e *engine.Error
+		if !errors.As(err, &e) || e.Code != engine.CodeConflict || e.Reason != engine.ReasonInUse {
+			t.Fatalf("chat.create with a task's id: got %v, want conflict/in_use", err)
 		}
 	})
 }

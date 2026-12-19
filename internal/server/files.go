@@ -174,7 +174,14 @@ func (s *Server) handleUploadFile(x *c) error {
 		UploadedBy: x.member.UserID, CreatedAt: time.Now().UnixMilli()}
 	f.StorageKey = x.ws.ID + "/" + f.ID
 	// A run's request reserves nothing once its run has ended (inRun).
-	if err := x.inRun(ctx, func(db store.DB) error { return db.Insert(ctx, f) }); err != nil {
+	// Claim the id in entity_ids too (R2) so a file upload cannot reuse
+	// another entity's id in the workspace.
+	if err := x.inRun(ctx, func(db store.DB) error {
+		if err := engine.ClaimID(ctx, db, x.ws.ID, "file", f.ID); err != nil {
+			return err
+		}
+		return db.Insert(ctx, f)
+	}); err != nil {
 		if !errors.Is(err, store.ErrConflict) || q.Get("id") == "" {
 			return err
 		}
@@ -183,8 +190,7 @@ func (s *Server) handleUploadFile(x *c) error {
 			return err
 		}
 		if !there {
-			// The request whose row it was gave up between the two looks.
-			return &httpError{Status: 409, Code: "conflict", Message: "another first request under this id was just given up; send this one again"}
+			return &httpError{Status: 409, Code: "conflict", Reason: engine.ReasonInUse, Message: "this id is already in use; send a new id"}
 		}
 		return s.startedAgain(x, had)
 	}
@@ -917,7 +923,7 @@ func (who *viewer) canSeeFile(ctx context.Context, f core.File) bool {
 	// chat) does not come back through the uploader or a full-workspace
 	// reader.
 	if len(atts) == 0 {
-		return f.UploadedBy == me || !who.limited()
+		return f.UploadedBy == me || (!who.limited() && who.runThread == "")
 	}
 	threads := make([]core.ThreadID, len(atts))
 	for i, a := range atts {

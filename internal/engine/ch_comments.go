@@ -53,7 +53,7 @@ type commentCreateArgs struct {
 // commentCreate adds a comment: to a page or one of its blocks, to an
 // epic, or to a task or a decision or option on it.
 func commentCreate(c *cx, a commentCreateArgs) error {
-	cid, err := newID("id", a.ID)
+	cid, err := c.claimID("id", "message", a.ID)
 	if err != nil {
 		return err
 	}

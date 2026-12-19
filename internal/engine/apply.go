@@ -452,6 +452,13 @@ func (c *cx) checkApproval() error {
 		}
 		return need
 	}
+	owner, err := c.ownerOf(approval.ThreadID)
+	if err != nil {
+		return err
+	}
+	if !c.reaches(owner) || owner.work.DeletedAt != 0 {
+		return need
+	}
 	switch {
 	case approval.Kind != core.DecisionApproval || approval.Action != c.change.Type:
 		need.Message = fmt.Sprintf("decision %s is not an approval for %s", approval.ID, c.change.Type)
@@ -491,11 +498,7 @@ func (c *cx) checkApproval() error {
 		if _, err := c.tx.Update(c.ctx, "decisions", map[string]any{"action_used_at": c.at, "updated_seq": seq}, store.Eq("id", approval.ID)); err != nil {
 			return err
 		}
-		t, err := c.work(approval.ThreadID)
-		if err != nil {
-			return err
-		}
-		return c.emit(event{seq: seq, typ: "decision.updated", entity: "decision", entityID: approval.ID, place: t.place(), data: core.EventData{ID: approval.ID, Changes: map[string]core.FieldChange{"action_used_at": {To: c.at}}}})
+		return c.emit(event{seq: seq, typ: "decision.updated", entity: "decision", entityID: approval.ID, place: owner.place(), data: core.EventData{ID: approval.ID, Changes: map[string]core.FieldChange{"action_used_at": {To: c.at}}}})
 	}
 	return need
 }

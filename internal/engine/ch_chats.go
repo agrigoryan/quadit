@@ -56,7 +56,7 @@ func chatCreate(c *cx, a chatCreateArgs) error {
 	if c.run != nil || c.actor.Kind == core.KindAgent {
 		return forbidden("agents make no chats: a chat is a person's, with an agent")
 	}
-	cid, err := newID("id", a.ID)
+	cid, err := c.claimID("id", "chat", a.ID)
 	if err != nil {
 		return err
 	}
@@ -146,7 +146,7 @@ func chatStanding(c *cx, a chatStandingArgs) error {
 		c.ref, c.key = string(existing.ID), existing.Key()
 		return nil
 	}
-	cid, err := newID("id", a.ID)
+	cid, err := c.claimID("id", "chat", a.ID)
 	if err != nil {
 		return err
 	}

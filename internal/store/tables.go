@@ -52,6 +52,7 @@ var tables = []*Table{
 	table[core.Account]("accounts", "account", global),
 	table[core.HostLogin]("host_logins", "sign-in", global),
 	table[core.AgentSettings]("agent_settings", "agent settings", global),
+	table[core.EntityID]("entity_ids", "entity id", inWorkspace),
 	table[core.Member]("members", "member", inWorkspace),
 	table[core.WorkspaceAgents]("workspace_agents", "agents of the workspace", inWorkspace),
 	table[core.APIToken]("api_tokens", "token", inWorkspace),

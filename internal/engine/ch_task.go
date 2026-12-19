@@ -75,7 +75,7 @@ type taskLinkArgs struct {
 // taskCreate makes a task. The checks run in this order, and the first thing
 // wrong is what the caller is told.
 func taskCreate(c *cx, a taskCreateArgs) error {
-	tid, err := newID("id", a.ID)
+	tid, err := c.claimID("id", "task", a.ID)
 	if err != nil {
 		return err
 	}

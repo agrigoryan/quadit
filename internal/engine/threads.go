@@ -13,7 +13,6 @@ import (
 	"reflect"
 
 	"github.com/agrigoryan/quadit/internal/core"
-	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -23,7 +22,11 @@ import (
 // already taken is refused as in use. It is the one place an owner is
 // made.
 func (c *cx) insertOwned(o core.Owner) error {
-	th := core.Thread{ID: core.ThreadID(id.New()), WorkspaceID: c.ws, ProjectID: o.ProjectOf(), Kind: o.ThreadKind(), CreatedAt: c.at}
+	tid, err := c.claimID("thread_id", "thread", "")
+	if err != nil {
+		return err
+	}
+	th := core.Thread{ID: core.ThreadID(tid), WorkspaceID: c.ws, ProjectID: o.ProjectOf(), Kind: o.ThreadKind(), CreatedAt: c.at}
 	if err := c.tx.Insert(c.ctx, th); err != nil {
 		return err
 	}
