@@ -17,7 +17,7 @@ export function createAndOpen(input: NewDoc): string {
   return id;
 }
 
-async function createFromMarkdown(base: NewDoc) {
+export async function createFromMarkdown(base: NewDoc) {
   const file = await pickMarkdown();
   if (!file) return;
   const { title, body } = titleOf(file.text, file.name);

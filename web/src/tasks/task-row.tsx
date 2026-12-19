@@ -17,6 +17,7 @@ import { priority } from "@/tasks/properties/priority";
 import { status as statusProperty } from "@/tasks/properties/status";
 import { TaskPropertyPicker } from "@/tasks/property-picker";
 import { DueChip, EpicChip, EstimateChip, SubtaskPill, WaitsOnChip } from "@/tasks/task-chips";
+import { TaskContextMenu } from "@/tasks/task-context-menu";
 import { LabelChip } from "@/ui/badge";
 import { DecisionMark, PriorityIcon, StatusIcon } from "@/ui/icons";
 
@@ -95,144 +96,146 @@ export const TaskRow = memo(function TaskRow({
   const dueButton = useRef<HTMLButtonElement>(null);
 
   return (
-    <div
-      data-task={task.id}
-      data-focused={focused || undefined}
-      role={branch && "listitem"}
-      aria-level={branch && branch.depth + 1}
-      aria-posinset={branch?.position}
-      aria-setsize={branch?.siblings}
-      onMouseMove={onHover && !focused ? () => onHover(task, at) : undefined}
-      className={cx(
-        "group relative flex h-9 items-center gap-1.5 border-b border-line/70 pr-3 pl-1.5 text-sm [contain-intrinsic-size:auto_36px] [content-visibility:auto]",
-        selected ? "bg-accent-soft" : focused ? "bg-hover" : "bg-surface",
-      )}
-    >
-      {focused && <span className="absolute inset-y-0 left-0 w-0.5 bg-accent" aria-hidden />}
-      {onSelect && context && <span className="size-6 shrink-0" aria-hidden />}
-      {onSelect && !context && (
-        <button
-          type="button"
-          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a button drawn as a box; a native checkbox would need a hidden input and a label; Shift-click picks a range
-          role="checkbox"
-          aria-checked={!!selected}
-          aria-label={t("list.select", { key: task.key })}
-          onClick={(e) => onSelect(task, e.shiftKey, at)}
-          className={cx(
-            "relative z-[1] flex size-6 shrink-0 items-center justify-center rounded-sm",
-            selected
-              ? "opacity-100"
-              : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 group-data-[focused]:opacity-100",
-          )}
-        >
-          <span
+    <TaskContextMenu task={task} disabled={draft}>
+      <div
+        data-task={task.id}
+        data-focused={focused || undefined}
+        role={branch && "listitem"}
+        aria-level={branch && branch.depth + 1}
+        aria-posinset={branch?.position}
+        aria-setsize={branch?.siblings}
+        onMouseMove={onHover && !focused ? () => onHover(task, at) : undefined}
+        className={cx(
+          "group relative flex h-9 items-center gap-1.5 border-b border-line/70 pr-3 pl-1.5 text-sm [contain-intrinsic-size:auto_36px] [content-visibility:auto]",
+          selected ? "bg-accent-soft" : focused ? "bg-hover" : "bg-surface",
+        )}
+      >
+        {focused && <span className="absolute inset-y-0 left-0 w-0.5 bg-accent" aria-hidden />}
+        {onSelect && context && <span className="size-6 shrink-0" aria-hidden />}
+        {onSelect && !context && (
+          <button
+            type="button"
+            // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a button drawn as a box; a native checkbox would need a hidden input and a label; Shift-click picks a range
+            role="checkbox"
+            aria-checked={!!selected}
+            aria-label={t("list.select", { key: task.key })}
+            onClick={(e) => onSelect(task, e.shiftKey, at)}
             className={cx(
-              "flex size-3.5 items-center justify-center rounded-xs border",
-              selected ? "border-accent bg-accent text-accent-ink" : "border-line-strong bg-surface",
+              "relative z-[1] flex size-6 shrink-0 items-center justify-center rounded-sm",
+              selected
+                ? "opacity-100"
+                : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 group-data-[focused]:opacity-100",
             )}
           >
-            {selected && <Check className="size-3" strokeWidth={3} aria-hidden />}
-          </span>
-        </button>
-      )}
+            <span
+              className={cx(
+                "flex size-3.5 items-center justify-center rounded-xs border",
+                selected ? "border-accent bg-accent text-accent-ink" : "border-line-strong bg-surface",
+              )}
+            >
+              {selected && <Check className="size-3" strokeWidth={3} aria-hidden />}
+            </span>
+          </button>
+        )}
 
-      {branch && <TreeGutter branch={branch} label={task.key} onFold={onFold && (() => onFold(at ?? task.id))} />}
+        {branch && <TreeGutter branch={branch} label={task.key} onFold={onFold && (() => onFold(at ?? task.id))} />}
 
-      <TaskPropertyPicker property={priority} tasks={[task]}>
-        <button
-          type="button"
-          className={iconButton}
-          disabled={readOnly}
-          aria-label={`${t("prop.priority")}: ${t(`priority.${task.priority}` as "priority.0")}`}
-        >
-          <PriorityIcon priority={task.priority} title="" />
-        </button>
-      </TaskPropertyPicker>
-
-      <span className={cx(keyCell, "max-sm:hidden")}>{task.key}</span>
-
-      {status && (
-        <TaskPropertyPicker property={statusProperty} tasks={[task]}>
+        <TaskPropertyPicker property={priority} tasks={[task]}>
           <button
             type="button"
             className={iconButton}
             disabled={readOnly}
-            aria-label={`${t("prop.status")}: ${status.name}`}
+            aria-label={`${t("prop.priority")}: ${t(`priority.${task.priority}` as "priority.0")}`}
           >
-            <StatusIcon category={status.category} />
+            <PriorityIcon priority={task.priority} title="" />
           </button>
         </TaskPropertyPicker>
-      )}
 
-      {draft ? (
-        <span aria-current={focused || undefined} className="min-w-0 truncate py-2 text-ink-2">
-          {task.title}
-        </span>
-      ) : (
-        <Link
-          ref={rowLink}
-          {...link}
-          // J and K move a marker, not the page's focus: the row's link says it is the one they are on.
-          aria-current={focused || undefined}
-          aria-label={context ? t("list.openContext", { key: task.key }) : t("task.open", { key: task.key })}
-          className={cx(
-            "min-w-0 truncate py-2 outline-none after:absolute after:inset-0 after:content-['']",
-            (closed || context) && "text-ink-2",
-          )}
-        >
-          {task.title}
-        </Link>
-      )}
+        <span className={cx(keyCell, "max-sm:hidden")}>{task.key}</span>
 
-      {/* How far its sub-tasks have got reads with the title, not among the chips at the far end. Under the row-wide link: a click on it opens the task. */}
-      <SubtaskPill taskId={task.id} className="ml-0.5" />
-      <span className="flex-1" aria-hidden />
-
-      {/* Everything at the right end sits above the row-wide link. */}
-      <div className="relative z-[1] flex shrink-0 items-center gap-2">
-        {decision && (
-          <DecisionMark
-            mine={decision === "mine"}
-            title={decision === "mine" ? t("task.decisionYours") : t("task.decisionOpen")}
-          />
-        )}
-        <WaitsOnChip task={task} className="max-sm:max-w-28" />
-        <span className="flex items-center gap-1 max-lg:hidden">
-          {task.label_ids?.slice(0, 3).map((id) => {
-            const label = labels[id];
-            return label ? <LabelChip key={id} name={label.name} color={label.color} /> : null;
-          })}
-        </span>
-        {!hide?.epic && epic && <EpicChip epic={epic} className="max-xl:hidden" />}
-        {scale && task.estimate != null && (
-          <EstimateChip value={task.estimate} scale={scale} className="max-sm:hidden" />
-        )}
-        {task.due_on && (
-          <TaskPropertyPicker
-            property={dueProperty}
-            tasks={[task]}
-            align="end"
-            // Cleared there, the date takes its button off the row: the focus goes to the row's link.
-            onCloseAutoFocus={(e) => {
-              if (dueButton.current?.isConnected) return;
-              e.preventDefault();
-              rowLink.current?.focus();
-            }}
-          >
+        {status && (
+          <TaskPropertyPicker property={statusProperty} tasks={[task]}>
             <button
-              ref={dueButton}
               type="button"
+              className={iconButton}
               disabled={readOnly}
-              aria-label={`${t("prop.due")}: ${dueLabel(task.due_on).text}`}
-              className="-mx-1 flex h-6 items-center rounded-sm px-1 hover:bg-hover disabled:pointer-events-none data-[state=open]:bg-hover max-sm:hidden"
+              aria-label={`${t("prop.status")}: ${status.name}`}
             >
-              <DueChip day={task.due_on} done={closed} />
+              <StatusIcon category={status.category} />
             </button>
           </TaskPropertyPicker>
         )}
-        {!hide?.assignee && <AssigneeControl task={task} readOnly={readOnly} className={iconButton} />}
+
+        {draft ? (
+          <span aria-current={focused || undefined} className="min-w-0 truncate py-2 text-ink-2">
+            {task.title}
+          </span>
+        ) : (
+          <Link
+            ref={rowLink}
+            {...link}
+            // J and K move a marker, not the page's focus: the row's link says it is the one they are on.
+            aria-current={focused || undefined}
+            aria-label={context ? t("list.openContext", { key: task.key }) : t("task.open", { key: task.key })}
+            className={cx(
+              "min-w-0 truncate py-2 outline-none after:absolute after:inset-0 after:content-['']",
+              (closed || context) && "text-ink-2",
+            )}
+          >
+            {task.title}
+          </Link>
+        )}
+
+        {/* How far its sub-tasks have got reads with the title, not among the chips at the far end. Under the row-wide link: a click on it opens the task. */}
+        <SubtaskPill taskId={task.id} className="ml-0.5" />
+        <span className="flex-1" aria-hidden />
+
+        {/* Everything at the right end sits above the row-wide link. */}
+        <div className="relative z-[1] flex shrink-0 items-center gap-2">
+          {decision && (
+            <DecisionMark
+              mine={decision === "mine"}
+              title={decision === "mine" ? t("task.decisionYours") : t("task.decisionOpen")}
+            />
+          )}
+          <WaitsOnChip task={task} className="max-sm:max-w-28" />
+          <span className="flex items-center gap-1 max-lg:hidden">
+            {task.label_ids?.slice(0, 3).map((id) => {
+              const label = labels[id];
+              return label ? <LabelChip key={id} name={label.name} color={label.color} /> : null;
+            })}
+          </span>
+          {!hide?.epic && epic && <EpicChip epic={epic} className="max-xl:hidden" />}
+          {scale && task.estimate != null && (
+            <EstimateChip value={task.estimate} scale={scale} className="max-sm:hidden" />
+          )}
+          {task.due_on && (
+            <TaskPropertyPicker
+              property={dueProperty}
+              tasks={[task]}
+              align="end"
+              // Cleared there, the date takes its button off the row: the focus goes to the row's link.
+              onCloseAutoFocus={(e) => {
+                if (dueButton.current?.isConnected) return;
+                e.preventDefault();
+                rowLink.current?.focus();
+              }}
+            >
+              <button
+                ref={dueButton}
+                type="button"
+                disabled={readOnly}
+                aria-label={`${t("prop.due")}: ${dueLabel(task.due_on).text}`}
+                className="-mx-1 flex h-6 items-center rounded-sm px-1 hover:bg-hover disabled:pointer-events-none data-[state=open]:bg-hover max-sm:hidden"
+              >
+                <DueChip day={task.due_on} done={closed} />
+              </button>
+            </TaskPropertyPicker>
+          )}
+          {!hide?.assignee && <AssigneeControl task={task} readOnly={readOnly} className={iconButton} />}
+        </div>
       </div>
-    </div>
+    </TaskContextMenu>
   );
 });
 

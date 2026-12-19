@@ -12,6 +12,7 @@ import { waitsOutside } from "@/tasks/actions";
 import { AssigneeControl } from "@/tasks/assignee-control";
 import { scaleOf } from "@/tasks/estimates";
 import { AssigneeAvatar, DueChip, EstimateChip, SubtaskPill, WaitsOnChip } from "@/tasks/task-chips";
+import { TaskContextMenu } from "@/tasks/task-context-menu";
 import { useTaskLink } from "@/nav/task-link";
 import { LabelChip } from "@/ui/badge";
 import { DecisionMark, PriorityIcon } from "@/ui/icons";
@@ -100,31 +101,33 @@ export const BoardCard = memo(function BoardCard({ id, task }: { id: string; tas
     );
   }
   return (
-    <article
-      ref={setNodeRef}
-      style={style}
-      data-task={task.id}
-      className={cx(shell, "relative touch-manipulation hover:border-line-strong", isDragging && "opacity-35")}
-      {...listeners}
-    >
-      <CardBody
-        task={task}
-        title={
-          <Link
-            {...link}
-            ref={setActivatorNodeRef}
-            draggable={false}
-            data-task={task.id}
-            aria-label={`${task.key} ${task.title}`}
-            className="outline-none after:absolute after:-inset-px after:rounded-md after:content-[''] focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-accent"
-            {...attributes}
-          >
-            {task.title}
-          </Link>
-        }
-        avatar={<AssigneeControl task={task} readOnly={fixed} className={avatarButton} />}
-      />
-    </article>
+    <TaskContextMenu task={task}>
+      <article
+        ref={setNodeRef}
+        style={style}
+        data-task={task.id}
+        className={cx(shell, "relative touch-manipulation hover:border-line-strong", isDragging && "opacity-35")}
+        {...listeners}
+      >
+        <CardBody
+          task={task}
+          title={
+            <Link
+              {...link}
+              ref={setActivatorNodeRef}
+              draggable={false}
+              data-task={task.id}
+              aria-label={`${task.key} ${task.title}`}
+              className="outline-none after:absolute after:-inset-px after:rounded-md after:content-[''] focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-accent"
+              {...attributes}
+            >
+              {task.title}
+            </Link>
+          }
+          avatar={<AssigneeControl task={task} readOnly={fixed} className={avatarButton} />}
+        />
+      </article>
+    </TaskContextMenu>
   );
 });
 

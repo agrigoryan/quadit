@@ -13,7 +13,8 @@
 import { useMemo, useState } from "react";
 import { Archive, Ellipsis, MessagesSquare, Pencil, RotateCcw, Search, Trash2 } from "lucide-react";
 import { Link, useParams } from "react-router";
-import { archiveChat, renameChat, trashChat } from "@/chats/actions";
+import { archiveChat, trashChat } from "@/chats/actions";
+import { ChatContextMenu, RenameChatDialog } from "@/chats/chat-context-menu";
 import { useMayStartChat } from "@/chats/data";
 import { type ChatMark, useChatMarks } from "@/chats/list-state";
 import { MarkWord } from "@/chats/sidebar-chats";
@@ -39,9 +40,7 @@ import type { Chat, ChatView } from "@/types/chats";
 import { Avatar } from "@/ui/avatar";
 import { Button, buttonLook, IconButton } from "@/ui/button";
 import { EmptyState } from "@/ui/empty";
-import { FormField, Switch, useFieldErrors } from "@/ui/form";
-import { FormDialog } from "@/ui/form-dialog";
-import { Input } from "@/ui/input";
+import { Switch } from "@/ui/form";
 import { LoadFailed } from "@/ui/load-gate";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/ui/menu";
 import { Select } from "@/ui/picker";
@@ -56,26 +55,6 @@ const MOST = 500;
 
 const ANY = "any";
 const NO_PROJECT = "__none__";
-
-function RenameDialog({ chat, onClose }: { chat: Chat; onClose: () => void }) {
-  const [title, setTitle] = useState(chat.title);
-  const errors = useFieldErrors();
-  const next = title.replace(/\s+/g, " ").trim();
-  return (
-    <FormDialog
-      title={t("chats.renameTitle")}
-      submit={t("common.save")}
-      ready={!!next && next !== chat.title}
-      errors={errors}
-      onSubmit={() => renameChat(chat, next)}
-      onClose={onClose}
-    >
-      <FormField label={t("chats.rename")} htmlFor="chat-title">
-        <Input id="chat-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80} />
-      </FormField>
-    </FormDialog>
-  );
-}
 
 /** Rename, archive and the trash, for the chat's person. */
 function RowActions({ chat }: { chat: Chat }) {
@@ -107,7 +86,7 @@ function RowActions({ chat }: { chat: Chat }) {
           </MenuItem>
         </MenuContent>
       </Menu>
-      {renaming && <RenameDialog chat={chat} onClose={() => setRenaming(false)} />}
+      {renaming && <RenameChatDialog chat={chat} onClose={() => setRenaming(false)} />}
     </>
   );
 }
@@ -133,43 +112,45 @@ function ChatRow({ view, chat, held, slug, asksMe, inProject }: RowProps) {
   const mark =
     held ?? (asksMe ? "needs" : view.run === "working" ? "working" : view.run === "queued" ? "starting" : null);
   return (
-    <li className="relative flex min-h-14 items-center gap-3 border-b border-line/70 px-4 py-2 text-sm hover:bg-hover">
-      <Avatar member={agent} size="sm" />
-      <div className="min-w-0 flex-1">
-        <p className="flex min-w-0 items-center gap-2">
-          <Link
-            to={chatPath(slug, view.key)}
-            className={cx(
-              "min-w-0 truncate outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent",
-              view.archived_at ? "text-ink-2" : "text-ink",
-              mark === "unread" && "font-medium",
+    <ChatContextMenu slug={slug} chatKey={view.key} chat={chat}>
+      <li className="relative flex min-h-14 items-center gap-3 border-b border-line/70 px-4 py-2 text-sm hover:bg-hover">
+        <Avatar member={agent} size="sm" />
+        <div className="min-w-0 flex-1">
+          <p className="flex min-w-0 items-center gap-2">
+            <Link
+              to={chatPath(slug, view.key)}
+              className={cx(
+                "min-w-0 truncate outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent",
+                view.archived_at ? "text-ink-2" : "text-ink",
+                mark === "unread" && "font-medium",
+              )}
+            >
+              {/* The copy's, where it holds the chat: a rename shows at once. */}
+              {chat?.title ?? view.title}
+            </Link>
+            {view.standing && <span className="shrink-0 text-xs text-ink-3">{t("chats.standing")}</span>}
+            {view.archived_at && <span className="shrink-0 text-xs text-ink-3">{t("chats.list.archived")}</span>}
+          </p>
+          <p className="mt-0.5 flex min-w-0 gap-1.5 text-xs text-ink-3">
+            {view.last && (
+              <span className="min-w-0 truncate text-ink-2">
+                {view.last.author}: {view.last.text}
+              </span>
             )}
-          >
-            {/* The copy's, where it holds the chat: a rename shows at once. */}
-            {chat?.title ?? view.title}
-          </Link>
-          {view.standing && <span className="shrink-0 text-xs text-ink-3">{t("chats.standing")}</span>}
-          {view.archived_at && <span className="shrink-0 text-xs text-ink-3">{t("chats.list.archived")}</span>}
-        </p>
-        <p className="mt-0.5 flex min-w-0 gap-1.5 text-xs text-ink-3">
-          {view.last && (
-            <span className="min-w-0 truncate text-ink-2">
-              {view.last.author}: {view.last.text}
+            <span className="shrink-0">
+              {/* A project's own list leaves its project out: every row is its. */}
+              {inProject
+                ? view.agent
+                : view.project
+                  ? t("chats.list.where", { project: view.project, agent: view.agent })
+                  : t("chats.list.where", { project: t("chats.noProject"), agent: view.agent })}
             </span>
-          )}
-          <span className="shrink-0">
-            {/* A project's own list leaves its project out: every row is its. */}
-            {inProject
-              ? view.agent
-              : view.project
-                ? t("chats.list.where", { project: view.project, agent: view.agent })
-                : t("chats.list.where", { project: t("chats.noProject"), agent: view.agent })}
-          </span>
-        </p>
-      </div>
-      <MarkWord mark={mark} />
-      {chat && can.keepChat(chat) && !chat.deleted_at && <RowActions chat={chat} />}
-    </li>
+          </p>
+        </div>
+        <MarkWord mark={mark} />
+        {chat && can.keepChat(chat) && !chat.deleted_at && <RowActions chat={chat} />}
+      </li>
+    </ChatContextMenu>
   );
 }
 

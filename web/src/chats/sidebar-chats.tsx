@@ -13,6 +13,7 @@ import { useMemo, useState } from "react";
 import { MessagesSquare, SquarePen } from "lucide-react";
 import { NavLink } from "react-router";
 import { SIDEBAR_CHATS, useMayStartChat, useMyChats } from "@/chats/data";
+import { ChatContextMenu } from "@/chats/chat-context-menu";
 import { type ChatGroups, type ChatMark, groupChats, useChatMarks } from "@/chats/list-state";
 import { type StartingChat, titleFrom, useStartingChats } from "@/chats/starting";
 import { useLookup, useMember } from "@/data/selectors";
@@ -50,17 +51,19 @@ export function MarkWord({ mark }: { mark: ChatMark }) {
 function ChatRow({ slug, chat, mark }: { slug: string; chat: Chat; mark: ChatMark }) {
   const agent = useMember(chat.agent_id);
   return (
-    <NavLink
-      to={chatPath(slug, chat.key)}
-      onClick={() => ui.setDrawer(false)}
-      // Its title, then its mark in words.
-      aria-label={mark ? `${chat.title}, ${t(`chats.mark.${mark}`)}` : chat.title}
-      className={row}
-    >
-      <Avatar member={agent} size="xs" />
-      <span className={cx("min-w-0 flex-1 truncate", mark === "unread" && "font-medium text-ink")}>{chat.title}</span>
-      <MarkWord mark={mark} />
-    </NavLink>
+    <ChatContextMenu slug={slug} chatKey={chat.key} chat={chat}>
+      <NavLink
+        to={chatPath(slug, chat.key)}
+        onClick={() => ui.setDrawer(false)}
+        // Its title, then its mark in words.
+        aria-label={mark ? `${chat.title}, ${t(`chats.mark.${mark}`)}` : chat.title}
+        className={row}
+      >
+        <Avatar member={agent} size="xs" />
+        <span className={cx("min-w-0 flex-1 truncate", mark === "unread" && "font-medium text-ink")}>{chat.title}</span>
+        <MarkWord mark={mark} />
+      </NavLink>
+    </ChatContextMenu>
   );
 }
 

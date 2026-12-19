@@ -17,6 +17,7 @@ import { projectPath } from "@/insights/paths";
 import { pageUnder } from "@/nav/project-in-view";
 import { destinationPath, placesIn } from "@/shell/destinations";
 import type { Project } from "@/types/core";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/ui/context-menu";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/ui/menu";
 import { NavItem } from "@/ui/nav-item";
 import { ProjectGlyph } from "@/ui/project-glyph";
@@ -37,7 +38,51 @@ export function SidebarProject({ project, slug, collapsed }: { project: Project;
   const location = useLocation();
   const { pathname } = pageUnder(location) ?? location;
   const folded = useUi((s) => !!s.foldedProjects[project.id]);
-  if (collapsed) return <NavItem to={home} label={project.name} collapsed icon={<ProjectGlyph project={project} />} />;
+  const navigate = useNavigate();
+  const can = useCan();
+  const mayStart = useMayStartChat();
+  const canNewChat = mayStart && can.edit(project.id);
+  const projectContextMenu = (
+    <ContextMenuContent>
+      {canNewChat && (
+        <ContextMenuItem
+          icon={<Plus />}
+          onSelect={() => {
+            ui.setDrawer(false);
+            void navigate(`/${slug}/chats/new?project=${project.key}`);
+          }}
+        >
+          {t("chats.newIn", { project: project.name })}
+        </ContextMenuItem>
+      )}
+      {can.administer && (
+        <ContextMenuItem
+          icon={<Settings />}
+          onSelect={() => {
+            ui.setDrawer(false);
+            void navigate(`${home}/settings`);
+          }}
+        >
+          {t("nav.projectSettings")}
+        </ContextMenuItem>
+      )}
+      <ContextMenuItem icon={<Link2 />} onSelect={() => void copyAndSay(window.location.origin + home)}>
+        {t("palette.copyLink")}
+      </ContextMenuItem>
+    </ContextMenuContent>
+  );
+  if (collapsed) {
+    return (
+      <ContextMenu>
+        <ContextMenuTrigger asChild>
+          <div>
+            <NavItem to={home} label={project.name} collapsed icon={<ProjectGlyph project={project} />} />
+          </div>
+        </ContextMenuTrigger>
+        {projectContextMenu}
+      </ContextMenu>
+    );
+  }
 
   const pages = placesIn("project").flatMap((place) => {
     const to = destinationPath(place, { slug, project, installAdmin: false });
@@ -52,39 +97,44 @@ export function SidebarProject({ project, slug, collapsed }: { project: Project;
   const marked = atHome || atSettings || (folded && inProject);
   return (
     <div className="mb-1.5">
-      <div
-        className={cx(
-          "group flex h-7 items-center gap-0.5 rounded-md pr-1 text-sm font-medium transition-colors",
-          marked
-            ? "bg-press text-ink"
-            : inProject
-              ? "text-ink hover:bg-press/60"
-              : "text-ink-2 hover:bg-press/60 hover:text-ink",
-        )}
-      >
-        <Link
-          id={nameId}
-          to={home}
-          onClick={() => ui.setDrawer(false)}
-          aria-current={atHome || atSettings ? "page" : inProject ? "true" : undefined}
-          className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-md pl-2"
-        >
-          <ProjectGlyph project={project} />
-          <span className="min-w-0 truncate">{project.name}</span>
-        </Link>
-        <NewChatIn project={project} slug={slug} />
-        <ProjectMenu project={project} home={home} />
-        <button
-          type="button"
-          aria-expanded={!folded}
-          aria-controls={folded ? undefined : listId}
-          aria-label={t(folded ? "nav.unfoldProject" : "nav.foldProject", { project: project.name })}
-          onClick={() => ui.foldProject(project.id, !folded)}
-          className={control}
-        >
-          <ChevronDown className={cx("size-3.5 transition-transform", folded && "-rotate-90")} aria-hidden />
-        </button>
-      </div>
+      <ContextMenu>
+        <ContextMenuTrigger asChild>
+          <div
+            className={cx(
+              "group flex h-7 items-center gap-0.5 rounded-md pr-1 text-sm font-medium transition-colors",
+              marked
+                ? "bg-press text-ink"
+                : inProject
+                  ? "text-ink hover:bg-press/60"
+                  : "text-ink-2 hover:bg-press/60 hover:text-ink",
+            )}
+          >
+            <Link
+              id={nameId}
+              to={home}
+              onClick={() => ui.setDrawer(false)}
+              aria-current={atHome || atSettings ? "page" : inProject ? "true" : undefined}
+              className="flex h-full min-w-0 flex-1 items-center gap-2 rounded-md pl-2"
+            >
+              <ProjectGlyph project={project} />
+              <span className="min-w-0 truncate">{project.name}</span>
+            </Link>
+            <NewChatIn project={project} slug={slug} />
+            <ProjectMenu project={project} home={home} />
+            <button
+              type="button"
+              aria-expanded={!folded}
+              aria-controls={folded ? undefined : listId}
+              aria-label={t(folded ? "nav.unfoldProject" : "nav.foldProject", { project: project.name })}
+              onClick={() => ui.foldProject(project.id, !folded)}
+              className={control}
+            >
+              <ChevronDown className={cx("size-3.5 transition-transform", folded && "-rotate-90")} aria-hidden />
+            </button>
+          </div>
+        </ContextMenuTrigger>
+        {projectContextMenu}
+      </ContextMenu>
       {!folded && (
         // Every project has a "Tasks" and a "Board": the list's name says whose they are.
         <ul id={listId} aria-labelledby={nameId} className="flex flex-col gap-px">

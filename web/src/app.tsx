@@ -14,6 +14,7 @@ import { queryClient } from "@/data/query";
 import { Offline } from "@/shell/offline";
 import { WorkspaceRoute } from "@/shell/workspace";
 import { Loading } from "@/ui/spinner";
+import { useSuppressDefaultContextMenu } from "@/ui/context-menu";
 import { Toaster } from "@/ui/toast";
 import { TooltipProvider } from "@/ui/tooltip";
 
@@ -51,6 +52,7 @@ function Home() {
 }
 
 export function App() {
+  useSuppressDefaultContextMenu();
   const status = useSession((s) => s.status);
   /** The server could not be asked who is signed in. That is not "signed out": keep asking. */
   const [unreachable, setUnreachable] = useState(false);
