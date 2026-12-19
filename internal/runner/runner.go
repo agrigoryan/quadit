@@ -98,6 +98,7 @@ type timings struct {
 	gitWithin    time.Duration // the claim's own git (0: place.GitWithin)
 	sourceCheck  time.Duration // a source check in all (0: 30 s)
 	opLockWait   time.Duration // an operation's first lock (0: opLockWait)
+	warmIdle     time.Duration // how long an idle warm session stays alive (0: defaultWarmIdle)
 	asleep       bool          // a test's: nothing is kept awake
 }
 
@@ -148,6 +149,7 @@ type Runner struct {
 	choresWG     sync.WaitGroup
 	closed       bool        // admission closed for good: the runner stops
 	tools        place.Tools // git, caffeinate and Git for Windows' sh, found once
+	warm         *warmPool   // idle warm agent CLI processes (Phase 5E)
 	claims       sync.WaitGroup
 }
 
@@ -179,6 +181,7 @@ func New(d Deps) (*Runner, error) {
 		programs: map[string]wire.ProgramFound{}, waits: map[string]*opWait{},
 		owned: map[string]bool{}, cleanups: map[string]*cleanupBackoff{}, chores: map[string]bool{}, retainedSet: map[string]*retained{}}
 	r.eng = guarded{e: d.Engine, r: r}
+	r.warm = newWarmPool(r)
 	r.log = slog.New(maskedHandler{h: r.log.Handler(), mask: d.Masker.Text}) // the server's log is masked as a run's is
 	r.alive, r.kill = context.WithCancel(context.Background())
 	if r.d.Clock == nil {
@@ -298,9 +301,11 @@ func (r *Runner) Run(ctx context.Context) error {
 func (r *Runner) close(stopWork context.CancelFunc) {
 	r.shut()
 	stopWork()
+	r.warm.closeAll()
 	r.claims.Wait()
 	r.ops.Wait()
 	r.choresWG.Wait()
+	r.warm.closeAll()
 }
 
 // shut closes admission for good, in one step, and answers every held

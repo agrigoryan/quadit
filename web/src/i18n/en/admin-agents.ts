@@ -27,6 +27,9 @@ export const adminAgentsStrings = {
   "admin.agents.containerImage": "Default container image",
   "admin.agents.containerImageHint":
     "OCI image containing git, the quadit CLI, and the agent CLI (claude or codex). Individual API-key accounts can override this image.",
+  "admin.agents.warmSessions": "Keep agent sessions warm",
+  "admin.agents.warmSessionsHint":
+    "Keep idle host-mode Claude Code processes alive for up to 5 minutes between follow-up turns for faster replies. Automatically torn down on merges, removals, source changes, or stops.",
   "agents.accounts.containerImage": "Container image override",
   "agents.accounts.containerImageHint":
     "Optional OCI image used when container isolation is on; leave empty to use the install's default image.",

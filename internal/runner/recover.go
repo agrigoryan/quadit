@@ -286,6 +286,7 @@ func (r *Runner) recoverOps(ctx context.Context) ([]seam.TreeToSee, bool) {
 // errSkipped), the tree's facts read and Observed, with owner. It gives
 // the disk the engine decided and the facts.
 func (r *Runner) observeTree(ctx context.Context, t seam.TreeToSee, owner string) (seam.Disk, place.WorktreeFacts, error) {
+	r.warm.evictPlace(t.Tree, "", "", "")
 	var held []system.HeldLock
 	var turn string
 	if t.Isolation == "container" {

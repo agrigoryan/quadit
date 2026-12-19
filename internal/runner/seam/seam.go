@@ -217,6 +217,7 @@ type Grant struct {
 	Items        []wire.Item      `json:"items"`
 	ItemsLeft    int              `json:"items_left"`
 	Container    *GrantContainer  `json:"container,omitempty"`
+	WarmSession  bool             `json:"warm_session,omitempty"`
 	Work         []wire.WorkItem  `json:"work"`
 	WorkMore     int              `json:"work_more"`
 	History      string           `json:"history,omitempty"` // the cursor of the first History page; "" none

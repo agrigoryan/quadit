@@ -65,6 +65,31 @@ func (c *claim) containerWorkRoot() (workHost, workSub string) {
 func (c *claim) attempt(ctx context.Context, spec agent.RunSpec, prompt string, n int) (agent.Outcome, attemptEnd, error) {
 	r := c.r
 	t := r.t
+	// Route eligible host-mode runs on WarmPrograms (Claude Code) through the
+	// warm session pool when enabled. When disabled, evict any stale idle warm
+	// process for this session/folder first.
+	if c.g.WarmSession && c.g.Container == nil {
+		if wp, ok := c.prog.(agent.WarmProgram); ok && (spec.Resume != "" || spec.Session != "") {
+			return c.attemptWarm(ctx, wp, spec, prompt, n)
+		}
+	} else {
+		if spec.Resume != "" {
+			r.warm.evictSession(spec.Resume)
+		}
+		if c.place != nil {
+			var treeID, srcID, threadID string
+			if c.place.tree != nil {
+				treeID = c.place.tree.id
+			}
+			if c.place.main != nil {
+				srcID = c.place.main.ID
+			}
+			if c.place.chat {
+				threadID = c.g.Chat.ID
+			}
+			r.warm.evictPlace(treeID, srcID, threadID, c.place.folder)
+		}
+	}
 	args := c.prog.Command(spec)
 
 	// The program is stopped by its group, never by a context.

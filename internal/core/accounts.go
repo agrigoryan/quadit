@@ -109,6 +109,7 @@ type AgentSettings struct {
 	NewWorkspacesAllowed bool   `json:"new_workspaces_allowed" db:"new_workspaces_allowed"`
 	Isolation            string `json:"isolation" db:"isolation"` // IsolationHost, IsolationContainer
 	ContainerImage       string `json:"container_image,omitempty" db:"container_image"`
+	WarmSessions         bool   `json:"warm_sessions" db:"warm_sessions"`
 	UpdatedAt            int64  `json:"updated_at" db:"updated_at"`
 	UpdatedBy            string `json:"updated_by,omitempty" db:"updated_by,null"`
 }

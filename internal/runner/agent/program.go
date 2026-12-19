@@ -102,6 +102,9 @@ type RunSpec struct {
 	// Plan is the to-do list the resumed session kept, as its last run
 	// left it.
 	Plan []PlanTask
+	// Warm requests persistent multi-turn stream-json stdin/stdout mode when
+	// supported by the program (WarmProgram).
+	Warm bool
 }
 
 // masked is text with Mask applied.
@@ -127,6 +130,29 @@ type StreamReader interface {
 	// with its exit status (-1: ended by a signal) and its standard error,
 	// and gives the outcome.
 	End(exit int, stderr []byte) Outcome
+}
+
+// WarmProgram is implemented by programs that can stay alive across multiple
+// turns using newline-delimited JSON on stdin/stdout (for example, Claude
+// Code with --input-format stream-json).
+type WarmProgram interface {
+	Program
+	// WarmPrompt encodes one turn's prompt as a single newline-terminated
+	// line written to the warm process's stdin.
+	WarmPrompt(prompt string) ([]byte, error)
+}
+
+// TurnReader is implemented by StreamReaders that can detect when one turn has
+// completed on a persistent warm process without waiting for process exit.
+type TurnReader interface {
+	StreamReader
+	// TurnEnded reports whether the current turn emitted its final result frame
+	// and has no active background subagents still running.
+	TurnEnded() bool
+	// TurnDone reports whether the turn completed cleanly (OutcomeOK with no
+	// errors or active background subagents), meaning the process is safe to
+	// park warm for a follow-up turn.
+	TurnDone() bool
 }
 
 // Event is one thing the program's output said: one of the event

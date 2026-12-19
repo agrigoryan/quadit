@@ -22,9 +22,15 @@ import (
 )
 
 // namedWorkspace is the workspace a command was told: --workspace=, else
-// QUADIT_WORKSPACE.
+// QUADIT_WORKSPACE, else the workspace inside QUADIT_RUN_FILE (warm runs).
 func namedWorkspace(sw switches) string {
-	return cmp.Or(sw.workspace, os.Getenv("QUADIT_WORKSPACE"))
+	if w := cmp.Or(sw.workspace, os.Getenv("QUADIT_WORKSPACE")); w != "" {
+		return w
+	}
+	if rf, ok := readRunFile(); ok {
+		return rf.Workspace
+	}
+	return ""
 }
 
 // chosenLogin is what the choice was made from, for a command that says
@@ -65,7 +71,13 @@ func openLogin(ctx context.Context, named string) (*Client, chosenLogin, error) 
 		return nil, chosenLogin{}, errRunLogin()
 	}
 	if env != nil {
-		if err := envWorkspace(ctx, env, named, os.Getenv("QUADIT_WORKSPACE")); err != nil {
+		ws := os.Getenv("QUADIT_WORKSPACE")
+		if ws == "" {
+			if rf, ok := readRunFile(); ok {
+				ws = rf.Workspace
+			}
+		}
+		if err := envWorkspace(ctx, env, named, ws); err != nil {
 			return nil, chosenLogin{}, err
 		}
 		return env, chosenLogin{}, nil
@@ -248,9 +260,44 @@ func serverHost(server string) string {
 	return server
 }
 
-// envClient is the client of QUADIT_URL and QUADIT_TOKEN when both are
-// set, else nil: the two are never mixed with a file's.
+// runFileCreds is the JSON payload written by the runner to QUADIT_RUN_FILE
+// for the active turn of a warm session (and wiped while idle).
+type runFileCreds struct {
+	URL       string `json:"url"`
+	Token     string `json:"token"`
+	Run       string `json:"run"`
+	Workspace string `json:"workspace"`
+}
+
+func readRunFile() (runFileCreds, bool) {
+	path := os.Getenv("QUADIT_RUN_FILE")
+	if path == "" {
+		return runFileCreds{}, false
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return runFileCreds{}, false
+	}
+	var rf runFileCreds
+	if json.Unmarshal(raw, &rf) != nil {
+		return runFileCreds{}, false
+	}
+	return rf, true
+}
+
+// envClient is the client of QUADIT_RUN_FILE (for warm sessions) or
+// QUADIT_URL and QUADIT_TOKEN when both are set, else nil: the two are never
+// mixed with a saved login file. When QUADIT_RUN_FILE is set, it is
+// authoritative and fails closed (nil) if missing, empty, or lacking a token.
 func envClient() *Client {
+	if os.Getenv("QUADIT_RUN_FILE") != "" {
+		rf, ok := readRunFile()
+		u := cmp.Or(rf.URL, os.Getenv("QUADIT_URL"))
+		if !ok || u == "" || rf.Token == "" {
+			return nil
+		}
+		return &Client{URL: strings.TrimRight(u, "/"), Token: rf.Token, HTTP: newAPIClient()}
+	}
 	u, token := os.Getenv("QUADIT_URL"), os.Getenv("QUADIT_TOKEN")
 	if u == "" || token == "" {
 		return nil
@@ -261,6 +308,9 @@ func envClient() *Client {
 // errRunLogin is a command inside a run without the run's login in its
 // environment.
 func errRunLogin() error {
+	if os.Getenv("QUADIT_RUN_FILE") != "" {
+		return errors.New("inside a warm run (QUADIT_RUN_FILE) quadit takes its login from the active run file only, and no active run token is present: no saved login is read, nothing was sent")
+	}
 	var missing []string
 	for _, v := range []string{"QUADIT_URL", "QUADIT_TOKEN"} {
 		if os.Getenv(v) == "" {

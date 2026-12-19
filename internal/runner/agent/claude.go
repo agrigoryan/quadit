@@ -135,9 +135,14 @@ func (ClaudeCode) Name() string { return "claude" }
 func (ClaudeCode) Title() string { return "Claude Code" }
 
 // Command is the program's arguments for the run of spec, in print mode
-// with its stream of JSON.
+// with its stream of JSON. When spec.Warm is set, --input-format stream-json
+// keeps the process alive across turns.
 func (ClaudeCode) Command(spec RunSpec) []string {
-	args := []string{"-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"}
+	args := []string{"-p"}
+	if spec.Warm {
+		args = append(args, "--input-format", "stream-json")
+	}
+	args = append(args, "--output-format", "stream-json", "--verbose", "--include-partial-messages")
 	if spec.Resume != "" {
 		args = append(args, "--resume", spec.Resume)
 	} else {
@@ -155,6 +160,25 @@ func (ClaudeCode) Command(spec RunSpec) []string {
 		args = append(args, "--add-dir", dir)
 	}
 	return append(args, "--permission-mode", "bypassPermissions", "--disallowedTools", "AskUserQuestion")
+}
+
+// WarmPrompt encodes a turn prompt as one newline-terminated stream-json user
+// message for Claude Code's --input-format stream-json mode.
+func (ClaudeCode) WarmPrompt(prompt string) ([]byte, error) {
+	msg := struct {
+		Type    string `json:"type"`
+		Message struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"message"`
+	}{Type: "user"}
+	msg.Message.Role = "user"
+	msg.Message.Content = prompt
+	b, err := json.Marshal(msg)
+	if err != nil {
+		return nil, err
+	}
+	return append(b, '\n'), nil
 }
 
 // Logged keeps a stream_event's delta as its kind, its block and its size,
@@ -1266,6 +1290,28 @@ func errorKind(raw json.RawMessage) string {
 		return obj.Type
 	}
 	return "unknown"
+}
+
+func (r *claudeReader) hasBackgroundTask() bool {
+	for _, c := range r.calls {
+		if c.background {
+			return true
+		}
+	}
+	return false
+}
+
+// TurnEnded reports whether Claude emitted a top-level result line and no
+// background subagents remain active.
+func (r *claudeReader) TurnEnded() bool {
+	return r.result != nil && !r.hasBackgroundTask()
+}
+
+// TurnDone reports whether the turn ended cleanly with success and is safe to
+// park warm for a follow-up turn.
+func (r *claudeReader) TurnDone() bool {
+	return r.result != nil && r.result.Subtype == "success" && r.result.IsError != nil && !*r.result.IsError &&
+		!r.hasBackgroundTask() && !r.limited && r.apiError == ""
 }
 
 func (r *claudeReader) End(exit int, stderr []byte) Outcome {

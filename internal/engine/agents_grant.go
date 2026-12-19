@@ -754,6 +754,7 @@ func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, account core.Ac
 		NextOrdinal:  int(facts.nextOrdinal),
 		ItemsLeft:    cr.left,
 		Container:    container,
+		WarmSession:  o.settings.WarmSessions && container == nil,
 		Work:         []wire.WorkItem{},
 	}
 	if resume {

@@ -101,6 +101,17 @@ function SettingsSection({ data }: { data: AgentsAdmin }) {
               />
             </div>
           )}
+          {data.warm_sessions !== undefined && (
+            <div className="px-3 py-2">
+              <SwitchRow
+                title={t("admin.agents.warmSessions")}
+                hint={t("admin.agents.warmSessionsHint")}
+                checked={data.warm_sessions}
+                disabled={change.isPending || currentIsolation === "container"}
+                onChange={(warm_sessions) => void save({ warm_sessions })}
+              />
+            </div>
+          )}
         </Rows>
         <Card>
           <form onSubmit={submit} className="flex flex-col gap-3.5" noValidate>

@@ -203,17 +203,68 @@ func run(which string, args []string) int {
 		return signInStatus(which)
 	}
 	session := sessionOf(which, args)
+	if isStreamJSONInput(args) {
+		return runStreamJSON(which, args, session)
+	}
 	start := claimStart(os.Getenv("FAKEAGENT_SCRIPTS"))
 	steps := script(start)
 	var prompt []byte
 	if len(steps) == 0 || !steps[0].LeaveStdin {
 		prompt, _ = io.ReadAll(os.Stdin) // a prompt not read is recorded empty
 	}
+	return playTurn(which, args, session, start, steps, prompt)
+}
+
+func isStreamJSONInput(args []string) bool {
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "--input-format" && args[i+1] == "stream-json" {
+			return true
+		}
+	}
+	return false
+}
+
+func runStreamJSON(which string, args []string, session string) int {
+	scan := bufio.NewScanner(os.Stdin)
+	scan.Buffer(make([]byte, 0, 64<<10), 16<<20)
+	for scan.Scan() {
+		line := strings.TrimSpace(scan.Text())
+		if line == "" {
+			continue
+		}
+		var msg struct {
+			Type    string `json:"type"`
+			Message struct {
+				Role    string `json:"role"`
+				Content string `json:"content"`
+			} `json:"message"`
+		}
+		prompt := line
+		if json.Unmarshal([]byte(line), &msg) == nil && msg.Message.Content != "" {
+			prompt = msg.Message.Content
+		}
+		start := claimStart(os.Getenv("FAKEAGENT_SCRIPTS"))
+		steps := script(start)
+		code, exited := playTurnStep(which, args, session, start, steps, []byte(prompt))
+		if exited {
+			return code
+		}
+	}
+	return 0
+}
+
+func playTurn(which string, args []string, session string, start int, steps []Step, prompt []byte) int {
+	code, _ := playTurnStep(which, args, session, start, steps, prompt)
+	return code
+}
+
+func playTurnStep(which string, args []string, session string, start int, steps []Step, prompt []byte) (int, bool) {
 	dir, _ := os.Getwd()
-	record(Record{Argv: args, Dir: dir, Stdin: string(prompt), Env: seenEnv(), PID: os.Getpid(), Started: started(os.Getpid()), Start: start})
+	env := seenEnv()
+	token := env["QUADIT_TOKEN"]
+	record(Record{Argv: args, Dir: dir, Stdin: string(prompt), Env: env, PID: os.Getpid(), Started: started(os.Getpid()), Start: start})
 	// {token} is the run token the program was given: a test's way to see
 	// it is never logged or reported.
-	token := os.Getenv("QUADIT_TOKEN")
 	var escaped strings.Builder
 	for _, c := range token {
 		fmt.Fprintf(&escaped, `\u%04x`, c)
@@ -358,10 +409,10 @@ func run(which string, args []string) int {
 			}
 			record(Record{Ran: append([]string{"git"}, step.Git...), Said: string(said), Exit: exit, Start: start})
 		case step.Exit != nil:
-			return *step.Exit
+			return *step.Exit, true
 		}
 	}
-	return 0
+	return 0, false
 }
 
 // taskKeyIn is the first task key a prompt names.
@@ -435,6 +486,30 @@ func seenEnv() map[string]string {
 			name == "CLAUDE_CONFIG_DIR" || name == "CODEX_HOME" || name == "USER" || name == "LOGNAME" || name == "HOME" ||
 			name == "ANTHROPIC_API_KEY" || name == "OPENAI_API_KEY" || name == "CODEX_API_KEY" {
 			env[name] = value
+		}
+	}
+	if rfPath := env["QUADIT_RUN_FILE"]; rfPath != "" {
+		if raw, err := os.ReadFile(rfPath); err == nil {
+			var rf struct {
+				URL       string `json:"url"`
+				Token     string `json:"token"`
+				Run       string `json:"run"`
+				Workspace string `json:"workspace"`
+			}
+			if json.Unmarshal(raw, &rf) == nil {
+				if rf.Token != "" {
+					env["QUADIT_TOKEN"] = rf.Token
+				}
+				if rf.Run != "" {
+					env["QUADIT_RUN"] = rf.Run
+				}
+				if rf.URL != "" {
+					env["QUADIT_URL"] = rf.URL
+				}
+				if rf.Workspace != "" {
+					env["QUADIT_WORKSPACE"] = rf.Workspace
+				}
+			}
 		}
 	}
 	return env

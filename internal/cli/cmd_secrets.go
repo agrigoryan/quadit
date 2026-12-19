@@ -133,7 +133,7 @@ func childEnv(base []string, c *Client, workspace string) []string {
 		switch name {
 		case "QUADIT_WORKSPACE":
 			continue
-		case "QUADIT_CONFIG", "QUADIT_URL", "QUADIT_TOKEN":
+		case "QUADIT_CONFIG", "QUADIT_URL", "QUADIT_TOKEN", "QUADIT_RUN_FILE":
 			if c.login != "" {
 				continue
 			}

@@ -136,6 +136,10 @@ func (r *Runner) act(ctx context.Context, q seam.Request, hold **locks.Hold) rep
 // its live trees, held through the answer (§6.2). A busy try is refused
 // in_use; the person asks again.
 func (r *Runner) sourceChange(ctx context.Context, kind string, args seam.SourceArgs, authToken string, hold **locks.Hold) reply {
+	r.warm.evictPlace("", args.Source, "", args.Main)
+	for _, t := range args.Trees {
+		r.warm.evictPlace(t, "", "", "")
+	}
 	var facts *seam.SourceFacts
 	clonedDir := ""
 	cleanupClone := func() {
@@ -434,6 +438,7 @@ func (r *Runner) readTip(ctx context.Context, args seam.OpCloseArgs) reply {
 // chat's lock, its folder removed as a plain folder, never following a
 // link. Busy or cut short, the folder stays, a leftover.
 func (r *Runner) removeChatFolder(ctx context.Context, thread string) reply {
+	r.warm.evictPlace("", "", thread, r.path(dirChats, thread))
 	h, err := r.locks.Acquire(ctx, 0, locks.Want{Path: locks.Chat(r.path(dirLocks), thread), Mode: locks.Exclusive})
 	if err != nil {
 		return refused(seam.AnswerBusy, nil)
