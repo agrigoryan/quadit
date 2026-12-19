@@ -69,6 +69,13 @@ func (c conn) Dump(ctx context.Context, table string, each func(row map[string]a
 	return rows.Err()
 }
 
+// loadDefaults supplies schema defaults for NOT NULL columns added in newer
+// migrations when restoring an archive exported by an earlier schema version.
+var loadDefaults = map[string]any{
+	"accounts.kind":        "host_login",
+	"project_sources.kind": "local",
+}
+
 // loadArgs turns a row from an archive into the values to store, one per
 // column of the table, in column order. A column the row leaves out, or
 // holds null in, gets the zero value, which a NOT NULL column needs.
@@ -92,7 +99,15 @@ func loadArgs(m *meta, table string, row map[string]any) ([]any, error) {
 			continue
 		}
 		if !ok || val == nil {
-			val = zero
+			if def, has := loadDefaults[table+"."+f.col]; has {
+				val = def
+			} else {
+				val = zero
+			}
+		} else if s, isStr := val.(string); isStr && s == "" {
+			if def, has := loadDefaults[table+"."+f.col]; has {
+				val = def
+			}
 		}
 		arg, err := toDB(f, reflect.ValueOf(val))
 		if err != nil {

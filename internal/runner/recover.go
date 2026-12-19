@@ -240,6 +240,9 @@ func (r *Runner) recoverOps(ctx context.Context) ([]seam.TreeToSee, bool) {
 			return trees, true
 		}
 		for _, op := range page.Operations {
+			if op.Source.AuthMissing {
+				r.log.Warn("recovery git authentication secret could not be loaded", "op", op.ID)
+			}
 			if op.Source.AuthToken != "" {
 				if err := r.registerGitToken(op.Source.AuthToken); err != nil {
 					r.log.Warn("recovery git token could not be masked", "op", op.ID, "err", err)

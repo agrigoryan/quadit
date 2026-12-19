@@ -69,7 +69,13 @@ func (p *claimPlace) files() []*os.File {
 func (p *claimPlace) dirs() []string {
 	var out []string
 	for _, s := range p.attached {
-		out = append(out, s.Path)
+		dir := s.Path
+		if s.Subfolder != "" {
+			if resolved, err := place.ResolveSubfolder(s.Path, s.Subfolder); err == nil {
+				dir = resolved
+			}
+		}
+		out = append(out, dir)
 	}
 	return out
 }
@@ -274,14 +280,11 @@ func (c *claim) prepareSource(ctx context.Context) (ending, bool) {
 	}
 	folder := s.Path
 	if s.Subfolder != "" {
-		sub := filepath.Clean(filepath.FromSlash(s.Subfolder))
-		if !filepath.IsLocal(sub) || sub == "." {
-			return failed(wire.ReasonStartFailed, "The source's subfolder is not valid, so the agent did not start.", "invalid subfolder"), false
+		resolved, err := place.ResolveSubfolder(s.Path, s.Subfolder)
+		if err != nil {
+			return failed(wire.ReasonSourceNotReady, fmt.Sprintf("The subfolder %s of %s cannot be read: %s", s.Subfolder, s.Project, err.Error()), "invalid subfolder"), false
 		}
-		folder = filepath.Join(s.Path, sub)
-		if st, err := os.Lstat(folder); err != nil || !st.IsDir() {
-			return failed(wire.ReasonSourceNotReady, fmt.Sprintf("The subfolder %s of %s is missing.", s.Subfolder, s.Project), "missing subfolder"), false
-		}
+		folder = resolved
 	}
 	p.folder, p.label = folder, place.HomeLabel(c.home, folder)
 	p.inMain = c.g.Chat.Key != "" && s.Mode == wire.ModeWorktree
@@ -342,6 +345,15 @@ func (c *claim) launchCheck() error {
 		}
 		if err := sourceCheck(s)(); err != nil {
 			return err
+		}
+		if s.Subfolder != "" {
+			root := s.Path
+			if c.place.main != nil && s.ID == c.place.main.ID && c.place.tree != nil {
+				root = c.place.tree.path
+			}
+			if _, err := place.ResolveSubfolder(root, s.Subfolder); err != nil {
+				return fmt.Errorf("the subfolder %s of %s is not valid: %w", s.Subfolder, s.Project, err)
+			}
 		}
 	}
 	return nil

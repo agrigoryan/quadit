@@ -7,9 +7,10 @@
 
 import { type FormEvent, useId, useState } from "react";
 import { ApiError, errorMessage } from "@/data/api";
-import { useRows, useSlug } from "@/data/selectors";
+import { useSlug } from "@/data/selectors";
 import { t } from "@/lib/i18n";
 import { askRefusalWords, inUseOf, inUseWords } from "@/insights/agents/request-words";
+import { useLoadSecrets, useSecrets } from "@/settings/secrets/data";
 import {
   absolutePath,
   BASE_BRANCH,
@@ -80,7 +81,8 @@ export function SourceForm({
 }) {
   const slug = useSlug();
   const roots = useFolderRoots();
-  const secrets = useRows("secrets").filter((s) => !s.deleted_at);
+  useLoadSecrets();
+  const secrets = useSecrets().filter((s) => !s.deleted_at);
   // With no local folders given, the person cannot pick a new local folder (git repos are still allowed).
   const placeFixed = roots !== null && roots.length === 0;
   const source = read.source;
@@ -182,7 +184,9 @@ export function SourceForm({
       !source ||
       draft.kind !== currentKind ||
       (draft.kind === "git"
-        ? write.url !== (source.url ?? "") || (write.subfolder ?? "") !== (source.subfolder ?? "")
+        ? write.url !== (source.url ?? "") ||
+          (write.subfolder ?? "") !== (source.subfolder ?? "") ||
+          (!!write.base && write.base !== (source.base ?? ""))
         : write.path !== source.path || write.mode !== source.mode);
     // A change of place abandons every live worktree, exactly those: asked first.
     if (source && place && live.length > 0) {

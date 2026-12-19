@@ -85,11 +85,19 @@ func (c *claim) history(cursor string) (items []wire.Item, more bool) {
 func attachedFolders(sources []seam.GrantSource, home string) []attachedFolder {
 	var out []attachedFolder
 	for _, s := range sources {
-		if !wire.ProjectKeyForm.MatchString(s.Project) || strings.ContainsFunc(s.Path, unicode.IsControl) ||
+		dir := s.Path
+		if s.Subfolder != "" {
+			resolved, err := place.ResolveSubfolder(s.Path, s.Subfolder)
+			if err != nil {
+				continue
+			}
+			dir = resolved
+		}
+		if !wire.ProjectKeyForm.MatchString(s.Project) || strings.ContainsFunc(dir, unicode.IsControl) ||
 			slices.ContainsFunc(out, func(a attachedFolder) bool { return a.Project == s.Project }) {
 			continue
 		}
-		out = append(out, attachedFolder{Project: s.Project, Path: s.Path, Label: place.HomeLabel(home, s.Path), Mode: cmp.Or(s.Mode, wire.ModeInPlace),
+		out = append(out, attachedFolder{Project: s.Project, Path: dir, Label: place.HomeLabel(home, dir), Mode: cmp.Or(s.Mode, wire.ModeInPlace),
 			Merge: s.Merge})
 	}
 	slices.SortFunc(out, func(a, b attachedFolder) int { return cmp.Compare(a.Project, b.Project) })

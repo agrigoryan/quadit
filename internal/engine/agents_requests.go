@@ -233,11 +233,24 @@ func (r *Runner) answerSource(c *cx, q core.HostRequest, a seam.Answer) error {
 		}
 		newPath = facts.Toplevel
 	}
-	if there && s.Kind == core.SourceKindGit && q.Kind != core.RequestSourceRepin {
+	if there && s.Kind == core.SourceKindGit {
 		if n, err := c.unpushedMerges(s.ID); err != nil {
 			return err
 		} else if n > 0 {
 			return r.answered(c.tx, q, seam.AnswerRefused, CodeUnpushedWork, nil)
+		}
+	}
+	if q.Kind == core.RequestSourceSet && isGitNew && args.SecretID != "" {
+		var sec core.Secret
+		ok, err := store.Find(c.ctx, c.tx, &sec, store.Eq("id", args.SecretID), store.Live)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return r.answered(c.tx, q, seam.AnswerRefused, "not_found", nil)
+		}
+		if !secretHostAllowed(sec, args.URL) {
+			return r.answered(c.tx, q, seam.AnswerRefused, "not_allowed", nil)
 		}
 	}
 	if q.Kind == core.RequestSourceSet && (!there || s.Path != newPath) {

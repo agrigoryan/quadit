@@ -163,3 +163,45 @@ func TestPhase5CGitAuthTokenPassedViaHeaderOnlyOnNetwork(t *testing.T) {
 		t.Fatalf("token leaked through masker: %q", masked)
 	}
 }
+
+func TestPhase5CSubfolderSymlinkEscapeRejectedAndAttachedResolved(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	outside := t.TempDir()
+	inside := filepath.Join(root, "apps", "web")
+	if err := os.MkdirAll(inside, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := place.ResolveSubfolder(root, "apps/web")
+	if err != nil {
+		t.Fatalf("valid subfolder failed: %v", err)
+	}
+	canonInside, _ := filepath.EvalSymlinks(inside)
+	if resolved != filepath.Clean(canonInside) {
+		t.Fatalf("resolved = %q, want %q", resolved, canonInside)
+	}
+
+	// Intermediate symlink pointing outside root must be rejected.
+	escapeLink := filepath.Join(root, "apps", "escape")
+	if err := os.Symlink(outside, escapeLink); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(outside, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := place.ResolveSubfolder(root, "apps/escape/sub"); err == nil {
+		t.Fatal("expected symlink-escaping subfolder to be rejected")
+	}
+
+	// Attached project sources with a configured subfolder resolve to that subfolder.
+	attached := attachedFolders([]seam.GrantSource{{
+		ID:        id.New(),
+		Project:   "SVA",
+		Path:      root,
+		Mode:      wire.ModeWorktree,
+		Subfolder: "apps/web",
+	}}, "")
+	if len(attached) != 1 || attached[0].Path != filepath.Clean(canonInside) {
+		t.Fatalf("attachedFolders = %+v, want path %q", attached, canonInside)
+	}
+}

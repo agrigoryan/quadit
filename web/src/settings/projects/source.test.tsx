@@ -56,6 +56,7 @@ const request = (over: Partial<HostRequest> = {}): HostRequest => ({
 
 beforeEach(() => {
   server = fakeServer();
+  server.get("/api/v1/w/acme/list/secrets", { secrets: [] });
 });
 
 afterEach(() => {
@@ -330,11 +331,13 @@ describe("changing it", () => {
       user: { id: admin.user_id } as User,
       workspace: { id: "w", slug: "acme", name: "Acme" } as Workspace,
       projects: [project],
+    });
+    server.get("/api/v1/w/acme/list/secrets", {
       secrets: [
         {
           id: "sec-1",
           name: "GH_TOKEN",
-          hosts: [],
+          hosts: ["github.com"],
           agents: [],
           env: false,
           created_by: "u1",
@@ -357,6 +360,7 @@ describe("changing it", () => {
     fireEvent.change(screen.getByLabelText("Repository URL"), {
       target: { value: "https://github.com/acme/repo.git" },
     });
+    await screen.findByRole("option", { name: "GH_TOKEN" });
     fireEvent.change(screen.getByLabelText("Authentication secret"), { target: { value: "sec-1" } });
     fireEvent.change(screen.getByLabelText("Subfolder"), { target: { value: "apps/web" } });
     fireEvent.change(screen.getByLabelText("Base branch"), { target: { value: "main" } });

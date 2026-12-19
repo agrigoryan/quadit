@@ -234,6 +234,13 @@ func (c *claim) live(ctx context.Context) ending {
 	if err := r.d.Masker.Register(g.Token, masker.RunToken); err != nil {
 		return failed(wire.ReasonStartFailed, "The run's token could not be masked, so Quadit did not start it.", err.Error())
 	}
+	for _, s := range g.Sources {
+		if s.AuthToken != "" {
+			if err := r.registerGitToken(s.AuthToken); err != nil {
+				return failed(wire.ReasonStartFailed, "The source's git credentials could not be masked, so Quadit did not start the run.", err.Error())
+			}
+		}
+	}
 	if g.Agent.APIKey != "" {
 		if c.home == "" {
 			return failed(wire.ReasonStartFailed, "The API-key account has no isolated home directory, so Quadit did not start the run.", "missing account home")

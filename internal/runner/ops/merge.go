@@ -555,8 +555,15 @@ func (m *merging) pushing() (seam.Outcome, error) {
 		// merged is the last durable step: nothing was pushed (H23).
 		return m.notPushed(seam.NotPushedInterrupted, "not pushed: "+err.Error()), nil
 	}
-	pushGit := m.persons(PushWithin, true)
-	pushGit.AuthToken = m.AuthToken
+	var pushGit place.GitCall
+	if m.AuthToken != "" {
+		// Server-managed git source with transient HTTPS credentials: run push
+		// with the runner's empty hooks directory so local hooks never inherit AuthToken.
+		pushGit = m.git()
+		pushGit.Network, pushGit.Within, pushGit.AuthToken = true, PushWithin, m.AuthToken
+	} else {
+		pushGit = m.persons(PushWithin, true)
+	}
 	out, _, pushErr := pushGit.RunCode(m.ctx, "push", "--porcelain", "--no-follow-tags", "--recurse-submodules=no",
 		"--force-with-lease=refs/heads/"+m.Base+":"+expected, url, result+":refs/heads/"+m.Base)
 	flag, words := porcelain(out, "refs/heads/"+m.Base)

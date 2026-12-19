@@ -304,6 +304,9 @@ func (o *opRun) act(ctx context.Context) (seam.Outcome, error) {
 		if dir := r.path(dirWork, q.Tree); dirThere(dir) {
 			tree = dir
 		}
+		if q.Source.AuthMissing {
+			return seam.Outcome{State: seam.OpFailed, Reason: ops.ReasonUnreadable, Words: "configured git authentication secret could not be loaded"}, nil
+		}
 		if q.Source.AuthToken != "" {
 			if err := r.registerGitToken(q.Source.AuthToken); err != nil {
 				return seam.Outcome{State: seam.OpFailed, Reason: ops.ReasonUnreadable, Words: "git credentials could not be masked"}, nil

@@ -100,6 +100,9 @@ func (r *Runner) act(ctx context.Context, q seam.Request, hold **locks.Hold) rep
 	case seam.RequestSourceSet, seam.RequestSourceClear, seam.RequestSourceRepin:
 		var args seam.SourceArgs
 		if err = json.Unmarshal(q.Args, &args); err == nil {
+			if q.AuthMissing {
+				return refused(seam.AnswerUnreadable, &seam.SourceFacts{State: sourceUnreadable, Words: "configured git authentication secret could not be loaded"})
+			}
 			return r.sourceChange(ctx, q.Kind, args, q.AuthToken, hold)
 		}
 	case seam.RequestQuarantineClear:
@@ -250,16 +253,9 @@ func (r *Runner) cloneGitSource(ctx context.Context, args seam.SourceArgs, authT
 		}
 	}
 	if args.Subfolder != "" {
-		sub := filepath.Clean(args.Subfolder)
-		if !filepath.IsLocal(sub) || sub == "." {
+		if _, err := place.ResolveSubfolder(cloneDir, args.Subfolder); err != nil {
 			_ = os.RemoveAll(cloneDir)
-			return seam.SourceFacts{State: sourceUnreadable, Words: "invalid subfolder path"}, "", seam.AnswerBadArgs
-		}
-		target := filepath.Join(cloneDir, sub)
-		info, err := os.Stat(target)
-		if err != nil || !info.IsDir() {
-			_ = os.RemoveAll(cloneDir)
-			return seam.SourceFacts{State: sourceNotAFolder, Words: "subfolder " + args.Subfolder + " does not exist in the repository"}, "", seam.AnswerUnreadable
+			return seam.SourceFacts{State: sourceNotAFolder, Words: "subfolder " + args.Subfolder + ": " + err.Error()}, "", seam.AnswerUnreadable
 		}
 	}
 	f := r.inspectSource(ctx, cloneDir, wire.ModeWorktree, args.Base, args.NewSourceID)

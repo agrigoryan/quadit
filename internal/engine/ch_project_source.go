@@ -273,15 +273,82 @@ func validateSubfolder(raw string) (string, error) {
 	return clean, nil
 }
 
-// unpushedMerges counts done merge operations on a git source whose commits
-// were not confirmed pushed to origin (E46).
+// secretHostAllowed reports whether workspace secret sec may be sent as an HTTP(S)
+// git credential to rawURL. With no hosts configured on the secret, only https://
+// URLs are allowed; when sec.Hosts is set, rawURL must match one of those entries
+// (using the same scheme/host rules as internal/server/secrets.go).
+func secretHostAllowed(sec core.Secret, rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "https" && scheme != "http" {
+		return false
+	}
+	if len(sec.Hosts) == 0 {
+		return scheme == "https"
+	}
+	host := strings.ToLower(u.Host)
+	name := strings.ToLower(u.Hostname())
+	for _, h := range sec.Hosts {
+		plain := strings.HasPrefix(h, "http://")
+		h = strings.TrimPrefix(h, "http://")
+		if (scheme == "http") != plain {
+			continue
+		}
+		switch {
+		case h == host, h == name && !strings.Contains(h, ":") && (u.Port() == "" || u.Port() == "443" || u.Port() == "80"):
+			return true
+		case strings.HasPrefix(h, "*.") && strings.HasSuffix(name, h[1:]) && u.Port() == "":
+			return true
+		}
+	}
+	return false
+}
+
+// unpushedMerges counts base branches of a git source that still have done merge
+// operations whose commits were not confirmed pushed to origin (E46). A later
+// merged_pushed on the same base branch reconciles earlier unpushed merges on it.
 func (c *cx) unpushedMerges(sourceID string) (int, error) {
-	return c.tx.Count(c.ctx, "operations",
-		store.Eq("source_id", sourceID),
-		store.Eq("kind", core.OpMerge),
-		store.Eq("state", core.OpDone),
-		store.In("outcome", []string{seam.MergedNotPushed, seam.MergedPushUnknown}),
-	)
+	var ops []core.Operation
+	if err := c.tx.List(c.ctx, &ops, store.Q{
+		Where: []store.Cond{
+			store.Eq("source_id", sourceID),
+			store.Eq("kind", core.OpMerge),
+			store.Eq("state", core.OpDone),
+			store.In("outcome", []string{seam.MergedPushed, seam.MergedNotPushed, seam.MergedPushUnknown}),
+		},
+		Order: "ended_at,id",
+	}); err != nil {
+		return 0, err
+	}
+	if len(ops) == 0 {
+		return 0, nil
+	}
+	opIDs := make([]string, len(ops))
+	for i, op := range ops {
+		opIDs[i] = op.ID
+	}
+	merges, err := store.ListIn[core.OperationMerge](c.ctx, c.tx, "operation_id", opIDs)
+	if err != nil {
+		return 0, err
+	}
+	baseByOp := make(map[string]string, len(merges))
+	for _, m := range merges {
+		baseByOp[m.OperationID] = m.Base
+	}
+	unpushed := map[string]bool{}
+	for _, op := range ops {
+		base := baseByOp[op.ID]
+		switch op.Outcome {
+		case seam.MergedPushed:
+			delete(unpushed, base)
+		case seam.MergedNotPushed, seam.MergedPushUnknown:
+			unpushed[base] = true
+		}
+	}
+	return len(unpushed), nil
 }
 
 // outsideRootsError is the refusal when a workspace admin who is not an
@@ -534,6 +601,9 @@ func (c *cx) sourceSetGit(p core.Project, s core.ProjectSource, there bool, a so
 		} else if !ok {
 			return notFound("secret", a.SecretID)
 		}
+		if !secretHostAllowed(sec, gitURL) {
+			return invalid("secret_id", "secret %s is not allowed for git URL %s (requires https:// and matching allowed hosts)", sec.Name, gitURL)
+		}
 	}
 	if there && s.Mode == core.FolderWorktree {
 		a.Merge = cmp.Or(a.Merge, s.MergePolicy)
@@ -553,15 +623,14 @@ func (c *cx) sourceSetGit(p core.Project, s core.ProjectSource, there bool, a so
 		var sg core.SourceGit
 		if ok, err := store.Find(c.ctx, c.tx, &sg, store.Eq("source_id", s.ID)); err != nil {
 			return err
-		} else if ok && sg.URL == gitURL && sg.Subfolder == subfolder {
-			// Policy / secret update on the existing git clone: written at once.
+		} else if ok && sg.URL == gitURL && sg.Subfolder == subfolder && (a.Base == "" || a.Base == s.Base) {
+			// Policy / secret update on the existing git clone (same URL, subfolder, and base): written at once.
 			if sg.SecretID != a.SecretID {
 				if _, err := c.tx.Update(c.ctx, "source_git", map[string]any{"secret_id": nullable(a.SecretID)}, store.Eq("source_id", s.ID)); err != nil {
 					return err
 				}
 			}
-			a.Base = cmp.Or(a.Base, s.Base)
-			set := map[string]any{"base": nullable(a.Base), "merge_policy": nullable(a.Merge), "push_policy": core.PushAfterMerge, "rev": s.Rev + 1}
+			set := map[string]any{"merge_policy": nullable(a.Merge), "push_policy": core.PushAfterMerge, "rev": s.Rev + 1}
 			return c.sourceUpdated(s, set)
 		}
 		if n, err := c.unpushedMerges(s.ID); err != nil {
@@ -630,11 +699,11 @@ func (c *cx) sourceEnd(kind string, a sourceEndArgs) error {
 			return err
 		}
 	}
-	if kind == core.RequestSourceClear && s.Kind == core.SourceKindGit {
+	if s.Kind == core.SourceKindGit {
 		if n, err := c.unpushedMerges(s.ID); err != nil {
 			return err
 		} else if n > 0 {
-			return &Error{Code: CodeUnpushedWork, Message: "this git source has unpushed merged commits; push or resolve them before clearing it"}
+			return &Error{Code: CodeUnpushedWork, Message: "this git source has unpushed merged commits; push or resolve them before changing or clearing it"}
 		}
 	}
 	trees, err := c.placeFree(s, a.Abandon)

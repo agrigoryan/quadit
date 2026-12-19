@@ -57,6 +57,7 @@ const grant = (roots: string[]): WorkspaceAgents => ({
 
 beforeEach(() => {
   server = fakeServer();
+  server.get("/api/v1/w/acme/list/secrets", { secrets: [] });
 });
 
 afterEach(() => {

@@ -480,7 +480,10 @@ func (r *Runner) Pending(fence seam.Fence) (seam.Work, error) {
 		if q.Kind == core.RequestSourceSet {
 			var args SourceRequestArgs
 			if json.Unmarshal(q.Args, &args) == nil && args.Kind == core.SourceKindGit && args.SecretID != "" {
-				if tok, err := r.gitAuthToken(q.WorkspaceID, args.SecretID); err == nil {
+				tok, err := r.gitAuthToken(q.WorkspaceID, args.SecretID, args.URL)
+				if err != nil {
+					req.AuthMissing = true
+				} else {
 					req.AuthToken = tok
 				}
 			}
@@ -650,7 +653,9 @@ func (r *Runner) Recovery(fence seam.Fence, cursor string) (seam.RecoveryPage, e
 				return page, err
 			}
 			op.Source = mergeSource(sources[o.Operation.SourceID], m)
-			if tok, err := r.sourceGitToken(sources[o.Operation.SourceID]); err == nil {
+			if tok, err := r.sourceGitToken(sources[o.Operation.SourceID]); err != nil {
+				op.Source.AuthMissing = true
+			} else {
 				op.Source.AuthToken = tok
 			}
 		}
@@ -710,17 +715,28 @@ func opSource(s core.ProjectSource) seam.OpSource {
 	return seam.OpSource{ID: s.ID, Path: s.Path, FolderID: s.Identity, Common: s.CommonDir, CommonID: s.CommonID, Base: s.Base, Push: s.PushPolicy}
 }
 
-// gitAuthToken decrypts the workspace secret referenced by secretID.
-func (r *Runner) gitAuthToken(workspaceID, secretID string) (string, error) {
+// gitAuthToken decrypts the workspace secret referenced by secretID and
+// verifies its host policy against rawURL.
+func (r *Runner) gitAuthToken(workspaceID, secretID, rawURL string) (string, error) {
 	if secretID == "" {
 		return "", nil
 	}
 	var sec core.Secret
 	there, err := store.Find(r.ctx, r.e.st.In(workspaceID), &sec, store.Eq("id", secretID), store.Live)
-	if err != nil || !there {
+	if err != nil {
 		return "", err
 	}
-	return r.e.openSecret(sec.Value)
+	if !there {
+		return "", fmt.Errorf("git secret %s not found", secretID)
+	}
+	if !secretHostAllowed(sec, rawURL) {
+		return "", fmt.Errorf("git secret %s is not allowed for URL %s", sec.Name, rawURL)
+	}
+	tok, err := r.e.openSecret(sec.Value)
+	if err != nil || tok == "" {
+		return "", fmt.Errorf("git secret %s could not be decrypted", sec.Name)
+	}
+	return tok, nil
 }
 
 // sourceGitToken decrypts the workspace secret configured for a git source.
@@ -733,5 +749,5 @@ func (r *Runner) sourceGitToken(s core.ProjectSource) (string, error) {
 	if err != nil || !there || sg.SecretID == "" {
 		return "", err
 	}
-	return r.gitAuthToken(s.WorkspaceID, sg.SecretID)
+	return r.gitAuthToken(s.WorkspaceID, sg.SecretID, sg.URL)
 }

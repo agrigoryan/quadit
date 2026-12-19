@@ -862,6 +862,18 @@ func (c *cx) grantSource(s core.ProjectSource, projectKey string, main bool) (se
 			return gs, err
 		} else if ok {
 			gs.Subfolder = sg.Subfolder
+			if sg.SecretID != "" {
+				var sec core.Secret
+				if found, err := store.Find(c.ctx, c.tx, &sec, store.Eq("id", sg.SecretID), store.Live); err != nil {
+					return gs, err
+				} else if !found || !secretHostAllowed(sec, sg.URL) {
+					gs.AuthMissing = true
+				} else if tok, err := c.e.openSecret(sec.Value); err != nil || tok == "" {
+					gs.AuthMissing = true
+				} else {
+					gs.AuthToken = tok
+				}
+			}
 		}
 	}
 	return gs, nil

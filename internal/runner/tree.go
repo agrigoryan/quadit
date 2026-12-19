@@ -90,15 +90,12 @@ func (c *claim) prepareTree(ctx context.Context) (ending, bool) {
 	}
 	c.place.folder = t.path
 	if sub != "" {
-		cleanSub := filepath.Clean(filepath.FromSlash(sub))
-		if !filepath.IsLocal(cleanSub) || cleanSub == "." {
-			return failed(wire.ReasonStartFailed, "The source's subfolder is not valid, so the agent did not start.", "invalid subfolder"), false
+		resolved, err := place.ResolveSubfolder(t.path, sub)
+		if err != nil {
+			return failed(wire.ReasonStartFailed, fmt.Sprintf("The folder %s is not in the worktree of %s (%s), so the agent did not start.", sub, g.Task.Key, err.Error()),
+				"the folder "+sub+" is not valid in its worktree"), false
 		}
-		c.place.folder = filepath.Join(t.path, cleanSub)
-		if st, err := os.Lstat(c.place.folder); err != nil || !st.IsDir() {
-			return failed(wire.ReasonStartFailed, fmt.Sprintf("The folder %s is not in the worktree of %s (git ignores it, or it is not committed on %s), so the agent did not start.", sub, g.Task.Key, t.base),
-				"the folder "+sub+" is not in its worktree"), false
-		}
+		c.place.folder = resolved
 	}
 	c.place.label = place.HomeLabel(c.home, c.place.folder)
 	if madeNow || gt.Setup != seam.SetupDone {
@@ -248,7 +245,11 @@ func (c *claim) makeTree(ctx context.Context, s seam.GrantSource, t *treePlace, 
 	}
 	g := c.git(s.Path)
 	if t.baseOID == "" {
-		b, err := c.freshBase(ctx, g, t.base)
+		if s.AuthMissing {
+			end, _ := c.notReady(s, errors.New("configured git authentication secret could not be loaded"))
+			return end, false, false
+		}
+		b, err := c.freshBase(ctx, g, t.base, s.AuthToken)
 		if err != nil {
 			end, _ := c.notReady(s, err)
 			return end, false, false
@@ -334,10 +335,11 @@ func deleteHeld(held []system.HeldLock, path string) []system.HeldLock {
 // freshBase is the base, origin's fetched first (only the base branch,
 // into its remote-tracking branch): a fetch that fails is a notice, and
 // the base as last fetched is used.
-func (c *claim) freshBase(ctx context.Context, g place.GitCall, name string) (place.Base, error) {
+func (c *claim) freshBase(ctx context.Context, g place.GitCall, name, authToken string) (place.Base, error) {
 	if place.HasOrigin(ctx, g) && name != "" {
 		fetch := g
 		fetch.Network = true
+		fetch.AuthToken = authToken
 		if err := place.FetchBase(ctx, fetch, name); err != nil {
 			if ctx.Err() != nil {
 				return place.Base{}, err

@@ -263,9 +263,11 @@ type GrantSource struct {
 	Main     bool   `json:"main"` // the run's own source; else attached
 	// Merge and Push are its project's policy (C8b): auto or ask;
 	// after_merge or never.
-	Merge     string `json:"merge,omitempty"`
-	Push      string `json:"push,omitempty"`
-	Subfolder string `json:"subfolder,omitempty"` // relative subfolder for a git source, if any
+	Merge       string `json:"merge,omitempty"`
+	Push        string `json:"push,omitempty"`
+	Subfolder   string `json:"subfolder,omitempty"` // relative subfolder for a git source, if any
+	AuthToken   string `json:"-"`                   // decrypted secret for git source fetch: masked, never serialized
+	AuthMissing bool   `json:"-"`                   // true when a configured git secret could not be loaded
 }
 
 // GrantTree is a task's worktree as the grant gives it.
@@ -345,8 +347,9 @@ type Request struct {
 	Kind       string `json:"kind"`
 	Args       []byte `json:"args"` // JSON, validated per kind
 	AskedBy    string `json:"asked_by"`
-	TakenFence Fence  `json:"taken_fence"`
-	AuthToken  string `json:"-"` // decrypted secret for cloning a git source: masked, never serialized
+	TakenFence  Fence  `json:"taken_fence"`
+	AuthToken   string `json:"-"` // decrypted secret for cloning a git source: masked, never serialized
+	AuthMissing bool   `json:"-"` // true when a configured git secret could not be loaded
 }
 
 // The kinds of request.
@@ -398,8 +401,9 @@ type OpSource struct {
 	Common    string `json:"common,omitempty"`
 	CommonID  string `json:"common_id,omitempty"`
 	Base      string `json:"base,omitempty"` // the base branch
-	Push      string `json:"push,omitempty"` // its project's push policy: after_merge or never
-	AuthToken string `json:"-"`              // decrypted secret for git fetch/push: masked, never serialized
+	Push        string `json:"push,omitempty"` // its project's push policy: after_merge or never
+	AuthToken   string `json:"-"`              // decrypted secret for git fetch/push: masked, never serialized
+	AuthMissing bool   `json:"-"`              // true when a configured git secret could not be loaded
 }
 
 // MergeAsked is what a merge merges, and who asked it.

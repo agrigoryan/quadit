@@ -38,16 +38,24 @@ func TestPhase5CGitSourcesEngine(t *testing.T) {
 			t.Fatalf("set workspace grant: %v", err)
 		}
 
-		// Create a workspace secret for HTTPS authentication.
+		// Create a workspace secret bound to github.com for HTTPS authentication.
 		secRes := sw.do(wsAdmin, "secret.set", M{
 			"name":  "GIT_PAT",
 			"value": "ghp_super_secret_token_987654",
+			"hosts": []string{"github.com"},
 		})
 		secretID := secRes.Ref
 
-		// Refusals: credentials in URL, ext::, non-install-admin file://, push=never, mode=in_place.
+		// Refusals: credentials in URL, ext::, non-install-admin file://, push=never, mode=in_place,
+		// secret host mismatch, plaintext HTTP with secret.
 		sw.refused(engine.CodeInvalid, wsAdmin, "project.source.set", M{
 			"project": "SVA", "expect": nil, "kind": "git", "url": "https://user:pass@github.com/org/repo.git", "mode": "worktree",
+		})
+		sw.refused(engine.CodeInvalid, wsAdmin, "project.source.set", M{
+			"project": "SVA", "expect": nil, "kind": "git", "url": "https://gitlab.com/org/repo.git", "secret_id": secretID, "mode": "worktree",
+		})
+		sw.refused(engine.CodeInvalid, wsAdmin, "project.source.set", M{
+			"project": "SVA", "expect": nil, "kind": "git", "url": "http://github.com/org/repo.git", "secret_id": secretID, "mode": "worktree",
 		})
 		sw.refused(engine.CodeInvalid, wsAdmin, "project.source.set", M{
 			"project": "SVA", "expect": nil, "kind": "git", "url": "ext::sh -c id", "mode": "worktree",
@@ -177,17 +185,24 @@ func TestPhase5CGitSourcesEngine(t *testing.T) {
 			}); err != nil {
 				return err
 			}
-			return tx.Insert(sw.ctx(), core.Operation{
+			if err := tx.Insert(sw.ctx(), core.Operation{
 				ID: opID, WorkspaceID: sw.ws.ID, SourceID: s.ID, WorktreeID: treeID,
 				TaskID: taskRes.Ref, Kind: core.OpMerge, Origin: core.OpByPerson, AskedBy: sw.owner.ID,
 				Binding: sw.h.Binding(), State: core.OpDone, Outcome: seam.MergedNotPushed,
 				RequestID: id.New(), Intent: strings.Repeat("a", 64), CreatedAt: 1, StartedAt: 2, EndedAt: 3, UpdatedSeq: tx.NextSeq(),
+			}); err != nil {
+				return err
+			}
+			return tx.Insert(sw.ctx(), core.OperationMerge{
+				OperationID: opID, Kind: core.OpMerge, Origin: core.OpByPerson, WorkspaceID: sw.ws.ID,
+				WorktreeID: treeID, SourceID: s.ID, SourceRev: s.Rev, Branch: "quadit/SVA-1-aaaaaaaaaaaa",
+				Base: "main", Head: strings.Repeat("b", 40), MayPush: true, ChatKind: core.ThreadChat,
 			})
 		}); err != nil {
 			t.Fatalf("seed unpushed merge op: %v", err)
 		}
 
-		// Both clearing and replacing the git source are refused with unpushed_work.
+		// Clearing, replacing, and repinning the git source are all refused with unpushed_work.
 		sw.refused(engine.CodeUnpushedWork, wsAdmin, "project.source.clear", M{
 			"project": "SVA",
 			"expect":  M{"id": s.ID, "rev": s.Rev},
@@ -199,5 +214,39 @@ func TestPhase5CGitSourcesEngine(t *testing.T) {
 			"url":     "https://github.com/org/other.git",
 			"mode":    "worktree",
 		})
+
+		// A later merged_pushed on the same base reconciles the earlier unpushed merge,
+		// allowing base-change / clear requests to proceed.
+		opID2 := id.New()
+		if err := sw.st.Write(sw.ctx(), sw.ws.ID, func(tx store.Tx) error {
+			if err := tx.Insert(sw.ctx(), core.Operation{
+				ID: opID2, WorkspaceID: sw.ws.ID, SourceID: s.ID, WorktreeID: treeID,
+				TaskID: taskRes.Ref, Kind: core.OpMerge, Origin: core.OpByPerson, AskedBy: sw.owner.ID,
+				Binding: sw.h.Binding(), State: core.OpDone, Outcome: seam.MergedPushed,
+				RequestID: id.New(), Intent: strings.Repeat("c", 64), CreatedAt: 4, StartedAt: 5, EndedAt: 6, UpdatedSeq: tx.NextSeq(),
+			}); err != nil {
+				return err
+			}
+			return tx.Insert(sw.ctx(), core.OperationMerge{
+				OperationID: opID2, Kind: core.OpMerge, Origin: core.OpByPerson, WorkspaceID: sw.ws.ID,
+				WorktreeID: treeID, SourceID: s.ID, SourceRev: s.Rev, Branch: "quadit/SVA-1-aaaaaaaaaaaa",
+				Base: "main", Head: strings.Repeat("d", 40), MayPush: true, ChatKind: core.ThreadChat,
+			})
+		}); err != nil {
+			t.Fatalf("seed pushed merge op: %v", err)
+		}
+		// Changing base branch on a git source must route through a runner request (not policy fast-path).
+		baseChg := sw.do(wsAdmin, "project.source.set", M{
+			"project":   "SVA",
+			"expect":    M{"id": s.ID, "rev": s.Rev},
+			"kind":      "git",
+			"url":       "https://github.com/org/monorepo.git",
+			"subfolder": "apps/api",
+			"base":      "develop",
+			"mode":      "worktree",
+		})
+		if baseChg.Key != "request" {
+			t.Fatalf("changing base branch on a git source must ask runner, got %+v", baseChg)
+		}
 	})
 }
