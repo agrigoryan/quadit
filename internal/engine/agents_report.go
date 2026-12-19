@@ -270,7 +270,7 @@ func (r *Runner) Items(ref seam.ClaimRef, w seam.ItemsWrite) error {
 				return nil
 			}
 			_, err := db.Update(r.ctx, "agent_sessions", map[string]any{"plan": plan}, store.Eq("id", run.SessionID),
-				store.Eq("generation", run.Generation))
+				store.Eq("generation", run.Generation), store.Eq("session_state", core.SessionOK))
 			return err
 		},
 		write: plan != nil && w.SessionGen == run.SessionGen,
@@ -372,7 +372,8 @@ func (r *Runner) End(ref seam.ClaimRef, e seam.Ended) error {
 		if len(set) == 0 || e.SessionGen != run.SessionGen {
 			return nil
 		}
-		_, err := c.tx.Update(c.ctx, "agent_sessions", set, store.Eq("id", run.SessionID), store.Eq("generation", run.Generation))
+		_, err := c.tx.Update(c.ctx, "agent_sessions", set, store.Eq("id", run.SessionID),
+			store.Eq("generation", run.Generation), store.Eq("session_state", core.SessionOK))
 		return err
 	})
 }

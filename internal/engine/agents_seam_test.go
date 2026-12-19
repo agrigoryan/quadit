@@ -704,3 +704,38 @@ func TestAnEarlierBindingsLeftoversKeepNothing(t *testing.T) {
 		}
 	})
 }
+
+// TestEndWithMarkAndPlanBeforeAcceptedSucceeds reproduces the real-world
+// usage-limit case: a fresh run (session_state = 'none') ends or writes items
+// carrying a worktree file mark or plan before Accepted has moved the session
+// to 'ok'. Neither write may violate the agent_sessions CHECK constraint.
+func TestEndWithMarkAndPlanBeforeAcceptedSucceeds(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Hit usage limit", "assignee": "@alpha"})
+		g := sw.grant()
+		sw.ok("preparing", sw.r.Preparing(g.Ref))
+		sw.ok("launched", sw.r.Launched(g.Ref))
+		// Items with a plan before Accepted must not violate session_state CHECK.
+		sw.ok("items", sw.r.Items(g.Ref, seam.ItemsWrite{
+			Batch:      id.New(),
+			SessionGen: g.Session.Generation,
+			Plan:       &wire.SessionPlan{Tasks: []wire.PlanTask{{ID: "1", Subject: "Step 1", Status: "in_progress"}}},
+		}))
+		// End with Mark and Plan before Accepted (e.g., usage_limit on a fresh run) must succeed.
+		sw.ok("end", sw.r.End(g.Ref, seam.Ended{
+			ID:         id.New(),
+			State:      wire.StateFailed,
+			Reason:     "usage_limit",
+			SessionGen: g.Session.Generation,
+			Plan:       &wire.SessionPlan{Tasks: []wire.PlanTask{{ID: "1", Subject: "Step 1", Status: "in_progress"}}},
+			Mark:       &wire.SessionMark{MTime: 1000, Size: 12},
+		}))
+		var run core.Run
+		sw.ok("read run", sw.db().Get(sw.ctx(), &run, store.Eq("id", g.Ref.Run)))
+		if run.State != core.RunFailed || run.Reason != "usage_limit" {
+			t.Fatalf("expected failed/usage_limit, got %s/%s", run.State, run.Reason)
+		}
+	})
+}
