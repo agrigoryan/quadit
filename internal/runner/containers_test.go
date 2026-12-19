@@ -268,7 +268,7 @@ func TestPhase5DContainerSharedCloneObserveTreeAtEndHostMergeAndAutoRemoval(t *t
 		t.Fatalf("host-side container merge = (%+v, %v), want done merged_not_pushed", out, err)
 	}
 	mergedContent, err := os.ReadFile(filepath.Join(repo, "feature.txt"))
-	if err != nil || string(mergedContent) != "container work\n" {
+	if err != nil || strings.TrimSpace(string(mergedContent)) != "container work" {
 		t.Fatalf("merged feature.txt = %q, err=%v", string(mergedContent), err)
 	}
 	// Host branch refs/heads/<branch> must still point at baseOID (not overwritten by container fetch).

@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode"
@@ -485,10 +486,10 @@ func KeepAwake(context.Context, Awake, int) (done func()) {
 		<-release
 		_, _, _ = setThreadExecutionState.Call(continuous) // back to what the system decides; nothing to do if refused
 	}()
-	return func() {
+	return sync.OnceFunc(func() {
 		close(release)
 		<-ended
-	}
+	})
 }
 
 // CloseHandle lets a handle go; one that cannot be closed has nothing more

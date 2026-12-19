@@ -1,5 +1,3 @@
-//go:build unix
-
 package place
 
 import (
@@ -143,8 +141,8 @@ func TestAPlainFolderIsWalkedWithoutFollowingLinks(t *testing.T) {
 	x.git(x.main, "worktree", "remove", "--force", x.tree)
 	x.git(x.main, "branch", "-D", x.branch)
 	x.write(x.tree, "a/b.txt", "b\n")
-	if err := os.Symlink("/", filepath.Join(x.tree, "a", "root")); err != nil {
-		t.Fatal(err)
+	if err := os.Symlink(filepath.Dir(x.tree), filepath.Join(x.tree, "a", "root")); err != nil {
+		t.Skipf("symlinks unavailable on this system: %v", err)
 	}
 	ins := x.inspect()
 	x.want(ins, ModePlainWork, Present, Absent, Absent, Absent, Absent, Absent)

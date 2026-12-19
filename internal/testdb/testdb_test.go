@@ -9,8 +9,31 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/store/sqlite"
 )
+
+func TestThePostgresPoolTruncatesBetweenTests(t *testing.T) {
+	if os.Getenv("QUADIT_TEST_POSTGRES") == "" {
+		t.Skip("QUADIT_TEST_POSTGRES is not set")
+	}
+	t.Run("first", func(t *testing.T) {
+		st := Postgres(t)
+		if err := st.Insert(context.Background(), core.AgentSettings{ID: 1, Enabled: true, Parallel: 2, Isolation: core.IsolationHost, UpdatedAt: 1}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("second", func(t *testing.T) {
+		st := Postgres(t)
+		n, err := st.Count(context.Background(), "agent_settings")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n != 0 {
+			t.Fatalf("reused Postgres schema still had %d agent_settings rows", n)
+		}
+	})
+}
 
 // The copy a test's SQLite database starts from is the database migrating
 // a new file makes: the same tables, indexes, triggers and records of the

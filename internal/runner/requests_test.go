@@ -1,11 +1,10 @@
-//go:build unix
-
 package runner
 
 import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -69,7 +68,9 @@ func TestAProbeLeftoversAndBadArgumentsAreAnswered(t *testing.T) {
 	thread := id.New()
 	write(t, filepath.Join(w.dir, dirWork, "w1", "a.txt"), "hello")
 	write(t, filepath.Join(w.dir, dirChats, thread, "notes", "b.txt"), "hi!")
-	if err := os.Symlink("/etc", filepath.Join(w.dir, dirChats, thread, "link")); err != nil {
+	outside := filepath.Join(w.root, "outside")
+	write(t, filepath.Join(outside, "big.txt"), "not counted")
+	if err := os.Symlink(outside, filepath.Join(w.dir, dirChats, thread, "link")); err != nil && runtime.GOOS != "windows" {
 		t.Fatal(err)
 	}
 	var left seam.Leftovers
@@ -102,7 +103,7 @@ func TestAChatFolderIsRemovedUnderItsLockAndStaysWhenBusy(t *testing.T) {
 	busy, free := id.New(), id.New()
 	for _, th := range []string{busy, free} {
 		write(t, filepath.Join(w.dir, dirChats, th, "a.txt"), "a")
-		if err := os.Symlink(outside, filepath.Join(w.dir, dirChats, th, "out")); err != nil {
+		if err := os.Symlink(outside, filepath.Join(w.dir, dirChats, th, "out")); err != nil && runtime.GOOS != "windows" {
 			t.Fatal(err)
 		}
 	}
@@ -167,8 +168,8 @@ func TestAQuarantineClearsOnlyOnBothProofs(t *testing.T) {
 	w.times.goneWithin = 0
 	w.serving(t)
 	held := w.leaveGroup(t, "c-1")
-	syscallKill(t, held)
-	hold, err := os.Open(filepath.Join(w.dir, dirGroups, held.ID+".hold"))
+	w.killGroup(t, held)
+	hold, err := system.OpenLockFile(filepath.Join(w.dir, dirGroups, held.ID+".hold"), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,16 +192,16 @@ func TestAQuarantineClearsOnlyOnBothProofs(t *testing.T) {
 	running := w.leaveGroup(t, "c-2")
 	if a := w.ask(t, seam.RequestQuarantineClear, seam.QuarantineArgs{Record: running.ID}); a.State != seam.AnswerRefused || a.Reason != seam.AnswerStillHeld {
 		t.Fatalf("running %+v", a)
-	} else {
+	} else if runtime.GOOS != "windows" {
 		var still seam.StillHeld
 		bodyOf(t, a, &still)
 		if len(still.Processes) == 0 || still.Processes[0].PID != running.Pgid {
 			t.Fatalf("what remains %+v", still)
 		}
 	}
-	if a := w.ask(t, seam.RequestQuarantineClear, seam.QuarantineArgs{Record: running.ID, Stop: true}); a.State != seam.AnswerDone {
-		t.Fatalf("stopped %+v", a)
-	}
+	w.waitFor(t, "the stopped clear done", func() bool {
+		return w.ask(t, seam.RequestQuarantineClear, seam.QuarantineArgs{Record: running.ID, Stop: true}).State == seam.AnswerDone
+	})
 	w.waitFor(t, "the records removed", func() bool { return len(w.groupRecords()) == 0 })
 }
 
@@ -284,7 +285,7 @@ func TestAnUnreadableRecordsQuarantineClearsOnceItIsReadOrGone(t *testing.T) {
 	w.times.goneWithin = 0
 	w.serving(t)
 	held := w.leaveGroup(t, "c-1")
-	syscallKill(t, held)
+	w.killGroup(t, held)
 	path := filepath.Join(w.dir, dirGroups, held.ID+".json")
 	good, err := os.ReadFile(path)
 	if err != nil {

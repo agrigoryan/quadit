@@ -65,6 +65,69 @@ func Postgres(t *testing.T) store.Store {
 	return postgresAt(t, 0)
 }
 
+// pgCachedSchema is a freshly migrated Postgres schema that can be reused
+// across tests in the same test binary by truncating its user tables.
+type pgCachedSchema struct {
+	name        string
+	truncateSQL string
+}
+
+type pgSchemaPool struct {
+	mu    sync.Mutex
+	byURL map[string][]pgCachedSchema
+}
+
+func (p *pgSchemaPool) take(url string) (pgCachedSchema, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	list := p.byURL[url]
+	if len(list) == 0 {
+		return pgCachedSchema{}, false
+	}
+	last := list[len(list)-1]
+	p.byURL[url] = list[:len(list)-1]
+	return last, true
+}
+
+func (p *pgSchemaPool) put(url string, s pgCachedSchema) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.byURL == nil {
+		p.byURL = map[string][]pgCachedSchema{}
+	}
+	p.byURL[url] = append(p.byURL[url], s)
+}
+
+var pgPool pgSchemaPool
+
+func pgTruncateSQL(ctx context.Context, admin *sql.DB, schema string) (string, error) {
+	rows, err := admin.QueryContext(ctx, `
+		SELECT tablename
+		FROM pg_tables
+		WHERE schemaname = $1
+		  AND tablename NOT IN ('goose_db_version', 'schema_migrations')
+		ORDER BY tablename`, schema)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	var tables []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return "", err
+		}
+		tables = append(tables, schema+`."`+strings.ReplaceAll(name, `"`, `""`)+`"`)
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	if len(tables) == 0 {
+		return "", nil
+	}
+	return "TRUNCATE TABLE " + strings.Join(tables, ", ") + " RESTART IDENTITY CASCADE", nil
+}
+
 // postgresAt is Postgres with the schema at a version (0 = the newest).
 func postgresAt(t *testing.T, version int) store.Store {
 	t.Helper()
@@ -74,32 +137,59 @@ func postgresAt(t *testing.T, version int) store.Store {
 	}
 	giveBack := postgresTurn.take(topLevel(t))
 	t.Cleanup(giveBack) // after the cleanup below: the last to run
-	// The process is in the name: test binaries of several packages make
-	// schemas at once, and a clock that counts microseconds gives two of
-	// them the same time.
-	schema := fmt.Sprintf("t%d_%d", time.Now().UnixNano(), os.Getpid())
 	ctx := context.Background()
 	admin, err := sql.Open("pgx", url)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := admin.ExecContext(ctx, `CREATE SCHEMA `+schema); err != nil {
-		t.Fatal(err)
+	var cached pgCachedSchema
+	var reused bool
+	if version == 0 {
+		cached, reused = pgPool.take(url)
+	}
+	if !reused {
+		// The process is in the name: test binaries of several packages make
+		// schemas at once, and a clock that counts microseconds gives two of
+		// them the same time.
+		cached.name = fmt.Sprintf("t%d_%d", time.Now().UnixNano(), os.Getpid())
+		if _, err := admin.ExecContext(ctx, `CREATE SCHEMA `+cached.name); err != nil {
+			admin.Close()
+			t.Fatal(err)
+		}
 	}
 	sep := "?"
 	if strings.Contains(url, "?") {
 		sep = "&"
 	}
-	st, err := postgres.OpenAt(ctx, url+sep+"search_path="+schema, version)
+	st, err := postgres.OpenAt(ctx, url+sep+"search_path="+cached.name, version)
 	if err != nil {
+		_, _ = admin.ExecContext(ctx, `DROP SCHEMA IF EXISTS `+cached.name+` CASCADE`)
+		admin.Close()
 		t.Fatal(err)
+	}
+	if version == 0 && !reused {
+		truncSQL, err := pgTruncateSQL(ctx, admin, cached.name)
+		if err != nil {
+			_ = st.Close()
+			_, _ = admin.ExecContext(ctx, `DROP SCHEMA IF EXISTS `+cached.name+` CASCADE`)
+			admin.Close()
+			t.Fatal(err)
+		}
+		cached.truncateSQL = truncSQL
 	}
 	t.Cleanup(func() {
 		if err := st.Close(); err != nil {
 			t.Logf("closing the test database: %v", err)
 		}
-		if _, err := admin.ExecContext(ctx, `DROP SCHEMA `+schema+` CASCADE`); err != nil {
-			t.Logf("schema %s is left behind: %v", schema, err)
+		if version == 0 && !t.Failed() && cached.truncateSQL != "" {
+			if _, err := admin.ExecContext(ctx, cached.truncateSQL); err == nil {
+				pgPool.put(url, cached)
+				admin.Close()
+				return
+			}
+		}
+		if _, err := admin.ExecContext(ctx, `DROP SCHEMA `+cached.name+` CASCADE`); err != nil {
+			t.Logf("schema %s is left behind: %v", cached.name, err)
 		}
 		admin.Close()
 	})

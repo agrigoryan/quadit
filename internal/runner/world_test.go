@@ -98,6 +98,7 @@ type world struct {
 	granted  map[string]*seam.Grant // run → its grant, once granted
 	ending   []seam.Ending
 	parallel int
+	leftDone map[string]chan struct{} // group record id → closed once leaveGroup's reaper released it
 	// What Pending lists beside: operations until finished, requests until
 	// answered, the others as they are.
 	ops      []seam.QueuedOp

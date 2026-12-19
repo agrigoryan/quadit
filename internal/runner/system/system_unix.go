@@ -401,7 +401,14 @@ func KeepAwake(ctx context.Context, a Awake, pid int) (done func()) {
 		child.Group.Signal(SigKill)
 		_ = cmd.Wait() // its status says nothing
 		child.Group.Release()
-		_ = a.Groups.Settle(child.Record)
+		// A forked sibling in this process can briefly hold an inherited
+		// copy of the hold file descriptor before exec closes it; retry
+		// Settle briefly so a transient hold never leaves a stray record.
+		for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			if err := a.Groups.Settle(child.Record); !errors.Is(err, ErrNotGone) || time.Now().After(deadline) {
+				return
+			}
+		}
 	}
 	if child.Run() != nil {
 		stop()

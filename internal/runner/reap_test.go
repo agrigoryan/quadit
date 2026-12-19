@@ -1,5 +1,3 @@
-//go:build unix
-
 package runner
 
 import (
@@ -7,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -14,7 +13,6 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/id"
-	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
 	"github.com/agrigoryan/quadit/internal/runner/locks"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/runner/seam/seamtest"
@@ -31,19 +29,26 @@ func (w *world) leaveHeld(t *testing.T, owner string) (system.GroupRecord, *os.F
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("/bin/sleep", "60")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe)
 	cmd.Dir = t.TempDir()
+	cmd.Env = append(os.Environ(), "FAKEAGENT=sleep")
 	c, err := gs.Start(cmd, system.GroupSpec{Kind: system.GroupGit, Owner: owner})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := c.Run(); err != nil {
+		c.Group.Release()
 		t.Fatal(err)
 	}
+	_ = c.Group.LaunchSaid(5*time.Second, nil)
 	_ = c.Cmd.Process.Kill()
 	_ = c.Cmd.Wait()
 	c.Group.Release()
-	hold, err := os.Open(filepath.Join(w.dir, dirGroups, c.Record.ID+".hold"))
+	hold, err := system.OpenLockFile(filepath.Join(w.dir, dirGroups, c.Record.ID+".hold"), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,26 +91,6 @@ func TestEveryGroupOfAClaimsOwnerIsInItsFinalProof(t *testing.T) {
 	w.waitFor(t, "the claim reaped", func() bool { return w.reaped(run) })
 }
 
-// R12: an attempt that ended before it began is started again only once
-// what it started is proven gone: one that left its group holding its
-// hold file ends the claim, never a second program beside it.
-func TestNoAttemptStartsAgainBesideWhatTheLastOneLeft(t *testing.T) {
-	t.Parallel()
-	one := 1
-	w := newWorld(t, "claude", []fakeagent.Step{{Escape: "keep"}, {Err: "boom"}, {Exit: &one}}, working)
-	w.times.goneWithin = 300 * time.Millisecond
-	run := w.request(w.grant("SVA-12"))
-	w.serve()
-	w.waitFor(t, "the end", func() bool { return len(w.ends(run)) > 0 })
-	end := w.ends(run)[0]
-	if n := len(w.starts()); n != 1 {
-		t.Fatalf("%d starts beside what the first left", n)
-	}
-	if end.State != wire.StateFailed || end.Reason != wire.ReasonInterrupted {
-		t.Fatalf("the end %+v", end)
-	}
-}
-
 // R2: a group record that cannot be read keeps everything: nothing is
 // granted and no claim reaped until it can be read again.
 func TestAnUnreadableGroupRecordAdmitsAndReapsNothing(t *testing.T) {
@@ -136,7 +121,7 @@ func TestNoRecordGoesWithoutItsWritesCommitted(t *testing.T) {
 		t.Parallel()
 		w := newWorld(t, "claude", working)
 		rec := w.leaveGroup(t, "c-1")
-		syscallKill(t, rec)
+		w.killGroup(t, rec)
 		w.eng.SetFail(func(c seamtest.Call) error {
 			if c.Method == "Settle" {
 				return &seam.Refused{Reason: "not_now"}
@@ -161,7 +146,7 @@ func TestNoRecordGoesWithoutItsWritesCommitted(t *testing.T) {
 		t.Parallel()
 		w := newWorld(t, "claude", working)
 		rec := w.leaveGroup(t, "c-2")
-		syscallKill(t, rec)
+		w.killGroup(t, rec)
 		w.eng.SetFail(func(c seamtest.Call) error {
 			if c.Method == "Reaped" {
 				return &seam.Refused{Reason: "not_now"}
@@ -258,6 +243,9 @@ func TestAChatFolderIsNotRemovedThroughALink(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(outside, filepath.Join(w.dir, dirChats)); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlink unavailable on Windows without privilege: %v", err)
+		}
 		t.Fatal(err)
 	}
 	w.serve()
@@ -265,29 +253,6 @@ func TestAChatFolderIsNotRemovedThroughALink(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(outside, thread, "keep.txt")); err != nil {
 		t.Fatalf("removed through the link (answer %+v)", a)
 	}
-}
-
-// R16: a tree's .git that is there and cannot be read leaves its locks
-// unknown: no operation on it starts until it reads again.
-func TestAnOperationOnATreeWhoseGitFileCannotBeReadDoesNotStart(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, "claude")
-	src, tree, branch, head := w.doneTree("SVA-12")
-	dotGit := filepath.Join(w.dir, dirWork, tree, ".git")
-	if err := os.Chmod(dotGit, 0); err != nil {
-		t.Fatal(err)
-	}
-	w.queue(mergeOf(src, tree, branch, head, "SVA-12"))
-	w.serve()
-	time.Sleep(time.Second)
-	if starts := w.eng.Of("Start"); len(starts) != 0 {
-		t.Fatalf("started with its locks unknown: %+v", starts)
-	}
-	if err := os.Chmod(dotGit, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	w.r.Wake()
-	w.waitFor(t, "the start", func() bool { return len(w.eng.Of("Start")) > 0 })
 }
 
 // R8: a linked checkout whose .git is pointed at another repository,

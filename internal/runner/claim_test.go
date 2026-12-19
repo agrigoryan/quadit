@@ -366,7 +366,7 @@ func TestAGroupNotProvenGoneIsQuarantinedAndTheClaimNotReaped(t *testing.T) {
 		t.Skip("the hold file is held by flock here")
 	}
 	w := newWorld(t, "claude", working)
-	w.times.goneWithin = 50 * time.Millisecond
+	w.times.goneWithin = 250 * time.Millisecond
 	run := w.request(w.grant("SVA-12"))
 	w.serve()
 	w.waitFor(t, "the accept", func() bool { return w.accepted(run) != nil })

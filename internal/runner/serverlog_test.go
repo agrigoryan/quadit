@@ -1,9 +1,6 @@
-//go:build unix
-
 package runner
 
 import (
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -57,8 +54,8 @@ func TestTheServersLogSaysWhatThePassFoundAndAQuarantineOnce(t *testing.T) {
 	w := newWorld(t, "claude", working)
 	w.times.goneWithin = 50 * time.Millisecond
 	rec := w.leaveGroup(t, "c-held")
-	syscallKill(t, rec)
-	hold, err := os.Open(filepath.Join(w.dir, dirGroups, rec.ID+".hold"))
+	w.killGroup(t, rec)
+	hold, err := system.OpenLockFile(filepath.Join(w.dir, dirGroups, rec.ID+".hold"), 0)
 	if err != nil {
 		t.Fatal(err)
 	}

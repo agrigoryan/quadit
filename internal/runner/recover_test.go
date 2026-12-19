@@ -1,5 +1,3 @@
-//go:build unix
-
 package runner
 
 import (
@@ -8,7 +6,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"syscall"
 	"testing"
 	"time"
 
@@ -18,44 +15,81 @@ import (
 	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
-// leaveGroup starts sleep as a recorded group of claim, as a holder that
+// leaveGroup starts a sleeper as a recorded group of claim, as a holder that
 // ended without reaping it would leave it, and gives its record: let go
-// of its gate and become sleep (R42), not a launcher held.
+// of its gate and running (R42), not a launcher held.
 func (w *world) leaveGroup(t *testing.T, claim string) system.GroupRecord {
 	t.Helper()
 	gs, err := system.OpenGroups(filepath.Join(w.dir, dirGroups))
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("/bin/sleep", "60")
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(exe)
 	cmd.Dir = t.TempDir()
+	cmd.Env = append(os.Environ(), "FAKEAGENT=sleep")
 	c, err := gs.Start(cmd, system.GroupSpec{Kind: system.GroupProgram, Owner: "run/r-" + claim + "/" + claim})
 	if err != nil {
 		t.Fatal(err)
 	}
 	waited := make(chan struct{})
+	w.mu.Lock()
+	if w.leftDone == nil {
+		w.leftDone = map[string]chan struct{}{}
+	}
+	w.leftDone[c.Record.ID] = waited
+	w.mu.Unlock()
 	t.Cleanup(func() {
 		_ = c.Cmd.Process.Kill()
 		<-waited
 	})
 	if err := c.Run(); err != nil {
+		c.Group.Release()
 		close(waited)
 		t.Fatal(err)
 	}
-	go func() { _ = cmd.Wait(); close(waited) }() // its parent reaps it, as launchd would
-	eventuallyWithin(t, 5*time.Second, "sleep started", func() bool { return system.ProcessCommand(c.Record.Pgid) == "sleep" })
+	if said := c.Group.LaunchSaid(5*time.Second, nil); said != "" {
+		_ = c.Cmd.Process.Kill()
+		_ = cmd.Wait()
+		c.Group.Release()
+		close(waited)
+		t.Fatalf("leaveGroup launch said %q", said)
+	}
+	go func() {
+		_ = cmd.Wait()
+		c.Group.Release()
+		close(waited)
+	}() // its parent reaps it, as launchd would
 	return c.Record
 }
 
-// syscallKill kills the group's leader and waits until it is gone.
-func syscallKill(t *testing.T, rec system.GroupRecord) {
+// killGroup kills the group's leader and waits until it is gone (and on
+// Windows, until the fake earlier runner releases its job and hold file).
+func (w *world) killGroup(t *testing.T, rec system.GroupRecord) {
 	t.Helper()
-	if err := syscall.Kill(rec.Pgid, syscall.SIGKILL); err != nil {
+	p, err := os.FindProcess(rec.Pgid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Kill(); err != nil {
 		t.Fatal(err)
 	}
 	eventuallyWithin(t, 5*time.Second, "the leader gone", func() bool {
 		return system.CheckProcess(rec.Pgid, rec.LeaderStart) == system.ProcessAbsent
 	})
+	w.mu.Lock()
+	done := w.leftDone[rec.ID]
+	w.mu.Unlock()
+	if done != nil {
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the leader's reaper did not finish")
+		}
+	}
 }
 
 // calledBefore says whether first was called before then.
@@ -99,8 +133,8 @@ func TestAGroupLeftNotGoneIsQuarantinedAndKeepsItsClaimsPlace(t *testing.T) {
 	rec := w.leaveGroup(t, "c-held")
 	// Its leader ended; something it started still holds its hold file,
 	// as this test does.
-	syscallKill(t, rec)
-	hold, err := os.Open(filepath.Join(w.dir, dirGroups, rec.ID+".hold"))
+	w.killGroup(t, rec)
+	hold, err := system.OpenLockFile(filepath.Join(w.dir, dirGroups, rec.ID+".hold"), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
