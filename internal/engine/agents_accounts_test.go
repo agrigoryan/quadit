@@ -75,6 +75,9 @@ func TestPhase5BAPIKeyAccountsEngine(t *testing.T) {
 		if _, err := sw.try(sw.owner.ID, "secret.delete", M{"id": sec.ID}); err == nil {
 			t.Fatal("secret.delete succeeded for a secret in use by an API-key account")
 		}
+		if _, err := sw.try(sw.owner.ID, "secret.set", M{"name": sec.Name, "value": "short"}); err == nil {
+			t.Fatal("secret.set succeeded for a secret managed by an API-key account")
+		}
 
 		// Cross-workspace isolation: ws2 cannot see, update, delete, or bind ws1's account.
 		ws2List, err := sw.e.ReadWorkspaceAccounts(ctx, ws2.ID)
@@ -87,10 +90,10 @@ func TestPhase5BAPIKeyAccountsEngine(t *testing.T) {
 		if _, err := sw.e.UpdateAccount(ctx, ws2.ID, wsAcc.ID, sw.owner.ID, engine.AccountUpdateArgs{Name: ptrStr("Hijacked")}); err == nil {
 			t.Fatal("ws2 was allowed to update ws1's account")
 		}
-		if err := sw.e.DeleteAccount(ctx, ws2.ID, wsAcc.ID); err == nil {
+		if err := sw.e.DeleteAccount(ctx, ws2.ID, wsAcc.ID, sw.owner.ID); err == nil {
 			t.Fatal("ws2 was allowed to delete ws1's account")
 		}
-		if err := sw.e.DeleteAccount(ctx, "", wsAcc.ID); err == nil {
+		if err := sw.e.DeleteAccount(ctx, "", wsAcc.ID, sw.owner.ID); err == nil {
 			t.Fatal("install scope was allowed to delete workspace account")
 		}
 
@@ -119,7 +122,7 @@ func TestPhase5BAPIKeyAccountsEngine(t *testing.T) {
 		}
 
 		// Deleting while in use (both agent bound and run open) must be refused with in_use.
-		err = sw.e.DeleteAccount(ctx, sw.ws.ID, wsAcc.ID)
+		err = sw.e.DeleteAccount(ctx, sw.ws.ID, wsAcc.ID, sw.owner.ID)
 		var e *engine.Error
 		if !errors.As(err, &e) || e.Reason != engine.CodeInUse {
 			t.Fatalf("DeleteAccount while in use got %v, want in_use", err)
@@ -169,7 +172,7 @@ func TestPhase5BAPIKeyAccountsEngine(t *testing.T) {
 
 		// Unbind @alpha (back to default host login) and delete wsAcc cleanly.
 		sw.do(sw.owner.ID, "agent.update", M{"id": alpha.UserID, "account_id": nil})
-		sw.ok("delete unbound account", sw.e.DeleteAccount(ctx, sw.ws.ID, wsAcc.ID))
+		sw.ok("delete unbound account", sw.e.DeleteAccount(ctx, sw.ws.ID, wsAcc.ID, sw.owner.ID))
 
 		// Verify secret was wiped and account soft-deleted while historical runs remain valid.
 		sw.ok("read wiped secret", sw.db().Get(ctx, &sec, store.Eq("id", ak.SecretID)))

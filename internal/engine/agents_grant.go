@@ -8,6 +8,7 @@ package engine
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -448,6 +449,11 @@ func (r *Runner) tryGrant(c *cx, run core.Run, pg grantPageReads, claimID string
 		return nil, nil, nil
 	}
 	g, err := r.grantRun(c, &run, l, o, account, pl, claimID)
+	if errors.Is(err, errAccountKeyUnreadable) {
+		// Skip this candidate instead of failing the whole grant scan and
+		// starving healthy runs or other workspaces.
+		return nil, nil, nil
+	}
 	return g, nil, err
 }
 

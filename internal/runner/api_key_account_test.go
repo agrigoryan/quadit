@@ -45,10 +45,11 @@ func TestAPIKeyEnvIsolatesHomeAndStripsHostCredentials(t *testing.T) {
 		}
 	}
 
-	codexEnv := agent.APIKeyEnv(codex, base, []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY"}, "/usr/local/bin/quadit", nil, home, "sk-openai-isolated-key-654321")
-	assertEnvHas(t, codexEnv, "OPENAI_API_KEY", "sk-openai-isolated-key-654321")
+	codexEnv := agent.APIKeyEnv(codex, base, []string{"ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CODEX_API_KEY"}, "/usr/local/bin/quadit", nil, home, "sk-openai-isolated-key-654321")
+	assertEnvHas(t, codexEnv, "CODEX_API_KEY", "sk-openai-isolated-key-654321")
 	assertEnvHas(t, codexEnv, "CODEX_HOME", filepath.Join(home, ".codex"))
 	assertEnvAbsent(t, codexEnv, "ANTHROPIC_API_KEY")
+	assertEnvAbsent(t, codexEnv, "OPENAI_API_KEY")
 	assertEnvAbsent(t, codexEnv, "CLAUDE_CONFIG_DIR")
 	for _, kv := range codexEnv {
 		if strings.Contains(kv, "host-must-not-leak") || strings.Contains(kv, "/Users/host-owner") {
@@ -76,8 +77,10 @@ func TestAPIKeyClaimMasksKeyAndKeepsItOutOfScripts(t *testing.T) {
 	w.waitEnd(t, run)
 
 	wantHome := filepath.Join(w.dir, dirHomes, accID)
-	if info, err := os.Stat(wantHome); err != nil || !info.IsDir() {
-		t.Fatalf("expected isolated home dir %s to be created: %v", wantHome, err)
+	for _, dir := range []string{wantHome, filepath.Join(wantHome, ".claude"), filepath.Join(wantHome, ".config")} {
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			t.Fatalf("expected isolated dir %s to be created: %v", dir, err)
+		}
 	}
 	starts := w.starts()
 	if len(starts) == 0 {

@@ -115,7 +115,9 @@ func standIns(t *testing.T, st *sqlstore.Store) {
 	for _, col := range laterColumns(t, st) {
 		table, def, _ := strings.Cut(col, " ")
 		if err := st.Exec(context.Background(), "ALTER TABLE "+table+" ADD COLUMN "+def); err != nil {
-			t.Fatal(err)
+			if !strings.Contains(err.Error(), "duplicate column") && !strings.Contains(err.Error(), "already exists") {
+				t.Fatal(err)
+			}
 		}
 	}
 }

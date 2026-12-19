@@ -39,6 +39,7 @@ var notARunsRoutes = []string{
 	"GET /api/v1/w/{ws}/chats/run-outlook",
 	"GET /api/v1/w/{ws}/chats",
 	"GET /api/v1/w/{ws}/agents/host",
+	"GET /api/v1/w/{ws}/agents/accounts",
 }
 
 // runTokenRoutes are the patterns of the routes a run's token opens.

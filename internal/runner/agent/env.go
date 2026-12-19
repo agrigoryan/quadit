@@ -66,7 +66,7 @@ func APIKeyVar(program string) string {
 	case "claude":
 		return "ANTHROPIC_API_KEY"
 	case "codex":
-		return "OPENAI_API_KEY"
+		return "CODEX_API_KEY"
 	}
 	return ""
 }

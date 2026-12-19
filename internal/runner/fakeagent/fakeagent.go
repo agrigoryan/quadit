@@ -433,7 +433,7 @@ func seenEnv() map[string]string {
 		name, value, _ := strings.Cut(kv, "=")
 		if name == "CLAUDECODE" || strings.HasPrefix(name, "CLAUDE_CODE_") || strings.HasPrefix(name, "QUADIT_") || strings.HasPrefix(name, "ELECTRON_") ||
 			name == "CLAUDE_CONFIG_DIR" || name == "CODEX_HOME" || name == "USER" || name == "LOGNAME" || name == "HOME" ||
-			name == "ANTHROPIC_API_KEY" || name == "OPENAI_API_KEY" {
+			name == "ANTHROPIC_API_KEY" || name == "OPENAI_API_KEY" || name == "CODEX_API_KEY" {
 			env[name] = value
 		}
 	}

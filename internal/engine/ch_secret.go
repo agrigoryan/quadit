@@ -108,6 +108,11 @@ func (c *cx) secretNew(a secretArgs, hosts, agents []string) error {
 // secretChange changes what is given of the secret already kept under the
 // name.
 func (c *cx) secretChange(cur core.Secret, a secretArgs, hosts, agents []string) error {
+	if used, err := c.tx.Count(c.ctx, "account_api_keys", store.Eq("secret_id", cur.ID)); err != nil {
+		return err
+	} else if used > 0 {
+		return conflictErr("this secret is managed by an agent API-key account; update it in Agents settings instead")
+	}
 	p := newPatch()
 	p.setText("description", a.Description, &cur.Description)
 	if a.Hosts.Set {

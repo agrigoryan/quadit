@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -240,8 +241,22 @@ func (c *claim) live(ctx context.Context) ending {
 		if err := r.d.Masker.Register(g.Agent.APIKey, masker.Secret); err != nil {
 			return failed(wire.ReasonStartFailed, "The account's API key could not be masked, so Quadit did not start the run.", err.Error())
 		}
-		if err := os.MkdirAll(c.home, 0o700); err != nil {
-			return failed(wire.ReasonStartFailed, "Quadit could not create the account's home directory, so it did not start the run.", err.Error())
+		dirs := []string{
+			c.home,
+			filepath.Join(c.home, ".config"),
+			filepath.Join(c.home, ".local", "share"),
+			filepath.Join(c.home, ".cache"),
+		}
+		switch g.Agent.Program {
+		case core.ProgramClaude:
+			dirs = append(dirs, filepath.Join(c.home, ".claude"))
+		case core.ProgramCodex:
+			dirs = append(dirs, filepath.Join(c.home, ".codex"))
+		}
+		for _, dir := range dirs {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				return failed(wire.ReasonStartFailed, "Quadit could not create the account's home directory, so it did not start the run.", err.Error())
+			}
 		}
 	}
 	c.log = openRunLog(r.path(dirLogs), c.ref.Run, r.d.Masker.Text)

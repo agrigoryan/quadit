@@ -19,6 +19,7 @@ export function useWorkspaceAccounts() {
   return useQuery({
     queryKey: accountsKey(slug),
     queryFn: ({ signal }) => api.get<AgentAccount[]>(workspacePath(slug, "/agents/accounts"), signal),
+    select: (out) => (Array.isArray(out) ? out : []),
     enabled: !!slug,
   });
 }

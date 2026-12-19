@@ -4,6 +4,7 @@
 package engine
 
 import (
+	"errors"
 	"slices"
 	"strings"
 
@@ -230,10 +231,27 @@ func agentUpdate(c *cx, a agentUpdateArgs) error {
 		}
 	}
 	if m.AccountID != oldAccount {
-		// Switching accounts changes the program's home directory, so any
-		// prior native session cannot be resumed across accounts.
-		if err := c.giveUpSession(store.Eq("agent_id", m.UserID)); err != nil {
+		// Switching accounts changes the program's home directory, so bump
+		// generation on ALL sessions (including pending fresh claims not yet
+		// accepted) so no session from the old account can be resumed.
+		var convs []core.AgentSession
+		if err := c.tx.List(c.ctx, &convs, store.Where(store.Eq("agent_id", m.UserID))); err != nil {
 			return err
+		}
+		for _, conv := range convs {
+			if _, err := c.tx.Update(c.ctx, "agent_sessions", map[string]any{
+				"native_session": "",
+				"session_state":  core.SessionNone,
+				"program":        "",
+				"folder":         "",
+				"binding":        nil,
+				"file_mark":      "",
+				"plan":           nil,
+				"generation":     conv.Generation + 1,
+				"updated_seq":    c.tx.Seq(),
+			}, store.Eq("id", conv.ID), store.Eq("generation", conv.Generation)); err != nil {
+				return err
+			}
 		}
 	}
 	return c.saveMember(m, p)
@@ -263,7 +281,8 @@ func (c *cx) agentProfile(p *patch, a agentUpdateArgs, m *core.Member) (map[stri
 
 // resolveAgentAccount validates that an explicit account_id refers to a live
 // account for program that belongs to the install or this workspace (writer
-// holds: E46).
+// holds: E46). Locking the account row FOR UPDATE serializes assignment against
+// concurrent install-account deletion on Postgres.
 func (c *cx) resolveAgentAccount(accountID, program string) (string, error) {
 	if accountID == "" {
 		return "", nil
@@ -271,12 +290,14 @@ func (c *cx) resolveAgentAccount(accountID, program string) (string, error) {
 	if !id.Valid(accountID) {
 		return "", notFound("account", accountID)
 	}
-	var acc core.Account
-	there, err := store.Find(c.ctx, c.tx, &acc, store.Eq("id", accountID), store.Null("removed_at"))
+	acc, err := c.tx.Install().LockAccount(c.ctx, accountID)
 	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return "", notFound("account", accountID)
+		}
 		return "", err
 	}
-	if !there || (acc.WorkspaceID != "" && acc.WorkspaceID != c.ws) {
+	if acc.RemovedAt != 0 || (acc.WorkspaceID != "" && acc.WorkspaceID != c.ws) {
 		return "", notFound("account", accountID)
 	}
 	if acc.Program != program {

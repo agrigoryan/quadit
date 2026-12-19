@@ -176,7 +176,7 @@ func (s *Server) handleUpdateInstallAccount(x *c) error {
 
 func (s *Server) handleDeleteInstallAccount(x *c) error {
 	accID := x.r.PathValue("id")
-	if err := s.eng.DeleteAccount(x.ctx(), "", accID); err != nil {
+	if err := s.eng.DeleteAccount(x.ctx(), "", accID, x.user.ID); err != nil {
 		return err
 	}
 	s.audit(x.r, "", x.user, "agents.account.deleted", "account", accID, nil)
@@ -245,7 +245,7 @@ func (s *Server) handleDeleteWorkspaceAccount(x *c) error {
 		return err
 	}
 	accID := x.r.PathValue("id")
-	if err := s.eng.DeleteAccount(x.ctx(), x.ws.ID, accID); err != nil {
+	if err := s.eng.DeleteAccount(x.ctx(), x.ws.ID, accID, x.user.ID); err != nil {
 		return err
 	}
 	s.audit(x.r, x.ws.ID, x.user, "workspace.agents.account.deleted", "account", accID, nil)

@@ -5,6 +5,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -15,6 +16,10 @@ import (
 	"github.com/agrigoryan/quadit/internal/runner/masker"
 	"github.com/agrigoryan/quadit/internal/store"
 )
+
+// errAccountKeyUnreadable marks a broken/unreadable API-key credential so a
+// grant scan skips that candidate instead of starving healthy runs.
+var errAccountKeyUnreadable = errors.New("account API key is unreadable")
 
 // AccountScopeInstall and AccountScopeWorkspace identify who owns an API-key account.
 const (
@@ -222,6 +227,7 @@ func (e *Engine) CreateAccount(ctx context.Context, workspaceID, actorID string,
 		Name:        name,
 		CreatedAt:   now,
 	}
+	var commitSeq int64
 	err = e.writeAccount(ctx, workspaceID, func(tx store.DB, nextSeq func() int64) error {
 		if n, err := tx.Count(ctx, "programs", store.Eq("program", a.Program)); err != nil {
 			return err
@@ -248,21 +254,28 @@ func (e *Engine) CreateAccount(ctx context.Context, workspaceID, actorID string,
 			if err := ClaimID(ctx, tx, workspaceID, "secret", secretID); err != nil {
 				return err
 			}
-			short := strings.ToUpper(strings.ReplaceAll(accID, "-", "")[:12])
+			// Use the full hyphen-free UUID (32 hex chars) so two accounts
+			// created in the same millisecond never share a UUIDv7 prefix.
+			secName := "AGENT_ACCOUNT_" + strings.ToUpper(strings.ReplaceAll(accID, "-", ""))
+			seq := nextSeq()
 			sec := core.Secret{
 				ID:          secretID,
 				WorkspaceID: workspaceID,
-				Name:        "AGENT_ACCOUNT_" + short,
+				Name:        secName,
 				Description: "API key for agent account " + name,
 				Value:       sealed,
 				CreatedBy:   actorID,
 				CreatedAt:   now,
 				UpdatedAt:   now,
-				UpdatedSeq:  nextSeq(),
+				UpdatedSeq:  seq,
 			}
 			if err := tx.Insert(ctx, sec); err != nil {
 				return err
 			}
+			if err := emitSecretEvent(ctx, tx, workspaceID, actorID, now, seq, "secret.created", secretID, core.EventData{Row: sec}); err != nil {
+				return err
+			}
+			commitSeq = seq
 			key.SecretID = secretID
 		} else {
 			key.Value = sealed
@@ -271,6 +284,9 @@ func (e *Engine) CreateAccount(ctx context.Context, workspaceID, actorID string,
 	})
 	if err != nil {
 		return AccountView{}, err
+	}
+	if workspaceID != "" && commitSeq > 0 && e.OnCommit != nil {
+		e.OnCommit(workspaceID, commitSeq)
 	}
 	return viewAccount(acc, now, 0), nil
 }
@@ -301,13 +317,16 @@ func (e *Engine) UpdateAccount(ctx context.Context, workspaceID, accountID, acto
 	now := e.now().UnixMilli()
 	var updated core.Account
 	var keyUpdatedAt int64
+	var commitSeq int64
 	err := e.writeAccount(ctx, workspaceID, func(tx store.DB, nextSeq func() int64) error {
-		var acc core.Account
-		there, err := store.Find(ctx, tx, &acc, store.Eq("id", accountID), store.Eq("kind", core.AccountAPIKey), store.Null("removed_at"))
+		acc, err := tx.Install().LockAccount(ctx, accountID)
 		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return notFound("account", accountID)
+			}
 			return err
 		}
-		if !there || acc.WorkspaceID != workspaceID {
+		if acc.Kind != core.AccountAPIKey || acc.RemovedAt != 0 || acc.WorkspaceID != workspaceID {
 			return notFound("account", accountID)
 		}
 		var key core.AccountKey
@@ -321,20 +340,39 @@ func (e *Engine) UpdateAccount(ctx context.Context, workspaceID, accountID, acto
 			acc.Name = newName
 		}
 		if sealed != "" {
-			// Rotating the key clears any usage-limit hold on the old key.
+			// Rotating the key clears any usage-limit hold and advances
+			// limit_seq to key.ObsSeq so pre-rotation runs reporting usage_limit
+			// later cannot re-hold the new key.
 			accPatch["held_until"] = nil
 			accPatch["held_reason"] = nil
 			accPatch["limit_streak"] = 0
+			if key.ObsSeq > acc.LimitSeq {
+				accPatch["limit_seq"] = key.ObsSeq
+				acc.LimitSeq = key.ObsSeq
+			}
 			acc.HeldUntil, acc.HeldReason, acc.LimitStreak = 0, "", 0
 			if workspaceID != "" {
+				seq := nextSeq()
+				desc := "API key for agent account " + acc.Name
 				if _, err := tx.Update(ctx, "secrets", map[string]any{
 					"value":       sealed,
-					"description": "API key for agent account " + acc.Name,
+					"description": desc,
 					"updated_at":  now,
-					"updated_seq": nextSeq(),
+					"updated_seq": seq,
 				}, store.Eq("id", key.SecretID)); err != nil {
 					return err
 				}
+				if err := emitSecretEvent(ctx, tx, workspaceID, actorID, now, seq, "secret.updated", key.SecretID, core.EventData{
+					ID: key.SecretID,
+					Changes: map[string]core.FieldChange{
+						"description":      {To: desc},
+						"value_changed_at": {To: now},
+						"updated_at":       {To: now},
+					},
+				}); err != nil {
+					return err
+				}
+				commitSeq = seq
 				if _, err := tx.Update(ctx, "account_api_keys", map[string]any{"updated_at": now}, store.Eq("account_id", accountID)); err != nil {
 					return err
 				}
@@ -345,7 +383,25 @@ func (e *Engine) UpdateAccount(ctx context.Context, workspaceID, accountID, acto
 			}
 			keyUpdatedAt = now
 		} else if a.Name != nil && workspaceID != "" {
-			_, _ = tx.Update(ctx, "secrets", map[string]any{"description": "API key for agent account " + acc.Name}, store.Eq("id", key.SecretID))
+			seq := nextSeq()
+			desc := "API key for agent account " + acc.Name
+			if _, err := tx.Update(ctx, "secrets", map[string]any{
+				"description": desc,
+				"updated_at":  now,
+				"updated_seq": seq,
+			}, store.Eq("id", key.SecretID)); err != nil {
+				return err
+			}
+			if err := emitSecretEvent(ctx, tx, workspaceID, actorID, now, seq, "secret.updated", key.SecretID, core.EventData{
+				ID: key.SecretID,
+				Changes: map[string]core.FieldChange{
+					"description": {To: desc},
+					"updated_at":  {To: now},
+				},
+			}); err != nil {
+				return err
+			}
+			commitSeq = seq
 		}
 		if len(accPatch) > 0 {
 			if _, err := tx.Update(ctx, "accounts", accPatch, store.Eq("id", accountID)); err != nil {
@@ -360,6 +416,9 @@ func (e *Engine) UpdateAccount(ctx context.Context, workspaceID, accountID, acto
 	})
 	if err != nil {
 		return AccountView{}, err
+	}
+	if workspaceID != "" && commitSeq > 0 && e.OnCommit != nil {
+		e.OnCommit(workspaceID, commitSeq)
 	}
 	db := e.st.In("")
 	conds := []store.Cond{store.Eq("account_id", accountID), store.Null("removed_at")}
@@ -377,18 +436,23 @@ func (e *Engine) UpdateAccount(ctx context.Context, workspaceID, accountID, acto
 // install-level), refusing while any live agent uses it or any run is open on
 // it. The accounts row is soft-deleted (removed_at) so historical runs.account_id
 // references stay intact while the credential row and secret value are wiped.
-func (e *Engine) DeleteAccount(ctx context.Context, workspaceID, accountID string) error {
+func (e *Engine) DeleteAccount(ctx context.Context, workspaceID, accountID, actorID string) error {
 	if !id.Valid(accountID) {
 		return notFound("account", accountID)
 	}
 	now := e.now().UnixMilli()
-	return e.writeAccount(ctx, workspaceID, func(tx store.DB, nextSeq func() int64) error {
-		var acc core.Account
-		there, err := store.Find(ctx, tx, &acc, store.Eq("id", accountID), store.Eq("kind", core.AccountAPIKey), store.Null("removed_at"))
+	var commitSeq int64
+	err := e.writeAccount(ctx, workspaceID, func(tx store.DB, nextSeq func() int64) error {
+		// Lock the account row FOR UPDATE to serialize against concurrent
+		// agent.create / agent.update assignments on Postgres.
+		acc, err := tx.Install().LockAccount(ctx, accountID)
 		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return notFound("account", accountID)
+			}
 			return err
 		}
-		if !there || acc.WorkspaceID != workspaceID {
+		if acc.Kind != core.AccountAPIKey || acc.RemovedAt != 0 || acc.WorkspaceID != workspaceID {
 			return notFound("account", accountID)
 		}
 		agents, err := tx.Count(ctx, "members", store.Eq("account_id", accountID), store.Null("removed_at"))
@@ -422,17 +486,48 @@ func (e *Engine) DeleteAccount(ctx context.Context, workspaceID, accountID strin
 			return err
 		}
 		if hasKey && key.SecretID != "" {
+			var sec core.Secret
+			_, _ = store.Find(ctx, tx, &sec, store.Eq("id", key.SecretID))
+			seq := nextSeq()
 			if _, err := tx.Update(ctx, "secrets", map[string]any{
 				"value":       "",
 				"deleted_at":  now,
 				"updated_at":  now,
-				"updated_seq": nextSeq(),
+				"updated_seq": seq,
 			}, store.Eq("id", key.SecretID)); err != nil {
 				return err
 			}
+			if err := emitSecretEvent(ctx, tx, workspaceID, actorID, now, seq, "secret.deleted", key.SecretID, core.EventData{ID: key.SecretID, Name: sec.Name}); err != nil {
+				return err
+			}
+			commitSeq = seq
 		}
 		_, err = tx.Update(ctx, "accounts", map[string]any{"removed_at": now}, store.Eq("id", accountID))
 		return err
+	})
+	if err == nil && workspaceID != "" && commitSeq > 0 && e.OnCommit != nil {
+		e.OnCommit(workspaceID, commitSeq)
+	}
+	return err
+}
+
+func emitSecretEvent(ctx context.Context, tx store.DB, workspaceID, actorID string, at, seq int64, typ, secretID string, data core.EventData) error {
+	raw, err := json.Marshal(data)
+	if err != nil {
+		return err
+	}
+	return tx.Insert(ctx, core.Event{
+		WorkspaceID: workspaceID,
+		Seq:         seq,
+		ChangeID:    id.New(),
+		Type:        typ,
+		EntityType:  "secret",
+		EntityID:    secretID,
+		ScopeType:   "workspace",
+		ScopeID:     workspaceID,
+		ActorID:     actorID,
+		At:          at,
+		Data:        raw,
 	})
 }
 
@@ -441,27 +536,33 @@ func (e *Engine) DeleteAccount(ctx context.Context, workspaceID, accountID strin
 func (e *Engine) resolveAccountKey(ctx context.Context, tx store.Tx, acc core.Account) (plain string, loginSeq int64, err error) {
 	var key core.AccountKey
 	if err := tx.Get(ctx, &key, store.Eq("account_id", acc.ID)); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return "", 0, errAccountKeyUnreadable
+		}
 		return "", 0, err
 	}
 	var sealed string
 	if key.SecretID != "" {
 		var sec core.Secret
 		if err := tx.Get(ctx, &sec, store.Eq("id", key.SecretID), store.Live); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return "", 0, errAccountKeyUnreadable
+			}
 			return "", 0, err
 		}
 		if sec.Value == "" {
-			return "", 0, errors.New("account API key secret is empty")
+			return "", 0, errAccountKeyUnreadable
 		}
 		sealed = sec.Value
 	} else {
 		sealed = key.Value
 	}
 	if sealed == "" {
-		return "", 0, errors.New("account API key is empty")
+		return "", 0, errAccountKeyUnreadable
 	}
 	plain, err = e.openSecret(sealed)
 	if err != nil {
-		return "", 0, err
+		return "", 0, fmt.Errorf("%w: %v", errAccountKeyUnreadable, err)
 	}
 	nextSeq := key.ObsSeq + 1
 	n, err := tx.Update(ctx, "account_api_keys", map[string]any{"obs_seq": nextSeq}, store.Eq("account_id", acc.ID), store.Eq("obs_seq", key.ObsSeq))
