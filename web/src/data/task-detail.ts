@@ -8,6 +8,7 @@
 // reads are cached under (taskKeys).
 
 import { useQuery } from "@tanstack/react-query";
+import { create } from "zustand";
 import { api, workspacePath } from "@/data/api";
 import { inWorkspace, queryClient, readError } from "@/data/query";
 import { getState, markOpened, mergeRows, onEvents, removeRow, useStore } from "@/data/store";
@@ -200,6 +201,7 @@ async function fetchTask(slug: string, taskId: string, signal: AbortSignal): Pro
   mergeRows("watchers", raw.watchers ?? []);
   mergeRows("attachments", raw.attachments);
   mergeRows("runs", raw.runs);
+  recordRunWaits(raw.runs, opened.waitsFor);
   await readRunsNamed(slug, taskId, opened.events, signal);
   markOpened(taskId);
   return opened;
@@ -358,6 +360,24 @@ export function useMentionsByTask(taskId: string | undefined): DocRef[] {
 export function useCommentMentions(taskId: string | undefined): { refs: DocRef[]; readAt: number } {
   const query = useTaskQuery(taskId, false);
   return { refs: query.data?.mentions ?? NO_REFS, readAt: query.dataUpdatedAt };
+}
+
+/** Known wait reasons for requested runs, recorded whenever a task or chat detail is read. */
+export const useKnownRunWaits = create<{ byRun: Readonly<Record<string, WaitsFor>> }>(() => ({ byRun: {} }));
+
+function recordRunWaits(runs: readonly Run[], waitsFor: Record<string, WaitsFor>) {
+  useKnownRunWaits.setState((prev) => {
+    let next: Record<string, WaitsFor> | null = null;
+    for (const run of runs) {
+      const want = run.state === "requested" ? waitsFor[run.id] : undefined;
+      const had = prev.byRun[run.id];
+      if (want === had || (want && had && want.reason === had.reason && want.until === had.until)) continue;
+      next ??= { ...prev.byRun };
+      if (want) next[run.id] = want;
+      else delete next[run.id];
+    }
+    return next ? { byRun: next } : prev;
+  });
 }
 
 /**

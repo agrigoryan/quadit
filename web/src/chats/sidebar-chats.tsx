@@ -39,7 +39,7 @@ export function MarkWord({ mark }: { mark: ChatMark }) {
         "shrink-0 text-2xs font-medium",
         mark === "needs" && "rounded-sm bg-move px-1 text-move-ink",
         mark === "working" && "text-accent-text",
-        mark === "starting" && "text-ink-3",
+        (mark === "starting" || mark === "held" || mark === "waiting") && "text-ink-3",
         mark === "failed" && "text-danger",
       )}
     >

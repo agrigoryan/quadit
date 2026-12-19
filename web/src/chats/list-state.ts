@@ -12,12 +12,13 @@
 import { useMemo } from "react";
 import { create } from "zustand";
 import { useMe, useRows } from "@/data/selectors";
+import { useKnownRunWaits } from "@/data/task-detail";
 import { keep, readKept } from "@/lib/kept";
 import type { Chat } from "@/types/chats";
 import type { Decision, Notification } from "@/types/core";
-import type { Run } from "@/types/runs";
+import type { Run, WaitsFor } from "@/types/runs";
 
-export type ChatMark = "needs" | "working" | "starting" | "failed" | "unread" | null;
+export type ChatMark = "needs" | "working" | "starting" | "held" | "waiting" | "failed" | "unread" | null;
 
 /** What the marks are worked out from, each by thread id. */
 export interface MarkFacts {
@@ -27,6 +28,10 @@ export interface MarkFacts {
   unreadItems: ReadonlySet<string>;
   /** The newest run of each thread the copy holds. */
   lastRun: ReadonlyMap<string, Run>;
+  /** All runs in the copy by id, so continues_run can inspect the prior run's reason. */
+  runsById?: ReadonlyMap<string, Run>;
+  /** Known server wait reasons by run id, for requested runs. */
+  waitsByRun?: Readonly<Record<string, WaitsFor>>;
   /** The activity_seq each chat had when the reader last had it open, by chat id. */
   seen: Readonly<Record<string, number>>;
 }
@@ -42,7 +47,15 @@ export function chatMark(chat: Chat, facts: MarkFacts): ChatMark {
   if (facts.asked.has(chat.thread_id)) return "needs";
   const run = facts.lastRun.get(chat.thread_id);
   if (live(run)) return "working";
-  if (run?.state === "requested") return "starting";
+  if (run?.state === "requested") {
+    const waits = facts.waitsByRun?.[run.id];
+    if (waits) return waits.reason === "account_held" ? "held" : "waiting";
+    if (run.continues_run) {
+      const prev = facts.runsById?.get(run.continues_run);
+      return prev?.reason === "usage_limit" ? "held" : "waiting";
+    }
+    return "starting";
+  }
   if (failed(run)) return "failed";
   if (facts.unreadItems.has(chat.thread_id)) return "unread";
   const seen = facts.seen[chat.id];
@@ -117,17 +130,19 @@ export function useChatMarks(chats: readonly Chat[], enabled = true): Map<string
   const decisions = useRows("decisions");
   const notifications = useRows("notifications");
   const runs = useRows("runs");
+  const waitsByRun = useKnownRunWaits((s) => s.byRun);
   const seen = useSeenChats((s) => s.seen);
   const asked = enabled ? askedOf(decisions, me) : NOTHING_ASKED;
   const unreadItems = enabled ? unreadOf(notifications, me) : NOTHING_ASKED;
   const lastRun = enabled ? newestRuns(runs, me) : NO_RUNS;
+  const runsById = enabled ? indexRuns(runs, me) : NO_RUNS;
   return useMemo(() => {
     const out = new Map<string, ChatMark>();
     if (!enabled) return out;
-    const facts = { asked, unreadItems, lastRun, seen };
+    const facts = { asked, unreadItems, lastRun, runsById, waitsByRun, seen };
     for (const chat of chats) out.set(chat.id, chatMark(chat, facts));
     return out;
-  }, [chats, asked, unreadItems, lastRun, seen, enabled]);
+  }, [chats, asked, unreadItems, lastRun, runsById, waitsByRun, seen, enabled]);
 }
 
 /** The one mark a project's Chats row carries: one of its chats needs the reader, else one is at work. */
@@ -169,5 +184,11 @@ const newestRuns = lastAnswer((runs: readonly Run[], _me: string) => {
     const had = out.get(run.thread_id);
     if (!had || run.requested_at > had.requested_at) out.set(run.thread_id, run);
   }
+  return out;
+});
+
+const indexRuns = lastAnswer((runs: readonly Run[], _me: string) => {
+  const out = new Map<string, Run>();
+  for (const run of runs) out.set(run.id, run);
   return out;
 });

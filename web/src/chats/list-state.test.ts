@@ -41,6 +41,24 @@ describe("chatMark", () => {
     expect(chatMark(a, facts({ lastRun: new Map([["t-a", run("t-a", "requested", 1)]]) }))).toBe("starting");
   });
 
+  it("held or waiting when a requested run is held on a usage limit or waiting", () => {
+    const prior = run("t-a", "failed", 1, { reason: "usage_limit" });
+    const next = run("t-a", "requested", 2, { continues_run: prior.id });
+    expect(chatMark(a, facts({ lastRun: new Map([["t-a", next]]), runsById: new Map([[prior.id, prior]]) }))).toBe(
+      "held",
+    );
+    const plain = run("t-a", "requested", 3);
+    expect(
+      chatMark(
+        a,
+        facts({ lastRun: new Map([["t-a", plain]]), waitsByRun: { [plain.id]: { reason: "account_held" } } }),
+      ),
+    ).toBe("held");
+    expect(
+      chatMark(a, facts({ lastRun: new Map([["t-a", plain]]), waitsByRun: { [plain.id]: { reason: "paused" } } })),
+    ).toBe("waiting");
+  });
+
   it("failed when its newest run failed or the server stopped it, not when a person did", () => {
     expect(chatMark(a, facts({ lastRun: new Map([["t-a", run("t-a", "failed", 1)]]) }))).toBe("failed");
     expect(chatMark(a, facts({ lastRun: new Map([["t-a", run("t-a", "stopped", 1)]]) }))).toBe("failed");
@@ -76,5 +94,16 @@ describe("groupChats", () => {
     const g = groupChats(chats, marks, 4);
     expect([...g.needs, ...g.working, ...g.recent].map((c) => c.id)).toEqual(["a", "c", "f", "b"]);
     expect(groupChats(chats, marks, 1).recent).toEqual([]);
+  });
+
+  it("keeps held and waiting chats out of working and in recent", () => {
+    const heldMarks = new Map<string, ChatMark>([
+      ["a", "held"],
+      ["b", "waiting"],
+      ["c", "working"],
+    ]);
+    const g = groupChats([chat("a", 10), chat("b", 9), chat("c", 8)], heldMarks, 10);
+    expect(g.working.map((c) => c.id)).toEqual(["c"]);
+    expect(g.recent.map((c) => c.id)).toEqual(["a", "b"]);
   });
 });
