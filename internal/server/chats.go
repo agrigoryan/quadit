@@ -10,6 +10,7 @@ import (
 	"fmt"
 
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/md"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -117,7 +118,7 @@ func (who *viewer) chatViews(ctx context.Context, chats []core.Chat) ([]chatView
 			return nil, err
 		}
 		if len(last) == 1 {
-			out[i].Last = &chatMessage{Author: names.handle(last[0].AuthorID), Text: oneLine(last[0].Body, 200), Seq: last[0].CreatedSeq}
+			out[i].Last = &chatMessage{Author: names.handle(last[0].AuthorID), Text: oneLine(md.PlainText(last[0].Body), 200), Seq: last[0].CreatedSeq}
 		}
 	}
 	return out, nil

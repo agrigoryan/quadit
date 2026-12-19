@@ -210,3 +210,17 @@ func styled(ins []Inline) string {
 	walk(ins, "")
 	return b.String()
 }
+
+// TestPlainTextStripsMarkdown: headings, bold/italic/code, links, lists and
+// fenced code blocks become plain text for single-line previews.
+func TestPlainTextStripsMarkdown(t *testing.T) {
+	src := "**SVA is playable end-to-end.**\n\n### Overall progress\n- **137 tasks done**, `16` open, [notes](https://example.com)\n  - Nested *item*\n"
+	got := PlainText(src)
+	want := "SVA is playable end-to-end. Overall progress 137 tasks done, 16 open, notes Nested item"
+	if got != want {
+		t.Fatalf("PlainText = %q, want %q", got, want)
+	}
+	if got := PlainText("plain message"); got != "plain message" {
+		t.Fatalf("plain message = %q", got)
+	}
+}

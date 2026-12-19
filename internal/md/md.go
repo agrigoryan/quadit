@@ -107,6 +107,32 @@ func readCell(c json.RawMessage) TableCell {
 	return TableCell{Type: "tableCell", Content: c}
 }
 
+// PlainText turns Markdown into plain text with markup stripped, for
+// single-line previews and snippets. When parsing yields no visible text
+// (for example, a lone rule or blank image), it returns the original input
+// trimmed so callers never lose a non-empty message.
+func PlainText(src string) string {
+	var parts []string
+	var walk func([]Block)
+	walk = func(blocks []Block) {
+		for _, b := range blocks {
+			if text := strings.TrimSpace(Plain(b)); text != "" {
+				parts = append(parts, text)
+			} else if caption, _ := b.Props["caption"].(string); strings.TrimSpace(caption) != "" {
+				parts = append(parts, strings.TrimSpace(caption))
+			}
+			if len(b.Children) > 0 {
+				walk(b.Children)
+			}
+		}
+	}
+	walk(Parse(src))
+	if len(parts) == 0 {
+		return strings.TrimSpace(src)
+	}
+	return strings.Join(parts, " ")
+}
+
 // Plain returns a block's text with no markup, for search and previews.
 func Plain(b Block) string {
 	if b.Type == "table" {
