@@ -60,7 +60,7 @@ export const chats = {
   "chats.side.ranAnywhere": "Last ran in this chat's own folder",
   "chats.side.tasks": "Tasks from this chat",
   "chats.side.noTasks": "None yet. Tasks its agent makes or gives out here are listed as they come.",
-  "chats.newSession": "New session",
+  "chats.newSession": "Reset context",
   "chats.archive": "Archive",
   "chats.unarchive": "Take out of archive",
   "chats.delete": "Move to trash",

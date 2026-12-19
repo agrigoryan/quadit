@@ -223,9 +223,9 @@ test("a message queued while a run works, Retry of a failed run, and a new sessi
 
   // A new session, from the latest run's menu, says what it does first; the timeline then says so.
   await retried.getByRole("button", { name: "Run options" }).click();
-  await page.getByRole("menuitem", { name: "New session…" }).click();
-  const dialog = page.getByRole("dialog", { name: `Start a new session of @${handle}?` });
-  await expect(dialog.getByText(/won't remember what was said in its earlier runs here/)).toBeVisible();
-  await dialog.getByRole("button", { name: "Start new session" }).click();
-  await expect(page.getByText(`New session of @${handle} from here, asked by ${OWNER.name}`)).toBeVisible();
+  await page.getByRole("menuitem", { name: "Reset context…" }).click();
+  const dialog = page.getByRole("dialog", { name: `Reset @${handle}'s context?` });
+  await expect(dialog.getByText(/won't remember what was said in earlier runs here/)).toBeVisible();
+  await dialog.getByRole("button", { name: "Reset context" }).click();
+  await expect(page.getByText(`Context reset for @${handle}, asked by ${OWNER.name}`)).toBeVisible();
 });

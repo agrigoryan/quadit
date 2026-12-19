@@ -108,7 +108,7 @@ export const detail = {
   "timeline.created": "created this task",
   "timeline.createdChat": "created this chat",
   // Where a person asked an agent's conversation to start afresh (conversation.fresh).
-  "timeline.fresh": "New session of {agent} from here, asked by {name}",
+  "timeline.fresh": "Context reset for {agent}, asked by {name}",
   "timeline.status": "moved this from {from} to {to}",
   "timeline.statusTo": "moved this to {to}",
   "timeline.assigned": "assigned this to {name}",

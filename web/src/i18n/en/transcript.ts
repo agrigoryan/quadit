@@ -109,17 +109,17 @@ export const transcript = {
   "transcript.retry": "Retry",
   "transcript.runActions": "Run options",
   // Starting an agent's conversation on a task afresh (conversation.fresh), from a run's menu or the comment box's.
-  "transcript.freshFromHere": "New session…",
-  "transcript.freshWith": "New session of {agent}…",
-  "transcript.fresh": "Start new session",
-  "transcript.freshTitle": "Start a new session of {agent}?",
+  "transcript.freshFromHere": "Reset context…",
+  "transcript.freshWith": "Reset {agent}'s context…",
+  "transcript.fresh": "Reset context",
+  "transcript.freshTitle": "Reset {agent}'s context?",
   "transcript.freshBody":
-    "{agent}'s next run on {key} starts its program afresh: it won't remember what was said in its earlier runs here, and that can't be undone. The task, its comments and its files stay, and it can read them. Nothing runs until someone writes to {agent}, assigns it, or presses Retry on its last run.",
+    "{agent}'s next run on {key} starts with a fresh context: it won't remember what was said in earlier runs here, and that can't be undone. The task, its comments and its files stay, and it can read them. Nothing runs until someone writes to {agent}, assigns it, or presses Retry on its last run.",
   "transcript.freshBodyChat":
-    "{agent}'s next run in this chat starts its program afresh, with a new session; it is given the chat's latest messages, not the rest of what its earlier runs did. That can't be undone. Nothing runs until you write to {agent}, a task from this chat moves on, or someone presses Retry on its last run.",
+    "{agent}'s next run in this chat starts with a fresh context: it gets the chat's latest messages, not the memory of what earlier runs did. That can't be undone. Nothing runs until you write to {agent}, a task from this chat moves on, or someone presses Retry on its last run.",
   // Told to screen readers as the timeline changes.
   "transcript.say.run": "{agent}: {state}",
   "transcript.say.message": "New message from {name}",
-  "transcript.say.fresh": "{agent} starts a new session from here",
+  "transcript.say.fresh": "{agent}'s context was reset",
   "transcript.say.taken": "{agents} took a queued message",
 };

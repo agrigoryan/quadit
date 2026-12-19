@@ -110,10 +110,10 @@ describe("a new session from the comment box", () => {
     mergeRows("runs", [ran("done")]);
     show();
     fireEvent.pointerDown(screen.getByRole("button", { name: "More options" }), { button: 0, ctrlKey: false });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "New session of @ada…" }));
-    const dialog = await screen.findByRole("dialog", { name: "Start a new session of @ada?" });
-    expect(within(dialog).getByText(/SVA-1 starts its program afresh/)).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Start new session" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Reset @ada's context…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Reset @ada's context?" });
+    expect(within(dialog).getByText(/SVA-1 starts with a fresh context/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reset context" }));
     await waitFor(() =>
       expect(post.mock.calls.map(([, body]) => (body as { changes: unknown[] }).changes[0])).toMatchObject([
         { type: "session.fresh", args: { task: "t1", agent: "a1" } },

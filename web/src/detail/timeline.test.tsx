@@ -424,7 +424,7 @@ describe("what is told politely", () => {
         waitsFor: {},
       });
     });
-    await waitFor(() => expect(told()).toBe("@ada starts a new session from here"));
+    await waitFor(() => expect(told()).toBe("@ada's context was reset"));
   });
 });
 

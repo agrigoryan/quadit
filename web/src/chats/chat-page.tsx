@@ -9,7 +9,7 @@
 
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { chatOwner } from "@/data/threads";
-import { Archive, Ellipsis, PanelRight, RotateCcw, SquarePen, Trash2 } from "lucide-react";
+import { Archive, Ellipsis, PanelRight, RotateCcw, Trash2 } from "lucide-react";
 import { Link, Navigate, useLocation, useNavigate, useParams } from "react-router";
 import { archiveChat, renameChat, trashChat } from "@/chats/actions";
 import { ChatTasks } from "@/chats/chat-tasks";
@@ -199,7 +199,7 @@ function ChatSide({ chat }: { chat: Chat }) {
         <div className="flex flex-wrap items-center gap-1 border-t border-line pt-3">
           {fresh.length > 0 && !chat.archived_at && (
             <Button variant="ghost" size="sm" onClick={() => setRenewing(fresh[0] ?? null)}>
-              <SquarePen className="size-3.5" aria-hidden />
+              <RotateCcw className="size-3.5" aria-hidden />
               {t("chats.newSession")}
             </Button>
           )}

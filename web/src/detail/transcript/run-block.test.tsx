@@ -659,11 +659,11 @@ describe("asking again and starting afresh", () => {
     show(run("done"), { fresh: true });
     const menu = within(block()).getByRole("button", { name: "Run options" });
     fireEvent.pointerDown(menu, { button: 0, ctrlKey: false });
-    fireEvent.click(await screen.findByRole("menuitem", { name: "New session…" }));
-    const dialog = await screen.findByRole("dialog", { name: "Start a new session of @ada?" });
-    expect(within(dialog).getByText(/won't remember what was said in its earlier runs here/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Reset context…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Reset @ada's context?" });
+    expect(within(dialog).getByText(/won't remember what was said in earlier runs here/)).toBeInTheDocument();
     expect(changes()).toEqual([]);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Start new session" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reset context" }));
     await waitFor(() =>
       expect(changes()).toMatchObject([{ type: "session.fresh", args: { task: "t1", agent: "a1" } }]),
     );
