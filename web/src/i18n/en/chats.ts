@@ -83,6 +83,8 @@ export const chats = {
   "chats.turn.label": "{agent}'s turn",
   "chats.turn.tasks": "Tasks made in this turn",
   "chats.turn.starting": "Starting",
+  "chats.turn.held": "Held",
+  "chats.turn.waiting": "Waiting",
   "chats.turn.working": "Working for {duration}",
   "chats.turn.worked": "Worked for {duration}",
   "chats.turn.done": "Done",

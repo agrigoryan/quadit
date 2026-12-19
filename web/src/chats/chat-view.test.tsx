@@ -11,6 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ChatPage } from "@/chats/chat-page";
+import { foldWords } from "@/chats/agent-turn";
 import { api } from "@/data/api";
 import { clearOutbox } from "@/data/mutate";
 import { clearStore, loadBootstrap } from "@/data/store";
@@ -270,6 +271,13 @@ describe("a chat's conversation", () => {
     const turn = screen.getByRole("article", { name: "Ada's turn" });
     const fold = within(turn).getByRole("button", { name: /^Failed after 5s/ });
     expect(fold).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("shows Held or Waiting without spinning when a requested run is waiting on a hold", () => {
+    const req = run({ state: "requested", claimed_at: undefined, ended_at: undefined });
+    expect(foldWords(req, 1000, undefined, false, false)).toBe("Starting");
+    expect(foldWords(req, 1000, undefined, false, false, { reason: "account_held", until: 9999 })).toBe("Held");
+    expect(foldWords(req, 1000, undefined, false, false, { reason: "paused" })).toBe("Waiting");
   });
 
   it("sends with Enter, makes a new line with Shift+Enter, and says where its agent would start", async () => {

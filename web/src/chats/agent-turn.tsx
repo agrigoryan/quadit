@@ -11,7 +11,7 @@
 // task's page shows them; this is a chat's block, not the task's.
 
 import { type ReactNode, useId, useMemo, useRef, useState } from "react";
-import { ChevronRight, Loader, Square, X } from "lucide-react";
+import { ChevronRight, Clock, Loader, Square, X } from "lucide-react";
 import type { ChatTask } from "@/chats/data";
 import { TaskCard } from "@/chats/task-card";
 import type { TurnItem } from "@/chats/turns";
@@ -58,7 +58,14 @@ const stepsOf = (items: readonly TranscriptItem[]) =>
  * lists say it; one taken is at work: preparing or resuming while the
  * server says so and it has written nothing, else working (or thinking).
  */
-export function foldWords(run: Run, now: number, stage: string | undefined, thinking: boolean, rows: boolean): string {
+export function foldWords(
+  run: Run,
+  now: number,
+  stage: string | undefined,
+  thinking: boolean,
+  rows: boolean,
+  waits?: WaitsFor,
+): string {
   const ms = workedMs(run, now);
   const duration = ms !== null && ms >= 1000 ? lengthOfMs(ms) : null;
   const working = () => {
@@ -67,6 +74,7 @@ export function foldWords(run: Run, now: number, stage: string | undefined, thin
   };
   switch (run.state) {
     case "requested":
+      if (waits) return t(waits.reason === "account_held" ? "chats.turn.held" : "chats.turn.waiting");
       return t("chats.turn.starting");
     case "claimed":
       if (!rows && (stage === "preparing" || stage === "resuming")) return t(`transcript.stage.${stage}`);
@@ -84,8 +92,9 @@ export function foldWords(run: Run, now: number, stage: string | undefined, thin
   }
 }
 
-/** The mark before the fold's words: turning while it works, a cross where it failed, a square where it was stopped. */
-function FoldMark({ run }: { run: Run }) {
+/** The mark before the fold's words: a clock while held/waiting, turning while starting or working, a cross where it failed, a square where it was stopped. */
+function FoldMark({ run, waits }: { run: Run; waits: WaitsFor | undefined }) {
+  if (run.state === "requested" && waits) return <Clock className="size-3.5 text-ink-3" aria-hidden />;
   if (run.state === "requested" || run.state === "claimed" || run.state === "running")
     return <Loader className="size-3.5 animate-spin text-accent-text [animation-duration:2.4s]" aria-hidden />;
   if (run.state === "failed" || run.state === "not_started")
@@ -153,7 +162,10 @@ function RunFold({ run, reply, waits, now, retryable, readOnly, children }: RunP
   );
   const doing = doingNow(plan);
   const steps = transcript.state === "ready" || live ? stepsOf(transcript.items) : 0;
-  const words = [foldWords(run, now, stage, thinking, rows), steps > 0 ? t("chats.turn.steps", { n: steps }) : ""]
+  const words = [
+    foldWords(run, now, stage, thinking, rows, waits),
+    steps > 0 ? t("chats.turn.steps", { n: steps }) : "",
+  ]
     .filter(Boolean)
     .join(" · ");
   const program = programName(run.program || agent?.program);
@@ -183,7 +195,7 @@ function RunFold({ run, reply, waits, now, retryable, readOnly, children }: RunP
               run.state === "stopped" && "text-ink-2",
             )}
           >
-            <FoldMark run={run} />
+            <FoldMark run={run} waits={waits} />
             <span className="truncate">{words}</span>
             {doing && (
               <span className="truncate text-ink">
