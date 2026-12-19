@@ -61,11 +61,11 @@ func TestProjectlessChatPrivacyOverHTTP(t *testing.T) {
 		if err := mw.Close(); err != nil {
 			t.Fatal(err)
 		}
-		upReq, _ := http.NewRequest("POST", s.url+w+"/files", &bodyBuf)
+		upReq, _ := http.NewRequest(http.MethodPost, s.url+w+"/files", &bodyBuf)
 		upReq.Header.Set("Content-Type", mw.FormDataContentType())
 		upReq.Header.Set("Origin", s.url)
 		upResp, err := bea.Do(upReq)
-		if err != nil || upResp.StatusCode != 201 {
+		if err != nil || upResp.StatusCode != http.StatusCreated {
 			t.Fatalf("upload failed: status=%v err=%v", upResp, err)
 		}
 		var uploaded core.File
@@ -255,7 +255,7 @@ func TestProjectlessChatPrivacyOverHTTP(t *testing.T) {
 		// Workspace export by Owner must omit Bea's private chats, messages, files,
 		// trashed-decision options, and events — while keeping unrelated events.
 		checkExport := func(label string) {
-			req, err := http.NewRequest("GET", s.url+w+"/export", nil)
+			req, err := http.NewRequest(http.MethodGet, s.url+w+"/export", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -264,7 +264,7 @@ func TestProjectlessChatPrivacyOverHTTP(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer resp.Body.Close()
-			if resp.StatusCode != 200 {
+			if resp.StatusCode != http.StatusOK {
 				t.Fatalf("%s: export status %d", label, resp.StatusCode)
 			}
 			rawZip, err := io.ReadAll(resp.Body)
@@ -297,7 +297,7 @@ func TestProjectlessChatPrivacyOverHTTP(t *testing.T) {
 		checkExport("live private chats")
 
 		// Bea's own chat detail text view omits empty "project: ".
-		reqText, _ := http.NewRequest("GET", s.url+w+"/chats/"+chatKey, nil)
+		reqText, _ := http.NewRequest(http.MethodGet, s.url+w+"/chats/"+chatKey, nil)
 		reqText.Header.Set("Accept", "text/plain")
 		respText, err := bea.Do(reqText)
 		if err != nil {
@@ -305,7 +305,7 @@ func TestProjectlessChatPrivacyOverHTTP(t *testing.T) {
 		}
 		textBody, _ := io.ReadAll(respText.Body)
 		respText.Body.Close()
-		if respText.StatusCode != 200 || strings.Contains(string(textBody), "project:") {
+		if respText.StatusCode != http.StatusOK || strings.Contains(string(textBody), "project:") {
 			t.Fatalf("projectless chat text view status=%d body=%s", respText.StatusCode, textBody)
 		}
 

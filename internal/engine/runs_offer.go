@@ -387,7 +387,7 @@ func waitsFor(o offer, run core.Run, l look, st standing, asking bool, now int64
 	w := WaitsFor{Reason: o.why(run, l, st, now)}
 	switch w.Reason {
 	case "":
-		if !(l.chat && run.ProjectID == "") {
+		if !l.chat || run.ProjectID != "" {
 			w.mode = placeMode(l.chat, o.sources[run.ProjectID].Mode)
 		}
 	case core.WaitsAccountHeld:
