@@ -257,7 +257,8 @@ func (who *viewer) readable(f store.TaskFilter) store.TaskFilter {
 // projects and of no project, and none that is addressed to someone else.
 func (who *viewer) feed() store.EventFilter {
 	return store.EventFilter{Viewer: who.member.UserID, ProjectIDs: who.projects, AllowNoProject: true,
-		OneChat: who.runThread != "", Chat: who.runChat}
+		OneChat: who.runThread != "", Chat: who.runChat,
+		NoPrivateChats: who.member.Kind == core.KindAgent && who.runThread == ""}
 }
 
 // readFeed reads the events a filter selects, each as the viewer may see it

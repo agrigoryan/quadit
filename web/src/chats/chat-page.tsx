@@ -22,7 +22,7 @@ import { useHotkeys } from "@/hooks/hotkeys";
 import { useCan } from "@/data/access";
 import { useFindTask } from "@/data/find-task";
 import { useReadWhenSeen } from "@/data/inbox-read";
-import { useLookup, useMember, useRows, useSlug } from "@/data/selectors";
+import { useLookupEvenIfGone, useMember, useRows, useSlug } from "@/data/selectors";
 import { useTaskDetail } from "@/data/task-detail";
 import { useRevealFromHash } from "@/detail/reveal-hash";
 import { NewSessionDialog, useFreshAgents } from "@/detail/transcript/new-session";
@@ -166,7 +166,7 @@ function ChatActions({ chat }: { chat: Chat }) {
 function ChatSide({ chat }: { chat: Chat }) {
   const slug = useSlug();
   const agent = useMember(chat.agent_id);
-  const project = useLookup("projects")[chat.project_id];
+  const project = useLookupEvenIfGone("projects")[chat.project_id];
   const can = useCan();
   const fresh = useFreshAgents(chatOwner(chat)).filter((id) => id === chat.agent_id);
   const [renewing, setRenewing] = useState<string | null>(null);
@@ -186,9 +186,11 @@ function ChatSide({ chat }: { chat: Chat }) {
             </Link>
           </Fact>
         ) : (
-          <Fact label={t("chats.side.project")}>
-            <span className="truncate text-ink-2">{chat.standing ? t("chats.standing") : t("chats.noProject")}</span>
-          </Fact>
+          chat.project_id === "" && (
+            <Fact label={t("chats.side.project")}>
+              <span className="truncate text-ink-2">{chat.standing ? t("chats.standing") : t("chats.noProject")}</span>
+            </Fact>
+          )
         )}
       </div>
       <WhereItRuns chat={chat} />
@@ -269,7 +271,7 @@ function useSidePanel(): [boolean, () => void] {
 function ChatHeader({ chat, side, onSide }: { chat: Chat; side: boolean; onSide: () => void }) {
   const slug = useSlug();
   const can = useCan();
-  const project = useLookup("projects")[chat.project_id];
+  const project = useLookupEvenIfGone("projects")[chat.project_id];
   const tasks = useChatTasks(chat).length;
   return (
     <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-4 md:px-6">

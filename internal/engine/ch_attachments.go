@@ -50,9 +50,21 @@ func (c *cx) attachable(ref string) (core.File, error) {
 		return f, err
 	}
 	own := f.UploadedBy == c.actor.UserID
-	if own && c.run != nil && !c.system {
-		if own, err = c.runMayShow(f.ID); err != nil {
-			return f, err
+	if own && !c.system {
+		if c.run != nil {
+			if own, err = c.runMayShow(f.ID); err != nil {
+				return f, err
+			}
+		} else {
+			var atts []core.Attachment
+			if err := c.tx.List(c.ctx, &atts, store.Where(store.Eq("file_id", f.ID))); err != nil {
+				return f, err
+			}
+			// An agent outside a run may not re-attach a file it uploaded
+			// inside a private projectless chat (C18b).
+			if len(atts) > 0 && FileOnHiddenChat(c.ctx, c.tx, atts, c.actor.UserID, "") {
+				own = false
+			}
 		}
 	}
 	may := c.system || own || c.templateFiles[f.ID]
@@ -61,7 +73,12 @@ func (c *cx) attachable(ref string) (core.File, error) {
 		if err := c.tx.List(c.ctx, &atts, store.Where(store.Eq("file_id", f.ID))); err != nil {
 			return f, err
 		}
-		may = !FileOnHiddenPage(c.ctx, c.tx, atts, c.actor.UserID)
+		var runThread core.ThreadID
+		if c.run != nil {
+			runThread = c.run.ThreadID
+		}
+		may = !FileOnHiddenPage(c.ctx, c.tx, atts, c.actor.UserID) &&
+			!FileOnHiddenChat(c.ctx, c.tx, atts, c.actor.UserID, runThread)
 	}
 	if !may {
 		e := notFound("upload of yours", ref)
@@ -412,6 +429,19 @@ func FileOnHiddenPage(ctx context.Context, db store.DB, atts []core.Attachment, 
 		d, there, err := AttachmentPage(ctx, db, a)
 		if err != nil || (there && !CanSeeDoc(d, userID)) {
 			return true // a page that cannot be read is taken to be one the user cannot see
+		}
+	}
+	return false
+}
+
+// FileOnHiddenChat reports whether a file, by its attachments, is on a
+// projectless chat the actor cannot see (C18b), or on one that cannot be read.
+func FileOnHiddenChat(ctx context.Context, db store.DB, atts []core.Attachment, userID string, runThread core.ThreadID) bool {
+	for _, a := range atts {
+		var ch core.Chat
+		there, err := store.Find(ctx, db, &ch, store.Eq("thread_id", a.ThreadID))
+		if err != nil || (there && ch.ProjectID == "" && !OwnChat(userID, runThread, ch)) {
+			return true
 		}
 	}
 	return false

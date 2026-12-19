@@ -157,8 +157,8 @@ func (x *c) decisionConds() ([]store.Cond, error) {
 	return conds, nil
 }
 
-// decisionsInProjects keeps to the projects asked for, and to those the
-// caller may read.
+// decisionsInProjects keeps to the projects asked for, and to the tasks
+// and chats the caller may read (including starter-only projectless chats).
 func (who *viewer) decisionsInProjects(ctx context.Context, decisions []core.Decision, refs []string) ([]core.Decision, error) {
 	var projectIDs []string
 	for _, ref := range refs {
@@ -168,21 +168,28 @@ func (who *viewer) decisionsInProjects(ctx context.Context, decisions []core.Dec
 		}
 		projectIDs = append(projectIDs, project.ID)
 	}
-	if len(projectIDs) == 0 && !who.limited() {
-		return decisions, nil
-	}
 	var threads []core.ThreadID
 	for _, decision := range decisions {
 		threads = append(threads, decision.ThreadID)
 	}
-	// A decision is on a task or a chat: either is the project's.
+	// A decision is on a task or a chat: a projectless chat is private to its starter.
 	works, err := engine.WorksOf(ctx, who.db, threads, store.Live)
 	if err != nil {
 		return nil, err
 	}
 	return keep(decisions, func(decision core.Decision) bool {
 		w, ok := works[decision.ThreadID]
-		return ok && who.canProject(w.ProjectID) && (len(projectIDs) == 0 || slices.Contains(projectIDs, w.ProjectID))
+		if !ok {
+			return false
+		}
+		if w.IsChat() {
+			if !who.seesChat(*w.Chat) {
+				return false
+			}
+		} else if !who.canProject(w.ProjectID) {
+			return false
+		}
+		return len(projectIDs) == 0 || slices.Contains(projectIDs, w.ProjectID)
 	}), nil
 }
 

@@ -235,13 +235,7 @@ func (who *viewer) inboxItem(ctx context.Context, note core.Notification, names 
 // see them. A viewer that rule may keep from some is read page by page
 // until the limit is met, so leaving some out does not shorten the list.
 func (who *viewer) ownNotes(ctx context.Context, conds []store.Cond, limit int) ([]core.Notification, error) {
-	q := store.Q{Where: append([]store.Cond{store.Eq("user_id", who.member.UserID)}, conds...), Order: "-seq", Limit: limit}
-	if !who.limited() {
-		var notes []core.Notification
-		err := who.db.List(ctx, &notes, q)
-		return notes, err
-	}
-	q.Limit = max(limit, notesPage)
+	q := store.Q{Where: append([]store.Cond{store.Eq("user_id", who.member.UserID)}, conds...), Order: "-seq", Limit: max(limit, notesPage)}
 	var seen []core.Notification
 	for ; ; q.Offset += q.Limit {
 		var page []core.Notification

@@ -14,16 +14,19 @@ import { outlookWords } from "@/detail/run-outlook";
 import { t } from "@/lib/i18n";
 import { useSettingsBase } from "@/settings/base";
 import { useProjectSource } from "@/settings/projects/source-data";
+import type { Chat } from "@/types/chats";
 import type { Member, Project } from "@/types/core";
 import type { Outlook } from "@/types/runs";
 
-export function StartLine({ project, agent }: { project?: Project; agent: Member }) {
+export function StartLine({ project, chat, agent }: { project?: Project; chat?: Chat; agent: Member }) {
   const now = useNow();
   const settings = useSettingsBase();
   // Read again as runs and members change, and on a beat: the agents' host changing is no event.
-  const path = project
-    ? `/projects/${project.key}/run-outlook?agent=@${agent.handle}`
-    : `/chats/run-outlook?agent=@${agent.handle}`;
+  const path = chat
+    ? `/chats/${chat.key}/run-outlook?agent=@${agent.handle}`
+    : project
+      ? `/projects/${project.key}/run-outlook?agent=@${agent.handle}`
+      : `/chats/run-outlook?agent=@${agent.handle}`;
   const { data } = useLive<Outlook>(path, {
     only: ["run", "member", "project", "workspace_agents"],
     everyMs: 30_000,

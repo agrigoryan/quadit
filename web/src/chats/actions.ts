@@ -47,7 +47,7 @@ export async function sendStandingChat({
   agentId,
   message,
   files = [],
-}: Omit<NewChat, "projectId">): Promise<string> {
+}: Omit<NewChat, "projectId">): Promise<{ key: string; ref: string }> {
   const results = await mutate({
     type: "chat.standing",
     args: {
@@ -57,7 +57,7 @@ export async function sendStandingChat({
       files: files.length ? files.map((file) => ({ id: newId(), file: file.id })) : undefined,
     },
   });
-  return results[0]?.key ?? "";
+  return { key: results[0]?.key ?? "", ref: results[0]?.ref ?? "" };
 }
 
 /** A chat's new title, cut of runs of spaces; nothing when it is empty or the same. */

@@ -362,6 +362,9 @@ func (c conn) eventWhere(filter store.EventFilter) *clause {
 	if filter.NotActorID != "" {
 		where.add(`e.actor_id <> ?`, idOrNone(filter.NotActorID))
 	}
+	if filter.NoPrivateChats {
+		where.add(`NOT (e.scope_type = 'chat' AND e.project_id IS NULL)`)
+	}
 	// Only the events addressed to one member, or, for a viewer: public
 	// events, the viewer's own, and those of private pages that are shared
 	// with the viewer.
@@ -380,7 +383,7 @@ func (c conn) eventWhere(filter store.EventFilter) *clause {
 		}
 		ownChat := ""
 		if filter.OneChat && looksUUID(filter.Chat) {
-			ownChat = ` OR (e.scope_type = 'chat' AND e.scope_id = ?)`
+			ownChat = ` OR (e.scope_type = 'chat' AND e.scope_id = ? AND e.entity_type <> 'notification')`
 			args = append(args, filter.Chat)
 		}
 		where.add(`(e.audience_id IS NULL OR e.audience_id = ? OR (e.scope_type = 'doc' AND e.scope_id IN

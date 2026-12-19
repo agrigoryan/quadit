@@ -36,6 +36,7 @@ var notARunsRoutes = []string{
 	"POST /api/v1/w/{ws}/sources/{id}/sync",
 	"POST /api/v1/w/{ws}/secrets/env",
 	"GET /api/v1/w/{ws}/projects/{key}/run-outlook",
+	"GET /api/v1/w/{ws}/chats/run-outlook",
 	"GET /api/v1/w/{ws}/chats",
 	"GET /api/v1/w/{ws}/agents/host",
 }

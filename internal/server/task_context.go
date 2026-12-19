@@ -257,7 +257,7 @@ func (who *viewer) seenMentioned(ctx context.Context, refs []core.Ref) []core.Re
 			return !who.limited() || mayRead(ref.ToID)
 		case "decision":
 			var decision core.Decision
-			return !who.limited() || who.db.Get(ctx, &decision, store.Eq("id", ref.ToID)) == nil && mayReadThread(decision.ThreadID)
+			return who.db.Get(ctx, &decision, store.Eq("id", ref.ToID)) == nil && mayReadThread(decision.ThreadID)
 		case "doc":
 			var page core.Doc
 			return who.db.Get(ctx, &page, store.Eq("id", ref.ToID)) == nil && who.canSeeDoc(page)

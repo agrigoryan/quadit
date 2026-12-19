@@ -206,7 +206,7 @@ function Agent({ agent }: { agent: Member }) {
       {!agent.suspended_at && (
         <div className="border-b border-line bg-canvas">
           {/* Standing chat box at the top of the agent's page (C18h). */}
-          <NewChat key={agent.user_id} agent={agent} standing inline />
+          <NewChat key={agent.user_id} agent={agent} standing standingChat={standing} inline />
         </div>
       )}
       <RunningNow agent={agent} />

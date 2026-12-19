@@ -111,9 +111,18 @@ func (c *cx) runsOwnItems(conds []store.Cond) ([]store.Cond, error) {
 	}
 	var ids []string
 	for _, n := range rows {
-		if w, ok := works[n.ThreadID]; ok && c.mayWriteIn(w.ProjectID) == nil {
-			ids = append(ids, n.ID)
+		w, ok := works[n.ThreadID]
+		if !ok {
+			continue
 		}
+		if w.IsChat() {
+			if !c.reachesChat(*w.Chat) {
+				continue
+			}
+		} else if c.mayWriteIn(w.ProjectID) != nil {
+			continue
+		}
+		ids = append(ids, n.ID)
 	}
 	if len(ids) == 0 {
 		return nil, nil

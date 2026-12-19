@@ -229,7 +229,9 @@ func (s *Server) handleShowChat(x *c) error {
 	}
 	x.narrowedAlready()
 	if since := x.intParam("since", -1); since >= 0 {
-		evs, err := x.readFeed(x.ctx(), store.EventFilter{After: int64(since), ScopeType: core.ThreadChat, ScopeID: string(ch.ID), Viewer: x.member.UserID, Limit: sincePage + 1})
+		f := x.feed()
+		f.After, f.ScopeType, f.ScopeID, f.Limit = int64(since), core.ThreadChat, string(ch.ID), sincePage+1
+		evs, err := x.readFeed(x.ctx(), f)
 		if err != nil {
 			return err
 		}

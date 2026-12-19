@@ -22,7 +22,8 @@ import { createChat, sendStandingChat } from "@/chats/actions";
 import { readLastChat } from "@/chats/data";
 import { clearNewDraft, keepNewDraft, readNewDraft } from "@/chats/new-draft";
 import { StartLine } from "@/chats/start-line";
-import { notStartedChat, type StartingChat, startedChat, startingChat } from "@/chats/starting";
+import { forgetStartingChat, notStartedChat, type StartingChat, startedChat, startingChat } from "@/chats/starting";
+import type { Chat } from "@/types/chats";
 import { StartingChatView } from "@/chats/starting-view";
 import { useCan } from "@/data/access";
 import { errorMessage } from "@/data/api";
@@ -168,6 +169,8 @@ interface NewChatProps {
   agent?: Member;
   /** Sends to the person's one standing chat with this agent (C18h): no project picker. */
   standing?: boolean;
+  /** The existing standing chat, when already present in the copy (used for run-outlook and sidebar state). */
+  standingChat?: Chat;
   /** Laid out in a page among other parts (an agent's page), not as a page of its own, and takes no focus. */
   inline?: boolean;
 }
@@ -190,6 +193,7 @@ export function NewChat({
   fixed = false,
   agent: fixedAgent,
   standing = false,
+  standingChat,
   inline = false,
 }: NewChatProps) {
   const slug = useSlug();
@@ -199,10 +203,11 @@ export function NewChat({
   const projects = useProjects().filter((p) => can.edit(p.id));
   const [projectId, setProjectId] = useState(() => (standing ? "" : firstProject(projects, askedProject)));
   const project = standing ? undefined : projects.find((p) => p.id === projectId);
+  const missingProject = !standing && projectId !== "" && !project;
   const agents = useAgentsFor(project?.id);
-  // Kept per project ("none" for projectless, "standing" for standing); with the agent fixed, kept apart for it.
+  // Kept per project; projectless and standing drafts are scoped to workspace + starter so they never leak across workspaces.
   const draftKey = (id: string) => {
-    const scope = standing ? "standing" : id || "none";
+    const scope = standing ? `${slug}:${me.user_id}:standing` : id || `${slug}:${me.user_id}:none`;
     return fixedAgent ? `${scope}:${fixedAgent.user_id}` : scope;
   };
   const [draft, setDraft] = useState(() => readNewDraft(draftKey(projectId)));
@@ -230,13 +235,14 @@ export function NewChat({
   const ready = readyFiles(files);
   const box = useRef<HTMLTextAreaElement>(null);
   const chosen = gone ? undefined : agent;
-  const canSend = (!fixed || !!project) && !!chosen && draft.text.trim() !== "" && !ready.uploading && !sending;
+  const canSend =
+    (!fixed || !!project) && !missingProject && !!chosen && draft.text.trim() !== "" && !ready.uploading && !sending;
 
-  // Kept as it is written, per project (or standing/none).
+  // Kept as it is written, per project (or workspace+user standing/none).
   useEffect(() => {
-    const scope = standing ? "standing" : projectId || "none";
+    const scope = standing ? `${slug}:${me.user_id}:standing` : projectId || `${slug}:${me.user_id}:none`;
     keepNewDraft(fixedAgent ? `${scope}:${fixedAgent.user_id}` : scope, draft);
-  }, [projectId, draft, fixedAgent, standing]);
+  }, [projectId, draft, fixedAgent, standing, slug, me.user_id]);
 
   const pickProject = (id: string) => {
     setProjectId(id);
@@ -247,7 +253,7 @@ export function NewChat({
 
   async function send() {
     if (!canSend || !chosen) return;
-    if (fixed && !project) return;
+    if ((fixed && !project) || missingProject) return;
     const pid = standing ? "" : (project?.id ?? "");
     const starting: StartingChat = {
       id: newId(),
@@ -256,24 +262,37 @@ export function NewChat({
       message: draft.text.trim(),
       at: Date.now(),
     };
+    const trackPending = !(standing && standingChat);
     setRefused("");
     setSending(starting);
-    startingChat(starting);
+    if (trackPending) startingChat(starting);
     try {
-      const key = standing
-        ? await sendStandingChat({
-            id: starting.id,
-            agentId: chosen.user_id,
-            message: starting.message,
-            files: ready.files,
-          })
-        : await createChat({ ...starting, files: ready.files });
+      let key = "";
+      let reused = false;
+      if (standing) {
+        const res = await sendStandingChat({
+          id: starting.id,
+          agentId: chosen.user_id,
+          message: starting.message,
+          files: ready.files,
+        });
+        key = res.key;
+        reused = !!res.ref && res.ref !== starting.id;
+      } else {
+        key = await createChat({ ...starting, files: ready.files });
+      }
       clearNewDraft(draftKey(pid));
-      startedChat(starting.id, key);
+      if (trackPending) {
+        if (reused) forgetStartingChat(starting.id);
+        else startedChat(starting.id, key);
+      }
       // The chat's page takes over showing it starting, until its row arrives: nothing reloads.
-      void navigate(chatPath(slug, key), { replace: true, state: { starting: starting.id } });
+      void navigate(chatPath(slug, key), {
+        replace: true,
+        state: trackPending && !reused ? { starting: starting.id } : undefined,
+      });
     } catch (err) {
-      notStartedChat(starting.id);
+      if (trackPending) notStartedChat(starting.id);
       setSending(null);
       setRefused(errorMessage(err));
     }
@@ -407,7 +426,7 @@ export function NewChat({
                 </p>
               )}
               {!fixedAgent && !chosen && !gone && agents.length === 0 && <p>{t("chats.noAgents")}</p>}
-              {chosen && <StartLine project={project} agent={chosen} />}
+              {chosen && <StartLine project={project} chat={standingChat} agent={chosen} />}
             </div>
           </>
         )}

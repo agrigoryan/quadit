@@ -486,8 +486,12 @@ type EventFilter struct {
 	// feed, which reaches its own run's chat and no other.
 	OneChat bool
 	Chat    string
-	Desc    bool
-	Limit   int
+	// NoPrivateChats excludes events on projectless chats (C18b), used for
+	// an agent acting outside a run so its personal API token does not see
+	// notifications from a person's private chat.
+	NoPrivateChats bool
+	Desc           bool
+	Limit          int
 }
 
 // SearchDoc is one entry in the full-text index.

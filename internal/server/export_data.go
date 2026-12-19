@@ -59,14 +59,18 @@ func (e *exporter) load() (*exportRows, error) {
 	if err != nil {
 		return nil, err
 	}
-	e.omitPrivateChats(r, byName, &evs)
+	if err := e.omitPrivateChats(r, byName, &evs); err != nil {
+		return nil, err
+	}
 	r.tables = append(r.tables, exportTable{"tasks", r.tasks}, exportTable{"events", evs})
 	return r, nil
 }
 
 // omitPrivateChats leaves other people's chats of no project (C18b) and
-// everything on their threads out of a workspace export.
-func (e *exporter) omitPrivateChats(r *exportRows, byName map[string]any, evs *[]core.Event) {
+// everything on their threads out of a workspace export — including
+// historical events of purged private chats and options of trashed
+// decisions on private chats.
+func (e *exporter) omitPrivateChats(r *exportRows, byName map[string]any, evs *[]core.Event) error {
 	me := e.who.member.UserID
 	chats, _ := byName["chats"].([]core.Chat)
 	hiddenChats := map[string]bool{}
@@ -80,60 +84,76 @@ func (e *exporter) omitPrivateChats(r *exportRows, byName map[string]any, evs *[
 		}
 		keptChats = append(keptChats, ch)
 	}
-	if len(hiddenThreads) == 0 {
-		return
-	}
-	byName["chats"] = keptChats
-	if threads, ok := byName["threads"].([]core.Thread); ok {
-		byName["threads"] = keep(threads, func(th core.Thread) bool { return !hiddenThreads[th.ID] })
-	}
-	r.comments = keep(r.comments, func(m core.Message) bool { return !hiddenThreads[m.ThreadID] })
-	byName["messages"] = r.comments
-	hiddenDecisions := map[string]bool{}
-	keptDecisions := make([]core.Decision, 0, len(r.decisions))
-	for _, d := range r.decisions {
-		if hiddenThreads[d.ThreadID] {
+	if len(hiddenThreads) > 0 {
+		byName["chats"] = keptChats
+		if threads, ok := byName["threads"].([]core.Thread); ok {
+			byName["threads"] = keep(threads, func(th core.Thread) bool { return !hiddenThreads[th.ID] })
+		}
+		r.comments = keep(r.comments, func(m core.Message) bool { return !hiddenThreads[m.ThreadID] })
+		byName["messages"] = r.comments
+		hiddenDecisions := map[string]bool{}
+		keptDecisions := make([]core.Decision, 0, len(r.decisions))
+		for _, d := range r.decisions {
+			if hiddenThreads[d.ThreadID] {
+				hiddenDecisions[d.ID] = true
+				continue
+			}
+			keptDecisions = append(keptDecisions, d)
+		}
+		// decision_options are not trashed when their decision is deleted, so
+		// also collect trashed decisions on hidden private chat threads.
+		hiddenThreadList := make([]core.ThreadID, 0, len(hiddenThreads))
+		for tid := range hiddenThreads {
+			hiddenThreadList = append(hiddenThreadList, tid)
+		}
+		var allHiddenDecisions []core.Decision
+		if err := e.who.db.List(e.ctx, &allHiddenDecisions, store.Where(store.In("thread_id", hiddenThreadList))); err != nil {
+			return err
+		}
+		for _, d := range allHiddenDecisions {
 			hiddenDecisions[d.ID] = true
-			continue
 		}
-		keptDecisions = append(keptDecisions, d)
-	}
-	r.decisions = keptDecisions
-	byName["decisions"] = r.decisions
-	r.options = keep(r.options, func(o core.Option) bool { return !hiddenDecisions[o.DecisionID] })
-	byName["decision_options"] = r.options
-	if handoffs, ok := byName["handoffs"].([]core.Handoff); ok {
-		byName["handoffs"] = keep(handoffs, func(h core.Handoff) bool { return !hiddenThreads[h.ThreadID] })
-	}
-	hiddenFiles := map[string]bool{}
-	visibleFiles := map[string]bool{}
-	keptAtts := make([]core.Attachment, 0, len(r.atts))
-	for _, a := range r.atts {
-		if hiddenThreads[a.ThreadID] {
-			hiddenFiles[a.FileID] = true
-			continue
+		r.decisions = keptDecisions
+		byName["decisions"] = r.decisions
+		r.options = keep(r.options, func(o core.Option) bool { return !hiddenDecisions[o.DecisionID] })
+		byName["decision_options"] = r.options
+		if handoffs, ok := byName["handoffs"].([]core.Handoff); ok {
+			byName["handoffs"] = keep(handoffs, func(h core.Handoff) bool { return !hiddenThreads[h.ThreadID] })
 		}
-		visibleFiles[a.FileID] = true
-		keptAtts = append(keptAtts, a)
-	}
-	r.atts = keptAtts
-	byName["attachments"] = r.atts
-	r.files = keep(r.files, func(f core.File) bool { return !hiddenFiles[f.ID] || visibleFiles[f.ID] })
-	byName["files"] = r.files
-	for i := range r.tables {
-		if updated, ok := byName[r.tables[i].name]; ok {
-			r.tables[i].rows = updated
+		hiddenFiles := map[string]bool{}
+		visibleFiles := map[string]bool{}
+		keptAtts := make([]core.Attachment, 0, len(r.atts))
+		for _, a := range r.atts {
+			if hiddenThreads[a.ThreadID] {
+				hiddenFiles[a.FileID] = true
+				continue
+			}
+			visibleFiles[a.FileID] = true
+			keptAtts = append(keptAtts, a)
+		}
+		r.atts = keptAtts
+		byName["attachments"] = r.atts
+		r.files = keep(r.files, func(f core.File) bool { return !hiddenFiles[f.ID] || visibleFiles[f.ID] })
+		byName["files"] = r.files
+		for i := range r.tables {
+			if updated, ok := byName[r.tables[i].name]; ok {
+				r.tables[i].rows = updated
+			}
 		}
 	}
+	// Always filter private chat events (including purged ones whose rows are
+	// gone), while preserving unrelated audience-addressed events (private
+	// pages, task notifications).
 	*evs = keep(*evs, func(ev core.Event) bool {
-		if ev.ScopeType == core.ThreadChat && hiddenChats[ev.ScopeID] {
+		if ev.ScopeType != core.ThreadChat {
+			return true
+		}
+		if hiddenChats[ev.ScopeID] {
 			return false
 		}
-		if ev.AudienceID != "" && ev.AudienceID != me {
-			return false
-		}
-		return true
+		return ev.ProjectID != "" || ev.AudienceID == "" || ev.AudienceID == me
 	})
+	return nil
 }
 
 // data writes data/: every workspace table as JSON.
