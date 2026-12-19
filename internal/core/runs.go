@@ -413,7 +413,7 @@ type RunHead struct {
 	SessionID       string    `db:"session_id"`
 	ThreadID        ThreadID  `db:"thread_id"`
 	AgentID         string    `db:"agent_id"`
-	ProjectID       string    `db:"project_id"`
+	ProjectID       string    `db:"project_id,null"`
 	State           string    `db:"state"`
 	Reason          string    `db:"reason"`
 	CauseSeq        int64     `db:"cause_seq"`

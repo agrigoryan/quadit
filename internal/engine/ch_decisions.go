@@ -181,6 +181,9 @@ func (c *cx) askedOf(a decisionOpenArgs, kind string, t Work) (string, error) {
 	if asked != "" && asked == c.actor.UserID {
 		return "", invalid("ask", "you cannot ask yourself: someone else has to answer")
 	}
+	if t.IsChat() && t.ProjectID == "" && asked != "" && asked != t.Chat.CreatedBy && asked != t.Chat.AgentID {
+		return "", invalid("ask", "%s is a private chat: a question in it is asked of its starter or its agent", t.Key)
+	}
 	if t.IsChat() && asked != "" && asked != t.Chat.AgentID {
 		// A chat has one agent: a question in it is a person's or that agent's.
 		agent, err := c.isAgent(asked)

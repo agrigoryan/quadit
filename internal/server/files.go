@@ -913,10 +913,11 @@ func (who *viewer) canSeeFile(ctx context.Context, f core.File) bool {
 	}
 	// One's own upload is one's own until it is attached: from then on what
 	// it is attached to decides, for its uploader too, so that a file put
-	// on a task of a project out of reach (by the same agent in a run for
-	// someone else) does not come back through the uploader.
-	if !who.limited() || f.UploadedBy == me && len(atts) == 0 {
-		return true
+	// on a task of a project out of reach (or on another person's private
+	// chat) does not come back through the uploader or a full-workspace
+	// reader.
+	if len(atts) == 0 {
+		return f.UploadedBy == me || !who.limited()
 	}
 	threads := make([]core.ThreadID, len(atts))
 	for i, a := range atts {

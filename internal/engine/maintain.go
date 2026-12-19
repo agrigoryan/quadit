@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -12,7 +13,9 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/md"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -661,6 +664,24 @@ func (run *purge) chats() error {
 		}
 		if err := run.c.emitDeleted("chat", string(ch.ID), inChat(ch)); err != nil {
 			return err
+		}
+		if ch.ProjectID == "" {
+			hold, err := heldBy(run.ctx, run.c.tx.Install())
+			if err != nil {
+				return err
+			}
+			if hold.HostID != "" {
+				args, err := json.Marshal(seam.ChatFolderArgs{Thread: string(ch.ThreadID)})
+				if err != nil {
+					return err
+				}
+				if err := run.c.tx.Insert(run.ctx, core.HostRequest{
+					ID: id.New(), Kind: core.RequestChatFolder, Args: args,
+					Binding: hold.Binding, State: core.RequestOpen, AskedAt: run.c.at,
+				}); err != nil {
+					return err
+				}
+			}
 		}
 		run.removed()
 	}

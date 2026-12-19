@@ -158,13 +158,18 @@ func (c *cx) sourceRetired(run core.Run) (bool, error) {
 }
 
 // sessionFolder is the folder a run's session is made in, as resumable
-// compares it: its worktree, or its source.
+// compares it: its worktree, its source, or its projectless chat's folder.
 func (c *cx) sessionFolder(run core.Run) (string, error) {
 	var own core.RunSource
 	there, err := store.Find(c.ctx, c.tx, &own, store.Eq("run_id", run.ID), store.Eq("role", core.SourceOwn))
 	switch {
-	case err != nil || !there:
+	case err != nil:
 		return "", err
+	case !there:
+		if run.ProjectID == "" {
+			return "chat:" + string(run.ThreadID), nil
+		}
+		return "", nil
 	case own.WorktreeID != "":
 		return "tree:" + own.WorktreeID, nil
 	}

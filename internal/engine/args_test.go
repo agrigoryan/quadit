@@ -392,6 +392,7 @@ func missingScenario(t *testing.T, st store.Store) *probes {
 	do("chat.update", M{"id": boss, "title": "The boss fight"})
 	do("chat.delete", M{"id": boss})
 	do("chat.restore", M{"id": boss})
+	do("chat.standing", M{"agent": "@artist", "message": "Check in on the workspace"})
 	do("task.move", M{"id": "SVA-3", "project": "OPS"})
 	do("task.delete", M{"id": "SVA-2"})
 	do("task.restore", M{"id": "SVA-2"})

@@ -378,8 +378,13 @@ func (c conn) eventWhere(filter store.EventFilter) *clause {
 		if c.workspaceID != "" {
 			shared, args = `d.workspace_id = ? AND d.created_seq <= e.seq AND CAST(d.shared_with AS TEXT) LIKE ?`, []any{viewer, c.workspaceID, args[1]}
 		}
+		ownChat := ""
+		if filter.OneChat && looksUUID(filter.Chat) {
+			ownChat = ` OR (e.scope_type = 'chat' AND e.scope_id = ?)`
+			args = append(args, filter.Chat)
+		}
 		where.add(`(e.audience_id IS NULL OR e.audience_id = ? OR (e.scope_type = 'doc' AND e.scope_id IN
-			(SELECT d.id FROM docs d WHERE `+shared+`)))`, args...)
+			(SELECT d.id FROM docs d WHERE `+shared+`))`+ownChat+`)`, args...)
 	}
 	// Events in the tasks a task filter selects.
 	if filter.Tasks != nil {

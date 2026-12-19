@@ -46,6 +46,10 @@ func (c *cx) notify(userID, typ string, n core.Notification) error {
 		if on.kind == core.ThreadDoc && !CanSeeDoc(on.doc, userID) {
 			return nil // a private page not shared with them: not even its title
 		}
+		if on.kind == core.ThreadChat && on.work.Chat != nil && on.work.Chat.ProjectID == "" &&
+			userID != on.work.Chat.CreatedBy && userID != on.work.Chat.AgentID {
+			return nil // a chat of no project is its starter's and its agent's alone (C18b)
+		}
 		where = on.place()
 	}
 	if !m.Scope.MayRead(where.projectID) {

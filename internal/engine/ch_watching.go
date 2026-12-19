@@ -77,7 +77,11 @@ func (c *cx) watchSubject(subjectType, ref string, watcher core.Member) (string,
 		return t.ID, inTask(t), watcher.Scope.MayRead(t.ProjectID), err
 	case core.ThreadChat:
 		ch, err := c.liveChat("subject", ref)
-		return string(ch.ID), inChat(ch), watcher.Scope.MayRead(ch.ProjectID), err
+		mayFollow := watcher.Scope.MayRead(ch.ProjectID)
+		if ch.ProjectID == "" {
+			mayFollow = watcher.UserID == ch.CreatedBy || watcher.UserID == ch.AgentID
+		}
+		return string(ch.ID), inChat(ch), mayFollow, err
 	case "epic":
 		e, err := loadLive[core.Epic](c, "epic", "subject", ref)
 		return e.ID, inProject(e.ProjectID), watcher.Scope.MayRead(e.ProjectID), err

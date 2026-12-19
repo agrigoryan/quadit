@@ -24,6 +24,7 @@ type chatView struct {
 	ThreadID    core.ThreadID `json:"thread_id"`
 	Title       string        `json:"title"`
 	Project     string        `json:"project"`
+	Standing    bool          `json:"standing,omitempty"`
 	Agent       string        `json:"agent"`
 	Person      string        `json:"person"`
 	ArchivedAt  int64         `json:"archived_at,omitempty"`
@@ -58,8 +59,9 @@ func (s *Server) handleListChats(x *c) error {
 	} else if !truthyParam(v, "archived") {
 		conds = append(conds, store.Null("archived_at"))
 	}
+	conds = append(conds, store.Either(store.NotNull("project_id"), store.Eq("created_by", x.member.UserID)))
 	if x.projects != nil {
-		conds = append(conds, store.In("project_id", x.projects))
+		conds = append(conds, store.Either(store.In("project_id", x.projects), store.Null("project_id")))
 	}
 	if truthyParam(v, "mine") {
 		conds = append(conds, store.Eq("created_by", x.member.UserID))
@@ -107,7 +109,7 @@ func (who *viewer) chatViews(ctx context.Context, chats []core.Chat) ([]chatView
 	}
 	out := make([]chatView, len(chats))
 	for i, ch := range chats {
-		out[i] = chatView{ID: string(ch.ID), Key: ch.Key(), Number: ch.Number, ThreadID: ch.ThreadID, Title: ch.Title, Project: names.projects[ch.ProjectID].Key, Agent: names.handle(ch.AgentID),
+		out[i] = chatView{ID: string(ch.ID), Key: ch.Key(), Number: ch.Number, ThreadID: ch.ThreadID, Title: ch.Title, Project: names.projects[ch.ProjectID].Key, Standing: ch.Standing, Agent: names.handle(ch.AgentID),
 			Person: names.handle(ch.CreatedBy), ArchivedAt: ch.ArchivedAt, ActivitySeq: ch.ActivitySeq, Run: runOf[ch.ThreadID]}
 		var last []core.Message
 		if err := who.db.List(ctx, &last, store.Q{Where: []store.Cond{store.Eq("thread_id", ch.ThreadID), store.Null("decision_id"), store.Live},

@@ -72,7 +72,7 @@ func (who *viewer) readableRun(ctx context.Context, runID string) (core.Run, err
 	}
 	var th core.Thread
 	there, err = store.Find(ctx, who.db, &th, store.Eq("id", run.ThreadID))
-	if err != nil || !there || !who.canProject(th.ProjectID) {
+	if err != nil || !there || !who.seesThread(ctx, th) {
 		return run, cmp.Or(err, gone)
 	}
 	return run, nil

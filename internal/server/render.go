@@ -199,7 +199,7 @@ func (who *viewer) fromChats(ctx context.Context, tasks []core.Task, views []tas
 	}
 	keyOf := map[core.ThreadID]string{}
 	for _, c := range chats {
-		if c.DeletedAt == 0 && who.canProject(c.ProjectID) {
+		if c.DeletedAt == 0 && who.seesChat(c) {
 			keyOf[c.ThreadID] = c.Key()
 		}
 	}

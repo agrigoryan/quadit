@@ -61,6 +61,11 @@ func runStop(c *cx, a runStopArgs) error {
 	if err != nil {
 		return err
 	}
+	if t.IsChat() && !c.reachesChat(*t.Chat) {
+		e := notFound("run", a.ID)
+		e.Field = "id"
+		return e
+	}
 	if err := c.mayWriteIn(t.ProjectID); err != nil {
 		return err
 	}
@@ -146,7 +151,11 @@ func (c *cx) personsRun(field, runID, what string) (core.Run, Work, error) {
 		if t, err = c.work(run.ThreadID); err != nil {
 			return run, t, err
 		}
-		there = c.system || c.scope.MayRead(t.ProjectID)
+		if t.IsChat() {
+			there = c.reachesChat(*t.Chat)
+		} else {
+			there = c.system || c.scope.MayRead(t.ProjectID)
+		}
 	}
 	if !there {
 		e := notFound("run", runID)

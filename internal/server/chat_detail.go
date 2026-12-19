@@ -262,7 +262,11 @@ func (s *Server) handleShowChat(x *c) error {
 func (d chatDetail) text() string {
 	var b strings.Builder
 	v := d.Chat
-	fmt.Fprintf(&b, "%s  %s\nchat with %s, started by %s   project: %s   seq: %d\n", v.Key, v.Title, v.Agent, v.Person, v.Project, d.Seq)
+	fmt.Fprintf(&b, "%s  %s\nchat with %s, started by %s", v.Key, v.Title, v.Agent, v.Person)
+	if v.Project != "" {
+		fmt.Fprintf(&b, "   project: %s", v.Project)
+	}
+	fmt.Fprintf(&b, "   seq: %d\n", d.Seq)
 	for _, h := range d.Handoffs {
 		fmt.Fprintf(&b, "handed off %s %s (%s", h.Task, h.Title, h.How)
 		if h.Outcome != "" {
@@ -303,11 +307,16 @@ func (s *Server) handleChatRuns(x *c) error {
 }
 
 // handleChatRunOutlook answers what a message in the chat would start for
-// agent=, a task's outlook's twin (handleRunOutlook).
+// agent= (defaulting to the chat's own agent), a task's outlook's twin
+// (handleRunOutlook).
 func (s *Server) handleChatRunOutlook(x *c) error {
 	ch, err := x.chatOfPath()
 	if err != nil {
 		return err
 	}
-	return x.outlookOf(ch.ProjectID, engine.ChatWork(ch))
+	agentRef := x.r.URL.Query().Get("agent")
+	if agentRef == "" {
+		agentRef = ch.AgentID
+	}
+	return x.outlookOfAgent(ch.ProjectID, engine.ChatWork(ch), agentRef)
 }

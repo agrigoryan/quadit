@@ -495,6 +495,7 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 		return res
 	}
 	eventMerges(t, e, hold, st, ws.ID, owner.ID, do, byRun)
+	do("chat.standing", M{"agent": "@artist", "message": "Check in on the workspace"})
 
 	do("workspace.delete", M{"confirm": "events"})
 

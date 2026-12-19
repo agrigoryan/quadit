@@ -862,6 +862,7 @@ func (rw *richWorkspace) reads() []read {
 	add(inWS("/chats/{ref}", "/chats/"+chat, "/chats/"+chat+"?format=text", "/chats/"+strings.ToLower(chat), "/chats/"+id("chat"), "/chats/"+chat+"?raw=1",
 		"/chats/"+chat+"?since=0&compact=1", "/chats/C-999", "/chats/nonsense")...)
 	add(inWS("/chats/{ref}/runs", "/chats/"+chat+"/runs?ids="+id("run chat"), "/chats/"+chat+"/runs?ids=nope")...)
+	add(inWS("/chats/run-outlook", "/chats/run-outlook?agent=@artist")...)
 	add(inWS("/chats/{ref}/run-outlook", "/chats/"+chat+"/run-outlook?agent=@artist")...)
 	// Whose a thread is: as its owner's own read allows.
 	threadOf := func(path, key string) string {

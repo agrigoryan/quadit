@@ -87,17 +87,25 @@ func (who *viewer) canProject(projectID string) bool {
 	return who.projects == nil || projectID == "" || slices.Contains(who.projects, projectID)
 }
 
-// seesChat says whether the viewer may see a chat and what is in it: one
-// of a project it reads, and for a run's credential, its run's chat alone
-// (engine.ChatReach, the rule the changes keep too).
+// seesChat says whether the viewer may see a chat and what is in it: for a
+// chat of no project (C18b), only its starter and its own agent in its own
+// run (engine.OwnChat); otherwise one of a project it reads, and for a
+// run's credential, its run's chat alone (engine.ChatReach).
 func (who *viewer) seesChat(ch core.Chat) bool {
+	if ch.ProjectID == "" {
+		return engine.OwnChat(who.member.UserID, who.runThread, ch)
+	}
 	return who.canProject(ch.ProjectID) && engine.ChatReach(who.runThread, ch.ThreadID)
 }
 
 // seesThread says whether the viewer may read what is in a thread that is
-// no page's (a page's is canSeeDoc's): one of a project it reads, and a
-// chat's as seesChat says.
-func (who *viewer) seesThread(th core.Thread) bool {
+// no page's (a page's is canSeeDoc's): a projectless chat by seesChat,
+// otherwise one of a project it reads, and a chat's as seesChat says.
+func (who *viewer) seesThread(ctx context.Context, th core.Thread) bool {
+	if th.Kind == core.ThreadChat && th.ProjectID == "" {
+		var ch core.Chat
+		return who.db.Get(ctx, &ch, store.Eq("thread_id", th.ID)) == nil && who.seesChat(ch)
+	}
 	return who.canProject(th.ProjectID) && (th.Kind != core.ThreadChat || engine.ChatReach(who.runThread, th.ID))
 }
 
@@ -106,9 +114,9 @@ func (who *viewer) seesThread(th core.Thread) bool {
 // tasks of ids, those the rows name, are read at once, a page of ids per
 // read; another is read when it is asked of. Each task is read once. A
 // readableThreads answers, for each of the threads ids, whether the viewer
-// may read what is in it: one of a task, a chat or an epic by its
-// project; one of a page while they may see the page. A thread not there
-// is not. One not among ids is read when asked of.
+// may read what is in it: one of a task or an epic by its project; one of
+// a chat by seesChat; one of a page while they may see the page. A thread
+// not there is not. One not among ids is read when asked of.
 func (who *viewer) readableThreads(ctx context.Context, ids []core.ThreadID) func(core.ThreadID) bool {
 	may := map[core.ThreadID]bool{}
 	ids = slices.Compact(slices.Sorted(slices.Values(ids)))
@@ -118,19 +126,34 @@ func (who *viewer) readableThreads(ctx context.Context, ids []core.ThreadID) fun
 			break
 		}
 		var ofPages []core.ThreadID
+		var ofPrivateChats []core.ThreadID
 		for _, th := range threads {
-			if th.Kind == core.ThreadDoc {
+			switch {
+			case th.Kind == core.ThreadDoc:
 				ofPages = append(ofPages, th.ID)
-				continue
+			case th.Kind == core.ThreadChat && th.ProjectID == "":
+				ofPrivateChats = append(ofPrivateChats, th.ID)
+			default:
+				may[th.ID] = who.canProject(th.ProjectID) && (th.Kind != core.ThreadChat || engine.ChatReach(who.runThread, th.ID))
 			}
-			may[th.ID] = who.seesThread(th)
 		}
-		docs, err := store.ListIn[core.Doc](ctx, who.db, "thread_id", ofPages)
-		if err != nil {
-			break
+		if len(ofPages) > 0 {
+			docs, err := store.ListIn[core.Doc](ctx, who.db, "thread_id", ofPages)
+			if err != nil {
+				break
+			}
+			for _, d := range docs {
+				may[d.ThreadID] = who.canSeeDoc(d)
+			}
 		}
-		for _, d := range docs {
-			may[d.ThreadID] = who.canSeeDoc(d)
+		if len(ofPrivateChats) > 0 {
+			chats, err := store.ListIn[core.Chat](ctx, who.db, "thread_id", ofPrivateChats)
+			if err != nil {
+				break
+			}
+			for _, ch := range chats {
+				may[ch.ThreadID] = who.seesChat(ch)
+			}
 		}
 	}
 	return func(th core.ThreadID) bool {
@@ -141,7 +164,7 @@ func (who *viewer) readableThreads(ctx context.Context, ids []core.ThreadID) fun
 			switch {
 			case who.db.Get(ctx, &thread, store.Eq("id", th)) != nil:
 			case thread.Kind != core.ThreadDoc:
-				readable = who.seesThread(thread)
+				readable = who.seesThread(ctx, thread)
 			default:
 				readable = who.db.Get(ctx, &page, store.Eq("thread_id", th)) == nil && who.canSeeDoc(page)
 			}

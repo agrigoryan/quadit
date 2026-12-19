@@ -73,7 +73,7 @@ func (s *Server) opView(x *c, f engine.OpFacts) (engine.OperationView, bool, err
 		var th core.Thread
 		if there, err := store.Find(x.ctx(), x.db, &th, store.Eq("id", f.Merge.ChatThreadID)); err != nil {
 			return engine.OperationView{}, false, err
-		} else if there && x.seesThread(th) {
+		} else if there && x.seesThread(x.ctx(), th) {
 			sight.Origin, sight.Diagnostics = true, true
 		}
 	}

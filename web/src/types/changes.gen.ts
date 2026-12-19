@@ -60,7 +60,7 @@ export interface Changes {
   };
   "chat.create": {
     id?: string;
-    project: string;
+    project?: string;
     agent: string;
     message: string;
     title?: string;
@@ -71,6 +71,12 @@ export interface Changes {
   };
   "chat.restore": {
     id: string;
+  };
+  "chat.standing": {
+    id?: string;
+    agent: string;
+    message: string;
+    files?: AttachArgs[];
   };
   "chat.update": {
     id: string;

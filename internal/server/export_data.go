@@ -59,8 +59,81 @@ func (e *exporter) load() (*exportRows, error) {
 	if err != nil {
 		return nil, err
 	}
+	e.omitPrivateChats(r, byName, &evs)
 	r.tables = append(r.tables, exportTable{"tasks", r.tasks}, exportTable{"events", evs})
 	return r, nil
+}
+
+// omitPrivateChats leaves other people's chats of no project (C18b) and
+// everything on their threads out of a workspace export.
+func (e *exporter) omitPrivateChats(r *exportRows, byName map[string]any, evs *[]core.Event) {
+	me := e.who.member.UserID
+	chats, _ := byName["chats"].([]core.Chat)
+	hiddenChats := map[string]bool{}
+	hiddenThreads := map[core.ThreadID]bool{}
+	keptChats := make([]core.Chat, 0, len(chats))
+	for _, ch := range chats {
+		if ch.ProjectID == "" && ch.CreatedBy != me {
+			hiddenChats[string(ch.ID)] = true
+			hiddenThreads[ch.ThreadID] = true
+			continue
+		}
+		keptChats = append(keptChats, ch)
+	}
+	if len(hiddenThreads) == 0 {
+		return
+	}
+	byName["chats"] = keptChats
+	if threads, ok := byName["threads"].([]core.Thread); ok {
+		byName["threads"] = keep(threads, func(th core.Thread) bool { return !hiddenThreads[th.ID] })
+	}
+	r.comments = keep(r.comments, func(m core.Message) bool { return !hiddenThreads[m.ThreadID] })
+	byName["messages"] = r.comments
+	hiddenDecisions := map[string]bool{}
+	keptDecisions := make([]core.Decision, 0, len(r.decisions))
+	for _, d := range r.decisions {
+		if hiddenThreads[d.ThreadID] {
+			hiddenDecisions[d.ID] = true
+			continue
+		}
+		keptDecisions = append(keptDecisions, d)
+	}
+	r.decisions = keptDecisions
+	byName["decisions"] = r.decisions
+	r.options = keep(r.options, func(o core.Option) bool { return !hiddenDecisions[o.DecisionID] })
+	byName["decision_options"] = r.options
+	if handoffs, ok := byName["handoffs"].([]core.Handoff); ok {
+		byName["handoffs"] = keep(handoffs, func(h core.Handoff) bool { return !hiddenThreads[h.ThreadID] })
+	}
+	hiddenFiles := map[string]bool{}
+	visibleFiles := map[string]bool{}
+	keptAtts := make([]core.Attachment, 0, len(r.atts))
+	for _, a := range r.atts {
+		if hiddenThreads[a.ThreadID] {
+			hiddenFiles[a.FileID] = true
+			continue
+		}
+		visibleFiles[a.FileID] = true
+		keptAtts = append(keptAtts, a)
+	}
+	r.atts = keptAtts
+	byName["attachments"] = r.atts
+	r.files = keep(r.files, func(f core.File) bool { return !hiddenFiles[f.ID] || visibleFiles[f.ID] })
+	byName["files"] = r.files
+	for i := range r.tables {
+		if updated, ok := byName[r.tables[i].name]; ok {
+			r.tables[i].rows = updated
+		}
+	}
+	*evs = keep(*evs, func(ev core.Event) bool {
+		if ev.ScopeType == core.ThreadChat && hiddenChats[ev.ScopeID] {
+			return false
+		}
+		if ev.AudienceID != "" && ev.AudienceID != me {
+			return false
+		}
+		return true
+	})
 }
 
 // data writes data/: every workspace table as JSON.

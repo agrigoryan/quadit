@@ -42,6 +42,7 @@ api GET /api/v1/w/{workspace}/agents/{id}/settings
 api GET /api/v1/w/{workspace}/audit
 api GET /api/v1/w/{workspace}/bootstrap
 api GET /api/v1/w/{workspace}/chats
+api GET /api/v1/w/{workspace}/chats/run-outlook
 api GET /api/v1/w/{workspace}/chats/{ref}
 api GET /api/v1/w/{workspace}/chats/{ref}/run-outlook
 api GET /api/v1/w/{workspace}/chats/{ref}/runs
@@ -240,12 +241,20 @@ change chat.create arg id
 change chat.create arg id optional
 change chat.create arg message
 change chat.create arg project
+change chat.create arg project optional
 change chat.create arg title
 change chat.create arg title optional
 change chat.delete
 change chat.delete arg id
 change chat.restore
 change chat.restore arg id
+change chat.standing
+change chat.standing arg agent
+change chat.standing arg files
+change chat.standing arg files optional
+change chat.standing arg id
+change chat.standing arg id optional
+change chat.standing arg message
 change chat.update
 change chat.update arg archived
 change chat.update arg archived optional

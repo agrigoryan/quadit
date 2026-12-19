@@ -116,9 +116,10 @@ agent.update (admin): id (required), name, description, avatar, scope, handoff_l
 attachment.add (member): id, file (required), role, caption, task, chat, message, decision, option, doc
 attachment.remove (member): id (required)
 attachment.restore (member): id (required)
-chat.create (member): id, project (required), agent (required), message (required), title, files
+chat.create (member): id, project, agent (required), message (required), title, files
 chat.delete (member): id (required)
 chat.restore (member): id (required)
+chat.standing (member): id, agent (required), message (required), files
 chat.update (member): id (required), title, archived
 cycle.create (member): id, project (required), name, starts_on (required), ends_on (required)
 cycle.delete (member): id (required)
@@ -8356,6 +8357,12 @@ answer: as_is by @bea at <minute>
 200
 {
  "runs": []
+}
+
+=== GET /api/v1/w/games/chats/run-outlook?agent=@artist
+200
+{
+ "outlook": "starts"
 }
 
 === GET /api/v1/w/games/chats/C-1/run-outlook?agent=@artist

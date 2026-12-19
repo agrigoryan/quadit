@@ -305,7 +305,7 @@ func (who *viewer) namedRefs(ctx context.Context, refs []core.Ref) ([]namedRef, 
 			if err != nil {
 				return nil, err
 			}
-			if !there || !who.canProject(ch.ProjectID) {
+			if !there || !who.seesChat(ch) {
 				continue
 			}
 			named.Title, named.Chat = ch.Title, ch.Key()

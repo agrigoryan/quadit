@@ -55,9 +55,10 @@ type offer struct {
 	// in place; busyMain, those a chat's run works in the main checkout
 	// of; busyTasks, of those it works in in a worktree, by source, the
 	// tasks.
-	busy      map[string]bool
-	busyMain  map[string]bool
-	busyTasks map[string]map[core.ThreadID]bool
+	busy        map[string]bool
+	busyMain    map[string]bool
+	busyTasks   map[string]map[core.ThreadID]bool
+	busyThreads map[core.ThreadID]bool
 }
 
 // placeMode is where a run works in a source of mode: a chat's in the
@@ -80,6 +81,12 @@ func placeMode(chat bool, mode string) string {
 // a worktree source holds the source's own place, as a run in place does:
 // it waits for another run there, and for nothing else.
 func (o offer) placeBusy(run core.Run, chat bool) string {
+	if chat && run.ProjectID == "" {
+		if o.busyThreads[run.ThreadID] {
+			return core.WaitsSourceBusy
+		}
+		return ""
+	}
 	src := o.sources[run.ProjectID]
 	if o.busy[src.ID] || o.busyMain[src.ID] && src.Mode != core.FolderWorktree {
 		return core.WaitsSourceBusy
@@ -109,13 +116,14 @@ func (o offer) why(run core.Run, l look, st standing, now int64) string {
 		return why
 	}
 	program := l.agent.Program
+	projectless := l.chat && run.ProjectID == ""
 	src, sourced := o.sources[run.ProjectID]
 	switch {
-	case !sourced:
+	case !projectless && !sourced:
 		return core.WaitsNoSource
-	case src.State != core.SourceReady || o.binding != 0 && src.CheckedBinding != o.binding:
+	case !projectless && (src.State != core.SourceReady || o.binding != 0 && src.CheckedBinding != o.binding):
 		return core.WaitsSourceNotReady
-	case o.changing[run.ProjectID]:
+	case !projectless && o.changing[run.ProjectID]:
 		return core.WaitsSourceChanging
 	case !o.settings.Enabled:
 		return core.WaitsAgentsOff
@@ -153,6 +161,12 @@ func (o offer) why(run core.Run, l look, st standing, now int64) string {
 // checkout, a merge into it open or unresolved; and anywhere, a quarantine
 // that keeps the tree or the source.
 func (o offer) treeWhy(run core.Run, chat bool, st standing) string {
+	if chat && run.ProjectID == "" {
+		if o.everything {
+			return core.WaitsSourceBusy
+		}
+		return ""
+	}
 	src := o.sources[run.ProjectID]
 	switch placeMode(chat, src.Mode) {
 	case core.FolderWorktree:
@@ -193,7 +207,8 @@ func (o offer) treeWhy(run core.Run, chat bool, st standing) string {
 // readOffer reads what the install offers the runs of this workspace.
 func (r runReads) readOffer() (offer, error) {
 	o := offer{programs: map[string]core.Program{}, logins: map[string]core.HostLogin{}, accounts: map[string]core.Account{},
-		sources: map[string]core.ProjectSource{}, busy: map[string]bool{}, busyMain: map[string]bool{}, busyTasks: map[string]map[core.ThreadID]bool{}}
+		sources: map[string]core.ProjectSource{}, busy: map[string]bool{}, busyMain: map[string]bool{}, busyTasks: map[string]map[core.ThreadID]bool{},
+		busyThreads: map[core.ThreadID]bool{}}
 	if _, err := store.Find(r.ctx, r.db, &o.settings, store.Eq("id", 1)); err != nil {
 		return o, err
 	}
@@ -292,6 +307,10 @@ func (r runReads) readOffer() (offer, error) {
 		return o, err
 	}
 	for _, run := range open {
+		o.busyThreads[run.ThreadID] = true
+		if run.ProjectID == "" {
+			continue
+		}
 		src := o.sources[run.ProjectID].ID
 		switch core.ModeOf(run.Place) {
 		case core.PlaceMain:
@@ -368,7 +387,9 @@ func waitsFor(o offer, run core.Run, l look, st standing, asking bool, now int64
 	w := WaitsFor{Reason: o.why(run, l, st, now)}
 	switch w.Reason {
 	case "":
-		w.mode = placeMode(l.chat, o.sources[run.ProjectID].Mode)
+		if !(l.chat && run.ProjectID == "") {
+			w.mode = placeMode(l.chat, o.sources[run.ProjectID].Mode)
+		}
 	case core.WaitsAccountHeld:
 		w.Until = o.accounts[l.agent.Program].HeldUntil
 	case core.WaitsWorkspaceBusy:

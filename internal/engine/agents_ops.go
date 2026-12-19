@@ -281,6 +281,15 @@ func (c *cx) taskGuard(op core.Operation, m core.OperationMerge) (*opRefusal, er
 		if ok, err := c.reads().goOn(run); err != nil || !ok {
 			return refuseOp("no_reach", "the run no longer reaches %s", t.Key), err
 		}
+		if run.ProjectID == "" {
+			if ok, err := c.writesIn(run.AskedBy, t.ProjectID); err != nil || !ok {
+				return refuseOp("no_reach", "the run no longer reaches %s", t.Key), err
+			}
+			var agent core.Member
+			if there, err := store.Find(c.ctx, c.tx, &agent, store.Eq("user_id", run.AgentID), store.Null("removed_at"), store.Null("suspended_at")); err != nil || !there || !agent.Scope.MayRead(t.ProjectID) {
+				return refuseOp("no_reach", "the run no longer reaches %s", t.Key), err
+			}
+		}
 	case core.OpByApproval:
 		if c.at-op.CreatedAt > approvalLasts.Milliseconds() {
 			return refuseOp("expired", "the approval is more than a day old: ask again"), nil

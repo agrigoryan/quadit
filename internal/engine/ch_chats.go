@@ -18,14 +18,17 @@ import (
 
 func init() {
 	register("chat.create", core.RoleMember, chatCreate)
+	register("chat.standing", core.RoleMember, chatStanding)
 	register("chat.update", core.RoleMember, chatUpdate)
 	register("chat.delete", core.RoleMember, chatDelete)
 	register("chat.restore", core.RoleMember, chatRestore)
 }
 
 type chatCreateArgs struct {
-	ID      string `json:"id"`
-	Project string `json:"project" quadit:"required,handler"`
+	ID string `json:"id"`
+	// Project is optional (C18a): omitted or empty starts a private chat
+	// with no project, visible only to its starter and its own agent run.
+	Project string `json:"project"`
 	// Agent is the chat's agent, for good: it answers every message.
 	Agent   string `json:"agent" quadit:"required,handler"`
 	Message string `json:"message" quadit:"required,handler"`
@@ -34,6 +37,13 @@ type chatCreateArgs struct {
 	Title string `json:"title"`
 	// Files the person uploaded, on the first message.
 	Files []attachArgs `json:"files"`
+}
+
+type chatStandingArgs struct {
+	ID      string       `json:"id"`
+	Agent   string       `json:"agent" quadit:"required,handler"`
+	Message string       `json:"message" quadit:"required,handler"`
+	Files   []attachArgs `json:"files"`
 }
 
 // ReasonChat refuses a change a chat does not take: it is not a task.
@@ -54,12 +64,16 @@ func chatCreate(c *cx, a chatCreateArgs) error {
 	if message == "" {
 		return invalid("message", "a chat starts with a message")
 	}
-	project, err := c.project(a.Project)
-	if err != nil {
-		return err
-	}
-	if project.ArchivedAt != 0 {
-		return conflictErr("project %s is archived", project.Key)
+	var projectID, projectKey string
+	if strings.TrimSpace(a.Project) != "" {
+		project, err := c.project(a.Project)
+		if err != nil {
+			return err
+		}
+		if project.ArchivedAt != 0 {
+			return conflictErr("project %s is archived", project.Key)
+		}
+		projectID, projectKey = project.ID, project.Key
 	}
 	agent, err := c.memberRef("agent", a.Agent)
 	if err != nil {
@@ -68,8 +82,8 @@ func chatCreate(c *cx, a chatCreateArgs) error {
 	if agent.Kind != core.KindAgent {
 		return invalid("agent", "@%s is not an agent: a chat is with an agent", agent.Handle)
 	}
-	if !agent.Scope.MayRead(project.ID) {
-		return invalid("agent", "@%s's access does not include project %s, so it cannot chat about it", agent.Handle, project.Key)
+	if projectID != "" && !agent.Scope.MayRead(projectID) {
+		return invalid("agent", "@%s's access does not include project %s, so it cannot chat about it", agent.Handle, projectKey)
 	}
 	if agent.SuspendedAt != 0 {
 		return invalid("agent", "@%s is suspended: it answers no chat until it is resumed", agent.Handle)
@@ -81,12 +95,75 @@ func chatCreate(c *cx, a chatCreateArgs) error {
 	if title == "" {
 		title = chatTitle(message)
 	}
+	return c.openChat(cid, projectID, false, title, agent, message, a.Files)
+}
+
+// chatStanding sends a person's message to their one standing chat with
+// an agent (C18h): finds it (un-archiving if archived) or creates it on
+// the first message, then posts the message in the same write.
+func chatStanding(c *cx, a chatStandingArgs) error {
+	if c.run != nil || c.actor.Kind == core.KindAgent {
+		return forbidden("agents make no chats: a chat is a person's, with an agent")
+	}
+	message := strings.TrimSpace(a.Message)
+	if message == "" {
+		return invalid("message", "a chat starts with a message")
+	}
+	agent, err := c.memberRef("agent", a.Agent)
+	if err != nil {
+		return err
+	}
+	if agent.Kind != core.KindAgent {
+		return invalid("agent", "@%s is not an agent: a chat is with an agent", agent.Handle)
+	}
+	if agent.SuspendedAt != 0 {
+		return invalid("agent", "@%s is suspended: it answers no chat until it is resumed", agent.Handle)
+	}
+	if agent.Program == "" {
+		return invalid("agent", "@%s has no program to run: give it one in its settings first", agent.Handle)
+	}
+	var existing core.Chat
+	there, err := store.Find(c.ctx, c.tx, &existing,
+		store.Eq("created_by", c.actor.UserID),
+		store.Eq("agent_id", agent.UserID),
+		store.Eq("standing", true),
+		store.Null("deleted_at"))
+	if err != nil {
+		return err
+	}
+	if there {
+		if existing.ArchivedAt != 0 {
+			p := newPatch()
+			p.put("archived_at", existing.ArchivedAt, int64(0))
+			p.set["archived_at"] = nil
+			if err := c.saveChat(existing, p, core.EventData{}); err != nil {
+				return err
+			}
+		}
+		if err := c.postChatMessage(existing, message, a.Files); err != nil {
+			return err
+		}
+		c.ref, c.key = string(existing.ID), existing.Key()
+		return nil
+	}
+	cid, err := newID("id", a.ID)
+	if err != nil {
+		return err
+	}
+	title := strings.TrimSpace(agent.Name)
+	if title == "" {
+		title = "@" + agent.Handle
+	}
+	return c.openChat(cid, "", true, title, agent, message, a.Files)
+}
+
+func (c *cx) openChat(cid, projectID string, standing bool, title string, agent core.Member, message string, files []attachArgs) error {
 	n, err := c.tx.Incr(c.ctx, "workspaces", "chat_counter", 1, store.Eq("id", c.ws))
 	if err != nil {
 		return err
 	}
 	seq := c.tx.NextSeq()
-	ch := core.Chat{ID: core.ChatID(cid), WorkspaceID: c.ws, ProjectID: project.ID, Number: n, Title: title, AgentID: agent.UserID,
+	ch := core.Chat{ID: core.ChatID(cid), WorkspaceID: c.ws, ProjectID: projectID, Standing: standing, Number: n, Title: title, AgentID: agent.UserID,
 		CreatedBy: c.actor.UserID, CreatedAt: c.at, CreatedSeq: seq, UpdatedSeq: seq, ActivitySeq: seq}
 	if err := c.insertOwned(&ch); err != nil {
 		return err
@@ -98,19 +175,23 @@ func chatCreate(c *cx, a chatCreateArgs) error {
 	if err := c.watch(ch.CreatedBy, core.ThreadChat, string(ch.ID)); err != nil {
 		return err
 	}
-	first := map[string]any{"id": id.New(), "chat": string(ch.ID), "body": message}
-	if len(a.Files) > 0 {
-		files := make([]attachArgs, len(a.Files))
-		for i, f := range a.Files {
-			files[i] = attachArgs{ID: f.ID, File: f.File, Caption: f.Caption}
-		}
-		first["attachments"] = files
-	}
-	if err := c.applyNested("message.create", first); err != nil {
+	if err := c.postChatMessage(ch, message, files); err != nil {
 		return err
 	}
 	c.ref, c.key = string(ch.ID), ch.Key()
 	return nil
+}
+
+func (c *cx) postChatMessage(ch core.Chat, message string, files []attachArgs) error {
+	first := map[string]any{"id": id.New(), "chat": string(ch.ID), "body": message}
+	if len(files) > 0 {
+		atts := make([]attachArgs, len(files))
+		for i, f := range files {
+			atts[i] = attachArgs{ID: f.ID, File: f.File, Caption: f.Caption}
+		}
+		first["attachments"] = atts
+	}
+	return c.applyNested("message.create", first)
 }
 
 // chatTitle is a chat's title from its first message: the first line with
@@ -219,6 +300,19 @@ func chatRestore(c *cx, a chatArgs) error {
 		c.ref, c.key = string(ch.ID), ch.Key()
 		return nil // not in the trash: nothing to do
 	}
+	if ch.Standing {
+		n, err := c.tx.Count(c.ctx, "chats",
+			store.Eq("created_by", ch.CreatedBy),
+			store.Eq("agent_id", ch.AgentID),
+			store.Eq("standing", true),
+			store.Null("deleted_at"))
+		if err != nil {
+			return err
+		}
+		if n > 0 {
+			return conflictErr("you already have a standing chat with this agent: delete it first to restore %s", ch.Key())
+		}
+	}
 	p := newPatch()
 	p.put("deleted_at", ch.DeletedAt, int64(0))
 	p.set["deleted_at"], p.set["deleted_by"] = nil, nil
@@ -303,9 +397,11 @@ func (c *cx) anyChat(field, ref string) (core.Chat, error) {
 	return ch, nil
 }
 
-// reachesChat says whether the caller reaches chat ch: its project read by
-// both the member and the credential, ChatReach for a run, and for an
-// agent outside a run its own chats alone.
+// reachesChat says whether the caller reaches chat ch: for a projectless
+// chat (C18b), only its starter and its own agent in its own run (OwnChat);
+// for a project chat, its project read by both the member and the
+// credential, ChatReach for a run, and for an agent outside a run its own
+// chats alone.
 func (c *cx) reachesChat(ch core.Chat) bool {
 	if c.system {
 		return true
@@ -314,8 +410,24 @@ func (c *cx) reachesChat(ch core.Chat) bool {
 	if c.run != nil {
 		runThread = c.run.ThreadID
 	}
+	if ch.ProjectID == "" {
+		return OwnChat(c.actor.UserID, runThread, ch)
+	}
 	return c.actor.Scope.MayRead(ch.ProjectID) && c.scope.MayRead(ch.ProjectID) && ChatReach(runThread, ch.ThreadID) &&
 		(c.actor.Kind != core.KindAgent || c.run != nil || ch.AgentID == c.actor.UserID)
+}
+
+// OwnChat is the reach rule for a chat with no project (C18b): only its
+// starter (outside a run credential), or its own agent acting with a run
+// credential on this chat's thread. Admins and owners have no exception.
+func OwnChat(userID string, runThread core.ThreadID, ch core.Chat) bool {
+	if ch.ProjectID != "" {
+		return true
+	}
+	if runThread != "" {
+		return runThread == ch.ThreadID && ch.AgentID == userID
+	}
+	return ch.CreatedBy == userID
 }
 
 // ChatReach is the one rule of what a run's credential reaches of chats,

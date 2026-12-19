@@ -374,17 +374,25 @@ func (r *Runner) readPage(c *cx, runs []core.Run) (grantPageReads, error) {
 	return pg, err
 }
 
+// attachedSource is a ready workspace source attached to a projectless
+// chat's grant (C18c).
+type attachedSource struct {
+	src        core.ProjectSource
+	projectKey string
+}
+
 // grantPlace is where a candidate would work: its source, its place's
 // mode, its task's worktree (one to use, or a new one to make, a foreign
-// one never made to abandon first), and the folder its session is made
-// in, by which it is resumed.
+// one never made to abandon first), attached sources for a projectless
+// chat, and the folder its session is made in, by which it is resumed.
 type grantPlace struct {
-	src     core.ProjectSource
-	mode    string
-	tree    *core.Worktree
-	newTree string // the id of the tree to make
-	abandon *core.Worktree
-	folder  string
+	src      core.ProjectSource
+	attached []attachedSource
+	mode     string
+	tree     *core.Worktree
+	newTree  string // the id of the tree to make
+	abandon  *core.Worktree
+	folder   string
 }
 
 // tryGrant judges one candidate (3.2 step 3) and grants it when nothing
@@ -446,6 +454,18 @@ func (r *Runner) tryGrant(c *cx, run core.Run, pg grantPageReads, claimID string
 // placeOf is where run would work, or the wait that keeps it (3.14).
 func (r *Runner) placeOf(c *cx, run core.Run, l look, pg grantPageReads) (grantPlace, string, error) {
 	binding := r.h.Binding()
+	if l.chat && run.ProjectID == "" {
+		pl := grantPlace{folder: "chat:" + string(run.ThreadID)}
+		if pg.occ.threads[run.ThreadID] || pg.o.everything {
+			return pl, core.WaitsSourceBusy, nil
+		}
+		attached, err := r.attachedSources(c, run, l, pg, binding)
+		if err != nil {
+			return pl, "", err
+		}
+		pl.attached = attached
+		return pl, "", nil
+	}
 	src, ok := pg.o.sources[run.ProjectID]
 	switch {
 	case !ok:
@@ -497,6 +517,56 @@ func (r *Runner) placeOf(c *cx, run core.Run, l look, pg grantPageReads) (grantP
 		return pl, busy, err
 	}
 	return pl, "", nil
+}
+
+// attachedSources picks the workspace's ready sources a projectless chat
+// run may read and write (C18c, H26): ready under this binding, live
+// project, reachable for writing by both the agent and the asker, and
+// free of open source requests, unresolved merges, or quarantines.
+func (r *Runner) attachedSources(c *cx, run core.Run, l look, pg grantPageReads, binding int64) ([]attachedSource, error) {
+	asker := pg.st.members[run.AskedBy]
+	if l.agent.Scope != nil && l.agent.Scope.ReadOnly {
+		return nil, nil
+	}
+	var projIDs []string
+	var candidates []core.ProjectSource
+	for _, s := range pg.o.sources {
+		if s.State != core.SourceReady || s.CheckedBinding != binding {
+			continue
+		}
+		if pg.o.changing[s.ProjectID] || pg.o.quarantined[s.ID] {
+			continue
+		}
+		if slices.ContainsFunc(pg.o.ops[s.ID], func(op core.Operation) bool {
+			return op.Kind == core.OpMerge && op.State == core.OpUnresolved
+		}) {
+			continue
+		}
+		if !l.agent.Scope.MayRead(s.ProjectID) || !mayWorkIn(asker, s.ProjectID) {
+			continue
+		}
+		candidates = append(candidates, s)
+		projIDs = append(projIDs, s.ProjectID)
+	}
+	if len(candidates) == 0 {
+		return nil, nil
+	}
+	projects, err := store.ListIn[core.Project](c.ctx, c.tx, "id", projIDs, store.Live, store.Null("archived_at"))
+	if err != nil {
+		return nil, err
+	}
+	keyOf := map[string]string{}
+	for _, p := range projects {
+		keyOf[p.ID] = p.Key
+	}
+	var out []attachedSource
+	for _, s := range candidates {
+		if key := keyOf[s.ProjectID]; key != "" {
+			out = append(out, attachedSource{src: s, projectKey: key})
+		}
+	}
+	slices.SortFunc(out, func(a, b attachedSource) int { return cmp.Compare(a.projectKey, b.projectKey) })
+	return out, nil
 }
 
 // treeOf is a task's worktree for a grant in a worktree source (3.2 step
@@ -583,9 +653,12 @@ func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, pl grantPlace, 
 	if err != nil {
 		return nil, err
 	}
-	place := &core.RunPlace{Mode: pl.mode}
-	if tree != nil {
-		place.Branch, place.Base = tree.Branch, tree.Base
+	var place *core.RunPlace
+	if pl.mode != "" {
+		place = &core.RunPlace{Mode: pl.mode}
+		if tree != nil {
+			place.Branch, place.Base = tree.Branch, tree.Base
+		}
 	}
 	p := newPatch()
 	p.put("state", run.State, core.RunClaimed)
@@ -600,13 +673,22 @@ func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, pl grantPlace, 
 	if moved, err := c.move(run, []string{core.RunRequested}, p); err != nil || !moved {
 		return nil, cmpErr(err, conflictErr("the run was taken meanwhile"))
 	}
-	own := core.RunSource{RunID: run.ID, ClaimID: claimID, WorkspaceID: run.WorkspaceID, SourceID: pl.src.ID, ProjectID: pl.src.ProjectID,
-		Rev: pl.src.Rev, Role: core.SourceOwn}
-	if tree != nil {
-		own.WorktreeID = tree.ID
+	if pl.src.ID != "" {
+		own := core.RunSource{RunID: run.ID, ClaimID: claimID, WorkspaceID: run.WorkspaceID, SourceID: pl.src.ID, ProjectID: pl.src.ProjectID,
+			Rev: pl.src.Rev, Role: core.SourceOwn}
+		if tree != nil {
+			own.WorktreeID = tree.ID
+		}
+		if err := c.tx.Insert(c.ctx, own); err != nil {
+			return nil, err
+		}
 	}
-	if err := c.tx.Insert(c.ctx, own); err != nil {
-		return nil, err
+	for _, a := range pl.attached {
+		att := core.RunSource{RunID: run.ID, ClaimID: claimID, WorkspaceID: run.WorkspaceID, SourceID: a.src.ID, ProjectID: a.src.ProjectID,
+			Rev: a.src.Rev, Role: core.SourceAttached}
+		if err := c.tx.Insert(c.ctx, att); err != nil {
+			return nil, err
+		}
 	}
 	token, err := c.runToken(*run)
 	if err != nil {
@@ -645,7 +727,12 @@ func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, pl grantPlace, 
 	} else {
 		g.Task = facts.owner
 	}
-	g.Sources = []seam.GrantSource{grantSource(pl.src, facts.owner.ProjectKey, true)}
+	if pl.src.ID != "" {
+		g.Sources = []seam.GrantSource{grantSource(pl.src, facts.owner.ProjectKey, true)}
+	}
+	for _, a := range pl.attached {
+		g.Sources = append(g.Sources, grantSource(a.src, a.projectKey, false))
+	}
 	if tree != nil {
 		g.Tree = grantTreeOf(*tree)
 		siblings, err := c.siblings(*run, t.ID)

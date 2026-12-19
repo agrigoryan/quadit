@@ -311,5 +311,10 @@ run.created {"row":{"id":"#184","session_id":"#169","thread_id":"#165","agent_id
 message.created {"key":"C-2","row":{"id":"#185","thread_id":"#165","kind":"plain","run_id":"#168","author_id":"#163","body":"Merged.","created_at":1774170242000,"created_seq":311,"updated_seq":311}}
 notification.created {"row":{"id":"#186","user_id":"#5","seq":312,"type":"comment","actor_id":"#163","thread_id":"#165","entity_type":"message","entity_id":"#185","title":"C-2 Draw the gate, then merge it","snippet":"Merged.","created_at":1774170242000,"addressed":true}}
 notification.updated {"changes":{"read_at":{"from":null,"to":1774170242000}},"ids":["#167","#173"]}
-run.updated {"changes":{"ended_at":{"from":0,"to":1774170244000},"reason":{"from":null,"to":"workspace_deleted"},"state":{"from":"requested","to":"not_started"}},"id":"#184"}
+chat.created {"row":{"id":"#187","thread_id":"#188","project_id":"","number":3,"title":"Artist","agent_id":"#2","created_by":"#5","created_at":1774170244000,"created_seq":314,"updated_seq":314,"activity_seq":314,"standing":true,"key":"C-3"}}
+message.created {"key":"C-3","row":{"id":"#189","thread_id":"#188","kind":"plain","author_id":"#5","body":"Check in on the workspace","created_at":1774170244000,"created_seq":315,"updated_seq":315}}
+notification.created {"row":{"id":"#190","user_id":"#2","seq":316,"type":"comment","actor_id":"#5","thread_id":"#188","entity_type":"message","entity_id":"#189","title":"C-3 Artist","snippet":"Check in on the workspace","created_at":1774170244000,"addressed":true,"asked_by":"#5"}}
+run.created {"row":{"id":"#191","session_id":"#192","thread_id":"#188","agent_id":"#2","project_id":"","state":"requested","reason":"","cause_seq":316,"cause_type":"comment","by_agent":false,"asked_by":"#5","generation":0,"attempt":1,"changes":0,"requested_at":1774170244000,"updated_seq":317}}
+run.updated {"changes":{"ended_at":{"from":0,"to":1774170245000},"reason":{"from":null,"to":"workspace_deleted"},"state":{"from":"requested","to":"not_started"}},"id":"#184"}
+run.updated {"changes":{"ended_at":{"from":0,"to":1774170245000},"reason":{"from":null,"to":"workspace_deleted"},"state":{"from":"requested","to":"not_started"}},"id":"#191"}
 workspace.deleted {"gone":true,"id":"#1","slug":"events"}

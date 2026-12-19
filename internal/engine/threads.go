@@ -157,12 +157,20 @@ func (w Work) Kind() string {
 
 // place is where the work's own events belong.
 func (w Work) place() place {
+	if w.IsChat() {
+		return inChat(*w.Chat)
+	}
 	return place{scopeType: w.Kind(), scopeID: w.ID, projectID: w.ProjectID}
 }
 
-// inChat places an event in a chat.
+// inChat places an event in a chat. A chat with no project (C18b) carries
+// its starter as audience so other members never see it in the feed.
 func inChat(ch core.Chat) place {
-	return place{scopeType: core.ThreadChat, scopeID: string(ch.ID), projectID: ch.ProjectID}
+	p := place{scopeType: core.ThreadChat, scopeID: string(ch.ID), projectID: ch.ProjectID}
+	if ch.ProjectID == "" {
+		p.audience = ch.CreatedBy
+	}
+	return p
 }
 
 // WorkOf reads the work on thread th, with the conditions where on its
@@ -302,10 +310,16 @@ func (o owner) thread() core.ThreadID {
 }
 
 // audience is who alone sees events in the owner's thread: a private
-// page's owner; "" for everyone the place lets see them.
+// page's owner or a projectless chat's starter; "" for everyone the place
+// lets see them.
 func (o owner) audience() string {
-	if o.kind == core.ThreadDoc {
+	switch o.kind {
+	case core.ThreadDoc:
 		return docAudience(o.doc)
+	case core.ThreadChat:
+		if o.work.Chat != nil && o.work.Chat.ProjectID == "" {
+			return o.work.Chat.CreatedBy
+		}
 	}
 	return ""
 }

@@ -243,7 +243,13 @@ func (c *cx) runMayShow(fileID string) (bool, error) {
 		case core.ThreadDoc:
 			projectID = o.doc.ProjectID
 		}
-		if projectID != "" && c.reach.MayRead(projectID) && (o.kind != core.ThreadChat || c.reaches(o)) {
+		if o.kind == core.ThreadChat {
+			if c.reaches(o) && (projectID == "" || c.reach.MayRead(projectID)) {
+				return true, nil
+			}
+			continue
+		}
+		if projectID != "" && c.reach.MayRead(projectID) {
 			return true, nil
 		}
 	}

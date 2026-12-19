@@ -82,10 +82,12 @@ func (c *cx) warn(format string, a ...any) {
 }
 
 // place is where in the workspace an event belongs: its scope (a task, a
-// page, a project, the workspace), and the project whose access decides who
-// may see it ("" for none).
+// page, a project, the workspace), the project whose access decides who
+// may see it ("" for none), and an optional default audience (for private
+// chat threads with no project).
 type place struct {
 	scopeType, scopeID, projectID string
+	audience                      string
 }
 
 // inTask places an event in a task.
@@ -180,7 +182,7 @@ func (c *cx) emit(e event) error {
 	ev := core.Event{
 		WorkspaceID: c.ws, Seq: e.seq, At: c.at, ActorID: cmp.Or(e.by, c.actor.UserID), ChangeID: c.change.ID,
 		Type: e.typ, EntityType: e.entity, EntityID: e.entityID, ScopeType: e.place.scopeType, ScopeID: e.place.scopeID,
-		ProjectID: e.place.projectID, AudienceID: e.audience, Data: raw,
+		ProjectID: e.place.projectID, AudienceID: cmp.Or(e.audience, e.place.audience), Data: raw,
 	}
 	if err := c.tx.Emit(c.ctx, ev); err != nil {
 		return err

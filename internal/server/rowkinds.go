@@ -404,9 +404,10 @@ func rowKindNamed(name string) (rowKind, bool) {
 }
 
 // visibleHandoffs is the rule of hand-offs: one is seen by whoever may
-// read both its chat and its task.
+// read both its chat (ThreadReach, including private projectless chats)
+// and its task.
 func visibleHandoffs(ctx context.Context, who *viewer, rows []core.Handoff) []core.Handoff {
-	if !who.limited() {
+	if len(rows) == 0 {
 		return rows
 	}
 	ids := make([]string, 0, len(rows))
@@ -414,7 +415,11 @@ func visibleHandoffs(ctx context.Context, who *viewer, rows []core.Handoff) []co
 	for _, h := range rows {
 		ids, threads = append(ids, h.TaskID), append(threads, h.ThreadID)
 	}
-	mayRead, mayReadChat := who.readableTasks(ctx, ids), who.readableThreads(ctx, threads)
+	mayReadChat := who.readableThreads(ctx, threads)
+	if !who.limited() {
+		return keep(rows, func(h core.Handoff) bool { return mayReadChat(h.ThreadID) })
+	}
+	mayRead := who.readableTasks(ctx, ids)
 	return keep(rows, func(h core.Handoff) bool { return mayReadChat(h.ThreadID) && mayRead(h.TaskID) })
 }
 
@@ -531,7 +536,7 @@ func withoutHiddenEnds(r core.Relation, mayRead func(taskID string) bool) core.R
 // about a task of a project the member was since kept out of is not shown.
 func visibleNotifications(ctx context.Context, who *viewer, notes []core.Notification) []core.Notification {
 	notes = keep(notes, func(n core.Notification) bool { return n.UserID == who.member.UserID })
-	if !who.limited() {
+	if len(notes) == 0 {
 		return notes
 	}
 	threads := make([]core.ThreadID, len(notes))

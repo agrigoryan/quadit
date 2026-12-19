@@ -77,7 +77,11 @@ func (c *cx) workInProgress(run core.Run, chat core.Chat) ([]WorkItem, int, erro
 		ids = append(ids, h.TaskID)
 	}
 	var open []core.RunHead
-	if err := c.tx.List(c.ctx, &open, store.Where(store.Eq("project_id", chat.ProjectID), store.In("state", core.OpenRunStates))); err != nil {
+	openConds := []store.Cond{store.In("state", core.OpenRunStates)}
+	if chat.ProjectID != "" {
+		openConds = append(openConds, store.Eq("project_id", chat.ProjectID))
+	}
+	if err := c.tx.List(c.ctx, &open, store.Where(openConds...)); err != nil {
 		return nil, 0, err
 	}
 	threadState := map[core.ThreadID]string{}
@@ -103,7 +107,12 @@ func (c *cx) workInProgress(run core.Run, chat core.Chat) ([]WorkItem, int, erro
 	if err != nil {
 		return nil, 0, err
 	}
-	statuses, err := store.ListIn[core.Status](c.ctx, c.tx, "project_id", []string{chat.ProjectID})
+	var statuses []core.Status
+	if chat.ProjectID != "" {
+		statuses, err = store.ListIn[core.Status](c.ctx, c.tx, "project_id", []string{chat.ProjectID})
+	} else {
+		err = c.tx.List(c.ctx, &statuses, store.Q{})
+	}
 	if err != nil {
 		return nil, 0, err
 	}
@@ -114,8 +123,11 @@ func (c *cx) workInProgress(run core.Run, chat core.Chat) ([]WorkItem, int, erro
 		}
 	}
 	var assigned []core.Task
-	if err := c.tx.List(c.ctx, &assigned, store.Where(store.Eq("project_id", chat.ProjectID), store.In("status_id", openIDs),
-		store.In("assignee_id", agentIDs), store.Live)); err != nil {
+	assignedConds := []store.Cond{store.In("status_id", openIDs), store.In("assignee_id", agentIDs), store.Live}
+	if chat.ProjectID != "" {
+		assignedConds = append(assignedConds, store.Eq("project_id", chat.ProjectID))
+	}
+	if err := c.tx.List(c.ctx, &assigned, store.Where(assignedConds...)); err != nil {
 		return nil, 0, err
 	}
 	for _, t := range assigned {

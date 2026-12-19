@@ -629,12 +629,24 @@ func (st standing) why(run core.Run) string {
 // goOn says whether run may go on, by st (runReads.goOn).
 func (st standing) goOn(run core.Run) bool {
 	t, live := st.tasks[run.ThreadID]
-	if !st.wsLive || !st.projects[run.ProjectID] || !live || t.ProjectID != run.ProjectID || !st.current[run.AgentID] || !st.current[run.AskedBy] ||
+	if !st.wsLive || !live || t.ProjectID != run.ProjectID || !st.current[run.AgentID] || !st.current[run.AskedBy] ||
 		t.IsChat() && t.ArchivedAt != 0 {
 		return false
 	}
+	if run.ProjectID != "" && !st.projects[run.ProjectID] {
+		return false
+	}
+	if run.ProjectID == "" && !t.IsChat() {
+		return false
+	}
 	agent, asker := st.members[run.AgentID], st.members[run.AskedBy]
-	return agent.Kind == core.KindAgent && agent.Program != "" && agent.Scope.MayRead(run.ProjectID) && mayWorkIn(asker, run.ProjectID)
+	if agent.Kind != core.KindAgent || agent.Program == "" {
+		return false
+	}
+	if run.ProjectID == "" {
+		return t.Chat != nil && t.Chat.CreatedBy == run.AskedBy && mayWorkIn(asker, "")
+	}
+	return agent.Scope.MayRead(run.ProjectID) && mayWorkIn(asker, run.ProjectID)
 }
 
 // ending is how a run ends: its state and reason, its summary, when a
@@ -842,16 +854,22 @@ func (c *cx) tied(conv core.AgentSession, projectID string) (bool, error) {
 	if conv.SessionState != core.SessionOK {
 		return false, nil
 	}
-	var src core.ProjectSource
-	if tied, err := store.Find(c.ctx, c.tx, &src, store.Eq("project_id", projectID), store.Null("retired_at")); err != nil || !tied {
-		return false, err
-	}
 	var agent core.Member
 	if tied, err := store.Find(c.ctx, c.tx, &agent, store.Eq("user_id", conv.AgentID)); err != nil || !tied {
 		return false, err
 	}
 	t, err := c.work(conv.ThreadID)
 	if err != nil {
+		return false, err
+	}
+	if projectID == "" {
+		if !t.IsChat() {
+			return false, nil
+		}
+		return resumable(conv, "chat:"+string(conv.ThreadID), agent.Program, conv.Binding), nil
+	}
+	var src core.ProjectSource
+	if tied, err := store.Find(c.ctx, c.tx, &src, store.Eq("project_id", projectID), store.Null("retired_at")); err != nil || !tied {
 		return false, err
 	}
 	folder := "source:" + src.ID

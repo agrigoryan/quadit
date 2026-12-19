@@ -91,6 +91,13 @@ func NewTaskOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy
 	return runOutlook(ctx, db, agent, askedBy, byAgent, t, false, now)
 }
 
+// NewChatOutlook says what would happen at now (ms) if a person started
+// a projectless chat (or wrote to their standing chat) with agent.
+func NewChatOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, workspaceID string, now int64) (Outlook, error) {
+	ch := core.Chat{ID: core.ChatID(id.New()), ThreadID: core.ThreadID(id.New()), WorkspaceID: workspaceID, AgentID: agent.UserID, CreatedBy: askedBy}
+	return runOutlook(ctx, db, agent, askedBy, byAgent, ChatWork(ch), false, now)
+}
+
 // runOutlook is RunOutlook past the task's own state; t is made or not.
 func runOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, t Work, made bool, now int64) (Outlook, error) {
 	r := runReads{ctx: ctx, db: db, at: now}
@@ -139,7 +146,7 @@ func runOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy str
 		return Outlook{}, err
 	}
 	// What would be written asks, by the time it is sent.
-	w = waitsFor(offered, run, look{agent: agent, conv: conv}, st, true, r.at)
+	w = waitsFor(offered, run, look{agent: agent, conv: conv, chat: t.IsChat()}, st, true, r.at)
 	o := Outlook{Outlook: w.Reason, Task: w.Task, Cause: w.Cause, Until: w.Until, taskProject: w.taskProject}
 	if w.Reason == "" {
 		o.Outlook, o.Mode = OutlookStarts, w.mode

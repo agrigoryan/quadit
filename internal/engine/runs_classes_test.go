@@ -54,7 +54,7 @@ var refusedFor = map[string]string{
 var runClasses = map[string]string{
 	"agent.create": administers, "agent.update": administers,
 	"attachment.add": "", "attachment.remove": "", "attachment.restore": "",
-	"chat.create": chats, "chat.update": keepsChats, "chat.delete": keepsChats, "chat.restore": keepsChats,
+	"chat.create": chats, "chat.standing": chats, "chat.update": keepsChats, "chat.delete": keepsChats, "chat.restore": keepsChats,
 	"message.create": "", "message.delete": "", "message.update": "",
 	"session.fresh": freshens,
 	"cycle.create":  "", "cycle.delete": "", "cycle.restore": "", "cycle.update": "",
