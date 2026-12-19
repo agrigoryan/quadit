@@ -72,8 +72,10 @@ func (c conn) Dump(ctx context.Context, table string, each func(row map[string]a
 // loadDefaults supplies schema defaults for NOT NULL columns added in newer
 // migrations when restoring an archive exported by an earlier schema version.
 var loadDefaults = map[string]any{
-	"accounts.kind":        "host_login",
-	"project_sources.kind": "local",
+	"accounts.kind":            "host_login",
+	"agent_settings.isolation": "host",
+	"project_sources.kind":     "local",
+	"worktrees.isolation":      "host",
 }
 
 // loadArgs turns a row from an archive into the values to store, one per

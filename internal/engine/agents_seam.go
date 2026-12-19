@@ -676,7 +676,7 @@ func (r *Runner) Recovery(fence seam.Fence, cursor string) (seam.RecoveryPage, e
 	}
 	for _, t := range p.Trees {
 		page.Trees = append(page.Trees, seam.TreeToSee{Tree: t.ID, Version: t.UpdatedSeq, Disk: seam.Disk(t.Disk), Source: opSource(sources[t.SourceID]),
-			Branch: t.Branch})
+			Branch: t.Branch, Isolation: cmp.Or(t.Isolation, core.IsolationHost)})
 	}
 	page.Next = p.Next
 	return page, nil

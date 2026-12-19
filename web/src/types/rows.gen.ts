@@ -31,6 +31,7 @@ export interface Account {
   program: string;
   workspace_id?: string;
   name?: string;
+  container_image?: string;
   held_until?: number;
   held_reason?: string;
   limit_streak?: number;
@@ -66,6 +67,8 @@ export interface AgentSettings {
   parallel: number;
   paused: boolean;
   new_workspaces_allowed: boolean;
+  isolation: string;
+  container_image?: string;
   updated_at: number;
   updated_by?: string;
 }
@@ -1207,6 +1210,7 @@ export interface Worktree {
   base: string;
   base_oid?: string;
   setup: string;
+  isolation?: string;
   end_state?: string;
   disk: string;
   run_head?: string;

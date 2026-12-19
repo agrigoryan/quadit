@@ -180,7 +180,7 @@ func TestPhase5CGitSourcesEngine(t *testing.T) {
 			if err := tx.Insert(sw.ctx(), core.Worktree{
 				ID: treeID, WorkspaceID: sw.ws.ID, ProjectID: s.ProjectID, SourceID: s.ID, SourceRev: s.Rev,
 				Binding: sw.h.Binding(), TaskID: taskRes.Ref, Generation: 1, Slot: 1, AgentID: agentID,
-				Branch: "quadit/SVA-1-aaaaaaaaaaaa", Base: "main", Setup: core.SetupDone, Disk: core.DiskGone,
+				Branch: "quadit/SVA-1-aaaaaaaaaaaa", Base: "main", Setup: core.SetupDone, Isolation: core.IsolationHost, Disk: core.DiskGone,
 				EndState: core.TreeMerged, OpenedAt: 1, CreatedAt: 1, EndedAt: 2, UpdatedSeq: tx.NextSeq(),
 			}); err != nil {
 				return err

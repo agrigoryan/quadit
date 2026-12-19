@@ -58,6 +58,7 @@ type Worktree struct {
 	Base       string `json:"base" db:"base"`
 	BaseOID    string `json:"base_oid,omitempty" db:"base_oid"`
 	Setup      string `json:"setup" db:"setup"`
+	Isolation  string `json:"isolation,omitempty" db:"isolation"` // IsolationHost, IsolationContainer
 	EndState   string `json:"end_state,omitempty" db:"end_state"`
 	Disk       string `json:"disk" db:"disk"`
 	RunHead    string `json:"run_head,omitempty" db:"run_head"`

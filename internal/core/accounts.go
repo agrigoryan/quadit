@@ -17,6 +17,15 @@ type Program struct {
 	CheckedAt int64  `json:"checked_at,omitempty" db:"checked_at,null"`
 }
 
+// Isolation modes for running agents (AgentSettings.Isolation, Worktree.Isolation).
+const (
+	IsolationHost      = "host"
+	IsolationContainer = "container"
+)
+
+// IsolationModes are the supported values of AgentSettings.Isolation.
+var IsolationModes = []string{IsolationHost, IsolationContainer}
+
 // Account kinds: a host_login uses the host machine's own CLI sign-in; an
 // api_key runs with an isolated home directory and its own API key.
 const (
@@ -34,9 +43,10 @@ type Account struct {
 	ID          string `json:"id" db:"id"`
 	Kind        string `json:"kind" db:"kind"` // AccountHostLogin, AccountAPIKey
 	Program     string `json:"program" db:"program"`
-	WorkspaceID string `json:"workspace_id,omitempty" db:"workspace_id,null"`
-	Name        string `json:"name,omitempty" db:"name"`
-	HeldUntil   int64  `json:"held_until,omitempty" db:"held_until,null"`
+	WorkspaceID    string `json:"workspace_id,omitempty" db:"workspace_id,null"`
+	Name           string `json:"name,omitempty" db:"name"`
+	ContainerImage string `json:"container_image,omitempty" db:"container_image"`
+	HeldUntil      int64  `json:"held_until,omitempty" db:"held_until,null"`
 	HeldReason  string `json:"held_reason,omitempty" db:"held_reason,null"` // RunUsageLimit
 	LimitStreak int    `json:"limit_streak,omitempty" db:"limit_streak"`
 	LimitSeq    int64  `json:"-" db:"limit_seq"`
@@ -97,6 +107,8 @@ type AgentSettings struct {
 	Parallel             int    `json:"parallel" db:"parallel"` // 1 to AgentsParallelMost
 	Paused               bool   `json:"paused" db:"paused"`
 	NewWorkspacesAllowed bool   `json:"new_workspaces_allowed" db:"new_workspaces_allowed"`
+	Isolation            string `json:"isolation" db:"isolation"` // IsolationHost, IsolationContainer
+	ContainerImage       string `json:"container_image,omitempty" db:"container_image"`
 	UpdatedAt            int64  `json:"updated_at" db:"updated_at"`
 	UpdatedBy            string `json:"updated_by,omitempty" db:"updated_by,null"`
 }

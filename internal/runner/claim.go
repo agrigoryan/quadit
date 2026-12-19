@@ -281,15 +281,26 @@ func (c *claim) live(ctx context.Context) ending {
 			"the agent's "+field+" is not of a form Quadit starts a program with")
 	}
 	prog, ok := agent.Known(g.Agent.Program)
-	found, there := r.program(g.Agent.Program)
-	if !ok || !there {
-		name := g.Agent.Program
-		if ok {
-			name = prog.Title()
-		}
-		return failed(wire.ReasonStartFailed, fmt.Sprintf("%s is not on %s.", name, r.d.Machine), name+" is not on this computer")
+	if !ok {
+		return failed(wire.ReasonStartFailed, fmt.Sprintf("%s is not a supported agent program.", g.Agent.Program), "unknown program "+g.Agent.Program)
 	}
-	c.prog, c.path = prog, found.Path
+	var found seam.Found
+	if g.Container != nil {
+		if g.Agent.APIKey == "" || c.home == "" {
+			return failed(wire.ReasonStartFailed, "Container isolation requires an API-key account with an isolated home directory.", "container requires api_key account")
+		}
+		if r.tools.Docker == "" {
+			return failed(wire.ReasonStartFailed, fmt.Sprintf("Docker is not installed on %s, so the containerized run did not start.", r.d.Machine), "docker not found on host")
+		}
+		c.prog, c.path = prog, r.tools.Docker
+	} else {
+		var there bool
+		found, there = r.program(g.Agent.Program)
+		if !there {
+			return failed(wire.ReasonStartFailed, fmt.Sprintf("%s is not on %s.", prog.Title(), r.d.Machine), prog.Title()+" is not on this computer")
+		}
+		c.prog, c.path = prog, found.Path
+	}
 	// Every provider's and cloud's value of the server's environment
 	// (another provider's too: it may come out of anything the run
 	// reads), and every value the pass list lets through that is likely a
@@ -467,7 +478,13 @@ func (c *claim) attempts(ctx context.Context, resume string) ending {
 		if err != nil {
 			return failed(wire.ReasonStartFailed, err.Error(), err.Error())
 		}
-		spec := agent.RunSpec{Resume: resume, Title: c.key, Model: g.Agent.Model, Effort: g.Agent.Effort, Folder: c.place.folder, Dirs: c.place.dirs(), Now: r.d.Clock.Now, Mask: c.masked}
+		specFolder, specDirs := c.place.folder, c.place.dirs()
+		if g.Container != nil {
+			_, relSub := c.containerWorkRoot()
+			specFolder = system.ContainerWorkPath(relSub)
+			specDirs = nil
+		}
+		spec := agent.RunSpec{Resume: resume, Title: c.key, Model: g.Agent.Model, Effort: g.Agent.Effort, Folder: specFolder, Dirs: specDirs, Now: r.d.Clock.Now, Mask: c.masked}
 		if resume != "" && g.Session.Plan != nil {
 			spec.Plan = g.Session.Plan.Tasks // the program's list goes on in its session
 		}

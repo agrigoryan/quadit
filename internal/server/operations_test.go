@@ -49,7 +49,7 @@ func madeTree(t *testing.T, st store.Store, project, key string) core.Worktree {
 	}
 	now := time.Now().UnixMilli()
 	tree := core.Worktree{ID: id.New(), WorkspaceID: ws, ProjectID: project, SourceID: src.ID, SourceRev: src.Rev, Binding: src.CheckedBinding,
-		TaskID: task.ID, Generation: 1, Slot: 1, AgentID: task.CreatedBy, Branch: "quadit/" + key + "-boss", Base: "main", BaseOID: mergeBase, Setup: "none",
+		TaskID: task.ID, Generation: 1, Slot: 1, AgentID: task.CreatedBy, Branch: "quadit/" + key + "-boss", Base: "main", BaseOID: mergeBase, Setup: "none", Isolation: core.IsolationHost,
 		Disk: core.DiskMade, RunHead: mergeHead, RunHeadAt: now, SeenAt: now, CreatedAt: now, OpenedAt: now, UpdatedSeq: 1}
 	if err := st.In(ws).Insert(t.Context(), tree); err != nil {
 		t.Fatal(err)

@@ -77,6 +77,9 @@ const (
 	WaitsTreeForeign     = "tree_foreign"     // the task's worktree is of another binding
 	WaitsTreeLost        = "tree_lost"        // the task's worktree was lost, and no one accepted the loss
 	WaitsMergeUnresolved = "merge_unresolved" // a merge into the source's checkout is unresolved
+	// Container isolation waits (Phase 5D, E46).
+	WaitsNeedsAPIKeyAccount = "needs_api_key_account" // container isolation requires an api_key account, not host_login
+	WaitsNoContainerImage   = "no_container_image"    // container isolation is on, but neither the account nor install sets an image
 )
 
 // Why a task that blocks a run's task keeps it waiting (WaitsFor.Cause):
@@ -103,7 +106,8 @@ var (
 	RunStates    = []string{RunRequested, RunClaimed, RunRunning, RunDone, RunFailed, RunStopped, RunNotStarted}
 	RunReasons   = []string{RunNoAsker, RunNoProgram, RunCapped, RunNoProgress, RunNoLongerAsked, RunStartFailed, RunProgramError, RunIdle, RunTimeLimit, RunInterrupted, RunUsageLimit, RunNotSignedIn, RunWorkspaceDeleted}
 	WaitsReasons = []string{WaitsAgentOff, WaitsNoProgram, WaitsNoLongerAsked, WaitsBlocked, WaitsNoSource, WaitsSourceNotReady,
-		WaitsSourceChanging, WaitsAgentsOff, WaitsAgentsElsewhere, WaitsQuiet, WaitsNotInstalled, WaitsNotSignedIn, WaitsPaused,
+		WaitsSourceChanging, WaitsAgentsOff, WaitsAgentsElsewhere, WaitsQuiet, WaitsNotInstalled, WaitsNotSignedIn, WaitsNeedsAPIKeyAccount,
+		WaitsNoContainerImage, WaitsPaused,
 		WaitsWorkspaceNotAllowed, WaitsWorkspaceOff, WaitsAccountHeld, WaitsWorkspaceBusy,
 		WaitsBusy, WaitsSourceBusy, WaitsTreeBusy, WaitsTreeUnknown, WaitsTreeForeign, WaitsTreeLost, WaitsMergeUnresolved}
 )

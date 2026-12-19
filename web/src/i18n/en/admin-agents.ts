@@ -18,6 +18,18 @@ export const adminAgentsStrings = {
   "admin.agents.parallel": "Runs at once",
   "admin.agents.parallelHint": "From {min} to {max}, across every workspace. More wait their turn.",
   "admin.agents.parallelBad": "From {min} to {max}",
+  "admin.agents.isolation": "Run isolation",
+  "admin.agents.isolation.host": "Host process",
+  "admin.agents.isolation.hostHint": "Agents run directly as the server user on this machine.",
+  "admin.agents.isolation.container": "Container (Docker / OCI)",
+  "admin.agents.isolation.containerHint":
+    "Each run starts inside an isolated container with only API-key accounts, using a --shared clone and host-side merges.",
+  "admin.agents.containerImage": "Default container image",
+  "admin.agents.containerImageHint":
+    "OCI image containing git and the agent CLI (claude or codex). Individual API-key accounts can override this image.",
+  "agents.accounts.containerImage": "Container image override",
+  "agents.accounts.containerImageHint":
+    "Optional OCI image used when container isolation is on; leave empty to use the install's default image.",
   "admin.agents.open": "Under way now: {runs}, {operations}.",
   "admin.agents.openRuns": "{n} run | {n} runs",
   "admin.agents.openOperations": "{n} merge or removal | {n} merges or removals",

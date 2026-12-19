@@ -1084,7 +1084,7 @@ func TestATaskMovedOverALiveTreeIsNotBroughtBack(t *testing.T) {
 		}
 		now := time.Now().UnixMilli()
 		tree := core.Worktree{ID: id.New(), WorkspaceID: ws.ID, ProjectID: task.ProjectID, SourceID: src.ID, SourceRev: src.Rev, Binding: src.CheckedBinding,
-			TaskID: task.ID, Generation: 1, Slot: 1, AgentID: task.CreatedBy, Branch: "quadit/GAL-1-boom", Base: "main", Setup: "none",
+			TaskID: task.ID, Generation: 1, Slot: 1, AgentID: task.CreatedBy, Branch: "quadit/GAL-1-boom", Base: "main", Setup: "none", Isolation: core.IsolationHost,
 			Disk: core.DiskNone, CreatedAt: now, OpenedAt: now, UpdatedSeq: 1}
 		if err := db.Insert(ctx, tree); err != nil {
 			t.Fatal(err)

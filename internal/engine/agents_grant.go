@@ -431,8 +431,15 @@ func (r *Runner) tryGrant(c *cx, run core.Run, pg grantPageReads, claimID string
 	}
 	o := pg.o
 	account, signedIn := o.accountFor(l.agent)
+	containerMode := o.settings.Isolation == core.IsolationContainer
 	switch {
-	case !o.programs[program].Found, !signedIn || account.ID == "", account.HeldUntil > c.at:
+	case !containerMode && !o.programs[program].Found:
+		return nil, nil, nil
+	case containerMode && account.Kind != core.AccountAPIKey:
+		return nil, nil, nil
+	case !signedIn || account.ID == "", account.HeldUntil > c.at:
+		return nil, nil, nil
+	case containerMode && cmp.Or(account.ContainerImage, o.settings.ContainerImage) == "":
 		return nil, nil, nil
 	}
 	occupied, err := c.tx.Install().Occupancy(c.ctx, binding)
@@ -494,7 +501,7 @@ func (r *Runner) placeOf(c *cx, run core.Run, l look, pg grantPageReads) (grantP
 		if pg.occ.threads[run.ThreadID] {
 			return pl, busy, nil
 		}
-		why, err := r.treeOf(c, run, &pl)
+		why, err := r.treeOf(c, run, &pl, cmp.Or(pg.o.settings.Isolation, core.IsolationHost))
 		if err != nil || why != "" {
 			return pl, why, err
 		}
@@ -580,7 +587,7 @@ func (r *Runner) attachedSources(c *cx, run core.Run, l look, pg grantPageReads,
 // a foreign one never made is abandoned, any other foreign one, or one
 // unknown or left making, waits; with none live, a loss not accepted
 // waits, else a new tree is made.
-func (r *Runner) treeOf(c *cx, run core.Run, pl *grantPlace) (string, error) {
+func (r *Runner) treeOf(c *cx, run core.Run, pl *grantPlace, isolation string) (string, error) {
 	t, err := c.work(run.ThreadID)
 	if err != nil {
 		return "", err
@@ -598,6 +605,8 @@ func (r *Runner) treeOf(c *cx, run core.Run, pl *grantPlace) (string, error) {
 		case foreign:
 			return core.WaitsTreeForeign, nil
 		case live.Disk != core.DiskNone && live.Disk != core.DiskMade:
+			return core.WaitsTreeUnknown, nil
+		case live.Disk == core.DiskMade && cmp.Or(live.Isolation, core.IsolationHost) != isolation:
 			return core.WaitsTreeUnknown, nil
 		default:
 			pl.tree, pl.folder = &live, "tree:"+live.ID
@@ -665,7 +674,7 @@ func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, account core.Ac
 		}
 		loginSeq = login.ObsSeq + 1
 	}
-	tree, err := r.grantTree(c, *run, t, pl)
+	tree, err := r.grantTree(c, *run, t, pl, cmp.Or(o.settings.Isolation, core.IsolationHost))
 	if err != nil {
 		return nil, err
 	}
@@ -718,6 +727,14 @@ func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, account core.Ac
 		facts.agent.AccountID = account.ID
 		facts.agent.APIKey = apiKey
 	}
+	var container *seam.GrantContainer
+	if o.settings.Isolation == core.IsolationContainer {
+		img := cmp.Or(account.ContainerImage, o.settings.ContainerImage)
+		if account.Kind != core.AccountAPIKey || img == "" {
+			return nil, conflictErr("container isolation requires an api_key account and a container image")
+		}
+		container = &seam.GrantContainer{Image: img}
+	}
 	resume := resumable(l.conv, pl.folder, program, binding)
 	g := &seam.Grant{
 		Ref:          seam.ClaimRef{Run: run.ID, ClaimID: claimID, Fence: seam.Fence(fence), SessionGen: run.SessionGen},
@@ -731,6 +748,7 @@ func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, account core.Ac
 		ContinuesRun: run.ContinuesRun,
 		NextOrdinal:  int(facts.nextOrdinal),
 		ItemsLeft:    cr.left,
+		Container:    container,
 		Work:         []wire.WorkItem{},
 	}
 	if resume {
@@ -791,7 +809,7 @@ func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, account core.Ac
 
 // grantTree makes the grant's tree: a foreign one never made abandoned
 // first, a new one made (disk none, nothing on disk yet), or the live one.
-func (r *Runner) grantTree(c *cx, run core.Run, t Work, pl grantPlace) (*core.Worktree, error) {
+func (r *Runner) grantTree(c *cx, run core.Run, t Work, pl grantPlace, isolation string) (*core.Worktree, error) {
 	if pl.abandon != nil {
 		if _, err := c.setTree(pl.abandon.ID, map[string]any{"end_state": core.TreeAbandoned, "ended_at": c.at,
 			"end_words": "never made under this binding"}, store.Eq("end_state", ""), store.Eq("disk", core.DiskNone)); err != nil {
@@ -799,6 +817,12 @@ func (r *Runner) grantTree(c *cx, run core.Run, t Work, pl grantPlace) (*core.Wo
 		}
 	}
 	if pl.newTree == "" {
+		if pl.tree != nil && pl.tree.Disk == core.DiskNone && cmp.Or(pl.tree.Isolation, core.IsolationHost) != isolation {
+			if _, err := c.setTree(pl.tree.ID, map[string]any{"isolation": isolation}, store.Eq("disk", core.DiskNone)); err != nil {
+				return nil, err
+			}
+			pl.tree.Isolation = isolation
+		}
 		return pl.tree, nil
 	}
 	var last []core.Worktree
@@ -815,7 +839,7 @@ func (r *Runner) grantTree(c *cx, run core.Run, t Work, pl grantPlace) (*core.Wo
 	}
 	tree := core.Worktree{ID: pl.newTree, WorkspaceID: run.WorkspaceID, ProjectID: pl.src.ProjectID, SourceID: pl.src.ID, SourceRev: pl.src.Rev,
 		Binding: r.h.Binding(), TaskID: t.ID, Generation: generation + 1, Slot: slot, AgentID: run.AgentID, Branch: branchFor(t.Key, pl.newTree),
-		Base: cmp.Or(pl.src.Base, pl.src.BaseRef, "main"), Setup: core.SetupNone, Disk: core.DiskNone, CreatedAt: c.at, UpdatedSeq: c.tx.NextSeq()}
+		Base: cmp.Or(pl.src.Base, pl.src.BaseRef, "main"), Setup: core.SetupNone, Isolation: cmp.Or(isolation, core.IsolationHost), Disk: core.DiskNone, CreatedAt: c.at, UpdatedSeq: c.tx.NextSeq()}
 	if err := ClaimID(c.ctx, c.tx, run.WorkspaceID, "worktree", tree.ID); err != nil {
 		return nil, err
 	}
@@ -849,7 +873,7 @@ func grantTreeOf(tree core.Worktree) *seam.GrantTree {
 		setup = ""
 	}
 	return &seam.GrantTree{ID: tree.ID, Source: tree.SourceID, Branch: tree.Branch, Base: tree.Base, BaseOID: tree.BaseOID, Disk: seam.Disk(tree.Disk),
-		Version: tree.UpdatedSeq, Setup: setup, Slot: tree.Slot}
+		Version: tree.UpdatedSeq, Setup: setup, Isolation: cmp.Or(tree.Isolation, core.IsolationHost), Slot: tree.Slot}
 }
 
 // grantSource is a source as a grant gives it.

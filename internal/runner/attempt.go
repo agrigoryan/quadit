@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -44,28 +46,77 @@ const (
 // outcome its reader read, and what ended it when the program did not
 // end by itself; an error with endedNotStarted, endedRefused and
 // endedSourceNotReady.
+// containerWorkRoot returns the host mount root (/work) and clean relative subfolder
+// inside it for a containerized run.
+func (c *claim) containerWorkRoot() (workHost, workSub string) {
+	if c.place.tree != nil {
+		workHost = c.place.tree.path
+	} else if c.place.main != nil {
+		workHost = c.place.main.Path
+	} else {
+		workHost = c.place.folder
+	}
+	if rel, err := filepath.Rel(workHost, c.place.folder); err == nil && rel != "." && filepath.IsLocal(rel) {
+		workSub = filepath.ToSlash(rel)
+	}
+	return workHost, workSub
+}
+
 func (c *claim) attempt(ctx context.Context, spec agent.RunSpec, prompt string, n int) (agent.Outcome, attemptEnd, error) {
 	r := c.r
 	t := r.t
 	args := c.prog.Command(spec)
-	c.log.Line("attempt", fmt.Sprintf("%d: %s %s", n, c.path, c.masked(strings.Join(args, " "))))
 
 	// The program is stopped by its group, never by a context.
-	cmd, err := system.ProgramCommand(context.WithoutCancel(ctx), c.path, args)
-	if err == nil {
-		err = system.CanStartIn(c.path, c.place.folder)
+	var cmd *exec.Cmd
+	var err error
+	containerName := ""
+	if c.g.Container != nil {
+		containerName = fmt.Sprintf("quadit-run-%s-%d", c.ref.ClaimID, n)
+		workHost, workSub := c.containerWorkRoot()
+		objectsHost := ""
+		if c.place.tree != nil && c.place.main != nil && c.place.main.Common != "" {
+			objectsHost = filepath.Join(c.place.main.Common, "objects")
+		}
+		c.log.Line("attempt", fmt.Sprintf("%d: container %s (%s) %s %s", n, containerName, c.g.Container.Image, c.prog.Name(), c.masked(strings.Join(args, " "))))
+		cmd, err = system.ContainerCommand(context.WithoutCancel(ctx), system.ContainerSpec{
+			Docker:      r.tools.Docker,
+			Name:        containerName,
+			Image:       c.g.Container.Image,
+			WorkHost:    workHost,
+			WorkSub:     workSub,
+			HomeHost:    c.home,
+			ObjectsHost: objectsHost,
+			Env:         c.programEnv(),
+			Program:     c.prog.Name(),
+			Args:        args,
+		})
+		if err == nil {
+			cmd.Dir = workHost
+		}
+	} else {
+		c.log.Line("attempt", fmt.Sprintf("%d: %s %s", n, c.path, c.masked(strings.Join(args, " "))))
+		cmd, err = system.ProgramCommand(context.WithoutCancel(ctx), c.path, args)
+		if err == nil {
+			err = system.CanStartIn(c.path, c.place.folder)
+		}
+		if err == nil {
+			cmd.Dir = c.place.folder
+			cmd.Env = c.programEnv() // its family values were masked as the claim began (live)
+		}
 	}
 	if err != nil {
 		c.log.Line("attempt", "not started: "+err.Error())
 		return agent.Outcome{Kind: agent.OutcomeFailed, Detail: err.Error()}, endedItself, nil
+	}
+	if containerName != "" {
+		defer system.StopContainer(r.tools.Docker, containerName)
 	}
 	pipes, err := newProgramPipes()
 	if err != nil {
 		return agent.Outcome{Kind: agent.OutcomeFailed, Detail: err.Error()}, endedItself, nil
 	}
 	defer pipes.close()
-	cmd.Dir = c.place.folder
-	cmd.Env = c.programEnv() // its family values were masked as the claim began (live)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = pipes.inRead, pipes.outWrite, pipes.errWrite
 
 	// The last looks before the start: nothing slow lies between them and

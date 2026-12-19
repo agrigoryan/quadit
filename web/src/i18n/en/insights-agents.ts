@@ -150,6 +150,10 @@ export const agentsStrings = {
     "{key} will no longer block {task}, and its run is tried again without {key}'s work. Undo puts the relation back, but not a run started meanwhile.",
   "agents.waits.not_installed": "{program} isn't installed where Quadit runs agents.",
   "agents.waits.not_signed_in": "{program} is not signed in where Quadit runs agents.",
+  "agents.waits.needs_api_key_account":
+    "Container isolation is on: assign this agent an API-key account instead of the host sign-in.",
+  "agents.waits.no_container_image":
+    "Container isolation is on, but no container image is set for this account or the install.",
   "agents.waits.account_held": "{program} is held until {time}, after a usage limit.",
   "agents.waits.busy": "Quadit is running as many agents as it takes at once.",
   "agents.waits.busyCount": "Quadit is running {running} agents, as many as it takes at once ({parallel}).",

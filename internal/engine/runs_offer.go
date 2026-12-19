@@ -11,6 +11,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -140,6 +141,7 @@ func (o offer) why(run core.Run, l look, st standing, now int64) string {
 	projectless := l.chat && run.ProjectID == ""
 	src, sourced := o.sources[run.ProjectID]
 	acc, signedIn := o.accountFor(l.agent)
+	containerMode := o.settings.Isolation == core.IsolationContainer
 	switch {
 	case !projectless && !sourced:
 		return core.WaitsNoSource
@@ -153,10 +155,14 @@ func (o offer) why(run core.Run, l look, st standing, now int64) string {
 		return core.WaitsAgentsElsewhere
 	case !o.opened || now < o.boundAt+HoldQuiet.Milliseconds():
 		return core.WaitsQuiet
-	case !o.programs[program].Found:
+	case !containerMode && !o.programs[program].Found:
 		return core.WaitsNotInstalled
+	case containerMode && acc.Kind != core.AccountAPIKey:
+		return core.WaitsNeedsAPIKeyAccount
 	case !signedIn:
 		return core.WaitsNotSignedIn
+	case containerMode && cmp.Or(acc.ContainerImage, o.settings.ContainerImage) == "":
+		return core.WaitsNoContainerImage
 	case o.settings.Paused:
 		return core.WaitsPaused
 	case !o.wsAgents.Allowed:
@@ -202,6 +208,8 @@ func (o offer) treeWhy(run core.Run, chat bool, st standing) string {
 			case foreign:
 				return core.WaitsTreeForeign
 			case live.Disk != core.DiskNone && live.Disk != core.DiskMade:
+				return core.WaitsTreeUnknown
+			case live.Disk == core.DiskMade && cmp.Or(live.Isolation, core.IsolationHost) != cmp.Or(o.settings.Isolation, core.IsolationHost):
 				return core.WaitsTreeUnknown
 			case slices.ContainsFunc(o.ops[src.ID], func(op core.Operation) bool { return op.WorktreeID == live.ID }),
 				o.quarantined[live.ID]:

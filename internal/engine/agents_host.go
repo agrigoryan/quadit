@@ -5,10 +5,13 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
+	"unicode"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
@@ -54,6 +57,8 @@ type AgentsAdmin struct {
 	Parallel             int               `json:"parallel"`
 	Paused               bool              `json:"paused"`
 	NewWorkspacesAllowed bool              `json:"new_workspaces_allowed"`
+	Isolation            string            `json:"isolation"`
+	ContainerImage       string            `json:"container_image,omitempty"`
 	Hold                 HoldView          `json:"hold"`
 	Programs             []ProgramView     `json:"programs"`
 	Logins               []LoginView       `json:"logins"`
@@ -193,7 +198,8 @@ func (e *Engine) ReadAgents(ctx context.Context, thisHost string, here, canHold 
 			return err
 		}
 		out = AgentsAdmin{Enabled: settings.Enabled, CanHold: canHold, Parallel: settings.Parallel, Paused: settings.Paused,
-			NewWorkspacesAllowed: settings.NewWorkspacesAllowed, Settings: settings,
+			NewWorkspacesAllowed: settings.NewWorkspacesAllowed, Isolation: cmp.Or(settings.Isolation, core.IsolationHost),
+			ContainerImage: settings.ContainerImage, Settings: settings,
 			Programs: []ProgramView{}, Logins: []LoginView{}, Accounts: []AccountView{}, Quarantine: []QuarantineView{}, Requests: []HostRequestView{},
 			Hold: HoldView{ThisHost: thisHost, Fence: hold.Fence, Binding: hold.Binding, TakenAt: msOrNil(hold.TakenAt), BoundAt: msOrNil(hold.BoundAt),
 				HolderHere: here}}
@@ -261,10 +267,27 @@ func (e *Engine) ReadAgents(ctx context.Context, thisHost string, here, canHold 
 // AgentsChange is a change of the install's agent settings: only what is
 // sent changes.
 type AgentsChange struct {
-	Enabled              *bool `json:"enabled"`
-	Parallel             *int  `json:"parallel"`
-	Paused               *bool `json:"paused"`
-	NewWorkspacesAllowed *bool `json:"new_workspaces_allowed"`
+	Enabled              *bool   `json:"enabled"`
+	Parallel             *int    `json:"parallel"`
+	Paused               *bool   `json:"paused"`
+	NewWorkspacesAllowed *bool   `json:"new_workspaces_allowed"`
+	Isolation            *string `json:"isolation"`
+	ContainerImage       *string `json:"container_image"`
+}
+
+const containerImageMost = 256
+
+// cleanContainerImage validates an OCI image reference (empty clears it).
+func cleanContainerImage(raw string) (string, error) {
+	img := strings.TrimSpace(raw)
+	if img == "" {
+		return "", nil
+	}
+	if len(img) > containerImageMost || strings.HasPrefix(img, "-") ||
+		strings.ContainsFunc(img, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+		return "", invalid("container_image", "give a valid container image reference without whitespace or leading -")
+	}
+	return img, nil
 }
 
 // SetAgents changes the install's agent settings, as by.
@@ -285,8 +308,22 @@ func (e *Engine) SetAgents(ctx context.Context, by string, ch AgentsChange) erro
 		}
 		set["parallel"] = *ch.Parallel
 	}
+	if ch.Isolation != nil {
+		iso := strings.TrimSpace(*ch.Isolation)
+		if !slices.Contains(core.IsolationModes, iso) {
+			return oneOf("isolation", "isolation", iso, core.IsolationModes)
+		}
+		set["isolation"] = iso
+	}
+	if ch.ContainerImage != nil {
+		img, err := cleanContainerImage(*ch.ContainerImage)
+		if err != nil {
+			return err
+		}
+		set["container_image"] = img
+	}
 	if len(set) == 2 {
-		return invalid("", "send enabled, parallel, paused or new_workspaces_allowed")
+		return invalid("", "send enabled, parallel, paused, new_workspaces_allowed, isolation or container_image")
 	}
 	return e.st.Atomic(ctx, func(db store.DB) error {
 		n, err := db.Update(ctx, "agent_settings", set, store.Eq("id", 1))

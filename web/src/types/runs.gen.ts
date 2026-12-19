@@ -38,6 +38,8 @@ export const waitsReasons = [
   "quiet",
   "not_installed",
   "not_signed_in",
+  "needs_api_key_account",
+  "no_container_image",
   "paused",
   "workspace_not_allowed",
   "workspace_off",

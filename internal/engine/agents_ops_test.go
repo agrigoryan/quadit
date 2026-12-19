@@ -443,7 +443,7 @@ func merges(t *testing.T, e *engine.Engine, st store.Store, ws string, runs map[
 	ok("the source", db.Get(ctx, &src, store.Eq("project_id", p.ID), store.Null("retired_at")))
 	now := e.Now()
 	tree := core.Worktree{ID: id.New(), WorkspaceID: ws, ProjectID: p.ID, SourceID: src.ID, SourceRev: src.Rev, Binding: h.Binding(), TaskID: task.ID,
-		Generation: 1, Slot: 1, AgentID: run.AgentID, Branch: "quadit/" + key + "-gate", Base: "main", BaseOID: baseB0, Setup: "none", Disk: core.DiskMade,
+		Generation: 1, Slot: 1, AgentID: run.AgentID, Branch: "quadit/" + key + "-gate", Base: "main", BaseOID: baseB0, Setup: "none", Isolation: core.IsolationHost, Disk: core.DiskMade,
 		RunHead: headH1, RunHeadAt: now, SeenAt: now, CreatedAt: now, OpenedAt: now, UpdatedSeq: 1}
 	ok("the tree", st.Write(ctx, ws, func(tx store.Tx) error { return tx.Insert(ctx, tree) }))
 

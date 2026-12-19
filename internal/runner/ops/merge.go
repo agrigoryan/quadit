@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -69,6 +70,7 @@ type Merge struct {
 	Head       string // the operation's head
 	BaseCommit string // the tree's base commit
 	Tree       string // the tree's folder, where its branch may be checked out; "": nowhere
+	Isolation  string // "host" (default) or "container" (--shared clone fetched on host)
 
 	Push    bool           // the merge may push
 	Ask     bool           // --ask: checks and preview only, no fetch
@@ -244,6 +246,22 @@ func (m *merging) physical() error {
 		return m.refuse(ReasonUnreadable, "%s", place.GitWords(err))
 	} else if len(out) > 0 {
 		return m.refuse(ReasonCheckoutDirty, "the checkout has changes to tracked files")
+	}
+	if m.Isolation == "container" {
+		// Container worktrees are --shared clones whose commits live inside m.Tree.
+		// Fetch the task's branch into the host repository using hardened host git
+		// (NoHooksDir, GitEnv) so container hooks and config never touch the host.
+		if m.Tree == "" {
+			return m.refuse(ReasonHeadMoved, "container worktree folder is missing")
+		}
+		st, err := os.Lstat(filepath.Join(m.Tree, ".git"))
+		if err != nil || !st.IsDir() {
+			return m.refuse(ReasonUnreadable, "container worktree has no standalone .git directory")
+		}
+		if _, err := g.Run(m.ctx, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-prune",
+			"--no-write-fetch-head", "--no-auto-maintenance", "--", m.Tree, "+refs/heads/"+m.Branch+":refs/heads/"+m.Branch); err != nil {
+			return m.refuse(ReasonUnreadable, "could not fetch container branch: %s", place.GitWords(err))
+		}
 	}
 	at, err := g.Line(m.ctx, "rev-parse", "--verify", "-q", "refs/heads/"+m.Branch+"^{commit}")
 	if err != nil || at != m.Head {

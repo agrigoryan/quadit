@@ -216,6 +216,7 @@ type Grant struct {
 	NextOrdinal  int              `json:"next_ordinal"`
 	Items        []wire.Item      `json:"items"`
 	ItemsLeft    int              `json:"items_left"`
+	Container    *GrantContainer  `json:"container,omitempty"`
 	Work         []wire.WorkItem  `json:"work"`
 	WorkMore     int              `json:"work_more"`
 	History      string           `json:"history,omitempty"` // the cursor of the first History page; "" none
@@ -270,17 +271,23 @@ type GrantSource struct {
 	AuthMissing bool   `json:"-"`                   // true when a configured git secret could not be loaded
 }
 
+// GrantContainer carries container-mode launch settings when agent_settings.isolation == "container".
+type GrantContainer struct {
+	Image string `json:"image"`
+}
+
 // GrantTree is a task's worktree as the grant gives it.
 type GrantTree struct {
-	ID      string `json:"id"`
-	Source  string `json:"source"`
-	Branch  string `json:"branch"`
-	Base    string `json:"base"`
-	BaseOID string `json:"base_oid,omitempty"`
-	Disk    Disk   `json:"disk"`
-	Version int64  `json:"version"`
-	Setup   string `json:"setup,omitempty"` // the setup column: "", running, done or failed
-	Slot    int    `json:"slot"`            // the tree's slot among its source's live trees (QUADIT_SLOT)
+	ID        string `json:"id"`
+	Source    string `json:"source"`
+	Branch    string `json:"branch"`
+	Base      string `json:"base"`
+	BaseOID   string `json:"base_oid,omitempty"`
+	Disk      Disk   `json:"disk"`
+	Version   int64  `json:"version"`
+	Setup     string `json:"setup,omitempty"`     // the setup column: "", running, done or failed
+	Isolation string `json:"isolation,omitempty"` // host or container (--shared clone)
+	Slot      int    `json:"slot"`                // the tree's slot among its source's live trees (QUADIT_SLOT)
 }
 
 // The setup column's values (§5.3): a setup running or failed runs again
@@ -385,7 +392,8 @@ type QueuedOp struct {
 	BaseOID string   `json:"base_oid,omitempty"` // the commit the tree was cut from
 	// Made says the tree was once made: a branch alone of an allocation
 	// never made is always at risk (H21).
-	Made bool `json:"made"`
+	Made      bool   `json:"made"`
+	Isolation string `json:"isolation,omitempty"` // host or container (--shared clone)
 	// Merge is a merge's own facts; Confirms the inventory a confirming
 	// removal names.
 	Merge    *MergeAsked      `json:"merge,omitempty"`
@@ -431,19 +439,21 @@ type EarlierMerge struct {
 // DueTree is a tree whose clean-up is due (end merged, something on disk,
 // no owner).
 type DueTree struct {
-	Tree    string   `json:"tree"`
-	Version int64    `json:"version"`
-	Source  OpSource `json:"source"`
-	Branch  string   `json:"branch"`
+	Tree      string   `json:"tree"`
+	Version   int64    `json:"version"`
+	Source    OpSource `json:"source"`
+	Branch    string   `json:"branch"`
+	Isolation string   `json:"isolation,omitempty"`
 }
 
 // TreeToSee is a tree the holder observes.
 type TreeToSee struct {
-	Tree    string   `json:"tree"`
-	Version int64    `json:"version"`
-	Disk    Disk     `json:"disk"`
-	Source  OpSource `json:"source"`
-	Branch  string   `json:"branch"`
+	Tree      string   `json:"tree"`
+	Version   int64    `json:"version"`
+	Disk      Disk     `json:"disk"`
+	Source    OpSource `json:"source"`
+	Branch    string   `json:"branch"`
+	Isolation string   `json:"isolation,omitempty"`
 }
 
 // RecoveryPage is a page of Recovery.

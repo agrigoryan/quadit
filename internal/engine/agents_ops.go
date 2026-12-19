@@ -339,7 +339,7 @@ func (r *Runner) pendingOps(p store.Pending, w *seam.Work) error {
 			continue
 		}
 		q := seam.QueuedOp{ID: o.ID, Kind: opKind(o), Tree: o.WorktreeID, Version: tree.UpdatedSeq, Source: opSource(sources[o.SourceID]),
-			Branch: tree.Branch, BaseOID: tree.BaseOID, Made: tree.OpenedAt != 0}
+			Branch: tree.Branch, BaseOID: tree.BaseOID, Made: tree.OpenedAt != 0, Isolation: cmp.Or(tree.Isolation, core.IsolationHost)}
 		switch o.Kind {
 		case core.OpMerge:
 			var m core.OperationMerge
@@ -367,7 +367,7 @@ func (r *Runner) pendingOps(p store.Pending, w *seam.Work) error {
 		w.Operations = append(w.Operations, q)
 	}
 	for _, t := range p.Cleanups {
-		w.Cleanups = append(w.Cleanups, seam.DueTree{Tree: t.ID, Version: t.UpdatedSeq, Source: opSource(sources[t.SourceID]), Branch: t.Branch})
+		w.Cleanups = append(w.Cleanups, seam.DueTree{Tree: t.ID, Version: t.UpdatedSeq, Source: opSource(sources[t.SourceID]), Branch: t.Branch, Isolation: cmp.Or(t.Isolation, core.IsolationHost)})
 	}
 	return nil
 }

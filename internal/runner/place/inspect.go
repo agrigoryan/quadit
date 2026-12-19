@@ -79,6 +79,7 @@ type InspectInput struct {
 	Common     string // the repository's common dir
 	CommonID   string // its identity, recorded
 	Branch     string // the row's branch, under refs/heads/
+	Isolation  string // "host" (default, linked git worktree) or "container" (--shared clone)
 	Env        []string
 	Caps       Caps
 }
@@ -126,7 +127,13 @@ type BranchInventory struct {
 // the mode's inventory. A refusal of an inventory (a *Refusal) is given
 // as the error, with the facts and the mode.
 func Inspect(ctx context.Context, in InspectInput) (Inspection, error) {
-	facts := ObserveWorktree(ctx, in)
+	obsIn := in
+	if in.Isolation == "container" {
+		// Container --shared clones have no host worktree registration; remove
+		// them as plain folders plus any host branch fetched during merge.
+		obsIn.Isolation = ""
+	}
+	facts := ObserveWorktree(ctx, obsIn)
 	ins := Inspection{Facts: facts, Mode: modeOf(facts)}
 	caps := in.Caps
 	if caps == (Caps{}) {
@@ -218,11 +225,57 @@ func ObserveWorktree(ctx context.Context, in InspectInput) WorktreeFacts {
 		f.Why = "the repository is not the one recorded"
 		return f
 	}
+	if in.Isolation == "container" {
+		observeContainerClone(ctx, &f, in)
+		return f
+	}
 	iv := &inventorying{ctx: ctx, in: InventoryInput{Git: in.Git, Tree: in.Common, Branch: in.Branch, Env: in.Env}, caps: DefaultCaps,
 		env: append(slices.Clone(in.Env), "GIT_NO_REPLACE_OBJECTS=1")}
 	registration(&f, in)
 	branchFacts(iv, &f, in)
 	return f
+}
+
+// observeContainerClone inspects a container-mode --shared clone at work/<id>.
+// It has its own .git directory (not a linked worktree admin dir in common/worktrees).
+func observeContainerClone(ctx context.Context, f *WorktreeFacts, in InspectInput) {
+	f.AdminDir, f.Registration, f.Branch, f.HeadOnBranch, f.OutElsewhere = Absent, Absent, Absent, Absent, Absent
+	if f.Folder == Absent && f.Removed == Absent {
+		return
+	}
+	if f.Folder != Present {
+		f.Why = "container clone is not at work/" + in.ID
+		f.Registration, f.HeadOnBranch = Unknown, Unknown
+		return
+	}
+	cloneDir := filepath.Join(in.WorkDir, in.ID)
+	gitDir := filepath.Join(cloneDir, ".git")
+	st, err := os.Lstat(gitDir)
+	if err != nil || !st.IsDir() {
+		f.Why = "container clone has no standalone .git directory"
+		f.Registration, f.HeadOnBranch = Unknown, Unknown
+		return
+	}
+	g := in.Git.In(cloneDir, append(slices.Clone(in.Env), "GIT_NO_REPLACE_OBJECTS=1"))
+	head, err := g.Line(ctx, "symbolic-ref", "-q", "HEAD")
+	if err != nil || head != "refs/heads/"+in.Branch {
+		f.Why = "container clone HEAD is not on refs/heads/" + in.Branch
+		f.Registration, f.HeadOnBranch = Unknown, Unknown
+		return
+	}
+	oid, err := g.Line(ctx, "rev-parse", "--verify", "-q", "refs/heads/"+in.Branch+"^{commit}")
+	if err != nil || oid == "" {
+		f.Why = "container clone branch commit could not be read"
+		f.Registration, f.HeadOnBranch = Unknown, Unknown
+		return
+	}
+	adminID, err := system.FolderIdentity(gitDir)
+	if err != nil {
+		f.Why = err.Error()
+		return
+	}
+	f.AdminDir, f.Registration, f.Branch, f.HeadOnBranch, f.OutElsewhere = Present, Present, Present, Present, Absent
+	f.BranchOID, f.AdminPath, f.AdminID = oid, gitDir, adminID
 }
 
 // sameFolder is whether path is a folder, not a link, with the identity

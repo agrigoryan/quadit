@@ -102,7 +102,7 @@ func (w *world) tree(_ host, key string, ahead int, merged bool, removed bool) {
 		w.t.Fatal(err)
 	}
 	tree := core.Worktree{Slot: live + 1, ID: id.New(), WorkspaceID: w.ws.ID, ProjectID: t.ProjectID, SourceID: src.ID, SourceRev: src.Rev, Binding: 1, TaskID: t.ID,
-		Generation: 1, AgentID: w.owner.ID, Branch: "quadit/" + key, Base: "main", Setup: "none", Disk: core.DiskMade, Ahead: max(ahead, 0),
+		Generation: 1, AgentID: w.owner.ID, Branch: "quadit/" + key, Base: "main", Setup: "none", Isolation: core.IsolationHost, Disk: core.DiskMade, Ahead: max(ahead, 0),
 		SeenAt: now, CreatedAt: now, OpenedAt: now, UpdatedSeq: 1}
 	switch {
 	case ahead < 0:

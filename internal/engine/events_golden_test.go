@@ -660,7 +660,7 @@ func eventMerges(t *testing.T, e *Engine, h *Hold, st store.Store, ws, owner str
 	base, head := strings.Repeat("0", 40), strings.Repeat("1", 40)
 	now := e.Now()
 	tree := core.Worktree{ID: id.New(), WorkspaceID: ws, ProjectID: p.ID, SourceID: src.ID, SourceRev: src.Rev, Binding: h.Binding(), TaskID: task.ID,
-		Generation: 1, Slot: 1, AgentID: run.AgentID, Branch: "quadit/" + key + "-gate", Base: "main", BaseOID: base, Setup: "none", Disk: core.DiskMade,
+		Generation: 1, Slot: 1, AgentID: run.AgentID, Branch: "quadit/" + key + "-gate", Base: "main", BaseOID: base, Setup: "none", Isolation: core.IsolationHost, Disk: core.DiskMade,
 		RunHead: head, RunHeadAt: now, SeenAt: now, CreatedAt: now, OpenedAt: now, UpdatedSeq: 1}
 	ok("the tree", st.Write(ctx, ws, func(tx store.Tx) error { return tx.Insert(ctx, tree) }))
 

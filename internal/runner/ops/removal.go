@@ -196,7 +196,13 @@ func (m *removing) branch() *seam.BranchAt {
 }
 
 // observe reads the facts again, for the checks before each act.
-func (m *removing) observe() place.WorktreeFacts { return place.ObserveWorktree(m.ctx, m.In) }
+func (m *removing) observe() place.WorktreeFacts {
+	in := m.In
+	if in.Isolation == "container" {
+		in.Isolation = ""
+	}
+	return place.ObserveWorktree(m.ctx, in)
+}
 
 // checkTree is G4 for a registered tree at folder (work or removed):
 // the folder's and the admin dir's identities those of the inventory,

@@ -6858,6 +6858,7 @@ seq: 332
      "foreign": false,
      "generation": 1,
      "id": "<worktree quadit/SVA-1-boss>",
+     "isolation": "host",
      "project_id": "<project SVA>",
      "setup": "none",
      "slot": 1,
@@ -17384,6 +17385,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "foreign": false,
      "generation": 1,
      "id": "<worktree quadit/SVA-1-boss>",
+     "isolation": "host",
      "project_id": "<project SVA>",
      "setup": "none",
      "slot": 1,
@@ -17558,6 +17560,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "foreign": false,
      "generation": 1,
      "id": "<worktree quadit/OPS-1-deploy>",
+     "isolation": "host",
      "project_id": "<project OPS>",
      "setup": "none",
      "slot": 1,
@@ -22973,6 +22976,7 @@ seq: 332
    "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/SVA-1-boss>",
+   "isolation": "host",
    "opened_at": 1700000000000,
    "project_id": "<project SVA>",
    "seen_at": 1700000000000,
@@ -22996,6 +23000,7 @@ seq: 332
    "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/OPS-1-deploy>",
+   "isolation": "host",
    "opened_at": 1700000000000,
    "project_id": "<project OPS>",
    "seen_at": 1700000000000,
@@ -24956,6 +24961,7 @@ seq: 332
    "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/SVA-1-boss>",
+   "isolation": "host",
    "opened_at": 1700000000000,
    "project_id": "<project SVA>",
    "seen_at": 1700000000000,
@@ -24979,6 +24985,7 @@ seq: 332
    "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/OPS-1-deploy>",
+   "isolation": "host",
    "opened_at": 1700000000000,
    "project_id": "<project OPS>",
    "seen_at": 1700000000000,
@@ -26629,6 +26636,7 @@ seq: 332
    "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/SVA-1-boss>",
+   "isolation": "host",
    "opened_at": 1700000000000,
    "project_id": "<project SVA>",
    "seen_at": 1700000000000,
@@ -26652,6 +26660,7 @@ seq: 332
    "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/OPS-1-deploy>",
+   "isolation": "host",
    "opened_at": 1700000000000,
    "project_id": "<project OPS>",
    "seen_at": 1700000000000,
@@ -28189,6 +28198,7 @@ done  id=<run done>
    "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/SVA-1-boss>",
+   "isolation": "host",
    "opened_at": 1700000000000,
    "project_id": "<project SVA>",
    "seen_at": 1700000000000,
@@ -28212,6 +28222,7 @@ done  id=<run done>
    "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/OPS-1-deploy>",
+   "isolation": "host",
    "opened_at": 1700000000000,
    "project_id": "<project OPS>",
    "seen_at": 1700000000000,
@@ -28247,6 +28258,7 @@ task=<task OPS-1>  id=<worktree quadit/OPS-1-deploy>
    "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/SVA-1-boss>",
+   "isolation": "host",
    "opened_at": 1700000000000,
    "project_id": "<project SVA>",
    "seen_at": 1700000000000,
@@ -28270,6 +28282,7 @@ task=<task OPS-1>  id=<worktree quadit/OPS-1-deploy>
    "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/OPS-1-deploy>",
+   "isolation": "host",
    "opened_at": 1700000000000,
    "project_id": "<project OPS>",
    "seen_at": 1700000000000,
@@ -30105,6 +30118,7 @@ nothing
    "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/SVA-1-boss>",
+   "isolation": "host",
    "opened_at": 1700000000000,
    "project_id": "<project SVA>",
    "seen_at": 1700000000000,
@@ -30135,6 +30149,7 @@ nothing
    "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/OPS-1-deploy>",
+   "isolation": "host",
    "opened_at": 1700000000000,
    "project_id": "<project OPS>",
    "seen_at": 1700000000000,
@@ -36884,7 +36899,7 @@ id: 249
 data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #486>","data":{"resource":"gpu","row":{"id":"<claim gpu ops>","note":"after the artist","requested_at":1700000000000,"resource_id":"<resource gpu>","state":"waiting","task_id":"<task OPS-2>","user_id":"<@ops>"}},"entity_id":"<claim gpu ops>","entity_type":"claim","project_id":"<project OPS>","scope_id":"<id #161>","scope_type":"workspace","seq":249,"type":"claim.created"}
 
 id: 250
-data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #223>","data":{"row":{"agent_id":"<@artist>","ahead":0,"base":"main","behind":0,"branch":"quadit/SVA-1-<tree>","created_at":1700000000000,"dirty":0,"disk":"none","foreign":false,"generation":1,"id":"<worktree quadit/SVA-1-boss>","project_id":"<project SVA>","setup":"none","slot":1,"source_id":"<id #163>","source_rev":1,"task_id":"<task SVA-1>","updated_seq":250}},"entity_id":"<worktree quadit/SVA-1-boss>","entity_type":"worktree","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":250,"type":"worktree.created"}
+data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #223>","data":{"row":{"agent_id":"<@artist>","ahead":0,"base":"main","behind":0,"branch":"quadit/SVA-1-<tree>","created_at":1700000000000,"dirty":0,"disk":"none","foreign":false,"generation":1,"id":"<worktree quadit/SVA-1-boss>","isolation":"host","project_id":"<project SVA>","setup":"none","slot":1,"source_id":"<id #163>","source_rev":1,"task_id":"<task SVA-1>","updated_seq":250}},"entity_id":"<worktree quadit/SVA-1-boss>","entity_type":"worktree","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":250,"type":"worktree.created"}
 
 id: 251
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #223>","data":{"changes":{"claimed_at":{"from":0,"to":1700000000000},"place":{"from":null,"to":{"base":"main","branch":"quadit/SVA-1-<tree>","mode":"worktree"}},"program":{"from":null,"to":"claude"},"state":{"from":"requested","to":"claimed"}},"id":"<run done>"},"entity_id":"<run done>","entity_type":"run","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":251,"type":"run.updated"}
@@ -36899,7 +36914,7 @@ id: 254
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #226>","data":{"key":"SVA-1","row":{"author_id":"<@artist>","body":"Two phases drawn.","created_at":1700000000000,"created_seq":254,"id":"<id #171>","kind":"plain","run_id":"<run done>","thread_id":"<id #165>","updated_seq":254}},"entity_id":"<id #171>","entity_type":"message","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":254,"type":"message.created"}
 
 id: 258
-data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #487>","data":{"row":{"agent_id":"<@ops>","ahead":0,"base":"main","behind":0,"branch":"quadit/OPS-1-<tree>","created_at":1700000000000,"dirty":0,"disk":"none","foreign":false,"generation":1,"id":"<worktree quadit/OPS-1-deploy>","project_id":"<project OPS>","setup":"none","slot":1,"source_id":"<id #164>","source_rev":1,"task_id":"<task OPS-1>","updated_seq":258}},"entity_id":"<worktree quadit/OPS-1-deploy>","entity_type":"worktree","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":258,"type":"worktree.created"}
+data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #487>","data":{"row":{"agent_id":"<@ops>","ahead":0,"base":"main","behind":0,"branch":"quadit/OPS-1-<tree>","created_at":1700000000000,"dirty":0,"disk":"none","foreign":false,"generation":1,"id":"<worktree quadit/OPS-1-deploy>","isolation":"host","project_id":"<project OPS>","setup":"none","slot":1,"source_id":"<id #164>","source_rev":1,"task_id":"<task OPS-1>","updated_seq":258}},"entity_id":"<worktree quadit/OPS-1-deploy>","entity_type":"worktree","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":258,"type":"worktree.created"}
 
 id: 259
 data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #487>","data":{"changes":{"claimed_at":{"from":0,"to":1700000000000},"place":{"from":null,"to":{"base":"main","branch":"quadit/OPS-1-<tree>","mode":"worktree"}},"program":{"from":null,"to":"claude"},"state":{"from":"requested","to":"claimed"}},"id":"<run running>"},"entity_id":"<run running>","entity_type":"run","project_id":"<project OPS>","scope_id":"<task OPS-1>","scope_type":"task","seq":259,"type":"run.updated"}

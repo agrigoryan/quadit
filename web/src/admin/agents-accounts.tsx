@@ -25,7 +25,7 @@ import { Input } from "@/ui/input";
 import { EmptyRow, Row, Rows, Section } from "@/ui/page-layout";
 
 const PROGRAMS: Program[] = ["claude", "codex"];
-const FIELDS = ["program", "name", "api_key"];
+const FIELDS = ["program", "name", "api_key", "container_image"];
 
 interface AccountsPanelProps {
   title: string;
@@ -85,6 +85,7 @@ export function AccountsPanel({
                   sub={[
                     programName(acc.program),
                     acc.scope === "install" ? t("agents.accounts.scope.install") : t("agents.accounts.scope.workspace"),
+                    acc.container_image ? acc.container_image : "",
                     acc.agents > 0 ? t("agents.accounts.agentsCount", { n: acc.agents }) : "",
                     held ? t("admin.agents.login.held", { time: exact(held) }) : "",
                   ]
@@ -144,12 +145,18 @@ function AddAccountDialog({
   const [program, setProgram] = useState<Program>("claude");
   const [name, setName] = useState("");
   const [apiKey, setApiKey] = useState("");
+  const [containerImage, setContainerImage] = useState("");
   const errors = useFieldErrors(FIELDS);
 
   async function submit() {
     if (!name.trim()) refuse("name", t("s.required"));
     if (!apiKey.trim()) refuse("api_key", t("s.required"));
-    await onCreate({ program, name: name.trim(), api_key: apiKey.trim() });
+    await onCreate({
+      program,
+      name: name.trim(),
+      api_key: apiKey.trim(),
+      ...(containerImage.trim() ? { container_image: containerImage.trim() } : {}),
+    });
     onClose();
   }
 
@@ -194,6 +201,22 @@ function AddAccountDialog({
             spellCheck={false}
           />
         </FormField>
+        <FormField
+          label={t("agents.accounts.containerImage")}
+          htmlFor="acc-image"
+          hint={t("agents.accounts.containerImageHint")}
+          error={errors.fields.container_image}
+        >
+          <Input
+            id="acc-image"
+            value={containerImage}
+            onChange={(e) => setContainerImage(e.target.value)}
+            placeholder="ghcr.io/org/quadit-agent:latest"
+            autoComplete="off"
+            spellCheck={false}
+            className="font-mono"
+          />
+        </FormField>
       </div>
     </FormDialog>
   );
@@ -210,11 +233,12 @@ function EditAccountDialog({
 }) {
   const [name, setName] = useState(account.name);
   const [apiKey, setApiKey] = useState("");
+  const [containerImage, setContainerImage] = useState(account.container_image ?? "");
   const errors = useFieldErrors(FIELDS);
 
   async function submit() {
     if (!name.trim()) refuse("name", t("s.required"));
-    const input: AccountUpdateInput = { name: name.trim() };
+    const input: AccountUpdateInput = { name: name.trim(), container_image: containerImage.trim() };
     if (apiKey.trim()) input.api_key = apiKey.trim();
     await onUpdate(account.id, input);
     onClose();
@@ -245,6 +269,22 @@ function EditAccountDialog({
             onChange={(e) => setApiKey(e.target.value)}
             autoComplete="off"
             spellCheck={false}
+          />
+        </FormField>
+        <FormField
+          label={t("agents.accounts.containerImage")}
+          htmlFor="acc-edit-image"
+          hint={t("agents.accounts.containerImageHint")}
+          error={errors.fields.container_image}
+        >
+          <Input
+            id="acc-edit-image"
+            value={containerImage}
+            onChange={(e) => setContainerImage(e.target.value)}
+            placeholder="ghcr.io/org/quadit-agent:latest"
+            autoComplete="off"
+            spellCheck={false}
+            className="font-mono"
           />
         </FormField>
       </div>

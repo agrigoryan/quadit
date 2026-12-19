@@ -59,6 +59,7 @@ export interface AgentAccount {
   workspace_id?: string;
   scope: "install" | "workspace";
   name: string;
+  container_image?: string;
   held_until?: number | null;
   held_reason?: "usage_limit" | null;
   limit_streak: number;
@@ -71,11 +72,13 @@ export interface AccountCreateInput {
   program: Program;
   name: string;
   api_key: string;
+  container_image?: string;
 }
 
 export interface AccountUpdateInput {
   name?: string;
   api_key?: string;
+  container_image?: string;
 }
 
 /** Something the host could not end cleanly, held until it is proven gone (a group, or everything when its record is unreadable). */
@@ -107,11 +110,17 @@ export interface AgentsAdmin {
   requests: HostRequest[];
   /** Whether a workspace made from now on may run agents (its grant's `allowed`). */
   new_workspaces_allowed?: boolean;
+  /** Execution isolation mode: host process or Docker/OCI container. */
+  isolation?: "host" | "container";
+  /** Default container image used when isolation === "container" (accounts may override). */
+  container_image?: string;
   /** The names (NAME* for those starting so) of the variables of the server's own environment its agents' programs are given (--agents-pass-env). */
   pass_env?: string[] | null;
 }
 
-export type AgentsChange = Partial<Pick<AgentsAdmin, "enabled" | "parallel" | "paused" | "new_workspaces_allowed">>;
+export type AgentsChange = Partial<
+  Pick<AgentsAdmin, "enabled" | "parallel" | "paused" | "new_workspaces_allowed" | "isolation" | "container_image">
+>;
 
 export const PARALLEL_MIN = 1;
 export const PARALLEL_MAX = 16;

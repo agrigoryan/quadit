@@ -30,31 +30,34 @@ const (
 // AccountView is an API-key account as admins and members see it: never its
 // secret value.
 type AccountView struct {
-	ID          string  `json:"id"`
-	Kind        string  `json:"kind"`
-	Program     string  `json:"program"`
-	WorkspaceID string  `json:"workspace_id,omitempty"`
-	Scope       string  `json:"scope"`
-	Name        string  `json:"name"`
-	HeldUntil   *int64  `json:"held_until"`
-	HeldReason  *string `json:"held_reason"`
-	LimitStreak int     `json:"limit_streak"`
-	CreatedAt   int64   `json:"created_at"`
-	UpdatedAt   int64   `json:"updated_at"`
-	Agents      int     `json:"agents"`
+	ID             string  `json:"id"`
+	Kind           string  `json:"kind"`
+	Program        string  `json:"program"`
+	WorkspaceID    string  `json:"workspace_id,omitempty"`
+	Scope          string  `json:"scope"`
+	Name           string  `json:"name"`
+	ContainerImage string  `json:"container_image,omitempty"`
+	HeldUntil      *int64  `json:"held_until"`
+	HeldReason     *string `json:"held_reason"`
+	LimitStreak    int     `json:"limit_streak"`
+	CreatedAt      int64   `json:"created_at"`
+	UpdatedAt      int64   `json:"updated_at"`
+	Agents         int     `json:"agents"`
 }
 
 // AccountCreateArgs creates an install-level or workspace-owned API-key account.
 type AccountCreateArgs struct {
-	Program string `json:"program"`
-	Name    string `json:"name"`
-	APIKey  string `json:"api_key"`
+	Program        string `json:"program"`
+	Name           string `json:"name"`
+	APIKey         string `json:"api_key"`
+	ContainerImage string `json:"container_image,omitempty"`
 }
 
-// AccountUpdateArgs changes an API-key account's name and/or rotates its key.
+// AccountUpdateArgs changes an API-key account's name, container image, and/or rotates its key.
 type AccountUpdateArgs struct {
-	Name   *string `json:"name,omitempty"`
-	APIKey *string `json:"api_key,omitempty"`
+	Name           *string `json:"name,omitempty"`
+	APIKey         *string `json:"api_key,omitempty"`
+	ContainerImage *string `json:"container_image,omitempty"`
 }
 
 const (
@@ -101,13 +104,14 @@ func viewAccount(a core.Account, updatedAt int64, agents int) AccountView {
 		updatedAt = a.CreatedAt
 	}
 	return AccountView{
-		ID:          a.ID,
-		Kind:        a.Kind,
-		Program:     a.Program,
-		WorkspaceID: a.WorkspaceID,
-		Scope:       scope,
-		Name:        a.Name,
-		HeldUntil:   msOrNil(a.HeldUntil),
+		ID:             a.ID,
+		Kind:           a.Kind,
+		Program:        a.Program,
+		WorkspaceID:    a.WorkspaceID,
+		Scope:          scope,
+		Name:           a.Name,
+		ContainerImage: a.ContainerImage,
+		HeldUntil:      msOrNil(a.HeldUntil),
 		HeldReason:  heldReason,
 		LimitStreak: a.LimitStreak,
 		CreatedAt:   a.CreatedAt,
@@ -213,6 +217,10 @@ func (e *Engine) CreateAccount(ctx context.Context, workspaceID, actorID string,
 	if err != nil {
 		return AccountView{}, err
 	}
+	image, err := cleanContainerImage(a.ContainerImage)
+	if err != nil {
+		return AccountView{}, err
+	}
 	sealed, err := e.sealSecret(plain)
 	if err != nil {
 		return AccountView{}, err
@@ -220,12 +228,13 @@ func (e *Engine) CreateAccount(ctx context.Context, workspaceID, actorID string,
 	now := e.now().UnixMilli()
 	accID := id.New()
 	acc := core.Account{
-		ID:          accID,
-		Kind:        core.AccountAPIKey,
-		Program:     a.Program,
-		WorkspaceID: workspaceID,
-		Name:        name,
-		CreatedAt:   now,
+		ID:             accID,
+		Kind:           core.AccountAPIKey,
+		Program:        a.Program,
+		WorkspaceID:    workspaceID,
+		Name:           name,
+		ContainerImage: image,
+		CreatedAt:      now,
 	}
 	var commitSeq int64
 	err = e.writeAccount(ctx, workspaceID, func(tx store.DB, nextSeq func() int64) error {
@@ -304,6 +313,13 @@ func (e *Engine) UpdateAccount(ctx context.Context, workspaceID, accountID, acto
 			return AccountView{}, err
 		}
 	}
+	var newImage string
+	if a.ContainerImage != nil {
+		var err error
+		if newImage, err = cleanContainerImage(*a.ContainerImage); err != nil {
+			return AccountView{}, err
+		}
+	}
 	var sealed string
 	if a.APIKey != nil {
 		plain, err := cleanAccountAPIKey(*a.APIKey)
@@ -338,6 +354,10 @@ func (e *Engine) UpdateAccount(ctx context.Context, workspaceID, accountID, acto
 		if a.Name != nil && newName != acc.Name {
 			accPatch["name"] = newName
 			acc.Name = newName
+		}
+		if a.ContainerImage != nil && newImage != acc.ContainerImage {
+			accPatch["container_image"] = newImage
+			acc.ContainerImage = newImage
 		}
 		if sealed != "" {
 			// Rotating the key clears any usage-limit hold and advances

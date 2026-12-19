@@ -30,7 +30,8 @@ import { LeftoversSection, QuarantineSection, RequestsSection } from "@/admin/ag
 import { NumberField } from "@/admin/setting-form";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
-import { FormAlert, FormFoot, Note, SwitchRow } from "@/ui/form";
+import { FormAlert, FormField, FormFoot, NativeSelect, Note, SwitchRow } from "@/ui/form";
+import { Input } from "@/ui/input";
 import { LoadGate } from "@/ui/load-gate";
 import { Card, Page, Row, Rows, Section } from "@/ui/page-layout";
 
@@ -38,14 +39,21 @@ import { Card, Page, Row, Rows, Section } from "@/ui/page-layout";
 function SettingsSection({ data }: { data: AgentsAdmin }) {
   const change = useChangeAgents();
   const [parallel, setParallel] = useState<number | undefined>(data.parallel);
+  const currentIsolation = data.isolation ?? "host";
+  const currentImage = data.container_image ?? "";
+  const [isolation, setIsolation] = useState<"host" | "container">(currentIsolation);
+  const [containerImage, setContainerImage] = useState(currentImage);
   const [wrong, setWrong] = useState("");
-  // A save (here or elsewhere) hands back the stored count: start again from it.
-  const [base, setBase] = useState(data.parallel);
-  if (base !== data.parallel) {
-    setBase(data.parallel);
+  // A save (here or elsewhere) hands back the stored values: start again from them.
+  const [base, setBase] = useState({ parallel: data.parallel, isolation: currentIsolation, image: currentImage });
+  if (base.parallel !== data.parallel || base.isolation !== currentIsolation || base.image !== currentImage) {
+    setBase({ parallel: data.parallel, isolation: currentIsolation, image: currentImage });
     setParallel(data.parallel);
+    setIsolation(currentIsolation);
+    setContainerImage(currentImage);
   }
   const save = (next: AgentsChange) => change.mutateAsync(next).catch(() => {});
+  const dirty = parallel !== data.parallel || isolation !== currentIsolation || containerImage.trim() !== currentImage;
   function submit(e: FormEvent) {
     e.preventDefault();
     setWrong("");
@@ -53,7 +61,11 @@ function SettingsSection({ data }: { data: AgentsAdmin }) {
       setWrong(t("admin.agents.parallelBad", { min: PARALLEL_MIN, max: PARALLEL_MAX }));
       return;
     }
-    void save({ parallel });
+    const patch: AgentsChange = {};
+    if (parallel !== data.parallel) patch.parallel = parallel;
+    if (isolation !== currentIsolation) patch.isolation = isolation;
+    if (containerImage.trim() !== currentImage) patch.container_image = containerImage.trim();
+    if (Object.keys(patch).length > 0) void save(patch);
   }
   const { runs, operations } = data.open;
   return (
@@ -101,8 +113,45 @@ function SettingsSection({ data }: { data: AgentsAdmin }) {
               hint={t("admin.agents.parallelHint", { min: PARALLEL_MIN, max: PARALLEL_MAX })}
               error={wrong}
             />
+            {data.isolation !== undefined && (
+              <>
+                <FormField
+                  label={t("admin.agents.isolation")}
+                  htmlFor="agents-isolation"
+                  hint={t(`admin.agents.isolation.${isolation}Hint`)}
+                >
+                  <NativeSelect
+                    id="agents-isolation"
+                    value={isolation}
+                    onChange={(v) => setIsolation(v as "host" | "container")}
+                    options={[
+                      { value: "host", label: t("admin.agents.isolation.host") },
+                      { value: "container", label: t("admin.agents.isolation.container") },
+                    ]}
+                    className="max-w-xs"
+                  />
+                </FormField>
+                {isolation === "container" && (
+                  <FormField
+                    label={t("admin.agents.containerImage")}
+                    htmlFor="agents-container-image"
+                    hint={t("admin.agents.containerImageHint")}
+                  >
+                    <Input
+                      id="agents-container-image"
+                      value={containerImage}
+                      onChange={(e) => setContainerImage(e.target.value)}
+                      placeholder="ghcr.io/org/quadit-agent:latest"
+                      spellCheck={false}
+                      autoComplete="off"
+                      className="max-w-md font-mono"
+                    />
+                  </FormField>
+                )}
+              </>
+            )}
             <FormFoot>
-              <Button type="submit" variant="primary" disabled={change.isPending || parallel === data.parallel}>
+              <Button type="submit" variant="primary" disabled={change.isPending || !dirty}>
                 {change.isPending ? t("s.saving") : t("common.save")}
               </Button>
             </FormFoot>

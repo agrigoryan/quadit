@@ -5008,6 +5008,7 @@ page Salary notes  (doc <doc Salary notes>)
      "foreign": false,
      "generation": 1,
      "id": "<worktree quadit/SVA-1-boss>",
+     "isolation": "host",
      "project_id": "<project SVA>",
      "setup": "none",
      "slot": 1,
@@ -12541,6 +12542,7 @@ doc  doc <id #247>  Vault — Third shelf.
      "foreign": false,
      "generation": 1,
      "id": "<worktree quadit/SVA-1-boss>",
+     "isolation": "host",
      "project_id": "<project SVA>",
      "setup": "none",
      "slot": 1,
@@ -17137,6 +17139,7 @@ seq: 332
    "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/SVA-1-boss>",
+   "isolation": "host",
    "opened_at": 1700000000000,
    "project_id": "<project SVA>",
    "seen_at": 1700000000000,
@@ -18590,6 +18593,7 @@ seq: 332
    "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/SVA-1-boss>",
+   "isolation": "host",
    "opened_at": 1700000000000,
    "project_id": "<project SVA>",
    "seen_at": 1700000000000,
@@ -19995,6 +19999,7 @@ seq: 332
    "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/SVA-1-boss>",
+   "isolation": "host",
    "opened_at": 1700000000000,
    "project_id": "<project SVA>",
    "seen_at": 1700000000000,
@@ -20973,6 +20978,7 @@ done  id=<run done>
    "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/SVA-1-boss>",
+   "isolation": "host",
    "opened_at": 1700000000000,
    "project_id": "<project SVA>",
    "seen_at": 1700000000000,
@@ -21007,6 +21013,7 @@ task=<task SVA-1>  id=<worktree quadit/SVA-1-boss>
    "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/SVA-1-boss>",
+   "isolation": "host",
    "opened_at": 1700000000000,
    "project_id": "<project SVA>",
    "seen_at": 1700000000000,
@@ -22443,6 +22450,7 @@ nothing
    "foreign": false,
    "generation": 1,
    "id": "<worktree quadit/SVA-1-boss>",
+   "isolation": "host",
    "opened_at": 1700000000000,
    "project_id": "<project SVA>",
    "seen_at": 1700000000000,
@@ -28054,7 +28062,7 @@ id: 247
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #484>","data":{"resource":"gpu","row":{"acquired_at":1700000000000,"id":"<claim gpu artist>","lease_until":1700000000000,"note":"rendering the boss","requested_at":1700000000000,"resource_id":"<resource gpu>","state":"holding","task_id":"<task SVA-1>","user_id":"<@artist>"}},"entity_id":"<claim gpu artist>","entity_type":"claim","project_id":"<project SVA>","scope_id":"<id #161>","scope_type":"workspace","seq":247,"type":"claim.created"}
 
 id: 250
-data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #223>","data":{"row":{"agent_id":"<@artist>","ahead":0,"base":"main","behind":0,"branch":"quadit/SVA-1-<tree>","created_at":1700000000000,"dirty":0,"disk":"none","foreign":false,"generation":1,"id":"<worktree quadit/SVA-1-boss>","project_id":"<project SVA>","setup":"none","slot":1,"source_id":"<id #163>","source_rev":1,"task_id":"<task SVA-1>","updated_seq":250}},"entity_id":"<worktree quadit/SVA-1-boss>","entity_type":"worktree","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":250,"type":"worktree.created"}
+data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #223>","data":{"row":{"agent_id":"<@artist>","ahead":0,"base":"main","behind":0,"branch":"quadit/SVA-1-<tree>","created_at":1700000000000,"dirty":0,"disk":"none","foreign":false,"generation":1,"id":"<worktree quadit/SVA-1-boss>","isolation":"host","project_id":"<project SVA>","setup":"none","slot":1,"source_id":"<id #163>","source_rev":1,"task_id":"<task SVA-1>","updated_seq":250}},"entity_id":"<worktree quadit/SVA-1-boss>","entity_type":"worktree","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":250,"type":"worktree.created"}
 
 id: 251
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #223>","data":{"changes":{"claimed_at":{"from":0,"to":1700000000000},"place":{"from":null,"to":{"base":"main","branch":"quadit/SVA-1-<tree>","mode":"worktree"}},"program":{"from":null,"to":"claude"},"state":{"from":"requested","to":"claimed"}},"id":"<run done>"},"entity_id":"<run done>","entity_type":"run","project_id":"<project SVA>","scope_id":"<task SVA-1>","scope_type":"task","seq":251,"type":"run.updated"}

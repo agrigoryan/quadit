@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -28,13 +29,14 @@ import (
 
 // treePlace is the task's worktree as the claim holds it.
 type treePlace struct {
-	id      string
-	path    string // <data>/agents/work/<id>
-	branch  string
-	base    string
-	baseOID string
-	version int64
-	admin   string // its admin dir, where its turn and presence lie
+	id        string
+	path      string // <data>/agents/work/<id>
+	branch    string
+	base      string
+	baseOID   string
+	version   int64
+	isolation string // "host" (linked worktree) or "container" (--shared clone)
+	admin     string // its admin dir, where its turn and presence lie (host mode only)
 }
 
 // repoWait is how long a preparation waits for its repository's lock:
@@ -58,7 +60,11 @@ func (c *claim) prepareTree(ctx context.Context) (ending, bool) {
 	if !id.Valid(gt.ID) || !wire.TaskKeyForm.MatchString(g.Task.Key) || s.Common == "" || s.CommonID == "" {
 		return failed(wire.ReasonStartFailed, "The task's worktree is not of a form Quadit makes one by, so it did not start.", "the tree's id, the task's key or the repository is not of its form"), false
 	}
-	t := &treePlace{id: gt.ID, path: c.r.path(dirWork, gt.ID), branch: gt.Branch, base: gt.Base, baseOID: gt.BaseOID, version: gt.Version}
+	iso := gt.Isolation
+	if iso == "" && g.Container != nil {
+		iso = "container"
+	}
+	t := &treePlace{id: gt.ID, path: c.r.path(dirWork, gt.ID), branch: gt.Branch, base: gt.Base, baseOID: gt.BaseOID, version: gt.Version, isolation: iso}
 	c.place.tree = t
 	if !c.validBranch(ctx, s, t.branch) {
 		return failed(wire.ReasonStartFailed, "The task's branch name is not one git takes, so it did not start.", "the branch "+t.branch+" is not a valid name"), false
@@ -123,9 +129,18 @@ func (c *claim) validBranch(ctx context.Context, s seam.GrantSource, name string
 	return strings.HasPrefix(name, "quadit/") && c.git(s.Path).OK(ctx, "check-ref-format", "--branch", name)
 }
 
-// treeLocks are turn(wt) T and presence(wt) shared T in the tree's admin
-// dir, with what each is for the records.
-func (c *claim) treeLocks(t *treePlace) ([]locks.Want, []system.HeldLock) {
+// treeLocks are turn(wt) T and presence(wt) shared T: in the tree's admin
+// dir for a host worktree, or under <data>/agents/locks for a container
+// --shared clone (so the container never sees or touches lock files).
+func (c *claim) treeLocks(t *treePlace) ([]locks.Want, []system.HeldLock, error) {
+	if t.isolation == "container" {
+		turn, presence, err := locks.Folder(c.r.path(dirLocks), t.path)
+		if err != nil {
+			return nil, nil, err
+		}
+		return []locks.Want{{Path: turn, Mode: locks.Exclusive}, {Path: presence, Mode: locks.Shared}},
+			[]system.HeldLock{{Path: turn, Mode: system.LockExclusive, Place: system.Place{Tree: t.id}}, {Path: presence, Mode: system.LockShared, Place: system.Place{Tree: t.id}}}, nil
+	}
 	check := func() error {
 		named, err := place.GitFileNames(t.path)
 		if err != nil || named != t.admin {
@@ -135,7 +150,7 @@ func (c *claim) treeLocks(t *treePlace) ([]locks.Want, []system.HeldLock) {
 	}
 	turn, presence := locks.Turn(t.admin), locks.Presence(t.admin)
 	return []locks.Want{{Path: turn, Mode: locks.Exclusive, Check: check}, {Path: presence, Mode: locks.Shared}},
-		[]system.HeldLock{{Path: turn, Mode: system.LockExclusive, Place: system.Place{Tree: t.id}}, {Path: presence, Mode: system.LockShared, Place: system.Place{Tree: t.id}}}
+		[]system.HeldLock{{Path: turn, Mode: system.LockExclusive, Place: system.Place{Tree: t.id}}, {Path: presence, Mode: system.LockShared, Place: system.Place{Tree: t.id}}}, nil
 }
 
 // adminOf is the tree's admin dir, as its .git names it: under the
@@ -155,12 +170,17 @@ func adminOf(t *treePlace, s seam.GrantSource) (string, error) {
 // then its facts read and Observed with the claim as owner. Only made
 // goes on.
 func (c *claim) useTree(ctx context.Context, s seam.GrantSource, t *treePlace) (ending, bool) {
-	admin, err := adminOf(t, s)
+	if t.isolation != "container" {
+		admin, err := adminOf(t, s)
+		if err != nil {
+			return c.treeNotMade(err.Error())
+		}
+		t.admin = admin
+	}
+	wants, held, err := c.treeLocks(t)
 	if err != nil {
 		return c.treeNotMade(err.Error())
 	}
-	t.admin = admin
-	wants, held := c.treeLocks(t)
 	if end, ok := c.take(ctx, wants, held, wire.ReasonTreeBusy); !ok {
 		return end, false
 	}
@@ -186,8 +206,8 @@ func (c *claim) treeNotMade(why string) (ending, bool) {
 func (c *claim) observe(ctx context.Context, s seam.GrantSource, t *treePlace) (seam.Disk, error) {
 	r := c.r
 	facts := place.ObserveWorktree(ctx, place.InspectInput{Git: r.gitRun(c.owner(), c.held()), ID: t.id, WorkDir: r.path(dirWork), WorkID: r.workID, RemovedDir: r.path(dirRemoved), RemovedID: r.removedID,
-		Common: s.Common, CommonID: s.CommonID, Branch: t.branch, Env: place.GitEnv(r.env)})
-	if t.admin != "" && facts.AdminPath != "" && filepath.Clean(facts.AdminPath) != t.admin {
+		Common: s.Common, CommonID: s.CommonID, Branch: t.branch, Isolation: t.isolation, Env: place.GitEnv(r.env)})
+	if t.isolation != "container" && t.admin != "" && facts.AdminPath != "" && filepath.Clean(facts.AdminPath) != t.admin {
 		facts.HeadOnBranch, facts.Why = place.Unknown, "the admin dir read is not the one locked"
 	}
 	var disk seam.Disk
@@ -229,13 +249,19 @@ func (c *claim) makeTree(ctx context.Context, s seam.GrantSource, t *treePlace, 
 		case err != nil:
 			return c.refused("the worktree's inspection", err), false, false
 		case got == seam.DiskMade:
-			admin, err := adminOf(t, s)
+			if t.isolation != "container" {
+				admin, err := adminOf(t, s)
+				if err != nil {
+					end, _ := c.treeNotMade(err.Error())
+					return end, false, false
+				}
+				t.admin = admin
+			}
+			wants, held, err := c.treeLocks(t)
 			if err != nil {
 				end, _ := c.treeNotMade(err.Error())
 				return end, false, false
 			}
-			t.admin = admin
-			wants, held := c.treeLocks(t)
 			end, ok := c.take(ctx, wants, held, wire.ReasonTreeBusy)
 			return end, false, ok
 		case got != seam.DiskNone:
@@ -281,6 +307,29 @@ func (c *claim) makeTree(ctx context.Context, s seam.GrantSource, t *treePlace, 
 			}
 			from = seam.DiskMaking
 		}
+		if t.isolation == "container" {
+			// Container isolation (E46): create a --shared clone at work/<id> instead of
+			// a linked git worktree so container hooks and config never reach the host repo.
+			if _, err := g.Run(ctx, "clone", "--shared", "--no-checkout", "--no-recurse-submodules", "--", s.Path, t.path); err != nil {
+				_ = os.RemoveAll(t.path)
+				if end, ok := c.endedYet(); !ok {
+					return end, false, false
+				}
+				words := c.masked(place.GitWords(err))
+				return failed(wire.ReasonStartFailed, fmt.Sprintf("Quadit could not clone the container worktree of %s: %s", c.g.Task.Key, words), "container clone: "+words), false, false
+			}
+			cg := c.git(t.path)
+			if _, err := cg.Run(ctx, "checkout", "-q", "-b", t.branch, t.baseOID); err != nil {
+				_ = os.RemoveAll(t.path)
+				if end, ok := c.endedYet(); !ok {
+					return end, false, false
+				}
+				words := c.masked(place.GitWords(err))
+				return failed(wire.ReasonStartFailed, fmt.Sprintf("Quadit could not check out %s in the container worktree: %s", t.branch, words), "container checkout: "+words), false, false
+			}
+			_, _ = cg.Run(ctx, "remote", "remove", "origin")
+			break
+		}
 		if _, err := g.Run(ctx, "worktree", "add", "-b", t.branch, t.path, t.baseOID); err != nil {
 			if g.OK(ctx, "rev-parse", "--verify", "--quiet", "refs/heads/"+t.branch) {
 				if branchWasThere(err) && try <= branchTries {
@@ -303,13 +352,19 @@ func (c *claim) makeTree(ctx context.Context, s seam.GrantSource, t *treePlace, 
 		}
 		break
 	}
-	admin, err := adminOf(t, s)
+	if t.isolation != "container" {
+		admin, err := adminOf(t, s)
+		if err != nil {
+			end, _ := c.treeNotMade(err.Error())
+			return end, false, false
+		}
+		t.admin = admin
+	}
+	wants, held, err := c.treeLocks(t)
 	if err != nil {
 		end, _ := c.treeNotMade(err.Error())
 		return end, false, false
 	}
-	t.admin = admin
-	wants, held := c.treeLocks(t)
 	if end, ok := c.take(ctx, wants, held, wire.ReasonTreeBusy); !ok {
 		return end, false, false
 	}
@@ -483,12 +538,42 @@ const (
 // running is stopped with it. It gives its last lines, masked.
 func (c *claim) runSetup(prep context.Context, t *treePlace, setup string) (string, error) {
 	r := c.r
-	cmd, err := place.SetupCommand(prep, r.tools, setup)
+	var cmd *exec.Cmd
+	var err error
+	setupContainer := ""
+	setupEnv := append(c.scriptEnv(), "QUADIT_TASK="+c.g.Task.Key, "QUADIT_WORKTREE="+t.path, "QUADIT_MAIN_CHECKOUT="+c.place.main.Path)
+	if c.g.Container != nil {
+		setupContainer = "quadit-setup-" + c.ref.ClaimID
+		objectsHost := ""
+		if c.place.main != nil && c.place.main.Common != "" {
+			objectsHost = filepath.Join(c.place.main.Common, "objects")
+		}
+		cmd, err = system.ContainerCommand(prep, system.ContainerSpec{
+			Docker:      r.tools.Docker,
+			Name:        setupContainer,
+			Image:       c.g.Container.Image,
+			WorkHost:    t.path,
+			HomeHost:    c.home,
+			ObjectsHost: objectsHost,
+			Env:         setupEnv,
+			Program:     system.ContainerWorkDir + "/.quadit/setup",
+		})
+		if err == nil {
+			cmd.Dir = t.path
+		}
+	} else {
+		cmd, err = place.SetupCommand(prep, r.tools, setup)
+		if err == nil {
+			cmd.Dir = t.path
+			cmd.Env = setupEnv
+		}
+	}
 	if err != nil {
 		return "", fmt.Errorf("it could not be started: %w", err)
 	}
-	cmd.Dir = t.path
-	cmd.Env = append(c.scriptEnv(), "QUADIT_TASK="+c.g.Task.Key, "QUADIT_WORKTREE="+t.path, "QUADIT_MAIN_CHECKOUT="+c.place.main.Path)
+	if setupContainer != "" {
+		defer system.StopContainer(r.tools.Docker, setupContainer)
+	}
 	out := &place.TailBuffer{Most: 16 << 10}
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.WaitDelay = 2 * time.Second // what it left holding its output does not hold the run

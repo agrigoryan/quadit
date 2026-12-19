@@ -14,6 +14,7 @@ import (
 // Tools are the runner's own programs, by full path.
 type Tools struct {
 	Git        string // git, gitLeast or later
+	Docker     string // docker CLI for container isolation; "" when not installed
 	Caffeinate string // macOS's keep-awake helper; "" elsewhere, or none found
 	Sh         string // Git for Windows' sh, which runs setup scripts there; "" elsewhere
 }
@@ -40,6 +41,7 @@ func FindTools(ctx context.Context, env system.Environment, run GitRun, dir stri
 		return Tools{}, err
 	}
 	t.Git = git
+	t.Docker, _ = system.LookPathIn("docker", env)
 	switch runtime.GOOS {
 	case "darwin":
 		t.Caffeinate, _ = system.LookPathIn("caffeinate", env)

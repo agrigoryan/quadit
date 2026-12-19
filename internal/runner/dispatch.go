@@ -316,7 +316,7 @@ func (o *opRun) act(ctx context.Context) (seam.Outcome, error) {
 			Engine: r.eng, Fence: r.d.Fence, Op: q.ID,
 			Git: git, Env: r.env, HooksEnv: place.ScriptEnv(r.env, nil, r.d.Quadit), AuthToken: q.Source.AuthToken, Mask: r.d.Masker.Text,
 			Dir: q.Source.Path, FolderID: q.Source.FolderID, CommonID: q.Source.CommonID, Base: q.Source.Base,
-			Key: q.Merge.Key, Branch: q.Branch, Head: q.Merge.Head, BaseCommit: q.BaseOID, Tree: tree,
+			Key: q.Merge.Key, Branch: q.Branch, Head: q.Merge.Head, BaseCommit: q.BaseOID, Tree: tree, Isolation: q.Isolation,
 			Push: q.Source.Push == wire.PushAfterMerge, Ask: q.Merge.Ask, Earlier: q.Merge.Earlier,
 			Started: r.d.Clock.Now(), Now: r.d.Clock.Now,
 		}
@@ -332,7 +332,7 @@ func (o *opRun) act(ctx context.Context) (seam.Outcome, error) {
 func (o *opRun) inspectInput(git place.GitRun) place.InspectInput {
 	r, q := o.r, o.q
 	return place.InspectInput{Git: git, ID: q.Tree, WorkDir: r.path(dirWork), WorkID: r.workID, RemovedDir: r.path(dirRemoved), RemovedID: r.removedID,
-		Common: q.Source.Common, CommonID: q.Source.CommonID, Branch: q.Branch, Env: place.GitEnv(r.env)}
+		Common: q.Source.Common, CommonID: q.Source.CommonID, Branch: q.Branch, Isolation: q.Isolation, Env: place.GitEnv(r.env)}
 }
 
 // lock takes the operation's locks in §6.2's order. A merge asked by a
@@ -360,11 +360,25 @@ func (o *opRun) lock(ctx context.Context) error {
 		o.holds = append(o.holds, h)
 		held = append(held, system.HeldLock{Path: locks.Repository(q.Source.Common), Mode: system.LockExclusive, Place: src})
 	}
-	treeAdmin, err := o.treeAdmin()
-	if err != nil {
-		o.release()
-		o.holds = nil
-		return err
+	var treeTurn, treePresence string
+	if q.Isolation == "container" {
+		t, p, err := locks.Folder(r.path(dirLocks), r.path(dirWork, q.Tree))
+		if err != nil {
+			o.release()
+			o.holds = nil
+			return err
+		}
+		treeTurn, treePresence = t, p
+	} else {
+		treeAdmin, err := o.treeAdmin()
+		if err != nil {
+			o.release()
+			o.holds = nil
+			return err
+		}
+		if treeAdmin != "" {
+			treeTurn, treePresence = locks.Turn(treeAdmin), locks.Presence(treeAdmin)
+		}
 	}
 	switch q.Kind {
 	case seam.OpMerge:
@@ -382,15 +396,15 @@ func (o *opRun) lock(ctx context.Context) error {
 			wants = append(wants, locks.Want{Path: turn, Mode: locks.Exclusive, Check: check}, locks.Want{Path: presence, Mode: locks.Shared})
 		}
 		held = append(held, system.HeldLock{Path: turn, Mode: system.LockExclusive, Place: src}, system.HeldLock{Path: presence, Mode: system.LockShared, Place: src})
-		if treeAdmin != "" {
-			wants = append(wants, locks.Want{Path: locks.Turn(treeAdmin), Mode: locks.Exclusive})
-			held = append(held, system.HeldLock{Path: locks.Turn(treeAdmin), Mode: system.LockExclusive, Place: wt})
+		if treeTurn != "" {
+			wants = append(wants, locks.Want{Path: treeTurn, Mode: locks.Exclusive})
+			held = append(held, system.HeldLock{Path: treeTurn, Mode: system.LockExclusive, Place: wt})
 		}
 	default:
-		if treeAdmin != "" {
-			wants = append(wants, locks.Want{Path: locks.Turn(treeAdmin), Mode: locks.Exclusive}, locks.Want{Path: locks.Presence(treeAdmin), Mode: locks.Exclusive})
-			held = append(held, system.HeldLock{Path: locks.Turn(treeAdmin), Mode: system.LockExclusive, Place: wt},
-				system.HeldLock{Path: locks.Presence(treeAdmin), Mode: system.LockExclusive, Place: wt})
+		if treeTurn != "" {
+			wants = append(wants, locks.Want{Path: treeTurn, Mode: locks.Exclusive}, locks.Want{Path: treePresence, Mode: locks.Exclusive})
+			held = append(held, system.HeldLock{Path: treeTurn, Mode: system.LockExclusive, Place: wt},
+				system.HeldLock{Path: treePresence, Mode: system.LockExclusive, Place: wt})
 		}
 	}
 	if len(wants) == 0 {

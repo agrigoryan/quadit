@@ -52,6 +52,7 @@ var columnsAddedSince = map[int][]string{
 	// A workspace made is allowed the agents as the install says.
 	53: {"agent_settings new_workspaces_allowed BOOLEAN"},
 	55: {"members account_id UUID"},
+	57: {"agent_settings isolation TEXT", "agent_settings container_image TEXT"},
 }
 
 // tablesAddedSince are the tables today's engine reads or writes on a
