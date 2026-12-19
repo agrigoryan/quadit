@@ -332,11 +332,14 @@ func TestTheAdminDirsPersonalFilesAreInventoried(t *testing.T) {
 // refused.
 func TestOtherRefStorageAndTheMainCheckoutAreRefused(t *testing.T) {
 	t.Parallel()
-	s := newScratch(t, "--ref-format=reftable")
-	s.refused(RefusedRefStorage)
 	m := newScratch(t)
 	m.tree = m.main
 	m.refused(RefusedNotLinked)
+	if exec.Command("git", "init", "-q", "--ref-format=reftable", filepath.Join(t.TempDir(), "probe")).Run() != nil {
+		t.Skip("git does not support --ref-format=reftable")
+	}
+	s := newScratch(t, "--ref-format=reftable")
+	s.refused(RefusedRefStorage)
 }
 
 // Past its caps an inventory is refused.

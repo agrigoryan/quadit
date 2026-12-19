@@ -65,16 +65,48 @@ func Postgres(t *testing.T) store.Store {
 	return postgresAt(t, 0)
 }
 
+// pgPoolLockBase is the 1-arg advisory-lock prefix for pooled test schemas.
+// Quadit's runtime hold lock uses the 2-arg form (a separate Postgres lock
+// namespace), so these keys never collide with HoldLockSQL.
+const (
+	pgPoolLockBase int64 = 0x7175616469740000 // "quadit\0\0"
+	pgPoolMaxSlots int   = 128
+)
+
 // pgCachedSchema is a freshly migrated Postgres schema that can be reused
-// across tests in the same test binary by truncating its user tables.
+// across tests in the same test binary by truncating its user tables. Each
+// pooled slot holds a Postgres session advisory lock on conn until the test
+// binary exits (when Postgres releases it automatically), so repeated test
+// runs reclaim qpool_0.. instead of accumulating schemas.
 type pgCachedSchema struct {
+	slot        int
 	name        string
 	truncateSQL string
+	conn        *sql.Conn
+	pooled      bool
 }
 
 type pgSchemaPool struct {
-	mu    sync.Mutex
-	byURL map[string][]pgCachedSchema
+	mu     sync.Mutex
+	admins map[string]*sql.DB
+	byURL  map[string][]pgCachedSchema
+}
+
+func (p *pgSchemaPool) admin(url string) (*sql.DB, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.admins == nil {
+		p.admins = map[string]*sql.DB{}
+	}
+	if db := p.admins[url]; db != nil {
+		return db, nil
+	}
+	db, err := sql.Open("pgx", url)
+	if err != nil {
+		return nil, err
+	}
+	p.admins[url] = db
+	return db, nil
 }
 
 func (p *pgSchemaPool) take(url string) (pgCachedSchema, bool) {
@@ -98,10 +130,49 @@ func (p *pgSchemaPool) put(url string, s pgCachedSchema) {
 	p.byURL[url] = append(p.byURL[url], s)
 }
 
+func (p *pgSchemaPool) acquireSlot(ctx context.Context, admin *sql.DB) (pgCachedSchema, error) {
+	conn, err := admin.Conn(ctx)
+	if err != nil {
+		return pgCachedSchema{}, err
+	}
+	for slot := range pgPoolMaxSlots {
+		var locked bool
+		if err := conn.QueryRowContext(ctx, `SELECT pg_try_advisory_lock($1)`, pgPoolLockBase+int64(slot)).Scan(&locked); err != nil {
+			_ = conn.Close()
+			return pgCachedSchema{}, err
+		}
+		if locked {
+			name := fmt.Sprintf("qpool_%d", slot)
+			if _, err := conn.ExecContext(ctx, `DROP SCHEMA IF EXISTS `+name+` CASCADE`); err != nil {
+				_, _ = conn.ExecContext(ctx, `SELECT pg_advisory_unlock($1)`, pgPoolLockBase+int64(slot))
+				_ = conn.Close()
+				return pgCachedSchema{}, err
+			}
+			if _, err := conn.ExecContext(ctx, `CREATE SCHEMA `+name); err != nil {
+				_, _ = conn.ExecContext(ctx, `SELECT pg_advisory_unlock($1)`, pgPoolLockBase+int64(slot))
+				_ = conn.Close()
+				return pgCachedSchema{}, err
+			}
+			return pgCachedSchema{slot: slot, name: name, conn: conn, pooled: true}, nil
+		}
+	}
+	_ = conn.Close()
+	return pgCachedSchema{}, nil
+}
+
+func (s *pgCachedSchema) release(ctx context.Context) {
+	if s.conn == nil {
+		return
+	}
+	_, _ = s.conn.ExecContext(ctx, `SELECT pg_advisory_unlock($1)`, pgPoolLockBase+int64(s.slot))
+	_ = s.conn.Close()
+	s.conn = nil
+}
+
 var pgPool pgSchemaPool
 
-func pgTruncateSQL(ctx context.Context, admin *sql.DB, schema string) (string, error) {
-	rows, err := admin.QueryContext(ctx, `
+func pgTruncateSQL(ctx context.Context, conn *sql.Conn, schema string) (string, error) {
+	rows, err := conn.QueryContext(ctx, `
 		SELECT tablename
 		FROM pg_tables
 		WHERE schemaname = $1
@@ -138,7 +209,7 @@ func postgresAt(t *testing.T, version int) store.Store {
 	giveBack := postgresTurn.take(topLevel(t))
 	t.Cleanup(giveBack) // after the cleanup below: the last to run
 	ctx := context.Background()
-	admin, err := sql.Open("pgx", url)
+	admin, err := pgPool.admin(url)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,15 +217,30 @@ func postgresAt(t *testing.T, version int) store.Store {
 	var reused bool
 	if version == 0 {
 		cached, reused = pgPool.take(url)
+		if !reused {
+			cached, err = pgPool.acquireSlot(ctx, admin)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
-	if !reused {
-		// The process is in the name: test binaries of several packages make
-		// schemas at once, and a clock that counts microseconds gives two of
-		// them the same time.
+	if cached.name == "" {
+		// Versioned schema (or all pool slots busy): use an ephemeral schema.
 		cached.name = fmt.Sprintf("t%d_%d", time.Now().UnixNano(), os.Getpid())
 		if _, err := admin.ExecContext(ctx, `CREATE SCHEMA `+cached.name); err != nil {
-			admin.Close()
 			t.Fatal(err)
+		}
+	}
+	dropSchema := func() {
+		if cached.conn != nil {
+			if _, err := cached.conn.ExecContext(ctx, `DROP SCHEMA IF EXISTS `+cached.name+` CASCADE`); err != nil {
+				t.Logf("schema %s is left behind: %v", cached.name, err)
+			}
+			cached.release(ctx)
+			return
+		}
+		if _, err := admin.ExecContext(ctx, `DROP SCHEMA IF EXISTS `+cached.name+` CASCADE`); err != nil {
+			t.Logf("schema %s is left behind: %v", cached.name, err)
 		}
 	}
 	sep := "?"
@@ -163,16 +249,14 @@ func postgresAt(t *testing.T, version int) store.Store {
 	}
 	st, err := postgres.OpenAt(ctx, url+sep+"search_path="+cached.name, version)
 	if err != nil {
-		_, _ = admin.ExecContext(ctx, `DROP SCHEMA IF EXISTS `+cached.name+` CASCADE`)
-		admin.Close()
+		dropSchema()
 		t.Fatal(err)
 	}
-	if version == 0 && !reused {
-		truncSQL, err := pgTruncateSQL(ctx, admin, cached.name)
+	if cached.pooled && !reused {
+		truncSQL, err := pgTruncateSQL(ctx, cached.conn, cached.name)
 		if err != nil {
 			_ = st.Close()
-			_, _ = admin.ExecContext(ctx, `DROP SCHEMA IF EXISTS `+cached.name+` CASCADE`)
-			admin.Close()
+			dropSchema()
 			t.Fatal(err)
 		}
 		cached.truncateSQL = truncSQL
@@ -181,17 +265,13 @@ func postgresAt(t *testing.T, version int) store.Store {
 		if err := st.Close(); err != nil {
 			t.Logf("closing the test database: %v", err)
 		}
-		if version == 0 && !t.Failed() && cached.truncateSQL != "" {
-			if _, err := admin.ExecContext(ctx, cached.truncateSQL); err == nil {
+		if cached.pooled && !t.Failed() && cached.truncateSQL != "" {
+			if _, err := cached.conn.ExecContext(ctx, cached.truncateSQL); err == nil {
 				pgPool.put(url, cached)
-				admin.Close()
 				return
 			}
 		}
-		if _, err := admin.ExecContext(ctx, `DROP SCHEMA `+cached.name+` CASCADE`); err != nil {
-			t.Logf("schema %s is left behind: %v", cached.name, err)
-		}
-		admin.Close()
+		dropSchema()
 	})
 	return st
 }

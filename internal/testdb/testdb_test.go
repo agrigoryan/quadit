@@ -14,8 +14,18 @@ import (
 )
 
 func TestThePostgresPoolTruncatesBetweenTests(t *testing.T) {
-	if os.Getenv("QUADIT_TEST_POSTGRES") == "" {
+	url := os.Getenv("QUADIT_TEST_POSTGRES")
+	if url == "" {
 		t.Skip("QUADIT_TEST_POSTGRES is not set")
+	}
+	pooledName := func() string {
+		pgPool.mu.Lock()
+		defer pgPool.mu.Unlock()
+		list := pgPool.byURL[url]
+		if len(list) == 0 {
+			return ""
+		}
+		return list[len(list)-1].name
 	}
 	t.Run("first", func(t *testing.T) {
 		st := Postgres(t)
@@ -23,8 +33,15 @@ func TestThePostgresPoolTruncatesBetweenTests(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	firstSchema := pooledName()
+	if firstSchema == "" {
+		t.Fatal("first subtest did not return its schema to pgPool")
+	}
 	t.Run("second", func(t *testing.T) {
 		st := Postgres(t)
+		if inPool := pooledName(); inPool == firstSchema {
+			t.Fatalf("second subtest did not take %s from pgPool", firstSchema)
+		}
 		n, err := st.Count(context.Background(), "agent_settings")
 		if err != nil {
 			t.Fatal(err)
@@ -33,6 +50,9 @@ func TestThePostgresPoolTruncatesBetweenTests(t *testing.T) {
 			t.Fatalf("reused Postgres schema still had %d agent_settings rows", n)
 		}
 	})
+	if afterSecond := pooledName(); afterSecond != firstSchema {
+		t.Fatalf("second subtest returned schema %q, want %q", afterSecond, firstSchema)
+	}
 }
 
 // The copy a test's SQLite database starts from is the database migrating
