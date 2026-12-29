@@ -154,8 +154,15 @@ func (ClaudeCode) Command(spec RunSpec) []string {
 	for _, dir := range spec.Dirs {
 		args = append(args, "--add-dir", dir)
 	}
-	return append(args, "--permission-mode", "bypassPermissions", "--disallowedTools", "AskUserQuestion")
+	args = append(args, "--permission-mode", "bypassPermissions", "--disallowedTools")
+	return append(args, claudeWithheld...)
 }
+
+// claudeWithheld are Claude Code's own tools a run is not given: the one
+// that asks the person in its terminal, which a run has none of, and
+// those that start work later or elsewhere (its own schedules, wakeups and
+// cloud triggers): when an agent works is Quadit's to say.
+var claudeWithheld = []string{"AskUserQuestion", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "RemoteTrigger"}
 
 // Logged keeps a stream_event's delta as its kind, its block and its size,
 // not its text: a secret said in two pieces is not whole in two lines of

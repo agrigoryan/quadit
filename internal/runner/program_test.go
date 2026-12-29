@@ -346,10 +346,10 @@ func TestTheCommandsAreArgumentLists(t *testing.T) {
 		spec agent.RunSpec
 		want string
 	}{
-		{agent.ClaudeCode{}, agent.RunSpec{Session: session, Title: "SVA-12"}, "-p --output-format stream-json --verbose --include-partial-messages --session-id " + session + " --name SVA-12 --permission-mode bypassPermissions --disallowedTools AskUserQuestion"},
-		{agent.ClaudeCode{}, agent.RunSpec{Resume: session}, "-p --output-format stream-json --verbose --include-partial-messages --resume " + session + " --permission-mode bypassPermissions --disallowedTools AskUserQuestion"},
+		{agent.ClaudeCode{}, agent.RunSpec{Session: session, Title: "SVA-12"}, "-p --output-format stream-json --verbose --include-partial-messages --session-id " + session + " --name SVA-12 --permission-mode bypassPermissions --disallowedTools AskUserQuestion CronCreate CronDelete CronList ScheduleWakeup RemoteTrigger"},
+		{agent.ClaudeCode{}, agent.RunSpec{Resume: session}, "-p --output-format stream-json --verbose --include-partial-messages --resume " + session + " --permission-mode bypassPermissions --disallowedTools AskUserQuestion CronCreate CronDelete CronList ScheduleWakeup RemoteTrigger"},
 		{agent.ClaudeCode{}, agent.RunSpec{Resume: session, Model: "opus", Effort: "high"}, "-p --output-format stream-json --verbose --include-partial-messages --resume " + session +
-			" --model opus --effort high --permission-mode bypassPermissions --disallowedTools AskUserQuestion"},
+			" --model opus --effort high --permission-mode bypassPermissions --disallowedTools AskUserQuestion CronCreate CronDelete CronList ScheduleWakeup RemoteTrigger"},
 		{agent.Codex{}, agent.RunSpec{}, "exec --json --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check -"},
 		{agent.Codex{}, agent.RunSpec{Resume: session}, "exec resume --json --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check " + session + " -"},
 		{agent.Codex{}, agent.RunSpec{Model: "gpt-x", Effort: "low"}, "exec --json --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check -m gpt-x -c model_reasoning_effort=low -"},
