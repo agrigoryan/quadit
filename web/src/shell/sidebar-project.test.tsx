@@ -15,7 +15,7 @@ import { useUi } from "@/lib/ui-state";
 import { Sidebar } from "@/shell/sidebar";
 import { fakeChat } from "@/test/fake-chat";
 import { WithQuery } from "@/test/query";
-import type { Decision, Member, Project, User, Workspace } from "@/types/core";
+import type { Decision, Member, Notification, Project, User, Workspace } from "@/types/core";
 import type { Run } from "@/types/runs";
 import { TooltipProvider } from "@/ui/tooltip";
 
@@ -147,7 +147,7 @@ describe("a project in the sidebar", () => {
 });
 
 describe("a chat's row", () => {
-  function withChats(seed: { runs?: Run[]; decisions?: Decision[] }) {
+  function withChats(seed: { runs?: Run[]; decisions?: Decision[]; notifications?: Notification[]; at?: string }) {
     cleanup();
     clearStore();
     loadBootstrap("acme", {
@@ -170,9 +170,10 @@ describe("a chat's row", () => {
       ],
       runs: seed.runs ?? [],
       decisions: seed.decisions ?? [],
+      notifications: seed.notifications ?? [],
     });
     render(
-      <MemoryRouter initialEntries={["/acme/my-work"]}>
+      <MemoryRouter initialEntries={[seed.at ?? "/acme/my-work"]}>
         <WithQuery>
           <TooltipProvider>
             <Sidebar />
@@ -201,6 +202,14 @@ describe("a chat's row", () => {
     expect(chatOf("Savanna").getAttribute("href")).toBe("/acme/p/SVA/chat");
     expect(within(chatOf("Savanna")).queryByRole("img")).toBeNull();
     expect(within(nav()).getByRole("link", { name: "Workspace chat" }).getAttribute("href")).toBe("/acme/chat");
+  });
+
+  it("dots a chat with something unread, but not the one open", () => {
+    const item = { id: "n1", user_id: "u1", thread_id: "th-c1", type: "comment", title: "", seq: 1 } as Notification;
+    withChats({ notifications: [item] });
+    expect(within(chatOf("Savanna")).getByRole("img", { name: "New since you looked" })).toBeTruthy();
+    withChats({ notifications: [item], at: "/acme/p/SVA/chat" });
+    expect(within(chatOf("Savanna")).queryByRole("img")).toBeNull();
   });
 
   it("dots that it needs the reader, above being at work", () => {

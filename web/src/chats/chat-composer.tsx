@@ -120,7 +120,7 @@ export function ChatComposer({ chat }: { chat: Chat }) {
         ref={box}
         bare
         aria-label={t("chats.messageLabel")}
-        placeholder={t("chats.message", { agent: handle })}
+        placeholder={agent ? t("chats.message", { agent: handle }) : t("chats.messageAny")}
         value={draft.body}
         projectId={chat.project_id}
         onChange={(body) => editDraft(chat.id, (d) => ({ ...d, body }))}

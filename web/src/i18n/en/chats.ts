@@ -37,6 +37,7 @@ export const chats = {
   "chats.side.tasks": "Tasks from this chat",
   "chats.side.noTasks": "None yet. Tasks its agent makes or gives out here are listed as they come.",
   "chats.message": "Message {agent}…",
+  "chats.messageAny": "Write a message…",
   "chats.messageLabel": "New message",
   "chats.dropFiles": "Drop files to send them with your message",
   "chats.sidePanel.show": "Show the side panel",
