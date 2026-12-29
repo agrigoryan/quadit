@@ -76,7 +76,7 @@ function ScheduleRow({ schedule, chat }: { schedule: Schedule; chat: Chat }) {
             </IconButton>
           </MenuTrigger>
           <MenuContent align="end">
-            {may.words && (
+            {may.words && chat.agent_id && (
               <MenuItem
                 icon={<Send />}
                 onSelect={() => void runSchedule(schedule).catch((err) => toast.error(errorMessage(err)))}

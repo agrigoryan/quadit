@@ -5,6 +5,7 @@ package server
 import (
 	"cmp"
 	"context"
+	"slices"
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -45,6 +46,9 @@ func (s *Server) handleListSchedules(x *c) error {
 	if err := x.db.List(ctx, &rows, store.Q{Where: where, Order: "created_at,id"}); err != nil {
 		return err
 	}
+	slices.SortStableFunc(rows, func(a, b core.Schedule) int {
+		return cmp.Or(cmp.Compare(min(a.PausedAt, 1), min(b.PausedAt, 1)), cmp.Compare(a.NextAt, b.NextAt))
+	})
 	views, err := x.scheduleViews(ctx, rows)
 	if err != nil {
 		return err

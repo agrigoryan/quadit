@@ -258,3 +258,93 @@ func TestWhoseASchedulesWordsAre(t *testing.T) {
 		t.Fatalf("a scheduled run changes its own: %v", err)
 	}
 }
+
+// TestAScheduleSeesWhatItsRunWasGiven: a person's message taken back before
+// the run could read it lets the run schedule nothing, and is no message of
+// a schedule's; one deleted once its run reads it is still being answered.
+func TestAScheduleSeesWhatItsRunWasGiven(t *testing.T) {
+	t.Parallel()
+	s := newScheduled(t, testdb.SQLite(t))
+	s.pass(time.Hour)
+	s.do(s.owner.ID, "message.delete", M{"id": s.do(s.owner.ID, "message.create", M{"chat": s.chat, "body": "Never mind"}).Ref})
+	run := s.claim(s.on)
+	s.accept(s.on, run)
+	if _, err := s.asRun(s.alpha, run.Run.ID, "schedule.create", M{"chat": s.chat, "body": "Another", "timing": M{"kind": "every", "minutes": 60}}); err == nil {
+		t.Fatal("a run whose one person's message was taken back made a schedule")
+	}
+	var message core.Message
+	if err := s.db().Get(s.ctx(), &message, store.Eq("schedule_id", s.id)); err != nil {
+		t.Fatal(err)
+	}
+	s.do(s.owner.ID, "message.delete", M{"id": message.ID})
+	s.pass(time.Hour)
+	s.posted(1)
+	s.finish2(s.on, run, "Done.")
+	s.pass(time.Hour)
+	s.posted(2)
+}
+
+// TestAScheduledRunsTasksBringNoSchedules: the news of a task a scheduled
+// run handed off starts a run nobody's words asked for, and that makes no
+// schedule either.
+func TestAScheduledRunsTasksBringNoSchedules(t *testing.T) {
+	t.Parallel()
+	s := newScheduled(t, testdb.SQLite(t))
+	s.pass(time.Hour)
+	run := s.claim(s.on)
+	s.accept(s.on, run)
+	made, err := s.asRun(s.alpha, run.Run.ID, "task.create", M{"project": "SVA", "title": "Look closer", "assignee": "@aram"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.finish2(s.on, run, "I made a task.")
+	s.do(s.owner.ID, "task.update", M{"id": made.Ref, "status": "Done"})
+	news := s.claim(s.on)
+	if len(news.Items) != 1 || news.Items[0].Type != core.NoteHandoff {
+		t.Fatalf("the run carries: %+v", news.Items)
+	}
+	s.accept(s.on, news)
+	if _, err := s.asRun(s.alpha, news.Run.ID, "schedule.create", M{"chat": s.chat, "body": "Another", "timing": M{"kind": "every", "minutes": 60}}); err == nil {
+		t.Fatal("news of a task made a schedule")
+	}
+}
+
+// TestAScheduleWaitsForItsAgentsAccount: an agent whose account is disabled
+// answers nothing, so nothing is posted for it.
+func TestAScheduleWaitsForItsAgentsAccount(t *testing.T) {
+	t.Parallel()
+	s := newScheduled(t, testdb.SQLite(t))
+	disabled := func(at any) {
+		t.Helper()
+		if _, err := s.st.Update(s.ctx(), "users", map[string]any{"disabled_at": at}, store.Eq("id", s.alpha)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	disabled(s.clock.at.UnixMilli())
+	s.pass(time.Hour)
+	s.posted(0)
+	disabled(nil)
+	s.pass(time.Minute)
+	s.posted(1)
+}
+
+// TestSchedulesThatPauseTogetherAreEachTold: one run that fails for the
+// third time for two schedules tells their person of both; and a run whose
+// program never took the prompt counts as a failure too.
+func TestSchedulesThatPauseTogetherAreEachTold(t *testing.T) {
+	t.Parallel()
+	s := newScheduled(t, testdb.SQLite(t))
+	s.do(s.owner.ID, "schedule.create", M{"chat": s.chat, "body": "And the pull requests", "timing": M{"kind": "every", "minutes": 60}})
+	for range core.ScheduleFailuresMost {
+		s.pass(time.Hour)
+		if err := s.endRun(s.claim(s.on), engine.RunEnd{State: core.RunFailed, Reason: core.RunStartFailed}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if s.row().PausedAt == 0 {
+		t.Fatalf("not paused: %+v", s.row())
+	}
+	if n := s.rows("notifications", store.Eq("type", core.NoteSchedulePaused)); n != 2 {
+		t.Fatalf("%d items say a schedule paused, want 2", n)
+	}
+}

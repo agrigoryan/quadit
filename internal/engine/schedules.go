@@ -78,9 +78,12 @@ func (c *cx) postDue(sid string) error {
 	} else if err := c.post(s, p); err != nil {
 		return err
 	}
-	next, more := nextTime(s.Timing, time.UnixMilli(s.NextAt), time.UnixMilli(c.at))
-	if !more {
+	if s.Timing.Kind == core.TimingOnce {
 		return c.trash(scheduleRow(s, ch))
+	}
+	next, err := nextTime(s.Timing, time.UnixMilli(s.NextAt), time.UnixMilli(c.at))
+	if err != nil {
+		return err
 	}
 	p.put("next_at", s.NextAt, next.UnixMilli())
 	return c.save(p, scheduleRow(s, ch))
@@ -104,15 +107,15 @@ func (c *cx) canBeAnswered(s core.Schedule, ch core.Chat) (bool, error) {
 			return false, err
 		}
 	}
-	current, err := c.reads().currentMembers([]string{s.PersonID})
-	if err != nil || !current[s.PersonID] {
+	current, err := c.reads().currentMembers([]string{s.PersonID, ch.AgentID})
+	if err != nil || !current[s.PersonID] || !current[ch.AgentID] {
 		return false, err
 	}
 	var person, agent core.Member
 	if err := c.tx.Get(c.ctx, &person, store.Eq("user_id", s.PersonID)); err != nil {
 		return false, err
 	}
-	if ch.AgentID == "" || !mayWorkIn(person, ch.ProjectID) {
+	if !mayWorkIn(person, ch.ProjectID) {
 		return false, nil
 	}
 	there, err := store.Find(c.ctx, c.tx, &agent, store.Eq("user_id", ch.AgentID), store.Null("removed_at"))
@@ -121,10 +124,11 @@ func (c *cx) canBeAnswered(s core.Schedule, ch core.Chat) (bool, error) {
 
 // beingAnswered says whether schedule s's last message still waits for its
 // answer: an open run in chat ch carries it (a run's line, so one that goes
-// on after a usage limit still does), or will next.
+// on after a usage limit still does, the message deleted since or not), or
+// will next.
 func (c *cx) beingAnswered(s core.Schedule, ch core.Chat) (bool, error) {
 	var last []core.Message
-	if err := c.tx.List(c.ctx, &last, store.Q{Where: []store.Cond{store.Eq("schedule_id", s.ID), store.Live}, Order: "-created_seq", Limit: 1}); err != nil || len(last) == 0 {
+	if err := c.tx.List(c.ctx, &last, store.Q{Where: []store.Cond{store.Eq("schedule_id", s.ID)}, Order: "-created_seq", Limit: 1}); err != nil || len(last) == 0 {
 		return false, err
 	}
 	var open []core.Run
@@ -137,6 +141,9 @@ func (c *cx) beingAnswered(s core.Schedule, ch core.Chat) (bool, error) {
 	}
 	for _, n := range asks {
 		if n.RunID == "" {
+			if last[0].DeletedAt != 0 {
+				continue // taken back before a run took it
+			}
 			return true, nil
 		}
 		var on core.Run
@@ -151,29 +158,45 @@ func (c *cx) beingAnswered(s core.Schedule, ch core.Chat) (bool, error) {
 }
 
 // schedulesOf is the schedules whose messages run's line was given, and
-// whether it was given nothing else.
-func (c *cx) schedulesOf(run core.Run) (ids []string, alone bool, err error) {
+// whether a person's own words were among what it was given: not what a
+// schedule posted, nor news of a task handed off, nor what was taken back
+// before the run could read it.
+func (c *cx) schedulesOf(run core.Run) (ids []string, asked bool, err error) {
 	line := core.LineOf(run)
 	items, err := c.reads().lineItems([]string{line})
 	if err != nil {
 		return nil, false, err
 	}
-	var messageIDs []string
+	var messageIDs, actorIDs []string
 	for _, n := range items[line] {
+		actorIDs = append(actorIDs, n.ActorID)
 		if n.EntityType == "message" {
 			messageIDs = append(messageIDs, n.EntityID)
 		}
 	}
-	posted, err := store.ListIn[core.Message](c.ctx, c.tx, "id", messageIDs, store.NotNull("schedule_id"))
+	messages, err := store.ListIn[core.Message](c.ctx, c.tx, "id", messageIDs, store.Live)
 	if err != nil {
 		return nil, false, err
 	}
-	for _, m := range posted {
-		if !slices.Contains(ids, m.ScheduleID) {
+	people, err := store.ListIn[core.Member](c.ctx, c.tx, "user_id", actorIDs, store.Eq("kind", core.KindPerson))
+	if err != nil {
+		return nil, false, err
+	}
+	said := map[string]core.Message{}
+	for _, m := range messages {
+		said[m.ID] = m
+		if m.ScheduleID != "" && !slices.Contains(ids, m.ScheduleID) {
 			ids = append(ids, m.ScheduleID)
 		}
 	}
-	return ids, len(posted) > 0 && len(posted) == len(items[line]), nil
+	for _, n := range items[line] {
+		m, there := said[n.EntityID]
+		if n.Type == core.NoteHandoff || n.EntityType == "message" && (!there || m.ScheduleID != "") {
+			continue
+		}
+		asked = asked || slices.ContainsFunc(people, func(p core.Member) bool { return p.UserID == n.ActorID })
+	}
+	return ids, asked, nil
 }
 
 // scheduleRunEnded counts, as run ends, how many runs in a row failed of
@@ -215,6 +238,8 @@ func (c *cx) scheduleRunEnded(run core.Run) error {
 			return err
 		}
 		if pauses {
+			// One item each: several schedules may pause by one run.
+			delete(c.notified, noteKey(s.PersonID, core.Notification{ThreadID: run.ThreadID}))
 			if err := c.notifyTask(s.PersonID, core.NoteSchedulePaused, ChatWork(ch), about{entity: "schedule", id: s.ID, text: s.Body}); err != nil {
 				return err
 			}

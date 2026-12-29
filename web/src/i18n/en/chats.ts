@@ -75,7 +75,7 @@ export const chats = {
   "chats.schedule.noAgent": "Posts nothing yet: pick the agent that answers in this chat",
   "chats.schedule.heldUp": "Late: it posts once the agent can answer here",
   "chats.schedule.last": "Last posted {when}",
-  "chats.schedule.lastFailed": "Last posted {when}, and its run failed",
+  "chats.schedule.lastFailed": "Last posted {when}. Its last finished run failed.",
   "chats.schedule.skipped": "Passed over {when}: the one before was still being answered",
   "chats.schedule.actions": "Schedule actions",
   "chats.schedule.runNow": "Run now",

@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"slices"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/store"
@@ -83,6 +84,12 @@ func (e *exporter) omitPrivateChats(r *exportRows, byName map[string]any, evs *[
 		}
 		keptChats = append(keptChats, ch)
 	}
+	// By the chats kept: one made since they were read is of a chat this export does not know.
+	if schedules, ok := byName["schedules"].([]core.Schedule); ok {
+		byName["schedules"] = keep(schedules, func(s core.Schedule) bool {
+			return slices.ContainsFunc(keptChats, func(ch core.Chat) bool { return ch.ID == s.ChatID })
+		})
+	}
 	if len(hiddenThreads) > 0 {
 		byName["chats"] = keptChats
 		if threads, ok := byName["threads"].([]core.Thread); ok {
@@ -118,9 +125,6 @@ func (e *exporter) omitPrivateChats(r *exportRows, byName map[string]any, evs *[
 		byName["decision_options"] = r.options
 		if handoffs, ok := byName["handoffs"].([]core.Handoff); ok {
 			byName["handoffs"] = keep(handoffs, func(h core.Handoff) bool { return !hiddenThreads[h.ThreadID] })
-		}
-		if schedules, ok := byName["schedules"].([]core.Schedule); ok {
-			byName["schedules"] = keep(schedules, func(s core.Schedule) bool { return !hiddenChats[string(s.ChatID)] })
 		}
 		hiddenFiles := map[string]bool{}
 		visibleFiles := map[string]bool{}

@@ -247,7 +247,7 @@ A schedule is a message Quadit posts in a chat at set times, as the person it is
 - **One at a time**: a time that comes while the schedule's last message still waits or is being answered, at a usage limit too, is passed over, and the list says so.
 - **Late, not lost**: a time missed (the server was off), or one that comes while no agent can answer (none is chosen, it is suspended, its program is not there), its project is archived or its person is suspended, posts one message once that is over, however many times were missed.
 - **Failures**: after three runs in a row that failed it pauses itself and tells its person in the inbox. Resume starts it again from the next time.
-- **Who may what**: its words and times are changed by its person alone, or by an agent in a run for them; an admin may also pause, resume and delete it. A run that only schedules started makes no other schedules, and changes only the ones that started it.
+- **Who may what**: its words and times are changed by its person alone, or by an agent in a run for them; an admin may also pause, resume and delete it. A run no person's words started (a schedule did, or news of a task handed off) makes no schedules, and changes only the ones that started it.
 
 ```
 quadit schedule                                    # those of the chats you read; chat=C-7 for one

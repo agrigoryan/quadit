@@ -6,7 +6,7 @@ import { useAnsweringAgent } from "@/chats/chat-agent";
 import { addSchedule, editSchedule } from "@/chats/schedule-actions";
 import { dayName, WEEKDAYS } from "@/chats/schedule-words";
 import { t } from "@/lib/i18n";
-import { browserZone, today } from "@/lib/time";
+import { browserZone, todayIn } from "@/lib/time";
 import type { Chat, Schedule, Timing } from "@/types/chats";
 import { DateField } from "@/ui/date-picker";
 import { Checkbox, FormField, NativeSelect, refuse, useFieldErrors } from "@/ui/form";
@@ -24,17 +24,17 @@ interface Props {
 
 export function ScheduleForm({ chat, schedule, onClose }: Props) {
   const was = schedule?.timing;
+  const zone = was?.zone || browserZone();
   const agent = useAnsweringAgent(chat);
   const [body, setBody] = useState(schedule?.body ?? "");
   const [kind, setKind] = useState<string>(was?.kind ?? "daily");
   const [time, setTime] = useState(was?.time ?? "09:00");
   const [days, setDays] = useState<string[]>(was?.days?.length ? was.days : WEEKDAYS);
   const [dayOfMonth, setDayOfMonth] = useState(String(was?.day ?? 1));
-  const [date, setDate] = useState(was?.date ?? today());
+  const [date, setDate] = useState(was?.date ?? todayIn(zone));
   const inHours = (was?.minutes ?? 60) % 60 === 0;
   const [unit, setUnit] = useState(inHours ? "hours" : "minutes");
   const [amount, setAmount] = useState(String((was?.minutes ?? 60) / (inHours ? 60 : 1)));
-  const zone = was?.zone || browserZone();
   const errors = useFieldErrors(["body", "timing"]);
 
   function timing(): Timing {
@@ -162,8 +162,8 @@ export function ScheduleForm({ chat, schedule, onClose }: Props) {
               id="schedule-date"
               label={t("chats.schedule.date")}
               value={date}
-              min={today()}
-              onChange={(day) => setDate(day ?? today())}
+              min={todayIn(zone)}
+              onChange={(day) => setDate(day ?? todayIn(zone))}
             />
           </FormField>
         )}

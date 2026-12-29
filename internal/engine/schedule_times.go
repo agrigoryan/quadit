@@ -80,20 +80,21 @@ func checkTiming(t core.Timing) (core.Timing, error) {
 	return t, nil
 }
 
-// nextTime is the first time of t after now, false when it has none left
-// (a once whose time has passed). An every counts its minutes from last.
-// t was checked (checkTiming).
-func nextTime(t core.Timing, last, now time.Time) (time.Time, bool) {
+// nextTime is the first time of t after now, the zero time when it has none
+// left (a once whose time has passed). An every counts its minutes from
+// last. t was checked (checkTiming), maybe by a server that knows more time
+// zones than this one: an unknown one is an error here, not an end.
+func nextTime(t core.Timing, last, now time.Time) (time.Time, error) {
 	if t.Kind == core.TimingEvery {
 		step := time.Duration(t.Minutes) * time.Minute
 		if now.Before(last) {
-			return last, true
+			return last, nil
 		}
-		return now.Add(step - now.Sub(last)%step), true
+		return now.Add(step - now.Sub(last)%step), nil
 	}
 	zone, err := time.LoadLocation(t.Zone)
 	if err != nil {
-		return time.Time{}, false
+		return time.Time{}, err
 	}
 	clock, _ := time.Parse(timeForm, t.Time)
 	on := func(day time.Time) time.Time { return onClock(day, clock.Hour(), clock.Minute(), zone) }
@@ -102,13 +103,15 @@ func nextTime(t core.Timing, last, now time.Time) (time.Time, bool) {
 	switch t.Kind {
 	case core.TimingOnce:
 		day, _ := time.Parse(dateForm, t.Date)
-		at := on(day)
-		return at, at.After(now)
+		if at := on(day); at.After(now) {
+			return at, nil
+		}
+		return time.Time{}, nil
 	case core.TimingMonthly:
 		for month := time.Date(y, m, 1, 0, 0, 0, 0, time.UTC); ; month = month.AddDate(0, 1, 0) {
 			last := month.AddDate(0, 1, -1).Day()
 			if at := on(month.AddDate(0, 0, min(t.Day, last)-1)); at.After(now) {
-				return at, true
+				return at, nil
 			}
 		}
 	}
@@ -117,7 +120,7 @@ func nextTime(t core.Timing, last, now time.Time) (time.Time, bool) {
 			continue
 		}
 		if at := on(day); at.After(now) {
-			return at, true
+			return at, nil
 		}
 	}
 }

@@ -32,8 +32,9 @@ type scheduleCreateArgs struct {
 }
 
 // scheduleCreate adds a schedule to a chat, for the person who makes it or
-// whose run does. A run that schedules alone started makes none: schedules
-// would make schedules, with nobody there.
+// whose run does. A run nobody asked for by their own words (schedules
+// started it, or news of a task handed off) makes none: schedules would
+// make schedules, with nobody there.
 func scheduleCreate(c *cx, a scheduleCreateArgs) error {
 	personID, err := c.speaksFor()
 	if err != nil {
@@ -46,11 +47,10 @@ func scheduleCreate(c *cx, a scheduleCreateArgs) error {
 	if err := c.mayWriteIn(ch.ProjectID); err != nil {
 		return err
 	}
-	if _, alone, err := c.startedBy(); err != nil || alone {
-		if err != nil {
-			return err
-		}
-		return forbidden("a schedule started this run: it may change or stop that schedule, and make no other")
+	if _, asked, err := c.startedBy(); err != nil {
+		return err
+	} else if !asked {
+		return forbidden("no person's words started this run: a run a schedule started may change or stop that schedule, and makes no other; say in your reply what you would schedule")
 	}
 	n, err := c.tx.Count(c.ctx, "schedules", store.Eq("chat_id", ch.ID), store.Live)
 	if err != nil {
@@ -190,8 +190,8 @@ func (c *cx) speaksFor() (string, error) {
 
 // scheduleToChange loads a schedule and its chat for a change to it: of its
 // words (what it posts and when), its person's alone; to stop it or start
-// it again, an admin's too. In a run that schedules alone started, it is
-// one of those.
+// it again, an admin's too. In a run no person's words started, it is one
+// of the schedules that did.
 func (c *cx) scheduleToChange(ref string, words bool) (core.Schedule, core.Chat, error) {
 	personID, err := c.speaksFor()
 	if err != nil {
@@ -216,21 +216,20 @@ func (c *cx) scheduleToChange(ref string, words bool) (core.Schedule, core.Chat,
 	if personID != s.PersonID && (words || c.run != nil || !c.actor.Role.AtLeast(core.RoleAdmin)) {
 		return s, ch, forbidden("this schedule posts as another person: only they change it, and an admin may pause or delete it")
 	}
-	own, alone, err := c.startedBy()
+	own, asked, err := c.startedBy()
 	if err != nil {
 		return s, ch, err
 	}
-	if alone && !slices.Contains(own, s.ID) {
-		return s, ch, forbidden("a schedule started this run: it may change or stop that schedule alone")
+	if !asked && !slices.Contains(own, s.ID) {
+		return s, ch, forbidden("no person's words started this run: it may change or stop only a schedule that started it")
 	}
 	return s, ch, nil
 }
 
-// startedBy is the schedules whose messages the change's run was given,
-// and whether it was given nothing else; none outside a run.
-func (c *cx) startedBy() (ids []string, alone bool, err error) {
+// startedBy is schedulesOf the change's run; outside a run, a person asks.
+func (c *cx) startedBy() (ids []string, asked bool, err error) {
 	if c.run == nil {
-		return nil, false, nil
+		return nil, true, nil
 	}
 	return c.schedulesOf(*c.run)
 }
@@ -262,8 +261,11 @@ func (c *cx) timingFor(personID string, t core.Timing) (core.Timing, error) {
 // firstTime is when a schedule that starts now, or again, posts first.
 func (c *cx) firstTime(t core.Timing) (int64, error) {
 	now := time.UnixMilli(c.at)
-	next, more := nextTime(t, now, now)
-	if !more {
+	next, err := nextTime(t, now, now)
+	if err != nil {
+		return 0, err
+	}
+	if next.IsZero() {
 		return 0, invalid("timing.date", "that time has passed: give one ahead")
 	}
 	return next.UnixMilli(), nil

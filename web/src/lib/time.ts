@@ -106,6 +106,18 @@ export function localDay(ms: number): string {
 /** Today as YYYY-MM-DD in the person's own time zone. */
 export const today = (now: Date = new Date()): string => localDay(now.getTime());
 
+/** The day it is now on the clocks of a time zone. */
+export function todayIn(zone: string, now: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-US-u-ca-gregory-nu-latn", {
+    timeZone: zone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
 /** The moment a calendar day begins in the person's own time zone. */
 export function localMidnight(day: string): number {
   const d = new Date(utcMidnight(day));

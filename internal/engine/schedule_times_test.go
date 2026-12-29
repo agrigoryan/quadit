@@ -42,9 +42,12 @@ func TestNextTime(t *testing.T) {
 			t.Errorf("%s: %v", c.name, err)
 			continue
 		}
-		at, ok := nextTime(checked, when(t, c.last), when(t, c.now))
+		at, err := nextTime(checked, when(t, c.last), when(t, c.now))
+		if err != nil {
+			t.Fatal(err)
+		}
 		got := ""
-		if ok {
+		if !at.IsZero() {
 			got = at.UTC().Format(time.RFC3339)
 		}
 		if got != c.want {
@@ -87,5 +90,13 @@ func TestATimingIsOfItsKind(t *testing.T) {
 	all, err := checkTiming(core.Timing{Kind: "daily", Time: "09:00", Zone: "UTC", Days: []string{"sat", "fri", "thu", "wed", "tue", "mon", "sun"}})
 	if err != nil || all.Days != nil {
 		t.Errorf("all seven days are every day: %v, %v", all.Days, err)
+	}
+}
+
+// A server that does not know a schedule's time zone says so: the schedule
+// is not over.
+func TestNextTimeOfAnUnknownZone(t *testing.T) {
+	if at, err := nextTime(core.Timing{Kind: "daily", Time: "09:00", Zone: "Nowhere/Known"}, time.Now(), time.Now()); err == nil {
+		t.Fatalf("answered %v", at)
 	}
 }
