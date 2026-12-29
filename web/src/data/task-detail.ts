@@ -32,6 +32,17 @@ export interface MentionRef {
   chat?: string;
 }
 
+/**
+ * How far a message that asks an agent got with it (engine.Ask): waiting
+ * until a run takes it, received by the agent as it works, or left for the
+ * next run, by the one going on.
+ */
+export interface MessageAsk {
+  /** By @handle. */
+  agent: string;
+  state: "waiting" | "received" | "next_run";
+}
+
 interface RawTask {
   /** A task's read; a chat's has `chat` in its place. */
   task?: Task;
@@ -39,8 +50,8 @@ interface RawTask {
   mentioned_in?: MentionRef[];
   /** What the task's text and comments name, and the pages linked to it, of what the reader may see. */
   mentions?: DocRef[];
-  /** Each with the agents it waits for (`queued_for`, by @handle) while no run has taken it. */
-  messages: (Message & { queued_for?: string[] })[];
+  /** Each with how far it got with the agents it asks. */
+  messages: (Message & { asks?: MessageAsk[] })[];
   /** None in a chat's read. */
   links?: TaskLink[];
   watchers?: Watcher[];
@@ -68,8 +79,8 @@ interface Opened {
   mentionedIn: MentionRef[];
   mentions: DocRef[];
   waitsFor: Record<string, WaitsFor>;
-  /** The agents each comment waits for, by @handle, by comment id: only those that wait. */
-  queuedFor: Record<string, string[]>;
+  /** How far each message got with the agents it asks, by message id: only those that ask. */
+  asks: Record<string, MessageAsk[]>;
   retryable: ReadonlySet<string>;
 }
 
@@ -163,9 +174,7 @@ async function fetchTask(slug: string, taskId: string, signal: AbortSignal): Pro
     mentionedIn: raw.mentioned_in ?? [],
     mentions: raw.mentions ?? [],
     waitsFor: raw.waits_for ?? {},
-    queuedFor: Object.fromEntries(
-      raw.messages.flatMap(({ id, queued_for }) => (queued_for?.length ? [[id, queued_for]] : [])),
-    ),
+    asks: Object.fromEntries(raw.messages.flatMap(({ id, asks }) => (asks?.length ? [[id, asks]] : []))),
     retryable: new Set(raw.retryable ?? []),
   };
   // The copy was replaced while this was on its way: the rows are for the old one.
@@ -188,12 +197,12 @@ async function fetchTask(slug: string, taskId: string, signal: AbortSignal): Pro
   }
   if (raw.task) mergeRows("tasks", [raw.task]);
   if (raw.chat) mergeRows("chats", [raw.chat]);
-  // What a comment waits for is the read's, not the row's: the row stays as the feed has it.
+  // How far a comment got is the read's, not the row's: the row stays as the feed has it.
   mergeRows(
     "messages",
     raw.messages.map((row) => {
       const message = { ...row };
-      delete message.queued_for;
+      delete message.asks;
       return message;
     }),
   );
@@ -218,12 +227,15 @@ function mergeEvents(have: FeedEvent[], more: FeedEvent[]): FeedEvent[] {
  * Whether an event changes what only the server can say of the task's runs
  * and comments: a run made or moved from one state to another (why a queued
  * run waits; a claim takes the comments that waited for it; which runs may
- * be asked again), or a comment written, edited or deleted while one of the
+ * be asked again), a message the agent took as it works, or a comment written, edited or deleted while one of the
  * task's runs is open or a comment of it waits for an agent (it may wait
  * for that run, or stop waiting).
  */
 function readAgain(ev: FeedEvent, waits: (taskId: string) => boolean): boolean {
-  if (ev.entity_type === "run") return !!ev.data.row || !!ev.data.changes?.state;
+  if (ev.entity_type === "run")
+    return (
+      !!ev.data.row || !!ev.data.changes?.state || !!ev.data.changes?.heard_at || !!ev.data.changes?.stop_requested_at
+    );
   return ev.entity_type === "message" && waits(ev.scope_id);
 }
 
@@ -233,7 +245,7 @@ const somethingWaits = (taskId: string) => {
   const thread = (c.tasks[taskId] ?? c.chats[taskId])?.thread_id;
   return (
     Object.values(c.runs).some((run) => run.thread_id === thread && isOpenRun(run)) ||
-    Object.keys(queryClient.getQueryData<Opened>(taskKeys.detail(getState().slug, taskId))?.queuedFor ?? {}).length > 0
+    Object.keys(queryClient.getQueryData<Opened>(taskKeys.detail(getState().slug, taskId))?.asks ?? {}).length > 0
   );
 };
 
@@ -296,7 +308,7 @@ const NO_EVENTS: FeedEvent[] = [];
 const NO_MENTIONS: MentionRef[] = [];
 const NO_REFS: DocRef[] = [];
 const NO_WAITS: Record<string, WaitsFor> = {};
-const NO_QUEUED: Record<string, string[]> = {};
+const NO_ASKS: Record<string, MessageAsk[]> = {};
 const NO_RETRIES: ReadonlySet<string> = new Set();
 
 /**
@@ -390,12 +402,12 @@ export function useRunWaits(taskId: string | undefined, queued: boolean): Record
 }
 
 /**
- * The agents each of the task's comments waits for, by @handle, by comment
- * id, until a run takes it: as the server worked it out when the task was
- * last read. Empty until useTaskDetail has loaded it.
+ * How far each of the task's messages got with the agents it asks, by
+ * message id: as the server worked it out when the task was last read.
+ * Empty until useTaskDetail has loaded it.
  */
-export function useQueuedFor(taskId: string | undefined): Record<string, string[]> {
-  return useTaskQuery(taskId, false).data?.queuedFor ?? NO_QUEUED;
+export function useAsks(taskId: string | undefined): Record<string, MessageAsk[]> {
+  return useTaskQuery(taskId, false).data?.asks ?? NO_ASKS;
 }
 
 /** The task's runs the reader may ask again (run.retry), as the server said when the task was last read. */

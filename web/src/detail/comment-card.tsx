@@ -1,13 +1,12 @@
 // One comment thread in a task's timeline or on an epic's page: the comment,
 // its replies one level deep, and a place to reply, which on a task says
 // what the reply would start. Your own comments can be edited and deleted;
-// one that waits for an agent's run to take it says so, with Edit and
-// Delete at hand until a run takes it (a run is handed it as it is then).
+// one that asks an agent says how far it got (detail/message-asks.tsx).
 
 import { memo, useState } from "react";
-import { Clock, MoreHorizontal, Pencil, Reply, Trash2 } from "lucide-react";
+import { MoreHorizontal, Pencil, Reply, Trash2 } from "lucide-react";
 import { useCan } from "@/data/access";
-import { useQueuedFor } from "@/data/task-detail";
+import { type MessageAsk, useAsks } from "@/data/task-detail";
 import { MOD } from "@/hooks/hotkeys";
 import { joinPhrases, t } from "@/lib/i18n";
 import { useMe, useMember } from "@/data/selectors";
@@ -18,6 +17,7 @@ import type { Attached, Message, Member } from "@/types/core";
 import { caretToEnd } from "@/detail/caret-to-end";
 import { chatOwner, taskOwner } from "@/data/threads";
 import { type CommentOn, createComment, deleteComment, projectOf, updateComment } from "@/detail/comment-actions";
+import { MessageAsks, waitingFor } from "@/detail/message-asks";
 import type { Earlier } from "@/detail/timeline-model";
 import { RunOutlooks } from "@/detail/run-outlook";
 import { Avatar } from "@/ui/avatar";
@@ -164,12 +164,12 @@ interface EntryProps {
   onReply?: () => void;
   /** Shown inside its run's block, which says whose run it is. */
   inRun?: boolean;
-  /** The agents it waits for, by @handle, until a run takes it. */
-  queuedFor?: string[];
+  /** How far it got with the agents it asks. */
+  asks?: MessageAsk[];
 }
 
 /** One comment or reply: who, when, what they wrote, and what they attached. */
-function Entry({ on, comment, files, earlier, projectId, readOnly, onReply, inRun, queuedFor }: EntryProps) {
+function Entry({ on, comment, files, earlier, projectId, readOnly, onReply, inRun, asks }: EntryProps) {
   const me = useMe();
   const can = useCan();
   const author = useMember(comment.author_id);
@@ -178,7 +178,7 @@ function Entry({ on, comment, files, earlier, projectId, readOnly, onReply, inRu
   const [waitedFor, setWaitedFor] = useState<string[]>([]);
   const [late, setLate] = useState<{ agents: string[]; body: string } | null>(null);
   const edit = () => {
-    setWaitedFor(queuedFor ?? []);
+    setWaitedFor(waitingFor(asks));
     setLate(null);
     setEditing(true);
   };
@@ -277,26 +277,13 @@ function Entry({ on, comment, files, earlier, projectId, readOnly, onReply, inRu
             </Button>
           </output>
         )}
-        {!!queuedFor?.length && !editing && (
-          <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-2">
-            <Clock className="size-3.5 shrink-0 text-ink-3" aria-hidden />
-            <span>{t("comment.queuedFor", { agents: joinPhrases(queuedFor) })}</span>
-            {!readOnly && mine && (
-              <Button variant="ghost" size="sm" className="h-6 px-1.5 max-md:h-9" onClick={edit}>
-                {t("common.edit")}
-              </Button>
-            )}
-            {!readOnly && canDelete && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-6 px-1.5 text-danger max-md:h-9"
-                onClick={() => deleteComment(comment)}
-              >
-                {t("comment.deleteShort")}
-              </Button>
-            )}
-          </p>
+        {!editing && (
+          <MessageAsks
+            asks={asks}
+            onEdit={!readOnly && mine ? edit : undefined}
+            onDelete={!readOnly && canDelete ? () => deleteComment(comment) : undefined}
+            className="mt-1.5"
+          />
         )}
       </div>
     </div>
@@ -324,7 +311,7 @@ const NO_EDITS: Earlier[] = [];
 export const CommentCard = memo(function CommentCard({ on, readOnly, comment, replies, files, history, inRun }: Props) {
   const [replying, setReplying] = useState(false);
   const projectId = projectOf(on);
-  const queued = useQueuedFor("task" in on ? on.task.id : "chat" in on ? on.chat.id : undefined);
+  const asks = useAsks("task" in on ? on.task.id : "chat" in on ? on.chat.id : undefined);
   return (
     <article className={cx(!inRun && "rounded-lg border border-line")}>
       <Entry
@@ -336,7 +323,7 @@ export const CommentCard = memo(function CommentCard({ on, readOnly, comment, re
         projectId={projectId}
         readOnly={readOnly}
         onReply={() => setReplying(true)}
-        queuedFor={queued[comment.id]}
+        asks={asks[comment.id]}
       />
       {replies.map((reply) => (
         <div key={reply.id} className="ml-7 border-t border-line">
@@ -347,7 +334,7 @@ export const CommentCard = memo(function CommentCard({ on, readOnly, comment, re
             earlier={history?.[reply.id] ?? NO_EDITS}
             projectId={projectId}
             readOnly={readOnly}
-            queuedFor={queued[reply.id]}
+            asks={asks[reply.id]}
           />
         </div>
       ))}

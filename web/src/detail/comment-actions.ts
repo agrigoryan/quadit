@@ -8,6 +8,7 @@ import { newId } from "@/lib/ids";
 import { mutate, send } from "@/data/mutate";
 import { getState } from "@/data/store";
 import type { Chat } from "@/types/chats";
+import type { Run } from "@/types/runs";
 import type { Message, Epic, FileRow, Task } from "@/types/core";
 import { commentFiles, uploadWaiting, type WaitingFile } from "@/data/comment-files";
 
@@ -51,10 +52,12 @@ interface NewComment {
   files?: FileRow[];
   /** Who the task should wait on after it: a task's comment only. */
   handTo?: string | null;
+  /** The runs to stop first, in the same batch: the message, and what waited, start the next. */
+  stops?: Run[];
 }
 
 /** Posts a comment. It shows at once, with its files, and a task is handed on if asked. */
-export function createComment({ on, body, parentId, files = [], handTo }: NewComment) {
+export function createComment({ on, body, parentId, files = [], handTo, stops = [] }: NewComment) {
   const me = getState().me;
   if (!me) return;
   const id = newId();
@@ -72,7 +75,9 @@ export function createComment({ on, body, parentId, files = [], handTo }: NewCom
   if (attached.args) args.attachments = attached.args;
   if (task && handTo) args.waiting_on = handTo;
 
-  send({ type: "message.create", args }, (tx) => {
+  const stopped = stops.map((run) => ({ type: "run.stop" as const, args: { id: run.id, keep: true } }));
+  send<"run.stop" | "message.create">([...stopped, { type: "message.create", args }], (tx) => {
+    for (const run of stops) tx.patch("runs", run.id, { stop_requested_at: now, stop_requested_by: me.user_id });
     tx.insert("messages", {
       id,
       thread_id: thread,

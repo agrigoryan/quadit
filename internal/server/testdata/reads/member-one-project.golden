@@ -196,7 +196,7 @@ rule.create (admin): id, name, active, match, action
 rule.delete (admin): id (required)
 rule.update (admin): id, name, active, match, action
 run.retry (member): id (required)
-run.stop (member): id (required), force
+run.stop (member): id (required), force, keep
 samples.add (admin): agent
 samples.remove (admin): 
 secret.delete (admin): id (required)

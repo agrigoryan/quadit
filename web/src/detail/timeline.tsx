@@ -13,14 +13,7 @@ import { joinPhrases, t } from "@/lib/i18n";
 import { useAttachmentsOn, useLookup, useMember, useOpenDecisionsByThread, useRows } from "@/data/selectors";
 import type { TaskOwner } from "@/data/threads";
 import { errorMessage } from "@/data/api";
-import {
-  readEarlier,
-  useEarlierHistory,
-  useQueuedFor,
-  useRetryable,
-  useRunWaits,
-  useTaskEvents,
-} from "@/data/task-detail";
+import { readEarlier, useEarlierHistory, useAsks, useRetryable, useRunWaits, useTaskEvents } from "@/data/task-detail";
 import { toast } from "@/lib/toast";
 import type { Decision } from "@/types/core";
 import { isOpenRun, type Run } from "@/types/runs";
@@ -191,7 +184,7 @@ export function Timeline({ task, loading, waiting }: Props) {
   const freshAgents = useFreshAgents(task);
   const fresh = useMemo(() => freshRuns(runs, freshAgents), [runs, freshAgents]);
   const ready = !loading;
-  const { said, news } = useTimelineNews(items, ready, useQueuedFor(task.row.id), events[0]?.seq ?? 0);
+  const { said, news } = useTimelineNews(items, ready, useAsks(task.row.id), events[0]?.seq ?? 0);
   const runIds = useMemo(() => runs.map((run) => run.id), [runs]);
   // A conversation opens at its newest; a task opened at an anchor goes there instead (detail/reveal-hash.ts).
   const atEnd = runs.length > 0 && !window.location.hash;

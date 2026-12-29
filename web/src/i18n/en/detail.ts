@@ -197,8 +197,12 @@ export const detail = {
   "comment.editLabel": "Edit your comment",
   "comment.delete": "Delete comment",
   "comment.deleteShort": "Delete",
-  // A comment no run has taken yet: the agents' next runs are handed it as it is then.
-  "comment.queuedFor": "Queued for {agents}",
+  // How far a message got with the agents it asks (detail/message-asks.tsx).
+  "comment.asks.waiting": "Waiting for {agents}",
+  "comment.asks.received": "Received by {agents}",
+  "comment.asks.nextRun": "For the next run of {agents}",
+  "comment.stopAndSend": "Stop and send",
+  "comment.stopAndSendHint": "Stops what it is doing, then starts again with this message",
   "comment.takenBeforeEdit":
     "{agents} took this message as it was, before your edit was saved: the edit doesn't reach them.",
   "comment.sendAsNew": "Send as a new message",
@@ -210,7 +214,7 @@ export const detail = {
   "comment.outlook.starts": "{agent} starts when you send this.",
   "comment.outlook.startsWorktree": "{agent} starts when you send this, in its own worktree.",
   "comment.outlook.startsMain": "{agent} starts when you send this, in the main checkout of its project's folder.",
-  "comment.outlook.queued": "{agent} has a run open here. It reads this in that run or the next.",
+  "comment.outlook.queued": "{agent} has a run open here. It reads this as it works, or in its next run.",
   "comment.outlook.none": "{agent} cannot see this project, so this starts nothing.",
   "comment.outlook.no_program": "{agent} has no program chosen, so this starts nothing.",
   "comment.outlook.task_closed": "This task is closed, so {agent} won't start.",

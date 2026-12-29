@@ -13,14 +13,35 @@ import (
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
 
-// queuedFor is which agents each comment on the task waits for.
-func (w *world) queuedFor(key string) map[string][]string {
+// asks is how far each comment on the task got with the agents it asks,
+// each as "id state".
+func (w *world) asks(key string) map[string][]string {
 	w.t.Helper()
-	q, err := engine.QueuedFor(w.ctx(), w.db(), w.work(key), w.e.Now())
+	asks, err := engine.AsksOf(w.ctx(), w.db(), w.work(key), w.e.Now())
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	return q
+	out := map[string][]string{}
+	for id, of := range asks {
+		for _, a := range of {
+			out[id] = append(out[id], a.Agent+" "+a.State)
+		}
+	}
+	return out
+}
+
+// queuedFor is which agents each comment on the task waits for.
+func (w *world) queuedFor(key string) map[string][]string {
+	w.t.Helper()
+	out := map[string][]string{}
+	for id, asks := range w.asks(key) {
+		for _, a := range asks {
+			if agent, state, _ := strings.Cut(a, " "); state != engine.AskReceived {
+				out[id] = append(out[id], agent)
+			}
+		}
+	}
+	return out
 }
 
 // TestAMessageIsQueuedUntilAComputerIsHandedIt: a comment that asks an

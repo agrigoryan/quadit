@@ -199,7 +199,7 @@ func (who *viewer) chatRows(ctx context.Context, ch core.Chat) (map[string]any, 
 			return nil, err
 		}
 	}
-	rows, err := who.queuedMessages(ctx, engine.ChatWork(ch), messages)
+	rows, err := who.askingMessages(ctx, engine.ChatWork(ch), messages)
 	if err != nil {
 		return nil, err
 	}

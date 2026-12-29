@@ -7,6 +7,7 @@
 package engine
 
 import (
+	"context"
 	"slices"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -72,23 +73,99 @@ func (c *cx) heardNow(run core.Run) ([]core.Notification, error) {
 	if err != nil {
 		return nil, err
 	}
-	var actors []string
-	for _, n := range items {
-		actors = append(actors, n.ActorID)
-	}
-	agents, err := store.ListIn[core.Member](c.ctx, c.tx, "user_id", actors, store.Eq("kind", core.KindAgent))
+	byAgent, err := c.reads().byAgents(items)
 	if err != nil {
 		return nil, err
 	}
-	items = slices.DeleteFunc(items, func(n core.Notification) bool {
-		return n.GivenAt != 0 || n.Type == core.NoteHandoff ||
-			slices.ContainsFunc(agents, func(m core.Member) bool { return m.UserID == n.ActorID })
-	})
+	items = slices.DeleteFunc(items, func(n core.Notification) bool { return n.GivenAt != 0 || !hears(run, n, byAgent) })
 	t, err := c.work(run.ThreadID)
 	if err != nil {
 		return nil, err
 	}
 	return c.reads().stillAsking(items, t, run.ProjectID)
+}
+
+// hears is whether a run under way is given n, unless it was already.
+func hears(run core.Run, n core.Notification, byAgent map[string]bool) bool {
+	return run.StopRequestedAt == 0 && n.AskedBy == run.AskedBy && n.Type != core.NoteHandoff && !byAgent[n.ActorID]
+}
+
+// byAgents are the agents among the authors of items.
+func (r runReads) byAgents(items []core.Notification) (map[string]bool, error) {
+	var actors []string
+	for _, n := range items {
+		actors = append(actors, n.ActorID)
+	}
+	agents, err := store.ListIn[core.Member](r.ctx, r.db, "user_id", actors, store.Eq("kind", core.KindAgent))
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, m := range agents {
+		out[m.UserID] = true
+	}
+	return out, nil
+}
+
+// Ask is how far a message that asks an agent got with it.
+type Ask struct {
+	Agent string // the agent's user id
+	State string
+}
+
+// The states of an Ask.
+const (
+	AskWaiting  = "waiting"  // no run took it: the one at work is given it, or the next starts with it
+	AskNextRun  = "next_run" // the run at work is not given it: it waits for the one after
+	AskReceived = "received" // the run at work was given it as it worked, and its program took it
+)
+
+// AsksOf says how far each message on task t got with each agent it asks,
+// by message id, oldest item first; a message whose run has ended, or that
+// a run began with, asks nothing more.
+func AsksOf(ctx context.Context, db store.DB, t Work, now int64) (map[string][]Ask, error) {
+	r := runReads{ctx: ctx, db: db, at: now}
+	items, err := r.waiting(t, store.Eq("thread_id", t.ThreadID))
+	if err != nil {
+		return nil, err
+	}
+	byAgent, err := r.byAgents(items)
+	if err != nil {
+		return nil, err
+	}
+	var working []core.Run
+	if err := db.List(ctx, &working, store.Where(store.Eq("thread_id", t.ThreadID), store.In("state", []string{core.RunClaimed, core.RunRunning}))); err != nil {
+		return nil, err
+	}
+	at := map[string]core.Run{} // the run each agent works in
+	var ids []string
+	for _, run := range working {
+		at[run.AgentID] = run
+		ids = append(ids, run.ID)
+	}
+	out := map[string][]Ask{}
+	add := func(n core.Notification, state string) {
+		if !slices.ContainsFunc(out[n.EntityID], func(a Ask) bool { return a.Agent == n.UserID }) {
+			out[n.EntityID] = append(out[n.EntityID], Ask{Agent: n.UserID, State: state})
+		}
+	}
+	for _, n := range items {
+		state := AskWaiting
+		if run, works := at[n.UserID]; works && n.RunID == "" && (!hears(run, n, byAgent) || n.GivenAt != 0 && n.GivenAt < run.ClaimedAt) {
+			state = AskNextRun
+		}
+		add(n, state)
+	}
+	taken, err := store.ListIn[core.Notification](ctx, db, "run_id", ids, store.Eq("entity_type", "message"), store.NotNull("given_at"))
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range taken {
+		if n.GivenAt >= at[n.UserID].ClaimedAt { // not one an earlier run was given, that this one began with
+			add(n, AskReceived)
+		}
+	}
+	return out, nil
 }
 
 // Taken makes items given to a run under way the run's: its program took

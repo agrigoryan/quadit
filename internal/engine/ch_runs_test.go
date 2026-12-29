@@ -105,9 +105,8 @@ func TestARunThatFailedBeforeItsProgramTookThePromptGivesItsItemsBack(t *testing
 		if slices.ContainsFunc(w.runsOf(alpha), core.Run.Open) {
 			t.Fatal("a run started by itself after one failed")
 		}
-		queued, err := engine.QueuedFor(w.ctx(), w.db(), w.work(key), w.e.Now())
-		if err != nil || len(queued[comment]) != 1 {
-			t.Fatalf("what waits for the agent after its run failed unstarted: %v, %v", queued, err)
+		if queued := w.queuedFor(key); len(queued[comment]) != 1 {
+			t.Fatalf("what waits for the agent after its run failed unstarted: %v", queued)
 		}
 		retried := w.do(w.owner.ID, "run.retry", M{"id": c.Run.ID}).Ref
 		again := w.claim(comp)

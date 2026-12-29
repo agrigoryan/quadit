@@ -4,8 +4,8 @@
 // with the draft kept. Under the text, a row: the chat's agent and where
 // sending would start it (the chat's run outlook), attach, mention, and
 // Send, which is Stop while a run of the chat is open (a message written
-// then is still sent with Enter or its own button, and waits for the run as
-// on a task). Files come by the button, by paste, or dropped on the page.
+// then is still sent with Enter or its own button, and reaches the agent as
+// it works; "Stop and send" stops it first). Files come by the button, by paste, or dropped on the page.
 // The draft is kept until it is sent, as a task's is.
 
 import { useRef } from "react";
@@ -17,6 +17,7 @@ import { useStore } from "@/data/store";
 import { chatOwner } from "@/data/threads";
 import { addDraftFiles, createComment, editDraft, EMPTY_DRAFT, useDrafts } from "@/detail/comment-actions";
 import { OutlookLine } from "@/detail/run-outlook";
+import { StopAndSend, useWorking } from "@/detail/stop-and-send";
 import { askToStop } from "@/detail/transcript/run-stop";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
@@ -76,9 +77,11 @@ export function ChatComposer({ chat }: { chat: Chat }) {
   // Stop takes Send's place while a run is open; written meanwhile, the message keeps its own button.
   const stops = !!run && can.edit(chat.project_id);
 
-  function submit() {
+  const working = useWorking(chat.thread_id, [chat.agent_id]);
+
+  function submit(stops: Run[] = []) {
     if (!canSend) return;
-    createComment({ on: { chat }, body: draft.body.trim(), files });
+    createComment({ on: { chat }, body: draft.body.trim(), files, stops });
     editDraft(chat.id, () => EMPTY_DRAFT);
   }
 
@@ -88,7 +91,7 @@ export function ChatComposer({ chat }: { chat: Chat }) {
         type="button"
         aria-label={t("comment.send")}
         disabled={!canSend}
-        onClick={submit}
+        onClick={() => submit()}
         className={cx(round, canSend ? "bg-accent text-accent-ink hover:bg-accent-hover" : "bg-sunken text-ink-3")}
       >
         <ArrowUp className="size-4" aria-hidden />
@@ -113,7 +116,7 @@ export function ChatComposer({ chat }: { chat: Chat }) {
         projectId={chat.project_id}
         onChange={(body) => editDraft(chat.id, (d) => ({ ...d, body }))}
         submitOnEnter
-        onSubmit={submit}
+        onSubmit={() => submit()}
         onFiles={addFiles}
         onKeyDown={(e) => {
           if (e.key === "Escape") e.currentTarget.blur();
@@ -152,6 +155,7 @@ export function ChatComposer({ chat }: { chat: Chat }) {
         </IconButton>
         {stops && run ? (
           <>
+            {canSend && working.length > 0 && <StopAndSend onClick={() => submit(working)} />}
             {canSend && send}
             <StopButton run={run} chat={chat} />
           </>

@@ -22,7 +22,7 @@ import { chatTurns } from "@/chats/turns";
 import { useCan } from "@/data/access";
 import { useNow } from "@/data/live";
 import { useAttachmentsOn, useLookup, useMe, useMember, useRows } from "@/data/selectors";
-import { useEarlierHistory, useQueuedFor, useRetryable, useRunWaits, useTaskEvents } from "@/data/task-detail";
+import { useEarlierHistory, useAsks, useRetryable, useRunWaits, useTaskEvents } from "@/data/task-detail";
 import { chatOwner } from "@/data/threads";
 import { When } from "@/detail/comment-card";
 import { nameOf } from "@/detail/data";
@@ -145,10 +145,10 @@ export function Conversation({ chat, loading, waiting }: Props) {
     runs.some((run) => run.state === "requested"),
   );
   const retryable = useRetryable(chat.id);
-  const queued = useQueuedFor(chat.id);
+  const asks = useAsks(chat.id);
   const answers = useAnswerKey(task, decisions);
   const ready = !loading;
-  const { said, news } = useTimelineNews(timeline, ready, queued, events[0]?.seq ?? 0);
+  const { said, news } = useTimelineNews(timeline, ready, asks, events[0]?.seq ?? 0);
   const runIds = useMemo(() => runs.map((run) => run.id), [runs]);
   // Where the reader left it, while the app is open: before following starts, which takes it from there.
   const scroller = useKeptScroll(chat.id, ready);
@@ -197,7 +197,7 @@ export function Conversation({ chat, loading, waiting }: Props) {
                           on={on}
                           files={files[item.message.id] ?? NO_FILES}
                           readOnly={readOnly}
-                          queuedFor={queued[item.message.id]}
+                          asks={asks[item.message.id]}
                         />
                       </li>
                     );

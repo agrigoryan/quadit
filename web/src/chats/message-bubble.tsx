@@ -1,21 +1,23 @@
 // A person's message in a chat, as a bubble: the reader's own on the right,
 // with no avatar and no name, its time on hover; someone else's on the left
 // under their name. Its files show under its words. The reader's own can be
-// edited and deleted from the menu beside it, and one that waits for a run
-// to take it says so, with Edit and Delete at hand until one does.
+// edited and deleted from the menu beside it, and one that asks the agent
+// says how far it got (detail/message-asks.tsx).
 
 import { memo, useState } from "react";
-import { Clock, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import type { MessageItem } from "@/chats/turns";
 import { useCan } from "@/data/access";
 import { useMember } from "@/data/selectors";
+import type { MessageAsk } from "@/data/task-detail";
 import { type CommentOn, deleteComment, projectOf, updateComment } from "@/detail/comment-actions";
 import { SmallComposer, When } from "@/detail/comment-card";
+import { MessageAsks } from "@/detail/message-asks";
 import { cx } from "@/lib/cx";
-import { joinPhrases, t } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 import type { Attached } from "@/types/core";
 import { Avatar } from "@/ui/avatar";
-import { Button, IconButton } from "@/ui/button";
+import { IconButton } from "@/ui/button";
 import { FileGrid } from "@/ui/file-grid";
 import { Markdown, writerOf } from "@/ui/markdown";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/ui/menu";
@@ -25,11 +27,11 @@ interface Props {
   on: CommentOn;
   files: Attached[];
   readOnly: boolean;
-  /** The agents it waits for, by @handle, until a run takes it. */
-  queuedFor?: string[];
+  /** How far it got with the agents it asks. */
+  asks?: MessageAsk[];
 }
 
-export const MessageBubble = memo(function MessageBubble({ item, on, files, readOnly, queuedFor }: Props) {
+export const MessageBubble = memo(function MessageBubble({ item, on, files, readOnly, asks }: Props) {
   const { message, mine } = item;
   const author = useMember(message.author_id);
   const can = useCan();
@@ -114,26 +116,13 @@ export const MessageBubble = memo(function MessageBubble({ item, on, files, read
           {mine && time}
         </div>
       )}
-      {!!queuedFor?.length && !editing && (
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-xs text-ink-2">
-          <Clock className="size-3.5 shrink-0 text-ink-3" aria-hidden />
-          <span>{t("comment.queuedFor", { agents: joinPhrases(queuedFor) })}</span>
-          {!readOnly && mine && (
-            <Button variant="ghost" size="sm" className="h-6 px-1.5 max-md:h-9" onClick={() => setEditing(true)}>
-              {t("common.edit")}
-            </Button>
-          )}
-          {canDelete && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-6 px-1.5 text-danger max-md:h-9"
-              onClick={() => deleteComment(message)}
-            >
-              {t("comment.deleteShort")}
-            </Button>
-          )}
-        </p>
+      {!editing && (
+        <MessageAsks
+          asks={asks}
+          onEdit={!readOnly && mine ? () => setEditing(true) : undefined}
+          onDelete={canDelete ? () => deleteComment(message) : undefined}
+          className="px-1"
+        />
       )}
     </article>
   );

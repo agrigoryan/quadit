@@ -144,21 +144,16 @@ export function OutlookLine({ task, agent }: { task: TaskOrChat; agent: Member }
   );
 }
 
-/** What sending the comment would do, for each agent it addresses; nothing while it addresses none. */
-export function RunOutlooks({
-  task,
-  body,
-  handTo,
-  thread,
-  className,
-}: {
+interface Draft {
   task: TaskOrChat;
   body: string;
   handTo: string | null;
   /** For a reply, the comments of its thread before it. */
   thread?: readonly Message[];
-  className?: string;
-}) {
+}
+
+/** The agents what I am writing is for (addressedAgents); none while nothing is written. */
+export function useAddressed({ task, body, handTo, thread }: Draft): Member[] {
   const me = useMe();
   const members = useMembers();
   const { refs, readAt } = useCommentMentions(task.row.id);
@@ -170,13 +165,17 @@ export function RunOutlooks({
       (r) => r.from_type === "message" && r.from_id === c.id && r.to_type === "member" && r.to_id === me.user_id,
     );
   };
-  const agents = body.trim()
-    ? addressedAgents({ body, task, handTo, thread, mentionsMe, members, me: me.user_id })
-    : [];
+  if (!body.trim()) return [];
+  return addressedAgents({ body, task, handTo, thread, mentionsMe, members, me: me.user_id });
+}
+
+/** What sending the comment would do, for each agent it addresses; nothing while it addresses none. */
+export function RunOutlooks({ className, ...draft }: Draft & { className?: string }) {
+  const agents = useAddressed(draft);
   return (
     <div aria-live="polite" className={cx("flex flex-col gap-0.5 text-xs text-ink-2 empty:hidden", className)}>
       {agents.map((agent) => (
-        <OutlookLine key={agent.user_id} task={task} agent={agent} />
+        <OutlookLine key={agent.user_id} task={draft.task} agent={agent} />
       ))}
     </div>
   );

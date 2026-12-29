@@ -101,6 +101,44 @@ describe("a task's comment box", () => {
   });
 });
 
+describe("a message for an agent at work", () => {
+  const works = (over: Partial<Run> = {}) =>
+    ({
+      id: "r1",
+      session_id: "v1",
+      agent_id: "a1",
+      thread_id: "th1",
+      state: "running",
+      requested_at: 1,
+      ...over,
+    }) as Run;
+  const stopAndSend = () => screen.queryByRole("button", { name: "Stop and send" });
+
+  it("is sent as it works, or stops it first with Stop and send", async () => {
+    const user = userEvent.setup();
+    const run = works();
+    mergeRows("runs", [run]);
+    const box = show();
+    // For no one at work: nothing to stop.
+    await user.type(box, "@ana look");
+    expect(stopAndSend()).toBeNull();
+    await user.clear(box);
+    await user.type(box, "@ada in red");
+    await user.click(stopAndSend() as HTMLElement);
+    expect(sent).toHaveBeenLastCalledWith(expect.objectContaining({ body: "@ada in red", stops: [run] }));
+    await user.type(box, "@ada in blue");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    expect(sent).toHaveBeenLastCalledWith(expect.objectContaining({ body: "@ada in blue", stops: [] }));
+  });
+
+  it("offers no Stop and send for a run being stopped, or one not begun", async () => {
+    const user = userEvent.setup();
+    mergeRows("runs", [works({ stop_requested_at: 5 }), works({ id: "r2", state: "requested" })]);
+    await user.type(show(), "@ada in red");
+    expect(stopAndSend()).toBeNull();
+  });
+});
+
 describe("a new session from the comment box", () => {
   const ran = (state: Run["state"]) =>
     ({ id: `r-${state}`, session_id: "v1", agent_id: "a1", thread_id: "th1", state, requested_at: 1 }) as Run;

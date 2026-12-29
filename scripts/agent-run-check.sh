@@ -22,10 +22,13 @@
 # server, which stops its programs; say where the logs are, and exit
 # non-zero naming each task that did not pass. The folder is kept.
 #
-# The programs run with the person's own sign-in and profile: Claude Code
-# keeps the session it makes under ~/.claude/projects (the folder named
-# after the project folder), Codex under ~/.codex/sessions. The check
-# names them at the end; it deletes nothing there.
+# The programs run from Quadit's clean setup. Claude Code works under the
+# person's own sign-in, and keeps the session it makes under
+# ~/.claude/projects (the folder named after the project folder); the check
+# names it at the end and deletes nothing there. Codex works in a folder of
+# the server's data, so it needs a sign-in there: the check shows the
+# command, and waits until it is signed in. That sign-in stays in the
+# check's folder with everything else.
 #
 # Settings: AGENT_CHECK_WAIT, the seconds both runs may take (default 900).
 
@@ -59,8 +62,9 @@ cat <<'EOF'
 ================================================================
   This check sends REAL prompts to Claude Code and to Codex.
   They cost money: each run spends the plan it is signed in with.
-  The programs run with your own sign-in, settings, hooks and
-  connected tools, in the throwaway project folder.
+  The programs run without your own settings, hooks and connected
+  tools, in the throwaway project folder. Codex asks you to sign in
+  once, for this check alone.
 ================================================================
 EOF
 if [ -z "$yes" ]; then
@@ -189,7 +193,7 @@ die() {
 
 # The server finds claude and codex on its PATH: there, first, are
 # wrappers of the check's that count the launches. The passive probes
-# (--version, --help, auth status, login status) pass straight through;
+# (--version, --help, auth status, login status) and the sign-in pass straight through;
 # any other launch is counted in $W/launches, and the third of each
 # program is refused (exit 1, and a line in $W/launches.log): two
 # assignments never become more prompts, whatever retries, continuations
@@ -208,7 +212,7 @@ for prog in claude codex; do
 		printf 'real=%q prog=%q count=%q log=%q\n' "$real" "$prog" "$launches" "$W/launches.log"
 		cat <<'WRAP'
 case "$#:${1:-}:${2:-}" in
-"1:--version:" | "1:--help:" | "2:auth:status" | "2:login:status") exec "$real" "$@" ;;
+"1:--version:" | "1:--help:" | "2:auth:status" | "2:login:status" | "2:auth:login" | "1:login:") exec "$real" "$@" ;;
 esac
 n=1
 until mkdir "$count/$prog.$n" 2>/dev/null; do
@@ -308,7 +312,30 @@ asked() {
 api PATCH /admin/agents '{"enabled":true,"paused":false,"parallel":2}' >"$W/agents.json" || die "turning the agents on"
 where=$(c_url -b "$jar" "$url/api/v1/w/$slug/agents/host" | field where) || die "where the agents run"
 [ "$where" = here ] || die "the agents do not run on this server ($where)"
-api POST /admin/agents/check '{}' | asked "the look for the programs" || die "the look for the programs"
+# signed_out prints, for each program that is not signed in, the command
+# that signs it in; it fails when one was not found.
+signed_out() {
+	api POST /admin/agents/check '{}' | asked "the look for the programs" || return 1
+	c_url -b "$jar" "$url/api/v1/admin/agents" | python3 -c '
+import json, sys
+page = json.load(sys.stdin)
+signed = {l["program"] for l in page["logins"] if l["signed_in"]}
+for p in page["programs"]:
+    if p["program"] in ("claude", "codex"):
+        if not p["found"]:
+            sys.exit(p["program"] + " was not found")
+        if p["program"] not in signed:
+            print("  " + p["sign_in_command"])
+'
+}
+while :; do
+	missing=$(signed_out) || die "the look for the programs"
+	[ -n "$missing" ] || break
+	echo
+	echo "Sign in, in another terminal, then press Enter here:"
+	printf '%s\n' "$missing"
+	read -r _ </dev/tty || die "not signed in, and no terminal to wait at"
+done
 source=$(python3 -c 'import json,sys; print(json.dumps({"expect": None, "path": sys.argv[1], "mode": "in_place"}))' "$project")
 api PUT "/w/$slug/projects/CHK/source" "$source" | asked "the project's folder" || die "the project's folder"
 echo "the server runs the agents, in $project"
@@ -382,7 +409,7 @@ echo
 stop_all
 logs
 claude_sessions="$HOME/.claude/projects/$(printf '%s' "$project" | sed 's/[^A-Za-z0-9]/-/g')"
-echo "  sessions:       $claude_sessions (Claude Code), ~/.codex/sessions (Codex)"
+echo "  sessions:       $claude_sessions (Claude Code), $data/agents/homes/codex/sessions (Codex)"
 if [ -n "$failed" ]; then
 	echo "the check FAILED for:$failed"
 	exit 1

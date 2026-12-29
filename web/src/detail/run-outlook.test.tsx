@@ -224,7 +224,7 @@ describe("the line under the comment box", () => {
     outlook("codex", { outlook: "none" });
     write("@claude @codex");
     expect(
-      await screen.findByText("@claude has a run open here. It reads this in that run or the next."),
+      await screen.findByText("@claude has a run open here. It reads this as it works, or in its next run."),
     ).toBeInTheDocument();
     expect(await screen.findByText("@codex cannot see this project, so this starts nothing.")).toBeInTheDocument();
   });

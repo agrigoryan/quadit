@@ -206,7 +206,7 @@ func TestAMergeIsAskedApprovedAndMerged(t *testing.T) {
 		}
 		var chat core.Chat
 		ms.ok("the chat", ms.db().Get(ms.ctx(), &chat, store.Eq("thread_id", chatThread)))
-		if waits, err := engine.QueuedFor(ms.ctx(), ms.db(), engine.ChatWork(chat), ms.k.now().UnixMilli()); err != nil || !slices.Contains(waits[last.ID], ms.alpha) {
+		if waits, err := engine.AsksOf(ms.ctx(), ms.db(), engine.ChatWork(chat), ms.k.now().UnixMilli()); err != nil || !slices.Contains(waits[last.ID], engine.Ask{Agent: ms.alpha, State: engine.AskWaiting}) {
 			t.Fatalf("the outcome waits for the chat's next run: %v %v", waits, err)
 		}
 		if n, err := ms.db().Count(ms.ctx(), "runs"); err != nil || n != runsBefore {

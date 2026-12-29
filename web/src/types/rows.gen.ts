@@ -861,6 +861,7 @@ export interface Run {
   requested_at: number;
   claimed_at?: number;
   accepted_at?: number;
+  heard_at?: number;
   ended_at?: number;
   stop_requested_at?: number;
   stop_requested_by?: string;

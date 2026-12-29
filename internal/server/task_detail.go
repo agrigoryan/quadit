@@ -358,7 +358,7 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 		}
 	}
 	retryable := append([]string{}, slices.Sorted(maps.Keys(retry))...)
-	rows, err := who.queuedMessages(ctx, engine.TaskWork(t), comments)
+	rows, err := who.askingMessages(ctx, engine.TaskWork(t), comments)
 	if err != nil {
 		return nil, err
 	}
@@ -401,24 +401,33 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 		"mentioned_in": mentioned, "mentions": who.seenMentioned(ctx, mentions), "relations": visibleRelations(ctx, who, append(outgoing, incoming...))}, nil
 }
 
-// commentRow is a comment as the task's rows give it: with the agents it
-// waits for, by handle (engine.QueuedFor), worked out as it is read. The
-// page learns that a run took it from the feed: the claim is a
-// run.updated on the task, which it reads the task again for.
+// commentRow is a comment as the task's rows give it: with how far it got
+// with each agent it asks (engine.AsksOf), worked out as it is read. The
+// page learns that this changed from the feed: a claim, and a program that
+// took a message (heard_at), are a run.updated on the task, which it reads
+// the task again for.
 type commentRow struct {
 	core.Message
-	QueuedFor []string `json:"queued_for,omitempty"`
+	Asks []askRow `json:"asks,omitempty"`
 }
 
-// queuedMessages is the messages of a task or a chat as its rows give them.
-func (who *viewer) queuedMessages(ctx context.Context, work engine.Work, comments []core.Message) ([]commentRow, error) {
-	queued, err := engine.QueuedFor(ctx, who.db, work, who.now().UnixMilli())
+// askRow is an engine.Ask with its agent by handle.
+type askRow struct {
+	Agent string `json:"agent"`
+	State string `json:"state"`
+}
+
+// askingMessages is the messages of a task or a chat as its rows give them.
+func (who *viewer) askingMessages(ctx context.Context, work engine.Work, comments []core.Message) ([]commentRow, error) {
+	asks, err := engine.AsksOf(ctx, who.db, work, who.now().UnixMilli())
 	if err != nil {
 		return nil, err
 	}
 	var agentIDs []string
-	for _, ids := range queued {
-		agentIDs = append(agentIDs, ids...)
+	for _, of := range asks {
+		for _, a := range of {
+			agentIDs = append(agentIDs, a.Agent)
+		}
 	}
 	agents, err := store.ListIn[core.Member](ctx, who.db, "user_id", agentIDs)
 	if err != nil {
@@ -431,8 +440,8 @@ func (who *viewer) queuedMessages(ctx context.Context, work engine.Work, comment
 	rows := make([]commentRow, len(comments))
 	for i, cm := range comments {
 		rows[i].Message = cm
-		for _, agentID := range queued[cm.ID] {
-			rows[i].QueuedFor = append(rows[i].QueuedFor, handleOf[agentID])
+		for _, a := range asks[cm.ID] {
+			rows[i].Asks = append(rows[i].Asks, askRow{handleOf[a.Agent], a.State})
 		}
 	}
 	return rows, nil

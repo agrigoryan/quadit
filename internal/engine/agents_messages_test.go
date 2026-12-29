@@ -4,8 +4,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/store"
@@ -187,5 +189,45 @@ func TestOnlyWhatWasGivenCanBeTaken(t *testing.T) {
 		if items := sw.give(g); len(items) == 0 || !strings.Contains(strings.Join(texts(items), " "), "Draw it red.") {
 			t.Fatalf("what was not taken is still given: %+v", items)
 		}
+	})
+}
+
+// TestAMessageSaysHowFarItGot: a message waits for the agent at work until
+// its program took it, then is received while that run goes on; one the
+// run is not given, another person's or one written once a stop was asked,
+// is for the next run; what a run begins with says nothing.
+func TestAMessageSaysHowFarItGot(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		bea := sw.person("bea")
+		g, key := sw.atWork()
+		alpha := sw.run(g.Ref.Run).AgentID
+		is := func(when string, want map[string]string) {
+			t.Helper()
+			got := sw.asks(key)
+			for id, state := range want {
+				if !slices.Equal(got[id], []string{alpha + " " + state}) {
+					t.Fatalf("%s: %v, want %s %s", when, got, id, state)
+				}
+			}
+			if len(got) != len(want) {
+				t.Fatalf("%s: %v, want %v", when, got, want)
+			}
+		}
+		is("the message it began with", nil)
+		mine := sw.say(key, "Draw it red.")
+		theirs := sw.do(bea, "message.create", M{"task": key, "body": "@alpha make it blue."}).Ref
+		is("written", map[string]string{mine: engine.AskWaiting, theirs: engine.AskNextRun})
+		sw.k.pass(time.Second)
+		items := sw.give(g)
+		is("given", map[string]string{mine: engine.AskWaiting, theirs: engine.AskNextRun})
+		sw.ok("taken", sw.r.Taken(g.Ref, []string{items[0].ID}))
+		is("taken", map[string]string{mine: engine.AskReceived, theirs: engine.AskNextRun})
+		sw.do(sw.owner.ID, "run.stop", M{"id": g.Ref.Run, "keep": true})
+		late := sw.say(key, "Draw a cat.")
+		is("stopped", map[string]string{mine: engine.AskReceived, theirs: engine.AskNextRun, late: engine.AskNextRun})
+		sw.finished(g, seam.Ended{State: core.RunStopped})
+		is("ended", map[string]string{theirs: engine.AskWaiting, late: engine.AskWaiting})
 	})
 }

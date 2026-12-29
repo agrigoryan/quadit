@@ -166,8 +166,8 @@ func helpFor(asked []string) string {
 const helpAgent = `When Quadit starts you for a run
 
 Quadit started you on the machine that runs its agents, in a project's folder, for one task or one
-chat. Nobody is in this conversation, and nobody can answer you here. The person the run is for is named in
-your prompt.
+chat. The person the run is for is named in your prompt. What they write there while you work may
+come to you in this conversation; nobody answers a question you ask in it.
 quadit is already set for you: QUADIT_URL, QUADIT_TOKEN and QUADIT_WORKSPACE are this run's.
 
 Your work

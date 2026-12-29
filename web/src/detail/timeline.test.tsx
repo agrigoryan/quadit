@@ -14,7 +14,7 @@ import { api } from "@/data/api";
 import { clearOutbox } from "@/data/mutate";
 import { queryClient } from "@/data/query";
 import { clearStore, loadBootstrap, mergeRows } from "@/data/store";
-import { taskKeys } from "@/data/task-detail";
+import { type MessageAsk, taskKeys } from "@/data/task-detail";
 import { fakeTranscripts, page } from "@/test/fake-transcript";
 import { WithQuery } from "@/test/query";
 import type { Message, Decision, FeedEvent, Member, Task, User, Workspace } from "@/types/core";
@@ -378,23 +378,23 @@ describe("what is told politely", () => {
     expect(told()).toBe("New message from Bea");
   });
 
-  it("tells a queued message a run took", async () => {
+  it("tells a waiting message an agent took", async () => {
     load({ comments: [comment("c1", 10)], runs: [run({ state: "running", ended_at: undefined })] }, [
       ev(10, "message.created", { entity_id: "c1" }),
     ]);
-    const detail = (queuedFor: Record<string, string[]>) =>
+    const detail = (asks: Record<string, MessageAsk[]>) =>
       void queryClient.setQueryData(taskKeys.detail("acme", "t1"), {
         events: [ev(10, "message.created", { entity_id: "c1" })],
         mentionedIn: [],
         mentions: [],
         waitsFor: {},
-        queuedFor,
+        asks,
       });
-    act(() => detail({ c1: ["@ada"] }));
+    act(() => detail({ c1: [{ agent: "@ada", state: "waiting" }] }));
     show();
     expect(told()).toBe("");
-    act(() => detail({}));
-    await waitFor(() => expect(told()).toBe("@ada took a queued message"));
+    act(() => detail({ c1: [{ agent: "@ada", state: "received" }] }));
+    await waitFor(() => expect(told()).toBe("@ada took a waiting message"));
   });
 
   it("tells a new session someone asked for, not one that was there", async () => {

@@ -121,5 +121,5 @@ export const transcript = {
   "transcript.say.run": "{agent}: {state}",
   "transcript.say.message": "New message from {name}",
   "transcript.say.fresh": "{agent}'s context was reset",
-  "transcript.say.taken": "{agents} took a queued message",
+  "transcript.say.taken": "{agents} took a waiting message",
 };

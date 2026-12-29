@@ -513,9 +513,9 @@ const (
 	chatLostParagraph = "Your earlier session in this chat cannot be resumed on this computer, so this one starts fresh: you remember nothing of it but what this prompt says."
 	chatLostNoHistory = "Your earlier session in this chat cannot be resumed on this computer, so this one starts fresh, and the conversation so far is not in it: read it first (`quadit show {key}`) before you act on what is new."
 
-	chatFirstAnywhere = `Quadit started you, {agent}, on {machine} in {folder}, for the chat {key} with {asker}, which is about no one project. This is run {run}. {asker} sees what you do in the chat as it happens: what you write, each command with the end of its output, each edit with its diff. Nobody answers you while you work: to ask {asker}, use a decision and end your turn. {reply}`
+	chatFirstAnywhere = `Quadit started you, {agent}, on {machine} in {folder}, for the chat {key} with {asker}, which is about no one project. This is run {run}. {asker} sees what you do in the chat as it happens: what you write, each command with the end of its output, each edit with its diff. What {asker} writes while you work may come to you here, but do not wait for it: to ask {asker}, use a decision and end your turn. {reply}`
 
-	chatFirst = `Quadit started you, {agent}, on {machine} in {folder}, for the chat {key} with {asker} about project {project}. This is run {run}. {asker} sees what you do in the chat as it happens: what you write, each command with the end of its output, each edit with its diff. Nobody answers you while you work: to ask {asker}, use a decision and end your turn. {reply}`
+	chatFirst = `Quadit started you, {agent}, on {machine} in {folder}, for the chat {key} with {asker} about project {project}. This is run {run}. {asker} sees what you do in the chat as it happens: what you write, each command with the end of its output, each edit with its diff. What {asker} writes while you work may come to you here, but do not wait for it: to ask {asker}, use a decision and end your turn. {reply}`
 
 	chatLater = `Quadit started you again in the chat {key} in this same session, on {machine} in {folder}. This is run {run}. You work for {asker} now. {reply}`
 

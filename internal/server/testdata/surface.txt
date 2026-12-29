@@ -898,6 +898,8 @@ change run.stop
 change run.stop arg force
 change run.stop arg force optional
 change run.stop arg id
+change run.stop arg keep
+change run.stop arg keep optional
 change samples.add
 change samples.add arg agent
 change samples.add arg agent optional

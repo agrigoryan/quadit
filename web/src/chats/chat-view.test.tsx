@@ -216,6 +216,23 @@ describe("a chat's conversation", () => {
     expect(await within(turn).findByText("Stopping…")).toBeInTheDocument();
   });
 
+  it("stops the run at work and sends in one change with Stop and send", async () => {
+    fakeTranscripts();
+    const post = vi.fn((_path: string, _body?: unknown) => Promise.resolve({ results: [{}, {}] }));
+    open({ runs: [run({ state: "running", ended_at: undefined })], messages: [message("m1", 1)] });
+    vi.spyOn(api, "post").mockImplementation(post);
+    expect(screen.queryByRole("button", { name: "Stop and send" })).toBeNull();
+    await userEvent.type(screen.getByRole("textbox", { name: "New message" }), "In red instead");
+    await userEvent.click(screen.getByRole("button", { name: "Stop and send" }));
+    await waitFor(() => expect(post).toHaveBeenCalledOnce());
+    expect(post.mock.calls[0]?.[1]).toMatchObject({
+      changes: [
+        { type: "run.stop", args: { id: "r1", keep: true } },
+        { type: "message.create", args: { chat: "c1", body: "In red instead" } },
+      ],
+    });
+  });
+
   it("says a run not taken yet is starting, and leaves out the line that made the chat", async () => {
     const made = (seq: number, type: string, entity: string, data: FeedEvent["data"] = {}): FeedEvent => ({
       seq,

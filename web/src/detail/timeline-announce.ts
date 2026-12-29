@@ -1,6 +1,6 @@
 // What changed in a task's timeline that is worth telling: a run's state
-// that changed, a run that appeared, a new session asked for, a queued
-// message a run took, and a message someone else wrote
+// that changed, a run that appeared, a new session asked for, a waiting
+// message an agent took, and a message someone else wrote
 // (replies in threads and runs' replies among them). It is told politely to
 // screen readers, and counted for following the bottom
 // (detail/transcript/follow.ts). Nothing that was there once the page's
@@ -10,7 +10,9 @@
 
 import { useState } from "react";
 import { useLookup, useMe } from "@/data/selectors";
+import type { MessageAsk } from "@/data/task-detail";
 import { joinPhrases, t } from "@/lib/i18n";
+import { waitingFor } from "@/detail/message-asks";
 import type { TimelineItem } from "@/detail/timeline-model";
 import { stateWord } from "@/insights/agents/run-words";
 
@@ -52,32 +54,32 @@ interface News {
   news: number;
 }
 
-const NO_QUEUED: Record<string, string[]> = {};
+const NO_ASKS: Record<string, MessageAsk[]> = {};
 
 /**
  * What changed since the timeline was last drawn. `ready`: the page's
- * contents have arrived; before that, nothing is news. `queued`: the agents
- * each comment waits for, by comment id (a run that takes one is news).
+ * contents have arrived; before that, nothing is news. `asks`: how
+ * far each message got with the agents it asks (one taken is news).
  * `from`: where the history read starts (its first event); when it moves
  * back, an earlier page was read in, and what it brings is not news.
  */
 export function useTimelineNews(
   items: TimelineItem[],
   ready: boolean,
-  queued: Record<string, string[]> = NO_QUEUED,
+  asks: Record<string, MessageAsk[]> = NO_ASKS,
   from = 0,
 ): News {
   const me = useMe();
   const members = useLookup("members");
-  const [seen, setSeen] = useState<Seen & { ready: boolean; queued: Record<string, string[]>; from: number }>(() => ({
+  const [seen, setSeen] = useState<Seen & { ready: boolean; asks: Record<string, MessageAsk[]>; from: number }>(() => ({
     ...seenIn(items),
     ready,
-    queued,
+    asks,
     from,
   }));
   const [told, setTold] = useState<News>({ said: "", news: 0 });
-  if (seen.items !== items || seen.ready !== ready || seen.queued !== queued || seen.from !== from) {
-    setSeen({ ...seenIn(items), ready, queued, from });
+  if (seen.items !== items || seen.ready !== ready || seen.asks !== asks || seen.from !== from) {
+    setSeen({ ...seenIn(items), ready, asks, from });
     if (seen.ready && ready && seen.from === from) {
       const parts: string[] = [];
       let changed = false;
@@ -85,8 +87,9 @@ export function useTimelineNews(
       const there = new Set(
         items.flatMap((item) => (item.kind === "comment" ? [item.comment.id, ...item.replies.map((r) => r.id)] : [])),
       );
-      for (const [id, agents] of Object.entries(seen.queued)) {
-        const took = agents.filter((agent) => !queued[id]?.includes(agent));
+      for (const [id, before] of Object.entries(seen.asks)) {
+        const still = waitingFor(asks[id]);
+        const took = waitingFor(before).filter((agent) => !still.includes(agent));
         if (took.length === 0 || !there.has(id)) continue;
         changed = true;
         parts.push(t("transcript.say.taken", { agents: joinPhrases(took) }));

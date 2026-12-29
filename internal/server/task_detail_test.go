@@ -33,15 +33,18 @@ func TestAQueuedCommentSaysWhoItWaitsFor(t *testing.T) {
 			t.Helper()
 			var rows struct {
 				Comments []struct {
-					ID        string
-					QueuedFor []string `json:"queued_for"`
+					ID   string
+					Asks []struct{ Agent, State string }
 				} `json:"messages"`
 			}
 			s.call(t, s.owner, "", "GET", w+"/tasks/"+key+"?raw=1", nil, 200, &rows)
 			out := map[string][]string{}
 			for _, cm := range rows.Comments {
-				if cm.QueuedFor != nil {
-					out[cm.ID] = cm.QueuedFor
+				for _, a := range cm.Asks {
+					if a.State != engine.AskWaiting {
+						t.Errorf("%s: %s", a.Agent, a.State)
+					}
+					out[cm.ID] = append(out[cm.ID], a.Agent)
 				}
 			}
 			return out

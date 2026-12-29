@@ -2,8 +2,8 @@
 // A comment in the timeline (detail/comment-card.tsx): a run's reply shown
 // on its own, whose run is older than the copy keeps, says so beside its
 // author and what that is when asked; inside its run's block it needs no
-// mark. A comment that waits for an agent's run says for whom, with Edit
-// and Delete, until a run takes it.
+// mark. A comment that asks an agent says how far it got with it, with Edit
+// and Delete until the agent took it.
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
@@ -12,7 +12,7 @@ import { api } from "@/data/api";
 import { clearOutbox } from "@/data/mutate";
 import { queryClient } from "@/data/query";
 import { clearStore, loadBootstrap } from "@/data/store";
-import { taskKeys } from "@/data/task-detail";
+import { type MessageAsk, taskKeys } from "@/data/task-detail";
 import { CommentCard } from "@/detail/comment-card";
 import { WithQuery } from "@/test/query";
 import type { Message, Member, Task, User, Workspace } from "@/types/core";
@@ -61,26 +61,28 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-/** The task as read, with what each comment waits for. */
-const queued = (queuedFor: Record<string, string[]>) =>
+/** The task as read, with how far each comment got with its agents. */
+const asked = (asks: Record<string, MessageAsk[]>) =>
   queryClient.setQueryData(taskKeys.detail("acme", "t1"), {
     events: [],
     mentionedIn: [],
     mentions: [],
     waitsFor: {},
-    queuedFor,
+    asks,
     retryable: new Set(),
   });
 
-describe("a queued message", () => {
+const waits = (agent: string): MessageAsk => ({ agent, state: "waiting" });
+
+describe("a message that asks an agent", () => {
   it("says whom it waits for, with Edit and Delete for its author", async () => {
     const post = vi.spyOn(api, "post").mockResolvedValue({ results: [{}] });
-    queued({ c1: ["@claude", "@ink"] });
+    asked({ c1: [waits("@claude"), waits("@ink")] });
     show({ author_id: "u1", body: "And red." });
-    expect(screen.getByText("Queued for @claude and @ink")).toBeInTheDocument();
+    expect(screen.getByText("Waiting for @claude and @ink")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     expect(screen.getByRole("textbox", { name: "Edit your comment" })).toHaveValue("And red.");
-    expect(screen.queryByText(/Queued for/)).toBeNull();
+    expect(screen.queryByText(/Waiting for/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     await vi.waitFor(() =>
@@ -90,6 +92,25 @@ describe("a queued message", () => {
     );
   });
 
+  it("says what the agent received as it works, and what is for its next run", () => {
+    asked({ c1: [{ agent: "@claude", state: "received" }] });
+    show({ author_id: "u1", body: "And red." });
+    expect(screen.getByText("Received by @claude")).toBeInTheDocument();
+    // Taken as it is: nothing to change in it now.
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    cleanup();
+    asked({
+      c1: [
+        { agent: "@claude", state: "received" },
+        { agent: "@ink", state: "next_run" },
+      ],
+    });
+    show({ author_id: "u1", body: "And red." });
+    expect(screen.getByText("Received by @claude")).toBeInTheDocument();
+    expect(screen.getByText("For the next run of @ink")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+  });
+
   it("says so when a run took it, as it was, before the edit was saved, and sends the edit as a new message", async () => {
     const post = vi
       .spyOn(api, "post")
@@ -97,7 +118,7 @@ describe("a queued message", () => {
         results: [{ warnings: ["taken: @claude had taken this comment, as it was, before this edit"] }],
       })
       .mockResolvedValue({ results: [{}] });
-    queued({ c1: ["@claude"] });
+    asked({ c1: [waits("@claude")] });
     show({ author_id: "u1", body: "And red." });
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Edit your comment" }), { target: { value: "And blue." } });
@@ -119,7 +140,7 @@ describe("a queued message", () => {
 
   it("says nothing of an edit the server took with no warning", async () => {
     vi.spyOn(api, "post").mockResolvedValue({ results: [{}] });
-    queued({ c1: ["@claude"] });
+    asked({ c1: [waits("@claude")] });
     show({ author_id: "u1", body: "And red." });
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Edit your comment" }), { target: { value: "And blue." } });
@@ -130,13 +151,13 @@ describe("a queued message", () => {
   });
 
   it("says nothing once no agent waits for it, and offers someone else's no Edit", () => {
-    queued({});
+    asked({});
     show({ author_id: "u1", body: "Taken." });
-    expect(screen.queryByText(/Queued for/)).toBeNull();
+    expect(screen.queryByText(/Waiting for/)).toBeNull();
     cleanup();
-    queued({ c1: ["@claude"] });
+    asked({ c1: [waits("@claude")] });
     show({ author_id: "a1", body: "Not mine." });
-    expect(screen.getByText("Queued for @claude")).toBeInTheDocument();
+    expect(screen.getByText("Waiting for @claude")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
     // The owner may still delete it.
     expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();

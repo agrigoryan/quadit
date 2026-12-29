@@ -274,18 +274,28 @@ func pending(c *cx, conv core.AgentSession, askedBy string) ([]core.Notification
 	return items, err
 }
 
-// QueuedFor says, of the comments on task t, which wait for an agent: by
-// comment id, the agents (user ids, oldest item first) for whom the
-// comment is an item no computer was handed yet (pending, or carried by a
-// run not claimed yet) and that still asks (stillAsking). A run's claim
-// hands it out as the comment is then, so an edit until then is what the
-// agent reads; deleting it, it asks nothing.
-func QueuedFor(ctx context.Context, db store.DB, t Work, now int64) (map[string][]string, error) {
-	return runReads{ctx: ctx, db: db, at: now}.queued(t, store.Eq("thread_id", t.ThreadID))
+// queued is, of the comments on task t where selects, the agents (user
+// ids, oldest item first) each waits for, by comment id (waiting).
+func (r runReads) queued(t Work, where ...store.Cond) (map[string][]string, error) {
+	items, err := r.waiting(t, where...)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]string{}
+	for _, n := range items {
+		if !slices.Contains(out[n.EntityID], n.UserID) {
+			out[n.EntityID] = append(out[n.EntityID], n.UserID)
+		}
+	}
+	return out, nil
 }
 
-// queued is QueuedFor of the comments where selects, on task t.
-func (r runReads) queued(t Work, where ...store.Cond) (map[string][]string, error) {
+// waiting are the comments on task t where selects as items that wait for
+// an agent: that no computer was handed yet (pending, or carried by a run
+// not claimed yet) and that still ask (stillAsking). A run's claim hands
+// one out as the comment is then, so an edit until then is what the agent
+// reads; deleted, it asks nothing.
+func (r runReads) waiting(t Work, where ...store.Cond) ([]core.Notification, error) {
 	var items []core.Notification
 	if err := r.db.List(r.ctx, &items, store.Q{Where: append([]store.Cond{store.NotNull("asked_by"), store.Eq("entity_type", "message")}, where...),
 		Order: "seq"}); err != nil {
@@ -306,17 +316,7 @@ func (r runReads) queued(t Work, where ...store.Cond) (map[string][]string, erro
 		waiting[run.ID] = true
 	}
 	items = slices.DeleteFunc(items, func(n core.Notification) bool { return n.RunID != "" && !waiting[n.RunID] })
-	asking, err := r.stillAsking(items, t, t.ProjectID)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string][]string{}
-	for _, n := range asking {
-		if !slices.Contains(out[n.EntityID], n.UserID) {
-			out[n.EntityID] = append(out[n.EntityID], n.UserID)
-		}
-	}
-	return out, nil
+	return r.stillAsking(items, t, t.ProjectID)
 }
 
 // lineItems is the items of the runs of each line given (core.LineOf),

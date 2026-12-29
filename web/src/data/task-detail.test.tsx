@@ -15,7 +15,7 @@ import { applyEvents, clearStore, loadBootstrap, useStore } from "@/data/store";
 import {
   readEarlier,
   useEarlierHistory,
-  useQueuedFor,
+  useAsks,
   useRetryable,
   useRunWaits,
   useTaskDetail,
@@ -164,14 +164,16 @@ describe("useTaskDetail", () => {
     vi.useRealTimers();
   });
 
-  it("keeps which comments wait for an agent and which runs may be asked again, read again as runs move", async () => {
+  it("keeps how far each comment got with its agents and which runs may be asked again, read again as runs move", async () => {
+    const waits = { agent: "@ada", state: "waiting" };
+    const received = { agent: "@ada", state: "received" };
     server.get(TASK, {
       ...raw([
         { id: "c1", body: "and red" },
         { id: "c2", body: "thanks" },
       ]),
       messages: [
-        { id: "c1", thread_id: "th1", body: "and red", queued_for: ["@ada"] },
+        { id: "c1", thread_id: "th1", body: "and red", asks: [waits] },
         { id: "c2", thread_id: "th1", body: "thanks" },
       ],
       runs: [{ id: "r1", thread_id: "th1", agent_id: "a1", session_id: "v1", state: "running", requested_at: 1 }],
@@ -179,21 +181,21 @@ describe("useTaskDetail", () => {
     });
     server.get(EVENTS, { events: [] });
     const { result } = renderHook(
-      () => ({ status: useTaskDetail("t1"), queued: useQueuedFor("t1"), retry: useRetryable("t1") }),
+      () => ({ status: useTaskDetail("t1"), asks: useAsks("t1"), retry: useRetryable("t1") }),
       { wrapper: WithQuery },
     );
     await waitFor(() => expect(result.current.status).toBe("ready"));
-    expect(result.current.queued).toEqual({ c1: ["@ada"] });
+    expect(result.current.asks).toEqual({ c1: [waits] });
     expect([...result.current.retry]).toEqual(["r0"]);
-    // What a comment waits for is not the row's.
-    expect(getRowEvenIfGone("messages", "c1")).not.toHaveProperty("queued_for");
+    // How far a comment got is not the row's.
+    expect(getRowEvenIfGone("messages", "c1")).not.toHaveProperty("asks");
 
     // A comment written while a run is open may wait for it: read again.
     server.get(TASK, {
       ...raw([]),
       messages: [
-        { id: "c1", thread_id: "th1", body: "and red", queued_for: ["@ada"] },
-        { id: "c3", thread_id: "th1", body: "and blue", queued_for: ["@ada"] },
+        { id: "c1", thread_id: "th1", body: "and red", asks: [waits] },
+        { id: "c3", thread_id: "th1", body: "and blue", asks: [waits] },
       ],
       runs: [{ id: "r1", thread_id: "th1", agent_id: "a1", session_id: "v1", state: "running", requested_at: 1 }],
     });
@@ -203,8 +205,33 @@ describe("useTaskDetail", () => {
         true,
       ),
     );
-    await waitFor(() => expect(result.current.queued).toEqual({ c1: ["@ada"], c3: ["@ada"] }));
+    await waitFor(() => expect(result.current.asks).toEqual({ c1: [waits], c3: [waits] }));
     expect(result.current.retry.size).toBe(0);
+
+    // The agent took one as it works: read again.
+    server.get(TASK, {
+      ...raw([]),
+      messages: [
+        { id: "c1", thread_id: "th1", body: "and red", asks: [received] },
+        { id: "c3", thread_id: "th1", body: "and blue", asks: [waits] },
+      ],
+      runs: [{ id: "r1", thread_id: "th1", agent_id: "a1", session_id: "v1", state: "running", requested_at: 1 }],
+    });
+    act(() =>
+      applyEvents(
+        [
+          {
+            ...event(3),
+            type: "run.updated",
+            entity_type: "run",
+            entity_id: "r1",
+            data: { changes: { heard_at: { from: null, to: 9 } } },
+          },
+        ],
+        true,
+      ),
+    );
+    await waitFor(() => expect(result.current.asks).toEqual({ c1: [received], c3: [waits] }));
 
     // The run ends and the next takes both: read again, nothing waits.
     server.get(TASK, { ...raw([]), runs: [] });
@@ -212,7 +239,7 @@ describe("useTaskDetail", () => {
       applyEvents(
         [
           {
-            ...event(3),
+            ...event(4),
             type: "run.updated",
             entity_type: "run",
             entity_id: "r1",
@@ -222,8 +249,8 @@ describe("useTaskDetail", () => {
         true,
       ),
     );
-    await waitFor(() => expect(result.current.queued).toEqual({}));
-    expect(server.count(TASK)).toBe(3);
+    await waitFor(() => expect(result.current.asks).toEqual({}));
+    expect(server.count(TASK)).toBe(4);
   });
 
   it("keeps saying it loads after a 401: the person is on the way to sign in", async () => {

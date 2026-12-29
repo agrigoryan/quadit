@@ -11,15 +11,17 @@ import { useRef, useState } from "react";
 import { CircleSlash, CornerDownRight, MoreHorizontal, SquarePen } from "lucide-react";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
-import { mayBeGivenWork } from "@/data/access";
+import { mayBeGivenWork, useCan } from "@/data/access";
 import { useMe, useMember, useMembers } from "@/data/selectors";
 import { readyFiles } from "@/data/comment-files";
 import type { TaskOwner } from "@/data/threads";
 import { addDraftFiles, createComment, editDraft, EMPTY_DRAFT, useDrafts } from "@/detail/comment-actions";
 import { nameOf } from "@/detail/data";
-import { RunOutlooks } from "@/detail/run-outlook";
+import { RunOutlooks, useAddressed } from "@/detail/run-outlook";
+import { StopAndSend, useWorking } from "@/detail/stop-and-send";
 import { NewSessionDialog, useFreshAgents } from "@/detail/transcript/new-session";
 import { memberItems } from "@/tasks/property-picker";
+import type { Run } from "@/types/runs";
 import { Avatar } from "@/ui/avatar";
 import { Button, IconButton } from "@/ui/button";
 import { CommentButtons } from "@/ui/comment-buttons";
@@ -32,6 +34,7 @@ const NOBODY = "none";
 
 export function Composer({ task }: { task: TaskOwner }) {
   const me = useMe();
+  const can = useCan();
   // The task may be handed to those who may read its project.
   const members = useMembers().filter((m) => mayBeGivenWork(m, task.row.project_id));
   const draft = useDrafts((s) => s.drafts[task.row.id]) ?? EMPTY_DRAFT;
@@ -47,13 +50,20 @@ export function Composer({ task }: { task: TaskOwner }) {
   const { files, uploading } = readyFiles(draft.files);
   const canSend = draft.body.trim() !== "" && !uploading;
 
-  function submit() {
+  const agents = useAddressed({ task, body: draft.body, handTo: draft.handTo });
+  const working = useWorking(
+    task.row.thread_id,
+    agents.map((a) => a.user_id),
+  );
+
+  function submit(stops: Run[] = []) {
     if (!canSend) return;
     createComment({
       on: { task: task.row },
       body: draft.body.trim(),
       files,
       handTo: draft.handTo,
+      stops,
     });
     editDraft(task.row.id, () => EMPTY_DRAFT);
   }
@@ -74,7 +84,7 @@ export function Composer({ task }: { task: TaskOwner }) {
         value={draft.body}
         projectId={task.row.project_id}
         onChange={(body) => editDraft(task.row.id, (d) => ({ ...d, body }))}
-        onSubmit={submit}
+        onSubmit={() => submit()}
         onFiles={addFiles}
         onKeyDown={(e) => {
           if (e.key === "Escape") e.currentTarget.blur();
@@ -136,7 +146,16 @@ export function Composer({ task }: { task: TaskOwner }) {
             </MenuContent>
           </Menu>
         )}
-        <CommentButtons box={box} onFiles={addFiles} sendLabel={t("comment.send")} canSend={canSend} onSend={submit} />
+        {canSend && working.length > 0 && can.edit(task.row.project_id) && (
+          <StopAndSend onClick={() => submit(working)} />
+        )}
+        <CommentButtons
+          box={box}
+          onFiles={addFiles}
+          sendLabel={t("comment.send")}
+          canSend={canSend}
+          onSend={() => submit()}
+        />
       </div>
       <NewSessionDialog
         task={task}
