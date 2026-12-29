@@ -40,10 +40,16 @@ func (c *cx) handOff(t core.Task, how string) error {
 	if err != nil {
 		return err
 	}
-	var chats []core.ThreadID
+	// The chats, each with the person its outcome is for: an inherited
+	// hand-off stays that of the one who asked in the chat.
+	type asked struct {
+		thread core.ThreadID
+		by     string
+	}
+	var chats []asked
 	switch {
 	case from.IsChat():
-		chats = append(chats, from.ThreadID)
+		chats = append(chats, asked{from.ThreadID, c.run.AskedBy})
 	case how == core.HandoffCreated:
 		var rows []core.Handoff
 		if err := c.tx.List(c.ctx, &rows, store.Where(store.Eq("task_id", from.ID))); err != nil {
@@ -53,11 +59,12 @@ func (c *cx) handOff(t core.Task, how string) error {
 			if direct, err := c.directHandoff(h, ""); err != nil {
 				return err
 			} else if direct {
-				chats = append(chats, h.ThreadID)
+				chats = append(chats, asked{h.ThreadID, h.AskedBy})
 			}
 		}
 	}
-	for _, thread := range chats {
+	for _, chat := range chats {
+		thread := chat.thread
 		there, err := store.Find(c.ctx, c.tx, &core.Handoff{}, store.Eq("thread_id", thread), store.Eq("task_id", t.ID))
 		if err != nil || there {
 			if err != nil {
@@ -74,7 +81,7 @@ func (c *cx) handOff(t core.Task, how string) error {
 			return err
 		}
 		seq := c.tx.NextSeq()
-		h := core.Handoff{ID: hid, WorkspaceID: c.ws, ThreadID: thread, TaskID: t.ID, RunID: c.run.ID, AskedBy: c.run.AskedBy, How: how, CreatedAt: c.at, UpdatedSeq: seq}
+		h := core.Handoff{ID: hid, WorkspaceID: c.ws, ThreadID: thread, TaskID: t.ID, RunID: c.run.ID, AskedBy: chat.by, How: how, CreatedAt: c.at, UpdatedSeq: seq}
 		if err := c.tx.Insert(c.ctx, h); err != nil {
 			return err
 		}

@@ -331,6 +331,7 @@ export interface Changes {
     option?: string;
     block?: string;
     parent?: string;
+    agent?: string;
     quote?: string;
     start?: number | null;
     end?: number | null;

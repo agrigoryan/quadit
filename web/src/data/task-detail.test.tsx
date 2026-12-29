@@ -390,4 +390,24 @@ describe("a chat's messages, a page at a time", () => {
     again();
     await waitFor(() => expect(held()).toHaveLength(50));
   });
+
+  it("read again, keep one said while the answer was on its way, and the earlier page read meanwhile", async () => {
+    server.get(CHAT, read(said(41, 50), true));
+    server.get(`${FEED}0&limit=500`, { events: history(41, 50), more: true });
+    const { result } = renderHook(() => ({ status: useTaskDetail("c1"), events: useTaskEvents("c1") }), {
+      wrapper: WithQuery,
+    });
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    const page = server.hold(`${FEED}0&limit=500`);
+    act(() => useStore.setState({ stream: "down" }));
+    act(() => useStore.setState({ stream: "live" }));
+    await waitFor(() => expect(page.calls).toHaveLength(1));
+    server.get(`${FEED}41&limit=500`, { events: history(31, 40), more: true });
+    server.get(`${CHAT}&before=41`, read(said(31, 40), true));
+    await act(() => readEarlier("c1"));
+    act(() => mergeRows("messages", said(51, 51) as never));
+    await act(async () => page.calls[0]?.answer({ events: history(41, 50), more: true }));
+    await waitFor(() => expect(result.current.events[0]?.seq).toBe(31));
+    expect(held()).toEqual(said(31, 51).map((m) => m.created_seq));
+  });
 });

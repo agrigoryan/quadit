@@ -116,6 +116,10 @@ var ErrNoListen = errors.New("this database does not carry news between servers"
 // and goes on migrating (sqlstore.Store.RefuseOld).
 const OldestSchema = 52
 
+// ChatOwnersSchema is the version that gives each chat one owner, a
+// project or a person, as that owner's main chat (0060_chat_owners).
+const ChatOwnersSchema = 60
+
 // ReleasedSchema is the schema version of the last release before
 // OldestSchema, Quadit 0.12.1: a later version below OldestSchema is a
 // build that was never released.

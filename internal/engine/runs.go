@@ -452,7 +452,8 @@ func (r runReads) readAskFacts(items []core.Notification, tasks []Work) (askFact
 // the wake rule as an item is written (waking), the clock, a claim and
 // what a claim hands out all ask it. The item is about t; it is not
 // archived and not the agent's own doing; it is of a type that may ask and
-// was for the agent itself, not heard as a follower (Addressed); and what
+// was for the agent itself, not heard as a follower (Addressed); in a chat,
+// it came after the context was reset; and what
 // it is about still stands: an assignment is still the agent's, given by
 // the same person (one given again after it was taken away asks for the
 // one who gave it last), a hand-off still waits on it (a resource's turn
@@ -468,6 +469,7 @@ func (f askFacts) asks(n core.Notification, agentID string, t Work) bool {
 	switch {
 	case n.ThreadID != t.ThreadID || n.ArchivedAt != 0 || n.ActorID == agentID && !selfAssigned(n) && n.Type != core.NoteHandoff:
 	case !slices.Contains(wakingTypes, n.Type) || !n.Addressed:
+	case t.IsChat() && n.Seq != 0 && n.Seq <= t.Chat.ContextFromSeq:
 	case n.Type == core.NoteAssigned && (t.AssigneeID != agentID || t.AskedBy != n.AskedBy):
 	case (n.Type == core.NoteAsked || n.Type == core.NoteUnclear) && f.open[n.EntityID] != agentID:
 	case n.Type == core.NotePicked && !f.stands[n.EntityID]:

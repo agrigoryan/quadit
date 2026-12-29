@@ -23,8 +23,13 @@ func init() {
 // ReasonChat refuses a change a chat does not take: it is not a task.
 const ReasonChat = "chat"
 
-// ReasonNoAgent refuses a message in a chat nobody chose an agent for.
+// ReasonNoAgent refuses a message in a chat nobody chose an agent for, or
+// whose agent can answer there no more.
 const ReasonNoAgent = "no_agent"
+
+// ReasonAgentChanged refuses a message written for an agent that does not
+// answer in the chat now.
+const ReasonAgentChanged = "agent_changed"
 
 // openMainChat gives an owner its main chat, projectID's or personID's
 // (one of the two), in the write that makes the owner; one that has it
@@ -120,32 +125,24 @@ type chatResetArgs struct {
 
 // chatReset starts the agents' context in a chat afresh: the session of
 // every agent there is given up, and none is given what was said before
-// now. People still read all of it. It waits for a reply in progress to
-// end or be stopped; what waits to be answered is still answered.
+// now: what was asked before asks nothing any more (askFacts.asks). People
+// still read all of it. It is refused while a reply is in progress or
+// waits to start, so that no message goes unanswered without a person
+// having stopped its answer.
 func chatReset(c *cx, a chatResetArgs) error {
 	ch, err := c.personsChat(a.ID)
 	if err != nil {
 		return err
 	}
-	working, err := c.tx.Count(c.ctx, "runs", store.Eq("thread_id", ch.ThreadID), store.In("state", []string{core.RunClaimed, core.RunRunning}))
+	open, err := c.tx.Count(c.ctx, "runs", store.Eq("thread_id", ch.ThreadID), store.In("state", core.OpenRunStates))
 	if err != nil {
 		return err
 	}
-	if working > 0 {
-		return conflictErr("a reply is in progress in %s: stop it, or wait for it to end, and reset the context then", ch.Key())
+	if open > 0 {
+		return conflictErr("a reply is in progress in %s or waits to start: stop it, or wait for it to end, and reset the context then", ch.Key())
 	}
 	if err := c.giveUpSession(store.Eq("thread_id", ch.ThreadID)); err != nil {
 		return err
-	}
-	// A reply that waits to go on in a session just given up starts over.
-	var waiting []core.Run
-	if err := c.tx.List(c.ctx, &waiting, store.Where(store.Eq("thread_id", ch.ThreadID), store.Eq("state", core.RunRequested))); err != nil {
-		return err
-	}
-	for i := range waiting {
-		if err := c.afreshIfUntied(&waiting[i]); err != nil {
-			return err
-		}
 	}
 	p := newPatch()
 	p.put("context_from_seq", ch.ContextFromSeq, c.tx.Seq())

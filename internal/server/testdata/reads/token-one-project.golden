@@ -160,7 +160,7 @@ link.set (member): id, task, epic, kind (required), url, title, repo, ref, state
 member.add (admin): user (required), handle, role, title, scope
 member.remove (admin): id (required)
 member.update (admin): id (required), role, handle, title, suspended, scope
-message.create (member): id, task, chat, doc, epic, body (required), decision, option, block, parent, quote, start, end, end_block, occurrence, kind, evidence, attachments, waiting_on, waiting_on_note
+message.create (member): id, task, chat, doc, epic, body (required), decision, option, block, parent, agent, quote, start, end, end_block, occurrence, kind, evidence, attachments, waiting_on, waiting_on_note
 message.delete (member): id (required)
 message.update (member): id (required), body, resolved, evidence
 milestone.create (member): id, epic (required), name (required), description, target_on, rank

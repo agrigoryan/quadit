@@ -768,7 +768,7 @@ func Restore(ctx context.Context, st store.Store, files blob.Store, sealer *auth
 				stored = append(stored, key)
 				return files.Put(ctx, key, body, "")
 			}
-			return load(ctx, l, name, body, interrupted)
+			return load(ctx, l, m.Schema, name, body, interrupted)
 		}); err != nil {
 			return err
 		}
@@ -863,11 +863,11 @@ func Empty(ctx context.Context, st Counter) error {
 	return nil
 }
 
-// load loads one member of an archive that holds a table's rows.
+// load loads one member of an archive, made at version schema, that holds a table's rows.
 // interrupted holds, by conversation (its agent and task), the run that
 // was open there and is loaded interrupted: runs load before the inbox, so
 // an item that waited on its conversation is settled with that run.
-func load(ctx context.Context, l store.Loader, name string, body io.Reader, interrupted map[string]string) error {
+func load(ctx context.Context, l store.Loader, schema int, name string, body io.Reader, interrupted map[string]string) error {
 	table, ok := tableOf(name)
 	if !ok {
 		return nil
@@ -880,8 +880,10 @@ func load(ctx context.Context, l store.Loader, name string, body io.Reader, inte
 		for _, row := range rows {
 			switch table {
 			case "chats":
-				if err := ownChat(row); err != nil {
-					return err
+				if schema < store.ChatOwnersSchema {
+					if err := ownChat(row); err != nil {
+						return err
+					}
 				}
 			case "api_tokens":
 				revokeRunToken(row, now)
@@ -909,14 +911,10 @@ func load(ctx context.Context, l store.Loader, name string, body io.Reader, inte
 	})
 }
 
-// ownChat gives a chat of an archive made before chats had an owner
-// (schema 60) its owner, as that upgrade does: its project, or the person
+// ownChat gives a chat of an archive made before that its owner, as that upgrade does: its project, or the person
 // who started it, whose main chat it is. One in the trash is refused, as
 // the upgrade refuses it.
 func ownChat(row map[string]any) error {
-	if _, owned := row["main"]; owned {
-		return nil
-	}
 	if row["deleted_at"] != nil {
 		return fmt.Errorf("%w: C-%v is in the trash", store.ErrManyChats, row["number"])
 	}

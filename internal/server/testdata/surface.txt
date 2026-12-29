@@ -584,6 +584,8 @@ change member.update arg suspended optional
 change member.update arg title
 change member.update arg title optional
 change message.create
+change message.create arg agent
+change message.create arg agent optional
 change message.create arg attachments
 change message.create arg attachments optional
 change message.create arg block

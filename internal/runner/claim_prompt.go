@@ -2,6 +2,7 @@ package runner
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strings"
 	"unicode"
@@ -21,14 +22,8 @@ type attachedFolder struct {
 	Merge   string // how a done task's work goes into it (C8b)
 }
 
-// historyBudget is the most of a chat's history a prompt asks for: the
-// rest of the prompt's own bound is the items'.
-const historyBudget = maxPrompt / 2
-
 // prompt is the attempt's prompt: the grant's facts, and of a chat what was
-// said, all of it on a fresh session and what is new on one resumed, read
-// in pages within the budget (§3: the
-// cursor goes on only once a page is in the prompt); masked whole, as
+// said, all of it on a fresh session and what is new on one resumed; masked whole, as
 // anything the program is told of others' words (a secret pasted in an
 // item, a value the masker knows).
 func (c *claim) prompt(resume string, lostHere bool) (string, error) {
@@ -40,7 +35,7 @@ func (c *claim) unmaskedPrompt(resume string, lostHere bool) (string, error) {
 	g := c.g
 	f := promptFacts{Agent: g.Agent.Handle, AskedBy: g.AskedBy, Key: c.key, Run: c.ref.Run, Machine: c.r.d.Machine,
 		Folder: c.place.label, Program: c.prog.Title(), Items: g.Items, Instructions: g.Agent.Instructions, Resuming: resume != "",
-		ItemsLeft: g.ItemsLeft, Continues: g.ContinuesRun != "", Lost: resume == "" && (lostHere || g.Session.Generation > 0), Interrupted: g.Interrupted,
+		ItemsLeft: g.ItemsLeft, Continues: g.ContinuesRun != "", Lost: resume == "" && (lostHere || g.Session.Lost), Interrupted: g.Interrupted,
 		Again: g.Attempt > 1}
 	if t := c.place.tree; t != nil {
 		f.Worktree = &promptWorktree{Branch: t.branch, Base: t.base, Siblings: g.Siblings}
@@ -57,29 +52,33 @@ func (c *claim) unmaskedPrompt(resume string, lostHere bool) (string, error) {
 		if resume != "" {
 			told = g.Since
 		}
-		pc.History, pc.HistoryMore = c.history(told)
+		var err error
+		if pc.History, err = c.history(told); err != nil {
+			return "", fmt.Errorf("reading what was said in the chat: %w", err)
+		}
+		pc.HistoryMore = told.Older
 		f.Chat = pc
 		return buildChatPrompt(f, nonce())
 	}
 	return buildPrompt(f, nonce())
 }
 
-// history reads a part of the chat's messages, page by page, within
-// historyBudget; more says some of it is left out.
-func (c *claim) history(of seam.GrantHistory) (items []wire.Item, more bool) {
-	left, cursor := historyBudget, of.Cursor
-	for cursor != "" && left > 0 {
-		page, err := c.r.eng.History(c.ref, cursor, min(left, seam.MaxHistoryPage))
+// history reads a part of the chat's messages to its end, page by page:
+// the grant bounds how many, and the prompt, which has the least room,
+// leaves out the oldest of them (historyText). A page that cannot be read
+// fails the run: once the program takes the prompt, its session counts as
+// told all of it.
+func (c *claim) history(of seam.GrantHistory) ([]wire.Item, error) {
+	var items []wire.Item
+	for cursor := of.Cursor; cursor != ""; {
+		page, err := c.r.eng.History(c.ref, cursor, seam.MaxHistoryPage)
 		if c.r.fenced(err) || err != nil {
-			return items, true
-		}
-		for _, it := range page.Items {
-			left -= len(it.Text) + len(it.Author) + 64
+			return nil, err
 		}
 		items = append(items, page.Items...)
 		cursor = page.Next
 	}
-	return items, of.Older || cursor != ""
+	return items, nil
 }
 
 // attachedFolders are the sources open to a chat of no project, by

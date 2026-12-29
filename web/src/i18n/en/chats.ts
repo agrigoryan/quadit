@@ -17,7 +17,7 @@ export const chats = {
   "chats.reset.title": "Reset the context of this chat?",
   "chats.reset.body":
     "The agent starts afresh from here: it is not given what was said before. You still see all of it, with a line where the context was reset. That can't be undone.",
-  "chats.reset.replying": "Once the reply in progress ends or is stopped.",
+  "chats.reset.replying": "Once the reply in progress or waiting ends or is stopped.",
   "chats.reset.line": "{name} reset the context: the agent does not know what is above",
 
   "chats.conversation": "Conversation",

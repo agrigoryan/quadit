@@ -5,7 +5,6 @@
 import { ChevronDown } from "lucide-react";
 import { setChatAgent } from "@/chats/actions";
 import { useCan } from "@/data/access";
-import { useMember } from "@/data/selectors";
 import { programName } from "@/insights/agents/run-words";
 import { t } from "@/lib/i18n";
 import { useAgentsFor } from "@/tasks/prompt-task";
@@ -15,14 +14,13 @@ import { Avatar } from "@/ui/avatar";
 import { Picker } from "@/ui/picker";
 
 /**
- * The agent a message sent now would be for: the one chosen, else, while
- * none is, the only one there is to choose. Undefined when a person has to
- * choose first.
+ * The agent a message sent now would be for: the one chosen, while it can
+ * answer, else, while none is, the only one there is to choose. Undefined
+ * when a person has to choose first.
  */
 export function useAnsweringAgent(chat: Chat): Member | undefined {
-  const chosen = useMember(chat.agent_id);
   const agents = useAgentsFor(chat.project_id);
-  if (chat.agent_id) return chosen;
+  if (chat.agent_id) return agents.find((a) => a.user_id === chat.agent_id);
   return agents.length === 1 ? agents[0] : undefined;
 }
 
@@ -42,7 +40,7 @@ interface Props {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   /** After an agent was picked. */
-  onPicked?: () => void;
+  onPicked?: (agentId: string) => void;
 }
 
 /** The agent that answers, by name with its program; to pick another for one who may. */
@@ -71,7 +69,7 @@ export function ChatAgentPicker({ chat, open, onOpenChange, onPicked }: Props) {
       onOpenChange={onOpenChange}
       onPick={(id) => {
         setChatAgent(chat, id);
-        onPicked?.();
+        onPicked?.(id);
       }}
     >
       <button

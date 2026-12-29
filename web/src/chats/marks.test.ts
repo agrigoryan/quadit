@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chatMark, type MarkFacts } from "@/chats/marks";
+import { chatMark, type MarkFacts, runOfThread } from "@/chats/marks";
 import type { Chat } from "@/types/chats";
 import type { Run } from "@/types/runs";
 
@@ -79,5 +79,13 @@ describe("chatMark", () => {
     expect(chatMark(a, facts({ seen: { a: 9 } }))).toBe("unread");
     expect(chatMark(a, facts({ seen: { a: 10 } }))).toBeNull();
     expect(chatMark(a, facts())).toBeNull();
+  });
+});
+
+describe("the run that stands for a thread", () => {
+  it("is the one at work, before a newer one that waits for it; else the newest", () => {
+    const at = [run("t-a", "running", 1), run("t-a", "requested", 2), run("t-b", "running", 3)];
+    expect(runOfThread(at, "t-a")).toBe(at[0]);
+    expect(runOfThread([run("t-a", "done", 1), at[1] as Run], "t-a")).toBe(at[1]);
   });
 });

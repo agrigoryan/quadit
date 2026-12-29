@@ -197,7 +197,7 @@ func TestWhyARunWaits(t *testing.T) {
 		before, after func(w *world, s *waitScene)
 		// asks is what asks for @artist's run instead of that.
 		asks func(w *world, s *waitScene)
-		want          string
+		want string
 		// until, that the hold's end is said.
 		until bool
 		// cause is why a task blocks it (blocked: open when not said).

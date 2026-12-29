@@ -12,6 +12,7 @@
 import { useRef, useState } from "react";
 import { ArrowUp, AtSign, Square } from "lucide-react";
 import { setChatAgent } from "@/chats/actions";
+import { runOfThread } from "@/chats/marks";
 import { ChatAgentPicker, useAnsweringAgent } from "@/chats/chat-agent";
 import { useCan } from "@/data/access";
 import { readyFiles } from "@/data/comment-files";
@@ -31,12 +32,9 @@ import { AttachButton, useDropFiles, WaitingFiles } from "@/ui/comment-files";
 import { MentionTextarea, startMention } from "@/ui/mention-textarea";
 import { Tooltip } from "@/ui/tooltip";
 
-/** The chat's open run, the newest asked: what Stop stops. */
+/** The chat's open run, the one at work before one that waits for it: what Stop stops. */
 function useOpenRun(chat: Chat): Run | undefined {
-  const runs = useRows("runs");
-  return runs
-    .filter((r) => r.thread_id === chat.thread_id && isOpenRun(r))
-    .reduce<Run | undefined>((a, b) => (!a || b.requested_at > a.requested_at ? b : a), undefined);
+  return runOfThread(useRows("runs").filter(isOpenRun), chat.thread_id);
 }
 
 const round =
@@ -86,12 +84,17 @@ export function ChatComposer({ chat }: { chat: Chat }) {
     if (!agent) return setPicking("send");
     // The only agent there is needs no picking; what is chosen here is remembered.
     if (!chat.agent_id) setChatAgent(chat, agent.user_id);
-    post();
+    post(agent.user_id);
   }
 
-  function post() {
-    createComment({ on: { chat }, body: draft.body.trim(), files });
+  /** Sends what is written for the agent shown. Refused since another answers by now, it is back in the box, unless something else is. */
+  function post(agentId: string) {
+    const sent = draft;
     editDraft(chat.id, () => EMPTY_DRAFT);
+    void createComment({ on: { chat }, body: sent.body.trim(), files, agentId }).then((refused) => {
+      if (refused === "agent_changed" || refused === "no_agent")
+        editDraft(chat.id, (now) => (now.body === "" && now.files.length === 0 ? sent : now));
+    });
   }
 
   const send = (

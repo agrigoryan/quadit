@@ -69,7 +69,7 @@ func (s *Store) migrate(ctx context.Context, upTo, oldest int) error {
 		}
 		return fmt.Errorf("migrate: database is at version %d, this binary knows %d: use a newer binary", current, latest)
 	}
-	if current >= store.OldestSchema && current < chatOwnersSchema && target >= chatOwnersSchema {
+	if current >= store.OldestSchema && current < store.ChatOwnersSchema && target >= store.ChatOwnersSchema {
 		if err := s.refuseManyChats(ctx); err != nil {
 			return err
 		}
@@ -113,11 +113,7 @@ func (s *Store) RefuseOld(ctx context.Context, current int) error {
 	return nil
 }
 
-// chatOwnersSchema is the version that gives each chat one owner, a
-// project or a person, as that owner's main chat (0060_chat_owners).
-const chatOwnersSchema = 60
-
-// refuseManyChats refuses the upgrade to chatOwnersSchema while an owner
+// refuseManyChats refuses the upgrade to store.ChatOwnersSchema while an owner
 // has more than one chat, or a chat is in the trash: which one goes on is
 // a person's choice, and no conversation is dropped or brought back
 // without it. Nothing in the database is changed.

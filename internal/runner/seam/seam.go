@@ -255,6 +255,9 @@ type GrantSession struct {
 	NativeSession string `json:"native_session"`
 	Generation    int    `json:"generation"`
 	Resume        bool   `json:"resume"`
+	// Lost: the agent had a session here it does not go on in, and not since
+	// a person reset the context, who wants it to know nothing of before.
+	Lost bool `json:"lost"`
 	// Plan and Mark are the session's row: its to-do list and its file as
 	// its last run left them.
 	Plan *wire.SessionPlan `json:"plan,omitempty"`

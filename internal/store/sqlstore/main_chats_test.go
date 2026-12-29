@@ -28,7 +28,7 @@ func newBeforeMainChats(t *testing.T, d Dialect) *beforeMainChats {
 	ctx := context.Background()
 	db := schema52DB(t, d)
 	b := &beforeMainChats{s: New(db, d), ws: id.New(), person: id.New(), agent: id.New(), aaa: id.New(), bbb: id.New()}
-	if err := b.s.MigrateTo(ctx, chatOwnersSchema-1); err != nil {
+	if err := b.s.MigrateTo(ctx, store.ChatOwnersSchema-1); err != nil {
 		t.Fatal(err)
 	}
 	b.exec = func(query string, args ...any) {
@@ -107,7 +107,7 @@ func TestEachOwnerGetsAMainChat(t *testing.T) {
 				t.Errorf("the last number given is %d (%v), want 6", ws.counter, err)
 			}
 			// Run again on the rows, as a restore does, it adds nothing.
-			if err := b.s.UpgradeLoaded(ctx, chatOwnersSchema-1); err != nil {
+			if err := b.s.UpgradeLoaded(ctx, store.ChatOwnersSchema-1); err != nil {
 				t.Fatal(err)
 			}
 			if n := b.chatsOf(`c.workspace_id = ?`, b.ws); n != 3 {
@@ -137,6 +137,44 @@ func TestAChatOfNoProjectBecomesItsPersons(t *testing.T) {
 	}
 }
 
+// TestASessionHasSeenWhatItsLastRunWasGiven: a message said after the last
+// run its program took up is still to be told; a hand-off of a person's
+// chat is for that person, whoever's run made it.
+func TestASessionHasSeenWhatItsLastRunWasGiven(t *testing.T) {
+	for _, d := range []Dialect{SQLite, Postgres} {
+		t.Run(d.Name, func(t *testing.T) {
+			ctx := context.Background()
+			b := newBeforeMainChats(t, d)
+			_, th := b.chat(1, nil, "")
+			session, other, run := id.New(), id.New(), id.New()
+			b.exec(`INSERT INTO users (id, kind, name, created_at, updated_at) VALUES (?, 'person', 'other', 1, 1)`, other)
+			b.exec(`INSERT INTO agent_sessions (id, workspace_id, thread_id, agent_id, program, native_session, session_state, folder, binding, created_at, updated_seq) VALUES (?, ?, ?, ?, 'claude', 's', 'ok', '/f', 1, 1, 1)`, session, b.ws, th, b.agent)
+			b.exec(`INSERT INTO runs (id, workspace_id, session_id, thread_id, agent_id, state, asked_by, requested_at, claimed_at, preparing_at, launched_at, accepted_at, ended_at, updated_seq) VALUES (?, ?, ?, ?, ?, 'done', ?, 10, 20, 20, 20, 21, 30, 1)`,
+				run, b.ws, session, th, b.agent, other)
+			for seq, at := range map[int]int{5: 10, 8: 40} {
+				b.exec(`INSERT INTO messages (id, workspace_id, thread_id, kind, author_id, body, created_at, created_seq, updated_seq) VALUES (?, ?, ?, 'plain', ?, 'x', ?, ?, ?)`, id.New(), b.ws, th, b.person, at, seq, seq)
+			}
+			taskThread, task, status := id.New(), id.New(), id.New()
+			b.exec(`INSERT INTO threads (id, workspace_id, project_id, kind, created_at) VALUES (?, ?, ?, 'task', 1)`, taskThread, b.ws, b.aaa)
+			b.exec(`INSERT INTO statuses (id, workspace_id, project_id, name, category, rank, is_default, created_at, updated_seq) VALUES (?, ?, ?, 'Todo', 'unstarted', 'a', TRUE, 1, 1)`, status, b.ws, b.aaa)
+			b.exec(`INSERT INTO tasks (id, workspace_id, thread_id, project_id, number, key, title, status_id, rank, created_by, created_at, updated_at, created_seq, updated_seq, activity_seq) VALUES (?, ?, ?, ?, 1, 'AAA-1', 'T', ?, 'a', ?, 1, 1, 1, 1, 1)`,
+				task, b.ws, taskThread, b.aaa, status, b.person)
+			b.exec(`INSERT INTO handoffs (id, workspace_id, thread_id, task_id, run_id, how, created_at, updated_seq) VALUES (?, ?, ?, ?, ?, 'created', 1, 1)`, id.New(), b.ws, th, task, run)
+			if err := b.s.MigrateTo(ctx, 0); err != nil {
+				t.Fatal(err)
+			}
+			var seen int
+			var askedBy string
+			if err := b.s.db.QueryRowContext(ctx, `SELECT s.seen_seq, CAST(h.asked_by AS TEXT) FROM agent_sessions s JOIN handoffs h ON h.thread_id = s.thread_id`).Scan(&seen, &askedBy); err != nil {
+				t.Fatal(err)
+			}
+			if seen != 5 || askedBy != b.person {
+				t.Errorf("seen up to %d, want 5; the hand-off is for %s, want %s", seen, askedBy, b.person)
+			}
+		})
+	}
+}
+
 // TestSeveralChatsStopTheUpgrade: which of a project's chats goes on, and
 // whether one in the trash does, is a person's choice.
 func TestSeveralChatsStopTheUpgrade(t *testing.T) {
@@ -155,7 +193,7 @@ func TestSeveralChatsStopTheUpgrade(t *testing.T) {
 					if !errors.Is(err, store.ErrManyChats) || !strings.Contains(err.Error(), "C-3 (") {
 						t.Fatalf("the upgrade: %v", err)
 					}
-					if v, _ := b.s.SchemaVersion(ctx); v != chatOwnersSchema-1 {
+					if v, _ := b.s.SchemaVersion(ctx); v != store.ChatOwnersSchema-1 {
 						t.Errorf("the database is at %d: it was changed", v)
 					}
 				})

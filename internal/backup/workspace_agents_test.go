@@ -63,7 +63,7 @@ func TestARestoreGivesEveryWorkspaceItsAgentsRow(t *testing.T) {
 		// A real schema 52 archive has no workspace_agents table and no
 		// new_workspaces_allowed key on agent_settings.
 		other := testdb.SQLite(t)
-		older := withSchema(t, withoutColumn(t, without(t, archive.Bytes(), "db/workspace_agents.jsonl"), "db/agent_settings.jsonl", "new_workspaces_allowed"), store.OldestSchema, "test")
+		older := withSchema(t, withoutColumn(t, without(t, beforeOwners(t, archive.Bytes()), "db/workspace_agents.jsonl"), "db/agent_settings.jsonl", "new_workspaces_allowed"), store.OldestSchema, "test")
 		if _, err := backup.Restore(ctx, other, files, nil, bytes.NewReader(older)); err != nil {
 			t.Fatal(err)
 		}
@@ -133,9 +133,26 @@ func without(t *testing.T, archive []byte, name string) []byte {
 	return out.Bytes()
 }
 
-// withoutColumn removes a JSON field from every line of a jsonl archive
-// member and updates its manifest size and sha256.
+// withoutColumn removes a JSON field from every row of an archive member.
 func withoutColumn(t *testing.T, archive []byte, name, field string) []byte {
+	t.Helper()
+	return withRows(t, archive, name, func(row map[string]any) { delete(row, field) })
+}
+
+// beforeOwners is an archive with its chats as they were before they had an
+// owner (store.ChatOwnersSchema): each started by someone.
+func beforeOwners(t *testing.T, archive []byte) []byte {
+	t.Helper()
+	return withRows(t, archive, "db/chats.jsonl", func(row map[string]any) {
+		row["created_by"] = row["person_id"]
+		delete(row, "person_id")
+		delete(row, "main")
+	})
+}
+
+// withRows changes every line of a jsonl archive member and updates its
+// manifest size and sha256.
+func withRows(t *testing.T, archive []byte, name string, change func(row map[string]any)) []byte {
 	t.Helper()
 	gz, err := gzip.NewReader(bytes.NewReader(archive))
 	if err != nil {
@@ -170,7 +187,7 @@ func withoutColumn(t *testing.T, archive []byte, name, field string) []byte {
 				if err := json.Unmarshal(line, &row); err != nil {
 					t.Fatal(err)
 				}
-				delete(row, field)
+				change(row)
 				b, err := json.Marshal(row)
 				if err != nil {
 					t.Fatal(err)

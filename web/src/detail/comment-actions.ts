@@ -5,6 +5,7 @@
 import type { Changes } from "@/types/changes.gen";
 import { create } from "zustand";
 import { newId } from "@/lib/ids";
+import { ApiError } from "@/data/api";
 import { mutate, send } from "@/data/mutate";
 import { getState } from "@/data/store";
 import type { Chat } from "@/types/chats";
@@ -51,12 +52,25 @@ interface NewComment {
   files?: FileRow[];
   /** Who the task should wait on after it: a task's comment only. */
   handTo?: string | null;
+  /** The agent it is for, in a chat: refused when another answers there by the time it arrives. */
+  agentId?: string;
 }
 
-/** Posts a comment. It shows at once, with its files, and a task is handed on if asked. */
-export function createComment({ on, body, parentId, files = [], handTo }: NewComment) {
+/**
+ * Posts a comment. It shows at once, with its files, and a task is handed on
+ * if asked. Resolves with why the server refused it (its reason), or
+ * undefined; what it refused is said and taken back already.
+ */
+export async function createComment({
+  on,
+  body,
+  parentId,
+  files = [],
+  handTo,
+  agentId,
+}: NewComment): Promise<string | undefined> {
   const me = getState().me;
-  if (!me) return;
+  if (!me) return undefined;
   const id = newId();
   const now = Date.now();
   const task = "task" in on ? on.task : undefined;
@@ -71,8 +85,9 @@ export function createComment({ on, body, parentId, files = [], handTo }: NewCom
   if (parentId) args.parent = parentId;
   if (attached.args) args.attachments = attached.args;
   if (task && handTo) args.waiting_on = handTo;
+  if ("chat" in on && agentId) args.agent = agentId;
 
-  send({ type: "message.create", args }, (tx) => {
+  const sent = mutate({ type: "message.create", args }, (tx) => {
     tx.insert("messages", {
       id,
       thread_id: thread,
@@ -85,6 +100,10 @@ export function createComment({ on, body, parentId, files = [], handTo }: NewCom
     attached.show(tx);
     if (task && handTo) tx.patch("tasks", task.id, { waiting_on_id: handTo, waiting_on_note: null });
   });
+  return sent.then(
+    () => undefined,
+    (err: unknown) => (err instanceof ApiError ? err.reason : undefined),
+  );
 }
 
 /** The server's warning on an edit saved after an agent's run had taken the comment as it was (TAKEN, then words). */

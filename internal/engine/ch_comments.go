@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -29,6 +30,9 @@ type commentCreateArgs struct {
 	Option   string `json:"option"`
 	Block    string `json:"block"`
 	Parent   string `json:"parent"` // the comment this replies to
+	// Agent, in a chat, is who the words are for (@handle or id): refused
+	// (agent_changed) when another agent answers there by now.
+	Agent string `json:"agent"`
 	// A thread on words of a page: the words (quote) in block, and where
 	// they are: start and end, in characters of the block's text (a
 	// mention counting as its @handle), end in end_block when they run on
@@ -398,10 +402,6 @@ func (c *cx) commentSubject(cm *core.Message, a commentCreateArgs) (Work, error)
 		if err != nil {
 			return Work{}, err
 		}
-		if ch.AgentID == "" {
-			return Work{}, &Error{Code: CodeConflict, Reason: ReasonNoAgent, Field: "chat",
-				Message: ch.Key() + " has no agent to answer yet: choose one first (chat.set_agent)"}
-		}
 		w = ChatWork(ch)
 	case a.Task != "":
 		t, err := c.task("task", a.Task)
@@ -421,7 +421,45 @@ func (c *cx) commentSubject(cm *core.Message, a commentCreateArgs) (Work, error)
 	if decision.ID != "" && decision.ThreadID != w.ThreadID {
 		return Work{}, invalid("decision", "that decision belongs to another %s", w.Kind())
 	}
-	return w, nil
+	return w, c.isAnswered(w, a.Agent)
+}
+
+// isAnswered refuses a person's message in chat w that no agent would
+// answer, or, with agent given, that another than that one would.
+func (c *cx) isAnswered(w Work, agent string) error {
+	if !w.IsChat() {
+		if agent != "" {
+			return invalid("agent", "only a message in a chat is for an agent: on a task, mention it")
+		}
+		return nil
+	}
+	if c.actor.Kind == core.KindAgent {
+		return nil
+	}
+	refuse := func(reason, format string, args ...any) error {
+		return &Error{Code: CodeConflict, Reason: reason, Field: "chat", Message: fmt.Sprintf(format, args...)}
+	}
+	ch := *w.Chat
+	if ch.AgentID == "" {
+		return refuse(ReasonNoAgent, "%s has no agent to answer yet: choose one first (chat.set_agent)", ch.Key())
+	}
+	if agent != "" {
+		meant, err := c.memberRef("agent", agent)
+		if err != nil {
+			return err
+		}
+		if meant.UserID != ch.AgentID {
+			return refuse(ReasonAgentChanged, "@%s does not answer in %s now: another agent was chosen", meant.Handle, ch.Key())
+		}
+	}
+	answers, err := c.memberRef("chat", ch.AgentID)
+	if err == nil {
+		err = c.canChat(answers, ch)
+	}
+	if isRefusal(err) {
+		return refuse(ReasonNoAgent, "the agent of %s cannot answer there now: choose another (chat.set_agent)", ch.Key())
+	}
+	return err
 }
 
 // commentReaches makes the author a follower of the task (a person; see

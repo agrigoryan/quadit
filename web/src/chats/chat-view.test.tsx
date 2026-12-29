@@ -13,7 +13,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ChatPage, ProjectChatPage, WorkspaceChatPage } from "@/chats/chat-page";
 import { foldWords } from "@/chats/agent-turn";
-import { api } from "@/data/api";
+import { api, ApiError } from "@/data/api";
 import { clearOutbox } from "@/data/mutate";
 import { clearStore, loadBootstrap } from "@/data/store";
 import { fakeTranscripts, page } from "@/test/fake-transcript";
@@ -332,6 +332,19 @@ describe("who answers in a chat", () => {
     await waitFor(() => expect(sent.map((c) => c.type)).toEqual(["chat.set_agent", "message.create"]));
     expect(sent[0]?.args).toEqual({ id: "c1", agent: "a2" });
     expect(sent[1]?.args).toEqual(expect.objectContaining({ chat: "c1", body: "Plan it" }));
+  });
+
+  it("refused since another agent answers by now, the message is back in the box", async () => {
+    const said: unknown[] = [];
+    open();
+    vi.spyOn(api, "post").mockImplementation((_path, body) => {
+      said.push(...(body as { changes: unknown[] }).changes);
+      return Promise.reject(new ApiError(409, { message: "another agent was chosen", reason: "agent_changed" }));
+    });
+    const box = screen.getByRole("textbox", { name: "New message" });
+    await userEvent.type(box, "For Ada{Enter}");
+    await waitFor(() => expect(box).toHaveValue("For Ada"));
+    expect(said).toEqual([expect.objectContaining({ args: expect.objectContaining({ chat: "c1", agent: "a1" }) })]);
   });
 
   it("is the only agent there is, with nothing to pick: the first message makes it so", async () => {

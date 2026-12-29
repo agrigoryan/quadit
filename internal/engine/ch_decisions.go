@@ -480,7 +480,11 @@ func decisionPick(c *cx, a decisionPickArgs) error {
 	}
 	text := answerText(d)
 	// The answer is in, so the next move is the asker's.
-	if err := c.notifyTask(d.CreatedBy, core.NotePicked, t, about{entity: "decision", id: d.ID, text: text}); err != nil {
+	asker, err := c.hearsAnswer(d, t)
+	if err != nil {
+		return err
+	}
+	if err := c.notifyTask(asker, core.NotePicked, t, about{entity: "decision", id: d.ID, text: text}); err != nil {
 		return err
 	}
 	if _, err := c.memberRef("id", d.CreatedBy); isRefusal(err) {
@@ -494,6 +498,19 @@ func decisionPick(c *cx, a decisionPickArgs) error {
 		return err
 	}
 	return c.waitOn(t, d.CreatedBy, "answered: "+snippet(text, 80))
+}
+
+// hearsAnswer is who is told the answer to question d on t: the one who
+// asked it; for an agent's question in a chat, the agent that answers
+// there now.
+func (c *cx) hearsAnswer(d core.Decision, t Work) (string, error) {
+	if !t.IsChat() || d.CreatedBy == t.Chat.AgentID || t.Chat.AgentID == "" {
+		return d.CreatedBy, nil
+	}
+	if agent, err := c.isAgent(d.CreatedBy); err != nil || !agent {
+		return d.CreatedBy, err
+	}
+	return t.Chat.AgentID, nil
 }
 
 // answerText is a question's answer in words: the option picked, or the

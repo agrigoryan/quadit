@@ -40,11 +40,14 @@ func (x *c) chatOfPath() (core.Chat, error) {
 // latest; before= reads on from the oldest of them.
 const chatMessagesShown = 100
 
-// chatMessages are the latest chatMessagesShown messages of thread th said
+// chatMessages are the latest chatMessagesShown messages of chat ch said
 // before feed position before (0: the end), oldest first, and whether there
-// are older ones.
-func (who *viewer) chatMessages(ctx context.Context, th core.ThreadID, before int64) ([]core.Message, bool, error) {
-	conds := []store.Cond{store.Eq("thread_id", th), store.Live}
+// are older ones. A run is given none from before the context was reset.
+func (who *viewer) chatMessages(ctx context.Context, ch core.Chat, before int64) ([]core.Message, bool, error) {
+	conds := []store.Cond{store.Eq("thread_id", ch.ThreadID), store.Live}
+	if who.runThread != "" {
+		conds = append(conds, store.Gt("created_seq", ch.ContextFromSeq))
+	}
 	if before > 0 {
 		conds = append(conds, store.Lt("created_seq", before))
 	}
@@ -132,7 +135,7 @@ func (who *viewer) buildChatDetail(ctx context.Context, ch core.Chat, before int
 			where[o.ID] = fmt.Sprintf("option %d of decision %d", o.N, dv.N)
 		}
 	}
-	messages, older, err := who.chatMessages(ctx, ch.ThreadID, before)
+	messages, older, err := who.chatMessages(ctx, ch, before)
 	if err != nil {
 		return d, err
 	}
@@ -208,7 +211,7 @@ func (who *viewer) threadRuns(ctx context.Context, th core.ThreadID) ([]core.Run
 // web app reads, a task's rows' twin (taskRows), its messages a page at a
 // time (chatMessages).
 func (who *viewer) chatRows(ctx context.Context, ch core.Chat, before int64) (map[string]any, error) {
-	messages, older, err := who.chatMessages(ctx, ch.ThreadID, before)
+	messages, older, err := who.chatMessages(ctx, ch, before)
 	if err != nil {
 		return nil, err
 	}
@@ -258,6 +261,9 @@ func (s *Server) handleShowChat(x *c) error {
 	}
 	x.narrowedAlready()
 	if since := x.intParam("since", -1); since >= 0 {
+		if x.runThread != "" {
+			since = max(since, int(ch.ContextFromSeq)) // as chatMessages
+		}
 		f := x.feed()
 		f.After, f.ScopeType, f.ScopeID, f.Limit = int64(since), core.ThreadChat, string(ch.ID), sincePage+1
 		evs, err := x.readFeed(x.ctx(), f)

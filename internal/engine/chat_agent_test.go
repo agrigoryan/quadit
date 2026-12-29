@@ -125,3 +125,124 @@ func TestWhatARunNeverTookUpIsToldAgain(t *testing.T) {
 		}
 	})
 }
+
+// TestNothingAskedBeforeAResetIsAnsweredAfterIt: the context is not reset
+// under a reply that waits to start. Once that is stopped, what it was
+// asked is given to no agent after the reset, nor asked again, and the
+// session that starts is not told that one was lost.
+func TestNothingAskedBeforeAResetIsAnsweredAfterIt(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		o := newOutcomeWorld(t, st)
+		w := o.world
+		w.do(o.mia, "message.create", M{"chat": o.chat, "body": "The secret is heron"})
+		waiting := w.openRun(o.alpha)
+		w.refused(engine.CodeConflict, o.mia, "chat.reset", M{"id": o.chat})
+		w.do(o.mia, "run.stop", M{"id": waiting.ID})
+		w.do(o.mia, "chat.reset", M{"id": o.chat})
+		w.refused(engine.CodeConflict, o.mia, "run.retry", M{"id": waiting.ID})
+		w.chat(o.mia, "@beta", "Hello")
+		c := o.claimOf(o.chat)
+		if got := itemTexts(c); !slices.Contains(got, "Hello") || slices.Contains(got, "The secret is heron") || c.History != nil {
+			t.Fatalf("beta is given %q, told %+v", got, c.History)
+		}
+		w.finish(o.r, c, "Hi.")
+		w.chat(o.mia, "@alpha", "And you?")
+		if c = o.claimOf(o.chat); c.Session.Resume || c.Session.Lost {
+			t.Fatalf("alpha's session after the reset: %+v", c.Session)
+		}
+		w.finish(o.r, c, "Hi too.")
+	})
+}
+
+// TestAnAnswerGoesToTheAgentThatAnswersNow: the answer to a question an
+// agent asked in a chat is news for the agent chosen since.
+func TestAnAnswerGoesToTheAgentThatAnswersNow(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		o := newOutcomeWorld(t, st)
+		w := o.world
+		w.do(o.mia, "message.create", M{"chat": o.chat, "body": "Ask me something"})
+		c := o.claimOf(o.chat)
+		asked, err := w.asRun(o.alpha, c.Run.ID, "decision.open", M{"chat": o.chat, "question": "Which arena?", "ask": "@mia", "options": []M{{"label": "Old"}, {"label": "New"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.finish(o.r, c, "Asked.")
+		w.do(o.mia, "chat.set_agent", M{"id": o.chat, "agent": "@beta"})
+		var opts []core.Option
+		if err := w.db().List(w.ctx(), &opts, store.Q{Where: []store.Cond{store.Eq("decision_id", asked.Ref)}, Order: "rank"}); err != nil {
+			t.Fatal(err)
+		}
+		w.do(o.mia, "decision.pick", M{"id": asked.Ref, "option": opts[0].ID})
+		if c = o.claimOf(o.chat); c.Agent.Handle != "@beta" || len(c.Items) != 1 || c.Items[0].Type != core.NotePicked {
+			t.Fatalf("who is told: %s, %+v", c.Agent.Handle, c.Items)
+		}
+	})
+}
+
+// TestAMessageNoAgentWouldAnswerIsRefused: a message for an agent that does
+// not answer there now, or in a chat whose agent cannot answer any more, is
+// refused, a question's thread included.
+func TestAMessageNoAgentWouldAnswerIsRefused(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		o := newOutcomeWorld(t, st)
+		w := o.world
+		refused := func(reason string, args M) {
+			t.Helper()
+			if e := w.refused(engine.CodeConflict, o.mia, "message.create", args); e.Reason != reason {
+				t.Fatalf("%v is refused as %+v, want %s", args, e, reason)
+			}
+		}
+		refused(engine.ReasonAgentChanged, M{"chat": o.chat, "agent": "@beta", "body": "For beta"})
+		w.do(o.mia, "message.create", M{"chat": o.chat, "agent": "@alpha", "body": "For alpha"})
+		dec := w.do(o.mia, "decision.open", M{"chat": o.chat, "question": "Which arena?", "ask": "@alpha", "options": []M{{"label": "Old"}, {"label": "New"}}}).Ref
+		w.do(w.owner.ID, "member.update", M{"id": "@alpha", "suspended": true})
+		refused(engine.ReasonNoAgent, M{"chat": o.chat, "body": "Anyone?"})
+		refused(engine.ReasonNoAgent, M{"decision": dec, "body": "Anyone?"})
+	})
+}
+
+// TestAnAgentOutsideARunLeavesAPersonsChatAlone: an agent's own credential
+// does not reach a person's chat, so marking its whole inbox takes nothing
+// that waits there.
+func TestAnAgentOutsideARunLeavesAPersonsChatAlone(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		o := newOutcomeWorld(t, st)
+		w := o.world
+		own := w.ask(o.mia, w.workspaceChat(o.mia), "@alpha", "Between us")
+		w.do(o.alpha, "notification.read", M{"all": true, "archive": true})
+		if n := w.rows("notifications", store.Eq("thread_id", w.chatRow(own).ThreadID), store.Eq("user_id", o.alpha), store.Null("archived_at")); n != 1 {
+			t.Fatalf("%d messages still wait, want 1", n)
+		}
+	})
+}
+
+// TestAnInheritedHandoffIsForWhoAskedInTheChat: a task made by another
+// person's run on a task a person's own chat handed off is news to that
+// chat, for its person.
+func TestAnInheritedHandoffIsForWhoAskedInTheChat(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		o := newOutcomeWorld(t, st)
+		w := o.world
+		cy := w.person("cy")
+		own := w.ask(o.mia, w.workspaceChat(o.mia), "@alpha", "Make a task")
+		c := o.claimOf(own)
+		made, err := w.asRun(o.alpha, c.Run.ID, "task.create", M{"project": "SVA", "title": "The gate"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.finish(o.r, c, "Made.")
+		w.do(cy, "task.update", M{"id": made.Ref, "assignee": "@beta"})
+		c = o.claimOf(made.Key)
+		if _, err := w.asRun(o.beta, c.Run.ID, "task.create", M{"project": "SVA", "title": "Its hinge"}); err != nil {
+			t.Fatal(err)
+		}
+		if n := w.rows("handoffs", store.Eq("thread_id", w.chatRow(own).ThreadID), store.Eq("asked_by", o.mia)); n != 2 {
+			t.Fatalf("%d hand-offs are for mia, want both", n)
+		}
+	})
+}

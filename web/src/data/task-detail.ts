@@ -193,18 +193,18 @@ function joinNewest(had: Opened | undefined, page: HistoryPage): Pick<Opened, "e
  * /chats/{key}?raw=1, has the keys of a task's, `chat` for `task`.
  */
 async function fetchTask(slug: string, taskId: string, signal: AbortSignal): Promise<Opened> {
+  // What was here before it was asked: a row that comes meanwhile may be missing from the answer.
+  const before = getState().collections;
   const [raw, page] = await Promise.all([
     api.get<RawTask>(workspacePath(slug, `${readPath(taskId)}?raw=1`), signal),
     readHistory(slug, taskId, 0, signal),
   ]);
   const links = raw.links ?? [];
-  const had = queryClient.getQueryData<Opened>(taskKeys.detail(slug, taskId));
   const reach = reachOf(raw);
-  // The messages held from before go on to these when none can be missing between the two.
-  const goesOn = !!had && reach <= (had.events.at(-1)?.seq ?? 0);
   const opened: Opened = {
-    ...joinNewest(had, page),
-    messagesFrom: goesOn ? Math.min(had.messagesFrom, reach) : reach,
+    events: page.events,
+    earlier: page.more,
+    messagesFrom: reach,
     mentionedIn: raw.mentioned_in ?? [],
     mentions: raw.mentions ?? [],
     waitsFor: raw.waits_for ?? {},
@@ -216,8 +216,7 @@ async function fetchTask(slug: string, taskId: string, signal: AbortSignal): Pro
   // The copy was replaced while this was on its way: the rows are for the old one.
   if (getState().slug !== slug) return opened;
   // Rows that were deleted while nobody was looking are not in the answer.
-  const held = getState().collections;
-  const { messages, attachments } = held;
+  const { messages, attachments } = before;
   const fresh = new Set([...raw.messages, ...raw.attachments, ...links].map((r) => r.id));
   const thread = (raw.task ?? raw.chat)?.thread_id;
   for (const [name, table] of [
@@ -230,7 +229,7 @@ async function fetchTask(slug: string, taskId: string, signal: AbortSignal): Pro
       if (row.thread_id === thread && read && !fresh.has(row.id)) removeRow(name, row.id);
     }
   }
-  for (const row of Object.values(held.links)) {
+  for (const row of Object.values(before.links)) {
     if (row.task_id === taskId && !fresh.has(row.id)) removeRow("links", row.id);
   }
   if (raw.task) mergeRows("tasks", [raw.task]);
@@ -241,8 +240,18 @@ async function fetchTask(slug: string, taskId: string, signal: AbortSignal): Pro
   mergeRows("attachments", raw.attachments);
   mergeRows("runs", raw.runs);
   recordRunWaits(raw.runs, opened.waitsFor);
-  await readRunsNamed(slug, taskId, opened.events, signal);
-  opened.messagesFrom = await readMessagesBack(slug, taskId, opened.messagesFrom, opened, signal);
+  await readRunsNamed(slug, taskId, page.events, signal);
+  // Joined with the history held now, not as it was when this was asked: earlier pages and live events join it
+  // meanwhile, so it is joined again until it stands still.
+  for (;;) {
+    const had = queryClient.getQueryData<Opened>(taskKeys.detail(slug, taskId));
+    Object.assign(opened, joinNewest(had, page));
+    // The messages held from before go on to these when none can be missing between the two.
+    const goesOn = !!had && reach <= (had.events.at(-1)?.seq ?? 0);
+    const from = goesOn ? Math.min(had.messagesFrom, opened.messagesFrom) : opened.messagesFrom;
+    opened.messagesFrom = await readMessagesBack(slug, taskId, from, opened, signal);
+    if (getState().slug !== slug || queryClient.getQueryData<Opened>(taskKeys.detail(slug, taskId)) === had) break;
+  }
   markOpened(taskId);
   return opened;
 }

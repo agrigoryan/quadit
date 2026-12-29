@@ -23,7 +23,7 @@ export interface MarkFacts {
   asked: ReadonlySet<string>;
   /** Threads with an unread item in the reader's inbox. */
   unreadItems: ReadonlySet<string>;
-  /** The newest run of each thread the copy holds. */
+  /** The run that stands for each thread the copy holds: the one at work, else its newest. */
   lastRun: ReadonlyMap<string, Run>;
   /** All runs in the copy by id, so continues_run can inspect the prior run's reason. */
   runsById?: ReadonlyMap<string, Run>;
@@ -120,11 +120,20 @@ const unreadOf = lastAnswer((notifications: readonly Notification[], me: string)
   return out;
 });
 
+/** Whether run `a` says more of its thread now than `b`: the one at work, while another waits for it to end; else the newest asked. */
+const comesBefore = (a: Run, b: Run) => (live(a) === live(b) ? a.requested_at > b.requested_at : live(a));
+
+/** The run that stands for a thread: the one at work, else its newest. */
+export const runOfThread = (runs: readonly Run[], threadId: string): Run | undefined =>
+  runs
+    .filter((r) => r.thread_id === threadId)
+    .reduce<Run | undefined>((a, b) => (!a || comesBefore(b, a) ? b : a), undefined);
+
 const newestRuns = lastAnswer((runs: readonly Run[], _me: string) => {
   const out = new Map<string, Run>();
   for (const run of runs) {
     const had = out.get(run.thread_id);
-    if (!had || run.requested_at > had.requested_at) out.set(run.thread_id, run);
+    if (!had || comesBefore(run, had)) out.set(run.thread_id, run);
   }
   return out;
 });

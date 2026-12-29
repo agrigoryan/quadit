@@ -591,6 +591,9 @@ func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, account core.Ac
 			g.Siblings = append(g.Siblings, wire.Sibling(s))
 		}
 	}
+	if g.Session.Lost, err = c.lostSession(l.conv, resume, t); err != nil {
+		return nil, err
+	}
 	if t.IsChat() {
 		work, more, err := c.workInProgress(*run, *t.Chat)
 		if err != nil {
@@ -610,6 +613,21 @@ func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, account core.Ac
 		}
 	}
 	return g, nil
+}
+
+// lostSession reports whether the agent had a session on t before that a
+// run of conversation conv, not resumed, does not go on in: what it was
+// told there is told again. In a chat whose context was reset, only one it
+// had since then.
+func (c *cx) lostSession(conv core.AgentSession, resume bool, t Work) (bool, error) {
+	if resume || conv.Generation == 0 {
+		return false, nil
+	}
+	if !t.IsChat() || t.Chat.ContextFromSeq == 0 {
+		return true, nil
+	}
+	n, err := c.tx.Count(c.ctx, "runs", store.Eq("session_id", conv.ID), store.NotNull("accepted_at"), store.Gt("given_seq", t.Chat.ContextFromSeq))
+	return n > 0, err
 }
 
 // grantTree makes the grant's tree: a foreign one never made abandoned
