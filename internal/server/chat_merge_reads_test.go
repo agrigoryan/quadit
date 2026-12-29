@@ -26,7 +26,7 @@ func TestAChatRunReadsWhatItsMergeChecks(t *testing.T) {
 		bea, _ := s.invitedPerson(t)
 		s.change(t, s.owner, "", "member.update", M{"id": "@bea", "scope": M{"projects": []string{"OPS"}}})
 		computer := s.readyAgents(t, "SVA", "OPS")
-		chat := s.change(t, s.owner, "", "chat.create", M{"project": "SVA", "agent": "@alpha", "message": "Plan the arena"})["key"].(string)
+		chat, _ := s.ask(t, s.owner, "SVA", "@alpha", "Plan the arena")
 		run := computer.claim(t)
 		if run == nil || run.Claim.Chat.Key != chat {
 			t.Fatalf("the chat's run: %+v", run)
@@ -85,10 +85,10 @@ func TestAChatRunReadsWhatItsMergeChecks(t *testing.T) {
 			t.Fatalf("the approval answered: %+v", d)
 		}
 		// The run's token reads its own chat alone, however the other is named.
-		another := s.change(t, s.owner, "", "chat.create", M{"project": "SVA", "agent": "@alpha", "message": "Plan the lights"})
-		for _, ref := range []string{another["key"].(string), another["ref"].(string)} {
+		another, anotherID := s.mainChat(t, s.owner, "OPS")
+		for _, ref := range []string{another, anotherID} {
 			s.call(t, nil, token, "GET", w+"/chats/"+ref, nil, 404, nil)
 		}
-		s.call(t, s.owner, "", "GET", w+"/chats/"+another["key"].(string), nil, 200, nil)
+		s.call(t, s.owner, "", "GET", w+"/chats/"+another, nil, 200, nil)
 	})
 }

@@ -337,7 +337,7 @@ func TestAChatsItemsAreMarkedReadByItsKey(t *testing.T) {
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		alpha := w.agent("alpha")
 		w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
-		chat := w.do(w.owner.ID, "chat.create", M{"project": "SVA", "agent": "@alpha", "message": "Plan the arena"}).Key
+		chat := w.chat(w.owner.ID, "@alpha", "Plan the arena")
 		unread := func() (onChat, other int) {
 			t.Helper()
 			for _, n := range w.inbox(alpha) {

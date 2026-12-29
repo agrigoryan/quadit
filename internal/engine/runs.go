@@ -498,13 +498,8 @@ func (f askFacts) asking(items []core.Notification, t Work, projectID string) []
 }
 
 // isOpen says whether task t is open, by f: a task by its status's
-// category; a chat, whose status is never shown, while it is not archived.
-func (f askFacts) isOpen(t Work) bool {
-	if t.IsChat() {
-		return t.ArchivedAt == 0
-	}
-	return f.openStatus[t.StatusID]
-}
+// category; a chat, which has none, always.
+func (f askFacts) isOpen(t Work) bool { return t.IsChat() || f.openStatus[t.StatusID] }
 
 // currentMembers says which of the users are current members now: not
 // removed, not suspended, their account neither disabled nor gone. It is
@@ -582,9 +577,10 @@ func (r runReads) readStanding(runs []core.Run) (standing, error) {
 	for _, p := range ps {
 		st.projects[p.ID] = true
 	}
-	if st.tasks, err = WorksOf(r.ctx, r.db, threads, store.Live); err != nil {
+	if st.tasks, err = WorksOf(r.ctx, r.db, threads); err != nil {
 		return st, err
 	}
+	maps.DeleteFunc(st.tasks, func(_ core.ThreadID, w Work) bool { return w.DeletedAt != 0 })
 	members, err := store.ListIn[core.Member](r.ctx, r.db, "user_id", people, store.Null("removed_at"))
 	if err != nil {
 		return st, err
@@ -631,8 +627,7 @@ func (st standing) why(run core.Run) string {
 // goOn says whether run may go on, by st (runReads.goOn).
 func (st standing) goOn(run core.Run) bool {
 	t, live := st.tasks[run.ThreadID]
-	if !st.wsLive || !live || t.ProjectID != run.ProjectID || !st.current[run.AgentID] || !st.current[run.AskedBy] ||
-		t.IsChat() && t.ArchivedAt != 0 {
+	if !st.wsLive || !live || t.ProjectID != run.ProjectID || !st.current[run.AgentID] || !st.current[run.AskedBy] {
 		return false
 	}
 	if run.ProjectID != "" && !st.projects[run.ProjectID] {

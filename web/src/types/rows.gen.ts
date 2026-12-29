@@ -147,25 +147,17 @@ export interface Block {
 export interface Chat {
   id: string;
   thread_id: string;
-  project_id: string;
+  project_id?: string;
+  person_id?: string;
+  main: boolean;
   number: number;
-  title: string;
-  agent_id: string;
-  created_by: string;
-  extras?: ChatExtras;
+  agent_id?: string;
+  context_from_seq?: number;
   created_at: number;
   created_seq: number;
   updated_seq: number;
   activity_seq: number;
-  archived_at?: number;
-  deleted_at?: number;
-  deleted_by?: string;
-  standing?: boolean;
   key: string;
-}
-
-export interface ChatExtras {
-  [key: string]: unknown;
 }
 
 export interface Cursor {
@@ -379,6 +371,7 @@ export interface Handoff {
   thread_id: string;
   task_id: string;
   run_id?: string;
+  asked_by?: string;
   how: string;
   outcome?: string;
   told?: string[];

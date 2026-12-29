@@ -97,8 +97,7 @@ type Engine interface {
 	Take(fence Fence, request string) error
 	// Answer answers a request, by compare-and-set. A source_* answer is
 	// the completing write; quarantine_clear closes the quarantine on
-	// both proofs; chat_folder_remove follows the folder's removal;
-	// tree_inspect follows its Observed; op_close closes the operation
+	// both proofs; tree_inspect follows its Observed; op_close closes the operation
 	// and, when the read tip contains the head, ends the tree merged.
 	Answer(fence Fence, request string, a Answer) error
 	// SourceBegin is an observation number for a check of an existing
@@ -381,7 +380,6 @@ const (
 	RequestLeftovers       = "leftovers"
 	RequestTreeInspect     = "tree_inspect"
 	RequestOpClose         = "op_close"
-	RequestChatFolder      = "chat_folder_remove" // a purge's: the chat folder removed (H28)
 )
 
 // Ending is an unreaped claim of this binding that must end.

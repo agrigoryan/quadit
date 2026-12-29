@@ -307,15 +307,15 @@ func (r *Runner) grantIn(workspaceID, claimID string) (*seam.Grant, *seam.Wait, 
 	return g, wait, looked, nil
 }
 
-// attachedSource is a ready workspace source attached to a projectless
-// chat's grant (C18c).
+// attachedSource is a ready workspace source attached to a workspace
+// chat's grant.
 type attachedSource struct {
 	src        core.ProjectSource
 	projectKey string
 }
 
 // grantPlace is where a granted run works: where it starts, the id of the
-// tree to make when it has none, the sources attached to a projectless
+// tree to make when it has none, the sources attached to a workspace
 // chat, and the folder its session is made in, by which it is resumed.
 type grantPlace struct {
 	startPlace
@@ -375,8 +375,8 @@ func (r *Runner) tryGrant(c *cx, run core.Run, facts starts, claimID string) (*s
 	return r.grantRun(c, &run, l, facts.offer, account, pl, claimID)
 }
 
-// attachedSources picks the workspace's ready sources a projectless chat
-// run may read and write (C18c, H26): ready under this binding, live
+// attachedSources picks the workspace's ready sources a workspace chat's
+// run is given: ready under this binding, live
 // project, reachable for writing by both the agent and the asker, and
 // free of open source requests, unresolved merges, or quarantines.
 func (r *Runner) attachedSources(c *cx, run core.Run, facts starts) ([]attachedSource, error) {

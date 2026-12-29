@@ -129,8 +129,7 @@ type Work struct {
 	CreatedBy   string
 	StatusID    string // "" for a chat, which has no status
 	WaitingOnID string // "" for a chat, which waits on no one
-	ArchivedAt  int64
-	DeletedAt   int64
+	DeletedAt   int64  // when a task went to the trash; a chat never does
 	Task        *core.Task
 	Chat        *core.Chat
 }
@@ -138,7 +137,7 @@ type Work struct {
 // TaskWork is the work of task t.
 func TaskWork(t core.Task) Work {
 	return Work{ID: t.ID, WorkspaceID: t.WorkspaceID, ThreadID: t.ThreadID, Key: t.Key, Title: t.Title, ProjectID: t.ProjectID, AssigneeID: t.AssigneeID, AskedBy: t.AskedBy,
-		CreatedBy: t.CreatedBy, StatusID: t.StatusID, WaitingOnID: t.WaitingOnID, ArchivedAt: t.ArchivedAt, DeletedAt: t.DeletedAt, Task: &t}
+		CreatedBy: t.CreatedBy, StatusID: t.StatusID, WaitingOnID: t.WaitingOnID, DeletedAt: t.DeletedAt, Task: &t}
 }
 
 // ChatWork is the work of chat ch.
@@ -176,23 +175,22 @@ func inChat(ch core.Chat) place {
 	return p
 }
 
-// WorkOf reads the work on thread th, with the conditions where on its
-// row (store.Live: not in the trash); false when there is none: the
-// thread is an epic's or a page's, or the row does not meet them.
-func WorkOf(ctx context.Context, db store.DB, th core.ThreadID, where ...store.Cond) (Work, bool, error) {
-	all, err := WorksOf(ctx, db, []core.ThreadID{th}, where...)
+// WorkOf reads the work on thread th, live or in the trash; false when
+// there is none: the thread is an epic's or a page's.
+func WorkOf(ctx context.Context, db store.DB, th core.ThreadID) (Work, bool, error) {
+	all, err := WorksOf(ctx, db, []core.ThreadID{th})
 	w, ok := all[th]
 	return w, ok, err
 }
 
-// WorksOf reads the work on each of the threads, by thread, with the
-// conditions where on each row; a thread with none is left out.
-func WorksOf(ctx context.Context, db store.DB, threads []core.ThreadID, where ...store.Cond) (map[core.ThreadID]Work, error) {
+// WorksOf reads the work on each of the threads, by thread, live or in the
+// trash; a thread with none is left out.
+func WorksOf(ctx context.Context, db store.DB, threads []core.ThreadID) (map[core.ThreadID]Work, error) {
 	out := map[core.ThreadID]Work{}
 	if len(threads) == 0 {
 		return out, nil
 	}
-	tasks, err := store.ListIn[core.Task](ctx, db, "thread_id", threads, where...)
+	tasks, err := store.ListIn[core.Task](ctx, db, "thread_id", threads)
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +200,7 @@ func WorksOf(ctx context.Context, db store.DB, threads []core.ThreadID, where ..
 	if len(tasks) == len(threads) {
 		return out, nil
 	}
-	chats, err := store.ListIn[core.Chat](ctx, db, "thread_id", threads, where...)
+	chats, err := store.ListIn[core.Chat](ctx, db, "thread_id", threads)
 	if err != nil {
 		return nil, err
 	}

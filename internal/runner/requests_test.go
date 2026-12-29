@@ -93,38 +93,6 @@ func TestAProbeLeftoversAndBadArgumentsAreAnswered(t *testing.T) {
 	}
 }
 
-// A purged thread's chat folder is removed under an exclusive try of its
-// lock, links not followed; with the lock busy it stays.
-func TestAChatFolderIsRemovedUnderItsLockAndStaysWhenBusy(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, "claude", working)
-	outside := filepath.Join(w.root, "outside")
-	write(t, filepath.Join(outside, "kept.txt"), "kept")
-	busy, free := id.New(), id.New()
-	for _, th := range []string{busy, free} {
-		write(t, filepath.Join(w.dir, dirChats, th, "a.txt"), "a")
-		if err := os.Symlink(outside, filepath.Join(w.dir, dirChats, th, "out")); err != nil && runtime.GOOS != "windows" {
-			t.Fatal(err)
-		}
-	}
-	w.serving(t)
-	other := locks.NewTable()
-	h, err := other.Acquire(t.Context(), 0, locks.Want{Path: locks.Chat(filepath.Join(w.dir, dirLocks), busy), Mode: locks.Exclusive})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer h.Release()
-	if a := w.ask(t, seam.RequestChatFolder, seam.ChatFolderArgs{Thread: busy}); a.State != seam.AnswerRefused || a.Reason != seam.AnswerBusy || !dirThere(filepath.Join(w.dir, dirChats, busy)) {
-		t.Fatalf("busy %+v", a)
-	}
-	if a := w.ask(t, seam.RequestChatFolder, seam.ChatFolderArgs{Thread: free}); a.State != seam.AnswerDone || dirThere(filepath.Join(w.dir, dirChats, free)) {
-		t.Fatalf("free %+v", a)
-	}
-	if _, err := os.Stat(filepath.Join(outside, "kept.txt")); err != nil {
-		t.Fatal("a link was followed: ", err)
-	}
-}
-
 // A source change probes the new place, then takes the exclusive
 // presence tries and holds them through its answer; a busy one is
 // refused in_use.

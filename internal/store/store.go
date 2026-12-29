@@ -491,7 +491,7 @@ type EventFilter struct {
 	// feed, which reaches its own run's chat and no other.
 	OneChat bool
 	Chat    string
-	// NoPrivateChats excludes events on projectless chats (C18b), used for
+	// NoPrivateChats excludes events on people's own chats, used for
 	// an agent acting outside a run so its personal API token does not see
 	// notifications from a person's private chat.
 	NoPrivateChats bool

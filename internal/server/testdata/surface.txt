@@ -1,4 +1,4 @@
-# What agents are built against, surface 7.x. Lines are only ever added here.
+# What agents are built against, surface 8.x. Lines are only ever added here.
 api DELETE /api/v1/admin/agents/accounts/{id}
 api DELETE /api/v1/auth/identities/{id}
 api DELETE /api/v1/auth/passkeys/{id}
@@ -45,7 +45,6 @@ api GET /api/v1/w/{workspace}/agents/{id}/settings
 api GET /api/v1/w/{workspace}/audit
 api GET /api/v1/w/{workspace}/bootstrap
 api GET /api/v1/w/{workspace}/chats
-api GET /api/v1/w/{workspace}/chats/run-outlook
 api GET /api/v1/w/{workspace}/chats/{ref}
 api GET /api/v1/w/{workspace}/chats/{ref}/run-outlook
 api GET /api/v1/w/{workspace}/chats/{ref}/runs
@@ -244,34 +243,11 @@ change attachment.remove
 change attachment.remove arg id
 change attachment.restore
 change attachment.restore arg id
-change chat.create
-change chat.create arg agent
-change chat.create arg files
-change chat.create arg files optional
-change chat.create arg id
-change chat.create arg id optional
-change chat.create arg message
-change chat.create arg project
-change chat.create arg project optional
-change chat.create arg title
-change chat.create arg title optional
-change chat.delete
-change chat.delete arg id
-change chat.restore
-change chat.restore arg id
-change chat.standing
-change chat.standing arg agent
-change chat.standing arg files
-change chat.standing arg files optional
-change chat.standing arg id
-change chat.standing arg id optional
-change chat.standing arg message
-change chat.update
-change chat.update arg archived
-change chat.update arg archived optional
-change chat.update arg id
-change chat.update arg title
-change chat.update arg title optional
+change chat.reset
+change chat.reset arg id
+change chat.set_agent
+change chat.set_agent arg agent
+change chat.set_agent arg id
 change cycle.create
 change cycle.create arg ends_on
 change cycle.create arg id
@@ -932,11 +908,7 @@ change secret.set arg value
 change secret.set arg value optional
 change session.fresh
 change session.fresh arg agent
-change session.fresh arg agent optional
-change session.fresh arg chat
-change session.fresh arg chat optional
 change session.fresh arg task
-change session.fresh arg task optional
 change source.create
 change source.create arg authority
 change source.create arg authority optional
@@ -1335,6 +1307,7 @@ mcp change arg id
 mcp change arg type
 mcp changes
 mcp chat
+mcp chat arg before
 mcp chat arg key
 mcp chat arg since
 mcp context

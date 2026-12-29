@@ -67,6 +67,7 @@ const (
 	WaitsAccountHeld         = "account_held"          // the program's account is held (Until)
 	WaitsWorkspaceBusy       = "workspace_busy"        // the workspace runs as many runs at once as its limit allows
 	WaitsBusy                = "busy"                  // the agents run as many runs as they take at once
+	WaitsChatBusy            = "chat_busy"             // another reply is in progress in its chat
 	WaitsSourceBusy          = "source_busy"           // another run works in the source's folder itself
 	WaitsTreeBusy            = "tree_busy"             // another run works in the task's worktree
 
@@ -110,7 +111,7 @@ var (
 		WaitsSourceChanging, WaitsAgentsOff, WaitsAgentsElsewhere, WaitsQuiet, WaitsNotInstalled, WaitsNeedsAPIKeyAccount, WaitsNoAccountKey, WaitsNotSignedIn,
 		WaitsNoContainerImage, WaitsPaused,
 		WaitsWorkspaceNotAllowed, WaitsWorkspaceOff, WaitsAccountHeld, WaitsWorkspaceBusy,
-		WaitsBusy, WaitsSourceBusy, WaitsTreeBusy, WaitsTreeUnknown, WaitsTreeForeign, WaitsTreeLost, WaitsMergeUnresolved}
+		WaitsBusy, WaitsChatBusy, WaitsSourceBusy, WaitsTreeBusy, WaitsTreeUnknown, WaitsTreeForeign, WaitsTreeLost, WaitsMergeUnresolved}
 )
 
 // ClaimGiveUp is a claim given up (Run.ClaimEnd): its run goes back to
@@ -305,7 +306,7 @@ type RunUsage struct {
 // lines added and removed.
 type RunFile struct {
 	// Project is the key of the project whose folder the file is in, for
-	// a chat of no project, which works in every project folder (C18d).
+	// a workspace chat, which has every project's folder.
 	Project string `json:"project,omitempty"`
 	Path    string `json:"path"`
 	Added   int    `json:"added"`

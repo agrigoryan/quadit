@@ -25,8 +25,8 @@ func TestAThreadSaysWhoseItIs(t *testing.T) {
 	bea, _ := s.invitedPerson(t)
 	s.change(t, s.owner, "", "member.update", M{"id": "@bea", "scope": M{"projects": []string{"OPS"}}})
 	task := s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Draw the boss"})["key"].(string)
-	chat := s.change(t, s.owner, "", "chat.create", M{"project": "SVA", "agent": "@alpha", "message": "Plan the arena"})["key"].(string)
-	other := s.change(t, s.owner, "", "chat.create", M{"project": "SVA", "agent": "@alpha", "message": "Plan the music"})["key"].(string)
+	chat, _ := s.ask(t, s.owner, "SVA", "@alpha", "Plan the arena")
+	other, _ := s.mainChat(t, s.owner, "OPS")
 	page := s.change(t, s.owner, "", "doc.create", M{"title": "Handbook", "markdown": "How we work."})["ref"].(string)
 	epic := s.change(t, s.owner, "", "epic.create", M{"project": "SVA", "name": "Arena"})["ref"].(string)
 
@@ -72,12 +72,8 @@ func TestAThreadSaysWhoseItIs(t *testing.T) {
 	if run == nil || run.Claim.Chat.Key == "" {
 		t.Fatalf("a chat's run: %s", run.seen())
 	}
-	own, notOwn := threads["chat"], threadOf("/chats/"+other, "chat")
-	if run.Claim.Chat.Key == other {
-		own, notOwn = notOwn, own
-	}
-	s.call(t, nil, run.Claim.Token, "GET", w+"/threads/"+own, nil, 200, nil)
-	s.call(t, nil, run.Claim.Token, "GET", w+"/threads/"+notOwn, nil, 404, nil)
+	s.call(t, nil, run.Claim.Token, "GET", w+"/threads/"+threads["chat"], nil, 200, nil)
+	s.call(t, nil, run.Claim.Token, "GET", w+"/threads/"+threadOf("/chats/"+other, "chat"), nil, 404, nil)
 }
 
 // TestAChatsHistoryIsReadInTheFeed: events?chat= gives a chat's events
@@ -90,8 +86,7 @@ func TestAChatsHistoryIsReadInTheFeed(t *testing.T) {
 		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Alpha", "handle": "alpha", "role": "admin"})
 		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Draw the boss"})
 		s.change(t, s.owner, "", "message.create", M{"task": "SVA-1", "body": "On the task"})
-		made := s.change(t, s.owner, "", "chat.create", M{"project": "SVA", "agent": "@alpha", "message": "Plan the arena"})
-		chat := made["key"].(string)
+		chat, chatID := s.ask(t, s.owner, "SVA", "@alpha", "Plan the arena")
 		s.change(t, s.owner, "", "message.create", M{"chat": chat, "body": "And the music"})
 		type page struct {
 			Events []struct {
@@ -100,12 +95,12 @@ func TestAChatsHistoryIsReadInTheFeed(t *testing.T) {
 				ScopeID   string `json:"scope_id"`
 			}
 		}
-		for _, ref := range []string{chat, strings.ToLower(chat), made["ref"].(string)} {
+		for _, ref := range []string{chat, strings.ToLower(chat), chatID} {
 			var got page
 			s.call(t, s.owner, "", "GET", w+"/events?after=0&chat="+ref, nil, 200, &got)
 			var types []string
 			for _, ev := range got.Events {
-				if ev.ScopeType != "chat" || ev.ScopeID != made["ref"] {
+				if ev.ScopeType != "chat" || ev.ScopeID != chatID {
 					t.Errorf("chat=%s gives an event of %s %s", ref, ev.ScopeType, ev.ScopeID)
 				}
 				types = append(types, ev.Type)

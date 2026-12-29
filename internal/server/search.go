@@ -173,13 +173,13 @@ func (who *viewer) decisionsInProjects(ctx context.Context, decisions []core.Dec
 		threads = append(threads, decision.ThreadID)
 	}
 	// A decision is on a task or a chat.
-	works, err := engine.WorksOf(ctx, who.db, threads, store.Live)
+	works, err := engine.WorksOf(ctx, who.db, threads)
 	if err != nil {
 		return nil, err
 	}
 	return keep(decisions, func(decision core.Decision) bool {
 		w, ok := works[decision.ThreadID]
-		if !ok {
+		if !ok || w.DeletedAt != 0 {
 			return false
 		}
 		if w.IsChat() {

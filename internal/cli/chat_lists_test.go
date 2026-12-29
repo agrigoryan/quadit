@@ -10,7 +10,7 @@ import (
 )
 
 // TestTheListCommandsShowNoChat: a chat is in no list the command line
-// prints, by its key or by the words of its title and message; only the
+// prints, by its key or by the words said in it; only the
 // feed, the inbox and the decisions may name it, and its own page.
 func TestTheListCommandsShowNoChat(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -27,13 +27,13 @@ func TestTheListCommandsShowNoChat(t *testing.T) {
 	if code := useWith(context.Background(), folderRules{home: root}, []string{w.slug, "project=SVA", "folder=" + w.folder}, switches{}, &out, &out); code != 0 {
 		t.Fatalf("use: %s", out.String())
 	}
-	w.q.change(w.owner, "chat.create", map[string]any{"project": "SVA", "agent": "@claude", "title": "Zqchat plan",
-		"message": "The zqwords of the plan, about SVA-12"})
-	key := "C-1" // the workspace's first chat (C17e)
-	named := regexp.MustCompile(`\b` + regexp.QuoteMeta(key) + `\b|(?i)zqchat|zqwords`)
+	key := "C-3" // SVA's: C-1 is the person's own, C-2 the first project's
+	w.q.change(w.owner, "chat.set_agent", map[string]any{"id": key, "agent": "@claude"})
+	w.q.change(w.owner, "message.create", map[string]any{"chat": key, "body": "The zqwords of the plan, about SVA-12"})
+	named := regexp.MustCompile(`\b` + regexp.QuoteMeta(key) + `\b|(?i)zqwords`)
 	mayName := map[string]bool{"inbox": true, "decisions": true, "events": true}
 	for _, args := range [][]string{{"me"}, {"dashboard"}, {"agents"}, {"tasks"}, {"tasks", "--json"}, {"ls", "status=Todo"}, {"layout", "SVA"},
-		{"search", "zqchat"}, {"search", "zqwords"}, {"show", "SVA-12"}, {"context", "SVA-12"}, {"decisions"}, {"inbox"}, {"events"}} {
+		{"search", "zqwords"}, {"show", "SVA-12"}, {"context", "SVA-12"}, {"decisions"}, {"inbox"}, {"events"}} {
 		code, said := quaditIn(t, config, w.folder, "", args...)
 		if code != 0 {
 			t.Fatalf("quadit %s: %d %s", strings.Join(args, " "), code, said)
@@ -42,9 +42,9 @@ func TestTheListCommandsShowNoChat(t *testing.T) {
 			t.Errorf("quadit %s names the chat %s: %s", strings.Join(args, " "), key, named.FindString(said))
 		}
 	}
-	// Its own page says it is a chat, with no status, and who started it.
+	// Its own page says it is a chat, with no status, and whose it is.
 	_, said := quaditIn(t, config, w.folder, "", "show", key)
-	if !strings.Contains(said, "chat with @claude, started by @") || strings.Contains(said, "status:") {
+	if !strings.Contains(said, "chat of project SVA") || strings.Contains(said, "status:") {
 		t.Fatalf("quadit show %s: %s", key, said)
 	}
 }

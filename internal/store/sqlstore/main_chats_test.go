@@ -39,7 +39,11 @@ func newBeforeMainChats(t *testing.T, d Dialect) *beforeMainChats {
 	}
 	b.exec(`INSERT INTO workspaces (id, slug, name, seq, chat_counter, created_at, updated_at) VALUES (?, 'w', 'W', 9, 4, 1, 1)`, b.ws)
 	for who, kind := range map[string]string{b.person: "person", b.agent: "agent"} {
-		b.exec(`INSERT INTO users (id, kind, name, created_at, updated_at) VALUES (?, ?, ?, 1, 1)`, who, kind, "the "+kind)
+		var of any // an agent is its workspace's
+		if kind == "agent" {
+			of = b.ws
+		}
+		b.exec(`INSERT INTO users (id, kind, workspace_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 1)`, who, kind, of, "the "+kind)
 		b.exec(`INSERT INTO members (workspace_id, user_id, role, handle, kind, name, created_at, updated_seq) VALUES (?, ?, 'member', ?, ?, 'x', 1, 1)`, b.ws, who, kind, kind)
 	}
 	for key, p := range map[string]string{"AAA": b.aaa, "BBB": b.bbb} {

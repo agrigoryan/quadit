@@ -55,11 +55,7 @@ func (e *Engine) RunOutlook(ctx context.Context, db store.DB, agent core.Member,
 	if !agent.Scope.MayRead(t.ProjectID) || t.DeletedAt != 0 {
 		return Outlook{Outlook: OutlookNone}, nil
 	}
-	if t.IsChat() {
-		if t.ArchivedAt != 0 {
-			return Outlook{Outlook: OutlookTaskClosed}, nil
-		}
-	} else {
+	if !t.IsChat() {
 		var status core.Status
 		if err := db.Get(ctx, &status, store.Eq("id", t.StatusID)); err != nil {
 			return Outlook{}, err

@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -441,7 +442,7 @@ func TestRestoreAFile(t *testing.T) {
 // out is a breaking change, made by hand together with a new major version
 // of engine.Surface. A change's argument that may be left out is written
 // "optional" too, so one made required loses its line; and an argument
-// added to a change already there must be optional, or calls that worked
+// added to a change or a tool already there must be optional, or calls that worked
 // before are refused.
 func TestSurfaceOnlyGrows(t *testing.T) {
 	t.Parallel()
@@ -478,6 +479,7 @@ func TestSurfaceOnlyGrows(t *testing.T) {
 				Name        string
 				InputSchema struct {
 					Properties map[string]any
+					Required   []string
 				} `json:"inputSchema"`
 			}
 		}
@@ -502,7 +504,9 @@ func TestSurfaceOnlyGrows(t *testing.T) {
 	for _, tool := range tools.Result.Tools {
 		now = append(now, "mcp "+tool.Name)
 		for arg := range tool.InputSchema.Properties {
-			now = append(now, "mcp "+tool.Name+" arg "+arg)
+			line := "mcp " + tool.Name + " arg " + arg
+			now = append(now, line)
+			optional[line] = !slices.Contains(tool.InputSchema.Required, arg)
 		}
 	}
 	// The command-line tool's commands, as its own table lists them.
@@ -549,7 +553,7 @@ func TestSurfaceOnlyGrows(t *testing.T) {
 		}
 	}
 	if len(newArgs) > 0 {
-		t.Fatalf("%d arguments added to changes agents already call are required, so the calls they make now are refused:\n  %s\nMake them optional, or make it a new major version on purpose.", len(newArgs), strings.Join(newArgs, "\n  "))
+		t.Fatalf("%d arguments added to what agents already call are required, so the calls they make now are refused:\n  %s\nMake them optional, or make it a new major version on purpose.", len(newArgs), strings.Join(newArgs, "\n  "))
 	}
 	if len(added) == 0 {
 		return

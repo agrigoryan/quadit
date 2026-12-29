@@ -195,6 +195,8 @@ func TestWhyARunWaits(t *testing.T) {
 		// before sets the scene before Mia assigns SVA-1 to @artist; after,
 		// once the run is requested.
 		before, after func(w *world, s *waitScene)
+		// asks is what asks for @artist's run instead of that.
+		asks func(w *world, s *waitScene)
 		want          string
 		// until, that the hold's end is said.
 		until bool
@@ -256,6 +258,13 @@ func TestWhyARunWaits(t *testing.T) {
 			w.claim(r)
 			w.worktrees(r, "SVA")
 		}, want: core.WaitsSourceBusy},
+		// One reply at a time in a chat, whoever gives it.
+		{name: "in a chat, another agent's reply in progress keeps it", before: func(w *world, s *waitScene) {
+			r := w.ready("SVA")
+			w.worktrees(r, "SVA")
+			w.ask(s.mia, w.mainChat("SVA"), "@coder", "Plan the boss")
+			w.claim(r)
+		}, asks: func(w *world, s *waitScene) { w.ask(s.mia, w.mainChat("SVA"), "@artist", "And draw it") }, want: core.WaitsChatBusy},
 
 		// Blocked by (W15).
 		{name: "a task that blocks it is open", before: func(w *world, s *waitScene) {
@@ -422,7 +431,11 @@ func TestWhyARunWaits(t *testing.T) {
 				if tc.before != nil {
 					tc.before(w, s)
 				}
-				w.do(s.mia, "task.update", M{"id": "SVA-1", "assignee": "@artist"})
+				if tc.asks != nil {
+					tc.asks(w, s)
+				} else {
+					w.do(s.mia, "task.update", M{"id": "SVA-1", "assignee": "@artist"})
+				}
 				s.run = w.openRun(artist)
 				if tc.after != nil {
 					tc.after(w, s)

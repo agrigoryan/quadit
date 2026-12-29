@@ -367,7 +367,7 @@ var rowKinds = []rowKind{
 		listed("workspace_id").copied(toEveryone(store.Q{Order: "workspace_id"})), viewWorkspaceAgents),
 	// A chat's runs, decisions and files are in theirs.
 	kindOf("chats", ifViewer((*viewer).seesChat)).
-		copied(toEveryone(store.Q{Where: []store.Cond{store.Live}, Order: "created_seq"})).exported(store.Q{Order: "created_seq"}),
+		copied(toEveryone(store.Q{Order: "created_seq"})).exported(store.Q{Order: "created_seq"}),
 	kindOf("handoffs", rule[core.Handoff](visibleHandoffs)).
 		copied(toEveryone(store.Q{Order: "created_at,id"})).exported(store.Q{Order: "created_at,id"}),
 	kindOf("notifications", rule[core.Notification](visibleNotifications)).
@@ -404,7 +404,7 @@ func rowKindNamed(name string) (rowKind, bool) {
 }
 
 // visibleHandoffs is the rule of hand-offs: one is seen by whoever may
-// read both its chat (ThreadReach, including private projectless chats)
+// read both its chat (readableThreads)
 // and its task.
 func visibleHandoffs(ctx context.Context, who *viewer, rows []core.Handoff) []core.Handoff {
 	if len(rows) == 0 {

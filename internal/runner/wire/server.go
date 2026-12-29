@@ -41,8 +41,8 @@ type ClaimOwner struct {
 	ID    string `json:"id"` // what a task's worktree is told by (none from a server that does not say it)
 	Key   string `json:"key"`
 	Title string `json:"title"`
-	// ProjectKey and ProjectID are the project's; a chat of no project
-	// (C18f) says neither: it works in a folder of its own (Anywhere).
+	// ProjectKey and ProjectID are the project's; a workspace chat
+	// says neither: it works in a folder of its own (Anywhere).
 	ProjectKey string `json:"project,omitempty"`
 	ProjectID  string `json:"project_id,omitempty"` // what the computer's folder is found by
 	// ThreadID is its thread's id: server-made and never reused, what a
@@ -195,8 +195,7 @@ type Ended struct {
 // file).
 type FileChange struct {
 	// Project is the key of the project whose folder the file is in, for
-	// a chat of no project (C18d), which works in every project folder
-	// of the computer; none for a run in one project's folder.
+	// a workspace chat, which has every project's folder; none for a run in one project's folder.
 	Project string `json:"project,omitempty"`
 	Path    string `json:"path"`
 	Added   int    `json:"added"`

@@ -60,30 +60,12 @@ export interface Changes {
   "attachment.restore": {
     id: string;
   };
-  "chat.create": {
-    id?: string;
-    project?: string;
+  "chat.reset": {
+    id: string;
+  };
+  "chat.set_agent": {
+    id: string;
     agent: string;
-    message: string;
-    title?: string;
-    files?: AttachArgs[];
-  };
-  "chat.delete": {
-    id: string;
-  };
-  "chat.restore": {
-    id: string;
-  };
-  "chat.standing": {
-    id?: string;
-    agent: string;
-    message: string;
-    files?: AttachArgs[];
-  };
-  "chat.update": {
-    id: string;
-    title?: string | null;
-    archived?: boolean | null;
   };
   "cycle.create": {
     id?: string;
@@ -580,9 +562,8 @@ export interface Changes {
     env?: boolean | null;
   };
   "session.fresh": {
-    task?: string;
-    agent?: string;
-    chat?: string;
+    task: string;
+    agent: string;
   };
   "source.create": {
     id?: string;
