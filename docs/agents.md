@@ -239,6 +239,25 @@ A chat is where you say what you want: its agent plans it, makes the tasks and g
 
 **Reads.** `GET /chats` lists the chats you may read, the latest active first: each project's and your own, with whose it is, its agent, what its run is doing (`working`, `queued`) and its last message (`limit`, `offset`). `GET /chats/C-7` is one chat: the latest 100 messages in it, its decisions, its agent's runs and the tasks it handed off (`since=SEQ`, `raw=1`, `format=text` as on a task; a run's token reads its own chat alone). `older` says there are messages before those: `before=SEQ` reads the 100 before that place. `GET /chats/C-7/runs?ids=` and `GET /chats/C-7/run-outlook` are beside it; `GET /tasks/C-7` is 404, pointing there. `GET /threads/ID` says whose a `thread_id` is: `{kind, task|chat|doc|epic}`, where the owner's own read would answer. The copy (`/bootstrap`) holds chats in `chats` and their hand-offs in `handoffs` (seen by readers of both the chat and the task's project); the feed carries `chat.created`, `chat.updated`, `handoff.created` and `handoff.updated` (`events?chat=C-7` follows one chat). Exports carry project chats and the exporter's own workspace chat.
 
+## Schedules
+
+A schedule is a message Quadit posts in a chat at set times, as the person it is for; the chat's agent is started by it and answers as it does any message. Ask the agent in words ("every weekday at nine, tell me which pull requests wait for me"), or add one at the side of the chat, under Schedules. A schedule an agent makes shows under its reply, with Pause and Delete.
+
+- **Times**: every so many minutes or hours (15 minutes at the least), at a time on all or some days of the week, on a day of the month (a shorter month's last day when it has no such day), or once. They are on the clock of a time zone: the one given, else the person's profile's (Settings → Profile, set from the browser the first time). At most 50 in a chat.
+- **One at a time**: a time that comes while the schedule's last message still waits or is being answered, at a usage limit too, is passed over, and the list says so.
+- **Late, not lost**: a time missed (the server was off), or one that comes while no agent can answer (none is chosen, it is suspended, its program is not there), its project is archived or its person is suspended, posts one message once that is over, however many times were missed.
+- **Failures**: after three runs in a row that failed it pauses itself and tells its person in the inbox. Resume starts it again from the next time.
+- **Who may what**: its words and times are changed by its person alone, or by an agent in a run for them; an admin may also pause, resume and delete it. A run that only schedules started makes no other schedules, and changes only the ones that started it.
+
+```
+quadit schedule                                    # those of the chats you read; chat=C-7 for one
+quadit schedule add C-7 "Check the open pull requests" daily=09:00 days=mon,fri zone=Europe/Berlin
+quadit schedule add C-7 "Look for failed builds" every=2h
+quadit schedule edit ID monthly=1 time=09:00       # pause, resume and delete take the ID too
+```
+
+The changes are `schedule.create {chat, body, timing}`, `schedule.update {id, body, timing, paused}`, `schedule.run {id}` (a person's: post it now) and `schedule.delete {id}`; `GET /schedules` lists them.
+
 ## Tokens, scripts and MCP
 
 A script, a service or a program you run yourself uses Quadit through a login of its own: `quadit login URL TOKEN`, or `QUADIT_URL` and `QUADIT_TOKEN`. With your own token from Settings → API tokens it works as you. An admin can also make a token for an agent (on the agent's page in Settings): whatever uses it acts as that agent, with the agent's own role and projects, and starts no runs. The rest of this page applies to either, and to a run's own `quadit` within the limits [above](#what-a-runs-quadit-may-do): where it says what an agent may do, a run may do it only as far as its person may too.

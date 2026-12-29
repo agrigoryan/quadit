@@ -79,6 +79,7 @@ api GET /api/v1/w/{workspace}/projects/{key}/source
 api GET /api/v1/w/{workspace}/render
 api GET /api/v1/w/{workspace}/runs/{id}/items
 api GET /api/v1/w/{workspace}/runs/{id}/items/stream
+api GET /api/v1/w/{workspace}/schedules
 api GET /api/v1/w/{workspace}/search
 api GET /api/v1/w/{workspace}/secrets
 api GET /api/v1/w/{workspace}/sources
@@ -882,6 +883,24 @@ change samples.add
 change samples.add arg agent
 change samples.add arg agent optional
 change samples.remove
+change schedule.create
+change schedule.create arg body
+change schedule.create arg chat
+change schedule.create arg id
+change schedule.create arg id optional
+change schedule.create arg timing
+change schedule.delete
+change schedule.delete arg id
+change schedule.run
+change schedule.run arg id
+change schedule.update
+change schedule.update arg body
+change schedule.update arg body optional
+change schedule.update arg id
+change schedule.update arg paused
+change schedule.update arg paused optional
+change schedule.update arg timing
+change schedule.update arg timing optional
 change secret.delete
 change secret.delete arg id
 change secret.send
@@ -1267,6 +1286,7 @@ cli result
 cli row
 cli rows
 cli run
+cli schedule
 cli search
 cli secrets
 cli show
@@ -1367,6 +1387,8 @@ mcp rows arg filter
 mcp rows arg id
 mcp rows arg sort
 mcp rows arg view
+mcp schedules
+mcp schedules arg chat
 mcp search
 mcp search arg kind
 mcp search arg q

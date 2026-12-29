@@ -4,6 +4,10 @@ What changed in each release of Quadit, newest first. The format follows [Keep a
 
 ## [Unreleased]
 
+### Added
+
+- Schedules: Quadit posts a message in a chat at set times (every few hours, on days of the week, monthly or once), and the chat's agent does what it says. Ask the agent for one in words, add one at the side of the chat, or use `quadit schedule`. A time is passed over while the last message is still being answered, missed times post one message late, and a schedule whose runs fail three times in a row pauses and says so in the inbox ([schedules](docs/agents.md#schedules)).
+
 ## [0.12.1] - 2026-12-15
 
 ### Added

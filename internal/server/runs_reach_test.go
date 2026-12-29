@@ -125,6 +125,7 @@ func (f *runFixture) opens() []runRoute {
 		// Whose a thread a row names is, as the owner's own read allows.
 		{"GET " + ws + "/threads/{id}", w + "/threads/" + f.thread},
 		// A chat's reads, its own chat's alone (ownChatOnly).
+		{"GET " + ws + "/schedules", w + "/schedules"},
 		{"GET " + ws + "/chats/{ref}", w + "/chats/" + f.chat},
 		{"GET " + ws + "/chats/{ref}/runs", w + "/chats/" + f.chat + "/runs?ids=x"},
 		{"GET " + ws + "/chats/{ref}/run-outlook", w + "/chats/" + f.chat + "/run-outlook?agent=@alpha"},

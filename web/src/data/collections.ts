@@ -24,7 +24,7 @@ import type {
   Watcher,
 } from "@/types/core";
 import type { Claim, Resource } from "@/types/agents";
-import type { Chat, Handoff } from "@/types/chats";
+import type { Chat, Handoff, Schedule } from "@/types/chats";
 import type { Integration, Rule, Webhook } from "@/types/automation";
 import type { BlockRow, DBProperty, DBView, Doc } from "@/types/docs";
 import type { Preference } from "@/types/plan";
@@ -50,6 +50,8 @@ export interface Collections {
   chats: Dict<Chat>;
   /** The tasks chats handed off, for readers of both ends. */
   handoffs: Dict<Handoff>;
+  /** What Quadit posts in those chats at set times. */
+  schedules: Dict<Schedule>;
   messages: Dict<Message>;
   decisions: Dict<Decision>;
   projects: Dict<Project>;
@@ -98,6 +100,7 @@ export const COLLECTION_OF: Record<string, CollectionName> = {
   task: "tasks",
   chat: "chats",
   handoff: "handoffs",
+  schedule: "schedules",
   message: "messages",
   decision: "decisions",
   project: "projects",

@@ -177,7 +177,7 @@ func (r *Runner) History(ref seam.ClaimRef, cursor string, maxBytes int) (seam.H
 		if told[cm.ID] {
 			continue
 		}
-		item := wire.Item{ID: cm.ID, Seq: cm.CreatedSeq, Type: noteTypeOf(cm), Author: handleOf[cm.AuthorID], Text: handedText(auth.BlankTokens(cm.Body), chat.Key())}
+		item := wire.Item{ID: cm.ID, Seq: cm.CreatedSeq, Type: noteTypeOf(cm), Author: handleOf[cm.AuthorID], Text: handedText(auth.BlankTokens(cm.Body), chat.Key()), Scheduled: cm.ScheduleID != ""}
 		if size += len(item.Text) + len(item.Author) + 64; size > maxBytes && len(page.Items) > 0 {
 			page.Next = historyAt{maxSeq: at.maxSeq, seq: cm.CreatedSeq, msgID: cm.ID, goesOn: at.goesOn}.String()
 			return page, nil

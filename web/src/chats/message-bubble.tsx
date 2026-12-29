@@ -110,8 +110,14 @@ export const MessageBubble = memo(function MessageBubble({ item, on, files, read
         </div>
         {actions}
       </div>
-      {(mine || !!message.edited_at) && (
+      {(mine || !!message.edited_at || !!message.schedule_id) && (
         <div className="flex items-center gap-1.5 px-1">
+          {!!message.schedule_id && (
+            <span className="flex items-center gap-1 text-xs text-ink-3">
+              <Clock className="size-3" aria-hidden />
+              {t("chats.bubble.scheduled")}
+            </span>
+          )}
           {!!message.edited_at && <span className="text-xs text-ink-3">{t("comment.edited")}</span>}
           {mine && time}
         </div>

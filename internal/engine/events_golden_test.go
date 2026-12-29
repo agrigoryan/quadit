@@ -490,6 +490,10 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 	do("chat.set_agent", M{"id": chat, "agent": "@artist"})
 	do("chat.reset", M{"id": chat})
 	do("message.create", M{"chat": chat, "body": "Plan the boss fight\nin two parts"})
+	weekly := do("schedule.create", M{"chat": chat, "body": "Plan the week", "timing": M{"kind": "once", "date": "2199-01-07", "time": "09:00", "zone": "Europe/Berlin"}}).Ref
+	do("schedule.update", M{"id": weekly, "body": "Plan it", "paused": true})
+	do("schedule.run", M{"id": weekly})
+	do("schedule.delete", M{"id": weekly})
 	var asked core.Run
 	switch there, err := store.Find(ctx, st.In(ws.ID), &asked, store.In("state", core.OpenRunStates), store.Eq("agent_id", artist)); {
 	case err != nil:

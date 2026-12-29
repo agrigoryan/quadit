@@ -310,6 +310,24 @@ chat.set_agent -id others wrong: invalid [id] "" is not a chat: use its key (C-7
 chat.reset {}: invalid [id] "" is not a chat: use its key (C-7) or id
 chat.reset -id: invalid [id] "" is not a chat: use its key (C-7) or id
 chat.reset -id others wrong: invalid [id] "" is not a chat: use its key (C-7) or id
+schedule.create {}: invalid [chat] chat is required
+schedule.create -body: invalid [body] a schedule needs the message it posts
+schedule.create -body others wrong: invalid [timing] timing is required
+schedule.create -chat: invalid [chat] chat is required
+schedule.create -chat others wrong: invalid [chat] chat is required
+schedule.create -timing: invalid [timing] timing is required
+schedule.create -timing others wrong: invalid [timing] timing is required
+schedule.update {}: invalid [id] id is required
+schedule.update -body: ok
+schedule.update -id: invalid [id] id is required
+schedule.update -id others wrong: invalid [id] id is required
+schedule.update -paused: ok
+schedule.run {}: invalid [id] id is required
+schedule.run -id: invalid [id] id is required
+schedule.run -id others wrong: invalid [id] id is required
+schedule.delete {}: invalid [id] id is required
+schedule.delete -id: invalid [id] id is required
+schedule.delete -id others wrong: invalid [id] id is required
 task.move {}: invalid [id] a task is required: give its key (SVA-12) or id
 task.move -id: invalid [id] a task is required: give its key (SVA-12) or id
 task.move -id others wrong: invalid [id] a task is required: give its key (SVA-12) or id

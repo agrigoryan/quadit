@@ -29,6 +29,8 @@ const (
 	keepsChats  = "who answers in a chat, and from where, is for people"
 	chatMerges  = "a merge is asked by a chat's run, never a task's"
 	mergeIsOne  = "a merge decision is a person's to answer or close"
+	schedules   = "a schedule posts in a chat: a chat's run makes and changes them (TestWhoseASchedulesWordsAre), a task's never"
+	postsNow    = "a person posts a schedule's message now; an agent does what it says"
 	cancelsOps  = "an operation is canceled by the person who asked it or a project admin"
 )
 
@@ -43,6 +45,8 @@ var refusedFor = map[string]string{
 	keepsChats:  "forbidden [] an agent cannot make %s: who answers in a chat, and from where, is for people",
 	chatMerges:  "forbidden [] a merge is asked by a chat's run: this run is a task's",
 	mergeIsOne:  "forbidden [] a merge decision is a person's: an agent neither answers nor closes one",
+	schedules:   "forbidden [] %s is a chat's run to make: this run is a task's",
+	postsNow:    "forbidden [] an agent does not run a schedule: do what it says instead",
 	cancelsOps:  "forbidden [] canceling another's operation is for a person who is an admin of the project",
 }
 
@@ -79,6 +83,7 @@ var runClasses = map[string]string{
 	"run.retry":   retriesRuns,
 	"run.stop":    stopsRuns,
 	"samples.add": administers, "samples.remove": administers,
+	"schedule.create": schedules, "schedule.update": schedules, "schedule.delete": schedules, "schedule.run": postsNow,
 	"secret.delete": administers, "secret.send": "", "secret.set": administers,
 	"source.create": administers, "source.delete": administers, "source.update": administers,
 	"status.create": administers, "status.delete": administers, "status.update": administers,

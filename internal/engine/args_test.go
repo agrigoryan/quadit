@@ -389,6 +389,10 @@ func missingScenario(t *testing.T, st store.Store) *probes {
 	do("session.fresh", M{"task": "SVA-1", "agent": "@artist"})
 	do("chat.set_agent", M{"id": "C-1", "agent": "@artist"})
 	do("chat.reset", M{"id": "C-1"})
+	weekly := do("schedule.create", M{"chat": "C-1", "body": "Plan the week", "timing": M{"kind": "daily", "time": "09:00", "days": []string{"mon"}, "zone": "Europe/Berlin"}}).Ref
+	do("schedule.update", M{"id": weekly, "body": "Plan it", "paused": true})
+	do("schedule.run", M{"id": weekly})
+	do("schedule.delete", M{"id": weekly})
 	do("task.move", M{"id": "SVA-3", "project": "OPS"})
 	do("task.delete", M{"id": "SVA-2"})
 	do("task.restore", M{"id": "SVA-2"})

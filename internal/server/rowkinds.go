@@ -368,6 +368,10 @@ var rowKinds = []rowKind{
 	// A chat's runs, decisions and files are in theirs.
 	kindOf("chats", ifViewer((*viewer).seesChat)).
 		copied(toEveryone(store.Q{Order: "created_seq"})).exported(store.Q{Order: "created_seq"}),
+	kindOf("schedules", rule[core.Schedule](func(ctx context.Context, who *viewer, rows []core.Schedule) []core.Schedule {
+		rows, _ = who.readableSchedules(ctx, rows)
+		return rows
+	})).copied(toEveryone(live("created_at,id"))).exported(live("created_at,id")),
 	kindOf("handoffs", rule[core.Handoff](visibleHandoffs)).
 		copied(toEveryone(store.Q{Order: "created_at,id"})).exported(store.Q{Order: "created_at,id"}),
 	kindOf("notifications", rule[core.Notification](visibleNotifications)).

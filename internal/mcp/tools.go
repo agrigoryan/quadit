@@ -95,6 +95,7 @@ var tools = []tool{
 		Run: toolAck},
 	{Name: "decisions", Desc: "The decision log: questions with their options, the answer, the reason and the date.",
 		Props: map[string]arg{"state": text("answered (default: any but open), open, picked, sent_back, not_needed, all"), "project": text("project key"), "q": text("text in the question"), "asked": text("me or @handle")}, Read: "/decisions"},
+	{Name: "schedules", Desc: "The messages Quadit posts in chats at set times, each starting the chat's agent: what, when, and the id to change one by.", Props: map[string]arg{"chat": text("a chat's key, for its schedules alone")}, Read: "/schedules"},
 	{Name: "layout", Desc: "A project's statuses, labels, members, agents, epics, cycles and templates, by name, and the estimates it takes.", Props: map[string]arg{"!project": text("project key")},
 		Read: "/projects/{project}/layout"},
 	{Name: "docs", Desc: "The page tree with ids.", Read: "/docs"},
@@ -115,6 +116,7 @@ var tools = []tool{
 		"task.take {id}; message.create {task, body, waiting_on} (add evidence {checked, measured, not_verified} to post a result, and attachments:[{file}] with ids from upload to show what you made: a picture, a screenshot, a clip); " +
 		"message.create {doc, block, quote, body} on words of a page (quote: the exact words of the block; occurrence: N picks one when they are there more than once), without quote on a block, without block on the page, {parent, body} to reply in a comment's thread; message.update {id, resolved}; " +
 		"decision.open {task, question, options:[{label, description, attachments:[{file}]}], recommended, recommendation, ask} (the ask tool does this, with files, in one call); decision.pick {id, option, note}; " +
+		"schedule.create {chat, body, timing} posts body in a chat at set times, for its agent to do (timing: {kind: every, minutes}, {kind: daily, time: 09:00, days: [mon, fri]}, {kind: monthly, day, time} or {kind: once, date, time}, with zone: Europe/Berlin unless it is on the person's own clock); schedule.update {id, body, timing, paused}; schedule.delete {id}; " +
 		"doc.create {title, markdown, parent}; doc.write {doc, markdown, mode} (a write that takes out the words a comment thread is on says so in its warnings; the thread stays open, on the page). Names work wherever ids do (SVA-12, @handle, status and label names). " +
 		"Every change type with all of its arguments is listed by the changes tool (GET /api/v1/changes). " +
 		"A refusal says what was wrong and lists what would have been accepted. dry_run=true checks without writing.",

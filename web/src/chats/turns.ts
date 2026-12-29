@@ -8,10 +8,11 @@
 // made them (the hand-off's run_id); one whose run is not a turn here (a
 // task made by a task the chat handed off, a run older than what is read)
 // under the first reply made at or after it, and one made after every
-// reply at the end, until a reply comes.
+// reply at the end, until a reply comes. A schedule its agent made goes
+// under the turn at work when it was made.
 
 import type { FreshItem, LineItem, OutcomeItem, TimelineItem } from "@/detail/timeline-model";
-import type { Handoff } from "@/types/chats";
+import type { Handoff, Schedule } from "@/types/chats";
 import type { Decision, Message } from "@/types/core";
 import type { Run } from "@/types/runs";
 
@@ -38,6 +39,8 @@ export interface TurnItem {
   named: boolean;
   /** The tasks handed off in this turn, oldest first. */
   handoffs: Handoff[];
+  /** The schedules its agent made in this turn. */
+  schedules: Schedule[];
 }
 
 export type ChatItem =
@@ -55,9 +58,11 @@ interface Whose {
   isAgent: (userId: string) => boolean;
   /** The chat's hand-offs. */
   handoffs: readonly Handoff[];
+  /** The chat's schedules. */
+  schedules: readonly Schedule[];
 }
 
-export function chatTurns(items: readonly TimelineItem[], { me, isAgent, handoffs }: Whose): ChatItem[] {
+export function chatTurns(items: readonly TimelineItem[], { me, isAgent, handoffs, schedules }: Whose): ChatItem[] {
   const out: ChatItem[] = [];
   const said = (message: Message) =>
     out.push(
@@ -69,6 +74,7 @@ export function chatTurns(items: readonly TimelineItem[], { me, isAgent, handoff
             newSession: false,
             named: false,
             handoffs: [],
+            schedules: [],
           }
         : { kind: "message", id: message.id, message, mine: message.author_id === me },
     );
@@ -87,6 +93,7 @@ export function chatTurns(items: readonly TimelineItem[], { me, isAgent, handoff
           newSession: item.newSession,
           named: false,
           handoffs: [],
+          schedules: [],
         });
         item.reply?.replies.forEach(said);
         break;
@@ -104,6 +111,15 @@ export function chatTurns(items: readonly TimelineItem[], { me, isAgent, handoff
     const agent = turn.run?.agent_id ?? turn.reply?.author_id;
     turn.named = last !== undefined && agent !== last;
     last = agent;
+  }
+  for (const schedule of schedules) {
+    const made = turns.find(
+      ({ run }) =>
+        run?.agent_id === schedule.created_by &&
+        (run.claimed_at ?? Infinity) <= schedule.created_at &&
+        schedule.created_at <= (run.ended_at ?? Infinity),
+    );
+    made?.schedules.push(schedule);
   }
   const byRun = new Map(turns.flatMap((turn) => (turn.run ? [[turn.run.id, turn] as const] : [])));
   const later: Handoff[] = [];

@@ -59,6 +59,8 @@ type ClaimItem struct {
 	Author   string `json:"author"`
 	Text     string `json:"text"`
 	Decision string `json:"decision,omitempty"`
+	// Scheduled says a schedule posted the message, as its author.
+	Scheduled bool `json:"scheduled,omitempty"`
 	// Outcome is, on an item of type handoff, how a task the chat handed
 	// off turned out: facts only, its people as handles.
 	Outcome *core.HandoffOutcome `json:"outcome,omitempty"`
@@ -315,9 +317,9 @@ func (c *cx) claimItems(items []core.Notification, key string, run *core.Run) ([
 	if err != nil {
 		return nil, err
 	}
-	bodyOf := map[string]string{}
+	messageOf := map[string]core.Message{}
 	for _, cm := range comments {
-		bodyOf[cm.ID] = cm.Body
+		messageOf[cm.ID] = cm
 	}
 	facts, err := c.outcomeFacts(items)
 	if err != nil {
@@ -338,8 +340,8 @@ func (c *cx) claimItems(items []core.Notification, key string, run *core.Run) ([
 			// A comment in the trash says nothing: a task's first message
 			// deleted leaves the assignment it came with.
 			item.Text = ""
-			if body, ok := bodyOf[n.EntityID]; ok {
-				item.Text = handedText(auth.BlankTokens(body), key)
+			if cm, ok := messageOf[n.EntityID]; ok {
+				item.Text, item.Scheduled = handedText(auth.BlankTokens(cm.Body), key), cm.ScheduleID != ""
 			}
 		}
 		if n.EntityType == "decision" {

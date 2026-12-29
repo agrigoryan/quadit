@@ -15,6 +15,7 @@ import { AgentTurn, TaskCards } from "@/chats/agent-turn";
 import { ChatComposer } from "@/chats/chat-composer";
 import { useChatTasks } from "@/chats/data";
 import { MessageBubble } from "@/chats/message-bubble";
+import { useSchedules } from "@/chats/schedules";
 import { OutcomeThinLine } from "@/chats/outcome-line";
 import { chatTurns } from "@/chats/turns";
 import { useCan } from "@/data/access";
@@ -137,6 +138,7 @@ export function Conversation({ chat, loading, waiting }: Props) {
     () => allHandoffs.filter((h) => h.thread_id === chat.thread_id),
     [allHandoffs, chat.thread_id],
   );
+  const schedules = useSchedules(chat);
   const owner = useMemo(() => ({ id: chat.id, thread_id: chat.thread_id }), [chat.id, chat.thread_id]);
   const timeline = useMemo(
     () => buildTimeline(owner, { events, earlier, comments, stored, runs, decisions }),
@@ -144,8 +146,8 @@ export function Conversation({ chat, loading, waiting }: Props) {
   );
   const members = useLookupEvenIfGone("members");
   const items = useMemo(
-    () => chatTurns(timeline, { me, isAgent: (id) => members[id]?.kind === "agent", handoffs }),
-    [timeline, me, members, handoffs],
+    () => chatTurns(timeline, { me, isAgent: (id) => members[id]?.kind === "agent", handoffs, schedules }),
+    [timeline, me, members, handoffs, schedules],
   );
   const chatTasks = useChatTasks(chat);
   const tasks = useMemo(() => new Map(chatTasks.map((item) => [item.task.id, item])), [chatTasks]);
@@ -216,6 +218,7 @@ export function Conversation({ chat, loading, waiting }: Props) {
                       <li key={item.id} data-run={item.run?.id}>
                         <AgentTurn
                           turn={item}
+                          chat={chat}
                           tasks={tasks}
                           waits={item.run ? waits[item.run.id] : undefined}
                           now={now}

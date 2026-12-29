@@ -13,6 +13,7 @@
 import { type ReactNode, useId, useMemo, useRef, useState } from "react";
 import { ChevronRight, Clock, Loader, Square, X } from "lucide-react";
 import type { ChatTask } from "@/chats/data";
+import { ScheduleCard } from "@/chats/schedules";
 import { TaskCard } from "@/chats/task-card";
 import type { TurnItem } from "@/chats/turns";
 import { retryTranscript, type TranscriptWant, useTranscript } from "@/data/run-items";
@@ -33,6 +34,7 @@ import { programName, reasonWords } from "@/insights/agents/run-words";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { lengthOfMs } from "@/lib/time";
+import type { Chat } from "@/types/chats";
 import type { Attached, Message } from "@/types/core";
 import type { TranscriptItem } from "@/types/transcript";
 import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
@@ -282,6 +284,7 @@ const NO_FILES: Attached[] = [];
 interface Props {
   turn: TurnItem;
   /** The chat's tasks the reader has, by task id. */
+  chat: Chat;
   tasks: ReadonlyMap<string, ChatTask>;
   waits: WaitsFor | undefined;
   now: number;
@@ -290,7 +293,7 @@ interface Props {
   files: Dict<Attached[]>;
 }
 
-export function AgentTurn({ turn, tasks, waits, now, retryable, readOnly, files }: Props) {
+export function AgentTurn({ turn, chat, tasks, waits, now, retryable, readOnly, files }: Props) {
   const agent = useMember(turn.run?.agent_id ?? turn.reply?.author_id);
   const cards = turn.handoffs.flatMap((h) => tasks.get(h.task_id) ?? []);
   const name = agent?.name ?? t("common.agent");
@@ -298,6 +301,9 @@ export function AgentTurn({ turn, tasks, waits, now, retryable, readOnly, files 
     <>
       {turn.reply ? <Said message={turn.reply} files={files[turn.reply.id] ?? NO_FILES} /> : last}
       {cards.length > 0 && <TaskCards cards={cards} />}
+      {turn.schedules.map((schedule) => (
+        <ScheduleCard key={schedule.id} schedule={schedule} chat={chat} />
+      ))}
     </>
   );
   return (

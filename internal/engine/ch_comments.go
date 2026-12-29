@@ -72,6 +72,9 @@ func commentCreate(c *cx, a commentCreateArgs) error {
 		return err
 	}
 	cm := core.Message{ID: cid, WorkspaceID: c.ws, Kind: kind, Extras: core.MessageExtras{Evidence: a.Evidence}, AuthorID: c.actor.UserID, Body: a.Body, CreatedAt: c.at}
+	if c.schedule != nil {
+		cm.ScheduleID = c.schedule.ID
+	}
 	if a.Parent != "" {
 		if err := c.replyTo(&cm, &a); err != nil {
 			return err

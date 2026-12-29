@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	_ "time/tzdata" // schedules are by time zones, which a computer may not know (Windows, a bare container)
 
 	"github.com/agrigoryan/quadit/internal/app"
 	"github.com/agrigoryan/quadit/internal/cli"

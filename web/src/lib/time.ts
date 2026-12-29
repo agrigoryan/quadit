@@ -21,6 +21,15 @@ const local = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(u
 const utc = (options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat(undefined, { ...options, timeZone: "UTC", calendar: "gregory" });
 
+/** The time zone of this browser. */
+export function browserZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+}
+
 const moment = {
   dayAndMonth: local({ month: "short", day: "numeric" }),
   dayMonthAndYear: local({ month: "short", day: "numeric", year: "numeric" }),

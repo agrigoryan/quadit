@@ -653,6 +653,7 @@ data/properties.json | deflated | 397 | be182b84fd472a4df5f7d24cde2617677310c71a
 data/preferences.json | deflated | 134 | 24085cc7c3325fa74f3db6d810f23fc525110007139aca3048b1ddb24680ee02
 data/views.json | deflated | 3 | 37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570
 data/chats.json | deflated | 774 | d43aaf0cee839ee9b526b5a32becfe84361748a7a2b5b544b9a6bce4d1bbe6a6
+data/schedules.json | deflated | 3 | 37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570
 data/handoffs.json | deflated | 3 | 37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570
 data/tasks.json | deflated | 2438 | eedfbee42aea8dc281a24a50ddd45e342251f7dca4e8822d70d5627f5ae30079
 data/events.json | deflated | 42815 | ea752bb5bab6d13a49766bf237790f8be8a9ad705b83a72c67081ca0c01c5462

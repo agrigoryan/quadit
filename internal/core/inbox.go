@@ -36,6 +36,9 @@ const (
 	// NoteHandoff tells a chat's agent, on the chat, how a task the chat
 	// handed off turned out (HandoffOutcome, on the chat's activity line).
 	NoteHandoff = "handoff"
+	// NoteSchedulePaused tells a schedule's person that it paused itself,
+	// its runs failing (ScheduleFailed).
+	NoteSchedulePaused = "schedule_paused"
 )
 
 // NoteHeadlines are what a notification outside the app (a push, a mail's
@@ -58,6 +61,8 @@ var NoteHeadlines = map[string]string{
 	NoteNotNeeded:   "{who} closed your question in {title} as no longer needed",
 	NoteEpicChanged: "{who} changed {title}",
 	NoteHandoff:     "A task handed off by {title} moved on",
+
+	NoteSchedulePaused: "A schedule in {title} paused: its runs keep failing",
 }
 
 // NoteHeadline is the headline of an inbox item of the type noteType that

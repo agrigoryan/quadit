@@ -6,6 +6,7 @@ import {
   CircleDot,
   CircleSlash,
   ClipboardCheck,
+  Clock,
   Hourglass,
   Layers,
   type LucideIcon,
@@ -58,6 +59,7 @@ const icons: Record<NotificationType, LucideIcon | null> = {
   status: CircleDot,
   not_needed: CircleSlash,
   epic_changed: Layers,
+  schedule_paused: Clock,
 };
 
 /**

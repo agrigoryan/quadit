@@ -28,7 +28,7 @@ const OPEN_PART = `${W}/bootstrap?part=open`;
 const WHOLE = `${W}/bootstrap`;
 const WHO_AM_I = "/api/v1/auth/me";
 
-const user = { id: "u1", name: "Me" } as User;
+const user = { id: "u1", name: "Me", timezone: "UTC" } as User;
 const membership = { id: "w", slug: "acme", name: "Acme", role: "member" as const, handle: "me" };
 const copy = (over: Partial<BootstrapData> = {}): BootstrapData => ({
   seq: 10,

@@ -50,6 +50,44 @@ export type Handoff = {
   updated_seq: number;
 };
 
+/** When a schedule posts (core.Timing), by its own clock. */
+export type Timing = {
+  /** "once" (date, time), "every" (minutes), "daily" (time, on `days` or on all) or "monthly" (day, time). */
+  kind: string;
+  date?: string;
+  time?: string;
+  minutes?: number;
+  /** "mon" to "sun". */
+  days?: string[];
+  day?: number;
+  zone?: string;
+};
+
+/** A message Quadit posts in a chat at set times, as its person (core.Schedule). */
+export type Schedule = {
+  id: string;
+  chat_id: string;
+  /** Whose message it posts (a user id). */
+  person_id: string;
+  /** Who made it: the person, or an agent for them. */
+  created_by: string;
+  body: string;
+  timing: Timing;
+  /** When it posts next; none while paused. In the past: it waits for an agent able to answer. */
+  next_at?: number;
+  paused_at?: number;
+  /** "failed": it paused itself, its runs having failed one after another. */
+  paused_for?: string;
+  posted_at?: number;
+  /** When it last passed over a time, its last message still being answered. */
+  skipped_at?: number;
+  /** How many of its last runs failed, one after another. */
+  failures?: number;
+  created_at: number;
+  updated_seq: number;
+  deleted_at?: number;
+};
+
 /** What a chat was told of a task it handed off (core.HandoffOutcome), in a handoff.updated event's `outcome`. */
 export interface HandoffOutcome {
   /** The task's key. */

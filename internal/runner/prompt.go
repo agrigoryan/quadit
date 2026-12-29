@@ -340,7 +340,7 @@ func itemRecord(item wire.Item, key string, whole bool) string {
 }
 
 // itemHeadLine is the line an item's record begins with: its sequence, type,
-// task and author, each of its form.
+// task and author, each of its form, and whether a schedule posted it.
 func itemHeadLine(item wire.Item, key string) string {
 	parts := []string{"ITEM", "#" + strconv.FormatInt(item.Seq, 10)}
 	if itemTypeForm.MatchString(item.Type) {
@@ -349,6 +349,9 @@ func itemHeadLine(item wire.Item, key string) string {
 	parts = append(parts, key)
 	if author := strings.TrimPrefix(item.Author, "@"); handleForm.MatchString(author) && item.Type != "handoff" { // news is the server's
 		parts = append(parts, "from @"+author)
+	}
+	if item.Scheduled {
+		parts = append(parts, "(scheduled)")
 	}
 	line := strings.Join(parts, " ")
 	if item.Given {

@@ -119,6 +119,9 @@ func (e *exporter) omitPrivateChats(r *exportRows, byName map[string]any, evs *[
 		if handoffs, ok := byName["handoffs"].([]core.Handoff); ok {
 			byName["handoffs"] = keep(handoffs, func(h core.Handoff) bool { return !hiddenThreads[h.ThreadID] })
 		}
+		if schedules, ok := byName["schedules"].([]core.Schedule); ok {
+			byName["schedules"] = keep(schedules, func(s core.Schedule) bool { return !hiddenChats[string(s.ChatID)] })
+		}
 		hiddenFiles := map[string]bool{}
 		visibleFiles := map[string]bool{}
 		keptAtts := make([]core.Attachment, 0, len(r.atts))
