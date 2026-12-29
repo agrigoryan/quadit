@@ -1,27 +1,25 @@
 #!/usr/bin/env bash
 # A hand check of agent runs with the REAL programs: Claude Code and Codex
-# each get one small task through `quadit runner serve`. It SENDS REAL
-# PROMPTS, which cost money on the person's plans, so it is run by hand,
+# each get one small task from a server that runs its own agents. It SENDS
+# REAL PROMPTS, which cost money on the person's plans, so it is run by hand,
 # never by CI, and asks first:
 #
 #   scripts/agent-run-check.sh [--yes]
 #
 # Everything it makes is in one throwaway folder, ~/.quadit-agent-check.XXXXXX
-# (in the home folder: quadit runner add refuses a project folder under the
-# system's temporary folders): the quadit it builds, the server's data, the
-# settings (login and the computer's runner folder), the project folder,
-# and the logs. The server listens on 127.0.0.1 on a free port (never 4780).
+# (in the home folder, which a project's folder may be in): the quadit it
+# builds, the server's data, the settings, the project folder, and the logs. The server listens on 127.0.0.1 on a free port (never 4780).
 # Every QUADIT_ variable of the shell is unset first, so nothing of the
 # person's own Quadit is touched.
 #
 # Steps: build quadit; start the server; set up a workspace and its owner;
-# make two agents (one Claude Code, one Codex) and a project; log in with a
-# fresh settings folder, tie the project folder (quadit runner add) and
-# start quadit runner serve; assign one task to each agent ("write the word
-# OK into check-claude.txt", or check-codex.txt, "and say done"); wait for
-# both runs to end; judge each task by itself: it passes only when its run
-# is done, it wrote its own file (a regular one) and it has a reply;
-# stop the runner and the server; say where the logs are, and exit
+# turn the server's agents on and run them on this computer; make two
+# agents (one Claude Code, one Codex) and a project, and give the project
+# its folder; assign one task to each agent ("write the word OK into
+# check-claude.txt", or check-codex.txt, "and say done"); wait for both
+# runs to end; judge each task by itself: it passes only when its run is
+# done, it wrote its own file (a regular one) and it has a reply; stop the
+# server, which stops its programs; say where the logs are, and exit
 # non-zero naming each task that did not pass. The folder is kept.
 #
 # The programs run with the person's own sign-in and profile: Claude Code
@@ -131,7 +129,7 @@ for dir in "$data" "$settings" "$project" "$W/bin"; do
 done
 export QUADIT_CONFIG=$settings/config.json
 
-server="" runner="" stopped=""
+server="" stopped=""
 # stop_one PID NAME SECONDS: TERM, a wait of SECONDS at most, then KILL.
 stop_one() {
 	kill -TERM "$1" 2>/dev/null || return 0
@@ -146,27 +144,22 @@ stop_one() {
 	fi
 	wait "$1" 2>/dev/null || :
 }
-# stop_all stops the runner (which stops its programs), then the server,
-# and says in a last line what of the check is still alive: the two, and
-# each program group the runner recorded.
+# stop_all stops the server (which stops its programs) and says in a last
+# line what of the check is still alive: the server, and each process
+# group it wrote down and did not take off.
 stop_all() {
 	[ -z "$stopped" ] || return 0
 	stopped=1
 	local alive=""
-	if [ -n "$runner" ]; then
-		stop_one "$runner" "quadit runner serve" 30
-		kill -0 "$runner" 2>/dev/null && alive="$alive runner:$runner"
-		runner=""
-	fi
 	if [ -n "$server" ]; then
-		stop_one "$server" "the server" 15
+		stop_one "$server" "the server" 45
 		kill -0 "$server" 2>/dev/null && alive="$alive server:$server"
 		server=""
 	fi
 	local record pid
-	for record in "$settings"/runner/runs/*/record.json; do
+	for record in "$data"/agents/groups/*.json; do
 		[ -f "$record" ] || continue
-		pid=$(python3 -c 'import json,sys; print(int(json.load(open(sys.argv[1])).get("pid") or 0))' "$record" 2>/dev/null || echo 0)
+		pid=$(python3 -c 'import json,sys; print(int(json.load(open(sys.argv[1])).get("pgid") or 0))' "$record" 2>/dev/null || echo 0)
 		if [ "$pid" -gt 1 ] && kill -0 -- "-$pid" 2>/dev/null; then
 			alive="$alive program-group:$pid"
 		fi
@@ -180,8 +173,7 @@ stop_all() {
 logs() {
 	echo "logs: $W"
 	echo "  the server:     $W/server.log"
-	echo "  the runner:     $W/runner.log"
-	echo "  each run:       $settings/runner/logs"
+	echo "  each run:       $data/agents/logs"
 	echo "  the project:    $project"
 	echo "  the launches:   $W/launches.log"
 }
@@ -195,7 +187,7 @@ die() {
 	exit 1
 }
 
-# The runner finds claude and codex on its PATH: there, first, are
+# The server finds claude and codex on its PATH: there, first, are
 # wrappers of the check's that count the launches. The passive probes
 # (--version, --help, auth status, login status) pass straight through;
 # any other launch is counted in $W/launches, and the third of each
@@ -247,7 +239,7 @@ while [ "$port" = 4780 ]; do
 	port=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
 done
 url="http://127.0.0.1:$port"
-"$bin" serve --data "$data" --listen "127.0.0.1:$port" --url "$url" >"$W/server.log" 2>&1 &
+PATH="$wrap:$PATH" "$bin" serve --data "$data" --listen "127.0.0.1:$port" --url "$url" >"$W/server.log" 2>&1 &
 server=$!
 for _ in $(seq 1 40); do
 	c_url "$url/healthz" -o /dev/null && break
@@ -282,6 +274,8 @@ auth=$W/auth.header
 	umask 077
 	printf 'Authorization: Bearer %s\n' "$token" >"$auth"
 )
+# api METHOD PATH BODY calls the server as the person signed in.
+api() { c_url -b "$jar" -H "Origin: $url" -H "Content-Type: application/json" -X "$1" "$url/api/v1$2" -d "$3"; }
 # P runs quadit as the person, with no login file.
 P() { QUADIT_URL=$url QUADIT_TOKEN=$token QUADIT_CONFIG=$W/none.json "$bin" "$@"; }
 
@@ -290,11 +284,34 @@ P "do" agent.create '{"name":"Claude check","handle":"claude-check","program":"c
 P "do" agent.create '{"name":"Codex check","handle":"codex-check","program":"codex"}' >/dev/null || die "the Codex agent"
 printf '# Agent check\n' >"$project/README.md"
 
-printf '%s\n' "$token" | "$bin" login "$url" - >/dev/null || die "the login in $settings"
-PATH="$wrap:$PATH" "$bin" runner add CHK "$project" >"$W/runner-add.log" 2>&1 || die "quadit runner add: $(cat "$W/runner-add.log")"
-PATH="$wrap:$PATH" "$bin" runner serve --name "Agent check" >"$W/runner.log" 2>&1 &
-runner=$!
-echo "quadit runner serve is serving $project"
+# asked NAME: standard input is a change that is done at once, or a request
+# to the machine that runs the agents: waited for until it is done.
+asked() {
+	local request state i
+	request=$(python3 -c 'import json,sys; print((json.load(sys.stdin).get("request") or {}).get("id") or "")') || return 1
+	[ -n "$request" ] || return 0
+	for i in $(seq 1 60); do
+		c_url -b "$jar" "$url/api/v1/host-requests/$request" >"$W/request.json" || return 1
+		state=$(field request.state <"$W/request.json") || return 1
+		case "$state" in
+		"done") return 0 ;;
+		refused)
+			echo "$1 was refused: $(head -c 500 "$W/request.json")" >&2
+			return 1
+			;;
+		esac
+		sleep 0.5
+	done
+	echo "$1: not answered in 30s" >&2
+	return 1
+}
+api PATCH /admin/agents '{"enabled":true,"paused":false,"parallel":2}' >"$W/agents.json" || die "turning the agents on"
+where=$(c_url -b "$jar" "$url/api/v1/w/$slug/agents/host" | field where) || die "where the agents run"
+[ "$where" = here ] || die "the agents do not run on this server ($where)"
+api POST /admin/agents/check '{}' | asked "the look for the programs" || die "the look for the programs"
+source=$(python3 -c 'import json,sys; print(json.dumps({"expect": None, "path": sys.argv[1], "mode": "in_place"}))' "$project")
+api PUT "/w/$slug/projects/CHK/source" "$source" | asked "the project's folder" || die "the project's folder"
+echo "the server runs the agents, in $project"
 
 # Each task names a file of its own: one program's file never passes the
 # other's task.
@@ -316,7 +333,7 @@ runs = sorted(page.get("runs") or [], key=lambda r: r["id"])
 if not runs:
     print("\x1f".join(["0", "no run yet", "", "0", "0", ""])); sys.exit()
 run = runs[-1]
-reply = [c["body"] for c in page.get("comments") or [] if c.get("run_id") == run["id"] and (c.get("body") or "").strip()]
+reply = [c["body"] for c in page.get("messages") or [] if c.get("run_id") == run["id"] and (c.get("body") or "").strip()]
 ended = run["state"] not in ("requested", "claimed", "running")
 one = " ".join((reply[-1] if reply else "").split())[:300]
 print("\x1f".join([("1" if ended else "0"), run["state"], run.get("reason") or "", str(len(runs)),
