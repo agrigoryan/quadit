@@ -9,6 +9,7 @@ import { useMemo } from "react";
 import { FileText, MessageSquare } from "lucide-react";
 import { Link } from "react-router";
 import { t } from "@/lib/i18n";
+import { useChatNames } from "@/data/chat-name";
 import { useRow, useRowEvenIfGone, useSlug } from "@/data/selectors";
 import { type MentionRef, useTaskMentions } from "@/data/task-detail";
 import type { Task } from "@/types/core";
@@ -60,6 +61,7 @@ const linkStyle = "min-w-0 flex-1 truncate py-1.5 outline-none after:absolute af
 function ChatMention({ mention }: { mention: Mention }) {
   const slug = useSlug();
   const chat = useRowEvenIfGone("chats", mention.id);
+  const chatName = useChatNames();
   const key = chat?.key ?? mention.key ?? "";
   return (
     <li className={rowStyle}>
@@ -67,7 +69,7 @@ function ChatMention({ mention }: { mention: Mention }) {
         <MessageSquare className="size-4 text-ink-3" aria-hidden />
       </span>
       <Link to={chatPath(slug, key)} className={linkStyle}>
-        {t("chats.inChat", { title: chat?.title ?? mention.title })}
+        {t("chats.inChat", { title: chat ? chatName(chat) : mention.title })}
       </Link>
     </li>
   );

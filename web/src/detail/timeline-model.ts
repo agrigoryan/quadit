@@ -14,6 +14,7 @@ import { isOpenRun, type Run } from "@/types/runs";
 import type { Handoff, HandoffOutcome } from "@/types/chats";
 import { type Known, knownRows, type StoredRows } from "@/detail/timeline-known";
 import {
+  answersPhrase,
   askedPhrase,
   changePhrases,
   commentDeletedPhrase,
@@ -28,9 +29,6 @@ import {
   relationRemovedPhrase,
 } from "@/detail/timeline-phrases";
 import type { Changes } from "@/tasks/properties/property";
-
-/** The changes to a chat's own row that its timeline tells. */
-const CHAT_CHANGES = new Set(["title", "archived_at", "deleted_at"]);
 
 export interface LineItem {
   kind: "line";
@@ -73,13 +71,17 @@ interface QuestionItem {
   decision: Decision;
 }
 
-/** A person asked that an agent's session start afresh from here (session.fresh). */
+/**
+ * A person asked that an agent's session on a task start afresh from here
+ * (session.fresh), or reset the context of a chat, for whichever agent
+ * answers there (chat.reset: no agentId).
+ */
 export interface FreshItem {
   kind: "fresh";
   id: string;
   at: number;
   actorId: string;
-  agentId: string;
+  agentId?: string;
 }
 
 /** What a chat was told of a task it handed off (handoff.updated): one sentence, the task a link. */
@@ -131,7 +133,7 @@ type Card =
   /** `tie` orders runs at one place (one comment asked two agents): by when each was made, then by id. */
   | { kind: "run"; at: number; seq: number; tie: string; item: RunBlockItem }
   | { kind: "question"; at: number; seq: number; decision: Decision }
-  | { kind: "fresh"; at: number; seq: number; actorId: string; agentId: string }
+  | { kind: "fresh"; at: number; seq: number; actorId: string; agentId?: string }
   | { kind: "outcome"; at: number; seq: number; taskId: string; outcome: HandoffOutcome };
 
 /** A step on the way to an item: field changes and files are merged before they are put into words. */
@@ -149,6 +151,9 @@ const isCard = (atom: Atom): atom is Card =>
   atom.kind === "outcome";
 
 const row = <T>(ev: FeedEvent) => ev.data.row as T | undefined;
+
+/** Whether an event is a chat's context being reset: every agent's session there starts afresh after it. */
+const resetsContext = (ev: FeedEvent) => ev.type === "chat.updated" && !!ev.data.changes?.context_from_seq;
 
 /** Whose timeline it is: the task's (or the chat's) id, which its own events name, and its thread's, which its rows carry. */
 export interface TimelineOwner {
@@ -211,21 +216,10 @@ function atomsOf(
   switch (ev.type) {
     case "task.created":
       return ev.entity_id === taskId ? line(t("timeline.created")) : [];
-    case "chat.created":
-      return ev.entity_id === taskId ? line(t("timeline.createdChat")) : [];
     case "task.updated":
-    case "task.deleted":
-    case "chat.updated":
-    case "chat.deleted":
-    case "chat.restored": {
+    case "task.deleted": {
       if (ev.entity_id !== taskId || !ev.data.changes) return [];
       const changes = { ...ev.data.changes };
-      // A chat's own row says only what its person did to it: its title, the archive, the trash. Its status and
-      // whom it waits on move with every run and question; those are said by the runs and the questions.
-      if (ev.type.startsWith("chat.")) {
-        for (const field of Object.keys(changes)) if (!CHAT_CHANGES.has(field)) delete changes[field];
-        if (Object.keys(changes).length === 0) return [];
-      }
       // A question already says who it is asked of; do not say it twice.
       if (withDecision.has(ev.change_id)) {
         delete changes.waiting_on_id;
@@ -233,6 +227,9 @@ function atomsOf(
       }
       return [{ kind: "changes", ...base, changes, data: ev.data }];
     }
+    case "chat.updated":
+      if (resetsContext(ev)) return [{ kind: "fresh", at: ev.at, seq: ev.seq, actorId: ev.actor_id }];
+      return line(answersPhrase(ev.data.changes?.agent_id));
     case "task.related":
       // The relation's own event belongs to the task at the other end; this one is ours.
       return ev.entity_id === taskId
@@ -395,8 +392,11 @@ function runCards(events: FeedEvent[], points: Point[], runs: Run[], replies: Ma
   const made = new Map<string, number>();
   /** Where a new session was asked, by session. */
   const freshAt = new Map<string, number[]>();
+  /** Where a chat's context was reset, for all its sessions. */
+  const resets: number[] = [];
   for (const ev of events) {
     if (ev.type === "run.created") made.set(ev.entity_id, ev.seq);
+    if (resetsContext(ev)) resets.push(ev.seq);
     if (ev.type === "session.fresh") freshAt.set(ev.entity_id, [...(freshAt.get(ev.entity_id) ?? []), ev.seq]);
   }
   const lastGeneration = new Map<string, number>();
@@ -409,7 +409,8 @@ function runCards(events: FeedEvent[], points: Point[], runs: Run[], replies: Ma
       // A retry sits where it was asked again, not by the request it asks again.
       const seq = (run.retry_of ? undefined : run.cause_seq) ?? made.get(run.id) ?? seqAt(points, run.requested_at);
       const since = lastSeq.get(run.session_id) ?? 0;
-      const asked = accepted && (freshAt.get(run.session_id) ?? []).some((at) => at > since && at < seq + 0.5);
+      const asked =
+        accepted && [...resets, ...(freshAt.get(run.session_id) ?? [])].some((at) => at > since && at < seq + 0.5);
       const before = accepted && !asked ? lastGeneration.get(run.session_id) : undefined;
       if (accepted) {
         lastGeneration.set(run.session_id, run.generation);

@@ -1,34 +1,26 @@
 // A chat's page, against the real server: a chat longer than the window
 // opens at its newest entry and scrolls, and offers the way back to its
 // latest once scrolled up; a question the agent asks in it is answered
-// there by its person; and an address at that question lands on it.
+// there by its person; and an address at that question lands on it. A
+// project opens on its chat, where the first message picks its agent.
 //
 // The specs that drove a run through a stand-in computer (claim, accept,
 // items, end, watch) went with the computers: the server runs the agents
 // itself (runners design v3.2). They come back once the server can start a
 // stand-in program in place of a real one.
 
+import { randomUUID } from "node:crypto";
 import { expect, test } from "./quadit";
-import { AGENT, OWNER, WORKSPACE } from "./run";
+import { AGENT, chatOf, OWNER, WORKSPACE } from "./run";
 
 test("a long chat opens at its newest, scrolls, answers a question, and lands on it by its address", async ({
   page,
   project,
   quadit,
 }) => {
-  const { key } = JSON.parse(
-    await quadit.cli(
-      "--json",
-      "do",
-      "chat.create",
-      JSON.stringify({
-        project: project.key,
-        agent: `@${AGENT.handle}`,
-        title: "Plan the arena",
-        message: "First message.",
-      }),
-    ),
-  ) as { key: string };
+  const key = await chatOf(page, project.key);
+  await quadit.cli("do", "chat.set_agent", JSON.stringify({ id: key, agent: `@${AGENT.handle}` }));
+  await quadit.cli("do", "message.create", JSON.stringify({ chat: key, body: "First message." }));
 
   // Enough said in it to pass the fold many times over.
   const paragraph = "A long answer about the arena, its lights, its floor and its walls. ".repeat(6);
@@ -64,21 +56,31 @@ test("a long chat opens at its newest, scrolls, answers a question, and lands on
     .toBe("picked");
 });
 
-test("a new chat is the empty chat: written in the project picked, it opens as the chat, listed in the sidebar", async ({
+test("a project opens on its chat: an agent is picked with the first message, which is then its answer to give", async ({
   page,
   project,
+  quadit,
 }) => {
-  // The agent asked for: agents other tests make may come before it by name.
-  await page.goto(`/${WORKSPACE.slug}/chats/new?project=${project.key}&agent=${AGENT.handle}`);
-  await expect(page.getByRole("heading", { name: /^What should we work on in/ })).toContainText(project.name);
-  await expect(page.getByRole("button", { name: `Agent: @${AGENT.handle}` })).toBeVisible();
-  const box = page.getByRole("textbox", { name: `Message to @${AGENT.handle}` });
+  // Two agents at least, so that one has to be picked: Send asks which.
+  const other = `other-${randomUUID().slice(0, 6)}`;
+  await quadit.cli("do", "agent.create", JSON.stringify({ name: "Other", handle: other, program: "claude" }));
+  await page.goto(`/${WORKSPACE.slug}/my-work`);
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await nav.getByRole("link", { name: project.name, exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/${WORKSPACE.slug}/p/${project.key}/chat$`));
+  await expect(page.getByRole("heading", { name: `What should we work on in ${project.name}?` })).toBeVisible();
+
+  const box = page.getByRole("textbox", { name: "New message" });
   await box.fill("Plan the boss fight");
   await box.press("Enter");
-  await expect(page).toHaveURL(new RegExp(`/${WORKSPACE.slug}/chat/C-\\d+$`));
+  await page.getByRole("combobox", { name: "Agent that answers here" }).fill(`@${AGENT.handle}`);
+  await page.getByRole("option", { name: new RegExp(`^${AGENT.name}`) }).click();
   const conversation = page.getByRole("log", { name: "Conversation" });
   await expect(conversation.getByRole("article", { name: "Your message" })).toContainText("Plan the boss fight");
-  await expect(
-    page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Plan the boss fight/ }),
-  ).toBeVisible();
+
+  // It is remembered, for everyone and after a reload.
+  await page.reload();
+  const picker = page.locator("main header").getByRole("button", { name: `Agent that answers here: @${AGENT.handle}` });
+  await expect(picker).toBeVisible();
+  await expect(conversation.getByText("Plan the boss fight")).toBeVisible();
 });

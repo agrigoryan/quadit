@@ -120,34 +120,16 @@ beforeEach(() => {
 });
 
 describe("buildTimeline", () => {
-  it("tells of a chat's own row only its title, archive and trash, not the status its runs move", () => {
-    const events = [
-      ev(10, "chat.updated", { data: { changes: { status_id: { from: "s1", to: "s2" } } } }),
-      ev(11, "chat.updated", {
-        data: { changes: { waiting_on_id: { from: null, to: "u1" }, title: { from: "Boss", to: "The boss" } } },
-      }),
-      ev(12, "chat.updated", { data: { changes: { archived_at: { from: null, to: 12_000 } } } }),
-    ];
-    // The status and the wait are left out; the rename and the archive are said.
-    expect(said(timeline({ events }))).toEqual(["renamed this from “Boss” to “The boss”, archived this"]);
-  });
-
-  it("says a chat was made, trashed and restored as a chat's, not a task's", () => {
+  it("tells of a chat's own row who answers there now and where its context was reset, nothing else", () => {
     const events = [
       ev(10, "chat.created", { entity_type: "chat" }),
-      // An hour apart: a trash undone at once folds away and says nothing.
-      ev(11, "chat.deleted", {
-        at: 3_600_000,
-        entity_type: "chat",
-        data: { changes: { deleted_at: { from: 0, to: 3_600_000 } } },
-      }),
-      ev(12, "chat.restored", {
-        at: 7_200_000,
-        entity_type: "chat",
-        data: { changes: { deleted_at: { from: 3_600_000, to: 0 } } },
-      }),
+      ev(11, "chat.updated", { data: { changes: { agent_id: { from: "a1", to: "u1" } } } }),
+      ev(12, "chat.updated", { data: { changes: { context_from_seq: { from: null, to: 12 } } } }),
+      ev(13, "chat.updated", { data: { changes: { activity_seq: { from: 12, to: 13 } } } }),
     ];
-    expect(said(timeline({ events }))).toEqual(["created this chat", "moved this to the trash", "restored this"]);
+    const items = timeline({ events });
+    // The reset names no agent: it is for whichever answers there.
+    expect(said(items)).toEqual(["chose Ann to answer here", "fresh:undefined"]);
   });
 
   it("puts a run's block just after the comment that asked it, before what came next", () => {

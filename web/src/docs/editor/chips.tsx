@@ -9,7 +9,7 @@ import { useMemo, useState } from "react";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import {
-  useChatByKeyEvenIfGone,
+  useChatByKey,
   useLookupEvenIfGone,
   useMe,
   useRowEvenIfGone,
@@ -154,10 +154,10 @@ export function DecisionChip({ decisionRef, editable }: { decisionRef: string; e
   // A trashed task is found, so its decision shows as gone.
   const taskHere = useTaskByKeyEvenIfGone(m?.[1]);
   // A question asked in a chat: the chat's key.
-  const chat = useChatByKeyEvenIfGone(m?.[1]);
+  const chat = useChatByKey(m?.[1]);
   const task = taskHere ?? chat;
   const inChat = !taskHere && !!chat;
-  const live = !!task && !task.deleted_at;
+  const live = !!task && !taskHere?.deleted_at;
   const decisions = useRows("decisions");
   const meId = useMe()?.user_id;
   const number = m ? Number(m[2]) : 0;

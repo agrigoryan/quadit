@@ -27,8 +27,14 @@ import { leaveForPage } from "@/nav/task-queue";
 
 export const taskPath = (slug: string, key: string) => `/${slug}/task/${key}`;
 
-/** A chat's page: a chat's key at a task's address goes here (detail/task-view.tsx). */
+/** A chat by its key, wherever its page is: a chat's key at a task's address goes here (detail/task-view.tsx). */
 export const chatPath = (slug: string, key: string) => `/${slug}/chat/${key}`;
+
+/** The page of a project's main chat. */
+export const projectChatPath = (slug: string, project: { key: string }) => `/${slug}/p/${project.key}/chat`;
+
+/** The page of the reader's own chat, over the whole workspace. */
+export const workspaceChatPath = (slug: string) => `/${slug}/chat`;
 
 const TASK_PATH = /\/task\/[^/]+\/?$/;
 

@@ -106,7 +106,7 @@ export const detail = {
   "timeline.earlierFailed": "Could not read the earlier activity: {why}",
   "timeline.noConnection": "Waiting for a connection. The rest loads by itself as soon as the server can be reached.",
   "timeline.created": "created this task",
-  "timeline.createdChat": "created this chat",
+  "timeline.chatAgent": "chose {agent} to answer here",
   // Where a person asked an agent's conversation to start afresh (conversation.fresh).
   "timeline.fresh": "Context reset for {agent}, asked by {name}",
   "timeline.status": "moved this from {from} to {to}",

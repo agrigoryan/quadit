@@ -1,7 +1,7 @@
 // One destination in a navigation list: an icon, a label and a count.
 
 import type { ReactNode } from "react";
-import { NavLink } from "react-router";
+import { Link, NavLink } from "react-router";
 import { cx } from "@/lib/cx";
 import { formatNumber } from "@/lib/i18n";
 import { ui } from "@/lib/ui-state";
@@ -25,25 +25,40 @@ interface Props {
   /** Indented under a project. */
   nested?: boolean;
   end?: boolean;
+  /** Whether it is marked as the page that is open, where that is not told by its address: it stands for several pages. */
+  current?: boolean;
 }
 
-export function NavItem({ to, icon, label, count, loud, dot, dotTone = "quiet", collapsed, hint, nested, end }: Props) {
+export function NavItem({
+  to,
+  icon,
+  label,
+  count,
+  loud,
+  dot,
+  dotTone = "quiet",
+  collapsed,
+  hint,
+  nested,
+  end,
+  current,
+}: Props) {
   const quiet = !count && dot;
-  const link = (
-    <NavLink
-      to={to}
-      end={end}
-      onClick={() => ui.setDrawer(false)}
-      aria-label={collapsed ? label : undefined}
-      // The current page is marked by the aria-current NavLink sets, not by a className function: folded to
-      // icons the link is the tooltip's trigger, which joins class names as strings and would drop a function.
-      className={cx(
-        "group flex h-7 items-center gap-2 rounded-md text-sm text-ink-2 transition-colors hover:bg-press/60 hover:text-ink",
-        "[&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-ink-3",
-        "aria-[current=page]:bg-press aria-[current=page]:font-medium aria-[current=page]:text-ink aria-[current=page]:[&>svg]:text-ink",
-        collapsed ? "w-8 justify-center" : nested ? "pr-2 pl-7" : "px-2",
-      )}
-    >
+  // The current page is marked by aria-current, not by a className function: folded to icons the link is the
+  // tooltip's trigger, which joins class names as strings and would drop a function.
+  const shared = {
+    to,
+    onClick: () => ui.setDrawer(false),
+    "aria-label": collapsed ? label : undefined,
+    className: cx(
+      "group flex h-7 items-center gap-2 rounded-md text-sm text-ink-2 transition-colors hover:bg-press/60 hover:text-ink",
+      "[&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-ink-3",
+      "aria-[current=page]:bg-press aria-[current=page]:font-medium aria-[current=page]:text-ink aria-[current=page]:[&>svg]:text-ink",
+      collapsed ? "w-8 justify-center" : nested ? "pr-2 pl-7" : "px-2",
+    ),
+  };
+  const content = (
+    <>
       {icon}
       {!collapsed && <span className="min-w-0 flex-1 truncate">{label}</span>}
       {!collapsed && !!count && (
@@ -71,8 +86,18 @@ export function NavItem({ to, icon, label, count, loud, dot, dotTone = "quiet", 
           )}
         />
       )}
-    </NavLink>
+    </>
   );
+  const link =
+    current === undefined ? (
+      <NavLink {...shared} end={end}>
+        {content}
+      </NavLink>
+    ) : (
+      <Link {...shared} aria-current={current ? "page" : undefined}>
+        {content}
+      </Link>
+    );
   if (!collapsed) return link;
   return (
     <Tooltip label={label} hint={hint} side="right">

@@ -11,7 +11,7 @@ import { NavItem, NavSection } from "@/ui/nav-item";
 import { WorkspaceSwitcher } from "@/shell/workspace-switcher";
 import { IconButton } from "@/ui/button";
 import { SidebarProject } from "@/shell/sidebar-project";
-import { SidebarChats } from "@/chats/sidebar-chats";
+import { ChatNavItem } from "@/chats/chat-nav-item";
 import { SidebarAgents } from "@/insights/agents/sidebar-agents";
 
 // What the sidebar lists is the table in shell/destinations.tsx; this file only lays it out.
@@ -31,19 +31,17 @@ function Places({ group, slug, collapsed }: { group: DestinationGroup; slug: str
       {placesIn(group).map((place) => {
         const to = destinationPath(place, { slug, project: undefined, installAdmin: false });
         if (!to) return null;
+        const row = { to, label: t(place.label), icon: place.icon, hint: goKeys(place), collapsed };
+        if (place.chat) return <ChatNavItem key={place.id} {...row} />;
         return (
           <NavItem
             key={place.id}
-            to={to}
-            label={t(place.label)}
-            icon={place.icon}
-            hint={goKeys(place)}
+            {...row}
             count={place.count === "unread" ? unread.needs : undefined}
             dot={
               place.count === "unread" && unread.updates > 0 ? t("nav.unreadUpdates", { n: unread.updates }) : undefined
             }
             loud={!!place.count}
-            collapsed={collapsed}
           />
         );
       })}
@@ -97,8 +95,6 @@ function SidebarBody({ collapsed }: { collapsed: boolean }) {
         <div className={cx("flex flex-col gap-px", collapsed && "items-center")}>
           <Places group="top" slug={slug} collapsed={collapsed} />
         </div>
-
-        <SidebarChats slug={slug} collapsed={collapsed} />
 
         <SidebarAgents slug={slug} collapsed={collapsed} />
 

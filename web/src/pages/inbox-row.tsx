@@ -20,6 +20,7 @@ import { Link } from "react-router";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { canSeePage } from "@/data/access";
+import { useChatNames } from "@/data/chat-name";
 import { useLookup, useMe, useMember, useSlug } from "@/data/selectors";
 import { useThreadOwner } from "@/data/threads";
 import type { Dict } from "@/data/store";
@@ -110,9 +111,10 @@ export const InboxRow = memo(function InboxRow({ item, focused, onOpen, readOnly
   const taskKey = owner?.kind === "task" ? owner.row.key : undefined;
   // An item on a chat says the chat, not a key as a task's, and opens the chat.
   const chat = owner?.kind === "chat" ? owner.row : undefined;
+  const chatName = useChatNames();
   const slug = useSlug();
   const { key, title } = chat
-    ? { key: "", title: t("chats.inChat", { title: chat.title }) }
+    ? { key: "", title: t("chats.inChat", { title: chatName(chat) }) }
     : { key: taskKey ?? "", title: titleBeside(item.title, taskKey) };
   const Icon = icons[item.type] ?? MessageSquare;
   const who = actor ? `@${actor.handle}` : t("common.someone");

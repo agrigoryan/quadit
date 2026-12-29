@@ -9,12 +9,13 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { chatOwner, taskOwner } from "@/data/threads";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError } from "@/data/api";
+import { fakeChat } from "@/test/fake-chat";
 import { WithQuery } from "@/test/query";
 import { applyEvent, CopyOnWrite } from "@/data/apply";
 import { emptyCollections } from "@/data/collections";
 import { useEnsureTasks } from "@/data/find-task";
 import { clearStore, getState, loadBootstrap } from "@/data/store";
-import { useChatOfTask, useChatTasks, useMyChats } from "@/chats/data";
+import { useChatOfTask, useChatTasks, useMainChat } from "@/chats/data";
 import { failedReason, outcomeSentence } from "@/chats/outcome-line";
 import { addressedAgents } from "@/detail/run-outlook";
 import { buildTimeline } from "@/detail/timeline-model";
@@ -29,18 +30,13 @@ const ada = { user_id: "a1", role: "member", name: "Ada", kind: "agent", handle:
 const cody = { user_id: "a2", role: "member", name: "Cody", kind: "agent", handle: "cody" } as Member;
 
 const chatRow = (id: string, over: Partial<Chat> = {}): Chat =>
-  ({
+  fakeChat({
     id,
     thread_id: `th-${id}`,
     number: Number(id.slice(1)),
     key: `C-${id.slice(1)}`,
-    title: `Chat ${id}`,
-    project_id: "p1",
-    agent_id: "a1",
-    created_by: "u1",
-    activity_seq: 1,
     ...over,
-  }) as Chat;
+  });
 
 const taskRow = (id: string, over: Partial<Task> = {}): Task =>
   ({
@@ -109,7 +105,7 @@ describe("a chat's row", () => {
       throw new Error(`unexpected ${path}`);
     });
     renderHook(() => useEnsureTasks(["C-7"]), { wrapper: WithQuery });
-    await waitFor(() => expect(getState().collections.chats.c7?.title).toBe("Chat c7"));
+    await waitFor(() => expect(getState().collections.chats.c7?.key).toBe("C-7"));
     expect(getState().collections.tasks.c7).toBeUndefined();
   });
 
@@ -120,24 +116,25 @@ describe("a chat's row", () => {
     expect(c.chats.c1?.key).toBe("C-1");
     expect(c.tasks.c1).toBeUndefined();
     const d2 = new CopyOnWrite(c);
-    applyEvent(d2, ev(3, "chat.updated", { data: { row: { ...chatRow("c1"), title: "Renamed" } } }));
+    applyEvent(d2, ev(3, "chat.updated", { data: { row: chatRow("c1", { agent_id: "a2" }) } }));
     c = d2.done();
-    expect(c.chats.c1?.title).toBe("Renamed");
+    expect(c.chats.c1?.agent_id).toBe("a2");
   });
 });
 
-describe("the reader's chats", () => {
-  it("are their own, not archived, newest activity first", () => {
+describe("the main chat", () => {
+  it("is a project's, or with none given the reader's own, whatever other chats there are", () => {
     load({
       chats: [
-        chatRow("c1", { activity_seq: 5 }),
-        chatRow("c2", { activity_seq: 9 }),
-        chatRow("c3", { activity_seq: 7, archived_at: 1 }),
-        chatRow("c4", { activity_seq: 8, created_by: "u2" }),
+        chatRow("c1", { main: false }),
+        chatRow("c2"),
+        chatRow("c3", { project_id: undefined, person_id: "u1" }),
+        chatRow("c4", { project_id: "p2" }),
       ],
     });
-    const { result } = renderHook(() => useMyChats());
-    expect(result.current.map((c) => c.id)).toEqual(["c2", "c1"]);
+    expect(renderHook(() => useMainChat("p1")).result.current?.id).toBe("c2");
+    expect(renderHook(() => useMainChat()).result.current?.id).toBe("c3");
+    expect(renderHook(() => useMainChat("p9")).result.current).toBeUndefined();
   });
 });
 
@@ -174,8 +171,12 @@ describe("tasks from a chat", () => {
   });
 
   it("gives a task the chat it came from", () => {
-    load({ chats: [chatRow("c1")], tasks: [taskRow("t2"), taskRow("t5")], handoffs: [handoff("h1", "t2")] });
-    expect(renderHook(() => useChatOfTask("t2")).result.current?.title).toBe("Chat c1");
+    load({
+      chats: [chatRow("c1")],
+      tasks: [taskRow("t2"), taskRow("t5")],
+      handoffs: [handoff("h1", "t2")],
+    });
+    expect(renderHook(() => useChatOfTask("t2")).result.current?.id).toBe("c1");
     expect(renderHook(() => useChatOfTask("t5")).result.current).toBeUndefined();
   });
 });

@@ -1,15 +1,12 @@
-// Where each chat stands, for the lists of chats: one mark by a fixed
+// Where a chat stands, for its row in the sidebar: one mark by a fixed
 // priority. "needs": a question or an approval in it waits open on the
 // reader (an ordinary reply needs nobody: it is unread); "working": a run of it is at
 // work; "starting": a run of it is asked for, not yet taken;
 // "failed": its last run failed, or the server stopped it (no person
 // did); "unread": an item of it in the reader's inbox is unread, or
 // something happened in it since the reader last had it open (in this
-// browser); otherwise nothing. And the sidebar's groups: those
-// that need the reader, those at work or starting, then the rest by last
-// activity.
+// browser); otherwise nothing.
 
-import { useMemo } from "react";
 import { create } from "zustand";
 import { useMe, useRows } from "@/data/selectors";
 import { useKnownRunWaits } from "@/data/task-detail";
@@ -64,30 +61,6 @@ export function chatMark(chat: Chat, facts: MarkFacts): ChatMark {
   return null;
 }
 
-export interface ChatGroups {
-  needs: Chat[];
-  working: Chat[];
-  recent: Chat[];
-}
-
-/**
- * The sidebar's groups, at most `cap` chats in all: those that need the
- * reader first, then those at work or starting (each newest activity first), then the
- * rest by last activity.
- */
-export function groupChats(chats: readonly Chat[], marks: ReadonlyMap<string, ChatMark>, cap: number): ChatGroups {
-  const byActivity = [...chats].sort((a, b) => b.activity_seq - a.activity_seq);
-  const needs = byActivity.filter((c) => marks.get(c.id) === "needs");
-  const atWork = (mark: ChatMark | undefined) => mark === "working" || mark === "starting";
-  const working = byActivity.filter((c) => atWork(marks.get(c.id)));
-  const rest = byActivity.filter((c) => {
-    const mark = marks.get(c.id);
-    return mark !== "needs" && !atWork(mark);
-  });
-  const room = Math.max(0, cap - needs.length - working.length);
-  return { needs, working, recent: rest.slice(0, room) };
-}
-
 /** Where this browser keeps what each chat's activity was when it was last open. */
 const SEEN = "quadit.chat.seen";
 /** How many chats it remembers: the oldest seen go first. */
@@ -109,9 +82,9 @@ export function markChatSeen(chatId: string, activity: number) {
 }
 
 /**
- * Remembers the last answer of `fn`: the sidebar works marks out in many
- * places (its Chats, each project's Chats row) from the same tables, and
- * each table is the same array until it changes.
+ * Remembers the last answer of `fn`: the sidebar works a mark out for each
+ * chat's row from the same tables, and each table is the same array until
+ * it changes.
  */
 function lastAnswer<A, R>(fn: (rows: A, me: string) => R): (rows: A, me: string) => R {
   let last: { rows: A; me: string; out: R } | undefined;
@@ -121,48 +94,17 @@ function lastAnswer<A, R>(fn: (rows: A, me: string) => R): (rows: A, me: string)
   };
 }
 
-const NOTHING_ASKED: ReadonlySet<string> = new Set();
-const NO_RUNS: ReadonlyMap<string, Run> = new Map();
-
-/** Each chat's mark, from the copy: its questions, the reader's inbox, its runs, and what this browser saw of it. */
-export function useChatMarks(chats: readonly Chat[], enabled = true): Map<string, ChatMark> {
+/** A chat's mark, from the copy: its questions, the reader's inbox, its runs, and what this browser saw of it. */
+export function useChatMark(chat: Chat | undefined): ChatMark {
   const me = useMe().user_id;
-  const decisions = useRows("decisions");
-  const notifications = useRows("notifications");
+  const asked = askedOf(useRows("decisions"), me);
+  const unreadItems = unreadOf(useRows("notifications"), me);
   const runs = useRows("runs");
+  const lastRun = newestRuns(runs, me);
+  const runsById = indexRuns(runs, me);
   const waitsByRun = useKnownRunWaits((s) => s.byRun);
   const seen = useSeenChats((s) => s.seen);
-  const asked = enabled ? askedOf(decisions, me) : NOTHING_ASKED;
-  const unreadItems = enabled ? unreadOf(notifications, me) : NOTHING_ASKED;
-  const lastRun = enabled ? newestRuns(runs, me) : NO_RUNS;
-  const runsById = enabled ? indexRuns(runs, me) : NO_RUNS;
-  return useMemo(() => {
-    const out = new Map<string, ChatMark>();
-    if (!enabled) return out;
-    const facts = { asked, unreadItems, lastRun, runsById, waitsByRun, seen };
-    for (const chat of chats) out.set(chat.id, chatMark(chat, facts));
-    return out;
-  }, [chats, asked, unreadItems, lastRun, runsById, waitsByRun, seen, enabled]);
-}
-
-/** The one mark a project's Chats row carries: one of its chats needs the reader, else one is at work. */
-export type ProjectChatsMark = "needs" | "working" | null;
-
-/** The mark for a project's Chats row, from every chat of the project the reader sees. */
-export function useProjectChatsMark(projectId: string, enabled = true): ProjectChatsMark {
-  const all = useRows("chats");
-  const chats = useMemo(() => all.filter((c) => c.project_id === projectId), [all, projectId]);
-  const marks = useChatMarks(chats, enabled);
-  return projectMark(marks.values());
-}
-
-export function projectMark(marks: Iterable<ChatMark>): ProjectChatsMark {
-  let working = false;
-  for (const mark of marks) {
-    if (mark === "needs") return "needs";
-    if (mark === "working" || mark === "starting") working = true;
-  }
-  return working ? "working" : null;
+  return chat ? chatMark(chat, { asked, unreadItems, lastRun, runsById, waitsByRun, seen }) : null;
 }
 
 const askedOf = lastAnswer((decisions: readonly Decision[], me: string) => {

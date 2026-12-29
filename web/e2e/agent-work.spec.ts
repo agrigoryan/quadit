@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./agents";
-import { OWNER, WORKSPACE } from "./run";
+import { chatOf, OWNER, WORKSPACE } from "./run";
 import { claude, claudeSays, claudeWorks } from "./standin";
 
 const exec = promisify(execFile);
@@ -148,14 +148,9 @@ test("an agent's card shows its open run, and Stop stops it", async ({ page, age
 
 test("a chat's run is stopped from its message box", async ({ page, agents, project, handle }) => {
   await agents.play(claudeWorks("Planning the arena."));
-  const { key } = JSON.parse(
-    await agents.cli(
-      "--json",
-      "do",
-      "chat.create",
-      JSON.stringify({ project: project.key, agent: `@${handle}`, title: "Plan the arena", message: "Plan it." }),
-    ),
-  ) as { key: string };
+  const key = await chatOf(page, project.key);
+  await agents.cli("do", "chat.set_agent", JSON.stringify({ id: key, agent: `@${handle}` }));
+  await agents.cli("do", "message.create", JSON.stringify({ chat: key, body: "Plan it." }));
 
   await page.goto(`/${WORKSPACE.slug}/chat/${key}`);
   const conversation = page.getByRole("log", { name: "Conversation" });

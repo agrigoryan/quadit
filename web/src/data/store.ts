@@ -344,7 +344,7 @@ export function loadBootstrap(slug: string, data: BootstrapData, opts: LoadOptio
         old = keep.collections.tasks[row.task_id];
       }
       if (!old) return false;
-      return !partial || (old.project_id !== "" && !projectIDs.has(old.project_id)) || left.has(old.id);
+      return !partial || (!!old.project_id && !projectIDs.has(old.project_id)) || left.has(old.id);
     };
     for (const name of ["messages", "attachments", "links", "properties", "dbviews"] as const) {
       const table = c[name] as Dict<AnyRow>;
@@ -356,10 +356,6 @@ export function loadBootstrap(slug: string, data: BootstrapData, opts: LoadOptio
     c.watchers = { ...keep.collections.watchers, ...c.watchers };
     for (const task of Object.values(keep.collections.tasks)) {
       if (task.deleted_at && !c.tasks[task.id]) c.tasks[task.id] = task;
-    }
-    // So are chats opened that the copy leaves out (archived, trashed): their pages show them as they are.
-    for (const chat of Object.values(keep.collections.chats)) {
-      if ((chat.deleted_at || chat.archived_at) && !c.chats[chat.id]) c.chats[chat.id] = chat;
     }
     for (const decision of Object.values(keep.collections.decisions)) {
       if (decision.deleted_at && !c.decisions[decision.id]) c.decisions[decision.id] = decision;

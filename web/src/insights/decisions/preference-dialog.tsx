@@ -72,7 +72,7 @@ export function deletePreference(pref: Preference) {
 
 interface Props {
   /** The answered decision the rule comes from, with its task's project; leave out for a rule of its own. */
-  from?: { decision: Decision; projectId: string };
+  from?: { decision: Decision; projectId?: string };
   onClose: () => void;
 }
 

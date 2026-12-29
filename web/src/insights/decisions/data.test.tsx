@@ -7,6 +7,7 @@
 
 import { renderHook } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { fakeChat } from "@/test/fake-chat";
 import { clearStore, loadBootstrap } from "@/data/store";
 import { countBy, matches, noFilters, useEntries } from "@/insights/decisions/data";
 import type { Decision, Member, User, Workspace } from "@/types/core";
@@ -82,27 +83,27 @@ describe("a decision asked in a chat", () => {
       me: { user_id: "u1", role: "member", kind: "person" } as Member,
       user: { id: "u1" } as User,
       workspace: { id: "w", slug: "acme" } as Workspace,
-      tasks: [{ id: "t1", thread_id: "th-t1", key: "SVA-1", project_id: "p1", status_id: "s1", title: "Jump" }],
-      chats: [
+      tasks: [
         {
-          id: "c1",
-          thread_id: "th-c1",
-          key: "C-2",
-          number: 2,
+          id: "t1",
+          thread_id: "th-t1",
+          key: "SVA-1",
           project_id: "p1",
-          agent_id: "a1",
-          title: "Plan the arena",
+          status_id: "s1",
+          title: "Jump",
         },
       ],
+      projects: [{ id: "p1", key: "SVA", name: "SVA", rank: "a" }],
+      chats: [fakeChat()],
       decisions: [
         decision("onTask", 2, { state: "open", asked_id: "u1" }),
         decision("inChat", 3, { state: "open", asked_id: "u1", thread_id: "th-c1" }),
       ],
     });
     const all = renderHook(() => useEntries()).result.current;
-    expect(all.map((e) => [e.decision.id, e.task.row.title, e.task.kind === "chat"])).toEqual([
-      ["inChat", "Plan the arena", true],
-      ["onTask", "Jump", false],
+    expect(all.map((e) => [e.decision.id, e.task.row.key, e.text.includes("sva chat")])).toEqual([
+      ["inChat", "C-1", true],
+      ["onTask", "SVA-1", false],
     ]);
   });
 });

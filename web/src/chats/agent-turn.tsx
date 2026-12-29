@@ -36,6 +36,7 @@ import { lengthOfMs } from "@/lib/time";
 import type { Attached, Message } from "@/types/core";
 import type { TranscriptItem } from "@/types/transcript";
 import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
+import { Avatar } from "@/ui/avatar";
 import { Button } from "@/ui/button";
 import { FileGrid } from "@/ui/file-grid";
 import { Markdown } from "@/ui/markdown";
@@ -308,6 +309,12 @@ export function AgentTurn({ turn, tasks, waits, now, retryable, readOnly, files 
             {t("transcript.newSession", { program: programName(turn.run.program || agent?.program) })}
           </span>
           <span aria-hidden className="h-px flex-1 bg-line" />
+        </p>
+      )}
+      {turn.named && (
+        <p className="flex items-center gap-1.5 text-xs font-medium text-ink">
+          <Avatar member={agent} size="xs" />
+          {name}
         </p>
       )}
       {turn.run ? (

@@ -5,11 +5,14 @@
 // sending would start it (the chat's run outlook), attach, mention, and
 // Send, which is Stop while a run of the chat is open (a message written
 // then is still sent with Enter or its own button, and waits for the run as
-// on a task). Files come by the button, by paste, or dropped on the page.
+// on a task). With no agent chosen yet the row has the picker in its place,
+// and Send opens it: the message goes to the agent picked. Files come by the button, by paste, or dropped on the page.
 // The draft is kept until it is sent, as a task's is.
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { ArrowUp, AtSign, Square } from "lucide-react";
+import { setChatAgent } from "@/chats/actions";
+import { ChatAgentPicker, useAnsweringAgent } from "@/chats/chat-agent";
 import { useCan } from "@/data/access";
 import { readyFiles } from "@/data/comment-files";
 import { useMember, useRows } from "@/data/selectors";
@@ -67,7 +70,9 @@ export function ChatComposer({ chat }: { chat: Chat }) {
   const addFiles = (files: File[]) => addDraftFiles(chat.id, files);
   const { over, drop } = useDropFiles(addFiles);
   const box = useRef<HTMLTextAreaElement>(null);
-  const agent = useMember(chat.agent_id);
+  const agent = useAnsweringAgent(chat);
+  /** The picker is open: since Send was pressed with no agent to send to (then the pick sends), or by itself. */
+  const [picking, setPicking] = useState<"send" | "pick" | null>(null);
   const can = useCan();
   const run = useOpenRun(chat);
   const { files, uploading } = readyFiles(draft.files);
@@ -78,6 +83,13 @@ export function ChatComposer({ chat }: { chat: Chat }) {
 
   function submit() {
     if (!canSend) return;
+    if (!agent) return setPicking("send");
+    // The only agent there is needs no picking; what is chosen here is remembered.
+    if (!chat.agent_id) setChatAgent(chat, agent.user_id);
+    post();
+  }
+
+  function post() {
     createComment({ on: { chat }, body: draft.body.trim(), files });
     editDraft(chat.id, () => EMPTY_DRAFT);
   }
@@ -130,8 +142,19 @@ export function ChatComposer({ chat }: { chat: Chat }) {
 
       <div className="flex items-center gap-1 px-2 pb-2">
         <div className="flex min-w-0 flex-1 items-center gap-1.5 pl-1.5 text-xs text-ink-2">
-          <Avatar member={agent} size="xs" />
-          <span className="shrink-0 font-medium text-ink">{agent?.name ?? t("common.agent")}</span>
+          {agent ? (
+            <>
+              <Avatar member={agent} size="xs" />
+              <span className="shrink-0 font-medium text-ink">{agent.name}</span>
+            </>
+          ) : (
+            <ChatAgentPicker
+              chat={chat}
+              open={!!picking}
+              onOpenChange={(open) => setPicking(open ? "pick" : null)}
+              onPicked={picking === "send" ? post : undefined}
+            />
+          )}
           {agent && (
             // Where sending would start it, as the server works it out now.
             <div aria-live="polite" className="min-w-0 truncate [&>p]:block [&>p]:truncate [&_svg]:hidden">

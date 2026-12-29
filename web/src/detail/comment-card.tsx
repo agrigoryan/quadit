@@ -45,7 +45,7 @@ export function When({ at }: { at: number }) {
 interface BoxProps {
   label: string;
   /** The task's project, whose pages the box writes with their titles (ui/mention-textarea.tsx). */
-  projectId: string;
+  projectId?: string;
   initial?: string;
   submitLabel: string;
   onSubmit: (body: string) => void;
@@ -159,7 +159,7 @@ interface EntryProps {
   /** What the comment said before each edit, oldest first. */
   earlier: Earlier[];
   /** The task's project: who may delete a comment depends on it. */
-  projectId: string;
+  projectId?: string;
   readOnly: boolean;
   onReply?: () => void;
   /** Shown inside its run's block, which says whose run it is. */

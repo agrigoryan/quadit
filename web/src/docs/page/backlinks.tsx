@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { MessageSquare } from "lucide-react";
 import { t } from "@/lib/i18n";
+import { useChatNames } from "@/data/chat-name";
 import { useLookup, useLookupEvenIfGone } from "@/data/selectors";
 import { useRestLoaded } from "@/data/store";
 import { PageIcon, docTitle } from "@/ui/page-name";
@@ -52,6 +53,7 @@ export function BacklinksDialog({ docId, open, onClose }: { docId: string; open:
   const restLoaded = useRestLoaded();
   const docs = useLookup("docs");
   const row = "flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-hover";
+  const chatName = useChatNames();
   // A task that is not in the copy: finished and still on its way, or in a project this person cannot see.
   const unknown = links.filter((l) => l.kind === "task" && !known[l.id] && !knownChats[l.id]).length;
   const shown = links.filter((l) => (l.kind === "task" ? !!tasks[l.id] || !!chats[l.id] : !!docs[l.id]));
@@ -75,7 +77,7 @@ export function BacklinksDialog({ docId, open, onClose }: { docId: string; open:
                     }}
                   >
                     <MessageSquare className="size-4 shrink-0 text-ink-3" aria-hidden />
-                    <span className="min-w-0 flex-1 truncate">{t("chats.inChat", { title: chat.title })}</span>
+                    <span className="min-w-0 flex-1 truncate">{t("chats.inChat", { title: chatName(chat) })}</span>
                   </button>
                 </li>
               );

@@ -26,8 +26,8 @@ test("a project's settings open from its page among its pages, and lead back to 
   await expect(page).toHaveURL(new RegExp(`/p/${project.key}/settings/labels$`));
 
   await nav.getByRole("link", { name: project.name, exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/${WORKSPACE.slug}/p/${project.key}$`));
-  await expect(main.getByRole("heading", { level: 1, name: project.name })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/${WORKSPACE.slug}/p/${project.key}/chat$`));
+  await expect(main.getByRole("heading", { name: `What should we work on in ${project.name}?` })).toBeVisible();
 
   await page.goto(`/${WORKSPACE.slug}/settings/projects/${project.key}`);
   await expect(page).toHaveURL(new RegExp(`/settings/projects/${project.key}/general$`));

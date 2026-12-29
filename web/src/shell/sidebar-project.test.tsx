@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-// A project in the sidebar (shell/sidebar.tsx): its name leads to its own
-// page; a chevron folds its pages away, and the sidebar remembers that; the
+// A project in the sidebar (shell/sidebar.tsx): its name leads to its
+// chat; a chevron folds its pages away, and the sidebar remembers that; the
 // row is marked while one of its pages is open, its settings too (they have
 // no row of their own); a menu has its settings and its link.
-// Folded to icons, its mark leads to its own page too.
+// Folded to icons, its mark leads to its chat too.
 
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -13,9 +13,9 @@ import { clearStore, loadBootstrap } from "@/data/store";
 import { readKept } from "@/lib/kept";
 import { useUi } from "@/lib/ui-state";
 import { Sidebar } from "@/shell/sidebar";
+import { fakeChat } from "@/test/fake-chat";
 import { WithQuery } from "@/test/query";
 import type { Decision, Member, Project, User, Workspace } from "@/types/core";
-import type { Chat } from "@/types/chats";
 import type { Run } from "@/types/runs";
 import { TooltipProvider } from "@/ui/tooltip";
 
@@ -63,10 +63,10 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("a project in the sidebar", () => {
-  it("leads to the project's own page by its name", async () => {
+  it("leads to the project's chat by its name", async () => {
     show("/acme/my-work");
     await userEvent.click(projectLink());
-    expect(address()).toBe("/acme/p/SVA");
+    expect(address()).toBe("/acme/p/SVA/chat");
   });
 
   it("folds its pages away and shows them again, and keeps which it folded", async () => {
@@ -84,9 +84,13 @@ describe("a project in the sidebar", () => {
     expect(readKept("quadit.sidebar.folded", null)).toEqual({});
   });
 
-  it("is the current page on its own page, and marks the project current on another of its pages", () => {
+  it("marks the project current on any of its pages, and the page itself under it", () => {
     show("/acme/p/SVA");
-    expect(projectLink().getAttribute("aria-current")).toBe("page");
+    expect(projectLink().getAttribute("aria-current")).toBe("true");
+    expect(within(nav()).getByRole("link", { name: "Overview" }).getAttribute("aria-current")).toBe("page");
+    show("/acme/p/SVA/chat");
+    expect(within(nav()).getByRole("link", { name: "Chat" }).getAttribute("aria-current")).toBe("page");
+    expect(within(nav()).getByRole("link", { name: "Overview" }).getAttribute("aria-current")).toBeNull();
     show("/acme/p/SVA/board");
     expect(projectLink().getAttribute("aria-current")).toBe("true");
     expect(within(nav()).getByRole("link", { name: "Board" }).getAttribute("aria-current")).toBe("page");
@@ -96,7 +100,7 @@ describe("a project in the sidebar", () => {
 
   it("stays marked while a task is open in a panel over the project's page", () => {
     show({ pathname: "/acme/task/SVA-1", state: { background: { pathname: "/acme/p/SVA" } } });
-    expect(projectLink().getAttribute("aria-current")).toBe("page");
+    expect(projectLink().getAttribute("aria-current")).toBe("true");
   });
 
   it("has no row for the project's settings, and marks the project while they are open", () => {
@@ -132,17 +136,17 @@ describe("a project in the sidebar", () => {
     expect(await screen.findByRole("menuitem", { name: "Copy link" })).toBeTruthy();
   });
 
-  it("folded to icons, leads by its mark to its own page, marked on any of its pages", async () => {
+  it("folded to icons, leads by its mark to its chat, marked on any of its pages", async () => {
     useUi.setState({ sidebarCollapsed: true });
     show("/acme/p/SVA/tasks");
     const mark = within(nav()).getByRole("link", { name: "Savanna" });
     expect(mark.getAttribute("aria-current")).toBe("page");
     await userEvent.click(mark);
-    expect(address()).toBe("/acme/p/SVA");
+    expect(address()).toBe("/acme/p/SVA/chat");
   });
 });
 
-describe("a project's Chats row", () => {
+describe("a chat's row", () => {
   function withChats(seed: { runs?: Run[]; decisions?: Decision[] }) {
     cleanup();
     clearStore();
@@ -154,18 +158,16 @@ describe("a project's Chats row", () => {
       members: [me],
       projects: [project, { id: "p2", key: "OPS", name: "Ops", rank: "b" }],
       chats: [
-        { id: "c1", thread_id: "th-c1", key: "C-1", title: "One", project_id: "p1", agent_id: "a1", created_by: "u9" },
-        { id: "c2", thread_id: "th-c2", key: "C-2", title: "Two", project_id: "p1", agent_id: "a1", created_by: "u1" },
-        {
+        fakeChat(),
+        fakeChat({ id: "c2", thread_id: "th-c2", key: "C-2", project_id: "p2" }),
+        fakeChat({
           id: "c3",
           thread_id: "th-c3",
           key: "C-3",
-          title: "Three",
-          project_id: "p2",
-          agent_id: "a1",
-          created_by: "u1",
-        },
-      ] as Chat[],
+          project_id: undefined,
+          person_id: "u1",
+        }),
+      ],
       runs: seed.runs ?? [],
       decisions: seed.decisions ?? [],
     });
@@ -179,25 +181,36 @@ describe("a project's Chats row", () => {
       </MemoryRouter>,
     );
   }
-  const chatsOf = (name: string) =>
-    within(within(nav()).getByRole("list", { name })).getByRole("link", { name: /^Chats/ });
+  const chatOf = (name: string) =>
+    within(within(nav()).getByRole("list", { name })).getByRole("link", { name: /^Chat/ });
   const run = (thread: string, state: Run["state"]) =>
     ({ id: `r-${thread}`, thread_id: thread, agent_id: "a1", state, requested_at: 1 }) as Run;
 
-  it("comes first among the project's pages and opens its chats", () => {
+  it("comes first among the project's pages and opens its chat; the workspace's is by the inbox", () => {
     withChats({});
     const links = within(within(nav()).getByRole("list", { name: "Savanna" })).getAllByRole("link");
-    expect(links.map((l) => l.textContent)).toEqual(["Chats", "Tasks", "Board", "Timeline", "Epics", "Docs"]);
-    expect(chatsOf("Savanna").getAttribute("href")).toBe("/acme/p/SVA/chats");
-    expect(within(chatsOf("Savanna")).queryByRole("img")).toBeNull();
+    expect(links.map((l) => l.textContent)).toEqual([
+      "Chat",
+      "Overview",
+      "Tasks",
+      "Board",
+      "Timeline",
+      "Epics",
+      "Docs",
+    ]);
+    expect(chatOf("Savanna").getAttribute("href")).toBe("/acme/p/SVA/chat");
+    expect(within(chatOf("Savanna")).queryByRole("img")).toBeNull();
+    expect(within(nav()).getByRole("link", { name: "Workspace chat" }).getAttribute("href")).toBe("/acme/chat");
   });
 
-  it("dots that one of the project's chats needs the reader, above one at work", () => {
+  it("dots that it needs the reader, above being at work", () => {
     withChats({
-      runs: [run("th-c1", "running"), run("th-c3", "requested")],
-      decisions: [{ id: "d1", thread_id: "th-c2", state: "open", asked_id: "u1" } as Decision],
+      runs: [run("th-c1", "running"), run("th-c2", "requested"), run("th-c3", "running")],
+      decisions: [{ id: "d1", thread_id: "th-c1", state: "open", asked_id: "u1" } as Decision],
     });
-    expect(within(chatsOf("Savanna")).getByRole("img", { name: "A chat needs you" })).toBeTruthy();
-    expect(within(chatsOf("Ops")).getByRole("img", { name: "A chat is at work" })).toBeTruthy();
+    expect(within(chatOf("Savanna")).getByRole("img", { name: "Needs you" })).toBeTruthy();
+    expect(within(chatOf("Ops")).getByRole("img", { name: "Starting" })).toBeTruthy();
+    const own = within(nav()).getByRole("link", { name: /Workspace chat/ });
+    expect(within(own).getByRole("img", { name: "Working" })).toBeTruthy();
   });
 });

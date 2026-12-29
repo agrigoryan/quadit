@@ -2,7 +2,7 @@
 // one place that maps a `thread_id` to its owner, read from the store's copy.
 
 import { getState, useStore } from "@/data/store";
-import { chatIn, ownerIn, taskIn, taskOrChatIn, type TaskOrChat, type ThreadOwner } from "@/data/thread-owners";
+import { chatIn, isChat, ownerIn, taskIn, taskOrChatIn, type TaskOrChat, type ThreadOwner } from "@/data/thread-owners";
 import type { Chat } from "@/types/chats";
 import type { Task } from "@/types/core";
 
@@ -13,6 +13,7 @@ export {
   epicIn,
   chatOwner,
   isChat,
+  isTrashed,
   ownerIn,
   taskAmong,
   taskIn,
@@ -58,7 +59,7 @@ export const getThreadTaskOrChat = (threadId: string | undefined): TaskOrChat | 
   taskOrChatIn(getState().collections, threadId);
 
 /** Not trashed or archived (selectors.isLive, which this file does not import: the store reads it). */
-const isLive = (owner: TaskOrChat) => !owner.row.deleted_at && !owner.row.archived_at;
+const isLive = (owner: TaskOrChat) => isChat(owner) || (!owner.row.deleted_at && !owner.row.archived_at);
 
 /** useThreadTaskOrChat, live only: not trashed or archived. */
 export function useLiveThreadTaskOrChat(threadId: string | undefined): TaskOrChat | undefined {

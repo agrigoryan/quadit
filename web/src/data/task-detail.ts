@@ -36,6 +36,8 @@ interface RawTask {
   /** A task's read; a chat's has `chat` in its place. */
   task?: Task;
   chat?: Chat;
+  /** A chat's messages come a page at a time, the latest first asked for: older ones remain before these. */
+  older?: boolean;
   mentioned_in?: MentionRef[];
   /** What the task's text and comments name, and the pages linked to it, of what the reader may see. */
   mentions?: DocRef[];
@@ -65,6 +67,8 @@ interface Opened {
   events: FeedEvent[];
   /** Earlier events remain before the first of `events`. */
   earlier: boolean;
+  /** The feed position from which every message is held: 0 for all of them (a task's always are). */
+  messagesFrom: number;
   mentionedIn: MentionRef[];
   mentions: DocRef[];
   waitsFor: Record<string, WaitsFor>;
@@ -131,6 +135,43 @@ async function readRunsNamed(slug: string, taskId: string, events: FeedEvent[], 
   }
 }
 
+/** From which feed position a read's messages are all there. */
+const reachOf = (raw: Pick<RawTask, "messages" | "older">) => (raw.older ? (raw.messages[0]?.created_seq ?? 0) : 0);
+
+/**
+ * Reads a chat's messages back, a page at a time, from `from` (all after it
+ * are held) to where its history starts, so that no message said in the
+ * history shown is missing. Returns how far back they are held then.
+ */
+async function readMessagesBack(
+  slug: string,
+  taskId: string,
+  from: number,
+  { events, earlier }: Pick<Opened, "events" | "earlier">,
+  signal?: AbortSignal,
+): Promise<number> {
+  const start = earlier ? (events[0]?.seq ?? 0) : 0;
+  while (from > start) {
+    const page = await api.get<RawTask>(workspacePath(slug, `${readPath(taskId)}?raw=1&before=${from}`), signal);
+    if (getState().slug !== slug) return from;
+    mergeMessages(page.messages);
+    from = reachOf(page);
+  }
+  return from;
+}
+
+/** Puts messages read into the store: what one waits for is the read's, not the row's, which stays as the feed has it. */
+function mergeMessages(rows: RawTask["messages"]) {
+  mergeRows(
+    "messages",
+    rows.map((row) => {
+      const message = { ...row };
+      delete message.queued_for;
+      return message;
+    }),
+  );
+}
+
 /**
  * The history held joined with its newest page, read again. Where they
  * meet, the earlier events held stay, with whether more remain before
@@ -158,8 +199,12 @@ async function fetchTask(slug: string, taskId: string, signal: AbortSignal): Pro
   ]);
   const links = raw.links ?? [];
   const had = queryClient.getQueryData<Opened>(taskKeys.detail(slug, taskId));
-  const opened = {
+  const reach = reachOf(raw);
+  // The messages held from before go on to these when none can be missing between the two.
+  const goesOn = !!had && reach <= (had.events.at(-1)?.seq ?? 0);
+  const opened: Opened = {
     ...joinNewest(had, page),
+    messagesFrom: goesOn ? Math.min(had.messagesFrom, reach) : reach,
     mentionedIn: raw.mentioned_in ?? [],
     mentions: raw.mentions ?? [],
     waitsFor: raw.waits_for ?? {},
@@ -180,7 +225,9 @@ async function fetchTask(slug: string, taskId: string, signal: AbortSignal): Pro
     ["attachments", attachments],
   ] as const) {
     for (const row of Object.values(table)) {
-      if (row.thread_id === thread && !fresh.has(row.id)) removeRow(name, row.id);
+      // A message from before those read is only further back.
+      const read = name === "attachments" || !("created_seq" in row) || row.created_seq >= reach;
+      if (row.thread_id === thread && read && !fresh.has(row.id)) removeRow(name, row.id);
     }
   }
   for (const row of Object.values(held.links)) {
@@ -188,21 +235,14 @@ async function fetchTask(slug: string, taskId: string, signal: AbortSignal): Pro
   }
   if (raw.task) mergeRows("tasks", [raw.task]);
   if (raw.chat) mergeRows("chats", [raw.chat]);
-  // What a comment waits for is the read's, not the row's: the row stays as the feed has it.
-  mergeRows(
-    "messages",
-    raw.messages.map((row) => {
-      const message = { ...row };
-      delete message.queued_for;
-      return message;
-    }),
-  );
+  mergeMessages(raw.messages);
   mergeRows("links", links);
   mergeRows("watchers", raw.watchers ?? []);
   mergeRows("attachments", raw.attachments);
   mergeRows("runs", raw.runs);
   recordRunWaits(raw.runs, opened.waitsFor);
   await readRunsNamed(slug, taskId, opened.events, signal);
+  opened.messagesFrom = await readMessagesBack(slug, taskId, opened.messagesFrom, opened, signal);
   markOpened(taskId);
   return opened;
 }
@@ -239,24 +279,34 @@ const somethingWaits = (taskId: string) => {
 
 /**
  * Reads the page of a task's history before what is held, with the runs it
- * names, and adds it at the start. The answer joins the history only if
- * the history still starts where it did when it was asked (a read of the
- * task again meanwhile may have started it over, past a gap): a late answer
- * is dropped, and says so (false).
+ * names and, in a chat, the messages said in it, and adds it at the start.
+ * The answer joins the history only if the history still starts where it
+ * did when it was asked (a read of the task again meanwhile may have started
+ * it over, past a gap): a late answer is dropped, and says so (false).
  */
 export async function readEarlier(taskId: string): Promise<boolean> {
   const slug = getState().slug;
   const key = taskKeys.detail(slug, taskId);
-  const first = queryClient.getQueryData<Opened>(key)?.events[0];
-  if (!first) return false;
+  const held = queryClient.getQueryData<Opened>(key);
+  const first = held?.events[0];
+  if (!held || !first) return false;
   const page = await readHistory(slug, taskId, first.seq);
   const still = () => getState().slug === slug && queryClient.getQueryData<Opened>(key)?.events[0]?.seq === first.seq;
   if (!still()) return false;
   await readRunsNamed(slug, taskId, page.events);
   if (!still()) return false;
+  const earlier = { events: mergeEvents(page.events, held.events), earlier: page.more };
+  const messagesFrom = await readMessagesBack(slug, taskId, held.messagesFrom, earlier);
+  if (!still()) return false;
   queryClient.setQueryData<Opened>(
     key,
-    (have) => have && { ...have, events: mergeEvents(page.events, have.events), earlier: page.more },
+    (have) =>
+      have && {
+        ...have,
+        events: mergeEvents(page.events, have.events),
+        earlier: page.more,
+        messagesFrom,
+      },
   );
   return true;
 }

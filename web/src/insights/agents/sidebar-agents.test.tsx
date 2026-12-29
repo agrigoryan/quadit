@@ -136,8 +136,6 @@ describe("the sidebar's Agents", () => {
     expect(rows()).not.toContain("Dex");
     await userEvent.click(screen.getByRole("button", { name: "Show all (1 suspended)" }));
     expect(rows()).toContain("Dex");
-    // A suspended agent cannot be written to: no "+" for it.
-    expect(screen.queryByRole("link", { name: "New chat with Dex" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Show those turned on" }));
     expect(rows()).not.toContain("Dex");
   });
@@ -155,17 +153,6 @@ describe("the sidebar's Agents", () => {
     expect(unfold).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(unfold);
     expect(rows()).toContain("Ada");
-  });
-
-  it("starts a new chat with the agent in the project of my last chat with it, else New chat's own", async () => {
-    const chat = (id: string, project: string, agentId: string, activity: number) =>
-      ({ id, key: id, project_id: project, agent_id: agentId, created_by: "u1", activity_seq: activity }) as Chat;
-    show({ chats: [chat("C-1", "p1", "a1", 3), chat("C-2", "p2", "a1", 7), chat("C-3", "p1", "a2", 9)] });
-    await userEvent.click(screen.getByRole("link", { name: "New chat with Ada" }));
-    expect(address()).toBe("/acme/chats/new?agent=ada&project=ARC");
-    show();
-    await userEvent.click(screen.getByRole("link", { name: "New chat with Ada" }));
-    expect(address()).toBe("/acme/chats/new?agent=ada");
   });
 
   it("folded to icons, keeps only the way to the Agents page", () => {

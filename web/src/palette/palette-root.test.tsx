@@ -112,38 +112,4 @@ describe("RootPage", () => {
     await waitFor(() => expect(scrolled).toHaveBeenCalled());
     page.remove();
   });
-
-  it("finds chats by title and key, and offers a new chat with an agent", () => {
-    const go = vi.fn();
-    const page = (query: string) => (
-      <MemoryRouter>
-        <WithQuery>
-          <Command shouldFilter={false}>
-            <Command.List>
-              <RootPage
-                query={query}
-                hits={[]}
-                searching={false}
-                slug="acme"
-                task={undefined}
-                project={undefined}
-                run={(action) => action()}
-                go={go}
-                openTask={vi.fn()}
-                openPage={vi.fn()}
-              />
-            </Command.List>
-          </Command>
-        </WithQuery>
-      </MemoryRouter>
-    );
-    const { rerender } = render(page("arena"));
-    fireEvent.click(screen.getByText("Plan the arena"));
-    expect(go).toHaveBeenCalledWith("/acme/chat/C-1");
-    rerender(page("c-2"));
-    expect(screen.getByText("Boss fight notes")).toBeTruthy();
-    expect(screen.queryByText("Plan the arena")).toBeNull();
-    rerender(page("chat"));
-    expect(screen.getByText("New chat with Ada")).toBeTruthy();
-  });
 });
