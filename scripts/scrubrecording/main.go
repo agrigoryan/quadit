@@ -6,7 +6,7 @@
 // the same shape.
 //
 //	go run ./scripts/scrubrecording -folder DIR -from "Codex 0.177.1 on 2026-12-16" \
-//	    -exit 1 [-stderr FILE] [-times FILE] -out internal/runner/testdata/programs/codex-recorded-stop.jsonl < stop.stdout.jsonl
+//	    -exit 1 [-stderr FILE] [-times FILE] [-says FILE] -out internal/runner/testdata/programs/codex-recorded-stop.jsonl < stop.stdout.jsonl
 //
 // What it replaces, by what a field holds, never by guessing at its words:
 //
@@ -29,7 +29,8 @@
 //     (shaped),
 //     credential times, plugins and memory paths (left out), the lists of
 //     tools, skills, plugins, MCP servers and commands of system/init
-//     (emptied), the user's hooks (their lines left out);
+//     (emptied), the user's hooks (their lines left out), Codex's settings
+//     (left out);
 //   - and last, anywhere: the name of the person running it, this
 //     computer's name and the home folder.
 //
@@ -42,7 +43,10 @@
 // lost session is told by), with the same ids, paths and names replaced.
 // When -out exists already, the expectations in its header (expect, final,
 // items, …) are kept. With -times, the header's ms holds each line's time
-// since the start, which fakeagent's paced lines keep to. It refuses to write a fixture that
+// since the start, which fakeagent's paced lines keep to. With -says (what
+// scripts/recordrun wrote beside a recording), the header's says holds what
+// was said to the program while it worked and after how many lines, its ids
+// as in the lines and its texts shaped. It refuses to write a fixture that
 // still holds a home folder's path (Windows' too), an e-mail address, what
 // looks like a computer's name, a date and time, a UUID that is not a
 // stand-in, or a tool name not the programs' own, in its text or in any
@@ -54,6 +58,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -73,19 +78,20 @@ func main() {
 	exit := flag.Int("exit", 0, "the program's exit status")
 	stderrFile := flag.String("stderr", "", "the file holding the program's standard error")
 	timesFile := flag.String("times", "", "the recording's times: a header row, then a row a line, its first column the ms since the start")
+	saysFile := flag.String("says", "", "what was said to it while it worked, as scripts/recordrun wrote it")
 	out := flag.String("out", "", "the fixture to write")
 	flag.Parse()
 	if *folder == "" || *from == "" || *out == "" {
 		flag.Usage()
 		os.Exit(2)
 	}
-	if err := run(*folder, *from, *exit, *stderrFile, *timesFile, *out); err != nil {
+	if err := run(*folder, *from, *exit, *stderrFile, *timesFile, *saysFile, *out); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(folder, from string, exit int, stderrFile, timesFile, out string) error {
+func run(folder, from string, exit int, stderrFile, timesFile, saysFile, out string) error {
 	s, err := newScrubber(folder)
 	if err != nil {
 		return err
@@ -93,6 +99,13 @@ func run(folder, from string, exit int, stderrFile, timesFile, out string) error
 	var times []int64
 	if timesFile != "" {
 		if times, err = readTimes(timesFile); err != nil {
+			return err
+		}
+	}
+	var says any
+	if saysFile != "" {
+		// Before the lines: an id said is told again in them.
+		if says, err = readSays(s, saysFile); err != nil {
 			return err
 		}
 	}
@@ -106,6 +119,9 @@ func run(folder, from string, exit int, stderrFile, timesFile, out string) error
 			return err
 		}
 		if !keep {
+			if says != nil {
+				return errors.New("a line would be left out: what was said would come after another")
+			}
 			continue
 		}
 		lines = append(lines, line)
@@ -138,6 +154,9 @@ func run(folder, from string, exit int, stderrFile, timesFile, out string) error
 	if ms != nil {
 		head["ms"] = ms // fakeagent's paced lines
 	}
+	if says != nil {
+		head["says"] = says
+	}
 	raw, err := json.Marshal(head)
 	if err != nil {
 		return err
@@ -147,6 +166,22 @@ func run(folder, from string, exit int, stderrFile, timesFile, out string) error
 		return fmt.Errorf("the fixture would still hold %s; nothing was written", bad)
 	}
 	return os.WriteFile(out, []byte(whole), 0o644)
+}
+
+// readSays reads what was said to the program, scrubbed: each its id, its
+// text's shape, and after how many lines it was said.
+func readSays(s *scrubber, path string) (any, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var says []any
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&says); err != nil {
+		return nil, fmt.Errorf("what was said cannot be read: %w", err)
+	}
+	return s.value("says", says), nil
 }
 
 // readTimes reads a recording's times: each line's ms since the start, in
@@ -175,12 +210,14 @@ type scrubber struct {
 	// folders are the working folder as the recording may spell it: on
 	// macOS /tmp is /private/tmp.
 	folders []string
-	// names are the person's name, the computer's and the home folder,
-	// replaced wherever they are.
-	names *strings.Replacer
-	ids   map[string]string // what each id became
-	uuids int               // how many session or thread ids were given a stand-in
-	other int               // how many other ids were
+	// names are the computer's name and the home folder, replaced wherever
+	// they are; person is the person's, replaced where it is a word (a
+	// short one may be in any: "params").
+	names  *strings.Replacer
+	person *regexp.Regexp
+	ids    map[string]string // what each id became
+	uuids  int               // how many session or thread ids were given a stand-in
+	other  int               // how many other ids were
 }
 
 func newScrubber(folder string) (*scrubber, error) {
@@ -195,11 +232,12 @@ func newScrubber(folder string) (*scrubber, error) {
 		folder = abs
 	}
 	pairs := []string{}
+	person := regexp.MustCompile(`[^\s\S]`) // no name known: nothing is it
 	if home, err := os.UserHomeDir(); err == nil {
 		pairs = append(pairs, home, "/nowhere/home")
 	}
 	if u, err := user.Current(); err == nil && len(u.Username) > 2 {
-		pairs = append(pairs, u.Username, "person")
+		person = regexp.MustCompile(`\b` + regexp.QuoteMeta(u.Username) + `\b`)
 	}
 	if host, err := os.Hostname(); err == nil && len(host) > 2 {
 		pairs = append(pairs, strings.TrimSuffix(host, ".local"), "computer")
@@ -208,7 +246,7 @@ func newScrubber(folder string) (*scrubber, error) {
 	if short, ok := strings.CutPrefix(folder, "/private/"); ok {
 		folders = append(folders, "/"+short)
 	}
-	return &scrubber{folders: folders, names: strings.NewReplacer(pairs...), ids: map[string]string{}}, nil
+	return &scrubber{folders: folders, names: strings.NewReplacer(pairs...), person: person, ids: map[string]string{}}, nil
 }
 
 // line is one line scrubbed, and whether it is kept: a line of the user's
@@ -230,7 +268,7 @@ func (s *scrubber) line(raw []byte) (string, bool, error) {
 	if err != nil {
 		return "", false, err
 	}
-	return s.names.Replace(string(out)), true, nil
+	return s.named(string(out)), true, nil
 }
 
 // Fields by what they hold.
@@ -238,7 +276,8 @@ var (
 	// keptWords hold a word of the program's own vocabulary, kept.
 	keptWords = set("type", "subtype", "role", "status", "phase", "kind", "name", "stop_reason", "startup_failure_reason",
 		"permissionMode", "apiKeySource", "claude_code_version", "output_style", "model", "trigger", "subagent_type",
-		"task_type", "last_tool_name", "tool_name", "tool", "server", "compact_result", "fast_mode_state", "view_mode")
+		"task_type", "last_tool_name", "tool_name", "tool", "server", "compact_result", "fast_mode_state", "view_mode",
+		"method", "codexErrorInfo")
 	// taskStatuses are the statuses of Claude Code's task tools.
 	taskStatuses = set("pending", "in_progress", "completed", "deleted")
 	// digitsOnly is an id that is a number.
@@ -247,10 +286,12 @@ var (
 	paths = set("cwd", "original_cwd", "file_path", "notebook_path", "path", "output_file", "outputFile", "filePath", "persistedOutputPath")
 	// ids hold an id; the uuid fields the id of the line itself.
 	ids = set("id", "session_id", "thread_id", "tool_use_id", "parent_tool_use_id", "task_id", "agent_id", "message_id",
-		"request_id", "run_id", "hook_id", "sender_thread_id", "receiver_thread_ids", "agentId", "api_message_id", "taskId")
+		"request_id", "run_id", "hook_id", "threadId", "turnId", "itemId", "clientId", "clientTurnId", "rootTurnId",
+		"agentThreadId", "senderThreadId", "receiverThreadIds", "sessionId", "processId", "sender_thread_id", "receiver_thread_ids", "agentId", "api_message_id", "taskId")
 	// leftOut hold the account's or the computer's, and nothing a reader needs.
 	leftOut = set("plugins", "memory_paths", "messaging_socket_path", "credential_expires_at",
-		"additional_directories", "usageScopes")
+		"additional_directories", "usageScopes", "config", "layers", "origins", "instructionSources", "userAgent", "codexHome",
+		"serverName", "installationId")
 	// emptied are the lists of what is installed or connected.
 	emptied = set("tools", "skills", "slash_commands", "agents", "terminal_slash_commands", "mcp_servers")
 )
@@ -286,6 +327,28 @@ func (s *scrubber) value(key string, v any) any {
 			}
 		}
 		return out
+	case key == "error":
+		// Of Codex's: the program's own words, which it is told by.
+		if m, ok := v.(map[string]any); ok {
+			out := map[string]any{"message": m["message"], "codexErrorInfo": m["codexErrorInfo"]}
+			if words, ok := m["message"].(string); ok {
+				out["message"] = s.text(words)
+			}
+			return out
+		}
+	case key == "rateLimits":
+		return map[string]any{}
+	case key == "diff":
+		// Each hunk's own line kept: it says which lines, nothing of them.
+		if diff, ok := v.(string); ok {
+			lines := strings.Split(diff, "\n")
+			for i, line := range lines {
+				if !strings.HasPrefix(line, "@@ ") {
+					lines[i] = shape(line)
+				}
+			}
+			return strings.Join(lines, "\n")
+		}
 	case key == "rate_limit_info":
 		// Only whether the turn was refused; the plan's use and its
 		// windows are the account's.
@@ -326,7 +389,7 @@ func (s *scrubber) value(key string, v any) any {
 
 // timeKey is a field's name that holds a time: start_time, endTime,
 // created_at, resetsAt, timestamp.
-var timeKey = regexp.MustCompile(`(?i)time$|_at$|[a-z]At$|^timestamp|^time_`)
+var timeKey = regexp.MustCompile(`(?i)time$|_at$|[a-z]At(Ms)?$|^timestamp|^time_|_wall_ms$`)
 
 // idKey is a field's name that is an id: a UUID, or a prefix and a long
 // run of letters and digits with a digit in it (toolu_01…), which a word
@@ -341,6 +404,9 @@ func (s *scrubber) str(key, v string) string {
 	case v == "":
 		return v
 	case key == "uuid" || strings.HasSuffix(key, "_uuid") || strings.HasSuffix(key, "_uuids") || key == "uuids":
+		if made, ok := s.ids[v]; ok {
+			return made // of a message said to it, which it says again
+		}
 		return "00000000-0000-0000-0000-000000000000"
 	case ids[key]:
 		return s.id(v)
@@ -412,7 +478,12 @@ func (s *scrubber) text(v string) string {
 		v = strings.ReplaceAll(v, folder, "{folder}")
 	}
 	v = uuidForm.ReplaceAllStringFunc(v, s.id)
-	return s.names.Replace(v)
+	return s.named(v)
+}
+
+// named is v with the names replaced.
+func (s *scrubber) named(v string) string {
+	return s.person.ReplaceAllString(s.names.Replace(v), "person")
 }
 
 // shape is a text with its words taken out: each letter x, each digit 0,

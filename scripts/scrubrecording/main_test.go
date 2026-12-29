@@ -82,7 +82,7 @@ func TestAFixtureKeepsItsLinesTimes(t *testing.T) {
 	os.Stdin = in
 	defer func() { os.Stdin = stdin }()
 	out := filepath.Join(dir, "fixture.jsonl")
-	if err := run("/work/game", "Claude Code 2.1.348 on 2026-12-16", 0, "", times, out); err != nil {
+	if err := run("/work/game", "Claude Code 2.1.348 on 2026-12-16", 0, "", times, "", out); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := os.ReadFile(out)
@@ -106,6 +106,45 @@ func TestIdsMatchAsNumbersAndTexts(t *testing.T) {
 	for _, want := range []string{`"task_id":90000001`, `"agent_id":"90000001"`, `"id":"3"`, `"taskId":3`, `"statusChange":{"from":"pending","to":"completed"}`, `"time_origin_ms":0`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %s in %s", want, got)
+		}
+	}
+}
+
+// What was said to a program keeps the id its lines tell again, and its
+// place among them; a field's name that holds the person's stays as it is.
+func TestWhatWasSaidIsMatchedByTheLines(t *testing.T) {
+	dir := t.TempDir()
+	says := filepath.Join(dir, "says.json")
+	const said = "01a27d9b-95d0-7363-9089-b2170aa722a4"
+	if err := os.WriteFile(says, []byte(`[{"after":1,"id":"`+said+`","text":"Ann, stop"}]`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	in, err := os.Create(filepath.Join(dir, "in"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	_, _ = in.WriteString(`{"id":2,"result":{"config":{"model":"x"},"layers":[]}}` + "\n" +
+		`{"method":"item/started","params":{"item":{"type":"userMessage","clientId":"` + said + `"},"emittedAtMs":1797404066549}}` + "\n" +
+		`{"type":"user","uuid":"` + said + `"}` + "\n" +
+		`{"method":"turn/completed","params":{"turn":{"status":"failed","error":{"message":"no such model","codexErrorInfo":"modelNotFound","additionalDetails":"Ann"}}}}` + "\n" +
+		`{"item":{"changes":[{"diff":"@@ -1,2 +1,2 @@\n-one\n+two\n"}]}}` + "\n")
+	_, _ = in.Seek(0, 0)
+	stdin := os.Stdin
+	os.Stdin = in
+	defer func() { os.Stdin = stdin }()
+	out := filepath.Join(dir, "fixture.jsonl")
+	if err := run("/work/game", "Codex 0.177.1 on 2026-12-29", 0, "", "", says, out); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(out)
+	for _, want := range []string{
+		`"says":[{"after":1,"id":"11111111-1111-1111-1111-111111111111","text":"xxx, xxxx"}]`, `{"id":2,"result":{}}`,
+		`"params":{"emittedAtMs":0,"item":{"clientId":"11111111-1111-1111-1111-111111111111"`, `"uuid":"11111111-1111-1111-1111-111111111111"`,
+		`"error":{"codexErrorInfo":"modelNotFound","message":"no such model"}`, `"diff":"@@ -1,2 +1,2 @@\n-xxx\n+xxx\n"`,
+	} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("no %s in\n%s", want, raw)
 		}
 	}
 }
