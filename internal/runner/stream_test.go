@@ -49,7 +49,7 @@ func wholeText(message, text string) string {
 // hold them.
 func readLines(t *testing.T, lines ...string) []wire.RunItem {
 	t.Helper()
-	reader := agent.ClaudeCode{}.Reader(agent.RunSpec{Now: time.Now})
+	reader := reading(agent.ClaudeCode{}, agent.RunSpec{})
 	tr := newPlainTranscript()
 	for _, line := range lines {
 		tr.said(reader.Line([]byte(line)))
@@ -94,7 +94,7 @@ func TestTextsBeingSaidAreTheirMessagesOwn(t *testing.T) {
 // ends ok.
 func TestAThinkingRunsFromItsStart(t *testing.T) {
 	t.Parallel()
-	reader := agent.ClaudeCode{}.Reader(agent.RunSpec{Now: time.Now})
+	reader := reading(agent.ClaudeCode{}, agent.RunSpec{})
 	tr := newPlainTranscript()
 	var seen []string
 	for _, line := range recordedLines(t, "claude-recorded-partial") {
@@ -113,7 +113,7 @@ func TestAThinkingRunsFromItsStart(t *testing.T) {
 	}
 	items := readLines(t, streamLine("", "msg_1", messageStart("msg_1", 1)), streamLine("", "msg_1", blockStart(0, "thinking")))
 	tr = newPlainTranscript()
-	reader = agent.ClaudeCode{}.Reader(agent.RunSpec{Now: time.Now})
+	reader = reading(agent.ClaudeCode{}, agent.RunSpec{})
 	for _, line := range []string{streamLine("", "msg_1", messageStart("msg_1", 1)), streamLine("", "msg_1", blockStart(0, "thinking"))} {
 		tr.said(reader.Line([]byte(line)))
 	}
@@ -128,7 +128,7 @@ func TestAThinkingRunsFromItsStart(t *testing.T) {
 // message alone, and a later whole line telling more counts the more.
 func TestUsageIsEachMessagesOwn(t *testing.T) {
 	t.Parallel()
-	reader := agent.ClaudeCode{}.Reader(agent.RunSpec{Now: time.Now})
+	reader := reading(agent.ClaudeCode{}, agent.RunSpec{})
 	tr := newPlainTranscript()
 	tr.workIn("/home/p/game", true)
 	for _, line := range []string{

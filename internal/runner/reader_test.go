@@ -2,7 +2,6 @@ package runner
 
 import (
 	"encoding/json"
-	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -18,19 +17,23 @@ import (
 func TestEachReaderTakesOnlyWhatItsEvidenceSays(t *testing.T) {
 	t.Parallel()
 	const (
-		init       = `{"type":"system","subtype":"init","session_id":"11111111-1111-1111-1111-111111111111"}`
-		said       = `{"type":"assistant","message":{"content":[{"type":"text","text":"Done it."}]}}`
-		ok         = `{"type":"result","subtype":"success","is_error":false,"result":"Done it."}`
-		subInit    = `{"type":"system","subtype":"init","session_id":"22222222-2222-2222-2222-222222222222","parent_tool_use_id":"toolu_1"}`
-		subSaid    = `{"type":"assistant","parent_tool_use_id":"toolu_1","message":{"content":[{"type":"text","text":"sub"}]}}`
-		subErr     = `{"type":"assistant","parent_tool_use_id":"toolu_1","error":"rate_limit","message":{"content":[]}}`
-		subResult  = `{"type":"result","subtype":"success","is_error":false,"result":"sub","parent_tool_use_id":"toolu_1"}`
-		threadA    = `{"type":"thread.started","thread_id":"33333333-3333-3333-3333-333333333333"}`
-		turn       = `{"type":"turn.started"}`
-		message    = `{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"Done it."}}`
-		completed  = `{"type":"turn.completed"}`
-		turnFailed = `{"type":"turn.failed","error":{"message":"stream disconnected"}}`
+		init      = `{"type":"system","subtype":"init","session_id":"11111111-1111-1111-1111-111111111111"}`
+		said      = `{"type":"assistant","message":{"content":[{"type":"text","text":"Done it."}]}}`
+		ok        = `{"type":"result","subtype":"success","is_error":false,"result":"Done it."}`
+		subInit   = `{"type":"system","subtype":"init","session_id":"22222222-2222-2222-2222-222222222222","parent_tool_use_id":"toolu_1"}`
+		subSaid   = `{"type":"assistant","parent_tool_use_id":"toolu_1","message":{"content":[{"type":"text","text":"sub"}]}}`
+		subErr    = `{"type":"assistant","parent_tool_use_id":"toolu_1","error":"rate_limit","message":{"content":[]}}`
+		subResult = `{"type":"result","subtype":"success","is_error":false,"result":"sub","parent_tool_use_id":"toolu_1"}`
 	)
+	var (
+		turn       = codexTurn("t1", "inProgress")
+		message    = codexItem("completed", `"id":"i1","type":"agentMessage","text":"Done it."`)
+		final      = codexItem("completed", `"id":"i1","type":"agentMessage","phase":"final_answer","text":"Done it."`)
+		command    = codexItem("started", `"id":"i2","type":"commandExecution","command":"make"`)
+		completed  = codexTurn("t1", "completed")
+		turnFailed = codexTurn("t1", "failed")
+	)
+	codex := func(lines ...string) []string { return append(codexOpening(), lines...) }
 	cases := []struct {
 		name     string
 		program  agent.Program
@@ -55,26 +58,28 @@ func TestEachReaderTakesOnlyWhatItsEvidenceSays(t *testing.T) {
 			`{"type":"rate_limit_event","parent_tool_use_id":"toolu_1","rate_limit_info":{"status":"rejected"}}`, ok}, 0, agent.OutcomeOK, true, "", "Done it."},
 		{"claude: an empty message is not the acceptance", agent.ClaudeCode{}, []string{init, `{"type":"assistant","message":{}}`,
 			`{"type":"assistant","message":{"content":[]}}`}, 1, agent.OutcomeFailed, false, "", ""},
-		{"codex: an answer of an earlier turn is not a later turn's", agent.Codex{}, []string{threadA, turn, message, completed, turn,
-			`{"type":"item.completed","item":{"id":"item_2","type":"reasoning","text":"thinking"}}`, completed}, 0, agent.OutcomeOK, true, "", ""},
-		{"codex: an item after the turn completed is not the acceptance", agent.Codex{}, []string{threadA, turn, completed, message}, 0, agent.OutcomeOK, false, "", ""},
-		{"codex: a message of a phase not known is not the answer", agent.Codex{}, []string{threadA, turn,
-			`{"type":"item.completed","item":{"id":"item_1","type":"agent_message","phase":"aside","text":"Hmm."}}`, completed}, 0, agent.OutcomeOK, true, "", ""},
-		{"codex: a turn completed", agent.Codex{}, []string{threadA, turn, message, completed}, 0, agent.OutcomeOK, true, "33333333-3333-3333-3333-333333333333", "Done it."},
-		{"codex: a turn failed after it completed", agent.Codex{}, []string{threadA, turn, message, completed, turnFailed}, 0, agent.OutcomeFailed, true, "", ""},
-		{"codex: a turn started again with no end", agent.Codex{}, []string{threadA, turn, message, completed, turn}, 0, agent.OutcomeFailed, true, "", ""},
-		{"codex: an empty item is not the acceptance", agent.Codex{}, []string{threadA, turn, `{"type":"item.started","item":{}}`}, 1, agent.OutcomeFailed, false, "", ""},
-		{"codex: an unknown item is not the acceptance", agent.Codex{}, []string{threadA, turn, `{"type":"item.completed","item":{"id":"item_0","type":"novelty"}}`}, 1, agent.OutcomeFailed, false, "", ""},
-		{"codex: an item before the turn is not the acceptance", agent.Codex{}, []string{threadA, message}, 1, agent.OutcomeFailed, false, "", ""},
-		{"codex: a phase-less message a tool followed is not the answer", agent.Codex{}, []string{threadA, turn, message,
-			`{"type":"item.started","item":{"id":"item_2","type":"command_execution","command":"make"}}`, completed}, 0, agent.OutcomeOK, true, "", ""},
-		{"codex: a final answer a tool followed stays the answer", agent.Codex{}, []string{threadA, turn,
-			`{"type":"item.completed","item":{"id":"item_1","type":"agent_message","phase":"final_answer","text":"Done it."}}`,
-			`{"type":"item.started","item":{"id":"item_2","type":"command_execution","command":"make"}}`, completed}, 0, agent.OutcomeOK, true, "", "Done it."},
+		{"codex: an answer of an earlier turn is not a later turn's", agent.Codex{}, codex(turn, message, completed, codexTurn("t2", "inProgress"),
+			codexItem("completed", `"id":"i2","type":"reasoning"`), codexTurn("t2", "completed")), 0, agent.OutcomeOK, true, "", ""},
+		{"codex: an item after the turn completed is not the acceptance", agent.Codex{}, codex(turn, completed, message), 0, agent.OutcomeOK, false, "", ""},
+		{"codex: a message of a phase not known is not the answer", agent.Codex{}, codex(turn,
+			codexItem("completed", `"id":"i1","type":"agentMessage","phase":"aside","text":"Hmm."`), completed), 0, agent.OutcomeOK, true, "", ""},
+		{"codex: a turn completed", agent.Codex{}, codex(turn, message, completed), 0, agent.OutcomeOK, true, codexThread, "Done it."},
+		{"codex: a turn completed and a failing exit", agent.Codex{}, codex(turn, message, completed), 1, agent.OutcomeFailed, true, "", ""},
+		{"codex: a turn failed after it completed", agent.Codex{}, codex(turn, message, completed, turnFailed), 0, agent.OutcomeFailed, true, "", ""},
+		{"codex: a turn interrupted", agent.Codex{}, codex(turn, message, codexTurn("t1", "interrupted")), 0, agent.OutcomeFailed, true, "", ""},
+		{"codex: a turn started again with no end", agent.Codex{}, codex(turn, message, completed, codexTurn("t2", "inProgress")), 0, agent.OutcomeFailed, true, "", ""},
+		{"codex: an empty item is not the acceptance", agent.Codex{}, codex(turn, codexItem("started", "")), 1, agent.OutcomeFailed, false, "", ""},
+		{"codex: an unknown item is not the acceptance", agent.Codex{}, codex(turn, codexItem("completed", `"id":"i0","type":"novelty"`)), 1, agent.OutcomeFailed, false, "", ""},
+		{"codex: the prompt told again is not the acceptance", agent.Codex{}, codex(turn, codexItem("started", `"id":"i0","type":"userMessage"`)), 1, agent.OutcomeFailed, false, "", ""},
+		{"codex: another thread's item and end are not the run's", agent.Codex{}, codex(turn, strings.Replace(message, codexThread, "other", 1),
+			strings.Replace(completed, codexThread, "other", 1)), 0, agent.OutcomeFailed, false, "", ""},
+		{"codex: skills that cannot be read end it", agent.Codex{}, []string{`{"id":1,"result":{}}`, `{"id":2,"error":{"message":"no such method"}}`}, 0, agent.OutcomeFailed, false, "", ""},
+		{"codex: a phase-less message a tool followed is not the answer", agent.Codex{}, codex(turn, message, command, completed), 0, agent.OutcomeOK, true, "", ""},
+		{"codex: a final answer a tool followed stays the answer", agent.Codex{}, codex(turn, final, command, completed), 0, agent.OutcomeOK, true, "", "Done it."},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			reader := c.program.Reader(agent.RunSpec{Folder: "/p/game", Now: time.Now})
+			reader := reading(c.program, agent.RunSpec{Folder: "/p/game"})
 			accepted, session := false, ""
 			for _, line := range c.lines {
 				for _, ev := range reader.Line([]byte(line)) {
@@ -111,12 +116,12 @@ func TestAnAnswerCutIsCutBetweenCharacters(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("a", agent.MaxFinal-1) + "é and more"
 	for _, p := range []agent.Program{agent.ClaudeCode{}, agent.Codex{}} {
-		reader := p.Reader(agent.RunSpec{Now: time.Now})
+		reader := reading(p, agent.RunSpec{})
 		quoted, _ := json.Marshal(long)
 		lines := map[string][]string{
 			"claude": {`{"type":"assistant","message":{"content":[{"type":"text","text":"x"}]}}`, `{"type":"result","subtype":"success","is_error":false,"result":` + string(quoted) + `}`},
-			"codex": {`{"type":"turn.started"}`, `{"type":"item.completed","item":{"id":"i","type":"agent_message","phase":"final_answer","text":` + string(quoted) + `}}`,
-				`{"type":"turn.completed"}`},
+			"codex": append(codexOpening(), codexTurn("t1", "inProgress"),
+				codexItem("completed", `"id":"i","type":"agentMessage","phase":"final_answer","text":`+string(quoted)), codexTurn("t1", "completed")),
 		}[p.Name()]
 		for _, line := range lines {
 			reader.Line([]byte(line))
@@ -133,10 +138,10 @@ func TestALineNotInUTF8OrLostIsUnreadableAndTakesBackAnEnd(t *testing.T) {
 	for _, p := range []agent.Program{agent.ClaudeCode{}, agent.Codex{}} {
 		lines := map[string][]string{
 			"claude": {`{"type":"assistant","message":{"content":[{"type":"text","text":"x"}]}}`, `{"type":"result","subtype":"success","is_error":false,"result":"Done."}`},
-			"codex":  {`{"type":"turn.started"}`, `{"type":"item.completed","item":{"id":"i","type":"agent_message","text":"Done."}}`, `{"type":"turn.completed"}`},
+			"codex":  append(codexOpening(), codexTurn("t1", "inProgress"), codexItem("completed", `"id":"i","type":"agentMessage","text":"Done."`), codexTurn("t1", "completed")),
 		}[p.Name()]
 		for _, last := range [][]byte{[]byte("{\"type\":\"result\",\"result\":\"\xff\"}"), nil} {
-			reader := p.Reader(agent.RunSpec{Now: time.Now})
+			reader := reading(p, agent.RunSpec{})
 			for _, line := range lines {
 				reader.Line([]byte(line))
 			}
@@ -152,22 +157,27 @@ func TestALineNotInUTF8OrLostIsUnreadableAndTakesBackAnEnd(t *testing.T) {
 	}
 }
 
-func TestCodexForgetsAToolOnceBothItsEdgesWereSeen(t *testing.T) {
+// A tool's second edge begins nothing again, and is forgotten: the same id
+// later is another call. No id of any length is told whole.
+func TestCodexBeginsAToolOnceAndTellsNoHugeID(t *testing.T) {
 	t.Parallel()
-	r := agent.Codex{}.Reader(agent.RunSpec{Now: time.Now}).(*agent.CodexReader)
-	r.Line([]byte(`{"type":"turn.started"}`))
-	begun := 0
-	for i := range 5000 {
-		for _, edge := range []string{"started", "completed"} {
-			for _, ev := range r.Line(fmt.Appendf(nil, `{"type":"item.%s","item":{"id":"item_%d","type":"command_execution"}}`, edge, i)) {
-				if _, ok := ev.(agent.ToolBegun); ok {
-					begun++
+	r := begunCodex(agent.RunSpec{})
+	huge := strings.Repeat("x", 100000)
+	for range 2 {
+		var ids []string
+		for _, edge := range []string{"started", "started", "completed"} {
+			for _, ev := range r.Line([]byte(codexItem(edge, `"id":"`+huge+`","type":"commandExecution"`))) {
+				switch ev := ev.(type) {
+				case agent.ToolBegun:
+					ids = append(ids, "begun "+ev.ID)
+				case agent.ToolEnded:
+					ids = append(ids, "ended "+ev.ID)
 				}
 			}
 		}
-	}
-	if begun != 5000 || len(r.Begun) != 0 {
-		t.Fatalf("%d tools begun, %d kept", begun, len(r.Begun))
+		if len(ids) != 2 || len(ids[0]) > 70 || strings.TrimPrefix(ids[0], "begun ") != strings.TrimPrefix(ids[1], "ended ") {
+			t.Fatalf("one call read as %.200q", ids)
+		}
 	}
 }
 
@@ -211,23 +221,6 @@ func TestTheLinesQueuedAreBoundedInNumberToo(t *testing.T) {
 	}
 	q.Next()
 	<-added
-}
-
-func TestCodexKeepsNoHugeToolID(t *testing.T) {
-	t.Parallel()
-	r := agent.Codex{}.Reader(agent.RunSpec{Now: time.Now}).(*agent.CodexReader)
-	r.Line([]byte(`{"type":"turn.started"}`))
-	huge := strings.Repeat("x", 100000)
-	r.Line([]byte(`{"type":"item.started","item":{"id":"` + huge + `","type":"command_execution"}}`))
-	for k := range r.Begun {
-		if len(k) > 64 {
-			t.Fatalf("an id of %d bytes kept", len(k))
-		}
-	}
-	events := r.Line([]byte(`{"type":"item.completed","item":{"id":"` + huge + `","type":"command_execution"}}`))
-	if len(events) != 1 || len(events[0].(agent.ToolEnded).ID) > 64 || len(r.Begun) != 0 {
-		t.Fatalf("the second edge read as %#v, %d kept", events, len(r.Begun))
-	}
 }
 
 func TestAQueueLetGoOfWakesTheReaderWaitingForRoomAndSaysLinesWereLost(t *testing.T) {

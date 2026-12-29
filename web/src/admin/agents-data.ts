@@ -36,6 +36,8 @@ export interface ProgramSeen {
   found: boolean;
   version: string;
   path: string;
+  /** What to type on that machine to sign it in for its runs. */
+  sign_in_command: string;
   checked_at?: number | null;
 }
 

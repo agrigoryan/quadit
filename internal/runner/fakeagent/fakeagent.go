@@ -4,11 +4,13 @@
 // a test gives the runner its own binary as the program's path.
 //
 // It answers --version and the sign-in checks (`auth status`, `login
-// status`) at once. Any other start reads its prompt from standard input,
+// status`) at once. Any other start is a talk on standard input and output
+// in the program's own protocol (talk.go): it waits for its prompt,
 // records what it was started with (FAKEAGENT_RECORD), and plays a script
 // (FAKEAGENT_SCRIPTS): the Nth start plays the Nth script, the last one
 // again past the end. Scripts print the programs' output formats, so the
-// runner reads the fake as it reads the real programs.
+// runner reads the fake as it reads the real programs; as Codex, what its
+// app server answers by itself is answered, and a turn asked for begins.
 //
 // The environment it reads:
 //
@@ -31,7 +33,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -44,18 +45,15 @@ import (
 	"time"
 )
 
-// newThread is the thread id a fresh Codex session says it is ({thread}).
-const newThread = "5f0c6a2e-1b7d-4c3e-9a8f-2d4b6e8c0a11"
-
 // Versions are what --version prints.
 const (
-	claudeVersion = "2.1.331 (Claude Code)"
-	codexVersion  = "codex-cli 0.170.0"
+	claudeVersion = "2.1.348 (Claude Code)"
+	codexVersion  = "codex-cli 0.177.1"
 )
 
 // Step is one step of a script; one field is set.
 type Step struct {
-	Out         string   `json:"out,omitempty"`          // a line to standard output; {session}, {thread}, {token}, {token_escaped} (each character a \u escape) and {token_escaped_twice} (each escape's backslash escaped again) and {env} (its environment, a variable a line) filled in
+	Out         string   `json:"out,omitempty"`          // a line to standard output; {session}, {token}, {token_escaped} (each character a \u escape) and {token_escaped_twice} (each escape's backslash escaped again) and {env} (its environment, a variable a line) filled in
 	Err         string   `json:"err,omitempty"`          // a line to standard error
 	SleepMS     int      `json:"sleep_ms,omitempty"`     // wait this long
 	For         string   `json:"for,omitempty"`          // claude or codex: the step is played only by that program
@@ -81,17 +79,20 @@ type Step struct {
 	// Git runs git in the folder the program works in with these
 	// arguments, as an agent commits its work, and records it as Quadit's.
 	Git []string `json:"git,omitempty"`
-	// LeaveStdin, as the first step, leaves the prompt unread: the child a
-	// later step starts holds standard input as it is.
-	LeaveStdin bool `json:"leave_stdin,omitempty"`
+	// Hear waits for the next message given while it works (a minute at
+	// most), records it (Record.Heard), and says that it was taken.
+	Hear bool `json:"hear,omitempty"`
+	// Closed waits until its input is closed (a minute at most), as a
+	// program whose work is done does before it ends.
+	Closed bool `json:"closed,omitempty"`
 }
 
 // Record is what one start was given.
 type Record struct {
 	Argv  []string          `json:"argv"`
 	Dir   string            `json:"dir"`
-	Stdin string            `json:"stdin"`
-	Env   map[string]string `json:"env"` // QUADIT_*, CLAUDECODE, CLAUDE_CODE_*, ELECTRON_*, the homes, USER, LOGNAME
+	Stdin string            `json:"stdin"` // the prompt
+	Env   map[string]string `json:"env"`   // QUADIT_*, CLAUDECODE, CLAUDE_CODE_*, ELECTRON_*, the homes, USER, LOGNAME
 	PID   int               `json:"pid"`
 	// Started is the kernel's start of the process PID, and ChildStarted
 	// of Child's: a test signals a pid only when it is still that process.
@@ -101,6 +102,7 @@ type Record struct {
 	Child        int    `json:"child,omitempty"`
 	Signal       string `json:"signal,omitempty"` // a signal it caught and passed over`
 	Ready        bool   `json:"ready,omitempty"`  // its handler of a stop is in place (UntilSignal): a test's barrier
+	Heard        string `json:"heard,omitempty"`  // a message given while it worked, and taken
 	// Ran, Said and Exit are a quadit command a step ran, what it printed
 	// and its exit status.
 	Ran  []string `json:"ran,omitempty"`
@@ -202,15 +204,13 @@ func run(which string, args []string) int {
 	case len(args) == 2 && (args[0] == "auth" || args[0] == "login") && args[1] == "status":
 		return signInStatus(which)
 	}
-	session := sessionOf(which, args)
 	start := claimStart(os.Getenv("FAKEAGENT_SCRIPTS"))
 	steps := script(start)
-	var prompt []byte
-	if len(steps) == 0 || !steps[0].LeaveStdin {
-		prompt, _ = io.ReadAll(os.Stdin) // a prompt not read is recorded empty
-	}
+	talk := listen(which, args, os.Stdin)
+	prompt, _ := talk.next() // the input closed before one came: recorded empty
+	session := talk.session
 	dir, _ := os.Getwd()
-	record(Record{Argv: args, Dir: dir, Stdin: string(prompt), Env: seenEnv(), PID: os.Getpid(), Started: started(os.Getpid()), Start: start})
+	record(Record{Argv: args, Dir: dir, Stdin: prompt.text, Env: seenEnv(), PID: os.Getpid(), Started: started(os.Getpid()), Start: start})
 	// {token} is the run token the program was given: a test's way to see
 	// it is never logged or reported.
 	token := os.Getenv("QUADIT_TOKEN")
@@ -224,8 +224,8 @@ func run(which string, args []string) int {
 	// Escaped twice: each escape's backslash escaped again, so that one
 	// reading of the escapes leaves them escaped once.
 	twice := strings.ReplaceAll(escaped.String(), `\`, `\\`)
-	fill := strings.NewReplacer("{session}", session, "{thread}", newThread, "{token}", token, "{token_escaped_twice}", twice, "{token_escaped}", escaped.String(), "{folder}", dir)
-	fillJSON := strings.NewReplacer("{session}", inJSON(session), "{thread}", inJSON(newThread), "{token}", inJSON(token),
+	fill := strings.NewReplacer("{session}", session, "{token}", token, "{token_escaped_twice}", twice, "{token_escaped}", escaped.String(), "{folder}", dir)
+	fillJSON := strings.NewReplacer("{session}", inJSON(session), "{token}", inJSON(token),
 		"{token_escaped_twice}", twice, "{token_escaped}", escaped.String(), "{folder}", inJSON(dir), "{env}", inJSON(strings.Join(os.Environ(), "\n")))
 	ignored := false
 	for _, step := range steps {
@@ -247,8 +247,7 @@ func run(which string, args []string) int {
 					break
 				}
 				if time.Now().After(deadline) {
-					fmt.Fprintln(os.Stderr, "fakeagent: the barrier "+step.WaitFor+" was not reached within a minute")
-					os.Exit(98)
+					fail("the barrier " + step.WaitFor + " was not reached within a minute")
 				}
 			}
 		case step.UntilSignal != nil:
@@ -327,7 +326,7 @@ func run(which string, args []string) int {
 		case step.Quadit != nil:
 			args := make([]string, len(step.Quadit))
 			for i, a := range step.Quadit {
-				args[i] = strings.ReplaceAll(a, "{key}", taskKey(string(prompt)))
+				args[i] = strings.ReplaceAll(a, "{key}", taskKey(prompt.text))
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			cmd := exec.CommandContext(ctx, "quadit", args...)
@@ -357,6 +356,17 @@ func run(which string, args []string) int {
 				}
 			}
 			record(Record{Ran: append([]string{"git"}, step.Git...), Said: string(said), Exit: exit, Start: start})
+		case step.Hear:
+			g, ok := talk.next()
+			if !ok {
+				fail("the input was closed with no message given")
+			}
+			record(Record{Heard: g.text, Start: start})
+			talk.took(g)
+		case step.Closed:
+			for more := true; more; {
+				_, more = talk.next()
+			}
 		case step.Exit != nil:
 			return *step.Exit
 		}
@@ -379,20 +389,6 @@ func withoutFake(env []string) []string {
 		}
 	}
 	return out
-}
-
-// sessionOf is the session a start names: Claude Code's --session-id or
-// --resume, Codex's resumed id.
-func sessionOf(which string, args []string) (session string) {
-	for i := range args {
-		if (args[i] == "--session-id" || args[i] == "--resume") && i+1 < len(args) {
-			session = args[i+1]
-		}
-	}
-	if which == "codex" && len(args) > 2 && args[1] == "resume" && args[len(args)-1] == "-" {
-		session = args[len(args)-2]
-	}
-	return session
 }
 
 // claimStart is this start's number: the first n whose mark file it makes.

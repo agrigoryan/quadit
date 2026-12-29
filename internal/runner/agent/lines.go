@@ -1,5 +1,5 @@
 // Reading a program's output a line at a time: its standard output as the
-// protocol (StreamReader), its standard error and its error events for
+// protocol (Talk), its standard error and its error events for
 // the words an attempt that did not end well is classified by.
 
 package agent

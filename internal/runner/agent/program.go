@@ -1,5 +1,5 @@
 // The agent programs a runner starts, behind one interface: how to start
-// one for an attempt, how to read what it prints, where it keeps its
+// one for an attempt, how to talk with it (talk.go), where it keeps its
 // sessions. One file per program (claude.go, codex.go).
 
 package agent
@@ -22,7 +22,7 @@ import (
 )
 
 // Program is one agent program a runner starts: how to start it for a
-// run, how to read what it prints, and where it keeps its sessions. A new
+// run, how to talk with it, and where it keeps its sessions. A new
 // program is one more value of this interface, one constant in core
 // (core.Programs) and its words in the web app.
 type Program interface {
@@ -32,7 +32,10 @@ type Program interface {
 	// Command is the argument list after the program's path for one attempt:
 	// a fresh session (spec.Session for one the runner chose, "" for one the
 	// program chooses) or a resumed one (spec.Resume, a canonical UUID). The
-	// prompt is never an argument: it goes on standard input. Always an
+	// prompt is never an argument: it goes on standard input (Talk). What a
+	// person set up for themselves on the computer (their own instructions,
+	// skills, plugins and connectors) is left out as far as the program can;
+	// what the project's folder holds for the program is kept. Always an
 	// argument list, never a shell's line.
 	Command(spec RunSpec) []string
 	// Env is what a run's environment adds for the program: switches its
@@ -45,8 +48,8 @@ type Program interface {
 	Keeps(name string) bool
 	// Logged is what the run's log keeps of a line of its output.
 	Logged(line []byte) []byte
-	// Reader reads one attempt's standard output, a line at a time.
-	Reader(spec RunSpec) StreamReader
+	// Talk is the talk of one attempt with the program, writing on in.
+	Talk(spec RunSpec, in Input) Talk
 	// SignedIn is the argument list of its passive sign-in check, and
 	// ReadSignedIn what its exit status and output say: signed in, not, or
 	// an error when the check itself could not tell.
@@ -61,8 +64,14 @@ type Program interface {
 	// before its login, or a provider billed by rules not known here),
 	// and whether it decides one.
 	KeyInEnv(env []string) (string, bool)
+	// SignIn is the command that signs a person in, in the program's own way.
+	SignIn() []string
+	// Folder is the variable that names the folder the program keeps its
+	// settings, sign-in and sessions in; own says that Quadit gives the
+	// host's runs one of its own, not the person's (InOwnFolder).
+	Folder() (variable string, own bool)
 	// SessionFile is the file the program keeps that session in, if found:
-	// under its own folder as env (the server's) and home name it.
+	// under the folder env (its runs') and home name.
 	SessionFile(env []string, home, session, folder string) (string, bool)
 }
 
@@ -90,7 +99,10 @@ type RunSpec struct {
 	// Model and Effort are the agent's, "" for the program's own; each a
 	// word the server checked can be read as nothing else.
 	Model, Effort string
-	Folder        string // the folder it works in
+	// APIKey is the key it works with, "" for the program's own sign-in:
+	// for a program that is told it rather than reading it (APIKeyVar).
+	APIKey string
+	Folder string // the folder it works in
 	// Dirs are further folders it may read and write: the project folders
 	// open to a chat of no project (C18c).
 	Dirs []string
@@ -112,21 +124,11 @@ func (s RunSpec) masked(text string) string {
 	return s.Mask(text)
 }
 
-// StreamReader turns the program's standard output into events. Lines it
-// does not know are passed over, never fatal; every line on either output
-// counts as output for the idle watchdog (the caller's).
-type StreamReader interface {
-	// Line reads a line; one not in UTF-8, or not of the protocol's form,
-	// is unreadable (UnreadableLine) and is as a line lost.
-	Line(line []byte) []Event
-	// Lost says a line came that could not be read (too long): whatever
-	// it was, it may have been the end's frame, so what an earlier frame
-	// said of the end does not hold unless a later one says it again.
-	Lost()
-	// End is called once the program has exited and its output is drained,
-	// with its exit status (-1: ended by a signal) and its standard error,
-	// and gives the outcome.
-	End(exit int, stderr []byte) Outcome
+// final is a run's last message of its turns' answers, in their order,
+// masked and then cut.
+func (s RunSpec) final(answers []string) string {
+	answers = slices.DeleteFunc(slices.Clone(answers), func(a string) bool { return a == "" })
+	return CutText(s.masked(strings.Join(answers, "\n\n")), MaxFinal)
 }
 
 // Event is one thing the program's output said: one of the event
@@ -210,6 +212,9 @@ type (
 	// Noticed is something the program said of itself worth a line of
 	// the transcript, in the runner's words.
 	Noticed struct{ Text string }
+	// MessageTaken is the program saying that it took a message given while
+	// it works (Talk.Say): the agent reads it in this run.
+	MessageTaken struct{ ID string }
 )
 
 func (SessionSaid) isEvent()    {}
@@ -229,6 +234,7 @@ func (Compacted) isEvent()      {}
 func (UsageSaid) isEvent()      {}
 func (LimitNear) isEvent()      {}
 func (Noticed) isEvent()        {}
+func (MessageTaken) isEvent()   {}
 
 // PlanTask is one entry of the agent's to-do list: the program's id of
 // it, its subject (masked), and its status as the program says it:
@@ -300,8 +306,11 @@ type ToolResult struct {
 type Outcome struct {
 	Kind     OutcomeKind
 	ResetsAt time.Time // OutcomeUsageLimit, when said
-	Final    string    // the final message: Claude Code's last result text, Codex's last final answer
-	Detail   string    // for the log
+	// Final is the final message: Claude Code's last result text, Codex's
+	// last final answer; after those of the turns before that a message
+	// followed.
+	Final  string
+	Detail string // for the log
 }
 
 // OutcomeKind is how an attempt ended.

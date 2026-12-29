@@ -342,11 +342,11 @@ func TestTheHolderReportsWhatItFinds(t *testing.T) {
 		sw.ok("probe", err)
 		newer, err := sw.r.ProbeBegin(sw.fence())
 		sw.ok("probe", err)
-		sw.ok("programs", sw.r.Programs(newer, []seam.Found{{Program: core.ProgramClaude, Version: "2.0", SignedIn: true, Path: "/bin/claude"}}))
+		sw.ok("programs", sw.r.Programs(newer, []seam.Found{{Program: core.ProgramClaude, Version: "2.0", SignedIn: true, Path: "/bin/claude", SignInCommand: "/bin/claude auth login"}}))
 		sw.ok("older programs", sw.r.Programs(older, []seam.Found{{Program: core.ProgramClaude, Version: "1.5", SignedIn: true}}))
 		var p core.Program
 		sw.ok("program", sw.st.Get(sw.ctx(), &p, store.Eq("program", core.ProgramClaude)))
-		if p.Version != "2.0" || !p.Found {
+		if p.Version != "2.0" || !p.Found || p.SignInCommand != "/bin/claude auth login" {
 			t.Fatalf("the program: %+v", p)
 		}
 

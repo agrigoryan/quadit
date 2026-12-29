@@ -93,7 +93,6 @@ type timings struct {
 	sessionQuiet time.Duration   // a session written outside the runner more recently is not resumed yet
 	sessionCheck time.Duration
 	probeWithin  time.Duration // one probe at most
-	promptWrite  time.Duration // the prompt written to the program, in all
 	setupWithin  time.Duration // a worktree's setup, at most
 	goneWithin   time.Duration // a group's hold file freed after its leader ended, at most
 	gitWithin    time.Duration // the claim's own git (0: place.GitWithin)
@@ -107,7 +106,7 @@ func defaultTimings() *timings {
 		round: 5 * time.Second, items: 400 * time.Millisecond, retryFirst: 500 * time.Millisecond, retryMost: 15 * time.Second, writesAfter: 25 * time.Second,
 		idle: 30 * time.Minute, idleInCall: 6 * time.Hour, watchdogTick: 10 * time.Second, ladders: system.DefaultLadders(), drain: 5 * time.Second,
 		attemptWaits: []time.Duration{10 * time.Second, time.Minute}, sessionQuiet: 5 * time.Minute, sessionCheck: 30 * time.Second,
-		probeWithin: 10 * time.Second, promptWrite: time.Minute, setupWithin: 8 * time.Minute, goneWithin: 2 * time.Second,
+		probeWithin: 10 * time.Second, setupWithin: 8 * time.Minute, goneWithin: 2 * time.Second,
 	}
 }
 
@@ -218,6 +217,14 @@ func (r *Runner) Run(ctx context.Context) error {
 	for _, d := range []string{dirWork, dirRemoved, dirChats, dirClones, dirHomes, dirLocks, dirGroups, dirLogs, dirProbe} {
 		if err := os.MkdirAll(r.path(d), 0o700); err != nil {
 			return err
+		}
+	}
+	for _, name := range agent.KnownNames() {
+		prog, _ := agent.Known(name)
+		if _, own := prog.Folder(); own {
+			if err := os.MkdirAll(r.ownFolder(prog), 0o700); err != nil {
+				return err
+			}
 		}
 	}
 	hooks, err := place.NoHooksDir(r.path(dirHooks))
@@ -373,6 +380,7 @@ func (r *Runner) round(ctx, work context.Context, grantAfter *time.Time) {
 		r.log.Warn("pending could not be read", "err", err)
 	} else {
 		r.stopEnding(work, w.Ending, readable)
+		r.tellWorking(w.Messages)
 		if readable {
 			r.settleRetained(work)
 			r.dispatch(work, w.Operations, w.Cleanups)
@@ -418,6 +426,18 @@ func (r *Runner) stopEnding(work context.Context, ending []seam.Ending, readable
 			c.stop(e.Force)
 		case !here && readable:
 			r.chore(work, "claim/"+e.ClaimID, func(ctx context.Context) { r.reapAbsent(ctx, e.ClaimID) })
+		}
+	}
+}
+
+// tellWorking has each claim held here whose agent has messages waiting
+// give it them.
+func (r *Runner) tellWorking(claims []string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, id := range claims {
+		if c := r.reserved[id]; c != nil {
+			c.messages.kick()
 		}
 	}
 }

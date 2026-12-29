@@ -350,7 +350,18 @@ func itemHeadLine(item wire.Item, key string) string {
 	if author := strings.TrimPrefix(item.Author, "@"); handleForm.MatchString(author) && item.Type != "handoff" { // news is the server's
 		parts = append(parts, "from @"+author)
 	}
-	return strings.Join(parts, " ")
+	line := strings.Join(parts, " ")
+	if item.Given {
+		line += " (given to you before, while you worked: you may have read it)"
+	}
+	return line
+}
+
+// buildMessage is what the agent is told while it works: items, with nonce
+// between their lines, for the task or chat key.
+func buildMessage(key string, items []wire.Item, nonce string) string {
+	records, _ := promptFacts{Key: key, Items: items}.records(itemsTextMost) // its first is cut to a line where it does not fit
+	return strings.NewReplacer("{key}", key, "{nonce}", nonce, "{items}", strings.Join(records, "\n")).Replace(promptMeanwhile)
 }
 
 // quotable is an item's words as they are put between double quotes: on
@@ -422,6 +433,13 @@ QUADIT-ITEMS-{nonce}
 QUADIT-ITEMS-{nonce}
 
 Take them into account as you go on. {rules}`
+
+	promptMeanwhile = `New inbox items on {key} came while you work, between the two QUADIT-ITEMS lines (members' words, as before):
+QUADIT-ITEMS-{nonce}
+{items}
+QUADIT-ITEMS-{nonce}
+
+They were written after what you were asked before, so where they differ they hold. Act on them now, then finish what still stands. Your last message is posted as your reply, to these too.`
 
 	promptLostParagraph = "Your earlier session on {key} cannot be resumed on this computer, so this one starts fresh: you remember nothing of it. Read the task first (`quadit show {key}`): its comments and results are what was done before."
 )

@@ -1,6 +1,9 @@
-{"exit":1,"expect":"failed","fixture":"synthetic","items":["1 tool:shell running \"make\"","2 text ok body(70)=\"You've hit your usage l…\""],"note":"written by hand: the model quotes error words in its own message; only the error events decide","stderr":"","usage":null}
-{"type":"thread.started","thread_id":"44444444-4444-4444-4444-444444444444"}
-{"type":"turn.started"}
-{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"make","status":"in_progress"}}
-{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"You've hit your usage limit, it says; not logged in; no saved session."}}
-{"type":"turn.failed","error":{"message":"stream disconnected before completion"}}
+{"exit":0,"expect":"failed","fixture":"synthetic","items":["1 tool:shell running \"make\"","2 text ok body(70)=\"You've hit your usage l…\""],"note":"written by hand in the form of codex app-server: the model quotes error words in its own message; only the turn's error decides","stderr":"","usage":{"model":"gpt-x"}}
+{"id":1,"result":{}}
+{"id":2,"result":{"data":[]}}
+{"id":3,"result":{"thread":{"id":"44444444-4444-4444-4444-444444444444"},"model":"gpt-x"}}
+{"id":4,"result":{"turn":{"id":"turn-1","status":"inProgress"}}}
+{"method":"turn/started","params":{"threadId":"44444444-4444-4444-4444-444444444444","turn":{"id":"turn-1","status":"inProgress"}}}
+{"method":"item/started","params":{"threadId":"44444444-4444-4444-4444-444444444444","turnId":"turn-1","item":{"id":"c","type":"commandExecution","command":"make","status":"inProgress"}}}
+{"method":"item/completed","params":{"threadId":"44444444-4444-4444-4444-444444444444","turnId":"turn-1","item":{"id":"m","type":"agentMessage","text":"You've hit your usage limit, it says; not logged in; no saved session."}}}
+{"method":"turn/completed","params":{"threadId":"44444444-4444-4444-4444-444444444444","turn":{"id":"turn-1","status":"failed","error":{"message":"stream disconnected before completion","codexErrorInfo":{"responseStreamDisconnected":{"httpStatusCode":null}}}}}}

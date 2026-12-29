@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/agrigoryan/quadit/internal/runner/agent"
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
@@ -35,8 +34,7 @@ func taskUpdated(id, input string) []string {
 // title and body.
 func planOf(t *testing.T, spec agent.RunSpec, parts ...[]string) ([]string, *transcript) {
 	t.Helper()
-	spec.Now = time.Now
-	reader := agent.ClaudeCode{}.Reader(spec)
+	reader := reading(agent.ClaudeCode{}, spec)
 	tr := newPlainTranscript()
 	for _, part := range parts {
 		for _, line := range part {

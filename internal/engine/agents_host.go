@@ -85,11 +85,13 @@ type HoldView struct {
 
 // ProgramView is a program as the host's last probe found it.
 type ProgramView struct {
-	Program   string `json:"program"`
-	Found     bool   `json:"found"`
-	Version   string `json:"version"`
-	Path      string `json:"path"`
-	CheckedAt *int64 `json:"checked_at"`
+	Program string `json:"program"`
+	Found   bool   `json:"found"`
+	Version string `json:"version"`
+	Path    string `json:"path"`
+	// SignInCommand is what to type on that machine to sign it in.
+	SignInCommand string `json:"sign_in_command"`
+	CheckedAt     *int64 `json:"checked_at"`
 }
 
 // LoginView is a program's sign-in on the host, with its account's hold.
@@ -211,7 +213,7 @@ func (e *Engine) ReadAgents(ctx context.Context, thisHost string, here, canHold 
 			return err
 		}
 		for _, p := range programs {
-			out.Programs = append(out.Programs, ProgramView{Program: p.Program, Found: p.Found, Version: p.Version, Path: p.Path, CheckedAt: msOrNil(p.CheckedAt)})
+			out.Programs = append(out.Programs, ProgramView{Program: p.Program, Found: p.Found, Version: p.Version, Path: p.Path, SignInCommand: p.SignInCommand, CheckedAt: msOrNil(p.CheckedAt)})
 		}
 		var logins []core.HostLogin
 		if err := db.List(ctx, &logins, store.Q{Order: "program"}); err != nil {

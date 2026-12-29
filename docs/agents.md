@@ -56,7 +56,14 @@ Every member sees whether agents run in the workspace and the number in force; o
 
 When the server takes the agents it looks for `claude` (Claude Code) and `codex` (Codex) on its own `PATH`, and asks each whether it is signed in, without signing in (`claude auth status`, `codex login status`). Check again, on the Agents page (`POST /api/v1/admin/agents/check`), looks again: after you install a program or sign in to it.
 
-Install the programs and sign in to them the usual way, on the agents' machine, as the user the server runs as: the sign-ins a run uses are that user's own, in its home and its keychain, or where the server's environment points them (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`); Quadit never sets those. The Docker image and the Linux packages run the server as a user of their own, `quadit`, and carry no agent program: install the programs for that user and sign in as it. The machine also needs git 2.29 or later: without it the agents do not start, and the server tries again every 5 seconds, saying why in its log.
+Install the programs on the agents' machine and sign in to them there, as the user the server runs as. While one is not signed in, the Agents page shows the command that signs it in, to run in a terminal on that machine; Quadit never reads or copies a sign-in.
+
+- **Claude Code** works under that user's own sign-in, in its home and its keychain, or where the server's environment points it (`CLAUDE_CONFIG_DIR`, which Quadit never sets).
+- **Codex** works in a folder of Quadit's own, `<data>/agents/homes/codex`, and needs a sign-in there, once: Codex keeps its sign-in and its settings in one folder and cannot be told to leave the settings out. A `CODEX_HOME` of the server's own environment is not used.
+
+**A run starts from a clean setup**, the same for everyone: that user's own instructions (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`), settings, plugins, hooks, skills, connected tools and memory stay out of it, and so does the model they chose there: an agent with no model of its own works with the program's default. The project's own setup counts: its instructions, its skills and its settings (`.claude`, `.codex`).
+
+The Docker image and the Linux packages run the server as a user of their own, `quadit`, and carry no agent program: install the programs for that user and sign in as it. The machine also needs git 2.29 or later: without it the agents do not start, and the server tries again every 5 seconds, saying why in its log.
 
 ### What a program, a setup and git get
 
@@ -64,7 +71,7 @@ What the server starts gets of the server's environment only what is named for i
 
 - **Git**, which Quadit runs itself to make, fetch, merge, push and remove worktrees, gets the least: the system's (`PATH`, `HOME`, `USER`, `LOGNAME`, the temporary folder, `LANG` and `LC_*`, `XDG_CONFIG_HOME`, `XDG_RUNTIME_DIR`, `SSH_AUTH_SOCK`, the keyring's `DBUS_SESSION_BUS_ADDRESS`, and on Windows what its programs need to start, `SystemRoot`, `APPDATA`, `USERPROFILE` and the like), proxies and the certificates trusted (`HTTPS_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`…), and git's settings (`GIT_*`, but those that point git at another repository). Quadit's own git runs none of your hooks; a merge and its push run them, with what a setup gets.
 - **A worktree's `.quadit/setup`**, and your hooks in a merge, get that and what your commands build with: `SHELL`, `TZ`, the rest of `XDG_*`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE`, and where toolchains are (`*_HOME`, `GOPATH` and Go's others, `NVM_DIR`, `VIRTUAL_ENV`, `PKG_CONFIG_PATH`…).
-- **The program** gets all of that, `TERM`, `NO_COLOR`, `RUST_LOG`, and its own provider's: for Claude Code `ANTHROPIC_*`, `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, the three `CLAUDE_CODE_SKIP_…_AUTH` and `CLAUDE_CODE_OAUTH_TOKEN`; for Codex `OPENAI_*`, `CODEX_HOME`, `CODEX_API_KEY` and `CODEX_ACCESS_TOKEN`. Its `HOME` is the server user's.
+- **The program** gets all of that, `TERM`, `NO_COLOR`, `RUST_LOG`, and its own provider's: for Claude Code `ANTHROPIC_*`, `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, the three `CLAUDE_CODE_SKIP_…_AUTH` and `CLAUDE_CODE_OAUTH_TOKEN`; for Codex `OPENAI_*`, `CODEX_API_KEY` and `CODEX_ACCESS_TOKEN`. Its `HOME` is the server user's, and Codex's `CODEX_HOME` the folder Quadit gives it.
 
 None of them gets `QUADIT_*` of the server's own environment or another Claude Code session's `CLAUDECODE` and `CLAUDE_CODE_*`, and another token there (`GITHUB_TOKEN`, `NPM_TOKEN`, a database's address) reaches none of them. A setup and a program find the server's own `quadit` first on their `PATH`, and get the run's own `QUADIT_URL`, `QUADIT_TOKEN`, `QUADIT_WORKSPACE`, `QUADIT_RUN` and `QUADIT_SLOT`.
 

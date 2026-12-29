@@ -34,6 +34,7 @@ import { FormAlert, FormField, FormFoot, NativeSelect, Note, SwitchRow } from "@
 import { Input } from "@/ui/input";
 import { LoadGate } from "@/ui/load-gate";
 import { Card, Page, Row, Rows, Section } from "@/ui/page-layout";
+import { CopyField } from "@/ui/reveal-dialog";
 
 /** On/off and the pause, each saved as it is flipped; how many at once, saved with its button. */
 function SettingsSection({ data }: { data: AgentsAdmin }) {
@@ -180,7 +181,9 @@ function ProgramsSection({ data, now }: { data: AgentsAdmin; now: number }) {
     readAgain,
   );
   const checking = ask.isPending || probe?.state === "open";
-  const signedOut = data.logins.some((l) => !l.signed_in);
+  const signedOut = data.programs.filter(
+    (p) => p.found && data.logins.some((l) => l.program === p.program && !l.signed_in),
+  );
   return (
     <Section
       title={t("admin.agents.programs")}
@@ -237,7 +240,19 @@ function ProgramsSection({ data, now }: { data: AgentsAdmin; now: number }) {
             );
           })}
         </Rows>
-        {signedOut && <p className="text-xs text-ink-3">{t("admin.agents.login.how")}</p>}
+        {signedOut.map((p) => {
+          const program = programName(p.program);
+          return (
+            <div key={p.program} className="flex flex-col gap-1.5">
+              <p className="text-sm text-ink-2">
+                {t(p.program === "codex" ? "admin.agents.login.howCodex" : "admin.agents.login.how", { program })}
+              </p>
+              {p.sign_in_command && (
+                <CopyField label={t("admin.agents.login.command", { program })} value={p.sign_in_command} multiline />
+              )}
+            </div>
+          );
+        })}
         {/* Read-only: the server's own flag says it, never its values. */}
         <div className="flex flex-col gap-0.5 text-sm">
           <p>

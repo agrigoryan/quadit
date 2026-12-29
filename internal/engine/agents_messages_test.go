@@ -1,0 +1,191 @@
+package engine_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
+	"github.com/agrigoryan/quadit/internal/store"
+	"github.com/agrigoryan/quadit/internal/testdb"
+)
+
+// atWork is a claim of a new task for @alpha whose agent works, and the
+// task's key.
+func (sw *seamWorld) atWork() (*seam.Grant, string) {
+	sw.t.Helper()
+	key := sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha", "message": "Draw it."}).Key
+	g := sw.grant()
+	sw.ok("preparing", sw.r.Preparing(g.Ref))
+	sw.ok("launched", sw.r.Launched(g.Ref))
+	_, err := sw.r.Accept(g.Ref, seam.Accepted{ID: id.New(), ProgramSession: id.New(), Fresh: true})
+	sw.ok("accept", err)
+	return g, key
+}
+
+// say is the owner writing on the task.
+func (sw *seamWorld) say(key, body string) string {
+	sw.t.Helper()
+	return sw.do(sw.owner.ID, "message.create", M{"task": key, "body": body}).Ref
+}
+
+func (sw *seamWorld) give(g *seam.Grant) []seam.Item {
+	sw.t.Helper()
+	items, err := sw.r.Give(g.Ref)
+	sw.ok("give", err)
+	return items
+}
+
+func (sw *seamWorld) finished(g *seam.Grant, end seam.Ended) {
+	sw.t.Helper()
+	end.ID = id.New()
+	sw.ok("end", sw.r.End(g.Ref, end))
+	sw.ok("reaped", sw.r.Reaped(sw.fence(), g.Ref.ClaimID))
+}
+
+func texts(items []seam.Item) []string {
+	var out []string
+	for _, it := range items {
+		out = append(out, it.Text)
+	}
+	return out
+}
+
+// TestAnAgentAtWorkIsGivenWhatItsPersonWrites: what a run's person writes
+// while the agent works is listed for the runner, given to it once, and
+// the run's once its program took it: it starts no run after.
+func TestAnAgentAtWorkIsGivenWhatItsPersonWrites(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		g, key := sw.atWork()
+		if w := sw.pending(); len(w.Messages) != 0 {
+			t.Fatalf("messages of nobody: %v", w.Messages)
+		}
+		sw.say(key, "Draw it red.")
+		sw.say(key, "And large.")
+		if w := sw.pending(); !slices.Equal(w.Messages, []string{g.Ref.ClaimID}) {
+			t.Fatalf("the claims to give messages: %v", w.Messages)
+		}
+		items := sw.give(g)
+		if got := texts(items); !slices.Equal(got, []string{"Draw it red.", "And large."}) || items[0].Given {
+			t.Fatalf("given %+v", items)
+		}
+		if again := sw.give(g); len(again) != 0 || len(sw.pending().Messages) != 0 {
+			t.Fatalf("given again: %+v", again)
+		}
+		if heard := sw.run(g.Ref.Run).HeardAt; heard != 0 {
+			t.Fatal("heard before its program took it")
+		}
+		sw.ok("taken", sw.r.Taken(g.Ref, []string{items[0].ID, items[1].ID}))
+		if sw.run(g.Ref.Run).HeardAt == 0 {
+			t.Fatal("the run does not say that it heard")
+		}
+		sw.finished(g, seam.Ended{State: core.RunDone, Final: "Drawn, red and large."})
+		sw.noGrant()
+	})
+}
+
+// TestAMessageGivenAndNotTakenGoesToTheNextRun: a program that ended
+// before it took a message leaves it to the run after, which is told that
+// it may have been read.
+func TestAMessageGivenAndNotTakenGoesToTheNextRun(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		g, key := sw.atWork()
+		sw.say(key, "Draw it red.")
+		sw.give(g)
+		sw.say(key, "And large.") // after, never given
+		sw.finished(g, seam.Ended{State: core.RunDone, Final: "Drawn."})
+		next := sw.grant()
+		if got := texts(next.Items); !slices.Equal(got, []string{"Draw it red.", "And large."}) || !next.Items[0].Given || next.Items[1].Given {
+			t.Fatalf("the next run's items: %+v", next.Items)
+		}
+	})
+}
+
+// TestAnAgentAtWorkIsGivenItsPersonsWordsAlone: what another person
+// writes, and what an agent does, waits for a run of its own.
+func TestAnAgentAtWorkIsGivenItsPersonsWordsAlone(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		beta := sw.agent("beta")
+		bea := sw.person("bea")
+		g, key := sw.atWork()
+		sw.do(bea, "message.create", M{"task": key, "body": "@alpha make it blue."})
+		sw.do(beta, "message.create", M{"task": key, "body": "@alpha I inked the sword."})
+		if w := sw.pending(); len(w.Messages) != 0 {
+			t.Fatalf("listed: %v", w.Messages)
+		}
+		if items := sw.give(g); len(items) != 0 {
+			t.Fatalf("given %+v", items)
+		}
+	})
+}
+
+// TestAStoppedRunIsGivenNothing: a stop settles what waited, and one that
+// keeps it leaves it, with what is written after, for the next run: that
+// is how a person has an agent read now what they write.
+func TestAStoppedRunIsGivenNothing(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		for _, keep := range []bool{false, true} {
+			g, key := sw.atWork()
+			sw.say(key, "Draw it red.")
+			sw.do(sw.owner.ID, "run.stop", M{"id": g.Ref.Run, "keep": keep})
+			if w := sw.pending(); len(w.Messages) != 0 {
+				t.Fatalf("keep %v: listed %v", keep, w.Messages)
+			}
+			if items, err := sw.r.Give(g.Ref); err == nil || len(items) != 0 {
+				t.Fatalf("keep %v: given %+v, %v", keep, items, err)
+			}
+			if keep {
+				sw.say(key, "Stop. Draw a cat.")
+			}
+			sw.finished(g, seam.Ended{State: core.RunStopped})
+			if !keep {
+				sw.noGrant()
+				continue
+			}
+			next := sw.grant()
+			if got := texts(next.Items); !slices.Equal(got, []string{"Draw it red.", "Stop. Draw a cat."}) {
+				t.Fatalf("the next run's items: %q", got)
+			}
+			if next.Session.NativeSession == "" || !next.Session.Resume {
+				t.Fatalf("the next run goes on in the same session: %+v", next.Session)
+			}
+		}
+	})
+}
+
+// TestOnlyWhatWasGivenCanBeTaken: an item of another agent, or one never
+// given, is not a run's to take, whatever a program says.
+func TestOnlyWhatWasGivenCanBeTaken(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		beta := sw.agent("beta")
+		g, key := sw.atWork()
+		sw.say(key, "@beta ink it.")
+		var theirs []string
+		for _, n := range sw.inbox(beta) {
+			theirs = append(theirs, n.ID)
+		}
+		sw.say(key, "Draw it red.")
+		for _, n := range sw.inbox(sw.run(g.Ref.Run).AgentID) {
+			theirs = append(theirs, n.ID)
+		}
+		sw.ok("taken", sw.r.Taken(g.Ref, theirs))
+		if sw.run(g.Ref.Run).HeardAt != 0 {
+			t.Fatal("it heard what it was not given")
+		}
+		if items := sw.give(g); len(items) == 0 || !strings.Contains(strings.Join(texts(items), " "), "Draw it red.") {
+			t.Fatalf("what was not taken is still given: %+v", items)
+		}
+	})
+}

@@ -46,7 +46,7 @@ func FindPrograms(ctx context.Context, paths map[string]string, p Prober) []wire
 		if !ok || path == "" {
 			continue
 		}
-		f := wire.ProgramFound{Program: name, Path: path}
+		f := wire.ProgramFound{Program: name, Path: path, SignInCommand: SignInCommand(prog, path, p.Env(prog))}
 		v, err := programVersionOf(ctx, prog, path, p)
 		if err == nil {
 			f.Version = v

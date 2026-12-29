@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/runner/agent"
 	"github.com/agrigoryan/quadit/internal/runner/place"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
 )
 
 // names are the variable names of env.
@@ -119,35 +121,35 @@ func TestPassedValuesThatLookSecretAreMaskedAndTheRestAreNot(t *testing.T) {
 	}
 }
 
-// The programs' own folders are never set by the runner: Claude Code keys
-// its keychain entry by CLAUDE_CONFIG_DIR when it is set, even to its
-// default folder, so one the runner set signed it out. Each program, its
-// run and its probe, gets them as the server's environment has them
-// (unset stays unset); a script never does; USER and LOGNAME reach the
-// program (Claude Code's keychain asks for them too). The runner reads its
-// session files where the program keeps them.
-func TestTheProgramsHomesAreTheServersOwnUnsetOrSet(t *testing.T) {
+// The folder a program keeps its settings and sign-in in: Claude Code's as
+// the server's environment has it (unset stays unset: it keys its keychain
+// by it); Codex's always the one Quadit gives it, whatever the server's is
+// and whatever the pass list names, for its runs, its probe and where its
+// sessions are read alike. A script gets neither; USER and LOGNAME reach
+// the program (Claude Code's keychain asks for them too).
+func TestEachProgramKeepsItsOwnFolder(t *testing.T) {
 	t.Parallel()
 	base := []string{"PATH=/usr/bin:/bin", "HOME=/Users/ann", "USER=ann", "LOGNAME=ann"}
+	const session = "0199aaaa-0000-7000-8000-000000000001"
 	for _, prog := range []agent.Program{agent.ClaudeCode{}, agent.Codex{}} {
 		for _, set := range []bool{false, true} {
 			env := slices.Clone(base)
 			if set {
-				env = append(env, "CLAUDE_CONFIG_DIR=/Users/ann/.claude", "CODEX_HOME=/Users/ann/.codex")
+				env = append(env, "CLAUDE_CONFIG_DIR=/elsewhere/claude", "CODEX_HOME=/Users/ann/.codex")
 			}
-			r := &Runner{env: env, d: Deps{Home: "/Users/ann"}}
-			for what, got := range map[string][]string{
-				"run":   append(agent.ProgramHome(agent.ProgramEnv(prog, env, nil, "", nil), "/Users/ann"), prog.Env()...),
-				"probe": r.probeEnv(prog),
-			} {
-				for _, name := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME"} {
-					own := prog.Keeps(name) // its own home alone
-					want := ""
-					if set && own {
-						want = valueOf(env, name)
-					}
-					if have := valueOf(got, name); have != want || want == "" && slices.ContainsFunc(got, func(kv string) bool { return strings.HasPrefix(kv, name+"=") }) {
-						t.Errorf("%s %s (set %v): %s=%q", prog.Name(), what, set, name, have)
+			r := &Runner{env: env, d: Deps{Home: "/Users/ann", Dir: t.TempDir(), PassEnv: []string{"CODEX_HOME"}}}
+			c := &claim{r: r, g: &seam.Grant{}, prog: prog, home: "/Users/ann"}
+			want := map[string]string{"CLAUDE_CONFIG_DIR": "", "CODEX_HOME": filepath.Join(r.d.Dir, dirHomes, "codex")}
+			if prog.Name() == "claude" {
+				want = map[string]string{"CLAUDE_CONFIG_DIR": "", "CODEX_HOME": ""}
+				if set {
+					want = map[string]string{"CLAUDE_CONFIG_DIR": "/elsewhere/claude", "CODEX_HOME": "/Users/ann/.codex"} // passed, by name
+				}
+			}
+			for what, got := range map[string][]string{"run": c.programEnv(), "probe": r.probeEnv(prog), "sessions": c.sessionEnv()} {
+				for name, dir := range want {
+					if have := valueOf(got, name); have != dir || dir == "" && slices.ContainsFunc(got, func(kv string) bool { return strings.HasPrefix(kv, name+"=") }) {
+						t.Errorf("%s %s (set %v): %s=%q, want %q", prog.Name(), what, set, name, have, dir)
 					}
 				}
 				if valueOf(got, "USER") != "ann" || valueOf(got, "LOGNAME") != "ann" || valueOf(got, "HOME") != "/Users/ann" {
@@ -157,12 +159,43 @@ func TestTheProgramsHomesAreTheServersOwnUnsetOrSet(t *testing.T) {
 			if script := place.ScriptEnv(env, []string{"CLAUDE_*", "CODEX_*"}, ""); valueOf(script, "CLAUDE_CONFIG_DIR") != "" || valueOf(script, "CODEX_HOME") != "" {
 				t.Errorf("a script gets a program's home: %q", script)
 			}
+			if prog.Name() == "codex" {
+				kept := filepath.Join(r.d.Dir, dirHomes, "codex", "sessions", "2026", "12", "29", "rollout-x-"+session+".jsonl")
+				if err := errors.Join(os.MkdirAll(filepath.Dir(kept), 0o700), os.WriteFile(kept, nil, 0o600)); err != nil {
+					t.Fatal(err)
+				}
+				if got, ok := prog.SessionFile(c.sessionEnv(), c.home, session, ""); !ok || got != kept {
+					t.Errorf("Codex's session is looked for at %q", got)
+				}
+			}
 		}
 	}
-	other := []string{"CLAUDE_CONFIG_DIR=/elsewhere/claude", "CODEX_HOME=/elsewhere/codex"}
-	if agent.ClaudeHome(other, "/Users/ann") != "/elsewhere/claude" || agent.ClaudeHome(nil, "/Users/ann") != filepath.Join("/Users/ann", ".claude") ||
-		agent.CodexHome(other, "/Users/ann") != "/elsewhere/codex" || agent.CodexHome(nil, "/Users/ann") != filepath.Join("/Users/ann", ".codex") {
-		t.Fatal("the runner reads the programs' folders elsewhere than they keep them")
+}
+
+// What a person is told to type signs the program in where its runs work.
+func TestTheSignInCommandNamesTheFolderTheRunsUse(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		if got := agent.SignInCommand(agent.Codex{}, `C:\Program Files\codex.exe`, []string{`CODEX_HOME=C:\d`}); got != `$env:CODEX_HOME='C:\d'; & 'C:\Program Files\codex.exe' login` {
+			t.Fatal(got)
+		}
+		return
+	}
+	for _, c := range []struct {
+		prog agent.Program
+		path string
+		env  []string
+		want string
+	}{
+		{agent.Codex{}, "/opt/bin/codex", []string{"CODEX_HOME=/Users/ann/Library/Application Support/Quadit/homes/codex"},
+			"CODEX_HOME='/Users/ann/Library/Application Support/Quadit/homes/codex' /opt/bin/codex login"},
+		{agent.Codex{}, "/opt/ann's/codex", []string{"CODEX_HOME=/data/codex"}, `CODEX_HOME=/data/codex '/opt/ann'\''s/codex' login`},
+		{agent.ClaudeCode{}, "/opt/bin/claude", nil, "/opt/bin/claude auth login"},
+		{agent.ClaudeCode{}, "/opt/bin/claude", []string{"CLAUDE_CONFIG_DIR=/c"}, "CLAUDE_CONFIG_DIR=/c /opt/bin/claude auth login"},
+	} {
+		if got := agent.SignInCommand(c.prog, c.path, c.env); got != c.want {
+			t.Errorf("%s: %s", c.prog.Name(), got)
+		}
 	}
 }
 
@@ -214,17 +247,17 @@ func TestAProgramGetsItsOwnProvidersVariablesAlone(t *testing.T) {
 		want []string
 	}{
 		{agent.ClaudeCode{}, nil, []string{"PATH", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_USE_BEDROCK", "USER"}},
-		{agent.Codex{}, nil, []string{"PATH", "OPENAI_API_KEY", "OPENAI_BASE_URL", "CODEX_HOME", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "USER"}},
+		{agent.Codex{}, nil, []string{"PATH", "OPENAI_API_KEY", "OPENAI_BASE_URL", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "USER"}},
 		{agent.ClaudeCode{}, []string{"OPENAI_API_KEY", "CLAUDE_EFFORT"}, []string{"PATH", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "OPENAI_API_KEY",
 			"CLAUDE_CONFIG_DIR", "CLAUDE_EFFORT", "CLAUDE_CODE_USE_BEDROCK", "USER"}},
 		{agent.Codex{}, []string{"ANTHROPIC_*", "CODEX_SANDBOX"}, []string{"PATH", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "OPENAI_API_KEY", "OPENAI_BASE_URL",
-			"CODEX_HOME", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "CODEX_SANDBOX", "USER"}},
+			"CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "CODEX_SANDBOX", "USER"}},
 	} {
 		if got := names(agent.ProgramEnv(c.prog, server, c.pass, "", nil)); !slices.Equal(got, c.want) {
 			t.Errorf("%s passed %q gets %v", c.prog.Name(), c.pass, got)
 		}
 	}
-	if got := (agent.ClaudeCode{}).Env(); !slices.Equal(got, []string{"CLAUDE_CODE_ENABLE_TODO_TOOLS=1"}) {
-		t.Fatalf("Claude Code's own switch: %q", got)
+	if got := (agent.ClaudeCode{}).Env(); !slices.Equal(got, []string{"CLAUDE_CODE_ENABLE_TODO_TOOLS=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "ENABLE_CLAUDEAI_MCP_SERVERS=false"}) {
+		t.Fatalf("Claude Code's own switches: %q", got)
 	}
 }

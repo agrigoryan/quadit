@@ -19,6 +19,7 @@
 //	runner: kept Ended's head, ahead, behind, dirty, pushed and merged (each has a reader in endTree, outcomes and the pages), now read from the tree's inventory and its base branch (place.TreeAtEnd) because ReadTree is gone; its files keep their project (ruling e)
 //	runner: changed QueuedOp, DueTree, TreeToSee and RunningOp to carry their source's place (OpSource) and the tree's branch, and QueuedOp a merge's or a confirming removal's own facts, because the dispatcher takes its locks before Start and acts with nothing else to read them from
 //	runner: changed SourceRef to carry the recorded place (path, mode, base) because a check of a due source has no other way to learn where it is
+//	runner: added Work.Messages, Engine.Give and Engine.Taken because an agent hears its person while it works
 //	runner: added the request arguments and answer bodies (requests.go) because Request.Args and Answer.Body are JSON and both sides must read them alike
 package seam
 
@@ -75,6 +76,16 @@ type Engine interface {
 	// Items writes a batch of the transcript (agent_hold FOR SHARE
 	// before the transcript's lock).
 	Items(ref ClaimRef, w ItemsWrite) error
+	// Give hands the run, while it works, what its person wrote since its
+	// grant and nothing carries yet, oldest first, as many as fit: none
+	// when nothing waits. They are marked given in the same write, before
+	// the program is told them, and not handed to this run again: one
+	// given and never Taken waits for the next run, whose prompt says that
+	// it may have been read.
+	Give(ref ClaimRef) ([]Item, error)
+	// Taken says the program took items given while it worked: they are
+	// the run's. A replay is harmless.
+	Taken(ref ClaimRef, items []string) error
 	// End is idempotent by report id.
 	End(ref ClaimRef, e Ended) error
 	// Reaped is said only when the claim's groups are verified empty and
@@ -307,6 +318,9 @@ type HistoryPage struct {
 // Accepted is a run's accept, as wire has it.
 type Accepted = wire.Accepted
 
+// Item is one item of an agent's inbox, as wire has it.
+type Item = wire.Item
+
 // ItemsWrite is a batch of a run's transcript, as wire has it.
 type ItemsWrite = wire.ItemsWrite
 
@@ -342,6 +356,7 @@ type TreeFacts struct {
 type Work struct {
 	Requests   []Request   `json:"requests"`
 	Ending     []Ending    `json:"ending"`
+	Messages   []string    `json:"messages,omitempty"` // the claims whose agent works and has messages waiting (Give)
 	Operations []QueuedOp  `json:"operations"`
 	Cleanups   []DueTree   `json:"cleanups"`
 	Sources    []string    `json:"sources"` // due for a check

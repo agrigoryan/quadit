@@ -1,7 +1,14 @@
-{"exit":0,"expect":"ok","final":"Added the second line.","fixture":"synthetic","items":["1 tool:docs.search running \"docs.search\"","2 tool:web_search running \"x\"","3 text ok body(22)=\"Added the second line.\""],"note":"written by hand in the documented codex exec --json form","session":"44444444-4444-4444-4444-444444444444","stderr":"","usage":{"input_tokens":10,"output_tokens":2}}
-{"type":"thread.started","thread_id":"44444444-4444-4444-4444-444444444444"}
-{"type":"turn.started"}
-{"type":"item.started","item":{"id":"item_4","type":"mcp_tool_call","server":"docs","tool":"search","status":"in_progress"}}
-{"type":"item.started","item":{"id":"item_5","type":"web_search","query":"x"}}
-{"type":"item.completed","item":{"id":"item_6","type":"agent_message","text":"Added the second line."}}
-{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":2}}
+{"exit":0,"expect":"ok","final":"Added the second line.","fixture":"synthetic","items":["1 tool:docs.search ok \"docs.search\"","2 tool:web_search ok \"x\"","3 plan running \"1 of 2 done\" body(18)=\"[x] Read [~] Write\"","4 text ok body(22)=\"Added the second line.\""],"note":"written by hand in the form of codex app-server","session":"44444444-4444-4444-4444-444444444444","stderr":"","usage":{"model":"gpt-x","input_tokens":10,"output_tokens":2,"context_tokens":10,"context_window":1000}}
+{"id":1,"result":{}}
+{"id":2,"result":{"data":[]}}
+{"id":3,"result":{"thread":{"id":"44444444-4444-4444-4444-444444444444"},"model":"gpt-x"}}
+{"id":4,"result":{"turn":{"id":"turn-1","status":"inProgress"}}}
+{"method":"turn/started","params":{"threadId":"44444444-4444-4444-4444-444444444444","turn":{"id":"turn-1","status":"inProgress"}}}
+{"method":"item/started","params":{"threadId":"44444444-4444-4444-4444-444444444444","turnId":"turn-1","item":{"id":"s","type":"mcpToolCall","server":"docs","tool":"search","status":"inProgress"}}}
+{"method":"item/completed","params":{"threadId":"44444444-4444-4444-4444-444444444444","turnId":"turn-1","item":{"id":"s","type":"mcpToolCall","server":"docs","tool":"search","status":"completed"}}}
+{"method":"item/started","params":{"threadId":"44444444-4444-4444-4444-444444444444","turnId":"turn-1","item":{"id":"w","type":"webSearch","query":"x"}}}
+{"method":"item/completed","params":{"threadId":"44444444-4444-4444-4444-444444444444","turnId":"turn-1","item":{"id":"w","type":"webSearch","query":"x"}}}
+{"method":"turn/plan/updated","params":{"threadId":"44444444-4444-4444-4444-444444444444","turnId":"turn-1","plan":[{"step":"Read","status":"completed"},{"step":"Write","status":"inProgress"}]}}
+{"method":"item/completed","params":{"threadId":"44444444-4444-4444-4444-444444444444","turnId":"turn-1","item":{"id":"m","type":"agentMessage","text":"Added the second line."}}}
+{"method":"thread/tokenUsage/updated","params":{"threadId":"44444444-4444-4444-4444-444444444444","tokenUsage":{"total":{"inputTokens":10,"cachedInputTokens":0,"cacheWriteInputTokens":0,"outputTokens":2},"last":{"inputTokens":10,"cachedInputTokens":0,"cacheWriteInputTokens":0,"outputTokens":2},"modelContextWindow":1000}}}
+{"method":"turn/completed","params":{"threadId":"44444444-4444-4444-4444-444444444444","turn":{"id":"turn-1","status":"completed","error":null}}}

@@ -25,6 +25,7 @@ type Call struct {
 	Accept   *seam.Accepted
 	Items    *seam.ItemsWrite
 	End      *seam.Ended
+	Taken    []string
 	DiskFrom seam.Disk
 	DiskTo   seam.Disk
 	Tree     seam.TreeFacts
@@ -71,9 +72,11 @@ type Engine struct {
 	// AnswerErr, when set, is asked before an answer is recorded: an
 	// error is answered, and the answer not recorded.
 	AnswerErr func(request string, a seam.Answer) error
+	// GiveFor, when set, answers Give; nil: nothing waits.
+	GiveFor func(ref seam.ClaimRef) []seam.Item
 	// Fail, when set, is asked for each call of a claim's (Abandon,
 	// Preparing, WorktreeStep, BranchTaken, History, Unprepared, Launched, Accept,
-	// Items, End, Reaped, Quarantine, SourceChecked) before it is answered: an error is
+	// Items, Give, Taken, End, Reaped, Quarantine, SourceChecked) before it is answered: an error is
 	// answered, and recorded with the call.
 	Fail func(c Call) error
 }
@@ -311,6 +314,19 @@ func (e *Engine) Accept(ref seam.ClaimRef, a seam.Accepted) (seam.Accepted, erro
 // Items records its call.
 func (e *Engine) Items(ref seam.ClaimRef, w seam.ItemsWrite) error {
 	return e.claimCall(ref.Fence, Call{Method: "Items", Op: ref.ClaimID, Items: &w})
+}
+
+// Give records its call, and answers GiveFor's items.
+func (e *Engine) Give(ref seam.ClaimRef) ([]seam.Item, error) {
+	if err := e.claimCall(ref.Fence, Call{Method: "Give", Op: ref.ClaimID}); err != nil || e.GiveFor == nil {
+		return nil, err
+	}
+	return e.GiveFor(ref), nil
+}
+
+// Taken records its call.
+func (e *Engine) Taken(ref seam.ClaimRef, items []string) error {
+	return e.claimCall(ref.Fence, Call{Method: "Taken", Op: ref.ClaimID, Taken: slices.Clone(items)})
 }
 
 // End records its call.

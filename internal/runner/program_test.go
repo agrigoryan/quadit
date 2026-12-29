@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -40,6 +39,63 @@ type fixtureHeader struct {
 	// Accepted is whether the provider took the turn (left out: not
 	// checked).
 	Accepted *bool `json:"accepted"`
+	// Says are the messages given to the program while it worked, each
+	// after how many lines: every one must be read as taken.
+	Says []struct {
+		After int    `json:"after"`
+		ID    string `json:"id"`
+		Text  string `json:"text"`
+	} `json:"says"`
+}
+
+// noInput is a program's input that nobody reads.
+type noInput struct{}
+
+func (noInput) WriteLine([]byte) {}
+func (noInput) Close()           {}
+
+// reading is p's talk of a run of spec, begun, for a test that reads what
+// the program prints and not what it is told.
+func reading(p agent.Program, spec agent.RunSpec) agent.Talk {
+	if spec.Now == nil {
+		spec.Now = time.Now
+	}
+	talk := p.Talk(spec, noInput{})
+	talk.Begin("Do it.")
+	return talk
+}
+
+// codexThread is the thread of codexOpening.
+const codexThread = "33333333-3333-3333-3333-333333333333"
+
+// codexOpening is what Codex's app server prints until its first turn is
+// asked for.
+func codexOpening() []string {
+	return []string{`{"id":1,"result":{}}`, `{"id":2,"result":{"data":[]}}`,
+		`{"id":3,"result":{"thread":{"id":"` + codexThread + `"},"model":"gpt-x"}}`}
+}
+
+// codexTurn is a turn's start (status inProgress) or its end.
+func codexTurn(id, status string) string {
+	method := "turn/completed"
+	if status == "inProgress" {
+		method = "turn/started"
+	}
+	return `{"method":"` + method + `","params":{"threadId":"` + codexThread + `","turn":{"id":"` + id + `","status":"` + status + `"}}}`
+}
+
+// codexItem is an edge (started, completed) of an item, its fields given.
+func codexItem(edge, fields string) string {
+	return `{"method":"item/` + edge + `","params":{"threadId":"` + codexThread + `","item":{` + fields + `}}}`
+}
+
+// begunCodex is Codex's talk with its first turn begun.
+func begunCodex(spec agent.RunSpec) agent.Talk {
+	talk := reading(agent.Codex{}, spec)
+	for _, line := range append(codexOpening(), codexTurn("t1", "inProgress")) {
+		talk.Line([]byte(line))
+	}
+	return talk
 }
 
 // updateFixtures writes the items and the usage a fixture's header
@@ -117,7 +173,7 @@ func transcriptOf(tr *transcript) []wire.RunItem {
 	return out
 }
 
-// readFixture reads every fixture of a program through its reader.
+// readFixtures reads every fixture of a program through its talk.
 func readFixtures(t *testing.T, p agent.Program) {
 	t.Helper()
 	const folder = "/home/p/devel/game"
@@ -125,10 +181,11 @@ func readFixtures(t *testing.T, p agent.Program) {
 	files, _ := filepath.Glob(filepath.Join("testdata", "programs", p.Name()+"-*.jsonl"))
 	recorded := map[string][]string{
 		"claude": {"recorded-tools", "recorded-subagent", "recorded-background-subagent", "recorded-compaction", "recorded-lost", "recorded-stop",
-			"recorded-partial", "recorded-partial-tools", "recorded-partial-subagent", "recorded-plan", "recorded-plan-resume-1", "recorded-plan-resume-2", "recorded-stop-int"},
-		"codex": {"recorded-text", "recorded-commands", "recorded-files", "recorded-subagent", "recorded-stop", "recorded-bad-model", "recorded-lost"},
+			"recorded-partial", "recorded-partial-tools", "recorded-partial-subagent", "recorded-plan", "recorded-plan-resume-1", "recorded-plan-resume-2", "recorded-stop-int",
+			"real-fresh", "real-resume", "real-lost", "real-tools", "recorded-message"},
+		"codex": {"recorded-files", "recorded-commands", "recorded-resume", "recorded-subagent", "recorded-stop", "recorded-bad-model", "recorded-lost"},
 	}
-	for _, want := range append([]string{"fresh", "resume", "lost", "limit", "signedout", "error", "real-fresh", "real-resume", "real-lost", "real-tools"}, recorded[p.Name()]...) {
+	for _, want := range append([]string{"fresh", "resume", "lost", "limit", "signedout", "error"}, recorded[p.Name()]...) {
 		if !slices.Contains(files, filepath.Join("testdata", "programs", p.Name()+"-"+want+".jsonl")) {
 			t.Fatalf("no fixture %s-%s", p.Name(), want)
 		}
@@ -146,14 +203,17 @@ func readFixtures(t *testing.T, p agent.Program) {
 				t.Fatalf("the first line is not a fixture's header: %s", lines[0])
 			}
 			clock := func() time.Time { return now }
-			reader := p.Reader(agent.RunSpec{Folder: folder, Now: clock})
+			reader := reading(p, agent.RunSpec{Folder: folder, Now: clock})
 			tr := newTranscript(1, func(s string) string { return s }, func(s string) string { return s }, clock)
 			tr.workIn(folder, true)
 			var session string
-			accepted := false
-			for _, line := range lines[1:] {
-				if line == "" {
-					continue
+			accepted, taken := false, []string{}
+			says := head.Says
+			for i, line := range lines[1:] {
+				for ; len(says) > 0 && says[0].After <= i; says = says[1:] {
+					if !reader.Say(agent.Message{ID: says[0].ID, Text: says[0].Text}) {
+						t.Fatalf("the message said after %d lines found the work over", i)
+					}
 				}
 				events := reader.Line([]byte(line))
 				for _, ev := range events {
@@ -164,6 +224,8 @@ func readFixtures(t *testing.T, p agent.Program) {
 						accepted = true
 					case agent.SessionSaid:
 						session = ev.Session
+					case agent.MessageTaken:
+						taken = append(taken, ev.ID)
 					}
 				}
 				tr.said(events)
@@ -179,6 +241,9 @@ func readFixtures(t *testing.T, p agent.Program) {
 			out := reader.End(head.Exit, []byte(head.Stderr))
 			if out.Kind != kinds[head.Expect] {
 				t.Fatalf("read as %d (%s), want %s", out.Kind, out.Detail, head.Expect)
+			}
+			if len(taken) != len(head.Says) {
+				t.Fatalf("%d messages said, taken %q", len(head.Says), taken)
 			}
 			if out.Final != head.Final {
 				t.Fatalf("final %q, want %q", out.Final, head.Final)
@@ -323,8 +388,8 @@ func TestUnknownOutputLinesArePassedOver(t *testing.T) {
 	t.Parallel()
 	for _, p := range []agent.Program{agent.ClaudeCode{}, agent.Codex{}} {
 		t.Run(p.Name(), func(t *testing.T) {
-			reader := p.Reader(agent.RunSpec{Folder: "/f", Now: time.Now})
-			for _, line := range []string{"", "not json", "{", `{"type":"something_new","x":1}`, `{"type":"assistant","message":"a string"}`, `[1,2]`, `{"type":"item.started","item":null}`, strings.Repeat("x", 100000)} {
+			reader := reading(p, agent.RunSpec{Folder: "/f"})
+			for _, line := range []string{"", "not json", "{", `{"type":"something_new","x":1}`, `{"type":"assistant","message":"a string"}`, `[1,2]`, `{"method":"item/started","params":{"item":null}}`, `{"method":"x/y","params":7}`, `{"id":99,"result":{}}`, strings.Repeat("x", 100000)} {
 				// Passed over: nothing comes of it but, for a line that is not
 				// the protocol's, that the attempt is not safe to repeat.
 				if ev := reader.Line([]byte(line)); len(ev) > 1 || (len(ev) == 1 && ev[0] != agent.Event(agent.TurnTaken{}) && ev[0] != agent.Event(agent.UnreadableLine{})) {
@@ -346,13 +411,12 @@ func TestTheCommandsAreArgumentLists(t *testing.T) {
 		spec agent.RunSpec
 		want string
 	}{
-		{agent.ClaudeCode{}, agent.RunSpec{Session: session, Title: "SVA-12"}, "-p --output-format stream-json --verbose --include-partial-messages --session-id " + session + " --name SVA-12 --permission-mode bypassPermissions --disallowedTools AskUserQuestion CronCreate CronDelete CronList ScheduleWakeup RemoteTrigger"},
-		{agent.ClaudeCode{}, agent.RunSpec{Resume: session}, "-p --output-format stream-json --verbose --include-partial-messages --resume " + session + " --permission-mode bypassPermissions --disallowedTools AskUserQuestion CronCreate CronDelete CronList ScheduleWakeup RemoteTrigger"},
-		{agent.ClaudeCode{}, agent.RunSpec{Resume: session, Model: "opus", Effort: "high"}, "-p --output-format stream-json --verbose --include-partial-messages --resume " + session +
+		{agent.ClaudeCode{}, agent.RunSpec{Session: session, Title: "SVA-12"}, "-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages --setting-sources project --session-id " + session + " --name SVA-12 --permission-mode bypassPermissions --disallowedTools AskUserQuestion CronCreate CronDelete CronList ScheduleWakeup RemoteTrigger"},
+		{agent.ClaudeCode{}, agent.RunSpec{Resume: session}, "-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages --setting-sources project --resume " + session + " --permission-mode bypassPermissions --disallowedTools AskUserQuestion CronCreate CronDelete CronList ScheduleWakeup RemoteTrigger"},
+		{agent.ClaudeCode{}, agent.RunSpec{Resume: session, Model: "opus", Effort: "high"}, "-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages --setting-sources project --resume " + session +
 			" --model opus --effort high --permission-mode bypassPermissions --disallowedTools AskUserQuestion CronCreate CronDelete CronList ScheduleWakeup RemoteTrigger"},
-		{agent.Codex{}, agent.RunSpec{}, "exec --json --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check -"},
-		{agent.Codex{}, agent.RunSpec{Resume: session}, "exec resume --json --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check " + session + " -"},
-		{agent.Codex{}, agent.RunSpec{Model: "gpt-x", Effort: "low"}, "exec --json --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check -m gpt-x -c model_reasoning_effort=low -"},
+		{agent.Codex{}, agent.RunSpec{Resume: session, Model: "gpt-x", Effort: "low"}, "app-server --disable plugins --disable apps --disable hooks"},
+		{agent.Codex{}, agent.RunSpec{APIKey: "sk-x"}, "app-server --disable plugins --disable apps --disable hooks -c cli_auth_credentials_store=ephemeral"},
 	} {
 		if got := strings.Join(c.p.Command(c.spec), " "); got != c.want {
 			t.Fatalf("%s: %s\nwant %s", c.p.Name(), got, c.want)
@@ -385,7 +449,7 @@ func TestAResetTimeIsTheNextSuchTime(t *testing.T) {
 
 func TestAToolIsBegunOnceAndEndedOnEitherEdge(t *testing.T) {
 	t.Parallel()
-	events := func(r agent.StreamReader, lines ...string) []agent.Event {
+	events := func(r agent.Talk, lines ...string) []agent.Event {
 		var out []agent.Event
 		for _, l := range lines {
 			out = append(out, r.Line([]byte(l))...)
@@ -393,28 +457,27 @@ func TestAToolIsBegunOnceAndEndedOnEitherEdge(t *testing.T) {
 		return out
 	}
 	spec := agent.RunSpec{Folder: "/f", Now: time.Now}
-	if got := events((agent.Codex{}).Reader(spec), `{"type":"item.started","item":null}`); len(got) != 0 {
+	if got := events(begunCodex(spec), `{"method":"item/started","params":{"threadId":"`+codexThread+`","item":null}}`); len(got) != 0 {
 		t.Fatalf("an event with no item read as %v", got)
 	}
-	got := events((agent.Codex{}).Reader(spec), `{"type":"item.completed","item":{"id":"i1","type":"command_execution","command":"ls","status":"completed","exit_code":0}}`)
+	got := events(begunCodex(spec), codexItem("completed", `"id":"i1","type":"commandExecution","command":"ls","status":"completed","exitCode":0`))[1:]
 	if len(got) != 2 || got[0].(agent.ToolBegun).Call.Command != "ls" || got[1].(agent.ToolEnded).ID != "i1" {
 		t.Fatalf("a command seen only completed read as %#v", got)
 	}
-	both := events((agent.Codex{}).Reader(spec), `{"type":"item.started","item":{"id":"i1","type":"command_execution"}}`,
-		`{"type":"item.completed","item":{"id":"i1","type":"command_execution","exit_code":2,"status":"failed"}}`)
+	both := events(begunCodex(spec), codexItem("started", `"id":"i1","type":"commandExecution"`), codexItem("completed", `"id":"i1","type":"commandExecution","exitCode":2,"status":"failed"`))[1:]
 	if len(both) != 2 || !both[1].(agent.ToolEnded).Result.Failed || *both[1].(agent.ToolEnded).Result.Exit != 2 {
 		t.Fatalf("one command read as %#v", both)
 	}
-	if got := events((agent.ClaudeCode{}).Reader(spec), `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":"x"}]}}`); len(got) != 1 ||
+	if got := events(reading(agent.ClaudeCode{}, spec), `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":"x"}]}}`); len(got) != 1 ||
 		got[0].(agent.ToolEnded).ID != "t" {
 		t.Fatalf("a tool's result read as %#v", got)
 	}
 	// A file change's files: by the change's id and each path, one begun
 	// at completion only begun then, a completion told twice ended once,
 	// what it does to the file said when it adds or deletes it.
-	changes := events((agent.Codex{}).Reader(spec), `{"type":"item.started","item":{"id":"p","type":"file_change","changes":[{"path":"/f/a","kind":"update"}]}}`,
-		`{"type":"item.completed","item":{"id":"p","type":"file_change","status":"completed","changes":[{"path":"/f/a","kind":"update"},{"path":"/f/b","kind":"add"}]}}`,
-		`{"type":"item.completed","item":{"id":"p","type":"file_change","status":"completed","changes":[{"path":"/f/a","kind":"update"},{"path":"/f/b","kind":"add"}]}}`)
+	const changed = `"id":"p","type":"fileChange","status":"completed","changes":[{"path":"/f/a","kind":{"type":"update"}},{"path":"/f/b","kind":{"type":"add"}}]`
+	changes := events(begunCodex(spec), codexItem("started", `"id":"p","type":"fileChange","changes":[{"path":"/f/a","kind":{"type":"update"}}]`),
+		codexItem("completed", changed), codexItem("completed", changed))
 	var said []string
 	for _, ev := range changes {
 		switch ev := ev.(type) {
@@ -435,14 +498,14 @@ func TestOnlyARejectedRateLimitIsAUsageLimit(t *testing.T) {
 	// nested where they do not mean the turn was refused.
 	warning := `{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","resetsAt":1795575600,"overageStatus":"rejected",` +
 		`"unifiedWindows":{"seven_day":{"status":"rejected","resetsAt":1795575600}}}}`
-	r := (agent.ClaudeCode{}).Reader(agent.RunSpec{Now: time.Now})
+	r := reading(agent.ClaudeCode{}, agent.RunSpec{})
 	for _, line := range []string{warning, `{"type":"assistant","message":{"content":[{"type":"text","text":"ok"}]}}`, `{"type":"result","subtype":"success","is_error":false,"result":"ok"}`} {
 		r.Line([]byte(line))
 	}
 	if out := r.End(0, nil); out.Kind != agent.OutcomeOK {
 		t.Fatalf("a warning read as %d", out.Kind)
 	}
-	r = (agent.ClaudeCode{}).Reader(agent.RunSpec{Now: time.Now})
+	r = reading(agent.ClaudeCode{}, agent.RunSpec{})
 	r.Line([]byte(`{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","resetsAt":1795575600}}`))
 	if out := r.End(1, nil); out.Kind != agent.OutcomeUsageLimit || out.ResetsAt.Unix() != 1795575600 {
 		t.Fatalf("a rejected turn read as %d, resets %s", out.Kind, out.ResetsAt)
@@ -597,7 +660,7 @@ func TestTheSignInKindIsThatOfTheEnvironmentTheProgramIsStartedWith(t *testing.T
 			t.Fatal(err)
 		}
 		found := agent.FindPrograms(t.Context(), d.Programs, agent.Prober{Env: func(p agent.Program) []string {
-			return agent.ProgramHome(agent.ProgramEnv(p, env, d.PassEnv, d.Quadit, nil), d.Home)
+			return agent.WithHome(agent.ProgramEnv(p, env, d.PassEnv, d.Quadit, nil), d.Home)
 		},
 			Dir: t.TempDir(), Within: time.Minute, Groups: groups, Owner: "probe"})
 		if len(found) != 1 || !found[0].SignedIn {
@@ -655,37 +718,6 @@ func TestClaudeCodesProjectNameIsItsFolderSpelledOut(t *testing.T) {
 	}
 }
 
-func TestAPromptIsGivenWithinItsTimeOrSaidNotGiven(t *testing.T) {
-	big := strings.Repeat("x", 4<<20) // more than any pipe holds
-	for _, tc := range []struct {
-		name   string
-		reader func(p *programPipes)
-		want   string
-	}{
-		{"read all", func(p *programPipes) { go func() { _, _ = io.Copy(io.Discard, p.inRead) }() }, ""},
-		{"never read", func(*programPipes) {}, "not all given"},
-		{"its reader gone", func(p *programPipes) { p.inRead.Close() }, "not all given"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			p, err := newProgramPipes()
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer p.close()
-			tc.reader(p)
-			began := time.Now()
-			go p.give(big, 200*time.Millisecond)
-			err = <-p.given
-			if took := time.Since(began); took > 5*time.Second {
-				t.Fatalf("took %s", took)
-			}
-			if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
-				t.Fatalf("given: %v", err)
-			}
-		})
-	}
-}
-
 // An error's text is masked before it is cut: no cut leaves a part of the
 // token in the detail.
 func TestAnErrorIsMaskedBeforeItIsCut(t *testing.T) {
@@ -693,7 +725,7 @@ func TestAnErrorIsMaskedBeforeItIsCut(t *testing.T) {
 	const token = "qd_0123456789abcdef0123456789abcdef"
 	mask := strings.NewReplacer(token, "[run token]")
 	for _, p := range []agent.Program{agent.ClaudeCode{}, agent.Codex{}} {
-		reader := p.Reader(agent.RunSpec{Now: time.Now, Mask: mask.Replace})
+		reader := reading(p, agent.RunSpec{Mask: mask.Replace})
 		// The cut keeps the last 500 bytes: it falls inside the token.
 		text := token + strings.Repeat("x", 500-10)
 		out := reader.End(1, []byte(text))
@@ -729,7 +761,7 @@ func TestStateIsReadAsItIsWhatever(t *testing.T) {
 // nor anything after a Codex turn that failed, until another starts.
 func TestNothingSaidTakesNoTaskOn(t *testing.T) {
 	t.Parallel()
-	accepts := func(r agent.StreamReader, lines ...string) bool {
+	accepts := func(r agent.Talk, lines ...string) bool {
 		for _, l := range lines {
 			if slices.Contains(r.Line([]byte(l)), agent.Event(agent.TurnTaken{})) {
 				return true
@@ -745,19 +777,18 @@ func TestNothingSaidTakesNoTaskOn(t *testing.T) {
 		`{"type":"assistant","message":{"content":[{"type":"text","text":"  "}]}}`,
 		`{"type":"assistant","message":{"content":[{"type":"tool_use","name":""}]}}`,
 	} {
-		if accepts((agent.ClaudeCode{}).Reader(agent.RunSpec{Now: time.Now}), l) {
+		if accepts(reading(agent.ClaudeCode{}, agent.RunSpec{}), l) {
 			t.Errorf("Claude Code: %s took the task on", l)
 		}
 	}
-	if !accepts((agent.ClaudeCode{}).Reader(agent.RunSpec{Now: time.Now}), `{"type":"assistant","message":{"content":[{"type":"thinking","thinking":""}]}}`) {
+	if !accepts(reading(agent.ClaudeCode{}, agent.RunSpec{}), `{"type":"assistant","message":{"content":[{"type":"thinking","thinking":""}]}}`) {
 		t.Error("Claude Code: its thinking did not take the task on")
 	}
-	failed := []string{`{"type":"turn.started"}`, `{"type":"turn.failed","error":{"message":"model refused"}}`,
-		`{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"late"}}`}
-	if accepts((agent.Codex{}).Reader(agent.RunSpec{Now: time.Now}), failed...) {
+	failed := []string{codexTurn("t1", "failed"), codexItem("completed", `"id":"i","type":"agentMessage","text":"late"`)}
+	if accepts(begunCodex(agent.RunSpec{}), failed...) {
 		t.Error("Codex: an item after a failed turn took the task on")
 	}
-	if !accepts((agent.Codex{}).Reader(agent.RunSpec{Now: time.Now}), append(failed, `{"type":"turn.started"}`, failed[2])...) {
+	if !accepts(begunCodex(agent.RunSpec{}), append(failed, codexTurn("t2", "inProgress"), failed[1])...) {
 		t.Error("Codex: an item of a new turn did not take the task on")
 	}
 }

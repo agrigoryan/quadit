@@ -1,5 +1,0 @@
-{"accepted":true,"exit":0,"expect":"ok","final":"again","fixture":"recorded from Codex 0.170.0 on 2026-11-24, sanitized","items":["1 text ok body(5)=\"again\""],"session":"77777777-7777-7777-7777-777777777777","stderr":"","usage":{}}
-{"type":"thread.started","thread_id":"77777777-7777-7777-7777-777777777777"}
-{"type":"turn.started"}
-{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"again"}}
-{"type":"turn.completed","usage":{"input_tokens":0,"cached_input_tokens":0,"output_tokens":0}}

@@ -8,13 +8,16 @@ package core
 // its version and path. ObsSeq counts the probes begun; SeenSeq is the one
 // these facts are from (0: never seen), CheckedAt when.
 type Program struct {
-	Program   string `json:"program" db:"program"`
-	Found     bool   `json:"found" db:"found"`
-	Version   string `json:"version,omitempty" db:"version"`
-	Path      string `json:"-" db:"path"`
-	ObsSeq    int64  `json:"-" db:"obs_seq"`
-	SeenSeq   int64  `json:"-" db:"seen_seq"`
-	CheckedAt int64  `json:"checked_at,omitempty" db:"checked_at,null"`
+	Program string `json:"program" db:"program"`
+	Found   bool   `json:"found" db:"found"`
+	Version string `json:"version,omitempty" db:"version"`
+	Path    string `json:"-" db:"path"`
+	// SignInCommand is what a person types on that host to sign it in for
+	// its runs.
+	SignInCommand string `json:"-" db:"sign_in_command"`
+	ObsSeq        int64  `json:"-" db:"obs_seq"`
+	SeenSeq       int64  `json:"-" db:"seen_seq"`
+	CheckedAt     int64  `json:"checked_at,omitempty" db:"checked_at,null"`
 }
 
 // Isolation modes for running agents (AgentSettings.Isolation, Worktree.Isolation).

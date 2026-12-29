@@ -53,6 +53,7 @@ var columnsAddedSince = map[int][]string{
 	53: {"agent_settings new_workspaces_allowed BOOLEAN"},
 	55: {"members account_id UUID"},
 	57: {"agent_settings isolation TEXT", "agent_settings container_image TEXT"},
+	60: {"notifications given_at BIGINT", "runs heard_at BIGINT"},
 }
 
 // tablesAddedSince are the tables today's engine reads or writes on a

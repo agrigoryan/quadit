@@ -32,6 +32,10 @@ export interface Step {
   /** Run the quadit on the program's PATH with these arguments ({key}: the task's, from the prompt), as an agent does. */
   quadit?: string[];
   touch?: string;
+  /** Wait for the next message given while it works (a minute at most), and say it was taken. */
+  hear?: boolean;
+  /** Wait until its input is closed, as a program whose work is done does before it ends. */
+  closed?: boolean;
   /** "SIGINT": caught and passed over from now on; an until_signal after it waits for SIGTERM alone. */
   ignore?: "SIGINT";
   exit?: number;

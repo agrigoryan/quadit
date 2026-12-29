@@ -368,7 +368,7 @@ func (c *cx) stopOpenRuns(w Work) error {
 		return err
 	}
 	for _, run := range open {
-		if err := c.stopRun(run, false); err != nil {
+		if err := c.stopRun(run, false, false); err != nil {
 			return err
 		}
 	}

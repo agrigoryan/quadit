@@ -9,8 +9,8 @@ import (
 )
 
 // escape starts cmd in a session of its own, out of the program's group:
-// with keep, holding every descriptor the program inherited past the
-// three (its locks, its group's hold file); without, holding none.
+// with keep, holding every file the program inherited past the three
+// (its locks, its group's hold file); without, holding none.
 func escape(cmd *exec.Cmd, keep bool) error {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if keep {
@@ -19,7 +19,7 @@ func escape(cmd *exec.Cmd, keep bool) error {
 			if f == nil {
 				continue
 			}
-			if _, err := f.Stat(); err == nil {
+			if st, err := f.Stat(); err == nil && st.Mode().IsRegular() { // not the Go runtime's own (its kqueue), which no child can hold
 				cmd.ExtraFiles = append(cmd.ExtraFiles, f)
 			}
 		}

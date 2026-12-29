@@ -1,94 +1,88 @@
-// Codex as a program the runner starts.
+// Codex as a program the runner starts: its app server (`codex app-server`),
+// the JSON-RPC protocol its own apps speak, one process a run over standard
+// input and output. (`codex exec` takes no word once it began.)
+//
+// What the talk is, in order: initialize; the key of an API-key account,
+// when it has one; the skills there are, read to leave out the person's
+// own; thread/start, or thread/resume of the session; then
+// turn/start with the prompt. What is said to the agent while it works is
+// a turn/steer of the turn that goes on, or once that is over a turn/start
+// of the next. The input is closed once a turn ends and nothing waits: the
+// server then exits 0.
 //
 // What the reader takes as evidence, and nothing else:
 //
-//   - accepted: in a turn begun (turn.started) and not yet completed, the
-//     first item (started or completed) with an id and of a kind Codex is known to make (codexItemKinds), an
-//     error item excepted: the model took the turn. An item with no id,
-//     of no kind or of a kind not known is not.
-//   - done: the program exited 0 and the last turn frame is
-//     turn.completed: a turn.failed after it, or a turn.started with no
-//     end, takes it back.
-//   - final answer: of the last turn, the last agent_message of phase
-//     final_answer; or, from a Codex that gives no phase, the last
-//     agent_message that no tool's activity followed. A phase not known is
-//     not an answer.
-//   - failed: anything else, told apart by the error words of standard
-//     error, of turn.failed and of error lines.
+//   - accepted: in a turn of the run's thread begun and not yet completed,
+//     the first item with an id and of a kind the model makes
+//     (codexItemKinds): not a message to it, nor an item of no kind or of a
+//     kind not known.
+//   - a message taken: an item of kind userMessage with the message's id as
+//     its clientId.
+//   - done: the program exited 0 and the last turn of the run's thread
+//     completed: one that failed or was interrupted after it, or one begun
+//     with no end, takes it back.
+//   - final answer: of a turn, the last agentMessage of phase final_answer;
+//     or, from a Codex that gives no phase, the last agentMessage that no
+//     tool's activity followed. A phase not known is not an answer. A turn a
+//     message began adds its answer to those before.
+//   - failed: anything else, told apart by the kind of error the turn names
+//     (codexErrorInfo), then by the error words of standard error, of a
+//     request refused and of the turn's error.
 //
-// For the transcript: every agent_message a text; a command_execution, an
-// MCP call, a web search a tool, begun on whichever edge is seen first and
-// ended on item.completed; a file_change a tool for each file it names
-// (Codex gives no diff); a collab_tool_call of spawn_agent a subagent,
-// which shows nothing of its work, and any other (wait) a tool; a
-// reasoning item a thinking item of no time; turn.completed's usage as
-// told, the thread's sums over its every process (Codex tells no model and
-// no context window).
+// Lines of another thread are a subagent's (its thread named by the item
+// that started it) or are passed over.
 //
-// Checked against `codex exec --help` and `codex exec resume --help` of
-// 0.170.0, and again of 0.177.1: --json,
-// --dangerously-bypass-approvals-and-sandbox, --skip-git-repo-check,
-// -m/--model, a prompt of "-" read from standard input; no flag of its own
-// for the reasoning effort, which goes as -c model_reasoning_effort=…
-// (the help names that pair); `exec resume [SESSION_ID] [PROMPT]` takes a
-// UUID first and has no -C, so the folder is the working directory; `codex
-// login status` exists. Codex exec refuses the program's own interactive
-// question requests: nothing to pass. Its -o file is not used: the final
-// answer is in the stream, and a stopped run leaves the file empty.
+// For the transcript: every agentMessage a text, as it is said; a
+// commandExecution, an MCP call, a web search a tool, begun on whichever
+// edge is seen first and ended on item/completed; a fileChange a tool for
+// each file it names, with its diff; a subagent with what it does; a
+// reasoning item a thinking item, its words never read; the turn's plan;
+// the thread's sums of tokens over its every process, its model and window.
 //
-// Verified against real output of Codex 0.170.0 (2026-11-24, kept
-// sanitized in testdata/programs/codex-real-*.jsonl): a fresh run and a
-// resume of it print thread.started (thread_id, a version-7 UUID),
-// turn.started, item.completed (agent_message) and turn.completed (with
-// usage), exit 0, and the -o file holds the last message with no line
-// break; a resume of a thread that does not exist prints nothing on
-// standard output, exit 1, and ends its standard error with "Error:
-// thread/resume: thread/resume failed: no rollout found for thread id …
-// (code -32600)". A run with commands (codex-real-tools.jsonl) prints,
-// before each command, an item.completed agent_message with the agent's
-// own sentence of what it will do; then item.started and item.completed
-// of a command_execution under one id, with the raw command line (a
-// shell's -lc, heredocs and all) and its output; its last agent_message
-// is the final answer.
+// Nothing of the person's own setup reaches a run: Codex works in a folder
+// of Quadit's own (Folder), so ~/.codex with its settings, connected tools
+// and AGENTS.md is never read, and its sign-in there is one made for Quadit;
+// the person's skills, which it takes from ~/.agents, are switched off one
+// by one as the thread starts; plugins, connected apps and hooks by flag.
+//
+// Verified against real output of Codex 0.177.1 (2026-12-29, scrubbed in
+// testdata/programs/codex-recorded-*.jsonl): a run with a command and two
+// file changes, a message taken during the command and one that came once
+// the turn was over (refused as "no active turn to steer", then taken by a
+// turn of its own); a resume; a resume of a thread that does not exist
+// ("no rollout found for thread id …"); a model refused; a subagent; a stop
+// (TERM: it exits 0 and leaves nothing).
 //
 // UNVERIFIED, and read so that being wrong fails safe (a line or field not
 // known is passed over; an error not recognized is a plain failure, which
 // is retried only before any work):
-//   - a real usage limit: its words and its reset time ("try again at …",
-//     a local time with an optional "(Zone/Name)") in codexWords;
-//   - a real sign-in failure while running: the sign-in words are known to
-//     be incomplete;
-//   - the tool events of a real run other than command_execution
-//     (file_change, mcp_tool_call, web_search);
+//   - a real usage limit and a real sign-in failure while running: their
+//     kinds (usageLimitExceeded, unauthorized) are from Codex's source, and
+//     so are the words read when no kind is given;
+//   - the items of a real run other than those above (mcpToolCall,
+//     webSearch, dynamicToolCall, collabAgentToolCall's spawnAgent);
 //   - `codex login status` exiting 0 when signed in, and exiting 1 both
 //     when signed out and when the check itself failed, told apart only by
 //     its words ("not logged in");
-//   - the paths of file_change items: absolute or relative to the folder,
-//     both read;
 //   - where a session is kept: <CODEX_HOME>/sessions/*/*/*/rollout-*-<id>.jsonl.
-// testdata/programs/codex-{fresh,resume,lost,limit,signedout,error}.jsonl
-// are written by hand in the documented form.
-//
-// Recorded from Codex 0.177.1 (2026-12-16, scrubbed in
-// testdata/programs/codex-recorded-*.jsonl): an agent_message carries its
-// phase, commentary for the sentences between actions and final_answer for
-// the answer; a model the service refuses gives an error item before
-// turn.started, then turn.failed, before anything was taken; a command's
-// whole output comes in one line (109 KB seen); a stop (SIGTERM to the
-// group) exits 1 with no final frame and nothing on standard error.
 
 package agent
 
 import (
+	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/agrigoryan/quadit/internal/id"
@@ -104,47 +98,67 @@ func (Codex) Name() string { return "codex" }
 // Title is the program's name as a person reads it.
 func (Codex) Title() string { return "Codex" }
 
-// Command gives no further folder (RunSpec.Dirs): the runner starts Codex
-// with its sandbox off (--dangerously-bypass-approvals-and-sandbox), so it
-// may write anywhere already and a further writable root (--add-dir, which
-// `codex exec` has) adds nothing; `exec resume` has no such flag. The
-// prompt names the folders.
+// Command is the app server's, with plugins, apps and hooks off: what
+// else a run is started with goes in the talk. A further folder
+// (RunSpec.Dirs) is not given: the runner starts Codex with its sandbox
+// off, so it may write anywhere already; the prompt names the folders. A
+// key is kept in the process alone, never in a sign-in file.
 func (Codex) Command(spec RunSpec) []string {
-	flags := []string{"--json", "--dangerously-bypass-approvals-and-sandbox", "--skip-git-repo-check"}
-	if spec.Model != "" {
-		flags = append(flags, "-m", spec.Model)
+	args := []string{"app-server", "--disable", "plugins", "--disable", "apps", "--disable", "hooks"}
+	if spec.APIKey != "" {
+		args = append(args, "-c", "cli_auth_credentials_store=ephemeral")
 	}
-	if spec.Effort != "" {
-		// A word, so TOML does not read it and it is taken as the string it
-		// is: unquoted, as a .cmd's line on Windows may hold no quote.
-		flags = append(flags, "-c", "model_reasoning_effort="+spec.Effort)
-	}
-	if spec.Resume != "" {
-		return append(append([]string{"exec", "resume"}, flags...), spec.Resume, "-")
-	}
-	return append(append([]string{"exec"}, flags...), "-")
+	return args
 }
 
 // Env is nothing more: Codex is given only the runner's environment.
 func (Codex) Env() []string { return nil }
 
 // codexKept are the CODEX_ names Codex documents that a run keeps: its
-// folder as the server has it, and its own key and token.
-var codexKept = []string{"CODEX_HOME", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN"}
+// own key and token.
+var codexKept = []string{"CODEX_API_KEY", "CODEX_ACCESS_TOKEN"}
 
 // Keeps OpenAI's own (OPENAI_) and codexKept.
 func (Codex) Keeps(name string) bool {
 	return strings.HasPrefix(name, "OPENAI_") || slices.Contains(codexKept, name)
 }
 
-// Logged is a line of its output as the log keeps it: as it is.
-func (Codex) Logged(line []byte) []byte { return line }
+// Logged keeps, of a piece of a text or an output (a delta) and of an
+// answer to a request, what it is and its size: a secret said in two
+// pieces is not whole in two lines of the log (the whole item's line,
+// masked, follows), and the settings read hold the person's own. Every
+// other line, a refusal among them, is kept as it is.
+func (Codex) Logged(line []byte) []byte {
+	var l codexLine
+	if json.Unmarshal(line, &l) != nil {
+		return line
+	}
+	switch {
+	case len(l.Result) > 0:
+		return fmt.Appendf(nil, `{"id":%s,"result":{"bytes":%d}}`, cmp.Or(string(l.ID), "null"), len(l.Result))
+	case strings.HasSuffix(l.Method, "elta") || l.Method == "turn/diff/updated":
+		method, _ := json.Marshal(wire.OneLine(l.Method, wire.MaxTitle)) // a string always encodes
+		return fmt.Appendf(nil, `{"method":%s,"bytes":%d}`, method, len(l.Params))
+	}
+	return line
+}
 
-// Reader reads the stream of a run of spec.
-func (Codex) Reader(spec RunSpec) StreamReader { return &CodexReader{spec: spec} }
+// Talk is the talk of a run of spec.
+func (Codex) Talk(spec RunSpec, in Input) Talk {
+	return &codexTalk{spec: spec, in: in, asked: map[string]func(codexLine) []Event{}, said: map[string]bool{}, steering: map[string]bool{}, begun: map[string]bool{}, changes: map[string]bool{},
+		subagents: map[string]*codexSubagent{}, usage: wire.Usage{}}
+}
 
 // SignedIn is the command that says whether someone is signed in.
 func (Codex) SignedIn() []string { return []string{"login", "status"} }
+
+// SignIn is Codex's own sign-in, in the browser.
+func (Codex) SignIn() []string { return []string{"login"} }
+
+// Folder is Codex's home, one of Quadit's own: Codex has no switch that
+// leaves a person's settings, connected tools and AGENTS.md out of a run,
+// and keeps its sign-in in the same folder, so there is one to sign in to.
+func (Codex) Folder() (string, bool) { return "CODEX_HOME", true }
 
 // codexSignedOut is what `codex login status` says when nobody is signed in.
 var codexSignedOut = regexp.MustCompile(`(?i)not logged in`)
@@ -183,9 +197,9 @@ func (Codex) SignInKind(output []byte) string {
 }
 
 // KeyInEnv says what the environment a run starts with makes of Codex's
-// sign-in: `codex exec` takes CODEX_API_KEY before the login it keeps
-// ("Not logged in. Run `codex login` or set CODEX_API_KEY."); what it
-// does with OPENAI_API_KEY or a token given so (CODEX_ACCESS_TOKEN) is
+// sign-in: CODEX_API_KEY is taken before the login it keeps (the app
+// server reads no such variable: the talk gives it the key); what it does
+// with OPENAI_API_KEY or a token given so (CODEX_ACCESS_TOKEN) is
 // not known here.
 func (Codex) KeyInEnv(env []string) (string, bool) {
 	switch {
@@ -198,8 +212,7 @@ func (Codex) KeyInEnv(env []string) (string, bool) {
 }
 
 // CodexHome is where Codex keeps its settings and sessions: the
-// CODEX_HOME of env (the server's, which its programs get as it is),
-// else .codex under the program's home.
+// CODEX_HOME of env, else .codex under the program's home.
 func CodexHome(env []string, home string) string {
 	if dir := envValue(env, "CODEX_HOME"); dir != "" {
 		return dir
@@ -248,24 +261,53 @@ var codexWords = errorWords{
 	notSignedIn: regexp.MustCompile(`(?i)not logged in|please log in|401 unauthorized`),
 }
 
-// CodexReader reads `codex exec --json` output.
-type CodexReader struct {
-	spec      RunSpec
-	started   bool // turn.started was seen: the turn began
+// codexTalk is the talk with Codex's app server.
+type codexTalk struct {
+	spec   RunSpec
+	in     Input
+	prompt string
+	// asked are the requests sent and not yet answered, by id: what each
+	// answer does. requests counts them all.
+	asked    map[string]func(codexLine) []Event
+	requests int
+	thread   string // the run's own; "" until it is open
+	turn     string // the turn that goes on, once its id is known
+	// turning: a turn goes on, or was asked for. over: the input was let
+	// go of.
+	turning, over bool
+	// said are the messages given and not yet taken, by id; waiting, those
+	// of them not on their way: no turn takes one now. steering are those
+	// on their way into the turn that goes on, not answered yet;
+	// unsteerable is a turn that takes none.
+	said        map[string]bool
+	waiting     []Message
+	steering    map[string]bool
+	unsteerable string
+
 	accepted  bool
-	completed bool            // the last turn frame was turn.completed
-	errors    Tail            // the messages of turn.failed and error lines, their last keptStderr bytes
-	Begun     map[string]bool // the items begun and not completed, by id: each is begun once, on either edge
+	completed bool            // the last turn completed
+	fault     string          // the kind of error the last turn failed with
+	errors    Tail            // the words of errors, their last keptStderr bytes
+	limits    []codexWindow   // the account's windows, as last told
+	begun     map[string]bool // the items begun and not completed, by id: each is begun once, on either edge
 	// changes are a file change's files, by its id and the file's path:
 	// true while begun, false once ended (a completion told again ends
 	// nothing more).
-	changes map[string]bool
-	// final is the last final answer (an agent_message of phase
+	changes   map[string]bool
+	subagents map[string]*codexSubagent // by their thread
+	usage     wire.Usage
+	// final is the turn's last final answer (an agentMessage of phase
 	// final_answer, or of no phase, as a Codex before phases gave them);
 	// finalSure says it had the phase, so a tool after it leaves it.
+	// answers are those of the turns before that a message followed.
 	final     string
 	finalSure bool
+	answers   []string
 }
+
+// codexSubagent is a subagent at work: its item's id, and the last thing
+// it said.
+type codexSubagent struct{ id, said string }
 
 // codexChanges are the file changes Codex tells that are no change of a
 // file's text, as an item says them.
@@ -281,54 +323,306 @@ func toolKey(id string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// codexItemKinds are the kinds of item Codex makes, as its exec --json
-// documents them and as recorded (collab_tool_call): the turn is taken at
-// the first of them.
-var codexItemKinds = map[string]bool{"agent_message": true, "reasoning": true, "command_execution": true, "file_change": true,
-	"mcp_tool_call": true, "web_search": true, "todo_list": true, "collab_tool_call": true}
+// codexItemKinds are the kinds of item the model makes, as Codex's app
+// server documents them: the turn is taken at the first of them.
+var codexItemKinds = map[string]bool{"agentMessage": true, "reasoning": true, "commandExecution": true, "fileChange": true, "mcpToolCall": true,
+	"dynamicToolCall": true, "webSearch": true, "plan": true, "collabAgentToolCall": true, "subAgentActivity": true, "imageView": true,
+	"imageGeneration": true}
 
-// codexItem is an item, with the fields the reader uses.
+// codexLine is one line of the output: an answer to a request (an id, and
+// a result or an error), a request of the server's own (an id and a
+// method), or a notification (a method).
+type codexLine struct {
+	ID     json.RawMessage `json:"id"`
+	Method string          `json:"method"`
+	Params json.RawMessage `json:"params"`
+	Result json.RawMessage `json:"result"`
+	Error  *struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+// codexParams are a notification's, with the fields the talk uses.
+type codexParams struct {
+	ThreadID string     `json:"threadId"`
+	Turn     *codexTurn `json:"turn"`
+	Item     *codexItem `json:"item"`
+	ItemID   string     `json:"itemId"`
+	Delta    string     `json:"delta"`
+	Plan     []struct {
+		Step   string `json:"step"`
+		Status string `json:"status"`
+	} `json:"plan"`
+	Tokens *struct {
+		Total  codexTokens `json:"total"`
+		Last   codexTokens `json:"last"`
+		Window int64       `json:"modelContextWindow"`
+	} `json:"tokenUsage"`
+	Limits *struct {
+		Primary   *codexWindow `json:"primary"`
+		Secondary *codexWindow `json:"secondary"`
+	} `json:"rateLimits"`
+}
+
+type codexTurn struct {
+	ID     string `json:"id"`
+	Status string `json:"status"` // completed, interrupted, failed
+	Error  *struct {
+		Message string          `json:"message"`
+		Info    json.RawMessage `json:"codexErrorInfo"` // a word, or an object of one with more
+	} `json:"error"`
+}
+
+type codexTokens struct {
+	Input      int64 `json:"inputTokens"`
+	CacheRead  int64 `json:"cachedInputTokens"`
+	CacheWrite int64 `json:"cacheWriteInputTokens"`
+	Output     int64 `json:"outputTokens"`
+}
+
+// codexWindow is a window of the account's usage limit.
+type codexWindow struct {
+	Used     float64 `json:"usedPercent"`
+	ResetsAt int64   `json:"resetsAt"` // in seconds
+}
+
+// codexItem is an item, with the fields the talk uses.
 type codexItem struct {
-	ID      string `json:"id"`
-	Type    string `json:"type"`
-	Text    string `json:"text"`
-	Phase   string `json:"phase"` // of an agent_message: commentary, or final_answer
-	Status  string `json:"status"`
-	Command string `json:"command"`
-	Output  string `json:"aggregated_output"`
-	Exit    *int   `json:"exit_code"`
-	Server  string `json:"server"`
-	Tool    string `json:"tool"`
-	Query   string `json:"query"`
-	Prompt  string `json:"prompt"`
-	Changes []struct {
+	ID        string   `json:"id"`
+	Type      string   `json:"type"`
+	ClientID  string   `json:"clientId"` // of a userMessage: the id it was given with
+	Text      string   `json:"text"`
+	Phase     string   `json:"phase"` // of an agentMessage: commentary, or final_answer
+	Status    string   `json:"status"`
+	Command   string   `json:"command"`
+	Output    string   `json:"aggregatedOutput"`
+	Exit      *int     `json:"exitCode"`
+	Server    string   `json:"server"`
+	Tool      string   `json:"tool"`
+	Query     string   `json:"query"`
+	Prompt    string   `json:"prompt"`
+	Path      string   `json:"path"`
+	Kind      string   `json:"kind"` // of a subAgentActivity: started
+	Thread    string   `json:"agentThreadId"`
+	AgentPath string   `json:"agentPath"`
+	Threads   []string `json:"receiverThreadIds"`
+	Started   int64    `json:"startedAtMs"`
+	Completed int64    `json:"completedAtMs"`
+	Changes   []struct {
 		Path string `json:"path"`
-		Kind string `json:"kind"`
+		Kind struct {
+			Type string `json:"type"`
+		} `json:"kind"`
+		Diff string `json:"diff"` // an update's hunks; the whole text of a file added or deleted
 	} `json:"changes"`
 }
 
-// codexLine is one line of the output, with the fields the reader uses.
-type codexLine struct {
-	Type     string `json:"type"`
-	ThreadID string `json:"thread_id"`
-	Message  string `json:"message"`
-	Error    *struct {
-		Message string `json:"message"`
-	} `json:"error"`
-	Item  *codexItem `json:"item"`
-	Usage *struct {
-		Input      int64 `json:"input_tokens"`
-		CacheRead  int64 `json:"cached_input_tokens"`
-		CacheWrite int64 `json:"cache_write_input_tokens"`
-		Output     int64 `json:"output_tokens"`
-	} `json:"usage"`
+// ask sends a request; answered reads its answer, a refusal too.
+func (r *codexTalk) ask(method string, params any, answered func(codexLine) []Event) {
+	r.requests++
+	r.asked[strconv.Itoa(r.requests)] = answered
+	writeJSON(r.in, map[string]any{"id": r.requests, "method": method, "params": params})
 }
 
-// Lost is a line lost: a turn's end may have been in it.
-func (r *CodexReader) Lost() { r.completed = false }
+// need is an answer the run cannot go on without: refused, it failed.
+func (r *codexTalk) need(answered func(result json.RawMessage) []Event) func(codexLine) []Event {
+	return func(l codexLine) []Event {
+		if l.Error != nil {
+			r.fail(l.Error.Message)
+			return nil
+		}
+		return answered(l.Result)
+	}
+}
+
+// Begin says who asks, signs in with the key when there is one, and reads
+// the skills there are; the prompt follows once the thread is open.
+func (r *codexTalk) Begin(prompt string) {
+	r.prompt, r.turning = prompt, true
+	r.ask("initialize", map[string]any{"clientInfo": map[string]any{"name": "quadit", "title": "Quadit", "version": "1"}}, r.need(func(json.RawMessage) []Event { return nil }))
+	writeJSON(r.in, map[string]any{"method": "initialized"})
+	if r.spec.APIKey == "" {
+		r.readSkills()
+		return
+	}
+	r.ask("account/login/start", map[string]any{"type": "apiKey", "apiKey": r.spec.APIKey}, r.need(func(json.RawMessage) []Event {
+		r.readSkills()
+		return nil
+	}))
+}
+
+// readSkills asks for the skills Codex finds for the run's folder: it
+// takes a person's from their home (~/.agents) whatever its own folder is.
+func (r *codexTalk) readSkills() {
+	r.ask("skills/list", map[string]any{"cwds": []string{r.spec.Folder}}, r.need(func(result json.RawMessage) []Event {
+		theirs, err := codexPersonalSkills(result)
+		if err != nil {
+			r.fail("Codex's skills could not be read: " + err.Error())
+			return nil
+		}
+		r.open(theirs)
+		return nil
+	}))
+}
+
+// open opens the run's thread, new or resumed, with the person's skills
+// off. The approvals and the sandbox are off too: nobody is there to
+// approve, and what a run may reach is Quadit's to say. Told the folder,
+// Codex takes it as trusted, which it writes in its own folder: so the
+// project's settings (.codex) count.
+func (r *codexTalk) open(skillsOff []any) {
+	config := map[string]any{"skills": map[string]any{"config": skillsOff}}
+	if r.spec.Effort != "" {
+		config["model_reasoning_effort"] = r.spec.Effort
+	}
+	params := map[string]any{"cwd": r.spec.Folder, "approvalPolicy": "never", "sandbox": "danger-full-access", "config": config}
+	if r.spec.Model != "" {
+		params["model"] = r.spec.Model
+	}
+	if r.spec.Resume != "" {
+		params["threadId"], params["excludeTurns"] = r.spec.Resume, true
+		r.ask("thread/resume", params, r.need(r.opened))
+		return
+	}
+	r.ask("thread/start", params, r.need(r.opened))
+}
+
+// opened begins the run's first turn in its thread.
+func (r *codexTalk) opened(result json.RawMessage) []Event {
+	var opened struct {
+		Thread struct {
+			ID string `json:"id"`
+		} `json:"thread"`
+		Model string `json:"model"`
+	}
+	if json.Unmarshal(result, &opened) != nil || opened.Thread.ID == "" {
+		r.fail("Codex opened a thread and did not say which")
+		return nil
+	}
+	r.thread, r.usage.Model = opened.Thread.ID, opened.Model
+	r.begin(Message{ID: promptID, Text: r.prompt})
+	return []Event{SessionSaid{Session: r.thread}, UsageSaid{Usage: r.usage}}
+}
+
+// codexPersonalSkills are the person's own of the skills listed (not the
+// project's, nor Codex's), each switched off, as a thread's settings say it.
+func codexPersonalSkills(result json.RawMessage) ([]any, error) {
+	var listed struct {
+		Data []struct {
+			Skills []struct {
+				Path  string `json:"path"`
+				Scope string `json:"scope"`
+			} `json:"skills"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(result, &listed); err != nil {
+		return nil, err
+	}
+	off := []any{}
+	for _, folder := range listed.Data {
+		for _, skill := range folder.Skills {
+			if skill.Scope == "user" {
+				off = append(off, map[string]any{"path": skill.Path, "enabled": false})
+			}
+		}
+	}
+	return off, nil
+}
+
+// begin asks for a turn with m.
+func (r *codexTalk) begin(m Message) {
+	r.turning, r.turn = true, ""
+	r.ask("turn/start", map[string]any{"threadId": r.thread, "clientUserMessageId": m.ID, "input": codexText(m.Text)}, r.need(func(result json.RawMessage) []Event {
+		var begun struct {
+			Turn codexTurn `json:"turn"`
+		}
+		_ = json.Unmarshal(result, &begun) // of another form: turn/started says it too
+		r.turn = cmp.Or(r.turn, begun.Turn.ID)
+		return nil
+	}))
+}
+
+func codexText(text string) []any { return []any{map[string]any{"type": "text", "text": text}} }
+
+// Say gives the agent a message: it reads it at its next step, the
+// command it runs going on, or, its turn over, in a turn of its own.
+func (r *codexTalk) Say(m Message) bool {
+	if r.over {
+		return false
+	}
+	r.said[m.ID] = true
+	r.waiting = append(r.waiting, m)
+	r.pass()
+	return true
+}
+
+// pass sends on what waits: into the turn that goes on once its id is
+// known, or, none going on, the first of it as a turn of its own.
+func (r *codexTalk) pass() {
+	switch {
+	case r.over || len(r.waiting) == 0:
+	case !r.turning:
+		first := r.waiting[0]
+		r.waiting = r.waiting[1:]
+		if r.final != "" {
+			r.answers = append(r.answers, r.final)
+		}
+		r.final, r.finalSure, r.completed = "", false, false
+		r.begin(first)
+	case r.turn != "" && r.turn != r.unsteerable:
+		for _, m := range r.waiting {
+			r.steer(m)
+		}
+		r.waiting = nil
+	}
+}
+
+// steer sends m into the turn that goes on. Refused (the turn was over, or
+// it takes no word as it compacts), it waits for the next.
+func (r *codexTalk) steer(m Message) {
+	turn := r.turn
+	r.steering[m.ID] = true
+	r.ask("turn/steer", map[string]any{"threadId": r.thread, "expectedTurnId": turn, "clientUserMessageId": m.ID, "input": codexText(m.Text)},
+		func(l codexLine) []Event {
+			delete(r.steering, m.ID)
+			if l.Error != nil && r.said[m.ID] {
+				r.waiting, r.unsteerable = append([]Message{m}, r.waiting...), turn
+			}
+			return nil
+		})
+}
+
+// letGo closes the input once the run's work is over: the turn ended, and
+// no message is on its way.
+func (r *codexTalk) letGo() {
+	if !r.over && !r.turning && len(r.said) == 0 {
+		r.close()
+	}
+}
+
+func (r *codexTalk) close() {
+	if !r.over {
+		r.over = true
+		r.in.Close()
+	}
+}
+
+// fail ends the talk for an error the program did not go on from.
+func (r *codexTalk) fail(words string) {
+	r.errors.Add([]byte(r.spec.masked(words)))
+	r.turning, r.completed = false, false
+	r.close()
+}
+
+// Lost is a line lost: a turn's end may have been in it. With no end to
+// wait for, the input is let go of: a turn that goes on still ends.
+func (r *codexTalk) Lost() {
+	r.completed = false
+	r.close()
+}
 
 // Line reads one line of the stream.
-func (r *CodexReader) Line(line []byte) []Event {
+func (r *codexTalk) Line(line []byte) []Event {
 	var l codexLine
 	if !utf8.Valid(line) || json.Unmarshal(line, &l) != nil {
 		if events := unreadable(line); events != nil {
@@ -338,82 +632,174 @@ func (r *CodexReader) Line(line []byte) []Event {
 		return nil
 	}
 	var events []Event
-	switch l.Type {
-	case "thread.started":
-		if l.ThreadID != "" {
-			events = append(events, SessionSaid{Session: l.ThreadID})
+	switch {
+	case l.Method != "" && len(l.ID) > 0:
+		// The server asks something of a person's app (an approval, an
+		// input): nobody is there to answer.
+		writeJSON(r.in, map[string]any{"id": l.ID, "error": map[string]any{"code": -32601, "message": "Quadit answers no requests"}})
+	case l.Method != "":
+		var p codexParams
+		_ = json.Unmarshal(l.Params, &p) // of another form: nothing of it is known
+		events = r.told(l.Method, p)
+	case len(l.ID) > 0:
+		if answered := r.asked[string(l.ID)]; answered != nil {
+			delete(r.asked, string(l.ID))
+			events = answered(l)
 		}
-	case "turn.started":
-		// A turn of its own: what an earlier one answered is not this one's.
-		r.started, r.completed, r.final, r.finalSure = true, false, "", false
-	case "item.started", "item.completed":
-		if l.Item == nil {
-			break // no item: nothing was taken
-		}
-		// The turn was taken at its first item that is not an error: a
-		// model the service refuses gives an error item (a warning) before
-		// the turn starts, then fails it.
-		if !r.accepted && r.started && !r.completed && l.Item.ID != "" && codexItemKinds[l.Item.Type] {
-			r.accepted = true
-			events = append(events, TurnTaken{})
-		}
-		events = append(events, r.item(l.Type == "item.started", *l.Item)...)
-	case "turn.completed":
-		r.completed = true
-		if l.Usage != nil {
-			// The thread's sums since it began, over every process of it:
-			// Codex tells no more, nor its model or window.
-			events = append(events, UsageSaid{Usage: wire.Usage{InputTokens: l.Usage.Input, OutputTokens: l.Usage.Output,
-				CacheReadTokens: l.Usage.CacheRead, CacheWriteTokens: l.Usage.CacheWrite}})
-		}
-	case "turn.failed":
-		// The turn is over, failed: nothing after it takes the task on
-		// until another turn starts.
-		r.started, r.completed = false, false
-		if l.Error != nil {
-			r.errors.Add([]byte(r.spec.masked(l.Error.Message)))
-		}
-	case "error":
-		r.errors.Add([]byte(r.spec.masked(l.Message)))
 	}
+	r.pass()
+	r.letGo()
 	return events
 }
 
-// item is what an item says: a tool's call begun or ended, a subagent, a
-// thought, or the agent's message.
-func (r *CodexReader) item(started bool, it codexItem) []Event {
-	// An item is begun on whichever of its edges is seen first, once.
-	// Only the items begun and not yet completed are kept, and at most
-	// MaxOpen of them (past that, one may begin twice).
-	begin := func() bool {
-		if it.ID == "" {
-			return true
-		}
-		key := toolKey(it.ID)
-		seen := r.Begun[key]
-		switch {
-		case !started:
-			delete(r.Begun, key)
-		case !seen:
-			if r.Begun == nil || len(r.Begun) >= wire.MaxOpen {
-				r.Begun = map[string]bool{}
+// told reads a notification: of the run's thread, or of a subagent's.
+func (r *codexTalk) told(method string, p codexParams) []Event {
+	if method == "account/rateLimits/updated" && p.Limits != nil {
+		r.limits = r.limits[:0]
+		for _, w := range []*codexWindow{p.Limits.Primary, p.Limits.Secondary} {
+			if w != nil {
+				r.limits = append(r.limits, *w)
 			}
-			r.Begun[key] = true
 		}
-		return !seen
+		return nil
 	}
-	failed := it.Status == "failed"
+	if r.thread == "" || p.ThreadID == "" {
+		return nil
+	}
+	parent := ""
+	sub := r.subagents[p.ThreadID]
+	if p.ThreadID != r.thread {
+		if sub == nil {
+			return nil
+		}
+		parent = sub.id
+	}
+	switch method {
+	case "item/started", "item/completed":
+		if p.Item == nil {
+			return nil
+		}
+		return r.item(method == "item/started", parent, sub, *p.Item)
+	case "item/agentMessage/delta":
+		return []Event{TextGrew{ID: toolKey(p.ItemID), Parent: parent, Text: p.Delta}}
+	case "turn/completed":
+		if p.Turn == nil {
+			return nil
+		}
+		if sub != nil {
+			delete(r.subagents, p.ThreadID)
+			return []Event{SubagentEnded{ID: sub.id, Failed: p.Turn.Status != "completed", Result: sub.said}}
+		}
+		r.ended(*p.Turn)
+	}
+	if sub != nil {
+		return nil // its plan and its use are its own
+	}
+	switch method {
+	case "turn/started":
+		r.turning, r.completed, r.fault = true, false, ""
+		r.final, r.finalSure = "", false // a turn of its own: what one before answered is not this one's
+		if p.Turn != nil {
+			r.turn = p.Turn.ID
+		}
+	case "turn/plan/updated":
+		return r.planned(p)
+	case "thread/tokenUsage/updated":
+		if t := p.Tokens; t != nil {
+			// The thread's sums since it began, over every process of it.
+			r.usage.InputTokens, r.usage.OutputTokens = t.Total.Input, t.Total.Output
+			r.usage.CacheReadTokens, r.usage.CacheWriteTokens = t.Total.CacheRead, t.Total.CacheWrite
+			r.usage.ContextTokens, r.usage.ContextWindow = t.Last.Input, t.Window
+			return []Event{UsageSaid{Usage: r.usage}}
+		}
+	}
+	return nil
+}
+
+// ended reads the end of a turn of the run's thread. What was steered into
+// it and it did not take by now it never will, and may have been lost: it
+// is not waited for (it stays unconfirmed). After a turn that did not
+// complete, nothing more is begun.
+func (r *codexTalk) ended(t codexTurn) {
+	r.turning, r.completed = false, t.Status == "completed"
+	if t.Error != nil {
+		r.errors.Add([]byte(r.spec.masked(t.Error.Message)))
+		_ = json.Unmarshal(t.Error.Info, &r.fault) // an object: a kind not told apart here
+	}
+	if !r.completed {
+		r.close()
+		return
+	}
+	for id := range r.said {
+		// One still being steered: its answer says whether the turn had it.
+		if !r.steering[id] && !slices.ContainsFunc(r.waiting, func(m Message) bool { return m.ID == id }) {
+			delete(r.said, id)
+		}
+	}
+}
+
+// planned is the turn's plan as it is now, whole.
+func (r *codexTalk) planned(p codexParams) []Event {
+	states := map[string]string{"inProgress": PlanDoing, "completed": PlanDone}
+	plan := PlanSaid{More: max(len(p.Plan)-MaxPlan, 0), Changed: true}
+	for i, step := range p.Plan[:min(len(p.Plan), MaxPlan)] {
+		plan.Tasks = append(plan.Tasks, PlanTask{ID: strconv.Itoa(i + 1), Subject: strings.Clone(CutText(r.spec.masked(step.Step), MaxSubject)),
+			Status: cmp.Or(states[step.Status], PlanPending)})
+	}
+	return []Event{plan}
+}
+
+// first says whether an item is seen for the first time, on either of its
+// edges, and forgets it on its last. Only the items begun and not yet
+// completed are kept, and at most MaxOpen of them (past that, one may
+// begin twice).
+func (r *codexTalk) first(started bool, id string) bool {
+	if id == "" {
+		return true
+	}
+	seen := r.begun[id]
+	switch {
+	case !started:
+		delete(r.begun, id)
+	case !seen:
+		if len(r.begun) >= wire.MaxOpen {
+			clear(r.begun)
+		}
+		r.begun[id] = true
+	}
+	return !seen
+}
+
+// item is what an item says, of the agent's (parent "") or of the subagent
+// sub's: a message taken, a tool's call begun or ended, a subagent, a
+// thought, or words.
+func (r *codexTalk) item(started bool, parent string, sub *codexSubagent, it codexItem) []Event {
+	own := sub == nil
+	if it.Type == "userMessage" {
+		if !r.said[it.ClientID] || !own {
+			return nil
+		}
+		delete(r.said, it.ClientID)
+		return []Event{MessageTaken{ID: it.ClientID}}
+	}
+	var events []Event
+	if own && !r.accepted && r.turning && it.ID != "" && codexItemKinds[it.Type] {
+		r.accepted = true
+		events = append(events, TurnTaken{})
+	}
+	failed := it.Status == "failed" || it.Status == "declined"
 	id := toolKey(it.ID)
-	// A tool's call: begun once, ended on its completion. A message of
-	// no phase that a tool's call follows was said on the way: not the
-	// answer.
-	tool := func(c ToolCall, end ToolResult) []Event {
-		if !r.finalSure {
+	// A message of no phase that a tool's call follows was said on the
+	// way: not the answer.
+	worked := func() {
+		if own && !r.finalSure {
 			r.final = ""
 		}
-		var events []Event
-		if begin() {
-			events = append(events, ToolBegun{ID: id, Call: c})
+	}
+	tool := func(c ToolCall, end ToolResult) []Event {
+		worked()
+		if r.first(started, id) {
+			events = append(events, ToolBegun{ID: id, Parent: parent, Call: c, Timed: started})
 		}
 		if !started {
 			events = append(events, ToolEnded{ID: id, Result: end})
@@ -421,75 +807,139 @@ func (r *CodexReader) item(started bool, it codexItem) []Event {
 		return events
 	}
 	switch it.Type {
-	case "command_execution":
+	case "commandExecution":
 		return tool(ToolCall{Tool: "shell", Class: ToolCommand, Command: it.Command},
 			ToolResult{Failed: failed || it.Exit != nil && *it.Exit != 0, Output: it.Output, Exit: it.Exit})
-	case "mcp_tool_call":
+	case "mcpToolCall":
 		return tool(ToolCall{Tool: it.Server + "." + it.Tool}, ToolResult{Failed: failed})
-	case "web_search":
+	case "dynamicToolCall":
+		return tool(ToolCall{Tool: it.Tool}, ToolResult{Failed: failed})
+	case "webSearch":
 		return tool(ToolCall{Tool: "web_search", Class: ToolSearch, Pattern: it.Query}, ToolResult{Failed: failed})
-	case "file_change":
-		// One item of the transcript for each file, by the change's id and
-		// the file's path, begun on whichever edge first names the file:
-		// Codex gives no diff.
-		if !r.finalSure {
-			r.final = ""
-		}
-		var events []Event
-		for _, change := range it.Changes {
-			key := toolKey(it.ID + "#" + change.Path)
-			running, seen := r.changes[key]
-			if !seen {
-				if r.changes == nil || len(r.changes) >= wire.MaxOpen {
-					r.changes = map[string]bool{}
-				}
-				r.changes[key], running = true, true
-				events = append(events, ToolBegun{ID: key, Call: ToolCall{Tool: "apply_patch", Class: ToolEdit, Path: change.Path, Change: codexChanges[change.Kind]}})
-			}
-			if !started && running {
-				r.changes[key] = false
-				events = append(events, ToolEnded{ID: key, Result: ToolResult{Failed: failed}})
-			}
+	case "imageView":
+		return tool(ToolCall{Tool: "view_image", Class: ToolRead, Path: it.Path}, ToolResult{Failed: failed})
+	case "imageGeneration":
+		return tool(ToolCall{Tool: "image_generation"}, ToolResult{Failed: failed})
+	case "fileChange":
+		worked()
+		return append(events, r.changed(started, parent, failed, it)...)
+	case "subAgentActivity":
+		// One started works in a thread of its own, whose turn's end is its.
+		if it.Kind == "started" && it.Thread != "" && r.subagents[it.Thread] == nil {
+			worked()
+			r.follow(it.Thread, id)
+			events = append(events, SubagentBegun{ID: id, Parent: parent, Tool: "spawn_agent", Task: wire.FirstLine(path.Base(it.AgentPath)), Timed: true})
 		}
 		return events
-	case "collab_tool_call":
-		// A subagent Codex spawned shows nothing of what it does: the
-		// spawn is the subagent's item, any other call to it (wait) a tool.
-		if it.Tool != "spawn_agent" {
+	case "collabAgentToolCall":
+		if it.Tool != "spawnAgent" {
 			return tool(ToolCall{Tool: it.Tool}, ToolResult{Failed: failed})
 		}
-		var events []Event
-		if begin() {
-			events = append(events, SubagentBegun{ID: id, Tool: it.Tool, Task: wire.FirstLine(it.Prompt)})
+		worked()
+		if r.first(started, id) {
+			events = append(events, SubagentBegun{ID: id, Parent: parent, Tool: "spawn_agent", Task: wire.FirstLine(it.Prompt), Timed: true})
 		}
-		if !started {
+		switch {
+		case started:
+		case len(it.Threads) > 0 && !failed:
+			r.follow(it.Threads[0], id)
+		default:
 			events = append(events, SubagentEnded{ID: id, Failed: failed})
 		}
 		return events
 	case "reasoning":
-		if !started {
-			return []Event{Thought{}}
+		if started {
+			return append(events, ThoughtBegun{ID: id, Parent: parent})
 		}
-	case "agent_message":
+		return append(events, Thought{ID: id, Parent: parent, MS: max(it.Completed-it.Started, 0)})
+	case "contextCompaction":
+		if !started && own {
+			events = append(events, Compacted{})
+		}
+	case "agentMessage":
+		if started || own && !r.turning {
+			return events // a message begun, or outside a turn: not of the answer
+		}
 		switch {
-		case started, !r.started || r.completed:
-			return nil // a message begun, or outside a turn: not of the answer
+		case !own:
+			sub.said = it.Text
 		case it.Phase == "final_answer":
 			r.final, r.finalSure = it.Text, true
 		case it.Phase == "":
 			r.final, r.finalSure = it.Text, false
 		}
 		// Commentary, or a phase not known: said on the way.
-		return []Event{TextSaid{Text: it.Text}}
+		return append(events, TextSaid{ID: id, Parent: parent, Text: it.Text})
 	}
-	return nil
+	return events
+}
+
+// follow keeps a subagent's thread, whose lines are the item id's.
+func (r *codexTalk) follow(thread, id string) {
+	if len(r.subagents) >= wire.MaxOpen {
+		clear(r.subagents) // what they do next is passed over
+	}
+	r.subagents[thread] = &codexSubagent{id: id}
+}
+
+// changed is a file change: one item of the transcript for each file, by
+// the change's id and the file's path, begun on whichever edge first names
+// the file.
+func (r *codexTalk) changed(started bool, parent string, failed bool, it codexItem) []Event {
+	var events []Event
+	for _, change := range it.Changes {
+		key := toolKey(it.ID + "#" + change.Path)
+		running, seen := r.changes[key]
+		if !seen {
+			if len(r.changes) >= wire.MaxOpen {
+				clear(r.changes)
+			}
+			r.changes[key], running = true, true
+			events = append(events, ToolBegun{ID: key, Parent: parent, Call: ToolCall{Tool: "apply_patch", Class: ToolEdit, Path: change.Path, Change: codexChanges[change.Kind.Type]}})
+		}
+		if started || !running {
+			continue
+		}
+		r.changes[key] = false
+		diff := &DiffWriter{}
+		switch change.Kind.Type {
+		case "add":
+			diff = addedHunk(change.Diff)
+		case "delete":
+			diff = deletedHunk(change.Diff)
+		default:
+			for line := range strings.SplitSeq(strings.TrimSuffix(change.Diff, "\n"), "\n") {
+				if line != "" {
+					diff.Line(line)
+				}
+			}
+		}
+		res := ToolResult{Failed: failed}
+		diff.Told(&res)
+		events = append(events, ToolEnded{ID: key, Result: res})
+	}
+	return events
 }
 
 // End is the run's outcome once the program ended with exit.
-func (r *CodexReader) End(exit int, stderr []byte) Outcome {
-	if r.completed && exit == 0 {
-		return Outcome{Kind: OutcomeOK, Final: CutText(r.spec.masked(r.final), MaxFinal)}
+func (r *codexTalk) End(exit int, stderr []byte) Outcome {
+	if r.completed && !r.turning && exit == 0 {
+		return Outcome{Kind: OutcomeOK, Final: r.spec.final(append(r.answers, r.final))}
 	}
 	// Masked before classify cuts it: a cut could leave part of the token.
-	return codexWords.classify(r.spec.masked(string(stderr)+"\n"+string(r.errors.Bytes())), r.spec.Now())
+	out := codexWords.classify(r.spec.masked(string(bytes.TrimSpace(stderr))+"\n"+string(r.errors.Bytes())), r.spec.Now())
+	switch r.fault {
+	case "usageLimitExceeded":
+		out.Kind = OutcomeUsageLimit
+	case "unauthorized":
+		out.Kind = OutcomeNotSignedIn
+	}
+	if out.Kind == OutcomeUsageLimit && out.ResetsAt.IsZero() {
+		for _, w := range r.limits { // a window used up holds the account until it resets
+			if at := time.Unix(w.ResetsAt, 0); w.Used >= 100 && w.ResetsAt > 0 && at.After(out.ResetsAt) {
+				out.ResetsAt = at
+			}
+		}
+	}
+	return out
 }

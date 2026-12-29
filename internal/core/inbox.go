@@ -101,4 +101,8 @@ type Notification struct {
 	// RunID is pending: the next run for that person carries it.
 	AskedBy string `json:"asked_by,omitempty" db:"asked_by,null"`
 	RunID   string `json:"run_id,omitempty" db:"run_id,null"`
+	// GivenAt is when it was last handed to a run under way (the agent hears
+	// its person while it works). Pending still, it was given and its
+	// program never said that it took it: the next run's prompt says so.
+	GivenAt int64 `json:"-" db:"given_at,null"`
 }

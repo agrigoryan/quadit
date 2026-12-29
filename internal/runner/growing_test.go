@@ -37,7 +37,7 @@ func newPlainTranscript() *transcript {
 // ordinal. The other deltas (a tool's input, thinking) make nothing.
 func TestATextIsOneItemRunningAsItIsSaidThenEndedByItsWhole(t *testing.T) {
 	t.Parallel()
-	reader := agent.ClaudeCode{}.Reader(agent.RunSpec{Now: time.Now})
+	reader := reading(agent.ClaudeCode{}, agent.RunSpec{})
 	tr := newPlainTranscript()
 	tr.workIn("/home/p/game", true)
 	seen := map[int][]wire.RunItem{} // each ordinal's versions, as written
@@ -94,7 +94,7 @@ func TestATextIsOneItemRunningAsItIsSaidThenEndedByItsWhole(t *testing.T) {
 func TestATextStillSaidAtTheEndIsOKAndTheLastWords(t *testing.T) {
 	t.Parallel()
 	lines := recordedLines(t, "claude-recorded-partial-tools")
-	reader := agent.ClaudeCode{}.Reader(agent.RunSpec{Now: time.Now})
+	reader := reading(agent.ClaudeCode{}, agent.RunSpec{})
 	tr := newPlainTranscript()
 	tr.workIn("/home/p/game", true)
 	deltas := 0
@@ -123,7 +123,7 @@ func TestATextStillSaidAtTheEndIsOKAndTheLastWords(t *testing.T) {
 	}
 
 	// The whole run: the usage before its result is the result's.
-	reader = agent.ClaudeCode{}.Reader(agent.RunSpec{Now: time.Now})
+	reader = reading(agent.ClaudeCode{}, agent.RunSpec{})
 	tr = newPlainTranscript()
 	tr.workIn("/home/p/game", true)
 	for _, line := range lines {

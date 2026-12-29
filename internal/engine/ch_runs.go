@@ -22,6 +22,7 @@ func init() {
 type runStopArgs struct {
 	ID    string `json:"id" quadit:"required"` // the run
 	Force bool   `json:"force,omitempty"`      // kill its program at once instead of asking it to stop
+	Keep  bool   `json:"keep,omitempty"`       // leave what waits for the agent to its next run, which starts once this one ended
 }
 
 // runStop stops a run, by a person who may write its task; an agent stops
@@ -31,7 +32,8 @@ type runStopArgs struct {
 // watching the run), or by the server's clock when its claim lapses. What
 // the run's person had queued on the conversation is settled with it: a
 // Stop is not undone by words already sent; what they say next starts a
-// new run.
+// new run. With Keep it stays, for the run that follows: a person who
+// stops the agent to have it read now what they wrote.
 //
 // Force asks the program killed at once, not stopped in order, whether
 // or not a stop was asked before: the run is marked forced, its computer
@@ -70,16 +72,16 @@ func runStop(c *cx, a runStopArgs) error {
 		return err
 	}
 	c.ref = run.ID
-	return c.stopRun(run, a.Force)
+	return c.stopRun(run, a.Force, a.Keep)
 }
 
 // stopRun stops an open run in the actor's name: one not running yet ends
-// stopped, with what its person had pending; one running is asked to stop
+// stopped, with what its person had pending (unless keep); one running is asked to stop
 // (its computer stops the program and ends it, or the clock does) and its
 // token stops working at once. With force (runStop) a claimed or running
 // run is marked forced too, one asked to stop already included; asking
 // again does nothing.
-func (c *cx) stopRun(run core.Run, force bool) error {
+func (c *cx) stopRun(run core.Run, force, keep bool) error {
 	switch {
 	case !run.Open():
 		return nil
@@ -99,15 +101,17 @@ func (c *cx) stopRun(run core.Run, force bool) error {
 	if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
 		return err
 	}
-	queued, err := pending(c, conv, run.AskedBy)
-	if err != nil {
-		return err
-	}
-	if err := c.carry(queued, run.ID); err != nil {
-		return err
+	if !keep {
+		queued, err := pending(c, conv, run.AskedBy)
+		if err != nil {
+			return err
+		}
+		if err := c.carry(queued, run.ID); err != nil {
+			return err
+		}
 	}
 	if run.State != core.RunRunning {
-		e := ending{state: core.RunStopped, stoppedBy: c.actor.UserID, forced: force && run.State == core.RunClaimed}
+		e := ending{state: core.RunStopped, stoppedBy: c.actor.UserID, forced: force && run.State == core.RunClaimed, keeps: keep}
 		if ended, err := c.end(&run, []string{run.State}, e); err != nil || ended {
 			return err
 		}

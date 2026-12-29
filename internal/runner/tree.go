@@ -677,8 +677,18 @@ func (c *claim) programEnv() []string {
 	if c.g.Agent.APIKey != "" {
 		return agent.APIKeyEnv(c.prog, r.env, r.d.PassEnv, r.d.Quadit, c.vars(), c.home, c.g.Agent.APIKey)
 	}
-	return append(agent.ProgramHome(agent.ProgramEnv(c.prog, r.env, r.d.PassEnv, r.d.Quadit, c.vars()), c.home), c.prog.Env()...)
+	return append(r.hostEnv(c.prog, c.vars(), c.home), c.prog.Env()...)
 }
+
+// hostEnv is the environment of prog working under the host's sign-in:
+// its home, and its folder in Quadit's own when it is given one.
+func (r *Runner) hostEnv(prog agent.Program, vars *agent.RunVars, home string) []string {
+	return agent.InOwnFolder(prog, agent.WithHome(agent.ProgramEnv(prog, r.env, r.d.PassEnv, r.d.Quadit, vars), home), r.ownFolder(prog))
+}
+
+// ownFolder is where prog keeps its settings, sign-in and sessions when it
+// is given a folder of Quadit's own: homes/<program>, beside the accounts'.
+func (r *Runner) ownFolder(prog agent.Program) string { return r.path(dirHomes, prog.Name()) }
 
 // sessionEnv is the environment used to locate the program's native session
 // files: nil for an api_key account so host CLAUDE_CONFIG_DIR / CODEX_HOME
@@ -687,13 +697,13 @@ func (c *claim) sessionEnv() []string {
 	if c.g.Agent.APIKey != "" {
 		return nil
 	}
-	return c.r.env
+	return c.r.hostEnv(c.prog, nil, c.home)
 }
 
 // probeEnv is the environment prog is probed in: its program's, of no
 // run, with the runner's home.
 func (r *Runner) probeEnv(prog agent.Program) []string {
-	return agent.ProgramHome(agent.ProgramEnv(prog, r.env, r.d.PassEnv, r.d.Quadit, nil), r.d.Home)
+	return r.hostEnv(prog, nil, r.d.Home)
 }
 
 // scriptEnv is the environment of a worktree's setup (§10): the base as

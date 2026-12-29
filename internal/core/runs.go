@@ -220,8 +220,11 @@ type Run struct {
 	PreparingAt int64 `json:"-" db:"preparing_at,null"`
 	LaunchedAt  int64 `json:"-" db:"launched_at,null"`
 	AcceptedAt  int64 `json:"accepted_at,omitempty" db:"accepted_at,null"`
-	EndedAt     int64 `json:"ended_at,omitempty" db:"ended_at,null"`
-	ReapedAt    int64 `json:"-" db:"reaped_at,null"`
+	// HeardAt is when its agent last took a message its person wrote while
+	// it worked.
+	HeardAt  int64 `json:"heard_at,omitempty" db:"heard_at,null"`
+	EndedAt  int64 `json:"ended_at,omitempty" db:"ended_at,null"`
+	ReapedAt int64 `json:"-" db:"reaped_at,null"`
 	// SessionLost says the program could not find the session the run was
 	// to resume: the session was given up.
 	SessionLost     bool  `json:"-" db:"session_lost"`

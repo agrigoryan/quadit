@@ -671,6 +671,9 @@ type ending struct {
 	// askedAgain is a run whose work its caller asks again (a task moved):
 	// it takes no pending items as it ends and starts nothing after it.
 	askedAgain bool
+	// keeps is a run stopped so that its agent reads what waits: never
+	// claimed, it takes no pending items as it ends, and they start the next.
+	keeps bool
 	// last is a run that ends with its workspace (its trash): never
 	// claimed, it takes every asker's pending items, settled with it, and
 	// starts nothing after it (S25).
@@ -790,7 +793,7 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 		if err := c.carry(all, run.ID); err != nil {
 			return true, err
 		}
-	case !wasClaimed && !e.askedAgain:
+	case !wasClaimed && !e.askedAgain && !e.keeps:
 		mine, err := pending(c, conv, run.AskedBy)
 		if err != nil {
 			return true, err

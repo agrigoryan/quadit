@@ -48,6 +48,7 @@ type claim struct {
 	place          *claimPlace
 	transcript     *transcript
 	writer         *itemsWriter
+	messages       *messages
 	stopAsked      chan struct{}
 	forceAsked     chan struct{}
 	superseded     chan struct{} // Accept answered ErrSuperseded: the engine ended the run
@@ -115,6 +116,7 @@ func (r *Runner) start(work context.Context, g *seam.Grant) {
 	} else {
 		c.home = cmp.Or(g.Agent.Home, r.d.Home)
 	}
+	c.messages = newMessages(c)
 	c.transcript = newTranscript(g.NextOrdinal, c.masked, r.d.Masker.Unfinished, r.d.Clock.Now)
 	r.mu.Lock()
 	r.reserved[g.Ref.ClaimID] = c
@@ -272,6 +274,7 @@ func (c *claim) live(ctx context.Context) ending {
 	c.log.Line("claim", fmt.Sprintf("%s, for %s; the program's starts for it below count from 1", c.ref.ClaimID, c.key))
 	c.writer = newItemsWriter(c)
 	c.goSafe("the transcript's writer", func() { c.writer.loop() })
+	c.goSafe("the messages while it works", func() { c.messages.loop(ctx) })
 	prep := c.until(ctx)
 	if err := r.retry(prep, "preparing", func() error { return r.eng.Preparing(c.ref) }); err != nil {
 		return c.refused("its preparation", err)
@@ -486,7 +489,8 @@ func (c *claim) attempts(ctx context.Context, resume string) ending {
 			specFolder = system.ContainerWorkPath(relSub)
 			specDirs = nil
 		}
-		spec := agent.RunSpec{Resume: resume, Title: c.key, Model: g.Agent.Model, Effort: g.Agent.Effort, Folder: specFolder, Dirs: specDirs, Now: r.d.Clock.Now, Mask: c.masked}
+		spec := agent.RunSpec{Resume: resume, Title: c.key, Model: g.Agent.Model, Effort: g.Agent.Effort, Folder: specFolder, Dirs: specDirs, Now: r.d.Clock.Now, Mask: c.masked,
+			APIKey: agent.APIKeyIn(c.prog, c.programEnv())}
 		if resume != "" && g.Session.Plan != nil {
 			spec.Plan = g.Session.Plan.Tasks // the program's list goes on in its session
 		}
@@ -610,7 +614,7 @@ func nonce() string {
 // taking the task on and its work for the run; everything for its
 // transcript (which holds the reading back once too much waits, §3).
 func (c *claim) sawEvents(events []agent.Event) {
-	accepted := false
+	accepted, took := false, false
 	c.mu.Lock()
 	for _, ev := range events {
 		switch ev := ev.(type) {
@@ -629,6 +633,8 @@ func (c *claim) sawEvents(events []agent.Event) {
 			} else if c.accept == nil {
 				accepted = c.makeAccept()
 			}
+		case agent.MessageTaken:
+			took = c.messages.took(ev.ID) || took
 		case agent.UnreadableLine, agent.ToolBegun, agent.ToolEnded, agent.SubagentBegun, agent.SubagentEnded:
 			c.tools = true // the work may have had effects: not started again
 			c.sawCall(ev)
@@ -639,7 +645,7 @@ func (c *claim) sawEvents(events []agent.Event) {
 	}
 	c.mu.Unlock()
 	c.transcript.said(events)
-	if accepted {
+	if accepted || took {
 		c.writer.kick()
 	}
 }

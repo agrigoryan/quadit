@@ -134,6 +134,21 @@ func (g guarded) Items(ref seam.ClaimRef, w seam.ItemsWrite) error {
 	return g.seenAs("Items", g.e.Items(ref, w))
 }
 
+func (g guarded) Give(ref seam.ClaimRef) ([]seam.Item, error) {
+	if err := g.lost(); err != nil {
+		return nil, err
+	}
+	v0, err := g.e.Give(ref)
+	return v0, g.seenAs("Give", err)
+}
+
+func (g guarded) Taken(ref seam.ClaimRef, items []string) error {
+	if err := g.lost(); err != nil {
+		return err
+	}
+	return g.seenAs("Taken", g.e.Taken(ref, items))
+}
+
 func (g guarded) End(ref seam.ClaimRef, e seam.Ended) error {
 	if err := g.lost(); err != nil {
 		return err

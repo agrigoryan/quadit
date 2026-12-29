@@ -13,6 +13,9 @@ type ProgramFound struct {
 	SignedIn bool   `json:"signed_in"`
 	SignIn   string `json:"-"` // its kind of sign-in (SignInSubscription…): said here, never sent
 	Path     string `json:"-"` // where it is: never sent
+	// SignInCommand is what a person types on this computer to sign it in
+	// for its runs: said here, never sent.
+	SignInCommand string `json:"-"`
 }
 
 // The modes of a folder: the agent works in the folder itself, one run at
@@ -102,6 +105,9 @@ type Item struct {
 	Text     string   `json:"text"`
 	Decision string   `json:"decision,omitempty"` // the decision an answer is about
 	Outcome  *Outcome `json:"outcome,omitempty"`  // of an item of type handoff
+	// Given says it was given to the agent while an earlier run of it
+	// worked, whose program never said that it took it.
+	Given bool `json:"given,omitempty"`
 }
 
 // Accepted says the program took the prompt.

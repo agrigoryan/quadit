@@ -3,22 +3,33 @@ package fakeagent
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
-func TestTheFakeNamesTheSessionEachProgramWasGiven(t *testing.T) {
+// The prompt is the first text given, the messages those after it, each
+// under the id it came with, until the input is closed.
+func TestTheFakeHearsAsEachProgramIsSpokenTo(t *testing.T) {
 	for _, c := range []struct {
 		which   string
 		args    []string
+		lines   string
 		session string
 	}{
-		{"claude", []string{"-p", "--session-id", "S1", "--name", "K"}, "S1"},
-		{"claude", []string{"-p", "--resume", "S2"}, "S2"},
-		{"codex", []string{"exec", "--json", "-"}, ""},
-		{"codex", []string{"exec", "resume", "--json", "-m", "gpt-x", "S3", "-"}, "S3"},
+		{"claude", []string{"-p", "--session-id", "S1", "--name", "K"},
+			`{"type":"user","uuid":"a","message":{"role":"user","content":"Do it."}}` + "\n" + `{"type":"user","uuid":"b","message":{"role":"user","content":"And this."}}` + "\n", "S1"},
+		{"claude", []string{"-p", "--resume", "S2"},
+			`{"type":"user","uuid":"a","message":{"role":"user","content":"Do it."}}` + "\n" + `{"type":"user","uuid":"b","message":{"role":"user","content":"And this."}}` + "\n", "S2"},
+		{"codex", []string{"app-server"},
+			`{"method":"initialized"}` + "\n" + `{"id":1,"method":"thread/resume","params":{"threadId":"S3"}}` + "\n" +
+				`{"id":2,"method":"turn/start","params":{"clientUserMessageId":"a","input":[{"type":"text","text":"Do it."}]}}` + "\n" +
+				`{"id":3,"method":"turn/steer","params":{"clientUserMessageId":"b","input":[{"type":"text","text":"And this."}]}}` + "\n", "S3"},
 	} {
-		if session := sessionOf(c.which, c.args); session != c.session {
-			t.Fatalf("%s %v: %q", c.which, c.args, session)
+		talk := listen(c.which, c.args, strings.NewReader(c.lines))
+		prompt, _ := talk.next()
+		more, _ := talk.next()
+		if _, open := talk.next(); open || prompt.text != "Do it." || prompt.id != "a" || more.text != "And this." || more.id != "b" || talk.session != c.session {
+			t.Fatalf("%s: heard %+v, then %+v, in %q", c.which, prompt, more, talk.session)
 		}
 	}
 }

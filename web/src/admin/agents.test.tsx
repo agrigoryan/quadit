@@ -33,8 +33,15 @@ const base = (over: Partial<AgentsAdmin> = {}): AgentsAdmin => ({
     holder_here: true,
   },
   programs: [
-    { program: "claude", found: true, version: "2.1.3", path: "/usr/local/bin/claude", checked_at: now - 60_000 },
-    { program: "codex", found: false, version: "", path: "", checked_at: now - 60_000 },
+    {
+      program: "claude",
+      found: true,
+      version: "2.1.3",
+      path: "/usr/local/bin/claude",
+      sign_in_command: "/usr/local/bin/claude auth login",
+      checked_at: now - 60_000,
+    },
+    { program: "codex", found: false, version: "", path: "", sign_in_command: "", checked_at: now - 60_000 },
   ],
   logins: [
     { account_id: "acc1", program: "claude", signed_in: true, checked_at: now - 60_000, limit_streak: 0 },
@@ -191,7 +198,6 @@ describe("programs and sign-ins", () => {
     expect(within(claude).getByText("Signed in")).toBeInTheDocument();
     const codex = screen.getByText("Codex").closest("div") as HTMLElement;
     expect(within(codex).getByText("Not installed")).toBeInTheDocument();
-    expect(screen.getByText(/^Sign in on that machine, as the user Quadit runs as/)).toBeInTheDocument();
   });
 
   it("says which variables of the server's own the programs are also given, by name, and the flag that sets them", async () => {
@@ -213,6 +219,27 @@ describe("programs and sign-ins", () => {
     held.logins[0] = { ...held.logins[0]!, held_until: now + 3_600_000, held_reason: "usage_limit", limit_streak: 2 };
     open(held);
     expect(await screen.findByText(/Held until .+, after a usage limit · 2 usage limits in a row/)).toBeInTheDocument();
+  });
+
+  it("shows how to sign in to a program that is there and not signed in, and of no other", async () => {
+    const command = "CODEX_HOME=/data/agents/homes/codex /usr/local/bin/codex login";
+    open(
+      base({
+        programs: base().programs.map((p) =>
+          p.program === "codex" ? { ...p, found: true, version: "0.177.1", sign_in_command: command } : p,
+        ),
+      }),
+    );
+    expect(await screen.findByText(command)).toBeInTheDocument();
+    expect(screen.getByText(/^Codex needs a sign-in of its own for Quadit, once/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy: Sign in to Codex" })).toBeInTheDocument();
+    expect(screen.queryByText(/auth login/)).not.toBeInTheDocument();
+  });
+
+  it("asks for no sign-in to a program that is not installed", async () => {
+    open();
+    expect(await screen.findByText("Not installed")).toBeInTheDocument();
+    expect(screen.queryByText("Sign in to Codex")).not.toBeInTheDocument();
   });
 
   it("checks again as a request, and says so until it is answered", async () => {

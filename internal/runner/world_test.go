@@ -33,7 +33,7 @@ func testTimings() *timings {
 		ladders: system.Ladders{Stop: []system.LadderStep{{Sig: system.SigInterrupt, Within: 2 * time.Second}, {Sig: system.SigTerminate, Within: time.Second}, {Sig: system.SigKill, Within: time.Second}},
 			Infra: []system.LadderStep{{Sig: system.SigTerminate, Within: time.Second}, {Sig: system.SigKill, Within: time.Second}}, Force: []system.LadderStep{{Sig: system.SigKill, Within: time.Second}}, Poll: 2 * time.Millisecond},
 		drain: 2 * time.Second, attemptWaits: []time.Duration{5 * time.Millisecond, 5 * time.Millisecond},
-		sessionQuiet: 5 * time.Minute, sessionCheck: 10 * time.Millisecond, probeWithin: 10 * time.Second, promptWrite: 5 * time.Second,
+		sessionQuiet: 5 * time.Minute, sessionCheck: 10 * time.Millisecond, probeWithin: 10 * time.Second,
 		setupWithin: 10 * time.Second, goneWithin: 2 * time.Second, asleep: true, opLockWait: 100 * time.Millisecond,
 	}
 }
@@ -106,6 +106,8 @@ type world struct {
 	requests []seam.Request
 	sources  []string
 	trees    []seam.TreeToSee
+	written  map[string][]wire.Item // run → what its person wrote meanwhile, not given yet
+	gave     int                    // the times some of it was given
 
 	r      *Runner
 	cancel context.CancelFunc
@@ -142,7 +144,7 @@ func newWorld(t *testing.T, program string, scripts ...[]fakeagent.Step) *world 
 		scripts: filepath.Join(root, "scripts.json"), record: filepath.Join(root, "record.jsonl"), quadit: filepath.Join(root, "bin", "quadit"),
 		clock: &testClock{start: time.Now()}, times: testTimings(), folders: map[string]string{}, masker: masker.New(), logs: &syncBuffer{},
 		granted: map[string]*seam.Grant{}, parallel: 1}
-	w.eng = &seamtest.Engine{Fence: w.fence, GrantFor: w.grantFor, Work: w.work}
+	w.eng = &seamtest.Engine{Fence: w.fence, GrantFor: w.grantFor, Work: w.work, GiveFor: w.giveFor}
 	for _, key := range []string{"SVA", "GAM"} {
 		folder := filepath.Join(root, strings.ToLower(key))
 		if err := os.MkdirAll(folder, 0o700); err != nil {
@@ -275,6 +277,11 @@ func (w *world) work() seam.Work {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	out := seam.Work{Ending: slices.Clone(w.ending), Sources: slices.Clone(w.sources), Trees: slices.Clone(w.trees)}
+	for run := range w.written {
+		if g := w.granted[run]; g != nil {
+			out.Messages = append(out.Messages, g.Ref.ClaimID)
+		}
+	}
 	cleaned := map[string]bool{}
 	for _, c := range w.eng.Of("Start") {
 		if o, ok := w.eng.Outcome(c.Op); ok && o.State == seam.OpDone {
@@ -308,6 +315,50 @@ func (w *world) request(g *seam.Grant) string {
 		w.r.Wake()
 	}
 	return g.Ref.Run
+}
+
+// write is run's person writing text while it works: an item as the
+// engine has it, which it gives the run once. It gives the item's id.
+func (w *world) write(run, text string) string {
+	it := wire.Item{ID: id.New(), Seq: 50, Type: "comment", Author: "@bea", Text: text}
+	w.mu.Lock()
+	if w.written == nil {
+		w.written = map[string][]wire.Item{}
+	}
+	w.written[run] = append(w.written[run], it)
+	w.mu.Unlock()
+	w.r.Wake()
+	return it.ID
+}
+
+// giveFor is the fake engine's Give: what was written and not given.
+func (w *world) giveFor(ref seam.ClaimRef) []seam.Item {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	items := w.written[ref.Run]
+	delete(w.written, ref.Run)
+	if len(items) > 0 {
+		w.gave++
+	}
+	return items
+}
+
+// given is how many times what was written was given.
+func (w *world) given() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.gave
+}
+
+// heard are the messages the program said it took, in order.
+func (w *world) heard() []string {
+	var out []string
+	for _, r := range fakeagent.Records(w.record) {
+		if r.Heard != "" {
+			out = append(out, r.Heard)
+		}
+	}
+	return out
 }
 
 // source is project key's folder as a grant gives it, worked in place.

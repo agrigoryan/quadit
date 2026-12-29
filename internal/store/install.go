@@ -159,6 +159,9 @@ type Pending struct {
 	// Ending are the unreaped claims that must end: the run ended, a stop
 	// asked, given up, or lapsed.
 	Ending []core.Run
+	// Hearing are the runs whose agent works and has messages of the
+	// run's person waiting, that no run carries and none was given.
+	Hearing []core.Run
 	// Requests are the open host requests.
 	Requests []core.HostRequest
 	// Sources are the live sources, of workspaces not trashed, whose check

@@ -1,4 +1,7 @@
-{"exit":1,"expect":"not_signed_in","fixture":"synthetic","items":null,"note":"written by hand: UNVERIFIED wording of a failed sign-in while running","stderr":"","usage":null}
-{"type":"thread.started","thread_id":"44444444-4444-4444-4444-444444444444"}
-{"type":"turn.started"}
-{"type":"turn.failed","error":{"message":"unexpected status 401 Unauthorized: Please log in again"}}
+{"exit":0,"expect":"not_signed_in","fixture":"synthetic","items":null,"note":"written by hand in the form of codex app-server: UNVERIFIED, a failed sign-in while running","stderr":"","usage":{"model":"gpt-x"}}
+{"id":1,"result":{}}
+{"id":2,"result":{"data":[]}}
+{"id":3,"result":{"thread":{"id":"44444444-4444-4444-4444-444444444444"},"model":"gpt-x"}}
+{"id":4,"result":{"turn":{"id":"turn-1","status":"inProgress"}}}
+{"method":"turn/started","params":{"threadId":"44444444-4444-4444-4444-444444444444","turn":{"id":"turn-1","status":"inProgress"}}}
+{"method":"turn/completed","params":{"threadId":"44444444-4444-4444-4444-444444444444","turn":{"id":"turn-1","status":"failed","error":{"message":"unexpected status 401 Unauthorized","codexErrorInfo":"unauthorized"}}}}

@@ -8,6 +8,7 @@ package agent
 
 import (
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -70,6 +71,9 @@ func APIKeyVar(program string) string {
 	}
 	return ""
 }
+
+// APIKeyIn is the API key prog works with in env, "" for none.
+func APIKeyIn(prog Program, env []string) string { return envValue(env, APIKeyVar(prog.Name())) }
 
 // xdgHomeVars are XDG base-directory variables that could otherwise point a
 // program back at the host user's config/credentials.
@@ -142,17 +146,64 @@ func WithHome(env []string, home string) []string {
 	return out
 }
 
-// homeSet are the variables that name the programs' own folders: never
-// set by the runner, given to a program and its probe as the server's
-// environment has them (unset stays unset), never to a script, a hook or
-// git (they are a provider's, place.ProviderVar).
+// homeSet are the variables that name the programs' own folders: given to
+// a program and its probe alone, never to a script, a hook or git (they
+// are a provider's, place.ProviderVar).
 var homeSet = []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME"}
 
-// ProgramHome is a program's env with its home (WithHome). The programs'
-// own folders are not set (homeSet): a program finds them as it would
-// in the person's shell, and the runner reads them the same way
-// (ClaudeHome, CodexHome).
-func ProgramHome(env []string, home string) []string { return WithHome(env, home) }
+// InOwnFolder is env with prog's folder (Program.Folder) set to dir, for a
+// program that is given one of Quadit's own; another's is not set: it
+// finds it as it would in the person's shell.
+func InOwnFolder(prog Program, env []string, dir string) []string {
+	if variable, own := prog.Folder(); own {
+		return append(env, variable+"="+dir)
+	}
+	return env
+}
+
+// SignInCommand is what a person types to sign the program at path in for
+// the runs started with env: its own sign-in, in the folder the runs use.
+func SignInCommand(prog Program, path string, env []string) string {
+	words := []string{shellWord(path)}
+	for _, arg := range prog.SignIn() {
+		words = append(words, shellWord(arg))
+	}
+	command := strings.Join(words, " ")
+	variable, _ := prog.Folder()
+	dir := envValue(env, variable)
+	if runtime.GOOS == "windows" { // PowerShell
+		if strings.HasPrefix(command, "'") {
+			command = "& " + command
+		}
+		if dir != "" {
+			command = "$env:" + variable + "=" + quoted(dir) + "; " + command
+		}
+		return command
+	}
+	if dir != "" {
+		command = variable + "=" + shellWord(dir) + " " + command
+	}
+	return command
+}
+
+// plainWord is a word every shell reads as it is.
+var plainWord = regexp.MustCompile(`\A[A-Za-z0-9_./:\\-]+\z`)
+
+// shellWord is s as a shell reads one word of it, quoted only when it must be.
+func shellWord(s string) string {
+	if plainWord.MatchString(s) && (runtime.GOOS == "windows" || !strings.Contains(s, `\`)) {
+		return s
+	}
+	return quoted(s)
+}
+
+// quoted is s in single quotes, for a POSIX shell or PowerShell.
+func quoted(s string) string {
+	if runtime.GOOS == "windows" {
+		return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
 
 // envValue is the value of name in env (EnvName compares), "" when unset.
 func envValue(env []string, name string) string {
@@ -166,8 +217,8 @@ func envValue(env []string, name string) string {
 }
 
 // FamilyValues are the values env gives a program of a provider's or a
-// cloud's (place.ProviderVar, place.CloudVar), the homes set by
-// ProgramHome left out: what the one masker is given of a program's
+// cloud's (place.ProviderVar, place.CloudVar), the homes
+// (homeSet) left out: what the one masker is given of a program's
 // environment (§2.2), whatever a name seems to say.
 func FamilyValues(env []string) []string {
 	var out []string

@@ -1,9 +1,9 @@
 // One attempt of a claim: the program started held through the groups,
 // in a group of its own (a job object on Windows) recorded with its locks
 // and folders; let go only once Launched committed, the stopped set read
-// before and after it; with its environment and the prompt on its
-// standard input; its standard output read as the protocol and both its
-// outputs logged; watched for silence; and stopped, with everything it
+// before and after it; with its environment; talked with in its own
+// protocol (agent.Talk), the prompt first; both its outputs logged;
+// watched for silence; and stopped, with everything it
 // started, by the ladder each end calls for.
 
 package runner
@@ -12,7 +12,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,7 +42,7 @@ const (
 )
 
 // attempt starts the program once and waits for its end. It gives the
-// outcome its reader read, and what ended it when the program did not
+// outcome its talk gave, and what ended it when the program did not
 // end by itself; an error with endedNotStarted, endedRefused and
 // endedSourceNotReady.
 // containerWorkRoot returns the host mount root (/work) and clean relative subfolder
@@ -196,14 +195,20 @@ func (c *claim) attempt(ctx context.Context, spec agent.RunSpec, prompt string, 
 		stage = wire.StageResuming
 	}
 	c.transcript.setStage(stage)
-	c.goSafe("the prompt's writer", func() { pipes.give(prompt, t.promptWrite) })
+	talk := c.messages.talkWith(c.prog.Talk(spec, pipes.in))
+	defer c.messages.talkEnded()
+	talk.Begin(prompt)
+	c.goSafe("the program's input", func() {
+		if err := pipes.in.write(); err != nil {
+			c.log.Line("attempt", err.Error())
+		}
+	})
 	caffeinate := r.tools.Caffeinate
 	if r.t.asleep {
 		caffeinate = ""
 	}
 	awake := system.KeepAwake(ctx, system.Awake{Groups: r.groups, Caffeinate: caffeinate, Dir: r.path(dirProbe), Owner: c.owner()}, group.ID())
 
-	reader := c.prog.Reader(spec)
 	var lastOutput atomic.Int64
 	lastOutput.Store(int64(r.d.Clock.Awake()))
 	var stderr agent.Tail
@@ -227,7 +232,7 @@ func (c *claim) attempt(ctx context.Context, spec agent.RunSpec, prompt string, 
 				// A record that could not be read may have been a tool's:
 				// the attempt is not safe to repeat.
 				c.log.Line("out", "(a line too long to read, passed over)")
-				reader.Lost()
+				talk.Lost()
 				c.sawEvents([]agent.Event{agent.UnreadableLine{}})
 				continue
 			}
@@ -235,7 +240,7 @@ func (c *claim) attempt(ctx context.Context, spec agent.RunSpec, prompt string, 
 			// to (an item, a tool's name, the reply) is cut only after.
 			c.log.Line("out", c.loggable(c.prog.Logged(line.Text)))
 			c.transcript.waitRoom() // past the cap, the program's output waits
-			c.sawEvents(reader.Line(line.Text))
+			c.sawEvents(talk.Line(line.Text))
 		}
 	})
 	var readers sync.WaitGroup
@@ -407,22 +412,15 @@ watch:
 	}
 	var out agent.Outcome
 	if stuckReading {
-		// Its lines are still being acted on: the reader is not asked.
+		// Its lines are still being acted on: the talk is not asked.
 		out = agent.Outcome{Kind: agent.OutcomeFailed, Detail: "its output could not all be read: what acts on it did not end"}
 	} else {
-		out = reader.End(exit, stderr.Bytes())
+		out = talk.End(exit, stderr.Bytes())
 		out.Final, out.Detail = c.masked(out.Final), c.masked(out.Detail)
 	}
 	if cut && out.Kind == agent.OutcomeOK {
 		// What it wrote after was not read: a failure may be in it.
 		out.Kind, out.Detail = agent.OutcomeFailed, "its output was not all read before it was let go of"
-	}
-	if err := pipes.promptGiven(); err != nil {
-		c.log.Line("attempt", err.Error())
-		if out.Kind == agent.OutcomeOK {
-			// It says it did well what it was not all told: not so.
-			out.Kind, out.Detail = agent.OutcomeFailed, err.Error()
-		}
 	}
 	c.log.Line("attempt", fmt.Sprintf("%d ended: exit %d, %s", n, exit, out.Detail))
 	return out, how, nil
@@ -457,24 +455,21 @@ func within(done <-chan struct{}, d time.Duration) bool {
 }
 
 // programPipes are a program's standard input, output and error: pipes of
-// the runner's own, so nothing waits on a goroutine of os/exec's. The
-// prompt is written by give and its pipe closed once written, or when the
-// attempt ends, whichever comes first: a program that never reads it, or
-// something it started that holds it, holds nothing up.
+// the runner's own, so nothing waits on a goroutine of os/exec's.
 type programPipes struct {
-	inRead, inWrite   *os.File
+	in                *programInput // the runner's end of the program's standard input
+	inRead            *os.File
 	outRead, outWrite *os.File
 	errRead, errWrite *os.File
-	closeIn           sync.Once
-	given             chan error // what give made of the prompt: nil once all of it was written
 }
 
 func newProgramPipes() (*programPipes, error) {
-	p := &programPipes{given: make(chan error, 1)}
-	var err error
-	if p.inRead, p.inWrite, err = os.Pipe(); err != nil {
+	p := &programPipes{}
+	inRead, inWrite, err := os.Pipe()
+	if err != nil {
 		return nil, err
 	}
+	p.inRead, p.in = inRead, newProgramInput(inWrite)
 	if p.outRead, p.outWrite, err = os.Pipe(); err != nil {
 		p.close()
 		return nil, err
@@ -491,47 +486,11 @@ func (p *programPipes) started() {
 	closeFiles(p.inRead, p.outWrite, p.errWrite)
 }
 
-// give writes the prompt to the program's standard input within within,
-// and closes it; it says on given whether all of it went. A program that
-// ended, the attempt's end or the time cuts it short: where a pipe takes no
-// deadline, the time closes it.
-func (p *programPipes) give(prompt string, within time.Duration) {
-	var cut *time.Timer
-	if p.inWrite.SetWriteDeadline(time.Now().Add(within)) != nil {
-		cut = time.AfterFunc(within, func() { p.closeIn.Do(func() { p.inWrite.Close() }) })
-	}
-	n, err := p.inWrite.WriteString(prompt)
-	if cut != nil {
-		cut.Stop()
-	}
-	p.closeIn.Do(func() { p.inWrite.Close() })
-	if err == nil && n < len(prompt) {
-		err = io.ErrShortWrite
-	}
-	if err != nil {
-		err = fmt.Errorf("the prompt was not all given to the program (%d of %d bytes): %w", n, len(prompt), err)
-	}
-	p.given <- err
-}
-
-// promptGiven is what became of the prompt, once the attempt ended: its
-// pipe is closed, which cuts a write still going; one that a system does
-// not cut so is not waited for long.
-func (p *programPipes) promptGiven() error {
-	p.closeIn.Do(func() { p.inWrite.Close() })
-	select {
-	case err := <-p.given:
-		return err
-	case <-time.After(time.Second):
-		return errors.New("the prompt was not all given to the program: still being written when it ended")
-	}
-}
-
 // closeReads lets go of the program's output, read or not.
 func (p *programPipes) closeReads() { closeFiles(p.outRead, p.errRead) }
 
 func (p *programPipes) close() {
-	p.closeIn.Do(func() { closeFiles(p.inWrite) })
+	p.in.cut()
 	closeFiles(p.inRead, p.outRead, p.outWrite, p.errRead, p.errWrite)
 }
 

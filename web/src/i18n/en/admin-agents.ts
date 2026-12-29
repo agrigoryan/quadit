@@ -108,7 +108,10 @@ export const adminAgentsStrings = {
   "admin.agents.login.held": "Held until {time}, after a usage limit",
   "admin.agents.login.streak": "{n} usage limit in a row | {n} usage limits in a row",
   "admin.agents.login.how":
-    "Sign in on that machine, as the user Quadit runs as, with the program's own command. Then check again.",
+    "{program} is not signed in. Run this in a terminal on that machine, as the user Quadit runs as, then check again.",
+  "admin.agents.login.howCodex":
+    "{program} needs a sign-in of its own for Quadit, once: its runs use a folder of Quadit's, so your own {program} settings stay out of them. Run this in a terminal on that machine, as the user Quadit runs as, then check again.",
+  "admin.agents.login.command": "Sign in to {program}",
 
   "admin.agents.accounts": "API-key accounts",
   "admin.agents.accountsLead":

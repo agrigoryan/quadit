@@ -88,11 +88,12 @@ func sleepUntil(d time.Duration, stop, lost <-chan struct{}) bool {
 	}
 }
 
-// round writes the accept when one waits, then the transcript's batches
+// round writes the accept when one waits, then the messages taken, the
+// list and the transcript's batches
 // until nothing is left; it says whether everything committed.
 func (w *itemsWriter) round() bool {
 	c := w.c
-	if !w.sendAccept() || !w.sendPlan() {
+	if !w.sendAccept() || !w.sendTaken() || !w.sendPlan() {
 		return false
 	}
 	for {
@@ -180,7 +181,30 @@ func (w *itemsWriter) sendAccept() bool {
 	c.mu.Lock()
 	c.acceptDone = true
 	c.mu.Unlock()
+	c.messages.kick() // what came since the grant
 	return true
+}
+
+// sendTaken writes which messages the agent took while it worked: they
+// are the run's then, no more waiting for the next. It says whether
+// nothing waits.
+func (w *itemsWriter) sendTaken() bool {
+	c := w.c
+	items := c.messages.toWrite()
+	if len(items) == 0 {
+		return true
+	}
+	err := c.r.eng.Taken(c.ref, items)
+	switch _, refused := seam.AsRefused(err); {
+	case err == nil, refused:
+		c.messages.written(len(items))
+		return true
+	case c.r.fenced(err):
+		return false
+	default:
+		c.log.Line("messages", "what the agent took did not commit: "+c.masked(err.Error()))
+		return false
+	}
 }
 
 // close stops the loop, then flushes what is left: the accept and every

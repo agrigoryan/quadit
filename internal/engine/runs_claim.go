@@ -62,6 +62,9 @@ type ClaimItem struct {
 	// Outcome is, on an item of type handoff, how a task the chat handed
 	// off turned out: facts only, its people as handles.
 	Outcome *core.HandoffOutcome `json:"outcome,omitempty"`
+	// Given says an earlier run was handed it while it worked and never
+	// said that it took it.
+	Given bool `json:"given,omitempty"`
 }
 
 // look is what a claim and a read need besides the run: its agent as it
@@ -330,7 +333,7 @@ func (c *cx) claimItems(items []core.Notification, key string, run *core.Run) ([
 	}
 	out := make([]ClaimItem, 0, len(items))
 	for i, n := range items {
-		item := ClaimItem{ID: n.ID, Seq: n.Seq, Type: n.Type, Author: handleOf[n.ActorID], Text: auth.BlankTokens(n.Snippet)}
+		item := ClaimItem{ID: n.ID, Seq: n.Seq, Type: n.Type, Author: handleOf[n.ActorID], Text: auth.BlankTokens(n.Snippet), Given: n.GivenAt != 0}
 		if n.EntityType == "message" {
 			// A comment in the trash says nothing: a task's first message
 			// deleted leaves the assignment it came with.

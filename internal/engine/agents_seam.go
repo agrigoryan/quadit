@@ -449,7 +449,8 @@ func (c *cx) settleRestart(run *core.Run, fence, binding int64) error {
 }
 
 // Pending is the holder's scan (3.11): the unreaped claims of this binding
-// that must end, the open requests, the sources due for a check, the
+// that must end, those whose agent has messages waiting while it works,
+// the open requests, the sources due for a check, the
 // queued operations and the clean-ups due.
 func (r *Runner) Pending(fence seam.Fence) (seam.Work, error) {
 	var w seam.Work
@@ -474,6 +475,9 @@ func (r *Runner) Pending(fence seam.Fence) (seam.Work, error) {
 			why = "stop"
 		}
 		w.Ending = append(w.Ending, seam.Ending{Run: run.ID, ClaimID: run.ClaimID, Why: why, Force: run.Forced})
+	}
+	for _, run := range p.Hearing {
+		w.Messages = append(w.Messages, run.ClaimID)
 	}
 	for _, q := range p.Requests {
 		req := seam.Request{ID: q.ID, Kind: q.Kind, Args: q.Args, AskedBy: q.AskedBy, TakenFence: seam.Fence(q.TakenFence)}
@@ -550,7 +554,7 @@ func (r *Runner) Programs(ref seam.ProbeRef, found []seam.Found) error {
 	return seamErr(r.h.Install(r.ctx, func(db store.DB) error {
 		for _, program := range core.Programs {
 			f, ok := byName[program]
-			if _, err := db.Update(r.ctx, "programs", map[string]any{"found": ok, "version": f.Version, "path": f.Path, "seen_seq": o, "checked_at": now},
+			if _, err := db.Update(r.ctx, "programs", map[string]any{"found": ok, "version": f.Version, "path": f.Path, "sign_in_command": f.SignInCommand, "seen_seq": o, "checked_at": now},
 				store.Eq("program", program), store.Lt("seen_seq", o)); err != nil {
 				return err
 			}
