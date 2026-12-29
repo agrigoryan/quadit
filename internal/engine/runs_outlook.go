@@ -6,6 +6,8 @@ package engine
 
 import (
 	"context"
+	"maps"
+	"slices"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
@@ -48,8 +50,8 @@ var Outlooks = []string{OutlookStarts, OutlookQueued, OutlookNone, OutlookTaskCl
 // RunOutlook says what would happen at now (ms) if someone addressed
 // agent on task t, for askedBy ("" for nobody: an agent outside any run),
 // an agent asking or not, by the wake rule's rows (decide) and what the
-// install's agents offer (offer.why).
-func RunOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, t Work, now int64) (Outlook, error) {
+// install's agents offer (starts.of).
+func (e *Engine) RunOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, t Work, now int64) (Outlook, error) {
 	if !agent.Scope.MayRead(t.ProjectID) || t.DeletedAt != 0 {
 		return Outlook{Outlook: OutlookNone}, nil
 	}
@@ -66,7 +68,7 @@ func RunOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy str
 			return Outlook{Outlook: OutlookTaskClosed}, nil
 		}
 	}
-	return runOutlook(ctx, db, agent, askedBy, byAgent, t, true, now)
+	return e.runOutlook(ctx, db, agent, askedBy, byAgent, t, true, now)
 }
 
 // NewTaskOutlook says what would happen at now (ms) if a task were made in
@@ -74,7 +76,7 @@ func RunOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy str
 // answer for a task not yet made, which has no conversation and the
 // project's first status (task_closed when that is not open, or the
 // project is archived).
-func NewTaskOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, p core.Project, now int64) (Outlook, error) {
+func (e *Engine) NewTaskOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, p core.Project, now int64) (Outlook, error) {
 	if !agent.Scope.MayRead(p.ID) || p.DeletedAt != 0 {
 		return Outlook{Outlook: OutlookNone}, nil
 	}
@@ -88,18 +90,18 @@ func NewTaskOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy
 		return Outlook{Outlook: OutlookTaskClosed}, err
 	}
 	t := TaskWork(core.Task{ID: id.New(), ThreadID: core.ThreadID(id.New()), WorkspaceID: p.WorkspaceID, ProjectID: p.ID, StatusID: first.ID})
-	return runOutlook(ctx, db, agent, askedBy, byAgent, t, false, now)
+	return e.runOutlook(ctx, db, agent, askedBy, byAgent, t, false, now)
 }
 
 // NewChatOutlook says what would happen at now (ms) if a person started
 // a projectless chat (or wrote to their standing chat) with agent.
-func NewChatOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, workspaceID string, now int64) (Outlook, error) {
+func (e *Engine) NewChatOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, workspaceID string, now int64) (Outlook, error) {
 	ch := core.Chat{ID: core.ChatID(id.New()), ThreadID: core.ThreadID(id.New()), WorkspaceID: workspaceID, AgentID: agent.UserID, CreatedBy: askedBy}
-	return runOutlook(ctx, db, agent, askedBy, byAgent, ChatWork(ch), false, now)
+	return e.runOutlook(ctx, db, agent, askedBy, byAgent, ChatWork(ch), false, now)
 }
 
 // runOutlook is RunOutlook past the task's own state; t is made or not.
-func runOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, t Work, made bool, now int64) (Outlook, error) {
+func (e *Engine) runOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, t Work, made bool, now int64) (Outlook, error) {
 	r := runReads{ctx: ctx, db: db, at: now}
 	conv := core.AgentSession{ThreadID: t.ThreadID, AgentID: agent.UserID}
 	if made {
@@ -141,15 +143,15 @@ func runOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy str
 	case v.open:
 		return Outlook{Outlook: OutlookQueued}, nil
 	}
-	offered, err := r.readOffer()
-	if err != nil {
+	facts := starts{now: r.at, looks: map[string]look{run.ID: {agent: agent, conv: conv, chat: t.IsChat()}}, st: st,
+		asking: map[string]bool{run.ID: true}} // what would be written asks, by the time it is sent
+	if facts.offer, err = e.readOffer(r, slices.Collect(maps.Values(st.tasks))); err != nil {
 		return Outlook{}, err
 	}
-	// What would be written asks, by the time it is sent.
-	w = waitsFor(offered, run, look{agent: agent, conv: conv, chat: t.IsChat()}, st, true, r.at)
+	pl, w := facts.of(run)
 	o := Outlook{Outlook: w.Reason, Task: w.Task, Cause: w.Cause, Until: w.Until, taskProject: w.taskProject}
 	if w.Reason == "" {
-		o.Outlook, o.Mode = OutlookStarts, w.mode
+		o.Outlook, o.Mode = OutlookStarts, pl.mode
 	}
 	return o, nil
 }

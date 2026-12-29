@@ -495,7 +495,7 @@ func (r *Runner) Pending(fence seam.Fence) (seam.Work, error) {
 	}
 	// Operations and clean-ups only while work is admitted (S9): they
 	// stay queued, and are listed again once it is.
-	if _, waits, _, err := r.admission(r.e.st.In("")); err != nil || waits {
+	if _, waits, err := r.admission(r.e.st.In("")); err != nil || waits {
 		return w, seamErr(err)
 	}
 	return w, seamErr(r.pendingOps(p, &w))

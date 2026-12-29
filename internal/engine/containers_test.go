@@ -164,7 +164,7 @@ func (sw *seamWorld) waitForReason(t *testing.T, taskID, want string) {
 	if found == nil {
 		t.Fatalf("no requested run found for task %s", taskID)
 	}
-	waits, err := engine.RunsWaitFor(sw.ctx(), sw.db(), []core.Run{*found}, sw.k.now().UnixMilli())
+	waits, err := sw.e.RunsWaitFor(sw.ctx(), sw.db(), []core.Run{*found}, sw.k.now().UnixMilli())
 	sw.ok("RunsWaitFor", err)
 	if waits[found.ID].Reason != want {
 		t.Fatalf("run %s wait reason = %q, want %q (full: %+v)", found.ID, waits[found.ID].Reason, want, waits[found.ID])

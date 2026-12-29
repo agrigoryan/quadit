@@ -229,7 +229,7 @@ func (who *viewer) runsWaiting(ctx context.Context) (map[string]engine.WaitsFor,
 		return nil, err
 	}
 	runs = onThread(func(run core.Run) core.ThreadID { return run.ThreadID })(ctx, who, runs)
-	waits, err := engine.RunsWaitFor(ctx, who.db, runs, who.now().UnixMilli())
+	waits, err := who.eng.RunsWaitFor(ctx, who.db, runs, who.now().UnixMilli())
 	return who.seenWaits(waits), err
 }
 

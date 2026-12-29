@@ -17,10 +17,6 @@ import (
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
-// errAccountKeyUnreadable marks a broken/unreadable API-key credential so a
-// grant scan skips that candidate instead of starving healthy runs.
-var errAccountKeyUnreadable = errors.New("account API key is unreadable")
-
 // AccountScopeInstall and AccountScopeWorkspace identify who owns an API-key account.
 const (
 	AccountScopeInstall   = "install"
@@ -551,43 +547,64 @@ func emitSecretEvent(ctx context.Context, tx store.DB, workspaceID, actorID stri
 	})
 }
 
-// resolveAccountKey returns the decrypted API key for an api_key account and
-// increments its obs_seq atomically in tx so Run.LoginSeq is monotonic.
-func (e *Engine) resolveAccountKey(ctx context.Context, tx store.Tx, acc core.Account) (plain string, loginSeq int64, err error) {
-	var key core.AccountKey
-	if err := tx.Get(ctx, &key, store.Eq("account_id", acc.ID)); err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return "", 0, errAccountKeyUnreadable
+// accountKey is an api_key account's key, opened, as of its obs_seq.
+type accountKey struct {
+	plain  string
+	obsSeq int64
+}
+
+// accountKeys reads the keys of the api_key accounts ids, by account:
+// those whose key, or the live secret that holds it, is there and opens
+// with the install's key.
+func (e *Engine) accountKeys(ctx context.Context, db store.DB, ids []string) (map[string]accountKey, error) {
+	rows, err := store.ListIn[core.AccountKey](ctx, db, "account_id", ids)
+	if err != nil {
+		return nil, err
+	}
+	var secretIDs []string
+	for _, k := range rows {
+		if k.SecretID != "" {
+			secretIDs = append(secretIDs, k.SecretID)
 		}
+	}
+	secrets, err := store.ListIn[core.Secret](ctx, db, "id", secretIDs, store.Live)
+	if err != nil {
+		return nil, err
+	}
+	sealedIn := map[string]string{}
+	for _, s := range secrets {
+		sealedIn[s.ID] = s.Value
+	}
+	out := map[string]accountKey{}
+	for _, k := range rows {
+		sealed := k.Value
+		if k.SecretID != "" {
+			sealed = sealedIn[k.SecretID]
+		}
+		if sealed == "" {
+			continue
+		}
+		if plain, err := e.openSecret(sealed); err == nil {
+			out[k.AccountID] = accountKey{plain: plain, obsSeq: k.ObsSeq}
+		}
+	}
+	return out, nil
+}
+
+// takeAccountKey gives a grant the key of an api_key account and the next
+// of its obs_seq, so Run.LoginSeq is monotonic.
+func (e *Engine) takeAccountKey(ctx context.Context, tx store.Tx, accountID string) (plain string, loginSeq int64, err error) {
+	keys, err := e.accountKeys(ctx, tx, []string{accountID})
+	if err != nil {
 		return "", 0, err
 	}
-	var sealed string
-	if key.SecretID != "" {
-		var sec core.Secret
-		if err := tx.Get(ctx, &sec, store.Eq("id", key.SecretID), store.Live); err != nil {
-			if errors.Is(err, store.ErrNotFound) {
-				return "", 0, errAccountKeyUnreadable
-			}
-			return "", 0, err
-		}
-		if sec.Value == "" {
-			return "", 0, errAccountKeyUnreadable
-		}
-		sealed = sec.Value
-	} else {
-		sealed = key.Value
+	key, ok := keys[accountID]
+	if !ok {
+		return "", 0, conflictErr("the account's key changed meanwhile: grant again")
 	}
-	if sealed == "" {
-		return "", 0, errAccountKeyUnreadable
-	}
-	plain, err = e.openSecret(sealed)
-	if err != nil {
-		return "", 0, fmt.Errorf("%w: %w", errAccountKeyUnreadable, err)
-	}
-	nextSeq := key.ObsSeq + 1
-	n, err := tx.Update(ctx, "account_api_keys", map[string]any{"obs_seq": nextSeq}, store.Eq("account_id", acc.ID), store.Eq("obs_seq", key.ObsSeq))
+	n, err := tx.Update(ctx, "account_api_keys", map[string]any{"obs_seq": key.obsSeq + 1}, store.Eq("account_id", accountID), store.Eq("obs_seq", key.obsSeq))
 	if err != nil || n == 0 {
 		return "", 0, cmpErr(err, conflictErr("the account was granted meanwhile: grant again"))
 	}
-	return plain, nextSeq, nil
+	return key.plain, key.obsSeq + 1, nil
 }

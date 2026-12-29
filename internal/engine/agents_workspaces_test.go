@@ -133,7 +133,7 @@ func TestWorkspaceAdmissionAndWaitReasons(t *testing.T) {
 			if len(runs) == 0 {
 				t.Fatalf("no requested run in %s", wsID)
 			}
-			m, err := engine.RunsWaitFor(sw.ctx(), sw.st.In(wsID), runs, sw.k.now().UnixMilli())
+			m, err := sw.e.RunsWaitFor(sw.ctx(), sw.st.In(wsID), runs, sw.k.now().UnixMilli())
 			sw.ok("waits", err)
 			return m[runs[0].ID]
 		}

@@ -15,7 +15,7 @@ import (
 func (s *Server) runOutlookRoutes() []route {
 	const w = "/api/v1/w/{ws}"
 	return []route{
-		{"GET " + w + "/tasks/{ref}/run-outlook", s.workspaceMember(s.handleRunOutlook), "What would happen now if you addressed an agent on this task: {outlook, task, cause, until, mode}. outlook is starts (mode: in_place or worktree, where it would start), queued (behind its open run), none (it may not read the task), task_closed (the task is closed), no_asker (an agent's words outside a run start nothing), or why a run would wait: agent_off, no_program, no_longer_asked (you may not give it work here: you or your credential may only read, or the agent's work would be for no one who may), blocked (task: the key of a task that blocks this one, left out when you may not read its project; cause: open, it is not closed, or not_merged, its work may not be in its base yet), no_source, source_not_ready, source_changing, agents_off, agents_elsewhere (another server runs the agents), paused, quiet (the agents were just taken), not_installed (its program is not on the machine that runs the agents), not_signed_in, account_held (until), busy, source_busy, tree_busy, tree_unknown, tree_foreign, tree_lost or merge_unresolved.", "agent: @handle or id", "orient"},
+		{"GET " + w + "/tasks/{ref}/run-outlook", s.workspaceMember(s.handleRunOutlook), "What would happen now if you addressed an agent on this task: {outlook, task, cause, until, mode}. outlook is starts (mode: in_place or worktree, where it would start), queued (behind its open run), none (it may not read the task), task_closed (the task is closed), no_asker (an agent's words outside a run start nothing), or why a run would wait: agent_off, no_program, no_longer_asked (you may not give it work here: you or your credential may only read, or the agent's work would be for no one who may), blocked (task: the key of a task that blocks this one, left out when you may not read its project; cause: open, it is not closed, or not_merged, its work may not be in its base yet), no_source, source_not_ready, source_changing, agents_off, agents_elsewhere (another server runs the agents), paused, quiet (the agents were just taken), not_installed (its program is not on the machine that runs the agents), not_signed_in, no_account_key (its account has no API key that can be read), account_held (until), busy, source_busy, tree_busy, tree_unknown, tree_foreign, tree_lost or merge_unresolved.", "agent: @handle or id", "orient"},
 		{"GET " + w + "/chats/run-outlook", s.workspaceMember(s.handleNewChatOutlook), "What would happen now if you started a chat without a project (or wrote to your standing chat) with an agent: the task run-outlook's answer. For people.", "agent: @handle or id", "orient"},
 		{"GET " + w + "/chats/{ref}/run-outlook", s.workspaceMember(s.handleChatRunOutlook), "What would happen now if you wrote to an agent in this chat: the task run-outlook's answer, for the chat.", "agent: @handle or id (optional; defaults to the chat's agent)", "orient"},
 		{"GET " + w + "/projects/{key}/run-outlook", s.workspaceMember(s.handleNewTaskOutlook), "What would happen now if you made a task in this project for an agent: the task run-outlook's answer, {outlook, task, cause, until, mode}, for a task not yet made: task_closed when the project is archived or its first status is not open. For people: an agent asks a task's.", "agent: @handle or id", "orient"},
@@ -46,7 +46,7 @@ func (x *c) outlookOfAgent(projectID string, work engine.Work, agentRef string) 
 	if !asks {
 		return x.ok(engine.Outlook{Outlook: core.WaitsNoLongerAsked})
 	}
-	o, err := engine.RunOutlook(x.ctx(), x.db, agent, askedBy, byAgent, work, x.s.now().UnixMilli())
+	o, err := x.s.eng.RunOutlook(x.ctx(), x.db, agent, askedBy, byAgent, work, x.s.now().UnixMilli())
 	if err != nil {
 		return err
 	}
@@ -71,7 +71,7 @@ func (s *Server) handleNewChatOutlook(x *c) error {
 	if !asks {
 		return x.ok(engine.Outlook{Outlook: core.WaitsNoLongerAsked})
 	}
-	o, err := engine.NewChatOutlook(x.ctx(), x.db, agent, askedBy, byAgent, x.ws.ID, s.now().UnixMilli())
+	o, err := s.eng.NewChatOutlook(x.ctx(), x.db, agent, askedBy, byAgent, x.ws.ID, s.now().UnixMilli())
 	if err != nil {
 		return err
 	}
@@ -105,7 +105,7 @@ func (s *Server) handleNewTaskOutlook(x *c) error {
 	if !asks {
 		return x.ok(engine.Outlook{Outlook: core.WaitsNoLongerAsked})
 	}
-	o, err := engine.NewTaskOutlook(x.ctx(), x.db, agent, askedBy, byAgent, project, s.now().UnixMilli())
+	o, err := s.eng.NewTaskOutlook(x.ctx(), x.db, agent, askedBy, byAgent, project, s.now().UnixMilli())
 	if err != nil {
 		return err
 	}

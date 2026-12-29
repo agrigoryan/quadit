@@ -190,7 +190,7 @@ The Agents page in the admin area says whether the agents run, where, the progra
 - the project has no source (`no_source`), its source is not ready (`source_not_ready`), or it is being changed (`source_changing`);
 - the agents are turned off (`agents_off`), or no server holds them yet (`agents_elsewhere`; meanwhile what a person asks of the agents' machine, such as a source change or check, a merge or a removal, is refused `agents_unbound`);
 - they just moved or the install was restored: nothing starts for 30 seconds (`quiet`);
-- the agent's program is not installed (`not_installed`) or not signed in (`not_signed_in`) on the agents' machine;
+- the agent's program is not installed (`not_installed`) or not signed in (`not_signed_in`) on the agents' machine, or the agent uses an API-key account whose key is missing or cannot be read (`no_account_key`: enter the key again);
 - the agents are paused (`paused`);
 - the install admin has not allowed agents in the workspace (`workspace_not_allowed`), or its admins turned them off there (`workspace_off`);
 - the program's account is held after a usage limit, until a given time (`account_held`);

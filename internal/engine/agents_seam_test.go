@@ -695,7 +695,7 @@ func TestAnEarlierBindingsLeftoversKeepNothing(t *testing.T) {
 		var waiting []core.Run
 		ms.ok("the waiting run", ms.db().List(ms.ctx(), &waiting, store.Where(store.Eq("state", core.RunRequested))))
 		ms.k.pass(engine.HoldQuiet + time.Second)
-		waits, err := engine.RunsWaitFor(ms.ctx(), ms.db(), waiting, ms.k.now().UnixMilli())
+		waits, err := ms.e.RunsWaitFor(ms.ctx(), ms.db(), waiting, ms.k.now().UnixMilli())
 		ms.ok("their waits", err)
 		for _, run := range waiting { // beta's, given up, and gamma's
 			if waits[run.ID].Reason != core.WaitsMergeUnresolved {

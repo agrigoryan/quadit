@@ -9,9 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agrigoryan/quadit/internal/auth"
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -140,6 +143,45 @@ func (w *world) hold(_ host, d time.Duration) {
 	w.t.Helper()
 	w.install("accounts", map[string]any{"held_until": w.e.Now() + d.Milliseconds(), "held_reason": core.RunUsageLimit, "limit_streak": 1},
 		store.Eq("program", core.ProgramClaude))
+}
+
+// endUnreaped has the agents claim a run of @coder on the task with key,
+// and end it: its program may still be there, for it is not reaped.
+func (w *world) endUnreaped(r host, by, key string) {
+	w.t.Helper()
+	w.do(by, "task.update", M{"id": key, "assignee": "@coder"})
+	c := w.claim(r)
+	if err := w.acceptRun(c, id.New(), true); err != nil {
+		w.t.Fatal(err)
+	}
+	if err := w.agents().End(c.Ref, seam.Ended{ID: id.New(), SessionGen: c.Session.Generation, State: wire.StateFailed, Reason: wire.ReasonProgramError}); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// keyed gives the agent with handle an API-key account; lost, the
+// install's key has changed since, so the account's no longer opens.
+func (w *world) keyed(_ host, handle string, lost bool) {
+	w.t.Helper()
+	keys := []string{"the-install-key-of-this-test-32b"}
+	if lost {
+		keys = append(keys, "another-install-key-since-then-3")
+	}
+	for i, key := range keys {
+		sealer, err := auth.NewSealer([]byte(key))
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		w.e = engine.New(w.st, sealer)
+		if i > 0 {
+			continue
+		}
+		acc, err := w.e.CreateAccount(w.ctx(), w.ws.ID, w.owner.ID, engine.AccountCreateArgs{Program: core.ProgramClaude, Name: "Key", APIKey: "sk-ant-a-key-of-this-test-1234567"})
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		w.do(w.owner.ID, "agent.update", M{"id": "@" + handle, "account_id": acc.ID})
+	}
 }
 
 // TestWhyARunWaits: a requested run says what keeps it, one reason for
@@ -321,6 +363,30 @@ func TestWhyARunWaits(t *testing.T) {
 			w.set(r, map[string]any{"paused": true})
 			w.hold(r, time.Hour)
 		}, want: core.WaitsPaused},
+		// What the grant alone once knew, and the reads did not say.
+		{name: "a run that ended keeps its place until it is reaped", before: func(w *world, s *waitScene) {
+			w.endUnreaped(w.ready("SVA"), s.mia, "SVA-2")
+		}, want: core.WaitsSourceBusy},
+		{name: "a run that ended counts until it is reaped", before: func(w *world, s *waitScene) {
+			r := w.ready("OPS", "SVA")
+			w.set(r, map[string]any{"parallel": 1})
+			w.endUnreaped(r, s.mia, "OPS-1")
+		}, want: core.WaitsBusy},
+		{name: "a lock it met is not tried again yet", before: func(w *world, s *waitScene) { w.ready("SVA") }, after: func(w *world, s *waitScene) {
+			w.install("runs", map[string]any{"not_before": w.e.Now() + time.Minute.Milliseconds(), "busy_reason": core.WaitsTreeBusy, "busy_count": 1},
+				store.Eq("id", s.run.ID))
+		}, want: core.WaitsTreeBusy},
+		{name: "a lock it met is tried again", before: func(w *world, s *waitScene) { w.ready("SVA") }, after: func(w *world, s *waitScene) {
+			w.install("runs", map[string]any{"not_before": w.e.Now() - 1, "busy_reason": core.WaitsTreeBusy, "busy_count": 1}, store.Eq("id", s.run.ID))
+		}},
+		{name: "the app pauses to quit", before: func(w *world, s *waitScene) {
+			w.ready("SVA")
+			w.e.QuitPaused = func() bool { return true }
+		}, want: core.WaitsPaused},
+		{name: "its account's key opens", before: func(w *world, s *waitScene) { w.keyed(w.ready("SVA"), "artist", false) }},
+		{name: "its account's key does not open", before: func(w *world, s *waitScene) { w.keyed(w.ready("SVA"), "artist", true) },
+			want: core.WaitsNoAccountKey},
+
 		{name: "a hold past is no hold", before: func(w *world, s *waitScene) { w.hold(w.ready("SVA"), -time.Minute) }},
 
 		// The hold just taken: a restart's pass, a rebind's quiet.
@@ -362,7 +428,7 @@ func TestWhyARunWaits(t *testing.T) {
 					tc.after(w, s)
 				}
 
-				waits, err := engine.RunsWaitFor(w.ctx(), w.db(), []core.Run{w.run(s.run.ID)}, w.e.Now())
+				waits, err := w.e.RunsWaitFor(w.ctx(), w.db(), []core.Run{w.run(s.run.ID)}, w.e.Now())
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -413,7 +479,7 @@ func TestAReasonIsOnlyForARunStillQueued(t *testing.T) {
 		w.do(mia, "task.update", M{"id": "SVA-1", "assignee": "@artist"})
 		read := w.openRun(artist)
 		w.claim(laptop)
-		waits, err := engine.RunsWaitFor(w.ctx(), w.db(), []core.Run{read}, w.e.Now())
+		waits, err := w.e.RunsWaitFor(w.ctx(), w.db(), []core.Run{read}, w.e.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -451,7 +517,7 @@ func TestABlockThatClosesACircleIsRefused(t *testing.T) {
 		w.do(w.owner.ID, "relation.add", M{"task": "SVA-1", "type": "blocks", "other": "SVA-2"})
 
 		artist := w.agent("artist")
-		o, err := engine.RunOutlook(w.ctx(), w.db(), w.member(artist), w.owner.ID, false, engine.TaskWork(w.task("SVA-2")), w.e.Now())
+		o, err := w.e.RunOutlook(w.ctx(), w.db(), w.member(artist), w.owner.ID, false, engine.TaskWork(w.task("SVA-2")), w.e.Now())
 		if err != nil || o.Outlook != core.WaitsBlocked || o.Task == "" || o.Cause != core.BlockedOpen {
 			t.Fatalf("the outlook of a blocked task: %+v, %v", o, err)
 		}

@@ -8,11 +8,11 @@ package engine
 import (
 	"cmp"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/agrigoryan/quadit/internal/auth"
 	"github.com/agrigoryan/quadit/internal/core"
@@ -144,63 +144,83 @@ func fairOrder(queues []store.WorkspaceQueue, scan grantScan) []store.WorkspaceQ
 	return append(out, tail...)
 }
 
-// workspaceAdmission is what keeps one workspace's runs and operations from
-// starting: the install admin has not allowed it, or its admins turned
-// agents off. db is bound to the workspace.
-func (r *Runner) workspaceAdmission(db store.DB) (seam.Wait, bool, core.WorkspaceAgents, error) {
+// workspaceAdmission is what keeps one workspace's operations from
+// starting. db is bound to the workspace.
+func (r *Runner) workspaceAdmission(db store.DB) (seam.Wait, bool, error) {
 	var wa core.WorkspaceAgents
-	there, err := store.Find(r.ctx, db, &wa)
-	if err != nil {
-		return seam.Wait{}, false, wa, err
-	}
-	if !there || !wa.Allowed {
-		return seam.Wait{Reasons: []string{core.WaitsWorkspaceNotAllowed}}, true, wa, nil
-	}
-	if !wa.Enabled {
-		return seam.Wait{Reasons: []string{core.WaitsWorkspaceOff}}, true, wa, nil
-	}
-	return seam.Wait{}, false, wa, nil
-}
-
-// installWait is what keeps the install's agents from any grant (3.2):
-// what keeps them from any work (admission), or as many claims as they
-// take at once. db is read outside the write, and again in it.
-func (r *Runner) installWait(db store.DB) (seam.Wait, bool, error) {
-	w, waits, s, err := r.admission(db)
-	if err != nil || waits {
-		return w, waits, err
-	}
-	occupied, err := db.Install().Occupancy(r.ctx, r.h.Binding())
-	if err != nil {
+	if _, err := store.Find(r.ctx, db, &wa); err != nil {
 		return seam.Wait{}, false, err
 	}
-	if occupied+1 > s.Parallel {
-		return seam.Wait{Reasons: []string{core.WaitsBusy}}, true, nil
+	if why := workspaceWhy(wa); why != "" {
+		return seam.Wait{Reasons: []string{why}}, true, nil
 	}
 	return seam.Wait{}, false, nil
 }
 
+// installWait is what keeps the install's agents from any grant (3.2):
+// what keeps them from any work, or as many claims as they take at once.
+// It is asked before any workspace is looked at; a grant asks again, in
+// its write (grantIn).
+func (r *Runner) installWait(db store.DB) (seam.Wait, bool, error) {
+	g, err := r.gate(db)
+	if err != nil {
+		return seam.Wait{}, false, err
+	}
+	o := offer{gate: g}
+	if o.open, err = db.Install().Occupancy(r.ctx, r.h.Binding()); err != nil {
+		return seam.Wait{}, false, err
+	}
+	w, waits := r.waitOf(o)
+	return w, waits, nil
+}
+
 // admission is what keeps the install's agents from any work, a grant, an
-// operation's start or a clean-up's (3.2, S9): agents off, paused by an
-// admin or by the app's quit, the hold lost, or the quiet after a bind.
-func (r *Runner) admission(db store.DB) (seam.Wait, bool, core.AgentSettings, error) {
-	var s core.AgentSettings
-	if _, err := store.Find(r.ctx, db, &s, store.Eq("id", 1)); err != nil {
-		return seam.Wait{}, false, s, err
+// operation's start or a clean-up's (3.2, S9).
+func (r *Runner) admission(db store.DB) (seam.Wait, bool, error) {
+	g, err := r.gate(db)
+	if err != nil {
+		return seam.Wait{}, false, err
+	}
+	w, waits := r.gateWait(g)
+	return w, waits, nil
+}
+
+// gate is the agents' gate as this holder knows it (known).
+func (r *Runner) gate(db store.DB) (gate, error) {
+	if r.h.Why() != nil {
+		return gate{}, fmt.Errorf("%w: %w", seam.ErrFence, r.h.Why())
 	}
 	now := r.e.now()
-	switch {
-	case !s.Enabled:
-		return seam.Wait{Reasons: []string{core.WaitsAgentsOff}}, true, s, nil
-	case s.Paused || r.e.QuitPaused != nil && r.e.QuitPaused():
-		return seam.Wait{Reasons: []string{core.WaitsPaused}}, true, s, nil
-	case r.h.Why() != nil:
-		return seam.Wait{}, false, s, fmt.Errorf("%w: %w", seam.ErrFence, r.h.Why())
-	case !r.h.Admitting(now):
-		// Asked again as the quiet ends, not a whole quiet later.
-		return seam.Wait{Reasons: []string{core.WaitsQuiet}, After: r.h.quietLeft(now)}, true, s, nil
+	g, err := r.e.readGate(r.ctx, db, now.UnixMilli())
+	r.known(&g, now)
+	return g, err
+}
+
+// known sets of g what the holder knows of its own hold: when it admits
+// work, which its row says to others once its first grant is asked for
+// (Hold.Open).
+func (r *Runner) known(g *gate, now time.Time) { g.quiet = !r.h.Admitting(now) }
+
+// gateWait is a closed gate as the runner is told it.
+func (r *Runner) gateWait(g gate) (seam.Wait, bool) {
+	why := g.why()
+	w := seam.Wait{Reasons: []string{why}}
+	if why == core.WaitsQuiet {
+		w.After = r.h.quietLeft(r.e.now()) // asked again as the quiet ends, not a whole quiet later
 	}
-	return seam.Wait{}, false, s, nil
+	return w, why != ""
+}
+
+// waitOf is what keeps o's install from any grant, as the runner is told
+// it: a closed gate, or as many claims as it takes at once.
+func (r *Runner) waitOf(o offer) (seam.Wait, bool) {
+	if w, waits := r.gateWait(o.gate); waits {
+		return w, true
+	}
+	if full, _ := o.full(); full {
+		return seam.Wait{Reasons: []string{core.WaitsBusy}}, true
+	}
+	return seam.Wait{}, false
 }
 
 // candidates are up to grantPage requested runs of the workspace db is
@@ -255,38 +275,26 @@ func (r *Runner) grantIn(workspaceID, claimID string) (*seam.Grant, *seam.Wait, 
 	looked, last := 0, pos
 	err = r.write(workspaceID, "run.grant", func(c *cx) error {
 		g, wait, looked, last = nil, nil, 0, pos
-		if w, waits, err := r.installWait(c.tx); err != nil || waits {
-			if waits {
-				wait = &w
-			}
-			return err
-		}
-		_, waits, wa, err := r.workspaceAdmission(c.tx)
-		if err != nil || waits {
-			return err
-		}
-		var settings core.AgentSettings
-		if _, err := store.Find(c.ctx, c.tx, &settings, store.Eq("id", 1)); err != nil {
-			return err
-		}
-		wsOpen, err := c.tx.Count(c.ctx, "runs", store.Eq("binding", r.h.Binding()), store.NotNull("claimed_at"), store.Null("reaped_at"))
-		if err != nil {
-			return err
-		}
-		if wsOpen+1 > wa.Limit(settings.Parallel) {
-			return nil
-		}
 		runs, err := r.candidates(c.tx, pos)
 		if err != nil {
 			return err
 		}
-		pg, err := r.readPage(c, runs)
+		facts, err := r.e.readStarts(c.reads(), runs)
 		if err != nil {
 			return err
 		}
+		r.known(&facts.gate, r.e.now())
+		if w, waits := r.waitOf(facts.offer); waits {
+			wait = &w
+			return nil
+		}
+		// The whole workspace waits: its queue keeps its place.
+		if _, full := facts.full(); full || workspaceWhy(facts.wsAgents) != "" {
+			return nil
+		}
 		for _, run := range runs {
 			looked, last = looked+1, keyset{at: run.RequestedAt, id: run.ID}
-			if g, wait, err = r.tryGrant(c, run, pg, claimID); err != nil || g != nil || wait != nil {
+			if g, err = r.tryGrant(c, run, facts, claimID); err != nil || g != nil {
 				return err
 			}
 		}
@@ -301,80 +309,6 @@ func (r *Runner) grantIn(workspaceID, claimID string) (*seam.Grant, *seam.Wait, 
 	return g, wait, looked, nil
 }
 
-// grantPageReads are what a page of candidates is judged by, read once in
-// the write.
-type grantPageReads struct {
-	o      offer
-	looks  map[string]look
-	st     standing
-	occ    occupancy
-	openOp []core.Operation
-}
-
-// occupancy is the workspace's unreaped claims of this binding (3.14):
-// the threads they are of, the sources they work in, the sources whose
-// main checkout a chat's claim works in, and those a task's claim works in
-// in place (from before a switch to worktrees, it keeps any other out).
-type occupancy struct {
-	threads map[core.ThreadID]bool
-	own     map[string]bool
-	main    map[string]bool
-	inPlace map[string]bool
-}
-
-func (r *Runner) readPage(c *cx, runs []core.Run) (grantPageReads, error) {
-	var pg grantPageReads
-	var err error
-	if pg.o, err = c.reads().readOffer(); err != nil {
-		return pg, err
-	}
-	if pg.looks, err = c.reads().readLooks(runs); err != nil {
-		return pg, err
-	}
-	if pg.st, err = c.reads().readStanding(runs); err != nil {
-		return pg, err
-	}
-	if err := c.reads().readBlocks(&pg.st, runs); err != nil {
-		return pg, err
-	}
-	pg.occ = occupancy{threads: map[core.ThreadID]bool{}, own: map[string]bool{}, main: map[string]bool{}, inPlace: map[string]bool{}}
-	var held []core.RunHead
-	if err := c.tx.List(c.ctx, &held, store.Where(store.Eq("binding", r.h.Binding()), store.NotNull("claimed_at"), store.Null("reaped_at"))); err != nil {
-		return pg, err
-	}
-	var ids []string
-	var threads []core.ThreadID
-	threadOf := map[string]core.ThreadID{}
-	for _, h := range held {
-		pg.occ.threads[h.ThreadID] = true
-		ids, threads, threadOf[h.ID] = append(ids, h.ID), append(threads, h.ThreadID), h.ThreadID
-	}
-	chats, err := store.ListIn[core.Chat](c.ctx, c.tx, "thread_id", threads)
-	if err != nil {
-		return pg, err
-	}
-	isChat := map[core.ThreadID]bool{}
-	for _, ch := range chats {
-		isChat[ch.ThreadID] = true
-	}
-	rows, err := store.ListIn[core.RunSource](c.ctx, c.tx, "run_id", ids, store.Eq("role", core.SourceOwn))
-	if err != nil {
-		return pg, err
-	}
-	for _, s := range rows {
-		pg.occ.own[s.SourceID] = true
-		switch {
-		case s.WorktreeID != "":
-		case isChat[threadOf[s.RunID]]:
-			pg.occ.main[s.SourceID] = true
-		default:
-			pg.occ.inPlace[s.SourceID] = true
-		}
-	}
-	err = c.tx.List(c.ctx, &pg.openOp, store.Where(store.In("state", core.OpenOpStates)))
-	return pg, err
-}
-
 // attachedSource is a ready workspace source attached to a projectless
 // chat's grant (C18c).
 type attachedSource struct {
@@ -382,180 +316,89 @@ type attachedSource struct {
 	projectKey string
 }
 
-// grantPlace is where a candidate would work: its source, its place's
-// mode, its task's worktree (one to use, or a new one to make, a foreign
-// one never made to abandon first), attached sources for a projectless
+// grantPlace is where a granted run works: where it starts, the id of the
+// tree to make when it has none, the sources attached to a projectless
 // chat, and the folder its session is made in, by which it is resumed.
 type grantPlace struct {
-	src      core.ProjectSource
+	startPlace
+	newTree  string
 	attached []attachedSource
-	mode     string
-	tree     *core.Worktree
-	newTree  string // the id of the tree to make
-	abandon  *core.Worktree
 	folder   string
 }
 
-// tryGrant judges one candidate (3.2 step 3) and grants it when nothing
-// keeps it: nil, nil when something does, or when it ended.
-func (r *Runner) tryGrant(c *cx, run core.Run, pg grantPageReads, claimID string) (*seam.Grant, *seam.Wait, error) {
-	l := pg.looks[run.ID]
-	switch pg.st.why(run) {
+// tryGrant grants run when nothing keeps it from starting (starts.of);
+// nil when something does, or when nothing asks for it any more: it ends
+// without starting.
+func (r *Runner) tryGrant(c *cx, run core.Run, facts starts, claimID string) (*seam.Grant, error) {
+	l := facts.looks[run.ID]
+	start, w := facts.of(run)
+	switch w.Reason {
 	case "":
 	case core.WaitsNoLongerAsked:
-		// Terminal: no longer standing, it ends without starting.
 		c.actor = l.agent
 		_, err := c.end(&run, []string{core.RunRequested}, ending{state: core.RunNotStarted, reason: core.RunNoLongerAsked})
-		return nil, nil, err
+		return nil, err
 	default:
-		return nil, nil, nil
+		return nil, nil
 	}
-	if run.NotBefore > c.at {
-		return nil, nil, nil
+	// The account, read again under its lock: a run's end may have held it
+	// meanwhile.
+	account, _ := facts.accountFor(l.agent)
+	account, err := c.tx.Install().LockAccount(c.ctx, account.ID)
+	if err != nil || account.HeldUntil > c.at || account.RemovedAt != 0 {
+		return nil, err
 	}
-	pl, why, err := r.placeOf(c, run, l, pg)
-	if err != nil || why != "" {
-		return nil, nil, err
+	pl := grantPlace{startPlace: start}
+	switch {
+	case start.mode == "":
+		pl.folder = "chat:" + string(run.ThreadID)
+		if pl.attached, err = r.attachedSources(c, run, facts); err != nil {
+			return nil, err
+		}
+	case start.mode != core.FolderWorktree:
+		pl.folder = "source:" + start.src.ID
+	case start.tree != nil:
+		pl.folder = "tree:" + start.tree.ID
+	default:
+		pl.newTree = id.New()
+		pl.folder = "tree:" + pl.newTree
 	}
-	program, binding := l.agent.Program, r.h.Binding()
 	// A continuation that cannot go on in its session here starts afresh,
 	// as an ordinary request with what it carried.
-	if run.ContinuesRun != "" && !resumable(l.conv, pl.folder, program, binding) {
+	if run.ContinuesRun != "" && !resumable(l.conv, pl.folder, l.agent.Program, r.h.Binding()) {
 		c.actor = l.agent
 		if err := c.afresh(&run); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		if err := c.tx.Get(c.ctx, &l.conv, store.Eq("id", run.SessionID)); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 	}
-	o := pg.o
-	account, signedIn := o.accountFor(l.agent)
-	containerMode := o.settings.Isolation == core.IsolationContainer
-	switch {
-	case !containerMode && !o.programs[program].Found:
-		return nil, nil, nil
-	case containerMode && account.Kind != core.AccountAPIKey:
-		return nil, nil, nil
-	case !signedIn || account.ID == "", account.HeldUntil > c.at:
-		return nil, nil, nil
-	case containerMode && cmp.Or(account.ContainerImage, o.settings.ContainerImage) == "":
-		return nil, nil, nil
-	}
-	occupied, err := c.tx.Install().Occupancy(c.ctx, binding)
-	if err != nil {
-		return nil, nil, err
-	}
-	if occupied+1 > o.settings.Parallel {
-		return nil, &seam.Wait{Reasons: []string{core.WaitsBusy}}, nil
-	}
-	if account, err = c.tx.Install().LockAccount(c.ctx, account.ID); err != nil {
-		return nil, nil, err
-	}
-	if account.HeldUntil > c.at || account.RemovedAt != 0 {
-		return nil, nil, nil
-	}
-	g, err := r.grantRun(c, &run, l, o, account, pl, claimID)
-	if errors.Is(err, errAccountKeyUnreadable) {
-		// Skip this candidate instead of failing the whole grant scan and
-		// starving healthy runs or other workspaces.
-		return nil, nil, nil
-	}
-	return g, nil, err
-}
-
-// placeOf is where run would work, or the wait that keeps it (3.14).
-func (r *Runner) placeOf(c *cx, run core.Run, l look, pg grantPageReads) (grantPlace, string, error) {
-	binding := r.h.Binding()
-	if l.chat && run.ProjectID == "" {
-		pl := grantPlace{folder: "chat:" + string(run.ThreadID)}
-		if pg.occ.threads[run.ThreadID] || pg.o.everything {
-			return pl, core.WaitsSourceBusy, nil
-		}
-		attached, err := r.attachedSources(c, run, l, pg, binding)
-		if err != nil {
-			return pl, "", err
-		}
-		pl.attached = attached
-		return pl, "", nil
-	}
-	src, ok := pg.o.sources[run.ProjectID]
-	switch {
-	case !ok:
-		return grantPlace{}, core.WaitsNoSource, nil
-	case src.State != core.SourceReady || src.CheckedBinding != binding:
-		return grantPlace{}, core.WaitsSourceNotReady, nil
-	case pg.o.settings.Isolation == core.IsolationContainer && src.Mode == core.FolderInPlace:
-		return grantPlace{}, core.WaitsSourceNotReady, nil
-	}
-	if _, open, err := c.tx.Install().OpenSourceRequest(c.ctx, run.ProjectID, binding); err != nil || open {
-		return grantPlace{}, core.WaitsSourceChanging, err
-	}
-	pl := grantPlace{src: src, mode: placeMode(l.chat, src.Mode), folder: "source:" + src.ID}
-	var trees []string
-	busy := core.WaitsSourceBusy
-	if pg.occ.inPlace[src.ID] {
-		return pl, busy, nil
-	}
-	switch pl.mode {
-	case core.FolderWorktree:
-		busy = core.WaitsTreeBusy
-		if pg.occ.threads[run.ThreadID] {
-			return pl, busy, nil
-		}
-		why, err := r.treeOf(c, run, &pl, cmp.Or(pg.o.settings.Isolation, core.IsolationHost))
-		if err != nil || why != "" {
-			return pl, why, err
-		}
-		if pl.tree != nil {
-			trees = append(trees, pl.tree.ID)
-			if slices.ContainsFunc(pg.openOp, func(o core.Operation) bool { return o.WorktreeID == pl.tree.ID }) {
-				return pl, busy, nil
-			}
-		}
-	case core.PlaceMain:
-		if pg.occ.main[src.ID] {
-			return pl, busy, nil
-		}
-		for _, o := range pg.openOp {
-			if why := mainWait(o, binding); o.SourceID == src.ID && why != "" {
-				return pl, why, nil
-			}
-		}
-	default:
-		if pg.occ.threads[run.ThreadID] || pg.occ.own[src.ID] {
-			return pl, busy, nil
-		}
-	}
-	quarantined, err := c.tx.Install().OpenQuarantines(c.ctx, r.h.Binding(), []string{src.ID}, trees)
-	if err != nil || len(quarantined) > 0 {
-		return pl, busy, err
-	}
-	return pl, "", nil
+	return r.grantRun(c, &run, l, facts.offer, account, pl, claimID)
 }
 
 // attachedSources picks the workspace's ready sources a projectless chat
 // run may read and write (C18c, H26): ready under this binding, live
 // project, reachable for writing by both the agent and the asker, and
 // free of open source requests, unresolved merges, or quarantines.
-func (r *Runner) attachedSources(c *cx, run core.Run, l look, pg grantPageReads, binding int64) ([]attachedSource, error) {
-	if pg.o.settings.Isolation == core.IsolationContainer {
+func (r *Runner) attachedSources(c *cx, run core.Run, facts starts) ([]attachedSource, error) {
+	if facts.settings.Isolation == core.IsolationContainer {
 		return nil, nil
 	}
-	asker := pg.st.members[run.AskedBy]
+	l, asker := facts.looks[run.ID], facts.st.members[run.AskedBy]
 	if l.agent.Scope != nil && l.agent.Scope.ReadOnly {
 		return nil, nil
 	}
 	var projIDs []string
 	var candidates []core.ProjectSource
-	for _, s := range pg.o.sources {
-		if s.State != core.SourceReady || s.CheckedBinding != binding {
+	for _, s := range facts.sources {
+		if s.State != core.SourceReady || s.CheckedBinding != facts.binding {
 			continue
 		}
-		if pg.o.changing[s.ProjectID] || pg.o.quarantined[s.ID] {
+		if facts.changing[s.ProjectID] || facts.quarantined[s.ID] {
 			continue
 		}
-		if slices.ContainsFunc(pg.o.ops[s.ID], func(op core.Operation) bool {
+		if slices.ContainsFunc(facts.ops[s.ID], func(op core.Operation) bool {
 			return op.Kind == core.OpMerge && op.State == core.OpUnresolved
 		}) {
 			continue
@@ -585,51 +428,6 @@ func (r *Runner) attachedSources(c *cx, run core.Run, l look, pg grantPageReads,
 	}
 	slices.SortFunc(out, func(a, b attachedSource) int { return cmp.Compare(a.projectKey, b.projectKey) })
 	return out, nil
-}
-
-// treeOf is a task's worktree for a grant in a worktree source (3.2 step
-// 8): its live tree of the current source and this binding, none or made;
-// a foreign one never made is abandoned, any other foreign one, or one
-// unknown or left making, waits; with none live, a loss not accepted
-// waits, else a new tree is made.
-func (r *Runner) treeOf(c *cx, run core.Run, pl *grantPlace, isolation string) (string, error) {
-	t, err := c.work(run.ThreadID)
-	if err != nil {
-		return "", err
-	}
-	var trees []core.Worktree
-	if err := c.tx.List(c.ctx, &trees, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID)}, Order: "-generation,id"}); err != nil {
-		return "", err
-	}
-	if i := slices.IndexFunc(trees, core.Worktree.Live); i >= 0 {
-		live := trees[i]
-		foreign := live.Binding != r.h.Binding() || live.SourceID != pl.src.ID
-		switch {
-		case foreign && live.Disk == core.DiskNone:
-			pl.abandon = &live
-		case foreign:
-			return core.WaitsTreeForeign, nil
-		case live.Disk != core.DiskNone && live.Disk != core.DiskMade:
-			return core.WaitsTreeUnknown, nil
-		case live.Disk == core.DiskMade && cmp.Or(live.Isolation, core.IsolationHost) != isolation:
-			return core.WaitsTreeUnknown, nil
-		default:
-			pl.tree, pl.folder = &live, "tree:"+live.ID
-			return "", nil
-		}
-	}
-	for _, w := range trees {
-		if w.Live() {
-			continue
-		}
-		if w.EndState == core.TreeLost && w.EndedBy == "" {
-			return core.WaitsTreeLost, nil
-		}
-		break
-	}
-	pl.newTree = id.New()
-	pl.folder = "tree:" + pl.newTree
-	return "", nil
 }
 
 // branchFor is a new tree's branch (2.5, F33): quadit/<key>-<12 hex>, the
@@ -667,7 +465,7 @@ func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, account core.Ac
 	var loginSeq int64
 	var apiKey string
 	if account.Kind == core.AccountAPIKey {
-		apiKey, loginSeq, err = r.e.resolveAccountKey(c.ctx, c.tx, account)
+		apiKey, loginSeq, err = r.e.takeAccountKey(c.ctx, c.tx, account.ID)
 		if err != nil {
 			return nil, err
 		}

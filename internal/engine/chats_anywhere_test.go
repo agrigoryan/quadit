@@ -123,7 +123,7 @@ func TestProjectlessChatGrantAttachedSourcesAndPurge(t *testing.T) {
 		sw.ok("open hold", sw.h.Open(sw.ctx()))
 		var alpha core.Member
 		sw.ok("alpha", sw.db().Get(sw.ctx(), &alpha, store.Eq("handle", "alpha")))
-		out, err := engine.NewChatOutlook(sw.ctx(), sw.db(), alpha, sw.owner.ID, false, sw.ws.ID, sw.k.now().UnixMilli())
+		out, err := sw.e.NewChatOutlook(sw.ctx(), sw.db(), alpha, sw.owner.ID, false, sw.ws.ID, sw.k.now().UnixMilli())
 		sw.ok("new chat outlook", err)
 		if out.Outlook != engine.OutlookStarts || out.Mode != "" {
 			t.Fatalf("expected starts with empty mode when no sources exist, got %+v", out)

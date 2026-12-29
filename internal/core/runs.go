@@ -60,6 +60,7 @@ const (
 	WaitsAgentsOff           = "agents_off"            // the install's agents are turned off
 	WaitsNotInstalled        = "not_installed"         // the agent's program is not installed on the host
 	WaitsNotSignedIn         = "not_signed_in"         // the program is not signed in there
+	WaitsNoAccountKey        = "no_account_key"        // its agent's API-key account has no key that can be read
 	WaitsPaused              = "paused"                // the install's agents are paused
 	WaitsWorkspaceNotAllowed = "workspace_not_allowed" // the install admin has not allowed agents in this workspace
 	WaitsWorkspaceOff        = "workspace_off"         // the workspace's admins turned agents off
@@ -106,7 +107,7 @@ var (
 	RunStates    = []string{RunRequested, RunClaimed, RunRunning, RunDone, RunFailed, RunStopped, RunNotStarted}
 	RunReasons   = []string{RunNoAsker, RunNoProgram, RunCapped, RunNoProgress, RunNoLongerAsked, RunStartFailed, RunProgramError, RunIdle, RunTimeLimit, RunInterrupted, RunUsageLimit, RunNotSignedIn, RunWorkspaceDeleted}
 	WaitsReasons = []string{WaitsAgentOff, WaitsNoProgram, WaitsNoLongerAsked, WaitsBlocked, WaitsNoSource, WaitsSourceNotReady,
-		WaitsSourceChanging, WaitsAgentsOff, WaitsAgentsElsewhere, WaitsQuiet, WaitsNotInstalled, WaitsNotSignedIn, WaitsNeedsAPIKeyAccount,
+		WaitsSourceChanging, WaitsAgentsOff, WaitsAgentsElsewhere, WaitsQuiet, WaitsNotInstalled, WaitsNeedsAPIKeyAccount, WaitsNoAccountKey, WaitsNotSignedIn,
 		WaitsNoContainerImage, WaitsPaused,
 		WaitsWorkspaceNotAllowed, WaitsWorkspaceOff, WaitsAccountHeld, WaitsWorkspaceBusy,
 		WaitsBusy, WaitsSourceBusy, WaitsTreeBusy, WaitsTreeUnknown, WaitsTreeForeign, WaitsTreeLost, WaitsMergeUnresolved}

@@ -219,7 +219,7 @@ func TestAChatWorksInTheMainCheckout(t *testing.T) {
 				waiting = run
 			}
 		}
-		waits, err := engine.RunsWaitFor(w.ctx(), w.db(), []core.Run{waiting}, w.e.Now())
+		waits, err := w.e.RunsWaitFor(w.ctx(), w.db(), []core.Run{waiting}, w.e.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -402,7 +402,7 @@ func TestATaskMadeBlockedWaitsForItsBlocker(t *testing.T) {
 			t.Fatalf("the relation made with the task: %+v", rel)
 		}
 		run := w.openRun(beta)
-		waits, err := engine.RunsWaitFor(w.ctx(), w.db(), []core.Run{run}, w.e.Now())
+		waits, err := w.e.RunsWaitFor(w.ctx(), w.db(), []core.Run{run}, w.e.Now())
 		if err != nil || run.State != core.RunRequested || waits[run.ID].Reason != core.WaitsBlocked || waits[run.ID].Cause != core.BlockedOpen {
 			t.Fatalf("the dependent's run: %s, waits %+v, %v", run.State, waits, err)
 		}

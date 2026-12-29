@@ -344,7 +344,7 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 	}
 	runs = mergeRuns(runs, ended)
 	// Why each queued run waits, worked out now.
-	waits, err := engine.RunsWaitFor(ctx, who.db, runs, who.now().UnixMilli())
+	waits, err := who.eng.RunsWaitFor(ctx, who.db, runs, who.now().UnixMilli())
 	if err != nil {
 		return nil, err
 	}

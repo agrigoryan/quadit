@@ -47,6 +47,7 @@ type viewer struct {
 	// st is the whole store, for what belongs to no workspace: the
 	// workspace's own row, and people's accounts.
 	st      store.Store
+	eng     *engine.Engine
 	baseURL string       // where people reach the server, for addresses in answers
 	log     *slog.Logger // for a read that shows less instead of failing
 	// nameCache is the workspace's names, read once (names).
@@ -74,7 +75,7 @@ func (who *viewer) now() time.Time {
 // of text a webhook is sent), and not to be asked for what is one member's
 // own, since the feed's filter takes no member to mean every member.
 func (s *Server) viewerFor(ws core.Workspace, member core.Member) *viewer {
-	who := &viewer{ws: ws, member: member, db: s.st.In(ws.ID), st: s.st, baseURL: s.cfg.BaseURL, log: s.log, clock: s.now, agentsDir: s.agentsDir}
+	who := &viewer{ws: ws, member: member, db: s.st.In(ws.ID), st: s.st, eng: s.eng, baseURL: s.cfg.BaseURL, log: s.log, clock: s.now, agentsDir: s.agentsDir}
 	if member.Scope != nil {
 		who.projects = member.Scope.Projects
 	}

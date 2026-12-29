@@ -7,7 +7,7 @@
 // A canceled blocker never keeps it waiting; one with no worktree and no
 // run at work does until it is closed. Blocks that run in a circle keep no
 // task of the circle waiting (relation.add refuses to close one). It is
-// decided where the other waits are (offer.why, through standing.why), so
+// decided where the other waits are (starts.of, through standing.why), so
 // it ends by itself once the blocker is done with.
 
 package engine

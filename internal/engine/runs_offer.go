@@ -1,12 +1,8 @@
-// What the install's agents offer a run, and why a requested run waits:
-// offer.why is the one place that says which runs the agents take, asked
-// by a claim (runs_claim.go) and by the reads that say why a run waits
-// (RunsWaitFor) or what would happen (runs_outlook.go).
-//
-// Until the grant (design note v3.2, 3.2) reads the hold, the capacity
-// install-wide and the sources' requests, the offer is read from one
-// workspace: the install's settings, programs, sign-ins and accounts, the
-// workspace's live sources, and its open claims.
+// Whether a run may start now, where it would, and why not: starts.of is
+// the one rule, over facts read together (readStarts). The grant
+// (agents_grant.go) starts what it lets start, and the reads say what it
+// says: why a requested run waits (RunsWaitFor) and what would happen
+// (runs_outlook.go).
 
 package engine
 
@@ -20,48 +16,103 @@ import (
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
-// offer is the install as a claim or a read looks at it: its agents'
-// settings (zero: never set, so off), its programs, sign-ins and accounts
-// by program, each project's live source, how many runs it has open and
-// where they work.
+// gate is what the install's agents need for any work: a run, an
+// operation, a clean-up.
+type gate struct {
+	settings core.AgentSettings // zero: never set, so off
+	paused   bool               // by an admin, or by the app's quit
+	holder   string             // the host that holds the agents, "" none
+	binding  int64              // the hold's (0 while no machine holds the agents)
+	quiet    bool               // the holder admits nothing yet: its recovery pass, or the quiet after its bind
+}
+
+// readGate reads the gate as the hold's row says it.
+func (e *Engine) readGate(ctx context.Context, db store.DB, now int64) (gate, error) {
+	var g gate
+	if _, err := store.Find(ctx, db, &g.settings, store.Eq("id", 1)); err != nil {
+		return g, err
+	}
+	g.paused = g.settings.Paused || e.QuitPaused != nil && e.QuitPaused()
+	hold, err := heldBy(ctx, db.Install())
+	if err != nil {
+		return g, err
+	}
+	g.holder, g.binding = hold.HostID, hold.Binding
+	g.quiet = hold.OpenedFence != hold.Fence || now < hold.BoundAt+HoldQuiet.Milliseconds()
+	return g, nil
+}
+
+// shut is what keeps the agents from any work short of a pause, "" for
+// nothing: a pause is said after what a person must set up first (starts.of).
+func (g gate) shut() string {
+	switch {
+	case !g.settings.Enabled:
+		return core.WaitsAgentsOff
+	case g.holder == "":
+		return core.WaitsAgentsElsewhere
+	case g.quiet:
+		return core.WaitsQuiet
+	}
+	return ""
+}
+
+// why is what keeps the agents from any work, "" for nothing.
+func (g gate) why() string {
+	if why := g.shut(); why != "" || !g.paused {
+		return why
+	}
+	return core.WaitsPaused
+}
+
+// workspaceWhy is what keeps the agents from any work of the workspace
+// whose row wa is (zero: none).
+func workspaceWhy(wa core.WorkspaceAgents) string {
+	switch {
+	case !wa.Allowed:
+		return core.WaitsWorkspaceNotAllowed
+	case !wa.Enabled:
+		return core.WaitsWorkspaceOff
+	}
+	return ""
+}
+
+// offer is what the install offers the runs of one workspace.
 type offer struct {
-	settings     core.AgentSettings
+	gate
 	wsAgents     core.WorkspaceAgents
 	programs     map[string]core.Program
 	logins       map[string]core.HostLogin
 	accounts     map[string]core.Account       // host_login accounts by program
 	accountsByID map[string]core.Account       // live accounts visible to this workspace, by id
-	apiKeys      map[string]core.AccountKey    // ready api_key rows, by account_id
+	keyed        map[string]bool               // of those, the api_key ones whose key can be read
 	sources      map[string]core.ProjectSource // project id → its live source
-	// binding is the hold's (0 while no machine holds the agents: no check
-	// is of it yet); changing, the projects whose source has an open
-	// source_* request under it.
-	binding  int64
-	changing map[string]bool
-	// holder is the host that holds the agents ("" none) since boundAt.
-	holder  string
-	boundAt int64
-	// opened: the holder ended its recovery pass (opened_fence is its
-	// fence); until then nothing is admitted, and the reads say quiet.
-	opened bool
-	// trees are, by task, its live trees and its lost ones no one
-	// accepted; ops, the open operations, by source.
-	trees map[string][]core.Worktree
-	ops   map[string][]core.Operation
+	changing     map[string]bool               // the projects whose source has an open source_* request
+	trees        map[string]core.Worktree      // by task, of the runs read for: its live tree, else its latest
+	ops          map[string][]core.Operation   // the open operations, by source
 	// quarantined are the sources and trees an open quarantine keeps;
 	// everything, one keeps them all.
 	quarantined map[string]bool
 	everything  bool
-	open        int // install-wide unreaped claims under binding
-	wsOpen      int // this workspace's unreaped claims under binding
-	// The places its open runs work in: busy, the sources a run works in
-	// in place; busyMain, those a chat's run works in the main checkout
-	// of; busyTasks, of those it works in in a worktree, by source, the
-	// tasks.
-	busy        map[string]bool
-	busyMain    map[string]bool
-	busyTasks   map[string]map[core.ThreadID]bool
-	busyThreads map[core.ThreadID]bool
+	open        int // the claims not reaped yet, install-wide
+	wsOpen      int // those of this workspace
+	work        occupancy
+}
+
+// occupancy is where the workspace's claims of this binding work (3.14).
+// One keeps its place until it is reaped, whatever state its run is in:
+// until then its program may still be there.
+type occupancy struct {
+	threads map[core.ThreadID]bool // the threads they are of
+	own     map[string]bool        // the sources they work in
+	main    map[string]bool        // of those, where a chat's claim works in the main checkout
+	inPlace map[string]bool        // and where a task's claim works in place (from before a switch to worktrees, it keeps any other out)
+}
+
+// full is that the install, or the workspace under a limit of its own,
+// runs as many runs at once as it takes.
+func (o offer) full() (install, workspace bool) {
+	limit := o.wsAgents.Limit(o.settings.Parallel)
+	return o.open >= o.settings.Parallel, limit < o.settings.Parallel && o.wsOpen >= limit
 }
 
 // placeMode is where a run works in a source of mode: a chat's in the
@@ -77,38 +128,6 @@ func placeMode(chat bool, mode string) string {
 	return mode
 }
 
-// placeBusy says why another run keeps run from where it would work: in
-// place, a source takes one run at a time; in a worktree source, one task
-// does, any number of tasks side by side. A run in place keeps any other
-// from the source, whatever its mode. A chat's run in the main checkout of
-// a worktree source holds the source's own place, as a run in place does:
-// it waits for another run there, and for nothing else.
-func (o offer) placeBusy(run core.Run, chat bool) string {
-	if chat && run.ProjectID == "" {
-		if o.busyThreads[run.ThreadID] {
-			return core.WaitsSourceBusy
-		}
-		return ""
-	}
-	src := o.sources[run.ProjectID]
-	if o.busy[src.ID] || o.busyMain[src.ID] && src.Mode != core.FolderWorktree {
-		return core.WaitsSourceBusy
-	}
-	switch {
-	case placeMode(chat, src.Mode) == core.PlaceMain:
-		if o.busyMain[src.ID] {
-			return core.WaitsSourceBusy
-		}
-	case src.Mode == core.FolderWorktree:
-		if o.busyTasks[src.ID][run.ThreadID] {
-			return core.WaitsTreeBusy
-		}
-	case len(o.busyTasks[src.ID]) > 0:
-		return core.WaitsSourceBusy
-	}
-	return ""
-}
-
 // accountFor resolves the account an agent uses and whether it is ready to run.
 // An explicit account_id uses that account (an api_key account does not require
 // the host login to be signed in); otherwise it uses the program's host_login.
@@ -119,8 +138,7 @@ func (o offer) accountFor(agent core.Member) (core.Account, bool) {
 			return core.Account{}, false
 		}
 		if acc.Kind == core.AccountAPIKey {
-			_, hasKey := o.apiKeys[acc.ID]
-			return acc, hasKey
+			return acc, o.keyed[acc.ID]
 		}
 		return acc, o.logins[agent.Program].SignedIn
 	}
@@ -128,121 +146,198 @@ func (o offer) accountFor(agent core.Member) (core.Account, bool) {
 	return acc, o.logins[agent.Program].SignedIn && acc.ID != ""
 }
 
-// why is what keeps the install's agents from taking run, whose agent and
-// conversation are l and whose standing st says, at now; "" when nothing
-// does. It is the one place that says which runs the agents take: what
-// keeps them from the run whatever they offer (standing.why) first, then
-// the install's reasons, in the order of core.WaitsReasons.
-func (o offer) why(run core.Run, l look, st standing, now int64) string {
-	if why := st.why(run); why != "" {
-		return why
-	}
-	program := l.agent.Program
-	projectless := l.chat && run.ProjectID == ""
-	src, sourced := o.sources[run.ProjectID]
-	acc, signedIn := o.accountFor(l.agent)
-	containerMode := o.settings.Isolation == core.IsolationContainer
-	switch {
-	case !projectless && !sourced:
-		return core.WaitsNoSource
-	case !projectless && (src.State != core.SourceReady || o.binding != 0 && src.CheckedBinding != o.binding):
-		return core.WaitsSourceNotReady
-	case !projectless && containerMode && src.Mode == core.FolderInPlace:
-		return core.WaitsSourceNotReady
-	case !projectless && o.changing[run.ProjectID]:
-		return core.WaitsSourceChanging
-	case !o.settings.Enabled:
-		return core.WaitsAgentsOff
-	case o.holder == "":
-		return core.WaitsAgentsElsewhere
-	case !o.opened || now < o.boundAt+HoldQuiet.Milliseconds():
-		return core.WaitsQuiet
-	case !containerMode && !o.programs[program].Found:
-		return core.WaitsNotInstalled
-	case containerMode && acc.Kind != core.AccountAPIKey:
-		return core.WaitsNeedsAPIKeyAccount
-	case !signedIn:
-		return core.WaitsNotSignedIn
-	case containerMode && cmp.Or(acc.ContainerImage, o.settings.ContainerImage) == "":
-		return core.WaitsNoContainerImage
-	case o.settings.Paused:
-		return core.WaitsPaused
-	case !o.wsAgents.Allowed:
-		return core.WaitsWorkspaceNotAllowed
-	case !o.wsAgents.Enabled:
-		return core.WaitsWorkspaceOff
-	case acc.HeldUntil > now:
-		return core.WaitsAccountHeld
-	case o.wsAgents.Limit(o.settings.Parallel) < o.settings.Parallel && o.wsOpen >= o.wsAgents.Limit(o.settings.Parallel):
-		return core.WaitsWorkspaceBusy
-	case o.open >= o.settings.Parallel:
-		return core.WaitsBusy
-	}
-	if why := o.placeBusy(run, l.chat); why != "" {
-		return why
-	}
-	return o.treeWhy(run, l.chat, st)
+// startPlace is where a run would work: its project's source and how it
+// works there, both zero for a chat of no project; and in a worktree, its
+// task's live tree, nil when one is to be made, after abandon, a foreign
+// one never made.
+type startPlace struct {
+	src     core.ProjectSource
+	mode    string
+	tree    *core.Worktree
+	abandon *core.Worktree
 }
 
-// treeWhy says what of the agents' trees and operations keeps run from
-// its place, as the grant finds it (placeOf, treeOf): in a worktree, a
-// live tree of another binding or source, one not known to be as made,
-// one an operation is open on, or a lost one no one accepted; in a main
-// checkout, a merge into it open or unresolved; and anywhere, a quarantine
-// that keeps the tree or the source.
-func (o offer) treeWhy(run core.Run, chat bool, st standing) string {
+// placeOf is where run would work, or what keeps it from there (3.14): in
+// place, a source takes one run at a time; in a worktree source, one task
+// does, any number of tasks side by side; a run in place keeps any other
+// from the source, whatever its mode; a chat's run in the main checkout of
+// a worktree source waits for another there, and for a merge into it. An
+// open quarantine keeps its tree and its source.
+func (o offer) placeOf(run core.Run, chat bool, taskID string) (startPlace, string) {
 	if chat && run.ProjectID == "" {
-		if o.everything {
-			return core.WaitsSourceBusy
+		if o.work.threads[run.ThreadID] || o.everything {
+			return startPlace{}, core.WaitsSourceBusy
 		}
-		return ""
+		return startPlace{}, ""
 	}
 	src := o.sources[run.ProjectID]
-	switch placeMode(chat, src.Mode) {
+	pl := startPlace{src: src, mode: placeMode(chat, src.Mode)}
+	if o.work.inPlace[src.ID] {
+		return pl, core.WaitsSourceBusy
+	}
+	busy := core.WaitsSourceBusy
+	switch pl.mode {
 	case core.FolderWorktree:
-		trees := o.trees[st.tasks[run.ThreadID].ID]
-		if i := slices.IndexFunc(trees, core.Worktree.Live); i >= 0 {
-			live := trees[i]
-			foreign := live.Binding != o.binding || live.SourceID != src.ID
-			switch {
-			case foreign && live.Disk == core.DiskNone:
-				// Abandoned by the grant, which makes a new one.
-			case foreign:
-				return core.WaitsTreeForeign
-			case live.Disk != core.DiskNone && live.Disk != core.DiskMade:
-				return core.WaitsTreeUnknown
-			case live.Disk == core.DiskMade && cmp.Or(live.Isolation, core.IsolationHost) != cmp.Or(o.settings.Isolation, core.IsolationHost):
-				return core.WaitsTreeUnknown
-			case slices.ContainsFunc(o.ops[src.ID], func(op core.Operation) bool { return op.WorktreeID == live.ID }),
-				o.quarantined[live.ID]:
-				return core.WaitsTreeBusy
-			}
-		} else if len(trees) > 0 {
-			return core.WaitsTreeLost
+		busy = core.WaitsTreeBusy
+		if o.work.threads[run.ThreadID] {
+			return pl, busy
 		}
-		if o.everything || o.quarantined[src.ID] {
-			return core.WaitsTreeBusy
+		if why := o.treeOf(&pl, taskID); why != "" {
+			return pl, why
 		}
 	case core.PlaceMain:
+		if o.work.main[src.ID] {
+			return pl, busy
+		}
 		for _, op := range o.ops[src.ID] {
 			if why := mainWait(op, o.binding); why != "" {
-				return why
+				return pl, why
 			}
+		}
+	default:
+		if o.work.threads[run.ThreadID] || o.work.own[src.ID] {
+			return pl, busy
 		}
 	}
 	if o.everything || o.quarantined[src.ID] {
-		return core.WaitsSourceBusy // a quarantine keeps the source
+		return pl, busy
+	}
+	return pl, ""
+}
+
+// treeOf finds the task's tree for pl (3.2 step 8), or what keeps a run
+// from it: a live tree of another binding or source (one never made is
+// abandoned instead), one not known to be as made, one an operation or a
+// quarantine keeps, or a lost one no one accepted.
+func (o offer) treeOf(pl *startPlace, taskID string) string {
+	tree, there := o.trees[taskID]
+	foreign := tree.Binding != o.binding || tree.SourceID != pl.src.ID
+	switch {
+	case !there:
+	case !tree.Live():
+		if tree.EndState == core.TreeLost && tree.EndedBy == "" {
+			return core.WaitsTreeLost
+		}
+	case foreign && tree.Disk == core.DiskNone:
+		pl.abandon = &tree
+	case foreign:
+		return core.WaitsTreeForeign
+	case tree.Disk != core.DiskNone && tree.Disk != core.DiskMade,
+		tree.Disk == core.DiskMade && cmp.Or(tree.Isolation, core.IsolationHost) != cmp.Or(o.settings.Isolation, core.IsolationHost):
+		return core.WaitsTreeUnknown
+	case o.quarantined[tree.ID],
+		slices.ContainsFunc(o.ops[tree.SourceID], func(op core.Operation) bool { return op.WorktreeID == tree.ID }):
+		return core.WaitsTreeBusy
+	default:
+		pl.tree = &tree
 	}
 	return ""
 }
 
-// readOffer reads what the install offers the runs of this workspace.
-func (r runReads) readOffer() (offer, error) {
-	o := offer{programs: map[string]core.Program{}, logins: map[string]core.HostLogin{}, accounts: map[string]core.Account{},
-		accountsByID: map[string]core.Account{}, apiKeys: map[string]core.AccountKey{},
-		sources: map[string]core.ProjectSource{}, busy: map[string]bool{}, busyMain: map[string]bool{}, busyTasks: map[string]map[core.ThreadID]bool{},
-		busyThreads: map[core.ThreadID]bool{}}
-	if _, err := store.Find(r.ctx, r.db, &o.settings, store.Eq("id", 1)); err != nil {
+// starts are the facts that say, of each of some requested runs of a
+// workspace, whether it may start: what the install offers, each run's
+// agent and session, its standing, and whether anything still asks it.
+type starts struct {
+	offer
+	now    int64
+	looks  map[string]look // by run
+	st     standing
+	asking map[string]bool // by run
+}
+
+// readStarts reads the facts about runs, in a few reads however many.
+func (e *Engine) readStarts(r runReads, runs []core.Run) (starts, error) {
+	s := starts{now: r.at}
+	var err error
+	if s.looks, err = r.readLooks(runs); err != nil {
+		return s, err
+	}
+	if s.st, err = r.readStanding(runs); err != nil {
+		return s, err
+	}
+	if err = r.readBlocks(&s.st, runs); err != nil {
+		return s, err
+	}
+	if s.asking, err = r.asksStillAll(runs); err != nil {
+		return s, err
+	}
+	s.offer, err = e.readOffer(r, slices.Collect(maps.Values(s.st.tasks)))
+	return s, err
+}
+
+// of says where run would start now, or, its reason not "", what keeps it
+// from starting: what keeps it whatever the install offers, then the
+// install's reasons, in the order of core.WaitsReasons, then its place's.
+func (s starts) of(run core.Run) (startPlace, WaitsFor) {
+	if w := s.st.waitsOn(run); w.Reason != "" {
+		return startPlace{}, w
+	}
+	if !s.asking[run.ID] {
+		return startPlace{}, WaitsFor{Reason: core.WaitsNoLongerAsked}
+	}
+	l := s.looks[run.ID]
+	if w := s.waitsOnInstall(run, l); w.Reason != "" {
+		return startPlace{}, w
+	}
+	if run.NotBefore > s.now {
+		return startPlace{}, WaitsFor{Reason: run.BusyReason} // the lock it met is tried again then
+	}
+	pl, why := s.placeOf(run, l.chat, s.st.tasks[run.ThreadID].ID)
+	return pl, WaitsFor{Reason: why}
+}
+
+// waitsOnInstall is what of the install, short of its place, keeps run,
+// whose agent and session are l, from starting.
+func (s starts) waitsOnInstall(run core.Run, l look) WaitsFor {
+	program := l.agent.Program
+	projectless := l.chat && run.ProjectID == ""
+	src, sourced := s.sources[run.ProjectID]
+	acc, ready := s.accountFor(l.agent)
+	contained := s.settings.Isolation == core.IsolationContainer
+	full, wsFull := s.full()
+	why := func(reason string) WaitsFor { return WaitsFor{Reason: reason} }
+	switch {
+	case !projectless && !sourced:
+		return why(core.WaitsNoSource)
+	case !projectless && (src.State != core.SourceReady || s.binding != 0 && src.CheckedBinding != s.binding):
+		return why(core.WaitsSourceNotReady)
+	case !projectless && contained && src.Mode == core.FolderInPlace:
+		return why(core.WaitsSourceNotReady)
+	case !projectless && s.changing[run.ProjectID]:
+		return why(core.WaitsSourceChanging)
+	case s.shut() != "":
+		return why(s.shut())
+	case !contained && !s.programs[program].Found:
+		return why(core.WaitsNotInstalled)
+	case contained && acc.Kind != core.AccountAPIKey:
+		return why(core.WaitsNeedsAPIKeyAccount)
+	case !ready && acc.Kind == core.AccountAPIKey:
+		return why(core.WaitsNoAccountKey)
+	case !ready:
+		return why(core.WaitsNotSignedIn)
+	case contained && cmp.Or(acc.ContainerImage, s.settings.ContainerImage) == "":
+		return why(core.WaitsNoContainerImage)
+	case s.paused:
+		return why(core.WaitsPaused)
+	case workspaceWhy(s.wsAgents) != "":
+		return why(workspaceWhy(s.wsAgents))
+	case acc.HeldUntil > s.now:
+		return WaitsFor{Reason: core.WaitsAccountHeld, Until: acc.HeldUntil}
+	case wsFull:
+		return WaitsFor{Reason: core.WaitsWorkspaceBusy, Busy: &Busy{Running: s.wsOpen, Parallel: s.wsAgents.Limit(s.settings.Parallel)}}
+	case full:
+		return WaitsFor{Reason: core.WaitsBusy, Busy: &Busy{Running: s.open, Parallel: s.settings.Parallel}}
+	}
+	return WaitsFor{}
+}
+
+// readOffer reads what the install offers the runs of the workspace r's
+// db is bound to, the trees of works' tasks among it.
+func (e *Engine) readOffer(r runReads, works []Work) (offer, error) {
+	o := offer{programs: map[string]core.Program{}, logins: map[string]core.HostLogin{}, sources: map[string]core.ProjectSource{},
+		changing: map[string]bool{}, trees: map[string]core.Worktree{}, ops: map[string][]core.Operation{}, quarantined: map[string]bool{}}
+	var err error
+	if o.gate, err = e.readGate(r.ctx, r.db, r.at); err != nil {
 		return o, err
 	}
 	if _, err := store.Find(r.ctx, r.db, &o.wsAgents); err != nil {
@@ -262,92 +357,47 @@ func (r runReads) readOffer() (offer, error) {
 	for _, l := range logins {
 		o.logins[l.Program] = l
 	}
-	var accounts []core.Account
-	if err := r.db.List(r.ctx, &accounts, store.Where(store.Null("removed_at"))); err != nil {
+	if err := e.readAccounts(r, &o); err != nil {
 		return o, err
-	}
-	wsID := o.wsAgents.WorkspaceID
-	var keyIDs []string
-	for _, a := range accounts {
-		if a.WorkspaceID != "" && a.WorkspaceID != wsID {
-			continue
-		}
-		o.accountsByID[a.ID] = a
-		if l := o.logins[a.Program]; a.Kind == core.AccountHostLogin && l.AccountID == a.ID {
-			o.accounts[a.Program] = a
-		}
-		if a.Kind == core.AccountAPIKey {
-			keyIDs = append(keyIDs, a.ID)
-		}
-	}
-	if len(keyIDs) > 0 {
-		var keys []core.AccountKey
-		if err := r.db.List(r.ctx, &keys, store.Where(store.In("account_id", keyIDs))); err != nil {
-			return o, err
-		}
-		var secretIDs []string
-		for _, k := range keys {
-			if k.SecretID != "" {
-				secretIDs = append(secretIDs, k.SecretID)
-			}
-		}
-		liveSecrets := map[string]bool{}
-		if len(secretIDs) > 0 {
-			var secs []core.Secret
-			if err := r.db.List(r.ctx, &secs, store.Where(store.In("id", secretIDs), store.Live)); err != nil {
-				return o, err
-			}
-			for _, sec := range secs {
-				if sec.Value != "" {
-					liveSecrets[sec.ID] = true
-				}
-			}
-		}
-		for _, k := range keys {
-			if k.SecretID != "" {
-				if liveSecrets[k.SecretID] {
-					o.apiKeys[k.AccountID] = k
-				}
-			} else if k.Value != "" {
-				o.apiKeys[k.AccountID] = k
-			}
-		}
 	}
 	var sources []core.ProjectSource
 	if err := r.db.List(r.ctx, &sources, store.Where(store.Null("retired_at"))); err != nil {
 		return o, err
 	}
-	hold, err := heldBy(r.ctx, r.db.Install())
+	in := r.db.Install()
+	for _, s := range sources {
+		o.sources[s.ProjectID] = s
+		if _, o.changing[s.ProjectID], err = in.OpenSourceRequest(r.ctx, s.ProjectID, o.binding); err != nil {
+			return o, err
+		}
+	}
+	taskIDs := make([]string, 0, len(works))
+	for _, w := range works {
+		if w.Task != nil {
+			taskIDs = append(taskIDs, w.ID)
+		}
+	}
+	trees, err := store.ListIn[core.Worktree](r.ctx, r.db, "task_id", taskIDs)
 	if err != nil {
 		return o, err
 	}
-	o.changing = map[string]bool{}
-	if hold.HostID != "" {
-		o.binding, o.holder, o.boundAt, o.opened = hold.Binding, hold.HostID, hold.BoundAt, hold.OpenedFence == hold.Fence
-	}
-	// Each task's live trees and its lost ones no one accepted, the
-	// latest first; and the open operations.
-	var live, lost []core.Worktree
-	if err := r.db.List(r.ctx, &live, store.Q{Where: []store.Cond{store.Eq("end_state", "")}, Order: "-generation,id"}); err != nil {
-		return o, err
-	}
-	if err := r.db.List(r.ctx, &lost, store.Q{Where: []store.Cond{store.Eq("end_state", core.TreeLost), store.Null("ended_by")},
-		Order: "-generation,id"}); err != nil {
-		return o, err
-	}
-	o.trees = map[string][]core.Worktree{}
-	for _, t := range append(live, lost...) {
-		o.trees[t.TaskID] = append(o.trees[t.TaskID], t)
+	for _, t := range trees {
+		if was, ok := o.trees[t.TaskID]; !ok || t.Live() || !was.Live() && t.Generation > was.Generation {
+			o.trees[t.TaskID] = t
+		}
 	}
 	var ops []core.Operation
 	if err := r.db.List(r.ctx, &ops, store.Where(store.In("state", core.OpenOpStates))); err != nil {
 		return o, err
 	}
-	places, everything, err := r.db.Install().QuarantinedPlaces(r.ctx, o.binding)
+	for _, op := range ops {
+		o.ops[op.SourceID] = append(o.ops[op.SourceID], op)
+	}
+	places, everything, err := in.QuarantinedPlaces(r.ctx, o.binding)
 	if err != nil {
 		return o, err
 	}
-	o.quarantined, o.everything = map[string]bool{}, everything
+	o.everything = everything
 	for _, p := range places {
 		for _, id := range []string{p.SourceID, p.WorktreeID} {
 			if id != "" {
@@ -355,53 +405,78 @@ func (r runReads) readOffer() (offer, error) {
 			}
 		}
 	}
-	o.ops = map[string][]core.Operation{}
-	for _, op := range ops {
-		o.ops[op.SourceID] = append(o.ops[op.SourceID], op)
-	}
-	for _, s := range sources {
-		o.sources[s.ProjectID] = s
-		if _, open, err := r.db.Install().OpenSourceRequest(r.ctx, s.ProjectID, hold.Binding); err != nil {
-			return o, err
-		} else if open {
-			o.changing[s.ProjectID] = true
-		}
-	}
-	// Capacity counts: unreaped claims under this binding, install-wide
-	// (open) and in this workspace (wsOpen), matching the grant's rules.
-	if o.open, err = r.db.Install().Occupancy(r.ctx, hold.Binding); err != nil {
+	if o.open, err = in.Occupancy(r.ctx, o.binding); err != nil {
 		return o, err
 	}
-	if o.wsOpen, err = r.db.Count(r.ctx, "runs", store.Eq("binding", hold.Binding), store.NotNull("claimed_at"), store.Null("reaped_at")); err != nil {
-		return o, err
+	o.work, o.wsOpen, err = r.occupied(o.binding)
+	return o, err
+}
+
+// readAccounts reads into o the accounts the workspace may use.
+func (e *Engine) readAccounts(r runReads, o *offer) error {
+	o.accounts, o.accountsByID, o.keyed = map[string]core.Account{}, map[string]core.Account{}, map[string]bool{}
+	var accounts []core.Account
+	if err := r.db.List(r.ctx, &accounts, store.Where(store.Null("removed_at"))); err != nil {
+		return err
 	}
-	// The runs open under this binding: one an earlier binding claimed
-	// keeps nothing, as the grant counts them (occupancy).
-	var open []core.RunHead
-	if err := r.db.List(r.ctx, &open, store.Where(store.In("state", []string{core.RunClaimed, core.RunRunning}), store.Eq("binding", hold.Binding))); err != nil {
-		return o, err
-	}
-	for _, run := range open {
-		o.busyThreads[run.ThreadID] = true
-		if run.ProjectID == "" {
+	var withKey []string
+	for _, a := range accounts {
+		if a.WorkspaceID != "" && a.WorkspaceID != o.wsAgents.WorkspaceID {
 			continue
 		}
-		src := o.sources[run.ProjectID].ID
-		switch core.ModeOf(run.Place) {
-		case core.PlaceMain:
-			o.busyMain[src] = true
-			continue
-		case core.FolderWorktree:
+		o.accountsByID[a.ID] = a
+		switch {
+		case a.Kind == core.AccountAPIKey:
+			withKey = append(withKey, a.ID)
+		case a.Kind == core.AccountHostLogin && o.logins[a.Program].AccountID == a.ID:
+			o.accounts[a.Program] = a
+		}
+	}
+	keys, err := e.accountKeys(r.ctx, r.db, withKey)
+	for id := range keys {
+		o.keyed[id] = true
+	}
+	return err
+}
+
+// occupied is where the workspace's claims of binding not reaped yet work,
+// and how many they are.
+func (r runReads) occupied(binding int64) (occupancy, int, error) {
+	occ := occupancy{threads: map[core.ThreadID]bool{}, own: map[string]bool{}, main: map[string]bool{}, inPlace: map[string]bool{}}
+	var held []core.RunHead
+	if err := r.db.List(r.ctx, &held, store.Where(store.Eq("binding", binding), store.NotNull("claimed_at"), store.Null("reaped_at"))); err != nil {
+		return occ, 0, err
+	}
+	var ids []string
+	var threads []core.ThreadID
+	threadOf := map[string]core.ThreadID{}
+	for _, h := range held {
+		occ.threads[h.ThreadID] = true
+		ids, threads, threadOf[h.ID] = append(ids, h.ID), append(threads, h.ThreadID), h.ThreadID
+	}
+	chats, err := store.ListIn[core.Chat](r.ctx, r.db, "thread_id", threads)
+	if err != nil {
+		return occ, 0, err
+	}
+	isChat := map[core.ThreadID]bool{}
+	for _, ch := range chats {
+		isChat[ch.ThreadID] = true
+	}
+	rows, err := store.ListIn[core.RunSource](r.ctx, r.db, "run_id", ids, store.Eq("role", core.SourceOwn))
+	if err != nil {
+		return occ, 0, err
+	}
+	for _, s := range rows {
+		occ.own[s.SourceID] = true
+		switch {
+		case s.WorktreeID != "":
+		case isChat[threadOf[s.RunID]]:
+			occ.main[s.SourceID] = true
 		default:
-			o.busy[src] = true
-			continue
+			occ.inPlace[s.SourceID] = true
 		}
-		if o.busyTasks[src] == nil {
-			o.busyTasks[src] = map[core.ThreadID]bool{}
-		}
-		o.busyTasks[src][run.ThreadID] = true
 	}
-	return o, nil
+	return occ, len(held), nil
 }
 
 // mayWorkIn reports whether a member may write in a project now: their
@@ -428,9 +503,6 @@ type WaitsFor struct {
 	// take at once.
 	Busy        *Busy `json:"busy,omitempty"`
 	taskProject string
-	// mode is the source's mode, when the agents would take it now
-	// (Reason ""): the outlook says where it would start.
-	mode string
 }
 
 // TaskProject is the project of the task Task names, "" for none.
@@ -447,35 +519,6 @@ func (st standing) waitsOn(run core.Run) WaitsFor {
 	return w
 }
 
-// waitsFor says, for run (its agent and conversation l, its standing st,
-// whether anything still asks it), what keeps the agents of o from taking
-// it: what keeps them from it whatever they offer comes first. A run
-// nothing asks any more is ended by the claim that finds it, or by the
-// clock.
-func waitsFor(o offer, run core.Run, l look, st standing, asking bool, now int64) WaitsFor {
-	if w := st.waitsOn(run); w.Reason != "" {
-		return w
-	}
-	if !asking {
-		return WaitsFor{Reason: core.WaitsNoLongerAsked}
-	}
-	w := WaitsFor{Reason: o.why(run, l, st, now)}
-	switch w.Reason {
-	case "":
-		if !l.chat || run.ProjectID != "" {
-			w.mode = placeMode(l.chat, o.sources[run.ProjectID].Mode)
-		}
-	case core.WaitsAccountHeld:
-		acc, _ := o.accountFor(l.agent)
-		w.Until = acc.HeldUntil
-	case core.WaitsWorkspaceBusy:
-		w.Busy = &Busy{Running: o.wsOpen, Parallel: o.wsAgents.Limit(o.settings.Parallel)}
-	case core.WaitsBusy:
-		w.Busy = &Busy{Running: o.open, Parallel: o.settings.Parallel}
-	}
-	return w
-}
-
 // Busy is a busy wait's counts.
 type Busy struct {
 	Running  int `json:"running"`
@@ -488,7 +531,7 @@ type Busy struct {
 // worked out gets one: one claimed, ended or moved since it was read is
 // left out, never said to wait on what has changed. It reads the same in
 // any number of runs: a few reads in all.
-func RunsWaitFor(ctx context.Context, db store.DB, runs []core.Run, now int64) (map[string]WaitsFor, error) {
+func (e *Engine) RunsWaitFor(ctx context.Context, db store.DB, runs []core.Run, now int64) (map[string]WaitsFor, error) {
 	out := map[string]WaitsFor{}
 	given := map[string]string{} // run id → its project as given
 	for _, run := range runs {
@@ -512,29 +555,12 @@ func RunsWaitFor(ctx context.Context, db store.DB, runs []core.Run, now int64) (
 	if len(requested) == 0 {
 		return out, nil
 	}
-	r := runReads{ctx: ctx, db: db, at: now}
-	o, err := r.readOffer()
-	if err != nil {
-		return nil, err
-	}
-	looks, err := r.readLooks(requested)
-	if err != nil {
-		return nil, err
-	}
-	st, err := r.readStanding(requested)
-	if err != nil {
-		return nil, err
-	}
-	if err := r.readBlocks(&st, requested); err != nil {
-		return nil, err
-	}
-	// Whether anything still asks each, as the clock and the claim ask it.
-	asking, err := r.asksStillAll(requested)
+	facts, err := e.readStarts(runReads{ctx: ctx, db: db, at: now}, requested)
 	if err != nil {
 		return nil, err
 	}
 	for _, run := range requested {
-		out[run.ID] = waitsFor(o, run, looks[run.ID], st, asking[run.ID], r.at)
+		_, out[run.ID] = facts.of(run)
 	}
 	return out, nil
 }

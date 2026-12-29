@@ -615,12 +615,12 @@ func (r *Runner) Start(fence seam.Fence, s seam.OpStart) error {
 		case op.State != core.OpQueued:
 			return refused("not_queued", "the operation is %s", op.State)
 		}
-		if wait, waits, _, err := r.admission(c.tx); err != nil {
+		if wait, waits, err := r.admission(c.tx); err != nil {
 			return err
 		} else if waits {
 			return notAdmitted(wait) // it stays queued
 		}
-		if wait, waits, _, err := r.workspaceAdmission(c.tx); err != nil {
+		if wait, waits, err := r.workspaceAdmission(c.tx); err != nil {
 			return err
 		} else if waits {
 			return notAdmitted(wait) // it stays queued
@@ -697,12 +697,12 @@ func (r *Runner) startCleanup(s seam.OpStart) error {
 		if n, err := c.tx.Count(c.ctx, "operations", store.Eq("id", s.ID), store.Eq("state", core.OpRunning)); err != nil || n > 0 {
 			return err // a replay
 		}
-		if wait, waits, _, err := r.admission(c.tx); err != nil {
+		if wait, waits, err := r.admission(c.tx); err != nil {
 			return err
 		} else if waits {
 			return notAdmitted(wait)
 		}
-		if wait, waits, _, err := r.workspaceAdmission(c.tx); err != nil {
+		if wait, waits, err := r.workspaceAdmission(c.tx); err != nil {
 			return err
 		} else if waits {
 			return notAdmitted(wait)
