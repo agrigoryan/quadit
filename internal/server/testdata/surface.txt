@@ -1387,8 +1387,6 @@ mcp rows arg filter
 mcp rows arg id
 mcp rows arg sort
 mcp rows arg view
-mcp schedules
-mcp schedules arg chat
 mcp search
 mcp search arg kind
 mcp search arg q

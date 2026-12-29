@@ -5794,6 +5794,23 @@ How many phases?
    "state": "done"
   }
  ],
+ "schedules": [
+  {
+   "body": "Say what is left of the second boss.",
+   "chat": "C-3",
+   "created_by": "@bea",
+   "id": "<schedule>",
+   "next_at": 7226611200000,
+   "person": "@bea",
+   "times": "once on 2199-01-01 at 09:00 (Europe/Berlin)",
+   "timing": {
+    "date": "2199-01-01",
+    "kind": "once",
+    "time": "09:00",
+    "zone": "Europe/Berlin"
+   }
+  }
+ ],
  "seq": 343
 }
 
@@ -5802,6 +5819,8 @@ How many phases?
 C-3  chat of project SVA
 @artist answers   seq: 343
 handed off SVA-7 Second boss: the arena (created, done)
+schedule <schedule>  C-3  for @bea  once on 2199-01-01 at 09:00 (Europe/Berlin)  next Tue <minute> CET
+    Say what is left of the second boss.
 --- decision 1 (picked, asked @bea by @artist) id=<decision chat>
 One boss or two?
   1) One
@@ -5901,6 +5920,23 @@ answer: as_is by @bea at <minute>
    "state": "done"
   }
  ],
+ "schedules": [
+  {
+   "body": "Say what is left of the second boss.",
+   "chat": "C-3",
+   "created_by": "@bea",
+   "id": "<schedule>",
+   "next_at": 7226611200000,
+   "person": "@bea",
+   "times": "once on 2199-01-01 at 09:00 (Europe/Berlin)",
+   "timing": {
+    "date": "2199-01-01",
+    "kind": "once",
+    "time": "09:00",
+    "zone": "Europe/Berlin"
+   }
+  }
+ ],
  "seq": 343
 }
 
@@ -5992,6 +6028,23 @@ answer: as_is by @bea at <minute>
    "at": "<minute>",
    "id": "<run chat>",
    "state": "done"
+  }
+ ],
+ "schedules": [
+  {
+   "body": "Say what is left of the second boss.",
+   "chat": "C-3",
+   "created_by": "@bea",
+   "id": "<schedule>",
+   "next_at": 7226611200000,
+   "person": "@bea",
+   "times": "once on 2199-01-01 at 09:00 (Europe/Berlin)",
+   "timing": {
+    "date": "2199-01-01",
+    "kind": "once",
+    "time": "09:00",
+    "zone": "Europe/Berlin"
+   }
   }
  ],
  "seq": 343

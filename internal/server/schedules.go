@@ -45,10 +45,22 @@ func (s *Server) handleListSchedules(x *c) error {
 	if err := x.db.List(ctx, &rows, store.Q{Where: where, Order: "created_at,id"}); err != nil {
 		return err
 	}
-	rows, chats := x.readableSchedules(ctx, rows)
-	names, err := x.names(ctx)
+	views, err := x.scheduleViews(ctx, rows)
 	if err != nil {
 		return err
+	}
+	if x.wantText() {
+		return x.text(lines(views, scheduleLine, "no schedules"))
+	}
+	return x.ok(map[string]any{"schedules": views})
+}
+
+// scheduleViews names the schedules of rows whose chat the viewer reads.
+func (who *viewer) scheduleViews(ctx context.Context, rows []core.Schedule) ([]scheduleView, error) {
+	rows, chats := who.readableSchedules(ctx, rows)
+	names, err := who.names(ctx)
+	if err != nil {
+		return nil, err
 	}
 	views := make([]scheduleView, len(rows))
 	for i, r := range rows {
@@ -56,10 +68,7 @@ func (s *Server) handleListSchedules(x *c) error {
 		views[i] = scheduleView{ID: r.ID, Chat: ch.Key(), Person: names.handle(r.PersonID), CreatedBy: names.handle(r.CreatedBy), Body: r.Body,
 			Timing: r.Timing, Times: r.Timing.String(), NextAt: r.NextAt, PausedAt: r.PausedAt, PausedFor: r.PausedFor, PostedAt: r.PostedAt, SkippedAt: r.SkippedAt}
 	}
-	if x.wantText() {
-		return x.text(lines(views, scheduleLine, "no schedules"))
-	}
-	return x.ok(map[string]any{"schedules": views})
+	return views, nil
 }
 
 // readableSchedules keeps the schedules of the chats the viewer reads, and
