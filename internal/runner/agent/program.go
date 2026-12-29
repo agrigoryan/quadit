@@ -7,6 +7,7 @@ package agent
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"maps"
 	"os"
 	"path/filepath"
@@ -66,20 +67,74 @@ type Program interface {
 	KeyInEnv(env []string) (string, bool)
 	// SignIn is the command that signs a person in, in the program's own way.
 	SignIn() []string
-	// Folder is the variable that names the folder the program keeps its
-	// settings, sign-in and sessions in; own says that Quadit gives the
-	// host's runs one of its own, not the person's (InOwnFolder).
-	Folder() (variable string, own bool)
+	// KeyVar is the variable its API key goes in, for an account of a key.
+	KeyVar() string
+	// Folder is the folder the program keeps its settings, sign-in and
+	// sessions in.
+	Folder() Folder
 	// SessionFile is the file the program keeps that session in, if found:
-	// under the folder env (its runs') and home name.
-	SessionFile(env []string, home, session, folder string) (string, bool)
+	// dir is its folder (Folder), and folder the one the session works in.
+	SessionFile(dir, session, folder string) (string, bool)
+}
+
+// Folder is how a program's own folder is named, and what Quadit makes of
+// it.
+type Folder struct {
+	// Variable names the folder in the program's environment; "" for a
+	// program that is told it on its command line (RunSpec.Keeps).
+	Variable string
+	// Name is what the folder is called in a home (".codex").
+	Name string
+	// Own says that Quadit gives the host's runs one of its own, not the
+	// person's.
+	Own bool
+	// Files are what Quadit writes in a folder it made, by their path in
+	// it (Furnish).
+	Files map[string]string
+}
+
+// Furnish makes dir as prog's folder, with what Quadit writes in it: a
+// file that a run changed is as it was again.
+func Furnish(prog Program, dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	for name, text := range prog.Folder().Files {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if was, err := os.ReadFile(path); err == nil && string(was) == text {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return err
+		}
+		if err := writeWhole(path, text); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writeWhole writes a file at once: a program starting meanwhile reads it
+// as it was or as it is.
+func writeWhole(path, text string) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".quadit-*") // 0600
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name()) // nothing, once it was renamed
+	_, err = f.WriteString(text)
+	if err := errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }
 
 // knownPrograms are the programs a runner starts, by their
 // core.KnownPrograms name: fixed, read by Known and KnownNames alone.
 var knownPrograms = map[string]Program{
-	core.ProgramClaude: ClaudeCode{},
-	core.ProgramCodex:  Codex{},
+	core.ProgramClaude:      ClaudeCode{},
+	core.ProgramCodex:       Codex{},
+	core.ProgramAntigravity: Antigravity{},
 }
 
 // Known is the program a runner starts by name.
@@ -100,8 +155,9 @@ type RunSpec struct {
 	// word the server checked can be read as nothing else.
 	Model, Effort string
 	// APIKey is the key it works with, "" for the program's own sign-in:
-	// for a program that is told it rather than reading it (APIKeyVar).
+	// for a program that is told it rather than reading it (KeyVar).
 	APIKey string
+	Keeps  string // the program's folder, for one told it on its command line (Folder.Variable)
 	Folder string // the folder it works in
 	// Dirs are further folders it may read and write: the project folders
 	// open to a chat of no project (C18c).

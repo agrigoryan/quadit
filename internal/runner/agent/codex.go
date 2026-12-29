@@ -158,7 +158,11 @@ func (Codex) SignIn() []string { return []string{"login"} }
 // Folder is Codex's home, one of Quadit's own: Codex has no switch that
 // leaves a person's settings, connected tools and AGENTS.md out of a run,
 // and keeps its sign-in in the same folder, so there is one to sign in to.
-func (Codex) Folder() (string, bool) { return "CODEX_HOME", true }
+func (Codex) Folder() Folder { return Folder{Variable: "CODEX_HOME", Name: ".codex", Own: true} }
+
+// KeyVar is the variable Codex documents for an API key. The app server
+// reads none: the talk gives it the key (RunSpec.APIKey).
+func (Codex) KeyVar() string { return "CODEX_API_KEY" }
 
 // codexSignedOut is what `codex login status` says when nobody is signed in.
 var codexSignedOut = regexp.MustCompile(`(?i)not logged in`)
@@ -211,19 +215,10 @@ func (Codex) KeyInEnv(env []string) (string, bool) {
 	return "", false
 }
 
-// CodexHome is where Codex keeps its settings and sessions: the
-// CODEX_HOME of env, else .codex under the program's home.
-func CodexHome(env []string, home string) string {
-	if dir := envValue(env, "CODEX_HOME"); dir != "" {
-		return dir
-	}
-	return filepath.Join(home, ".codex")
-}
-
 // SessionFile is Codex's file of session: sessions/YYYY/MM/DD/rollout-…-
 // <session>.jsonl, looked for by listing each folder, never by a pattern,
-// so a home whose path holds [ or * is read as it is.
-func (Codex) SessionFile(env []string, home, session, _ string) (string, bool) {
+// so a folder whose path holds [ or * is read as it is.
+func (Codex) SessionFile(dir, session, _ string) (string, bool) {
 	if !id.Valid(session) {
 		return "", false
 	}
@@ -238,7 +233,7 @@ func (Codex) SessionFile(env []string, home, session, _ string) (string, bool) {
 		}
 		return out
 	}
-	for _, year := range dirs(filepath.Join(CodexHome(env, home), "sessions")) {
+	for _, year := range dirs(filepath.Join(dir, "sessions")) {
 		for _, month := range dirs(year) {
 			for _, day := range dirs(month) {
 				entries, _ := os.ReadDir(day)

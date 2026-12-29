@@ -61,19 +61,8 @@ func ProgramEnv(prog Program, base, pass []string, quadit string, vars *RunVars)
 	return append(env, vars.Env()...)
 }
 
-// APIKeyVar is the environment variable name prog reads its API key from.
-func APIKeyVar(program string) string {
-	switch program {
-	case "claude":
-		return "ANTHROPIC_API_KEY"
-	case "codex":
-		return "CODEX_API_KEY"
-	}
-	return ""
-}
-
 // APIKeyIn is the API key prog works with in env, "" for none.
-func APIKeyIn(prog Program, env []string) string { return envValue(env, APIKeyVar(prog.Name())) }
+func APIKeyIn(prog Program, env []string) string { return envValue(env, prog.KeyVar()) }
 
 // xdgHomeVars are XDG base-directory variables that could otherwise point a
 // program back at the host user's config/credentials.
@@ -100,15 +89,10 @@ func APIKeyEnv(prog Program, base, pass []string, quadit string, vars *RunVars, 
 			"XDG_DATA_HOME="+filepath.Join(home, ".local", "share"),
 			"XDG_CACHE_HOME="+filepath.Join(home, ".cache"),
 		)
-		switch prog.Name() {
-		case "claude":
-			env = append(env, "CLAUDE_CONFIG_DIR="+filepath.Join(home, ".claude"))
-		case "codex":
-			env = append(env, "CODEX_HOME="+filepath.Join(home, ".codex"))
-		}
+		env = InFolder(prog, env, filepath.Join(home, prog.Folder().Name))
 	}
-	if keyVar := APIKeyVar(prog.Name()); keyVar != "" && apiKey != "" {
-		env = append(env, keyVar+"="+apiKey)
+	if apiKey != "" {
+		env = append(env, prog.KeyVar()+"="+apiKey)
 	}
 	return append(env, prog.Env()...)
 }
@@ -149,16 +133,35 @@ func WithHome(env []string, home string) []string {
 // homeSet are the variables that name the programs' own folders: given to
 // a program and its probe alone, never to a script, a hook or git (they
 // are a provider's, place.ProviderVar).
-var homeSet = []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME"}
+func homeSet() []string {
+	var names []string
+	for _, prog := range knownPrograms {
+		if v := prog.Folder().Variable; v != "" {
+			names = append(names, v)
+		}
+	}
+	return names
+}
 
-// InOwnFolder is env with prog's folder (Program.Folder) set to dir, for a
-// program that is given one of Quadit's own; another's is not set: it
-// finds it as it would in the person's shell.
-func InOwnFolder(prog Program, env []string, dir string) []string {
-	if variable, own := prog.Folder(); own {
-		return append(env, variable+"="+dir)
+// InFolder is env with prog's folder said to be dir, for a program that
+// reads it there.
+func InFolder(prog Program, env []string, dir string) []string {
+	if v := prog.Folder().Variable; v != "" {
+		return append(env, v+"="+dir)
 	}
 	return env
+}
+
+// FolderIn is where prog finds its folder by itself: as env names it, else
+// under home.
+func FolderIn(prog Program, env []string, home string) string {
+	f := prog.Folder()
+	if f.Variable != "" {
+		if dir := envValue(env, f.Variable); dir != "" {
+			return dir
+		}
+	}
+	return filepath.Join(home, f.Name)
 }
 
 // SignInCommand is what a person types to sign the program at path in for
@@ -169,8 +172,10 @@ func SignInCommand(prog Program, path string, env []string) string {
 		words = append(words, shellWord(arg))
 	}
 	command := strings.Join(words, " ")
-	variable, _ := prog.Folder()
-	dir := envValue(env, variable)
+	variable, dir := prog.Folder().Variable, ""
+	if variable != "" {
+		dir = envValue(env, variable)
+	}
 	if runtime.GOOS == "windows" { // PowerShell
 		if strings.HasPrefix(command, "'") {
 			command = "& " + command
@@ -222,10 +227,11 @@ func envValue(env []string, name string) string {
 // environment (§2.2), whatever a name seems to say.
 func FamilyValues(env []string) []string {
 	var out []string
+	homes := homeSet()
 	for _, kv := range env {
 		name, value, _ := strings.Cut(kv, "=")
 		upper := system.EnvName(name)
-		if value == "" || slices.Contains(homeSet, upper) {
+		if value == "" || slices.Contains(homes, upper) {
 			continue
 		}
 		if place.ProviderVar(upper) || place.CloudVar(upper) {

@@ -138,7 +138,7 @@ func TestEachProgramKeepsItsOwnFolder(t *testing.T) {
 				env = append(env, "CLAUDE_CONFIG_DIR=/elsewhere/claude", "CODEX_HOME=/Users/ann/.codex")
 			}
 			r := &Runner{env: env, d: Deps{Home: "/Users/ann", Dir: t.TempDir(), PassEnv: []string{"CODEX_HOME"}}}
-			c := &claim{r: r, g: &seam.Grant{}, prog: prog, home: "/Users/ann"}
+			c := &claim{r: r, g: &seam.Grant{}, prog: prog, home: "/Users/ann", place: &claimPlace{}}
 			want := map[string]string{"CLAUDE_CONFIG_DIR": "", "CODEX_HOME": filepath.Join(r.d.Dir, dirHomes, "codex")}
 			if prog.Name() == "claude" {
 				want = map[string]string{"CLAUDE_CONFIG_DIR": "", "CODEX_HOME": ""}
@@ -146,7 +146,7 @@ func TestEachProgramKeepsItsOwnFolder(t *testing.T) {
 					want = map[string]string{"CLAUDE_CONFIG_DIR": "/elsewhere/claude", "CODEX_HOME": "/Users/ann/.codex"} // passed, by name
 				}
 			}
-			for what, got := range map[string][]string{"run": c.programEnv(), "probe": r.probeEnv(prog), "sessions": c.sessionEnv()} {
+			for what, got := range map[string][]string{"run": c.programEnv(), "probe": r.probeEnv(prog)} {
 				for name, dir := range want {
 					if have := valueOf(got, name); have != dir || dir == "" && slices.ContainsFunc(got, func(kv string) bool { return strings.HasPrefix(kv, name+"=") }) {
 						t.Errorf("%s %s (set %v): %s=%q, want %q", prog.Name(), what, set, name, have, dir)
@@ -164,7 +164,7 @@ func TestEachProgramKeepsItsOwnFolder(t *testing.T) {
 				if err := errors.Join(os.MkdirAll(filepath.Dir(kept), 0o700), os.WriteFile(kept, nil, 0o600)); err != nil {
 					t.Fatal(err)
 				}
-				if got, ok := prog.SessionFile(c.sessionEnv(), c.home, session, ""); !ok || got != kept {
+				if got, ok := c.sessionFile(session); !ok || got != kept {
 					t.Errorf("Codex's session is looked for at %q", got)
 				}
 			}

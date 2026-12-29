@@ -22,12 +22,13 @@ const (
 // The programs a runner starts. A third is one more constant here, one
 // adapter in the runner and its words in the web app.
 const (
-	ProgramClaude = "claude"
-	ProgramCodex  = "codex"
+	ProgramClaude      = "claude"
+	ProgramCodex       = "codex"
+	ProgramAntigravity = "agy"
 )
 
 // Programs is every program a runner can start.
-var Programs = []string{ProgramClaude, ProgramCodex}
+var Programs = []string{ProgramClaude, ProgramCodex, ProgramAntigravity}
 
 // Rule action kinds.
 const (

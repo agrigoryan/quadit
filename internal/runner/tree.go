@@ -683,21 +683,28 @@ func (c *claim) programEnv() []string {
 // hostEnv is the environment of prog working under the host's sign-in:
 // its home, and its folder in Quadit's own when it is given one.
 func (r *Runner) hostEnv(prog agent.Program, vars *agent.RunVars, home string) []string {
-	return agent.InOwnFolder(prog, agent.WithHome(agent.ProgramEnv(prog, r.env, r.d.PassEnv, r.d.Quadit, vars), home), r.ownFolder(prog))
+	env := agent.WithHome(agent.ProgramEnv(prog, r.env, r.d.PassEnv, r.d.Quadit, vars), home)
+	if prog.Folder().Own {
+		return agent.InFolder(prog, env, r.ownFolder(prog))
+	}
+	return env // it finds its folder as it would in the person's shell
 }
 
 // ownFolder is where prog keeps its settings, sign-in and sessions when it
 // is given a folder of Quadit's own: homes/<program>, beside the accounts'.
 func (r *Runner) ownFolder(prog agent.Program) string { return r.path(dirHomes, prog.Name()) }
 
-// sessionEnv is the environment used to locate the program's native session
-// files: nil for an api_key account so host CLAUDE_CONFIG_DIR / CODEX_HOME
-// overrides never redirect away from c.home.
-func (c *claim) sessionEnv() []string {
-	if c.g.Agent.APIKey != "" {
-		return nil
+// programFolder is where the run's program keeps its settings, sign-in and
+// sessions, and whether Quadit made it: in the account's home for an
+// api_key account, the one of Quadit's own, or the person's.
+func (c *claim) programFolder() (dir string, made bool) {
+	switch f := c.prog.Folder(); {
+	case c.g.Agent.APIKey != "":
+		return filepath.Join(c.home, f.Name), true
+	case f.Own:
+		return c.r.ownFolder(c.prog), true
 	}
-	return c.r.hostEnv(c.prog, nil, c.home)
+	return agent.FolderIn(c.prog, c.r.hostEnv(c.prog, nil, c.home), c.home), false
 }
 
 // probeEnv is the environment prog is probed in: its program's, of no

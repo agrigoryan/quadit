@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -258,12 +259,6 @@ func (c *claim) live(ctx context.Context) ending {
 			filepath.Join(c.home, ".local", "share"),
 			filepath.Join(c.home, ".cache"),
 		}
-		switch g.Agent.Program {
-		case core.ProgramClaude:
-			dirs = append(dirs, filepath.Join(c.home, ".claude"))
-		case core.ProgramCodex:
-			dirs = append(dirs, filepath.Join(c.home, ".codex"))
-		}
 		for _, dir := range dirs {
 			if err := os.MkdirAll(dir, 0o700); err != nil {
 				return failed(wire.ReasonStartFailed, "Quadit could not create the account's home directory, so it did not start the run.", err.Error())
@@ -305,6 +300,11 @@ func (c *claim) live(ctx context.Context) ending {
 			return failed(wire.ReasonStartFailed, fmt.Sprintf("%s is not on %s.", prog.Title(), r.d.Machine), prog.Title()+" is not on this computer")
 		}
 		c.prog, c.path = prog, found.Path
+	}
+	if dir, made := c.programFolder(); made {
+		if err := agent.Furnish(prog, dir); err != nil {
+			return failed(wire.ReasonStartFailed, fmt.Sprintf("Quadit could not make the folder %s keeps its settings in, so it did not start.", prog.Title()), err.Error())
+		}
 	}
 	// Every provider's and cloud's value of the server's environment
 	// (another provider's too: it may come out of anything the run
@@ -444,7 +444,7 @@ func (c *claim) begun() bool {
 func (c *claim) waitForQuietSession(session string) (ending, bool) {
 	r := c.r
 	mark := c.g.Session.Mark
-	path, ok := c.prog.SessionFile(c.sessionEnv(), c.home, session, c.sessionFolder())
+	path, ok := c.sessionFile(session)
 	if !ok || mark == nil {
 		return ending{}, true
 	}
@@ -484,13 +484,15 @@ func (c *claim) attempts(ctx context.Context, resume string) ending {
 			return failed(wire.ReasonStartFailed, err.Error(), err.Error())
 		}
 		specFolder, specDirs := c.place.folder, c.place.dirs()
+		keeps, _ := c.programFolder()
 		if g.Container != nil {
 			_, relSub := c.containerWorkRoot()
 			specFolder = system.ContainerWorkPath(relSub)
 			specDirs = nil
+			keeps = path.Join(system.ContainerHomeDir, c.prog.Folder().Name)
 		}
 		spec := agent.RunSpec{Resume: resume, Title: c.key, Model: g.Agent.Model, Effort: g.Agent.Effort, Folder: specFolder, Dirs: specDirs, Now: r.d.Clock.Now, Mask: c.masked,
-			APIKey: agent.APIKeyIn(c.prog, c.programEnv())}
+			APIKey: agent.APIKeyIn(c.prog, c.programEnv()), Keeps: keeps}
 		if resume != "" && g.Session.Plan != nil {
 			spec.Plan = g.Session.Plan.Tasks // the program's list goes on in its session
 		}
@@ -845,13 +847,19 @@ func (c *claim) sessionFolder() string {
 	return c.place.folder
 }
 
+// sessionFile is the file the program keeps session in, if found.
+func (c *claim) sessionFile(session string) (string, bool) {
+	dir, _ := c.programFolder()
+	return c.prog.SessionFile(dir, session, c.sessionFolder())
+}
+
 // sessionMark is the session's file as the run leaves it, for its row;
 // nil when there is none to read.
 func (c *claim) sessionMark(session string) *wire.SessionMark {
 	if session == "" || c.prog == nil || c.place == nil {
 		return nil
 	}
-	file, ok := c.prog.SessionFile(c.sessionEnv(), c.home, session, c.sessionFolder())
+	file, ok := c.sessionFile(session)
 	if !ok {
 		return nil
 	}

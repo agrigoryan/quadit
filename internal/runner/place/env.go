@@ -70,7 +70,7 @@ func envNever(name string) bool {
 // providerFamilies are a provider's key and sign-in (§10): a program's
 // alone. They never reach git, a setup script or a hook, whatever the
 // pass list names.
-var providerFamilies = []string{"ANTHROPIC_", "CLAUDE_", "CODEX_", "OPENAI_"}
+var providerFamilies = []string{"AGY_", "ANTHROPIC_", "ANTIGRAVITY_", "CLAUDE_", "CODEX_", "GEMINI_", "OPENAI_"}
 
 // cloudFamilies and cloudNames are a cloud's sign-in, Bedrock's and
 // Vertex's (§10, Q7): a program gets them only when the pass list names

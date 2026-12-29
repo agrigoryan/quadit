@@ -221,8 +221,8 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 	for _, name := range agent.KnownNames() {
 		prog, _ := agent.Known(name)
-		if _, own := prog.Folder(); own {
-			if err := os.MkdirAll(r.ownFolder(prog), 0o700); err != nil {
+		if prog.Folder().Own { // there to be signed in to before any run
+			if err := agent.Furnish(prog, r.ownFolder(prog)); err != nil {
 				return err
 			}
 		}

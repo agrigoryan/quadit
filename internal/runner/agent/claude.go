@@ -236,7 +236,10 @@ func (ClaudeCode) SignIn() []string { return []string{"auth", "login"} }
 // Folder is Claude Code's settings folder, the person's own: its flags and
 // variables (Command, Env) leave their setup out of a run, so their sign-in
 // serves.
-func (ClaudeCode) Folder() (string, bool) { return "CLAUDE_CONFIG_DIR", false }
+func (ClaudeCode) Folder() Folder { return Folder{Variable: "CLAUDE_CONFIG_DIR", Name: ".claude"} }
+
+// KeyVar is the variable Claude Code reads an API key from.
+func (ClaudeCode) KeyVar() string { return "ANTHROPIC_API_KEY" }
 
 // ReadSignedIn reads what SignedIn's command said: by its exit.
 func (ClaudeCode) ReadSignedIn(exit int, _ []byte) (bool, error) {
@@ -303,16 +306,6 @@ func (ClaudeCode) KeyInEnv(env []string) (string, bool) {
 	return "", false
 }
 
-// ClaudeHome is where Claude Code keeps its settings and sessions: the
-// CLAUDE_CONFIG_DIR of env (the server's, which its programs get as it
-// is), else .claude under the program's home.
-func ClaudeHome(env []string, home string) string {
-	if dir := envValue(env, "CLAUDE_CONFIG_DIR"); dir != "" {
-		return dir
-	}
-	return filepath.Join(home, ".claude")
-}
-
 // ClaudeProjectName is the name Claude Code gives the folder it keeps a
 // project's sessions in, from the project folder's path: every UTF-16 unit
 // that is not an ASCII letter or digit made "-" (C:\Users\ann\game is
@@ -342,9 +335,9 @@ func ClaudeProjectName(folder string) string {
 }
 
 // SessionFile is the file Claude Code keeps session in, for the folder
-// the run works in: under the project's folder of its home.
-func (ClaudeCode) SessionFile(env []string, home, session, folder string) (string, bool) {
-	path := filepath.Join(ClaudeHome(env, home), "projects", ClaudeProjectName(folder), session+".jsonl")
+// the run works in: under the project's folder of dir.
+func (ClaudeCode) SessionFile(dir, session, folder string) (string, bool) {
+	path := filepath.Join(dir, "projects", ClaudeProjectName(folder), session+".jsonl")
 	if st, err := os.Stat(path); err == nil && st.Mode().IsRegular() {
 		return path, true
 	}
@@ -1247,61 +1240,6 @@ func InputDiff(tool string, input json.RawMessage) *DiffWriter {
 		}
 	}
 	return d
-}
-
-// addedHunk is a new file's text as a diff's hunk: every line added.
-func addedHunk(text string) *DiffWriter { return wholeHunk(text, "@@ -0,0 +1,%d @@", "+") }
-
-// deletedHunk is a deleted file's text as a diff's hunk: every line removed.
-func deletedHunk(text string) *DiffWriter { return wholeHunk(text, "@@ -1,%d +0,0 @@", "-") }
-
-// wholeHunk is a hunk of every line of text, each with mark, under a head
-// that counts them.
-func wholeHunk(text, head, mark string) *DiffWriter {
-	d := &DiffWriter{}
-	if text == "" {
-		return d
-	}
-	text = strings.TrimSuffix(text, "\n")
-	d.Line(fmt.Sprintf(head, strings.Count(text, "\n")+1))
-	for line := range strings.SplitSeq(text, "\n") {
-		d.Line(mark + line)
-	}
-	return d
-}
-
-// DiffWriter makes an edit's diff line by line, counting the lines it
-// adds and removes, and keeping at most twice what an item carries of it
-// (the rest counted, not kept): the transcript masks it, then cuts it.
-type DiffWriter struct {
-	b              strings.Builder
-	added, removed int
-	cut            bool
-}
-
-// Line adds a line of the diff.
-func (d *DiffWriter) Line(s string) {
-	switch {
-	case strings.HasPrefix(s, "+"):
-		d.added++
-	case strings.HasPrefix(s, "-"):
-		d.removed++
-	}
-	if d.cut || d.b.Len()+len(s)+1 > 2*wire.MaxDiffBody {
-		d.cut = true
-		return
-	}
-	if d.b.Len() > 0 {
-		d.b.WriteByte('\n')
-	}
-	d.b.WriteString(s)
-}
-
-func (d *DiffWriter) empty() bool { return d.b.Len() == 0 && !d.cut }
-
-// Told puts the diff in a tool's result.
-func (d *DiffWriter) Told(res *ToolResult) {
-	res.Diff, res.Added, res.Removed, res.DiffCut = d.b.String(), d.added, d.removed, d.cut
 }
 
 // counted counts what a line tells of a message's usage: what it adds to
