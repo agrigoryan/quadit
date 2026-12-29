@@ -62,11 +62,13 @@ type claim struct {
 	session string               // the program's session: Claude Code's chosen or resumed one, Codex's said one
 	fresh   bool                 // the session is a new one
 	tools   bool                 // the program began to work in this attempt: it is not started again
+	calls   map[string]bool      // the tools and subagents of this attempt begun and not ended, by the program's id
 	accept  *wire.Accepted       // made once the program took the task on
 	// acceptWanted is a program that took the task on before it said its
 	// session (Codex's thread): the accept is made once it says it.
 	acceptWanted bool
-	acceptDone   bool // Accept committed
+	acceptDone   bool          // Accept committed
+	silentFor    time.Duration // the limit the idle watchdog stopped it at (the attempt's goroutine alone)
 	// plan is the session's to-do list as the program said it last, for
 	// the session's row; planSent the version of it written.
 	plan              *wire.SessionPlan
@@ -528,7 +530,7 @@ func (c *claim) attempts(ctx context.Context, resume string) ending {
 		case out.Kind == agent.OutcomeNotSignedIn:
 			return failed(wire.ReasonNotSignedIn, c.lastWords(out), c.prog.Title()+" is not signed in on this computer")
 		case how == endedIdle:
-			return failed(wire.ReasonIdle, c.lastWords(out), fmt.Sprintf("%s printed nothing for %s, so Quadit stopped it", c.prog.Title(), t.idle))
+			return failed(wire.ReasonIdle, c.lastWords(out), fmt.Sprintf("%s printed nothing for %s, so Quadit stopped it", c.prog.Title(), c.silentFor))
 		case out.Kind == agent.OutcomeLostSession && !begun && !lostHere && attempt < 3:
 			lostHere, resume = true, ""
 			c.transcript.notice(c.prog.Title() + "'s session was not on this computer: starting a new one")
@@ -629,6 +631,7 @@ func (c *claim) sawEvents(events []agent.Event) {
 			}
 		case agent.UnreadableLine, agent.ToolBegun, agent.ToolEnded, agent.SubagentBegun, agent.SubagentEnded:
 			c.tools = true // the work may have had effects: not started again
+			c.sawCall(ev)
 		case agent.PlanSaid:
 			c.plan = &wire.SessionPlan{Tasks: slices.Clone(ev.Tasks[:min(len(ev.Tasks), agent.MaxPlan)])}
 			c.planNow++
@@ -639,6 +642,30 @@ func (c *claim) sawEvents(events []agent.Event) {
 	if accepted {
 		c.writer.kick()
 	}
+}
+
+// sawCall keeps which calls are open; c.mu held.
+func (c *claim) sawCall(ev agent.Event) {
+	switch ev := ev.(type) {
+	case agent.ToolBegun:
+		c.calls[ev.ID] = true
+	case agent.SubagentBegun:
+		c.calls[ev.ID] = true
+	case agent.ToolEnded:
+		delete(c.calls, ev.ID)
+	case agent.SubagentEnded:
+		delete(c.calls, ev.ID)
+	}
+}
+
+// silenceAllowed is how long the program may print nothing now.
+func (c *claim) silenceAllowed() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.calls) > 0 {
+		return c.r.t.idleInCall
+	}
+	return c.r.t.idle
 }
 
 // makeAccept makes the accept, of the session known; c.mu held.

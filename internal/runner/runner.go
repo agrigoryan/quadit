@@ -84,7 +84,8 @@ type timings struct {
 	retryFirst   time.Duration    // a write that did not commit is tried again after this, doubling
 	retryMost    time.Duration
 	writesAfter  time.Duration // after the runner's ctx ends, writes go on this long (§4.3: reserved for End, Reaped)
-	idle         time.Duration // the idle watchdog, in time awake
+	idle         time.Duration // the idle watchdog, in time awake: how long a program may print nothing
+	idleInCall   time.Duration // the same while a tool or a subagent it started has not ended: a build prints nothing here
 	watchdogTick time.Duration
 	ladders      system.Ladders
 	drain        time.Duration   // the pipes after the program exited
@@ -104,7 +105,7 @@ type timings struct {
 func defaultTimings() *timings {
 	return &timings{
 		round: 5 * time.Second, items: 400 * time.Millisecond, retryFirst: 500 * time.Millisecond, retryMost: 15 * time.Second, writesAfter: 25 * time.Second,
-		idle: 30 * time.Minute, watchdogTick: 10 * time.Second, ladders: system.DefaultLadders(), drain: 5 * time.Second,
+		idle: 30 * time.Minute, idleInCall: 6 * time.Hour, watchdogTick: 10 * time.Second, ladders: system.DefaultLadders(), drain: 5 * time.Second,
 		attemptWaits: []time.Duration{10 * time.Second, time.Minute}, sessionQuiet: 5 * time.Minute, sessionCheck: 30 * time.Second,
 		probeWithin: 10 * time.Second, promptWrite: time.Minute, setupWithin: 8 * time.Minute, goneWithin: 2 * time.Second,
 	}

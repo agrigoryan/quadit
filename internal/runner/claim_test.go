@@ -16,6 +16,7 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/agent"
+	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
 	"github.com/agrigoryan/quadit/internal/runner/locks"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/runner/seam/seamtest"
@@ -671,6 +672,46 @@ func TestAProgramSilentPastTheIdleLimitIsStopped(t *testing.T) {
 	if alive(w.starts()[0].PID) {
 		t.Fatal("the program runs on")
 	}
+}
+
+// A program that prints nothing while a command it started runs is given
+// longer: past the idle limit it works on, and is stopped only at the
+// limit of an open call. Once the command ended the idle limit holds again.
+func TestAProgramSilentWhileItsCommandRunsIsGivenLonger(t *testing.T) {
+	t.Parallel()
+	call := `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"make all"}}]}}`
+	ended := `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"ok"}]}}`
+	start := func(t *testing.T, steps ...fakeagent.Step) (*world, string) {
+		t.Helper()
+		w := newWorld(t, "claude", slices.Concat(working[:2], steps, working[2:]))
+		run := w.request(w.grant("SVA-12"))
+		w.serve()
+		w.waitFor(t, "the accept", func() bool { return w.accepted(run) != nil })
+		w.ready(t)
+		w.clock.holdAwake()
+		return w, run
+	}
+	t.Run("open", func(t *testing.T) {
+		t.Parallel()
+		w, run := start(t, fakeagent.Step{Out: call})
+		w.clock.advance(w.times.idle)
+		time.Sleep(20 * w.times.watchdogTick)
+		if len(w.ends(run)) > 0 {
+			t.Fatalf("stopped while its command ran: %+v", w.ends(run))
+		}
+		w.clock.advance(w.times.idleInCall - w.times.idle)
+		if end := w.waitEnd(t, run); end.Reason != wire.ReasonIdle {
+			t.Fatalf("the end %+v", end)
+		}
+	})
+	t.Run("ended", func(t *testing.T) {
+		t.Parallel()
+		w, run := start(t, fakeagent.Step{Out: call}, fakeagent.Step{Out: ended})
+		w.clock.advance(w.times.idle)
+		if end := w.waitEnd(t, run); end.Reason != wire.ReasonIdle {
+			t.Fatalf("the end %+v", end)
+		}
+	})
 }
 
 // A run handed out again (its attempt above 1) says so in its prompt; a

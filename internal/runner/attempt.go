@@ -180,6 +180,9 @@ func (c *claim) attempt(ctx context.Context, spec agent.RunSpec, prompt string, 
 		return agent.Outcome{Kind: agent.OutcomeFailed, Detail: err.Error()}, endedNotStarted, fmt.Errorf("the program could not be let go: %w", err)
 	}
 	c.attemptN = n
+	c.mu.Lock()
+	c.calls = map[string]bool{}
+	c.mu.Unlock()
 	r.log.Info("a run's program started", c.logAttrs()...)
 	switch group.LaunchSaid(system.LaunchWithin, c.forceAsked) { // a force stop waits on nothing
 	case system.LaunchFolderMoved:
@@ -304,8 +307,8 @@ watch:
 				how = endedInfra
 				finished = t.ladders.Ladder(group, t.ladders.Stop, exited, cuts...)
 			case <-tick.C:
-				if r.d.Clock.Awake()-time.Duration(lastOutput.Load()) >= t.idle {
-					how = endedIdle
+				if allowed := c.silenceAllowed(); r.d.Clock.Awake()-time.Duration(lastOutput.Load()) >= allowed {
+					how, c.silentFor = endedIdle, allowed
 					finished = t.ladders.Ladder(group, t.ladders.Stop, exited, cuts...)
 					if c.stopped() || isClosed(c.forceAsked) {
 						how = endedByStop // a member's stop won while it went
