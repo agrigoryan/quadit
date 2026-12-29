@@ -59,7 +59,6 @@ type AgentsAdmin struct {
 	NewWorkspacesAllowed bool              `json:"new_workspaces_allowed"`
 	Isolation            string            `json:"isolation"`
 	ContainerImage       string            `json:"container_image,omitempty"`
-	WarmSessions         bool              `json:"warm_sessions"`
 	Hold                 HoldView          `json:"hold"`
 	Programs             []ProgramView     `json:"programs"`
 	Logins               []LoginView       `json:"logins"`
@@ -200,7 +199,7 @@ func (e *Engine) ReadAgents(ctx context.Context, thisHost string, here, canHold 
 		}
 		out = AgentsAdmin{Enabled: settings.Enabled, CanHold: canHold, Parallel: settings.Parallel, Paused: settings.Paused,
 			NewWorkspacesAllowed: settings.NewWorkspacesAllowed, Isolation: cmp.Or(settings.Isolation, core.IsolationHost),
-			ContainerImage: settings.ContainerImage, WarmSessions: settings.WarmSessions, Settings: settings,
+			ContainerImage: settings.ContainerImage, Settings: settings,
 			Programs: []ProgramView{}, Logins: []LoginView{}, Accounts: []AccountView{}, Quarantine: []QuarantineView{}, Requests: []HostRequestView{},
 			Hold: HoldView{ThisHost: thisHost, Fence: hold.Fence, Binding: hold.Binding, TakenAt: msOrNil(hold.TakenAt), BoundAt: msOrNil(hold.BoundAt),
 				HolderHere: here}}
@@ -274,7 +273,6 @@ type AgentsChange struct {
 	NewWorkspacesAllowed *bool   `json:"new_workspaces_allowed"`
 	Isolation            *string `json:"isolation"`
 	ContainerImage       *string `json:"container_image"`
-	WarmSessions         *bool   `json:"warm_sessions"`
 }
 
 const containerImageMost = 256
@@ -324,11 +322,8 @@ func (e *Engine) SetAgents(ctx context.Context, by string, ch AgentsChange) erro
 		}
 		set["container_image"] = img
 	}
-	if ch.WarmSessions != nil {
-		set["warm_sessions"] = *ch.WarmSessions
-	}
 	if len(set) == 2 {
-		return invalid("", "send enabled, parallel, paused, new_workspaces_allowed, isolation, container_image or warm_sessions")
+		return invalid("", "send enabled, parallel, paused, new_workspaces_allowed, isolation or container_image")
 	}
 	return e.st.Atomic(ctx, func(db store.DB) error {
 		n, err := db.Update(ctx, "agent_settings", set, store.Eq("id", 1))

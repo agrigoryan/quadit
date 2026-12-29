@@ -69,7 +69,6 @@ export interface AgentSettings {
   new_workspaces_allowed: boolean;
   isolation: string;
   container_image?: string;
-  warm_sessions: boolean;
   updated_at: number;
   updated_by?: string;
 }

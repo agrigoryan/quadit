@@ -340,9 +340,6 @@ func (o *opRun) inspectInput(git place.GitRun) place.InspectInput {
 // turn(main) and presence(main); any other takes them.
 func (o *opRun) lock(ctx context.Context) error {
 	r, q := o.r, o.q
-	if !r.warm.evictPlace(q.Tree, q.Source.ID, "", q.Source.Path) {
-		return locks.ErrBusy
-	}
 	check := opSourceCheck(q.Source)
 	var wants []locks.Want
 	var held []system.HeldLock
