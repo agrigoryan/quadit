@@ -69,8 +69,13 @@ type ProcessGroup struct {
 	// marker is, for a group whose leader is gone (StuckGroup), the
 	// record's id: only the processes that carry it are signaled.
 	marker  string
-	untrack func() // its Groups' (track): it is no longer this process's
+	id      string   // its record's id, which everything it started carries (GroupMarker); "" when not recorded
+	outside []HeldBy // what it started outside the group, found as it was killed (killAll)
+	untrack func()   // its Groups' (track): it is no longer this process's
 }
+
+// recordedAs tells the group its record's id.
+func (g *ProcessGroup) recordedAs(id string) { g.id = id }
 
 // keepHold: the group holds its own copy of its hold file (inherited);
 // this process keeps none.
@@ -245,7 +250,8 @@ func (g *ProcessGroup) Started() string { return g.start }
 func (g *ProcessGroup) Check() ProcessCheck { return CheckProcess(g.Pgid, g.start) }
 
 // Signal sends sig to every process of the group, when the group can be
-// told to be the one recorded; it says whether it did. A group this
+// told to be the one recorded; it says whether it did. SigKill ends what
+// they started outside the group too (killAll). A group this
 // process started and has not reaped is its own: once its leader was
 // checked, it goes by its members (its id is no other's while the leader
 // is unreaped). A group a person looked at (StuckGroup) whose leader is
@@ -278,8 +284,11 @@ func (g *ProcessGroup) Signal(sig groupSignal) bool {
 	case g.own:
 		g.Verified = true
 	}
-	s := map[groupSignal]syscall.Signal{SigInterrupt: syscall.SIGINT, SigTerminate: syscall.SIGTERM, SigKill: syscall.SIGKILL}[sig]
-	_ = syscall.Kill(-g.Pgid, s) // a group already gone has nothing to stop
+	if sig == SigKill {
+		g.killAll()
+		return true
+	}
+	_ = syscall.Kill(-g.Pgid, unixSignal(sig)) // a group already gone has nothing to stop
 	return true
 }
 
@@ -300,17 +309,18 @@ func StuckGroup(pid int, start, id string) *ProcessGroup {
 // only then are its members its own.
 func (g *ProcessGroup) IDOurs() bool { return g.Check() == ProcessOurs }
 
-// Alive reports whether any process is left in the group's id that has
-// not ended. Members that cannot be read are taken as left, never as
+// Alive reports whether any process is left in the group's id, or of what
+// was killed outside it, that has not ended. Members that cannot be read are taken as left, never as
 // gone; so is a group whose id another group has taken since (it is not
 // empty either way).
 func (g *ProcessGroup) Alive() bool { return !g.gone() }
 
 // gone reports whether the group surely has nothing left: no process of
-// its id that has not ended, whatever its leader is now.
+// its id that has not ended, whatever its leader is now, nor any that was
+// killed outside it.
 func (g *ProcessGroup) gone() bool {
 	n, err := GroupLive(g.Pgid)
-	return err == nil && n == 0
+	return err == nil && n == 0 && g.outsideGone()
 }
 
 // exitPoll is how often the end of a group's leader is looked for.

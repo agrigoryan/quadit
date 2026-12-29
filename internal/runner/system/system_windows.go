@@ -143,6 +143,10 @@ func (g *ProcessGroup) keepHold(hold *os.File) bool {
 	return true
 }
 
+// recordedAs: Windows has no use for the record's id, the job holds
+// everything the group started.
+func (g *ProcessGroup) recordedAs(string) {}
+
 // jobProof is, for a group this process holds the job of, whether its
 // job counts no process: the hold file is this process's own meanwhile,
 // and proves nothing.

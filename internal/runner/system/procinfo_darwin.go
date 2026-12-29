@@ -29,8 +29,29 @@ func ProcessInfo(pid int) (start string, ended bool, err error) {
 	if int(k.Proc.P_pid) != pid {
 		return "", false, fmt.Errorf("the kernel answered for process %d, not %d", k.Proc.P_pid, pid)
 	}
+	return startOf(k), k.Proc.P_stat == zombie, nil
+}
+
+// startOf is a process's start as it is recorded.
+func startOf(k *unix.KinfoProc) string {
 	t := k.Proc.P_starttime
-	return fmt.Sprintf("darwin:%d.%06d", t.Sec, t.Usec), k.Proc.P_stat == zombie, nil
+	return fmt.Sprintf("darwin:%d.%06d", t.Sec, t.Usec)
+}
+
+// processTable is every process that has not ended (sysctl
+// kern.proc.all).
+func processTable() ([]tableEntry, error) {
+	procs, err := unix.SysctlKinfoProcSlice("kern.proc.all")
+	if err != nil {
+		return nil, err
+	}
+	var out []tableEntry
+	for i := range procs {
+		if p := &procs[i]; p.Proc.P_stat != zombie {
+			out = append(out, tableEntry{pid: int(p.Proc.P_pid), ppid: int(p.Eproc.Ppid), pgid: int(p.Eproc.Pgid), start: startOf(p)})
+		}
+	}
+	return out, nil
 }
 
 // GroupLive counts the processes of the group pgid that have not ended.

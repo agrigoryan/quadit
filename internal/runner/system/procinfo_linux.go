@@ -12,11 +12,12 @@ import (
 )
 
 // procStat is the fields of /proc/PID/stat a runner reads: the state
-// (field 3), the process group (5) and the start in clock ticks after
+// (field 3), the parent (4), the process group (5) and the start in clock ticks after
 // boot (22). The command's name (2) is in parentheses and may hold
 // anything, so fields are counted from the last ')'.
 type procStat struct {
 	state byte
+	ppid  int
 	pgrp  int
 	ticks string
 }
@@ -37,11 +38,15 @@ func readProcStat(pid int) (procStat, error) {
 	if len(fields) < 20 || len(fields[0]) != 1 {
 		return procStat{}, fmt.Errorf("/proc/%d/stat cannot be read", pid)
 	}
+	ppid, err := strconv.Atoi(fields[1])
+	if err != nil {
+		return procStat{}, fmt.Errorf("/proc/%d/stat cannot be read", pid)
+	}
 	pgrp, err := strconv.Atoi(fields[2])
 	if err != nil {
 		return procStat{}, fmt.Errorf("/proc/%d/stat cannot be read", pid)
 	}
-	return procStat{state: fields[0][0], pgrp: pgrp, ticks: fields[19]}, nil
+	return procStat{state: fields[0][0], ppid: ppid, pgrp: pgrp, ticks: fields[19]}, nil
 }
 
 // ProcessInfo is what the kernel keeps of the process pid: its start, as
@@ -53,19 +58,59 @@ func ProcessInfo(pid int) (start string, ended bool, err error) {
 	if err != nil {
 		return "", false, err
 	}
-	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	since, err := startsSince()
 	if err != nil {
 		return "", false, err
+	}
+	if strings.Trim(st.ticks, "0123456789") != "" || st.ticks == "" {
+		return "", false, fmt.Errorf("what the kernel keeps of process %d cannot be read", pid)
+	}
+	return since + st.ticks, st.ended(), nil
+}
+
+// ended says whether the process ended unreaped.
+func (st procStat) ended() bool { return st.state == 'Z' || st.state == 'X' }
+
+// startsSince is what every start is recorded with before its ticks: the
+// boot's id and the pid namespace.
+func startsSince() (string, error) {
+	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	if err != nil {
+		return "", err
 	}
 	ns, err := os.Readlink("/proc/self/ns/pid")
 	if err != nil {
-		return "", false, err
+		return "", err
 	}
 	bootID := strings.TrimSpace(string(boot))
-	if bootID == "" || ns == "" || strings.Trim(st.ticks, "0123456789") != "" || st.ticks == "" {
-		return "", false, fmt.Errorf("what the kernel keeps of process %d cannot be read", pid)
+	if bootID == "" || ns == "" {
+		return "", errors.New("the kernel's boot id or pid namespace cannot be read")
 	}
-	return "linux:" + bootID + ":" + ns + ":" + st.ticks, st.state == 'Z' || st.state == 'X', nil
+	return "linux:" + bootID + ":" + ns + ":", nil
+}
+
+// processTable is every process that has not ended, those that cannot be
+// read passed over.
+func processTable() ([]tableEntry, error) {
+	since, err := startsSince()
+	if err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return nil, err
+	}
+	var out []tableEntry
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil {
+			continue
+		}
+		if st, err := readProcStat(pid); err == nil && !st.ended() {
+			out = append(out, tableEntry{pid: pid, ppid: st.ppid, pgid: st.pgrp, start: since + st.ticks})
+		}
+	}
+	return out, nil
 }
 
 // GroupLive counts the processes of the group pgid that have not ended.
@@ -106,7 +151,7 @@ func groupMembers(pgid int) ([]int, error) {
 			unread = err
 			continue
 		}
-		if st.pgrp == pgid && st.state != 'Z' && st.state != 'X' {
+		if st.pgrp == pgid && !st.ended() {
 			pids = append(pids, pid)
 		}
 	}

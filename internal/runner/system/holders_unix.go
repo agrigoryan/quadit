@@ -26,10 +26,17 @@ func processesOf(pgid int) ([]HeldBy, error) {
 
 // Signal sends sig to the process h names, only while it is still that
 // process (its start read again right before); it says whether it did.
-func (h HeldBy) Signal(sig groupSignal) bool {
+func (h HeldBy) Signal(sig groupSignal) bool { return h.send(unixSignal(sig)) }
+
+// send is Signal with a signal of the system's.
+func (h HeldBy) send(s syscall.Signal) bool {
 	if CheckProcess(h.PID, h.Start) != ProcessOurs {
 		return false
 	}
-	s := map[groupSignal]syscall.Signal{SigInterrupt: syscall.SIGINT, SigTerminate: syscall.SIGTERM, SigKill: syscall.SIGKILL}[sig]
 	return syscall.Kill(h.PID, s) == nil
+}
+
+// unixSignal is the system's signal for sig.
+func unixSignal(sig groupSignal) syscall.Signal {
+	return map[groupSignal]syscall.Signal{SigInterrupt: syscall.SIGINT, SigTerminate: syscall.SIGTERM, SigKill: syscall.SIGKILL}[sig]
 }

@@ -19,6 +19,10 @@ import (
 // its value the file it writes its pid to.
 const escapeVar = "SYSTEM_TEST_ESCAPE"
 
+// escapeChildVar, set, has that descendant start /bin/sleep, its pid in
+// escapeVar's file with .child after its name.
+const escapeChildVar = "SYSTEM_TEST_ESCAPE_CHILD"
+
 // escapeIfAsked, started with escapeVar, leaves the group it was started
 // in (a session of its own), closes every descriptor it inherited, says
 // its pid and waits to be killed (a minute at most).
@@ -33,6 +37,13 @@ func escapeIfAsked() {
 		_ = syscall.Close(fd)
 	}
 	_ = os.WriteFile(os.Getenv(escapeVar), []byte(strconv.Itoa(os.Getpid())), 0o600)
+	if os.Getenv(escapeChildVar) != "" {
+		c := exec.Command("/bin/sleep", "60")
+		if c.Start() != nil {
+			os.Exit(2)
+		}
+		_ = os.WriteFile(os.Getenv(escapeVar)+".child", []byte(strconv.Itoa(c.Process.Pid)), 0o600)
+	}
 	time.Sleep(time.Minute)
 	os.Exit(0)
 }

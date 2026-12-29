@@ -317,6 +317,7 @@ func (gs *Groups) track(id string, group *ProcessGroup) {
 		gs.live = map[string]*ProcessGroup{}
 	}
 	gs.live[id] = group
+	group.recordedAs(id)
 	group.untrack = func() {
 		gs.mu.Lock()
 		defer gs.mu.Unlock()
