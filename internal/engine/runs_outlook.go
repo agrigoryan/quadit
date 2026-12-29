@@ -93,13 +93,6 @@ func (e *Engine) NewTaskOutlook(ctx context.Context, db store.DB, agent core.Mem
 	return e.runOutlook(ctx, db, agent, askedBy, byAgent, t, false, now)
 }
 
-// NewChatOutlook says what would happen at now (ms) if a person started
-// a projectless chat (or wrote to their standing chat) with agent.
-func (e *Engine) NewChatOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, workspaceID string, now int64) (Outlook, error) {
-	ch := core.Chat{ID: core.ChatID(id.New()), ThreadID: core.ThreadID(id.New()), WorkspaceID: workspaceID, AgentID: agent.UserID, CreatedBy: askedBy}
-	return e.runOutlook(ctx, db, agent, askedBy, byAgent, ChatWork(ch), false, now)
-}
-
 // runOutlook is RunOutlook past the task's own state; t is made or not.
 func (e *Engine) runOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, t Work, made bool, now int64) (Outlook, error) {
 	r := runReads{ctx: ctx, db: db, at: now}

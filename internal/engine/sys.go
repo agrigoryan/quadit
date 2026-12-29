@@ -22,9 +22,7 @@ func (e *Engine) System(ctx context.Context, workspaceID, actorID string, fn fun
 		if err := tx.Get(ctx, &m, store.Eq("user_id", actorID)); err != nil {
 			return fmt.Errorf("system actor %s: %w", actorID, err)
 		}
-		c := &cx{Resolver: &Resolver{ctx: ctx, db: tx, actor: m, at: e.now().UnixMilli()}, e: e, tx: tx, ws: workspaceID, system: true,
-			change: Change{ID: id.New(), Type: "system"}, notified: map[string]bool{}}
-		if err := fn(&Sys{c: c}); err != nil {
+		if err := fn(&Sys{c: e.systemIn(ctx, tx, workspaceID, m)}); err != nil {
 			return err
 		}
 		seq = tx.Seq()
@@ -34,6 +32,12 @@ func (e *Engine) System(ctx context.Context, workspaceID, actorID string, fn fun
 		e.OnCommit(workspaceID, seq)
 	}
 	return err
+}
+
+// systemIn is what the engine itself writes with, in tx, in member m's name.
+func (e *Engine) systemIn(ctx context.Context, tx store.Tx, workspaceID string, m core.Member) *cx {
+	return &cx{Resolver: &Resolver{ctx: ctx, db: tx, actor: m, at: e.now().UnixMilli()}, e: e, tx: tx, ws: workspaceID, system: true,
+		change: Change{ID: id.New(), Type: "system"}, notified: map[string]bool{}}
 }
 
 // Sys is what a system write may do.

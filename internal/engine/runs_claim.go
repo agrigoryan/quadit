@@ -460,7 +460,7 @@ func (c *cx) giveUpSession(where ...store.Cond) error {
 			continue
 		}
 		if _, err := c.tx.Update(c.ctx, "agent_sessions", map[string]any{"native_session": "", "session_state": core.SessionNone, "program": "",
-			"folder": "", "binding": nil, "file_mark": "", "plan": nil, "generation": conv.Generation + 1, "updated_seq": c.tx.Seq()},
+			"folder": "", "binding": nil, "file_mark": "", "plan": nil, "seen_seq": 0, "generation": conv.Generation + 1, "updated_seq": c.tx.Seq()},
 			store.Eq("id", conv.ID), store.Eq("generation", conv.Generation)); err != nil {
 			return err
 		}

@@ -66,10 +66,9 @@ func (e *exporter) load() (*exportRows, error) {
 	return r, nil
 }
 
-// omitPrivateChats leaves other people's chats of no project (C18b) and
-// everything on their threads out of a workspace export — including
-// historical events of purged private chats and options of trashed
-// decisions on private chats.
+// omitPrivateChats leaves other people's own chats and everything on their
+// threads out of a workspace export, options of trashed decisions and the
+// events of a chat no longer there included.
 func (e *exporter) omitPrivateChats(r *exportRows, byName map[string]any, evs *[]core.Event) error {
 	me := e.who.member.UserID
 	chats, _ := byName["chats"].([]core.Chat)
@@ -77,7 +76,7 @@ func (e *exporter) omitPrivateChats(r *exportRows, byName map[string]any, evs *[
 	hiddenThreads := map[core.ThreadID]bool{}
 	keptChats := make([]core.Chat, 0, len(chats))
 	for _, ch := range chats {
-		if ch.ProjectID == "" && ch.CreatedBy != me {
+		if !e.who.seesChat(ch) {
 			hiddenChats[string(ch.ID)] = true
 			hiddenThreads[ch.ThreadID] = true
 			continue

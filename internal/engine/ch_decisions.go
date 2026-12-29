@@ -181,8 +181,8 @@ func (c *cx) askedOf(a decisionOpenArgs, kind string, t Work) (string, error) {
 	if asked != "" && asked == c.actor.UserID {
 		return "", invalid("ask", "you cannot ask yourself: someone else has to answer")
 	}
-	if t.IsChat() && t.ProjectID == "" && asked != "" && asked != t.Chat.CreatedBy && asked != t.Chat.AgentID {
-		return "", invalid("ask", "%s is a private chat: a question in it is asked of its starter or its agent", t.Key)
+	if t.IsChat() && t.ProjectID == "" && asked != "" && asked != t.Chat.PersonID && asked != t.Chat.AgentID {
+		return "", invalid("ask", "%s is a private chat: a question in it is asked of its person or its agent", t.Key)
 	}
 	if t.IsChat() && asked != "" && asked != t.Chat.AgentID {
 		// A chat has one agent: a question in it is a person's or that agent's.
@@ -191,7 +191,7 @@ func (c *cx) askedOf(a decisionOpenArgs, kind string, t Work) (string, error) {
 			return "", err
 		}
 		if agent {
-			return "", invalid("ask", "%s is one agent's chat: a question in it is asked of a person or of its own agent", t.Key)
+			return "", invalid("ask", "one agent answers in %s: a question in it is asked of a person or of that agent", t.Key)
 		}
 	}
 	if kind == core.DecisionApproval && a.Action != "" && asked != "" {
@@ -304,7 +304,7 @@ func (c *cx) taskOrChat(task, chat string) (Work, error) {
 	case task != "" && chat != "":
 		return Work{}, invalid("chat", "give task or chat, not both")
 	case chat != "":
-		ch, err := c.liveChat("chat", chat)
+		ch, err := c.chat("chat", chat)
 		return ChatWork(ch), err
 	case task == "":
 		return Work{}, invalid("task", "task is required (or chat)")
@@ -934,7 +934,7 @@ func (c *cx) decisionOnTask(ref string) (string, error) {
 	key, nth, numbered := strings.Cut(ref, "#")
 	var t Work
 	if _, chat := core.ChatNumber(key); chat {
-		ch, err := c.liveChat("id", key)
+		ch, err := c.chat("id", key)
 		if err != nil {
 			return "", err
 		}

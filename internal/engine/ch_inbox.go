@@ -50,7 +50,7 @@ func notificationRead(c *cx, a notificationReadArgs) error {
 		}
 		conds = append(conds, store.Eq("thread_id", t.ThreadID))
 	case a.Chat != "":
-		ch, err := c.anyChat("chat", a.Chat)
+		ch, err := c.chat("chat", a.Chat)
 		if err != nil {
 			return err
 		}

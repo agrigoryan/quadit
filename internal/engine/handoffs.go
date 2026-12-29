@@ -50,7 +50,7 @@ func (c *cx) handOff(t core.Task, how string) error {
 			return err
 		}
 		for _, h := range rows {
-			if direct, err := c.directHandoff(h); err != nil {
+			if direct, err := c.directHandoff(h, ""); err != nil {
 				return err
 			} else if direct {
 				chats = append(chats, h.ThreadID)
@@ -74,7 +74,7 @@ func (c *cx) handOff(t core.Task, how string) error {
 			return err
 		}
 		seq := c.tx.NextSeq()
-		h := core.Handoff{ID: hid, WorkspaceID: c.ws, ThreadID: thread, TaskID: t.ID, RunID: c.run.ID, How: how, CreatedAt: c.at, UpdatedSeq: seq}
+		h := core.Handoff{ID: hid, WorkspaceID: c.ws, ThreadID: thread, TaskID: t.ID, RunID: c.run.ID, AskedBy: c.run.AskedBy, How: how, CreatedAt: c.at, UpdatedSeq: seq}
 		if err := c.tx.Insert(c.ctx, h); err != nil {
 			return err
 		}
@@ -91,14 +91,15 @@ func (c *cx) handOff(t core.Task, how string) error {
 }
 
 // directHandoff reports whether hand-off h was made by a run of its chat
-// itself, not inherited from a task the chat handed off.
-func (c *cx) directHandoff(h core.Handoff) (bool, error) {
+// itself, not inherited from a task the chat handed off; with an agent
+// given, by a run of that agent's.
+func (c *cx) directHandoff(h core.Handoff, agentID string) (bool, error) {
 	if h.RunID == "" {
 		return false, nil
 	}
 	var run core.Run
 	found, err := store.Find(c.ctx, c.tx, &run, store.Eq("id", h.RunID))
-	return found && run.ThreadID == h.ThreadID, err
+	return found && run.ThreadID == h.ThreadID && (agentID == "" || run.AgentID == agentID), err
 }
 
 // wakesItself reports whether the change's assignment of task t to its

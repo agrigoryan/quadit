@@ -233,16 +233,15 @@ func (c *cx) session(agentID string, w Work) (core.AgentSession, error) {
 	return conv, c.tx.Insert(c.ctx, conv)
 }
 
-// chatsOwnAgent refuses an agent a session or a run in a chat that is not
-// its own: a chat has one agent, for good (C17e). Any other thread is
-// anyone's.
+// chatsOwnAgent refuses an agent a new session or run in a chat another
+// one answers in now. Any other thread is anyone's.
 func (c *cx) chatsOwnAgent(agentID string, th core.ThreadID) error {
 	var ch core.Chat
 	there, err := store.Find(c.ctx, c.tx, &ch, store.Eq("thread_id", th))
 	if err != nil || !there || ch.AgentID == agentID {
 		return err
 	}
-	return forbidden("%s is another agent's chat: an agent works only in its own chat", ch.Key())
+	return forbidden("another agent answers in %s", ch.Key())
 }
 
 // runReads is what the queue's reads need, inside a change or outside
@@ -647,7 +646,7 @@ func (st standing) goOn(run core.Run) bool {
 		return false
 	}
 	if run.ProjectID == "" {
-		return t.Chat != nil && t.Chat.CreatedBy == run.AskedBy && mayWorkIn(asker, "")
+		return t.Chat != nil && t.Chat.PersonID == run.AskedBy && mayWorkIn(asker, "")
 	}
 	return agent.Scope.MayRead(run.ProjectID) && mayWorkIn(asker, run.ProjectID)
 }
@@ -764,6 +763,17 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 	if goesOn {
 		if goesOn, err = c.reads().goOn(*run); err != nil {
 			return true, err
+		}
+	}
+	// Another agent answers in the chat since: what this one leaves, with
+	// what it was asked and did not answer, is that agent's.
+	if !e.askedAgain && !e.last {
+		ch, passed, err := c.passedChat(*run)
+		if err != nil {
+			return true, err
+		}
+		if passed {
+			return true, c.passOn(ch, conv, *run, goesOn || !accepted && e.state == core.RunFailed)
 		}
 	}
 	// A continuation that met the limit again before its program took the

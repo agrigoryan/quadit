@@ -202,28 +202,40 @@ type Wait struct {
 
 // Grant is a run granted to this host, with everything it needs to start.
 type Grant struct {
-	Ref          ClaimRef         `json:"ref"`
-	Token        string           `json:"-"`         // the run token: masked, never written
-	Workspace    string           `json:"workspace"` // the workspace's id (QUADIT_WORKSPACE)
-	Agent        GrantAgent       `json:"agent"`
-	Task         wire.ClaimOwner  `json:"task,omitzero"`
-	Chat         wire.ClaimOwner  `json:"chat,omitzero"`
-	AskedBy      string           `json:"asked_by"`
-	Session      GrantSession     `json:"session"`
-	Attempt      int              `json:"attempt"` // the run's attempt: 1 the first time it is handed out
-	Interrupted  bool             `json:"interrupted"`
-	ContinuesRun string           `json:"continues_run,omitempty"`
-	NextOrdinal  int              `json:"next_ordinal"`
-	Items        []wire.Item      `json:"items"`
-	ItemsLeft    int              `json:"items_left"`
-	Container    *GrantContainer  `json:"container,omitempty"`
-	Work         []wire.WorkItem  `json:"work"`
-	WorkMore     int              `json:"work_more"`
-	History      string           `json:"history,omitempty"` // the cursor of the first History page; "" none
-	Sources      []GrantSource    `json:"sources"`
-	Tree         *GrantTree       `json:"tree,omitempty"` // a task's worktree
-	Siblings     []wire.Sibling   `json:"siblings,omitempty"`
-	Limits       map[string]int64 `json:"limits,omitempty"`
+	Ref          ClaimRef        `json:"ref"`
+	Token        string          `json:"-"`         // the run token: masked, never written
+	Workspace    string          `json:"workspace"` // the workspace's id (QUADIT_WORKSPACE)
+	Agent        GrantAgent      `json:"agent"`
+	Task         wire.ClaimOwner `json:"task,omitzero"`
+	Chat         wire.ClaimOwner `json:"chat,omitzero"`
+	AskedBy      string          `json:"asked_by"`
+	Session      GrantSession    `json:"session"`
+	Attempt      int             `json:"attempt"` // the run's attempt: 1 the first time it is handed out
+	Interrupted  bool            `json:"interrupted"`
+	ContinuesRun string          `json:"continues_run,omitempty"`
+	NextOrdinal  int             `json:"next_ordinal"`
+	Items        []wire.Item     `json:"items"`
+	ItemsLeft    int             `json:"items_left"`
+	Container    *GrantContainer `json:"container,omitempty"`
+	Work         []wire.WorkItem `json:"work"`
+	WorkMore     int             `json:"work_more"`
+	// History is what a session that starts is told of a chat, and Since what
+	// one that goes on is (Session.Resume): what was said since it was last
+	// given anything.
+	History  GrantHistory     `json:"history,omitzero"`
+	Since    GrantHistory     `json:"since,omitzero"`
+	Sources  []GrantSource    `json:"sources"`
+	Tree     *GrantTree       `json:"tree,omitempty"` // a task's worktree
+	Siblings []wire.Sibling   `json:"siblings,omitempty"`
+	Limits   map[string]int64 `json:"limits,omitempty"`
+}
+
+// GrantHistory is a part of a chat's messages, up to the grant: the cursor
+// of its first History page, "" for none, and whether older messages, that
+// it would tell of too, are left out.
+type GrantHistory struct {
+	Cursor string `json:"cursor,omitempty"`
+	Older  bool   `json:"older,omitempty"`
 }
 
 // GrantAgent is the agent the run is of.

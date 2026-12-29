@@ -152,8 +152,11 @@ type AgentSession struct {
 	FileMark   string          `json:"-" db:"file_mark"`
 	Plan       json.RawMessage `json:"-" db:"plan,json"`
 	Generation int             `json:"generation" db:"generation"`
-	CreatedAt  int64           `json:"created_at" db:"created_at"`
-	UpdatedSeq int64           `json:"updated_seq" db:"updated_seq"`
+	// SeenSeq is the seq of the last message the program was given in this
+	// session: a chat's next run is told what was said after it.
+	SeenSeq    int64 `json:"-" db:"seen_seq"`
+	CreatedAt  int64 `json:"created_at" db:"created_at"`
+	UpdatedSeq int64 `json:"updated_seq" db:"updated_seq"`
 }
 
 // Run is one turn of a conversation, for one person (AskedBy): the
@@ -204,8 +207,11 @@ type Run struct {
 	Binding    int64  `json:"-" db:"binding"`
 	ClaimEnd   string `json:"-" db:"claim_end"`
 	SessionGen int    `json:"-" db:"session_gen"`
-	Attempt    int    `json:"attempt" db:"attempt"`
-	Program    string `json:"program,omitempty" db:"program"`
+	// GivenSeq is the feed's position its grant read at: what was said in a
+	// chat after it, the run was not told.
+	GivenSeq int64  `json:"-" db:"given_seq"`
+	Attempt  int    `json:"attempt" db:"attempt"`
+	Program  string `json:"program,omitempty" db:"program"`
 	// ProgramSession is the program's own session id. It is the computer's
 	// business: no read of a task or the feed shows it.
 	ProgramSession string `json:"-" db:"program_session"`

@@ -105,9 +105,7 @@ func (c *cx) waking(agent core.Member, n core.Notification, t Work, inPerson boo
 		return false, nil
 	case t.DeletedAt != 0 || !agent.Scope.MayRead(t.ProjectID) || !inPerson:
 		return false, nil
-	case t.IsChat() && t.ArchivedAt != 0: // an archived chat starts nothing
-		return false, nil
-	case t.IsChat() && agent.UserID != t.Chat.AgentID: // nor one of another agent's
+	case t.IsChat() && agent.UserID != t.Chat.AgentID: // another agent answers there
 		return false, nil
 	}
 	f, err := c.reads().readAskFacts([]core.Notification{n}, []Work{t})

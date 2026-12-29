@@ -25,8 +25,9 @@ type attachedFolder struct {
 // rest of the prompt's own bound is the items'.
 const historyBudget = maxPrompt / 2
 
-// prompt is the attempt's prompt: the grant's facts, and of a chat on a
-// fresh session its history, read in pages within the budget (§3: the
+// prompt is the attempt's prompt: the grant's facts, and of a chat what was
+// said, all of it on a fresh session and what is new on one resumed, read
+// in pages within the budget (§3: the
 // cursor goes on only once a page is in the prompt); masked whole, as
 // anything the program is told of others' words (a secret pasted in an
 // item, a value the masker knows).
@@ -52,19 +53,21 @@ func (c *claim) unmaskedPrompt(resume string, lostHere bool) (string, error) {
 		if pc.Anywhere {
 			pc.Folders = attachedFolders(c.place.attached, c.home)
 		}
-		if resume == "" && g.History != "" {
-			pc.History, pc.HistoryMore = c.history(g.History)
+		told := g.History
+		if resume != "" {
+			told = g.Since
 		}
+		pc.History, pc.HistoryMore = c.history(told)
 		f.Chat = pc
 		return buildChatPrompt(f, nonce())
 	}
 	return buildPrompt(f, nonce())
 }
 
-// history reads the chat's history from cursor, page by page, within
-// historyBudget; more says older messages are left out.
-func (c *claim) history(cursor string) (items []wire.Item, more bool) {
-	left := historyBudget
+// history reads a part of the chat's messages, page by page, within
+// historyBudget; more says some of it is left out.
+func (c *claim) history(of seam.GrantHistory) (items []wire.Item, more bool) {
+	left, cursor := historyBudget, of.Cursor
 	for cursor != "" && left > 0 {
 		page, err := c.r.eng.History(c.ref, cursor, min(left, seam.MaxHistoryPage))
 		if c.r.fenced(err) || err != nil {
@@ -76,7 +79,7 @@ func (c *claim) history(cursor string) (items []wire.Item, more bool) {
 		items = append(items, page.Items...)
 		cursor = page.Next
 	}
-	return items, cursor != ""
+	return items, of.Older || cursor != ""
 }
 
 // attachedFolders are the sources open to a chat of no project, by

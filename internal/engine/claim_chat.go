@@ -1,6 +1,5 @@
-// What a claim of a chat's run carries beside its items: the work in
-// progress of its project (C12) and, for a fresh session, the chat's
-// history (C13).
+// What a claim of a chat's run carries beside its items and what was said
+// (chat_history.go): the work in progress of its project.
 
 package engine
 

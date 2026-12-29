@@ -130,6 +130,11 @@ var ErrOldDatabase = errors.New("this is from Quadit 0.12 or earlier")
 // after ReleasedSchema and before OldestSchema. Nothing in it is changed.
 var ErrUnreleasedDatabase = errors.New("this database is from a build of Quadit that was never released")
 
+// ErrManyChats is the refusal to upgrade a database, or restore an
+// archive, from before a project and a person had one main chat, while one
+// of them has several chats or a chat is in the trash.
+var ErrManyChats = errors.New("a project and a person now have one main chat each, and there are more chats here")
+
 // TooOld is the refusal of a database at schema version v, before
 // OldestSchema.
 func TooOld(v int64) error {

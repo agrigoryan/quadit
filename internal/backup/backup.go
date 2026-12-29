@@ -879,6 +879,10 @@ func load(ctx context.Context, l store.Loader, name string, body io.Reader, inte
 	return rowsOf(table, body, func(rows []map[string]any) error {
 		for _, row := range rows {
 			switch table {
+			case "chats":
+				if err := ownChat(row); err != nil {
+					return err
+				}
 			case "api_tokens":
 				revokeRunToken(row, now)
 			case "runs":
@@ -897,8 +901,30 @@ func load(ctx context.Context, l store.Loader, name string, body io.Reader, inte
 				row["enabled"] = false // an admin turns them on where they now run
 			}
 		}
-		return l.Load(ctx, table, rows)
+		err := l.Load(ctx, table, rows)
+		if table == "chats" && errors.Is(err, store.ErrConflict) {
+			return fmt.Errorf("%w: %w", store.ErrManyChats, err)
+		}
+		return err
 	})
+}
+
+// ownChat gives a chat of an archive made before chats had an owner
+// (schema 60) its owner, as that upgrade does: its project, or the person
+// who started it, whose main chat it is. One in the trash is refused, as
+// the upgrade refuses it.
+func ownChat(row map[string]any) error {
+	if _, owned := row["main"]; owned {
+		return nil
+	}
+	if row["deleted_at"] != nil {
+		return fmt.Errorf("%w: C-%v is in the trash", store.ErrManyChats, row["number"])
+	}
+	row["main"] = true
+	if row["project_id"] == nil {
+		row["person_id"] = row["created_by"]
+	}
+	return nil
 }
 
 // Item names one task or page to bring back from an archive.

@@ -84,6 +84,9 @@ func projectCreate(c *cx, a projectCreateArgs) error {
 	if err := c.created(seq, "project", project.ID, inProject(project.ID), project); err != nil {
 		return err
 	}
+	if err := c.openMainChat(project.ID, ""); err != nil {
+		return err
+	}
 	for i, status := range defaultStatuses {
 		sid, err := c.claimID("id", "status", "")
 		if err != nil {

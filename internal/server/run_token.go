@@ -26,8 +26,7 @@ var runTokenTags = []string{"describe", "docs", "files", "find", "follow", "mcp"
 // which would outlive the run), the samples and a source's sync (an
 // admin's), the secrets handed to a companion's token, and what a task
 // not made yet would start on its person's computers (a person's), and
-// the list of chats (a person's: an agent is in one chat at a time, and
-// makes none), and the install's agents as a member reads them (a
+// the list of chats (a person's: a run is in one chat alone), and the install's agents as a member reads them (a
 // person's).
 var notARunsRoutes = []string{
 	"GET /api/v1/w/{ws}/render",
@@ -36,7 +35,6 @@ var notARunsRoutes = []string{
 	"POST /api/v1/w/{ws}/sources/{id}/sync",
 	"POST /api/v1/w/{ws}/secrets/env",
 	"GET /api/v1/w/{ws}/projects/{key}/run-outlook",
-	"GET /api/v1/w/{ws}/chats/run-outlook",
 	"GET /api/v1/w/{ws}/chats",
 	"GET /api/v1/w/{ws}/agents/host",
 	"GET /api/v1/w/{ws}/agents/accounts",
@@ -75,7 +73,7 @@ func (x *c) holdToRun(ctx context.Context) error {
 	x.actor.Run, x.actor.Token = x.token.RunID, x.token.ID
 	as := engine.RunMember(x.member, asker)
 	x.viewer = *x.s.viewerFor(x.ws, as)
-	// Of chats, the run's own alone (engine.ChatReach).
+	// Of chats, the run's own alone (engine.ReadsChat).
 	x.viewer.runThread = run.ThreadID
 	var ch core.Chat
 	if _, err := store.Find(ctx, x.db, &ch, store.Eq("thread_id", run.ThreadID)); err != nil {

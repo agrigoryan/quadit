@@ -120,11 +120,11 @@ type Work struct {
 	Key         string // a task's key, or a chat's C-<number>
 	Title       string
 	ProjectID   string
-	// AssigneeID is the task's assignee; a chat's agent, who answers every
-	// message in it.
+	// AssigneeID is the task's assignee; the agent that answers in a chat
+	// now, "" before one is chosen.
 	AssigneeID string
-	// AskedBy is the person an agent works the task for; a chat's person,
-	// who made it.
+	// AskedBy is the person an agent works the task for; the person whose
+	// own chat it is, "" for a project's.
 	AskedBy     string
 	CreatedBy   string
 	StatusID    string // "" for a chat, which has no status
@@ -143,8 +143,8 @@ func TaskWork(t core.Task) Work {
 
 // ChatWork is the work of chat ch.
 func ChatWork(ch core.Chat) Work {
-	return Work{ID: string(ch.ID), WorkspaceID: ch.WorkspaceID, ThreadID: ch.ThreadID, Key: ch.Key(), Title: ch.Title, ProjectID: ch.ProjectID, AssigneeID: ch.AgentID,
-		AskedBy: ch.CreatedBy, CreatedBy: ch.CreatedBy, ArchivedAt: ch.ArchivedAt, DeletedAt: ch.DeletedAt, Chat: &ch}
+	return Work{ID: string(ch.ID), WorkspaceID: ch.WorkspaceID, ThreadID: ch.ThreadID, Key: ch.Key(), Title: ch.Title(), ProjectID: ch.ProjectID, AssigneeID: ch.AgentID,
+		AskedBy: ch.PersonID, CreatedBy: ch.PersonID, Chat: &ch}
 }
 
 // IsChat reports whether the work is a chat.
@@ -166,12 +166,12 @@ func (w Work) place() place {
 	return place{scopeType: w.Kind(), scopeID: w.ID, projectID: w.ProjectID}
 }
 
-// inChat places an event in a chat. A chat with no project (C18b) carries
-// its starter as audience so other members never see it in the feed.
+// inChat places an event in a chat. A person's own chat carries them as
+// audience, so that other members never see it in the feed.
 func inChat(ch core.Chat) place {
 	p := place{scopeType: core.ThreadChat, scopeID: string(ch.ID), projectID: ch.ProjectID}
 	if ch.ProjectID == "" {
-		p.audience = ch.CreatedBy
+		p.audience = ch.PersonID
 	}
 	return p
 }
@@ -313,7 +313,7 @@ func (o owner) thread() core.ThreadID {
 }
 
 // audience is who alone sees events in the owner's thread: a private
-// page's owner or a projectless chat's starter; "" for everyone the place
+// page's owner or the person whose own chat it is; "" for everyone the place
 // lets see them.
 func (o owner) audience() string {
 	switch o.kind {
@@ -321,7 +321,7 @@ func (o owner) audience() string {
 		return docAudience(o.doc)
 	case core.ThreadChat:
 		if o.work.Chat != nil && o.work.Chat.ProjectID == "" {
-			return o.work.Chat.CreatedBy
+			return o.work.Chat.PersonID
 		}
 	}
 	return ""
@@ -364,7 +364,7 @@ func (c *cx) ownerOfReadable(field string, th core.ThreadID) (owner, error) {
 		t, err := c.task(field, o.work.ID)
 		return owner{kind: o.kind, work: TaskWork(t)}, err
 	case core.ThreadChat:
-		ch, err := c.liveChat(field, o.work.ID)
+		ch, err := c.chat(field, o.work.ID)
 		return owner{kind: o.kind, work: ChatWork(ch)}, err
 	case core.ThreadEpic:
 		e, err := c.readableEpic(field, o.epic.ID)

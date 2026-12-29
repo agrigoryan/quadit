@@ -176,7 +176,9 @@ func (c *cx) sessionFolder(run core.Run) (string, error) {
 	return "source:" + own.SourceID, nil
 }
 
-// accept writes the accept of a claimed run whose claim is current.
+// accept writes the accept of a claimed run whose claim is current. Its
+// session was then given all that was said as of the grant (seen_seq): a
+// run whose program never took its prompt leaves that to the next.
 func (c *cx) accept(run *core.Run, conv core.AgentSession, a seam.Accepted) error {
 	folder, err := c.sessionFolder(*run)
 	if err != nil {
@@ -198,7 +200,7 @@ func (c *cx) accept(run *core.Run, conv core.AgentSession, a seam.Accepted) erro
 		return err
 	}
 	if _, err := c.tx.Update(c.ctx, "agent_sessions", map[string]any{"native_session": a.ProgramSession, "session_state": core.SessionOK,
-		"folder": folder, "binding": run.Binding, "program": run.Program, "generation": generation, "updated_seq": c.tx.Seq()},
+		"folder": folder, "binding": run.Binding, "program": run.Program, "generation": generation, "seen_seq": run.GivenSeq, "updated_seq": c.tx.Seq()},
 		store.Eq("id", conv.ID), store.Eq("generation", conv.Generation)); err != nil {
 		return err
 	}
