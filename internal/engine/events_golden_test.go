@@ -488,8 +488,8 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 	}
 	chat := mainChat("SVA")
 	do("chat.set_agent", M{"id": chat, "agent": "@artist"})
-	do("message.create", M{"chat": chat, "body": "Plan the boss fight\nin two parts"})
 	do("chat.reset", M{"id": chat})
+	do("message.create", M{"chat": chat, "body": "Plan the boss fight\nin two parts"})
 	var asked core.Run
 	switch there, err := store.Find(ctx, st.In(ws.ID), &asked, store.In("state", core.OpenRunStates), store.Eq("agent_id", artist)); {
 	case err != nil:

@@ -263,10 +263,10 @@ doc.edited {"blocks":[{"id":"#157","doc_id":"#158","rank":"00000000sg","type":"p
 message.deleted {"changes":{"deleted_at":{"from":null,"to":1774170207000}},"id":"#160","key":""}
 doc.edited {"blocks":[{"id":"#157","doc_id":"#158","rank":"00000000sg","type":"paragraph","content":[{"type":"text","text":"The boss has three phases."}],"created_by":"#3","updated_by":"#3","created_seq":256,"updated_seq":264}],"changes":{"content_seq":{"from":null,"to":264}},"deleted":null,"id":"#158"}
 chat.updated {"changes":{"agent_id":{"from":null,"to":"#5"}},"id":"#10","key":"C-3"}
-message.created {"key":"C-3","row":{"id":"#161","thread_id":"#11","kind":"plain","author_id":"#3","body":"Plan the boss fight\nin two parts","created_at":1774170209000,"created_seq":266,"updated_seq":266}}
-notification.created {"row":{"id":"#162","user_id":"#5","seq":267,"type":"comment","actor_id":"#3","thread_id":"#11","entity_type":"message","entity_id":"#161","title":"C-3 Project chat","snippet":"Plan the boss fight in two parts","created_at":1774170209000,"addressed":true,"asked_by":"#3"}}
-run.created {"row":{"id":"#163","session_id":"#164","thread_id":"#11","agent_id":"#5","project_id":"#9","state":"requested","reason":"","cause_seq":267,"cause_type":"comment","by_agent":false,"asked_by":"#3","generation":0,"attempt":1,"changes":0,"requested_at":1774170209000,"updated_seq":268}}
-chat.updated {"changes":{"context_from_seq":{"from":0,"to":268}},"id":"#10","key":"C-3"}
+chat.updated {"changes":{"context_from_seq":{"from":0,"to":265}},"id":"#10","key":"C-3"}
+message.created {"key":"C-3","row":{"id":"#161","thread_id":"#11","kind":"plain","author_id":"#3","body":"Plan the boss fight\nin two parts","created_at":1774170210000,"created_seq":267,"updated_seq":267}}
+notification.created {"row":{"id":"#162","user_id":"#5","seq":268,"type":"comment","actor_id":"#3","thread_id":"#11","entity_type":"message","entity_id":"#161","title":"C-3 Project chat","snippet":"Plan the boss fight in two parts","created_at":1774170210000,"addressed":true,"asked_by":"#3"}}
+run.created {"row":{"id":"#163","session_id":"#164","thread_id":"#11","agent_id":"#5","project_id":"#9","state":"requested","reason":"","cause_seq":268,"cause_type":"comment","by_agent":false,"asked_by":"#3","generation":0,"attempt":1,"changes":0,"requested_at":1774170210000,"updated_seq":269}}
 run.updated {"changes":{"ended_at":{"from":0,"to":1774170211000},"state":{"from":"requested","to":"stopped"},"stop_confirmed":{"from":null,"to":false},"stop_requested_at":{"from":0,"to":1774170211000},"stop_requested_by":{"from":null,"to":"#3"}},"id":"#163"}
 project.created {"row":{"id":"#165","workspace_id":"#4","key":"MRG","name":"Merges","rank":"v","created_by":"#3","created_at":1774170212000,"updated_seq":271}}
 chat.created {"row":{"id":"#166","thread_id":"#167","project_id":"#165","main":true,"number":7,"created_at":1774170212000,"created_seq":272,"updated_seq":272,"activity_seq":272,"key":"C-7"}}

@@ -91,9 +91,15 @@ export function ChatComposer({ chat }: { chat: Chat }) {
   function post(agentId: string) {
     const sent = draft;
     editDraft(chat.id, () => EMPTY_DRAFT);
-    void createComment({ on: { chat }, body: sent.body.trim(), files, agentId }).then((refused) => {
-      if (refused === "agent_changed" || refused === "no_agent")
-        editDraft(chat.id, (now) => (now.body === "" && now.files.length === 0 ? sent : now));
+    createComment({
+      on: { chat },
+      body: sent.body.trim(),
+      files,
+      agentId,
+      onRefused: (reason) => {
+        if (reason === "agent_changed" || reason === "no_agent")
+          editDraft(chat.id, (now) => (now.body === "" && now.files.length === 0 ? sent : now));
+      },
     });
   }
 
