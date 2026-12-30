@@ -108,8 +108,7 @@ type Engine interface {
 	Take(fence Fence, request string) error
 	// Answer answers a request, by compare-and-set. A source_* answer is
 	// the completing write; quarantine_clear closes the quarantine on
-	// both proofs; chat_folder_remove follows the folder's removal;
-	// tree_inspect follows its Observed; op_close closes the operation
+	// both proofs; tree_inspect follows its Observed; op_close closes the operation
 	// and, when the read tip contains the head, ends the tree merged.
 	Answer(fence Fence, request string, a Answer) error
 	// SourceBegin is an observation number for a check of an existing
@@ -213,28 +212,40 @@ type Wait struct {
 
 // Grant is a run granted to this host, with everything it needs to start.
 type Grant struct {
-	Ref          ClaimRef         `json:"ref"`
-	Token        string           `json:"-"`         // the run token: masked, never written
-	Workspace    string           `json:"workspace"` // the workspace's id (QUADIT_WORKSPACE)
-	Agent        GrantAgent       `json:"agent"`
-	Task         wire.ClaimOwner  `json:"task,omitzero"`
-	Chat         wire.ClaimOwner  `json:"chat,omitzero"`
-	AskedBy      string           `json:"asked_by"`
-	Session      GrantSession     `json:"session"`
-	Attempt      int              `json:"attempt"` // the run's attempt: 1 the first time it is handed out
-	Interrupted  bool             `json:"interrupted"`
-	ContinuesRun string           `json:"continues_run,omitempty"`
-	NextOrdinal  int              `json:"next_ordinal"`
-	Items        []wire.Item      `json:"items"`
-	ItemsLeft    int              `json:"items_left"`
-	Container    *GrantContainer  `json:"container,omitempty"`
-	Work         []wire.WorkItem  `json:"work"`
-	WorkMore     int              `json:"work_more"`
-	History      string           `json:"history,omitempty"` // the cursor of the first History page; "" none
-	Sources      []GrantSource    `json:"sources"`
-	Tree         *GrantTree       `json:"tree,omitempty"` // a task's worktree
-	Siblings     []wire.Sibling   `json:"siblings,omitempty"`
-	Limits       map[string]int64 `json:"limits,omitempty"`
+	Ref          ClaimRef        `json:"ref"`
+	Token        string          `json:"-"`         // the run token: masked, never written
+	Workspace    string          `json:"workspace"` // the workspace's id (QUADIT_WORKSPACE)
+	Agent        GrantAgent      `json:"agent"`
+	Task         wire.ClaimOwner `json:"task,omitzero"`
+	Chat         wire.ClaimOwner `json:"chat,omitzero"`
+	AskedBy      string          `json:"asked_by"`
+	Session      GrantSession    `json:"session"`
+	Attempt      int             `json:"attempt"` // the run's attempt: 1 the first time it is handed out
+	Interrupted  bool            `json:"interrupted"`
+	ContinuesRun string          `json:"continues_run,omitempty"`
+	NextOrdinal  int             `json:"next_ordinal"`
+	Items        []wire.Item     `json:"items"`
+	ItemsLeft    int             `json:"items_left"`
+	Container    *GrantContainer `json:"container,omitempty"`
+	Work         []wire.WorkItem `json:"work"`
+	WorkMore     int             `json:"work_more"`
+	// History is what a session that starts is told of a chat, and Since what
+	// one that goes on is (Session.Resume): what was said since it was last
+	// given anything.
+	History  GrantHistory     `json:"history,omitzero"`
+	Since    GrantHistory     `json:"since,omitzero"`
+	Sources  []GrantSource    `json:"sources"`
+	Tree     *GrantTree       `json:"tree,omitempty"` // a task's worktree
+	Siblings []wire.Sibling   `json:"siblings,omitempty"`
+	Limits   map[string]int64 `json:"limits,omitempty"`
+}
+
+// GrantHistory is a part of a chat's messages, up to the grant: the cursor
+// of its first History page, "" for none, and whether older messages, that
+// it would tell of too, are left out.
+type GrantHistory struct {
+	Cursor string `json:"cursor,omitempty"`
+	Older  bool   `json:"older,omitempty"`
 }
 
 // GrantAgent is the agent the run is of.
@@ -255,6 +266,9 @@ type GrantSession struct {
 	NativeSession string `json:"native_session"`
 	Generation    int    `json:"generation"`
 	Resume        bool   `json:"resume"`
+	// Lost: the agent had a session here it does not go on in, and not since
+	// a person reset the context, who wants it to know nothing of before.
+	Lost bool `json:"lost"`
 	// Plan and Mark are the session's row: its to-do list and its file as
 	// its last run left them.
 	Plan *wire.SessionPlan `json:"plan,omitempty"`
@@ -384,7 +398,6 @@ const (
 	RequestLeftovers       = "leftovers"
 	RequestTreeInspect     = "tree_inspect"
 	RequestOpClose         = "op_close"
-	RequestChatFolder      = "chat_folder_remove" // a purge's: the chat folder removed (H28)
 )
 
 // Ending is an unreaped claim of this binding that must end.

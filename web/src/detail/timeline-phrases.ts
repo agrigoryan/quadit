@@ -36,6 +36,10 @@ export function changePhrases(changes: Changes, actorId: string, data: FeedEvent
   return out;
 }
 
+/** Who answers in a chat from now on, when that is what a change of it says. */
+export const answersPhrase = (change: Changes[string] | undefined): string | null =>
+  change?.to ? t("timeline.chatAgent", { agent: who(asText(change.to)) }) : null;
+
 export function askedPhrase(d: Decision): string {
   return d.asked_id
     ? t("timeline.asked", { name: who(d.asked_id), question: d.question })

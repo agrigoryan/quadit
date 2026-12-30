@@ -8,7 +8,7 @@ import { Link } from "react-router";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { useLookupEvenIfGone, useMember, useRow, useRowEvenIfGone } from "@/data/selectors";
-import { useThreadTaskOrChat } from "@/data/threads";
+import { isTrashed, useThreadTaskOrChat } from "@/data/threads";
 import { useMinute } from "@/hooks/tick";
 import { ago, exact } from "@/lib/time";
 import { nameOf } from "@/detail/data";
@@ -29,7 +29,7 @@ function Source({ decisionId }: { decisionId: string }) {
   // An archived task still opens; a trashed one is not linked to.
   const task = useThreadTaskOrChat(decision?.thread_id);
   const link = useTaskLink({ key: task?.row.key ?? "" });
-  if (!decision || !task || task.row.deleted_at) return null;
+  if (!decision || !task || isTrashed(task)) return null;
   return (
     <Link
       {...link}

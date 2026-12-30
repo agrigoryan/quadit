@@ -18,65 +18,78 @@ import (
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
 
-// chat makes a chat of whom's with agent on SVA, returning its key.
-func (w *world) chat(whom, agent, message string) string {
+// mainChat is the key of the main chat of the project with key.
+func (w *world) mainChat(project string) string {
 	w.t.Helper()
-	return w.do(whom, "chat.create", M{"project": "SVA", "agent": agent, "message": message}).Key
+	ch, there, err := engine.MainChat(w.ctx(), w.db(), w.projectID(project), "")
+	if err != nil || !there {
+		w.t.Fatalf("the main chat of %s: %v, %v", project, there, err)
+	}
+	return ch.Key()
 }
 
-// TestAChatIsMadeWithItsFirstMessage: chat.create makes the chat, its
-// agent's for good, numbered C-1 on (no task's number), with no item of
-// that, its title the message's first line, and the message the first in
-// its thread, which wakes the agent for the person.
-func TestAChatIsMadeWithItsFirstMessage(t *testing.T) {
+// workspaceChat is the key of a person's own chat.
+func (w *world) workspaceChat(person string) string {
+	w.t.Helper()
+	ch, there, err := engine.MainChat(w.ctx(), w.db(), "", person)
+	if err != nil || !there {
+		w.t.Fatalf("the workspace chat of %s: %v, %v", person, there, err)
+	}
+	return ch.Key()
+}
+
+// ask has whom choose agent for the chat with key and say message there.
+func (w *world) ask(whom, chat, agent, message string) string {
+	w.t.Helper()
+	w.do(whom, "chat.set_agent", M{"id": chat, "agent": agent})
+	w.do(whom, "message.create", M{"chat": chat, "body": message})
+	return chat
+}
+
+// chat asks agent in SVA's main chat, returning its key.
+func (w *world) chat(whom, agent, message string) string {
+	w.t.Helper()
+	return w.ask(whom, w.mainChat("SVA"), agent, message)
+}
+
+// TestEachProjectAndPersonHasAMainChat: a project and a person each get
+// one main chat as they are made, of no agent: a message there is refused
+// until a person chooses one. The first after wakes it for its author. A
+// person who comes back finds the chat they had; an agent has none.
+func TestEachProjectAndPersonHasAMainChat(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		w := newWorld(t, st)
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		mia := w.person("mia")
-		alpha := w.agent("alpha")
-		w.do(mia, "task.create", M{"project": "SVA", "title": "A task"})
-		long := strings.Repeat("dark mode ", 12)
-		key := w.chat(mia, "@alpha", "\n  "+long+"\nand split it up")
-		chat := w.chatRow(key)
-		if chat.AgentID != alpha || chat.CreatedBy != mia || key != "C-1" || chat.Number != 1 || chat.ThreadID == "" || string(chat.ThreadID) == string(chat.ID) {
-			t.Fatalf("the chat: %+v", chat)
+		mia, alpha := w.person("mia"), w.agent("alpha")
+		key := w.mainChat("SVA")
+		ch := w.chatRow(key)
+		if !ch.Main || ch.PersonID != "" || ch.AgentID != "" || string(ch.ThreadID) == string(ch.ID) {
+			t.Fatalf("the project's chat: %+v", ch)
 		}
-		if n := len([]rune(chat.Title)); n != core.ChatTitleMax || !strings.HasPrefix(chat.Title, "dark mode dark") || !strings.HasSuffix(chat.Title, "…") {
-			t.Fatalf("its title, %d long: %q", n, chat.Title)
+		own := w.chatRow(w.workspaceChat(mia))
+		if !own.Main || own.PersonID != mia || own.ProjectID != "" || own.Number == ch.Number {
+			t.Fatalf("mia's chat: %+v", own)
 		}
-		comments := w.commentsOn(key)
-		if len(comments) != 1 || comments[0].AuthorID != mia || !strings.Contains(comments[0].Body, "and split it up") {
-			t.Fatalf("its first message: %+v", comments)
+		w.workspaceChat(w.owner.ID)
+		if n := w.rows("chats", store.Eq("person_id", alpha)); n != 0 {
+			t.Fatalf("an agent's own chats: %d", n)
 		}
-		var types []string
-		for _, n := range w.inbox(alpha) {
-			types = append(types, n.Type)
+		if e := w.refused(engine.CodeConflict, mia, "message.create", M{"chat": key, "body": "hi"}); e.Reason != engine.ReasonNoAgent {
+			t.Fatalf("a message nobody would answer: %+v", e)
 		}
-		if strings.Join(types, ",") != core.NoteComment {
-			t.Fatalf("the agent's items: %v, want the message alone", types)
-		}
-		if run := w.openRun(alpha); run.ThreadID != chat.ThreadID || run.AskedBy != mia || run.State != core.RunRequested {
+		w.chat(mia, "@alpha", "Plan it")
+		if run := w.openRun(alpha); run.ThreadID != ch.ThreadID || run.AskedBy != mia || run.State != core.RunRequested {
 			t.Fatalf("the agent's run: %+v", run)
 		}
-		// A title given is kept; the next chat is C-2, and the next task SVA-2.
-		res := w.do(mia, "chat.create", M{"project": "SVA", "agent": alpha, "message": "hello", "title": "Plans"})
-		if c := w.chatRow(res.Key); c.Title != "Plans" || res.Key != "C-2" {
-			t.Fatalf("a chat with a title: %+v", c)
-		}
-		if next := w.do(mia, "task.create", M{"project": "SVA", "title": "Another"}); next.Key != "SVA-2" {
-			t.Fatalf("the task after two chats: %s", next.Key)
-		}
 		// Its key is read in any case.
-		if c := w.chatRow("c-2"); c.Title != "Plans" {
-			t.Fatalf("a chat with a title: %+v", c)
+		if c := w.chatRow(strings.ToLower(key)); c.AgentID != alpha {
+			t.Fatalf("the chat by its key in small letters: %+v", c)
 		}
-		var evs []core.Event
-		if err := w.db().List(w.ctx(), &evs, store.Where(store.Eq("entity_id", string(chat.ID)))); err != nil {
-			t.Fatal(err)
-		}
-		if len(evs) == 0 || evs[0].Type != "chat.created" || evs[0].EntityType != "chat" {
-			t.Fatalf("its events: %+v", evs)
+		w.do(w.owner.ID, "member.remove", M{"id": mia})
+		w.do(w.owner.ID, "member.add", M{"user": mia, "handle": "mia", "role": "member"})
+		if back := w.chatRow(w.workspaceChat(mia)); back.ID != own.ID {
+			t.Fatalf("mia's chat once back: %+v", back)
 		}
 	})
 }
@@ -84,10 +97,8 @@ func TestAChatIsMadeWithItsFirstMessage(t *testing.T) {
 // TestAChatIsRefusedWhatATaskTakes: a chat is no task: its key sent where
 // a task is asked for is refused as a chat's, naming the argument it goes
 // in, and nothing makes a chat a task's parent or relative, nor links it.
-// Its title, archiving and the trash change by chat.update, chat.delete
-// and chat.restore; messages, decisions and files go in it as chat.
-// Agents make no chats, and archive or delete none; a chat needs an agent
-// of the project with a program.
+// Messages, decisions and files go in it as chat. Who answers is a
+// person's to choose, among the agents of the project with a program.
 func TestAChatIsRefusedWhatATaskTakes(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -121,52 +132,37 @@ func TestAChatIsRefusedWhatATaskTakes(t *testing.T) {
 		w.refused(engine.CodeInvalid, mia, "message.create", M{"chat": key, "body": "over to you", "waiting_on": "@alpha"})
 
 		// What a chat takes.
-		w.do(mia, "chat.update", M{"id": key, "title": "The boss fight"})
 		w.do(mia, "message.create", M{"chat": key, "body": "and the arena"})
 		w.do(mia, "decision.open", M{"chat": key, "question": "Round arena?", "options": []M{{"label": "Yes"}, {"label": "No"}}})
-		w.do(mia, "chat.update", M{"id": key, "archived": true})
-		w.do(mia, "chat.update", M{"id": key, "archived": false})
-		w.do(mia, "chat.delete", M{"id": key})
-		w.do(mia, "chat.restore", M{"id": key})
-		if c := w.chatRow(key); c.Title != "The boss fight" || c.ArchivedAt != 0 || c.DeletedAt != 0 {
-			t.Fatalf("the chat after what it takes: %+v", c)
-		}
 
-		// Agents make none, and do not archive or delete one.
-		w.refused(engine.CodeForbidden, alpha, "chat.create", M{"project": "SVA", "agent": alpha, "message": "hi"})
-		// Its run was stopped with the chat in the trash: a new message asks again.
-		w.do(mia, "message.create", M{"chat": key, "body": "still there?"})
+		// Agents choose no agent and reset nothing, in a run or not.
 		claim := w.claim(w.ready("SVA"))
-		if _, err := w.asRun(alpha, claim.Run.ID, "chat.create", M{"project": "SVA", "agent": alpha, "message": "hi"}); err == nil {
-			t.Error("a run made a chat")
-		}
-		if _, err := w.asRun(alpha, claim.Run.ID, "chat.update", M{"id": key, "archived": true}); err == nil {
-			t.Error("a run archived its chat")
-		}
-		if _, err := w.asRun(alpha, claim.Run.ID, "chat.delete", M{"id": key}); err == nil {
-			t.Error("a run deleted its chat")
+		for typ, args := range map[string]M{"chat.set_agent": {"id": key, "agent": alpha}, "chat.reset": {"id": key}} {
+			w.refused(engine.CodeForbidden, alpha, typ, args)
+			if _, err := w.asRun(alpha, claim.Run.ID, typ, args); !isCode(err, engine.CodeForbidden) {
+				t.Errorf("a run's %s: %v", typ, err)
+			}
 		}
 
 		// The agent: one of the project's, with a program.
 		ops := w.agent("ops")
 		w.do(w.owner.ID, "agent.update", M{"id": ops, "scope": M{"projects": []string{opsID}}})
-		w.refused(engine.CodeInvalid, mia, "chat.create", M{"project": "SVA", "agent": ops, "message": "hi"})
+		w.refused(engine.CodeInvalid, mia, "chat.set_agent", M{"id": key, "agent": ops})
 		idle := w.agent("idle")
 		// An agent made before agents had programs.
 		if _, err := w.db().Update(w.ctx(), "members", map[string]any{"program": ""}, store.Eq("user_id", idle)); err != nil {
 			t.Fatal(err)
 		}
-		w.refused(engine.CodeInvalid, mia, "chat.create", M{"project": "SVA", "agent": idle, "message": "hi"})
-		w.refused(engine.CodeInvalid, mia, "chat.create", M{"project": "SVA", "agent": mia, "message": "hi"})
-		w.refused(engine.CodeInvalid, mia, "chat.create", M{"project": "SVA", "agent": alpha, "message": "  "})
+		w.refused(engine.CodeInvalid, mia, "chat.set_agent", M{"id": key, "agent": idle})
+		w.refused(engine.CodeInvalid, mia, "chat.set_agent", M{"id": key, "agent": mia})
 	})
 }
 
 // TestAChatWorksInTheMainCheckout: on a folder of worktrees a chat's run
 // works in the folder itself (place main: no branch, no worktree, no
 // siblings), holding the folder's own lock: a task's run goes on in its
-// worktree beside it, another chat's waits for it (folder_busy), and
-// nothing else does. The session is made in main and resumed there; on a
+// worktree beside it, and a chat has one reply at a time: another agent
+// chosen meanwhile waits for it (chat_busy). The session is made in main and resumed there; on a
 // folder in place a chat's run works in place, as every run there does.
 // A chat is no task's sibling.
 func TestAChatWorksInTheMainCheckout(t *testing.T) {
@@ -199,16 +195,16 @@ func TestAChatWorksInTheMainCheckout(t *testing.T) {
 			t.Fatalf("a chat's run made %d worktrees", trees)
 		}
 
-		// Beside it: a task's run in its worktree; not another chat's run.
+		// Beside it: a task's run in its worktree; not another reply.
 		w.do(mia, "task.update", M{"id": "SVA-1", "assignee": beta})
-		second := w.chat(mia, beta, "And the arena?")
+		w.chat(mia, beta, "And the arena?")
 		task := w.claim(r)
 		if task.Owner().Key != "SVA-1" || task.Place.Mode != core.FolderWorktree {
 			t.Fatalf("beside a chat's run: %s, %+v", seen(task), task.Place)
 		}
 		// The task's siblings name no chat.
 		for _, s := range task.Place.Siblings {
-			if s.Key == first || s.Key == second {
+			if s.Key == first {
 				t.Fatalf("a chat is a sibling: %+v", task.Place.Siblings)
 			}
 		}
@@ -224,25 +220,25 @@ func TestAChatWorksInTheMainCheckout(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(waits) != 1 {
-			t.Fatalf("why the second chat waits: %+v", waits)
+			t.Fatalf("why the second reply waits: %+v", waits)
 		}
 		for _, why := range waits {
-			if why.Reason != core.WaitsSourceBusy {
-				t.Fatalf("the second chat waits for %+v, want source_busy", why)
+			if why.Reason != core.WaitsChatBusy {
+				t.Fatalf("the second reply waits for %+v, want chat_busy", why)
 			}
 		}
-		// The first chat's run ends: the second's takes the folder.
+		// The first reply ends: beta's follows.
 		if err := w.endRun(c, engine.RunEnd{State: core.RunDone, Final: "Two phases."}); err != nil {
 			t.Fatal(err)
 		}
 		next := w.claim(r)
-		if next.Owner().Key != second || next.Place.Mode != core.PlaceMain || next.Session.Resume {
-			t.Fatalf("after the first chat's run: %s, %+v", seen(next), next.Place)
+		if next.Owner().Key != first || next.Run.ID == c.Run.ID || next.Place.Mode != core.PlaceMain || next.Session.Resume {
+			t.Fatalf("after the first reply: %s, %+v", seen(next), next.Place)
 		}
 		w.finish(r, next, "The arena is round.")
 
-		// The first chat's next run resumes its session, made in main.
-		w.do(mia, "message.create", M{"chat": first, "body": "Three phases?"})
+		// Alpha chosen again resumes its session, made in main.
+		w.chat(mia, alpha, "Three phases?")
 		again := w.claim(r)
 		if again.Owner().Key != first || !again.Session.Resume || again.Session.NativeSession != session {
 			t.Fatalf("the chat's next run: %s, resume %+v", seen(again), again.Session)
@@ -687,8 +683,7 @@ func TestAChatIsToldHowItsTasksTurnOut(t *testing.T) {
 	})
 }
 
-// TestAChatIsToldNothingItCannotHear: an archived chat is told nothing;
-// a task moved where the chat's person may not read is told nothing more;
+// TestAChatIsToldNothingItCannotHear: a task moved where the chat's person may not read is told nothing more;
 // a task deleted tells nothing; with the chat's person removed, outcomes
 // wait with no run, and the clock starts them once that person is back
 // and the chat's cap lifted; with the person removed nothing is told.
@@ -699,14 +694,6 @@ func TestAChatIsToldNothingItCannotHear(t *testing.T) {
 		w := o.world
 		k := w.withClock()
 		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
-
-		// Archived: nothing.
-		w.do(o.mia, "chat.update", M{"id": o.chat, "archived": true})
-		w.do(o.mia, "task.update", M{"id": "SVA-1", "status": "Done"})
-		if got := len(o.told()); got != 0 {
-			t.Fatalf("an archived chat: %d told", got)
-		}
-		w.do(o.mia, "chat.update", M{"id": o.chat, "archived": false})
 
 		// Deleted: nothing.
 		w.do(o.mia, "task.delete", M{"id": "SVA-2"})
@@ -725,7 +712,6 @@ func TestAChatIsToldNothingItCannotHear(t *testing.T) {
 		}
 
 		// Past the cap: the outcome waits, no run; the next run carries it.
-		w.do(w.owner.ID, "task.update", M{"id": "SVA-1", "status": "Todo"})
 		o.outcomeRuns(outcomeCapForTest)
 		before := len(w.runsOf(o.alpha))
 		w.do(w.owner.ID, "task.update", M{"id": "SVA-1", "status": "Canceled"})
@@ -821,9 +807,9 @@ func (w *world) eventsOf(typ string) []core.Event {
 
 // TestAChatsClaimCarriesItsWorkAndItsHistory: a chat's claim says its
 // kind and carries its project's work in progress, what the chat handed
-// off first; a claim that starts a fresh session carries the chat's
-// history too, never a message that is also an item; one that resumes
-// carries none. A task's claim carries neither.
+// off first, and what was said: to a fresh session the latest 40 messages
+// since the context was reset, never one that is also an item; to one that
+// resumes, others' since its last run. A task's claim carries neither.
 func TestAChatsClaimCarriesItsWorkAndItsHistory(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -860,9 +846,9 @@ func TestAChatsClaimCarriesItsWorkAndItsHistory(t *testing.T) {
 		}
 		w.finish(o.r, c, "Three tasks.")
 
-		// A new session: the history, oldest first, the item left out.
-		w.do(o.mia, "session.fresh", M{"chat": o.chat, "agent": "@alpha"})
-		w.do(o.mia, "message.create", M{"chat": o.chat, "body": "Start over"})
+		// Another agent's new session: the history, oldest first, the item
+		// left out.
+		w.chat(o.mia, "@beta", "Start over")
 		c = o.claimOf(o.chat)
 		var said []string
 		for _, h := range c.History {
@@ -874,15 +860,35 @@ func TestAChatsClaimCarriesItsWorkAndItsHistory(t *testing.T) {
 		}
 		w.finish(o.r, c, "Starting over.")
 
+		// Alpha again, in its session: what it was not there for.
+		w.chat(o.mia, "@alpha", "And you?")
+		c = o.claimOf(o.chat)
+		said = nil
+		for _, h := range c.History {
+			said = append(said, h.Author+": "+h.Text)
+		}
+		if want := []string{"@mia: Start over", "@beta: Starting over."}; !c.Session.Resume || !slices.Equal(said, want) {
+			t.Fatalf("what a resumed session missed: %q, resume %v", said, c.Session.Resume)
+		}
+		w.finish(o.r, c, "Caught up.")
+
+		// The context reset: nothing said before it.
+		w.do(o.mia, "chat.reset", M{"id": o.chat})
+		w.do(o.mia, "message.create", M{"chat": o.chat, "body": "A clean start"})
+		if c = o.claimOf(o.chat); c.Session.Resume || c.History != nil {
+			t.Fatalf("after a reset: resume %v, history %+v", c.Session.Resume, c.History)
+		}
+		w.finish(o.r, c, "Clean.")
+
 		// Past 40 messages, the latest 40.
 		for i := range 40 {
 			w.do(o.mia, "message.create", M{"chat": o.chat, "body": "Note " + strconv.Itoa(i)})
 		}
 		w.finish(o.r, o.claimOf(o.chat), "Noted.")
-		w.do(o.mia, "session.fresh", M{"chat": o.chat, "agent": "@alpha"})
-		w.do(o.mia, "message.create", M{"chat": o.chat, "body": "Again"})
+		w.do(w.owner.ID, "agent.update", M{"id": "@gamma", "scope": nil})
+		w.chat(o.mia, "@gamma", "Again")
 		c = o.claimOf(o.chat)
-		if len(c.History) != 40 || c.History[39].Text == "Again" {
+		if len(c.History) != 40 || !c.Grant.History.Older || c.History[39].Text == "Again" {
 			t.Fatalf("a long history: %d messages", len(c.History))
 		}
 	})
@@ -936,7 +942,7 @@ func TestWhatIsOutOfReachIsAsWhatIsNotThere(t *testing.T) {
 		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
 		mia := w.person("mia")
 		w.agent("alpha")
-		key := w.do(w.owner.ID, "chat.create", M{"project": "OPS", "agent": "@alpha", "message": "Rotate the keys"}).Key
+		key := w.ask(w.owner.ID, w.mainChat("OPS"), "@alpha", "Rotate the keys")
 		w.do(w.owner.ID, "decision.open", M{"chat": key, "question": "Which vault?", "ask": "@mia", "options": []M{{"label": "A"}, {"label": "B"}}})
 		limited := func(typ string, args M) *engine.Error {
 			t.Helper()
@@ -970,76 +976,6 @@ func TestWhatIsOutOfReachIsAsWhatIsNotThere(t *testing.T) {
 		missing := w.refused(engine.CodeNotFound, mia, "message.create", M{"parent": gone, "body": "Me too"})
 		if strings.Contains(hidden.Error(), page) || said(hidden, root) != said(missing, gone) {
 			t.Errorf("a reply on a hidden page is refused as %q, one to no message as %q", hidden, missing)
-		}
-	})
-}
-
-// TestAChatOfATasksIDLeavesTheTaskAlone (R2): entity ids are unique across
-// kinds in a workspace, so creating a chat with a task's id is refused as
-// already in use and leaves the task untouched.
-func TestAChatOfATasksIDLeavesTheTaskAlone(t *testing.T) {
-	t.Parallel()
-	testdb.Each(t, func(t *testing.T, st store.Store) {
-		w := newWorld(t, st)
-		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		mia := w.person("mia")
-		w.agent("alpha")
-		shared := id.New()
-		w.do(mia, "task.create", M{"id": shared, "project": "SVA", "title": "Draw the boss", "description": "@alpha look"})
-		_, err := w.try(mia, "chat.create", M{"id": shared, "project": "SVA", "agent": "@alpha", "message": "Plan the arena"})
-		var e *engine.Error
-		if !errors.As(err, &e) || e.Code != engine.CodeConflict || e.Reason != engine.ReasonInUse {
-			t.Fatalf("chat.create with a task's id: got %v, want conflict/in_use", err)
-		}
-	})
-}
-
-// TestNoChatHasTheIDOfNothing: the all-zero id is the store's id of no row,
-// so a client may not give it to a chat (or anything else).
-func TestNoChatHasTheIDOfNothing(t *testing.T) {
-	t.Parallel()
-	testdb.Each(t, func(t *testing.T, st store.Store) {
-		w := newWorld(t, st)
-		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		w.agent("alpha")
-		_, err := w.try(w.owner.ID, "chat.create", M{"id": id.Nil, "project": "SVA", "agent": "@alpha", "message": "Plan the arena"})
-		if !isCode(err, engine.CodeInvalid) {
-			t.Fatalf("a chat with the id of nothing: %v", err)
-		}
-	})
-}
-
-// TestAPurgedChatsDecisionsAreMentionedNoMore: a task's message that names
-// a chat's decision (decision:<id>) keeps no reference to it once the chat
-// is purged.
-func TestAPurgedChatsDecisionsAreMentionedNoMore(t *testing.T) {
-	t.Parallel()
-	testdb.Each(t, func(t *testing.T, st store.Store) {
-		w := newWorld(t, st)
-		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		mia := w.person("mia")
-		w.agent("alpha")
-		key := w.do(mia, "chat.create", M{"project": "SVA", "agent": "@alpha", "message": "Plan the arena"}).Key
-		dec := w.do(mia, "decision.open", M{"chat": key, "kind": core.DecisionApproval, "question": "Three phases?"}).Ref
-		w.do(mia, "task.create", M{"project": "SVA", "title": "Arena"})
-		w.do(mia, "message.create", M{"task": "SVA-1", "body": "As asked in decision:" + dec})
-		mentions := func() int {
-			t.Helper()
-			n, err := w.db().Count(w.ctx(), "refs", store.Eq("to_type", "decision"), store.Eq("to_id", dec))
-			if err != nil {
-				t.Fatal(err)
-			}
-			return n
-		}
-		if mentions() == 0 {
-			t.Fatal("the task's message does not mention the decision")
-		}
-		w.do(mia, "chat.delete", M{"id": key})
-		if _, _, err := w.e.PurgeTrash(w.ctx(), -time.Hour); err != nil {
-			t.Fatal(err)
-		}
-		if n := mentions(); n != 0 {
-			t.Errorf("%d references to the purged chat's decision are left", n)
 		}
 	})
 }

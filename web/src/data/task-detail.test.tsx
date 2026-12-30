@@ -6,12 +6,13 @@
 // queued or changes state, and when a comment is written on it while one of
 // its runs is open; which comments wait for an agent's run, and which runs
 // the reader may ask again, are the server's, read with it. The history is
-// read newest first, and earlier pages when asked.
+// read newest first, and earlier pages when asked; a chat's messages, which
+// come a page at a time, are read back as far as its history shown.
 
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getRowEvenIfGone } from "@/data/selectors";
-import { applyEvents, clearStore, loadBootstrap, useStore } from "@/data/store";
+import { applyEvents, clearStore, loadBootstrap, mergeRows, useStore } from "@/data/store";
 import {
   readEarlier,
   useEarlierHistory,
@@ -23,6 +24,7 @@ import {
   useTaskMentions,
 } from "@/data/task-detail";
 import type { FeedEvent, Member, User, Workspace } from "@/types/core";
+import { fakeChat } from "@/test/fake-chat";
 import { type FakeServer, fakeServer, refuse } from "@/test/fake-server";
 import { WithQuery } from "@/test/query";
 
@@ -341,5 +343,98 @@ describe("a task's history past one read", () => {
     server.get("/api/v1/w/acme/tasks/t1/runs?ids=r-old", { runs: [theRun("r-old")] });
     await act(() => readEarlier("t1"));
     expect(getRowEvenIfGone("runs", "r-old")).toBeDefined();
+  });
+});
+
+describe("a chat's messages, a page at a time", () => {
+  const said = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, i) => ({
+      id: `m${from + i}`,
+      thread_id: "th-c1",
+      body: "",
+      created_seq: from + i,
+    }));
+  const history = (from: number, to: number) =>
+    said(from, to).map((m) => ({ ...event(m.created_seq), scope_type: "chat", scope_id: "c1" }));
+  const read = (messages: object[], older: boolean) => ({
+    chat: fakeChat(),
+    messages,
+    older,
+    attachments: [],
+    runs: [],
+  });
+  const CHAT = "/api/v1/w/acme/chats/C-1?raw=1";
+  const FEED = "/api/v1/w/acme/events?chat=c1&before=";
+  const held = () =>
+    Object.values(useStore.getState().collections.messages)
+      .filter((m) => m.thread_id === "th-c1")
+      .map((m) => m.created_seq)
+      .sort((a, b) => a - b);
+
+  beforeEach(() => mergeRows("chats", [fakeChat()]));
+
+  it("are read back to where the history shown starts, then further with each earlier page", async () => {
+    server.get(CHAT, read(said(41, 50), true));
+    server.get(`${FEED}0&limit=500`, { events: history(25, 50), more: true });
+    server.get(`${CHAT}&before=41`, read(said(31, 40), true));
+    server.get(`${CHAT}&before=31`, read(said(21, 30), true));
+    const { result } = renderHook(() => useTaskDetail("c1"), { wrapper: WithQuery });
+    await waitFor(() => expect(result.current).toBe("ready"));
+    expect(held()[0]).toBe(21);
+    server.get(`${FEED}25&limit=500`, { events: history(1, 24), more: false });
+    server.get(`${CHAT}&before=21`, read(said(1, 20), false));
+    await act(() => readEarlier("c1"));
+    expect(held()).toEqual(said(1, 50).map((m) => m.created_seq));
+  });
+
+  it("read again, keep the older ones held, drop one deleted meanwhile, and fill a gap", async () => {
+    server.get(CHAT, read(said(1, 20), false));
+    server.get(`${FEED}0&limit=500`, { events: history(1, 20), more: false });
+    const { result } = renderHook(() => useTaskDetail("c1"), { wrapper: WithQuery });
+    await waitFor(() => expect(result.current).toBe("ready"));
+    const again = () => {
+      act(() => useStore.setState({ stream: "down" }));
+      act(() => useStore.setState({ stream: "live" }));
+    };
+    // The latest page alone, without the 15th, deleted: those before the page stay, with nothing more asked.
+    server.get(
+      CHAT,
+      read(
+        said(11, 22).filter((m) => m.id !== "m15"),
+        true,
+      ),
+    );
+    server.get(`${FEED}0&limit=500`, { events: history(1, 22), more: false });
+    again();
+    await waitFor(() => expect(held()).toHaveLength(21));
+    expect(held()).not.toContain(15);
+    expect(server.count(/before=11$/)).toBe(0);
+    // More was said while away than a page holds: what lies between is read too.
+    server.get(CHAT, read(said(41, 50), true));
+    server.get(`${CHAT}&before=41`, read(said(21, 40), true));
+    server.get(`${CHAT}&before=21`, read(said(1, 20), false));
+    server.get(`${FEED}0&limit=500`, { events: history(1, 50), more: false });
+    again();
+    await waitFor(() => expect(held()).toHaveLength(50));
+  });
+
+  it("read again, keep one said while the answer was on its way, and the earlier page read meanwhile", async () => {
+    server.get(CHAT, read(said(41, 50), true));
+    server.get(`${FEED}0&limit=500`, { events: history(41, 50), more: true });
+    const { result } = renderHook(() => ({ status: useTaskDetail("c1"), events: useTaskEvents("c1") }), {
+      wrapper: WithQuery,
+    });
+    await waitFor(() => expect(result.current.status).toBe("ready"));
+    const page = server.hold(`${FEED}0&limit=500`);
+    act(() => useStore.setState({ stream: "down" }));
+    act(() => useStore.setState({ stream: "live" }));
+    await waitFor(() => expect(page.calls).toHaveLength(1));
+    server.get(`${FEED}41&limit=500`, { events: history(31, 40), more: true });
+    server.get(`${CHAT}&before=41`, read(said(31, 40), true));
+    await act(() => readEarlier("c1"));
+    act(() => mergeRows("messages", said(51, 51) as never));
+    await act(async () => page.calls[0]?.answer({ events: history(41, 50), more: true }));
+    await waitFor(() => expect(result.current.events[0]?.seq).toBe(31));
+    expect(held()).toEqual(said(31, 51).map((m) => m.created_seq));
   });
 });

@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -228,30 +227,6 @@ func TestAPanicInTheReapKeepsTheClaim(t *testing.T) {
 	w.waitFor(t, "the claim reaped", func() bool { return w.reaped(run) })
 	if errors.Is(w.stop(), seam.ErrFence) {
 		t.Fatal("the hold was taken for lost")
-	}
-}
-
-// R15: a chat's folder is removed only with no link on the way: a link
-// put at chats/ leads the removal nowhere.
-func TestAChatFolderIsNotRemovedThroughALink(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t, "claude")
-	outside := t.TempDir()
-	thread := id.New()
-	write(t, filepath.Join(outside, thread, "keep.txt"), "keep\n")
-	if err := os.MkdirAll(w.dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(outside, filepath.Join(w.dir, dirChats)); err != nil {
-		if runtime.GOOS == "windows" {
-			t.Skipf("symlink unavailable on Windows without privilege: %v", err)
-		}
-		t.Fatal(err)
-	}
-	w.serve()
-	a := w.ask(t, seam.RequestChatFolder, seam.ChatFolderArgs{Thread: thread})
-	if _, err := os.Stat(filepath.Join(outside, thread, "keep.txt")); err != nil {
-		t.Fatalf("removed through the link (answer %+v)", a)
 	}
 }
 

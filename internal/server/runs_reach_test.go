@@ -89,7 +89,7 @@ func newRunFixture(t *testing.T) *runFixture {
 		t.Fatalf("the runs: %+v %+v", f.ownerRun, f.beaRun)
 	}
 	f.ownerToken, f.beaToken = f.ownerRun.Claim.Token, f.beaRun.Claim.Token
-	f.chat = s.change(t, s.owner, "", "chat.create", M{"project": "SVA", "agent": "@alpha", "message": "Plan the arena"})["key"].(string)
+	f.chat, _ = s.ask(t, s.owner, "SVA", "@alpha", "Plan the arena")
 	return f
 }
 
@@ -625,13 +625,13 @@ func TestARunReachesNoChatButItsOwn(t *testing.T) {
 	s.change(t, s.owner, "", "watch.set", M{"type": "chat", "subject": f.chat, "watching": true})
 	var copied map[string]json.RawMessage
 	s.call(t, s.owner, "", "GET", w+"/bootstrap", nil, 200, &copied)
-	if !strings.Contains(string(copied["chats"]), "Plan the arena") || !strings.Contains(string(copied["decisions"]), "Which arena?") ||
+	if !strings.Contains(string(copied["chats"]), `"key":"`+f.chat+`"`) || !strings.Contains(string(copied["decisions"]), "Which arena?") ||
 		!strings.Contains(string(copied["watchers"]), `"chat"`) {
 		t.Fatalf("the owner's own copy: chats %s, watchers %s", copied["chats"], copied["watchers"])
 	}
 	copied = nil
 	s.call(t, nil, f.ownerToken, "GET", w+"/bootstrap", nil, 200, &copied)
-	if strings.Contains(string(copied["chats"]), "Plan the arena") || strings.Contains(string(copied["decisions"]), "Which arena?") ||
+	if strings.Contains(string(copied["chats"]), `"key":"`+f.chat+`"`) || strings.Contains(string(copied["decisions"]), "Which arena?") ||
 		strings.Contains(string(copied["watchers"]), `"chat"`) {
 		t.Errorf("a run's copy shows another chat: chats %s, watchers %s", copied["chats"], copied["watchers"])
 	}

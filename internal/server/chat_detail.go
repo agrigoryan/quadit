@@ -36,12 +36,41 @@ func (x *c) chatOfPath() (core.Chat, error) {
 	return x.chatByRef(x.ctx(), x.r.PathValue("ref"))
 }
 
+// chatMessagesShown is the most of a chat's messages one read gives, the
+// latest; before= reads on from the oldest of them.
+const chatMessagesShown = 100
+
+// chatMessages are the latest chatMessagesShown messages of chat ch said
+// before feed position before (0: the end), oldest first, and whether there
+// are older ones. A run is given none from before the context was reset.
+func (who *viewer) chatMessages(ctx context.Context, ch core.Chat, before int64) ([]core.Message, bool, error) {
+	conds := []store.Cond{store.Eq("thread_id", ch.ThreadID), store.Live}
+	if who.runThread != "" {
+		conds = append(conds, store.Gt("created_seq", ch.ContextFromSeq))
+	}
+	if before > 0 {
+		conds = append(conds, store.Lt("created_seq", before))
+	}
+	var messages []core.Message
+	if err := who.db.List(ctx, &messages, store.Q{Where: conds, Order: "-created_seq,id", Limit: chatMessagesShown + 1}); err != nil {
+		return nil, false, err
+	}
+	older := len(messages) > chatMessagesShown
+	if older {
+		messages = messages[:chatMessagesShown]
+	}
+	slices.Reverse(messages)
+	return messages, older, nil
+}
+
 // chatDetail is a chat in its named form: the chat as GET /chats lists it,
-// what is said in it, its decisions, its agent's runs, the tasks it handed
+// what is said in it, latest page first (Older: there is more before it),
+// its decisions, its agent's runs, the tasks it handed
 // off and the files on its messages.
 type chatDetail struct {
 	Chat      chatView       `json:"chat"`
 	Messages  []commentView  `json:"messages,omitempty"`
+	Older     bool           `json:"older,omitempty"`
 	Decisions []decisionView `json:"decisions,omitempty"`
 	Runs      []chatRunView  `json:"runs,omitempty"`
 	Handoffs  []handoffView  `json:"handoffs,omitempty"`
@@ -68,10 +97,10 @@ type handoffView struct {
 	Run     string `json:"run,omitempty"`
 }
 
-// buildChatDetail builds everything about one chat in its named form;
-// maxChars is where a long message is cut, as half of it is a task's
+// buildChatDetail builds one chat in its named form, with the page of its
+// messages before feed position before (chatMessages); maxChars is where a long message is cut, as half of it is a task's
 // comment's.
-func (who *viewer) buildChatDetail(ctx context.Context, ch core.Chat, maxChars int) (chatDetail, error) {
+func (who *viewer) buildChatDetail(ctx context.Context, ch core.Chat, before int64, maxChars int) (chatDetail, error) {
 	var d chatDetail
 	names, err := who.names(ctx)
 	if err != nil {
@@ -106,10 +135,11 @@ func (who *viewer) buildChatDetail(ctx context.Context, ch core.Chat, maxChars i
 			where[o.ID] = fmt.Sprintf("option %d of decision %d", o.N, dv.N)
 		}
 	}
-	var messages []core.Message
-	if err := who.db.List(ctx, &messages, store.Q{Where: []store.Cond{store.Eq("thread_id", ch.ThreadID), store.Live}, Order: "created_seq"}); err != nil {
+	messages, older, err := who.chatMessages(ctx, ch, before)
+	if err != nil {
 		return d, err
 	}
+	d.Older = older
 	for _, m := range messages {
 		v := commentView{ID: m.ID, Seq: m.CreatedSeq, By: names.handle(m.AuthorID), At: formatTime(m.CreatedAt), On: where[cmp.Or(m.OptionID, m.DecisionID)],
 			ReplyTo: m.ParentID, Evidence: m.Extras.Evidence, Attachments: files[m.ID], Edited: m.EditedAt != 0}
@@ -178,10 +208,11 @@ func (who *viewer) threadRuns(ctx context.Context, th core.ThreadID) ([]core.Run
 }
 
 // chatRows is a chat with the rows that hang on it, as stored: what the
-// web app reads, a task's rows' twin (taskRows).
-func (who *viewer) chatRows(ctx context.Context, ch core.Chat) (map[string]any, error) {
-	var messages []core.Message
-	if err := who.db.List(ctx, &messages, store.Q{Where: []store.Cond{store.Eq("thread_id", ch.ThreadID), store.Live}, Order: "created_seq"}); err != nil {
+// web app reads, a task's rows' twin (taskRows), its messages a page at a
+// time (chatMessages).
+func (who *viewer) chatRows(ctx context.Context, ch core.Chat, before int64) (map[string]any, error) {
+	messages, older, err := who.chatMessages(ctx, ch, before)
+	if err != nil {
 		return nil, err
 	}
 	runs, err := who.threadRuns(ctx, ch.ThreadID)
@@ -215,11 +246,12 @@ func (who *viewer) chatRows(ctx context.Context, ch core.Chat) (map[string]any, 
 	if err := who.db.List(ctx, &handoffs, store.Q{Where: []store.Cond{store.Eq("thread_id", ch.ThreadID)}, Order: "created_at,id"}); err != nil {
 		return nil, err
 	}
-	return map[string]any{"chat": ch, "messages": rows, "decisions": decisions, "attachments": atts, "runs": runs, "waits_for": waits,
+	return map[string]any{"chat": ch, "messages": rows, "older": older, "decisions": decisions, "attachments": atts, "runs": runs, "waits_for": waits,
 		"retryable": slices.Sorted(maps.Keys(retry)), "handoffs": visibleHandoffs(ctx, who, handoffs)}, nil
 }
 
-// handleShowChat returns one chat with everything in it. since=N returns
+// handleShowChat returns one chat with the latest of what was said in it,
+// or with before=N the latest before feed position N. since=N returns
 // only what happened in it after feed position N; raw=1 returns rows, for
 // the web app.
 func (s *Server) handleShowChat(x *c) error {
@@ -229,6 +261,9 @@ func (s *Server) handleShowChat(x *c) error {
 	}
 	x.narrowedAlready()
 	if since := x.intParam("since", -1); since >= 0 {
+		if x.runThread != "" {
+			since = max(since, int(ch.ContextFromSeq)) // as chatMessages
+		}
 		f := x.feed()
 		f.After, f.ScopeType, f.ScopeID, f.Limit = int64(since), core.ThreadChat, string(ch.ID), sincePage+1
 		evs, err := x.readFeed(x.ctx(), f)
@@ -243,13 +278,13 @@ func (s *Server) handleShowChat(x *c) error {
 		return x.events(page)
 	}
 	if truthyParam(x.r.URL.Query(), "raw") {
-		rows, err := x.chatRows(x.ctx(), ch)
+		rows, err := x.chatRows(x.ctx(), ch, int64(x.intParam("before", 0)))
 		if err != nil {
 			return err
 		}
 		return x.ok(rows)
 	}
-	detail, err := x.buildChatDetail(x.ctx(), ch, x.maxChars())
+	detail, err := x.buildChatDetail(x.ctx(), ch, int64(x.intParam("before", 0)), x.maxChars())
 	if err != nil {
 		return err
 	}
@@ -264,11 +299,7 @@ func (s *Server) handleShowChat(x *c) error {
 func (d chatDetail) text() string {
 	var b strings.Builder
 	v := d.Chat
-	fmt.Fprintf(&b, "%s  %s\nchat with %s, started by %s", v.Key, v.Title, v.Agent, v.Person)
-	if v.Project != "" {
-		fmt.Fprintf(&b, "   project: %s", v.Project)
-	}
-	fmt.Fprintf(&b, "   seq: %d\n", d.Seq)
+	fmt.Fprintf(&b, "%s  %s\n%s   seq: %d\n", v.Key, v.about(), v.answers(), d.Seq)
 	for _, h := range d.Handoffs {
 		fmt.Fprintf(&b, "handed off %s %s (%s", h.Task, h.Title, h.How)
 		if h.Outcome != "" {
@@ -281,6 +312,9 @@ func (d chatDetail) text() string {
 	}
 	if len(d.Messages) > 0 {
 		b.WriteString("--- messages\n")
+		if d.Older {
+			fmt.Fprintf(&b, "(older ones: before=%d)\n", d.Messages[0].Seq)
+		}
 		for _, m := range d.Messages {
 			b.WriteString(m.text() + "\n")
 		}
@@ -319,6 +353,9 @@ func (s *Server) handleChatRunOutlook(x *c) error {
 	agentRef := x.r.URL.Query().Get("agent")
 	if agentRef == "" {
 		agentRef = ch.AgentID
+	}
+	if agentRef == "" {
+		return &engine.Error{Code: engine.CodeInvalid, Field: "agent", Reason: engine.ReasonNoAgent, Message: "no agent answers in " + ch.Key() + " yet: choose one, or name one with agent="}
 	}
 	return x.outlookOfAgent(ch.ProjectID, engine.ChatWork(ch), agentRef)
 }

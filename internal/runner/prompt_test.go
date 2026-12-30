@@ -129,6 +129,11 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 		"chat-later": func(p *promptFacts) {
 			p.Key, p.Items, p.Resuming, p.Chat = "C-30", []wire.Item{chatMore}, true, chatMain(work)
 		},
+		"chat-later-history": func(p *promptFacts) {
+			chat := chatMain(work)
+			chat.History, chat.HistoryMore = history[1:], true
+			p.Key, p.Items, p.Resuming, p.Chat = "C-30", []wire.Item{chatMore}, true, chat
+		},
 		"chat-outcomes": func(p *promptFacts) {
 			p.Key, p.Items, p.Resuming, p.Chat = "C-30", []wire.Item{closed, waiting, failing, garbled, waitingOld}, true, chatMain(work)
 		},

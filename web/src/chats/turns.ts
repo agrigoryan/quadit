@@ -1,8 +1,8 @@
 // A chat's conversation, from its timeline (detail/timeline-model.ts): what
-// people wrote as messages (the reader's own apart), each turn of its agent
+// people wrote as messages (the reader's own apart), each turn of an agent
 // as one (a run, the reply it made, joined by the reply's run_id; or a
-// message its agent wrote outside a run), what its tasks came to and a
-// session made fresh as thin lines, and its questions as cards. Replies in
+// message an agent wrote outside a run), what its tasks came to, another
+// agent chosen and the context reset as thin lines, and its questions as cards. Replies in
 // a thread follow it in the order they were written: a conversation has
 // no threads. The tasks its agent handed off go under the turn whose run
 // made them (the hand-off's run_id); one whose run is not a turn here (a
@@ -26,7 +26,7 @@ export interface MessageItem {
   mine: boolean;
 }
 
-/** One turn of the chat's agent: a run and its reply, a run with none yet, or a message it wrote outside a run. */
+/** One turn of an agent: a run and its reply, a run with none yet, or a message it wrote outside a run. */
 export interface TurnItem {
   kind: "turn";
   id: string;
@@ -34,6 +34,8 @@ export interface TurnItem {
   reply?: Message;
   /** The run began a new session of its agent's program. */
   newSession: boolean;
+  /** Another agent than the turn before it: the turn says whose it is. */
+  named: boolean;
   /** The tasks handed off in this turn, oldest first. */
   handoffs: Handoff[];
 }
@@ -49,18 +51,25 @@ export type ChatItem =
 interface Whose {
   /** The reader. */
   me: string;
-  /** The chat's agent. */
-  agentId: string;
+  /** Whether a member is an agent: the one that answers in a chat may have changed. */
+  isAgent: (userId: string) => boolean;
   /** The chat's hand-offs. */
   handoffs: readonly Handoff[];
 }
 
-export function chatTurns(items: readonly TimelineItem[], { me, agentId, handoffs }: Whose): ChatItem[] {
+export function chatTurns(items: readonly TimelineItem[], { me, isAgent, handoffs }: Whose): ChatItem[] {
   const out: ChatItem[] = [];
   const said = (message: Message) =>
     out.push(
-      message.author_id === agentId
-        ? { kind: "turn", id: `message-${message.id}`, reply: message, newSession: false, handoffs: [] }
+      isAgent(message.author_id)
+        ? {
+            kind: "turn",
+            id: `message-${message.id}`,
+            reply: message,
+            newSession: false,
+            named: false,
+            handoffs: [],
+          }
         : { kind: "message", id: message.id, message, mine: message.author_id === me },
     );
   for (const item of items) {
@@ -76,6 +85,7 @@ export function chatTurns(items: readonly TimelineItem[], { me, agentId, handoff
           run: item.run,
           reply: item.reply?.comment,
           newSession: item.newSession,
+          named: false,
           handoffs: [],
         });
         item.reply?.replies.forEach(said);
@@ -89,6 +99,12 @@ export function chatTurns(items: readonly TimelineItem[], { me, agentId, handoff
   }
 
   const turns = out.filter((item): item is TurnItem => item.kind === "turn");
+  let last: string | undefined;
+  for (const turn of turns) {
+    const agent = turn.run?.agent_id ?? turn.reply?.author_id;
+    turn.named = last !== undefined && agent !== last;
+    last = agent;
+  }
   const byRun = new Map(turns.flatMap((turn) => (turn.run ? [[turn.run.id, turn] as const] : [])));
   const later: Handoff[] = [];
   const sorted = [...handoffs].sort((a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id));

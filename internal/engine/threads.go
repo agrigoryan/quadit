@@ -120,17 +120,16 @@ type Work struct {
 	Key         string // a task's key, or a chat's C-<number>
 	Title       string
 	ProjectID   string
-	// AssigneeID is the task's assignee; a chat's agent, who answers every
-	// message in it.
+	// AssigneeID is the task's assignee; the agent that answers in a chat
+	// now, "" before one is chosen.
 	AssigneeID string
-	// AskedBy is the person an agent works the task for; a chat's person,
-	// who made it.
+	// AskedBy is the person an agent works the task for; the person whose
+	// own chat it is, "" for a project's.
 	AskedBy     string
 	CreatedBy   string
 	StatusID    string // "" for a chat, which has no status
 	WaitingOnID string // "" for a chat, which waits on no one
-	ArchivedAt  int64
-	DeletedAt   int64
+	DeletedAt   int64  // when a task went to the trash; a chat never does
 	Task        *core.Task
 	Chat        *core.Chat
 }
@@ -138,13 +137,13 @@ type Work struct {
 // TaskWork is the work of task t.
 func TaskWork(t core.Task) Work {
 	return Work{ID: t.ID, WorkspaceID: t.WorkspaceID, ThreadID: t.ThreadID, Key: t.Key, Title: t.Title, ProjectID: t.ProjectID, AssigneeID: t.AssigneeID, AskedBy: t.AskedBy,
-		CreatedBy: t.CreatedBy, StatusID: t.StatusID, WaitingOnID: t.WaitingOnID, ArchivedAt: t.ArchivedAt, DeletedAt: t.DeletedAt, Task: &t}
+		CreatedBy: t.CreatedBy, StatusID: t.StatusID, WaitingOnID: t.WaitingOnID, DeletedAt: t.DeletedAt, Task: &t}
 }
 
 // ChatWork is the work of chat ch.
 func ChatWork(ch core.Chat) Work {
-	return Work{ID: string(ch.ID), WorkspaceID: ch.WorkspaceID, ThreadID: ch.ThreadID, Key: ch.Key(), Title: ch.Title, ProjectID: ch.ProjectID, AssigneeID: ch.AgentID,
-		AskedBy: ch.CreatedBy, CreatedBy: ch.CreatedBy, ArchivedAt: ch.ArchivedAt, DeletedAt: ch.DeletedAt, Chat: &ch}
+	return Work{ID: string(ch.ID), WorkspaceID: ch.WorkspaceID, ThreadID: ch.ThreadID, Key: ch.Key(), Title: ch.Title(), ProjectID: ch.ProjectID, AssigneeID: ch.AgentID,
+		AskedBy: ch.PersonID, CreatedBy: ch.PersonID, Chat: &ch}
 }
 
 // IsChat reports whether the work is a chat.
@@ -166,33 +165,32 @@ func (w Work) place() place {
 	return place{scopeType: w.Kind(), scopeID: w.ID, projectID: w.ProjectID}
 }
 
-// inChat places an event in a chat. A chat with no project (C18b) carries
-// its starter as audience so other members never see it in the feed.
+// inChat places an event in a chat. A person's own chat carries them as
+// audience, so that other members never see it in the feed.
 func inChat(ch core.Chat) place {
 	p := place{scopeType: core.ThreadChat, scopeID: string(ch.ID), projectID: ch.ProjectID}
 	if ch.ProjectID == "" {
-		p.audience = ch.CreatedBy
+		p.audience = ch.PersonID
 	}
 	return p
 }
 
-// WorkOf reads the work on thread th, with the conditions where on its
-// row (store.Live: not in the trash); false when there is none: the
-// thread is an epic's or a page's, or the row does not meet them.
-func WorkOf(ctx context.Context, db store.DB, th core.ThreadID, where ...store.Cond) (Work, bool, error) {
-	all, err := WorksOf(ctx, db, []core.ThreadID{th}, where...)
+// WorkOf reads the work on thread th, live or in the trash; false when
+// there is none: the thread is an epic's or a page's.
+func WorkOf(ctx context.Context, db store.DB, th core.ThreadID) (Work, bool, error) {
+	all, err := WorksOf(ctx, db, []core.ThreadID{th})
 	w, ok := all[th]
 	return w, ok, err
 }
 
-// WorksOf reads the work on each of the threads, by thread, with the
-// conditions where on each row; a thread with none is left out.
-func WorksOf(ctx context.Context, db store.DB, threads []core.ThreadID, where ...store.Cond) (map[core.ThreadID]Work, error) {
+// WorksOf reads the work on each of the threads, by thread, live or in the
+// trash; a thread with none is left out.
+func WorksOf(ctx context.Context, db store.DB, threads []core.ThreadID) (map[core.ThreadID]Work, error) {
 	out := map[core.ThreadID]Work{}
 	if len(threads) == 0 {
 		return out, nil
 	}
-	tasks, err := store.ListIn[core.Task](ctx, db, "thread_id", threads, where...)
+	tasks, err := store.ListIn[core.Task](ctx, db, "thread_id", threads)
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +200,7 @@ func WorksOf(ctx context.Context, db store.DB, threads []core.ThreadID, where ..
 	if len(tasks) == len(threads) {
 		return out, nil
 	}
-	chats, err := store.ListIn[core.Chat](ctx, db, "thread_id", threads, where...)
+	chats, err := store.ListIn[core.Chat](ctx, db, "thread_id", threads)
 	if err != nil {
 		return nil, err
 	}
@@ -313,7 +311,7 @@ func (o owner) thread() core.ThreadID {
 }
 
 // audience is who alone sees events in the owner's thread: a private
-// page's owner or a projectless chat's starter; "" for everyone the place
+// page's owner or the person whose own chat it is; "" for everyone the place
 // lets see them.
 func (o owner) audience() string {
 	switch o.kind {
@@ -321,7 +319,7 @@ func (o owner) audience() string {
 		return docAudience(o.doc)
 	case core.ThreadChat:
 		if o.work.Chat != nil && o.work.Chat.ProjectID == "" {
-			return o.work.Chat.CreatedBy
+			return o.work.Chat.PersonID
 		}
 	}
 	return ""
@@ -364,7 +362,7 @@ func (c *cx) ownerOfReadable(field string, th core.ThreadID) (owner, error) {
 		t, err := c.task(field, o.work.ID)
 		return owner{kind: o.kind, work: TaskWork(t)}, err
 	case core.ThreadChat:
-		ch, err := c.liveChat(field, o.work.ID)
+		ch, err := c.chat(field, o.work.ID)
 		return owner{kind: o.kind, work: ChatWork(ch)}, err
 	case core.ThreadEpic:
 		e, err := c.readableEpic(field, o.epic.ID)

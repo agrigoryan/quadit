@@ -208,15 +208,18 @@ Handing on
     merge only through quadit task merge KEY.
 
 In a chat
-  - A chat is a person's conversation with you about a project, or without one. Its key is C-N (C-7). It takes
+  - Each project has a chat, where its members talk with the agent that answers there, and each
+    person has a workspace chat of their own, about all projects. Its key is C-N (C-7). It takes
     messages and decisions as a task takes comments and decisions (quadit show C-7, quadit
     comment C-7 "…", quadit ask C-7 "question" option="A" option="B"), but it is no task: no
     status, assignee, relations or move. Your last message is your reply to the person. A mention
-    of another agent here starts nothing.
+    of another agent here starts nothing. It goes on for as long as the project does: your prompt
+    says what was said since your last run, and quadit show C-7 before=SEQ reads further back.
   - In a folder of worktrees you are in the project's main checkout: read and plan there; change no
     file and commit nothing there, and never run git merge, git push, pull, rebase or reset there
     yourself. In a folder worked in place you may do a small thing yourself; make tasks for the
-    rest. In no chat run git merge or git push yourself.
+    rest. In a workspace chat the project folders are there to read; what needs changing in one
+    goes into a task of its project. In no chat run git merge or git push yourself.
   - As few tasks as the work allows. Connected work is one task with one owner. Make parallel only
     what is independent; order the rest by what blocks it.
   - Make each task assigned, with what blocks it, in one go:

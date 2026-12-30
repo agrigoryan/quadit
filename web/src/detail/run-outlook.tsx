@@ -118,7 +118,7 @@ export function outlookWords(outlook: Outlook, agent: Member, project: string, n
 
 export function OutlookLine({ task, agent }: { task: TaskOrChat; agent: Member }) {
   const now = useNow();
-  const project = useLookup("projects")[task.row.project_id];
+  const project = useLookup("projects")[task.row.project_id ?? ""];
   // Read again as runs and members change, and on a beat: the agents' host changing is no event.
   // A chat's outlook is read under /chats as a task's is under /tasks.
   const where = isChat(task) ? "chats" : "tasks";

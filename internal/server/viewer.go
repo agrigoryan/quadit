@@ -88,26 +88,21 @@ func (who *viewer) canProject(projectID string) bool {
 	return who.projects == nil || projectID == "" || slices.Contains(who.projects, projectID)
 }
 
-// seesChat says whether the viewer may see a chat and what is in it: for a
-// chat of no project (C18b), only its starter and its own agent in its own
-// run (engine.OwnChat); otherwise one of a project it reads, and for a
-// run's credential, its run's chat alone (engine.ChatReach).
+// seesChat says whether the viewer may see a chat and what is in it
+// (engine.ReadsChat).
 func (who *viewer) seesChat(ch core.Chat) bool {
-	if ch.ProjectID == "" {
-		return engine.OwnChat(who.member.UserID, who.runThread, ch)
-	}
-	return who.canProject(ch.ProjectID) && engine.ChatReach(who.runThread, ch.ThreadID)
+	return engine.ReadsChat(who.member.UserID, who.runThread, who.canProject, ch)
 }
 
 // seesThread says whether the viewer may read what is in a thread that is
-// no page's (a page's is canSeeDoc's): a projectless chat by seesChat,
-// otherwise one of a project it reads, and a chat's as seesChat says.
+// no page's (a page's is canSeeDoc's): a chat's as seesChat says, any other
+// one of a project it reads.
 func (who *viewer) seesThread(ctx context.Context, th core.Thread) bool {
-	if th.Kind == core.ThreadChat && th.ProjectID == "" {
+	if th.Kind == core.ThreadChat {
 		var ch core.Chat
 		return who.db.Get(ctx, &ch, store.Eq("thread_id", th.ID)) == nil && who.seesChat(ch)
 	}
-	return who.canProject(th.ProjectID) && (th.Kind != core.ThreadChat || engine.ChatReach(who.runThread, th.ID))
+	return who.canProject(th.ProjectID)
 }
 
 // readableTasks answers, for one run of rows, whether the viewer may read
@@ -127,15 +122,15 @@ func (who *viewer) readableThreads(ctx context.Context, ids []core.ThreadID) fun
 			break
 		}
 		var ofPages []core.ThreadID
-		var ofPrivateChats []core.ThreadID
+		var ofChats []core.ThreadID
 		for _, th := range threads {
-			switch {
-			case th.Kind == core.ThreadDoc:
+			switch th.Kind {
+			case core.ThreadDoc:
 				ofPages = append(ofPages, th.ID)
-			case th.Kind == core.ThreadChat && th.ProjectID == "":
-				ofPrivateChats = append(ofPrivateChats, th.ID)
+			case core.ThreadChat:
+				ofChats = append(ofChats, th.ID)
 			default:
-				may[th.ID] = who.canProject(th.ProjectID) && (th.Kind != core.ThreadChat || engine.ChatReach(who.runThread, th.ID))
+				may[th.ID] = who.canProject(th.ProjectID)
 			}
 		}
 		if len(ofPages) > 0 {
@@ -147,8 +142,8 @@ func (who *viewer) readableThreads(ctx context.Context, ids []core.ThreadID) fun
 				may[d.ThreadID] = who.canSeeDoc(d)
 			}
 		}
-		if len(ofPrivateChats) > 0 {
-			chats, err := store.ListIn[core.Chat](ctx, who.db, "thread_id", ofPrivateChats)
+		if len(ofChats) > 0 {
+			chats, err := store.ListIn[core.Chat](ctx, who.db, "thread_id", ofChats)
 			if err != nil {
 				break
 			}

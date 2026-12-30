@@ -4,14 +4,7 @@
 // cycle's page also says the epic or cycle a new task belongs to.
 
 import { type Location, matchPath } from "react-router";
-import {
-  getChatByKeyEvenIfGone,
-  getRow,
-  getRowEvenIfGone,
-  getRows,
-  getTaskByKeyEvenIfGone,
-  sortByRank,
-} from "@/data/selectors";
+import { getChatByKey, getRow, getRowEvenIfGone, getRows, getTaskByKeyEvenIfGone, sortByRank } from "@/data/selectors";
 import type { TaskDraft } from "@/lib/ui-state";
 import type { Project } from "@/types/core";
 
@@ -36,7 +29,7 @@ export function projectInView(location: Location): Project | undefined {
   const docId = matchPath("/:ws/docs/:id", pagePath)?.params.id;
   const doc = getRowEvenIfGone("docs", docId);
   // A chat's page brings its project into view too.
-  const chat = getChatByKeyEvenIfGone(matchPath("/:ws/chat/:key", pagePath)?.params.key);
+  const chat = getChatByKey(matchPath("/:ws/chat/:key", pagePath)?.params.key);
   const named =
     projects.find((p) => p.id === task?.project_id) ??
     projects.find((p) => p.id === chat?.project_id) ??

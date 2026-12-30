@@ -1,34 +1,33 @@
-// A chat: a person's talk with one agent about a project, above its tasks.
-// Its own row is a chat's (`chats`, keyed C-N); its messages, decisions,
-// runs and files hang on its thread (`thread_id`). The tasks its agent made
-// or gave out from it are its hand-offs (`handoffs`).
+// A chat: the talk of a project, or a person's own over the whole
+// workspace, with the agent that answers there now. Each project and each
+// person has one main chat, made with it. Its row (`chats`, keyed C-N) says
+// whose it is; its messages, decisions, runs and files hang on its thread
+// (`thread_id`). The tasks made or given out from it are its hand-offs
+// (`handoffs`).
 
 /** A chat (core.Chat). */
 export type Chat = {
   id: string;
   /** Its timeline: its messages, decisions, runs and files carry this id (data/threads.ts). */
   thread_id: string;
-  project_id: string;
+  /** Whose it is: a project's, read by all who read the project... */
+  project_id?: string;
+  /** ...or a person's, who alone reads it: the workspace chat. One of the two. */
+  person_id?: string;
+  /** The one chat its project or person always has. */
+  main: boolean;
   number: number;
-  /** Its person's standing chat with its agent, of no project (C18): one per person and agent. */
-  standing?: boolean;
   /** "C-" and its number. */
   key: string;
-  title: string;
-  /** The agent it talks with: fixed when it was made. */
-  agent_id: string;
-  /** Its person: who started it. */
-  created_by: string;
-  extras?: Record<string, unknown>;
+  /** The agent that answers there now; none until a person chooses one. */
+  agent_id?: string;
+  /** Where the agents' context starts: what was said before it, none of them is given. */
+  context_from_seq?: number;
   created_at: number;
   created_seq: number;
   updated_seq: number;
   /** The last change to it or to anything in it (a message, a decision, a hand-off told). */
   activity_seq: number;
-  archived_at?: number;
-  deleted_at?: number;
-  /** Who put it in the trash: a user id. */
-  deleted_by?: string;
 };
 
 /** A task handed off by a chat (core.Handoff): made or given to someone by one of the chat's runs. */
@@ -38,6 +37,8 @@ export type Handoff = {
   thread_id: string;
   task_id: string;
   run_id?: string;
+  /** Who asked the agent for it (a user id): whose message its run answered. */
+  asked_by?: string;
   /** "created" or "assigned". */
   how: string;
   /** The last outcome told to the chat. */
@@ -67,26 +68,4 @@ export interface HandoffOutcome {
   reason?: string;
   /** For "left_open": the run posted a result. */
   result?: boolean;
-}
-
-/** One chat as GET /chats lists it. */
-export interface ChatView {
-  id: string;
-  key: string;
-  number: number;
-  title: string;
-  /** Its project's key (empty for a chat with no project). */
-  project: string;
-  /** True for the person's one standing chat with this agent. */
-  standing?: boolean;
-  /** Its agent's @handle. */
-  agent: string;
-  /** Its person's @handle. */
-  person: string;
-  archived_at?: number;
-  activity_seq: number;
-  thread_id: string;
-  /** "working", "queued", or absent. */
-  run?: string;
-  last?: { author: string; text: string; seq: number };
 }

@@ -61,7 +61,7 @@ function turns(sources: Partial<TimelineSources> & { messages?: Message[] }, han
     { id: "c1", thread_id: "th-c1" },
     { events: [], stored: NO_ROWS, runs: [], decisions: [], comments, ...sources },
   );
-  return chatTurns(items, { me: "u1", agentId: "a1", handoffs });
+  return chatTurns(items, { me: "u1", isAgent: (id) => id.startsWith("a"), handoffs });
 }
 
 /** Each item in a word: "me:m1", "them:m2", "turn:r1+m2[h1]", "turn:+m3", "line:…", "later[h2]". */
@@ -117,6 +117,18 @@ describe("a chat's turns", () => {
     expect(shape(items)).toEqual(["them:m1", "turn:+m2"]);
   });
 
+  it("says whose a turn is when another agent answers than before it", () => {
+    const items = turns({
+      messages: [message("m1", 1), message("m2", 3, { author_id: "a1", run_id: "r1" }), message("m3", 4)],
+      runs: [run("r1", 1), run("r2", 4, { agent_id: "a2" }), run("r3", 6, { agent_id: "a2" })],
+    });
+    expect(items.flatMap((i) => (i.kind === "turn" ? [[i.run?.id, i.named]] : []))).toEqual([
+      ["r1", false],
+      ["r2", true],
+      ["r3", false],
+    ]);
+  });
+
   it("lets the replies in a thread follow it in order, a reply to a run's reply after its turn", () => {
     const items = turns({
       messages: [
@@ -162,7 +174,7 @@ describe("a chat's turns", () => {
     expect(shape(items)).toEqual(["me:m1", "turn:r1[h1]"]);
   });
 
-  it("keeps what a task came to and a fresh session as lines where they happened", () => {
+  it("keeps what a task came to and the context reset as lines where they happened", () => {
     const events: FeedEvent[] = [
       {
         seq: 5,
@@ -181,12 +193,12 @@ describe("a chat's turns", () => {
         at: 6000,
         actor_id: "u1",
         change_id: "ch6",
-        type: "session.fresh",
-        entity_type: "session",
-        entity_id: "s",
+        type: "chat.updated",
+        entity_type: "chat",
+        entity_id: "c1",
         scope_type: "chat",
         scope_id: "c1",
-        data: { agent_id: "a1" },
+        data: { changes: { context_from_seq: { from: null, to: 6 } } },
       },
     ];
     const items = turns({

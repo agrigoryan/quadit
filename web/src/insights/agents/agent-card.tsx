@@ -11,6 +11,7 @@ import { ago, exact, parseWhen, timeOfDay } from "@/lib/time";
 import type { Member } from "@/types/core";
 import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
 import { useCan } from "@/data/access";
+import { useChatNames } from "@/data/chat-name";
 import { useLookup } from "@/data/selectors";
 import { isChat, type TaskOrChat, taskOwner, useThreadTaskOrChat } from "@/data/threads";
 import { count } from "@/lib/amounts";
@@ -36,11 +37,12 @@ const label = "text-xs font-medium text-ink-2";
 /** A task named in a sentence: its key and title, opening its panel. */
 function TaskRef({ task, text }: { task: TaskOrChat; text?: string }) {
   const link = useParentLink(task);
-  // A chat is named by its title: its key is no task's.
+  const chatName = useChatNames();
+  // A chat is named by whose it is: its key is no task's.
   return (
     <Link {...link} className="min-w-0 truncate underline-offset-2 hover:underline">
       {isChat(task) ? (
-        t("chats.inChat", { title: task.row.title })
+        t("chats.inChat", { title: chatName(task.row) })
       ) : (
         <>
           <span className="mr-1.5 text-xs text-ink-3 tnum">{task.row.key}</span>

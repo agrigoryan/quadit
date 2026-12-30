@@ -10,6 +10,7 @@ package runner
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"github.com/agrigoryan/quadit/internal/id"
@@ -112,7 +113,7 @@ func (m *messages) took(id string) bool {
 func (m *messages) toWrite() []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.taken[:len(m.taken):len(m.taken)]
+	return slices.Clip(m.taken)
 }
 
 // written says the first n of them were written; more may wait since.

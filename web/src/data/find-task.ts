@@ -9,13 +9,7 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { api, workspacePath } from "@/data/api";
 import { inWorkspace, isNotFound, readError } from "@/data/query";
-import {
-  useChatByKeyEvenIfGone,
-  useLookupEvenIfGone,
-  useRowEvenIfGone,
-  useSlug,
-  useTaskByKeyEvenIfGone,
-} from "@/data/selectors";
+import { useChatByKey, useLookupEvenIfGone, useRowEvenIfGone, useSlug, useTaskByKeyEvenIfGone } from "@/data/selectors";
 import { getState, mergeRows, useStore } from "@/data/store";
 import { ownerIn } from "@/data/thread-owners";
 import { taskKeys } from "@/data/task-detail";
@@ -76,7 +70,7 @@ async function fetchTaskRow(slug: string, keyOrId: string, signal: AbortSignal):
 export function useFindTask(taskKey: string, ask = true): FindTask {
   const slug = useSlug();
   const here = useTaskByKeyEvenIfGone(taskKey);
-  const chatHere = useChatByKeyEvenIfGone(taskKey);
+  const chatHere = useChatByKey(taskKey);
   const found = useQuery({
     queryKey: taskKeys.row(slug, taskKey),
     queryFn: ({ signal }) => fetchTaskRow(slug, taskKey, signal),

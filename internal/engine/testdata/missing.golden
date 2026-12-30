@@ -297,32 +297,19 @@ run.stop -id others wrong: invalid [id] id is required
 run.retry {}: invalid [id] id is required
 run.retry -id: invalid [id] id is required
 run.retry -id others wrong: invalid [id] id is required
-session.fresh {}: invalid [task] a task is required (with its agent), or a chat
+session.fresh {}: invalid [task] a task is required
 session.fresh -agent: invalid [agent] the agent is required: whose session on SVA-1 starts afresh
-session.fresh -agent others wrong: invalid [chat] name a task with its agent, or a chat: not both
-session.fresh -task: invalid [task] a task is required (with its agent), or a chat
-session.fresh -task others wrong: invalid [chat] "zz" is not a chat: use its key (C-7) or id
-chat.create {}: invalid [message] a chat starts with a message
-chat.create -agent: not_found [agent] member "" does not exist in this workspace
-chat.create -agent others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
-chat.create -message: invalid [message] a chat starts with a message
-chat.create -message others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
-chat.create -project: ok
-chat.update {}: invalid [id] "" is not a chat: use its key (C-7) or id
-chat.update -id: invalid [id] "" is not a chat: use its key (C-7) or id
-chat.update -id others wrong: invalid [id] "" is not a chat: use its key (C-7) or id
-chat.update -title: ok
-chat.delete {}: invalid [id] "" is not a chat: use its key (C-7) or id
-chat.delete -id: invalid [id] "" is not a chat: use its key (C-7) or id
-chat.delete -id others wrong: invalid [id] "" is not a chat: use its key (C-7) or id
-chat.restore {}: invalid [id] "" is not a chat: use its key (C-7) or id
-chat.restore -id: invalid [id] "" is not a chat: use its key (C-7) or id
-chat.restore -id others wrong: invalid [id] "" is not a chat: use its key (C-7) or id
-chat.standing {}: invalid [message] a chat starts with a message
-chat.standing -agent: not_found [agent] member "" does not exist in this workspace
-chat.standing -agent others wrong: not_found [agent] member "" does not exist in this workspace
-chat.standing -message: invalid [message] a chat starts with a message
-chat.standing -message others wrong: invalid [message] a chat starts with a message
+session.fresh -agent others wrong: invalid [task] "zz" is not a task: use its key (SVA-12) or id
+session.fresh -task: invalid [task] a task is required
+session.fresh -task others wrong: invalid [task] a task is required
+chat.set_agent {}: invalid [id] "" is not a chat: use its key (C-7) or id
+chat.set_agent -agent: not_found [agent] member "" does not exist in this workspace
+chat.set_agent -agent others wrong: invalid [id] "zz" is not a chat: use its key (C-7) or id
+chat.set_agent -id: invalid [id] "" is not a chat: use its key (C-7) or id
+chat.set_agent -id others wrong: invalid [id] "" is not a chat: use its key (C-7) or id
+chat.reset {}: invalid [id] "" is not a chat: use its key (C-7) or id
+chat.reset -id: invalid [id] "" is not a chat: use its key (C-7) or id
+chat.reset -id others wrong: invalid [id] "" is not a chat: use its key (C-7) or id
 task.move {}: invalid [id] a task is required: give its key (SVA-12) or id
 task.move -id: invalid [id] a task is required: give its key (SVA-12) or id
 task.move -id others wrong: invalid [id] a task is required: give its key (SVA-12) or id

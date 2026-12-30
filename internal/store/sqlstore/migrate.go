@@ -12,6 +12,7 @@ import (
 
 	"github.com/pressly/goose/v3"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -68,6 +69,11 @@ func (s *Store) migrate(ctx context.Context, upTo, oldest int) error {
 		}
 		return fmt.Errorf("migrate: database is at version %d, this binary knows %d: use a newer binary", current, latest)
 	}
+	if current >= store.OldestSchema && current < store.ChatOwnersSchema && target >= store.ChatOwnersSchema {
+		if err := s.refuseManyChats(ctx); err != nil {
+			return err
+		}
+	}
 	if err := s.adopt(ctx); err != nil {
 		return fmt.Errorf("migrate: taking over the record of applied versions: %w", err)
 	}
@@ -105,6 +111,44 @@ func (s *Store) RefuseOld(ctx context.Context, current int) error {
 		}
 	}
 	return nil
+}
+
+// refuseManyChats refuses the upgrade to store.ChatOwnersSchema while an owner
+// has more than one chat, or a chat is in the trash: which one goes on is
+// a person's choice, and no conversation is dropped or brought back
+// without it. Nothing in the database is changed.
+func (s *Store) refuseManyChats(ctx context.Context) error {
+	rows, err := s.db.QueryContext(ctx, `SELECT w.slug, COALESCE(p.key, u.name), c.number, c.deleted_at IS NOT NULL
+		FROM (SELECT ch.*, COUNT(*) OVER (PARTITION BY ch.workspace_id, ch.project_id, CASE WHEN ch.project_id IS NULL THEN ch.created_by END) AS together
+			FROM chats ch) c
+		JOIN workspaces w ON w.id = c.workspace_id JOIN users u ON u.id = c.created_by LEFT JOIN projects p ON p.id = c.project_id
+		WHERE c.together > 1 OR c.deleted_at IS NOT NULL ORDER BY w.slug, c.number`)
+	if err != nil {
+		return fmt.Errorf("migrate: reading the chats there are: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var found []string
+	for rows.Next() {
+		var workspace, owner string
+		var number int64
+		var trashed bool
+		if err := rows.Scan(&workspace, &owner, &number, &trashed); err != nil {
+			return fmt.Errorf("migrate: reading the chats there are: %w", err)
+		}
+		where := ""
+		if trashed {
+			where = ", in the trash"
+		}
+		found = append(found, fmt.Sprintf("%s (%s, workspace %s%s)", core.ChatKey(number), owner, workspace, where))
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("migrate: reading the chats there are: %w", err)
+	}
+	if len(found) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w: %s. Nothing was changed: open it with the version of Quadit it is from, and keep one chat for each project and one for each person, with none in the trash",
+		store.ErrManyChats, strings.Join(found, "; "))
 }
 
 // migrator is goose over this database: the schema files as goose reads

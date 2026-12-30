@@ -3,8 +3,8 @@
 // person is asked a decision on it), when two runs on it in a row
 // failed, and when a run ended done and left it open. Each condition is
 // told once while it stands and cleared by itself; facts only, as an
-// activity line on the chat and an inbox item to its agent for the
-// chat's person.
+// activity line on the chat and an inbox item to the agent that answers
+// there now, for the person whose run handed the task off.
 
 package engine
 
@@ -260,19 +260,19 @@ func (c *cx) untell(rows []core.Handoff, outcomes ...string) error {
 	return nil
 }
 
-// chatHears reports whether chat's agent may hear of a task of project
-// projectID: both the chat's person and its agent are members, and read
-// that project, as a run of the chat would (RunMember). Otherwise nothing
-// of the task reaches the chat.
-func (c *cx) chatHears(chat core.Chat, projectID string) (bool, error) {
-	members, err := store.ListIn[core.Member](c.ctx, c.tx, "user_id", []string{chat.CreatedBy, chat.AgentID}, store.Null("removed_at"))
+// chatHears reports whether chat's agent may hear, for askedBy, of a task
+// of project projectID: both are members, and read that project, as a run
+// of the chat for that person would (RunMember). Otherwise nothing of the
+// task reaches the chat.
+func (c *cx) chatHears(chat core.Chat, askedBy, projectID string) (bool, error) {
+	members, err := store.ListIn[core.Member](c.ctx, c.tx, "user_id", []string{askedBy, chat.AgentID}, store.Null("removed_at"))
 	if err != nil {
 		return false, err
 	}
 	var person, agent *core.Member
 	for i, m := range members {
 		switch m.UserID {
-		case chat.CreatedBy:
+		case askedBy:
 			person = &members[i]
 		case chat.AgentID:
 			agent = &members[i]
@@ -286,9 +286,8 @@ func (c *cx) chatHears(chat core.Chat, projectID string) (bool, error) {
 
 // tellOutcome tells each chat of rows that task t turned out as o says,
 // once while the condition stands; clears are the conditions that end as
-// it does (a task closed done is no longer canceled). A chat archived or
-// in the trash is told nothing; nor one whose agent may not hear of the
-// task (chatHears). An outcome a run of the chat itself caused is the
+// it does (a task closed done is no longer canceled). A chat whose agent
+// may not hear of the task (chatHears) is told nothing. An outcome a run of the chat itself caused is the
 // chat's own doing: it is kept as told, with no line and no item. The
 // facts are taken now: the task's, who caused it (o.By, else the change's
 // actor), and the branch of run's worktree when run is given, else of
@@ -320,10 +319,7 @@ func (c *cx) tellOutcome(t core.Task, rows []core.Handoff, o core.HandoffOutcome
 			}
 			continue
 		}
-		if chat.DeletedAt != 0 || chat.ArchivedAt != 0 {
-			continue
-		}
-		if hears, err := c.chatHears(chat, t.ProjectID); err != nil || !hears {
+		if hears, err := c.chatHears(chat, h.AskedBy, t.ProjectID); err != nil || !hears {
 			if err != nil {
 				return err
 			}
@@ -406,7 +402,8 @@ func (c *cx) saveHandoff(h core.Handoff, fields map[string]any, o *core.HandoffO
 }
 
 // tellChat puts an outcome in the inbox of chat's agent, on the chat, for
-// the chat's person: its run is theirs, an agent's asking (wakeForOutcome).
+// the hand-off's person: its run is theirs, an agent's asking
+// (wakeForOutcome).
 func (c *cx) tellChat(chat core.Chat, h core.Handoff, o core.HandoffOutcome) error {
 	n := taskNote(ChatWork(chat), about{entity: "handoff", id: h.ID, text: o.Task + " " + o.Title + ": " + o.Outcome}, true)
 	key := noteKey(chat.AgentID, n)
@@ -418,24 +415,27 @@ func (c *cx) tellChat(chat core.Chat, h core.Handoff, o core.HandoffOutcome) err
 }
 
 // wakeForOutcome is the wake rule for an outcome item n on chat: it is
-// for the chat's person and asks as an agent does; it waits, pending, for
+// for the hand-off's person and asks as an agent does; it waits, pending, for
 // the conversation's open run, past the chat's cap of outcome runs, and
 // while its person is not a current member (wantsOutcomeRun).
 func (c *cx) wakeForOutcome(agent core.Member, n *core.Notification, chat Work) (*core.Run, error) {
-	n.AskedBy = chat.CreatedBy
-	if !chat.IsChat() || chat.Chat.AgentID != agent.UserID || chat.DeletedAt != 0 || chat.ArchivedAt != 0 || !agent.Scope.MayRead(chat.ProjectID) {
-		n.AskedBy = ""
+	if !chat.IsChat() || chat.Chat.AgentID != agent.UserID || !agent.Scope.MayRead(chat.ProjectID) {
 		return nil, nil
 	}
+	var h core.Handoff
+	if err := c.tx.Get(c.ctx, &h, store.Eq("id", n.EntityID)); err != nil {
+		return nil, err
+	}
+	n.AskedBy = h.AskedBy
 	conv, err := c.session(agent.UserID, chat)
 	if err != nil {
 		return nil, err
 	}
-	v, wait, err := c.reads().decideOutcome(agent, conv, chat.CreatedBy)
+	v, wait, err := c.reads().decideOutcome(agent, conv, h.AskedBy)
 	if err != nil || wait {
 		return nil, err
 	}
-	run := c.newRun(conv, chat.ProjectID, chat.CreatedBy, true, n.Seq, n.Type, v)
+	run := c.newRun(conv, chat.ProjectID, h.AskedBy, true, n.Seq, n.Type, v)
 	if v.reason != "" {
 		n.RunID = run.ID
 	}

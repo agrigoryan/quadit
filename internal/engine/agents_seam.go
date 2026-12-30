@@ -357,6 +357,11 @@ func (c *cx) requeue(run *core.Run, attempt int) error {
 	if err := c.unclaim(run, attempt); err != nil {
 		return err
 	}
+	if ch, passed, err := c.passedChat(*run); err != nil {
+		return err
+	} else if passed && run.State == core.RunRequested {
+		return c.passAll(ch, run.AgentID)
+	}
 	return c.afreshIfUntied(run)
 }
 

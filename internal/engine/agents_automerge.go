@@ -207,8 +207,8 @@ func commits(n int) string {
 // tellApproval says on the chat an approved merge was asked from, in
 // mergeWords, how it ended (done, failed, or expired by the clock): posted by the engine as the
 // chat's agent, for whoever sees the chat; an item to the agent, for the
-// chat's person, that waits for the chat's next run and starts none; and,
-// when it did not merge or did not push, told to the person who approved.
+// person who approved, that waits for their next run there and starts
+// none; and, when it did not merge or did not push, told to that person.
 func (c *cx) tellApproval(op core.Operation, why string, paths []string) error {
 	m, err := c.opMerge(op)
 	if err != nil || m.ChatThreadID == "" {
@@ -219,7 +219,7 @@ func (c *cx) tellApproval(op core.Operation, why string, paths []string) error {
 		return err
 	}
 	var chat core.Chat
-	if there, err := store.Find(c.ctx, c.tx, &chat, store.Eq("thread_id", m.ChatThreadID)); err != nil || !there || chat.DeletedAt != 0 {
+	if there, err := store.Find(c.ctx, c.tx, &chat, store.Eq("thread_id", m.ChatThreadID)); err != nil || !there || chat.AgentID == "" {
 		return err
 	}
 	body := mergeWords(op, *m, task.Key, why, baseAhead(op), paths)
@@ -247,7 +247,7 @@ func (c *cx) tellApproval(op core.Operation, why string, paths []string) error {
 	what := about{entity: "message", id: cm.ID, text: body}
 	selfNotify := c.selfNotify
 	defer func() { c.selfNotify = selfNotify }()
-	c.selfNotify, c.pendFor = true, chat.CreatedBy
+	c.selfNotify, c.pendFor = true, op.AskedBy
 	err = c.notifyTask(chat.AgentID, core.NoteComment, w, what)
 	c.pendFor = ""
 	if err != nil || op.Outcome == seam.MergedPushed || op.Outcome == seam.AlreadyIn {

@@ -22,6 +22,11 @@ type Dialect struct {
 	// to this database's column types.
 	Types map[string]string
 
+	// newID is what {{NEW_ID}} is in a migration: an expression that makes
+	// a random id (a version 4 UUID in the form package id writes) for each
+	// row, for rows a migration adds.
+	newID string
+
 	// Numbered is true when placeholders are $1, $2, ... instead of ?.
 	Numbered bool
 
@@ -73,6 +78,7 @@ var SQLite = Dialect{
 		"JSON":   "TEXT",
 		"BYTES":  "BLOB",
 	},
+	newID:        `lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-8' || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6)))`,
 	NamesRepeats: true,
 	SingleWriter: true,
 	search:       ftsSearch{},
@@ -95,6 +101,7 @@ var Postgres = Dialect{
 		"JSON":   "JSONB",
 		"BYTES":  "BYTEA",
 	},
+	newID:         `gen_random_uuid()`,
 	Numbered:      true,
 	search:        tsvSearch{},
 	notify:        pgNotify{},
@@ -134,8 +141,10 @@ func (d Dialect) Rebind(query string) string {
 	return b.String()
 }
 
-// expand replaces the {{MACRO}} type names in a migration.
+// expand replaces the {{MACRO}} names in a migration: the types, and
+// {{NEW_ID}}.
 func (d Dialect) expand(sqlText string) string {
+	sqlText = strings.ReplaceAll(sqlText, "{{NEW_ID}}", d.newID)
 	for k, v := range d.Types {
 		sqlText = strings.ReplaceAll(sqlText, "{{"+k+"}}", v)
 	}

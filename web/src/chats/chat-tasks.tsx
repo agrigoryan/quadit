@@ -7,6 +7,7 @@
 import { MessageSquare } from "lucide-react";
 import { Link } from "react-router";
 import { useChatOfTask, useChatTasks, type ChatTask } from "@/chats/data";
+import { useChatNames } from "@/data/chat-name";
 import { useLookup, useLookupEvenIfGone, useMember, useSlug } from "@/data/selectors";
 import { t } from "@/lib/i18n";
 import { stateWord } from "@/insights/agents/run-words";
@@ -64,9 +65,10 @@ export function ChatTasks({ chat }: { chat: Chat }) {
   );
 }
 
-/** "From the chat <title>", at the side of a task a chat handed off; nothing for one that came from none the reader has. */
+/** "From <chat>", at the side of a task a chat handed off; nothing for one that came from none the reader has. */
 export function FromTheChat({ task }: { task: Pick<Task, "id"> }) {
   const chat = useChatOfTask(task.id);
+  const chatName = useChatNames();
   const slug = useSlug();
   const projects = useLookup("projects");
   if (!chat || (chat.project_id && !projects[chat.project_id])) return null;
@@ -78,7 +80,7 @@ export function FromTheChat({ task }: { task: Pick<Task, "id"> }) {
         to={chatPath(slug, chat.key)}
         className="min-w-0 truncate font-medium text-ink underline-offset-2 hover:underline"
       >
-        {chat.title}
+        {chatName(chat)}
       </Link>
     </p>
   );

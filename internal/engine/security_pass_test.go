@@ -5,7 +5,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
@@ -30,10 +29,10 @@ func TestPhase5ASecurityPassEngine(t *testing.T) {
 		var task core.Task
 		sw.ok("read task", sw.db().Get(sw.ctx(), &task, store.Eq("key", taskKey)))
 
-		// N4: Open and approve a task.delete approval in a separate chat C-1.
-		chatRes := sw.do(sw.owner.ID, "chat.create", M{"project": "SVA", "agent": "@alpha", "message": "Chat work"})
+		// N4: Open and approve a task.delete approval in a chat.
+		chatKey := sw.chat(sw.owner.ID, "@alpha", "Chat work")
 		decRes := sw.do(alphaID, "decision.open", M{
-			"chat":     chatRes.Key,
+			"chat":     chatKey,
 			"kind":     core.DecisionApproval,
 			"question": "Delete target?",
 			"action":   "task.delete",
@@ -42,7 +41,7 @@ func TestPhase5ASecurityPassEngine(t *testing.T) {
 		})
 		sw.do(sw.owner.ID, "decision.pick", M{"id": decRes.Ref, "outcome": core.OutcomeApproved})
 
-		// Grant @alpha a run on task SVA-1 (a different thread than chat C-1).
+		// Grant @alpha a run on task SVA-1 (a different thread than the chat).
 		g := sw.grant()
 		var run core.Run
 		sw.ok("read run", sw.db().Get(sw.ctx(), &run, store.Eq("id", g.Ref.Run)))
@@ -94,18 +93,8 @@ func TestPhase5ASecurityPassEngine(t *testing.T) {
 			t.Fatalf("A2-2: uploader who lost private page access was allowed to re-attach file to public task")
 		}
 
-		// R2 / N5b: Purged chat UUID cannot be reused for a new chat; thread UUID cannot be reused for a doc.
-		chatID := chatRes.Ref
-		var ch core.Chat
-		sw.ok("read chat", sw.db().Get(sw.ctx(), &ch, store.Eq("id", chatID)))
-		sw.do(sw.owner.ID, "chat.delete", M{"id": chatID})
-		if _, _, err := sw.e.PurgeTrash(sw.ctx(), -time.Hour); err != nil {
-			t.Fatal(err)
-		}
-		_, err = sw.try(sw.owner.ID, "chat.create", M{"id": chatID, "project": "SVA", "agent": "@alpha", "message": "Reuse purged id"})
-		if !errors.As(err, &e) || e.Code != engine.CodeConflict || e.Reason != engine.ReasonInUse {
-			t.Fatalf("N5b: reusing purged chat id got %v, want conflict/in_use", err)
-		}
+		// R2: a thread's id cannot be reused for a doc.
+		ch := sw.chatRow(chatKey)
 		_, err = sw.try(sw.owner.ID, "doc.create", M{"id": string(ch.ThreadID), "title": "Reuse thread id"})
 		if !errors.As(err, &e) || e.Code != engine.CodeConflict || e.Reason != engine.ReasonInUse {
 			t.Fatalf("R2: reusing thread id for doc got %v, want conflict/in_use", err)

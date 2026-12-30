@@ -4,8 +4,9 @@
 
 import { useMemo } from "react";
 import { t } from "@/lib/i18n";
+import { useChatNames } from "@/data/chat-name";
 import { useLookupEvenIfGone, useMe, useRows } from "@/data/selectors";
-import { taskOrChatAmong, type TaskOrChat } from "@/data/threads";
+import { isChat, isTrashed, taskOrChatAmong, type TaskOrChat } from "@/data/threads";
 import { type DecisionStanding, standingOf } from "@/decisions/data";
 import type { Dict } from "@/data/store";
 import type { Decision, DecisionOption, Outcome, Project } from "@/types/core";
@@ -53,13 +54,14 @@ export function useEntries(): Entry[] {
   const me = useMe().user_id;
   const tasks = useLookupEvenIfGone("tasks");
   const chats = useLookupEvenIfGone("chats");
+  const chatName = useChatNames();
   // A task's project is named even when it is archived.
   const projects = useLookupEvenIfGone("projects");
   return useMemo(() => {
     const out: Entry[] = [];
     for (const decision of decisions) {
       const owner = taskOrChatAmong(tasks, chats, decision.thread_id);
-      if (!owner || owner.row.deleted_at) continue;
+      if (!owner || isTrashed(owner)) continue;
       const task = owner.row;
       const words = [
         decision.question,
@@ -68,13 +70,13 @@ export function useEntries(): Entry[] {
         decision.unclear_note,
         decision.recommendation,
         task.key,
-        task.title,
+        isChat(owner) ? chatName(owner.row) : owner.row.title,
         ...(decision.options ?? []).flatMap((o) => [o.label, o.description]),
       ];
       out.push({
         decision,
         task: owner,
-        project: projects[task.project_id],
+        project: projects[task.project_id ?? ""],
         at: decision.decided_at ?? decision.created_at,
         standing: standingOf(decision, me),
         text: words.filter(Boolean).join("\n").toLowerCase(),
@@ -82,7 +84,7 @@ export function useEntries(): Entry[] {
     }
     const order = (e: Entry) => STANDINGS.indexOf(e.standing);
     return out.sort((a, b) => order(a) - order(b) || b.at - a.at);
-  }, [decisions, tasks, chats, projects, me]);
+  }, [decisions, tasks, chats, chatName, projects, me]);
 }
 
 /**

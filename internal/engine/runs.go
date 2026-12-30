@@ -233,16 +233,15 @@ func (c *cx) session(agentID string, w Work) (core.AgentSession, error) {
 	return conv, c.tx.Insert(c.ctx, conv)
 }
 
-// chatsOwnAgent refuses an agent a session or a run in a chat that is not
-// its own: a chat has one agent, for good (C17e). Any other thread is
-// anyone's.
+// chatsOwnAgent refuses an agent a new session or run in a chat another
+// one answers in now. Any other thread is anyone's.
 func (c *cx) chatsOwnAgent(agentID string, th core.ThreadID) error {
 	var ch core.Chat
 	there, err := store.Find(c.ctx, c.tx, &ch, store.Eq("thread_id", th))
 	if err != nil || !there || ch.AgentID == agentID {
 		return err
 	}
-	return forbidden("%s is another agent's chat: an agent works only in its own chat", ch.Key())
+	return forbidden("another agent answers in %s", ch.Key())
 }
 
 // runReads is what the queue's reads need, inside a change or outside
@@ -453,7 +452,8 @@ func (r runReads) readAskFacts(items []core.Notification, tasks []Work) (askFact
 // the wake rule as an item is written (waking), the clock, a claim and
 // what a claim hands out all ask it. The item is about t; it is not
 // archived and not the agent's own doing; it is of a type that may ask and
-// was for the agent itself, not heard as a follower (Addressed); and what
+// was for the agent itself, not heard as a follower (Addressed); in a chat,
+// it came after the context was reset; and what
 // it is about still stands: an assignment is still the agent's, given by
 // the same person (one given again after it was taken away asks for the
 // one who gave it last), a hand-off still waits on it (a resource's turn
@@ -469,6 +469,7 @@ func (f askFacts) asks(n core.Notification, agentID string, t Work) bool {
 	switch {
 	case n.ThreadID != t.ThreadID || n.ArchivedAt != 0 || n.ActorID == agentID && !selfAssigned(n) && n.Type != core.NoteHandoff:
 	case !slices.Contains(wakingTypes, n.Type) || !n.Addressed:
+	case t.IsChat() && n.Seq != 0 && n.Seq <= t.Chat.ContextFromSeq:
 	case n.Type == core.NoteAssigned && (t.AssigneeID != agentID || t.AskedBy != n.AskedBy):
 	case (n.Type == core.NoteAsked || n.Type == core.NoteUnclear) && f.open[n.EntityID] != agentID:
 	case n.Type == core.NotePicked && !f.stands[n.EntityID]:
@@ -499,13 +500,8 @@ func (f askFacts) asking(items []core.Notification, t Work, projectID string) []
 }
 
 // isOpen says whether task t is open, by f: a task by its status's
-// category; a chat, whose status is never shown, while it is not archived.
-func (f askFacts) isOpen(t Work) bool {
-	if t.IsChat() {
-		return t.ArchivedAt == 0
-	}
-	return f.openStatus[t.StatusID]
-}
+// category; a chat, which has none, always.
+func (f askFacts) isOpen(t Work) bool { return t.IsChat() || f.openStatus[t.StatusID] }
 
 // currentMembers says which of the users are current members now: not
 // removed, not suspended, their account neither disabled nor gone. It is
@@ -583,9 +579,10 @@ func (r runReads) readStanding(runs []core.Run) (standing, error) {
 	for _, p := range ps {
 		st.projects[p.ID] = true
 	}
-	if st.tasks, err = WorksOf(r.ctx, r.db, threads, store.Live); err != nil {
+	if st.tasks, err = WorksOf(r.ctx, r.db, threads); err != nil {
 		return st, err
 	}
+	maps.DeleteFunc(st.tasks, func(_ core.ThreadID, w Work) bool { return w.DeletedAt != 0 })
 	members, err := store.ListIn[core.Member](r.ctx, r.db, "user_id", people, store.Null("removed_at"))
 	if err != nil {
 		return st, err
@@ -632,8 +629,7 @@ func (st standing) why(run core.Run) string {
 // goOn says whether run may go on, by st (runReads.goOn).
 func (st standing) goOn(run core.Run) bool {
 	t, live := st.tasks[run.ThreadID]
-	if !st.wsLive || !live || t.ProjectID != run.ProjectID || !st.current[run.AgentID] || !st.current[run.AskedBy] ||
-		t.IsChat() && t.ArchivedAt != 0 {
+	if !st.wsLive || !live || t.ProjectID != run.ProjectID || !st.current[run.AgentID] || !st.current[run.AskedBy] {
 		return false
 	}
 	if run.ProjectID != "" && !st.projects[run.ProjectID] {
@@ -647,7 +643,7 @@ func (st standing) goOn(run core.Run) bool {
 		return false
 	}
 	if run.ProjectID == "" {
-		return t.Chat != nil && t.Chat.CreatedBy == run.AskedBy && mayWorkIn(asker, "")
+		return t.Chat != nil && t.Chat.PersonID == run.AskedBy && mayWorkIn(asker, "")
 	}
 	return agent.Scope.MayRead(run.ProjectID) && mayWorkIn(asker, run.ProjectID)
 }
@@ -767,6 +763,17 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 	if goesOn {
 		if goesOn, err = c.reads().goOn(*run); err != nil {
 			return true, err
+		}
+	}
+	// Another agent answers in the chat since: what this one leaves, with
+	// what it was asked and did not answer, is that agent's.
+	if !e.askedAgain && !e.last {
+		ch, passed, err := c.passedChat(*run)
+		if err != nil {
+			return true, err
+		}
+		if passed {
+			return true, c.passOn(ch, conv, *run, goesOn || !accepted && e.state == core.RunFailed)
 		}
 	}
 	// A continuation that met the limit again before its program took the

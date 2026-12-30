@@ -9,6 +9,7 @@ import { Link } from "react-router";
 import { cx } from "@/lib/cx";
 import { t, tMaybe } from "@/lib/i18n";
 import { useFindTask } from "@/data/find-task";
+import { useChatNames } from "@/data/chat-name";
 import { useMember, useRowEvenIfGone, useSlug } from "@/data/selectors";
 import { useRestLoaded } from "@/data/store";
 import { chatPath, useTaskLink } from "@/nav/task-link";
@@ -35,23 +36,24 @@ export function TaskMention({ taskKey: written, control }: Props) {
   const { task, chat, looking } = useFindTask(written, restLoaded);
   const taskKey = task?.key ?? written;
   const slug = useSlug();
+  const chatName = useChatNames();
   const status = useRowEvenIfGone("statuses", task?.status_id);
   const gone = task ? !!task.deleted_at : restLoaded && !looking;
   const className = cx("task-mention", gone && "is-gone");
-  // A chat's key: the chat, by its title, a link to its page (no status, no card of a task's).
+  // A chat's key: the chat, by its name, a link to its page (no status, no card of a task's).
   if (chat) {
     const look = (
       <>
-        <span className="task-mention-key">{chat.key}</span> <span className="task-mention-title">{chat.title}</span>
+        <span className="task-mention-key">{chat.key}</span>{" "}
+        <span className="task-mention-title">{chatName(chat)}</span>
       </>
     );
-    const chatClass = cx("task-mention", !!chat.deleted_at && "is-gone");
     return control ? (
-      <span {...control} className={chatClass}>
+      <span {...control} className="task-mention">
         {look}
       </span>
     ) : (
-      <Link to={chatPath(slug, chat.key)} className={chatClass}>
+      <Link to={chatPath(slug, chat.key)} className="task-mention">
         {look}
       </Link>
     );

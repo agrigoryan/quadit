@@ -248,6 +248,9 @@ func (r runReads) retryWhy(run core.Run, asker core.Member) (string, []core.Noti
 	if err != nil {
 		return "", nil, err
 	}
+	if on := st.tasks[run.ThreadID]; on.IsChat() && on.AssigneeID != run.AgentID {
+		return "another agent answers in this chat now: write to it instead", nil, nil
+	}
 	if !st.goOn(run) {
 		return "the agent cannot be asked on this task now: it, the task or your access to it changed", nil, nil
 	}
@@ -325,65 +328,47 @@ func RunsToRetry(ctx context.Context, db store.DB, asker core.Member, runs []cor
 }
 
 type conversationFreshArgs struct {
-	Task  string `json:"task"`  // the task, by key or id
-	Agent string `json:"agent"` // the agent on the task, by @handle or id
-	Chat  string `json:"chat"`  // or the chat, by key (C-7) or id: its agent's
+	Task  string `json:"task" quadit:"required,handler"`  // by key or id
+	Agent string `json:"agent" quadit:"required,handler"` // the agent on the task, by @handle or id
 }
 
-// conversationFresh makes an agent's session on a task, or a chat's,
-// give up its program's session (giveUpSession): its next run starts a
+// conversationFresh makes an agent's session on a task (a chat's agents
+// start afresh with chat.reset) give up its program's session (giveUpSession): its next run starts a
 // new one, which knows nothing of what the earlier said. It is a person's
 // to ask, one who may write there, while nothing of the session is open;
-// the feed says so on the task or the chat, where the next run's work
+// the feed says so on the task, where the next run's work
 // begins anew. A session not yet begun, or given up already, has no
 // program's session to give up: nothing is done.
 func conversationFresh(c *cx, a conversationFreshArgs) error {
 	if c.actor.Kind == core.KindAgent {
 		return forbidden("an agent cannot start a new session; a person who may write the task can")
 	}
-	var w Work
-	var agent core.Member
-	switch {
-	case a.Chat != "" && a.Task != "":
-		return invalid("chat", "name a task with its agent, or a chat: not both")
-	case a.Chat != "":
-		ch, err := c.liveChat("chat", a.Chat)
-		if err != nil {
-			return err
-		}
-		if err := c.mayWriteIn(ch.ProjectID); err != nil {
-			return err
-		}
-		w = ChatWork(ch)
-		if agent, err = c.memberRef("agent", ch.AgentID); err != nil {
-			return err
-		}
-	case a.Task == "":
-		return invalid("task", "a task is required (with its agent), or a chat")
-	default:
-		t, err := c.task("task", a.Task)
-		if t.ID != "" && !c.system && !c.scope.MayRead(t.ProjectID) {
-			// A task of a project the actor may not read is answered as not there.
-			e := notFound("task", a.Task)
-			e.Field, err = "task", e
-		}
-		if err != nil {
-			return err
-		}
-		if err := c.mayWriteIn(t.ProjectID); err != nil {
-			return err
-		}
-		if a.Agent == "" {
-			return invalid("agent", "the agent is required: whose session on %s starts afresh", t.Key)
-		}
-		if agent, err = c.memberRef("agent", a.Agent); err != nil {
-			return err
-		}
-		if agent.Kind != core.KindAgent {
-			return invalid("agent", "@%s is a person; a session is an agent's", agent.Handle)
-		}
-		w = TaskWork(t)
+	if a.Task == "" {
+		return invalid("task", "a task is required")
 	}
+	t, err := c.task("task", a.Task)
+	if t.ID != "" && !c.system && !c.scope.MayRead(t.ProjectID) {
+		// A task of a project the actor may not read is answered as not there.
+		e := notFound("task", a.Task)
+		e.Field, err = "task", e
+	}
+	if err != nil {
+		return err
+	}
+	if err := c.mayWriteIn(t.ProjectID); err != nil {
+		return err
+	}
+	if a.Agent == "" {
+		return invalid("agent", "the agent is required: whose session on %s starts afresh", t.Key)
+	}
+	agent, err := c.memberRef("agent", a.Agent)
+	if err != nil {
+		return err
+	}
+	if agent.Kind != core.KindAgent {
+		return invalid("agent", "@%s is a person; a session is an agent's", agent.Handle)
+	}
+	w := TaskWork(t)
 	c.key = w.Key
 	var conv core.AgentSession
 	there, err := store.Find(c.ctx, c.tx, &conv, store.Eq("thread_id", w.ThreadID), store.Eq("agent_id", agent.UserID))

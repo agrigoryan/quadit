@@ -16,11 +16,11 @@ import (
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
 
-// TestProjectlessChatPrivacyOverHTTP verifies C18b across every HTTP read,
-// feed, file, transcript, outlook, and workspace export: a projectless
-// chat belongs to its starter (and its own agent in its run), never to
-// another member or workspace admin/owner.
-func TestProjectlessChatPrivacyOverHTTP(t *testing.T) {
+// TestAWorkspaceChatIsItsPersonsAlone holds every HTTP read, the feed,
+// files, transcripts, outlooks and the workspace's export to it: a
+// person's workspace chat is theirs (and its agent's, in its run), never
+// another member's, an admin's or the workspace owner's.
+func TestAWorkspaceChatIsItsPersonsAlone(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		s := newSite(t, st)
@@ -41,14 +41,7 @@ func TestProjectlessChatPrivacyOverHTTP(t *testing.T) {
 		beaID := joined.User.ID
 		s.change(t, s.owner, "", "member.update", M{"id": beaID, "scope": M{"projects": []string{"SVA"}}})
 
-		// New chat outlook works without a project.
-		var out engine.Outlook
-		s.call(t, bea, "", "GET", w+"/chats/run-outlook?agent=@alpha", nil, 200, &out)
-		if out.Outlook == "" {
-			t.Fatalf("expected non-empty outlook from /chats/run-outlook, got %+v", out)
-		}
-
-		// Bea uploads a file and starts a projectless chat with it.
+		// Bea uploads a file and puts it on what she asks in her workspace chat.
 		var bodyBuf bytes.Buffer
 		mw := multipart.NewWriter(&bodyBuf)
 		part, err := mw.CreateFormFile("file", "secret.txt")
@@ -74,11 +67,12 @@ func TestProjectlessChatPrivacyOverHTTP(t *testing.T) {
 		}
 		upResp.Body.Close()
 
-		chRes := s.change(t, bea, "", "chat.create", M{
-			"agent": "@alpha", "message": "Bea private question",
-			"files": []M{{"file": uploaded.ID}},
-		})
-		chatKey, chatID := chRes["key"].(string), chRes["ref"].(string)
+		chatKey, chatID := s.mainChat(t, bea, "")
+		// With no agent chosen there is no saying what a message starts.
+		s.call(t, bea, "", "GET", w+"/chats/"+chatKey+"/run-outlook", nil, 400, nil)
+		s.change(t, bea, "", "chat.set_agent", M{"id": chatKey, "agent": "@alpha"})
+		said := s.change(t, bea, "", "message.create", M{"chat": chatKey, "body": "Bea private question"})
+		s.change(t, bea, "", "attachment.add", M{"message": said["ref"], "file": uploaded.ID})
 
 		// Bea's chat outlook defaults to the chat's agent when agent= is omitted.
 		var chatOut engine.Outlook
@@ -102,7 +96,7 @@ func TestProjectlessChatPrivacyOverHTTP(t *testing.T) {
 		pubTask := s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Public task"})
 		s.change(t, s.owner, "", "doc.create", M{"title": "Owner Private Note", "private": true})
 
-		// Bea sees her projectless chat even though she is project-limited to SVA.
+		// Bea reads her workspace chat and SVA's, the one project she is limited to.
 		var beaChats struct {
 			Chats []struct {
 				ID      string `json:"id"`
@@ -111,8 +105,8 @@ func TestProjectlessChatPrivacyOverHTTP(t *testing.T) {
 			} `json:"chats"`
 		}
 		s.call(t, bea, "", "GET", w+"/chats", nil, 200, &beaChats)
-		if len(beaChats.Chats) != 1 || beaChats.Chats[0].Key != chatKey || beaChats.Chats[0].Project != "" {
-			t.Fatalf("project-limited starter must see own projectless chat in GET /chats: %+v", beaChats.Chats)
+		if len(beaChats.Chats) != 2 || beaChats.Chats[0].Key != chatKey || beaChats.Chats[0].Project != "" || beaChats.Chats[1].Project != "SVA" {
+			t.Fatalf("a member limited to SVA reads %+v in GET /chats, want her own and SVA's", beaChats.Chats)
 		}
 		var beaDetail map[string]any
 		s.call(t, bea, "", "GET", w+"/chats/"+chatKey, nil, 200, &beaDetail)
@@ -133,19 +127,21 @@ func TestProjectlessChatPrivacyOverHTTP(t *testing.T) {
 		}
 		runID := runs[0].ID
 
-		// Workspace OWNER (admin, full access) must NOT see Bea's projectless chat anywhere!
+		// Workspace OWNER (admin, full access) sees Bea's workspace chat nowhere.
 		var ownerChats struct {
 			Chats []struct {
 				Key string `json:"key"`
 			} `json:"chats"`
 		}
 		s.call(t, s.owner, "", "GET", w+"/chats", nil, 200, &ownerChats)
-		if len(ownerChats.Chats) != 0 {
-			t.Fatalf("workspace owner must not see Bea's projectless chat in GET /chats: %+v", ownerChats.Chats)
+		for _, ch := range ownerChats.Chats {
+			if ch.Key == chatKey {
+				t.Fatalf("the workspace owner sees Bea's workspace chat in GET /chats: %+v", ownerChats.Chats)
+			}
 		}
 		s.call(t, s.owner, "", "GET", w+"/chats/"+chatKey, nil, 404, nil)
 		s.call(t, s.owner, "", "GET", w+"/threads/"+string(ch.ThreadID), nil, 404, nil)
-		// Real transcript endpoint is /runs/{id}/items: starter reads 200, owner gets 404.
+		// Real transcript endpoint is /runs/{id}/items: its person reads 200, owner gets 404.
 		s.call(t, bea, "", "GET", w+"/runs/"+runID+"/items", nil, 200, nil)
 		s.call(t, s.owner, "", "GET", w+"/runs/"+runID+"/items", nil, 404, nil)
 		s.call(t, s.owner, "", "GET", w+"/files/"+uploaded.ID, nil, 404, nil)
@@ -232,29 +228,9 @@ func TestProjectlessChatPrivacyOverHTTP(t *testing.T) {
 			}
 		}
 
-		// Standing chat via POST /changes returns standing: true in GET /chats.
-		stRes := s.change(t, bea, "", "chat.standing", M{"agent": "@alpha", "message": "Hello standing"})
-		stID := stRes["ref"].(string)
-		var listAfter struct {
-			Chats []struct {
-				ID       string `json:"id"`
-				Standing bool   `json:"standing"`
-			} `json:"chats"`
-		}
-		s.call(t, bea, "", "GET", w+"/chats", nil, 200, &listAfter)
-		foundStanding := false
-		for _, c := range listAfter.Chats {
-			if c.ID == stID && c.Standing {
-				foundStanding = true
-			}
-		}
-		if !foundStanding {
-			t.Fatalf("expected standing chat %s in GET /chats: %+v", stID, listAfter.Chats)
-		}
-
 		// Workspace export by Owner must omit Bea's private chats, messages, files,
 		// trashed-decision options, and events — while keeping unrelated events.
-		checkExport := func(label string) {
+		func() {
 			req, err := http.NewRequest(http.MethodGet, s.url+w+"/export", nil)
 			if err != nil {
 				t.Fatal(err)
@@ -265,7 +241,7 @@ func TestProjectlessChatPrivacyOverHTTP(t *testing.T) {
 			}
 			defer resp.Body.Close()
 			if resp.StatusCode != http.StatusOK {
-				t.Fatalf("%s: export status %d", label, resp.StatusCode)
+				t.Fatalf("export status %d", resp.StatusCode)
 			}
 			rawZip, err := io.ReadAll(resp.Body)
 			if err != nil {
@@ -277,7 +253,7 @@ func TestProjectlessChatPrivacyOverHTTP(t *testing.T) {
 			}
 			for _, f := range zr.File {
 				if strings.Contains(f.Name, uploaded.ID) {
-					t.Fatalf("%s: export included Bea's private chat file %s", label, f.Name)
+					t.Fatalf("the export has Bea's private chat file %s", f.Name)
 				}
 				if f.Name == "data/chats.json" || f.Name == "data/messages.json" || f.Name == "data/events.json" || f.Name == "data/decision_options.json" {
 					rc, err := f.Open()
@@ -286,17 +262,16 @@ func TestProjectlessChatPrivacyOverHTTP(t *testing.T) {
 					}
 					body, _ := io.ReadAll(rc)
 					rc.Close()
-					for _, secret := range []string{chatID, "Bea private question", "Hello standing", "Secret Option A", "Trashed Option X"} {
+					for _, secret := range []string{chatID, "Bea private question", "Secret Option A", "Trashed Option X"} {
 						if bytes.Contains(body, []byte(secret)) {
-							t.Fatalf("%s: export %s leaked %q", label, f.Name, secret)
+							t.Fatalf("the export's %s has %q", f.Name, secret)
 						}
 					}
 				}
 			}
-		}
-		checkExport("live private chats")
+		}()
 
-		// Bea's own chat detail text view omits empty "project: ".
+		// As text, her chat names no project.
 		reqText, _ := http.NewRequest(http.MethodGet, s.url+w+"/chats/"+chatKey, nil)
 		reqText.Header.Set("Accept", "text/plain")
 		respText, err := bea.Do(reqText)
@@ -306,18 +281,7 @@ func TestProjectlessChatPrivacyOverHTTP(t *testing.T) {
 		textBody, _ := io.ReadAll(respText.Body)
 		respText.Body.Close()
 		if respText.StatusCode != http.StatusOK || strings.Contains(string(textBody), "project:") {
-			t.Fatalf("projectless chat text view status=%d body=%s", respText.StatusCode, textBody)
+			t.Fatalf("the workspace chat as text status=%d body=%s", respText.StatusCode, textBody)
 		}
-
-		// Purge Bea's private chats and confirm historical events still do not leak in export.
-		s.change(t, bea, "", "chat.delete", M{"id": chatID})
-		s.change(t, bea, "", "chat.delete", M{"id": stID})
-		if _, err := st.In(ws.ID).Update(t.Context(), "chats", map[string]any{"deleted_at": int64(1)}, store.In("id", []string{chatID, stID})); err != nil {
-			t.Fatal(err)
-		}
-		if _, _, err := engine.New(st, nil).PurgeTrash(t.Context(), 0); err != nil {
-			t.Fatal(err)
-		}
-		checkExport("purged private chats")
 	})
 }

@@ -2,8 +2,8 @@
 // box docked at its foot: people's messages as bubbles, each turn of its
 // agent as one block (chats/agent-turn.tsx) with the tasks it made under
 // it, its questions as cards, and what happened around it (a task of it
-// came to something, a session made fresh, the chat renamed) as thin
-// centred lines. The list scrolls and opens at its end; while the reader is
+// came to something, another agent chosen, the context reset) as thin
+// centred lines. With nothing said yet it says what the chat is for. The list scrolls and opens at its end; while the reader is
 // at the bottom it keeps there as things come, and once they scroll up it
 // stays put and offers the way back to the latest. The list is a log;
 // what is new in it (someone else's message, a run starting, ending) is
@@ -16,12 +16,10 @@ import { ChatComposer } from "@/chats/chat-composer";
 import { useChatTasks } from "@/chats/data";
 import { MessageBubble } from "@/chats/message-bubble";
 import { OutcomeThinLine } from "@/chats/outcome-line";
-import { forgetStartingChat, useStartingChats } from "@/chats/starting";
-import { StartingItems } from "@/chats/starting-view";
 import { chatTurns } from "@/chats/turns";
 import { useCan } from "@/data/access";
 import { useNow } from "@/data/live";
-import { useAttachmentsOn, useLookup, useMe, useMember, useRows } from "@/data/selectors";
+import { useAttachmentsOn, useLookup, useLookupEvenIfGone, useMe, useMember, useRows } from "@/data/selectors";
 import { useEarlierHistory, useAsks, useRetryable, useRunWaits, useTaskEvents } from "@/data/task-detail";
 import { chatOwner } from "@/data/threads";
 import { When } from "@/detail/comment-card";
@@ -37,7 +35,7 @@ import { useTaskDecisions } from "@/decisions/data";
 import { DecisionBlock } from "@/decisions/decision-block";
 import { joinPhrases, t } from "@/lib/i18n";
 import type { Chat } from "@/types/chats";
-import type { Attached, FeedEvent } from "@/types/core";
+import type { Attached } from "@/types/core";
 import { isOpenRun } from "@/types/runs";
 import { Loading } from "@/ui/spinner";
 
@@ -45,6 +43,16 @@ import { Loading } from "@/ui/spinner";
 const ThinLine = memo(function ThinLine({ item }: { item: LineItem | FreshItem }) {
   const actor = useMember(item.actorId);
   const agent = useMember(item.kind === "fresh" ? item.agentId : undefined);
+  if (item.kind === "fresh" && !item.agentId)
+    return (
+      <li className="flex items-center gap-2 text-xs leading-5 text-ink-3">
+        <span aria-hidden className="h-px flex-1 bg-line" />
+        <span className="min-w-0 text-center">
+          {t("chats.reset.line", { name: nameOf(actor) })} <When at={item.at} />
+        </span>
+        <span aria-hidden className="h-px flex-1 bg-line" />
+      </li>
+    );
   const words =
     item.kind === "fresh"
       ? t("timeline.fresh", { agent: agent ? `@${agent.handle}` : t("common.agent"), name: nameOf(actor) })
@@ -66,12 +74,17 @@ interface Props {
   waiting: boolean;
 }
 
-/**
- * The chat's history as its conversation tells it: without the chat's own
- * making ("created this chat"), which its first message says already.
- */
-function told(events: FeedEvent[], chatId: string): FeedEvent[] {
-  return events.filter((ev) => !(ev.type === "chat.created" && ev.entity_id === chatId));
+/** A chat nothing was said in yet: what it is for. */
+function Empty({ chat }: { chat: Chat }) {
+  const project = useLookupEvenIfGone("projects")[chat.project_id ?? ""];
+  return (
+    <div className="m-auto flex max-w-md flex-col gap-1.5 text-center">
+      <h2 className="text-xl font-semibold tracking-tight">
+        {project ? t("chats.empty.project", { project: project.name }) : t("chats.empty.workspace")}
+      </h2>
+      <p className="text-sm text-ink-2">{t(project ? "chats.empty.projectLead" : "chats.empty.workspaceLead")}</p>
+    </div>
+  );
 }
 
 /** Where the reader left each chat's conversation, scrolled up from its end, while the app is open. */
@@ -126,12 +139,13 @@ export function Conversation({ chat, loading, waiting }: Props) {
   );
   const owner = useMemo(() => ({ id: chat.id, thread_id: chat.thread_id }), [chat.id, chat.thread_id]);
   const timeline = useMemo(
-    () => buildTimeline(owner, { events: told(events, chat.id), earlier, comments, stored, runs, decisions }),
-    [owner, events, chat.id, earlier, comments, stored, runs, decisions],
+    () => buildTimeline(owner, { events, earlier, comments, stored, runs, decisions }),
+    [owner, events, earlier, comments, stored, runs, decisions],
   );
+  const members = useLookupEvenIfGone("members");
   const items = useMemo(
-    () => chatTurns(timeline, { me, agentId: chat.agent_id, handoffs }),
-    [timeline, me, chat.agent_id, handoffs],
+    () => chatTurns(timeline, { me, isAgent: (id) => members[id]?.kind === "agent", handoffs }),
+    [timeline, me, members, handoffs],
   );
   const chatTasks = useChatTasks(chat);
   const tasks = useMemo(() => new Map(chatTasks.map((item) => [item.task.id, item])), [chatTasks]);
@@ -162,21 +176,17 @@ export function Conversation({ chat, loading, waiting }: Props) {
     !window.location.hash && !scrolledAway.has(chat.id),
     { scrollerResizes: true },
   );
-  // Started from New chat: its first message and the agent starting, until its contents come.
-  const starting = useStartingChats((s) => s.starting.find((c) => c.id === chat.id));
-  const arrived = items.length > 0;
-  useEffect(() => {
-    if (starting && arrived) forgetStartingChat(starting.id);
-  }, [starting, arrived]);
+  // An agent chosen before anything was said is no conversation yet.
+  const empty = ready && !earlier && items.every((item) => item.kind === "line");
 
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <div ref={scroller} data-task-scroll className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {/* There from the first paint, list or not: following hangs on it (detail/transcript/follow.ts). */}
-        <div ref={attach} className="mx-auto flex w-full max-w-3xl flex-col px-4 pt-6 pb-6 md:px-6">
+        <div ref={attach} className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-4 pt-6 pb-6 md:px-6">
           {earlier && <ShowEarlier taskId={chat.id} />}
-          {starting && !arrived ? (
-            <StartingItems chat={starting} />
+          {empty ? (
+            <Empty chat={chat} />
           ) : loading && !waiting && items.length === 0 ? (
             <Loading />
           ) : (

@@ -474,11 +474,29 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 
 	// A chat: its own row travels as a chat's, what is said in it in its
 	// thread, its events in the chat.
-	chat := do("chat.create", M{"project": "SVA", "agent": "@artist", "message": "Plan the boss fight\nin two parts"})
-	do("chat.update", M{"id": chat.Key, "title": "The boss fight"})
-	do("message.create", M{"chat": chat.Key, "body": "And the arena"})
-	do("chat.delete", M{"id": chat.Key})
-	do("chat.restore", M{"id": chat.Key})
+	mainChat := func(project string) string {
+		t.Helper()
+		var p core.Project
+		if err := st.In(ws.ID).Get(ctx, &p, store.Eq("key", project)); err != nil {
+			t.Fatal(err)
+		}
+		ch, there, err := MainChat(ctx, st.In(ws.ID), p.ID, "")
+		if err != nil || !there {
+			t.Fatalf("the main chat of %s: %v, %v", project, there, err)
+		}
+		return ch.Key()
+	}
+	chat := mainChat("SVA")
+	do("chat.set_agent", M{"id": chat, "agent": "@artist"})
+	do("chat.reset", M{"id": chat})
+	do("message.create", M{"chat": chat, "body": "Plan the boss fight\nin two parts"})
+	var asked core.Run
+	switch there, err := store.Find(ctx, st.In(ws.ID), &asked, store.In("state", core.OpenRunStates), store.Eq("agent_id", artist)); {
+	case err != nil:
+		t.Fatal(err)
+	case there: // a quiet message asks none
+		do("run.stop", M{"id": asked.ID}) // the merges below are the only run's
+	}
 
 	// Merges and worktrees: a chat's run asks them, with its token, never
 	// quiet (quiet is an admin's bringing in history), so not among the
@@ -495,7 +513,6 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 		return res
 	}
 	eventMerges(t, e, hold, st, ws.ID, owner.ID, do, byRun)
-	do("chat.standing", M{"agent": "@artist", "message": "Check in on the workspace"})
 
 	do("workspace.delete", M{"confirm": "events"})
 
@@ -635,10 +652,13 @@ func eventMerges(t *testing.T, e *Engine, h *Hold, st store.Store, ws, owner str
 	}))
 	do("agent.create", M{"program": "claude", "name": "Merger", "handle": "merger", "role": "member"})
 	// Never quiet: a quiet chat asks no run of its agent.
-	raw, _ := json.Marshal(M{"project": "MRG", "agent": "@merger", "message": "Draw the gate, then merge it"})
-	made, err := e.Apply(ctx, ws, Actor{UserID: owner, InstallAdmin: true}, Change{ID: id.New(), Type: "chat.create", Args: raw})
+	mergeChat, _, err := MainChat(ctx, db, p.ID, "")
 	ok("the merging chat", err)
-	chat := made.Key
+	chat := mergeChat.Key()
+	do("chat.set_agent", M{"id": chat, "agent": "@merger"})
+	raw, _ := json.Marshal(M{"chat": chat, "body": "Draw the gate, then merge it"})
+	_, err = e.Apply(ctx, ws, Actor{UserID: owner, InstallAdmin: true}, Change{ID: id.New(), Type: "message.create", Args: raw})
+	ok("a message there", err)
 	g, wait, err := r.Grant(fence, id.New())
 	if err != nil || g == nil || g.Chat.Key != chat {
 		t.Fatalf("the merging chat's grant: %+v, %v, %v", g, wait, err)

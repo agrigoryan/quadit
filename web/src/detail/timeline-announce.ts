@@ -111,7 +111,7 @@ export function useTimelineNews(
       for (const item of items) {
         if (item.kind !== "fresh" || seen.fresh.has(item.id)) continue;
         changed = true;
-        const agent = members[item.agentId];
+        const agent = members[item.agentId ?? ""];
         parts.push(t("transcript.say.fresh", { agent: agent ? `@${agent.handle}` : t("common.agent") }));
       }
       for (const item of items) {

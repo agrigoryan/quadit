@@ -50,7 +50,7 @@ func notificationRead(c *cx, a notificationReadArgs) error {
 		}
 		conds = append(conds, store.Eq("thread_id", t.ThreadID))
 	case a.Chat != "":
-		ch, err := c.anyChat("chat", a.Chat)
+		ch, err := c.chat("chat", a.Chat)
 		if err != nil {
 			return err
 		}
@@ -83,20 +83,24 @@ func notificationRead(c *cx, a notificationReadArgs) error {
 		conds = append(conds, store.Null("read_at"))
 		set = map[string]any{"read_at": c.at}
 	}
-	if c.run != nil {
+	if c.actor.Kind == core.KindAgent {
 		var err error
-		if conds, err = c.runsOwnItems(conds); err != nil || conds == nil {
+		if conds, err = c.agentsOwnItems(conds); err != nil || conds == nil {
 			return err
 		}
 	}
 	return c.markInbox(c.actor.UserID, conds, set)
 }
 
-// runsOwnItems narrows conds, which select items of the actor's inbox, to
-// what a run may mark: the items asked by its person, on tasks it may
-// reach; nil when none is. Another person's request stays as it was.
-func (c *cx) runsOwnItems(conds []store.Cond) ([]store.Cond, error) {
-	conds = append(conds, store.Eq("user_id", c.actor.UserID), store.Eq("asked_by", c.run.AskedBy))
+// agentsOwnItems narrows conds, which select items of the actor's inbox, to
+// what an agent may mark, nil when that is none: nothing in a chat it does
+// not reach, and in a run, only the items asked by its person, on tasks it
+// may reach. Another person's request stays as it was.
+func (c *cx) agentsOwnItems(conds []store.Cond) ([]store.Cond, error) {
+	conds = append(conds, store.Eq("user_id", c.actor.UserID))
+	if c.run != nil {
+		conds = append(conds, store.Eq("asked_by", c.run.AskedBy))
+	}
 	var rows []core.Notification
 	if err := c.tx.List(c.ctx, &rows, store.Where(conds...)); err != nil {
 		return nil, err
@@ -112,14 +116,12 @@ func (c *cx) runsOwnItems(conds []store.Cond) ([]store.Cond, error) {
 	var ids []string
 	for _, n := range rows {
 		w, ok := works[n.ThreadID]
-		if !ok {
-			continue
-		}
-		if w.IsChat() {
+		switch {
+		case ok && w.IsChat():
 			if !c.reachesChat(*w.Chat) {
 				continue
 			}
-		} else if c.mayWriteIn(w.ProjectID) != nil {
+		case c.run != nil && (!ok || c.mayWriteIn(w.ProjectID) != nil):
 			continue
 		}
 		ids = append(ids, n.ID)

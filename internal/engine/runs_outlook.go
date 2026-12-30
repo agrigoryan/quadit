@@ -55,11 +55,7 @@ func (e *Engine) RunOutlook(ctx context.Context, db store.DB, agent core.Member,
 	if !agent.Scope.MayRead(t.ProjectID) || t.DeletedAt != 0 {
 		return Outlook{Outlook: OutlookNone}, nil
 	}
-	if t.IsChat() {
-		if t.ArchivedAt != 0 {
-			return Outlook{Outlook: OutlookTaskClosed}, nil
-		}
-	} else {
+	if !t.IsChat() {
 		var status core.Status
 		if err := db.Get(ctx, &status, store.Eq("id", t.StatusID)); err != nil {
 			return Outlook{}, err
@@ -91,13 +87,6 @@ func (e *Engine) NewTaskOutlook(ctx context.Context, db store.DB, agent core.Mem
 	}
 	t := TaskWork(core.Task{ID: id.New(), ThreadID: core.ThreadID(id.New()), WorkspaceID: p.WorkspaceID, ProjectID: p.ID, StatusID: first.ID})
 	return e.runOutlook(ctx, db, agent, askedBy, byAgent, t, false, now)
-}
-
-// NewChatOutlook says what would happen at now (ms) if a person started
-// a projectless chat (or wrote to their standing chat) with agent.
-func (e *Engine) NewChatOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, workspaceID string, now int64) (Outlook, error) {
-	ch := core.Chat{ID: core.ChatID(id.New()), ThreadID: core.ThreadID(id.New()), WorkspaceID: workspaceID, AgentID: agent.UserID, CreatedBy: askedBy}
-	return e.runOutlook(ctx, db, agent, askedBy, byAgent, ChatWork(ch), false, now)
 }
 
 // runOutlook is RunOutlook past the task's own state; t is made or not.

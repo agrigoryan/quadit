@@ -644,9 +644,13 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	// A chat: Bea's, with @artist, about SVA; its run hands a task off,
 	// asks Bea a decision on the chat and answers. None of it is a task:
 	// aChatShowsOnlyAsAChat reads every answer for it.
-	chat := change(bea, "", "chat.create", M{"project": "SVA", "agent": "@artist", "message": "Plan the second boss; split it up."})
-	made("chat", chat)
-	rw.ids["chat key"], _ = chat["key"].(string)
+	inChat := func(hc *http.Client, name, project, agent, message string) {
+		t.Helper()
+		var chatID string
+		rw.ids[name+" key"], chatID = s.ask(t, hc, project, agent, message)
+		made(name, M{"ref": chatID})
+	}
+	inChat(bea, "chat", "SVA", "@artist", "Plan the second boss; split it up.")
 	if c := laptop.claim(t); c != nil {
 		rw.ids["run chat"] = c.Claim.Run.ID
 		rw.n.name(c.Claim.Run.ID, "run chat")
@@ -662,14 +666,11 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	// A chat of the owner's with @ops about OPS, which Bea and the SVA
 	// token may not read: its run hands a task of SVA to Bea, a hand-off
 	// across projects (to a person: a run of an agent's there would end
-	// by the clock, when it will), and asks the owner on the chat. Its title
-	// and words are markers the guard looks for (chatMarks). Then each
-	// chat's question is answered.
+	// by the clock, when it will), and asks the owner on the chat. Its
+	// words are a marker the guard looks for (chatMarks). Then each chat's
+	// question is answered.
 	rw.agents = laptop
-	opsChat := change(owner, "", "chat.create", M{"project": "OPS", "agent": "@ops", "title": "Nightshift zqopstitle",
-		"message": "Watch the zqopswords at night."})
-	made("chat OPS", opsChat)
-	rw.ids["chat OPS key"], _ = opsChat["key"].(string)
+	inChat(owner, "chat OPS", "OPS", "@ops", "Watch the zqopswords at night.")
 	c := laptop.claim(t)
 	if c != nil && c.Claim.Chat.Key == rw.ids["chat OPS key"] {
 		laptop.accept(t, c)
@@ -863,7 +864,6 @@ func (rw *richWorkspace) reads() []read {
 	add(inWS("/chats/{ref}", "/chats/"+chat, "/chats/"+chat+"?format=text", "/chats/"+strings.ToLower(chat), "/chats/"+id("chat"), "/chats/"+chat+"?raw=1",
 		"/chats/"+chat+"?since=0&compact=1", "/chats/C-999", "/chats/nonsense")...)
 	add(inWS("/chats/{ref}/runs", "/chats/"+chat+"/runs?ids="+id("run chat"), "/chats/"+chat+"/runs?ids=nope")...)
-	add(inWS("/chats/run-outlook", "/chats/run-outlook?agent=@artist")...)
 	add(inWS("/chats/{ref}/run-outlook", "/chats/"+chat+"/run-outlook?agent=@artist")...)
 	// Whose a thread is: as its owner's own read allows.
 	threadOf := func(path, key string) string {
@@ -894,7 +894,7 @@ func (rw *richWorkspace) reads() []read {
 		"/tasks/OPS-5/context", "/tasks/SVA-999/context")...)
 
 	// Decisions and search.
-	add(inWS("/chats", "/chats", "/chats?format=text", "/chats?mine=1", "/chats?archived=1&limit=1")...)
+	add(inWS("/chats", "/chats", "/chats?format=text", "/chats?limit=1&offset=1")...)
 	add(inWS("/decisions", "/decisions", "/decisions?format=text", "/decisions?state=all", "/decisions?state=open", "/decisions?state=picked", "/decisions?state=nope",
 		"/decisions?trash=1", "/decisions?project=SVA", "/decisions?project=OPS", "/decisions?project=NOPE", "/decisions?asked=me", "/decisions?asked=@cy", "/decisions?q=vault",
 		"/decisions?since=0&state=all", "/decisions?limit=1&offset=1&state=all")...)
@@ -987,7 +987,7 @@ func (rw *richWorkspace) reads() []read {
 // text form, the live stream) is held to the route alone.
 var chatShows = map[string]chatPlaces{
 	"GET /api/v1/w/{ws}/events": {"the feed: a copy follows a chat's events as it does a task's", []string{"events[]", "events[].entity_id", "events[].scope_id",
-		"events[].data.key", "events[].data.row.id", "events[].data.row.key", "events[].data.row.title", "events[].data.row.body", "events[].data.row.task_id",
+		"events[].data.id", "events[].data.key", "events[].data.row.id", "events[].data.row.key", "events[].data.row.title", "events[].data.row.body", "events[].data.row.task_id",
 		"events[].data.row.chat_id", "events[].data.row.subject_id", "events[].data.row.snippet",
 		"error.message"}}, // chat=C-7 refused to a run not in that chat names what was asked
 	"GET /api/v1/w/{ws}/events/stream": {"the live feed, as the feed", nil},
@@ -1036,11 +1036,11 @@ type chatMark struct {
 	ops     bool
 }
 
-// chatMarks are the workspace's two chats.
+// chatMarks are the two chats with something said in them.
 func (rw *richWorkspace) chatMarks() []chatMark {
 	return []chatMark{
 		{key: rw.ids["chat key"], id: rw.ids["chat"], words: []string{"split it up"}},
-		{key: rw.ids["chat OPS key"], id: rw.ids["chat OPS"], words: []string{"zqopstitle", "zqopswords"}, ops: true},
+		{key: rw.ids["chat OPS key"], id: rw.ids["chat OPS"], words: []string{"zqopswords"}, ops: true},
 	}
 }
 

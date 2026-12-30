@@ -4,7 +4,6 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -13,9 +12,7 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
-	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/md"
-	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -356,7 +353,7 @@ func (e *Engine) purgeTrashOf(ctx context.Context, workspaceID string, cutoff in
 		run := &purge{ctx: ctx, cutoff: cutoff, left: purgeBatch}
 		err := e.System(ctx, workspaceID, owner.UserID, func(s *Sys) error {
 			run.c = s.c
-			for _, step := range []func() error{run.tasks, run.chats, run.docs, run.files} {
+			for _, step := range []func() error{run.tasks, run.docs, run.files} {
 				if err := step(); err != nil {
 					return err
 				}
@@ -638,52 +635,6 @@ func (run *purge) tasksOf(f store.TaskFilter) error {
 		run.removed()
 		return nil
 	})
-}
-
-// chats removes chats trashed before the cutoff with everything said in
-// them.
-func (run *purge) chats() error {
-	if run.left == 0 {
-		return nil
-	}
-	var chats []core.Chat
-	if err := run.c.tx.List(run.ctx, &chats, store.Q{Where: []store.Cond{store.NotNull("deleted_at"), store.Lte("deleted_at", run.cutoff)}, Order: "id", Limit: run.left}); err != nil {
-		return err
-	}
-	for _, ch := range chats {
-		if _, err := run.thread(ch.ThreadID); err != nil {
-			return err
-		}
-		if err := run.delete(rowsIn("watchers", store.Eq("subject_type", core.ThreadChat), store.Eq("subject_id", ch.ID)),
-			rowsIn("refs", store.Eq("from_scope_type", core.ThreadChat), store.Eq("from_scope_id", ch.ID)), rowsIn("refs", store.Eq("to_type", core.ThreadChat), store.Eq("to_id", ch.ID)),
-			rowsIn("chats", store.Eq("id", ch.ID)), rowsIn("threads", store.Eq("id", ch.ThreadID))); err != nil {
-			return err
-		}
-		if err := run.c.emit(event{seq: run.c.tx.NextSeq(), typ: "chat.deleted", entity: "chat", entityID: string(ch.ID), place: inChat(ch),
-			data: core.EventData{ID: string(ch.ID), Gone: true, ThreadID: ch.ThreadID}}); err != nil {
-			return err
-		}
-		if ch.ProjectID == "" {
-			hold, err := heldBy(run.ctx, run.c.tx.Install())
-			if err != nil {
-				return err
-			}
-			if hold.HostID != "" {
-				args, err := json.Marshal(seam.ChatFolderArgs{Thread: string(ch.ThreadID)})
-				if err != nil {
-					return err
-				}
-				if err := run.c.tx.Insert(run.ctx, core.HostRequest{
-					ID: id.New(), Kind: core.RequestChatFolder, Args: args,
-					Binding: hold.Binding, State: core.RequestOpen, AskedAt: run.c.at,
-				}); err != nil {
-					return err
-				}
-			}
-		}
-		run.removed()
-	}
-	return nil
 }
 
 // docs removes pages trashed before the cutoff with everything in them.

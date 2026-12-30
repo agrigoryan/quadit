@@ -59,7 +59,7 @@ type HostRequest struct {
 	ID          string          `json:"id" db:"id"`
 	Kind        string          `json:"kind" db:"kind"`
 	Args        json.RawMessage `json:"args" db:"args,json"`
-	AskedBy     string          `json:"asked_by,omitempty" db:"asked_by,null"` // "" for a purge's chat_folder_remove
+	AskedBy     string          `json:"asked_by,omitempty" db:"asked_by,null"`
 	WorkspaceID string          `json:"workspace_id,omitempty" db:"workspace_id,null"`
 	ProjectID   string          `json:"project_id,omitempty" db:"project_id,null"`
 	Binding     int64           `json:"binding" db:"binding"`
@@ -82,7 +82,6 @@ const (
 	RequestLeftovers       = "leftovers"
 	RequestTreeInspect     = "tree_inspect"
 	RequestOpClose         = "op_close"
-	RequestChatFolder      = "chat_folder_remove"
 )
 
 // SourceRequests are the kinds that change a project's source: one is

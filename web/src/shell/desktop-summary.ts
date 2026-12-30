@@ -11,6 +11,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { type Access, can } from "@/data/access";
 import { useAgentStates } from "@/data/agent-states";
 import type { AgentState } from "@/types/dashboard";
+import { useChatNames } from "@/data/chat-name";
 import { useLookup, useMe, useOpenDecisionsByThread, useProjects, useRows, useSlug } from "@/data/selectors";
 import { isChat, taskOrChatAmong, type TaskOrChat } from "@/data/threads";
 import { useStore } from "@/data/store";
@@ -60,6 +61,7 @@ export function useSummary(): DesktopSummary | null {
   const tasks = useLookup("tasks");
   // A question asked, or a run at work, in a chat is told as one on a task is.
   const chats = useLookup("chats");
+  const chatName = useChatNames();
   const statuses = useLookup("statuses");
   const members = useLookup("members");
   const projects = useProjects();
@@ -84,7 +86,7 @@ export function useSummary(): DesktopSummary | null {
         detail: !task
           ? ""
           : isChat(task)
-            ? t("chats.inChat", { title: task.row.title })
+            ? t("chats.inChat", { title: chatName(task.row) })
             : `${task.row.key} ${task.row.title}`,
         path: task ? `${path(task)}#decision-${decision.id}` : `/${slug}`,
         actions: (decision.options ?? []).slice(0, ACTIONS_MAX).map((option) => pickAction(decision, option)),
@@ -107,9 +109,9 @@ export function useSummary(): DesktopSummary | null {
       const agent = members[run.agent_id];
       return {
         agent: agent ? `@${agent.handle}` : t("common.agent"),
-        // A chat has no key of a task's: its title says it.
+        // A chat has no key of a task's: its name says it.
         key: isChat(task) ? "" : task.row.key,
-        title: isChat(task) ? t("chats.inChat", { title: task.row.title }) : task.row.title,
+        title: isChat(task) ? t("chats.inChat", { title: chatName(task.row) }) : task.row.title,
         state: stateWord(awaiting ? "awaiting" : run.state),
         since: run.accepted_at ?? run.requested_at,
         path: path(task),
@@ -145,7 +147,7 @@ export function useSummary(): DesktopSummary | null {
         .slice(0, PROJECTS_MAX)
         .map((p) => ({ key: p.key, name: p.name })),
     };
-  }, [workspace, slug, me, openDecisions, tasks, chats, statuses, members, projects, runs, states]);
+  }, [workspace, slug, me, openDecisions, tasks, chats, chatName, statuses, members, projects, runs, states]);
 }
 
 /** The first LIST_MAX of `items`, and how many more. */

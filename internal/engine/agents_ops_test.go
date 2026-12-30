@@ -425,7 +425,11 @@ func merges(t *testing.T, e *engine.Engine, st store.Store, ws string, runs map[
 		return err
 	}))
 	apply(person, "agent.create", M{"program": "claude", "name": "Merger", "handle": "merger", "role": "member"})
-	chat := apply(person, "chat.create", M{"project": "MRG", "agent": "@merger", "message": "Draw it, then merge it"}).Key
+	ch, _, err := engine.MainChat(ctx, db, p.ID, "")
+	ok("its main chat", err)
+	chat := ch.Key()
+	apply(person, "chat.set_agent", M{"id": chat, "agent": "@merger"})
+	apply(person, "message.create", M{"chat": chat, "body": "Draw it, then merge it"})
 	g := launch(t, e, st)
 	if g.Chat.Key != chat {
 		t.Fatalf("the merging chat's grant: %+v", g)

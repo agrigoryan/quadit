@@ -630,6 +630,9 @@ func (im *Import) Write(ctx context.Context, st store.Store, files blob.Store) (
 			stored = append(stored, key) // only a file written is the import's to take out
 			return nil
 		})
+		if err == nil {
+			err = l.UpgradeLoaded(ctx, rowsAsOf)
+		}
 		loaded = err == nil
 		return err
 	})

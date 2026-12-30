@@ -103,6 +103,9 @@ export const taskOrChatAmong = (
 /** Whether a task-or-chat is a chat: by its tag. */
 export const isChat = (owner: TaskOrChat): owner is OwnerOf<"chat"> => owner.kind === "chat";
 
+/** Whether it is in the trash: a chat never is, it goes with its project or person. */
+export const isTrashed = (owner: TaskOrChat): boolean => !isChat(owner) && !!owner.row.deleted_at;
+
 /** By row, the tagged owner made for it: the same object while the row is unchanged. */
 const tagged = new WeakMap<Task | Chat, TaskOrChat>();
 

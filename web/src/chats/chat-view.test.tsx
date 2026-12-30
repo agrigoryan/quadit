@@ -2,20 +2,22 @@
 // A chat's page as a conversation: the reader's message a bubble, its
 // agent's run and reply one turn with a folded line and the task it made
 // under it; a working run open with its live words, Stop in the message box;
-// a failed run open on why; Enter sending and Shift+Enter a new line; and
-// the side panel, closed on a narrow window, opened from the header and
-// remembered.
+// a failed run open on why; Enter sending and Shift+Enter a new line; who
+// answers, picked before the first message and changed later; the context
+// reset, with its line; and the side panel, closed on a narrow window,
+// opened from the header and remembered.
 
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { ChatPage } from "@/chats/chat-page";
+import { ChatPage, ProjectChatPage, WorkspaceChatPage } from "@/chats/chat-page";
 import { foldWords } from "@/chats/agent-turn";
-import { api } from "@/data/api";
+import { api, ApiError } from "@/data/api";
 import { clearOutbox } from "@/data/mutate";
 import { clearStore, loadBootstrap } from "@/data/store";
 import { fakeTranscripts, page } from "@/test/fake-transcript";
+import { fakeChat } from "@/test/fake-chat";
 import { WithQuery } from "@/test/query";
 import type { Chat, Handoff } from "@/types/chats";
 import type { FeedEvent, Member, Message, Task, User, Workspace } from "@/types/core";
@@ -39,20 +41,21 @@ afterEach(async () => {
 });
 
 const mia = { user_id: "u1", role: "member", name: "Mia", kind: "person", handle: "mia" } as Member;
-const ada = { user_id: "a1", role: "member", name: "Ada", kind: "agent", handle: "ada", program: "claude" } as Member;
-const cody = { user_id: "a2", role: "member", name: "Cody", kind: "agent", handle: "cody" } as Member;
-
-const chat = {
-  id: "c1",
-  thread_id: "th-c1",
-  key: "C-1",
-  number: 1,
-  title: "Plan the arena",
-  project_id: "p1",
-  agent_id: "a1",
-  created_by: "u1",
-  activity_seq: 1,
-} as Chat;
+const ada = {
+  user_id: "a1",
+  role: "member",
+  name: "Ada",
+  kind: "agent",
+  handle: "ada",
+  program: "claude",
+} as Member;
+const cody = {
+  user_id: "a2",
+  role: "member",
+  name: "Cody",
+  kind: "agent",
+  handle: "cody",
+} as Member;
 
 const message = (id: string, seq: number, over: Partial<Message> = {}): Message =>
   ({
@@ -111,6 +114,10 @@ interface Seed {
   runs?: Run[];
   messages?: Message[];
   events?: FeedEvent[];
+  chat?: Chat;
+  members?: Member[];
+  /** The address opened: the chat's own without. */
+  at?: string;
 }
 
 /** What was asked of the server. */
@@ -124,7 +131,32 @@ function posts() {
   return sent;
 }
 
-function open({ runs = [], messages = [], events = [] }: Seed = {}) {
+const theChat = (seq: number, type: string, data: FeedEvent["data"] = {}): FeedEvent => ({
+  seq,
+  at: seq * 1000,
+  actor_id: "u1",
+  change_id: `ch${seq}`,
+  type,
+  entity_type: "chat",
+  entity_id: "c1",
+  scope_type: "chat",
+  scope_id: "c1",
+  data,
+});
+
+function Address() {
+  return <output aria-label="address">{useLocation().pathname}</output>;
+}
+const address = () => screen.getByRole("status", { name: "address" }).textContent;
+
+function open({
+  runs = [],
+  messages = [],
+  events = [],
+  chat = fakeChat(),
+  members = [mia, ada, cody],
+  at = "/acme/p/SVA/chat",
+}: Seed = {}) {
   cleanup();
   clearStore();
   loadBootstrap("acme", {
@@ -134,10 +166,11 @@ function open({ runs = [], messages = [], events = [] }: Seed = {}) {
     workspace: { id: "w", slug: "acme", name: "Acme" } as Workspace,
     projects: [{ id: "p1", key: "SVA", name: "Samurai vs Aliens", rank: "a" }],
     statuses: [{ id: "s1", project_id: "p1", name: "Todo", category: "unstarted", rank: "a" }],
-    members: [mia, ada, cody],
+    members,
     chats: [chat],
     tasks: [task],
-    handoffs: [handoff],
+    // Made by the first run.
+    handoffs: runs.some((r) => r.id === handoff.run_id) ? [handoff] : [],
     runs,
     notifications: [],
     decisions: [],
@@ -151,12 +184,15 @@ function open({ runs = [], messages = [], events = [] }: Seed = {}) {
     return {};
   });
   render(
-    <MemoryRouter initialEntries={["/acme/chat/C-1"]}>
+    <MemoryRouter initialEntries={[at]}>
       <WithQuery>
         <TooltipProvider>
           <Routes>
+            <Route path="/acme/p/:key/chat" element={<ProjectChatPage />} />
+            <Route path="/acme/chat" element={<WorkspaceChatPage />} />
             <Route path="/acme/chat/:key" element={<ChatPage />} />
           </Routes>
+          <Address />
         </TooltipProvider>
       </WithQuery>
     </MemoryRouter>,
@@ -233,32 +269,13 @@ describe("a chat's conversation", () => {
     });
   });
 
-  it("says a run not taken yet is starting, and leaves out the line that made the chat", async () => {
-    const made = (seq: number, type: string, entity: string, data: FeedEvent["data"] = {}): FeedEvent => ({
-      seq,
-      at: seq * 1000,
-      actor_id: "u1",
-      change_id: `ch${seq}`,
-      type,
-      entity_type: type.split(".")[0] as string,
-      entity_id: entity,
-      scope_type: "chat",
-      scope_id: "c1",
-      data,
-    });
+  it("says a run not taken yet is starting", () => {
     open({
       runs: [run({ state: "requested", claimed_at: undefined, ended_at: undefined })],
       messages: [message("m1", 1)],
-      events: [
-        made(1, "chat.created", "c1"),
-        made(2, "chat.updated", "c1", { changes: { title: { from: "Chat", to: "Plan the arena" } } }),
-      ],
     });
     const turn = screen.getByRole("article", { name: "Ada's turn" });
     expect(within(turn).getByRole("button", { name: /^Starting/ })).toBeInTheDocument();
-    const log = screen.getByRole("log", { name: "Conversation" });
-    expect(await within(log).findByText(/renamed this/)).toBeInTheDocument();
-    expect(within(log).queryByText(/created this/)).toBeNull();
   });
 
   it("says a run taken is working once rows come, not starting", async () => {
@@ -319,12 +336,108 @@ describe("a chat's conversation", () => {
   });
 });
 
+const cody2 = { ...cody, program: "codex" } as Member;
+
+describe("who answers in a chat", () => {
+  it("is asked before the first message with several agents, and the message goes to the one picked", async () => {
+    const sent = posts();
+    open({ chat: fakeChat({ agent_id: undefined }), members: [mia, ada, cody2] });
+    expect(await screen.findByText("What should we work on in Samurai vs Aliens?")).toBeInTheDocument();
+    await userEvent.type(screen.getByRole("textbox", { name: "New message" }), "Plan it{Enter}");
+    expect(sent).toHaveLength(0);
+    await userEvent.click(await screen.findByRole("option", { name: /Cody/ }));
+    await waitFor(() => expect(sent.map((c) => c.type)).toEqual(["chat.set_agent", "message.create"]));
+    expect(sent[0]?.args).toEqual({ id: "c1", agent: "a2" });
+    expect(sent[1]?.args).toEqual(expect.objectContaining({ chat: "c1", body: "Plan it" }));
+  });
+
+  it("refused since another agent answers by now, the message is back in the box", async () => {
+    const said: unknown[] = [];
+    open();
+    vi.spyOn(api, "post").mockImplementation((_path, body) => {
+      said.push(...(body as { changes: unknown[] }).changes);
+      return Promise.reject(new ApiError(409, { message: "another agent was chosen", reason: "agent_changed" }));
+    });
+    const box = screen.getByRole("textbox", { name: "New message" });
+    await userEvent.type(box, "For Ada{Enter}");
+    await waitFor(() => expect(box).toHaveValue("For Ada"));
+    expect(said).toEqual([expect.objectContaining({ args: expect.objectContaining({ chat: "c1", agent: "a1" }) })]);
+  });
+
+  it("is the only agent there is, with nothing to pick: the first message makes it so", async () => {
+    const sent = posts();
+    open({ chat: fakeChat({ agent_id: undefined }), members: [mia, ada] });
+    await userEvent.type(screen.getByRole("textbox", { name: "New message" }), "Plan it{Enter}");
+    await waitFor(() => expect(sent.map((c) => c.type)).toEqual(["chat.set_agent", "message.create"]));
+    expect(sent[0]?.args).toEqual({ id: "c1", agent: "a1" });
+  });
+
+  it("is named in the header, and changed there; the conversation says so, and whose turn is whose", async () => {
+    const sent = posts();
+    open({
+      members: [mia, ada, cody2],
+      runs: [run(), run({ id: "r2", session_id: "s2", agent_id: "a2", cause_seq: 7, requested_at: 7000 })],
+      messages: [
+        message("m1", 1),
+        message("m2", 5, { author_id: "a1", run_id: "r1", body: "Two tasks made." }),
+        message("m3", 7),
+        message("m4", 9, { author_id: "a2", run_id: "r2", body: "One more." }),
+      ],
+      events: [theChat(6, "chat.updated", { changes: { agent_id: { from: "a1", to: "a2" } } })],
+    });
+    const log = screen.getByRole("log", { name: "Conversation" });
+    expect(await within(log).findByText(/chose @cody to answer here/)).toBeInTheDocument();
+    expect(within(screen.getByRole("article", { name: "Cody's turn" })).getByText("Cody")).toBeInTheDocument();
+    expect(within(screen.getByRole("article", { name: "Ada's turn" })).queryByText("Ada")).toBeNull();
+    await userEvent.click(
+      within(screen.getByRole("banner")).getByRole("button", {
+        name: "Agent that answers here: @ada",
+      }),
+    );
+    await userEvent.click(await screen.findByRole("option", { name: /Cody/ }));
+    await waitFor(() => expect(sent).toEqual([{ type: "chat.set_agent", args: { id: "c1", agent: "a2" } }]));
+  });
+});
+
+describe("a chat's context reset", () => {
+  it("is asked at its side, and refused while a reply is in progress", async () => {
+    const sent = posts();
+    localStorage.setItem("quadit.chat.side", "true");
+    open({ runs: [run({ state: "running", ended_at: undefined })] });
+    expect(screen.getByRole("button", { name: "Reset context" })).toBeDisabled();
+    open({ runs: [run()] });
+    await userEvent.click(screen.getByRole("button", { name: "Reset context" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Reset context" }));
+    await waitFor(() => expect(sent).toEqual([{ type: "chat.reset", args: { id: "c1" } }]));
+  });
+
+  it("leaves what was said to read, with a line where it was reset", async () => {
+    open({
+      messages: [message("m1", 1, { body: "Before" }), message("m2", 9, { body: "After" })],
+      events: [theChat(5, "chat.updated", { changes: { context_from_seq: { from: null, to: 5 } } })],
+    });
+    const log = screen.getByRole("log", { name: "Conversation" });
+    expect(await within(log).findByText(/Mia reset the context/)).toBeInTheDocument();
+    expect(within(log).getByText("Before")).toBeInTheDocument();
+    expect(within(log).getByText("After")).toBeInTheDocument();
+  });
+});
+
+describe("a chat's address", () => {
+  it("by its key leads to its project's Chat, and a person's own to the workspace chat", async () => {
+    open({ at: "/acme/chat/C-1" });
+    await waitFor(() => expect(address()).toBe("/acme/p/SVA/chat"));
+    open({ at: "/acme/chat/c-1", chat: fakeChat({ project_id: undefined, person_id: "u1" }) });
+    await waitFor(() => expect(address()).toBe("/acme/chat"));
+    expect(await screen.findByText("What should we work on?")).toBeInTheDocument();
+  });
+});
+
 describe("a chat's header and side panel", () => {
-  it("names its key, project and tasks; the side panel starts closed on a narrow window, opens and is remembered", async () => {
+  it("counts its tasks; the side panel starts closed on a narrow window, opens and is remembered", async () => {
     open({ runs: [run()] });
     const header = screen.getByRole("banner");
-    expect(within(header).getByText("C-1")).toBeInTheDocument();
-    expect(within(header).getByRole("link", { name: /Samurai vs Aliens/ })).toBeInTheDocument();
     expect(within(header).getByRole("button", { name: "1 task" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Tasks from this chat" })).toBeNull();
 

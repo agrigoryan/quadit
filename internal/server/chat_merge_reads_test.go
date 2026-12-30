@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
@@ -26,7 +27,7 @@ func TestAChatRunReadsWhatItsMergeChecks(t *testing.T) {
 		bea, _ := s.invitedPerson(t)
 		s.change(t, s.owner, "", "member.update", M{"id": "@bea", "scope": M{"projects": []string{"OPS"}}})
 		computer := s.readyAgents(t, "SVA", "OPS")
-		chat := s.change(t, s.owner, "", "chat.create", M{"project": "SVA", "agent": "@alpha", "message": "Plan the arena"})["key"].(string)
+		chat, _ := s.ask(t, s.owner, "SVA", "@alpha", "Plan the arena")
 		run := computer.claim(t)
 		if run == nil || run.Claim.Chat.Key != chat {
 			t.Fatalf("the chat's run: %+v", run)
@@ -85,10 +86,40 @@ func TestAChatRunReadsWhatItsMergeChecks(t *testing.T) {
 			t.Fatalf("the approval answered: %+v", d)
 		}
 		// The run's token reads its own chat alone, however the other is named.
-		another := s.change(t, s.owner, "", "chat.create", M{"project": "SVA", "agent": "@alpha", "message": "Plan the lights"})
-		for _, ref := range []string{another["key"].(string), another["ref"].(string)} {
+		another, anotherID := s.mainChat(t, s.owner, "OPS")
+		for _, ref := range []string{another, anotherID} {
 			s.call(t, nil, token, "GET", w+"/chats/"+ref, nil, 404, nil)
 		}
-		s.call(t, s.owner, "", "GET", w+"/chats/"+another["key"].(string), nil, 200, nil)
+		s.call(t, s.owner, "", "GET", w+"/chats/"+another, nil, 200, nil)
+	})
+}
+
+// TestARunReadsAChatFromItsResetOn: the messages from before a chat's
+// context was reset are people's to read, and no run's.
+func TestARunReadsAChatFromItsResetOn(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Alpha", "handle": "alpha"})
+		computer := s.readyAgents(t, "SVA")
+		chat, _ := s.ask(t, s.owner, "SVA", "@alpha", "The secret is heron")
+		var before struct{ Runs []struct{ ID string } }
+		s.call(t, s.owner, "", "GET", w+"/chats/"+chat, nil, 200, &before)
+		s.change(t, s.owner, "", "run.stop", M{"id": before.Runs[0].ID})
+		s.change(t, s.owner, "", "chat.reset", M{"id": chat})
+		s.change(t, s.owner, "", "message.create", M{"chat": chat, "body": "A clean start"})
+		run := computer.claim(t)
+		if run == nil {
+			t.Fatal("no run for the message after the reset")
+		}
+		for _, path := range []string{"", "?raw=1", "?since=0"} {
+			var peoples, runs json.RawMessage
+			s.call(t, s.owner, "", "GET", w+"/chats/"+chat+path, nil, 200, &peoples)
+			s.call(t, nil, run.Claim.Token, "GET", w+"/chats/"+chat+path, nil, 200, &runs)
+			if !strings.Contains(string(peoples), "heron") || strings.Contains(string(runs), "heron") || !strings.Contains(string(runs), "A clean start") {
+				t.Errorf("%q: people read %s\na run reads %s", path, peoples, runs)
+			}
+		}
 	})
 }

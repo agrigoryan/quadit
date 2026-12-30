@@ -147,7 +147,7 @@ func (o offer) accountFor(agent core.Member) (core.Account, bool) {
 }
 
 // startPlace is where a run would work: its project's source and how it
-// works there, both zero for a chat of no project; and in a worktree, its
+// works there, both zero for a person's own chat; and in a worktree, its
 // task's live tree, nil when one is to be made, after abandon, a foreign
 // one never made.
 type startPlace struct {
@@ -157,15 +157,19 @@ type startPlace struct {
 	abandon *core.Worktree
 }
 
-// placeOf is where run would work, or what keeps it from there (3.14): in
+// placeOf is where run would work, or what keeps it from there (3.14): a
+// chat has one reply at a time, whichever agents were asked there; in
 // place, a source takes one run at a time; in a worktree source, one task
 // does, any number of tasks side by side; a run in place keeps any other
 // from the source, whatever its mode; a chat's run in the main checkout of
 // a worktree source waits for another there, and for a merge into it. An
 // open quarantine keeps its tree and its source.
 func (o offer) placeOf(run core.Run, chat bool, taskID string) (startPlace, string) {
+	if chat && o.work.threads[run.ThreadID] {
+		return startPlace{}, core.WaitsChatBusy
+	}
 	if chat && run.ProjectID == "" {
-		if o.work.threads[run.ThreadID] || o.everything {
+		if o.everything {
 			return startPlace{}, core.WaitsSourceBusy
 		}
 		return startPlace{}, ""
@@ -290,20 +294,20 @@ func (s starts) of(run core.Run) (startPlace, WaitsFor) {
 // whose agent and session are l, from starting.
 func (s starts) waitsOnInstall(run core.Run, l look) WaitsFor {
 	program := l.agent.Program
-	projectless := l.chat && run.ProjectID == ""
+	ownFolder := l.chat && run.ProjectID == ""
 	src, sourced := s.sources[run.ProjectID]
 	acc, ready := s.accountFor(l.agent)
 	contained := s.settings.Isolation == core.IsolationContainer
 	full, wsFull := s.full()
 	why := func(reason string) WaitsFor { return WaitsFor{Reason: reason} }
 	switch {
-	case !projectless && !sourced:
+	case !ownFolder && !sourced:
 		return why(core.WaitsNoSource)
-	case !projectless && (src.State != core.SourceReady || s.binding != 0 && src.CheckedBinding != s.binding):
+	case !ownFolder && (src.State != core.SourceReady || s.binding != 0 && src.CheckedBinding != s.binding):
 		return why(core.WaitsSourceNotReady)
-	case !projectless && contained && src.Mode == core.FolderInPlace:
+	case !ownFolder && contained && src.Mode == core.FolderInPlace:
 		return why(core.WaitsSourceNotReady)
-	case !projectless && s.changing[run.ProjectID]:
+	case !ownFolder && s.changing[run.ProjectID]:
 		return why(core.WaitsSourceChanging)
 	case s.shut() != "":
 		return why(s.shut())

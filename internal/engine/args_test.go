@@ -65,8 +65,6 @@ func TestRequiredArgumentsAreTheOnesRefused(t *testing.T) {
 		"task.create title":         "or the template's title",
 		"message.create task":       "or chat, doc, epic, block, decision or option",
 		"decision.open task":        "or chat",
-		"session.fresh task":        "or chat",
-		"session.fresh agent":       "a chat's is its own agent",
 		"link.set task":             "or epic",
 		"attachment.add task":       "or chat, message, decision, option or doc",
 		"decision.pick option":      "not when the outcome sends the question back",
@@ -389,11 +387,8 @@ func missingScenario(t *testing.T, st store.Store) *probes {
 	again := do("run.retry", M{"id": run.ID}).Ref
 	do("run.stop", M{"id": again})
 	do("session.fresh", M{"task": "SVA-1", "agent": "@artist"})
-	boss := do("chat.create", M{"project": "SVA", "agent": "@artist", "message": "Plan the boss fight"}).Key
-	do("chat.update", M{"id": boss, "title": "The boss fight"})
-	do("chat.delete", M{"id": boss})
-	do("chat.restore", M{"id": boss})
-	do("chat.standing", M{"agent": "@artist", "message": "Check in on the workspace"})
+	do("chat.set_agent", M{"id": "C-1", "agent": "@artist"})
+	do("chat.reset", M{"id": "C-1"})
 	do("task.move", M{"id": "SVA-3", "project": "OPS"})
 	do("task.delete", M{"id": "SVA-2"})
 	do("task.restore", M{"id": "SVA-2"})

@@ -10,11 +10,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/agrigoryan/quadit/internal/auth"
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
@@ -309,15 +307,15 @@ func (r *Runner) grantIn(workspaceID, claimID string) (*seam.Grant, *seam.Wait, 
 	return g, wait, looked, nil
 }
 
-// attachedSource is a ready workspace source attached to a projectless
-// chat's grant (C18c).
+// attachedSource is a ready workspace source attached to a workspace
+// chat's grant.
 type attachedSource struct {
 	src        core.ProjectSource
 	projectKey string
 }
 
 // grantPlace is where a granted run works: where it starts, the id of the
-// tree to make when it has none, the sources attached to a projectless
+// tree to make when it has none, the sources attached to a workspace
 // chat, and the folder its session is made in, by which it is resumed.
 type grantPlace struct {
 	startPlace
@@ -377,8 +375,8 @@ func (r *Runner) tryGrant(c *cx, run core.Run, facts starts, claimID string) (*s
 	return r.grantRun(c, &run, l, facts.offer, account, pl, claimID)
 }
 
-// attachedSources picks the workspace's ready sources a projectless chat
-// run may read and write (C18c, H26): ready under this binding, live
+// attachedSources picks the workspace's ready sources a workspace chat's
+// run is given: ready under this binding, live
 // project, reachable for writing by both the agent and the asker, and
 // free of open source requests, unresolved merges, or quarantines.
 func (r *Runner) attachedSources(c *cx, run core.Run, facts starts) ([]attachedSource, error) {
@@ -493,6 +491,7 @@ func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, account core.Ac
 	p.put("claimed_at", run.ClaimedAt, c.at)
 	p.set["claim_id"], p.set["fence"], p.set["binding"] = claimID, fence, binding
 	p.set["account_id"], p.set["login_seq"], p.set["session_gen"] = account.ID, loginSeq, l.conv.Generation
+	p.set["given_seq"] = c.tx.Seq()
 	if run.NotBefore != 0 {
 		p.set["not_before"], p.set["busy_reason"] = nil, nil
 	}
@@ -592,6 +591,9 @@ func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, account core.Ac
 			g.Siblings = append(g.Siblings, wire.Sibling(s))
 		}
 	}
+	if g.Session.Lost, err = c.lostSession(l.conv, resume, t); err != nil {
+		return nil, err
+	}
 	if t.IsChat() {
 		work, more, err := c.workInProgress(*run, *t.Chat)
 		if err != nil {
@@ -601,13 +603,31 @@ func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, account core.Ac
 			g.Work = append(g.Work, wire.WorkItem(w))
 		}
 		g.WorkMore = more
-		if !resume {
-			if g.History, err = c.historyCursor(*t.Chat, cr.handed()); err != nil {
+		if g.History, err = c.historyFor(*run, *t.Chat, 0, false, cr.handed()); err != nil {
+			return nil, err
+		}
+		if resume {
+			if g.Since, err = c.historyFor(*run, *t.Chat, l.conv.SeenSeq, true, cr.handed()); err != nil {
 				return nil, err
 			}
 		}
 	}
 	return g, nil
+}
+
+// lostSession reports whether the agent had a session on t before that a
+// run of conversation conv, not resumed, does not go on in: what it was
+// told there is told again. In a chat whose context was reset, only one it
+// had since then.
+func (c *cx) lostSession(conv core.AgentSession, resume bool, t Work) (bool, error) {
+	if resume || conv.Generation == 0 {
+		return false, nil
+	}
+	if !t.IsChat() || t.Chat.ContextFromSeq == 0 {
+		return true, nil
+	}
+	n, err := c.tx.Count(c.ctx, "runs", store.Eq("session_id", conv.ID), store.NotNull("accepted_at"), store.Gt("given_seq", t.Chat.ContextFromSeq))
+	return n > 0, err
 }
 
 // grantTree makes the grant's tree: a foreign one never made abandoned
@@ -742,115 +762,4 @@ func wireItems(items []ClaimItem) ([]wire.Item, error) {
 		}
 	}
 	return out, nil
-}
-
-// historyCursor is where a fresh session's history begins (4.6): the
-// latest claimHistoryMost of the chat's messages not handed as items, as
-// of now; "" when there is none. A cursor is maxSeq.seq.id: the pages
-// read the messages up to maxSeq from (seq, id) on.
-func (c *cx) historyCursor(chat core.Chat, handed []core.Notification) (string, error) {
-	inItems := handedMessages(handed)
-	var comments []core.Message
-	if err := c.tx.List(c.ctx, &comments, store.Q{Where: []store.Cond{store.Eq("thread_id", chat.ThreadID), store.Null("decision_id"), store.Live},
-		Order: "-created_seq,id", Limit: claimHistoryMost + len(inItems)}); err != nil {
-		return "", err
-	}
-	comments = slices.DeleteFunc(comments, func(cm core.Message) bool { return inItems[cm.ID] })
-	if len(comments) == 0 {
-		return "", nil
-	}
-	oldest := comments[min(len(comments), claimHistoryMost)-1]
-	return historyAt(c.tx.Seq(), oldest.CreatedSeq, oldest.ID), nil
-}
-
-// handedMessages are the messages items are about.
-func handedMessages(items []core.Notification) map[string]bool {
-	out := map[string]bool{}
-	for _, n := range items {
-		if n.EntityType == "message" {
-			out[n.EntityID] = true
-		}
-	}
-	return out
-}
-
-func historyAt(maxSeq, seq int64, msgID string) string {
-	return fmt.Sprintf("%d.%d.%s", maxSeq, seq, msgID)
-}
-
-// historyRead is how many messages a History page reads at once.
-const historyRead = 100
-
-// History is a page of a chat's history as of its grant (4.6), oldest
-// first, of at most maxBytes (one message at least).
-func (r *Runner) History(ref seam.ClaimRef, cursor string, maxBytes int) (seam.HistoryPage, error) {
-	page := seam.HistoryPage{Items: []wire.Item{}}
-	if err := r.fenced(ref.Fence); err != nil {
-		return page, err
-	}
-	parts := strings.SplitN(cursor, ".", 3)
-	if len(parts) != 3 || !id.Valid(parts[2]) {
-		return page, refused("bad_args", "not a history cursor")
-	}
-	maxSeq, err1 := strconv.ParseInt(parts[0], 10, 64)
-	from, err2 := strconv.ParseInt(parts[1], 10, 64)
-	if err1 != nil || err2 != nil {
-		return page, refused("bad_args", "not a history cursor")
-	}
-	run, there, err := r.runBy(store.Eq("id", ref.Run))
-	switch {
-	case err != nil:
-		return page, err
-	case !there || run.ClaimID != ref.ClaimID || run.Fence != int64(ref.Fence) || run.ReapedAt != 0:
-		return page, claimLostRefused()
-	}
-	db := r.e.st.In(run.WorkspaceID)
-	var chat core.Chat
-	if there, err := store.Find(r.ctx, db, &chat, store.Eq("thread_id", run.ThreadID)); err != nil || !there {
-		return page, err
-	}
-	var items []core.Notification
-	if err := db.List(r.ctx, &items, store.Where(store.Eq("run_id", run.ID))); err != nil {
-		return page, err
-	}
-	inItems := handedMessages(items)
-	var comments []core.Message
-	if err := db.List(r.ctx, &comments, store.Q{Where: []store.Cond{store.Eq("thread_id", chat.ThreadID), store.Null("decision_id"), store.Live,
-		store.Gte("created_seq", from), store.Lte("created_seq", maxSeq)}, Order: "created_seq,id", Limit: historyRead + 1}); err != nil {
-		return page, err
-	}
-	comments = slices.DeleteFunc(comments, func(cm core.Message) bool { return cm.CreatedSeq == from && cm.ID < parts[2] })
-	more := len(comments) > historyRead
-	var authors []string
-	for _, cm := range comments {
-		authors = append(authors, cm.AuthorID)
-	}
-	members, err := store.ListIn[core.Member](r.ctx, db, "user_id", authors)
-	if err != nil {
-		return page, err
-	}
-	handleOf := map[string]string{}
-	for _, m := range members {
-		handleOf[m.UserID] = "@" + m.Handle
-	}
-	size := 0
-	for i, cm := range comments {
-		if i == historyRead {
-			break
-		}
-		if inItems[cm.ID] {
-			continue
-		}
-		item := wire.Item{ID: cm.ID, Seq: cm.CreatedSeq, Type: noteTypeOf(cm), Author: handleOf[cm.AuthorID], Text: handedText(auth.BlankTokens(cm.Body), chat.Key())}
-		if size += len(item.Text) + len(item.Author) + 64; size > maxBytes && len(page.Items) > 0 {
-			page.Next = historyAt(maxSeq, cm.CreatedSeq, cm.ID)
-			return page, nil
-		}
-		page.Items = append(page.Items, item)
-	}
-	if more {
-		next := comments[historyRead]
-		page.Next = historyAt(maxSeq, next.CreatedSeq, next.ID)
-	}
-	return page, nil
 }

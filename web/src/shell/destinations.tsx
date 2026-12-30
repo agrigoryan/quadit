@@ -13,7 +13,7 @@ import {
   LayoutDashboard,
   ListTodo,
   MessageCircleQuestion,
-  MessagesSquare,
+  MessageSquare,
   RefreshCw,
   Settings,
   SquareKanban,
@@ -44,6 +44,10 @@ export interface Destination {
   listedAs?: Key;
   /** More words the palette's search should match. */
   words?: string;
+  /** A main chat: its row in the sidebar says where it stands (chats/chat-nav-item.tsx). */
+  chat?: true;
+  /** Its row is marked on this very page only: the other pages of its project are under its address. */
+  end?: true;
   /** A number the sidebar shows beside it, in the highlighter: what waits unread and needs the person; updates are a dot. */
   count?: "unread";
   /** Left out where it does not apply: a project without cycles, a person who does not run the install. */
@@ -54,8 +58,8 @@ export interface Destination {
 // in Linear and Gmail), else the first letter of its name that is; Decisions
 // are the questions (Q), and the trash is X as Linear's archive is. A
 // project's docs take O: D is the workspace's Docs, which hold them too. A
-// project's own page, its overview, is P; the sidebar reaches it by the
-// project's name, so it is in no group there.
+// project's chat, where its name in the sidebar leads, is P; its overview is
+// V, and the workspace chat W.
 export const DESTINATIONS: Destination[] = [
   {
     id: "inbox",
@@ -77,25 +81,38 @@ export const DESTINATIONS: Destination[] = [
     words: "home assigned",
   },
   {
-    id: "project-home",
+    id: "workspace-chat",
+    group: "top",
+    key: "w",
+    label: "nav.workspaceChat",
+    icon: <MessageSquare />,
+    path: "chat",
+    words: "talk conversation agent",
+    chat: true,
+  },
+  {
+    id: "project-chat",
+    group: "project",
     key: "p",
+    label: "nav.chat",
+    listedAs: "nav.projectChat",
+    icon: <MessageSquare />,
+    path: "chat",
+    perProject: "palette.projectChat",
+    words: "talk conversation agent",
+    chat: true,
+  },
+  {
+    id: "project-home",
+    group: "project",
+    key: "v",
     label: "nav.overview",
     listedAs: "nav.projectOverview",
     icon: <FolderKanban />,
     path: "",
     perProject: "palette.projectHome",
     words: "project home summary",
-  },
-  {
-    // A project's chats; the top-level Chats in the sidebar hold every project's (chats/sidebar-chats.tsx).
-    id: "project-chats",
-    group: "project",
-    label: "nav.chats",
-    listedAs: "nav.projectChats",
-    icon: <MessagesSquare />,
-    path: "chats",
-    perProject: "palette.projectChats",
-    words: "chat conversation agent",
+    end: true,
   },
   {
     id: "tasks",

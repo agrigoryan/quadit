@@ -1,25 +1,20 @@
-// An agent's own page, at /:ws/agents/:handle: a place to act with it. Top
-// to bottom: who it is, with turning it off or on (for an admin, as its
-// settings do) and the way to its settings (unchanged, under Settings);
-// the new chat's box with this agent fixed (chats/new-chat.tsx), in the
-// project of the reader's last chat with it; what it runs now, each run
-// with the task or chat it is on and its Stop; its chats (the chat list
-// with the agent fixed, chats/chats-page.tsx); and the tasks it has, open
-// ones first. Everything but its chats is read from the copy.
+// An agent's own page, at /:ws/agents/:handle. Top to bottom: who it is,
+// with turning it off or on (for an admin, as its settings do) and the way
+// to its settings (unchanged, under Settings); what it runs now, each run
+// with the task or chat it is on and its Stop; and the tasks it has, open
+// ones first. All of it is read from the copy.
 
 import { useMemo, useState } from "react";
 import { Settings2 } from "lucide-react";
 import { Link, useParams } from "react-router";
-import { ChatList } from "@/chats/chats-page";
-import { NewChat } from "@/chats/new-chat";
 import { useCan } from "@/data/access";
 import { useNow } from "@/data/live";
 import { mutate, send } from "@/data/mutate";
-import { useLookup, useMe, useMembers, useRows, useSlug } from "@/data/selectors";
+import { useLookup, useMembers, useRows } from "@/data/selectors";
 import { RunRow } from "@/insights/agents/run-row";
 import { t } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/ui-state";
-import { chatPath, useTaskLink } from "@/nav/task-link";
+import { useTaskLink } from "@/nav/task-link";
 import { useSettingsBase } from "@/settings/base";
 import { isOpenCategory, type Member, type Task } from "@/types/core";
 import { isOpenRun } from "@/types/runs";
@@ -170,13 +165,7 @@ function RunningNow({ agent }: { agent: Member }) {
 
 function Agent({ agent }: { agent: Member }) {
   usePageTitle(agent.name);
-  const slug = useSlug();
-  const me = useMe().user_id;
   const settings = useSettingsBase();
-  const chats = useRows("chats");
-  const standing = chats.find(
-    (c) => c.standing && c.agent_id === agent.user_id && c.created_by === me && !c.deleted_at,
-  );
   return (
     <div className="h-full overflow-y-auto pb-10">
       <header className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
@@ -192,25 +181,13 @@ function Agent({ agent }: { agent: Member }) {
             {agent.title && <span className="text-ink-2"> · {agent.title}</span>}
           </p>
         </div>
-        {standing && (
-          <Link to={chatPath(slug, standing.key)} className={buttonLook("secondary", "sm")}>
-            {t("chats.standingOpen")}
-          </Link>
-        )}
         <OnOff agent={agent} />
         <Link to={`${settings}/agents/${agent.handle}`} className={buttonLook("secondary", "sm")}>
           <Settings2 className="size-3.5" aria-hidden />
           {t("agents.card.settings")}
         </Link>
       </header>
-      {!agent.suspended_at && (
-        <div className="border-b border-line bg-canvas">
-          {/* Standing chat box at the top of the agent's page (C18h). */}
-          <NewChat key={agent.user_id} agent={agent} standing standingChat={standing} inline />
-        </div>
-      )}
       <RunningNow agent={agent} />
-      <ChatList agent={agent} embedded />
       <Tasks agent={agent} />
     </div>
   );

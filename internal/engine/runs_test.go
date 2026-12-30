@@ -246,7 +246,11 @@ func (w *world) grant() (*claimed, []string) {
 		c.Place.Branch, c.Place.Base = g.Tree.Branch, g.Tree.Base
 	}
 	c.Place.Siblings = g.Siblings
-	for cursor := g.History; cursor != ""; {
+	told := g.History
+	if g.Session.Resume {
+		told = g.Since
+	}
+	for cursor := told.Cursor; cursor != ""; {
 		page, err := r.History(g.Ref, cursor, seam.MaxHistoryPage)
 		if err != nil {
 			w.t.Fatalf("history: %v", err)

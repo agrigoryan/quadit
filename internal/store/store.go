@@ -116,6 +116,10 @@ var ErrNoListen = errors.New("this database does not carry news between servers"
 // and goes on migrating (sqlstore.Store.RefuseOld).
 const OldestSchema = 52
 
+// ChatOwnersSchema is the version that gives each chat one owner, a
+// project or a person, as that owner's main chat (0060_chat_owners).
+const ChatOwnersSchema = 60
+
 // ReleasedSchema is the schema version of the last release before
 // OldestSchema, Quadit 0.12.1: a later version below OldestSchema is a
 // build that was never released.
@@ -129,6 +133,11 @@ var ErrOldDatabase = errors.New("this is from Quadit 0.12 or earlier")
 // ErrUnreleasedDatabase is the refusal of a database at a schema version
 // after ReleasedSchema and before OldestSchema. Nothing in it is changed.
 var ErrUnreleasedDatabase = errors.New("this database is from a build of Quadit that was never released")
+
+// ErrManyChats is the refusal to upgrade a database, or restore an
+// archive, from before a project and a person had one main chat, while one
+// of them has several chats or a chat is in the trash.
+var ErrManyChats = errors.New("a project and a person now have one main chat each, and there are more chats here")
 
 // TooOld is the refusal of a database at schema version v, before
 // OldestSchema.
@@ -486,7 +495,7 @@ type EventFilter struct {
 	// feed, which reaches its own run's chat and no other.
 	OneChat bool
 	Chat    string
-	// NoPrivateChats excludes events on projectless chats (C18b), used for
+	// NoPrivateChats excludes events on people's own chats, used for
 	// an agent acting outside a run so its personal API token does not see
 	// notifications from a person's private chat.
 	NoPrivateChats bool

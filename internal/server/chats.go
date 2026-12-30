@@ -1,13 +1,13 @@
-// Chats: an agent's conversation with its person about a project, in a
-// table of its own (core.Chat). A chat is never shown as a task, and what
-// names tasks leaves out what is said in one.
+// Chats: a project's conversation with its agent, and each person's own
+// with theirs about the whole workspace, in a table of its own (core.Chat).
+// A chat is never shown as a task, and what names tasks leaves out what is
+// said in one.
 
 package server
 
 import (
 	"cmp"
 	"context"
-	"fmt"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/md"
@@ -15,8 +15,9 @@ import (
 )
 
 // chatView is one chat as GET /chats lists it: its id, key and title,
-// its project's key, its agent and its person (handles), when it was
-// archived, its last activity, what its agent's run is doing (working,
+// whose it is (its project's key, or its person's handle) and whether it
+// is that owner's main one, the agent that answers there ("" while nobody
+// chose one), its last activity, what its agent's run is doing (working,
 // queued, or nothing) and its last message.
 type chatView struct {
 	ID          string        `json:"id"`
@@ -24,11 +25,10 @@ type chatView struct {
 	Number      int64         `json:"number"`
 	ThreadID    core.ThreadID `json:"thread_id"`
 	Title       string        `json:"title"`
-	Project     string        `json:"project"`
-	Standing    bool          `json:"standing,omitempty"`
-	Agent       string        `json:"agent"`
-	Person      string        `json:"person"`
-	ArchivedAt  int64         `json:"archived_at,omitempty"`
+	Project     string        `json:"project,omitempty"`
+	Person      string        `json:"person,omitempty"`
+	Main        bool          `json:"main"`
+	Agent       string        `json:"agent,omitempty"`
 	ActivitySeq int64         `json:"activity_seq"`
 	Run         string        `json:"run,omitempty"`
 	Last        *chatMessage  `json:"last,omitempty"`
@@ -49,32 +49,17 @@ const (
 )
 
 // handleListChats lists the chats the caller may read, the latest active
-// first: mine=1 only the caller's own, archived=1 the archived ones too,
-// trash=1 only those in the trash; limit and offset page it; raw=1 gives
-// the rows as stored.
+// first: their own, and those of the projects they read.
 func (s *Server) handleListChats(x *c) error {
-	ctx, v := x.ctx(), x.r.URL.Query()
-	conds := []store.Cond{store.Live}
-	if truthyParam(v, "trash") {
-		conds = []store.Cond{store.NotNull("deleted_at")}
-	} else if !truthyParam(v, "archived") {
-		conds = append(conds, store.Null("archived_at"))
-	}
-	conds = append(conds, store.Either(store.NotNull("project_id"), store.Eq("created_by", x.member.UserID)))
+	ctx := x.ctx()
+	ofProjects := store.NotNull("project_id")
 	if x.projects != nil {
-		conds = append(conds, store.Either(store.In("project_id", x.projects), store.Null("project_id")))
-	}
-	if truthyParam(v, "mine") {
-		conds = append(conds, store.Eq("created_by", x.member.UserID))
+		ofProjects = store.In("project_id", x.projects)
 	}
 	var chats []core.Chat
-	if err := x.db.List(ctx, &chats, store.Q{Where: conds, Order: "-activity_seq,id", Limit: min(x.intParam("limit", defaultChatPage), maxChatPage),
-		Offset: x.intParam("offset", 0)}); err != nil {
+	if err := x.db.List(ctx, &chats, store.Q{Where: []store.Cond{store.Either(ofProjects, store.Eq("person_id", x.member.UserID))},
+		Order: "-activity_seq,id", Limit: min(x.intParam("limit", defaultChatPage), maxChatPage), Offset: x.intParam("offset", 0)}); err != nil {
 		return err
-	}
-	// raw=1: the rows as stored, for the app's copy (the Trash page restores from them).
-	if truthyParam(v, "raw") {
-		return x.ok(map[string]any{"chats": chats})
 	}
 	views, err := x.chatViews(ctx, chats)
 	if err != nil {
@@ -110,8 +95,8 @@ func (who *viewer) chatViews(ctx context.Context, chats []core.Chat) ([]chatView
 	}
 	out := make([]chatView, len(chats))
 	for i, ch := range chats {
-		out[i] = chatView{ID: string(ch.ID), Key: ch.Key(), Number: ch.Number, ThreadID: ch.ThreadID, Title: ch.Title, Project: names.projects[ch.ProjectID].Key, Standing: ch.Standing, Agent: names.handle(ch.AgentID),
-			Person: names.handle(ch.CreatedBy), ArchivedAt: ch.ArchivedAt, ActivitySeq: ch.ActivitySeq, Run: runOf[ch.ThreadID]}
+		out[i] = chatView{ID: string(ch.ID), Key: ch.Key(), Number: ch.Number, ThreadID: ch.ThreadID, Title: ch.Title(), Project: names.projects[ch.ProjectID].Key,
+			Person: names.handle(ch.PersonID), Main: ch.Main, Agent: names.handle(ch.AgentID), ActivitySeq: ch.ActivitySeq, Run: runOf[ch.ThreadID]}
 		var last []core.Message
 		if err := who.db.List(ctx, &last, store.Q{Where: []store.Cond{store.Eq("thread_id", ch.ThreadID), store.Null("decision_id"), store.Live},
 			Order: "-created_seq,id", Limit: 1}); err != nil {
@@ -126,15 +111,28 @@ func (who *viewer) chatViews(ctx context.Context, chats []core.Chat) ([]chatView
 
 // chatLine is a chat on one line of a list.
 func chatLine(v chatView) string {
-	line := fmt.Sprintf("%s  %s  %s with %s", v.Key, v.Title, v.Agent, v.Person)
+	line := v.Key + "  " + v.about() + "  " + v.answers()
 	if v.Run != "" {
 		line += "  [" + v.Run + "]"
-	}
-	if v.ArchivedAt != 0 {
-		line += "  (archived)"
 	}
 	if v.Last != nil {
 		line += "\n    " + v.Last.Author + ": " + v.Last.Text
 	}
 	return line
+}
+
+// about is whose chat it is, in words.
+func (v chatView) about() string {
+	if v.Project != "" {
+		return "chat of project " + v.Project
+	}
+	return "workspace chat of " + v.Person
+}
+
+// answers is who answers in the chat, in words.
+func (v chatView) answers() string {
+	if v.Agent == "" {
+		return "no agent chosen"
+	}
+	return v.Agent + " answers"
 }

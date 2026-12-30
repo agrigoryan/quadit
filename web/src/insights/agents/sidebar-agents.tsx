@@ -1,18 +1,15 @@
-// The sidebar's "Agents", under Chats: one row per agent of the workspace
+// The sidebar's "Agents", under the top places: one row per agent of the workspace
 // that is on (not suspended), by name, each opening the agent's own page,
 // with one mark at its right (insights/agents/agent-marks.ts): a question of it waits
 // on the reader, it is at work (and on how many runs, when more than one),
-// or it cannot run (no program). Hovering a row shows "+", a new chat with
-// that agent, in the project of the reader's last chat with it. The
-// suspended ones are behind "Show all". The heading leads to the Agents
+// or it cannot run (no program). The suspended ones are behind "Show all". The heading leads to the Agents
 // page, and folds the list away, which the sidebar remembers. Folded to
 // icons, only the way to the Agents page.
 
 import { useMemo, useState } from "react";
-import { Bot, ChevronDown, Plus } from "lucide-react";
-import { Link, NavLink } from "react-router";
-import { useMayStartChat } from "@/chats/data";
-import { useMe, useMembers, useProjects, useRows } from "@/data/selectors";
+import { Bot, ChevronDown } from "lucide-react";
+import { NavLink } from "react-router";
+import { useMembers } from "@/data/selectors";
 import { type AgentMark, splitAgents, useAgentMarks } from "@/insights/agents/agent-marks";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
@@ -51,47 +48,10 @@ function Mark({ mark }: { mark: AgentMark }) {
   );
 }
 
-/** The new chat's address with this agent: in the project of the reader's last chat with it, if any. */
-function useNewChatWith(agent: Member, slug: string): string {
-  const project = useLastProjectWith(agent);
-  // With no chat with it yet, New chat opens on the project last used.
-  return `/${slug}/chats/new?agent=${agent.handle}${project ? `&project=${project}` : ""}`;
-}
-
-/** The key of the project of the reader's last chat with the agent, if any. */
-export function useLastProjectWith(agent: Member): string | null {
-  const me = useMe().user_id;
-  const chats = useRows("chats");
-  const projects = useProjects();
-  return useMemo(() => {
-    let last: { project_id: string; activity_seq: number } | undefined;
-    for (const c of chats)
-      if (
-        c.project_id &&
-        c.agent_id === agent.user_id &&
-        c.created_by === me &&
-        (!last || c.activity_seq > last.activity_seq)
-      )
-        last = c;
-    return projects.find((p) => p.id === last?.project_id)?.key ?? null;
-  }, [chats, projects, agent.user_id, me]);
-}
-
-function AgentRow({
-  agent,
-  mark,
-  slug,
-  mayStart,
-}: {
-  agent: Member;
-  mark: AgentMark;
-  slug: string;
-  mayStart: boolean;
-}) {
-  const newChat = useNewChatWith(agent, slug);
+function AgentRow({ agent, mark, slug }: { agent: Member; mark: AgentMark; slug: string }) {
   const words = markWords(mark);
   return (
-    <div className="group/agent relative flex items-center">
+    <div className="flex items-center">
       <NavLink
         to={agentPath(slug, agent.handle)}
         onClick={() => ui.setDrawer(false)}
@@ -99,7 +59,6 @@ function AgentRow({
         className={cx(
           "flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-sm text-ink-2 transition-colors hover:bg-press/60 hover:text-ink",
           "aria-[current=page]:bg-press aria-[current=page]:text-ink",
-          mayStart && "group-focus-within/agent:pr-8 group-hover/agent:pr-8 [@media(hover:none)]:pr-8",
           !!agent.suspended_at && "opacity-60",
         )}
       >
@@ -107,17 +66,6 @@ function AgentRow({
         <span className="min-w-0 flex-1 truncate">{agent.name}</span>
         <Mark mark={mark} />
       </NavLink>
-      {mayStart && !agent.suspended_at && (
-        <Link
-          to={newChat}
-          onClick={() => ui.setDrawer(false)}
-          aria-label={t("chats.newWith", { agent: agent.name })}
-          title={t("chats.newWith", { agent: agent.name })}
-          className="absolute right-1 flex size-5 items-center justify-center rounded-sm bg-sunken text-ink-3 opacity-0 group-hover/agent:opacity-100 hover:bg-press hover:text-ink focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
-        >
-          <Plus className="size-3.5" aria-hidden />
-        </Link>
-      )}
     </div>
   );
 }
@@ -129,7 +77,6 @@ export function SidebarAgents({ slug, collapsed }: { slug: string; collapsed: bo
   const [all, setAll] = useState(false);
   const shown = useMemo(() => (all ? [...on, ...off] : on), [all, on, off]);
   const marks = useAgentMarks(shown, !collapsed && !folded);
-  const mayStart = useMayStartChat();
   if (collapsed)
     return (
       <section className="mt-4 flex flex-col items-center">
@@ -167,13 +114,7 @@ export function SidebarAgents({ slug, collapsed }: { slug: string; collapsed: bo
       {!folded && (
         <div id="sidebar-agents-list" className="flex flex-col gap-px">
           {shown.map((agent) => (
-            <AgentRow
-              key={agent.user_id}
-              agent={agent}
-              mark={marks.get(agent.user_id) ?? null}
-              slug={slug}
-              mayStart={mayStart}
-            />
+            <AgentRow key={agent.user_id} agent={agent} mark={marks.get(agent.user_id) ?? null} slug={slug} />
           ))}
           {on.length === 0 && off.length === 0 && (
             <p className="px-2 py-1 text-xs text-ink-3">{t("agents.side.none")}</p>

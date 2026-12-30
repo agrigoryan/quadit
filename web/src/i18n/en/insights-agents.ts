@@ -86,7 +86,7 @@ export const agentsStrings = {
   "agents.run.summary": "Its last message",
   // The way from a run's line to its task, whose timeline shows what the run did.
   "agents.run.work": "What it did, on {key}",
-  "agents.run.chat": "What it did, in the chat {title}",
+  "agents.run.chat": "What it did, in {title}",
   "agents.run.for": "For",
   "agents.run.queued": "Queued",
   "agents.run.started": "Started",
@@ -166,6 +166,7 @@ export const agentsStrings = {
     "{project}'s folder is not ready. A project admin sees why, and checks it again, in the project's settings.",
   "agents.waits.source_changing":
     "{project}'s folder is being changed. It starts once the machine that runs the agents has answered.",
+  "agents.waits.chat_busy": "Another reply is in progress in this chat. It starts once that ends.",
   "agents.waits.source_busy":
     "{project}'s folder is in use by another run, a merge or something held. It starts once that ends.",
   "agents.waits.agents_off": "Agents are turned off. An install admin turns them on.",

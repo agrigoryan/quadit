@@ -158,7 +158,7 @@ func (x *c) decisionConds() ([]store.Cond, error) {
 }
 
 // decisionsInProjects keeps to the projects asked for, and to the tasks
-// and chats the caller may read (including starter-only projectless chats).
+// and chats the caller may read (seesChat).
 func (who *viewer) decisionsInProjects(ctx context.Context, decisions []core.Decision, refs []string) ([]core.Decision, error) {
 	var projectIDs []string
 	for _, ref := range refs {
@@ -172,14 +172,14 @@ func (who *viewer) decisionsInProjects(ctx context.Context, decisions []core.Dec
 	for _, decision := range decisions {
 		threads = append(threads, decision.ThreadID)
 	}
-	// A decision is on a task or a chat: a projectless chat is private to its starter.
-	works, err := engine.WorksOf(ctx, who.db, threads, store.Live)
+	// A decision is on a task or a chat.
+	works, err := engine.WorksOf(ctx, who.db, threads)
 	if err != nil {
 		return nil, err
 	}
 	return keep(decisions, func(decision core.Decision) bool {
 		w, ok := works[decision.ThreadID]
-		if !ok {
+		if !ok || w.DeletedAt != 0 {
 			return false
 		}
 		if w.IsChat() {

@@ -49,8 +49,8 @@ describe("draftInView", () => {
 });
 
 describe("projectInView", () => {
-  it("is a project's own pages' project, its chats' included, for a new task or chat there", () => {
-    expect(projectInView(at("/acme/p/OPS/chats"))?.key).toBe("OPS");
+  it("is a project's own pages' project, its chat's included, for a new task or chat there", () => {
+    expect(projectInView(at("/acme/p/OPS/chat"))?.key).toBe("OPS");
     expect(projectInView(at("/acme/p/SVA/tasks"))?.key).toBe("SVA");
   });
 
