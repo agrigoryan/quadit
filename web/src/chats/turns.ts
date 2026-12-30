@@ -65,34 +65,6 @@ interface Whose {
   schedules: readonly Schedule[];
 }
 
-/**
- * Moves the reply of each run that heard messages as it worked after the
- * last of them (heard_at is when that one was written), as a turn of its own.
- * What a schedule posts is never heard so: it waits for a run of its own.
- */
-function repliesAfterWhatWasHeard(items: ChatItem[]) {
-  for (let i = items.length - 1; i >= 0; i--) {
-    const turn = items[i];
-    if (turn?.kind !== "turn" || !turn.run?.heard_at || !turn.reply) continue;
-    const { heard_at: heardAt } = turn.run;
-    const heard = items.findLastIndex(
-      (item, at) =>
-        at > i && item.kind === "message" && !item.message.schedule_id && item.message.created_at <= heardAt,
-    );
-    if (heard < 0) continue;
-    turn.replyBelow = true;
-    items.splice(heard + 1, 0, {
-      kind: "turn",
-      id: `message-${turn.reply.id}`,
-      reply: turn.reply,
-      newSession: false,
-      named: false,
-      handoffs: [],
-      schedules: [],
-    });
-  }
-}
-
 export function chatTurns(items: readonly TimelineItem[], { me, isAgent, handoffs, schedules }: Whose): ChatItem[] {
   const out: ChatItem[] = [];
   const said = (message: Message) =>
@@ -121,12 +93,13 @@ export function chatTurns(items: readonly TimelineItem[], { me, isAgent, handoff
           id: item.id,
           run: item.run,
           reply: item.reply?.comment,
+          replyBelow: item.replyBelow,
           newSession: item.newSession,
           named: false,
           handoffs: [],
           schedules: [],
         });
-        item.reply?.replies.forEach(said);
+        if (!item.replyBelow) item.reply?.replies.forEach(said);
         break;
       case "question":
         out.push({ kind: "question", id: item.id, decision: item.decision });
@@ -136,7 +109,6 @@ export function chatTurns(items: readonly TimelineItem[], { me, isAgent, handoff
     }
   }
 
-  repliesAfterWhatWasHeard(out);
   const turns = out.filter((item): item is TurnItem => item.kind === "turn");
   let last: string | undefined;
   for (const turn of turns) {

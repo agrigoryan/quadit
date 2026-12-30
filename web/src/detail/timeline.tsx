@@ -231,6 +231,7 @@ export function Timeline({ task, loading, waiting }: Props) {
                       <RunBlock
                         run={item.run}
                         reply={item.reply}
+                        replyBelow={item.replyBelow}
                         newSession={item.newSession}
                         question={asked.get(item.run.id)}
                         waits={waits[item.run.id]}

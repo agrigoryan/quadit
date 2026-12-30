@@ -229,6 +229,36 @@ describe("buildTimeline", () => {
     expect(said(alone)).toEqual(["comment:c1", "comment:reply"]);
   });
 
+  it("puts the reply of a run after the messages its person wrote to it as it worked, and those alone", () => {
+    const reply = comment("reply", 15, { author_id: "a1", run_id: "r1" });
+    const answer = comment("answer", 16, { parent_id: "reply" });
+    const sources = {
+      events: [10, 12, 13, 14, 15].map((seq, i) =>
+        ev(seq, "message.created", { entity_id: ["c1", "heard", "other", "later", "reply"][i] }),
+      ),
+      comments: {
+        c1: comment("c1", 10),
+        heard: comment("heard", 12),
+        other: comment("other", 13, { author_id: "u2" }),
+        later: comment("later", 14),
+        reply,
+        answer,
+      },
+    };
+    const at = (id: "heard" | "other") => sources.comments[id].created_at;
+    const items = timeline({ ...sources, runs: [run("r1", { asked_by: "u1", cause_seq: 10, heard_at: at("other") })] });
+    expect(said(items)).toEqual([
+      "comment:c1",
+      "run:r1",
+      "comment:heard",
+      "comment:reply",
+      "comment:other",
+      "comment:later",
+    ]);
+    expect(items[1]).toMatchObject({ kind: "run", replyBelow: true, reply: { comment: reply } });
+    expect(items[3]).toMatchObject({ kind: "comment", replies: [answer] });
+  });
+
   it("says a new session began where a run's generation is not the one before it in its session", () => {
     const items = timeline({
       runs: [

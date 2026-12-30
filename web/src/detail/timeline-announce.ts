@@ -115,7 +115,8 @@ export function useTimelineNews(
         parts.push(t("transcript.say.fresh", { agent: agent ? `@${agent.handle}` : t("common.agent") }));
       }
       for (const item of items) {
-        const threads = item.kind === "comment" ? [item] : item.kind === "run" && item.reply ? [item.reply] : [];
+        const threads =
+          item.kind === "comment" ? [item] : item.kind === "run" && item.reply && !item.replyBelow ? [item.reply] : [];
         for (const { comment, replies } of threads)
           for (const message of [comment, ...replies])
             if (!seen.messages.has(message.id) && message.author_id !== me.user_id) {

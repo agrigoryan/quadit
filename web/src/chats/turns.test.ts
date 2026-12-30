@@ -31,6 +31,7 @@ const run = (id: string, seq: number, over: Partial<Run> = {}): Run => ({
   id,
   session_id: "s",
   agent_id: "a1",
+  asked_by: "u1",
   thread_id: "th-c1",
   project_id: "p1",
   state: "done",

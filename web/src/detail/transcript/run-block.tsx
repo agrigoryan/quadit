@@ -104,6 +104,8 @@ interface Props {
   run: Run;
   /** The agent's reply, which a done run posts, with the thread under it. */
   reply?: { comment: Message; replies: Message[] };
+  /** The reply is said further down, after what the run heard: here is its work alone. */
+  replyBelow?: boolean;
   /** A new session of the agent's program began with this run. */
   newSession: boolean;
   /** The open question its agent asked on the task since, given for its newest run there. */
@@ -125,6 +127,7 @@ interface Props {
 export function RunBlock({
   run,
   reply,
+  replyBelow,
   newSession,
   question,
   waits,
@@ -341,7 +344,7 @@ export function RunBlock({
           <RunFiles run={run} />
         </div>
 
-        {reply && (
+        {reply && !replyBelow && (
           <div className="border-t border-line">
             <CommentCard
               on={on}
