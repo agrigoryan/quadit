@@ -111,8 +111,9 @@ type occupancy struct {
 // full is that the install, or the workspace under a limit of its own,
 // runs as many runs at once as it takes.
 func (o offer) full() (install, workspace bool) {
-	limit := o.wsAgents.Limit(o.settings.Parallel)
-	return o.open >= o.settings.Parallel, limit < o.settings.Parallel && o.wsOpen >= limit
+	most := o.settings.AtOnce()
+	limit := o.wsAgents.Limit(most)
+	return o.open >= most, limit < most && o.wsOpen >= limit
 }
 
 // placeMode is where a run works in a source of mode: a chat's in the
@@ -328,9 +329,9 @@ func (s starts) waitsOnInstall(run core.Run, l look) WaitsFor {
 	case acc.HeldUntil > s.now:
 		return WaitsFor{Reason: core.WaitsAccountHeld, Until: acc.HeldUntil}
 	case wsFull:
-		return WaitsFor{Reason: core.WaitsWorkspaceBusy, Busy: &Busy{Running: s.wsOpen, Parallel: s.wsAgents.Limit(s.settings.Parallel)}}
+		return WaitsFor{Reason: core.WaitsWorkspaceBusy, Busy: &Busy{Running: s.wsOpen, Parallel: s.wsAgents.Limit(s.settings.AtOnce())}}
 	case full:
-		return WaitsFor{Reason: core.WaitsBusy, Busy: &Busy{Running: s.open, Parallel: s.settings.Parallel}}
+		return WaitsFor{Reason: core.WaitsBusy, Busy: &Busy{Running: s.open, Parallel: s.settings.AtOnce()}}
 	}
 	return WaitsFor{}
 }

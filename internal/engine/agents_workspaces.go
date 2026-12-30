@@ -55,18 +55,14 @@ func ViewWorkspaceAgents(w core.WorkspaceAgents, installParallel int, admin bool
 	return v
 }
 
-// InstallParallel is the install's runs-at-once limit, or the default when
-// the settings row has not been written yet.
+// InstallParallel is the install's runs-at-once limit in force, the default
+// too when the settings row has not been written yet.
 func InstallParallel(ctx context.Context, db store.DB) (int, error) {
 	var s core.AgentSettings
-	there, err := store.Find(ctx, db, &s, store.Eq("id", 1))
-	if err != nil {
+	if _, err := store.Find(ctx, db, &s, store.Eq("id", 1)); err != nil {
 		return 0, err
 	}
-	if !there || s.Parallel < 1 {
-		return core.AgentsParallelDefault, nil
-	}
-	return s.Parallel, nil
+	return s.AtOnce(), nil
 }
 
 // WorkspaceGrantWorkspace identifies a workspace in GET/PATCH /admin/agents/workspaces.
