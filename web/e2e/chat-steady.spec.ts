@@ -207,13 +207,19 @@ test("a reader who scrolled up is not moved by what the agent does, nor by its r
   const list = await newChat(page, agents, project.key, handle);
   await send(page, ASKED);
   await expect(list.getByText("Note 30.")).toBeVisible({ timeout: 30_000 });
-  await list.hover();
+  const scroller = page.locator("[data-task-scroll]");
+  const at = () => scroller.evaluate((el) => Math.round(el.scrollTop));
+  const fromEnd = () => scroller.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
+  // Taken along by thirty notes, past the window's height.
+  await expect.poll(fromEnd).toBe(0);
+  expect(await at()).toBeGreaterThan(0);
+  // The pointer put over it by hand: hover() would scroll it.
+  const box = await scroller.boundingBox();
+  if (!box) throw new Error("the conversation is not on the page");
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   // Less than a line: they chose to leave the end all the same.
   await page.mouse.wheel(0, -20);
-  const scroller = page.locator("[data-task-scroll]");
-  const at = () => scroller.evaluate((el) => el.scrollTop);
-  const fromEnd = () => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
-  await expect.poll(fromEnd).toBeGreaterThan(0);
+  await expect.poll(fromEnd).toBe(20);
   const before = await at();
   await agents.release(gate);
   await expect(list.getByText(/^Worked for/)).toBeAttached({ timeout: 30_000 });
