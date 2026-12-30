@@ -301,7 +301,7 @@ func (who *viewer) namedRefs(ctx context.Context, refs []core.Ref) ([]namedRef, 
 			named.Title, named.Key = t.Title, t.Key
 		case "chat":
 			var ch core.Chat
-			there, err := store.Find(ctx, who.db, &ch, store.Eq("id", ref.FromScopeID), store.Live)
+			there, err := store.Find(ctx, who.db, &ch, store.Eq("id", ref.FromScopeID))
 			if err != nil {
 				return nil, err
 			}

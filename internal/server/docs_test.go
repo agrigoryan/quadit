@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -388,6 +389,46 @@ func TestDecisionsAndTitlesAsLinks(t *testing.T) {
 		s.call(t, s.owner, "", "GET", w+"/docs/"+guide, nil, 200, &page)
 		if len(page.MentionedIn) != 1 {
 			t.Fatalf("a page named by its title in brackets: %+v", page.MentionedIn)
+		}
+	})
+}
+
+// TestWhatAnAgentChatMentionsSaysSo: a task and a page named in an agent
+// chat open, and tell of the chat those who may read it: a project's its
+// readers, a person's workspace chat to that person alone.
+func TestWhatAnAgentChatMentionsSaysSo(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		s := newSite(t, st)
+		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Alpha", "handle": "alpha"})
+		s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Boss design"})
+		handbook := s.change(t, s.owner, "", "doc.create", M{"title": "Handbook", "markdown": "Be kind.\n"})["ref"].(string)
+		bea, _ := s.invitedPerson(t)
+		_, inProject := s.ask(t, s.owner, "SVA", "@alpha", "Start on SVA-1, as the [[Handbook]] says")
+		_, alone := s.ask(t, s.owner, "", "@alpha", "Is SVA-1 late? See the [[Handbook]]")
+		for path, reads := range map[string]string{"task": "/tasks/SVA-1?raw=1", "page": "/docs/" + handbook} {
+			for _, reader := range []struct {
+				name string
+				hc   *http.Client
+				want []string
+			}{{"the owner", s.owner, []string{inProject, alone}}, {"Bea", bea, []string{inProject}}} {
+				var shown struct {
+					MentionedIn []struct {
+						From string `json:"from_scope_id"`
+					} `json:"mentioned_in"`
+				}
+				s.call(t, reader.hc, "", "GET", w+reads, nil, 200, &shown)
+				var got []string
+				for _, m := range shown.MentionedIn {
+					got = append(got, m.From)
+				}
+				slices.Sort(got)
+				slices.Sort(reader.want)
+				if !slices.Equal(got, reader.want) {
+					t.Errorf("the %s, read by %s, is mentioned in the chats %v, want %v", path, reader.name, got, reader.want)
+				}
+			}
 		}
 	})
 }
