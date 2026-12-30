@@ -109,10 +109,13 @@ const AGENTS_PATH = "/api/v1/app/agents";
 /**
  * What the server on this computer says of its agents: the agent runs and
  * the operations (a merge, a worktree's removal) under way, and until when
- * the quit pause holds (Unix ms; null for none).
+ * the quit pause holds (Unix ms; null for none). `runsWait`: how many of the
+ * runs would wait for a person if the server stopped now, rather than go on
+ * by themselves once it runs again; null when it does not say.
  */
 export interface AgentsNow {
   runsOpen: number;
+  runsWait: number | null;
   operationsOpen: number;
   quitPausedUntil: number | null;
 }
@@ -589,18 +592,19 @@ function originOf(port: number): string {
 }
 
 /**
- * The agents' answer as the app reads it: `{runs_open, operations_open,
- * quit_paused_until, holds}`, the counts whole numbers from 0, the time Unix
- * ms or null (absent: null). `holds` is not read. Null when it is not that.
+ * The agents' answer as the app reads it: `{runs_open, runs_wait,
+ * operations_open, quit_paused_until, holds}`, the counts whole numbers from
+ * 0 (runs_wait absent: null), the time Unix ms or null (absent: null). `holds` is not read. Null when it is not that.
  */
 export function agentsOf(raw: unknown): AgentsNow | null {
   if (typeof raw !== "object" || raw === null) return null;
-  const { runs_open, operations_open, quit_paused_until } = raw as Record<string, unknown>;
+  const { runs_open, runs_wait, operations_open, quit_paused_until } = raw as Record<string, unknown>;
   const count = (v: unknown) => typeof v === "number" && Number.isInteger(v) && v >= 0;
   if (!count(runs_open) || !count(operations_open)) return null;
   const until = quit_paused_until ?? null;
   if (until !== null && (typeof until !== "number" || !Number.isFinite(until))) return null;
-  return { runsOpen: runs_open as number, operationsOpen: operations_open as number, quitPausedUntil: until };
+  const runsWait = count(runs_wait) ? (runs_wait as number) : null;
+  return { runsOpen: runs_open as number, runsWait, operationsOpen: operations_open as number, quitPausedUntil: until };
 }
 
 /** Why the server refused a request, in a sentence: in its own words when its answer has some. */

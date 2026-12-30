@@ -551,14 +551,14 @@ describe("LocalServer.setupNeeded", () => {
 });
 
 describe("LocalServer.agents", () => {
-  const answer = { runs_open: 2, operations_open: 1, quit_paused_until: 1_700_000_060_000, holds: true };
+  const answer = { runs_open: 2, runs_wait: 1, operations_open: 1, quit_paused_until: 1_700_000_060_000, holds: true };
 
   it("reads, pauses and resumes the running server's agents with the app key and no cookies", async () => {
     const made = setUp({ agents: () => json(200, answer) });
     await made.server.setUp();
     await made.clock.advance(0);
     const key = (made.spawned.at(-1)?.process.input.join("") ?? "").replace(/\n$/, "");
-    const now = { runsOpen: 2, operationsOpen: 1, quitPausedUntil: 1_700_000_060_000 };
+    const now = { runsOpen: 2, runsWait: 1, operationsOpen: 1, quitPausedUntil: 1_700_000_060_000 };
     expect(await made.server.agents("read")).toEqual(now);
     expect(await made.server.agents("pause")).toEqual(now);
     expect(await made.server.agents("resume")).toEqual(now);
@@ -574,11 +574,16 @@ describe("LocalServer.agents", () => {
     }
   });
 
-  it("reads no pause as none", async () => {
+  it("reads no pause as none, and how many would wait as not known", async () => {
     const { server, clock } = setUp({ agents: () => json(200, { runs_open: 0, operations_open: 0 }) });
     await server.setUp();
     await clock.advance(0);
-    expect(await server.agents("read")).toEqual({ runsOpen: 0, operationsOpen: 0, quitPausedUntil: null });
+    expect(await server.agents("read")).toEqual({
+      runsOpen: 0,
+      runsWait: null,
+      operationsOpen: 0,
+      quitPausedUntil: null,
+    });
   });
 
   it("is null for a refusal, an answer it does not understand, no answer, and a server that is not running", async () => {
