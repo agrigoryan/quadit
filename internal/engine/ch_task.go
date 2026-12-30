@@ -354,21 +354,35 @@ func taskDelete(c *cx, a idArgs) error {
 	if err := c.saveTask(t, p, core.EventData{Deleted: true}); err != nil {
 		return err
 	}
-	// Its open runs are asked to stop: there is nothing to work on.
+	// Its open runs are asked to stop, and what waits for their agents is
+	// settled with them: there is nothing to work on, nor is there if the
+	// task comes back.
 	if err := c.stopOpenRuns(TaskWork(t)); err != nil {
 		return err
 	}
 	return c.tx.Unindex(c.ctx, t.ID)
 }
 
-// stopOpenRuns asks the open runs on w to stop, as a person's stop does.
+// stopOpenRuns asks the open runs on w to stop, as a person's stop does,
+// with all that waits for their agents, so that none starts another.
 func (c *cx) stopOpenRuns(w Work) error {
 	var open []core.Run
 	if err := c.tx.List(c.ctx, &open, store.Where(store.Eq("thread_id", w.ThreadID), store.In("state", core.OpenRunStates))); err != nil {
 		return err
 	}
 	for _, run := range open {
-		if err := c.stopRun(run, false, false); err != nil {
+		var conv core.AgentSession
+		if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
+			return err
+		}
+		waiting, err := c.reads().pending(conv, "")
+		if err != nil {
+			return err
+		}
+		if err := c.carry(waiting, run.ID); err != nil {
+			return err
+		}
+		if err := c.stopRun(run, false); err != nil {
 			return err
 		}
 	}

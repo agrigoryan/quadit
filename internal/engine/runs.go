@@ -263,13 +263,13 @@ func (r runReads) hasOpenRun(convID string) (bool, error) {
 
 // pending is the conversation's pending items, oldest first, of askedBy
 // alone when it is given.
-func pending(c *cx, conv core.AgentSession, askedBy string) ([]core.Notification, error) {
+func (r runReads) pending(conv core.AgentSession, askedBy string) ([]core.Notification, error) {
 	conds := []store.Cond{store.Eq("user_id", conv.AgentID), store.Eq("thread_id", conv.ThreadID), store.Null("run_id"), store.NotNull("asked_by")}
 	if askedBy != "" {
 		conds = append(conds, store.Eq("asked_by", askedBy))
 	}
 	var items []core.Notification
-	err := c.tx.List(c.ctx, &items, store.Q{Where: conds, Order: "seq"})
+	err := r.db.List(r.ctx, &items, store.Q{Where: conds, Order: "seq"})
 	return items, err
 }
 
@@ -667,9 +667,6 @@ type ending struct {
 	// askedAgain is a run whose work its caller asks again (a task moved):
 	// it takes no pending items as it ends and starts nothing after it.
 	askedAgain bool
-	// keeps is a run stopped so that its agent reads what waits: never
-	// claimed, it takes no pending items as it ends, and they start the next.
-	keeps bool
 	// last is a run that ends with its workspace (its trash): never
 	// claimed, it takes every asker's pending items, settled with it, and
 	// starts nothing after it (S25).
@@ -690,9 +687,9 @@ type ending struct {
 // What the run carried was attached to it when it was claimed. A run that
 // ended before its program took the prompt keeps them, except after a
 // usage limit or a missing sign-in, or when it failed, when they are let
-// go to be carried by the next run; a run that never was claimed takes its person's pending
-// items, as it was going to carry them (a stop settles them first:
-// runStop). A run whose program took the prompt and met a usage limit or
+// go to be carried by the next run; a run that never was claimed takes its
+// person's pending items, as it was going to carry them (of one stopped,
+// stopRun chose which). A run whose program took the prompt and met a usage limit or
 // a missing sign-in goes on in a new run, in the same session, once that
 // clears. The claim's columns stay until it is reaped; a claim that was to
 // end (claim_end), and a busy backoff (not_before), are ended with the run.
@@ -796,15 +793,15 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 			return true, err
 		}
 	case !wasClaimed && e.last:
-		all, err := pending(c, conv, "")
+		all, err := c.reads().pending(conv, "")
 		if err != nil {
 			return true, err
 		}
 		if err := c.carry(all, run.ID); err != nil {
 			return true, err
 		}
-	case !wasClaimed && !e.askedAgain && !e.keeps:
-		mine, err := pending(c, conv, run.AskedBy)
+	case !wasClaimed && !e.askedAgain && e.state != core.RunStopped:
+		mine, err := c.reads().pending(conv, run.AskedBy)
 		if err != nil {
 			return true, err
 		}
@@ -941,7 +938,7 @@ func (c *cx) startNext(conv core.AgentSession, ended core.Run) error {
 		return err
 	}
 	for {
-		items, err := pending(c, conv, "")
+		items, err := c.reads().pending(conv, "")
 		if err != nil || len(items) == 0 {
 			return err
 		}

@@ -69,7 +69,7 @@ func (c *cx) passOn(ch core.Chat, from core.AgentSession, run core.Run, unanswer
 			return err
 		}
 	}
-	waiting, err := pending(c, from, "")
+	waiting, err := c.reads().pending(from, "")
 	if err != nil || len(waiting) == 0 {
 		return err
 	}

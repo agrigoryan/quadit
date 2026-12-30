@@ -301,12 +301,11 @@ func (in install) Pending(ctx context.Context, binding int64, lapse store.Lapse)
 		ORDER BY claimed_at, id`, binding, lapse.Fence, lapse.Claimed, lapse.Preparing, lapse.Launched); err != nil {
 		return p, err
 	}
-	if p.Hearing, err = list[core.Run](ctx, in, "r", `FROM runs r WHERE r.binding = ? AND r.state = 'running' AND r.stop_requested_at IS NULL AND r.reaped_at IS NULL
-		AND EXISTS (SELECT 1 FROM notifications n JOIN users u ON u.id = n.actor_id
+	if p.Awaited, err = list[core.Run](ctx, in, "r", `FROM runs r WHERE r.binding = ? AND r.state = 'running' AND r.stop_requested_at IS NULL AND r.reaped_at IS NULL
+		AND EXISTS (SELECT 1 FROM notifications n
 			WHERE n.user_id = r.agent_id AND n.thread_id = r.thread_id AND n.run_id IS NULL AND n.asked_by = r.asked_by
-			AND n.given_at IS NULL AND n.archived_at IS NULL AND n.type <> ? AND u.kind <> ?
-			AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = n.entity_id AND m.schedule_id IS NOT NULL))
-		ORDER BY r.claimed_at, r.id`, binding, core.NoteHandoff, core.KindAgent); err != nil {
+			AND n.given_at IS NULL)
+		ORDER BY r.claimed_at, r.id`, binding); err != nil {
 		return p, err
 	}
 	if p.Requests, err = list[core.HostRequest](ctx, in, "", "FROM host_requests WHERE binding = ? AND state = ? ORDER BY asked_at, id",

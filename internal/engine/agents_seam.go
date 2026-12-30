@@ -481,8 +481,14 @@ func (r *Runner) Pending(fence seam.Fence) (seam.Work, error) {
 		}
 		w.Ending = append(w.Ending, seam.Ending{Run: run.ID, ClaimID: run.ClaimID, Why: why, Force: run.Forced})
 	}
-	for _, run := range p.Hearing {
-		w.Messages = append(w.Messages, run.ClaimID)
+	for _, run := range p.Awaited {
+		waiting, err := runReads{ctx: r.ctx, db: r.e.st.In(run.WorkspaceID), at: now}.heardNow(run)
+		if err != nil {
+			return w, seamErr(err)
+		}
+		if len(waiting) > 0 {
+			w.Messages = append(w.Messages, run.ClaimID)
+		}
 	}
 	for _, q := range p.Requests {
 		req := seam.Request{ID: q.ID, Kind: q.Kind, Args: q.Args, AskedBy: q.AskedBy, TakenFence: seam.Fence(q.TakenFence)}

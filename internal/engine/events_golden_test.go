@@ -492,14 +492,19 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 	do("message.create", M{"chat": chat, "body": "Plan the boss fight\nin two parts"})
 	weekly := do("schedule.create", M{"chat": chat, "body": "Plan the week", "timing": M{"kind": "once", "date": "2199-01-07", "time": "09:00", "zone": "Europe/Berlin"}}).Ref
 	do("schedule.update", M{"id": weekly, "body": "Plan it", "paused": true})
-	do("schedule.run", M{"id": weekly})
 	do("schedule.delete", M{"id": weekly})
-	var asked core.Run
-	switch there, err := store.Find(ctx, st.In(ws.ID), &asked, store.In("state", core.OpenRunStates), store.Eq("agent_id", artist)); {
-	case err != nil:
-		t.Fatal(err)
-	case there: // a quiet message asks none
-		do("run.stop", M{"id": asked.ID}) // the merges below are the only run's
+	once := do("schedule.create", M{"chat": chat, "body": "Plan it", "timing": M{"kind": "once", "date": "2199-01-07", "time": "09:00", "zone": "Europe/Berlin"}}).Ref
+	do("schedule.run", M{"id": once}) // its one time: it goes
+	// The merges below are the only run's: the reply is stopped, then the
+	// schedule's, which the stop left. A quiet message asks none.
+	for {
+		var asked core.Run
+		if there, err := store.Find(ctx, st.In(ws.ID), &asked, store.In("state", core.OpenRunStates), store.Eq("agent_id", artist)); err != nil {
+			t.Fatal(err)
+		} else if !there {
+			break
+		}
+		do("run.stop", M{"id": asked.ID})
 	}
 
 	// Merges and worktrees: a chat's run asks them, with its token, never

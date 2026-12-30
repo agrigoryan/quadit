@@ -134,7 +134,8 @@ func scheduleUpdate(c *cx, a scheduleUpdateArgs) error {
 	return c.save(p, scheduleRow(s, ch))
 }
 
-// scheduleRun posts a schedule's message now, its times left as they are.
+// scheduleRun posts a schedule's message now, its times left as they are;
+// one of a single time is done with it, and goes.
 func scheduleRun(c *cx, a idArgs) error {
 	if c.run != nil {
 		return forbidden("an agent does not run a schedule: do what it says instead")
@@ -148,6 +149,9 @@ func scheduleRun(c *cx, a idArgs) error {
 		return err
 	} else if !asked {
 		return conflictErr("its last message is still waiting or being answered in %s", ch.Key())
+	}
+	if s.Timing.Kind == core.TimingOnce {
+		return c.trash(scheduleRow(s, ch))
 	}
 	return c.save(p, scheduleRow(s, ch))
 }

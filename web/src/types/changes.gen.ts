@@ -537,7 +537,6 @@ export interface Changes {
   "run.stop": {
     id: string;
     force?: boolean;
-    keep?: boolean;
   };
   "samples.add": {
     agent?: string;

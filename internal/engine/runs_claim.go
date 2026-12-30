@@ -140,7 +140,7 @@ func (cr carried) handed() []core.Notification {
 // not_started no_longer_asked, when nothing it carries still asks (and it
 // continues no line that does).
 func (c *cx) carryFor(run *core.Run, l look, t Work) (carried, bool, error) {
-	mine, err := pending(c, l.conv, run.AskedBy)
+	mine, err := c.reads().pending(l.conv, run.AskedBy)
 	if err != nil {
 		return carried{}, false, err
 	}
