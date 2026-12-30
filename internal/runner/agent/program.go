@@ -108,7 +108,7 @@ func Furnish(prog Program, dir string) error {
 	if err != nil {
 		return err
 	}
-	defer in.Close()
+	defer func() { _ = in.Close() }() // only read through
 	if err := folderIn(in, name); err != nil {
 		return err
 	}
