@@ -496,6 +496,11 @@ surface: 8.0 (within 8.x nothing is removed or renamed)
  "logins": [
   {
    "held_until": null,
+   "program": "agy",
+   "signed_in": true
+  },
+  {
+   "held_until": null,
    "program": "claude",
    "signed_in": true
   },
@@ -508,6 +513,11 @@ surface: 8.0 (within 8.x nothing is removed or renamed)
  "parallel": 2,
  "paused": false,
  "programs": [
+  {
+   "found": true,
+   "program": "agy",
+   "version": "1.0"
+  },
   {
    "found": true,
    "program": "claude",
