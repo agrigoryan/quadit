@@ -6,6 +6,7 @@ import { t } from "@/lib/i18n";
 import { mutate, send } from "@/data/mutate";
 import { useSlug } from "@/data/selectors";
 import { toast } from "@/lib/toast";
+import { useTasksPath } from "@/nav/tasks-path";
 import type { Project, SortBy, View } from "@/types/core";
 import { toQuery } from "@/tasks/filters";
 import { type Grouping, GROUPINGS } from "@/tasks/properties";
@@ -153,6 +154,7 @@ interface Props {
 /** Save the page as a view; on a saved view: update, rename, delete. */
 export function ViewControls({ state, scope, project, view, changed }: Props) {
   const slug = useSlug();
+  const tasksPath = useTasksPath();
   const navigate = useNavigate();
   const [dialog, setDialog] = useState<"save" | "rename" | null>(null);
   const can = useCan();
@@ -189,7 +191,7 @@ export function ViewControls({ state, scope, project, view, changed }: Props) {
       tx.patch("views", view.id, { deleted_at: Date.now() }),
     );
     toast.info(t("view.deleted"));
-    void navigate(project ? `/${slug}/p/${project.key}/tasks` : `/${slug}/my-work`);
+    void navigate(project ? tasksPath(project) : `/${slug}/my-work`);
   }
 
   return (

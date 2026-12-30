@@ -166,7 +166,6 @@ export const common = {
   "nav.chat": "Agent chat",
   "nav.projectChat": "Project agent chat",
   "nav.workspaceChat": "Workspace agent chat",
-  "nav.board": "Board",
   "nav.epics": "Epics",
   "nav.cycles": "Cycles",
   "nav.views": "Views",

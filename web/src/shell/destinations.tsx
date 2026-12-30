@@ -16,7 +16,6 @@ import {
   MessageSquare,
   RefreshCw,
   Settings,
-  SquareKanban,
   Trash2,
   UserRound,
   Wrench,
@@ -46,6 +45,8 @@ export interface Destination {
   words?: string;
   /** A main chat: its row in the sidebar says where it stands (chats/chat-nav-item.tsx). */
   chat?: true;
+  /** A project's tasks: it leads to the layout they were last shown in, and its row is marked on each (nav/tasks-path.ts). */
+  layouts?: true;
   /** Its row is marked on this very page only: the other pages of its project are under its address. */
   end?: true;
   /** A number the sidebar shows beside it, in the highlighter: what waits unread and needs the person; updates are a dot. */
@@ -123,17 +124,8 @@ export const DESTINATIONS: Destination[] = [
     icon: <ListTodo />,
     path: "tasks",
     perProject: "palette.projectTasks",
-    words: "list",
-  },
-  {
-    id: "board",
-    group: "project",
-    key: "b",
-    label: "nav.board",
-    icon: <SquareKanban />,
-    path: "board",
-    perProject: "palette.projectBoard",
-    words: "kanban",
+    words: "list board kanban",
+    layouts: true,
   },
   {
     id: "timeline",
@@ -234,14 +226,20 @@ export interface Where {
   /** The project whose pages the per-project places stand for. */
   project: Project | undefined;
   installAdmin: boolean;
+  /** Where a project's tasks are now (nav/tasks-path.ts useTasksPath). */
+  tasksPath: (project: Project) => string;
 }
 
 /** The address of a place, or undefined where it does not apply (no project, cycles off, not the install's admin). */
-export function destinationPath(place: Destination, { slug, project, installAdmin }: Where): string | undefined {
+export function destinationPath(
+  place: Destination,
+  { slug, project, installAdmin, tasksPath }: Where,
+): string | undefined {
   if (place.needs === "installAdmin" && !installAdmin) return undefined;
   if (place.path.startsWith("/")) return place.path;
   if (!place.perProject) return `/${slug}/${place.path}`;
   if (!project || (place.needs === "cycles" && !project.settings?.cycles)) return undefined;
+  if (place.layouts) return tasksPath(project);
   return place.path ? `${projectPath(slug, project)}/${place.path}` : projectPath(slug, project);
 }
 

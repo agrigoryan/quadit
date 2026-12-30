@@ -4,6 +4,7 @@
 
 import { create } from "zustand";
 import type { SortBy, ViewDisplay } from "@/types/core";
+import type { TasksLayout } from "@/nav/tasks-path";
 import { emptyFilters, type Filters } from "@/tasks/filters";
 import { type Grouping, GROUPINGS } from "@/tasks/properties";
 
@@ -24,7 +25,7 @@ export interface ViewState {
   boardGroup: BoardGrouping;
   sort: SortBy;
   subtasks: Subtasks;
-  layout: "list" | "board";
+  layout: TasksLayout;
 }
 
 export const defaultViewState: ViewState = {

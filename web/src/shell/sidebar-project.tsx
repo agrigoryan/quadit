@@ -15,6 +15,7 @@ import { ui, useUi } from "@/lib/ui-state";
 import { projectPath } from "@/insights/paths";
 import { pageUnder } from "@/nav/project-in-view";
 import { projectChatPath } from "@/nav/task-link";
+import { isTasksPath, useTasksPath } from "@/nav/tasks-path";
 import { destinationPath, placesIn } from "@/shell/destinations";
 import type { Project } from "@/types/core";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/ui/context-menu";
@@ -41,6 +42,7 @@ export function SidebarProject({ project, slug, collapsed }: { project: Project;
   const folded = useUi((s) => !!s.foldedProjects[project.id]);
   const navigate = useNavigate();
   const can = useCan();
+  const tasksPath = useTasksPath();
   const projectContextMenu = (
     <ContextMenuContent>
       {can.administer && (
@@ -80,7 +82,7 @@ export function SidebarProject({ project, slug, collapsed }: { project: Project;
   }
 
   const pages = placesIn("project").flatMap((place) => {
-    const to = destinationPath(place, { slug, project, installAdmin: false });
+    const to = destinationPath(place, { slug, project, installAdmin: false, tasksPath });
     return to ? [{ place, to }] : [];
   });
   // The project's settings have no row of their own (the "…" menu and the project's page lead there): the project's row is marked.
@@ -128,14 +130,21 @@ export function SidebarProject({ project, slug, collapsed }: { project: Project;
         {projectContextMenu}
       </ContextMenu>
       {!folded && (
-        // Every project has a "Tasks" and a "Board": the list's name says whose they are.
+        // Every project has a "Tasks" and a "Timeline": the list's name says whose they are.
         <ul id={listId} aria-labelledby={nameId} className="flex flex-col gap-px">
           {pages.map(({ place, to }) => (
             <li key={place.id}>
               {place.chat ? (
                 <ChatNavItem projectId={project.id} nested to={to} label={t(place.label)} icon={place.icon} />
               ) : (
-                <NavItem nested end={place.end} to={to} label={t(place.label)} icon={place.icon} />
+                <NavItem
+                  nested
+                  end={place.end}
+                  current={place.layouts && isTasksPath(slug, project, location.pathname)}
+                  to={to}
+                  label={t(place.label)}
+                  icon={place.icon}
+                />
               )}
             </li>
           ))}
