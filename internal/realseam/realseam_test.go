@@ -285,7 +285,13 @@ func newWorld(t *testing.T, st store.Store, scripts ...[]fakeagent.Step) *world 
 	r, err := runner.New(runner.Deps{Engine: eng, Fence: seam.Fence(h.Fence()), Dir: w.dir, Env: system.EnvironmentOf(env), Home: filepath.Join(root, "home"),
 		PassEnv: []string{"FAKEAGENT*", "GIT_AUTHOR_*", "GIT_COMMITTER_*", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"}, Programs: map[string]string{"claude": exe},
 		Quadit: filepath.Join(root, "bin", "quadit"), RunURL: "http://127.0.0.1:1", Machine: "Test Mac", Masker: masker.New(),
-		Logger: slog.New(slog.NewTextHandler(w.logs, nil)), Parallel: func() int { return 2 }})
+		Logger: slog.New(slog.NewTextHandler(w.logs, nil)), Parallel: func() int {
+			n, err := engine.InstallParallel(ctx, st.In(""))
+			if err != nil {
+				t.Error(err)
+			}
+			return n
+		}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -474,6 +480,52 @@ func TestTheAgentsWorkMergeAndCleanUpThroughTheRealSeam(t *testing.T) {
 				t.Fatalf("%s: the confirmed removal: %s", c.mode, w.ended(confirmed))
 			}
 			w.gone(live)
+		}
+	})
+}
+
+// TestAsManyRunsAsTheDefaultSaysWorkAtOnce: one agent given more tasks than
+// an install that chose no limit takes at once works on that many side by
+// side, each in its own worktree; the rest wait and start as places come
+// free.
+func TestAsManyRunsAsTheDefaultSaysWorkAtOnce(t *testing.T) {
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		const more = 2
+		barrier := filepath.Join(t.TempDir(), "go")
+		var scripts [][]fakeagent.Step
+		for n := range core.AgentsParallelDefault + more {
+			scripts = append(scripts, commitAndEnd(fmt.Sprintf("part%d.txt", n), barrier))
+		}
+		w := newWorld(t, st, scripts...)
+		var keys []string
+		for n := range scripts {
+			keys = append(keys, w.do("task.create", M{"project": "SVA", "title": fmt.Sprintf("Part %d", n), "assignee": "@alpha"}).Key)
+		}
+		inState := func(state string) int {
+			n, err := w.db().Count(w.ctx, "runs", store.Eq("state", state))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+		w.waitFor("the default number of runs at work", func() bool { return inState(core.RunRunning) == core.AgentsParallelDefault })
+		if n := inState(core.RunRequested); n != more {
+			t.Fatalf("%d runs wait, want %d; %s", n, more, w.state())
+		}
+		if err := os.WriteFile(barrier, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		w.waitFor("every run done", func() bool { return inState(core.RunDone) == len(keys) })
+		trees := map[string]bool{}
+		for _, key := range keys {
+			tree := w.tree(key)
+			trees[tree.ID] = true
+			if n := w.git(filepath.Join(w.dir, "work", tree.ID), "rev-list", "--count", "main..HEAD"); n != "1" {
+				t.Errorf("%s has %s commits of its own in its worktree, want 1", key, n)
+			}
+		}
+		if len(trees) != len(keys) {
+			t.Errorf("%d worktrees for %d tasks", len(trees), len(keys))
 		}
 	})
 }

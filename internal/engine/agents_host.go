@@ -205,7 +205,7 @@ func (e *Engine) ReadAgents(ctx context.Context, thisHost string, here, canHold 
 		if _, err := store.Find(ctx, db, &settings, store.Eq("id", 1)); err != nil {
 			return err
 		}
-		out = AgentsAdmin{Enabled: settings.Enabled, CanHold: canHold, Parallel: settings.Parallel, Paused: settings.Paused,
+		out = AgentsAdmin{Enabled: settings.Enabled, CanHold: canHold, Parallel: settings.AtOnce(), Paused: settings.Paused,
 			NewWorkspacesAllowed: settings.NewWorkspacesAllowed, ContinueInterrupted: settings.ContinueInterrupted, Isolation: cmp.Or(settings.Isolation, core.IsolationHost),
 			ContainerImage: settings.ContainerImage, Settings: settings,
 			Programs: []ProgramView{}, Logins: []LoginView{}, Accounts: []AccountView{}, Quarantine: []QuarantineView{}, Requests: []HostRequestView{},

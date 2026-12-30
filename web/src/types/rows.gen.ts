@@ -64,7 +64,7 @@ export interface AgentSession {
 
 export interface AgentSettings {
   enabled: boolean;
-  parallel: number;
+  parallel?: number | null;
   paused: boolean;
   new_workspaces_allowed: boolean;
   continue_interrupted: boolean;

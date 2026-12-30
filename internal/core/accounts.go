@@ -111,7 +111,7 @@ const (
 type AgentSettings struct {
 	ID                   int  `json:"-" db:"id"` // always 1
 	Enabled              bool `json:"enabled" db:"enabled"`
-	Parallel             int  `json:"parallel" db:"parallel"` // 1 to AgentsParallelMost
+	Parallel             *int `json:"parallel" db:"parallel"` // the install admin's choice, 1 to AgentsParallelMost; nil: the default (AtOnce)
 	Paused               bool `json:"paused" db:"paused"`
 	NewWorkspacesAllowed bool `json:"new_workspaces_allowed" db:"new_workspaces_allowed"`
 	// ContinueInterrupted: work cut short as Quadit stopped under it goes
@@ -121,6 +121,15 @@ type AgentSettings struct {
 	ContainerImage      string `json:"container_image,omitempty" db:"container_image"`
 	UpdatedAt           int64  `json:"updated_at" db:"updated_at"`
 	UpdatedBy           string `json:"updated_by,omitempty" db:"updated_by,null"`
+}
+
+// AtOnce is the number of runs at once in force on the install: the one its
+// admin chose, else AgentsParallelDefault.
+func (s AgentSettings) AtOnce() int {
+	if s.Parallel == nil {
+		return AgentsParallelDefault
+	}
+	return *s.Parallel
 }
 
 // WorkspaceAgents is a workspace's use of the install's agents: what the
@@ -164,6 +173,6 @@ func (w WorkspaceAgents) Runs() bool { return w.Allowed && w.Enabled }
 
 // How many runs the install's agents take at once: by default, and at most.
 const (
-	AgentsParallelDefault = 2
+	AgentsParallelDefault = 10
 	AgentsParallelMost    = 16
 )

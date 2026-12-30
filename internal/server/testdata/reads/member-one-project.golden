@@ -509,7 +509,7 @@ surface: 8.0 (within 8.x nothing is removed or renamed)
    "signed_in": true
   }
  ],
- "parallel": 2,
+ "parallel": 10,
  "paused": false,
  "programs": [
   {
@@ -17785,7 +17785,7 @@ seq: 343
    "allowed": true,
    "ceiling": null,
    "enabled": true,
-   "limit": 2,
+   "limit": 10,
    "parallel": null,
    "updated_seq": 0,
    "workspace_id": "<id #163>"
@@ -19208,7 +19208,7 @@ seq: 343
    "allowed": true,
    "ceiling": null,
    "enabled": true,
-   "limit": 2,
+   "limit": 10,
    "parallel": null,
    "updated_seq": 0,
    "workspace_id": "<id #163>"
@@ -21710,7 +21710,7 @@ local  ready  id=<id #165>
    "allowed": true,
    "ceiling": null,
    "enabled": true,
-   "limit": 2,
+   "limit": 10,
    "parallel": null,
    "updated_seq": 0,
    "workspace_id": "<id #163>"
@@ -21730,7 +21730,7 @@ local  ready  id=<id #165>
    "allowed": true,
    "ceiling": null,
    "enabled": true,
-   "limit": 2,
+   "limit": 10,
    "parallel": null,
    "updated_seq": 0,
    "workspace_id": "<id #163>"
