@@ -26,7 +26,7 @@ func Upgrade(args []string, version string) int {
 	fs := flag.NewFlagSet("upgrade", flag.ExitOnError)
 	o.registerFlags(fs)
 	undo := fs.Bool("undo", false, "put back the copy made before the last upgrade; then run the older binary")
-	fs.Parse(args)
+	o.parseFlags(fs, args)
 	ctx := context.Background()
 	isPostgres := strings.HasPrefix(o.DB, "postgres://") || strings.HasPrefix(o.DB, "postgresql://")
 	path := o.DB

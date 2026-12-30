@@ -56,7 +56,7 @@ func Backup(args []string, version string) int {
 	o.registerFlags(fs)
 	out := fs.String("out", "", "the file to write; default quadit-<time>.tar.gz in the current directory")
 	fs.Usage = func() { fmt.Fprint(os.Stderr, backupHelp) }
-	fs.Parse(args)
+	o.parseFlags(fs, args)
 	ctx := context.Background()
 	st, sealer, err := o.Open(ctx)
 	if err != nil {
@@ -196,7 +196,7 @@ func parseRestoreArgs(args []string) restoreArgs {
 			flags = append(flags, args[i])
 		}
 	}
-	fs.Parse(flags)
+	ra.o.parseFlags(fs, flags)
 	return ra
 }
 

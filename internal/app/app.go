@@ -92,6 +92,20 @@ func (o *Options) registerFlags(fs *flag.FlagSet) {
 	fs.StringVar(&o.DB, "db", envOr("QUADIT_DB", ""), "database: a SQLite file path or a postgres:// URL; default is quadit.sqlite in the data directory (QUADIT_DB)")
 }
 
+// parseFlags reads args into the flags registered. The data directory is
+// from here on an absolute path, wherever it was given from: what is handed
+// it (the agents, whose programs work in folders of their own) must not
+// depend on the folder a process is in.
+func (o *Options) parseFlags(fs *flag.FlagSet, args []string) {
+	fs.Parse(args) // ExitOnError
+	abs, err := filepath.Abs(o.Data)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "--data %s: %v\n", o.Data, err)
+		os.Exit(1)
+	}
+	o.Data = abs
+}
+
 // comingFromOld is what to do with the data of Quadit 0.12 or earlier,
 // which this version neither upgrades nor restores (store.OldestSchema).
 const comingFromOld = `upgrade it to 0.12.1 if it is older and make a backup with 0.12.1, then start with a fresh data folder and run "quadit import-old" with that backup`
@@ -262,10 +276,7 @@ func (o *Options) ownTempFolder() error {
 	if runtime.GOOS != "windows" || os.Getenv("TMP") != "" || os.Getenv("TEMP") != "" || os.Getenv("USERPROFILE") != "" {
 		return nil
 	}
-	dir, err := filepath.Abs(filepath.Join(o.Data, "tmp"))
-	if err != nil {
-		return err
-	}
+	dir := filepath.Join(o.Data, "tmp")
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
@@ -524,7 +535,7 @@ func (run *serveRun) parse(args []string) {
 	fs.BoolVar(&f.appKeyStdin, "app-key-stdin", false, "read a key from the first line of standard input before listening: a request that carries it in X-Quadit-App-Key is the desktop app that runs this server, which sets the install up and signs its owner in; --listen must then be on this computer only (127.0.0.1, ::1 or localhost)")
 	fs.StringVar(&f.passEnv, "agents-pass-env", envOr("QUADIT_AGENTS_PASS_ENV", ""), "variables of this server's environment the agents' programs are given beyond their own, such as a cloud's sign-in for Bedrock or Vertex: names between commas, NAME* for those starting so (QUADIT_AGENTS_PASS_ENV)")
 	fs.BoolVar(&f.runAgents, "run-agents", envOr("QUADIT_RUN_AGENTS", "") == "true", "on Postgres: this server may run the install's agents, on this machine, with its data folder (QUADIT_RUN_AGENTS=true); one on SQLite always may")
-	fs.Parse(args)
+	o.parseFlags(fs, args)
 }
 
 // newAgents is the agents' part of this server: the runner's needs, with
@@ -734,7 +745,7 @@ func Admin(args []string, _ string) int {
 	fs.BoolVar(&run.forSecrets, "secrets", false, "token: for a companion, which may receive secrets marked for an environment")
 	var flags []string
 	run.pos, flags = splitAdminArgs(args[1:])
-	fs.Parse(flags)
+	run.o.parseFlags(fs, flags)
 	run.ctx = context.Background()
 	st, _, err := run.o.Open(run.ctx)
 	if err != nil {

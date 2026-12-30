@@ -76,7 +76,7 @@ func parseImportOldArgs(args []string) importOldArgs {
 			flags = append(flags, args[i])
 		}
 	}
-	fs.Parse(flags)
+	ia.o.parseFlags(fs, flags)
 	return ia
 }
 
