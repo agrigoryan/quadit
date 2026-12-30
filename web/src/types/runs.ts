@@ -71,6 +71,8 @@ export type Run = {
   forced?: boolean;
   /** On a run that ended stopped, and no other: whether its program's end was seen (false: the server ended it unseen). */
   stop_confirmed?: boolean;
+  /** When nothing of it was left on the machine that ran it. */
+  reaped_at?: number;
   updated_seq: number;
 };
 
