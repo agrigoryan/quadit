@@ -16,6 +16,7 @@ import { useDelayedFlag } from "@/hooks/use-delayed-flag";
 import { RELATION_KEYS, useRelationKeys } from "@/detail/relation-keys";
 import { DESTINATIONS, destinationPath, listedName, type Where } from "@/shell/destinations";
 import { projectInView } from "@/nav/project-in-view";
+import { useTasksPath } from "@/nav/tasks-path";
 import { Kbd } from "@/ui/kbd";
 
 const GO = "g";
@@ -28,9 +29,10 @@ const keyed = DESTINATIONS.filter((place) => place.key);
 /** Where the places are, for the page that is showing now. */
 function useWhere(): () => Where {
   const location = useLocation();
+  const tasksPath = useTasksPath();
   return () => {
     const { slug, user } = useStore.getState();
-    return { slug, project: projectInView(location), installAdmin: !!user?.is_admin };
+    return { slug, project: projectInView(location), installAdmin: !!user?.is_admin, tasksPath };
   };
 }
 

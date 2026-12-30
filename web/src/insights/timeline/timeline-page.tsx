@@ -18,7 +18,6 @@ import { count } from "@/lib/amounts";
 import { dayNumber } from "@/lib/days";
 import { useTimeline } from "@/insights/timeline/data";
 import { Backdrop, ScaleHeader } from "@/insights/timeline/header";
-import { LayoutTabs } from "@/insights/timeline/layout-tabs";
 import { EpicRow, KEYS_HINT_ID, NoteRow, TaskLineRow } from "@/insights/timeline/rows";
 import { DAY_WIDTH, frame, grow, type Scale, widthOf, xOf, type Zoom } from "@/insights/timeline/scale";
 import { NotFoundPage } from "@/ui/not-found";
@@ -103,7 +102,6 @@ function Timeline({ project }: { project: Project }) {
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-10 shrink-0 items-center gap-2 overflow-x-auto border-b border-line px-2 no-scrollbar md:px-3">
-        <LayoutTabs projectKey={project.key} />
         <RadioGroup
           label={t("timeline.zoom")}
           value={zoom}

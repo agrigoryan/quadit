@@ -95,9 +95,15 @@ describe("a project in the sidebar", () => {
         .getAttribute("aria-current"),
     ).toBe("page");
     expect(within(nav()).getByRole("link", { name: "Overview" }).getAttribute("aria-current")).toBeNull();
-    show("/acme/p/SVA/board");
-    expect(projectLink().getAttribute("aria-current")).toBe("true");
-    expect(within(nav()).getByRole("link", { name: "Board" }).getAttribute("aria-current")).toBe("page");
+    // The list and the board are one row.
+    for (const layout of ["tasks", "board"]) {
+      show(`/acme/p/SVA/${layout}`);
+      expect(projectLink().getAttribute("aria-current")).toBe("true");
+      expect(within(nav()).getByRole("link", { name: "Tasks" }).getAttribute("aria-current")).toBe("page");
+    }
+    show("/acme/p/SVA/timeline");
+    expect(within(nav()).getByRole("link", { name: "Tasks" }).getAttribute("aria-current")).toBeNull();
+    expect(within(nav()).getByRole("link", { name: "Timeline" }).getAttribute("aria-current")).toBe("page");
     show("/acme/inbox");
     expect(projectLink().getAttribute("aria-current")).toBeNull();
   });
@@ -195,15 +201,7 @@ describe("a chat's row", () => {
   it("comes first among the project's pages and opens its chat; the workspace's is by the inbox", () => {
     withChats({});
     const links = within(within(nav()).getByRole("list", { name: "Savanna" })).getAllByRole("link");
-    expect(links.map((l) => l.textContent)).toEqual([
-      "Agent chat",
-      "Overview",
-      "Tasks",
-      "Board",
-      "Timeline",
-      "Epics",
-      "Docs",
-    ]);
+    expect(links.map((l) => l.textContent)).toEqual(["Agent chat", "Overview", "Tasks", "Timeline", "Epics", "Docs"]);
     expect(chatOf("Savanna").getAttribute("href")).toBe("/acme/p/SVA/chat");
     expect(within(chatOf("Savanna")).queryByRole("img")).toBeNull();
     expect(own().getAttribute("href")).toBe("/acme/chat");

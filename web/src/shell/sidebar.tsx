@@ -6,6 +6,7 @@ import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { useProjects, useSlug, useUnreadCounts, useViews } from "@/data/selectors";
 import { ui, useUi } from "@/lib/ui-state";
+import { useTasksPath } from "@/nav/tasks-path";
 import { type DestinationGroup, destinationPath, goKeys, placesIn } from "@/shell/destinations";
 import { NavItem, NavSection } from "@/ui/nav-item";
 import { WorkspaceSwitcher } from "@/shell/workspace-switcher";
@@ -26,10 +27,11 @@ export function showOrHideSidebar() {
 function Places({ group, slug, collapsed }: { group: DestinationGroup; slug: string; collapsed: boolean }) {
   // The number is what needs me; updates I only follow, unread, are a dot.
   const unread = useUnreadCounts();
+  const tasksPath = useTasksPath();
   return (
     <>
       {placesIn(group).map((place) => {
-        const to = destinationPath(place, { slug, project: undefined, installAdmin: false });
+        const to = destinationPath(place, { slug, project: undefined, installAdmin: false, tasksPath });
         if (!to) return null;
         const row = { to, label: t(place.label), icon: place.icon, hint: goKeys(place), collapsed };
         if (place.chat) return <ChatNavItem key={place.id} {...row} />;

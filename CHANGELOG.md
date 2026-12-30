@@ -40,6 +40,7 @@ Quadit now runs your agents itself. You say what you want in a project's Agent c
 ### Changed
 
 - A project opens on its Agent chat.
+- A project's tasks have one row in the sidebar, Tasks, which opens as the list or the board, whichever you last used in that project; you switch at the top of the page, or with Cmd+B (Ctrl+B). Board is no longer a row, a command or a shortcut (G B) of its own, and Timeline is only in the sidebar. Links to the board and the timeline work as before.
 - The desktop app's set-up ends once you have given your name. It no longer looks for programs to connect, as the server finds them itself.
 - Quitting the desktop app, or stopping its server, asks first while agents are working.
 - A long task opens on its latest activity, with Show earlier activity for the rest.

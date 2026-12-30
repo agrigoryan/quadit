@@ -7,6 +7,7 @@ import { useCan } from "@/data/access";
 import { useHotkeys } from "@/hooks/hotkeys";
 import { copyAndSay } from "@/data/files";
 import { docPath } from "@/nav/page-link";
+import { useProjectByKey } from "@/data/selectors";
 import { useStore } from "@/data/store";
 import { ui, useUi } from "@/lib/ui-state";
 import { InboxPage } from "@/pages/inbox";
@@ -28,6 +29,7 @@ import { UndoKeys } from "@/shell/undo-keys";
 import { UploadsIndicator } from "@/shell/uploads";
 import { canGoBack, chatPath, isTaskPath, type Peek, PeekContext, taskPath } from "@/nav/task-link";
 import { leaveForPage } from "@/nav/task-queue";
+import { useTasksPath } from "@/nav/tasks-path";
 import type { Member } from "@/types/core";
 import { MemberCard } from "@/tasks/member-card";
 import { ProjectTasksPage, ViewPage } from "@/tasks/tasks-page";
@@ -126,7 +128,9 @@ export function Shell() {
   const phone = useOnePane();
   const inPanel = !!taskKey && (!!background || phone);
   const projectKey = taskKey?.split("-")[0];
-  const fallback = `/${slug}/${projectKey ? `p/${projectKey}/tasks` : "my-work"}`;
+  const tasksPath = useTasksPath();
+  const taskProject = useProjectByKey(projectKey);
+  const fallback = taskProject ? tasksPath(taskProject) : `/${slug}/my-work`;
   const page: Location | string = inPanel ? (background ?? fallback) : location;
   const pagePath = typeof page === "string" ? page : page.pathname;
 
