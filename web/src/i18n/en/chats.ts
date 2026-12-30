@@ -106,7 +106,6 @@ export const chats = {
   "chats.turn.stopped": "Stopped",
   "chats.turn.stoppedAfter": "Stopped after {duration}",
   "chats.turn.notStarted": "Did not start",
-  "chats.turn.steps": "1 step | {n} steps",
   "chats.task.merged": "Merged",
   "chats.task.done": "Done",
   "chats.task.canceled": "Canceled",

@@ -115,7 +115,7 @@ export type Entry =
   | { kind: "text"; key: string; item: TranscriptItem; writing: boolean }
   /** The run's plan (plan.ts): a card at its place, in every setting, never counted as work. */
   | { kind: "plan"; key: string; item: TranscriptItem }
-  /** The runner's own line: a compaction, a retry, a warning. */
+  /** The runner's own line: a retry, a warning. */
   | { kind: "notice"; key: string; item: TranscriptItem }
   /** An item of a kind this page does not know (a newer server's): a neutral line. */
   | { kind: "unknown"; key: string; item: TranscriptItem }
@@ -126,6 +126,13 @@ const KINDS = new Set<string>(["text", "tool", "subagent", "thinking", "notice"]
 /** Whether an item changes what the setting shows: in `messages`, only words, the plan and failures do. */
 export const shownIn = (item: TranscriptItem, shows: TranscriptShows) =>
   shows !== "messages" || item.kind === "text" || item.kind === "plan" || item.state === "failed";
+
+/**
+ * The line of a program that shortened its own conversation ("Compacted:
+ * 152k to 31k tokens"): nothing its reader can use, and still in the
+ * transcripts of runs made before the runner left it out.
+ */
+const isCompaction = (item: TranscriptItem) => item.kind === "notice" && /^Compacted(:|$)/.test(item.title ?? "");
 
 /** Ordinal of the subagent each item happened in; an item whose parent is not a subagent of the run stands at the top. */
 function byParent(items: readonly TranscriptItem[]): Map<number | null, TranscriptItem[]> {
@@ -197,6 +204,7 @@ function fold(
     work = [];
   };
   for (const item of tree.get(parent) ?? []) {
+    if (isCompaction(item)) continue;
     const facts = { failed: item.state === "failed", unfinished: ended && item.state === "running" };
     if (item.kind === "text") {
       close();
@@ -260,4 +268,19 @@ export function countWords(count: WorkCount): string {
       ? t("transcript.work.thoughtFor", { time: lengthOfMs(count.thoughtMs) })
       : t("transcript.work.thought");
   return upperFirst(joinPhrases(parts));
+}
+
+/**
+ * What a whole run did, as a stretch's line says it: its commands, files
+ * and calls, each kind counted once over all of it, and how many failed. Empty for one that made
+ * no call, and for a reader who chose to see messages only.
+ */
+export function workWords(items: readonly TranscriptItem[], shows: TranscriptShows): string {
+  if (shows === "messages") return "";
+  const rows = entriesOf(items, "all", true).flatMap((entry) => (entry.kind === "work" ? entry.rows : []));
+  if (!rows.some((row) => row.kind !== "thinking")) return "";
+  const count = countOf(rows);
+  return [countWords(count), count.failed > 0 ? t("transcript.failedCount", { n: count.failed }) : ""]
+    .filter(Boolean)
+    .join(" · ");
 }

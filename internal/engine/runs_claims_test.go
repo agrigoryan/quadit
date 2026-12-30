@@ -317,9 +317,22 @@ func TestStopIsObeyed(t *testing.T) {
 		if r := w.run(c.Run.ID); r.State != core.RunRunning {
 			t.Fatalf("an end past the stop window was applied: %+v", r)
 		}
+		before := w.run(c.Run.ID).UpdatedSeq
 		w.expire()
 		if r := w.run(c.Run.ID); r.State != core.RunStopped || r.StopConfirmed == nil || *r.StopConfirmed {
 			t.Fatalf("a stop not confirmed in two minutes: %+v", r)
+		}
+		// Its program found gone after that end (as expire has it), the feed tells it too: pages stop saying it may
+		// hold up new work.
+		var told []core.Event
+		if err := w.db().List(w.ctx(), &told, store.Q{Where: []store.Cond{store.Eq("entity_id", c.Run.ID), store.Eq("type", "run.updated"), store.Gt("seq", before)}, Order: "seq"}); err != nil {
+			t.Fatal(err)
+		}
+		if r := w.run(c.Run.ID); r.ReapedAt == 0 || len(told) != 2 || r.UpdatedSeq != told[1].Seq {
+			t.Fatalf("after its program was found gone: %+v, told %+v", r, told)
+		}
+		if data, _ := told[1].Payload(); data.Changes["reaped_at"].To == nil {
+			t.Fatalf("what the feed tells of it: %+v", data)
 		}
 		claimLost(t, w.endRun(c, engine.RunEnd{State: core.RunStopped}))
 		if r := w.run(c.Run.ID); r.State != core.RunStopped || *r.StopConfirmed {

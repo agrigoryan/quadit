@@ -326,15 +326,12 @@ describe("a working run", () => {
     act(() =>
       server.streams[0]?.send(
         "items",
-        page(
-          [item({ kind: "notice", title: "Compacted: 152k to 31k tokens", meta: { before: 152_000, after: 31_000 } })],
-          {
-            ended: false,
-          },
-        ),
+        page([item({ kind: "notice", title: "Setting up the project with .quadit/setup" })], {
+          ended: false,
+        }),
       ),
     );
-    expect(await screen.findByText("Compacted: 152k to 31k tokens")).toBeInTheDocument();
+    expect(await screen.findByText("Setting up the project with .quadit/setup")).toBeInTheDocument();
   });
 
   it("stays open with what it did once it ends while watched", async () => {
@@ -364,8 +361,10 @@ describe("an ended run", () => {
     expect(screen.getByRole("button", { name: "Ran a command" })).toBeInTheDocument();
     expect(within(block()).getAllByText("Done: hp 20.")).toHaveLength(1);
 
+    // Folded again, its line says what is under it.
     fireEvent.click(screen.getByRole("button", { name: "Hide what it did" }));
-    fireEvent.click(screen.getByRole("button", { name: "Show what it did" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ran a command" }));
+    expect(screen.getByText("Looking.")).toBeInTheDocument();
     expect(server.requests).toHaveLength(1);
   });
 
@@ -609,7 +608,7 @@ describe("Stop", () => {
     ends({ forced: true, updated_seq: 3 });
     expect(within(block).getByText("Force stopped by Ann.")).toBeInTheDocument();
     expect(within(block).queryByText(/could not confirm/)).toBeNull();
-    ends({ forced: true, stop_confirmed: false, updated_seq: 4 });
+    ends({ forced: true, stop_confirmed: false, ended_at: Date.now() - 60_000, updated_seq: 4 });
     const notes = [...within(block).getByText("Force stopped by Ann.").parentElement!.children].map(
       (n) => n.textContent,
     );
@@ -618,7 +617,7 @@ describe("Stop", () => {
   });
 
   it("says the server ended it even when it does not know who asked", () => {
-    show(run("stopped", { forced: true, stop_confirmed: false }));
+    show(run("stopped", { forced: true, stop_confirmed: false, ended_at: Date.now() - 60_000 }));
     expect(screen.getByText(/^Quadit could not confirm that it ended/)).toBeInTheDocument();
   });
 });

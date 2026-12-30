@@ -33,7 +33,7 @@ import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
 import { RunStop, StoppedNote } from "@/detail/transcript/run-stop";
 import { revealDecision } from "@/insights/decisions/reveal";
 import { programName, reasonWords, runTitle, stateWord, waitsWords } from "@/insights/agents/run-words";
-import { type ShownState, shownState, startedAt, waitsNow, workedMs } from "@/insights/agents/run-state";
+import { type ShownState, shownState, startedAt, stillHeld, waitsNow, workedMs } from "@/insights/agents/run-state";
 import { chatPath, useParentLink, useTaskLink } from "@/nav/task-link";
 import { Avatar } from "@/ui/avatar";
 import { BlockedWait } from "@/insights/agents/blocked-wait";
@@ -312,7 +312,7 @@ export function RunRow({ run, now, waits: told, showAgent, showTask, question, n
           {reason.todo && <span>{reason.todo}</span>}
         </p>
       )}
-      {run.state === "stopped" && (run.stop_requested_by || run.stop_confirmed === false) && (
+      {run.state === "stopped" && (run.stop_requested_by || stillHeld(run, now)) && (
         <p className={notes}>
           <StoppedNote run={run} />
         </p>

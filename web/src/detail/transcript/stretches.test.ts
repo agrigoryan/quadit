@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { TranscriptItem } from "@/types/transcript";
-import { countWords, type Entry, entriesOf, type Stretch, workKind } from "@/detail/transcript/stretches";
+import { countWords, type Entry, entriesOf, type Stretch, workKind, workWords } from "@/detail/transcript/stretches";
 
 let next = 0;
 const item = (over: Partial<TranscriptItem>): TranscriptItem => {
@@ -84,17 +84,21 @@ describe("entriesOf", () => {
     expect(stretch?.now?.item).toBe(running);
   });
 
-  it("shows a compaction and the runner's notes on their own, between stretches", () => {
+  it("shows the runner's notes on their own, between stretches, and no compaction", () => {
     next = 0;
     const entries = entriesOf(
       [
         bash("ls"),
         item({ kind: "notice", title: "Compacted: 152k to 31k tokens", meta: { before: 152_000, after: 31_000 } }),
+        item({ kind: "notice", title: "Compacted" }),
         bash("pwd"),
+        item({ kind: "notice", title: "Retried" }),
+        bash("ls -l"),
       ],
       "all",
     );
     expect(kinds(entries)).toEqual(["work", "notice", "work"]);
+    expect(stretches(entries)[0]?.count?.counts).toEqual({ command: 2 });
   });
 
   it("only counts the work that went well when quiet, and does not open it", () => {
@@ -117,6 +121,28 @@ describe("entriesOf", () => {
     );
     expect(kinds(entries)).toEqual(["text", "work", "text"]);
     expect(stretches(entries)[0]).toMatchObject({ count: null, rows: [], standing: [{ item: failed }] });
+  });
+});
+
+describe("workWords", () => {
+  it("says what a whole run did, over all its stretches, a file edited twice counted once", () => {
+    next = 0;
+    const edit = () => item({ tool: "Edit", title: "x.go", meta: { path: "x.go" } });
+    const items = [text("Looking."), bash("ls"), edit(), text("Again."), bash("go test"), edit(), text("Done.")];
+    expect(workWords(items, "all")).toBe("Ran 2 commands and edited a file");
+    // Quiet counts the work too; messages only is a reader who asked for none of it.
+    expect(workWords(items, "quiet")).toBe("Ran 2 commands and edited a file");
+    expect(workWords(items, "messages")).toBe("");
+  });
+
+  it("says how many of them failed", () => {
+    next = 0;
+    expect(workWords([bash("ls"), bash("go test", { state: "failed" })], "all")).toBe("Ran 2 commands · 1 failed");
+  });
+
+  it("says nothing of a run that only thought and spoke", () => {
+    next = 0;
+    expect(workWords([item({ kind: "thinking", meta: { ms: 2000 } }), text("Hello.")], "all")).toBe("");
   });
 });
 

@@ -40,6 +40,21 @@ export function shownState(run: Run, told: WaitsFor | undefined): ShownState {
 /** When its work began; undefined for one that never did. */
 export const startedAt = (run: Run): number | undefined => run.claimed_at ?? run.accepted_at;
 
+/** How long the program of a run the server ended is given to go, before a reader is told it may hold up new work. */
+const GONE_WITHIN = 30_000;
+
+/**
+ * Whether a stopped run may still hold up new work: the server ended it
+ * without seeing its program end, and the machine it was claimed on has not
+ * said since that nothing of it is left.
+ */
+export const stillHeld = (run: Run, now: number): boolean =>
+  run.state === "stopped" &&
+  run.stop_confirmed === false &&
+  !!run.claimed_at &&
+  !run.reaped_at &&
+  now - (run.ended_at ?? 0) >= GONE_WITHIN;
+
 /** How long a run has worked, or did; null while that is not known, and when a clock went back. */
 export function workedMs(run: Run, now: number): number | null {
   const since = startedAt(run);

@@ -350,8 +350,16 @@ func (c *cx) settle(run *core.Run, counted bool) error {
 	return c.reap(run)
 }
 
-// reap writes reaped_at.
+// reap writes reaped_at. Of a run the server ended stopped, its end not
+// confirmed, this is the confirmation: the feed tells it, so a page that
+// says new work may have to wait for it stops saying so.
 func (c *cx) reap(run *core.Run) error {
+	if run.State == core.RunStopped && run.StopConfirmed != nil && !*run.StopConfirmed {
+		p := newPatch()
+		p.put("reaped_at", int64(0), c.at)
+		_, err := c.move(run, []string{core.RunStopped}, p)
+		return err
+	}
 	_, err := c.setRun(run, map[string]any{"reaped_at": c.at}, store.Null("reaped_at"))
 	return err
 }
