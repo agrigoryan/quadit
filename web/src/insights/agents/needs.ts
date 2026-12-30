@@ -13,15 +13,14 @@ import type { Dict } from "@/data/store";
 import { isChat, taskOrChatAmong, type TaskOrChat } from "@/data/threads";
 import type { Chat } from "@/types/chats";
 import { type Decision, isOpenCategory, type Notification, type Task } from "@/types/core";
-import type { Run } from "@/types/runs";
 
 export interface Needs {
   /** The questions it asks, oldest first, each with the task or the chat it was asked on. */
   questions: { decision: Decision; parent: TaskOrChat }[];
   /** Its tasks handed back, oldest first; one with a question of the reader's open is told by that question. */
   reviews: Task[];
-  /** Its work cut short, oldest first, each with the inbox item that says it. */
-  interrupted: { run: Run; parent: TaskOrChat; item: Notification }[];
+  /** Its work cut short, oldest first, each by the inbox item that says it (its entity is the run, which this copy may not hold). */
+  interrupted: { parent: TaskOrChat; item: Notification }[];
 }
 
 export const NO_NEEDS: Needs = { questions: [], reviews: [], interrupted: [] };
@@ -37,7 +36,6 @@ export function needsOf(
   tasks: Dict<Task>,
   chats: Dict<Chat>,
   inbox: readonly Notification[],
-  runs: Dict<Run>,
   isOpen: (task: Task) => boolean,
 ): ReadonlyMap<string, Needs> {
   const out = new Map<string, Needs>();
@@ -59,9 +57,9 @@ export function needsOf(
       of(task.assignee_id).reviews.push(task);
   for (const item of inbox) {
     if (item.type !== "interrupted" || item.archived_at || item.user_id !== me) continue;
-    const run = runs[item.entity_id ?? ""];
-    const parent = run && taskOrChatAmong(tasks, chats, run.thread_id);
-    if (parent && (isChat(parent) || isOpen(parent.row))) of(run.agent_id).interrupted.push({ run, parent, item });
+    const parent = item.thread_id && taskOrChatAmong(tasks, chats, item.thread_id);
+    if (parent && item.actor_id && (isChat(parent) || isOpen(parent.row)))
+      of(item.actor_id).interrupted.push({ parent, item });
   }
   for (const needs of out.values()) {
     needs.questions.sort((a, b) => a.decision.created_at - b.decision.created_at);
@@ -78,10 +76,9 @@ export function useNeeds(): ReadonlyMap<string, Needs> {
   const tasks = useLookup("tasks");
   const chats = useLookup("chats");
   const inbox = useRows("notifications");
-  const runs = useLookup("runs");
   const statuses = useLookup("statuses");
   return useMemo(
-    () => needsOf(me, open, tasks, chats, inbox, runs, (task) => isOpenCategory(statuses[task.status_id]?.category)),
-    [me, open, tasks, chats, inbox, runs, statuses],
+    () => needsOf(me, open, tasks, chats, inbox, (task) => isOpenCategory(statuses[task.status_id]?.category)),
+    [me, open, tasks, chats, inbox, statuses],
   );
 }

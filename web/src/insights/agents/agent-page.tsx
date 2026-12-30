@@ -128,7 +128,7 @@ function Agent({ agent }: { agent: Member }) {
       new Set([
         ...needs.questions.map((q) => q.decision.thread_id),
         ...needs.reviews.map((task) => task.thread_id),
-        ...needs.interrupted.map((cut) => cut.run.thread_id),
+        ...needs.interrupted.map((cut) => cut.parent.row.thread_id),
       ]),
     [needs],
   );

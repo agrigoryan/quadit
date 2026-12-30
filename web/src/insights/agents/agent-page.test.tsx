@@ -200,7 +200,15 @@ describe("an agent's page", () => {
 
   describe("work cut short that waits", () => {
     const cut = run("r1", "th-t2", "failed", { reason: "interrupted", ended_at: 2 });
-    const told = { id: "n1", user_id: "u1", type: "interrupted", entity_id: "r1", created_at: 2 } as Notification;
+    const told = {
+      id: "n1",
+      user_id: "u1",
+      type: "interrupted",
+      entity_id: "r1",
+      actor_id: "a1",
+      thread_id: "th-t2",
+      created_at: 2,
+    } as Notification;
     const needs = () => screen.getByRole("region", { name: "Needs you" });
 
     it("is continued from the page, and told there alone", async () => {

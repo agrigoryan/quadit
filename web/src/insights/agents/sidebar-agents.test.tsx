@@ -100,7 +100,6 @@ describe("an agent's mark", () => {
       Object.fromEntries(tasks.map((row) => [row.id, row])),
       {},
       inbox,
-      Object.fromEntries(runs.map((row) => [row.id, row])),
       () => !done,
     ),
     working: workingRuns(runs),
@@ -125,7 +124,15 @@ describe("an agent's mark", () => {
 
   it("needs me while its work was cut short and waits, on a task still open", () => {
     const cut = { ...run("r1", "a1", "failed"), thread_id: "th-t1", reason: "interrupted" } as Run;
-    const told = { id: "n1", user_id: "u1", type: "interrupted", entity_id: "r1", created_at: 1 } as Notification;
+    const told = {
+      id: "n1",
+      user_id: "u1",
+      type: "interrupted",
+      entity_id: "r1",
+      actor_id: "a1",
+      thread_id: "th-t1",
+      created_at: 1,
+    } as Notification;
     expect(agentMark(ada, facts([], [cut], [task], [told]))).toEqual({ kind: "needs", things: 1 });
     // Taken back as the agent works there again, or left by the reader; or the task was done otherwise.
     expect(agentMark(ada, facts([], [cut], [task], [{ ...told, archived_at: 2 }]))).toBeNull();
