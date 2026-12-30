@@ -124,6 +124,8 @@ export const MessageBubble = memo(function MessageBubble({ item, on, files, read
       )}
       {!editing && (
         <MessageAsks
+          // Another text is another message to the agents: what was said of the one before is not said of it.
+          key={message.edited_at ?? 0}
           asks={asks}
           onEdit={!readOnly && mine ? () => setEditing(true) : undefined}
           onDelete={canDelete ? () => deleteComment(message) : undefined}

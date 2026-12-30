@@ -277,6 +277,36 @@ describe("a chat's conversation", () => {
     expect(within(turn).getByRole("button", { name: /^Worked for/ })).toHaveAttribute("aria-expanded", "true");
   });
 
+  it("says once each answer of a run that answered as it heard messages, which its reply joins", async () => {
+    const server = fakeTranscripts();
+    open({ runs: [run({ state: "running", ended_at: undefined })], messages: [message("m1", 1)] });
+    const turn = screen.getByRole("article", { name: "Ada's turn" });
+    await waitFor(() => expect(server.streams).toHaveLength(1));
+    const said = (ordinal: number, body: string): TranscriptItem => ({
+      ordinal,
+      rev: ordinal,
+      kind: "text",
+      state: "ok",
+      body,
+    });
+    const items = [
+      said(1, "Let me look."),
+      said(2, "The floor is built."),
+      said(3, "Checking."),
+      said(4, "Red it is."),
+    ];
+    act(() => server.streams[0]?.send("items", page(items, { ended: true })));
+    expect(await within(turn).findByText("Red it is.")).toBeInTheDocument();
+    const body = "The floor is built.\n\nRed it is.";
+    act(() => {
+      mergeRows("runs", [run()]);
+      mergeRows("messages", [message("m2", 5, { author_id: "a1", run_id: "r1", body })]);
+    });
+    await within(turn).findByRole("button", { name: /^Worked for/ });
+    for (const words of ["Let me look.", "The floor is built.", "Checking.", "Red it is."])
+      expect(within(turn).getAllByText(words)).toHaveLength(1);
+  });
+
   it("stops the run at work and sends in one change with Stop and send", async () => {
     fakeTranscripts();
     const post = vi.fn((_path: string, _body?: unknown) => Promise.resolve({ results: [{}, {}] }));

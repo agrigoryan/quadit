@@ -123,9 +123,18 @@ describe("following the bottom", () => {
     // The way back is offered with no scroll of theirs since.
     expect(follow().away).toBe(true);
 
+    // Nor does a little way down, short of the end, take them along.
+    scrollTo(bottom() - 20);
+    scrollTo(bottom() - 40);
+    scrollTo(bottom() - 38);
+    const short = box.top;
+    box.height = 1700;
+    rerender(<Harness ready news={2} />);
+    expect(box.top).toBe(short);
+
     scrollTo(bottom());
     box.height = 1800;
-    rerender(<Harness ready news={2} />);
+    rerender(<Harness ready news={3} />);
     expect(box.top).toBe(bottom());
   });
 

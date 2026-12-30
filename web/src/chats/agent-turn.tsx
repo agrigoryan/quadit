@@ -32,11 +32,11 @@ import { Entries } from "@/detail/transcript/entries";
 import { doingNow, planOf } from "@/detail/transcript/plan";
 import { RunFacts, RunFiles } from "@/detail/transcript/run-facts";
 import { RunPlace, RunTree } from "@/detail/transcript/run-place";
-import { lastWords, RetryButton, sameWords, useSeen } from "@/detail/transcript/run-block";
+import { lastWords, RetryButton, saidByReply, useSeen } from "@/detail/transcript/run-block";
 import { RunStop, StoppedNote } from "@/detail/transcript/run-stop";
 import { useTranscriptShows } from "@/detail/transcript/shows";
 import { thinkingNow } from "@/detail/transcript/stage";
-import { entriesOf } from "@/detail/transcript/stretches";
+import { type Entry, entriesOf } from "@/detail/transcript/stretches";
 import { Waits } from "@/insights/agents/run-row";
 import { programName, reasonWords } from "@/insights/agents/run-words";
 import { cx } from "@/lib/cx";
@@ -144,6 +144,8 @@ function RunFold({ run, shared, reply, waits: told, now, retryable, readOnly, ch
   // the reader's eye: it stays as it was.
   const [chosen, setChosen] = useState<boolean | null>(null);
   const [wasOpen, setWasOpen] = useState(open);
+  /** The reader saw it at work: its words stay where they were said. */
+  const [watched] = useState(open);
   if (wasOpen !== open) {
     setWasOpen(open);
     if (!open) setChosen(chosen ?? true);
@@ -158,12 +160,13 @@ function RunFold({ run, shared, reply, waits: told, now, retryable, readOnly, ch
   const all = useMemo(() => entriesOf(transcript.items, shows, said), [transcript.items, shows, said]);
   const ended = !open;
   const last = ended ? lastWords(all) : undefined;
-  // The reply says the last words, or (with no reply) the turn says them as its reply while its work is folded:
-  // not said twice.
-  const repeated =
-    last?.kind === "text" && (reply ? sameWords(last.item.body ?? "", reply.body, transcript.ended) : !expanded);
-  const spoken = repeated ? last : undefined;
-  const entries = useMemo(() => (spoken ? all.filter((entry) => entry !== spoken) : all), [all, spoken]);
+  // With no reply, the turn says its last words as one; not of a turn watched and open, where they stand as said.
+  const spoken = reply || (watched && expanded) ? undefined : last;
+  // What is said as the reply is not said twice.
+  const entries = useMemo(() => {
+    const repeated = ended && reply ? saidByReply(all, reply.body, transcript.ended) : new Set<Entry>();
+    return all.filter((entry) => entry !== spoken && !repeated.has(entry));
+  }, [all, ended, reply, spoken, transcript.ended]);
   // Rows come before the run's own row says it runs: with any, it is at work.
   const rows = transcript.items.length > 0;
   const thinking = useMemo(

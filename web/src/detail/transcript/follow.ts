@@ -69,6 +69,8 @@ export function useFollowBottom(
   const [behind, setBehind] = useState(false);
   const [away, setAway] = useState(false);
   const following = useRef(false);
+  /** On the way to the bottom, at the reader's word (toBottom). */
+  const returning = useRef(false);
   const paused = useRef(false);
   const holding = useRef(false);
   const touched = useRef(false);
@@ -99,8 +101,11 @@ export function useFollowBottom(
       if (!latest.current.ready) return;
       const there = atBottom(scroller);
       // Going up leaves the bottom at once, not a line's worth later; a list that got shorter leaves them at its end.
-      const left = up && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 1;
-      following.current = there && !left;
+      const atEnd = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= 1;
+      if (up) returning.current = false;
+      // Once they left, only the end itself, or the way back they asked for, takes them along again.
+      following.current = atEnd || (there && !up && (following.current || returning.current));
+      if (following.current) returning.current = false;
       setAway(!there);
       if (there) {
         paused.current = false;
@@ -173,6 +178,7 @@ export function useFollowBottom(
   const toBottom = () => {
     const scroller = scrollerOf(box);
     following.current = true;
+    returning.current = true;
     paused.current = false;
     setBehind(false);
     setAway(false);

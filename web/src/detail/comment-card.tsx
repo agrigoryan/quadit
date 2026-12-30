@@ -279,6 +279,8 @@ function Entry({ on, comment, files, earlier, projectId, readOnly, onReply, inRu
         )}
         {!editing && (
           <MessageAsks
+            // Another text is another message to the agents: what was said of the one before is not said of it.
+            key={comment.edited_at ?? 0}
             asks={asks}
             onEdit={!readOnly && mine ? edit : undefined}
             onDelete={!readOnly && canDelete ? () => deleteComment(comment) : undefined}

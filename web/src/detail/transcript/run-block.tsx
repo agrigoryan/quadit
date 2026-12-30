@@ -74,17 +74,43 @@ function startingNote(stage: RunStage | undefined) {
 /** Bytes past which a run's final message was cut for its reply (the server keeps 64 KiB of it). */
 const REPLY_MOST = 64 * 1024;
 
+/** The agent's words among a run's entries. */
+type Words = Extract<Entry, { kind: "text" }>;
+
+/** The last words of a run, its transcript's last text, for a run that ended with no reply. */
+export const lastWords = (entries: readonly Entry[]) =>
+  entries.findLast((entry): entry is Words => entry.kind === "text");
+
 /**
- * Whether the transcript's last words are the reply's: the same once
- * trimmed, or the reply their start because it was cut; or, while the end
- * of the transcript is still on its way (`whole` false), the reply's start.
- * Only then are they left out of the block, the reply saying them.
+ * The entries whose words the reply says, left out of the work so that they
+ * are not said twice: the transcript's last words, when they are the reply's
+ * once trimmed, or the reply is their start because it was cut, or (`whole`
+ * false: the end of the transcript is still on its way) they are the
+ * reply's start; or, in a run that answered more than once as it heard
+ * messages, each of its answers, which the server joins into one reply with
+ * a blank line between. None when the reply says something else.
  */
-export function sameWords(last: string, reply: string, whole = true): boolean {
-  const a = last.trim();
-  const b = reply.trim();
-  if (a === b || (!whole && b.startsWith(a))) return true;
-  return !!b && a.startsWith(b) && new TextEncoder().encode(a).length > REPLY_MOST;
+export function saidByReply(entries: readonly Entry[], reply: string, whole = true): ReadonlySet<Entry> {
+  const last = lastWords(entries);
+  const words = last?.item.body?.trim();
+  if (!last || !words) return new Set();
+  let left = reply.trim();
+  if (
+    left === words ||
+    (!whole && left.startsWith(words)) ||
+    (left && words.startsWith(left) && new TextEncoder().encode(words).length > REPLY_MOST)
+  )
+    return new Set([last]);
+  const answers = new Set<Entry>();
+  for (const entry of entries.toReversed()) {
+    const answer = entry.kind === "text" ? entry.item.body?.trim() : "";
+    if (!answer) continue;
+    if (left === answer) return answers.add(entry);
+    if (!left.endsWith(`\n\n${answer}`)) continue;
+    answers.add(entry);
+    left = left.slice(0, -answer.length).trimEnd();
+  }
+  return new Set();
 }
 
 /** How long a run has worked or worked: from when its program took the prompt (or it was claimed) to its end or now. */
@@ -98,8 +124,7 @@ function worked(run: Run, now: number): string | null {
   return t(run.ended_at ? "transcript.took" : "agents.run.working", { duration: lengthOfMs(until - since) });
 }
 
-/** The last words of a run, its transcript's last text, for a run that ended with no reply. */
-export const lastWords = (entries: Entry[]) => entries.findLast((entry) => entry.kind === "text");
+const NOTHING_SAID: ReadonlySet<Entry> = new Set();
 
 interface Props {
   run: Run;
@@ -168,10 +193,8 @@ export function RunBlock({
   const replyWords = reply?.comment.body ?? "";
   // The reply says the run's last words: they are not said twice.
   const entries = useMemo(() => {
-    const last = replied ? lastWords(all) : undefined;
-    return last?.kind === "text" && sameWords(last.item.body ?? "", replyWords, transcript.ended)
-      ? all.filter((entry) => entry !== last)
-      : all;
+    const repeated = replied ? saidByReply(all, replyWords, transcript.ended) : NOTHING_SAID;
+    return repeated.size > 0 ? all.filter((entry) => !repeated.has(entry)) : all;
   }, [all, replied, replyWords, transcript.ended]);
   const stage = stageOf(run, transcript);
   const thinking = useMemo(
@@ -320,7 +343,7 @@ export function RunBlock({
             />
           )}
 
-          {hasWork && (ended || entries.length > 0) && (
+          {hasWork && (ended || entries.some((entry) => entry.kind !== "text")) && (
             <button
               type="button"
               aria-expanded={opened}
