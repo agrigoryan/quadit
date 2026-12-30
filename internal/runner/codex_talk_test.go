@@ -46,7 +46,7 @@ func TestCodexIsOpenedWithNothingOfThePersons(t *testing.T) {
 	t.Parallel()
 	in := &asked{}
 	talk := agent.Codex{}.Talk(agent.RunSpec{Folder: "/p/game", APIKey: "sk-1", Effort: "high"}, in)
-	talk.Begin("Draw the boss.")
+	talk.Begin(agent.Message{ID: "prompt", Text: "Draw the boss."})
 	if got := in.methods(); !slices.Equal(got, []string{"initialize", "initialized", "account/login/start"}) {
 		t.Fatalf("before the key was taken: %q", got)
 	}
@@ -81,7 +81,7 @@ func TestCodexTakesAMessageInItsTurnOrTheNext(t *testing.T) {
 	t.Parallel()
 	in := &asked{}
 	talk := agent.Codex{}.Talk(agent.RunSpec{Folder: "/p/game"}, in)
-	talk.Begin("Draw the boss.")
+	talk.Begin(agent.Message{ID: "prompt", Text: "Draw the boss."})
 	for _, line := range append(codexOpening(), codexTurn("t1", "inProgress")) {
 		talk.Line([]byte(line))
 	}

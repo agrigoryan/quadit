@@ -14,7 +14,7 @@ import "encoding/json"
 type Talk interface {
 	// Begin writes what starts the run: whatever the protocol asks first,
 	// then the prompt, now or once the program answered.
-	Begin(prompt string)
+	Begin(prompt Message)
 	// Line reads a line; one not in UTF-8, or not of the protocol's form,
 	// is unreadable (UnreadableLine) and is as a line lost.
 	Line(line []byte) []Event
@@ -34,8 +34,11 @@ type Talk interface {
 	End(exit int, stderr []byte) Outcome
 }
 
-// Message is a text given to a program while it works. ID is a UUID of the
-// runner's making, which the program says again when it takes the message.
+// Message is a text given to a program: the prompt, or one while it works.
+// ID is a UUID the runner makes for this one giving of it, never used
+// again: a program says it again when it takes the message, and Claude Code
+// passes over one whose id its session already has, saying it took it and
+// doing nothing (2.1.348).
 type Message struct{ ID, Text string }
 
 // Input is a program's standard input as a Talk writes it. Neither call
@@ -55,6 +58,3 @@ func writeJSON(in Input, v any) {
 	}
 	in.WriteLine(raw)
 }
-
-// promptID is the id the prompt goes under where a message has one.
-const promptID = "00000000-0000-4000-8000-000000000000"

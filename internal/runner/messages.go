@@ -149,7 +149,7 @@ type liveTalk struct {
 	ended bool
 }
 
-func (l *liveTalk) Begin(prompt string) {
+func (l *liveTalk) Begin(prompt agent.Message) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.talk.Begin(prompt)
