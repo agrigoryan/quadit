@@ -1065,7 +1065,7 @@ seq: 343
    "seq": 307,
    "snippet": "Split in two: the arena is handed to Bea; one question is yours.",
    "thread": "<id #236>",
-   "title": "C-3 Project chat",
+   "title": "C-3 Project agent chat",
    "type": "comment"
   },
   {
@@ -1078,7 +1078,7 @@ seq: 343
    "read": true,
    "seq": 304,
    "snippet": "One boss or two?",
-   "title": "C-3 Project chat",
+   "title": "C-3 Project agent chat",
    "type": "decision_asked"
   },
   {
@@ -1200,8 +1200,8 @@ seq: 343
 200
 #340 <minute> @aram status: SVA-8 Second boss: the night sky — moved to Done
 #317 <minute> @ops assigned: SVA-8 Second boss: the night sky
-#307 <minute> @artist comment: C-3 Project chat — Split in two: the arena is handed to Bea; one question is yours.  (comment <id #236>, thread <id #236>)
-#304 <minute> @artist decision_asked: C-3 Project chat — One boss or two?
+#307 <minute> @artist comment: C-3 Project agent chat — Split in two: the arena is handed to Bea; one question is yours.  (comment <id #236>, thread <id #236>)
+#304 <minute> @artist decision_asked: C-3 Project agent chat — One boss or two?
 #302 <minute> @artist assigned: SVA-7 Second boss: the arena
 #293 <minute> @artist comment: SVA-1 Boss design — Phase three is drawn.  (comment <comment SVA-1 for the webhook>, thread <comment SVA-1 for the webhook>)
 #287 <minute> @artist waiting_on: SVA-6 Review me — in your view "Art bugs"
@@ -6069,7 +6069,7 @@ How many phases?
   "project": "SVA",
   "run": "queued",
   "thread_id": "<id #234>",
-  "title": "Project chat"
+  "title": "Project agent chat"
  },
  "decisions": [
   {
@@ -6163,7 +6163,7 @@ How many phases?
 
 === GET /api/v1/w/games/chats/C-3?format=text
 200
-C-3  chat of project SVA
+C-3  agent chat of project SVA
 @artist answers   seq: 343
 handed off SVA-7 Second boss: the arena (created, done)
 schedule <schedule>  C-3  for @bea  once on 2199-01-01 at 09:00 (Europe/Berlin)  next Tue <minute> CET
@@ -6195,7 +6195,7 @@ answer: as_is by @bea at <minute>
   "project": "SVA",
   "run": "queued",
   "thread_id": "<id #234>",
-  "title": "Project chat"
+  "title": "Project agent chat"
  },
  "decisions": [
   {
@@ -6305,7 +6305,7 @@ answer: as_is by @bea at <minute>
   "project": "SVA",
   "run": "queued",
   "thread_id": "<id #234>",
-  "title": "Project chat"
+  "title": "Project agent chat"
  },
  "decisions": [
   {
@@ -6540,10 +6540,10 @@ answer: as_is by @bea at <minute>
   "#299 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
   "#301 <minute> @artist handoff.created C-3 handed off SVA-7",
   "#303 <minute> @artist decision.opened C-3 \"One boss or two?\" [1) One  2) Two] asked @bea  (id=<decision chat>)",
-  "#304 <minute> @artist inbox decision_asked: C-3 Project chat — One boss or two?",
+  "#304 <minute> @artist inbox decision_asked: C-3 Project agent chat — One boss or two?",
   "#305 <minute> @artist run.updated ended_at: 0 -> 1700000000000; state: running -> done; summary: none -> Split in two: the arena is handed to Bea; one question is yours.",
   "#306 <minute> @artist comment C-3: Split in two: the arena is handed to Bea; one question is yours.  (id=<id #236>)",
-  "#307 <minute> @artist inbox comment: C-3 Project chat — Split in two: the arena is handed to Bea; one question is yours.  (comment <id #236>, thread <id #236>)",
+  "#307 <minute> @artist inbox comment: C-3 Project agent chat — Split in two: the arena is handed to Bea; one question is yours.  (comment <id #236>, thread <id #236>)",
   "#325 <minute> @bea C-3: SVA-7 was closed by @bea",
   "#327 <minute> @bea run.created",
   "#328 <minute> @bea decision.picked C-3 \"One boss or two?\" -> 2) Two (as_is)  (id=<decision chat>)",
@@ -6768,10 +6768,10 @@ answer: as_is by @bea at <minute>
   "#299 <minute> @artist run.updated accepted_at: 0 -> 1700000000000; state: claimed -> running",
   "#301 <minute> @artist handoff.created C-3 handed off SVA-7",
   "#303 <minute> @artist decision.opened C-3 \"One boss or two?\" [1) One  2) Two] asked @bea  (id=<decision chat>)",
-  "#304 <minute> @artist inbox decision_asked: C-3 Project chat — One boss or two?",
+  "#304 <minute> @artist inbox decision_asked: C-3 Project agent chat — One boss or two?",
   "#305 <minute> @artist run.updated ended_at: 0 -> 1700000000000; state: running -> done; summary: none -> Split in two: the arena is handed to Bea; one question is yours.",
   "#306 <minute> @artist comment C-3: Split in two: the arena is handed to Bea; one question is yours.  (id=<id #236>)",
-  "#307 <minute> @artist inbox comment: C-3 Project chat — Split in two: the arena is handed to Bea; one question is yours.  (comment <id #236>, thread <id #236>)",
+  "#307 <minute> @artist inbox comment: C-3 Project agent chat — Split in two: the arena is handed to Bea; one question is yours.  (comment <id #236>, thread <id #236>)",
   "#325 <minute> @bea C-3: SVA-7 was closed by @bea",
   "#327 <minute> @bea run.created",
   "#328 <minute> @bea decision.picked C-3 \"One boss or two?\" -> 2) Two (as_is)  (id=<decision chat>)",
@@ -7798,7 +7798,7 @@ SVA-1 "Which explosion?" -> Burst: reads better small
    "project": "SVA",
    "run": "queued",
    "thread_id": "<id #234>",
-   "title": "Project chat"
+   "title": "Project agent chat"
   },
   {
    "activity_seq": 47,
@@ -7808,16 +7808,16 @@ SVA-1 "Which explosion?" -> Burst: reads better small
    "number": 7,
    "person": "@bea",
    "thread_id": "<id #610>",
-   "title": "Workspace chat"
+   "title": "Workspace agent chat"
   }
  ]
 }
 
 === GET /api/v1/w/games/chats?format=text
 200
-C-3  chat of project SVA  @artist answers  [queued]
+C-3  agent chat of project SVA  @artist answers  [queued]
     @artist: Split in two: the arena is handed to Bea; one question is yours.
-C-7  workspace chat of @bea  no agent chosen
+C-7  workspace agent chat of @bea  no agent chosen
 
 === GET /api/v1/w/games/chats?limit=1&offset=1
 200
@@ -7831,7 +7831,7 @@ C-7  workspace chat of @bea  no agent chosen
    "number": 7,
    "person": "@bea",
    "thread_id": "<id #610>",
-   "title": "Workspace chat"
+   "title": "Workspace agent chat"
   }
  ]
 }
@@ -13873,7 +13873,7 @@ doc  doc <id #258>  Vault — Third shelf.
      "seq": 304,
      "snippet": "One boss or two?",
      "thread_id": "<id #234>",
-     "title": "C-3 Project chat",
+     "title": "C-3 Project agent chat",
      "type": "decision_asked",
      "user_id": "<@bea>"
     }
@@ -13957,7 +13957,7 @@ doc  doc <id #258>  Vault — Third shelf.
      "seq": 307,
      "snippet": "Split in two: the arena is handed to Bea; one question is yours.",
      "thread_id": "<id #234>",
-     "title": "C-3 Project chat",
+     "title": "C-3 Project agent chat",
      "type": "comment",
      "user_id": "<@bea>"
     }
@@ -14501,10 +14501,10 @@ doc  doc <id #258>  Vault — Third shelf.
 #301 <minute> @artist handoff.created C-3 handed off SVA-7
 #302 <minute> @artist inbox assigned: SVA-7 Second boss: the arena
 #303 <minute> @artist decision.opened C-3 "One boss or two?" [1) One  2) Two] asked @bea  (id=<decision chat>)
-#304 <minute> @artist inbox decision_asked: C-3 Project chat — One boss or two?
+#304 <minute> @artist inbox decision_asked: C-3 Project agent chat — One boss or two?
 #305 <minute> @artist run.updated ended_at: 0 -> 1700000000000; state: running -> done; summary: none -> Split in two: the arena is handed to Bea; one question is yours.
 #306 <minute> @artist comment C-3: Split in two: the arena is handed to Bea; one question is yours.  (id=<id #236>)
-#307 <minute> @artist inbox comment: C-3 Project chat — Split in two: the arena is handed to Bea; one question is yours.  (comment <id #236>, thread <id #236>)
+#307 <minute> @artist inbox comment: C-3 Project agent chat — Split in two: the arena is handed to Bea; one question is yours.  (comment <id #236>, thread <id #236>)
 #315 <minute> @ops task.created SVA-8 "Second boss: the night sky" [Todo] @bea
 #317 <minute> @ops inbox assigned: SVA-8 Second boss: the night sky
 #324 <minute> @bea task.updated SVA-7 status: Todo -> Done
@@ -14690,10 +14690,10 @@ seq: 343
   "#301 <minute> @artist handoff.created C-3 handed off SVA-7",
   "#302 <minute> @artist inbox assigned: SVA-7 Second boss: the arena",
   "#303 <minute> @artist decision.opened C-3 \"One boss or two?\" [1) One  2) Two] asked @bea  (id=<decision chat>)",
-  "#304 <minute> @artist inbox decision_asked: C-3 Project chat — One boss or two?",
+  "#304 <minute> @artist inbox decision_asked: C-3 Project agent chat — One boss or two?",
   "#305 <minute> @artist run.updated ended_at: 0 -> 1700000000000; state: running -> done; summary: none -> Split in two: the arena is handed to Bea; one question is yours.",
   "#306 <minute> @artist comment C-3: Split in two: the arena is handed to Bea; one question is yours.  (id=<id #236>)",
-  "#307 <minute> @artist inbox comment: C-3 Project chat — Split in two: the arena is handed to Bea; one question is yours.  (comment <id #236>, thread <id #236>)",
+  "#307 <minute> @artist inbox comment: C-3 Project agent chat — Split in two: the arena is handed to Bea; one question is yours.  (comment <id #236>, thread <id #236>)",
   "#315 <minute> @ops task.created SVA-8 \"Second boss: the night sky\" [Todo] @bea",
   "#317 <minute> @ops inbox assigned: SVA-8 Second boss: the night sky",
   "#324 <minute> @bea task.updated SVA-7 status: Todo -> Done",
@@ -15321,7 +15321,7 @@ seq: 343
      "seq": 304,
      "snippet": "One boss or two?",
      "thread_id": "<id #234>",
-     "title": "C-3 Project chat",
+     "title": "C-3 Project agent chat",
      "type": "decision_asked",
      "user_id": "<@bea>"
     }
@@ -15350,7 +15350,7 @@ seq: 343
      "seq": 307,
      "snippet": "Split in two: the arena is handed to Bea; one question is yours.",
      "thread_id": "<id #234>",
-     "title": "C-3 Project chat",
+     "title": "C-3 Project agent chat",
      "type": "comment",
      "user_id": "<@bea>"
     }
@@ -15487,8 +15487,8 @@ seq: 343
 #287 <minute> @artist inbox waiting_on: SVA-6 Review me — in your view "Art bugs"
 #293 <minute> @artist inbox comment: SVA-1 Boss design — Phase three is drawn.  (comment <comment SVA-1 for the webhook>, thread <comment SVA-1 for the webhook>)
 #302 <minute> @artist inbox assigned: SVA-7 Second boss: the arena
-#304 <minute> @artist inbox decision_asked: C-3 Project chat — One boss or two?
-#307 <minute> @artist inbox comment: C-3 Project chat — Split in two: the arena is handed to Bea; one question is yours.  (comment <id #236>, thread <id #236>)
+#304 <minute> @artist inbox decision_asked: C-3 Project agent chat — One boss or two?
+#307 <minute> @artist inbox comment: C-3 Project agent chat — Split in two: the arena is handed to Bea; one question is yours.  (comment <id #236>, thread <id #236>)
 #317 <minute> @ops inbox assigned: SVA-8 Second boss: the night sky
 #329 <minute> @bea notification.updated read_at: none -> 1700000000000
 #330 <minute> @bea notification.updated read_at: none -> 1700000000000
@@ -16223,10 +16223,10 @@ seq: 343
   "#301 <minute> @artist handoff.created C-3 handed off SVA-7",
   "#302 <minute> @artist inbox assigned: SVA-7 Second boss: the arena",
   "#303 <minute> @artist decision.opened C-3 \"One boss or two?\" [1) One  2) Two] asked @bea  (id=<decision chat>)",
-  "#304 <minute> @artist inbox decision_asked: C-3 Project chat — One boss or two?",
+  "#304 <minute> @artist inbox decision_asked: C-3 Project agent chat — One boss or two?",
   "#305 <minute> @artist run.updated ended_at: 0 -> 1700000000000; state: running -> done; summary: none -> Split in two: the arena is handed to Bea; one question is yours.",
   "#306 <minute> @artist comment C-3: Split in two: the arena is handed to Bea; one question is yours.  (id=<id #236>)",
-  "#307 <minute> @artist inbox comment: C-3 Project chat — Split in two: the arena is handed to Bea; one question is yours.  (comment <id #236>, thread <id #236>)",
+  "#307 <minute> @artist inbox comment: C-3 Project agent chat — Split in two: the arena is handed to Bea; one question is yours.  (comment <id #236>, thread <id #236>)",
   "#315 <minute> @ops task.created SVA-8 \"Second boss: the night sky\" [Todo] @bea",
   "#317 <minute> @ops inbox assigned: SVA-8 Second boss: the night sky",
   "#324 <minute> @bea task.updated SVA-7 status: Todo -> Done",
@@ -17048,7 +17048,7 @@ seq: 343
    "seq": 307,
    "snippet": "Split in two: the arena is handed to Bea; one question is yours.",
    "thread_id": "<id #234>",
-   "title": "C-3 Project chat",
+   "title": "C-3 Project agent chat",
    "type": "comment",
    "user_id": "<@bea>"
   },
@@ -17063,7 +17063,7 @@ seq: 343
    "seq": 304,
    "snippet": "One boss or two?",
    "thread_id": "<id #234>",
-   "title": "C-3 Project chat",
+   "title": "C-3 Project agent chat",
    "type": "decision_asked",
    "user_id": "<@bea>"
   },
@@ -18554,7 +18554,7 @@ seq: 343
    "seq": 307,
    "snippet": "Split in two: the arena is handed to Bea; one question is yours.",
    "thread_id": "<id #234>",
-   "title": "C-3 Project chat",
+   "title": "C-3 Project agent chat",
    "type": "comment",
    "user_id": "<@bea>"
   },
@@ -18569,7 +18569,7 @@ seq: 343
    "seq": 304,
    "snippet": "One boss or two?",
    "thread_id": "<id #234>",
-   "title": "C-3 Project chat",
+   "title": "C-3 Project agent chat",
    "type": "decision_asked",
    "user_id": "<@bea>"
   },
@@ -19540,11 +19540,11 @@ seq: 343
   },
   {
    "id": "<id #600>",
-   "title": "C-3 Project chat"
+   "title": "C-3 Project agent chat"
   },
   {
    "id": "<id #599>",
-   "title": "C-3 Project chat"
+   "title": "C-3 Project agent chat"
   },
   {
    "id": "<id #598>",
@@ -20130,7 +20130,7 @@ seq: 343
    "seq": 307,
    "snippet": "Split in two: the arena is handed to Bea; one question is yours.",
    "thread_id": "<id #234>",
-   "title": "C-3 Project chat",
+   "title": "C-3 Project agent chat",
    "type": "comment",
    "user_id": "<@bea>"
   },
@@ -20145,7 +20145,7 @@ seq: 343
    "seq": 304,
    "snippet": "One boss or two?",
    "thread_id": "<id #234>",
-   "title": "C-3 Project chat",
+   "title": "C-3 Project agent chat",
    "type": "decision_asked",
    "user_id": "<@bea>"
   },
@@ -28218,7 +28218,7 @@ id: 303
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #519>","data":{"key":"C-3","row":{"asked_id":"<@bea>","created_at":1700000000000,"created_by":"<@artist>","id":"<decision chat>","kind":"choice","options":[{"decision_id":"<decision chat>","id":"<id #237>","label":"One","rank":"00000000sg"},{"decision_id":"<decision chat>","id":"<id #238>","label":"Two","rank":"00000001kw"}],"question":"One boss or two?","rank":"00000000sg","state":"open","thread_id":"<id #234>","updated_at":1700000000000,"updated_seq":303}},"entity_id":"<decision chat>","entity_type":"decision","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"chat","seq":303,"type":"decision.opened"}
 
 id: 304
-data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #519>","data":{"row":{"actor_id":"<@artist>","addressed":true,"created_at":1700000000000,"entity_id":"<decision chat>","entity_type":"decision","id":"<id #599>","seq":304,"snippet":"One boss or two?","thread_id":"<id #234>","title":"C-3 Project chat","type":"decision_asked","user_id":"<@bea>"}},"entity_id":"<id #599>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"chat","seq":304,"type":"notification.created"}
+data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #519>","data":{"row":{"actor_id":"<@artist>","addressed":true,"created_at":1700000000000,"entity_id":"<decision chat>","entity_type":"decision","id":"<id #599>","seq":304,"snippet":"One boss or two?","thread_id":"<id #234>","title":"C-3 Project agent chat","type":"decision_asked","user_id":"<@bea>"}},"entity_id":"<id #599>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"chat","seq":304,"type":"notification.created"}
 
 id: 305
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #520>","data":{"changes":{"ended_at":{"from":0,"to":1700000000000},"state":{"from":"running","to":"done"},"summary":{"from":null,"to":"Split in two: the arena is handed to Bea; one question is yours."}},"id":"<run chat>"},"entity_id":"<run chat>","entity_type":"run","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"chat","seq":305,"type":"run.updated"}
@@ -28227,7 +28227,7 @@ id: 306
 data: {"actor_id":"<@artist>","at":1700000000000,"change_id":"<id #521>","data":{"key":"C-3","row":{"author_id":"<@artist>","body":"Split in two: the arena is handed to Bea; one question is yours.","created_at":1700000000000,"created_seq":306,"id":"<id #236>","kind":"plain","run_id":"<run chat>","thread_id":"<id #234>","updated_seq":306}},"entity_id":"<id #236>","entity_type":"message","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"chat","seq":306,"type":"message.created"}
 
 id: 307
-data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #521>","data":{"row":{"actor_id":"<@artist>","addressed":true,"created_at":1700000000000,"entity_id":"<id #236>","entity_type":"message","id":"<id #600>","seq":307,"snippet":"Split in two: the arena is handed to Bea; one question is yours.","thread_id":"<id #234>","title":"C-3 Project chat","type":"comment","user_id":"<@bea>"}},"entity_id":"<id #600>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"chat","seq":307,"type":"notification.created"}
+data: {"actor_id":"<@artist>","at":1700000000000,"audience_id":"<@bea>","change_id":"<id #521>","data":{"row":{"actor_id":"<@artist>","addressed":true,"created_at":1700000000000,"entity_id":"<id #236>","entity_type":"message","id":"<id #600>","seq":307,"snippet":"Split in two: the arena is handed to Bea; one question is yours.","thread_id":"<id #234>","title":"C-3 Project agent chat","type":"comment","user_id":"<@bea>"}},"entity_id":"<id #600>","entity_type":"notification","project_id":"<project SVA>","scope_id":"<chat>","scope_type":"chat","seq":307,"type":"notification.created"}
 
 id: 315
 data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #529>","data":{"row":{"activity_seq":315,"assignee_id":"<@bea>","created_at":1700000000000,"created_by":"<@ops>","created_seq":315,"id":"<task handed across>","key":"SVA-8","number":8,"priority":0,"project_id":"<project SVA>","rank":"00000006bk","status_id":"<id #186>","thread_id":"<id #198>","title":"Second boss: the night sky","updated_at":1700000000000,"updated_seq":315}},"entity_id":"<task handed across>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task handed across>","scope_type":"task","seq":315,"type":"task.created"}

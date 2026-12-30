@@ -46,7 +46,7 @@ act       new PROJECT TITLE [field=value ...]      description=- reads it from s
           unclear DECISION NOTE
           close DECISION [NOTE]      a question no longer needed: closed, kept in the history, the note says why;
                                      a merge decision is closed with decision.merge.close
-          schedule [chat=C-7]        what Quadit posts in chats at set times, for the chat's agent to do
+          schedule [chat=C-7]        what Quadit posts in agent chats at set times, for the agent to do
           schedule add C-7 TEXT every=2h | daily=09:00 [days=mon,fri] | monthly=1 time=09:00 | once="2026-01-31 09:00"
                                      zone=Europe/Berlin for another time zone than your profile's; every= is 15m or more
           schedule edit ID [body=TEXT] [daily=... as above] | pause ID | resume ID | delete ID
@@ -208,12 +208,12 @@ Handing on
   - quadit comment KEY "…" waiting_on=@who hands the task to that member; a task that waits on
     nobody is nobody's.
   - In a task's run: commit to your branch; push, or move the task to done, only when the person
-    asked for it. In a chat: close and merge the tasks you handed off as "In a chat" says, and
+    asked for it. In an agent chat: close and merge the tasks you handed off as "In an agent chat" says, and
     merge only through quadit task merge KEY.
 
-In a chat
-  - Each project has a chat, where its members talk with the agent that answers there, and each
-    person has a workspace chat of their own, about all projects. Its key is C-N (C-7). It takes
+In an agent chat
+  - Each project has an agent chat, where its members talk with the agent that answers there, and each
+    person has a workspace agent chat of their own, about all projects. Its key is C-N (C-7). It takes
     messages and decisions as a task takes comments and decisions (quadit show C-7, quadit
     comment C-7 "…", quadit ask C-7 "question" option="A" option="B"), but it is no task: no
     status, assignee, relations or move. Your last message is your reply to the person. A mention
@@ -222,8 +222,8 @@ In a chat
   - In a folder of worktrees you are in the project's main checkout: read and plan there; change no
     file and commit nothing there, and never run git merge, git push, pull, rebase or reset there
     yourself. In a folder worked in place you may do a small thing yourself; make tasks for the
-    rest. In a workspace chat the project folders are there to read; what needs changing in one
-    goes into a task of its project. In no chat run git merge or git push yourself.
+    rest. In a workspace agent chat the project folders are there to read; what needs changing in one
+    goes into a task of its project. In no agent chat run git merge or git push yourself.
   - As few tasks as the work allows. Connected work is one task with one owner. Make parallel only
     what is independent; order the rest by what blocks it.
   - Make each task assigned, with what blocks it, in one go:

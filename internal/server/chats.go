@@ -124,9 +124,9 @@ func chatLine(v chatView) string {
 // about is whose chat it is, in words.
 func (v chatView) about() string {
 	if v.Project != "" {
-		return "chat of project " + v.Project
+		return "agent chat of project " + v.Project
 	}
-	return "workspace chat of " + v.Person
+	return "workspace agent chat of " + v.Person
 }
 
 // answers is who answers in the chat, in words.

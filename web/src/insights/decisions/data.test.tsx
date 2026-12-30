@@ -101,7 +101,7 @@ describe("a decision asked in a chat", () => {
       ],
     });
     const all = renderHook(() => useEntries()).result.current;
-    expect(all.map((e) => [e.decision.id, e.task.row.key, e.text.includes("sva chat")])).toEqual([
+    expect(all.map((e) => [e.decision.id, e.task.row.key, e.text.includes("sva agent chat")])).toEqual([
       ["inChat", "C-1", true],
       ["onTask", "SVA-1", false],
     ]);

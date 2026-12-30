@@ -7,7 +7,7 @@ export const sourceStrings = {
   "project.tab.source": "Source",
 
   "source.lead":
-    "Where this project's code is on the machine that runs the agents, and how they work in it. Agents start on its tasks and chats once it is set and ready.",
+    "Where this project's code is on the machine that runs the agents, and how they work in it. Agents start on its tasks and in its agent chat once it is set and ready.",
   "source.none": "No folder is set, so this project's agents do not start.",
   "source.noneAdmin": "Set the folder of this project's code to let its agents start.",
   "source.set": "Set its folder",
@@ -46,7 +46,7 @@ export const sourceStrings = {
   "source.mode": "How agents work in it",
   "source.mode.worktree": "Each task in its own worktree",
   "source.mode.worktreeHint":
-    "Each task gets a worktree and a branch of its own, side by side, made from the base branch. A chat's agent works in the folder's main checkout and merges the finished branches there. It needs a git repository with a commit.",
+    "Each task gets a worktree and a branch of its own, side by side, made from the base branch. In the agent chat, the agent works in the folder's main checkout and merges the finished branches there. It needs a git repository with a commit.",
   "source.mode.in_place": "In the folder itself",
   "source.mode.in_placeHint":
     "Agents work in the folder itself, on whatever is checked out there, one run at a time. Quadit merges and pushes nothing.",
@@ -62,17 +62,17 @@ export const sourceStrings = {
   "source.push.never": "Never push",
 
   "source.isolation.worktree":
-    "Each task's agent works in its own worktree, on a branch made from {base}, apart from the others. A chat's agent works in the main checkout of {path}. {merge}",
+    "Each task's agent works in its own worktree, on a branch made from {base}, apart from the others. In the agent chat, the agent works in the main checkout of {path}. {merge}",
   "source.isolation.in_place":
     "Every agent works in {path} itself, one run at a time, on what is checked out there: they share its files with each other and with anyone else who works in it.",
   "source.isolation.merge.auto.after_merge":
-    "Into {base}, a chat's agent merges what it handed off without asking, and a task you assign directly merges when its agent finishes; then {base} is pushed to origin if only the tasks' work would go.",
+    "Into {base}, the agent in the agent chat merges what it handed off without asking, and a task you assign directly merges when its agent finishes; then {base} is pushed to origin if only the tasks' work would go.",
   "source.isolation.merge.auto.never":
-    "Into {base}, a chat's agent merges what it handed off without asking, and a task you assign directly merges when its agent finishes; nothing is pushed.",
+    "Into {base}, the agent in the agent chat merges what it handed off without asking, and a task you assign directly merges when its agent finishes; nothing is pushed.",
   "source.isolation.merge.ask.after_merge":
-    "Before merging into {base}, a chat's agent asks you first, and a task you assign directly waits for your Merge; then {base} is pushed to origin if only the tasks' work would go.",
+    "Before merging into {base}, the agent in the agent chat asks you first, and a task you assign directly waits for your Merge; then {base} is pushed to origin if only the tasks' work would go.",
   "source.isolation.merge.ask.never":
-    "Before merging into {base}, a chat's agent asks you first, and a task you assign directly waits for your Merge; nothing is pushed.",
+    "Before merging into {base}, the agent in the agent chat asks you first, and a task you assign directly waits for your Merge; nothing is pushed.",
   "source.defaultBase": "the default branch",
 
   "source.state.unchecked": "Not checked yet",

@@ -2,8 +2,8 @@
 // of the chat it came from.
 
 export const chats = {
-  "chats.ofProject": "{project} chat",
-  "chats.workspace": "Workspace chat",
+  "chats.ofProject": "{project} agent chat",
+  "chats.workspace": "Workspace agent chat",
   "chats.agent": "Agent that answers here",
   "chats.pickAgent": "Pick an agent",
   "chats.noAgents": "No agent that can run has access here. Add one in Settings, Agents.",
@@ -21,7 +21,7 @@ export const chats = {
   "chats.reset.line": "{name} reset the context: the agent does not know what is above",
 
   "chats.conversation": "Conversation",
-  "chats.notFound": "No chat here",
+  "chats.notFound": "No agent chat here",
   "chats.notFoundHint": "Its project may have been deleted, or you may not see it.",
   "chats.side.project": "Project",
   "chats.side.where": "Where it runs",

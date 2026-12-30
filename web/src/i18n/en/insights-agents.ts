@@ -66,7 +66,7 @@ export const agentsStrings = {
   "agents.run.cause.comment": "{who} commented",
   "agents.run.cause.result": "{who} posted a result",
   "agents.run.cause.not_needed": "{who} closed its question",
-  "agents.run.cause.handoff": "A task from its chat moved on",
+  "agents.run.cause.handoff": "A task from its agent chat moved on",
   "agents.run.cause.other": "Run",
   "agents.run.cause.goesOn": "Goes on where it stopped",
   "agents.run.cause.retry": "{who} asked again",

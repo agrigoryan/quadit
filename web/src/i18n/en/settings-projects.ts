@@ -31,7 +31,7 @@ export const projectStrings = {
   "project.description": "Description",
   "project.create": "Create project",
   "project.created": "{name} is ready",
-  "project.chatAgent": "The agent that answers in this project's chat, for everyone in the project.",
+  "project.chatAgent": "The agent that answers in this project's agent chat, for everyone in the project.",
   "project.options": "Options",
   "project.cycles": "Cycles",
   "project.cyclesHint": "Work in fixed periods. Adds a Cycles page and a cycle field on tasks.",

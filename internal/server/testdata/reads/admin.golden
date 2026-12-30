@@ -993,7 +993,7 @@ seq: 343
    "seq": 322,
    "snippet": "The night sky is the artist's.",
    "thread": "<id #176>",
-   "title": "C-4 Project chat",
+   "title": "C-4 Project agent chat",
    "type": "comment"
   },
   {
@@ -1006,7 +1006,7 @@ seq: 343
    "read": true,
    "seq": 319,
    "snippet": "Night or day?",
-   "title": "C-4 Project chat",
+   "title": "C-4 Project agent chat",
    "type": "decision_asked"
   },
   {
@@ -1117,8 +1117,8 @@ seq: 343
 
 === GET /api/v1/w/games/inbox?format=text&all=1
 200
-#322 <minute> @ops comment: C-4 Project chat — The night sky is the artist's.  (comment <id #176>, thread <id #176>)
-#319 <minute> @ops decision_asked: C-4 Project chat — Night or day?
+#322 <minute> @ops comment: C-4 Project agent chat — The night sky is the artist's.  (comment <id #176>, thread <id #176>)
+#319 <minute> @ops decision_asked: C-4 Project agent chat — Night or day?
 #292 <minute> @artist comment: SVA-1 Boss design — Phase three is drawn.  (comment <comment SVA-1 for the webhook>, thread <comment SVA-1 for the webhook>)
 #286 <minute> @artist waiting_on: SVA-6 Review me — in your view "Art bugs"
 #264 <minute> @artist comment: SVA-1 Boss design — Two phases drawn.  (comment <id #173>, thread <id #173>)
@@ -7938,7 +7938,7 @@ How many phases?
   "project": "SVA",
   "run": "queued",
   "thread_id": "<id #234>",
-  "title": "Project chat"
+  "title": "Project agent chat"
  },
  "decisions": [
   {
@@ -8032,7 +8032,7 @@ How many phases?
 
 === GET /api/v1/w/games/chats/C-3?format=text
 200
-C-3  chat of project SVA
+C-3  agent chat of project SVA
 @artist answers   seq: 343
 handed off SVA-7 Second boss: the arena (created, done)
 schedule <schedule>  C-3  for @bea  once on 2199-01-01 at 09:00 (Europe/Berlin)  next Tue <minute> CET
@@ -8064,7 +8064,7 @@ answer: as_is by @bea at <minute>
   "project": "SVA",
   "run": "queued",
   "thread_id": "<id #234>",
-  "title": "Project chat"
+  "title": "Project agent chat"
  },
  "decisions": [
   {
@@ -8174,7 +8174,7 @@ answer: as_is by @bea at <minute>
   "project": "SVA",
   "run": "queued",
   "thread_id": "<id #234>",
-  "title": "Project chat"
+  "title": "Project agent chat"
  },
  "decisions": [
   {
@@ -9964,7 +9964,7 @@ OPS runbook  (doc <doc OPS runbook>)
    "project": "OPS",
    "run": "queued",
    "thread_id": "<id #245>",
-   "title": "Project chat"
+   "title": "Project agent chat"
   },
   {
    "activity_seq": 328,
@@ -9981,7 +9981,7 @@ OPS runbook  (doc <doc OPS runbook>)
    "project": "SVA",
    "run": "queued",
    "thread_id": "<id #234>",
-   "title": "Project chat"
+   "title": "Project agent chat"
   },
   {
    "activity_seq": 40,
@@ -9991,7 +9991,7 @@ OPS runbook  (doc <doc OPS runbook>)
    "number": 6,
    "project": "DEL",
    "thread_id": "<id #247>",
-   "title": "Project chat"
+   "title": "Project agent chat"
   },
   {
    "activity_seq": 33,
@@ -10001,7 +10001,7 @@ OPS runbook  (doc <doc OPS runbook>)
    "number": 5,
    "project": "ARC",
    "thread_id": "<id #249>",
-   "title": "Project chat"
+   "title": "Project agent chat"
   },
   {
    "activity_seq": 3,
@@ -10011,7 +10011,7 @@ OPS runbook  (doc <doc OPS runbook>)
    "number": 2,
    "project": "GS",
    "thread_id": "<id #251>",
-   "title": "Project chat"
+   "title": "Project agent chat"
   },
   {
    "activity_seq": 1,
@@ -10021,21 +10021,21 @@ OPS runbook  (doc <doc OPS runbook>)
    "number": 1,
    "person": "@aram",
    "thread_id": "<id #253>",
-   "title": "Workspace chat"
+   "title": "Workspace agent chat"
   }
  ]
 }
 
 === GET /api/v1/w/games/chats?format=text
 200
-C-4  chat of project OPS  @ops answers  [queued]
+C-4  agent chat of project OPS  @ops answers  [queued]
     @ops: The night sky is the artist's.
-C-3  chat of project SVA  @artist answers  [queued]
+C-3  agent chat of project SVA  @artist answers  [queued]
     @artist: Split in two: the arena is handed to Bea; one question is yours.
-C-6  chat of project DEL  no agent chosen
-C-5  chat of project ARC  no agent chosen
-C-2  chat of project GS  no agent chosen
-C-1  workspace chat of @aram  no agent chosen
+C-6  agent chat of project DEL  no agent chosen
+C-5  agent chat of project ARC  no agent chosen
+C-2  agent chat of project GS  no agent chosen
+C-1  workspace agent chat of @aram  no agent chosen
 
 === GET /api/v1/w/games/chats?limit=1&offset=1
 200
@@ -10056,7 +10056,7 @@ C-1  workspace chat of @aram  no agent chosen
    "project": "SVA",
    "run": "queued",
    "thread_id": "<id #234>",
-   "title": "Project chat"
+   "title": "Project agent chat"
   }
  ]
 }
@@ -19944,7 +19944,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "seq": 319,
      "snippet": "Night or day?",
      "thread_id": "<id #245>",
-     "title": "C-4 Project chat",
+     "title": "C-4 Project agent chat",
      "type": "decision_asked",
      "user_id": "<@aram>"
     }
@@ -20028,7 +20028,7 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
      "seq": 322,
      "snippet": "The night sky is the artist's.",
      "thread_id": "<id #245>",
-     "title": "C-4 Project chat",
+     "title": "C-4 Project agent chat",
      "type": "comment",
      "user_id": "<@aram>"
     }
@@ -20741,10 +20741,10 @@ doc  doc <doc OPS runbook>  OPS runbook — Rotate, then restart. The **vault** 
 #315 <minute> @ops task.created SVA-8 "Second boss: the night sky" [Todo] @bea
 #316 <minute> @ops handoff.created C-4 handed off SVA-8
 #318 <minute> @ops decision.opened C-4 "Night or day?" [1) Night  2) Day] asked @aram  (id=<decision chat OPS>)
-#319 <minute> @ops inbox decision_asked: C-4 Project chat — Night or day?
+#319 <minute> @ops inbox decision_asked: C-4 Project agent chat — Night or day?
 #320 <minute> @ops run.updated ended_at: 0 -> 1700000000000; state: running -> done; summary: none -> The night sky is the artist's.
 #321 <minute> @ops comment C-4: The night sky is the artist's.  (id=<id #176>)
-#322 <minute> @ops inbox comment: C-4 Project chat — The night sky is the artist's.  (comment <id #176>, thread <id #176>)
+#322 <minute> @ops inbox comment: C-4 Project agent chat — The night sky is the artist's.  (comment <id #176>, thread <id #176>)
 #324 <minute> @bea task.updated SVA-7 status: Todo -> Done
 #325 <minute> @bea C-3: SVA-7 was closed by @bea
 #327 <minute> @bea run.created
@@ -21043,10 +21043,10 @@ seq: 343
   "#315 <minute> @ops task.created SVA-8 \"Second boss: the night sky\" [Todo] @bea",
   "#316 <minute> @ops handoff.created C-4 handed off SVA-8",
   "#318 <minute> @ops decision.opened C-4 \"Night or day?\" [1) Night  2) Day] asked @aram  (id=<decision chat OPS>)",
-  "#319 <minute> @ops inbox decision_asked: C-4 Project chat — Night or day?",
+  "#319 <minute> @ops inbox decision_asked: C-4 Project agent chat — Night or day?",
   "#320 <minute> @ops run.updated ended_at: 0 -> 1700000000000; state: running -> done; summary: none -> The night sky is the artist's.",
   "#321 <minute> @ops comment C-4: The night sky is the artist's.  (id=<id #176>)",
-  "#322 <minute> @ops inbox comment: C-4 Project chat — The night sky is the artist's.  (comment <id #176>, thread <id #176>)",
+  "#322 <minute> @ops inbox comment: C-4 Project agent chat — The night sky is the artist's.  (comment <id #176>, thread <id #176>)",
   "#324 <minute> @bea task.updated SVA-7 status: Todo -> Done",
   "#325 <minute> @bea C-3: SVA-7 was closed by @bea",
   "#327 <minute> @bea run.created",
@@ -21829,7 +21829,7 @@ seq: 343
      "seq": 319,
      "snippet": "Night or day?",
      "thread_id": "<id #245>",
-     "title": "C-4 Project chat",
+     "title": "C-4 Project agent chat",
      "type": "decision_asked",
      "user_id": "<@aram>"
     }
@@ -21858,7 +21858,7 @@ seq: 343
      "seq": 322,
      "snippet": "The night sky is the artist's.",
      "thread_id": "<id #245>",
-     "title": "C-4 Project chat",
+     "title": "C-4 Project agent chat",
      "type": "comment",
      "user_id": "<@aram>"
     }
@@ -21943,8 +21943,8 @@ seq: 343
 #281 <minute> @aram watcher.created
 #286 <minute> @artist inbox waiting_on: SVA-6 Review me — in your view "Art bugs"
 #292 <minute> @artist inbox comment: SVA-1 Boss design — Phase three is drawn.  (comment <comment SVA-1 for the webhook>, thread <comment SVA-1 for the webhook>)
-#319 <minute> @ops inbox decision_asked: C-4 Project chat — Night or day?
-#322 <minute> @ops inbox comment: C-4 Project chat — The night sky is the artist's.  (comment <id #176>, thread <id #176>)
+#319 <minute> @ops inbox decision_asked: C-4 Project agent chat — Night or day?
+#322 <minute> @ops inbox comment: C-4 Project agent chat — The night sky is the artist's.  (comment <id #176>, thread <id #176>)
 #333 <minute> @aram notification.updated read_at: none -> 1700000000000
 #334 <minute> @aram notification.updated read_at: none -> 1700000000000
 seq: 343
@@ -24203,7 +24203,7 @@ seq: 343
    "seq": 322,
    "snippet": "The night sky is the artist's.",
    "thread_id": "<id #245>",
-   "title": "C-4 Project chat",
+   "title": "C-4 Project agent chat",
    "type": "comment",
    "user_id": "<@aram>"
   },
@@ -24218,7 +24218,7 @@ seq: 343
    "seq": 319,
    "snippet": "Night or day?",
    "thread_id": "<id #245>",
-   "title": "C-4 Project chat",
+   "title": "C-4 Project agent chat",
    "type": "decision_asked",
    "user_id": "<@aram>"
   },
@@ -26831,7 +26831,7 @@ seq: 343
    "seq": 322,
    "snippet": "The night sky is the artist's.",
    "thread_id": "<id #245>",
-   "title": "C-4 Project chat",
+   "title": "C-4 Project agent chat",
    "type": "comment",
    "user_id": "<@aram>"
   },
@@ -26846,7 +26846,7 @@ seq: 343
    "seq": 319,
    "snippet": "Night or day?",
    "thread_id": "<id #245>",
-   "title": "C-4 Project chat",
+   "title": "C-4 Project agent chat",
    "type": "decision_asked",
    "user_id": "<@aram>"
   },
@@ -28673,11 +28673,11 @@ seq: 343
  "notifications": [
   {
    "id": "<id #175>",
-   "title": "C-4 Project chat"
+   "title": "C-4 Project agent chat"
   },
   {
    "id": "<id #177>",
-   "title": "C-4 Project chat"
+   "title": "C-4 Project agent chat"
   },
   {
    "id": "<id #170>",
@@ -29623,7 +29623,7 @@ seq: 343
    "seq": 322,
    "snippet": "The night sky is the artist's.",
    "thread_id": "<id #245>",
-   "title": "C-4 Project chat",
+   "title": "C-4 Project agent chat",
    "type": "comment",
    "user_id": "<@aram>"
   },
@@ -29638,7 +29638,7 @@ seq: 343
    "seq": 319,
    "snippet": "Night or day?",
    "thread_id": "<id #245>",
-   "title": "C-4 Project chat",
+   "title": "C-4 Project agent chat",
    "type": "decision_asked",
    "user_id": "<@aram>"
   },
@@ -41672,7 +41672,7 @@ id: 318
 data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #531>","data":{"key":"C-4","row":{"asked_id":"<@aram>","created_at":1700000000000,"created_by":"<@ops>","id":"<decision chat OPS>","kind":"choice","options":[{"decision_id":"<decision chat OPS>","id":"<id #254>","label":"Night","rank":"00000000sg"},{"decision_id":"<decision chat OPS>","id":"<id #255>","label":"Day","rank":"00000001kw"}],"question":"Night or day?","rank":"00000000sg","state":"open","thread_id":"<id #245>","updated_at":1700000000000,"updated_seq":318}},"entity_id":"<decision chat OPS>","entity_type":"decision","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"chat","seq":318,"type":"decision.opened"}
 
 id: 319
-data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #531>","data":{"row":{"actor_id":"<@ops>","addressed":true,"created_at":1700000000000,"entity_id":"<decision chat OPS>","entity_type":"decision","id":"<id #177>","seq":319,"snippet":"Night or day?","thread_id":"<id #245>","title":"C-4 Project chat","type":"decision_asked","user_id":"<@aram>"}},"entity_id":"<id #177>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"chat","seq":319,"type":"notification.created"}
+data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #531>","data":{"row":{"actor_id":"<@ops>","addressed":true,"created_at":1700000000000,"entity_id":"<decision chat OPS>","entity_type":"decision","id":"<id #177>","seq":319,"snippet":"Night or day?","thread_id":"<id #245>","title":"C-4 Project agent chat","type":"decision_asked","user_id":"<@aram>"}},"entity_id":"<id #177>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"chat","seq":319,"type":"notification.created"}
 
 id: 320
 data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #532>","data":{"changes":{"ended_at":{"from":0,"to":1700000000000},"state":{"from":"running","to":"done"},"summary":{"from":null,"to":"The night sky is the artist's."}},"id":"<id #525>"},"entity_id":"<id #525>","entity_type":"run","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"chat","seq":320,"type":"run.updated"}
@@ -41681,7 +41681,7 @@ id: 321
 data: {"actor_id":"<@ops>","at":1700000000000,"change_id":"<id #533>","data":{"key":"C-4","row":{"author_id":"<@ops>","body":"The night sky is the artist's.","created_at":1700000000000,"created_seq":321,"id":"<id #176>","kind":"plain","run_id":"<id #525>","thread_id":"<id #245>","updated_seq":321}},"entity_id":"<id #176>","entity_type":"message","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"chat","seq":321,"type":"message.created"}
 
 id: 322
-data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #533>","data":{"row":{"actor_id":"<@ops>","addressed":true,"created_at":1700000000000,"entity_id":"<id #176>","entity_type":"message","id":"<id #175>","seq":322,"snippet":"The night sky is the artist's.","thread_id":"<id #245>","title":"C-4 Project chat","type":"comment","user_id":"<@aram>"}},"entity_id":"<id #175>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"chat","seq":322,"type":"notification.created"}
+data: {"actor_id":"<@ops>","at":1700000000000,"audience_id":"<@aram>","change_id":"<id #533>","data":{"row":{"actor_id":"<@ops>","addressed":true,"created_at":1700000000000,"entity_id":"<id #176>","entity_type":"message","id":"<id #175>","seq":322,"snippet":"The night sky is the artist's.","thread_id":"<id #245>","title":"C-4 Project agent chat","type":"comment","user_id":"<@aram>"}},"entity_id":"<id #175>","entity_type":"notification","project_id":"<project OPS>","scope_id":"<chat OPS>","scope_type":"chat","seq":322,"type":"notification.created"}
 
 id: 324
 data: {"actor_id":"<@bea>","at":1700000000000,"change_id":"<id #534>","data":{"changes":{"completed_at":{"from":0,"to":1700000000000},"started_at":{"from":0,"to":1700000000000},"status_id":{"from":"<id #186>","to":"<id #189>"}},"id":"<task handed off>","key":"SVA-7"},"entity_id":"<task handed off>","entity_type":"task","project_id":"<project SVA>","scope_id":"<task handed off>","scope_type":"task","seq":324,"type":"task.updated"}
@@ -53087,7 +53087,7 @@ Nothing here needs this product to be read.
     "seq": 296,
     "snippet": "Plan the second boss; split it up.",
     "thread_id": "<id #234>",
-    "title": "C-3 Project chat",
+    "title": "C-3 Project agent chat",
     "type": "comment",
     "user_id": "<@artist>"
    }
@@ -53336,7 +53336,7 @@ Nothing here needs this product to be read.
     "seq": 304,
     "snippet": "One boss or two?",
     "thread_id": "<id #234>",
-    "title": "C-3 Project chat",
+    "title": "C-3 Project agent chat",
     "type": "decision_asked",
     "user_id": "<@bea>"
    }
@@ -53420,7 +53420,7 @@ Nothing here needs this product to be read.
     "seq": 307,
     "snippet": "Split in two: the arena is handed to Bea; one question is yours.",
     "thread_id": "<id #234>",
-    "title": "C-3 Project chat",
+    "title": "C-3 Project agent chat",
     "type": "comment",
     "user_id": "<@bea>"
    }
@@ -53520,7 +53520,7 @@ Nothing here needs this product to be read.
     "seq": 311,
     "snippet": "Watch the zqopswords at night.",
     "thread_id": "<id #245>",
-    "title": "C-4 Project chat",
+    "title": "C-4 Project agent chat",
     "type": "comment",
     "user_id": "<@ops>"
    }
@@ -53769,7 +53769,7 @@ Nothing here needs this product to be read.
     "seq": 319,
     "snippet": "Night or day?",
     "thread_id": "<id #245>",
-    "title": "C-4 Project chat",
+    "title": "C-4 Project agent chat",
     "type": "decision_asked",
     "user_id": "<@aram>"
    }
@@ -53853,7 +53853,7 @@ Nothing here needs this product to be read.
     "seq": 322,
     "snippet": "The night sky is the artist's.",
     "thread_id": "<id #245>",
-    "title": "C-4 Project chat",
+    "title": "C-4 Project agent chat",
     "type": "comment",
     "user_id": "<@aram>"
    }
@@ -53973,7 +53973,7 @@ Nothing here needs this product to be read.
     "seq": 326,
     "snippet": "SVA-7 Second boss: the arena: done",
     "thread_id": "<id #234>",
-    "title": "C-3 Project chat",
+    "title": "C-3 Project agent chat",
     "type": "handoff",
     "user_id": "<@artist>"
    }
@@ -54127,7 +54127,7 @@ Nothing here needs this product to be read.
     "seq": 331,
     "snippet": "Two",
     "thread_id": "<id #234>",
-    "title": "C-3 Project chat",
+    "title": "C-3 Project agent chat",
     "type": "picked",
     "user_id": "<@artist>"
    }
@@ -54249,7 +54249,7 @@ Nothing here needs this product to be read.
     "seq": 335,
     "snippet": "Night",
     "thread_id": "<id #245>",
-    "title": "C-4 Project chat",
+    "title": "C-4 Project agent chat",
     "type": "picked",
     "user_id": "<@ops>"
    }
@@ -54378,7 +54378,7 @@ Nothing here needs this product to be read.
     "seq": 339,
     "snippet": "SVA-8 Second boss: the night sky: done",
     "thread_id": "<id #245>",
-    "title": "C-4 Project chat",
+    "title": "C-4 Project agent chat",
     "type": "handoff",
     "user_id": "<@ops>"
    }
