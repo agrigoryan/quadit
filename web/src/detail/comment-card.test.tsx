@@ -5,7 +5,7 @@
 // mark. A comment that asks an agent says how far it got with it, with Edit
 // and Delete until the agent took it.
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/data/api";
@@ -109,6 +109,16 @@ describe("a message that asks an agent", () => {
     expect(screen.getByText("Received by @claude")).toBeInTheDocument();
     expect(screen.getByText("For the next run of @ink")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+  });
+
+  it("goes on saying who received it once the run ended and nothing is told of it, and no longer who it waited for", async () => {
+    const received: MessageAsk = { agent: "@claude", state: "received" };
+    asked({ c1: [received, waits("@ink")] });
+    show({ author_id: "u1", body: "And red." });
+    act(() => void asked({}));
+    await waitFor(() => expect(screen.queryByText(/Waiting for/)).toBeNull());
+    expect(screen.getByText("Received by @claude")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
   });
 
   it("says so when a run took it, as it was, before the edit was saved, and sends the edit as a new message", async () => {

@@ -1,9 +1,10 @@
 // Where a run works, for one in its task's own worktree: the branch and its
-// base; once it ended, the worktree now, from its row in the copy (what it
-// holds, or how it ended: merged, removed, abandoned, lost; "a run is
-// working in it" while another run of its task works there). In place,
-// nothing. Shown in a run's block
-// (run-block.tsx) and at the side (run-aside.tsx).
+// base, told above its work (run-block.tsx) and at the side
+// (run-aside.tsx). Once it ended, the worktree now, from its row in the copy
+// (what it holds, or how it ended: merged, removed, abandoned, lost; "a run
+// is working in it" while another run of its task works there): told under
+// its work, with the files it changed, so that a run's end puts nothing
+// above what is being read. In place, nothing.
 
 import { useRowEvenIfGone, useRows } from "@/data/selectors";
 import { useThreadTask } from "@/data/threads";
@@ -27,16 +28,15 @@ export function useWorkingIn(tree: Pick<Worktree, "task_id" | "end_state"> | und
 }
 
 export function RunPlace({ run, className }: { run: Run; className?: string }) {
+  const words = placeWords(run);
+  return words ? <p className={cx("text-xs text-ink-2", className)}>{words}</p> : null;
+}
+
+/** What became of an ended run's worktree. */
+export function RunTree({ run }: { run: Run }) {
   const trees = useRows("worktrees");
   const tree = treeOfRun(trees, run, useThreadTask(run.thread_id)?.id);
   const working = useWorkingIn(tree);
-  const words = placeWords(run);
-  if (!words) return null;
-  const told = !!run.place?.branch;
-  return (
-    <div className={cx("flex flex-col gap-1 text-xs text-ink-2", className)}>
-      <p>{words}</p>
-      {told && !isOpenRun(run) && <p>{treeWords(tree, working)}</p>}
-    </div>
-  );
+  if (!run.place?.branch || isOpenRun(run) || !placeWords(run)) return null;
+  return <p className="text-xs text-ink-2">{treeWords(tree, working)}</p>;
 }

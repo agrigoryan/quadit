@@ -1,9 +1,9 @@
 // Following the bottom of a task's timeline. While the reader is at the
 // bottom of the task's scroll, new activity (a message, a run's block or
 // state, the rows a working agent of this task adds) keeps it there; once
-// they have scrolled up it does not move under them, and says there is
-// something new instead, until they are back at the bottom. What the page
-// opened on is not activity, nor the reader's own message. Following holds
+// they have scrolled up, however little, it does not move under them, and
+// says there is something new instead, until they are back at the bottom.
+// What the page opened on is not activity, nor the reader's own message. Following holds
 // still while the reader holds the pointer down or a selection in the
 // timeline, and after they open a row, until they scroll back to the bottom.
 // A task that is a conversation (it has a run) opens at its newest, the
@@ -87,12 +87,20 @@ export function useFollowBottom(
       if (!latest.current.ready) return;
       if (following.current && !paused.current && !holding.current && !selecting(box))
         scroller.scrollTop = scroller.scrollHeight;
-      else if (isNews && !following.current) setBehind(true);
+      else if (!following.current) {
+        setAway(!atBottom(scroller));
+        if (isNews) setBehind(true);
+      }
     };
+    let top = scroller.scrollTop;
     const look = () => {
+      const up = scroller.scrollTop < top;
+      top = scroller.scrollTop;
       if (!latest.current.ready) return;
       const there = atBottom(scroller);
-      following.current = there;
+      // Going up leaves the bottom at once, not a line's worth later; a list that got shorter leaves them at its end.
+      const left = up && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 1;
+      following.current = there && !left;
       setAway(!there);
       if (there) {
         paused.current = false;

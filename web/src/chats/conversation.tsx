@@ -21,7 +21,14 @@ import { chatTurns } from "@/chats/turns";
 import { useCan } from "@/data/access";
 import { useNow } from "@/data/live";
 import { useAttachmentsOn, useLookup, useLookupEvenIfGone, useMe, useMember, useRows } from "@/data/selectors";
-import { useEarlierHistory, useAsks, useRetryable, useRunWaits, useTaskEvents } from "@/data/task-detail";
+import {
+  type MessageAsk,
+  useEarlierHistory,
+  useAsks,
+  useRetryable,
+  useRunWaits,
+  useTaskEvents,
+} from "@/data/task-detail";
 import { chatOwner } from "@/data/threads";
 import { When } from "@/detail/comment-card";
 import { nameOf } from "@/detail/data";
@@ -36,8 +43,8 @@ import { useTaskDecisions } from "@/decisions/data";
 import { DecisionBlock } from "@/decisions/decision-block";
 import { joinPhrases, t } from "@/lib/i18n";
 import type { Chat } from "@/types/chats";
-import type { Attached } from "@/types/core";
-import { isOpenRun } from "@/types/runs";
+import type { Attached, Message } from "@/types/core";
+import { isOpenRun, type Run } from "@/types/runs";
 import { Loading } from "@/ui/spinner";
 
 /** A thin centred line: something that happened around the conversation. */
@@ -66,6 +73,16 @@ const ThinLine = memo(function ThinLine({ item }: { item: LineItem | FreshItem }
 });
 
 const NO_FILES: Attached[] = [];
+
+/**
+ * How far a message got, as its own line says it. One that an open run
+ * starts with has none: that run's turn, right under it, says whether it
+ * waits or starts, and a line here would be gone a moment later.
+ */
+function asksToSay(asks: MessageAsk[] | undefined, message: Message, runs: readonly Run[]): MessageAsk[] | undefined {
+  const starts = runs.some((run) => isOpenRun(run) && (run.claimed_at ?? Infinity) >= message.created_at);
+  return starts && asks?.every((ask) => ask.state === "waiting") ? undefined : asks;
+}
 
 interface Props {
   chat: Chat;
@@ -210,7 +227,7 @@ export function Conversation({ chat, loading, waiting }: Props) {
                           on={on}
                           files={files[item.message.id] ?? NO_FILES}
                           readOnly={readOnly}
-                          asks={asks[item.message.id]}
+                          asks={asksToSay(asks[item.message.id], item.message, runs)}
                         />
                       </li>
                     );

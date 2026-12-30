@@ -691,14 +691,14 @@ describe("as it is said", () => {
     await waitFor(() => expect(server.streams).toHaveLength(1));
     tick([said("I'll look at **the bo")]);
     expect(await within(block()).findByText("the bo")).toHaveProperty("tagName", "STRONG");
-    expect(within(block()).getByText("Writing…")).toBeInTheDocument();
+    expect(block().querySelector("[aria-busy]")).toBeInTheDocument();
     tick([said("I'll look at **the boss** first.\n\nThen the te", "running", 2)]);
     expect(await within(block()).findByText(/Then the te/)).toBeInTheDocument();
     // One text, one block: the rewrite under the same ordinal replaced what it said.
     expect(within(block()).getAllByText(/I'll look at/)).toHaveLength(1);
     tick([said("I'll look at **the boss** first.\n\nThen the tests.", "ok", 3)]);
     expect(await within(block()).findByText("Then the tests.")).toBeInTheDocument();
-    expect(within(block()).queryByText("Writing…")).toBeNull();
+    expect(block().querySelector("[aria-busy]")).toBeNull();
     expect(within(block()).getAllByText(/I'll look at/)).toHaveLength(1);
   });
 
@@ -723,7 +723,7 @@ describe("as it is said", () => {
       tick([said(list(230), "ok", 4)]);
       await act(() => vi.advanceTimersByTimeAsync(20));
       expect(within(block()).getByText(/^step 230 of/)).toBeInTheDocument();
-      expect(within(block()).queryByText("Writing…")).toBeNull();
+      expect(block().querySelector("[aria-busy]")).toBeNull();
     } finally {
       vi.useRealTimers();
     }
@@ -734,7 +734,7 @@ describe("as it is said", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show what it did" }));
     server.read(`${ITEMS}?after=0`, page([said("Half a thou")]));
     await waitFor(() => expect(within(block()).getAllByText("Half a thou").length).toBeGreaterThan(0));
-    expect(within(block()).queryByText("Writing…")).toBeNull();
+    expect(block().querySelector("[aria-busy]")).toBeNull();
   });
 
   it("reads as thinking while thinking is all it does, with how long so far, then as thought", async () => {
@@ -792,9 +792,9 @@ describe("as it is said", () => {
     expect(await within(block()).findByText("Thinking", { exact: true })).toBeInTheDocument();
     expect(within(block()).getByText("Now: Fix")).toBeInTheDocument();
     tick([{ ...said("Half a thou"), ordinal: 3, rev: 3 }]);
-    expect(await within(block()).findByText("Writing…")).toBeInTheDocument();
+    await waitFor(() => expect(block().querySelector("[aria-busy]")).toBeInTheDocument());
     act(() => server.streams[0]?.send("items", page([], { ended: true })));
-    await waitFor(() => expect(within(block()).queryByText("Writing…")).toBeNull());
+    await waitFor(() => expect(block().querySelector("[aria-busy]")).toBeNull());
     expect(within(block()).getAllByText("Half a thou").length).toBeGreaterThan(0);
     expect(within(block()).queryByText(/^Now:/)).toBeNull();
     expect(within(block()).queryByText("Thinking", { exact: true })).toBeNull();
