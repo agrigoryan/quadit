@@ -16,6 +16,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -57,14 +58,14 @@ func main() {
 		os.Exit(2)
 	}
 	spec := agent.RunSpec{Folder: *folder, Session: id.New(), Resume: *resume, Model: *model, Title: "Recording", Now: time.Now}
-	if err := record(p, spec, *prompt, says, *out); err != nil {
+	if err := record(context.Background(), p, spec, *prompt, says, *out); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func record(p agent.Program, spec agent.RunSpec, prompt string, says []string, out string) error {
-	cmd := exec.Command(p.Name(), p.Command(spec)...)
+func record(ctx context.Context, p agent.Program, spec agent.RunSpec, prompt string, says []string, out string) error {
+	cmd := exec.CommandContext(ctx, p.Name(), p.Command(spec)...)
 	cmd.Dir, cmd.Env, cmd.Stderr = spec.Folder, append(os.Environ(), p.Env()...), os.Stderr
 	inRead, inWrite, err := os.Pipe()
 	if err != nil {
