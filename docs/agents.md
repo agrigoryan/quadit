@@ -260,7 +260,7 @@ quadit schedule add C-7 "Look for failed builds" every=2h
 quadit schedule edit ID monthly=1 time=09:00       # pause, resume and delete take the ID too
 ```
 
-The changes are `schedule.create {chat, body, timing}`, `schedule.update {id, body, timing, paused}`, `schedule.run {id}` (a person's: post it now) and `schedule.delete {id}`; `GET /schedules` lists them.
+The changes are `schedule.create {chat, body, timing}`, `schedule.update {id, body, timing, paused}`, `schedule.run {id}` (a person's, Run now: post it now; a one-time schedule is then done and goes) and `schedule.delete {id}`; `GET /schedules` lists them.
 
 ## Tokens, scripts and MCP
 
