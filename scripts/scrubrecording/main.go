@@ -17,7 +17,8 @@
 //     prefix and a counter, the same id always by the same stand-in; a
 //     number of six digits at most (a task's) is kept, given as a number
 //     or a text alike;
-//   - a task's statuses kept (statusChange), as the program's own words;
+//   - a task's statuses kept (statusChange), as the program's own words, and
+//     what Antigravity says before a command's output and in an error;
 //   - every absolute path: the recording's working folder becomes {folder}
 //     (the reader test puts a folder of its own there), anything else a
 //     path of nowhere;
@@ -30,7 +31,8 @@
 //     credential times, plugins and memory paths (left out), the lists of
 //     tools, skills, plugins, MCP servers and commands of system/init
 //     (emptied), the user's hooks (their lines left out), Codex's settings
-//     (left out);
+//     (left out), the models, modes and commands Antigravity offers (left
+//     out);
 //   - and last, anywhere: the name of the person running it, this
 //     computer's name and the home folder.
 //
@@ -277,21 +279,22 @@ var (
 	keptWords = set("type", "subtype", "role", "status", "phase", "kind", "name", "stop_reason", "startup_failure_reason",
 		"permissionMode", "apiKeySource", "claude_code_version", "output_style", "model", "trigger", "subagent_type",
 		"task_type", "last_tool_name", "tool_name", "tool", "server", "compact_result", "fast_mode_state", "view_mode",
-		"method", "codexErrorInfo")
+		"method", "codexErrorInfo", "sessionUpdate", "stopReason")
 	// taskStatuses are the statuses of Claude Code's task tools.
 	taskStatuses = set("pending", "in_progress", "completed", "deleted")
 	// digitsOnly is an id that is a number.
 	digitsOnly = regexp.MustCompile(`\A[0-9]+\z`)
 	// paths hold a file's path.
-	paths = set("cwd", "original_cwd", "file_path", "notebook_path", "path", "output_file", "outputFile", "filePath", "persistedOutputPath")
+	paths = set("cwd", "original_cwd", "file_path", "notebook_path", "path", "Path", "output_file", "outputFile", "filePath", "persistedOutputPath")
 	// ids hold an id; the uuid fields the id of the line itself.
 	ids = set("id", "session_id", "thread_id", "tool_use_id", "parent_tool_use_id", "task_id", "agent_id", "message_id",
 		"request_id", "run_id", "hook_id", "threadId", "turnId", "itemId", "clientId", "clientTurnId", "rootTurnId",
-		"agentThreadId", "senderThreadId", "receiverThreadIds", "sessionId", "processId", "sender_thread_id", "receiver_thread_ids", "agentId", "api_message_id", "taskId")
+		"agentThreadId", "senderThreadId", "receiverThreadIds", "sessionId", "processId", "sender_thread_id", "receiver_thread_ids", "agentId", "api_message_id", "taskId",
+		"messageId", "toolCallId")
 	// leftOut hold the account's or the computer's, and nothing a reader needs.
 	leftOut = set("plugins", "memory_paths", "messaging_socket_path", "credential_expires_at",
 		"additional_directories", "usageScopes", "config", "layers", "origins", "instructionSources", "userAgent", "codexHome",
-		"serverName", "installationId")
+		"serverName", "installationId", "models", "modes", "availableCommands", "agentCapabilities", "agentInfo", "authMethods")
 	// emptied are the lists of what is installed or connected.
 	emptied = set("tools", "skills", "slash_commands", "agents", "terminal_slash_commands", "mcp_servers")
 )
@@ -336,6 +339,16 @@ func (s *scrubber) value(key string, v any) any {
 			}
 			return out
 		}
+	case key == "configOptions":
+		// Antigravity's settings: which one, and what it is; the choices
+		// there are, are the account's.
+		options, _ := v.([]any)
+		out := make([]any, 0, len(options))
+		for _, o := range options {
+			m, _ := o.(map[string]any)
+			out = append(out, map[string]any{"id": m["id"], "currentValue": m["currentValue"]})
+		}
+		return out
 	case key == "rateLimits":
 		return map[string]any{}
 	case key == "diff":
@@ -414,9 +427,20 @@ func (s *scrubber) str(key, v string) string {
 		return s.path(v)
 	case keptWords[key]:
 		return s.text(v)
+	case strings.HasPrefix(v, agyWarning):
+		return s.text(v) // an error of Antigravity's own, which it is told by
+	case key == "oldText" || key == "newText":
+		return shaped(v, true)
 	}
-	return shape(v)
+	said := agyExited.FindString(v)
+	return said + shape(v[len(said):])
 }
+
+// agyWarning is how Antigravity begins an error of its own among the
+// model's words, agyExited what it writes before a command's output.
+const agyWarning = "\n⚠ "
+
+var agyExited = regexp.MustCompile(`\A(?:Duration: [^\n]*\n)?Command exited with code -?\d+\.\n\n(?:Command output:\n|No output from the command\.\z)?`)
 
 // id is the stand-in of an id: a UUID's all-same-digit one; a number's,
 // given as a number or a text, itself when it has six digits at most (a
@@ -488,9 +512,15 @@ func (s *scrubber) named(v string) string {
 
 // shape is a text with its words taken out: each letter x, each digit 0,
 // @ x, everything else (spaces, line breaks, punctuation) as it was.
-func shape(v string) string {
+func shape(v string) string { return shaped(v, false) }
+
+// shaped is shape; with cases, a capital letter becomes X, so that of a
+// file's text before and after a change something still differs.
+func shaped(v string, cases bool) string {
 	return strings.Map(func(r rune) rune {
 		switch {
+		case cases && unicode.IsUpper(r):
+			return 'X'
 		case unicode.IsLetter(r) || r == '@':
 			return 'x'
 		case unicode.IsDigit(r):

@@ -131,7 +131,7 @@ func TestEachProgramKeepsItsOwnFolder(t *testing.T) {
 	t.Parallel()
 	base := []string{"PATH=/usr/bin:/bin", "HOME=/Users/ann", "USER=ann", "LOGNAME=ann"}
 	const session = "0199aaaa-0000-7000-8000-000000000001"
-	for _, prog := range []agent.Program{agent.ClaudeCode{}, agent.Codex{}} {
+	for _, prog := range everyProgram() {
 		for _, set := range []bool{false, true} {
 			env := slices.Clone(base)
 			if set {
@@ -139,12 +139,15 @@ func TestEachProgramKeepsItsOwnFolder(t *testing.T) {
 			}
 			r := &Runner{env: env, d: Deps{Home: "/Users/ann", Dir: t.TempDir(), PassEnv: []string{"CODEX_HOME"}}}
 			c := &claim{r: r, g: &seam.Grant{}, prog: prog, home: "/Users/ann", place: &claimPlace{}}
-			want := map[string]string{"CLAUDE_CONFIG_DIR": "", "CODEX_HOME": filepath.Join(r.d.Dir, dirHomes, "codex")}
-			if prog.Name() == "claude" {
-				want = map[string]string{"CLAUDE_CONFIG_DIR": "", "CODEX_HOME": ""}
-				if set {
-					want = map[string]string{"CLAUDE_CONFIG_DIR": "/elsewhere/claude", "CODEX_HOME": "/Users/ann/.codex"} // passed, by name
-				}
+			want := map[string]string{"CLAUDE_CONFIG_DIR": "", "CODEX_HOME": ""}
+			if set {
+				want["CODEX_HOME"] = "/Users/ann/.codex" // passed, by name
+			}
+			switch {
+			case prog.Name() == "codex":
+				want["CODEX_HOME"] = filepath.Join(r.d.Dir, dirHomes, "codex")
+			case prog.Name() == "claude" && set:
+				want["CLAUDE_CONFIG_DIR"] = "/elsewhere/claude"
 			}
 			for what, got := range map[string][]string{"run": c.programEnv(), "probe": r.probeEnv(prog)} {
 				for name, dir := range want {

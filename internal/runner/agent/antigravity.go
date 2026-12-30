@@ -6,8 +6,9 @@
 // when it has one; session/new, or session/resume of the session; its
 // model and its thinking level, when the agent has them; then
 // session/prompt. A prompt sent while another goes on steers it (the
-// protocol's word): the first is answered at once, what it runs goes on,
-// and the agent reads the new one next. The input is closed once every
+// protocol's word): the first is answered at once, and the model's call
+// that goes on is finished, its words said and its tools run, before the
+// next one reads the new prompt. The input is closed once every
 // prompt was answered: the program then exits 0. A prompt is not answered
 // while a command the agent left in the background still runs.
 //
@@ -15,12 +16,15 @@
 //
 //   - accepted: the first thing the model makes after the prompt: a
 //     thought, words, a tool's call.
-//   - a message taken: the same, once every prompt before it was answered.
+//   - a message taken: once the prompt before it was answered, a call of
+//     the model's that began after: words or a thought once a call ended
+//     (the usage it used is told), or a tool the model waited for, since
+//     that answer; a second call's end; or the end of the last prompt.
 //   - done: the program exited 0, every prompt was answered, and the last
 //     as an end_turn that no error of the program's own came before.
-//   - final answer: of a prompt, the last words that no tool's call
-//     followed. A prompt that came once one was over adds its answer to
-//     those before.
+//   - final answer: of a prompt, the last words, said whole, that no tool's
+//     call followed. A prompt that came once one was over adds its answer
+//     to those before.
 //   - failed: anything else, told apart by the words of standard error, of
 //     a request refused and of the errors the program says. Those come as
 //     words of the agent's, on a line of their own that begins with a
@@ -123,7 +127,7 @@ func (Antigravity) Logged(line []byte) []byte {
 
 // Talk is the talk of a run of spec.
 func (Antigravity) Talk(spec RunSpec, in Input) Talk {
-	return &agyTalk{spec: spec, in: in, asked: map[string]func(agyLine) []Event{}, begun: map[string]bool{}}
+	return &agyTalk{spec: spec, in: in, asked: map[string]func(agyLine) []Event{}, begun: map[string]int{}}
 }
 
 // SignedIn is the command that says whether someone is signed in.
@@ -225,17 +229,20 @@ type agyTalk struct {
 	// waiting are the messages given before the first prompt went out.
 	waiting []Message
 	// prompts are the ids of the prompts sent and not yet answered, in
-	// order: what the model makes is the first's. read says that the first
-	// was taken: the model made something of it.
-	prompts []string
-	read    bool
-	over    bool // the input was let go of
+	// order. unread are the messages whose turn it is and that no call of
+	// the model's is known to have read; calls, how many calls ended since
+	// the last answer (the first of them may have begun before it), of all
+	// there were.
+	prompts      []string
+	unread       []string
+	calls, ended int
+	over         bool // the input was let go of
 
 	accepted  bool
-	completed bool            // the last prompt answered ended well
-	fault     bool            // an error of the program's own, and nothing of the model's since
-	errors    Tail            // the words of errors, their last keptStderr bytes
-	begun     map[string]bool // the tool calls begun and not ended, by id: each is begun once
+	completed bool           // the last prompt answered ended well
+	fault     bool           // an error of the program's own, and nothing of the model's since
+	errors    Tail           // the words of errors, their last keptStderr bytes
+	begun     map[string]int // the tool calls begun and not ended, by id, each with the model's calls ended by then: each is begun once
 	// step is the words being said, thinking the thought being thought, by
 	// their item's id; "" for none. said is the words so far, and long that
 	// they are more than is kept.
@@ -437,10 +444,10 @@ func (r *agyTalk) say(m Message) {
 	r.ask("session/prompt", map[string]any{"sessionId": r.session, "prompt": []any{map[string]any{"type": "text", "text": m.Text}}}, r.answered)
 }
 
-// answered reads the end of the prompt that goes on.
+// answered reads the end of the first prompt: of its work, or, another
+// waiting, of nothing but its turn (what the model says goes on).
 func (r *agyTalk) answered(l agyLine) []Event {
-	events := r.settled()
-	r.prompts, r.read = r.prompts[1:], false
+	r.prompts = r.prompts[1:]
 	var end struct {
 		Reason string     `json:"stopReason"`
 		Usage  *agyTokens `json:"usage"`
@@ -457,13 +464,31 @@ func (r *agyTalk) answered(l agyLine) []Event {
 		r.now = *end.Usage
 	}
 	r.usage, r.now = r.used(), agyTokens{}
+	var events []Event
 	if len(r.prompts) == 0 {
+		events = r.settled()
+		if r.completed {
+			events = append(events, r.heard()...)
+		}
 		r.close()
-	} else if r.final != "" {
-		r.answers = append(r.answers, r.final)
-		r.final = ""
+	} else {
+		if r.final != "" { // said whole, and nothing after it: its answer
+			r.answers = append(r.answers, r.final)
+			r.final = ""
+		}
+		r.unread, r.calls = append(r.unread, r.prompts[0]), 0
 	}
 	return append(events, UsageSaid{Usage: r.usage})
+}
+
+// heard is the model having read every message whose turn it is.
+func (r *agyTalk) heard() []Event {
+	var events []Event
+	for _, id := range r.unread {
+		events = append(events, MessageTaken{ID: id})
+	}
+	r.unread = nil
+	return events
 }
 
 // used is what the run used so far.
@@ -529,16 +554,22 @@ func (r *agyTalk) Line(line []byte) []Event {
 func (r *agyTalk) told(u agyUpdate) []Event {
 	switch u.Kind {
 	case "usage_update":
-		if t := u.Meta.Antigravity.Turn; t != nil {
+		var events []Event
+		if t := u.Meta.Antigravity.Turn; t != nil { // a call of the model's ended
 			r.now = *t
+			events = r.settled()
+			r.ended++
+			if r.calls++; r.calls > 1 {
+				events = append(events, r.heard()...)
+			}
 		}
 		r.usage.ContextTokens, r.usage.ContextWindow = u.Used, u.Size
-		return []Event{UsageSaid{Usage: r.used()}}
+		return append(events, UsageSaid{Usage: r.used()})
 	case "config_option_update":
 		r.options(u.Options)
 		return []Event{UsageSaid{Usage: r.used()}}
 	case "agent_thought_chunk":
-		events := r.made()
+		events := r.saying()
 		if item := toolKey("thought " + u.MessageID); item != r.thinking {
 			events = append(append(events, r.settled()...), ThoughtBegun{ID: item})
 			r.thinking = item
@@ -556,21 +587,22 @@ func (r *agyTalk) told(u agyUpdate) []Event {
 	return nil
 }
 
-// made is the model having made something: the prompt that goes on was
-// taken.
+// made is the model having made something: the run's prompt was taken.
 func (r *agyTalk) made() []Event {
 	r.fault = false
-	if r.read || len(r.prompts) == 0 {
+	if r.accepted {
 		return nil
 	}
-	r.read = true
-	var events []Event
-	if !r.accepted {
-		r.accepted = true
-		events = append(events, TurnTaken{})
-	}
-	if m := r.prompts[0]; m != promptID {
-		events = append(events, MessageTaken{ID: m})
+	r.accepted = true
+	return []Event{TurnTaken{}}
+}
+
+// saying is the model saying or thinking something: a call goes on, and
+// one that began after the last answer once another ended since.
+func (r *agyTalk) saying() []Event {
+	events := r.made()
+	if r.calls > 0 {
+		events = append(events, r.heard()...)
 	}
 	return events
 }
@@ -590,15 +622,15 @@ func (r *agyTalk) words(item, text string) []Event {
 			return nil // a step's words begin after empty lines
 		}
 	}
-	events := r.made()
+	events := r.saying()
 	if item != r.step {
 		events = append(events, r.settled()...)
 		r.step = item
 	}
-	if r.said.Len()+len(text) > MaxFinal {
-		r.long = true
-	} else if !r.long {
-		r.said.WriteString(text)
+	if !r.long {
+		kept := CutText(text, MaxFinal-r.said.Len())
+		r.said.WriteString(kept)
+		r.long = len(kept) < len(text)
 	}
 	return append(events, TextGrew{ID: item, Text: text})
 }
@@ -636,13 +668,13 @@ func (r *agyTalk) tool(u agyUpdate) []Event {
 	var in agyInput
 	_ = json.Unmarshal(u.RawInput, &in) // of another form: titled by its first words
 	var events []Event
-	if !r.begun[key] {
+	if _, begun := r.begun[key]; !begun {
 		events = append(r.made(), r.settled()...)
 		r.final = ""
 		if len(r.begun) >= wire.MaxOpen {
 			clear(r.begun) // past that, one may begin twice
 		}
-		r.begun[key] = true
+		r.begun[key] = r.ended
 		if u.Name != "update_steps" {
 			call := ToolCall{Tool: u.Name, Class: agyClasses[u.Name], Command: in.CommandLine, Path: in.Path, Pattern: in.Query}
 			if call.Class == toolOther {
@@ -653,6 +685,9 @@ func (r *agyTalk) tool(u agyUpdate) []Event {
 	}
 	if !ended {
 		return events
+	}
+	if r.begun[key] == r.ended && r.step == "" && r.thinking == "" {
+		r.calls = max(r.calls, 1) // the model waited for it: its next call begins now
 	}
 	delete(r.begun, key)
 	if u.Name == "update_steps" {

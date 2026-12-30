@@ -34,6 +34,7 @@ var Tools = []string{
 	"Agent", "Bash", "BashOutput", "Edit", "ExitPlanMode", "Glob", "Grep", "KillShell", "MultiEdit", "NotebookEdit",
 	"Read", "Task", "TaskCreate", "TaskGet", "TaskList", "TaskUpdate", "TodoWrite", "ToolSearch", "WebFetch", "WebSearch", "Write",
 	"spawn_agent", "wait",
+	"edit_file", "invoke_subagent", "read_file", "run_command", "schedule", "search_text", "search_web", "update_steps", "write_file",
 	"docs", "search",
 }
 
@@ -99,7 +100,7 @@ func UnfitValue(v any) string {
 
 // toolName is the name of the tool an object of the protocols names: a
 // Claude Code tool_use's name, a tool_name, a Codex MCP call's server and
-// tool.
+// tool, the name of an Antigravity tool call.
 func toolName(v map[string]any) string {
 	for _, key := range []string{"tool_name", "server", "tool"} {
 		if s, ok := v[key].(string); ok && s != "" {
@@ -108,7 +109,7 @@ func toolName(v map[string]any) string {
 			}
 		}
 	}
-	if v["type"] == "tool_use" || v["type"] == "server_tool_use" {
+	if v["type"] == "tool_use" || v["type"] == "server_tool_use" || v["toolCallId"] != nil {
 		if s, ok := v["name"].(string); ok {
 			return s
 		}

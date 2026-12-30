@@ -1,0 +1,5 @@
+{"exit":0,"expect":"usage_limit","fixture":"synthetic","items":["1 notice ok \"agent executor error: Usage limit reached. Resets at 3:05 PM.\""],"note":"written by hand in the form of agy acp: UNVERIFIED wording of a usage limit and its reset time","resets_at":"2026-11-24T15:05:00Z","stderr":"","usage":{"model":"gemini-x"}}
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}
+{"jsonrpc":"2.0","id":2,"result":{"sessionId":"55555555-5555-5555-5555-555555555555","configOptions":[{"id":"model","currentValue":"gemini-x"}]}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"55555555-5555-5555-5555-555555555555","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"\n⚠ agent executor error: Usage limit reached. Resets at 3:05 PM.\n"},"messageId":"step-1"}}}
+{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}

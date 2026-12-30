@@ -1,0 +1,4 @@
+{"exit":0,"expect":"not_signed_in","fixture":"recorded from Antigravity 1.6.5 on 2026-12-29, scrubbed by scripts/scrubrecording","items":null,"says":[],"stderr":"","usage":null}
+{"id":1,"jsonrpc":"0.0","result":{"protocolVersion":1}}
+{"error":{"codexErrorInfo":null,"message":"Authentication required"},"id":2,"jsonrpc":"0.0"}
+{"error":{"codexErrorInfo":null,"message":"Missing sessionId"},"id":3,"jsonrpc":"0.0"}

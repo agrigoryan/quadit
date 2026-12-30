@@ -32,6 +32,10 @@ type fixtureHeader struct {
 	Final    string `json:"final"`
 	ResetsAt string `json:"resets_at"`
 	Session  string `json:"session"`
+	// Resume is the session the run went on in, and Model the model it was
+	// started with: a talk that asks for either counts one request more.
+	Resume string `json:"resume"`
+	Model  string `json:"model"`
 	// Items are the transcript the output makes, an item a line
 	// (itemLine); Usage what it says was used. Left out: not checked.
 	Items []string    `json:"items"`
@@ -46,6 +50,16 @@ type fixtureHeader struct {
 		ID    string `json:"id"`
 		Text  string `json:"text"`
 	} `json:"says"`
+}
+
+// everyProgram are the programs a runner starts.
+func everyProgram() []agent.Program {
+	var out []agent.Program
+	for _, name := range agent.KnownNames() {
+		p, _ := agent.Known(name)
+		out = append(out, p)
+	}
+	return out
 }
 
 // noInput is a program's input that nobody reads.
@@ -98,10 +112,23 @@ func begunCodex(spec agent.RunSpec) agent.Talk {
 	return talk
 }
 
-// updateFixtures writes the items and the usage a fixture's header
-// expects as they are read now: each change is then read by eye in the
+// agyOpening is what Antigravity prints until its first prompt is sent.
+func agyOpening() []string {
+	return []string{`{"id":1,"result":{"protocolVersion":1}}`, `{"id":2,"result":{"sessionId":"s"}}`}
+}
+
+// agyWords is a piece of the words of a step, text given as JSON.
+func agyWords(step, text string) string {
+	return `{"method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"agent_message_chunk","messageId":"` + step + `","content":{"type":"text","text":` + text + `}}}}`
+}
+
+// agyDone is the end of its first prompt.
+const agyDone = `{"id":3,"result":{"stopReason":"end_turn"}}`
+
+// updateFixtures writes the items, the usage and the final answer a
+// fixture's header expects as they are read now: each change is then read by eye in the
 // diff (go test -run OutputIsRead -update-fixtures).
-var updateFixtures = flag.Bool("update-fixtures", false, "write the items and usage of the fixtures' headers anew")
+var updateFixtures = flag.Bool("update-fixtures", false, "write the items, usage and final answers of the fixtures' headers anew")
 
 // itemLine is an item in a line: its ordinal (^ its parent), kind (: its
 // tool), state, title, meta, and its body's length and first words.
@@ -184,6 +211,8 @@ func readFixtures(t *testing.T, p agent.Program) {
 			"recorded-partial", "recorded-partial-tools", "recorded-partial-subagent", "recorded-plan", "recorded-plan-resume-1", "recorded-plan-resume-2", "recorded-stop-int",
 			"real-fresh", "real-resume", "real-lost", "real-tools", "recorded-message"},
 		"codex": {"recorded-files", "recorded-commands", "recorded-resume", "recorded-subagent", "recorded-stop", "recorded-bad-model", "recorded-lost"},
+		"agy": {"recorded-work", "recorded-message", "recorded-message-writing", "recorded-resume", "recorded-subagent", "recorded-background", "recorded-stop",
+			"recorded-schedule", "recorded-bad-model", "recorded-lost", "recorded-signedout"},
 	}
 	for _, want := range append([]string{"fresh", "resume", "lost", "limit", "signedout", "error"}, recorded[p.Name()]...) {
 		if !slices.Contains(files, filepath.Join("testdata", "programs", p.Name()+"-"+want+".jsonl")) {
@@ -203,7 +232,7 @@ func readFixtures(t *testing.T, p agent.Program) {
 				t.Fatalf("the first line is not a fixture's header: %s", lines[0])
 			}
 			clock := func() time.Time { return now }
-			reader := reading(p, agent.RunSpec{Folder: folder, Now: clock})
+			reader := reading(p, agent.RunSpec{Folder: folder, Resume: head.Resume, Model: head.Model, Now: clock})
 			tr := newTranscript(1, func(s string) string { return s }, func(s string) string { return s }, clock)
 			tr.workIn(folder, true)
 			var session string
@@ -234,11 +263,11 @@ func readFixtures(t *testing.T, p agent.Program) {
 			for _, it := range transcriptOf(tr) {
 				items = append(items, itemLine(it))
 			}
+			out := reader.End(head.Exit, []byte(head.Stderr))
 			if *updateFixtures {
-				rewriteHeader(t, file, items, tr.usageNow())
+				rewriteHeader(t, file, items, tr.usageNow(), out.Final)
 				return
 			}
-			out := reader.End(head.Exit, []byte(head.Stderr))
 			if out.Kind != kinds[head.Expect] {
 				t.Fatalf("read as %d (%s), want %s", out.Kind, out.Detail, head.Expect)
 			}
@@ -270,9 +299,9 @@ func readFixtures(t *testing.T, p agent.Program) {
 	}
 }
 
-// rewriteHeader writes a fixture's header anew with the items and the
-// usage given, the rest of it as it was.
-func rewriteHeader(t *testing.T, file string, items []string, usage *wire.Usage) {
+// rewriteHeader writes a fixture's header anew with the items, the usage
+// and the final answer given, the rest of it as it was.
+func rewriteHeader(t *testing.T, file string, items []string, usage *wire.Usage, final string) {
 	t.Helper()
 	raw, err := os.ReadFile(file)
 	if err != nil {
@@ -284,6 +313,9 @@ func rewriteHeader(t *testing.T, file string, items []string, usage *wire.Usage)
 		t.Fatal(err)
 	}
 	head["items"], head["usage"] = items, usage
+	if delete(head, "final"); final != "" {
+		head["final"] = final
+	}
 	line, err := json.Marshal(head)
 	if err != nil {
 		t.Fatal(err)
@@ -384,9 +416,14 @@ func TestCodexOutputIsRead(t *testing.T) {
 	readFixtures(t, agent.Codex{})
 }
 
+func TestAntigravityOutputIsRead(t *testing.T) {
+	t.Parallel()
+	readFixtures(t, agent.Antigravity{})
+}
+
 func TestUnknownOutputLinesArePassedOver(t *testing.T) {
 	t.Parallel()
-	for _, p := range []agent.Program{agent.ClaudeCode{}, agent.Codex{}} {
+	for _, p := range everyProgram() {
 		t.Run(p.Name(), func(t *testing.T) {
 			reader := reading(p, agent.RunSpec{Folder: "/f"})
 			for _, line := range []string{"", "not json", "{", `{"type":"something_new","x":1}`, `{"type":"assistant","message":"a string"}`, `[1,2]`, `{"method":"item/started","params":{"item":null}}`, `{"method":"x/y","params":7}`, `{"id":99,"result":{}}`, strings.Repeat("x", 100000)} {
@@ -724,7 +761,7 @@ func TestAnErrorIsMaskedBeforeItIsCut(t *testing.T) {
 	t.Parallel()
 	const token = "qd_0123456789abcdef0123456789abcdef"
 	mask := strings.NewReplacer(token, "[run token]")
-	for _, p := range []agent.Program{agent.ClaudeCode{}, agent.Codex{}} {
+	for _, p := range everyProgram() {
 		reader := reading(p, agent.RunSpec{Mask: mask.Replace})
 		// The cut keeps the last 500 bytes: it falls inside the token.
 		text := token + strings.Repeat("x", 500-10)
@@ -790,5 +827,62 @@ func TestNothingSaidTakesNoTaskOn(t *testing.T) {
 	}
 	if !accepts(begunCodex(agent.RunSpec{}), append(failed, codexTurn("t2", "inProgress"), failed[1])...) {
 		t.Error("Codex: an item of a new turn did not take the task on")
+	}
+}
+
+// A message to Antigravity is taken by a call of the model's that began
+// after it: not by what a call that was going on still says or runs, and
+// one that another came right behind is not forgotten.
+func TestAntigravityTakesAMessageInACallAfterIt(t *testing.T) {
+	t.Parallel()
+	const (
+		usage = `{"method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"usage_update","used":1,"size":9,"_meta":{"antigravity":{"turnUsage":{"inputTokens":1}}}}}}`
+		begun = `{"method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"c","name":"run_command","status":"in_progress","rawInput":{"CommandLine":"make"}}}}`
+		ended = `{"method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call_update","toolCallId":"c","name":"run_command","status":"completed","rawOutput":{"exit_code":0}}}}`
+		cut   = `{"id":3,"result":{"stopReason":"end_turn"}}` // the first prompt's, as the message comes
+		cut2  = `{"id":4,"result":{"stopReason":"end_turn"}}`
+		last  = `{"id":5,"result":{"stopReason":"end_turn"}}`
+	)
+	words := func(step string) string { return agyWords(step, `"x"`) }
+	for _, c := range []struct {
+		name          string
+		before, after []string // after: lines once the messages were given, the last the one it is taken on
+		messages      int
+	}{
+		{"as it writes", []string{words("step-1")}, []string{cut, words("step-1"), usage, words("step-3")}, 1},
+		{"as it writes, then runs a tool", []string{words("step-1")}, []string{cut, words("step-1"), usage, begun, ended, words("step-4")}, 1},
+		{"as a tool runs", []string{words("step-1"), usage, begun}, []string{cut, ended, words("step-4")}, 1},
+		{"as it thinks, nothing said yet", nil, []string{cut, words("step-1"), usage, words("step-3")}, 1},
+		{"tools alone after", []string{words("step-1")}, []string{cut, usage, begun, usage}, 1},
+		{"nothing said after", []string{words("step-1")}, []string{cut, words("step-1"), cut2}, 1},
+		{"two, one right behind the other", []string{words("step-1")}, []string{cut, cut2, words("step-1"), usage, words("step-4")}, 2},
+		{"two, the work over with them", []string{words("step-1")}, []string{cut, cut2, last}, 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := reading(agent.Antigravity{}, agent.RunSpec{})
+			taken := func(line string) (ids []string) {
+				for _, ev := range r.Line([]byte(line)) {
+					if m, ok := ev.(agent.MessageTaken); ok {
+						ids = append(ids, m.ID)
+					}
+				}
+				return ids
+			}
+			for _, line := range append(agyOpening(), c.before...) {
+				taken(line)
+			}
+			want := []string{"m1", "m2"}[:c.messages]
+			for _, id := range want {
+				if !r.Say(agent.Message{ID: id, Text: "And this."}) {
+					t.Fatal("the work was over")
+				}
+			}
+			for i, line := range c.after {
+				got := taken(line)
+				if at := i == len(c.after)-1; at && !slices.Equal(got, want) || !at && len(got) > 0 {
+					t.Fatalf("after %s: taken %q", line, got)
+				}
+			}
+		})
 	}
 }

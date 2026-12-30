@@ -115,13 +115,14 @@ func TestAProgramThatEndsWellWithoutTakingTheTaskOnIsNotDone(t *testing.T) {
 func TestAnAnswerCutIsCutBetweenCharacters(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("a", agent.MaxFinal-1) + "é and more"
-	for _, p := range []agent.Program{agent.ClaudeCode{}, agent.Codex{}} {
+	for _, p := range everyProgram() {
 		reader := reading(p, agent.RunSpec{})
 		quoted, _ := json.Marshal(long)
 		lines := map[string][]string{
 			"claude": {`{"type":"assistant","message":{"content":[{"type":"text","text":"x"}]}}`, `{"type":"result","subtype":"success","is_error":false,"result":` + string(quoted) + `}`},
 			"codex": append(codexOpening(), codexTurn("t1", "inProgress"),
 				codexItem("completed", `"id":"i","type":"agentMessage","phase":"final_answer","text":`+string(quoted)), codexTurn("t1", "completed")),
+			"agy": append(agyOpening(), agyWords("step-1", string(quoted)), agyDone),
 		}[p.Name()]
 		for _, line := range lines {
 			reader.Line([]byte(line))
@@ -135,10 +136,11 @@ func TestAnAnswerCutIsCutBetweenCharacters(t *testing.T) {
 
 func TestALineNotInUTF8OrLostIsUnreadableAndTakesBackAnEnd(t *testing.T) {
 	t.Parallel()
-	for _, p := range []agent.Program{agent.ClaudeCode{}, agent.Codex{}} {
+	for _, p := range everyProgram() {
 		lines := map[string][]string{
 			"claude": {`{"type":"assistant","message":{"content":[{"type":"text","text":"x"}]}}`, `{"type":"result","subtype":"success","is_error":false,"result":"Done."}`},
 			"codex":  append(codexOpening(), codexTurn("t1", "inProgress"), codexItem("completed", `"id":"i","type":"agentMessage","text":"Done."`), codexTurn("t1", "completed")),
+			"agy":    append(agyOpening(), agyWords("step-1", `"Done."`), agyDone),
 		}[p.Name()]
 		for _, last := range [][]byte{[]byte("{\"type\":\"result\",\"result\":\"\xff\"}"), nil} {
 			reader := reading(p, agent.RunSpec{})

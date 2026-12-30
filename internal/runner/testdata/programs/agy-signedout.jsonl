@@ -1,0 +1,5 @@
+{"accepted":false,"exit":0,"expect":"not_signed_in","fixture":"synthetic","items":["1 notice ok \"agent executor error: generating and executing: Error 400, Message: API key not valid. Please pass a valid API key., Status: INVALID_ARGUMENT\""],"note":"written by hand in the form of agy acp; the words are Antigravity 1.6.5's for a key refused, cut","stderr":"","usage":{"model":"gemini-x"}}
+{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}
+{"jsonrpc":"2.0","id":2,"result":{"sessionId":"55555555-5555-5555-5555-555555555555","configOptions":[{"id":"model","currentValue":"gemini-x"}]}}
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"55555555-5555-5555-5555-555555555555","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"\n⚠ agent executor error: generating and executing: Error 400, Message: API key not valid. Please pass a valid API key., Status: INVALID_ARGUMENT\n"},"messageId":"step-1"}}}
+{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}
