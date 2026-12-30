@@ -12,7 +12,7 @@ test("a schedule added beside a project's chat asks its agent, and can be paused
   project,
   handle,
 }) => {
-  await agents.play(claudeSays("Two pull requests wait for you."));
+  await agents.play(claudeSays("Looking.", "Two pull requests wait for you."));
   const key = await chatOf(page, project.key);
   await agents.cli("do", "chat.set_agent", JSON.stringify({ id: key, agent: `@${handle}` }));
   await page.goto(`/${WORKSPACE.slug}/p/${project.key}/chat`);
