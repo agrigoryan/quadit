@@ -193,13 +193,20 @@ func (r *Runner) Taken(ref seam.ClaimRef, items []string) error {
 		if run.State != core.RunRunning {
 			return claimLost()
 		}
-		n, err := store.UpdateIn(c.ctx, c.tx, "notifications", map[string]any{"run_id": run.ID}, "id", items, store.Null("run_id"),
+		taken, err := store.ListIn[core.Notification](c.ctx, c.tx, "id", items, store.Null("run_id"),
 			store.NotNull("given_at"), store.Eq("user_id", run.AgentID), store.Eq("thread_id", run.ThreadID))
-		if err != nil || n == 0 {
+		if err != nil || len(taken) == 0 {
+			return err
+		}
+		heard, ids := run.HeardAt, []string{}
+		for _, n := range taken {
+			heard, ids = max(heard, n.CreatedAt), append(ids, n.ID)
+		}
+		if _, err := store.UpdateIn(c.ctx, c.tx, "notifications", map[string]any{"run_id": run.ID}, "id", ids); err != nil {
 			return err
 		}
 		p := newPatch()
-		p.put("heard_at", run.HeardAt, c.at)
+		p.put("heard_at", run.HeardAt, heard)
 		_, err = c.move(run, []string{core.RunRunning}, p)
 		return err
 	})

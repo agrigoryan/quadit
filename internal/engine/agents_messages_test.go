@@ -81,9 +81,12 @@ func TestAnAgentAtWorkIsGivenWhatItsPersonWrites(t *testing.T) {
 		if heard := sw.run(g.Ref.Run).HeardAt; heard != 0 {
 			t.Fatal("heard before its program took it")
 		}
+		sw.k.pass(time.Second) // when it was taken is not when it was written
 		sw.ok("taken", sw.r.Taken(g.Ref, []string{items[0].ID, items[1].ID}))
-		if sw.run(g.Ref.Run).HeardAt == 0 {
-			t.Fatal("the run does not say that it heard")
+		var second core.Notification
+		sw.ok("read the item", sw.db().Get(sw.ctx(), &second, store.Eq("id", items[1].ID)))
+		if heard := sw.run(g.Ref.Run).HeardAt; heard != second.CreatedAt {
+			t.Fatalf("heard at %d, the last message written at %d", heard, second.CreatedAt)
 		}
 		sw.finished(g, seam.Ended{State: core.RunDone, Final: "Drawn, red and large."})
 		sw.noGrant()

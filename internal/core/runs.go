@@ -60,7 +60,7 @@ const (
 	WaitsAgentsOff           = "agents_off"            // the install's agents are turned off
 	WaitsNotInstalled        = "not_installed"         // the agent's program is not installed on the host
 	WaitsNotSignedIn         = "not_signed_in"         // the program is not signed in there
-	WaitsNoAccountKey        = "no_account_key"        // its agent's API-key account has no key that can be read
+	WaitsNoAccountKey        = "no_account_key"        // its agent's API-key account has no key that can be read, or one that was refused
 	WaitsPaused              = "paused"                // the install's agents are paused
 	WaitsWorkspaceNotAllowed = "workspace_not_allowed" // the install admin has not allowed agents in this workspace
 	WaitsWorkspaceOff        = "workspace_off"         // the workspace's admins turned agents off
@@ -227,8 +227,8 @@ type Run struct {
 	PreparingAt int64 `json:"-" db:"preparing_at,null"`
 	LaunchedAt  int64 `json:"-" db:"launched_at,null"`
 	AcceptedAt  int64 `json:"accepted_at,omitempty" db:"accepted_at,null"`
-	// HeardAt is when its agent last took a message its person wrote while
-	// it worked.
+	// HeardAt is when the last message its agent took while it worked was
+	// written: of its person's, it heard those up to then.
 	HeardAt  int64 `json:"heard_at,omitempty" db:"heard_at,null"`
 	EndedAt  int64 `json:"ended_at,omitempty" db:"ended_at,null"`
 	ReapedAt int64 `json:"-" db:"reaped_at,null"`

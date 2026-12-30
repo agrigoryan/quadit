@@ -67,7 +67,7 @@ interface Whose {
 
 /**
  * Moves the reply of each run that heard messages as it worked after the
- * last of them (heard_at is when it last took one), as a turn of its own.
+ * last of them (heard_at is when that one was written), as a turn of its own.
  * What a schedule posts is never heard so: it waits for a run of its own.
  */
 function repliesAfterWhatWasHeard(items: ChatItem[]) {
