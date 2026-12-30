@@ -327,6 +327,49 @@ func TestATreeIsMadeGivenUpBusyAndGrantedAgain(t *testing.T) {
 	})
 }
 
+// TestAnInstallOlderThanAProgramRunsIt: an install that first ran agents
+// before Quadit knew Antigravity has no row of it, and says it is not
+// installed. The next start of the server adds it, the probe's find is
+// kept, and the run that waited goes, nothing asked again.
+func TestAnInstallOlderThanAProgramRunsIt(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		of := store.Eq("program", core.ProgramAntigravity)
+		for _, table := range []string{"host_logins", "accounts", "programs"} {
+			if _, err := sw.db().Delete(sw.ctx(), table, of); err != nil {
+				t.Fatal(err)
+			}
+		}
+		sw.do(sw.owner.ID, "agent.create", M{"program": core.ProgramAntigravity, "name": "Gemini", "handle": "gemini"})
+		sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@gemini"})
+		probe := func() {
+			t.Helper()
+			ref, err := sw.r.ProbeBegin(sw.fence())
+			sw.ok("probe", err)
+			sw.ok("programs", sw.r.Programs(ref, []seam.Found{{Program: core.ProgramAntigravity, Version: "1.6.5", SignedIn: true, SignIn: core.SignInSubscription, Path: "/bin/agy"}}))
+		}
+		probe()
+		sw.noGrant()
+		var waiting []core.Run
+		sw.ok("runs", sw.db().List(sw.ctx(), &waiting, store.Q{}))
+		waits, err := sw.e.RunsWaitFor(sw.ctx(), sw.db(), waiting, sw.k.now().UnixMilli())
+		if err != nil || len(waiting) != 1 || waits[waiting[0].ID].Reason != core.WaitsNotInstalled {
+			t.Fatalf("the runs %+v wait for %+v, %v", waiting, waits, err)
+		}
+
+		sw.take()
+		probe()
+		if g := sw.grant(); g.Agent.Program != core.ProgramAntigravity || g.Ref.Run != waiting[0].ID {
+			t.Fatalf("granted run %s of %q, want the one that waited", g.Ref.Run, g.Agent.Program)
+		}
+		sw.take() // the rows are there: nothing is added twice
+		if n, err := sw.st.Count(sw.ctx(), "host_logins", of); err != nil || n != 1 {
+			t.Fatalf("%d sign-ins of it, %v", n, err)
+		}
+	})
+}
+
 // TestTheHolderReportsWhatItFinds: a probe's programs are written under
 // its observation and an older one's are not; a group that could not be
 // reaped is quarantined once, keeps its source from grants, and goes when
