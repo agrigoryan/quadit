@@ -10,6 +10,7 @@ import (
 	"errors"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
@@ -94,39 +96,60 @@ type Folder struct {
 }
 
 // Furnish makes dir as prog's folder, with what Quadit writes in it: a
-// file that a run changed is as it was again.
+// file that a run changed is as it was again. The folder dir is in is
+// Quadit's alone, while a run may have left anything in dir: no link in it
+// is followed out of there, and nothing it left is read.
 func Furnish(prog Program, dir string) error {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	parent, name := filepath.Split(filepath.Clean(dir))
+	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return err
 	}
-	for name, text := range prog.Folder().Files {
-		path := filepath.Join(dir, filepath.FromSlash(name))
-		if was, err := os.ReadFile(path); err == nil && string(was) == text {
-			continue
-		}
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	in, err := os.OpenRoot(parent)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	if err := folderIn(in, name); err != nil {
+		return err
+	}
+	for file, text := range prog.Folder().Files {
+		file = path.Join(name, file)
+		if err := folderIn(in, path.Dir(file)); err != nil {
 			return err
 		}
-		if err := writeWhole(path, text); err != nil {
+		if err := writeWhole(in, file, text); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// writeWhole writes a file at once: a program starting meanwhile reads it
-// as it was or as it is.
-func writeWhole(path, text string) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".quadit-*") // 0600
+// folderIn makes name a folder in in, in place of whatever else is there.
+func folderIn(in *os.Root, name string) error {
+	if at, err := in.Lstat(name); err == nil && !at.IsDir() {
+		if err := in.Remove(name); err != nil {
+			return err
+		}
+	}
+	return in.MkdirAll(name, 0o700)
+}
+
+// writeWhole writes the file name in in at once: a program starting
+// meanwhile reads it as it was or as it is.
+func writeWhole(in *os.Root, name, text string) error {
+	made := path.Join(path.Dir(name), ".quadit-"+id.New())
+	f, err := in.OpenFile(made, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(f.Name()) // nothing, once it was renamed
 	_, err = f.WriteString(text)
-	if err := errors.Join(err, f.Close()); err != nil {
-		return err
+	if err = errors.Join(err, f.Close()); err == nil {
+		err = in.Rename(made, name)
 	}
-	return os.Rename(f.Name(), path)
+	if err != nil {
+		_ = in.Remove(made) // what failed is told
+	}
+	return err
 }
 
 // knownPrograms are the programs a runner starts, by their
