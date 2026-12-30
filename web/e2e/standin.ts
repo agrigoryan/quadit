@@ -71,9 +71,9 @@ export async function standInPath(dir: string): Promise<string> {
 /** Plays `scripts` from the next start on, one a start, the last one again past the end. */
 export async function play(dir: string, scripts: Step[][]) {
   await writeFile(join(dir, "scripts.json"), JSON.stringify(scripts));
-  // The marks of the starts played so far: the next start is the first again.
+  // The marks of the starts played so far, and their record: the next start is the first again.
   for (const name of await readdir(dir)) {
-    if (name.startsWith("scripts.json.start-")) await rm(join(dir, name), { force: true });
+    if (name.startsWith("scripts.json.start-") || name === "record.jsonl") await rm(join(dir, name), { force: true });
   }
 }
 
@@ -91,7 +91,7 @@ export interface Start {
   signal?: string;
 }
 
-/** What each start of the stand-in was given, in order. */
+/** What each start of the stand-in was given since the scripts it plays were set, in order. */
 export async function starts(dir: string): Promise<Start[]> {
   const raw = await readFile(join(dir, "record.jsonl"), "utf8").catch(() => "");
   return raw

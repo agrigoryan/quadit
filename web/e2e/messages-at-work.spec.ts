@@ -22,9 +22,9 @@ async function chatAtWork(page: Page, agents: AgentsServer, project: string, han
   return { key, conversation };
 }
 
-/** What each run of these tests was started with, and what each heard as it worked. */
-async function played(agents: AgentsServer, from: number) {
-  const all = (await agents.starts()).slice(from);
+/** What each run was started with, and what each heard as it worked. */
+async function played(agents: AgentsServer) {
+  const all = await agents.starts();
   return { runs: all.filter((s) => s.argv), heard: all.flatMap((s) => (s.heard ? [s.heard] : [])) };
 }
 
@@ -34,7 +34,6 @@ test("a message to a chat's agent at work waits, then is received in the same ru
   project,
   handle,
 }) => {
-  const before = (await agents.starts()).length;
   const gate = randomUUID();
   await agents.play([
     claude.init(),
@@ -62,7 +61,7 @@ test("a message to a chat's agent at work waits, then is received in the same ru
   expect(said).toMatch(/Plan it\..*Make it round\..*The arena is round\./);
 
   // It heard it as it worked: no other run was started for it.
-  const { runs, heard } = await played(agents, before);
+  const { runs, heard } = await played(agents);
   expect(runs).toHaveLength(1);
   expect(heard).toHaveLength(1);
   expect(heard[0]).toContain("Make it round.");
@@ -74,7 +73,6 @@ test("Stop and send stops a chat's run and starts the next with the message, in 
   project,
   handle,
 }) => {
-  const before = (await agents.starts()).length;
   await agents.play(claudeWorks("Planning the arena."), claudeSays("Starting over.", "A square one, then."));
   const { conversation } = await chatAtWork(page, agents, project.key, handle, "Planning the arena.");
 
@@ -88,7 +86,7 @@ test("Stop and send stops a chat's run and starts the next with the message, in 
   await expect(conversation.getByText("A square one, then.")).toBeVisible({ timeout: 30_000 });
   await expect(stopAndSend).toHaveCount(0);
 
-  const { runs, heard } = await played(agents, before);
+  const { runs, heard } = await played(agents);
   expect(runs).toHaveLength(2);
   expect(heard).toHaveLength(0);
   expect(runs[1]?.stdin).toContain("No: make it square.");
@@ -96,7 +94,6 @@ test("Stop and send stops a chat's run and starts the next with the message, in 
 });
 
 test("Stop and send does the same from a task's comment box", async ({ page, agents, project, handle }) => {
-  const before = (await agents.starts()).length;
   await agents.play(claudeWorks("Drawing the boss."), claudeSays("Starting over.", "Crimson now."));
   const key = await project.newTask("Draw the boss", `assignee=@${handle}`);
   await page.goto(`/${WORKSPACE.slug}/task/${key}`);
@@ -108,7 +105,7 @@ test("Stop and send does the same from a task's comment box", async ({ page, age
   await expect(first.getByText(`Stopped by ${OWNER.name}.`)).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("Crimson now.")).toBeVisible({ timeout: 30_000 });
 
-  const { runs } = await played(agents, before);
+  const { runs } = await played(agents);
   expect(runs).toHaveLength(2);
   expect(runs[1]?.stdin).toContain("Make it crimson.");
 });

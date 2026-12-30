@@ -37,7 +37,7 @@ export interface AgentsServer {
   cli(...args: string[]): Promise<string>;
   /** What the stand-in plays from its next start on: one script a start, the last one again past the end. */
   play(...scripts: Step[][]): Promise<void>;
-  /** What each start of the stand-in was given. */
+  /** What each start of the stand-in was given since play. */
   starts(): ReturnType<typeof starts>;
   /** A step that waits until the test lets it go on (release, by the same name, new to the worker). */
   gate(name: string): Step;
