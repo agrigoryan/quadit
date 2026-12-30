@@ -19,14 +19,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner"
 	"github.com/agrigoryan/quadit/internal/runner/masker"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/runner/system"
-	"github.com/agrigoryan/quadit/internal/store"
 )
 
 // agentsOff keeps every server of this process from holding the agents:
@@ -91,11 +89,11 @@ func newAgents(log *slog.Logger, data string, deps runner.Deps) (*agents, error)
 	deps.Parallel = func() int {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		var s core.AgentSettings
-		if _, err := store.Find(ctx, a.e.Store().In(""), &s, store.Eq("id", 1)); err != nil || s.Parallel < 1 {
+		n, err := engine.InstallParallel(ctx, a.e.Store().In(""))
+		if err != nil {
 			return 1
 		}
-		return s.Parallel
+		return n
 	}
 	a.deps = deps
 	return a, nil
