@@ -81,7 +81,7 @@ export const adminAgentsStrings = {
   "admin.agents.here.title": "Run agents on this machine?",
   "admin.agents.here.lead": "The machine that runs them now stops running them. What that means:",
   "admin.agents.here.stops":
-    "Runs under way there end, interrupted. Their agents are written to again to go on, and start a new session here.",
+    "Runs under way there end, interrupted. Continue starts each again here, in a new session.",
   "admin.agents.here.trees":
     "Worktrees there stay there, of an earlier machine: they can be abandoned, never removed from here. Merges or removals open there can only be closed.",
   "admin.agents.here.folders":

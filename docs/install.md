@@ -346,7 +346,7 @@ The app can run Quadit for you on the computer it is on, with no terminal: choos
 
 ### Agents on this computer
 
-The server on this computer runs its install's agents, as every server on SQLite does ([agents](agents.md#where-agents-run)): they work on this computer, as you, with the programs you installed and signed in to, in the folders each project's source names. Turn them on in the admin area, under Agents. The server finds the programs on the `PATH` it gets from your login shell, as it finds `git`. They stop with the server: quitting the app ends the runs under way, interrupted.
+The server on this computer runs its install's agents, as every server on SQLite does ([agents](agents.md#where-agents-run)): they work on this computer, as you, with the programs you installed and signed in to, in the folders each project's source names. Turn them on in the admin area, under Agents. The server finds the programs on the `PATH` it gets from your login shell, as it finds `git`. They stop with the server: quitting the app cuts the work under way short, and it goes on when you open Quadit again ([when Quadit stops](agents.md#when-quadit-stops)).
 
 ## Several tenants on one install
 
