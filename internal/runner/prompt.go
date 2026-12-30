@@ -229,6 +229,9 @@ func (f promptFacts) interruptedText(head wire.Item) string {
 	switch {
 	case f.Interrupted:
 		text += promptInterrupted + " "
+		if f.Resuming && !f.goesOn() {
+			text += promptFinishToo + " "
+		}
 	case f.Resuming && f.goesOn():
 		text += promptAtLimit + " "
 	}
@@ -416,6 +419,8 @@ const (
 	promptAskedBack = "An item on your question does not answer it: the question stays open, and its answer starts you again. Answer what the item says. Your last message is put under the question when you were asked nothing else; otherwise write it there yourself: `quadit comment {key} \"…\" decision=ID`. Until the question is answered do nothing that depends on it, and do not ask it again; close it (`quadit close ID \"…\"`) only when what was written settles it."
 
 	promptInterrupted = "Your last run on {key} was cut short before it ended, maybe in the middle of a step. Before you go on, check what is done already (the files, git, `quadit show {key}`), and repeat nothing that was finished."
+
+	promptFinishToo = "Finish that work too, unless what is new says otherwise."
 
 	promptAtLimit = "Your last run stopped before it finished, at {program}'s usage limit or sign-in."
 
