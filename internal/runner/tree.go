@@ -282,7 +282,7 @@ func (c *claim) makeTree(ctx context.Context, s seam.GrantSource, t *treePlace, 
 			if err != nil {
 				return c.refused("a new branch name", err), false, false
 			}
-			c.transcript.notice(fmt.Sprintf("The branch %s was taken in git: the worktree is made on %s", t.branch, name))
+			c.log.Line("tree", fmt.Sprintf("The branch %s was taken in git: the worktree is made on %s", t.branch, name))
 			t.branch, from = name, seam.DiskNone
 			if !c.validBranch(ctx, s, t.branch) {
 				return failed(wire.ReasonStartFailed, "The task's branch name is not one git takes, so it did not start.", "the branch "+t.branch+" is not a valid name"), false, false
@@ -366,7 +366,7 @@ func (c *claim) makeTree(ctx context.Context, s seam.GrantSource, t *treePlace, 
 	}); err != nil {
 		return c.refused("the worktree's making", err), false, false
 	}
-	c.transcript.notice(fmt.Sprintf("Made a worktree on %s from %s at %s", t.branch, t.base, place.ShortCommit(t.baseOID)))
+	c.log.Line("tree", fmt.Sprintf("Made a worktree on %s from %s at %s", t.branch, t.base, place.ShortCommit(t.baseOID)))
 	return ending{}, true, true
 }
 
@@ -392,7 +392,7 @@ func (c *claim) freshBase(ctx context.Context, g place.GitCall, name, authToken 
 			if ctx.Err() != nil {
 				return place.Base{}, err
 			}
-			c.transcript.notice(fmt.Sprintf("Could not fetch %s of origin, so the base is as it was last fetched: %s", name, c.masked(place.GitWords(err))))
+			c.transcript.notice(fmt.Sprintf("Could not get the latest %s from origin, so the work starts from the last copy of it: %s", name, c.masked(place.GitWords(err))))
 		}
 	}
 	return place.FindBase(ctx, g, name)
@@ -469,13 +469,15 @@ func (c *claim) setUp(prep context.Context, t *treePlace) (ending, bool) {
 	inc, err := place.CopyIncluded(prep, c.git(c.place.main.Path), c.place.main.Path, t.path, place.MaxIncludeFiles)
 	switch {
 	case err != nil && prep.Err() == nil:
-		c.transcript.notice("Could not copy what .worktreeinclude names: " + c.masked(wire.OneLine(err.Error(), 200)))
-	case inc.Copied > 0 || len(inc.LeftOut) > 0:
-		words := fmt.Sprintf("Copied %s (%s) of .worktreeinclude from the main checkout", place.Plural(inc.Copied, "file", "files"), place.SizeWords(inc.Bytes))
-		if len(inc.LeftOut) > 0 {
-			words += "; left out: " + strings.Join(inc.LeftOut, ", ")
+		c.transcript.notice("Could not copy the files .worktreeinclude names: " + c.masked(wire.OneLine(err.Error(), 200)))
+	default:
+		if inc.Copied > 0 {
+			c.log.Line("tree", fmt.Sprintf("copied %s (%s) of .worktreeinclude from the main checkout", place.Plural(inc.Copied, "file", "files"), place.SizeWords(inc.Bytes)))
 		}
-		c.transcript.notice(c.masked(words))
+		// Only what the agent has to work without is a matter for whoever reads its work.
+		if len(inc.LeftOut) > 0 {
+			c.transcript.notice(c.masked("Files .worktreeinclude names that were left out: " + strings.Join(inc.LeftOut, ", ")))
+		}
 	}
 	if end, ok := c.endedYet(); !ok {
 		return end, false
@@ -486,13 +488,14 @@ func (c *claim) setUp(prep context.Context, t *treePlace) (ending, bool) {
 		if end, ok := state(seam.SetupFailed); !ok {
 			return end, false
 		}
-		return failed(wire.ReasonStartFailed, fmt.Sprintf("The worktree's .quadit/setup cannot be run (%s), so the agent did not start; the next run tries it again.", words),
+		return failed(wire.ReasonStartFailed, fmt.Sprintf("The project's .quadit/setup cannot be run (%s), so the agent did not start. It is tried again next time.", words),
 			".quadit/setup cannot be run: "+words), false
 	}
 	if setup == "" {
 		return state(seam.SetupDone)
 	}
-	c.transcript.notice("Running .quadit/setup")
+	// It may take minutes, with nothing else to show for them.
+	c.transcript.notice("Setting up the project with .quadit/setup")
 	began := time.Now()
 	lines, err := c.runSetup(prep, t, setup)
 	took := time.Since(began)
@@ -506,9 +509,10 @@ func (c *claim) setUp(prep context.Context, t *treePlace) (ending, bool) {
 			return end, false
 		}
 		words := c.masked(err.Error())
-		final := fmt.Sprintf("The worktree's .quadit/setup failed (%s), so the agent did not start; the next run tries it again.", words)
+		final := fmt.Sprintf("The project's .quadit/setup failed (%s), so the agent did not start. It is tried again next time.", words)
 		if lines != "" {
 			final += " Its last lines:\n" + lines
+			c.log.Line("tree", ".quadit/setup's last lines: "+lines)
 		}
 		c.transcript.notice(".quadit/setup failed: " + words)
 		return failed(wire.ReasonStartFailed, final, ".quadit/setup failed: "+words), false
@@ -516,7 +520,7 @@ func (c *claim) setUp(prep context.Context, t *treePlace) (ending, bool) {
 	if end, ok := state(seam.SetupDone); !ok {
 		return end, false
 	}
-	c.transcript.notice(fmt.Sprintf("Ran .quadit/setup in %s s", strconv.Itoa(int(took.Round(time.Second).Seconds()))))
+	c.log.Line("tree", fmt.Sprintf("ran .quadit/setup in %s s", strconv.Itoa(int(took.Round(time.Second).Seconds()))))
 	return ending{}, true
 }
 

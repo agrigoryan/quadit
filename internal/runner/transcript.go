@@ -296,8 +296,6 @@ func (t *transcript) said(events []agent.Event) {
 				words += ", which resets " + ev.ResetsAt.Local().Format("Jan 2 at 15:04")
 			}
 			t.noticeLocked(words, nil)
-		case agent.MessageTaken:
-			t.noticeLocked("Read a message sent while it worked", nil)
 		case agent.Noticed:
 			t.noticeLocked(t.text(ev.Text), nil)
 		}

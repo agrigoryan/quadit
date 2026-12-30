@@ -834,3 +834,28 @@ func TestEveryWriteOfTheSessionNamesTheGenerationGranted(t *testing.T) {
 		t.Fatalf("%d writes of the session", n)
 	}
 }
+
+// A program that never starts fails the run with its own words of why, and
+// with none when it said none: that it did not start is the reason's to say.
+func TestAProgramThatDoesNotStartSaysOnlyItsOwnWords(t *testing.T) {
+	t.Parallel()
+	one := 1
+	for name, c := range map[string]struct {
+		steps []fakeagent.Step
+		want  string
+	}{
+		"words": {[]fakeagent.Step{{Err: "No such model."}, {Exit: &one}}, "No such model."},
+		"none":  {[]fakeagent.Step{{Exit: &one}}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, "claude", c.steps, c.steps, c.steps)
+			run := w.request(w.grant("SVA-12"))
+			w.serve()
+			end := w.waitEnd(t, run)
+			if end.State != wire.StateFailed || end.Reason != wire.ReasonStartFailed || end.Final != c.want {
+				t.Fatalf("ended %+v, want start_failed saying %q", end, c.want)
+			}
+		})
+	}
+}

@@ -15,7 +15,7 @@ export const push = {
   "push.picked": "{who} answered your question in {title}",
   "push.replied": "{who} replied to you in {title}",
   "push.result": "{who} posted a result in {title}",
-  "push.schedule_paused": "A schedule in {title} paused: its runs keep failing",
+  "push.schedule_paused": "A schedule in {title} paused: it keeps failing",
   "push.status": "{who} changed the status of {title}",
   "push.unclear": "{who} found your answer unclear in {title}",
   "push.waiting_on": "{who} is waiting on you in {title}",

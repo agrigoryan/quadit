@@ -62,7 +62,7 @@ var NoteHeadlines = map[string]string{
 	NoteEpicChanged: "{who} changed {title}",
 	NoteHandoff:     "A task handed off by {title} moved on",
 
-	NoteSchedulePaused: "A schedule in {title} paused: its runs keep failing",
+	NoteSchedulePaused: "A schedule in {title} paused: it keeps failing",
 }
 
 // NoteHeadline is the headline of an inbox item of the type noteType that

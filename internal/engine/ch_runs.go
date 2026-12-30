@@ -94,7 +94,7 @@ func (c *cx) stopRun(run core.Run, force bool) error {
 		if moved, err := c.move(&run, []string{core.RunRunning}, p); err != nil || moved {
 			return err
 		}
-		return conflictErr("the run moved on as it was being stopped; try again")
+		return conflictErr("its work moved on as it was being stopped; try again")
 	}
 	if run.State != core.RunRunning {
 		if err := c.settleUnstarted(run); err != nil {
@@ -106,7 +106,7 @@ func (c *cx) stopRun(run core.Run, force bool) error {
 		if ended, err := c.end(&run, []string{run.State}, e); err != nil || ended {
 			return err
 		}
-		return conflictErr("the run moved on as it was being stopped; try again")
+		return conflictErr("its work moved on as it was being stopped; try again")
 	}
 	p := newPatch()
 	p.put("stop_requested_at", int64(0), c.at)
@@ -120,7 +120,7 @@ func (c *cx) stopRun(run core.Run, force bool) error {
 		return err
 	}
 	if !moved {
-		return conflictErr("the run moved on as it was being stopped; try again")
+		return conflictErr("its work moved on as it was being stopped; try again")
 	}
 	return c.revokeRunToken(run.ID)
 }
@@ -212,7 +212,7 @@ func runRetry(c *cx, a runRetryArgs) error {
 	}
 	c.ref = run.ID
 	if run.AskedBy != c.actor.UserID {
-		return forbidden("only the person this run was for asks it again: write to the agent instead")
+		return forbidden("only the person who asked for this can ask it again: write to the agent instead")
 	}
 	why, carried, err := c.reads().retryWhy(run, c.actor)
 	if err != nil {
@@ -256,7 +256,7 @@ func (r runReads) retryWhy(run core.Run, asker core.Member) (string, []core.Noti
 		return "only a run that failed, was stopped or did not start is asked again", nil, nil
 	}
 	if run.AskedBy != asker.UserID {
-		return "only the person this run was for asks it again: write to the agent instead", nil, nil
+		return "only the person who asked for this can ask it again: write to the agent instead", nil, nil
 	}
 	var latest []core.RunHead
 	if err := r.db.List(r.ctx, &latest, store.Q{Where: []store.Cond{store.Eq("session_id", run.SessionID)}, Order: "-requested_at,-id", Limit: 1}); err != nil {
@@ -401,7 +401,7 @@ func conversationFresh(c *cx, a conversationFreshArgs) error {
 	}
 	c.ref = conv.ID
 	if open, err := c.reads().hasOpenRun(conv.ID); err != nil || open {
-		return cmpErr(err, conflictErr("@%s has a run open on %s: stop it first, then start a new session", agent.Handle, w.Key))
+		return cmpErr(err, conflictErr("@%s is at work on %s: stop it first, then start a new session", agent.Handle, w.Key))
 	}
 	// A session already given up, or never made, has nothing to give up.
 	if conv.SessionState == core.SessionNone && conv.NativeSession == "" {

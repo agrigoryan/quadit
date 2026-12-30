@@ -539,7 +539,8 @@ func (c *claim) attempts(ctx context.Context, resume string) ending {
 			return failed(wire.ReasonIdle, c.lastWords(out), fmt.Sprintf("%s printed nothing for %s, so Quadit stopped it", c.prog.Title(), c.silentFor))
 		case out.Kind == agent.OutcomeLostSession && !begun && !lostHere && attempt < 3:
 			lostHere, resume = true, ""
-			c.transcript.notice(c.prog.Title() + "'s session was not on this computer: starting a new one")
+			// What it no longer remembers is told by the run's new session, not by its transcript.
+			c.log.Line("claim", c.prog.Title()+"'s session was not on this computer: starting a new one")
 			continue
 		case out.Kind == agent.OutcomeLostSession && !begun && lostHere:
 			// The one fresh session was lost too: that is final.
@@ -569,9 +570,10 @@ func (c *claim) attempts(ctx context.Context, resume string) ending {
 			if end, ok := c.pauseWithin(wait); !ok {
 				return end
 			}
-			c.transcript.notice(c.prog.Title() + " ended before it began: starting it again")
+			c.log.Line("claim", c.prog.Title()+" ended before it began: starting it again")
 		default:
-			return failed(wire.ReasonStartFailed, c.prog.Title()+" did not start on "+r.d.Machine+": "+out.Detail,
+			// That it did not start is told by the reason; its own words may say why.
+			return failed(wire.ReasonStartFailed, out.Detail,
 				fmt.Sprintf("%s did not start (%s)", c.prog.Title(), out.Detail))
 		}
 	}

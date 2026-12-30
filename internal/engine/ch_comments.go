@@ -884,7 +884,7 @@ func commentUpdate(c *cx, a commentUpdateArgs) error {
 		}
 		// A run's reply is its program's last message, as it was said.
 		if cm.RunID != "" {
-			return forbidden("a run's reply is not edited: comment again instead")
+			return forbidden("an agent's reply is not edited: comment again instead")
 		}
 		if strings.TrimSpace(a.Body.V) == "" {
 			return invalid("body", "a comment needs text; delete it instead")
