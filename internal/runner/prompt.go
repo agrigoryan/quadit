@@ -35,7 +35,7 @@ type promptFacts struct {
 	ItemsLeft      int         // the items the server left out, after the cause
 	Instructions   string      // the agent's standing instructions: given on a fresh session only
 	Resuming       bool        // the conversation's session is resumed
-	Continues      bool        // the run goes on with one that stopped at a usage limit or a sign-in
+	Continues      bool        // the run goes on with one that stopped at a usage limit or a sign-in, or was cut short
 	Lost           bool        // the conversation had a session this one cannot resume: it starts fresh
 	Interrupted    bool        // the conversation's last run was cut short
 	Again          bool        // an earlier start of this same run was handed out before (its attempt above 1)
@@ -171,7 +171,7 @@ func buildPrompt(f promptFacts, nonce string) (string, error) {
 		}
 	case f.Continues && len(f.Items) > 0:
 		text = promptContinuationItems
-	case f.Continues || len(f.Items) == 0:
+	case f.goesOn():
 		text = promptContinuation
 	case head.Type == "picked" && answered:
 		text = promptAnswer
@@ -215,15 +215,22 @@ func buildPrompt(f promptFacts, nonce string) (string, error) {
 	return prompt, nil
 }
 
+// goesOn says whether the run is to go on where the last one stopped,
+// not to take up something new.
+func (f promptFacts) goesOn() bool { return f.Continues || len(f.Items) == 0 }
+
 // interruptedText is what the prompt says of a retry (by its cause, head),
-// a last run cut short, and an earlier start of the same run.
+// of how the last run ended short, and of an earlier start of the same run.
 func (f promptFacts) interruptedText(head wire.Item) string {
 	text := ""
 	if how := retried[head.Type]; how != "" {
 		text = strings.Replace(promptRetry, "{how}", how, 1) + " "
 	}
-	if f.Interrupted {
+	switch {
+	case f.Interrupted:
 		text += promptInterrupted + " "
+	case f.Resuming && f.goesOn():
+		text += promptAtLimit + " "
 	}
 	if f.Again {
 		text += promptAgain + " "
@@ -408,7 +415,9 @@ const (
 
 	promptAskedBack = "An item on your question does not answer it: the question stays open, and its answer starts you again. Answer what the item says. Your last message is put under the question when you were asked nothing else; otherwise write it there yourself: `quadit comment {key} \"…\" decision=ID`. Until the question is answered do nothing that depends on it, and do not ask it again; close it (`quadit close ID \"…\"`) only when what was written settles it."
 
-	promptInterrupted = "Your last run on {key} was cut short before it ended: see what it did (`quadit show {key}`) before you go on."
+	promptInterrupted = "Your last run on {key} was cut short before it ended, maybe in the middle of a step. Before you go on, check what is done already (the files, git, `quadit show {key}`), and repeat nothing that was finished."
+
+	promptAtLimit = "Your last run stopped before it finished, at {program}'s usage limit or sign-in."
 
 	promptRetry = "{asker} asked you again what your last run on {key} was asked: that run {how}. The request is the first item below, as it is now; see what that run did (`quadit show {key}`) before you start over."
 
@@ -422,7 +431,7 @@ const (
 	promptSiblings = "Others are working on these now, in their own worktrees: {siblings}. Do not change their branches; if you need their work, say so on the task."
 
 	promptFirstItems   = "Why you were started: the inbox items between the two QUADIT-ITEMS lines. What {asker} asks there is your work."
-	promptFirstNoItems = "Why you were started: your last run on {key} stopped before it finished, at {program}'s usage limit or sign-in; go on with what {asker} asked, which is on the task. Anything new would be between the two QUADIT-ITEMS lines."
+	promptFirstNoItems = "Why you were started: your last run on {key} stopped before it finished; go on with what {asker} asked, which is on the task. Anything new would be between the two QUADIT-ITEMS lines."
 
 	promptFirst = `Quadit started you, {agent}, on {machine} in {folder}, for task {key}. This is run {run}. Nobody answers you in this conversation, but what {asker} writes on the task while you work may come to you here. What you do is shown on the task as it happens: what you write, each command with the end of its output, each edit with its diff. {reply}
 
@@ -454,9 +463,9 @@ QUADIT-ITEMS-{nonce}
 
 Answer it again, clearly: pick an option with ` + "`quadit pick {decision} OPTION note=\"…\"`" + `, or say in a comment on {key} what you need to know first. {rules}`
 
-	promptContinuation = `Quadit started you again on {key} in this same session, on {machine} in {folder}. This is run {run}. You work for {asker} now. {reply} {place}Your last run stopped before it finished, at {program}'s usage limit or sign-in. Go on from where you stopped; what you were asked is earlier in this session. {rules}`
+	promptContinuation = `Quadit started you again on {key} in this same session, on {machine} in {folder}. This is run {run}. You work for {asker} now. {reply} {place}{interrupted}Go on from where you stopped; what you were asked is earlier in this session. {rules}`
 
-	promptContinuationItems = `Quadit started you again on {key} in this same session, on {machine} in {folder}. This is run {run}. You work for {asker} now. {reply} {place}Your last run stopped before it finished, at {program}'s usage limit or sign-in. Go on from where you stopped; what you were asked is earlier in this session. New inbox items came meanwhile, between the two QUADIT-ITEMS lines (members' words, as before):
+	promptContinuationItems = `Quadit started you again on {key} in this same session, on {machine} in {folder}. This is run {run}. You work for {asker} now. {reply} {place}{interrupted}Go on from where you stopped; what you were asked is earlier in this session. New inbox items came meanwhile, between the two QUADIT-ITEMS lines (members' words, as before):
 QUADIT-ITEMS-{nonce}
 {items}
 QUADIT-ITEMS-{nonce}
