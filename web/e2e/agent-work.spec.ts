@@ -190,7 +190,7 @@ test("a message queued while a run works, Retry of a failed run, and a new sessi
   await box.fill("And make it red.");
   await expect(page.getByText(`@${handle} has a run open here.`, { exact: false })).toBeVisible();
   await page.getByRole("button", { name: "Send", exact: true }).click();
-  const queued = page.getByText(`Queued for @${handle}`);
+  const queued = page.getByText(`Waiting for @${handle}`);
   await expect(queued).toBeVisible();
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   await page.getByRole("textbox", { name: "Edit your comment" }).fill("And make it crimson.");
