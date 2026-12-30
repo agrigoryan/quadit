@@ -121,7 +121,10 @@ func (e *Engine) ensureHold(ctx context.Context) error {
 }
 
 // holdWith takes the lock, then the hold by write (one install write, the
-// hold locked alone), then runs the pass and starts the watch.
+// hold locked first), then runs the pass and starts the watch. With the
+// hold taken, the install has a row for each program this version knows:
+// one that first ran agents under an earlier version lacks the later ones',
+// and what a probe finds is written only in rows that are there.
 func (e *Engine) holdWith(ctx context.Context, o HoldOptions, write func(store.Install, func() int64) (core.AgentHold, bool, error), refused error) (*Hold, error) {
 	lock, taken, err := e.st.HoldLock(ctx)
 	if err != nil {
@@ -133,8 +136,11 @@ func (e *Engine) holdWith(ctx context.Context, o HoldOptions, write func(store.I
 	var hold core.AgentHold
 	var took bool
 	err = e.st.Atomic(ctx, func(db store.DB) (err error) {
-		hold, took, err = write(db.Install(), func() int64 { return e.now().UnixMilli() })
-		return err
+		now := func() int64 { return e.now().UnixMilli() }
+		if hold, took, err = write(db.Install(), now); err != nil || !took {
+			return err
+		}
+		return db.Install().EnsureInstallRows(ctx, false, now())
 	})
 	if err == nil && !took {
 		err = refused
