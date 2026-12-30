@@ -1,8 +1,8 @@
 // Builds a task's timeline, the conversation on it: its raw events become
 // short lines, its comments messages, its agents' runs blocks and its
 // questions cards, each at the place it was asked, all in the feed's order.
-// A run's reply sits in its run's block, or, when the run heard messages as
-// it worked, after the last of them; and a new session a person asked
+// A run sits after what it was given when it started, its reply in its
+// block, or, when it heard messages as it worked, after the last of them; and a new session a person asked
 // for is a divider where they asked it. Changes one actor makes within a
 // minute share a line. Things taken away (a comment deleted, a file or link
 // removed) are quiet lines, so the record has no holes. A long history is
@@ -383,17 +383,35 @@ function seqAt(points: Point[], at: number): number {
   return seq;
 }
 
+/** The places, after `seq`, of the comments the run's person wrote (the first of a thread, or a reply) that `counts` takes. */
+function saidAfter(run: Run, seq: number, atoms: Atom[], counts: (said: Message) => boolean): number[] {
+  return atoms.flatMap((atom) =>
+    atom.kind === "comment" &&
+    atom.seq > seq &&
+    [atom.thread.comment, ...atom.thread.replies].some((said) => said.author_id === run.asked_by && counts(said))
+      ? [atom.seq]
+      : [],
+  );
+}
+
 /**
  * The task's runs as blocks. A run sits just after what asked it: the
  * comment, the assignment or the answer whose feed position is its cause,
  * whether or not the history read reaches it (a comment past the first
- * events read keeps its place too). One with no cause (it goes on from
+ * events read keeps its place too). Started, it sits after all its person
+ * had written by then: it was given that together. One with no cause (it goes on from
  * another), and a retry, which a person asked when they pressed Retry,
  * sit where they were made. A new session is told only between runs
  * whose programs took the prompt: a run not yet accepted has no session;
  * nor after a new session a person asked for, whose divider says so.
  */
-function runCards(events: FeedEvent[], points: Point[], runs: Run[], replies: Map<string, Thread>): RunCard[] {
+function runCards(
+  events: FeedEvent[],
+  points: Point[],
+  runs: Run[],
+  replies: Map<string, Thread>,
+  atoms: Atom[],
+): RunCard[] {
   const made = new Map<string, number>();
   /** Where a new session was asked, by session. */
   const freshAt = new Map<string, number[]>();
@@ -412,7 +430,9 @@ function runCards(events: FeedEvent[], points: Point[], runs: Run[], replies: Ma
     .map((run): RunCard => {
       const accepted = !!run.accepted_at;
       // A retry sits where it was asked again, not by the request it asks again.
-      const seq = (run.retry_of ? undefined : run.cause_seq) ?? made.get(run.id) ?? seqAt(points, run.requested_at);
+      const cause = (run.retry_of ? undefined : run.cause_seq) ?? made.get(run.id) ?? seqAt(points, run.requested_at);
+      const startedAt = run.claimed_at ?? 0;
+      const seq = Math.max(cause, ...saidAfter(run, cause, atoms, (said) => said.created_at <= startedAt));
       const since = lastSeq.get(run.session_id) ?? 0;
       const asked =
         accepted && [...resets, ...(freshAt.get(run.session_id) ?? [])].some((at) => at > since && at < seq + 0.5);
@@ -437,8 +457,8 @@ function runCards(events: FeedEvent[], points: Point[], runs: Run[], replies: Ma
 
 /**
  * The replies of runs that heard messages as they worked, each a comment
- * after the last one its run heard: what its person wrote after the run was
- * asked, up to heard_at. What a schedule posts in that person's name is
+ * after the last one its run heard: what its person wrote after the run
+ * started, up to heard_at. What a schedule posts in that person's name is
  * never heard so: it waits for a run of its own.
  */
 function repliesAfterWhatWasHeard(cards: RunCard[], atoms: Atom[]): Atom[] {
@@ -446,15 +466,7 @@ function repliesAfterWhatWasHeard(cards: RunCard[], atoms: Atom[]): Atom[] {
     const { run, reply } = item;
     const heardAt = run.heard_at;
     if (!heardAt || !reply) return [];
-    const heard = atoms.flatMap((atom) =>
-      atom.kind === "comment" &&
-      atom.seq > seq &&
-      [atom.thread.comment, ...atom.thread.replies].some(
-        (said) => said.author_id === run.asked_by && !said.schedule_id && said.created_at <= heardAt,
-      )
-        ? [atom.seq]
-        : [],
-    );
+    const heard = saidAfter(run, seq, atoms, (said) => !said.schedule_id && said.created_at <= heardAt);
     if (heard.length === 0) return [];
     item.replyBelow = true;
     return [{ kind: "comment", at: reply.comment.created_at, seq: Math.max(...heard) + 0.25, thread: reply }];
@@ -534,7 +546,7 @@ export function buildTimeline(owner: TimelineOwner, sources: TimelineSources): T
     const seq = commentSeq[thread.comment.id] ?? stored ?? Number.MAX_SAFE_INTEGER;
     atoms.push({ kind: "comment", at: thread.comment.created_at, seq, thread });
   }
-  const cards = runCards(events, points, runs, replies);
+  const cards = runCards(events, points, runs, replies, atoms);
   atoms.push(...repliesAfterWhatWasHeard(cards, atoms), ...cards);
   const tieOf = (atom: Atom) => (atom.kind === "run" ? atom.tie : "");
   const start = earlier ? (events[0]?.seq ?? 0) : 0;

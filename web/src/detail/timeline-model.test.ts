@@ -259,6 +259,26 @@ describe("buildTimeline", () => {
     expect(items[3]).toMatchObject({ kind: "comment", replies: [answer] });
   });
 
+  it("puts a run after all its person had written when it started, and where it was asked until then", () => {
+    const sources = {
+      events: [10, 12, 14, 15].map((seq, i) =>
+        ev(seq, "message.created", { entity_id: ["c1", "waited", "since", "reply"][i] }),
+      ),
+      comments: {
+        c1: comment("c1", 10),
+        waited: comment("waited", 12),
+        since: comment("since", 14),
+        reply: comment("reply", 15, { author_id: "a1", run_id: "r1" }),
+      },
+    };
+    const started = { asked_by: "u1", cause_seq: 10, claimed_at: sources.comments.waited.created_at + 1 };
+    const items = timeline({ ...sources, runs: [run("r1", started)] });
+    expect(said(items)).toEqual(["comment:c1", "comment:waited", "run:r1", "comment:since"]);
+    expect(items[2]).toMatchObject({ kind: "run", reply: { comment: sources.comments.reply } });
+    const waiting = timeline({ ...sources, runs: [run("r1", { ...started, claimed_at: undefined })] });
+    expect(said(waiting)).toEqual(["comment:c1", "run:r1", "comment:waited", "comment:since"]);
+  });
+
   it("says a new session began where a run's generation is not the one before it in its session", () => {
     const items = timeline({
       runs: [
