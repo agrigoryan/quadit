@@ -41,7 +41,7 @@ import { useTranscriptShows } from "@/detail/transcript/shows";
 import { doingNow, planOf } from "@/detail/transcript/plan";
 import { stageOf, thinkingNow } from "@/detail/transcript/stage";
 import { type Entry, entriesOf } from "@/detail/transcript/stretches";
-import { Asked, StateMark, Waits } from "@/insights/agents/run-row";
+import { Asked, RepliedOn, StateMark, Waits } from "@/insights/agents/run-row";
 import { programName, reasonWords, runTitle, type ShownState } from "@/insights/agents/run-words";
 import { Avatar } from "@/ui/avatar";
 import { Button, IconButton } from "@/ui/button";
@@ -130,6 +130,8 @@ interface Props {
   run: Run;
   /** The agent's reply, which a done run posts, with the thread under it. */
   reply?: { comment: Message; replies: Message[] };
+  /** Its reply is on a question it asked: the question's card says it, and the block leads there. */
+  repliedOn?: { decision: Decision; comment: Message };
   /** The reply is said further down, after what the run heard: here is its work alone. */
   replyBelow?: boolean;
   /** A new session of the agent's program began with this run. */
@@ -153,6 +155,7 @@ interface Props {
 export function RunBlock({
   run,
   reply,
+  repliedOn,
   replyBelow,
   newSession,
   question,
@@ -189,8 +192,9 @@ export function RunBlock({
   // A transcript that has ended is said and done, whatever the run's row still says: nothing in it is still being written.
   const said = !open || transcript.ended;
   const all = useMemo(() => entriesOf(transcript.items, shows, said), [transcript.items, shows, said]);
-  const replied = run.state === "done" && !!reply;
-  const replyWords = reply?.comment.body ?? "";
+  const replyComment = reply?.comment ?? repliedOn?.comment;
+  const replied = run.state === "done" && !!replyComment;
+  const replyWords = replyComment?.body ?? "";
   // The reply says the run's last words: they are not said twice.
   const entries = useMemo(() => {
     const repeated = replied ? saidByReply(all, replyWords, transcript.ended) : NOTHING_SAID;
@@ -318,7 +322,12 @@ export function RunBlock({
         )}
 
         <div className="flex flex-col gap-2.5 pt-1 pr-3 pb-3 pl-10">
-          {(waits || reason || retryable || run.state === "stopped" || (shown === "awaiting" && question)) && (
+          {(waits ||
+            reason ||
+            retryable ||
+            run.state === "stopped" ||
+            repliedOn ||
+            (shown === "awaiting" && question)) && (
             <div className={notes}>
               {waits && <Waits run={run} waits={waits} agent={agent} now={now} />}
               {reason && (
@@ -329,7 +338,10 @@ export function RunBlock({
               )}
               <StoppedNote run={run} />
               {retryable && !readOnly && <RetryButton run={run} />}
-              {shown === "awaiting" && question && task && <Asked question={question} agent={agent} parent={task} />}
+              {repliedOn && task && <RepliedOn question={repliedOn.decision} parent={task} />}
+              {shown === "awaiting" && question && question.id !== repliedOn?.decision.id && task && (
+                <Asked question={question} agent={agent} parent={task} />
+              )}
             </div>
           )}
 

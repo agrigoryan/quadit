@@ -154,16 +154,29 @@ function ProgramWayOut() {
 }
 
 /** The question the agent asked after its run, linking to it on the task. Used on a run's block in the task's timeline too. */
-export function Asked({
-  question,
-  agent,
-  parent,
-}: {
+export function Asked({ agent, ...at }: { agent: Member | undefined } & QuestionAt) {
+  return (
+    <QuestionLink {...at}>
+      {t("agents.run.asked", {
+        agent: agent ? `@${agent.handle}` : t("common.agent"),
+        question: at.question.question,
+      })}
+    </QuestionLink>
+  );
+}
+
+/** Where a run asked back about its question put its reply: under the question, linking to it. */
+export function RepliedOn(at: QuestionAt) {
+  return <QuestionLink {...at}>{t("agents.run.repliedOn", { question: at.question.question })}</QuestionLink>;
+}
+
+interface QuestionAt {
   question: Decision;
-  agent: Member | undefined;
   /** The task, or the chat, it was asked on. */
   parent: TaskOrChat;
-}) {
+}
+
+function QuestionLink({ question, parent, children }: QuestionAt & { children: React.ReactNode }) {
   const link = useParentLink(parent);
   return (
     <Link
@@ -173,10 +186,7 @@ export function Asked({
       onClick={() => revealDecision(question.id)}
       className="w-fit text-ink-2 underline-offset-2 hover:text-ink hover:underline"
     >
-      {t("agents.run.asked", {
-        agent: agent ? `@${agent.handle}` : t("common.agent"),
-        question: question.question,
-      })}
+      {children}
     </Link>
   );
 }

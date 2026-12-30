@@ -27,6 +27,7 @@ import type { TurnItem } from "@/chats/turns";
 import { retryTranscript, type TranscriptWant, useTranscript } from "@/data/run-items";
 import { useMember } from "@/data/selectors";
 import type { Dict } from "@/data/store";
+import { chatOwner } from "@/data/threads";
 import { When } from "@/detail/comment-card";
 import { Entries } from "@/detail/transcript/entries";
 import { doingNow, planOf } from "@/detail/transcript/plan";
@@ -37,7 +38,7 @@ import { RunStop, StoppedNote } from "@/detail/transcript/run-stop";
 import { useTranscriptShows } from "@/detail/transcript/shows";
 import { thinkingNow } from "@/detail/transcript/stage";
 import { type Entry, entriesOf } from "@/detail/transcript/stretches";
-import { Waits } from "@/insights/agents/run-row";
+import { RepliedOn, Waits } from "@/insights/agents/run-row";
 import { programName, reasonWords } from "@/insights/agents/run-words";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
@@ -338,6 +339,11 @@ export function AgentTurn({ turn, chat, shared, tasks, waits, now, retryable, re
   const tail = (last: ReactNode) => (
     <>
       {turn.reply ? !turn.replyBelow && <Said message={turn.reply} files={files[turn.reply.id] ?? NO_FILES} /> : last}
+      {turn.repliedOn && (
+        <p className="text-sm">
+          <RepliedOn question={turn.repliedOn.decision} parent={chatOwner(chat)} />
+        </p>
+      )}
       {cards.length > 0 && <TaskCards cards={cards} />}
       {turn.schedules.map((schedule) => (
         <ScheduleCard key={schedule.id} schedule={schedule} chat={chat} />
@@ -365,7 +371,7 @@ export function AgentTurn({ turn, chat, shared, tasks, waits, now, retryable, re
         <RunFold
           run={turn.run}
           shared={shared}
-          reply={turn.reply}
+          reply={turn.reply ?? turn.repliedOn?.comment}
           waits={waits}
           now={now}
           retryable={retryable}

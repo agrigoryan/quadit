@@ -1,12 +1,17 @@
 // The comment thread of one option (or of a decision as a whole): a quiet
 // toggle that shows the count, and the thread itself with a one-line box.
+// On an agent's open question this is where a person asks back: under what
+// they wrote is how far it got with the agent, whose reply comes here too.
 
 import { useState } from "react";
-import { MessageSquare, SendHorizontal } from "lucide-react";
+import { Loader, MessageSquare, SendHorizontal } from "lucide-react";
 import { cx } from "@/lib/cx";
 import { MOD } from "@/hooks/hotkeys";
 import { t } from "@/lib/i18n";
-import { useMember } from "@/data/selectors";
+import { useMember, useRows } from "@/data/selectors";
+import { type MessageAsk, useAsks } from "@/data/task-detail";
+import { useThreadTaskOrChat } from "@/data/threads";
+import { MessageAsks } from "@/detail/message-asks";
 import { exact } from "@/lib/time";
 import type { Message, Decision } from "@/types/core";
 import { Avatar } from "@/ui/avatar";
@@ -29,11 +34,13 @@ const useSubjectThread = ({ decision, optionId }: Subject) =>
 interface ToggleProps extends Subject {
   open: boolean;
   onToggle: () => void;
+  /** What it says while the thread is empty; "Comment" without. */
+  label?: string;
   className?: string;
 }
 
 /** "2 comments" or "Comment": opens and closes the thread. */
-export function ThreadToggle({ open, onToggle, className, ...subject }: ToggleProps) {
+export function ThreadToggle({ open, onToggle, label, className, ...subject }: ToggleProps) {
   const count = useSubjectThread(subject).length;
   return (
     <button
@@ -47,12 +54,48 @@ export function ThreadToggle({ open, onToggle, className, ...subject }: TogglePr
       )}
     >
       <MessageSquare className="size-3.5" aria-hidden />
-      {count > 0 ? t("decision.comments", { n: count }) : t("decision.comment")}
+      {count > 0 ? t("decision.comments", { n: count }) : (label ?? t("decision.comment"))}
     </button>
   );
 }
 
-function Entry({ comment }: { comment: Message }) {
+/**
+ * Whether the agent that asked is answering `last`, the thread's last
+ * comment: a run of it on the task is at work that began after it was
+ * written. One written while a run works says itself how far it got (asks).
+ */
+function useAnswering(decision: Decision, last: Message | undefined): boolean {
+  const runs = useRows("runs");
+  if (!last || decision.state !== "open" || last.author_id === decision.created_by) return false;
+  return runs.some(
+    (run) =>
+      run.thread_id === decision.thread_id &&
+      run.agent_id === decision.created_by &&
+      (run.state === "claimed" || run.state === "running") &&
+      (run.claimed_at ?? 0) >= last.created_at,
+  );
+}
+
+function Answering({ agentId }: { agentId: string }) {
+  const agent = useMember(agentId);
+  return (
+    <output className="flex min-h-6 items-center gap-1.5 text-xs text-ink-2">
+      <Loader className="size-3.5 animate-spin text-accent-text [animation-duration:2.4s]" aria-hidden />
+      {t("decision.answering", { agent: nameOf(agent, t("common.agent")) })}
+    </output>
+  );
+}
+
+/** One comment as a line of a conversation: who, when, what, and, given `asks`, how far it got. */
+export function CommentEntry({
+  comment,
+  asks,
+  answering,
+}: {
+  comment: Message;
+  asks?: MessageAsk[];
+  answering?: string;
+}) {
   const author = useMember(comment.author_id);
   return (
     <li className="flex gap-2">
@@ -65,6 +108,7 @@ function Entry({ comment }: { comment: Message }) {
           </time>
         </p>
         <Markdown text={comment.body} tight by={writerOf(author)} />
+        {answering ? <Answering agentId={answering} /> : <MessageAsks asks={asks} />}
       </div>
     </li>
   );
@@ -81,6 +125,10 @@ interface BodyProps extends Subject {
 /** The comments and the box to add one. Cmd/Ctrl-Enter sends. */
 export function ThreadBody({ placeholder, autoFocus, className, readOnly, ...subject }: BodyProps) {
   const comments = useSubjectThread(subject);
+  const { decision } = subject;
+  const asks = useAsks(useThreadTaskOrChat(decision.thread_id)?.row.id);
+  const last = comments.at(-1);
+  const answering = useAnswering(decision, last);
   const [draft, setDraft] = useState("");
 
   function submit() {
@@ -95,7 +143,12 @@ export function ThreadBody({ placeholder, autoFocus, className, readOnly, ...sub
       {comments.length > 0 && (
         <ul className="flex flex-col gap-2.5">
           {comments.map((c) => (
-            <Entry key={c.id} comment={c} />
+            <CommentEntry
+              key={c.id}
+              comment={c}
+              asks={asks[c.id]}
+              answering={answering && c === last ? decision.created_by : undefined}
+            />
           ))}
         </ul>
       )}

@@ -12,7 +12,7 @@
 // reply at the end, until a reply comes. A schedule its agent made goes
 // under the turn at work when it was made.
 
-import type { FreshItem, LineItem, OutcomeItem, TimelineItem } from "@/detail/timeline-model";
+import type { FreshItem, LineItem, OutcomeItem, RunBlockItem, TimelineItem } from "@/detail/timeline-model";
 import type { Handoff, Schedule } from "@/types/chats";
 import type { Decision, Message } from "@/types/core";
 import type { Run } from "@/types/runs";
@@ -34,6 +34,8 @@ export interface TurnItem {
   id: string;
   run?: Run;
   reply?: Message;
+  /** Its reply is on a question it asked: the question's card says it. */
+  repliedOn?: RunBlockItem["repliedOn"];
   /** The reply is said further down, after what the run heard: here is its work alone. */
   replyBelow?: boolean;
   /** The run began a new session of its agent's program. */
@@ -93,6 +95,7 @@ export function chatTurns(items: readonly TimelineItem[], { me, isAgent, handoff
           id: item.id,
           run: item.run,
           reply: item.reply?.comment,
+          repliedOn: item.repliedOn,
           replyBelow: item.replyBelow,
           newSession: item.newSession,
           named: false,

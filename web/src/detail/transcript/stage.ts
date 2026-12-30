@@ -5,6 +5,7 @@
 // was told before.
 
 import type { Transcript } from "@/data/run-items";
+import { doingNow, planOf } from "@/detail/transcript/plan";
 import type { Run } from "@/types/runs";
 import type { RunStage } from "@/types/transcript";
 
@@ -38,4 +39,18 @@ export function thinkingNow(run: Run, transcript: Pick<Transcript, "items" | "en
     thinking = true;
   }
   return thinking;
+}
+
+/**
+ * What a working run is at, in a line: the entry of its plan in progress,
+ * else the call it is in, else the last line it said; "" before any.
+ */
+export function activityOf(items: Transcript["items"]): string {
+  const doing = doingNow(planOf(items));
+  if (doing) return doing;
+  const top = items.filter((item) => item.parent == null);
+  const call = top.findLast((item) => (item.kind === "tool" || item.kind === "subagent") && item.state === "running");
+  if (call) return call.title || call.meta?.path || call.tool || "";
+  const said = top.findLast((item) => item.kind === "text")?.body ?? "";
+  return said.trim().split("\n").at(-1) ?? "";
 }

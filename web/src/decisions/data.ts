@@ -135,6 +135,23 @@ export function useThread(on: DecisionAnchor): Message[] {
   );
 }
 
+/**
+ * The thread of an open question that has something in it, to be shown
+ * without asking: the option commented on last, and whether the question
+ * as a whole was. Once settled it is history, and folded.
+ */
+export function useOpenThreads(decision: Decision): { option: string | null; question: boolean } {
+  const comments = useRows("messages");
+  return useMemo(() => {
+    if (decision.state !== "open") return { option: null, question: false };
+    const said = comments.filter((c) => c.decision_id === decision.id);
+    const lastOnOption = said
+      .filter((c) => c.option_id)
+      .reduce<Message | undefined>((last, c) => (last && last.created_at > c.created_at ? last : c), undefined);
+    return { option: lastOnOption?.option_id ?? null, question: said.some((c) => !c.option_id) };
+  }, [comments, decision.id, decision.state]);
+}
+
 /** What the signed-in person may do with a decision. */
 export interface Viewer {
   isAsker: boolean;

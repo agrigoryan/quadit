@@ -61,6 +61,8 @@ export interface RunBlockItem {
   run: Run;
   /** The agent's reply, which the run posted when it ended, with its thread. */
   reply?: Thread;
+  /** Its reply is on a question it asked, which was asked back about: the question's card says it. */
+  repliedOn?: { decision: Decision; comment: Message };
   /** The reply is said further down, after what the run heard: a comment item of its own. */
   replyBelow?: boolean;
   /** The run began a new session of its agent's program: the one before it in the conversation had another. */
@@ -335,6 +337,20 @@ function threads(threadId: string, comments: Dict<Message>): Thread[] {
   return tops.map((comment) => ({ comment, replies: replies[comment.id] ?? [] }));
 }
 
+/** What runs replied on the questions still there, by run. */
+function repliesOnQuestions(
+  threadId: string,
+  comments: Dict<Message>,
+  questions: Map<string, Decision>,
+): Map<string, { decision: Decision; comment: Message }> {
+  const out = new Map<string, { decision: Decision; comment: Message }>();
+  for (const comment of Object.values(comments)) {
+    const decision = comment.decision_id ? questions.get(comment.decision_id) : undefined;
+    if (comment.thread_id === threadId && comment.run_id && decision) out.set(comment.run_id, { decision, comment });
+  }
+  return out;
+}
+
 /** Folds runs together: field changes into one set, files put in the same place into one list. */
 function fold(atoms: Atom[]): Atom[] {
   const out: Atom[] = [];
@@ -564,6 +580,8 @@ export function buildTimeline(owner: TimelineOwner, sources: TimelineSources): T
     atoms.push({ kind: "comment", at: thread.comment.created_at, seq, thread });
   }
   const cards = runCards(events, points, runs, replies, atoms);
+  const onQuestions = repliesOnQuestions(owner.thread_id, comments, questions);
+  for (const { item } of cards) item.repliedOn = onQuestions.get(item.run.id);
   atoms.push(...repliesAfterWhatWasHeard(cards, atoms), ...cards);
   const tieOf = (atom: Atom) => (atom.kind === "run" ? atom.tie : "");
   const start = earlier ? (events[0]?.seq ?? 0) : 0;

@@ -1,7 +1,7 @@
 // One destination in a navigation list: an icon, a label and a count.
 
 import type { ReactNode } from "react";
-import { Clock, Loader, X } from "lucide-react";
+import { CircleSlash, Clock, Loader, X } from "lucide-react";
 import { Link, NavLink } from "react-router";
 import { cx } from "@/lib/cx";
 import { formatNumber } from "@/lib/i18n";
@@ -13,12 +13,14 @@ import { Tooltip } from "@/ui/tooltip";
  * wherever it is shown: `new`, something the reader has not seen (a blue
  * dot, gone once they have); `needs`, it waits for the reader (a yellow
  * dot, until they answer); `working`, an agent is at work (turning);
- * `waiting`, one waits to start (a clock); `failed` (a cross). Its label
- * says it to those who point at it, and to screen readers.
+ * `waiting`, one waits to start (a clock); `failed` (a cross); `off`, it
+ * cannot work as it is set up. More than one of it is a number beside the
+ * mark. Its label says it to those who point at it, and to screen readers.
  */
 export interface NavMark {
-  kind: "new" | "needs" | "working" | "waiting" | "failed";
+  kind: "new" | "needs" | "working" | "waiting" | "failed" | "off";
   label: string;
+  count?: number;
 }
 
 interface Props {
@@ -53,6 +55,8 @@ function MarkShape({ kind }: { kind: NavMark["kind"] }) {
       return <Clock className="size-3 text-ink-3" aria-hidden />;
     case "failed":
       return <X className="size-3 text-danger" strokeWidth={2.4} aria-hidden />;
+    case "off":
+      return <CircleSlash className="size-3 text-ink-3" aria-hidden />;
   }
 }
 
@@ -64,10 +68,13 @@ function Mark({ mark, collapsed }: { mark: NavMark; collapsed?: boolean }) {
       role="img"
       aria-label={mark.label}
       className={cx(
-        "flex shrink-0 items-center justify-center",
-        collapsed ? "absolute mt-[-14px] ml-[14px] rounded-full bg-sunken p-0.5" : "size-[18px]",
+        "flex shrink-0 items-center justify-center gap-1",
+        collapsed ? "absolute mt-[-14px] ml-[14px] rounded-full bg-sunken p-0.5" : "h-[18px] min-w-[18px]",
       )}
     >
+      {!collapsed && (mark.count ?? 0) > 1 && (
+        <span className="text-2xs font-semibold text-ink-2 tnum">{formatNumber(mark.count ?? 0)}</span>
+      )}
       <MarkShape kind={mark.kind} />
     </span>
   );

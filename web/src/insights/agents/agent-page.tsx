@@ -1,46 +1,40 @@
 // An agent's own page, at /:ws/agents/:handle. Top to bottom: who it is,
 // with turning it off or on (for an admin, as its settings do) and the way
-// to its settings (unchanged, under Settings); what it runs now, each run
-// with the task or chat it is on and its Stop; and the tasks it has, open
-// ones first. All of it is read from the copy.
+// to its settings (under Settings); the questions it asks of the reader,
+// answered here; what it works on now, with Stop; what is queued and why it
+// waits; what it finished last; and the way to all its tasks, project by
+// project. A part with nothing in it is left out, but for what it works on:
+// with nothing asked of the reader the page opens on that.
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Settings2 } from "lucide-react";
 import { Link, useParams } from "react-router";
 import { useCan } from "@/data/access";
 import { useNow } from "@/data/live";
 import { mutate, send } from "@/data/mutate";
-import { useLookup, useMembers, useRows } from "@/data/selectors";
-import { RunRow } from "@/insights/agents/run-row";
+import { useLiveTasks, useLookup, useMembers, useProjects } from "@/data/selectors";
+import { NeedsYou } from "@/insights/agents/needs-you";
+import { PageSection } from "@/insights/agents/page-section";
+import { type Question, useQuestions } from "@/insights/agents/questions";
+import { useRuns } from "@/insights/agents/run-data";
+import { RecentlyFinished, UpNext, WorkingNow } from "@/insights/agents/run-sections";
 import { t } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/ui-state";
-import { useTaskLink } from "@/nav/task-link";
+import { useTasksPath } from "@/nav/tasks-path";
 import { useSettingsBase } from "@/settings/base";
-import { isOpenCategory, type Member, type Task } from "@/types/core";
-import { isOpenRun } from "@/types/runs";
+import { isOpenCategory, type Member } from "@/types/core";
+import type { Run } from "@/types/runs";
 import { Avatar } from "@/ui/avatar";
 import { Badge } from "@/ui/badge";
 import { Button, buttonLook } from "@/ui/button";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
-import { StatusIcon } from "@/ui/icons";
 import { NotFoundPage } from "@/ui/not-found";
-
-/** How many of its tasks are listed before "Show all". */
-const TASKS_SHOWN = 20;
+import { ProjectGlyph } from "@/ui/project-glyph";
 
 export function AgentPage() {
   const handle = useParams().handle?.replace(/^@/, "");
   const agent = useMembers().find((m) => m.kind === "agent" && m.handle === handle);
   return agent ? <Agent agent={agent} /> : <NotFoundPage />;
-}
-
-function Heading({ children, count }: { children: string; count?: number }) {
-  return (
-    <h2 className="flex items-baseline gap-2 border-b border-line px-4 py-2 text-sm font-semibold">
-      {children}
-      {!!count && <span className="text-xs font-normal text-ink-3 tnum">{count}</span>}
-    </h2>
-  );
 }
 
 /** Turning it off (suspending it) and on again, for an admin: what its settings do, here too. */
@@ -79,93 +73,62 @@ function OnOff({ agent }: { agent: Member }) {
   );
 }
 
-function TaskLine({ task }: { task: Task }) {
-  const link = useTaskLink(task);
-  const status = useLookup("statuses")[task.status_id];
-  return (
-    <li>
-      <Link {...link} className="flex min-h-9 items-center gap-2.5 px-4 py-1.5 text-sm hover:bg-hover">
-        {status && <StatusIcon category={status.category} title={status.name} className="shrink-0" />}
-        <span className="shrink-0 text-xs text-ink-3 tnum">{task.key}</span>
-        <span className="min-w-0 flex-1 truncate">{task.title}</span>
-        {status && <span className="shrink-0 text-xs text-ink-3">{status.name}</span>}
-      </Link>
-    </li>
-  );
-}
-
-/** The tasks it has: open ones first, then the rest, each by newest first. */
-function Tasks({ agent }: { agent: Member }) {
-  const tasks = useRows("tasks");
+/**
+ * The way to all its tasks: Tasks is a project's, so there is one link for
+ * each project it has tasks in, to that project's Tasks kept to it, with
+ * how many are open.
+ */
+function TasksLinks({ agent }: { agent: Member }) {
+  const tasks = useLiveTasks();
   const statuses = useLookup("statuses");
-  const [all, setAll] = useState(false);
-  const mine = useMemo(() => {
-    const open = (task: Task) => isOpenCategory(statuses[task.status_id]?.category);
-    return tasks
-      .filter((task) => task.assignee_id === agent.user_id)
-      .sort((a, b) => Number(open(b)) - Number(open(a)) || b.number - a.number);
+  const projects = useProjects();
+  const tasksPath = useTasksPath();
+  const open = useMemo(() => {
+    const out = new Map<string, number>();
+    for (const task of tasks) {
+      if (task.assignee_id !== agent.user_id) continue;
+      const isOpen = isOpenCategory(statuses[task.status_id]?.category);
+      out.set(task.project_id, (out.get(task.project_id) ?? 0) + Number(isOpen));
+    }
+    return out;
   }, [tasks, statuses, agent.user_id]);
-  const openCount = mine.filter((task) => isOpenCategory(statuses[task.status_id]?.category)).length;
-  const shown = all ? mine : mine.slice(0, TASKS_SHOWN);
+  const its = projects.filter((project) => open.has(project.id));
+  if (its.length === 0) return null;
   return (
-    <section aria-labelledby="agent-tasks">
-      <div id="agent-tasks">
-        <Heading count={openCount}>{t("agents.page.tasks")}</Heading>
-      </div>
-      {mine.length === 0 ? (
-        <p className="px-4 py-3 text-sm text-ink-3">{t("agents.page.noTasks")}</p>
-      ) : (
-        <ul>
-          {shown.map((task) => (
-            <TaskLine key={task.id} task={task} />
-          ))}
-        </ul>
-      )}
-      {mine.length > TASKS_SHOWN && (
-        <button
-          type="button"
-          onClick={() => setAll(!all)}
-          className="px-4 py-2 text-xs text-accent-text underline-offset-2 hover:underline"
-        >
-          {all ? t("agents.showLess") : t("agents.showMore", { n: mine.length - TASKS_SHOWN })}
-        </button>
-      )}
-    </section>
+    <PageSection title={t("agents.page.tasks")}>
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        {its.map((project) => (
+          <li key={project.id}>
+            <Link
+              to={`${tasksPath(project)}?assignee=@${agent.handle}`}
+              className="inline-flex items-center gap-1.5 text-accent-text underline-offset-2 hover:underline max-md:min-h-9"
+            >
+              <ProjectGlyph project={project} />
+              {project.name}
+              <span className="text-xs text-ink-2 tnum">
+                {t("agents.page.openTasks", { n: open.get(project.id) ?? 0 })}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </PageSection>
   );
 }
 
-/** What it runs now: each open run, with what it is on and its Stop. */
-function RunningNow({ agent }: { agent: Member }) {
-  const runs = useRows("runs");
-  const now = useNow(15_000);
-  const open = useMemo(
-    () =>
-      runs
-        .filter((run) => run.agent_id === agent.user_id && isOpenRun(run))
-        .sort((a, b) => b.requested_at - a.requested_at),
-    [runs, agent.user_id],
-  );
-  return (
-    <section aria-labelledby="agent-running">
-      <div id="agent-running">
-        <Heading count={open.length}>{t("agents.page.running")}</Heading>
-      </div>
-      {open.length === 0 ? (
-        <p className="px-4 py-3 text-sm text-ink-3">{t("agents.page.notRunning")}</p>
-      ) : (
-        <ul className="px-4">
-          {open.map((run) => (
-            <RunRow key={run.id} run={run} now={now} showTask />
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
+const NO_QUESTIONS: readonly Question[] = [];
+
+/** How many of its runs are read for what it finished last: several may be on one task. */
+const RUNS_READ = 50;
 
 function Agent({ agent }: { agent: Member }) {
   usePageTitle(agent.name);
   const settings = useSettingsBase();
+  const questions = useQuestions().get(agent.user_id) ?? NO_QUESTIONS;
+  const asking = useMemo(() => new Set(questions.map((q) => q.decision.thread_id)), [questions]);
+  const its = useCallback((run: Run) => run.agent_id === agent.user_id, [agent.user_id]);
+  const { runs, error } = useRuns(`agent=${agent.user_id}&limit=${RUNS_READ}`, its);
+  const now = useNow(15_000);
   return (
     <div className="h-full overflow-y-auto pb-10">
       <header className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
@@ -187,8 +150,18 @@ function Agent({ agent }: { agent: Member }) {
           {t("agents.card.settings")}
         </Link>
       </header>
-      <RunningNow agent={agent} />
-      <Tasks agent={agent} />
+      <div>
+        <NeedsYou questions={questions} />
+        <WorkingNow runs={runs} now={now} />
+        <UpNext runs={runs} agent={agent} now={now} />
+        <RecentlyFinished runs={runs} agent={agent} elsewhere={asking} now={now} />
+        {error && (
+          <p role="alert" className="px-4 py-2 text-xs text-danger">
+            {t("ins.loadFailed", { why: error })}
+          </p>
+        )}
+        <TasksLinks agent={agent} />
+      </div>
     </div>
   );
 }

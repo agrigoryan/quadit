@@ -12,11 +12,12 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
 import { beforeEach, describe, expect, it } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
-import { agentFacts, agentMark, splitAgents } from "@/insights/agents/agent-marks";
+import { agentMark, splitAgents, workingRuns } from "@/insights/agents/agent-marks";
+import { questionsOf } from "@/insights/agents/questions";
 import { SidebarAgents } from "@/insights/agents/sidebar-agents";
 import { readKept } from "@/lib/kept";
 import type { Chat } from "@/types/chats";
-import type { Decision, Member, Project, User, Workspace } from "@/types/core";
+import type { Decision, Member, Project, Task, User, Workspace } from "@/types/core";
 import type { Run } from "@/types/runs";
 import { TooltipProvider } from "@/ui/tooltip";
 
@@ -44,7 +45,9 @@ const projects: Project[] = [
 const run = (id: string, agentId: string, state: Run["state"]) =>
   ({ id, agent_id: agentId, thread_id: `th-${id}`, state, requested_at: 1 }) as Run;
 const ask = (id: string, from: string, over: Partial<Decision> = {}) =>
-  ({ id, created_by: from, asked_id: "u1", state: "open", kind: "question", thread_id: "th-x", ...over }) as Decision;
+  ({ id, created_by: from, asked_id: "u1", state: "open", kind: "question", thread_id: "th-t1", ...over }) as Decision;
+
+const task = { id: "t1", key: "SVA-1", thread_id: "th-t1", project_id: "p1", title: "The boss" } as Task;
 
 function Address() {
   return <output aria-label="address">{useLocation().pathname + useLocation().search}</output>;
@@ -60,6 +63,7 @@ function show(seed: { runs?: Run[]; decisions?: Decision[]; chats?: Chat[] } = {
     workspace: { id: "w", slug: "acme", name: "Acme" } as Workspace,
     members: [me, ada, bob, cid, dex, eve],
     projects,
+    tasks: [task],
     ...seed,
   });
   render(
@@ -75,19 +79,33 @@ function show(seed: { runs?: Run[]; decisions?: Decision[]; chats?: Chat[] } = {
 const address = () => screen.getByRole("status", { name: "address" }).textContent;
 const rows = () =>
   Array.from(document.querySelectorAll('#sidebar-agents-list a[href^="/acme/agents/"]')).map((a) =>
-    a.getAttribute("aria-label"),
+    [a.querySelector(".truncate")?.textContent, a.querySelector('[role="img"]')?.getAttribute("aria-label")]
+      .filter(Boolean)
+      .join(": "),
   );
 
 beforeEach(() => localStorage.clear());
 
 describe("an agent's mark", () => {
-  const facts = (decisions: Decision[], runs: Run[]) => agentFacts(decisions, runs, "u1");
+  const facts = (decisions: Decision[], runs: Run[], tasks: Task[] = [task]) => ({
+    asking: questionsOf(
+      "u1",
+      Object.fromEntries(decisions.map((d) => [d.thread_id, decisions.filter((o) => o.thread_id === d.thread_id)])),
+      Object.fromEntries(tasks.map((row) => [row.id, row])),
+      {},
+    ),
+    working: workingRuns(runs),
+  });
 
   it("needs me while a question of it waits open on me, above its work", () => {
-    expect(agentMark(ada, facts([ask("d1", "a1")], [run("r1", "a1", "running")]))).toEqual({ kind: "needs" });
-    // Answered, or asked of someone else: nothing waits on me.
-    expect(agentMark(ada, facts([ask("d1", "a1", { state: "picked" })], []))).toBeNull();
+    expect(agentMark(ada, facts([ask("d1", "a1")], [run("r1", "a1", "running")]))).toEqual({
+      kind: "needs",
+      questions: 1,
+    });
+    expect(agentMark(ada, facts([ask("d1", "a1"), ask("d2", "a1")], []))).toEqual({ kind: "needs", questions: 2 });
+    // Asked of someone else, or on a task that is gone: nothing waits on me.
     expect(agentMark(ada, facts([ask("d1", "a1", { asked_id: "u2" })], []))).toBeNull();
+    expect(agentMark(ada, facts([ask("d1", "a1")], [], []))).toBeNull();
   });
 
   it("is working while runs of it are claimed or running, with how many", () => {
@@ -109,18 +127,24 @@ describe("an agent's mark", () => {
 });
 
 describe("the sidebar's Agents", () => {
-  it("lists the agents turned on by name, each with one mark, said in its name", () => {
+  it("lists the agents turned on by name, each with one mark that says what it is", () => {
     show({
       decisions: [ask("d1", "a1")],
       runs: [run("r1", "a1", "running"), run("r2", "a2", "running"), run("r3", "a2", "claimed")],
     });
-    expect(rows()).toEqual(["Ada, Needs you", "Bob, 2 runs", "Cid, No program"]);
-    expect(screen.getByRole("link", { name: "Ada, Needs you" })).toHaveTextContent(/Needs you$/);
+    // Two at once: the number stands beside the mark.
+    expect(rows()).toEqual([
+      "Ada: Needs you: 1 question",
+      "Bob: Working on 2 at once",
+      "Cid: No program chosen, so it cannot work",
+    ]);
+    expect(screen.getByRole("img", { name: "Working on 2 at once" })).toHaveTextContent("2");
+    expect(screen.getByRole("img", { name: "Needs you: 1 question" })).toHaveTextContent("");
   });
 
   it("says Working for one run", () => {
     show({ runs: [run("r1", "a2", "running")] });
-    expect(rows()).toContain("Bob, Working");
+    expect(rows()).toContain("Bob: Working");
   });
 
   it("opens an agent's own page from its row, and the Agents page from its heading", async () => {

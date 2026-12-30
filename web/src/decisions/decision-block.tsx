@@ -8,6 +8,7 @@ import { cx } from "@/lib/cx";
 import { isMedia } from "@/data/files";
 import { useHotkeys } from "@/hooks/hotkeys";
 import { t } from "@/lib/i18n";
+import { useMember } from "@/data/selectors";
 import { useThreadTaskOrChat } from "@/data/threads";
 import type { Decision, DecisionOption } from "@/types/core";
 import { DecisionMentions } from "@/detail/mentions";
@@ -20,10 +21,12 @@ import { CompareView } from "@/decisions/compare-view";
 import { EditDecisionDialog } from "@/decisions/edit-decision-dialog";
 import {
   mediaAspect,
+  nameOf,
   type OptionFiles,
   optionsOf,
   pairUp,
   useMemberName,
+  useOpenThreads,
   useOptionFiles,
   useQuestionFiles,
   useViewer,
@@ -122,9 +125,16 @@ function AskedDecision({ decision, answerKey = false }: Props) {
   const [prompt, setPrompt] = useState<NotePrompt | null>(null);
   const [compare, setCompare] = useState<CompareProps["start"] | null>(null);
   const sideBySide = () => setCompare({ option: 0, file: 0, layout: "side-by-side" });
-  /** The option whose comments are open under the cards. */
-  const [threadOf, setThreadOf] = useState<string | null>(null);
-  const [talk, setTalk] = useState(false);
+  const said = useOpenThreads(decision);
+  /** The option whose comments are open under the cards: as chosen, until then the one something was said on. */
+  const [chosenThread, setThreadOf] = useState<string | null | undefined>();
+  const threadOf = chosenThread === undefined ? said.option : chosenThread;
+  /** The question's own comments, open: as chosen, until then when there are any. */
+  const [chosenTalk, setTalk] = useState<boolean | undefined>();
+  const talk = chosenTalk ?? said.question;
+  // Asked by an agent, of the reader: a comment asks it something back.
+  const asker = useMember(decision.created_by);
+  const askBack = viewer.mine && asker?.kind === "agent" ? t("decision.askBack") : undefined;
   const [editing, setEditing] = useState(false);
 
   const open = decision.state === "open";
@@ -279,7 +289,7 @@ function AskedDecision({ decision, answerKey = false }: Props) {
             decision={decision}
             optionId={thread.id}
             readOnly={!viewer.canComment}
-            autoFocus
+            autoFocus={chosenThread !== undefined}
             placeholder={t("decision.commentOn", { label: thread.label })}
           />
         </section>
@@ -300,13 +310,13 @@ function AskedDecision({ decision, answerKey = false }: Props) {
             </Button>
           )}
           <span className="flex-1" />
-          <ThreadToggle decision={decision} open={talk} onToggle={() => setTalk((v) => !v)} />
+          <ThreadToggle decision={decision} open={talk} onToggle={() => setTalk(!talk)} label={askBack} />
         </div>
       ) : (
         <>
           {viewer.canAnswer && <ApprovalControls decision={decision} viewer={viewer} />}
           <div className="mt-1.5 -ml-1.5 flex flex-wrap items-center gap-1">
-            <ThreadToggle decision={decision} open={talk} onToggle={() => setTalk((v) => !v)} />
+            <ThreadToggle decision={decision} open={talk} onToggle={() => setTalk(!talk)} label={askBack} />
             {viewer.canClose && !closing && <CloseButton onClick={() => setClosing(true)} />}
           </div>
         </>
@@ -324,8 +334,8 @@ function AskedDecision({ decision, answerKey = false }: Props) {
         <ThreadBody
           decision={decision}
           readOnly={!viewer.canComment}
-          autoFocus
-          placeholder={t("decision.commentOnQuestion")}
+          autoFocus={chosenTalk}
+          placeholder={askBack ? t("decision.askBackOf", { name: nameOf(asker, "") }) : t("decision.commentOnQuestion")}
           className="mt-1.5"
         />
       )}

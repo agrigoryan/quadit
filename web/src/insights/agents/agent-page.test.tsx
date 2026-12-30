@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-// An agent's own page (insights/agents/agent-page.tsx): what it runs
-// now, each run with what it is on and its Stop; the tasks it has, open
-// first; turning it off for an admin, and its settings.
+// An agent's own page (insights/agents/agent-page.tsx): the questions it
+// asks of the reader, answered there; what it works on, with Stop; what is
+// queued and why; what it finished last; the way to its tasks in each
+// project; turning it off for an admin, and its settings.
 
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -10,9 +11,10 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { api } from "@/data/api";
 import { clearOutbox } from "@/data/mutate";
 import { clearStore, loadBootstrap } from "@/data/store";
+import { lastFinished } from "@/insights/agents/run-sections";
 import { AgentPage } from "@/insights/agents/agent-page";
 import { WithQuery } from "@/test/query";
-import type { Member, Task, User, Workspace } from "@/types/core";
+import type { Decision, Member, Task, User, Workspace } from "@/types/core";
 import type { Run } from "@/types/runs";
 import { TooltipProvider } from "@/ui/tooltip";
 
@@ -42,7 +44,54 @@ const task = (n: number, status: string, over: Partial<Task> = {}): Task =>
     ...over,
   }) as Task;
 
-function show(me: Member = mia, over: { runs?: Run[]; agent?: Member } = {}) {
+const run = (id: string, thread: string, state: Run["state"], over: Partial<Run> = {}): Run =>
+  ({
+    id,
+    agent_id: "a1",
+    asked_by: "u1",
+    thread_id: thread,
+    state,
+    requested_at: 1,
+    ...(state === "requested" ? {} : { claimed_at: 1 }),
+    ...over,
+  }) as Run;
+
+const question = (over: Partial<Decision> = {}): Decision =>
+  ({
+    id: "d1",
+    thread_id: "th-t2",
+    kind: "choice",
+    state: "open",
+    question: "Which boss?",
+    created_by: "a1",
+    asked_id: "u1",
+    created_at: 1,
+    options: [
+      { id: "o1", decision_id: "d1", label: "The dragon", rank: "a" },
+      { id: "o2", decision_id: "d1", label: "The giant", rank: "b" },
+    ],
+    ...over,
+  }) as Decision;
+
+/** The page's parts, by name, in order. */
+const parts = () => screen.getAllByRole("region").map((part) => part.getAttribute("aria-label"));
+
+/** Answers the reads the page makes, and keeps the changes it sends. */
+function server(answers: Record<string, unknown> = {}) {
+  const sent: { type: string; args: Record<string, unknown> }[] = [];
+  vi.spyOn(api, "get").mockImplementation((path: string) => {
+    const found = Object.entries(answers).find(([part]) => path.includes(part));
+    return found ? Promise.resolve(found[1]) : new Promise(() => {});
+  });
+  vi.spyOn(api, "post").mockImplementation((_path: string, body?: unknown) => {
+    const { changes } = body as { changes: { type: string; args: Record<string, unknown> }[] };
+    sent.push(...changes.map(({ type, args }) => ({ type, args })));
+    return Promise.resolve({ results: changes.map(() => ({})) });
+  });
+  return sent;
+}
+
+function show(me: Member = mia, over: { runs?: Run[]; agent?: Member; decisions?: Decision[] } = {}) {
   cleanup();
   clearStore();
   loadBootstrap("acme", {
@@ -59,8 +108,15 @@ function show(me: Member = mia, over: { runs?: Run[]; agent?: Member } = {}) {
       { id: "s2", project_id: "p1", name: "Done", category: "done", rank: "b" },
     ],
     members: [me, over.agent ?? ada],
-    tasks: [task(1, "s2"), task(2, "s1"), task(3, "s1", { assignee_id: "u1" }), task(4, "s1")],
+    tasks: [
+      task(1, "s2"),
+      task(2, "s1"),
+      task(3, "s1", { assignee_id: "u1" }),
+      task(4, "s1"),
+      task(5, "s1", { project_id: "p2", key: "ARC-5" }),
+    ],
     runs: over.runs ?? [],
+    decisions: over.decisions ?? [],
   });
   render(
     <MemoryRouter initialEntries={["/acme/agents/ada"]}>
@@ -82,38 +138,77 @@ afterEach(async () => {
 });
 
 describe("an agent's page", () => {
-  it("lists what it runs now, with what each is on and its Stop", async () => {
-    const run = {
-      id: "r1",
-      agent_id: "a1",
-      asked_by: "u1",
-      thread_id: "th-t2",
-      state: "running",
-      requested_at: 1,
-      claimed_at: 1,
-    } as Run;
-    show(mia, { runs: [run, { ...run, id: "r2", state: "done", ended_at: 2 }] });
-    const running = screen.getByRole("region", { name: /Running now/ });
-    expect(within(running).getByRole("link", { name: /SVA-2/ })).toBeTruthy();
-    expect(within(running).getAllByRole("button", { name: /Stop/ })).toHaveLength(1);
+  it("puts the questions asked of the reader first, in full, and answers them there", async () => {
+    const sent = server();
+    show(mia, { decisions: [question(), question({ id: "d2", asked_id: "u9", question: "Not mine?" })] });
+    expect(parts().slice(0, 2)).toEqual(["Needs you", "Working now"]);
+    const needs = screen.getByRole("region", { name: "Needs you" });
+    expect(within(needs).getByRole("link", { name: /SVA-2 *Task 2/ })).toHaveAttribute("href", "/acme/task/SVA-2");
+    expect(within(needs).queryByText("Not mine?")).toBeNull();
+    await userEvent.click(within(needs).getAllByRole("button", { name: /^This one$/ })[0] as HTMLElement);
+    await waitFor(() => expect(sent).toContainEqual({ type: "decision.pick", args: { id: "d1", option: "o1" } }));
+    expect(screen.queryByRole("region", { name: "Needs you" })).toBeNull();
   });
 
-  it("lists the tasks it has, open ones first, each linked", () => {
+  it("asks back with a comment on the question, which stays", async () => {
+    const sent = server();
+    show(mia, { decisions: [question()] });
+    await userEvent.click(screen.getByRole("button", { name: "Ask back" }));
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Ask @ada something first. The question stays open." }),
+      "How big is it?",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Send comment" }));
+    await waitFor(() => expect(sent.map((change) => change.type)).toEqual(["message.create"]));
+    expect(sent[0]?.args).toMatchObject({ decision: "d1", body: "How big is it?" });
+    expect(screen.getByRole("region", { name: "Needs you" })).toHaveTextContent("How big is it?");
+  });
+
+  it("opens on what it works on when nothing needs the reader, each with its Stop", () => {
+    server();
+    show(mia, { runs: [run("r1", "th-t2", "running"), run("r2", "th-t4", "done", { ended_at: 2 })] });
+    expect(parts()).toEqual(["Working now", "Recently finished", "All its tasks"]);
+    const working = screen.getByRole("region", { name: "Working now" });
+    expect(within(working).getByRole("link", { name: /SVA-2/ })).toBeTruthy();
+    expect(within(working).getAllByRole("button", { name: /Stop/ })).toHaveLength(1);
+  });
+
+  it("says it works on nothing, and why what is queued waits", async () => {
+    server({ "/agents": { agents: [], waits_for: { r1: { reason: "paused" } } } });
+    show(mia, { runs: [run("r1", "th-t2", "requested")] });
+    expect(screen.getByRole("region", { name: "Working now" })).toHaveTextContent("Not working on anything right now.");
+    const next = screen.getByRole("region", { name: "Up next" });
+    expect(await within(next).findByText("Agents are paused.")).toBeTruthy();
+  });
+
+  it("says in a line what came of each, and why one failed", () => {
+    server();
+    show(mia, {
+      runs: [
+        run("r1", "th-t2", "done", { ended_at: 2, summary: "\n**The boss** is drawn.\nMore." }),
+        run("r2", "th-t4", "failed", { ended_at: 3, reason: "idle" }),
+      ],
+    });
+    const finished = screen.getByRole("region", { name: "Recently finished" });
+    const [failed, done] = within(finished).getAllByRole("listitem");
+    expect(failed).toHaveTextContent(/SVA-4.*printed nothing for too long/);
+    expect(done).toHaveTextContent(/SVA-2.*The boss is drawn\./);
+    expect(done).not.toHaveTextContent("More.");
+  });
+
+  it("links to its tasks in each project it has some in, with how many are open", () => {
+    server();
     show();
-    const tasks = screen.getByRole("region", { name: /Its tasks/ });
-    const keys = within(tasks)
-      .getAllByRole("link")
-      .map((a) => a.textContent?.match(/SVA-\d+/)?.[0]);
-    expect(keys).toEqual(["SVA-4", "SVA-2", "SVA-1"]);
+    const tasks = screen.getByRole("region", { name: "All its tasks" });
+    const links = within(tasks).getAllByRole("link");
+    expect(links.map((a) => [a.getAttribute("href"), a.textContent])).toEqual([
+      ["/acme/p/SVA/tasks?assignee=@ada", expect.stringContaining("2 open")],
+      ["/acme/p/ARC/tasks?assignee=@ada", expect.stringContaining("open")],
+    ]);
   });
 
   it("lets an admin turn it off, asking first, and on again; its settings are a link", async () => {
-    const sent: { type: string; args: Record<string, unknown> }[] = [];
-    vi.spyOn(api, "post").mockImplementation((_path: string, body?: unknown) => {
-      const { changes } = body as { changes: { type: string; args: Record<string, unknown> }[] };
-      sent.push(...changes.map(({ type, args }) => ({ type, args })));
-      return Promise.resolve({ results: changes.map(() => ({})) });
-    });
+    const sent = server();
     show(boss);
     expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/acme/settings/agents/ada");
     await userEvent.click(screen.getByRole("button", { name: "Suspend agent" }));
@@ -132,5 +227,22 @@ describe("an agent's page", () => {
   it("is not found for a handle no agent has", () => {
     show(mia, { agent: { ...ada, handle: "bob" } });
     expect(screen.queryByRole("heading", { name: /^Ada/ })).toBeNull();
+  });
+});
+
+describe("what it finished last", () => {
+  it("is the last run of each task, five at most, none told elsewhere", () => {
+    const ended = (id: string, thread: string, at: number, over: Partial<Run> = {}) =>
+      run(id, thread, "done", { ended_at: at, ...over });
+    const runs = [
+      ended("old", "a", 1),
+      ended("new", "a", 9),
+      ended("asks", "b", 8),
+      ended("busy", "c", 7),
+      run("now", "c", "running"),
+      ended("moot", "d", 6, { state: "not_started", reason: "no_longer_asked" }),
+      ...["e", "f", "g", "h", "i"].map((thread, i) => ended(thread, thread, 5 - i)),
+    ];
+    expect(lastFinished(runs, new Set(["b"])).map((r) => r.id)).toEqual(["new", "e", "f", "g", "h"]);
   });
 });

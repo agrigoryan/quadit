@@ -117,6 +117,10 @@ export const decisions = {
   "decision.comments": "{n} comment | {n} comments",
   "decision.commentOn": "Comment on {label}…",
   "decision.commentOnQuestion": "Comment on the question…",
+  // Asking back: a comment on a question an agent asked of the reader.
+  "decision.askBack": "Ask back",
+  "decision.askBackOf": "Ask {name} something first. The question stays open.",
+  "decision.answering": "{agent} is answering…",
   "decision.commentsOn": "Comments on {label}",
   "decision.commentSend": "Send comment",
   "decision.hideComments": "Hide comments",

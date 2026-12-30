@@ -1,8 +1,8 @@
 // The sidebar's "Agents", under the top places: one row per agent of the workspace
 // that is on (not suspended), by name, each opening the agent's own page,
-// with one mark at its right (insights/agents/agent-marks.ts): a question of it waits
-// on the reader, it is at work (and on how many runs, when more than one),
-// or it cannot run (no program). The suspended ones are behind "Show all". The heading leads to the Agents
+// with one mark at its right (insights/agents/agent-marks.ts), drawn as a
+// chat's is: questions of it wait on the reader, it is at work (each with
+// how many, when more than one), or it cannot run (no program). The suspended ones are behind "Show all". The heading leads to the Agents
 // page, and folds the list away, which the sidebar remembers. Folded to
 // icons, only the way to the Agents page.
 
@@ -17,7 +17,7 @@ import { keep, readKept } from "@/lib/kept";
 import { ui } from "@/lib/ui-state";
 import type { Member } from "@/types/core";
 import { Avatar } from "@/ui/avatar";
-import { NavItem } from "@/ui/nav-item";
+import { NavItem, type NavMark } from "@/ui/nav-item";
 
 /** Where the sidebar keeps whether the Agents are folded away. */
 const FOLDED = "quadit.sidebar.agents.folded";
@@ -25,47 +25,29 @@ const FOLDED = "quadit.sidebar.agents.folded";
 /** An agent's own page. */
 export const agentPath = (slug: string, handle: string) => `/${slug}/agents/${handle}`;
 
-function markWords(mark: AgentMark): string {
-  if (!mark) return "";
-  if (mark.kind === "needs") return t("agents.side.needs");
-  if (mark.kind === "cannot") return t("agents.side.cannot");
-  return mark.runs > 1 ? t("agents.side.workingOn", { n: mark.runs }) : t("agents.side.working");
-}
-
-function Mark({ mark }: { mark: AgentMark }) {
-  if (!mark) return null;
-  return (
-    <span
-      className={cx(
-        "shrink-0 text-2xs font-medium tnum",
-        mark.kind === "needs" && "rounded-sm bg-move px-1 text-move-ink",
-        mark.kind === "working" && "text-accent-text",
-        mark.kind === "cannot" && "text-ink-3",
-      )}
-    >
-      {markWords(mark)}
-    </span>
-  );
+/** The mark as the sidebar draws them all (ui/nav-item.tsx): the same as a chat's. */
+function navMark(mark: AgentMark): NavMark | undefined {
+  switch (mark?.kind) {
+    case "needs":
+      return { kind: "needs", count: mark.questions, label: t("agents.side.needs", { n: mark.questions }) };
+    case "working":
+      return { kind: "working", count: mark.runs, label: t("agents.side.working", { n: mark.runs }) };
+    case "cannot":
+      return { kind: "off", label: t("agents.side.cannot") };
+    default:
+      return undefined;
+  }
 }
 
 function AgentRow({ agent, mark, slug }: { agent: Member; mark: AgentMark; slug: string }) {
-  const words = markWords(mark);
   return (
-    <div className="flex items-center">
-      <NavLink
+    <div className={cx(!!agent.suspended_at && "opacity-60")}>
+      <NavItem
         to={agentPath(slug, agent.handle)}
-        onClick={() => ui.setDrawer(false)}
-        aria-label={words ? `${agent.name}, ${words}` : agent.name}
-        className={cx(
-          "flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-sm text-ink-2 transition-colors hover:bg-press/60 hover:text-ink",
-          "aria-[current=page]:bg-press aria-[current=page]:text-ink",
-          !!agent.suspended_at && "opacity-60",
-        )}
-      >
-        <Avatar member={agent} size="xs" />
-        <span className="min-w-0 flex-1 truncate">{agent.name}</span>
-        <Mark mark={mark} />
-      </NavLink>
+        label={agent.name}
+        icon={<Avatar member={agent} size="xs" />}
+        mark={navMark(mark)}
+      />
     </div>
   );
 }
@@ -76,7 +58,7 @@ export function SidebarAgents({ slug, collapsed }: { slug: string; collapsed: bo
   const [folded, setFolded] = useState(() => readKept<boolean>(FOLDED, false) === true);
   const [all, setAll] = useState(false);
   const shown = useMemo(() => (all ? [...on, ...off] : on), [all, on, off]);
-  const marks = useAgentMarks(shown, !collapsed && !folded);
+  const marks = useAgentMarks(shown);
   if (collapsed)
     return (
       <section className="mt-4 flex flex-col items-center">
