@@ -415,8 +415,8 @@ func TestTheCommandsAreArgumentLists(t *testing.T) {
 		{agent.ClaudeCode{}, agent.RunSpec{Resume: session}, "-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages --setting-sources project --resume " + session + " --permission-mode bypassPermissions --disallowedTools AskUserQuestion CronCreate CronDelete CronList ScheduleWakeup RemoteTrigger"},
 		{agent.ClaudeCode{}, agent.RunSpec{Resume: session, Model: "opus", Effort: "high"}, "-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages --setting-sources project --resume " + session +
 			" --model opus --effort high --permission-mode bypassPermissions --disallowedTools AskUserQuestion CronCreate CronDelete CronList ScheduleWakeup RemoteTrigger"},
-		{agent.Codex{}, agent.RunSpec{Resume: session, Model: "gpt-x", Effort: "low"}, "app-server --disable plugins --disable apps --disable hooks"},
-		{agent.Codex{}, agent.RunSpec{APIKey: "sk-x"}, "app-server --disable plugins --disable apps --disable hooks -c cli_auth_credentials_store=ephemeral"},
+		{agent.Codex{}, agent.RunSpec{Resume: session, Model: "gpt-x", Effort: "low"}, "app-server --disable plugins --disable apps --disable hooks --disable goals --disable sleep_tool"},
+		{agent.Codex{}, agent.RunSpec{APIKey: "sk-x"}, "app-server --disable plugins --disable apps --disable hooks --disable goals --disable sleep_tool -c cli_auth_credentials_store=ephemeral"},
 	} {
 		if got := strings.Join(c.p.Command(c.spec), " "); got != c.want {
 			t.Fatalf("%s: %s\nwant %s", c.p.Name(), got, c.want)

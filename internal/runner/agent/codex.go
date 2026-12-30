@@ -98,18 +98,29 @@ func (Codex) Name() string { return "codex" }
 // Title is the program's name as a person reads it.
 func (Codex) Title() string { return "Codex" }
 
-// Command is the app server's, with plugins, apps and hooks off: what
-// else a run is started with goes in the talk. A further folder
+// Command is the app server's, with what is not a run's off
+// (codexWithheld): what else a run is started with goes in the talk. A further folder
 // (RunSpec.Dirs) is not given: the runner starts Codex with its sandbox
 // off, so it may write anywhere already; the prompt names the folders. A
 // key is kept in the process alone, never in a sign-in file.
 func (Codex) Command(spec RunSpec) []string {
-	args := []string{"app-server", "--disable", "plugins", "--disable", "apps", "--disable", "hooks"}
+	args := []string{"app-server"}
+	for _, feature := range codexWithheld {
+		args = append(args, "--disable", feature)
+	}
 	if spec.APIKey != "" {
 		args = append(args, "-c", "cli_auth_credentials_store=ephemeral")
 	}
 	return args
 }
+
+// codexWithheld are the features of Codex that a run goes without: those
+// that bring in a person's own setup, and those that keep work going by
+// themselves (goals, which start turn after turn; its clock's sleep, up to
+// twelve hours in a run that holds its place): when work starts, and that
+// it goes on later, is Quadit's. Codex has no schedules of its own but in
+// its desktop app.
+var codexWithheld = []string{"plugins", "apps", "hooks", "goals", "sleep_tool"}
 
 // Env is nothing more: Codex is given only the runner's environment.
 func (Codex) Env() []string { return nil }
