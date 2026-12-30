@@ -89,7 +89,11 @@ describe("a project in the sidebar", () => {
     expect(projectLink().getAttribute("aria-current")).toBe("true");
     expect(within(nav()).getByRole("link", { name: "Overview" }).getAttribute("aria-current")).toBe("page");
     show("/acme/p/SVA/chat");
-    expect(within(nav()).getByRole("link", { name: "Chat" }).getAttribute("aria-current")).toBe("page");
+    expect(
+      within(within(nav()).getByRole("list", { name: "Savanna" }))
+        .getByRole("link", { name: "Agent chat" })
+        .getAttribute("aria-current"),
+    ).toBe("page");
     expect(within(nav()).getByRole("link", { name: "Overview" }).getAttribute("aria-current")).toBeNull();
     show("/acme/p/SVA/board");
     expect(projectLink().getAttribute("aria-current")).toBe("true");
@@ -183,7 +187,8 @@ describe("a chat's row", () => {
     );
   }
   const chatOf = (name: string) =>
-    within(within(nav()).getByRole("list", { name })).getByRole("link", { name: /^Chat/ });
+    within(within(nav()).getByRole("list", { name })).getByRole("link", { name: /^Agent chat/ });
+  const own = () => within(nav()).getAllByRole("link", { name: /^Agent chat/ })[0]!;
   const run = (thread: string, state: Run["state"]) =>
     ({ id: `r-${thread}`, thread_id: thread, agent_id: "a1", state, requested_at: 1 }) as Run;
 
@@ -191,7 +196,7 @@ describe("a chat's row", () => {
     withChats({});
     const links = within(within(nav()).getByRole("list", { name: "Savanna" })).getAllByRole("link");
     expect(links.map((l) => l.textContent)).toEqual([
-      "Chat",
+      "Agent chat",
       "Overview",
       "Tasks",
       "Board",
@@ -201,7 +206,7 @@ describe("a chat's row", () => {
     ]);
     expect(chatOf("Savanna").getAttribute("href")).toBe("/acme/p/SVA/chat");
     expect(within(chatOf("Savanna")).queryByRole("img")).toBeNull();
-    expect(within(nav()).getByRole("link", { name: "Workspace chat" }).getAttribute("href")).toBe("/acme/chat");
+    expect(own().getAttribute("href")).toBe("/acme/chat");
   });
 
   it("dots a chat with something unread, but not the one open", () => {
@@ -219,7 +224,6 @@ describe("a chat's row", () => {
     });
     expect(within(chatOf("Savanna")).getByRole("img", { name: "Needs you" })).toBeTruthy();
     expect(within(chatOf("Ops")).getByRole("img", { name: "Starting" })).toBeTruthy();
-    const own = within(nav()).getByRole("link", { name: /Workspace chat/ });
-    expect(within(own).getByRole("img", { name: "Working" })).toBeTruthy();
+    expect(within(own()).getByRole("img", { name: "Working" })).toBeTruthy();
   });
 });

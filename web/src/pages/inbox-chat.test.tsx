@@ -64,7 +64,7 @@ afterEach(async () => {
 describe("an inbox item on a chat", () => {
   it("names the chat and opens it at the question", () => {
     draw(<InboxRow item={asked} focused={false} onOpen={() => {}} readOnly={false} />);
-    const link = screen.getByRole("link", { name: /in Samurai vs Aliens chat/ });
+    const link = screen.getByRole("link", { name: /in Samurai vs Aliens agent chat/ });
     expect(link.getAttribute("href")).toBe("/acme/chat/C-1#decision-d1");
     expect(link.textContent).not.toContain("C-1");
   });

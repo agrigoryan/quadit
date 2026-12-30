@@ -7539,7 +7539,7 @@ How many phases?
   "project": "SVA",
   "run": "queued",
   "thread_id": "<id #234>",
-  "title": "Project chat"
+  "title": "Project agent chat"
  },
  "decisions": [
   {
@@ -7633,7 +7633,7 @@ How many phases?
 
 === GET /api/v1/w/games/chats/C-3?format=text
 200
-C-3  chat of project SVA
+C-3  agent chat of project SVA
 @artist answers   seq: 343
 handed off SVA-7 Second boss: the arena (created, done)
 schedule <schedule>  C-3  for @bea  once on 2199-01-01 at 09:00 (Europe/Berlin)  next Tue <minute> CET
@@ -7665,7 +7665,7 @@ answer: as_is by @bea at <minute>
   "project": "SVA",
   "run": "queued",
   "thread_id": "<id #234>",
-  "title": "Project chat"
+  "title": "Project agent chat"
  },
  "decisions": [
   {
@@ -7775,7 +7775,7 @@ answer: as_is by @bea at <minute>
   "project": "SVA",
   "run": "queued",
   "thread_id": "<id #234>",
-  "title": "Project chat"
+  "title": "Project agent chat"
  },
  "decisions": [
   {
@@ -9504,7 +9504,7 @@ OPS runbook  (doc <doc OPS runbook>)
    "project": "OPS",
    "run": "queued",
    "thread_id": "<id #245>",
-   "title": "Project chat"
+   "title": "Project agent chat"
   },
   {
    "activity_seq": 328,
@@ -9521,7 +9521,7 @@ OPS runbook  (doc <doc OPS runbook>)
    "project": "SVA",
    "run": "queued",
    "thread_id": "<id #234>",
-   "title": "Project chat"
+   "title": "Project agent chat"
   },
   {
    "activity_seq": 49,
@@ -9531,7 +9531,7 @@ OPS runbook  (doc <doc OPS runbook>)
    "number": 8,
    "person": "@cy",
    "thread_id": "<id #615>",
-   "title": "Workspace chat"
+   "title": "Workspace agent chat"
   },
   {
    "activity_seq": 40,
@@ -9541,7 +9541,7 @@ OPS runbook  (doc <doc OPS runbook>)
    "number": 6,
    "project": "DEL",
    "thread_id": "<id #247>",
-   "title": "Project chat"
+   "title": "Project agent chat"
   },
   {
    "activity_seq": 33,
@@ -9551,7 +9551,7 @@ OPS runbook  (doc <doc OPS runbook>)
    "number": 5,
    "project": "ARC",
    "thread_id": "<id #249>",
-   "title": "Project chat"
+   "title": "Project agent chat"
   },
   {
    "activity_seq": 3,
@@ -9561,21 +9561,21 @@ OPS runbook  (doc <doc OPS runbook>)
    "number": 2,
    "project": "GS",
    "thread_id": "<id #251>",
-   "title": "Project chat"
+   "title": "Project agent chat"
   }
  ]
 }
 
 === GET /api/v1/w/games/chats?format=text
 200
-C-4  chat of project OPS  @ops answers  [queued]
+C-4  agent chat of project OPS  @ops answers  [queued]
     @ops: The night sky is the artist's.
-C-3  chat of project SVA  @artist answers  [queued]
+C-3  agent chat of project SVA  @artist answers  [queued]
     @artist: Split in two: the arena is handed to Bea; one question is yours.
-C-8  workspace chat of @cy  no agent chosen
-C-6  chat of project DEL  no agent chosen
-C-5  chat of project ARC  no agent chosen
-C-2  chat of project GS  no agent chosen
+C-8  workspace agent chat of @cy  no agent chosen
+C-6  agent chat of project DEL  no agent chosen
+C-5  agent chat of project ARC  no agent chosen
+C-2  agent chat of project GS  no agent chosen
 
 === GET /api/v1/w/games/chats?limit=1&offset=1
 200
@@ -9596,7 +9596,7 @@ C-2  chat of project GS  no agent chosen
    "project": "SVA",
    "run": "queued",
    "thread_id": "<id #234>",
-   "title": "Project chat"
+   "title": "Project agent chat"
   }
  ]
 }

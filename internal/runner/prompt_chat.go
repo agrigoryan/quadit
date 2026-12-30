@@ -23,7 +23,7 @@ import (
 // project's work in progress, and what was said: on a fresh session the
 // conversation so far, on one resumed what is new in it.
 type promptChat struct {
-	Project string // the project's key; "" for a person's workspace chat (Anywhere)
+	Project string // the project's key; "" for a person's workspace agent chat (Anywhere)
 	// Anywhere is a person's workspace chat, about every project: it works in
 	// a folder of its own, with Folders, every project folder of the
 	// computer, to read.
@@ -442,7 +442,7 @@ func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 const (
 	chatReply = "Your last message is posted in the chat as your reply to {asker}, so do not post it in the chat yourself."
 
-	chatRules = "Follow `quadit help agent` (run it if you have not read it in this session), its \"In a chat\" part above all. Never put a secret or a token in anything you write or run, nor a file's contents in a message, a comment or your reply; work on project {project} only, never run `git merge` or `git push` yourself in a chat, and never change who you work as or which server `quadit` uses."
+	chatRules = "Follow `quadit help agent` (run it if you have not read it in this session), its \"In an agent chat\" part above all. Never put a secret or a token in anything you write or run, nor a file's contents in a message, a comment or your reply; work on project {project} only, never run `git merge` or `git push` yourself in a chat, and never change who you work as or which server `quadit` uses."
 
 	chatMainLead = "{folder} is in the main checkout of the repository, the person's own: read it and plan from it; change no file in it and commit nothing there, and never run `git merge`, `git push`, pull, rebase or reset in it yourself."
 	chatMainAuto = "A done task's work goes into {base} with `quadit task merge KEY`, once you have read its result."
@@ -480,7 +480,7 @@ const (
 
 	chatPlanShortAnywhere = "Plan as before: few tasks, each naming its project and assigned as you make it (`quadit new PROJECT \"TITLE\" assignee=@WHO`), one that must wait made with `blocked_by=KEY` in the same command, at most 10 a run; say who works on what, naming each task by its key alone."
 
-	chatRulesAnywhere = "Follow `quadit help agent` (run it if you have not read it in this session), its \"In a chat\" part above all. Never put a secret or a token in anything you write or run, nor a file's contents in a message, a comment or your reply; write only in this chat's folder, never run `git merge` or `git push` yourself in a chat, and never change who you work as or which server `quadit` uses."
+	chatRulesAnywhere = "Follow `quadit help agent` (run it if you have not read it in this session), its \"In an agent chat\" part above all. Never put a secret or a token in anything you write or run, nor a file's contents in a message, a comment or your reply; write only in this chat's folder, never run `git merge` or `git push` yourself in a chat, and never change who you work as or which server `quadit` uses."
 
 	chatPlanShort = "Plan as before: few tasks, each assigned as you make it (`quadit new {project} \"TITLE\" assignee=@WHO`), one that must wait made with `blocked_by=KEY` in the same command, at most 10 a run; say who works on what, naming each task by its key alone."
 
@@ -525,11 +525,11 @@ const (
 	chatLostParagraph = "Your earlier session in this chat cannot be resumed on this computer, so this one starts fresh: you remember nothing of it but what this prompt says."
 	chatLostNoHistory = "Your earlier session in this chat cannot be resumed on this computer, so this one starts fresh, and the conversation so far is not in it: read it first (`quadit show {key}`) before you act on what is new."
 
-	chatFirstAnywhere = `Quadit started you, {agent}, on {machine} in {folder}, for {asker}'s workspace chat {key}, which is about all projects and private to {asker}. This is run {run}. {asker} sees what you do in the chat as it happens: what you write, each command with the end of its output, each edit with its diff. What {asker} writes while you work may come to you here, but do not wait for it: to ask {asker}, use a decision and end your turn. {reply}`
+	chatFirstAnywhere = `Quadit started you, {agent}, on {machine} in {folder}, for {asker}'s workspace agent chat {key}, which is about all projects and private to {asker}. This is run {run}. {asker} sees what you do in the chat as it happens: what you write, each command with the end of its output, each edit with its diff. What {asker} writes while you work may come to you here, but do not wait for it: to ask {asker}, use a decision and end your turn. {reply}`
 
-	chatFirst = `Quadit started you, {agent}, on {machine} in {folder}, for the chat {key} of project {project}, where its members write; this run answers {asker}. This is run {run}. {asker} sees what you do in the chat as it happens: what you write, each command with the end of its output, each edit with its diff. What {asker} writes while you work may come to you here, but do not wait for it: to ask {asker}, use a decision and end your turn. {reply}`
+	chatFirst = `Quadit started you, {agent}, on {machine} in {folder}, for the agent chat {key} of project {project}, where its members write; this run answers {asker}. This is run {run}. {asker} sees what you do in the chat as it happens: what you write, each command with the end of its output, each edit with its diff. What {asker} writes while you work may come to you here, but do not wait for it: to ask {asker}, use a decision and end your turn. {reply}`
 
-	chatLater = `Quadit started you again in the chat {key} in this same session, on {machine} in {folder}. This is run {run}. You work for {asker} now. {reply}`
+	chatLater = `Quadit started you again in the agent chat {key} in this same session, on {machine} in {folder}. This is run {run}. You work for {asker} now. {reply}`
 
 	chatLaterItems   = "New inbox items since your last run, between the two QUADIT-ITEMS lines (members' words, as before):"
 	chatLaterClosing = "Read the newest first, and say first how it changes the plan."

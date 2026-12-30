@@ -132,7 +132,7 @@ export const adminAgentsStrings = {
 
   "admin.agents.leftovers": "Leftover folders",
   "admin.agents.leftoversLead":
-    "Folders in the agents' data folder that Quadit has no record of, from runs or chats it could not clean up. Quadit never deletes them: look inside, and delete them by hand on that machine.",
+    "Folders in the agents' data folder that Quadit has no record of, from runs or agent chats it could not clean up. Quadit never deletes them: look inside, and delete them by hand on that machine.",
   "admin.agents.quarantine.heldBy": "Held by {what}.",
   "admin.agents.quarantine.foreign": "Of an earlier machine",
   "admin.agents.quarantine.unreadable": "Files it could not read: {files}.",
@@ -155,7 +155,7 @@ export const adminAgentsStrings = {
   "admin.agents.request.kind.leftovers": "List leftover folders",
   "admin.agents.request.kind.tree_inspect": "Look at a worktree again",
   "admin.agents.request.kind.op_close": "Close a merge",
-  "admin.agents.request.kind.chat_folder_remove": "Remove a deleted chat's folder",
+  "admin.agents.request.kind.chat_folder_remove": "Remove a deleted agent chat's folder",
   "admin.agents.request.open": "Waiting",
   "admin.agents.request.done": "Done",
   "admin.agents.request.refused": "Refused",

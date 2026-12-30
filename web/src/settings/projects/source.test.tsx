@@ -185,7 +185,7 @@ describe("the folder as checked", () => {
     expect(await screen.findByText("/home/ann/game")).toBeInTheDocument();
     expect(
       screen.getByText(
-        /^Each task's agent works in its own worktree, on a branch made from main, apart from the others\. A chat's agent works in the main checkout of \/home\/ann\/game\. Into main, a chat's agent merges what it handed off without asking, and a task you assign directly merges when its agent finishes; then main is pushed to origin/,
+        /^Each task's agent works in its own worktree, on a branch made from main, apart from the others\. In the agent chat, the agent works in the main checkout of \/home\/ann\/game\. Into main, the agent in the agent chat merges what it handed off without asking, and a task you assign directly merges when its agent finishes; then main is pushed to origin/,
       ),
     ).toBeInTheDocument();
     expect(screen.getByText("Ready")).toBeInTheDocument();
@@ -247,7 +247,9 @@ describe("changing it", () => {
       ]),
     );
     expect(
-      await screen.findByText(/a chat's agent asks you first, and a task you assign directly waits for your Merge;/),
+      await screen.findByText(
+        /the agent in the agent chat asks you first, and a task you assign directly waits for your Merge;/,
+      ),
     ).toBeInTheDocument();
   });
 

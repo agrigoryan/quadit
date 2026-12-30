@@ -5722,7 +5722,7 @@ How many phases?
   "project": "SVA",
   "run": "queued",
   "thread_id": "<id #234>",
-  "title": "Project chat"
+  "title": "Project agent chat"
  },
  "decisions": [
   {
@@ -5816,7 +5816,7 @@ How many phases?
 
 === GET /api/v1/w/games/chats/C-3?format=text
 200
-C-3  chat of project SVA
+C-3  agent chat of project SVA
 @artist answers   seq: 343
 handed off SVA-7 Second boss: the arena (created, done)
 schedule <schedule>  C-3  for @bea  once on 2199-01-01 at 09:00 (Europe/Berlin)  next Tue <minute> CET
@@ -5848,7 +5848,7 @@ answer: as_is by @bea at <minute>
   "project": "SVA",
   "run": "queued",
   "thread_id": "<id #234>",
-  "title": "Project chat"
+  "title": "Project agent chat"
  },
  "decisions": [
   {
@@ -5958,7 +5958,7 @@ answer: as_is by @bea at <minute>
   "project": "SVA",
   "run": "queued",
   "thread_id": "<id #234>",
-  "title": "Project chat"
+  "title": "Project agent chat"
  },
  "decisions": [
   {
@@ -7489,7 +7489,7 @@ SVA-1 "Which explosion?" -> Burst: reads better small
    "project": "SVA",
    "run": "queued",
    "thread_id": "<id #234>",
-   "title": "Project chat"
+   "title": "Project agent chat"
   },
   {
    "activity_seq": 1,
@@ -7499,16 +7499,16 @@ SVA-1 "Which explosion?" -> Burst: reads better small
    "number": 1,
    "person": "@aram",
    "thread_id": "<id #253>",
-   "title": "Workspace chat"
+   "title": "Workspace agent chat"
   }
  ]
 }
 
 === GET /api/v1/w/games/chats?format=text
 200
-C-3  chat of project SVA  @artist answers  [queued]
+C-3  agent chat of project SVA  @artist answers  [queued]
     @artist: Split in two: the arena is handed to Bea; one question is yours.
-C-1  workspace chat of @aram  no agent chosen
+C-1  workspace agent chat of @aram  no agent chosen
 
 === GET /api/v1/w/games/chats?limit=1&offset=1
 200
@@ -7522,7 +7522,7 @@ C-1  workspace chat of @aram  no agent chosen
    "number": 1,
    "person": "@aram",
    "thread_id": "<id #253>",
-   "title": "Workspace chat"
+   "title": "Workspace agent chat"
   }
  ]
 }

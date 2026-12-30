@@ -149,9 +149,9 @@ type Chat struct {
 // inbox, in a prompt.
 func (c Chat) Title() string {
 	if c.ProjectID == "" {
-		return "Workspace chat"
+		return "Workspace agent chat"
 	}
-	return "Project chat"
+	return "Project agent chat"
 }
 
 // Key is the chat's key, C-<number>.
