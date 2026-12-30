@@ -22,6 +22,7 @@ import (
 	"github.com/agrigoryan/quadit/internal/auth"
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runfiles"
 	"github.com/agrigoryan/quadit/internal/runner/agent"
 	"github.com/agrigoryan/quadit/internal/runner/masker"
 	"github.com/agrigoryan/quadit/internal/runner/place"
@@ -707,6 +708,9 @@ func (c *claim) finish(end ending) {
 	c.log.Line("end", end.line)
 	c.endLine = end.line
 	c.stopGroups() // nothing of the claim runs past here
+	if err := runfiles.Remove(c.ref.Run); err != nil {
+		c.log.Line("end", "the files it looked at were not removed: "+err.Error())
+	}
 	if c.writer != nil {
 		c.transcript.endOpen()
 		c.writer.close()

@@ -117,11 +117,11 @@ describe("Description", () => {
     useStore.setState((st) => ({
       collections: {
         ...st.collections,
-        tasks: { t1: { ...TASK, description: "![the boss](https://example.com/boss.png) ![ours](/f/0190a/b.png)" } },
+        tasks: { t1: { ...TASK, description: "![the boss](https://example.com/boss.png)" } },
       },
     }));
     description();
     expect(screen.getByRole("link", { name: "the boss" })).toHaveAttribute("href", "https://example.com/boss.png");
-    expect(document.querySelectorAll("img")).toHaveLength(1);
+    expect(document.querySelectorAll("img")).toHaveLength(0);
   });
 });

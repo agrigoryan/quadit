@@ -53,7 +53,8 @@ act       new PROJECT TITLE [field=value ...]      description=- reads it from s
           attach KEY PATH ... [option=ID] | upload PATH | read [all | ID ...]
           download FILE [out=PATH] [preview=1]
                                      save a file (its id, or the address show prints) here under its
-                                     own name, never over another; preview=1 the small preview of an
+                                     own name, never over another (in an agent's run in a folder of the
+                                     run's, out of the project); preview=1 the small preview of an
                                      image or a clip
           emoji [add NAME FILE]      the workspace's own emoji; add one from a PNG, JPEG, GIF or WebP,
                                      then give it as an icon: "icon":":NAME:" on a project, epic or page
@@ -192,6 +193,12 @@ What you write
   - A comment only when it matters to a person now: quadit comment KEY "…" [file=PATH ...].
   - Show what can be seen: attach it (file=PATH) to the result or the comment. A path on this
     machine shows a person nothing.
+  - A file that is in Quadit already is shown by its address: ![NAME](ADDRESS) in what you write, the
+    address as quadit show KEY prints it after file:. A picture shows as itself, a clip or any
+    other file as a tile that opens it. Do not download it for that, nor attach it a second time.
+  - To look at a file yourself: quadit download ADDRESS. It saves it in a folder of this run's, not in
+    the project, prints the path, and the folder goes when the run ends. out=PATH is for a file the
+    work needs.
   - What you write between your actions is shown on the task as progress, one short line each.
 
 When only a person can decide

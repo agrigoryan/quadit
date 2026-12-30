@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/agrigoryan/quadit/internal/runfiles"
 )
 
 // download saves a file, named by its id or by the address quadit show
@@ -22,7 +24,8 @@ import (
 // of the connection, so its token goes nowhere else: an address on another
 // host is refused. Without out= the file goes in the current folder under
 // its own name, or the first free one beside it (run-2.log), so nothing is
-// written over; out= names the file to write, or the folder to write it in.
+// written over; in an agent's run it goes in the run's own folder instead
+// (inRunFolder). out= names the file to write, or the folder to write it in.
 // preview=1 saves the small preview of an image or a clip instead. A dry
 // run says where the file would go and saves nothing.
 func (r *runner) download(in input) error {
@@ -60,6 +63,8 @@ func (r *runner) download(in input) error {
 		if st, err := os.Stat(out); err == nil && st.IsDir() {
 			name, out = filepath.Join(out, name), ""
 		}
+	} else if name, err = r.inRunFolder(name); err != nil {
+		return err
 	}
 	if r.dry {
 		target := out
@@ -101,6 +106,23 @@ func (r *runner) download(in input) error {
 	}
 	fmt.Fprintln(r.out, written)
 	return nil
+}
+
+// inRunFolder is where a file saved with no out= goes: name itself, in the
+// current folder; in an agent's run, name in the run's own folder of
+// temporary files (runfiles), as the current one is a project's and what an
+// agent saves to look at is no change to it. A dry run makes no folder.
+func (r *runner) inRunFolder(name string) (string, error) {
+	dir := runfiles.Dir(os.Getenv("QUADIT_RUN"))
+	if dir == "" {
+		return name, nil
+	}
+	if !r.dry {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return "", err
+		}
+	}
+	return filepath.Join(dir, name), nil
 }
 
 // fileOf reads what names a file: its id, or its address (/f/ID/NAME),

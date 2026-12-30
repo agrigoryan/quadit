@@ -23,13 +23,13 @@ beforeEach(() => {
 });
 
 describe("a plan's description", () => {
-  it("shows an image from elsewhere as a link, and this server's own file as an image", () => {
+  it("shows an image from elsewhere as a link", () => {
     render(
       <MemoryRouter>
         <TooltipProvider>
           <Description
             projectId="p1"
-            text="![the map](https://example.com/map.png) ![ours](/f/0190a/map.png)"
+            text="![the map](https://example.com/map.png)"
             onSave={() => {}}
             readOnly
             editing={false}
@@ -41,6 +41,6 @@ describe("a plan's description", () => {
       { wrapper: WithQuery },
     );
     expect(screen.getByRole("link", { name: "the map" })).toHaveAttribute("href", "https://example.com/map.png");
-    expect(document.querySelectorAll("img")).toHaveLength(1);
+    expect(document.querySelectorAll("img")).toHaveLength(0);
   });
 });

@@ -375,7 +375,7 @@ func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 			closing += "\n\n"
 		}
 		text = pick(c.Anywhere, chatFirst, chatFirstAnywhere) + "\n\n" + strings.TrimSpace(f.placeText()) + "\n\n" + lost + "{instructions}{interrupted}{history}{work}" + blocks + closing +
-			chatOwnWork + "\n\n" + pick(c.Anywhere, chatPlan, chatPlanAnywhere) + "\n\n" + pick(c.Anywhere, chatRules, chatRulesAnywhere)
+			chatOwnWork + "\n\n" + chatShow + "\n\n" + pick(c.Anywhere, chatPlan, chatPlanAnywhere) + "\n\n" + pick(c.Anywhere, chatRules, chatRulesAnywhere)
 	} else {
 		if closing != "" {
 			closing += " "
@@ -388,7 +388,7 @@ func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 		if blocks != "" {
 			text += "\n\n"
 		}
-		text += "{work}" + closing + chatOwnWorkShort + " " + pick(c.Anywhere, chatPlanShort, chatPlanShortAnywhere) + " " + pick(c.Anywhere, chatRules, chatRulesAnywhere)
+		text += "{work}" + closing + chatOwnWorkShort + " " + chatShowShort + " " + pick(c.Anywhere, chatPlanShort, chatPlanShortAnywhere) + " " + pick(c.Anywhere, chatRules, chatRulesAnywhere)
 	}
 	instructions := ""
 	if s := strings.TrimSpace(f.Instructions); s != "" && !f.Resuming {
@@ -468,6 +468,11 @@ const (
 - Asked for both, make the task first, then do the quick part.
 - Never give such work to your program's own subagents or background commands, and never wait here for a task (no sleep, no watching it): say in your reply what you handed off and end your turn. How it turns out comes back to this chat by itself and starts you again.`
 	chatOwnWorkShort = "Do yourself only what is quick (a question, a lookup, how the work stands); anything longer (a code review, research, a change that is not small) is a task, made first, also when it changes no file. Never give it to your program's own subagents or background commands, and never wait here for a task: say what you handed off and end your turn; how it turns out starts you again."
+
+	// How a file shows in the chat: the final message carries no
+	// attachments, but an address in it is drawn as the file it names.
+	chatShow      = "Asked to see something, show it, do not only describe or link it. A picture or other file that is on a task, a comment or a page already goes into your message as `![NAME](ADDRESS)`, its address as `quadit show KEY` prints it after `file:`; the chat draws the picture, the clip or the file there. Do not download it for that, nor attach it again. A new file of your own goes on a message: `quadit comment {key} \"…\" file=PATH`. To look at a file yourself, `quadit download ADDRESS` saves it outside the project and prints the path."
+	chatShowShort = "Show what {asker} asks to see: a file already in Quadit as `![NAME](ADDRESS)` in your message (the address `quadit show KEY` prints after `file:`), a new one with `quadit comment {key} \"…\" file=PATH`; to look at one yourself, `quadit download ADDRESS`, which saves it outside the project."
 
 	chatPlan = `How you plan:
 - As few tasks as the work allows: work that hangs together is one task with one owner. Make tasks parallel only when they are independent.

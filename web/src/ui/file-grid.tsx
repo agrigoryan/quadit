@@ -9,7 +9,8 @@ import { cx } from "@/lib/cx";
 import { shownAs } from "@/data/files";
 import { t } from "@/lib/i18n";
 import type { Attached, FileRow } from "@/types/core";
-import { Lightbox, MediaThumb } from "@/ui/media";
+import { FileTile, tile } from "@/ui/file-tile";
+import { Lightbox } from "@/ui/media";
 import { Spinner } from "@/ui/spinner";
 import { Tooltip } from "@/ui/tooltip";
 
@@ -34,8 +35,6 @@ interface Props {
   className?: string;
 }
 
-const tile = "relative aspect-[4/3] overflow-hidden rounded-md border border-line bg-sunken";
-
 export function FileGrid({ files, pending = [], canRemove, onRemove, small, className }: Props) {
   const [shown, setShown] = useState<FileRow | null>(null);
   if (files.length === 0 && pending.length === 0) return null;
@@ -47,25 +46,7 @@ export function FileGrid({ files, pending = [], canRemove, onRemove, small, clas
         <ul className={cx("grid grid-cols-3 gap-2", small ? "@md:grid-cols-5" : "@md:grid-cols-4")}>
           {files.map((a) => (
             <li key={a.id} className={cx("group", tile)}>
-              {shownAs(a.file) ? (
-                <button
-                  type="button"
-                  aria-label={t("detail.files.open", { name: a.file.name })}
-                  onClick={() => setShown(a.file)}
-                  className="block size-full"
-                >
-                  <MediaThumb file={a.file} className="size-full" />
-                </button>
-              ) : (
-                <a
-                  href={a.file.url}
-                  download={a.file.name}
-                  aria-label={t("detail.files.download", { name: a.file.name })}
-                  className="block size-full hover:bg-hover"
-                >
-                  <MediaThumb file={a.file} className="size-full bg-transparent" />
-                </a>
-              )}
+              <FileTile file={a.file} onOpen={setShown} />
               {onRemove && canRemove?.(a) && (
                 <Tooltip label={t("detail.files.remove", { name: a.file.name })}>
                   <button

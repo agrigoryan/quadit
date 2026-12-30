@@ -3,14 +3,16 @@
 // for a project and a member there are; and a task list's boxes can be ticked
 // where the text may be changed.
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError } from "@/data/api";
 import { clearStore, loadBootstrap } from "@/data/store";
+import { queryClient } from "@/data/query";
 import { WithQuery } from "@/test/query";
-import type { Member, User, Workspace } from "@/types/core";
+import type { FileRow, Member, User, Workspace } from "@/types/core";
 import { Markdown, type Writer, writerOf } from "@/ui/markdown";
+import { OpenFile } from "@/ui/open-file";
 
 beforeEach(() => {
   clearStore();
@@ -99,55 +101,97 @@ describe("a task list's boxes", () => {
 });
 
 describe("images, by who wrote them", () => {
+  const ID = "01a2c8d7-714d-7d26-b4f0-42f52c2fd669";
+  const file = (over: Partial<FileRow>): FileRow => ({
+    id: ID,
+    name: "boss.png",
+    content_type: "image/png",
+    size: 2048,
+    state: "ready",
+    width: 64,
+    height: 32,
+    uploaded_by: "u1",
+    created_at: 0,
+    url: `http://old-host.example:1/f/${ID}/boss.png`,
+    ...over,
+  });
+  /** The server has this file and no other: the calls it got. */
+  const serve = (row: FileRow) =>
+    vi
+      .mocked(api.get)
+      .mockImplementation((path) =>
+        path === `/api/v1/w/acme/files/${row.id}`
+          ? Promise.resolve(row)
+          : Promise.reject(new ApiError(404, { message: "not found" })),
+      );
+  const opened = vi.fn();
   const draw = (by: Writer, text: string) =>
     render(
       <MemoryRouter>
-        <Markdown by={by} text={text} />
+        <OpenFile value={opened}>
+          <Markdown by={by} text={text} />
+        </OpenFile>
       </MemoryRouter>,
       { wrapper: WithQuery },
     ).container;
-  const words =
-    "![the boss](https://example.com/boss.png) and ![ours](/f/0190a/boss.png) and ![here](" +
-    `${location.origin}/f/0190b/x.png)`;
 
-  it("shows an agent's image from elsewhere as a link with its words, and this server's own files as images", () => {
-    const at = draw("agent", words);
-    expect(at.querySelector('img[src="https://example.com/boss.png"]')).toBeNull();
-    expect(screen.getByRole("link", { name: "the boss" })).toHaveAttribute("href", "https://example.com/boss.png");
-    // At the address checked, whole.
-    expect(at.querySelector('img[alt="ours"]')).toHaveAttribute("src", `${location.origin}/f/0190a/boss.png`);
-    expect(at.querySelectorAll("img")).toHaveLength(2);
-  });
+  beforeEach(() => opened.mockClear());
 
-  it("shows a shared text's images as an agent's: a description anyone may write, agents among them", () => {
-    const at = draw("shared", words);
-    expect(screen.getByRole("link", { name: "the boss" })).toBeInTheDocument();
-    expect(at.querySelectorAll("img")).toHaveLength(2);
-  });
-
-  it("reads an address as the page does: one without its leading slash is not a file here", () => {
-    window.history.pushState({}, "", "/acme/tasks/SVA-1");
-    try {
-      const at = draw("agent", "![rel](f/0190a/boss.png)");
-      expect(at.querySelector("img")).toBeNull();
-      expect(screen.getByRole("link", { name: "rel" })).toBeInTheDocument();
-    } finally {
-      window.history.pushState({}, "", "/");
+  it("draws a file of the workspace from this server, whatever host its address names and whoever wrote it", async () => {
+    for (const by of ["agent", "shared", "person"] as const) {
+      serve(file({}));
+      const at = draw(by, `![the boss](http://127.0.0.1:4780/f/${ID}/boss.png)`);
+      const button = await screen.findByRole("button", { name: "Open the boss" });
+      expect(at.querySelector("img")).toHaveAttribute("src", `/f/${ID}/boss.png`);
+      fireEvent.click(button);
+      expect(opened).toHaveBeenLastCalledWith(expect.objectContaining({ id: ID, url: `/f/${ID}/boss.png` }));
+      cleanup();
+      queryClient.clear();
     }
   });
 
-  it("takes no look-alike for its own: another origin's /f/, or a path that only starts like it", () => {
-    const at = draw(
-      "agent",
-      "![a](https://elsewhere.example/f/1/x.png) ![b](/files/x.png) ![c](//elsewhere.example/f/1)",
-    );
-    expect(at.querySelectorAll("img")).toHaveLength(0);
-    expect(screen.getAllByRole("link")).toHaveLength(3);
+  it("draws a clip as a tile that opens it, and what the viewer cannot show as one that downloads", async () => {
+    serve(file({ name: "run.mp4", content_type: "video/mp4", preview_url: `/f/${ID}/preview` }));
+    draw("agent", `![run](/f/${ID}/run.mp4)`);
+    fireEvent.click(await screen.findByRole("button", { name: "Open run.mp4" }));
+    expect(opened).toHaveBeenCalledOnce();
+    cleanup();
+    queryClient.clear();
+
+    serve(file({ name: "brief.pdf", content_type: "application/pdf" }));
+    draw("agent", `![brief](/f/${ID}/brief.pdf)`);
+    expect(await screen.findByRole("link", { name: "Download brief.pdf" })).toHaveAttribute("download", "brief.pdf");
   });
 
-  it("shows a person's images as written", () => {
-    const at = draw("person", words);
-    expect(at.querySelectorAll("img")).toHaveLength(3);
+  it("shows a file that is not there for the reader as a link with its words", async () => {
+    const at = draw("agent", `![the boss](/f/${ID}/boss.png)`);
+    expect(await screen.findByRole("link", { name: "the boss" })).toBeInTheDocument();
+    expect(at.querySelector("img")).toBeNull();
+  });
+
+  it("shows an agent's image from elsewhere as a link, a shared text's too, and asks nothing for it", () => {
+    serve(file({}));
+    const words =
+      "![the boss](https://example.com/boss.png) ![b](/files/x.png) ![c](//elsewhere.example/f/1/x.png) " +
+      `![d](f/${ID}/boss.png)`;
+    window.history.pushState({}, "", "/acme/tasks/SVA-1");
+    try {
+      for (const by of ["agent", "shared"] as const) {
+        const at = draw(by, words);
+        expect(at.querySelector("img")).toBeNull();
+        expect(screen.getAllByRole("link")).toHaveLength(4);
+        expect(screen.getByRole("link", { name: "the boss" })).toHaveAttribute("href", "https://example.com/boss.png");
+        cleanup();
+      }
+    } finally {
+      window.history.pushState({}, "", "/");
+    }
+    expect(api.get).not.toHaveBeenCalled();
+  });
+
+  it("shows a person's image from elsewhere as written", () => {
+    const at = draw("person", "![the boss](https://example.com/boss.png)");
+    expect(at.querySelector("img")).toHaveAttribute("src", "https://example.com/boss.png");
   });
 
   it("takes a writer it does not know for an agent", () => {
