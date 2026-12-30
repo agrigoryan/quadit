@@ -124,10 +124,10 @@ func (who *viewer) readableThreads(ctx context.Context, ids []core.ThreadID) fun
 		var ofPages []core.ThreadID
 		var ofChats []core.ThreadID
 		for _, th := range threads {
-			switch {
-			case th.Kind == core.ThreadDoc:
+			switch th.Kind {
+			case core.ThreadDoc:
 				ofPages = append(ofPages, th.ID)
-			case th.Kind == core.ThreadChat:
+			case core.ThreadChat:
 				ofChats = append(ofChats, th.ID)
 			default:
 				may[th.ID] = who.canProject(th.ProjectID)
