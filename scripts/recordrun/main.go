@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -60,6 +61,14 @@ func main() {
 	if !ok || *folder == "" || (p.Folder().Own && *keeps == "") || *prompt == "" || *out == "" {
 		flag.Usage()
 		os.Exit(2)
+	}
+	if *keeps != "" { // the program reads it from the folder it works in
+		at, err := filepath.Abs(*keeps)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		*keeps = at
 	}
 	spec := agent.RunSpec{Folder: *folder, Keeps: *keeps, Session: id.New(), Resume: *resume, Model: *model, Title: "Recording", Now: time.Now}
 	if err := record(context.Background(), p, spec, *prompt, says, *out); err != nil {

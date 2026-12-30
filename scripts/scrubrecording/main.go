@@ -427,7 +427,7 @@ func (s *scrubber) str(key, v string) string {
 		return s.path(v)
 	case keptWords[key]:
 		return s.text(v)
-	case strings.HasPrefix(v, agyWarning):
+	case key == "text" && strings.HasPrefix(v, agyWarning):
 		return s.text(v) // an error of Antigravity's own, which it is told by
 	case key == "oldText" || key == "newText":
 		return shaped(v, true)
