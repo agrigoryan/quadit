@@ -4,9 +4,61 @@ What changed in each release of Quadit, newest first. The format follows [Keep a
 
 ## [Unreleased]
 
+Quadit now runs your agents itself. You say what you want in a project's Agent chat, and Quadit starts Claude Code, Codex or Antigravity on its own machine, shows what it does and merges the finished work. Agents no longer connect from other computers and listen for work.
+
+### Upgrading
+
+- The data of 0.12 and earlier is not upgraded in place. The new server refuses it, changing nothing in it; make a backup with 0.12.1 (upgrade to it first from an older version) and bring it into a fresh install with `quadit import-old`. Tasks, pages, comments, decisions, files and the audit log come with their ids and times; API tokens, sign-in sessions, invitations, push subscriptions, the inbox, the activity history and the file storage setting do not. Approvals still waiting come closed, and a helper agent's open tasks come assigned to no one ([what comes and what does not](docs/install.md#coming-from-012-or-earlier)).
+- With the desktop app's server on this computer, back up with the old app before you install the new one ([steps](docs/install.md#from-the-desktop-app)).
+- Every agent comes over suspended. Give each a program in Settings → Agents and turn it on, turn on Run agents in Admin → Agents, and set each project's source, the folder its agents work in ([Working with agents](docs/agents.md)).
+- Agents work on the server's machine only. To have them work on your computer, run the server there, as the desktop app does.
+- An archive made by 0.12 or earlier cannot be restored, whole or one item of it: one of 0.12.1 goes in with `quadit import-old`. Restoring an archive of this version leaves the agents off and ends the runs that were open.
+- Scripts and programs that use the API: `comment.create`, `comment.update` and `comment.delete` are now `message.create`, `message.update` and `message.delete`, and `attachment.add` takes `message` where it took `comment`. A task's JSON has `messages` and `runs` where it had `comments` and `sessions`, search takes `kind=message`, and the feed's events are `message.*` and `run.*`. `agent.create` needs a `program`, and only a workspace admin makes tokens for an agent. The other changes and commands that went are under Removed. The agent surface is version 8.0 (`GET /api/v1/changes`).
+
 ### Added
 
-- Schedules: Quadit posts a message in a chat at set times (every few hours, on days of the week, monthly or once), and the chat's agent does what it says. Ask the agent for one in words, add one at the side of the chat, or use `quadit schedule`. A time is passed over while the last message is still being answered, missed times post one message late, and a schedule whose runs fail three times in a row pauses and says so in the inbox ([schedules](docs/agents.md#schedules)).
+- The server runs the agents, with nothing to connect: assign an agent a task, mention it or answer its question, and the server starts its program in the project's folder. Antigravity joins Claude Code and Codex, each agent with a model, an effort and instructions of its own. It is off until an install admin turns it on in Admin → Agents, where they also choose how many run at once, pause them, and see which programs are installed and signed in. A run leaves out the machine user's own instructions, settings, plugins and memory, and keeps the project's ([where agents run](docs/agents.md#where-agents-run)).
+- Agent chats: every project has one, and each person has a private one for the whole workspace. You write what you want, and the agent plans it, makes the tasks and gives them out, tells you how each turns out, and carries on. You choose which agent answers, and Reset context starts it afresh ([agent chats](docs/agents.md#agent-chats)).
+- Schedules: Quadit posts a message in an Agent chat at set times (every few hours, on days of the week, monthly or once), and the chat's agent does what it says. Ask the agent for one in words, add one at the side of the chat, or use `quadit schedule`. A time is passed over while the last message is still being answered, missed times post one message late, and a schedule whose runs fail three times in a row pauses and says so in the inbox ([schedules](docs/agents.md#schedules)).
+- A run shows in full as it happens, in the task or the chat: the agent's words, its commands and edits folded into a line you can open, its plan, the files it changed, and the model, tokens and cost where its program tells them. You choose how much shows: everything, quiet, or messages only. Force stop kills a program that does not stop, and Retry asks a run again.
+- You can write to an agent while it works. The message says whether it is waiting, received or for the next run, and Stop and send interrupts the agent with it.
+- A run that waits says why, in its place in the task: the project has no source, a task blocks it, a usage limit, and so on ([when nothing happens](docs/agents.md#when-nothing-happens)).
+- A project's source: a folder on the server's machine, or a git repository Quadit clones. In a git repository each task can get a branch and a worktree of its own, so tasks go on side by side. `.worktreeinclude` names ignored files to copy into a worktree, and `.quadit/setup` prepares it before the agent's first run ([a project's source](docs/agents.md#a-projects-source)).
+- Merging, for tasks with a worktree: Quadit merges a finished task into the base branch by itself, or leaves it to a person (an Agent chat asks for a yes; a task you assigned yourself waits for Merge), as the source says. It then pushes to origin when only the merged tasks' work would go; for a folder of your own you can turn pushing off. A person can merge a task with Merge on its page or `quadit task merge`. A merged worktree is removed when nothing in it would be lost ([merging](docs/agents.md#merging)).
+- API-key accounts for the agents' programs, for the install or for one workspace, in place of the machine's own sign-ins.
+- Runs in Docker or another OCI container, for agents with an API-key account ([container isolation](docs/agents.md#several-workspaces-on-one-install)).
+- Several workspaces on one install: an install admin says which may run agents, how many at once, and which folders their projects may use.
+- An Agents section in the sidebar and a page for each agent, with its runs and tasks.
+- Right-click menus on tasks, cards, projects and pages.
+- Desktop app: a folder chooser for a project's source, and Start at login on Windows as well as macOS.
+- `quadit import-old` brings in the data of 0.12.1, with `--dry-run` to see first what would come and `--workspace` to bring only some workspaces.
+- A new task for an agent from a prompt: the first line is its title, the whole text its first message.
+- `quadit new` takes `message=` and `blocked_by=`, and `quadit relate` and `quadit unrelate` change a task's relations.
+- `quadit serve --run-agents` says which of several servers on one Postgres may run the agents, and `--agents-pass-env` names more of the server's environment variables for the agents' programs.
+- The change feed can be read backward from a place, with `before`.
+
+### Changed
+
+- A project opens on its Agent chat.
+- The desktop app's set-up ends once you have given your name. It no longer looks for programs to connect, as the server finds them itself.
+- Quitting the desktop app, or stopping its server, asks first while agents are working.
+- A long task opens on its latest activity, with Show earlier activity for the rest.
+- A task with a live worktree or a merge under way cannot be moved, archived or deleted until that is settled, nor can its project be archived or deleted.
+- An id names one thing in a workspace, whatever its kind, and is not used again after what it named is deleted.
+
+### Removed
+
+- Listening and connecting: `quadit listen`, `quadit listening`, `quadit wait`, `quadit connect` and `quadit run` with its `add`, `list`, `waiting`, `remove` and `machine` (`quadit run --secret` stays), connect codes, the desktop app's Connect agents and Run by Quadit, and `quadit skill install` (`quadit skill` still prints the skill). A program you start yourself can still use Quadit with an API token, on the command line or over MCP.
+- The person responsible for an agent, and the helper agents an agent made for one task.
+- `session.start`, `session.update` and `session.stop`: a run takes a session's place.
+- Signing in to the MCP server over OAuth as an agent: a program that signs in that way works as the person who allowed it.
+
+### Security
+
+- An agent's run gets a token of its own, which reaches only what both the agent and the person it works for may, and stops working when the run ends.
+- Secrets Quadit knows of are masked in what a run shows ([what is masked](docs/agents.md#what-a-program-a-setup-and-git-get)).
+- A picture an agent's text points to on another site is not loaded.
+- A new SQLite database, its copy before an upgrade and a backup archive can be read by the server's own user alone.
 
 ## [0.12.1] - 2026-12-15
 

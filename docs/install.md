@@ -184,7 +184,7 @@ Quadit follows [Semantic Versioning](https://semver.org): releases are tagged `v
 | `.deb` / `.rpm` | Install the newer package: `sudo apt install ./quadit_X.Y.Z_amd64.deb` or `sudo dnf install ./quadit-X.Y.Z-1.x86_64.rpm`. A running `quadit` service is restarted on the new version |
 | An archive from Releases | Download the new one, replace the binary, restart the server |
 | From source | `git pull && make build`, then restart the server |
-| The desktop app ([its own server](#a-server-on-this-computer)) | Install the newer app: it carries the newer server, which upgrades the database at its next start |
+| The desktop app ([its own server](#a-server-on-this-computer)) | Install the newer app: it carries the newer server, which upgrades the database at its next start. From an app whose server is 0.12 or earlier, [make a backup first](#from-the-desktop-app) |
 
 Then restart the server, if the upgrade did not. Take a backup first (`quadit backup --out …`, see [Backups](#backups)): it is the only copy of the files as well as the database.
 
@@ -244,6 +244,30 @@ Then start the server, and make a backup with this version: an archive of 0.12.1
 - Not carried: the activity history and the inbox, where each reader had got to in the feed, sign-in sessions, invitations and sign-in links, API tokens (make new ones), what agents listened and connected with, webhook deliveries, push subscriptions and the server's own queue. People's notifications start empty.
 - Nothing queued by the old server runs. What is set to run goes on once the server starts: active webhooks and integrations, scheduled backups, and pages synced from a repository.
 
+### From the desktop app
+
+The app's [server on this computer](#a-server-on-this-computer) keeps its data in the folder `server` of the app's own data folder, and carries its own `quadit`, so the same steps are, on macOS:
+
+1. **Before you install the new app**, open the old one, and in the admin area, under Backups, choose Back up now. The archive is in `~/Library/Application Support/Quadit/server/backups`. If you have installed the new app already, its server refuses the old data and changes nothing in it: make the backup with the `quadit` of the [0.12.1 release](https://github.com/agrigoryan/quadit/releases/tag/v0.12.1), `quadit backup` with `--data` set to that `server` folder and `--out` to a file in its `backups`.
+2. Quit the app, so that its server stops, and install the new one without opening it.
+3. Move the old data aside, and start a new folder with its key:
+
+```bash
+cd ~/Library/Application\ Support/Quadit
+mv server server-0.12
+mkdir server && cp server-0.12/secret.key server/
+```
+
+4. Bring the backup in with the `quadit` inside the new app, with your archive's own name:
+
+```bash
+/Applications/Quadit.app/Contents/Resources/bin/quadit import-old server-0.12/backups/quadit-YYYYMMDD-HHMMSS.tar.gz --data server
+```
+
+5. Open the app. Keep `server-0.12` until you have seen that everything is there.
+
+On Windows the folder is `%APPDATA%\Quadit\server` and the command `resources\bin\quadit.exe` in the folder the app is installed in; on Linux they are `~/.config/Quadit/server` and `resources/bin/quadit`.
+
 ## HTTPS
 
 Passkeys and phone notifications need HTTPS. Three ways:
@@ -302,7 +326,7 @@ What the app adds to the web app:
 
 ### A server on this computer
 
-The app can run Quadit for you on the computer it is on, with no terminal: choose **Set up on this computer** on its first screen, which asks only your name, or File → Set Up on This Computer… later. It starts the `quadit` it carries (the same server, with the web app inside), adds it to the server list as "This computer", makes your account and a workspace called "Personal", and signs you in. All of this happens in one window, the one your workspace then opens in: after the set-up it looks for the AI tools on the computer and offers to connect each with one button (See the files shows, in plain words, every file connecting it changes, and Undo puts them back), and Continue opens the workspace on its "Getting started" sample tasks. It can sit in the list beside servers elsewhere.
+The app can run Quadit for you on the computer it is on, with no terminal: choose **Set up on this computer** on its first screen, which asks only your name, or File → Set Up on This Computer… later. It starts the `quadit` it carries (the same server, with the web app inside), adds it to the server list as "This computer", makes your account and a workspace called "Personal", and signs you in. All of this happens in one window, the one your workspace then opens in. It can sit in the list beside servers elsewhere.
 
 - The app makes the account itself: it starts the server with a key of its own (`quadit serve --app-key-stdin`), made anew at each start and kept only in its memory, and sets the install up with it. Only a request carrying that key can set this install up (`POST /api/v1/auth/setup` with the key in `X-Quadit-App-Key`), so nothing else on the computer can make its first account; its `/setup` page says the app does it. The app signs you in with the same key whenever its window has no session (`POST /api/v1/auth/app-session`), so the account needs no password.
 - Before the app counts its server as running, and before it sends it the key or a cookie, the server proves it holds the key: the app sends a fresh random value to `POST /api/v1/auth/app-proof` (no key, no session) and checks the answer, an HMAC-SHA256 of that value under the key. Another program that took the port cannot answer it, and the app says another program answers there.
@@ -323,7 +347,7 @@ The server on this computer runs its install's agents, as every server on SQLite
 
 ## Several tenants on one install
 
-On a host whose workspaces belong to different customers or teams, keep each workspace's agents to what it was given. In the admin area, under Agents: turn "New workspaces may run agents" off, so that a new workspace runs none until you allow it; for each workspace you allow, give it its folders, the only ones its admins may point a project into, and set the most runs it may have at once, so that one workspace cannot take every slot ([Several workspaces on one install](agents.md#several-workspaces-on-one-install)). Every allowed workspace's runs use the install's sign-ins, and every run is the server's operating-system user: the folders limit what a workspace's admins can point a project at, not what a running program can read. Workspaces that must not reach each other's files need an install each until runs are isolated in containers.
+On a host whose workspaces belong to different customers or teams, keep each workspace's agents to what it was given. In the admin area, under Agents: turn "New workspaces may run agents" off, so that a new workspace runs none until you allow it; for each workspace you allow, give it its folders, the only ones its admins may point a project into, and set the most runs it may have at once, so that one workspace cannot take every slot ([Several workspaces on one install](agents.md#several-workspaces-on-one-install)). A workspace's runs use the install's sign-ins unless its agents have API-key accounts, and every run is the server's operating-system user: the folders limit what a workspace's admins can point a project at, not what a running program can read. Workspaces that must not reach each other's files need an install each, or their runs [in containers](agents.md#several-workspaces-on-one-install) with an API-key account of its own for each workspace: workspaces that use one account share its home folder.
 
 ## Several servers
 
@@ -353,7 +377,7 @@ quadit admin token games @coordinator               # an API token for a member,
 
 Each request gets an id, sent back in the answer's `X-Request-Id`: the one the request came with when it is up to 64 letters, digits and `.`, `_`, `:` or `-` (a proxy in front may set it), or else a new one. The log has one line per request (`request`, with its method, its route, its status, its size, the time it took and the caller's address, but not its path, which can hold an invitation's token), and that line, like the line of a request that failed, carries the id as `request_id`. With `--log-json` the lines are JSON.
 
-The admin area's health panel shows failing webhooks, undelivered wake-ups, repository syncs with errors and the last backup. The dashboard shows the same health part to workspace admins whose sign-in or token is not limited to some projects, since its numbers are the whole workspace's; anyone else's dashboard has none.
+The admin area's health panel shows failing webhooks, deliveries given up on or waiting to go out, repository syncs and integrations with errors, failing background jobs and the last backup. The dashboard shows the webhooks, deliveries, repository syncs and last backup to workspace admins whose sign-in or token is not limited to some projects, since its numbers are the whole workspace's; anyone else's dashboard has none.
 
 ## What Quadit sends out
 
