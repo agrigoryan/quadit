@@ -30,6 +30,15 @@ const killRounds = 8
 // ended left behind is found by the group's marker alone (GroupMarker).
 func (g *ProcessGroup) killAll() {
 	_ = syscall.Kill(-g.Pgid, syscall.SIGSTOP)
+	g.killOutside()
+	_ = syscall.Kill(-g.Pgid, syscall.SIGKILL)
+}
+
+// killOutside is killAll for what the group started outside itself.
+func (g *ProcessGroup) killOutside() {
+	for _, p := range g.outside {
+		p.send(syscall.SIGSTOP)
+	}
 	for range killRounds {
 		stopped := false
 		for _, p := range g.startedOutside() {
@@ -43,7 +52,21 @@ func (g *ProcessGroup) killAll() {
 	for _, p := range g.outside {
 		p.send(syscall.SIGKILL)
 	}
-	_ = syscall.Kill(-g.Pgid, syscall.SIGKILL)
+}
+
+// noteOutside remembers what the group runs outside itself, before it is
+// asked to stop: a program may end and leave the command it was running,
+// which then has no parent to be told by, nor a marker macOS shows.
+func (g *ProcessGroup) noteOutside() {
+	g.outside = append(g.outside, g.startedOutside()...)
+}
+
+// endLeft ends what the group left running outside itself, once nothing
+// of the group is there to end it.
+func (g *ProcessGroup) endLeft() {
+	if n, err := GroupLive(g.Pgid); err == nil && n == 0 && !g.outsideGone() {
+		g.killOutside()
+	}
 }
 
 // startedOutside are the processes the group started that are in no group
@@ -91,8 +114,8 @@ func (g *ProcessGroup) startedOutside() []HeldBy {
 	return found
 }
 
-// outsideGone reports whether everything killAll found outside the group
-// has ended.
+// outsideGone reports whether everything found outside the group, as it
+// was asked to stop or killed, has ended.
 func (g *ProcessGroup) outsideGone() bool {
 	for _, p := range g.outside {
 		start, ended, err := ProcessInfo(p.PID)

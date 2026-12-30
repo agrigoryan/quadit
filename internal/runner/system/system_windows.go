@@ -147,6 +147,10 @@ func (g *ProcessGroup) keepHold(hold *os.File) bool {
 // everything the group started.
 func (g *ProcessGroup) recordedAs(string) {}
 
+// endLeft: the job holds everything the group started, so nothing of it
+// is ever outside.
+func (g *ProcessGroup) endLeft() {}
+
 // jobProof is, for a group this process holds the job of, whether its
 // job counts no process: the hold file is this process's own meanwhile,
 // and proves nothing.

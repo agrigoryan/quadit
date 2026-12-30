@@ -105,6 +105,33 @@ func TestAForceStopEndsWhatItsStarterLeftBehind(t *testing.T) {
 	within(t, "the group proven gone", func() bool { return gs.Gone(child.Record) == nil })
 }
 
+// A program asked to stop that ends without ending what it started, as
+// some leave the command they were running, leaves nothing behind: the
+// work that goes on in its folder would meet it there.
+func TestAGentleStopEndsWhatTheProgramLeftRunning(t *testing.T) {
+	t.Parallel()
+	for name, steps := range map[string][]LadderStep{"stop": DefaultLadders().Stop, "infra": DefaultLadders().Infra} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			gs, child, outside := startEscaping(t, `trap 'exit 0' INT TERM; "$0" & wait`)
+			began := time.Now()
+			if !DefaultLadders().Ladder(child.Group, steps, child.Group.LeaderEnded()) {
+				t.Fatal("the stop did not end the group")
+			}
+			if took := time.Since(began); took > steps[0].Within {
+				t.Fatalf("it waited %s for what no one was left to end", took)
+			}
+			_ = child.Cmd.Wait()
+			for _, p := range outside {
+				if _, ended, err := ProcessInfo(p.PID); err == nil && !ended && CheckProcess(p.PID, p.Start) == ProcessOurs {
+					t.Fatalf("process %d outlived the program", p.PID)
+				}
+			}
+			within(t, "the group proven gone", func() bool { return gs.Gone(child.Record) == nil })
+		})
+	}
+}
+
 // The gentler signals go to the group alone: the program ends what it
 // started itself.
 func TestAGentleSignalGoesToTheGroupAlone(t *testing.T) {
