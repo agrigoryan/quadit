@@ -27,6 +27,7 @@ import type { TaskLayout } from "@/detail/task-body";
 import type { QueuePlace } from "@/detail/task-view";
 import { restoreTasks, setWatching, trashTasks } from "@/tasks/actions";
 import { taskPath } from "@/nav/task-link";
+import { useTasksPath } from "@/nav/tasks-path";
 import { Button, IconButton } from "@/ui/button";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/ui/menu";
 
@@ -42,6 +43,7 @@ interface Props {
 export function PanelHeader({ taskKey, task, layout, onClose, onExpand, queue }: Props) {
   const me = useMe();
   const slug = useSlug();
+  const tasksPath = useTasksPath();
   // An archived project is still where the task lives.
   const project = useRowEvenIfGone("projects", task?.project_id);
   const watching = !!useRow("watchers", task ? `${me.user_id}:${task.id}` : undefined);
@@ -67,7 +69,7 @@ export function PanelHeader({ taskKey, task, layout, onClose, onExpand, queue }:
       <div className="flex min-w-0 flex-1 items-center gap-1 text-sm text-ink-2">
         {project && (
           <>
-            <Link to={`/${slug}/p/${project.key}/tasks`} className="truncate rounded-xs hover:text-ink">
+            <Link to={tasksPath(project)} className="truncate rounded-xs hover:text-ink">
               {project.name}
             </Link>
             <ChevronRight className="size-3.5 shrink-0 text-ink-3" aria-hidden />

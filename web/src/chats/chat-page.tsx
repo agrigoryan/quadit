@@ -32,6 +32,7 @@ import { t } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/ui-state";
 import { useProjectSource } from "@/settings/projects/source-data";
 import { projectChatPath, taskPath, workspaceChatPath } from "@/nav/task-link";
+import { useTasksPath } from "@/nav/tasks-path";
 import type { Chat } from "@/types/chats";
 import { isOpenRun, type Run } from "@/types/runs";
 import { IconButton } from "@/ui/button";
@@ -98,14 +99,14 @@ function WhereItRuns({ chat }: { chat: Chat }) {
 }
 
 function ChatSide({ chat }: { chat: Chat }) {
-  const slug = useSlug();
+  const tasksPath = useTasksPath();
   const project = useLookupEvenIfGone("projects")[chat.project_id ?? ""];
   return (
     <div className="flex flex-col gap-4 px-4 py-4 md:px-6 lg:px-5">
       {project && (
         <Fact label={t("chats.side.project")}>
           <ProjectGlyph project={project} />
-          <Link to={`/${slug}/p/${project.key}/tasks`} className="truncate hover:underline">
+          <Link to={tasksPath(project)} className="truncate hover:underline">
             {project.name}
           </Link>
         </Fact>

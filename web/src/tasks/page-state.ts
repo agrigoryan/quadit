@@ -6,6 +6,7 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { Project } from "@/types/core";
+import type { TasksLayout } from "@/nav/tasks-path";
 import { type Filters, sameFilters } from "@/tasks/filters";
 import type { QuerySource } from "@/tasks/properties/property";
 import { filtersFromSearch, hasFilters, searchFromFilters } from "@/tasks/url-filters";
@@ -19,7 +20,7 @@ interface Options {
   tables: QuerySource;
   project: Project | undefined;
   /** Project pages take their layout from the address (/tasks or /board). */
-  routeLayout: "list" | "board" | undefined;
+  routeLayout: TasksLayout | undefined;
 }
 
 export interface PageState {

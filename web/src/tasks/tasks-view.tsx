@@ -9,6 +9,7 @@ import { send } from "@/data/mutate";
 import { useCan } from "@/data/access";
 import { useLiveTasks, useLookup, useLookupEvenIfGone, useMe, useOpenDecisionsByThread } from "@/data/selectors";
 import { useRestLoaded } from "@/data/store";
+import type { TasksLayout } from "@/nav/tasks-path";
 import { toast } from "@/lib/toast";
 import { isOpenCategory, type Project, type View } from "@/types/core";
 import { usePageTitle } from "@/lib/ui-state";
@@ -34,7 +35,7 @@ interface Props {
   project: Project | undefined;
   view?: View;
   /** Project pages take their layout from the address (/tasks or /board). */
-  layout?: "list" | "board";
+  layout?: TasksLayout;
 }
 
 export function TasksView({ project, view, layout: routeLayout }: Props) {

@@ -56,6 +56,7 @@ import { PALETTE, type PropertyName } from "@/tasks/properties";
 import { applies } from "@/tasks/properties/property";
 import { copyBranchName, copyContextPack } from "@/tasks/task-keys";
 import { taskPath } from "@/nav/task-link";
+import { useTasksPath } from "@/nav/tasks-path";
 
 /** Pages where the box takes a name for something new. */
 export type MakePage = "new-label" | "new-status";
@@ -109,6 +110,7 @@ export interface Commands {
 }
 
 export function useCommands({ slug, task, expand, project, run, go, openTask, openPage }: CommandContext): Commands {
+  const tasksPath = useTasksPath();
   const projects = useProjects();
   const views = useViews();
   const can = useCan();
@@ -286,7 +288,7 @@ export function useCommands({ slug, task, expand, project, run, go, openTask, op
   // The places are one table (shell/destinations.tsx). A project's pages are listed for every project;
   // the letters after G go to those of the project in view, so only its rows carry the hint.
   const place = (d: Destination, of: Project | undefined): Cmd[] => {
-    const path = destinationPath(d, { slug, project: of, installAdmin });
+    const path = destinationPath(d, { slug, project: of, installAdmin, tasksPath });
     if (!path) return [];
     const label = d.perProject && of ? t(d.perProject, { project: of.name }) : t(d.label);
     // "go" and "go to" find every place, as their heading says.

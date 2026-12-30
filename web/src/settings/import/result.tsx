@@ -3,7 +3,8 @@
 import { CircleCheck } from "lucide-react";
 import { Link } from "react-router";
 import { t } from "@/lib/i18n";
-import { useSlug } from "@/data/selectors";
+import { useProjectByKey, useSlug } from "@/data/selectors";
+import { useTasksPath } from "@/nav/tasks-path";
 import { countList, foundText, type ImportResult } from "@/settings/import/data";
 import { Note } from "@/ui/form";
 import { Card } from "@/ui/page-layout";
@@ -18,6 +19,8 @@ interface Props {
 
 export function ImportOutcome({ result, project, onAgain }: Props) {
   const slug = useSlug();
+  const tasksPath = useTasksPath();
+  const into = useProjectByKey(project);
   const made = countList(result.made, ["tasks", "comments", "pages", "rows", "files"]);
   const unmatched = result.unmatched_people ?? [];
   const log = result.log ?? [];
@@ -53,8 +56,8 @@ export function ImportOutcome({ result, project, onAgain }: Props) {
       )}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
         <Button onClick={onAgain}>{t("import.another")}</Button>
-        {result.made.tasks > 0 && project && (
-          <Link to={`/${slug}/p/${project}/tasks`} className={link}>
+        {result.made.tasks > 0 && into && (
+          <Link to={tasksPath(into)} className={link}>
             {t("import.seeTasks")}
           </Link>
         )}
