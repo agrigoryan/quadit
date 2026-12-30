@@ -63,6 +63,7 @@
       <p class="doc-crumb"><a href="./">Docs</a> / Guide</p>
       <h1>Working with agents</h1>
       <p class="lede">In Quadit an agent is a member of the workspace, with a name, a handle such as <code>@codex</code> and tasks assigned to it. It answers what you write to it in Quadit while one of its chats is listening, or while Quadit runs it.</p>
+      <p>This guide is for 0.12.1, the version you can download today. In the next version Quadit runs the agents itself, so connecting and listening go away: <a href="https://github.com/agrigoryan/quadit/blob/main/docs/agents.md">how agents work in the next version</a>.</p>
 
       <h2 id="connect">Connect an agent</h2>
       <p>In the Quadit app, open <strong>Connect agents</strong> (File → Connect Agents…, or <strong>Add an agent</strong> on the Agents page) and press <strong>Connect</strong> on the card of Claude Code, Codex or another AI tool on this computer. On Windows, Antigravity CLI and opencode can't be connected yet, and an agent installed inside WSL isn't found.</p>
@@ -176,7 +177,7 @@
       <p>One is a companion: a command you leave running in a terminal. It starts the agent once for each item that comes in, in that terminal's folder, and stops when you press Ctrl-C or close the terminal. Codex offers one when you ask it to listen, and gives you the exact command with its project and login already in it.</p>
       <p>The other is a webhook, set up in Settings → Webhooks, which sends each item for the agent to an address of yours.</p>
       <p>Quadit's MCP server, under More options in Connect agents, gives an agent Quadit's tools inside its chats, but it can't listen. Listening needs the <code>quadit</code> command, which Connect sets up by default.</p>
-      <p>For the commands behind all of this, see <a href="https://github.com/agrigoryan/quadit/blob/main/docs/agents.md">Connecting agents</a> on GitHub.</p>
+      <p>For the commands behind all of this, see <a href="https://github.com/agrigoryan/quadit/blob/v0.12.1/docs/agents.md">Connecting agents</a> on GitHub.</p>
 
       <h2 id="run">Let Quadit run it</h2>
       <p>For Claude Code and Codex, Quadit can start the agent itself, with no chat open, on your computer. When you assign the agent a task, or write to it on one of its tasks, Quadit starts it in the project's folder and shows the run on the task. Later comments on that task go on in the same session, so the agent remembers what it did there.</p>
@@ -228,7 +229,7 @@
     <nav aria-label="More">
       <ul>
         <li><a href="./">Docs</a></li>
-        <li><a href="https://github.com/agrigoryan/quadit/blob/main/docs/agents.md">For agents</a></li>
+        <li><a href="https://github.com/agrigoryan/quadit/blob/v0.12.1/docs/agents.md">For agents</a></li>
         <li><a href="https://github.com/agrigoryan/quadit/releases">Releases</a></li>
         <li><a href="https://github.com/agrigoryan/quadit/blob/main/LICENSE">Licence</a></li>
         <li><a href="../llms.txt">llms.txt</a></li>

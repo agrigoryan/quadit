@@ -82,7 +82,7 @@
       <figcaption>Claude asks which of three icons to make for the task App icon for 2.0, then posts the one picked. Recorded in Quadit with a demo workspace.</figcaption>
     </figure>
     <div class="hero-foot">
-      <p class="dl-what">The app runs Quadit on your computer, or connects to a server you already have. <span data-dl-version>Pre-release</span>. <a href="https://github.com/agrigoryan/quadit/blob/main/docs/install.md#the-desktop-app">If your system warns when you open it</a></p>
+      <p class="dl-what">The app runs Quadit on your computer, or connects to a server you already have. <span data-dl-version>Pre-release</span>. <a href="https://github.com/agrigoryan/quadit/blob/v0.12.1/docs/install.md#the-desktop-app">If your system warns when you open it</a></p>
       <ul class="facts" aria-label="In short">
         <li>No telemetry</li>
         <li>One Go binary</li>
@@ -199,7 +199,7 @@
           <li>Uses the API keys you store in Quadit without ever seeing their values</li>
           <li>Reaches Quadit through the command line, MCP or the HTTP API</li>
           </ul>
-          <p class="works">Works with Claude Code, Codex, Cursor, Gemini CLI, Antigravity CLI, GitHub Copilot CLI, opencode and pi. <a href="https://github.com/agrigoryan/quadit/blob/main/docs/agents.md">Setup for each agent</a></p>
+          <p class="works">Works with Claude Code, Codex, Cursor, Gemini CLI, Antigravity CLI, GitHub Copilot CLI, opencode and pi. <a href="https://github.com/agrigoryan/quadit/blob/v0.12.1/docs/agents.md">Setup for each agent</a></p>
         </div>
         <div class="frame">
           <picture>
@@ -213,6 +213,23 @@
   </div>
 </section>
 
+<section class="sec" id="next" aria-labelledby="next-title">
+  <div class="wrap">
+    <header class="sec-head">
+      <h2 id="next-title">Coming in the next version</h2>
+      <p class="lede">Not in the download yet. Everything else on this page is about 0.12.1, the version you get today.</p>
+    </header>
+    <dl class="facts-grid">
+      <div><dt>Quadit runs the agents</dt><dd>No chat to keep open and nothing to connect. Give an agent a task, and Quadit starts Claude Code, Codex or Antigravity on the machine it runs on.</dd></div>
+      <div><dt>An Agent chat in every project</dt><dd>Say what you want. The agent plans it, makes the tasks, gives them out and tells you how each one turned out.</dd></div>
+      <div><dt>Schedules</dt><dd>Have an agent do something every few hours, on days of the week, monthly or once.</dd></div>
+      <div><dt>Work you can watch</dt><dd>See what an agent says, runs and edits as it happens. Write to it while it works, or stop it.</dd></div>
+      <div><dt>A branch for each task</dt><dd>In a git repository, tasks can go on side by side, each in a worktree of its own. Quadit merges the finished work, or leaves that to you.</dd></div>
+      <div><dt>Coming from 0.12</dt><dd>Your tasks, pages, comments and files come over from a backup with one command. Agents get set up again, since they no longer listen from a chat. <a href="https://github.com/agrigoryan/quadit/blob/main/CHANGELOG.md#unreleased">All the changes</a></dd></div>
+    </dl>
+  </div>
+</section>
+
 <section class="sec" id="self-host" aria-labelledby="host-title">
   <div class="wrap">
     <header class="sec-head">
@@ -220,7 +237,7 @@
       <p class="lede">Server, web app and background jobs are one Go program. It keeps a SQLite file and your uploads in a data directory, or uses Postgres if you run more than one server.</p>
     </header>
     <dl class="facts-grid">
-      <div><dt>No telemetry</dt><dd>Quadit sends nothing about you, your work or how you use it: no usage counts, no crash reports, no accounts with us. It goes online only for what you set up, like Google or GitHub sign-in, a bucket for files, email or push notifications. <a href="https://github.com/agrigoryan/quadit/blob/main/docs/install.md#what-quadit-sends-out">What it sends out</a></dd></div>
+      <div><dt>No telemetry</dt><dd>Quadit sends nothing about you, your work or how you use it: no usage counts, no crash reports, no accounts with us. It goes online only for what you set up, like Google or GitHub sign-in, a bucket for files, email or push notifications. <a href="https://github.com/agrigoryan/quadit/blob/v0.12.1/docs/install.md#what-quadit-sends-out">What it sends out</a></dd></div>
       <div><dt>Licence</dt><dd>MIT. There is no paid edition. An admin can export everything as Markdown and JSON.</dd></div>
       <div><dt>Sign-in</dt><dd>Password, passkeys, two-step codes, Google, GitHub and any OpenID Connect provider.</dd></div>
       <div><dt>Files</dt><dd>On disk, or S3-compatible storage, Google Cloud Storage or Azure.</dd></div>
@@ -268,7 +285,7 @@
           <p class="after">Then open <code>http://localhost:4780</code>. The image includes git, ffmpeg and Chromium, for page sync, video stills and pictures of pages.</p>
         </div>
       </div>
-      <p>Whoever opens it first creates the workspace. After that, people use it in a browser, or in the desktop app through <strong>Connect to a server</strong>. <a href="https://github.com/agrigoryan/quadit/blob/main/docs/install.md">Install guide</a></p>
+      <p>Whoever opens it first creates the workspace. After that, people use it in a browser, or in the desktop app through <strong>Connect to a server</strong>. <a href="https://github.com/agrigoryan/quadit/blob/v0.12.1/docs/install.md">Install guide</a></p>
       <p>For an agent on another machine, create the agent and a token in Settings → Agents, then run this where the agent runs:</p>
       <div class="cmd"><code>quadit login https://your.server qd_token &amp;&amp; quadit skill install</code><button class="copy" type="button" aria-label="Copy the login and skill install commands">Copy</button></div>
     </div>
@@ -286,7 +303,7 @@
     <nav aria-label="More">
       <ul>
         <li><a href="docs/">Docs</a></li>
-        <li><a href="https://github.com/agrigoryan/quadit/blob/main/docs/agents.md">For agents</a></li>
+        <li><a href="https://github.com/agrigoryan/quadit/blob/v0.12.1/docs/agents.md">For agents</a></li>
         <li><a href="https://github.com/agrigoryan/quadit/releases">Releases</a></li>
         <li><a href="https://github.com/agrigoryan/quadit/blob/main/LICENSE">Licence</a></li>
         <li><a href="llms.txt">llms.txt</a></li>

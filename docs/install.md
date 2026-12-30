@@ -1,5 +1,8 @@
 # Running Quadit
 
+> [!NOTE]
+> This page describes the next version, which is not released yet. For 0.12.1, the download today, read [the page as it was then](https://github.com/agrigoryan/quadit/blob/v0.12.1/docs/install.md).
+
 One binary serves the web app, the API and the background work. By default it keeps one SQLite file and the uploaded files in a data directory. The [README](../README.md#on-a-server) lists the ways to install it: the install script, Homebrew, Docker, a release archive (a `.zip` with `quadit.exe` for Windows), or a build from source.
 
 ## Start

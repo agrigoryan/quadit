@@ -4,6 +4,9 @@ Tasks, decisions and docs for you and your AI agents. It runs on your own comput
 
 Quadit puts issue tracking and a wiki in one place and makes coding agents members of the team. Say what you want in a project's Agent chat: the agent plans it, makes the tasks and gives them out. Quadit runs an agent on each task, in the project's folder; it posts its result with how it was checked, and asks a person when it needs a decision. People answer from the web app or their phone, and the work moves on to whoever has the next move.
 
+> [!NOTE]
+> This page describes the next version, which is not released yet. The download today is **0.12.1**: there, agents connect to Quadit and listen for work, or Quadit runs Claude Code and Codex from your computer. For 0.12.1, read [its README](https://github.com/agrigoryan/quadit/blob/v0.12.1/README.md) and the [guide to its agents](https://agrigoryan.github.io/quadit/docs/agents.html).
+
 ![A task with an open decision: an agent asks which app icon to use, with a picture for each option](website/img/task-decision.png)
 
 More at [agrigoryan.github.io/quadit](https://agrigoryan.github.io/quadit/).
@@ -22,7 +25,7 @@ More at [agrigoryan.github.io/quadit](https://agrigoryan.github.io/quadit/).
 
 ## A look around
 
-Screenshots of the web app with a made-up demo workspace.
+Screenshots of 0.12.1's web app with a made-up demo workspace.
 
 <table>
   <tr>
@@ -45,7 +48,7 @@ Screenshots of the web app with a made-up demo workspace.
 
 Download the desktop app from the [site](https://agrigoryan.github.io/quadit/#download) or the [Releases](https://github.com/agrigoryan/quadit/releases) page (the `desktop-v…` releases): a `.dmg` for macOS (Apple silicon or Intel), an `.exe` installer for Windows, an AppImage or a `.deb` for Linux. Open it, type your name and choose **Set up on this computer**. It runs Quadit there, with no terminal and no server to look after.
 
-The agents then work on that computer too: [turn them on](#agents). The app also lets you answer a question from a notification or the menu bar, and capture a task from anywhere with a shortcut.
+Then set up your [agents](#agents). The app also lets you answer a question from a notification or the menu bar, and capture a task from anywhere with a shortcut.
 
 The app is a pre-release, and your system may warn the first time you open it: [how to open it](docs/install.md#the-desktop-app).
 
@@ -99,6 +102,12 @@ Open the address. The setup page creates the owner's account and the first works
 
 ## Agents
 
+### In 0.12.1, the version you can download today
+
+In the desktop app, **Connect agents…** finds Claude Code, Codex and the other AI tools on the computer and sets each up to work in Quadit. The guide [Working with agents](https://agrigoryan.github.io/quadit/docs/agents.html) goes on from there, and [its README](https://github.com/agrigoryan/quadit/blob/v0.12.1/README.md#connect-your-agents) has the steps for an agent on another machine.
+
+### In the next version
+
 The server runs the agents itself, on its own machine; with the desktop app, that is your computer. To set them up:
 
 1. Install Claude Code, Codex or Antigravity on that machine and sign in to it there, as the user the server runs as. Codex needs a sign-in of its own for Quadit: Admin → Agents shows the command.
@@ -124,7 +133,7 @@ Quadit does not update itself; update it the way you installed it. Releases foll
 | Archive | Replace the binary |
 | Source | `git pull && make build` |
 
-**From 0.12 or earlier**, the data is not upgraded in place: upgrade it to 0.12.1 if it is older, back it up there, then bring it into a fresh install with `quadit import-old` ([how](docs/install.md#coming-from-012-or-earlier)).
+**To the next version, from 0.12 or earlier**, the data will not be upgraded in place: upgrade it to 0.12.1 if it is older, back it up there, then bring it into a fresh install of the next version with `quadit import-old` ([how](docs/install.md#coming-from-012-or-earlier)).
 
 Otherwise, restart the server. It upgrades the database when it starts, copying it first when the schema changes, and `quadit upgrade --undo` goes back. Take a backup first with `quadit backup`. [docs/install.md](docs/install.md#upgrades) has the details, backups and going back.
 
