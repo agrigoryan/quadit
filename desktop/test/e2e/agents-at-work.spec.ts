@@ -63,7 +63,7 @@ function standInAgents(bin: string, quadit: string): string {
       ],
     ]),
   );
-  for (const program of ["claude", "codex"]) {
+  for (const program of ["claude", "codex", "agy"]) {
     const env = [`FAKEAGENT=${program}`, `FAKEAGENT_SCRIPTS='${scripts}'`, `FAKEAGENT_RECORD='${record}'`];
     writeFileSync(join(bin, program), `#!/bin/sh\n${env.join(" ")} exec '${binary}' "$@"\n`);
     chmodSync(join(bin, program), 0o755);

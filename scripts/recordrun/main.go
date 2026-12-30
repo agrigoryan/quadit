@@ -4,10 +4,13 @@
 // what it printed, each line as it came. It sends REAL PROMPTS, on the plan
 // of the person running it, so it is run by hand, in a folder made for it:
 //
-//	go run ./scripts/recordrun -program codex -folder DIR -prompt "…" \
+//	go run ./scripts/recordrun -program codex -folder DIR -keeps HOME -prompt "…" \
 //	    [-resume SESSION] [-model M] [-say 'commandExecution=Also say hi'] -out run.jsonl
 //	go run ./scripts/scrubrecording -folder DIR -from "Codex 0.177.1 on 2026-12-29" \
 //	    -says run.jsonl.says -out internal/runner/testdata/programs/codex-recorded-X.jsonl < run.jsonl
+//
+// -keeps is the program's own folder for it, as Quadit gives it one, never
+// the person's: Codex needs a sign-in there.
 //
 // -say WORD=TEXT says TEXT once a line holds WORD, each -say after the one
 // before it; WORD "!" is the end of a turn, said as if it had not been seen
@@ -43,8 +46,9 @@ func (i input) WriteLine(line []byte) { _, _ = i.w.Write(append(line, '\n')) } /
 func (i input) Close()                { i.w.Close() }
 
 func main() {
-	program := flag.String("program", "", "claude or codex")
+	program := flag.String("program", "", "claude, codex or agy")
 	folder := flag.String("folder", "", "the folder it works in")
+	keeps := flag.String("keeps", "", "the program's own folder for it")
 	prompt := flag.String("prompt", "", "the prompt")
 	resume := flag.String("resume", "", "the session to go on in")
 	model := flag.String("model", "", "the model")
@@ -53,11 +57,11 @@ func main() {
 	flag.Func("say", "WORD=TEXT: say TEXT once a line holds WORD", func(s string) error { says = append(says, s); return nil })
 	flag.Parse()
 	p, ok := agent.Known(*program)
-	if !ok || *folder == "" || *prompt == "" || *out == "" {
+	if !ok || *folder == "" || (p.Folder().Own && *keeps == "") || *prompt == "" || *out == "" {
 		flag.Usage()
 		os.Exit(2)
 	}
-	spec := agent.RunSpec{Folder: *folder, Session: id.New(), Resume: *resume, Model: *model, Title: "Recording", Now: time.Now}
+	spec := agent.RunSpec{Folder: *folder, Keeps: *keeps, Session: id.New(), Resume: *resume, Model: *model, Title: "Recording", Now: time.Now}
 	if err := record(context.Background(), p, spec, *prompt, says, *out); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -67,6 +71,14 @@ func main() {
 func record(ctx context.Context, p agent.Program, spec agent.RunSpec, prompt string, says []string, out string) error {
 	cmd := exec.CommandContext(ctx, p.Name(), p.Command(spec)...)
 	cmd.Dir, cmd.Env, cmd.Stderr = spec.Folder, append(os.Environ(), p.Env()...), os.Stderr
+	if spec.Keeps != "" {
+		if err := agent.Furnish(p, spec.Keeps); err != nil {
+			return err
+		}
+		if name := p.Folder().Variable; name != "" {
+			cmd.Env = append(cmd.Env, name+"="+spec.Keeps)
+		}
+	}
 	inRead, inWrite, err := os.Pipe()
 	if err != nil {
 		return err
@@ -98,7 +110,7 @@ func record(ctx context.Context, p agent.Program, spec agent.RunSpec, prompt str
 			}
 			says = says[1:]
 		}
-		if len(says) > 0 && strings.HasPrefix(says[0], "!=") && (strings.Contains(line, `"turn/completed"`) || strings.Contains(line, `"type":"result"`)) {
+		if len(says) > 0 && strings.HasPrefix(says[0], "!=") && (strings.Contains(line, `"turn/completed"`) || strings.Contains(line, `"type":"result"`) || strings.Contains(line, `"stopReason"`)) {
 			say() // before the talk reads that the turn ended
 		}
 		lines = append(lines, line)

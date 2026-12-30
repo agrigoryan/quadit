@@ -1,23 +1,23 @@
 // Package fakeagent is a stand-in, for tests, for the agent programs the
-// runner starts: Claude Code and Codex. A test binary whose TestMain calls
+// runner starts: Claude Code, Codex and Antigravity. A test binary whose TestMain calls
 // Main first becomes one when the environment says which (FAKEAGENT), so
 // a test gives the runner its own binary as the program's path.
 //
 // It answers --version and the sign-in checks (`auth status`, `login
-// status`) at once. Any other start is a talk on standard input and output
+// status`, `login --status`) at once. Any other start is a talk on standard input and output
 // in the program's own protocol (talk.go): it waits for its prompt,
 // records what it was started with (FAKEAGENT_RECORD), and plays a script
 // (FAKEAGENT_SCRIPTS): the Nth start plays the Nth script, the last one
 // again past the end. Scripts print the programs' output formats, so the
-// runner reads the fake as it reads the real programs; as Codex, what its
-// app server answers by itself is answered, and a turn asked for begins.
+// runner reads the fake as it reads the real programs; as Codex or
+// Antigravity, what its server answers by itself is answered.
 //
 // The environment it reads:
 //
-//	FAKEAGENT          claude or codex: which program to be; or sleep: a
+//	FAKEAGENT          claude, codex or agy: which program to be; or sleep: a
 //	                   program that sleeps ten minutes (sleeper), which is
 //	                   what a script's child is. Unset, a binary started by
-//	                   the name claude or codex (a link to it) is that one
+//	                   the name of one of them (a link to it) is that one
 //	FAKEAGENT_SCRIPTS  a JSON file: a list of scripts, each a list of steps
 //	FAKEAGENT_RECORD   a file each start appends one JSON line to (Record),
 //	                   each grandchild it starts one more ({"child": pid}), and
@@ -49,14 +49,15 @@ import (
 const (
 	claudeVersion = "2.1.348 (Claude Code)"
 	codexVersion  = "codex-cli 0.177.1"
+	agyVersion    = "1.6.5"
 )
 
 // Step is one step of a script; one field is set.
 type Step struct {
-	Out         string   `json:"out,omitempty"`          // a line to standard output; {session}, {token}, {token_escaped} (each character a \u escape) and {token_escaped_twice} (each escape's backslash escaped again) and {env} (its environment, a variable a line) filled in
+	Out         string   `json:"out,omitempty"`          // a line to standard output; {session}, {token}, {token_escaped} (each character a \u escape) and {token_escaped_twice} (each escape's backslash escaped again) and {env} (its environment, a variable a line) and {prompt} (Antigravity: the id of the last prompt asked for) filled in
 	Err         string   `json:"err,omitempty"`          // a line to standard error
 	SleepMS     int      `json:"sleep_ms,omitempty"`     // wait this long
-	For         string   `json:"for,omitempty"`          // claude or codex: the step is played only by that program
+	For         string   `json:"for,omitempty"`          // claude, codex or agy: the step is played only by that program
 	WaitFor     string   `json:"wait_for,omitempty"`     // wait until this file is there (a minute at most): a test's barrier
 	UntilSignal []string `json:"until_signal,omitempty"` // block until SIGINT or SIGTERM, then print these lines
 	Ignore      string   `json:"ignore,omitempty"`       // "SIGINT": ignore it from now on
@@ -140,12 +141,13 @@ func Main(start func(pid int) (string, error)) bool {
 	}
 	startOf = start
 	which := os.Getenv("FAKEAGENT")
-	if base := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe"); which == "" && (base == "claude" || base == "codex") {
+	if base := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe"); which == "" && isProgram(base) {
 		which = base
 	}
-	switch which {
-	case "claude", "codex":
+	if isProgram(which) {
 		os.Exit(run(which, os.Args[1:]))
+	}
+	switch which {
 	case sleeper:
 		ready()
 		time.Sleep(10 * time.Minute)
@@ -157,6 +159,14 @@ func Main(start func(pid int) (string, error)) bool {
 		os.Exit(0)
 	}
 	return false
+}
+
+// isProgram says whether name is a program it can be.
+func isProgram(name string) bool { return name == "claude" || name == "codex" || name == "agy" }
+
+// asksSignIn says whether args are a program's sign-in check.
+func asksSignIn(args []string) bool {
+	return len(args) == 2 && (args[0] == "auth" || args[0] == "login") && strings.TrimPrefix(args[1], "--") == "status"
 }
 
 // ready tells the program that started a child (fd 3) that the child is
@@ -179,7 +189,7 @@ func childReady(r *os.File) {
 }
 
 func run(which string, args []string) int {
-	if path := os.Getenv("FAKEAGENT_PROBED"); path != "" && (len(args) == 1 && args[0] == "--version" || len(args) == 2 && args[1] == "status") {
+	if path := os.Getenv("FAKEAGENT_PROBED"); path != "" && (len(args) == 1 && args[0] == "--version" || asksSignIn(args)) {
 		// A test that must know whether the program was probed.
 		if f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600); err == nil {
 			_, _ = fmt.Fprintln(f, which, strings.Join(args, " "))
@@ -199,9 +209,9 @@ func run(which string, args []string) int {
 				time.Sleep(5 * time.Millisecond)
 			}
 		}
-		fmt.Println(map[string]string{"claude": claudeVersion, "codex": codexVersion}[which])
+		fmt.Println(map[string]string{"claude": claudeVersion, "codex": codexVersion, "agy": agyVersion}[which])
 		return 0
-	case len(args) == 2 && (args[0] == "auth" || args[0] == "login") && args[1] == "status":
+	case asksSignIn(args):
 		return signInStatus(which)
 	}
 	start := claimStart(os.Getenv("FAKEAGENT_SCRIPTS"))
@@ -234,7 +244,7 @@ func run(which string, args []string) int {
 		}
 		switch {
 		case step.Out != "":
-			fmt.Println(fillJSON.Replace(step.Out))
+			fmt.Println(strings.ReplaceAll(fillJSON.Replace(step.Out), "{prompt}", talk.prompt()))
 		case step.Err != "":
 			fmt.Fprintln(os.Stderr, fill.Replace(step.Err))
 		case step.SleepMS > 0:
@@ -429,7 +439,7 @@ func seenEnv() map[string]string {
 		name, value, _ := strings.Cut(kv, "=")
 		if name == "CLAUDECODE" || strings.HasPrefix(name, "CLAUDE_CODE_") || strings.HasPrefix(name, "QUADIT_") || strings.HasPrefix(name, "ELECTRON_") ||
 			name == "CLAUDE_CONFIG_DIR" || name == "CODEX_HOME" || name == "USER" || name == "LOGNAME" || name == "HOME" ||
-			name == "ANTHROPIC_API_KEY" || name == "OPENAI_API_KEY" || name == "CODEX_API_KEY" {
+			name == "ANTHROPIC_API_KEY" || name == "OPENAI_API_KEY" || name == "CODEX_API_KEY" || name == "GEMINI_API_KEY" {
 			env[name] = value
 		}
 	}
@@ -508,25 +518,24 @@ func inJSON(s string) string {
 	return string(raw[1 : len(raw)-1])
 }
 
-// signInStatus answers `claude auth status` and `codex login status` as
-// the programs do (Claude Code's JSON, Codex's words), with no account in
-// it: signed in to a plan, or with a key in its environment as Claude Code
+// signInStatus answers `claude auth status`, `codex login status` and `agy
+// login --status` as the programs do (Claude Code's JSON, the others'
+// words), with no real account in it: signed in to a plan, or with a key in its environment as Claude Code
 // says it (ANTHROPIC_API_KEY); signed out while FAKEAGENT_SIGNIN names a
 // file that is not there.
 func signInStatus(which string) int {
 	if path := os.Getenv("FAKEAGENT_SIGNIN"); path != "" {
 		if _, err := os.Stat(path); err != nil {
-			if which == "claude" {
-				fmt.Println(`{"loggedIn":false,"authMethod":"none","apiProvider":"firstParty"}`)
-			} else {
-				fmt.Println("Not logged in")
-			}
+			fmt.Println(map[string]string{"claude": `{"loggedIn":false,"authMethod":"none","apiProvider":"firstParty"}`, "codex": "Not logged in",
+				"agy": "Error: not signed in; run 'agy login' to sign in"}[which])
 			return 1
 		}
 	}
 	switch {
 	case which == "codex":
 		fmt.Println("Logged in using ChatGPT")
+	case which == "agy":
+		fmt.Println("Signed in as person@example.invalid (Google OAuth).")
 	case os.Getenv("ANTHROPIC_API_KEY") != "":
 		fmt.Println(`{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","apiKeySource":"ANTHROPIC_API_KEY"}`)
 	default:

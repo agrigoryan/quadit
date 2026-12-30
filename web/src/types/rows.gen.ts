@@ -1236,7 +1236,7 @@ export type EstimateScale = "fibonacci" | "exponential" | "linear" | "tshirt" | 
 export type EpicState = "planned" | "active" | "paused" | "done" | "canceled";
 
 /** What the agents start for an agent: Member.program (core.Programs). */
-export type ProgramName = "claude" | "codex";
+export type ProgramName = "claude" | "codex" | "agy";
 
 /** How the agents work in a project's source: ProjectSource.mode (core.FolderModes); a run's RunPlace.mode is one of them, or main for a chat's run in a worktree source. */
 export type FolderMode = "in_place" | "worktree";

@@ -24,11 +24,14 @@ func TestTheFakeHearsAsEachProgramIsSpokenTo(t *testing.T) {
 			`{"method":"initialized"}` + "\n" + `{"id":1,"method":"thread/resume","params":{"threadId":"S3"}}` + "\n" +
 				`{"id":2,"method":"turn/start","params":{"clientUserMessageId":"a","input":[{"type":"text","text":"Do it."}]}}` + "\n" +
 				`{"id":3,"method":"turn/steer","params":{"clientUserMessageId":"b","input":[{"type":"text","text":"And this."}]}}` + "\n", "S3"},
+		{"agy", []string{"acp"},
+			`{"id":2,"method":"session/resume","params":{"sessionId":"S4"}}` + "\n" + `{"id":"a","method":"session/prompt","params":{"prompt":[{"type":"text","text":"Do it."}]}}` + "\n" +
+				`{"id":"b","method":"session/prompt","params":{"prompt":[{"type":"text","text":"And this."}]}}` + "\n", "S4"},
 	} {
 		talk := listen(c.which, c.args, strings.NewReader(c.lines))
 		prompt, _ := talk.next()
 		more, _ := talk.next()
-		if _, open := talk.next(); open || prompt.text != "Do it." || prompt.id != "a" || more.text != "And this." || more.id != "b" || talk.session != c.session {
+		if _, open := talk.next(); open || prompt.text != "Do it." || strings.Trim(prompt.id, `"`) != "a" || more.text != "And this." || strings.Trim(more.id, `"`) != "b" || talk.session != c.session {
 			t.Fatalf("%s: heard %+v, then %+v, in %q", c.which, prompt, more, talk.session)
 		}
 	}

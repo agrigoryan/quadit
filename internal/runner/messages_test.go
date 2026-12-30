@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agrigoryan/quadit/internal/runner/agent"
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
 	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
@@ -15,17 +16,28 @@ import (
 // at is the program saying it began its work (its turn accepted), and
 // over saying that its turn ended well, each in its own protocol.
 func at(program string) []fakeagent.Step {
-	if program == "codex" {
+	switch program {
+	case "agy":
+		return []fakeagent.Step{{Out: agySays("step-1", "Working.")}}
+	case "codex":
 		return []fakeagent.Step{{Out: `{"method":"item/completed","params":{"threadId":"{session}","item":{"id":"m1","type":"agentMessage","text":"Working."}}}`}}
 	}
 	return working[:2]
 }
 
 func over(program string) fakeagent.Step {
-	if program == "codex" {
+	switch program {
+	case "agy":
+		return fakeagent.Step{Out: `{"id":{prompt},"result":{"stopReason":"end_turn"}}`}
+	case "codex":
 		return fakeagent.Step{Out: `{"method":"turn/completed","params":{"threadId":"{session}","turn":{"id":"turn-1","status":"completed"}}}`}
 	}
 	return fakeagent.Step{Out: `{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"{session}"}`}
+}
+
+// agySays is Antigravity saying words in a step.
+func agySays(step, words string) string {
+	return `{"method":"session/update","params":{"sessionId":"{session}","update":{"sessionUpdate":"agent_message_chunk","messageId":"` + step + `","content":{"type":"text","text":"` + words + `"}}}}`
 }
 
 func script(parts ...[]fakeagent.Step) []fakeagent.Step { return slices.Concat(parts...) }
@@ -53,7 +65,7 @@ func (w *world) taken(run string) [][]string {
 
 // eachProgram runs f with each program that hears messages.
 func eachProgram(t *testing.T, f func(t *testing.T, program string)) {
-	for _, program := range []string{"claude", "codex"} {
+	for _, program := range agent.KnownNames() {
 		t.Run(program, func(t *testing.T) {
 			t.Parallel()
 			f(t, program)

@@ -27,6 +27,7 @@ export const sharedStrings = {
 
   "program.claude": "Claude Code",
   "program.codex": "Codex",
+  "program.agy": "Antigravity",
 
   "role.owner": "Owner",
   "role.admin": "Admin",

@@ -72,8 +72,9 @@ export interface User {
   disabled_at?: number;
 }
 
-/** A program Quadit starts for an agent (core.Programs). */
-export type Program = "claude" | "codex";
+/** The programs Quadit starts for an agent (core.Programs), in the order they are offered. */
+export const PROGRAMS = ["claude", "codex", "agy"] as const;
+export type Program = (typeof PROGRAMS)[number];
 
 export type Member = {
   workspace_id: string;

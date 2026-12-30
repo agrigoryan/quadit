@@ -126,6 +126,7 @@ export const agentsStrings = {
 
   "run.program.claude": "Claude Code",
   "run.program.codex": "Codex",
+  "run.program.agy": "Antigravity",
 
   // Why a queued run waits (core.Waits*): about the person it is for, "you" when that is me.
   "agents.waits.next": "It starts next.",

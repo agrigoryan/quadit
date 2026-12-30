@@ -15,7 +15,7 @@ import {
 import { programName } from "@/insights/agents/run-words";
 import { t } from "@/lib/i18n";
 import { exact } from "@/lib/time";
-import type { Program } from "@/types/core";
+import { type Program, PROGRAMS } from "@/types/core";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
@@ -24,7 +24,6 @@ import { FormDialog } from "@/ui/form-dialog";
 import { Input } from "@/ui/input";
 import { EmptyRow, Row, Rows, Section } from "@/ui/page-layout";
 
-const PROGRAMS: Program[] = ["claude", "codex"];
 const FIELDS = ["program", "name", "api_key", "container_image"];
 
 interface AccountsPanelProps {

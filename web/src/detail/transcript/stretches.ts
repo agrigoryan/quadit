@@ -20,7 +20,7 @@ import type { TranscriptItem, TranscriptShows } from "@/types/transcript";
 export type WorkKind =
   "command" | "edit" | "read" | "search" | "webSearch" | "fetch" | "subagent" | "thinking" | "other";
 
-/** The tools a person knows by another word, by the names Claude Code and Codex give them. */
+/** The tools a person knows by another word, by the names the programs give them. */
 const toolKinds = new Map<string, WorkKind>(
   Object.entries({
     Bash: "command",
@@ -30,6 +30,7 @@ const toolKinds = new Map<string, WorkKind>(
     local_shell: "command",
     exec_command: "command",
     command_execution: "command",
+    run_command: "command",
     Edit: "edit",
     MultiEdit: "edit",
     Write: "edit",
@@ -38,6 +39,8 @@ const toolKinds = new Map<string, WorkKind>(
     write: "edit",
     apply_patch: "edit",
     file_change: "edit",
+    edit_file: "edit",
+    write_file: "edit",
     Read: "read",
     NotebookRead: "read",
     read: "read",
@@ -52,6 +55,7 @@ const toolKinds = new Map<string, WorkKind>(
     file_search: "search",
     WebSearch: "webSearch",
     web_search: "webSearch",
+    search_web: "webSearch",
     "web search": "webSearch",
     WebFetch: "fetch",
     web_fetch: "fetch",

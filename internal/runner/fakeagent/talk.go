@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sync/atomic"
 	"time"
 )
 
@@ -25,10 +26,12 @@ type talk struct {
 	// heard are the texts given, in order: the prompt, then each message;
 	// closed once the input is.
 	heard chan given
-	// session is Claude Code's as its arguments name it; Codex's is said in
-	// the talk, before the prompt.
+	// session is Claude Code's as its arguments name it; another's is said
+	// in the talk, before the prompt.
 	session string
 	turns   int // Codex's turns begun
+	// asked is the id of the last prompt Antigravity was asked for.
+	asked atomic.Value
 }
 
 // given is a text the program was given, under the id it came with; Turn is
@@ -51,10 +54,13 @@ func listen(which string, args []string, in io.Reader) *talk {
 			if err != nil {
 				return // a line cut short is none
 			}
-			if which == "claude" {
+			switch which {
+			case "claude":
 				t.claude(line)
-			} else {
+			case "codex":
 				t.codex(line)
+			case "agy":
+				t.agy(line)
 			}
 		}
 	}()
@@ -120,6 +126,49 @@ func (t *talk) codex(line []byte) {
 	}
 }
 
+// agy reads a line of `agy acp`, and answers it: a prompt asked for ends
+// the turn of the one before, and its own answer is the script's to say
+// ({prompt}).
+func (t *talk) agy(line []byte) {
+	var l struct {
+		ID     json.RawMessage `json:"id"`
+		Method string          `json:"method"`
+		Params struct {
+			SessionID string `json:"sessionId"`
+			Prompt    []struct {
+				Text string `json:"text"`
+			} `json:"prompt"`
+		} `json:"params"`
+	}
+	if json.Unmarshal(line, &l) != nil || len(l.ID) == 0 {
+		return
+	}
+	result := map[string]any{}
+	switch l.Method {
+	case "session/new", "session/resume":
+		if t.session = l.Params.SessionID; t.session == "" {
+			t.session = newThread
+			result["sessionId"] = t.session
+		}
+	case "session/prompt":
+		if before := t.prompt(); before != "" {
+			say(map[string]any{"jsonrpc": "2.0", "id": json.RawMessage(before), "result": map[string]any{"stopReason": "end_turn"}})
+		}
+		t.asked.Store(string(l.ID))
+		if len(l.Params.Prompt) > 0 {
+			t.heard <- given{id: string(l.ID), text: l.Params.Prompt[0].Text}
+		}
+		return
+	}
+	say(map[string]any{"jsonrpc": "2.0", "id": l.ID, "result": result})
+}
+
+// prompt is the id of the last prompt Antigravity was asked for.
+func (t *talk) prompt() string {
+	id, _ := t.asked.Load().(string)
+	return id
+}
+
 // next waits for the next text given; false once the input is closed.
 func (t *talk) next() (given, bool) {
 	select {
@@ -135,6 +184,15 @@ func (t *talk) next() (given, bool) {
 func (t *talk) took(g given) {
 	if t.which == "claude" {
 		say(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": g.text}, "uuid": g.id, "session_id": t.session, "isReplay": true})
+		return
+	}
+	if t.which == "agy" {
+		// The call that went on ended, and the next one thinks.
+		update := func(u map[string]any) {
+			say(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": t.session, "update": u}})
+		}
+		update(map[string]any{"sessionUpdate": "usage_update", "used": 1, "size": 1000, "_meta": map[string]any{"antigravity": map[string]any{"turnUsage": map[string]any{"inputTokens": 1}}}})
+		update(map[string]any{"sessionUpdate": "agent_thought_chunk", "messageId": "step-" + g.id, "content": map[string]any{"type": "text", "text": "x"}})
 		return
 	}
 	item := map[string]any{"type": "userMessage", "id": "user-" + g.id, "clientId": g.id}

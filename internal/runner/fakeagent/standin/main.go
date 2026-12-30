@@ -1,6 +1,6 @@
 // Command standin is fakeagent as a program of its own, for the desktop
 // app's end-to-end tests (desktop/test/e2e/agents.spec.ts): copied as
-// claude and codex onto the PATH a test's login shell says, it is the
+// claude, codex or agy onto the PATH a test's login shell says, it is the
 // program the app's runner starts, with no real agent program anywhere.
 // It plays FAKEAGENT_SCRIPTS and reads the rest of the environment as
 // fakeagent says. Built only for those tests:
@@ -22,6 +22,6 @@ func main() {
 		os.Exit(2)
 	}
 	fakeagent.Main(nil)
-	fmt.Fprintln(os.Stderr, "standin: name it claude or codex (or set FAKEAGENT), to be that program")
+	fmt.Fprintln(os.Stderr, "standin: name it claude, codex or agy (or set FAKEAGENT), to be that program")
 	os.Exit(2)
 }

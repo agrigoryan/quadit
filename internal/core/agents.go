@@ -19,7 +19,7 @@ const (
 	ClaimReleased = "released" // let go of it, or its lease ran out
 )
 
-// The programs a runner starts. A third is one more constant here, one
+// The programs a runner starts. Another is one more constant here, one
 // adapter in the runner and its words in the web app.
 const (
 	ProgramClaude      = "claude"

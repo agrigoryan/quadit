@@ -274,7 +274,7 @@ Download it from [Releases](https://github.com/agrigoryan/quadit/releases), unde
 - macOS: the app is signed, and Apple checks each build (notarization). A pre-release can be out before Apple has answered, and until then macOS says it could not verify the app. Allow it under System Settings → Privacy & Security, "Open Anyway", or run `xattr -dr com.apple.quarantine /Applications/Quadit.app` once. The warning stops by itself once Apple has accepted that build.
 - Windows: the app is not signed, and SmartScreen says it protected the PC. Choose "More info", then "Run anyway".
 
-The app does the same on Windows as on macOS and Linux: it runs Quadit on the computer, and its server runs your agents' work there with Claude Code or Codex. Windows support is new: agents have not been run there with Claude Code or Codex yet.
+The app does the same on Windows as on macOS and Linux: it runs Quadit on the computer, and its server runs your agents' work there with Claude Code, Codex or Antigravity. Windows support is new: agents have not been run there with any of them yet.
 
 **Inside WSL.** The Windows app finds and runs agents installed for Windows; an agent installed inside WSL is not found. If you work inside WSL, install the Linux `quadit` there (the install script, in the [README](../README.md#on-a-server)) and run everything inside WSL: the server and the agents. A browser on Windows reaches a server in WSL at `http://localhost:4780`. A program inside WSL does not reach a server on Windows' `127.0.0.1` by default: that needs WSL's mirrored networking (Windows 11 22H2 or later).
 
@@ -376,7 +376,7 @@ Quadit reaches other machines only for what is set up:
 
 | Program | Used for |
 | --- | --- |
-| `claude`, `codex` | The agents' programs, Claude Code and Codex, installed and signed in for the user the server runs as ([agents](agents.md#programs-and-sign-ins)) |
+| `claude`, `codex`, `agy` | The agents' programs, Claude Code, Codex and Antigravity (any of them), installed and signed in for the user the server runs as ([agents](agents.md#programs-and-sign-ins)) |
 | `git` | The agents' worktrees and merges (git 2.29 or later). Syncing a folder of Markdown files in a repository with pages. The server keeps only the last commit, and for a source with a folder only that folder (git 2.25 or later; an older git, or a remote that refuses a shallow clone, gets a whole copy) |
 | `ffmpeg`, `ffprobe` | A sheet of stills for each uploaded clip, so agents can look at video cheaply |
 | Chrome or Chromium | The render check: a picture of a task or page as a person sees it. Set `QUADIT_CHROME` if it is not on the path. On Windows the server finds Chrome where its installer puts it, else Edge. Where the browser cannot make its own sandbox and stops with "No usable sandbox!" (Ubuntu 23.10 and later, most containers), set `QUADIT_CHROME_ARGS=--no-sandbox`; the Docker image already does |

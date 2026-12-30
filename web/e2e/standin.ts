@@ -43,7 +43,7 @@ export interface Step {
 
 /**
  * Builds the stand-in into `dir` (bin/fakeagent when CI built it already),
- * and makes `dir`/bin with claude and codex in it, each the stand-in as that
+ * and makes `dir`/bin with claude, codex and agy in it, each the stand-in as that
  * program, playing `dir`/scripts.json. Gives that bin folder.
  */
 export async function standInPath(dir: string): Promise<string> {
@@ -55,7 +55,7 @@ export async function standInPath(dir: string): Promise<string> {
   }
   const bin = join(dir, "bin");
   await mkdir(bin, { recursive: true });
-  for (const program of ["claude", "codex"]) {
+  for (const program of ["claude", "codex", "agy"]) {
     const env = [
       `FAKEAGENT=${program}`,
       `FAKEAGENT_SCRIPTS=${JSON.stringify(join(dir, "scripts.json"))}`,

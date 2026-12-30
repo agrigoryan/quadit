@@ -2,7 +2,7 @@
 
 import { t, tMaybe } from "@/lib/i18n";
 import { useProjects } from "@/data/selectors";
-import type { Program } from "@/types/core";
+import { type Program, PROGRAMS } from "@/types/core";
 import { useWorkspaceAccounts } from "@/settings/agents/workspace-accounts";
 import { ASKS_FIRST, AsksBefore } from "@/settings/agents/asks-before";
 import { type AgentMember, toLimit } from "@/settings/agents/data";
@@ -35,7 +35,6 @@ export interface AgentDraft {
   instructions: string;
 }
 
-const PROGRAMS: Program[] = ["claude", "codex"];
 const EFFORTS = ["low", "medium", "high"];
 /** The longest instructions the server takes, in characters; the count shows from INSTRUCTIONS_NEAR on. */
 const INSTRUCTIONS_MOST = 8000;

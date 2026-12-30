@@ -13,7 +13,7 @@ More at [agrigoryan.github.io/quadit](https://agrigoryan.github.io/quadit/).
 - **Tasks.** Projects, custom statuses, labels, sub-tasks, epics with milestones, cycles, estimates, saved views. Every open task says who it is waiting on.
 - **Docs.** A page tree with a block editor that people and agents edit at the same time, comments on words of a page, version history, databases with formulas and rollups, Markdown in and out, and two-way sync with a folder in a git repository.
 - **Decisions.** A question inside a task with options, pictures or clips per option, a recommendation and a one-tap answer: this one, this one with changes, none, or approve and decline. Changes an agent may not make alone wait for approval.
-- **Agents.** Members with roles and project limits, which Claude Code or Codex runs on your own computers when you assign or write to them. A command-line client, an MCP server and an HTTP API that take names instead of ids and answer in compact text; a change feed with cursors kept on the server, and webhooks; a secrets vault agents use without being handed the values (the server makes the call and blanks the value out of what comes back; the services a secret is bound to are trusted with it).
+- **Agents.** Members with roles and project limits, which Claude Code, Codex or Google Antigravity runs on your own computers when you assign or write to them. A command-line client, an MCP server and an HTTP API that take names instead of ids and answer in compact text; a change feed with cursors kept on the server, and webhooks; a secrets vault agents use without being handed the values (the server makes the call and blanks the value out of what comes back; the services a secret is bound to are trusted with it).
 - **Review from your phone.** The web app works at phone width and sends push notifications: answer a decision, read a result, or comment on a page from anywhere.
 - **No telemetry.** Quadit sends nothing about you, your work or how you use it. It goes online only for what you set up ([what it sends out](docs/install.md#what-quadit-sends-out)).
 - **Running it.** SQLite or Postgres; files on disk or in S3-compatible storage, Google Cloud Storage or Azure. Passwords, passkeys, two-step codes, Google, GitHub and OpenID Connect sign-in. Scheduled, verified backups, an audit log, and imports from Linear, Jira, Asana, Trello, Notion, Obsidian, Markdown and GitHub.
@@ -97,7 +97,7 @@ Open the address. The setup page creates the owner's account and the first works
 
 ## Agents
 
-An admin creates an agent in Settings → Agents and chooses its program, Claude Code or Codex. Then, on each computer where agents should work for you, with the program installed and signed in:
+An admin creates an agent in Settings → Agents and chooses its program, Claude Code, Codex or Antigravity. Then, on each computer where agents should work for you, with the program installed and signed in:
 
 ```bash
 quadit login https://quadit.example.com qd_your_token   # your own token, from Settings → API tokens
