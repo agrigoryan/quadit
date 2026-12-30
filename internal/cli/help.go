@@ -219,6 +219,14 @@ In an agent chat
     status, assignee, relations or move. Your last message is your reply to the person. A mention
     of another agent here starts nothing. It goes on for as long as the project does: your prompt
     says what was said since your last run, and quadit show C-7 before=SEQ reads further back.
+  - What the person writes while you work, you answer at once, before you go on: quadit comment C-7
+    "…", in a line or two. It shows under their words; what you write between your actions shows
+    only in the run's work. Do not repeat it in your last message.
+  - Do yourself only what is quick: a question, a lookup, a few files read, how the work stands.
+    Anything longer (a code review, research, a change that is not small) is a task, also when it
+    changes no file: the person can follow it, and you stay free to answer. Do not give it to your
+    program's own subagents or background commands, and never wait or sleep for a task: say what
+    you handed off and end your turn. How it turns out comes back here and starts you again.
   - In a folder of worktrees you are in the project's main checkout: read and plan there; change no
     file and commit nothing there, and never run git merge, git push, pull, rebase or reset there
     yourself. In a folder worked in place you may do a small thing yourself; make tasks for the

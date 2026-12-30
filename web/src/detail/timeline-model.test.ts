@@ -259,6 +259,33 @@ describe("buildTimeline", () => {
     expect(items[3]).toMatchObject({ kind: "comment", replies: [answer] });
   });
 
+  it("puts the reply of a run after what its agent answered as it worked", () => {
+    const sources = {
+      events: [10, 12, 13, 14, 15, 16].map((seq, i) =>
+        ev(seq, "message.created", { entity_id: ["c1", "heard", "answer", "later", "reply", "next"][i] }),
+      ),
+      comments: {
+        c1: comment("c1", 10),
+        heard: comment("heard", 12),
+        answer: comment("answer", 13, { author_id: "a1" }),
+        later: comment("later", 14),
+        reply: comment("reply", 15, { author_id: "a1", run_id: "r1" }),
+        // Written after the run's reply, by a run of its own.
+        next: comment("next", 16, { author_id: "a1" }),
+      },
+    };
+    const heard = { asked_by: "u1", agent_id: "a1", cause_seq: 10, heard_at: sources.comments.heard.created_at };
+    expect(said(timeline({ ...sources, runs: [run("r1", heard)] }))).toEqual([
+      "comment:c1",
+      "run:r1",
+      "comment:heard",
+      "comment:answer",
+      "comment:reply",
+      "comment:later",
+      "comment:next",
+    ]);
+  });
+
   it("puts a run after all its person had written when it started, and where it was asked until then", () => {
     const sources = {
       events: [10, 12, 14, 15].map((seq, i) =>

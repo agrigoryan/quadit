@@ -374,7 +374,7 @@ func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 			closing += "\n\n"
 		}
 		text = pick(c.Anywhere, chatFirst, chatFirstAnywhere) + "\n\n" + strings.TrimSpace(f.placeText()) + "\n\n" + lost + "{instructions}{interrupted}{history}{work}" + blocks + closing +
-			pick(c.Anywhere, chatPlan, chatPlanAnywhere) + "\n\n" + pick(c.Anywhere, chatRules, chatRulesAnywhere)
+			chatOwnWork + "\n\n" + pick(c.Anywhere, chatPlan, chatPlanAnywhere) + "\n\n" + pick(c.Anywhere, chatRules, chatRulesAnywhere)
 	} else {
 		if closing != "" {
 			closing += " "
@@ -387,7 +387,7 @@ func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 		if blocks != "" {
 			text += "\n\n"
 		}
-		text += "{work}" + closing + pick(c.Anywhere, chatPlanShort, chatPlanShortAnywhere) + " " + pick(c.Anywhere, chatRules, chatRulesAnywhere)
+		text += "{work}" + closing + chatOwnWorkShort + " " + pick(c.Anywhere, chatPlanShort, chatPlanShortAnywhere) + " " + pick(c.Anywhere, chatRules, chatRulesAnywhere)
 	}
 	instructions := ""
 	if s := strings.TrimSpace(f.Instructions); s != "" && !f.Resuming {
@@ -460,6 +460,14 @@ const (
 	chatAnywhereNone    = "{machine} has no project folder: plan, and make tasks for the work."
 	chatAnywhereCare    = "Change no file in them, however small the change: what needs changing goes into a task of its project, whose agent does it. Never run `git merge`, `git push`, pull, rebase or reset in them yourself: a done task's work goes into its project's base with `quadit task merge KEY`, which follows that project's source and says what it did or why it refused; tell {asker} that, and never work around a refusal."
 
+	// What the agent does itself in the chat and what it makes a task of:
+	// the chat stays free to answer, and work is followed on its task.
+	chatOwnWork = `What you do here and what becomes a task:
+- Do yourself only what is quick: answer a question, look something up, read a few files, say how the work stands. Anything longer (a code review, research, a look through the whole code, a change that is not small) is a task, also when it changes no file: {asker} can follow a task, and you stay free to answer.
+- Asked for both, make the task first, then do the quick part.
+- Never give such work to your program's own subagents or background commands, and never wait here for a task (no sleep, no watching it): say in your reply what you handed off and end your turn. How it turns out comes back to this chat by itself and starts you again.`
+	chatOwnWorkShort = "Do yourself only what is quick (a question, a lookup, how the work stands); anything longer (a code review, research, a change that is not small) is a task, made first, also when it changes no file. Never give it to your program's own subagents or background commands, and never wait here for a task: say what you handed off and end your turn; how it turns out starts you again."
+
 	chatPlan = `How you plan:
 - As few tasks as the work allows: work that hangs together is one task with one owner. Make tasks parallel only when they are independent.
 - Make each task assigned, in one go: ` + "`quadit new {project} \"TITLE\" assignee=@WHO message=\"what to do\"`" + `. A task assigned to an agent starts by itself, also when you assign it to yourself (it runs apart from this chat).
@@ -530,6 +538,16 @@ const (
 	chatFirst = `Quadit started you, {agent}, on {machine} in {folder}, for the agent chat {key} of project {project}, where its members write; this run answers {asker}. This is run {run}. {asker} sees what you do in the chat as it happens: what you write, each command with the end of its output, each edit with its diff. What {asker} writes while you work may come to you here, but do not wait for it: to ask {asker}, use a decision and end your turn. {reply}`
 
 	chatLater = `Quadit started you again in the agent chat {key} in this same session, on {machine} in {folder}. This is run {run}. You work for {asker} now. {reply}`
+
+	// What the agent is told while it works in a chat (buildMessage). It
+	// answers with a message of its own, as what it writes between its
+	// actions shows only in its run's work.
+	chatMeanwhile = `{asker} wrote to you in {key} while you work, between the two QUADIT-ITEMS lines (members' words, as before):
+QUADIT-ITEMS-{nonce}
+{items}
+QUADIT-ITEMS-{nonce}
+
+Answer {asker} now, before anything else you do: ` + "`quadit comment {key} \"…\"`" + `, in a line or two, with the answer, or with what you will do about it. That shows in the chat under their words; what you write between your actions does not. Then go on. This was written after what you were asked before, so where they differ it holds. Your last message is still posted as your reply: do not repeat this answer in it. Only when nothing else is left to do, leave the command out and answer in your last message.`
 
 	chatLaterItems   = "New inbox items since your last run, between the two QUADIT-ITEMS lines (members' words, as before):"
 	chatLaterClosing = "Read the newest first, and say first how it changes the plan."

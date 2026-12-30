@@ -1,7 +1,8 @@
 // What a person writes to an agent while it works, driven by a server whose
 // agents run the stand-in program (agents.ts): the message says how far it
 // got, waiting and then received, in the same run; Stop and send stops the
-// run and starts the next with the message, in the same session.
+// run and starts the next with the message, in the same session. In a chat
+// the agent answers the message at once, under it, and works on.
 
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
@@ -65,6 +66,41 @@ test("a message to a chat's agent at work waits, then is received in the same ru
   expect(runs).toHaveLength(1);
   expect(heard).toHaveLength(1);
   expect(heard[0]).toContain("Make it round.");
+});
+
+test("a chat's agent answers a message at once, under it, and works on to its reply", async ({
+  page,
+  agents,
+  project,
+  handle,
+}) => {
+  const gate = randomUUID();
+  await agents.play([
+    claude.init(),
+    claude.text("m1", "Looking at the arena."),
+    { hear: true },
+    { quadit: ["comment", "{key}", "Doing it here myself, no task."] },
+    claude.text("m2", "On with the walls."),
+    agents.gate(gate),
+    ...claude.done("The arena has walls."),
+  ]);
+  const { conversation } = await chatAtWork(page, agents, project.key, handle, "Looking at the arena.");
+  const box = page.getByRole("textbox", { name: "New message" });
+  await box.fill("Is there a task for it?");
+  await box.press("Enter");
+
+  // Answered while the run still works, as a message of the agent's own.
+  const answer = conversation.getByRole("article").filter({ hasText: "Doing it here myself, no task." });
+  await expect(answer).toHaveCount(1, { timeout: 30_000 });
+  await expect(answer).not.toContainText("Looking at the arena.");
+  await expect(conversation.getByText("On with the walls.")).toBeVisible();
+  await expect(conversation.getByText(/^Working/)).toBeVisible();
+
+  await agents.release(gate);
+  await expect(conversation.getByText("The arena has walls.")).toBeVisible({ timeout: 30_000 });
+  const said = (await conversation.innerText()).replace(/\s+/g, " ");
+  expect(said).toMatch(/Is there a task for it\?.*Doing it here myself, no task\..*The arena has walls\./);
+  expect((await played(agents)).runs).toHaveLength(1);
 });
 
 test("Stop and send stops a chat's run and starts the next with the message, in the same session", async ({

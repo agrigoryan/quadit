@@ -383,12 +383,17 @@ function seqAt(points: Point[], at: number): number {
   return seq;
 }
 
-/** The places, after `seq`, of the comments the run's person wrote (the first of a thread, or a reply) that `counts` takes. */
-function saidAfter(run: Run, seq: number, atoms: Atom[], counts: (said: Message) => boolean): number[] {
+/** The places, after `seq`, of the comments `author` wrote (the first of a thread, or a reply) that `counts` takes. */
+function saidAfter(
+  author: string | undefined,
+  seq: number,
+  atoms: Atom[],
+  counts: (said: Message) => boolean,
+): number[] {
   return atoms.flatMap((atom) =>
     atom.kind === "comment" &&
     atom.seq > seq &&
-    [atom.thread.comment, ...atom.thread.replies].some((said) => said.author_id === run.asked_by && counts(said))
+    [atom.thread.comment, ...atom.thread.replies].some((said) => said.author_id === author && counts(said))
       ? [atom.seq]
       : [],
   );
@@ -432,7 +437,7 @@ function runCards(
       // A retry sits where it was asked again, not by the request it asks again.
       const cause = (run.retry_of ? undefined : run.cause_seq) ?? made.get(run.id) ?? seqAt(points, run.requested_at);
       const startedAt = run.claimed_at ?? 0;
-      const seq = Math.max(cause, ...saidAfter(run, cause, atoms, (said) => said.created_at <= startedAt));
+      const seq = Math.max(cause, ...saidAfter(run.asked_by, cause, atoms, (said) => said.created_at <= startedAt));
       const since = lastSeq.get(run.session_id) ?? 0;
       const asked =
         accepted && [...resets, ...(freshAt.get(run.session_id) ?? [])].some((at) => at > since && at < seq + 0.5);
@@ -459,17 +464,20 @@ function runCards(
  * The replies of runs that heard messages as they worked, each a comment
  * after the last one its run heard: what its person wrote after the run
  * started, up to heard_at. What a schedule posts in that person's name is
- * never heard so: it waits for a run of its own.
+ * never heard so: it waits for a run of its own. What the agent itself
+ * wrote meanwhile (its answer to what it heard) comes before its reply too.
  */
 function repliesAfterWhatWasHeard(cards: RunCard[], atoms: Atom[]): Atom[] {
   return cards.flatMap(({ item, seq }) => {
     const { run, reply } = item;
     const heardAt = run.heard_at;
     if (!heardAt || !reply) return [];
-    const heard = saidAfter(run, seq, atoms, (said) => !said.schedule_id && said.created_at <= heardAt);
+    const heard = saidAfter(run.asked_by, seq, atoms, (said) => !said.schedule_id && said.created_at <= heardAt);
     if (heard.length === 0) return [];
     item.replyBelow = true;
-    return [{ kind: "comment", at: reply.comment.created_at, seq: Math.max(...heard) + 0.25, thread: reply }];
+    const repliedAt = reply.comment.created_at;
+    const answered = saidAfter(run.agent_id, Math.max(...heard), atoms, (said) => said.created_at <= repliedAt);
+    return [{ kind: "comment", at: repliedAt, seq: Math.max(...heard, ...answered) + 0.25, thread: reply }];
   });
 }
 

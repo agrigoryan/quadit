@@ -78,7 +78,7 @@ func (m *messages) give() {
 	if len(items) == 0 {
 		return
 	}
-	msg := agent.Message{ID: id.New(), Text: c.masked(buildMessage(c.key, items, nonce()))}
+	msg := agent.Message{ID: id.New(), Text: c.masked(buildMessage(c.key, c.g.AskedBy, items, nonce()))}
 	ids := make([]string, len(items))
 	for i, it := range items {
 		ids[i] = it.ID

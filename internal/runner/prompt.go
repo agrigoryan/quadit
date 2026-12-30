@@ -361,10 +361,15 @@ func itemHeadLine(item wire.Item, key string) string {
 }
 
 // buildMessage is what the agent is told while it works: items, with nonce
-// between their lines, for the task or chat key.
-func buildMessage(key string, items []wire.Item, nonce string) string {
+// between their lines, for the task or chat key; all are the words of
+// asker, whom its run is for. In a chat it answers them at once.
+func buildMessage(key, asker string, items []wire.Item, nonce string) string {
 	records, _ := promptFacts{Key: key, Items: items}.records(itemsTextMost) // its first is cut to a line where it does not fit
-	return strings.NewReplacer("{key}", key, "{nonce}", nonce, "{items}", strings.Join(records, "\n")).Replace(promptMeanwhile)
+	text := promptMeanwhile
+	if wire.ChatKeyForm.MatchString(key) {
+		text = chatMeanwhile
+	}
+	return strings.NewReplacer("{key}", key, "{asker}", "@"+strings.TrimPrefix(asker, "@"), "{nonce}", nonce, "{items}", strings.Join(records, "\n")).Replace(text)
 }
 
 // quotable is an item's words as they are put between double quotes: on

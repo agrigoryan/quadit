@@ -29,7 +29,7 @@ export interface Step {
   until_signal?: string[];
   /** Run git in the folder the program works in, as an agent commits its work. */
   git?: string[];
-  /** Run the quadit on the program's PATH with these arguments ({key}: the task's, from the prompt), as an agent does. */
+  /** Run the quadit on the program's PATH with these arguments ({key}: the task's or the chat's, from the prompt), as an agent does. */
   quadit?: string[];
   touch?: string;
   /** Wait for the next message given while it works (a minute at most), and say it was taken. */

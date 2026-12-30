@@ -74,7 +74,7 @@ type Step struct {
 	Paced     bool   `json:"paced,omitempty"`      // with LinesFrom: each line at its time, as the first line's ms (a recording's) says
 	Exit      *int   `json:"exit,omitempty"`       // exit now with this status
 	// Quadit runs the quadit command found on PATH with these arguments
-	// ({key} is the task's key, from the prompt), in the program's
+	// ({key} is the task's or the chat's key, from the prompt), in the program's
 	// environment, and records what it printed and its exit status.
 	Quadit []string `json:"quadit,omitempty"`
 	// Git runs git in the folder the program works in with these
@@ -336,7 +336,7 @@ func run(which string, args []string) int {
 		case step.Quadit != nil:
 			args := make([]string, len(step.Quadit))
 			for i, a := range step.Quadit {
-				args[i] = strings.ReplaceAll(a, "{key}", taskKey(prompt.text))
+				args[i] = strings.ReplaceAll(a, "{key}", keyIn.FindString(prompt.text))
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			cmd := exec.CommandContext(ctx, "quadit", args...)
@@ -384,10 +384,8 @@ func run(which string, args []string) int {
 	return 0
 }
 
-// taskKeyIn is the first task key a prompt names.
-var taskKeyIn = regexp.MustCompile(`\b[A-Z][A-Z0-9]{1,9}-[0-9]+\b`)
-
-func taskKey(prompt string) string { return taskKeyIn.FindString(prompt) }
+// keyIn is the first key a prompt names: its task's, or its chat's (C-7).
+var keyIn = regexp.MustCompile(`\b(?:C|[A-Z][A-Z0-9]{1,9})-[0-9]+\b`)
 
 // withoutFake is env without what makes a binary a fake program: the
 // quadit a step runs is the test binary as quadit.

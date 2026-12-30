@@ -207,3 +207,18 @@ func TestAMessageIsMaskedAsAPromptIs(t *testing.T) {
 		t.Fatalf("heard %q", got)
 	}
 }
+
+// In a chat what is said to the agent asks for an answer there at once, by
+// a message of its own; on a task it asks for none.
+func TestAMessageAtWorkIsAnsweredAtOnceInAChat(t *testing.T) {
+	t.Parallel()
+	items := []wire.Item{{Seq: 81, Type: "comment", Author: "@bea", Text: "Did you make a task of it?"}}
+	answer := "Answer @bea now, before anything else you do: `quadit comment C-3 \"…\"`"
+	chat, task := buildMessage("C-3", "bea", items, "a1b2"), buildMessage("SVA-12", "bea", items, "a1b2")
+	if !strings.Contains(chat, answer) || !strings.Contains(chat, "> Did you make a task of it?") || strings.Contains(chat, "{") {
+		t.Errorf("in a chat: %s", chat)
+	}
+	if strings.Contains(task, "quadit comment") || !strings.Contains(task, "> Did you make a task of it?") {
+		t.Errorf("on a task: %s", task)
+	}
+}
