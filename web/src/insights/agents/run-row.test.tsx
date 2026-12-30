@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // A run's line (insights/agents/run-row.tsx), as the agents page shows it:
 // the state first, in words, and what started it;
-// why a queued run waits, that it starts, why one did not start
+// why one waits, why one did not start
 // or failed and what to do; Stop for whoever may change the task while the
 // run is open; a run done that waits for the answer to the question its
 // agent asked since; and, opened, its last message and the way to its
@@ -108,7 +108,7 @@ function show(shown: Run, waits?: WaitsFor) {
   );
 }
 
-const expand = () => fireEvent.click(screen.getByRole("button", { name: /^Show the run/ }));
+const expand = () => fireEvent.click(screen.getByRole("button", { name: /^Show more: / }));
 
 beforeEach(() => load());
 
@@ -119,8 +119,8 @@ afterEach(async () => {
 
 describe("a run's line", () => {
   it.each([
-    ["requested", "Queued"],
-    ["claimed", "Starting"],
+    ["requested", "Working"],
+    ["claimed", "Working"],
     ["running", "Working"],
     ["done", "Done"],
     ["failed", "Failed"],
@@ -133,31 +133,35 @@ describe("a run's line", () => {
 
   it("says what started it and who: a person by name, an agent's words as an agent's", () => {
     show(run("done"));
-    expect(screen.getByRole("button", { name: "Show the run: Ann assigned it" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show more: Ann assigned it" })).toBeInTheDocument();
     show(run("done", { cause_type: "comment", by_agent: true }));
-    expect(screen.getByRole("button", { name: "Show the run: An agent commented" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show more: An agent commented" })).toBeInTheDocument();
     show(run("requested", { cause_type: "assigned", continues_run: "r0" }));
-    expect(screen.getByRole("button", { name: "Show the run: Goes on where it stopped" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show more: Goes on where it stopped" })).toBeInTheDocument();
   });
 
-  it("says since when a queued run waits, and how long a working one has worked since its program took the prompt", () => {
-    show(run("requested"));
-    expect(screen.getByText("queued 5m")).toBeInTheDocument();
-    show(run("running", { accepted_at: now - 3 * 60_000 }));
-    expect(screen.getByText("for 3m")).toBeInTheDocument();
-    show(run("running", { accepted_at: now - 20_000 }));
-    expect(screen.getByText("for under a minute")).toBeInTheDocument();
+  it("says since when one waits, and how long one has been at work once that is a minute", () => {
+    show(run("requested"), { reason: "paused" });
+    expect(screen.getByText("Waiting")).toBeInTheDocument();
+    expect(screen.getByText("asked 5m")).toBeInTheDocument();
+    cleanup();
+    show(run("running"));
+    expect(screen.getByText("for 4m")).toBeInTheDocument();
+    cleanup();
+    show(run("claimed", { claimed_at: now - 20_000 }));
+    expect(screen.queryByText(/^for /)).toBeNull();
   });
 
-  it("says it starts its program while it starts", () => {
+  it("says nothing of how it starts", () => {
+    show(run("requested"), { reason: "" });
+    expect(screen.getByText("Working")).toBeInTheDocument();
     show(run("claimed"));
-    expect(screen.getByText("Starting Claude Code.")).toBeInTheDocument();
+    expect(screen.queryByText(/Start|Queued|asked/)).toBeNull();
   });
 });
 
 describe("why a queued run waits", () => {
   it.each([
-    [{ reason: "" }, "It starts next."],
     [{ reason: "agent_off" }, "@claude is suspended or no longer in the workspace, so nothing starts it."],
     [{ reason: "no_program" }, "@claude has no program chosen. An admin chooses one in its settings."],
     [
@@ -231,7 +235,7 @@ describe("why a queued run waits", () => {
 
   it("says until when a held account waits", () => {
     show(run("requested"), { reason: "account_held", until: now + 3_600_000 });
-    expect(screen.getByText(/^Claude Code is held until .+, after a usage limit\.$/)).toBeInTheDocument();
+    expect(screen.getByText(/^Claude Code reached its usage limit\. It goes on at .+\.$/)).toBeInTheDocument();
   });
 
   it("says nothing for a reason it has no words for", () => {
@@ -251,19 +255,19 @@ describe("why a run did not start or failed", () => {
     [
       "no_progress",
       "not_started",
-      "Not started: its last two runs on this task changed nothing.",
+      "Not started: its last two tries on this task changed nothing.",
       "Write to @claude here to start it.",
     ],
     [
       "start_failed",
       "failed",
-      "Failed: Claude Code did not start.",
-      "The server's log says why. Write to @claude here to try again.",
+      "Failed: @claude could not start.",
+      "Write to @claude here to try again. If it keeps failing, an install admin finds out why in Admin → Agents and in the server's log.",
     ],
     [
       "idle",
       "failed",
-      "Failed: Claude Code printed nothing for too long, so it was stopped.",
+      "Failed: @claude did nothing for too long, so it was stopped.",
       "Write to @claude here to go on.",
     ],
     [
@@ -283,11 +287,6 @@ describe("why a run did not start or failed", () => {
     show(run(state, { reason }));
     expect(screen.getByText(line)).toBeInTheDocument();
     expect(screen.getByText(todo)).toBeInTheDocument();
-  });
-
-  it("says how many times a run that did not start was tried", () => {
-    show(run("failed", { reason: "start_failed", attempt: 3 }));
-    expect(screen.getByText("Failed: Claude Code did not start in 3 tries.")).toBeInTheDocument();
   });
 
   it("says why with nothing to do when nothing asks any more", () => {
@@ -350,7 +349,7 @@ describe("a run opened", () => {
 });
 
 describe("Stop", () => {
-  const stopButton = () => screen.queryByRole("button", { name: "Stop @claude's run on SVA-12" });
+  const stopButton = () => screen.queryByRole("button", { name: "Stop @claude on SVA-12" });
 
   it.each(["requested", "claimed", "running"] as const)("asks a %s run to stop", async (state) => {
     const post = vi.spyOn(api, "post").mockResolvedValue({ results: [{}] });
@@ -380,7 +379,7 @@ describe("Stop", () => {
         stop_confirmed: false,
       }),
     );
-    expect(screen.getByText(/^Quadit ended it without its program confirming the stop/)).toBeInTheDocument();
+    expect(screen.getByText(/^Quadit could not confirm that it ended/)).toBeInTheDocument();
     expect(screen.getByText(/^Force stopped by/)).toBeInTheDocument();
   });
 

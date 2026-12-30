@@ -238,9 +238,9 @@ test("a task's timeline only grows while its agent works, and its reply keeps th
   await agents.play([claude.init(), agents.gate(gate), ...work()]);
   const key = await project.newTask(ASKED, `assignee=@${handle}`);
   await page.goto(`/${WORKSPACE.slug}/task/${key}`);
-  const block = page.getByRole("article", { name: `Run of @${handle}: ${OWNER.name} assigned it` });
-  await expect(block.getByText(/Starting|Working/).first()).toBeVisible({ timeout: 30_000 });
-  await measure(page, `article[aria-label^="Run of @${handle}"]`, [FIRST, LAST]);
+  const block = page.getByRole("article", { name: `@${handle}'s work: ${OWNER.name} assigned it` });
+  await expect(block.getByText(/Working/).first()).toBeVisible({ timeout: 30_000 });
+  await measure(page, `article[aria-label^="@${handle}'s work"]`, [FIRST, LAST]);
   await agents.release(gate);
   await expect(block.getByText("Done", { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(block.getByText("nothing else in the level had to move.")).toHaveCount(1);

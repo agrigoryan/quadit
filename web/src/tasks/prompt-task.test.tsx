@@ -101,6 +101,11 @@ describe("the prompt box", () => {
     server.get("/api/v1/w/acme/projects/SVA/run-outlook?agent=@bo", { outlook: "no_program" });
     show();
     expect(screen.getByRole("textbox", { name: "New task for @ada" })).toBeInTheDocument();
+    // Nothing is said of a task nobody has begun to write.
+    expect(server.count(/run-outlook/)).toBe(0);
+    fireEvent.change(screen.getByRole("textbox", { name: "New task for @ada" }), {
+      target: { value: "Draw the boss" },
+    });
     expect(await screen.findByText("@ada starts when you send this.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /For @ada/ }));
     fireEvent.click(await screen.findByRole("option", { name: /Bo/ }));
@@ -125,6 +130,9 @@ describe("the prompt box", () => {
   it("lists no agent with no program, and says why a task there starts nothing when it would be closed", async () => {
     fakeServer().get(/run-outlook/, { outlook: "task_closed" });
     show();
+    fireEvent.change(screen.getByRole("textbox", { name: "New task for @ada" }), {
+      target: { value: "Draw the boss" },
+    });
     expect(
       await screen.findByText("SVA is archived or a new task there starts closed, so @ada won't start."),
     ).toBeInTheDocument();

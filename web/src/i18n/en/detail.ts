@@ -200,21 +200,17 @@ export const detail = {
   // How far a message got with the agents it asks (detail/message-asks.tsx).
   "comment.asks.waiting": "Waiting for {agents}",
   "comment.asks.received": "Received by {agents}",
-  "comment.asks.nextRun": "For the next run of {agents}",
+  "comment.asks.nextRun": "For {agents}, once the work under way ends",
   "comment.stopAndSend": "Stop and send",
   "comment.stopAndSendHint": "Stops what it is doing, then starts again with this message",
   "comment.takenBeforeEdit":
     "{agents} took this message as it was, before your edit was saved: the edit doesn't reach them.",
   "comment.sendAsNew": "Send as a new message",
   "comment.placeholder": "Leave a comment… @ mentions someone",
-  "comment.fromRun": "Run's reply",
-  "comment.fromRunHint": "What {agent} said last when its run ended.",
   "comment.label": "New comment",
   // What sending a comment that addresses an agent would do (detail/run-outlook.tsx).
   "comment.outlook.starts": "{agent} starts when you send this.",
-  "comment.outlook.startsWorktree": "{agent} starts when you send this, in its own worktree.",
-  "comment.outlook.startsMain": "{agent} starts when you send this, in the main checkout of its project's folder.",
-  "comment.outlook.queued": "{agent} has a run open here. It reads this as it works, or in its next run.",
+  "comment.outlook.queued": "{agent} already has work here. It reads this with it, or right after.",
   "comment.outlook.none": "{agent} cannot see this project, so this starts nothing.",
   "comment.outlook.no_program": "{agent} has no program chosen, so this starts nothing.",
   "comment.outlook.task_closed": "This task is closed, so {agent} won't start.",

@@ -8,7 +8,7 @@ import { ApiError } from "@/data/api";
 import { isKey, joinPhrases, t } from "@/lib/i18n";
 import type { HostRequest, InUse } from "@/types/host-requests";
 
-/** What is in use, in words: "2 runs and 1 merge or removal"; "" when nothing is counted. */
+/** What is in use, in words: "2 agents and 1 merge or removal"; "" when nothing is counted. */
 export function inUseWords(counts: Partial<InUse> | null | undefined): string {
   if (!counts) return "";
   const parts = (["runs", "operations", "quarantined", "elsewhere"] as const)

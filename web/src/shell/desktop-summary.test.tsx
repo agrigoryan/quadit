@@ -33,7 +33,7 @@ const agentStates: Record<string, AgentState> = {
     waiting_on_it: 0,
   },
 };
-vi.mock("@/data/agent-states", () => ({ useAgentStates: () => ({ data: agentStates, error: "" }) }));
+vi.mock("@/data/agent-states", () => ({ useAgentStates: () => ({ data: agentStates, waitsFor: {}, error: "" }) }));
 
 const { useDesktopSummary, useSummary } = await import("@/shell/desktop-summary");
 

@@ -117,7 +117,7 @@ test("a task handed back is sent back, then found good and marked done, on the a
     .toBe("Done");
 });
 
-test("what is queued says why it waits", async ({ page, agents, project, handle }) => {
+test("what waits says why", async ({ page, agents, project, handle }) => {
   await agents.play(claudeSays("Working.", "Done."));
   const first = await project.newTask("Draw the map");
   await project.newTask("Draw the towns", `assignee=@${handle}`, `blocked_by=${first}`);

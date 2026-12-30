@@ -17,7 +17,9 @@ import { useThreadTaskOrChat } from "@/data/threads";
 import { useStore } from "@/data/store";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
+import { lengthOfMs } from "@/lib/time";
 import type { Changes } from "@/types/changes.gen";
+import type { Member } from "@/types/core";
 import { isOpenRun, type Run } from "@/types/runs";
 import { Button } from "@/ui/button";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
@@ -85,6 +87,18 @@ export function RunStop({ run, className }: { run: Run; className?: string }) {
         onConfirm={force}
         finalFocus={() => button.current}
       />
+    </span>
+  );
+}
+
+/** Nothing has come of a run for longer than it should take (run-state.ts silentMs): for how long, and what to do. */
+export function SilentNote({ agent, ms }: { agent: Member | undefined; ms: number }) {
+  return (
+    <span>
+      {t("transcript.silent", {
+        agent: agent ? `@${agent.handle}` : t("common.agent"),
+        duration: lengthOfMs(ms),
+      })}
     </span>
   );
 }

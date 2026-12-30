@@ -1,11 +1,12 @@
-// A task's worktrees in its panel (runners design v3.2, 2.5–2.6, 3.6–3.8):
-// each tree, latest first, in words (how it ended, or what is on disk and
+// A task's worktrees in its panel, called by their branches (runners design
+// v3.2, 2.5–2.6, 3.6–3.8): each tree, latest first, in words (how it ended, or what is on disk and
 // what it holds), the merge or removal of it that is open or ended last
 // (a person's, with who asked it); to whom may change the task as a person,
 // Merge on its latest tree while nothing works in it (asked first, saying
-// the branch, the base and whether it is pushed); and, to an admin of its project as a person, what may be done: inspect
-// it again, remove it (and, when a removal stopped because something there
-// is at risk, what that is and "Remove anyway", which names what was
+// the branch, the base and whether it is pushed); and, to an admin of its
+// project as a person, what may be done, in a menu but for what a stuck one
+// waits for: inspect it again, copy its folder's path, remove it (and, when
+// a removal stopped because something there is at risk, what that is and "Remove anyway", which names what was
 // found), abandon it, accept its loss; cancel a merge or removal that has
 // not started (a started one cannot be); and, for one interrupted, look and
 // close it: a removal is asked again, a merge closed once the person looked
@@ -13,8 +14,9 @@
 // is shown at once, and the feed brings the rest.
 
 import { useId, useState } from "react";
+import { Copy, MoreHorizontal, RefreshCw, Trash2, Unlink } from "lucide-react";
 import { errorMessage, NetworkError } from "@/data/api";
-import { fileSize } from "@/data/files";
+import { copyAndSay, fileSize } from "@/data/files";
 import { useHostRequest } from "@/data/host-request";
 import { useMe, useRows, useSlug } from "@/data/selectors";
 import { joinPhrases, type Key, t } from "@/lib/i18n";
@@ -41,10 +43,11 @@ import type { Task } from "@/types/core";
 import type { HostRequest, TreeFacts } from "@/types/host-requests";
 import { isOpenRun } from "@/types/runs";
 import { type Inventory, type InventoryCounts, isLive, type Operation, type Worktree } from "@/types/worktrees";
-import { Button } from "@/ui/button";
+import { Button, IconButton } from "@/ui/button";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
 import { FormAlert, Note } from "@/ui/form";
 import { Input } from "@/ui/input";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/ui/menu";
 
 /** A refusal of an act on a tree in words. */
 function refusal(err: unknown): string {
@@ -289,6 +292,11 @@ function TreeItem({
   const canAbandon = free && live;
   const canAccept = admin && tree.end_state === "lost" && !tree.ended_by;
   const canMerge = mergeable && !merging && live && tree.disk === "made" && !tree.foreign;
+  // What gets a stuck branch going again stands on the line; what is seldom wanted is in its menu.
+  const mustInspect = canInspect && live && tree.disk === "unknown";
+  const mustAbandon = canAbandon && tree.foreign;
+  const seldom = (canInspect && !mustInspect) || canRemove || (canAbandon && !mustAbandon) || (admin && !!tree.path);
+  const inspectNow = () => void act(async () => setInspecting((await inspectTree(slug, tree.id)).request));
 
   /**
    * Asks for the merge, not waiting on the held answer beyond "Merging…": the
@@ -318,11 +326,43 @@ function TreeItem({
 
   return (
     <li className="flex flex-col gap-1 py-1.5">
-      <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-        <code className="font-mono text-xs text-ink">{tree.branch}</code>
-        <span className="text-xs text-ink-2">{treeWords(tree, working)}</span>
-      </p>
-      {tree.path && admin && <p className="text-xs text-ink-3">{t("trees.path", { path: tree.path })}</p>}
+      <div className="flex items-start gap-2">
+        <p className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 text-sm">
+          <code className="font-mono text-xs [overflow-wrap:anywhere] text-ink">{tree.branch}</code>
+          <span className="text-xs text-ink-2">{treeWords(tree, working)}</span>
+        </p>
+        {seldom && (
+          <Menu>
+            <MenuTrigger asChild>
+              <IconButton label={t("trees.more", { branch: tree.branch })} size="sm" className="max-md:size-9">
+                <MoreHorizontal className="size-3.5" />
+              </IconButton>
+            </MenuTrigger>
+            <MenuContent align="end">
+              {canInspect && !mustInspect && (
+                <MenuItem icon={<RefreshCw />} disabled={inspect?.state === "open"} onSelect={inspectNow}>
+                  {t("trees.inspect")}
+                </MenuItem>
+              )}
+              {admin && tree.path && (
+                <MenuItem icon={<Copy />} onSelect={() => void copyAndSay(tree.path ?? "")}>
+                  {t("trees.copyPath")}
+                </MenuItem>
+              )}
+              {canRemove && (
+                <MenuItem danger icon={<Trash2 />} onSelect={() => setAsking("remove")}>
+                  {t("trees.removeAsk")}
+                </MenuItem>
+              )}
+              {canAbandon && !mustAbandon && (
+                <MenuItem danger icon={<Unlink />} onSelect={() => setAsking("abandon")}>
+                  {t("trees.abandonAsk")}
+                </MenuItem>
+              )}
+            </MenuContent>
+          </Menu>
+        )}
+      </div>
       {live && tree.disk === "unknown" && !tree.foreign && (
         <p className="text-xs text-wait">{t("trees.unknownWaits")}</p>
       )}
@@ -339,7 +379,7 @@ function TreeItem({
       {inspect?.state === "open" && <p className="text-xs text-ink-3">{t("trees.waitingAnswer")}</p>}
       {inspect?.state === "done" && <p className="text-xs text-ink-2">{inspectedWords(inspect, tree)}</p>}
       <FormAlert>{error}</FormAlert>
-      {(mayCancel || canMerge || canInspect || canRemove || canAbandon || canAccept) && (
+      {(mayCancel || canMerge || mustInspect || mustAbandon || canAccept) && (
         <div className="flex flex-wrap gap-1.5">
           {canMerge && (
             <Button
@@ -359,31 +399,19 @@ function TreeItem({
               {t("trees.cancel")}
             </Button>
           )}
-          {canInspect && (
+          {mustInspect && (
             <Button
               size="sm"
-              variant="ghost"
               disabled={inspect?.state === "open"}
               aria-label={t("trees.inspectLabel", { branch: tree.branch })}
-              onClick={() => void act(async () => setInspecting((await inspectTree(slug, tree.id)).request))}
+              onClick={inspectNow}
             >
               {inspect?.state === "open" ? t("trees.inspecting") : t("trees.inspect")}
             </Button>
           )}
-          {canRemove && (
+          {mustAbandon && (
             <Button
               size="sm"
-              variant="ghost"
-              aria-label={t("trees.removeLabel", { branch: tree.branch })}
-              onClick={() => setAsking("remove")}
-            >
-              {t("trees.remove")}
-            </Button>
-          )}
-          {canAbandon && (
-            <Button
-              size="sm"
-              variant="ghost"
               aria-label={t("trees.abandonLabel", { branch: tree.branch })}
               onClick={() => setAsking("abandon")}
             >
@@ -467,7 +495,7 @@ export function TaskTrees({ task }: { task: Task }) {
   const ops = allOps.filter((o) => o.task_id === task.id).sort((a, b) => b.created_at - a.created_at);
   const free = !ops.some(isOpenOperation) && !runs.some((r) => r.thread_id === task.thread_id && isOpenRun(r));
   return (
-    <Section title={t("trees.title")} meta={<span className="text-xs text-ink-3 tnum">{trees.length}</span>}>
+    <Section title={t("trees.title", { n: trees.length })}>
       <ul className="flex flex-col divide-y divide-line">
         {trees.map((w) => (
           <TreeItem

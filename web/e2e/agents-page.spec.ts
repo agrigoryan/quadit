@@ -43,7 +43,7 @@ test("a card keeps its runs inside it, and says what its agent last did in words
   await page.goto(`/${WORKSPACE.slug}/agents`);
   const card = page.getByRole("article", { name: `Long ${handle}` });
   const title = `${OWNER.name} assigned it`;
-  const run = card.getByRole("listitem").filter({ has: page.getByRole("button", { name: `Show the run: ${title}` }) });
+  const run = card.getByRole("listitem").filter({ has: page.getByRole("button", { name: `Show more: ${title}` }) });
   // On a wide window, and at the narrowest one with the sidebar beside the page.
   for (const width of [1280, 1024, 768]) {
     await page.setViewportSize({ width, height: 900 });
@@ -68,7 +68,7 @@ test("a card keeps its runs inside it, and says what its agent last did in words
     const shown = run.getByText(title, { exact: true });
     expect(await shown.evaluate((el) => el.scrollWidth <= el.clientWidth), `${width}px wide`).toBe(true);
   }
-  await expect(run.getByText("Queued", { exact: true })).toBeVisible();
+  await expect(run.getByText("Waiting", { exact: true })).toBeVisible();
   await expect(run.getByRole("link", { name: key })).toBeVisible();
 
   await expect(card.getByText(`commented on ${key}`)).toBeVisible();
@@ -84,7 +84,7 @@ test("New agent asks which program it runs as, and its settings show it", async 
   await dialog.getByLabel("Handle").fill(`reviewer-${tag}`);
   // No program is chosen for it: Create says so and makes nothing.
   await dialog.getByRole("button", { name: "Create agent" }).click();
-  await expect(dialog.getByText("Choose the program Quadit starts for this agent")).toBeVisible();
+  await expect(dialog.getByText("Choose this agent's program")).toBeVisible();
   await dialog.getByLabel("Program").selectOption("Codex");
   await dialog.getByLabel("Model").fill("gpt-5.5");
   await dialog.getByLabel("Effort").selectOption("High");

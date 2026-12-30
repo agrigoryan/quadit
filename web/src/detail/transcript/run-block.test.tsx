@@ -132,7 +132,7 @@ function show(shown: Run, more: Shown = {}) {
   return { rerender: (r: Run) => rendered.rerender(view(r)) };
 }
 
-const block = () => screen.getByRole("article", { name: "Run of @ada: Ann assigned it" });
+const block = () => screen.getByRole("article", { name: "@ada's work: Ann assigned it" });
 
 let server: ReturnType<typeof fakeTranscripts>;
 
@@ -154,8 +154,8 @@ afterEach(async () => {
 
 describe("a run's line", () => {
   it.each([
-    ["requested", "Queued"],
-    ["claimed", "Starting"],
+    ["requested", "Working"],
+    ["claimed", "Working"],
     ["running", "Working"],
     ["done", "Done"],
     ["failed", "Failed"],
@@ -170,7 +170,7 @@ describe("a run's line", () => {
     show(run("done"));
     expect(within(block()).getByText("Ada")).toBeInTheDocument();
     expect(within(block()).getByText("Ann assigned it")).toBeInTheDocument();
-    expect(within(block()).getByText("took 7m")).toBeInTheDocument();
+    expect(within(block()).getByText("took 8m")).toBeInTheDocument();
   });
 
   it("says a done run waits for an answer when its agent asked a question since", () => {
@@ -204,13 +204,25 @@ describe("a run's line", () => {
     ).toBeInTheDocument();
   });
 
-  it("says where a starting run is, by its stage", async () => {
-    show(run("claimed"));
-    expect(within(block()).getByText("Starting Claude Code.")).toBeInTheDocument();
+  it("says it works from the start, and nothing of what is made ready", async () => {
+    show(run("claimed", { claimed_at: now - 5_000 }));
     await waitFor(() => expect(server.streams).toHaveLength(1));
     act(() => server.streams[0]?.send("items", page([], { stage: "preparing", ended: false })));
-    expect(await within(block()).findByText("Preparing its folder.")).toBeInTheDocument();
-    expect(within(block()).getByText("Preparing", { exact: true })).toBeInTheDocument();
+    expect(within(block()).getByText("Working", { exact: true })).toBeInTheDocument();
+    expect(within(block()).queryByText(/Prepar|Start|Resum|folder|worktree/)).toBeNull();
+  });
+
+  it("says when nothing came of it for longer than a start takes, and what to do", () => {
+    show(run("claimed", { claimed_at: now - 3 * 60_000 }));
+    expect(within(block()).getByText(/^Nothing from @ada for 3m, longer than usual/)).toBeInTheDocument();
+  });
+
+  it("has details once it was taken, not before", () => {
+    show(run("requested"));
+    expect(within(block()).queryByRole("button", { name: "Details" })).toBeNull();
+    cleanup();
+    show(run("running"));
+    expect(within(block()).getByRole("button", { name: "Details" })).toBeInTheDocument();
   });
 
   it("says why a run failed and what to do", () => {
@@ -220,7 +232,7 @@ describe("a run's line", () => {
 
   it("says a new session began with it", () => {
     show(run("done"), { newSession: true });
-    expect(screen.getByText("New session of Claude Code")).toBeInTheDocument();
+    expect(screen.getByText("@ada started afresh: it does not remember what is above")).toBeInTheDocument();
   });
 });
 
@@ -518,7 +530,7 @@ describe("Stop", () => {
   it("shows Stopping… at once, keeps the cursor on it, and sends one stop for two presses", async () => {
     const { changes } = posts();
     showStored(run("running"));
-    const button = screen.getByRole("button", { name: "Stop @ada's run on SVA-12" });
+    const button = screen.getByRole("button", { name: "Stop @ada on SVA-12" });
     button.focus();
     fireEvent.click(button);
     fireEvent.click(button);
@@ -535,7 +547,7 @@ describe("Stop", () => {
     showStored(run("running", { stop_requested_at: now - 1000, stop_requested_by: "u1" }));
     fireEvent.click(screen.getByRole("button", { name: "Force stop" }));
     const dialog = screen.getByRole("dialog", { name: "Force stop @ada?" });
-    expect(within(dialog).getByText(/Quadit kills the program at once/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Quadit ends it at once/)).toBeInTheDocument();
     expect(within(dialog).getByText(/may be left half made/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Force stop" }));
     await waitFor(() => expect(changes()).toMatchObject([{ type: "run.stop", args: { id: "r1", force: true } }]));
@@ -596,18 +608,18 @@ describe("Stop", () => {
     expect(within(block).getByText("Stopped by Ann.")).toBeInTheDocument();
     ends({ forced: true, updated_seq: 3 });
     expect(within(block).getByText("Force stopped by Ann.")).toBeInTheDocument();
-    expect(within(block).queryByText(/Quadit ended it/)).toBeNull();
+    expect(within(block).queryByText(/could not confirm/)).toBeNull();
     ends({ forced: true, stop_confirmed: false, updated_seq: 4 });
     const notes = [...within(block).getByText("Force stopped by Ann.").parentElement!.children].map(
       (n) => n.textContent,
     );
-    expect(notes[0]).toMatch(/^Quadit ended it without its program confirming the stop/);
+    expect(notes[0]).toMatch(/^Quadit could not confirm that it ended/);
     expect(notes[1]).toBe("Force stopped by Ann.");
   });
 
   it("says the server ended it even when it does not know who asked", () => {
     show(run("stopped", { forced: true, stop_confirmed: false }));
-    expect(screen.getByText(/Quadit ended it without its program confirming the stop/)).toBeInTheDocument();
+    expect(screen.getByText(/^Quadit could not confirm that it ended/)).toBeInTheDocument();
   });
 });
 
@@ -657,11 +669,11 @@ describe("asking again and starting afresh", () => {
   it("starts a new session from its menu, after saying what that does", async () => {
     const changes = posts();
     show(run("done"), { fresh: true });
-    const menu = within(block()).getByRole("button", { name: "Run options" });
+    const menu = within(block()).getByRole("button", { name: "More for @ada" });
     fireEvent.pointerDown(menu, { button: 0, ctrlKey: false });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Reset context…" }));
     const dialog = await screen.findByRole("dialog", { name: "Reset @ada's context?" });
-    expect(within(dialog).getByText(/won't remember what was said in earlier runs here/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/won't remember what was said here before/)).toBeInTheDocument();
     expect(changes()).toEqual([]);
     fireEvent.click(within(dialog).getByRole("button", { name: "Reset context" }));
     await waitFor(() =>
@@ -671,7 +683,7 @@ describe("asking again and starting afresh", () => {
 
   it("has no menu where the session may not start afresh", () => {
     show(run("done"));
-    expect(screen.queryByRole("button", { name: "Run options" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More for @ada" })).toBeNull();
   });
 });
 
@@ -1068,32 +1080,6 @@ describe("what the block keeps in view", () => {
   });
 });
 
-describe("where a starting run is", () => {
-  it("keeps the stage told until another is told", async () => {
-    show(run("claimed"));
-    await waitFor(() => expect(server.streams).toHaveLength(1));
-    act(() => server.streams[0]?.send("items", page([], { stage: "preparing", ended: false })));
-    expect(await screen.findByText("Preparing its folder.")).toBeInTheDocument();
-    act(() => server.streams[0]?.send("items", page([], { rev: 1, stage: "", ended: false })));
-    await new Promise((r) => setTimeout(r, 30));
-    expect(screen.getByText("Preparing its folder.")).toBeInTheDocument();
-  });
-
-  it("says Working, and no longer how it starts, once it works", async () => {
-    const view = show(run("claimed"));
-    await waitFor(() => expect(server.streams).toHaveLength(1));
-    act(() => server.streams[0]?.send("items", page([], { stage: "working", ended: false })));
-    await waitFor(() => expect(screen.queryByText(/^Starting Claude Code/)).toBeNull());
-    expect(within(block()).getByText("Working", { exact: true })).toBeInTheDocument();
-    act(() => server.streams[0]?.send("items", page([], { rev: 1, stage: "resuming", ended: false })));
-    view.rerender(run("running"));
-    act(() => server.streams[0]?.send("items", page([text("On it.")], { ended: false })));
-    expect(await screen.findByText("On it.")).toBeInTheDocument();
-    expect(within(block()).getByText("Working", { exact: true })).toBeInTheDocument();
-    expect(within(block()).queryByText("Resuming", { exact: true })).toBeNull();
-  });
-});
-
 describe("its facts at their edges", () => {
   it("shows the meter at nothing used, and holds its value to the window past it", () => {
     show(run("done", { usage: { context_tokens: 0, context_window: 200_000 } }));
@@ -1111,7 +1097,7 @@ describe("its facts at their edges", () => {
     show(
       run("done", {
         usage: { input_tokens: 10, cache_write_tokens: 4000, cost_usd: 0.001 },
-        accepted_at: now - 60_000,
+        claimed_at: now - 60_000,
         ended_at: now - 120_000,
       }),
     );

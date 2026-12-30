@@ -3,9 +3,10 @@
 // inbox carry, leads to the same pages. A header (the agent that answers,
 // to pick another; how many tasks came from here; the side panel's switch),
 // and under it the conversation (chats/conversation.tsx), which fills the
-// page down to the message box docked at its foot. The side panel says
-// where the agent runs, its schedules, the tasks handed off, and holds Reset context; it
-// starts closed on a narrow window, and stays as the reader leaves it.
+// page down to the message box docked at its foot. The side panel has
+// the agent's work under way, its schedules, the tasks handed off and what
+// becomes of them, and Reset context; it starts closed on a narrow window,
+// and stays as the reader leaves it.
 
 import { type ReactNode, useEffect, useState } from "react";
 import { PanelRight } from "lucide-react";
@@ -20,13 +21,12 @@ import { ChatSchedules } from "@/chats/schedules";
 import { useChatNames } from "@/data/chat-name";
 import { useFindTask } from "@/data/find-task";
 import { useReadWhenSeen } from "@/data/inbox-read";
-import { useLookup, useLookupEvenIfGone, useProjects, useRows, useSlug } from "@/data/selectors";
+import { useLookup, useLookupEvenIfGone, useProjects, useSlug } from "@/data/selectors";
 import { useTaskDetail } from "@/data/task-detail";
 import { chatOwner } from "@/data/threads";
 import { useRevealFromHash } from "@/detail/reveal-hash";
 import { RunsAside } from "@/detail/transcript/run-aside";
 import { useFileDrop } from "@/detail/file-drop";
-import { placeWords } from "@/insights/agents/worktree-words";
 import { keep, readKept } from "@/lib/kept";
 import { t } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/ui-state";
@@ -34,7 +34,6 @@ import { useProjectSource } from "@/settings/projects/source-data";
 import { projectChatPath, taskPath, workspaceChatPath } from "@/nav/task-link";
 import { useTasksPath } from "@/nav/tasks-path";
 import type { Chat } from "@/types/chats";
-import { isOpenRun, type Run } from "@/types/runs";
 import { IconButton } from "@/ui/button";
 import { EmptyState } from "@/ui/empty";
 import { LoadFailed } from "@/ui/load-gate";
@@ -51,49 +50,30 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/**
- * How the chat's agent merges and pushes its tasks' finished branches, as
- * its project's source says now (a run under way may have been told
- * otherwise when it began); nothing for a source that is not of worktrees.
- */
-function MergePushLine({ chat }: { chat: Chat }) {
-  const source = useProjectSource(chat.project_id ?? "");
-  if (!source || source.mode !== "worktree") return null;
+/** The chat's agent at work, with the facts of its run, as a task's side shows them. */
+function AtWork({ chat }: { chat: Chat }) {
   return (
-    <p className="text-xs text-ink-2">
-      {t("chats.side.folderNow", {
-        how: t(`chats.side.merge.${source.merge ?? "auto"}.${source.push ?? "after_merge"}`),
-      })}
-    </p>
+    <div className="-mx-4 empty:hidden md:-mx-6 lg:-mx-5 [&>div]:border-t-0 [&>div]:py-0">
+      <RunsAside threadId={chat.thread_id} />
+    </div>
   );
 }
 
-/** Where the chat's agent runs: its run at work (as a task's side shows it), else where its last one ran; and how its project's folder merges and pushes. */
-function WhereItRuns({ chat }: { chat: Chat }) {
-  const runs = useRows("runs");
-  const working = runs
-    .filter((r) => r.thread_id === chat.thread_id && (r.state === "claimed" || r.state === "running"))
-    .reduce<Run | undefined>((a, b) => (!a || b.requested_at > a.requested_at ? b : a), undefined);
-  const last = runs
-    .filter((r) => r.thread_id === chat.thread_id && !isOpenRun(r) && !!r.claimed_at)
-    .reduce<Run | undefined>((a, b) => (!a || (b.ended_at ?? 0) > (a.ended_at ?? 0) ? b : a), undefined);
+/**
+ * What becomes of its tasks' finished work, as its project's source says
+ * now; nothing for a project whose tasks have no branches of their own.
+ */
+function FinishedWork({ chat }: { chat: Chat }) {
+  const source = useProjectSource(chat.project_id ?? "");
+  if (!source || source.mode !== "worktree") return null;
   return (
-    <section aria-labelledby="chat-where" className="flex flex-col gap-1">
-      <h3 id="chat-where" className="text-xs font-medium text-ink-3">
-        {t("chats.side.where")}
+    <section aria-labelledby="chat-finished" className="flex flex-col gap-1">
+      <h3 id="chat-finished" className="text-xs font-medium text-ink-3">
+        {t("chats.side.finished")}
       </h3>
-      {working ? (
-        <div className="-mx-4 md:-mx-6 lg:-mx-5 [&>div]:border-t-0 [&>div]:py-1">
-          <RunsAside threadId={chat.thread_id} />
-        </div>
-      ) : last ? (
-        <p className="text-xs text-ink-2">
-          {placeWords(last) || t(chat.project_id ? "chats.side.ranOn" : "chats.side.ranAnywhere")}
-        </p>
-      ) : (
-        <p className="text-xs text-ink-2">{t("chats.side.notRunYet")}</p>
-      )}
-      <MergePushLine chat={chat} />
+      <p className="text-xs text-ink-2">
+        {t(`chats.side.merge.${source.merge ?? "auto"}.${source.push ?? "after_merge"}`)}
+      </p>
     </section>
   );
 }
@@ -111,9 +91,10 @@ function ChatSide({ chat }: { chat: Chat }) {
           </Link>
         </Fact>
       )}
-      <WhereItRuns chat={chat} />
+      <AtWork chat={chat} />
       <ChatSchedules chat={chat} />
       <ChatTasks chat={chat} />
+      <FinishedWork chat={chat} />
       <ResetContext chat={chat} />
     </div>
   );

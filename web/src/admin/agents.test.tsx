@@ -348,7 +348,7 @@ describe("requests", () => {
       }),
     );
     expect(await screen.findByText("Set a project's folder")).toBeInTheDocument();
-    expect(screen.getByText("In use: 2 runs and 1 merge or removal. Try again once they end.")).toBeInTheDocument();
+    expect(screen.getByText("In use: 2 agents and 1 merge or removal. Try again once they end.")).toBeInTheDocument();
     expect(screen.getByText("Refused")).toBeInTheDocument();
   });
 });

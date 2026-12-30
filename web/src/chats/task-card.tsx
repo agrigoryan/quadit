@@ -9,27 +9,19 @@ import type { ChatTask } from "@/chats/data";
 import { useLookupEvenIfGone, useMember } from "@/data/selectors";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
+import { standingOf } from "@/chats/task-standing";
+import { useKnownWaits } from "@/data/agent-states";
 import { useTaskLink } from "@/nav/task-link";
 import { Avatar } from "@/ui/avatar";
 import { StatusIcon } from "@/ui/icons";
-import type { Status } from "@/types/core";
-
-/** Where the task is, in a word, and whether it is at work. */
-function stateOf({ run, tree }: ChatTask, status: Status | undefined) {
-  if (run && (run.state === "claimed" || run.state === "running"))
-    return { word: t("chats.task.working"), working: true };
-  if (tree?.end_state === "merged") return { word: t("chats.task.merged"), working: false };
-  if (status?.category === "done") return { word: t("chats.task.done"), working: false };
-  if (status?.category === "canceled") return { word: t("chats.task.canceled"), working: false };
-  return { word: status?.name ?? "", working: false };
-}
 
 export function TaskCard({ item }: { item: ChatTask }) {
   const { task } = item;
   const link = useTaskLink(task);
   const status = useLookupEvenIfGone("statuses")[task.status_id];
   const assignee = useMember(task.assignee_id);
-  const state = stateOf(item, status);
+  const waits = useKnownWaits()[item.run?.id ?? ""];
+  const state = standingOf(item, status, waits);
   return (
     <li>
       <Link

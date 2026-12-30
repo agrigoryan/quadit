@@ -21,22 +21,15 @@ import type { Decision, Member } from "@/types/core";
 import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
 import { RunStop, StoppedNote } from "@/detail/transcript/run-stop";
 import { revealDecision } from "@/insights/decisions/reveal";
-import {
-  programName,
-  reasonWords,
-  runTitle,
-  type ShownState,
-  stateWord,
-  waitsWords,
-} from "@/insights/agents/run-words";
+import { programName, reasonWords, runTitle, stateWord, waitsWords } from "@/insights/agents/run-words";
+import { type ShownState, shownState, startedAt, waitsNow, workedMs } from "@/insights/agents/run-state";
 import { chatPath, useParentLink, useTaskLink } from "@/nav/task-link";
 import { Avatar } from "@/ui/avatar";
 import { BlockedWait } from "@/insights/agents/blocked-wait";
 
 const marks: Record<ShownState, { icon: LucideIcon; tone: string; spins?: boolean }> = {
-  requested: { icon: Clock, tone: "text-ink-2" },
-  claimed: { icon: Loader, tone: "text-accent-text", spins: true },
-  running: { icon: Loader, tone: "text-accent-text", spins: true },
+  waiting: { icon: Clock, tone: "text-ink-2" },
+  working: { icon: Loader, tone: "text-accent-text", spins: true },
   done: { icon: Check, tone: "text-ok" },
   awaiting: { icon: CircleHelp, tone: "text-wait" },
   failed: { icon: X, tone: "text-danger" },
@@ -44,8 +37,8 @@ const marks: Record<ShownState, { icon: LucideIcon; tone: string; spins?: boolea
   not_started: { icon: Minus, tone: "text-ink-2" },
 };
 
-/** The state as a mark and its word (or `word`, a closer one: a run's stage), read first on the line. Used on a run's block in the task's timeline too. */
-export function StateMark({ shown, word }: { shown: ShownState; word?: string }) {
+/** The state as a mark and its word ("Thinking" for one at work that only thinks now), read first on the line. Used on a run's block in the task's timeline too. */
+export function StateMark({ shown, thinking }: { shown: ShownState; thinking?: boolean }) {
   const { icon: Icon, tone, spins } = marks[shown];
   return (
     <span className={cx("flex shrink-0 items-center gap-1 text-xs font-medium", tone)}>
@@ -54,7 +47,7 @@ export function StateMark({ shown, word }: { shown: ShownState; word?: string })
         strokeWidth={2.4}
         aria-hidden
       />
-      {word ?? stateWord(shown)}
+      {thinking ? t("run.state.thinking") : stateWord(shown)}
     </span>
   );
 }
@@ -217,6 +210,7 @@ function WorkLink({ parent }: { parent: TaskOrChat }) {
 function RunBody({ run }: { run: Run }) {
   const person = useMember(run.asked_by);
   const task = useThreadTaskOrChat(run.thread_id);
+  const began = startedAt(run);
   const heading = "mb-0.5 text-xs font-medium text-ink-2";
   return (
     <div className="flex flex-col gap-2.5 pt-1 pr-2 pb-3 pl-7 text-sm">
@@ -228,8 +222,7 @@ function RunBody({ run }: { run: Run }) {
       )}
       <dl className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs">
         {person && <Fact label={t("agents.run.for")}>{person.name}</Fact>}
-        <Fact label={t("agents.run.queued")}>{exact(run.requested_at)}</Fact>
-        {!!run.accepted_at && <Fact label={t("agents.run.started")}>{exact(run.accepted_at)}</Fact>}
+        {!!began && <Fact label={t("agents.run.started")}>{exact(began)}</Fact>}
         {!!run.ended_at && <Fact label={t("agents.run.ended")}>{exact(run.ended_at)}</Fact>}
       </dl>
       {task && <WorkLink parent={task} />}
@@ -237,15 +230,12 @@ function RunBody({ run }: { run: Run }) {
   );
 }
 
-/** When the line says it happened: since when a queued run waits, how long a working one has worked, when one ended. */
-function timing(run: Run, now: number): string {
-  if (run.state === "running") {
-    const since = run.accepted_at ?? run.requested_at;
-    if (now - since < 60_000) return t("agents.run.workingJustNow");
-    return t("agents.run.working", { duration: lengthOfHours((now - since) / 3_600_000) });
-  }
-  if (isOpenRun(run)) return t("agents.run.queuedAgo", { time: ago(run.requested_at, now) });
-  return ago(run.ended_at ?? run.requested_at, now);
+/** When the line says it happened: since when one waits, how long one has been at work (once that is a minute), when one ended. */
+function timing(run: Run, waiting: boolean, now: number): string {
+  if (!isOpenRun(run)) return ago(run.ended_at ?? run.requested_at, now);
+  if (waiting) return t("agents.run.askedAgo", { time: ago(run.requested_at, now) });
+  const ms = workedMs(run, now) ?? 0;
+  return ms < 60_000 ? "" : t("agents.run.working", { duration: lengthOfHours(ms / 3_600_000) });
 }
 
 interface Props {
@@ -266,12 +256,13 @@ interface Props {
   noStop?: boolean;
 }
 
-export function RunRow({ run, now, waits, showAgent, showTask, question, noStop }: Props) {
+export function RunRow({ run, now, waits: told, showAgent, showTask, question, noStop }: Props) {
   const [open, setOpen] = useState(false);
   const agent = useMember(run.agent_id);
   const task = useThreadTaskOrChat(run.thread_id);
   const title = runTitle(run, useMember(run.asked_by));
-  const shown: ShownState = run.state === "done" && question ? "awaiting" : run.state;
+  const waits = waitsNow(run, told);
+  const shown = run.state === "done" && question ? "awaiting" : shownState(run, told);
   const reason = run.state === "failed" || run.state === "not_started" ? reasonWords(run, agent) : null;
   const notes = "flex flex-col gap-0.5 pb-1.5 pl-5 text-xs text-ink-3";
   return (
@@ -293,18 +284,15 @@ export function RunRow({ run, now, waits, showAgent, showTask, question, noStop 
         </button>
         {showTask && <TaskKey threadId={run.thread_id} />}
         <span className="shrink-0 text-xs text-ink-3 tnum" title={exact(run.requested_at)}>
-          {timing(run, now)}
+          {timing(run, !!waits, now)}
         </span>
         {!noStop && <StopRun run={run} />}
       </div>
-      {run.state === "requested" && waits && (
+      {waits && (
         <div className={notes}>
           {/* The sentence alone: the ways out live on the task, which the line links. */}
           <Waits run={run} waits={waits} agent={agent} now={now} wayOut={false} />
         </div>
-      )}
-      {run.state === "claimed" && (
-        <p className={notes}>{t("agents.run.starting", { program: programName(run.program || agent?.program) })}</p>
       )}
       {reason && (
         <p className={notes}>

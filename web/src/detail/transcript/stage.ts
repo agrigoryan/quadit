@@ -1,28 +1,9 @@
-// Where a run that starts or works is, as its line and its note say it:
-// one stage for both, so that they never disagree. The stage last told
-// stands until another is told (one not told changes nothing);
-// a run whose program took the prompt and has written is working, whatever
-// was told before.
+// What a run at work is doing, read from its transcript: whether anything
+// came of it yet, whether it only thinks, and what it is at in a line.
 
 import type { Transcript } from "@/data/run-items";
 import { doingNow, planOf } from "@/detail/transcript/plan";
 import type { Run } from "@/types/runs";
-import type { RunStage } from "@/types/transcript";
-
-export function stageOf(run: Run, transcript: Pick<Transcript, "stage" | "items">): RunStage | undefined {
-  if (run.state !== "claimed" && run.state !== "running") return undefined;
-  if (run.state === "running" && transcript.items.length > 0) return "working";
-  if (run.state === "running" && transcript.stage !== "working") return undefined;
-  return transcript.stage;
-}
-
-/**
- * A run's stage as a chat says it: only starting, until it works. Whether
- * its folder is prepared or its session resumed is nothing to a person
- * waiting for a reply; a task's timeline says which.
- */
-export const plainStage = (stage: RunStage | undefined): RunStage | undefined =>
-  stage === "preparing" || stage === "resuming" ? "starting" : stage;
 
 /**
  * Whether a working run is thinking now: its only item still running (its
@@ -31,7 +12,7 @@ export const plainStage = (stage: RunStage | undefined): RunStage | undefined =>
  * ended thinks no more, whatever its run's row still says.
  */
 export function thinkingNow(run: Run, transcript: Pick<Transcript, "items" | "ended">): boolean {
-  if (run.state !== "running" || transcript.ended) return false;
+  if ((run.state !== "claimed" && run.state !== "running") || transcript.ended) return false;
   let thinking = false;
   for (const item of transcript.items) {
     if (item.state !== "running" || item.kind === "plan") continue;
@@ -40,6 +21,14 @@ export function thinkingNow(run: Run, transcript: Pick<Transcript, "items" | "en
   }
   return thinking;
 }
+
+/**
+ * Whether anything came of a run's agent; true too while a started run's
+ * transcript is not read, since nothing is known then. A notice is Quadit's
+ * own word (setting up the project), not the agent's.
+ */
+export const heardFrom = (run: Run, { items, caughtUp }: Pick<Transcript, "items" | "caughtUp">): boolean =>
+  items.some((item) => item.kind !== "notice") || (run.state === "running" && !caughtUp);
 
 /**
  * What a working run is at, in a line: the entry of its plan in progress,

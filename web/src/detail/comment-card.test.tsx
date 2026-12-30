@@ -107,7 +107,7 @@ describe("a message that asks an agent", () => {
     });
     show({ author_id: "u1", body: "And red." });
     expect(screen.getByText("Received by @claude")).toBeInTheDocument();
-    expect(screen.getByText("For the next run of @ink")).toBeInTheDocument();
+    expect(screen.getByText("For @ink, once the work under way ends")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
   });
 
@@ -171,26 +171,6 @@ describe("a message that asks an agent", () => {
     expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
     // The owner may still delete it.
     expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
-  });
-});
-
-describe("a run's reply", () => {
-  it("says it is a run's reply, and what that is when asked", async () => {
-    show({ run_id: "r1" });
-    expect(screen.queryByRole("button", { name: "Run's reply" })).toBeNull();
-    fireEvent.focus(screen.getByText("Run's reply"));
-    expect((await screen.findAllByText("What @claude said last when its run ended.")).length).toBeGreaterThan(0);
-  });
-
-  it("needs no mark inside its run's block", () => {
-    show({ run_id: "r1" }, true);
-    expect(screen.getByText("I changed the boss's health.")).toBeInTheDocument();
-    expect(screen.queryByText("Run's reply")).toBeNull();
-  });
-
-  it("is not said of any other comment", () => {
-    show({});
-    expect(screen.queryByText("Run's reply")).toBeNull();
   });
 });
 

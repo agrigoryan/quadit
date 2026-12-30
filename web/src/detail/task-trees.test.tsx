@@ -109,19 +109,30 @@ function posted(path: string, answer: unknown) {
   return bodies;
 }
 
+/** Opens the menu of what is seldom done to the branch. */
+const openMenu = () =>
+  fireEvent.pointerDown(screen.getByRole("button", { name: "More for quadit/SVA-12-boss" }), {
+    button: 0,
+    ctrlKey: false,
+  });
+
 describe("a task's worktrees", () => {
   it("says each, latest first, and offers a project admin what may be done", () => {
     show([
       tree({ id: "w0", generation: 1, branch: "quadit/SVA-12-old", end_state: "removed", disk: "gone", ended_at: 1 }),
-      tree({ generation: 2 }),
+      tree({ generation: 2, path: "/data/agents/work/w1" }),
     ]);
     const items = screen.getAllByRole("listitem");
     expect(within(items[0]!).getByText("2 commits · 1 file changed")).toBeInTheDocument();
     expect(within(items[1]!).getByText("removed")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Inspect quadit/SVA-12-boss again" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Remove quadit/SVA-12-boss" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Abandon quadit/SVA-12-boss" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Remove quadit/SVA-12-old" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More for quadit/SVA-12-old" })).toBeNull();
+    openMenu();
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Check again",
+      "Copy the path of its folder",
+      "Remove branch…",
+      "Abandon branch…",
+    ]);
   });
 
   it("offers a member who may change the task only Merge", () => {
@@ -146,7 +157,7 @@ describe("a task's worktrees", () => {
     expect(screen.queryByRole("button", { name: "Merge quadit/SVA-12-boss" })).toBeNull();
     held.calls[0]?.answer(refuse(409, "busy", "tree_busy"));
     expect(
-      await screen.findByText("It is in use by a run or another merge or removal. Try again once it ends."),
+      await screen.findByText("Other work, a merge or a removal is using it. Try again once it ends."),
     ).toBeInTheDocument();
     expect(screen.queryByText("Merging…")).toBeNull();
   });
@@ -214,12 +225,13 @@ describe("a task's worktrees", () => {
   it("removes one by its id, asked first, and says why it was refused", async () => {
     show([tree()]);
     const bodies = posted(`${W}/worktrees/w1/remove`, refuse(409, "busy", "tree_busy"));
-    fireEvent.click(screen.getByRole("button", { name: "Remove quadit/SVA-12-boss" }));
-    const dialog = screen.getByRole("dialog", { name: "Remove this worktree?" });
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remove branch…" }));
+    const dialog = screen.getByRole("dialog", { name: "Remove this branch?" });
     expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
     expect(
-      await within(dialog).findByText("It is in use by a run or another merge or removal. Try again once it ends."),
+      await within(dialog).findByText("Other work, a merge or a removal is using it. Try again once it ends."),
     ).toBeInTheDocument();
     expect(bodies).toEqual([{ request_id: expect.any(String) }]);
   });
@@ -293,7 +305,7 @@ describe("a task's worktrees", () => {
     show([tree()], [op({ kind: "merge", state: "unresolved", step: "merging:before", started_at: now - 5000 })]);
     expect(screen.getByText(/^Merge interrupted: Quadit cannot tell how far it got\./)).toBeInTheDocument();
     // Nothing else is done to the tree while the merge is open.
-    expect(screen.queryByRole("button", { name: "Remove quadit/SVA-12-boss" })).toBeNull();
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).not.toContain("Remove");
     const bodies = posted(`${W}/operations/o1/close`, {
       request: { id: "q1", kind: "op_close", state: "open", asked_at: now },
     });
@@ -313,7 +325,9 @@ describe("a task's worktrees", () => {
       target: { value: "merged by hand" },
     });
     fireEvent.click(within(dialog).getByRole("button", { name: "I have looked: close it" }));
-    expect(await screen.findByText("The checkout holds the merge: the worktree counts as merged.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("The project's folder holds the merge: the branch counts as merged."),
+    ).toBeInTheDocument();
     expect(bodies).toEqual([{ words: "merged by hand" }]);
   });
 
@@ -350,7 +364,7 @@ describe("a task's worktrees", () => {
 
   it("inspects one again as a request, followed to what it found", async () => {
     show([tree({ disk: "unknown" })]);
-    expect(screen.getByText(/gets no run until it is known what is on disk/)).toBeInTheDocument();
+    expect(screen.getByText(/Its agent waits until it is known what is on disk/)).toBeInTheDocument();
     posted(`${W}/worktrees/w1/inspect`, { request: { id: "q2", kind: "tree_inspect", state: "open", asked_at: now } });
     server.get("/api/v1/host-requests/q2", {
       request: {
@@ -362,16 +376,16 @@ describe("a task's worktrees", () => {
         answer: { disk: "gone" },
       },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Inspect quadit/SVA-12-boss again" }));
-    expect(await screen.findByText("Inspected: gone from disk")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Check quadit/SVA-12-boss again" }));
+    expect(await screen.findByText("Checked: gone from disk")).toBeInTheDocument();
   });
 
   it("abandons one of an earlier machine, the only way out of it, with the version it was read at", async () => {
     show([tree({ foreign: true, disk: "unknown" })]);
-    expect(screen.queryByRole("button", { name: "Remove quadit/SVA-12-boss" })).toBeNull();
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).not.toContain("Remove");
     const bodies = posted(`${W}/worktrees/w1/abandon`, { worktree: tree({ end_state: "abandoned" }) });
     fireEvent.click(screen.getByRole("button", { name: "Abandon quadit/SVA-12-boss" }));
-    const dialog = screen.getByRole("dialog", { name: "Abandon this worktree?" });
+    const dialog = screen.getByRole("dialog", { name: "Abandon this branch?" });
     expect(within(dialog).getByText(/It is of an earlier machine that ran the agents/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Abandon" }));
     await waitFor(() => expect(bodies).toEqual([{ expect: { version: 4 }, words: "" }]));

@@ -3,8 +3,8 @@
 // and how much of it shows.
 
 export const transcript = {
-  // A run's block, named for screen readers: "Run of @ada: Ann assigned it".
-  "transcript.block": "Run of {agent}: {title}",
+  // A run's block, named for screen readers: "@ada's work: Ann assigned it".
+  "transcript.block": "{agent}'s work: {title}",
   "transcript.details": "Details",
   "transcript.detailsHide": "Hide details",
   "transcript.showWork": "Show what it did",
@@ -13,16 +13,10 @@ export const transcript = {
   "transcript.readFailed": "Could not read what it did: {why}",
   "transcript.readStuck": "the server's answer could not be followed",
   "transcript.showEarlier": "Show earlier ({n})",
-  "transcript.newSession": "New session of {program}",
+  "transcript.newSession": "{agent} started afresh: it does not remember what is above",
   "transcript.took": "took {duration}",
-  // Where a run that starts is: its stage, first on its line.
-  "transcript.stage.preparing": "Preparing",
-  "transcript.stage.resuming": "Resuming",
-  "transcript.stage.starting": "Starting",
-  "transcript.stage.working": "Working",
-  "transcript.stage.thinking": "Thinking",
-  "transcript.preparing": "Preparing its folder.",
-  "transcript.resuming": "Resuming its session of {program}.",
+  // Nothing has come of it for longer than a start takes.
+  "transcript.silent": "Nothing from {agent} for {duration}, longer than usual. You can stop it and ask again.",
 
   // A stretch of work, counted: "Ran 6 commands, edited 3 files, and read 12 files".
   "transcript.work.command": "ran a command | ran {n} commands",
@@ -73,11 +67,12 @@ export const transcript = {
   "transcript.facts.cacheWritten": "{n} written to cache",
   "transcript.facts.underCent": "under $0.01",
   "transcript.facts.cost": "Cost",
+  "transcript.facts.branch": "Branch",
+  "transcript.facts.branchFrom": "{branch} from {base}",
   "transcript.atWork": "{agent} at work",
-  "transcript.ended": "{agent}'s last run",
   "transcript.files": "Changed a file | Changed {n} files",
   "transcript.filesMain":
-    "Changed in the main checkout while it ran: a file | Changed in the main checkout while it ran: {n} files",
+    "Changed a file in the project's folder while it worked | Changed {n} files in the project's folder while it worked",
   "transcript.filesAll": "Show all {n}",
   "transcript.filesListed": "Show all {n} listed",
   "transcript.filesFewer": "Show fewer",
@@ -88,12 +83,12 @@ export const transcript = {
   "transcript.forceStopping": "Force stopping…",
   "transcript.forceStopTitle": "Force stop {agent}?",
   "transcript.forceStopBody":
-    "Quadit kills the program at once, without letting it finish what it is doing: changes it was in the middle of may be left half made.",
+    "Quadit ends it at once, without letting it finish what it is doing: changes it was in the middle of may be left half made.",
   "transcript.forceUnreachable":
     "The server could not be reached, so the force stop was not sent. Try again when you are back online.",
   "transcript.forceStoppedBy": "Force stopped by {name}.",
   "transcript.stopUnconfirmed":
-    "Quadit ended it without its program confirming the stop. Quadit keeps its place held until the program is gone.",
+    "Quadit could not confirm that it ended, so new work may wait until it has. An install admin sees it in Admin → Agents, under Held.",
 
   // How much of agents' work shows: the timeline's menu and Account settings.
   "transcript.shows": "Agents' work",
@@ -106,14 +101,14 @@ export const transcript = {
   "transcript.newActivity": "New activity",
   // Asking a run that came to nothing again (run.retry): the same request, for you.
   "transcript.retry": "Retry",
-  "transcript.runActions": "Run options",
+  "transcript.runActions": "More for {agent}",
   // Starting an agent's conversation on a task afresh (conversation.fresh), from a run's menu or the comment box's.
   "transcript.freshFromHere": "Reset context…",
   "transcript.freshWith": "Reset {agent}'s context…",
   "transcript.fresh": "Reset context",
   "transcript.freshTitle": "Reset {agent}'s context?",
   "transcript.freshBody":
-    "{agent}'s next run on {key} starts with a fresh context: it won't remember what was said in earlier runs here, and that can't be undone. The task, its comments and its files stay, and it can read them. Nothing runs until someone writes to {agent}, assigns it, or presses Retry on its last run.",
+    "{agent} starts with a fresh context on {key}: it won't remember what was said here before, and that can't be undone. The task, its comments and its files stay, and it can read them. Nothing starts until someone writes to {agent}, assigns it, or presses Retry.",
   // Told to screen readers as the timeline changes.
   "transcript.say.run": "{agent}: {state}",
   "transcript.say.message": "New message from {name}",

@@ -105,12 +105,11 @@ describe("useTranscript", () => {
         "items",
         page([item(1), item(2, { kind: "tool", state: "running", title: "go test" })], {
           ended: false,
-          stage: "working",
         }),
       ),
     );
     await waitFor(() => expect(hook.result.current.items).toHaveLength(2));
-    expect(hook.result.current).toMatchObject({ state: "ready", stage: "working", ended: false });
+    expect(hook.result.current).toMatchObject({ state: "ready", ended: false });
 
     act(() => streams[0]?.send("items", page([item(2, { kind: "tool", state: "ok", rev: 3 })], { ended: false })));
     await waitFor(() => expect(hook.result.current.items[1]?.state).toBe("ok"));

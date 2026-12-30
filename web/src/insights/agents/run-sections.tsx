@@ -1,5 +1,5 @@
 // An agent's runs as its page tells them: what it works on now, with what
-// it is doing and Stop; what is queued, and why each waits; and what it
+// it is doing and Stop; what waits, and why; and what it
 // finished last, a line each. A run that waits on the reader's answer is
 // not finished: its question is told above (needs-you.tsx).
 
@@ -11,16 +11,15 @@ import { useRetryable, useTaskDetail } from "@/data/task-detail";
 import { useThreadTaskOrChat } from "@/data/threads";
 import { RetryButton } from "@/detail/transcript/run-block";
 import { RunStop, StoppedNote } from "@/detail/transcript/run-stop";
-import { activityOf, stageOf, thinkingNow } from "@/detail/transcript/stage";
+import { activityOf, thinkingNow } from "@/detail/transcript/stage";
 import { OnLink, PageSection } from "@/insights/agents/page-section";
 import { StateMark, Waits } from "@/insights/agents/run-row";
+import { shownState, startedAt, waitsNow } from "@/insights/agents/run-state";
 import { reasonWords, runTitle } from "@/insights/agents/run-words";
 import { t } from "@/lib/i18n";
 import { ago, exact, lengthOfMs } from "@/lib/time";
 import type { Member } from "@/types/core";
 import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
-
-const isWorking = (run: Run) => run.state === "claimed" || run.state === "running";
 
 const row = "flex flex-col gap-1 border-b border-line/70 py-2 first:pt-0 last:border-b-0 last:pb-0";
 const line = "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1";
@@ -37,14 +36,12 @@ function WorkingRun({ run, now, follow }: { run: Run; now: number; follow: boole
   const parent = useThreadTaskOrChat(run.thread_id);
   const askedBy = useMember(run.asked_by);
   const transcript = useTranscript(run.id, follow ? "live" : "none");
-  const stage = stageOf(run, transcript);
-  const word = thinkingNow(run, transcript) ? t("transcript.stage.thinking") : stage && t(`transcript.stage.${stage}`);
   const doing = activityOf(transcript.items);
-  const since = run.accepted_at ?? run.claimed_at;
+  const since = startedAt(run);
   return (
     <li className={row}>
       <div className={line}>
-        <StateMark shown={run.state} word={word} />
+        <StateMark shown="working" thinking={thinkingNow(run, transcript)} />
         {parent && <OnLink parent={parent} className="flex-1 basis-40" />}
         {!!since && now - since >= 60_000 && (
           <span className={when} title={exact(since)}>
@@ -60,9 +57,37 @@ function WorkingRun({ run, now, follow }: { run: Run; now: number; follow: boole
   );
 }
 
+interface OpenRuns {
+  /** At work, the longest first. */
+  working: Run[];
+  /** Known to be kept from starting, in the order they were asked for. */
+  waiting: Run[];
+  /** Why each waits, by run id. */
+  waitsFor: Readonly<Record<string, WaitsFor>> | undefined;
+  error: string;
+}
+
+/** An agent's open runs, parted into those at work and those that wait, as the server says why. */
+export function useOpenRuns(runs: readonly Run[]): OpenRuns {
+  const open = runs.filter(isOpenRun).sort((a, b) => a.requested_at - b.requested_at);
+  const live = useLive<{ waits_for?: Record<string, WaitsFor> }>(
+    open.some((run) => run.state === "requested") ? "/agents" : null,
+    { everyMs: 30_000 },
+  );
+  const waitsFor = live.data && (live.data.waits_for ?? {});
+  const waits = (run: Run) => !!waitsNow(run, waitsFor?.[run.id]);
+  return {
+    working: open.filter((run) => !waits(run)).sort((a, b) => begun(a) - begun(b)),
+    waiting: open.filter(waits),
+    waitsFor,
+    error: live.error,
+  };
+}
+
+const begun = (run: Run) => startedAt(run) ?? run.requested_at;
+
 /** What it is at now; said too when that is nothing, so the page tells an idle agent from a broken one. */
-export function WorkingNow({ runs, now }: { runs: readonly Run[]; now: number }) {
-  const working = runs.filter(isWorking).sort((a, b) => (a.claimed_at ?? 0) - (b.claimed_at ?? 0));
+export function WorkingNow({ open: { working }, now }: { open: OpenRuns; now: number }) {
   return (
     <PageSection title={t("agents.page.working")} count={working.length}>
       {working.length === 0 ? (
@@ -78,43 +103,41 @@ export function WorkingNow({ runs, now }: { runs: readonly Run[]; now: number })
   );
 }
 
-function QueuedRun({ run, waits, agent, now }: { run: Run; waits?: WaitsFor; agent: Member; now: number }) {
+function WaitingRun({ run, waits: told, agent, now }: { run: Run; waits?: WaitsFor; agent: Member; now: number }) {
   const parent = useThreadTaskOrChat(run.thread_id);
+  const waits = waitsNow(run, told);
   return (
     <li className={row}>
       <div className={line}>
         {parent && <OnLink parent={parent} className="flex-1 basis-40" />}
         <span className={when} title={exact(run.requested_at)}>
-          {t("agents.run.queuedAgo", { time: ago(run.requested_at, now) })}
+          {t("agents.run.askedAgo", { time: ago(run.requested_at, now) })}
         </span>
         <RunStop run={run} />
       </div>
       {waits && (
         <div className="text-xs text-ink-2">
-          {waits.reason ? <Waits run={run} waits={waits} agent={agent} now={now} /> : t("agents.waits.next")}
+          <Waits run={run} waits={waits} agent={agent} now={now} />
         </div>
       )}
     </li>
   );
 }
 
-/** What is queued, in the order it was asked for, each with why it waits, which the server works out. */
-export function UpNext({ runs, agent, now }: { runs: readonly Run[]; agent: Member; now: number }) {
-  const queued = runs.filter((run) => run.state === "requested").sort((a, b) => a.requested_at - b.requested_at);
-  const live = useLive<{ waits_for?: Record<string, WaitsFor> }>(queued.length > 0 ? "/agents" : null, {
-    everyMs: 30_000,
-  });
-  if (queued.length === 0) return null;
+/** What waits, in the order it was asked for, each with why, which the server works out. */
+export function UpNext({ open, agent, now }: { open: OpenRuns; agent: Member; now: number }) {
+  const { waiting, waitsFor, error } = open;
+  if (waiting.length === 0) return null;
   return (
-    <PageSection title={t("agents.page.next")} count={queued.length}>
+    <PageSection title={t("agents.page.next")} count={waiting.length}>
       <ul>
-        {queued.map((run) => (
-          <QueuedRun key={run.id} run={run} waits={live.data?.waits_for?.[run.id]} agent={agent} now={now} />
+        {waiting.map((run) => (
+          <WaitingRun key={run.id} run={run} waits={waitsFor?.[run.id]} agent={agent} now={now} />
         ))}
       </ul>
-      {live.error && (
+      {error && (
         <p role="alert" className="mt-1 text-xs text-danger">
-          {t("ins.loadFailed", { why: live.error })}
+          {t("ins.loadFailed", { why: error })}
         </p>
       )}
     </PageSection>
@@ -166,7 +189,7 @@ function FinishedRun({ run, agent, now }: { run: Run; agent: Member; now: number
   return (
     <li className={row}>
       <div className={line}>
-        <StateMark shown={run.state} />
+        <StateMark shown={shownState(run, undefined)} />
         <OnLink parent={parent} className="max-w-full sm:max-w-1/2" />
         <span className="min-w-0 flex-1 basis-32 truncate text-xs text-ink-2">
           {run.state === "done" && firstLine(run.summary)}

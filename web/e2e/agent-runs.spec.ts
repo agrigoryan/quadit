@@ -32,8 +32,8 @@ test("a run waits while its project has no folder, and says so", async ({ page, 
   const key = await project.newTask("Paint the gate", `assignee=@${handle}`);
 
   await page.goto(`/${WORKSPACE.slug}/task/${key}`);
-  const run = page.getByRole("article", { name: new RegExp(`^Run of @${handle}: `) });
-  await expect(run.getByText("Queued", { exact: true })).toBeVisible();
+  const run = page.getByRole("article", { name: new RegExp(`^@${handle}'s work: `) });
+  await expect(run.getByText("Waiting", { exact: true })).toBeVisible();
   await expect(
     run.getByText(`${project.key} has no folder for its code set. A project admin sets it in the project's settings.`),
   ).toBeVisible();

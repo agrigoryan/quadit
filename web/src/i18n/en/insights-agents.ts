@@ -52,17 +52,17 @@ export const agentsStrings = {
   "agents.lastActed": "Last acted {when}",
   "agents.neverActed": "Has not acted yet",
 
-  "agents.runs": "Recent runs",
-  "agents.runs.none": "No runs in the last week.",
-  // A run's state, first on its line.
-  "agents.run.requested": "Queued",
-  "agents.run.claimed": "Starting",
-  "agents.run.running": "Working",
-  "agents.run.awaiting": "Waiting for an answer",
-  "agents.run.done": "Done",
-  "agents.run.failed": "Failed",
-  "agents.run.stopped": "Stopped",
-  "agents.run.not_started": "Not started",
+  "agents.runs": "Recent work",
+  "agents.runs.none": "No work in the last week.",
+  // Where a run is (insights/agents/run-state.ts), first on its line.
+  "run.state.waiting": "Waiting",
+  "run.state.working": "Working",
+  "run.state.thinking": "Thinking",
+  "run.state.awaiting": "Waiting for an answer",
+  "run.state.done": "Done",
+  "run.state.failed": "Failed",
+  "run.state.stopped": "Stopped",
+  "run.state.not_started": "Not started",
   // What started a run (its cause, an inbox item's type), naming who: a person, or an agent in a run of its own.
   "agents.run.cause.assigned": "{who} assigned it",
   "agents.run.cause.mentioned": "{who} mentioned it",
@@ -75,29 +75,26 @@ export const agentsStrings = {
   "agents.run.cause.result": "{who} posted a result",
   "agents.run.cause.not_needed": "{who} closed its question",
   "agents.run.cause.handoff": "A task from its agent chat moved on",
-  "agents.run.cause.other": "Run",
+  "agents.run.cause.other": "Work",
   "agents.run.cause.goesOn": "Goes on where it stopped",
   "agents.run.cause.retry": "{who} asked again",
   "agents.run.anAgent": "An agent",
   "agents.run.someone": "Someone",
-  "agents.run.queuedAgo": "queued {time}",
+  "agents.run.askedAgo": "asked {time}",
   "agents.run.working": "for {duration}",
-  "agents.run.workingJustNow": "for under a minute",
-  "agents.run.starting": "Starting {program}.",
   "agents.run.stoppedBy": "Stopped by {name}.",
   "agents.run.asked": "{agent} asked: “{question}”",
   "agents.run.repliedOn": "Replied under its question: “{question}”",
   "agents.run.stop": "Stop",
-  "agents.run.stopLabel": "Stop {agent}'s run on {key}",
+  "agents.run.stopLabel": "Stop {agent} on {key}",
   "agents.run.stopping": "Stopping…",
-  "agents.run.expand": "Show the run: {title}",
-  "agents.run.collapse": "Hide the run: {title}",
+  "agents.run.expand": "Show more: {title}",
+  "agents.run.collapse": "Show less: {title}",
   "agents.run.summary": "Its last message",
   // The way from a run's line to its task, whose timeline shows what the run did.
   "agents.run.work": "What it did, on {key}",
   "agents.run.chat": "What it did, in {title}",
   "agents.run.for": "For",
-  "agents.run.queued": "Queued",
   "agents.run.started": "Started",
   "agents.run.ended": "Ended",
   "agents.run.itsProgram": "its program",
@@ -111,9 +108,9 @@ export const agentsStrings = {
   "agents.res.nameHint": "Short and typeable, such as build-box. Agents use it in resource.acquire.",
   "agents.res.description": "What it is",
   "agents.res.empty":
-    "No shared resources yet. Add a build machine or a test device here, and agents will queue for it instead of colliding.",
+    "No shared resources yet. Add a build machine or a test device here, and agents will take turns on it instead of colliding.",
   "agents.res.emptyMember":
-    "No shared resources yet. An admin can add a build machine or a test device for agents to queue for.",
+    "No shared resources yet. An admin can add a build machine or a test device for agents to take turns on.",
   "agents.res.free": "Free",
   "agents.res.inUse": "In use",
   "agents.res.waitingCount": "{n} waiting",
@@ -148,8 +145,7 @@ export const agentsStrings = {
     "Waits for {key}: it is still open. It can start once {key} is closed and its work is merged.",
   "agents.waits.blocked.working": "Waits for {key}: it is closed, and its agent is still working on it.",
   "agents.waits.blocked.not_merged": "Waits for {key}: it is closed, but its work is not merged into {base} yet.",
-  "agents.waits.blocked.not_known":
-    "Waits for {key}: it is closed, but what its worktree holds is not known yet (it is being made, or not known on disk).",
+  "agents.waits.blocked.not_known": "Waits for {key}: it is closed, but whether its work is merged is not known yet.",
   "agents.waits.blocked.hidden": "Waits for a task you cannot see.",
   // The ways out of a wait for a closed task's work (insights/agents/blocked-wait.tsx).
   "agents.waits.mergeBranch": "Merge its branch {branch} into {base}, or remove the relation.",
@@ -157,18 +153,18 @@ export const agentsStrings = {
   "agents.waits.removeRelation": "Remove the relation",
   "agents.waits.removeRelationTitle": "Stop waiting for {key}?",
   "agents.waits.removeRelationBody":
-    "{key} will no longer block {task}, and its run is tried again without {key}'s work. Undo puts the relation back, but not a run started meanwhile.",
+    "{key} will no longer block {task}, and {task} is tried again without {key}'s work. Undo puts the relation back, but does not stop work begun meanwhile.",
   "agents.waits.not_installed": "{program} isn't installed where Quadit runs agents.",
   "agents.waits.not_signed_in": "{program} is not signed in where Quadit runs agents.",
   "agents.waits.fixIt": "Fix it in Admin → Agents",
-  "agents.waits.adminFixes": "An install admin fixes that, and the run then starts by itself.",
+  "agents.waits.adminFixes": "An install admin fixes that, and the agent then starts by itself.",
   "agents.waits.no_account_key":
-    "{agent} uses an API-key account whose key was refused or cannot be read. An admin enters it again in the agents settings.",
+    "The API key {agent} uses was refused or cannot be read. An admin enters it again in the agents settings.",
   "agents.waits.needs_api_key_account":
-    "Container isolation is on: assign this agent an API-key account instead of the host sign-in.",
+    "Agents run in containers here, which take an API key: an admin gives {agent} an API-key account in its settings.",
   "agents.waits.no_container_image":
-    "Container isolation is on, but no container image is set for this account or the install.",
-  "agents.waits.account_held": "{program} is held until {time}, after a usage limit.",
+    "Agents run in containers here, and no container image is set for this account or the install.",
+  "agents.waits.account_held": "{program} reached its usage limit. It goes on at {time}.",
   "agents.waits.busy": "Quadit is running as many agents as it takes at once.",
   "agents.waits.busyCount": "Quadit is running {running} agents, as many as it takes at once ({parallel}).",
   // Why a run waits on the project's folder or the machine that runs the agents (runners design v3.2, 3.4).
@@ -176,11 +172,9 @@ export const agentsStrings = {
     "{project} has no folder for its code set. A project admin sets it in the project's settings.",
   "agents.waits.source_not_ready":
     "{project}'s folder is not ready. A project admin sees why, and checks it again, in the project's settings.",
-  "agents.waits.source_changing":
-    "{project}'s folder is being changed. It starts once the machine that runs the agents has answered.",
+  "agents.waits.source_changing": "{project}'s folder is being changed. It starts once that is done.",
   "agents.waits.chat_busy": "Another reply is in progress in this chat. It starts once that ends.",
-  "agents.waits.source_busy":
-    "{project}'s folder is in use by another run, a merge or something held. It starts once that ends.",
+  "agents.waits.source_busy": "{project}'s folder is in use by other work. It starts once that ends.",
   "agents.waits.agents_off": "Agents are turned off. An install admin turns them on.",
   "agents.waits.workspace_not_allowed":
     "The install's admin has not allowed agents in this workspace, so nothing starts here.",
@@ -192,39 +186,40 @@ export const agentsStrings = {
   "agents.waits.agents_elsewhere":
     "Agents run on another machine, which is not taking work. An install admin moves them here, or starts Quadit there again.",
   "agents.waits.quiet": "The agents just moved to another machine: nothing starts for 30 seconds.",
-  "agents.waits.tree_busy": "Its worktree is in use by a run, a merge or a removal. It starts once that ends.",
+  "agents.waits.tree_busy": "This task's branch is in use by other work or a merge. It starts once that ends.",
   "agents.waits.tree_unknown":
-    "It is not known what is on disk of its worktree. A project admin inspects it again on the task.",
+    "Quadit cannot tell what is left of this task's work on disk. A project admin has it checked again on the task.",
   "agents.waits.tree_foreign":
-    "Its worktree is of an earlier machine that ran the agents. A project admin abandons it on the task.",
+    "This task's work is on the machine that ran the agents before. A project admin abandons it on the task.",
   "agents.waits.tree_lost":
-    "Its worktree was lost, with any work not merged. A project admin accepts the loss on the task.",
+    "This task's earlier work was lost, with anything not merged. A project admin accepts the loss on the task.",
   "agents.waits.merge_unresolved":
-    "A merge into {project}'s folder was interrupted. A person closes it after looking at the checkout.",
+    "A merge into {project}'s folder was interrupted. A project admin looks at the folder, then closes the merge on its task.",
   "agents.waits.theProject": "The project",
 
   // Why a run did not start or failed (core.Run*), and what to do about it.
-  "agents.run.reason.no_asker": "Not started: an agent wrote this outside a run, so it was for no one.",
+  "agents.run.reason.no_asker": "Not started: an agent wrote this on its own, so it was for no one.",
   "agents.run.todo.no_asker": "Write to {agent} here to start it.",
   "agents.run.reason.no_program": "Not started: {agent} has no program chosen.",
   "agents.run.todo.no_program": "An admin chooses one in the agent's settings.",
   "agents.run.reason.run_cap": "Not started: agents started {agent} too often in the last hour.",
   "agents.run.todo.run_cap": "The hourly limit lifts at {time}. Write to {agent} here to start it now.",
   "agents.run.todo.run_capUnknown": "Write to {agent} here to start it now.",
-  "agents.run.reason.no_progress": "Not started: its last two runs on this task changed nothing.",
+  "agents.run.reason.no_progress": "Not started: its last two tries on this task changed nothing.",
   "agents.run.todo.no_progress": "Write to {agent} here to start it.",
   "agents.run.reason.no_longer_asked":
     "Not started: nothing asked {agent} for it any more, or no one who may still give it work.",
-  "agents.run.reason.start_failed": "Failed: {program} did not start. | Failed: {program} did not start in {n} tries.",
-  "agents.run.todo.start_failed": "The server's log says why. Write to {agent} here to try again.",
-  "agents.run.reason.program_error": "Failed: {program} stopped with an error.",
+  "agents.run.reason.start_failed": "Failed: {agent} could not start.",
+  "agents.run.todo.start_failed":
+    "Write to {agent} here to try again. If it keeps failing, an install admin finds out why in Admin → Agents and in the server's log.",
+  "agents.run.reason.program_error": "Failed: {agent} stopped with an error.",
   "agents.run.todo.program_error": "Write to {agent} here to go on.",
-  "agents.run.reason.idle": "Failed: {program} printed nothing for too long, so it was stopped.",
+  "agents.run.reason.idle": "Failed: {agent} did nothing for too long, so it was stopped.",
   "agents.run.todo.idle": "Write to {agent} here to go on.",
-  "agents.run.reason.time_limit": "Failed: the run went past its time limit.",
+  "agents.run.reason.time_limit": "Failed: {agent} worked past its time limit.",
   "agents.run.todo.time_limit": "Write to {agent} here to go on.",
   "agents.run.reason.session_lost":
-    "Its session was lost: {program} could not go on with it, so the next run starts a new one.",
+    "{agent} could not go on where it left off. It starts afresh next time, and won't remember what was said before.",
   "agents.run.todo.session_lost": "Write to {agent} here to go on.",
   "agents.run.reason.workspace_deleted": "Not started: the workspace was trashed.",
   "agents.run.reason.interrupted":

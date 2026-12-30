@@ -184,7 +184,7 @@ export function Timeline({ task, loading, waiting }: Props) {
   const freshAgents = useFreshAgents(task);
   const fresh = useMemo(() => freshRuns(runs, freshAgents), [runs, freshAgents]);
   const ready = !loading;
-  const { said, news } = useTimelineNews(items, ready, useAsks(task.row.id), events[0]?.seq ?? 0);
+  const { said, news } = useTimelineNews(items, ready, useAsks(task.row.id), events[0]?.seq ?? 0, waits);
   const runIds = useMemo(() => runs.map((run) => run.id), [runs]);
   // A conversation opens at its newest; a task opened at an anchor goes there instead (detail/reveal-hash.ts).
   const atEnd = runs.length > 0 && !window.location.hash;

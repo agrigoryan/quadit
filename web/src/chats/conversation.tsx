@@ -77,7 +77,7 @@ const NO_FILES: Attached[] = [];
 /**
  * How far a message got, as its own line says it. One that an open run
  * starts with has none: that run's turn, right under it, says whether it
- * waits or starts, and a line here would be gone a moment later.
+ * waits or is at work, and a line here would be gone a moment later.
  */
 function asksToSay(asks: MessageAsk[] | undefined, message: Message, runs: readonly Run[]): MessageAsk[] | undefined {
   const starts = runs.some((run) => isOpenRun(run) && (run.claimed_at ?? Infinity) >= message.created_at);
@@ -182,7 +182,7 @@ export function Conversation({ chat, loading, waiting }: Props) {
   const asks = useAsks(chat.id);
   const answers = useAnswerKey(task, decisions);
   const ready = !loading;
-  const { said, news } = useTimelineNews(timeline, ready, asks, events[0]?.seq ?? 0);
+  const { said, news } = useTimelineNews(timeline, ready, asks, events[0]?.seq ?? 0, waits);
   const runIds = useMemo(() => runs.map((run) => run.id), [runs]);
   // Where the reader left it, while the app is open: before following starts, which takes it from there.
   const scroller = useKeptScroll(chat.id, ready);

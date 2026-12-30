@@ -1,8 +1,8 @@
 // Where a chat stands, for its row in the sidebar: one mark by a fixed
 // priority. "needs": a question or an approval in it waits open on the
 // reader (an ordinary reply needs nobody: it is unread); "working": a run of it is at
-// work; "starting": a run of it is asked for, or its program has not taken
-// the prompt yet;
+// work, from the moment it is asked for; "held", "waiting": one waits, for
+// its agent's usage limit or for something else;
 // "failed": its last run failed, or the server stopped it (no person
 // did); "unread": an item of it in the reader's inbox is unread, or
 // something happened in it since the reader last had it open (in this
@@ -10,13 +10,14 @@
 
 import { create } from "zustand";
 import { useMe, useRows } from "@/data/selectors";
-import { useKnownRunWaits } from "@/data/task-detail";
+import { useKnownWaits } from "@/data/agent-states";
 import { keep, readKept } from "@/lib/kept";
 import type { Chat } from "@/types/chats";
 import type { Decision, Notification } from "@/types/core";
-import type { Run, WaitsFor } from "@/types/runs";
+import { waitsNow } from "@/insights/agents/run-state";
+import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
 
-export type ChatMark = "needs" | "working" | "starting" | "held" | "waiting" | "failed" | "unread" | null;
+export type ChatMark = "needs" | "working" | "held" | "waiting" | "failed" | "unread" | null;
 
 /** What the marks are worked out from, each by thread id. */
 export interface MarkFacts {
@@ -44,16 +45,16 @@ const failed = (run: Run | undefined) =>
 export function chatMark(chat: Chat, facts: MarkFacts): ChatMark {
   if (facts.asked.has(chat.thread_id)) return "needs";
   const run = facts.lastRun.get(chat.thread_id);
-  if (run?.state === "running") return "working";
-  if (run?.state === "claimed") return "starting";
-  if (run?.state === "requested") {
-    const waits = facts.waitsByRun?.[run.id];
+  if (run && isOpenRun(run)) {
+    const told = facts.waitsByRun?.[run.id];
+    const waits = waitsNow(run, told);
     if (waits) return waits.reason === "account_held" ? "held" : "waiting";
-    if (run.continues_run) {
+    // One that goes on from a run a limit or a sign-in stopped waits for that, known or not yet.
+    if (!told && run.state === "requested" && run.continues_run) {
       const prev = facts.runsById?.get(run.continues_run);
       return prev?.reason === "usage_limit" ? "held" : "waiting";
     }
-    return "starting";
+    return "working";
   }
   if (failed(run)) return "failed";
   if (facts.unreadItems.has(chat.thread_id)) return "unread";
@@ -104,7 +105,7 @@ export function useChatMark(chat: Chat | undefined): ChatMark {
   const runs = useRows("runs");
   const lastRun = newestRuns(runs, me);
   const runsById = indexRuns(runs, me);
-  const waitsByRun = useKnownRunWaits((s) => s.byRun);
+  const waitsByRun = useKnownWaits();
   const seen = useSeenChats((s) => s.seen);
   return chat ? chatMark(chat, { asked, unreadItems, lastRun, runsById, waitsByRun, seen }) : null;
 }

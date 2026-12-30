@@ -28,21 +28,21 @@ import { t } from "@/lib/i18n";
 import { ago, exact, lengthOfMs } from "@/lib/time";
 import type { Attached, Message, Decision } from "@/types/core";
 import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
-import type { RunStage } from "@/types/transcript";
 import { CommentCard, When } from "@/detail/comment-card";
 import type { CommentOn } from "@/detail/comment-actions";
 import type { Earlier } from "@/detail/timeline-model";
 import { Entries } from "@/detail/transcript/entries";
 import { RunFacts, RunFiles } from "@/detail/transcript/run-facts";
-import { RunPlace, RunTree } from "@/detail/transcript/run-place";
+import { RunTree } from "@/detail/transcript/run-place";
 import { NewSessionDialog } from "@/detail/transcript/new-session";
-import { RunStop, StoppedNote } from "@/detail/transcript/run-stop";
+import { RunStop, SilentNote, StoppedNote } from "@/detail/transcript/run-stop";
 import { useTranscriptShows } from "@/detail/transcript/shows";
 import { doingNow, planOf } from "@/detail/transcript/plan";
-import { stageOf, thinkingNow } from "@/detail/transcript/stage";
+import { heardFrom, thinkingNow } from "@/detail/transcript/stage";
 import { type Entry, entriesOf } from "@/detail/transcript/stretches";
 import { Asked, RepliedOn, StateMark, Waits } from "@/insights/agents/run-row";
-import { programName, reasonWords, runTitle, type ShownState } from "@/insights/agents/run-words";
+import { shownState, silentMs, startedAt, waitsNow, workedMs } from "@/insights/agents/run-state";
+import { reasonWords, runTitle } from "@/insights/agents/run-words";
 import { Avatar } from "@/ui/avatar";
 import { Button, IconButton } from "@/ui/button";
 import { Markdown } from "@/ui/markdown";
@@ -61,14 +61,6 @@ export function useSeen(ref: React.RefObject<HTMLElement | null>, wanted: boolea
     return () => watch.disconnect();
   }, [ref, wanted, seen]);
   return seen;
-}
-
-/** What a starting run's line says after its title, by its stage; none once it works. */
-function startingNote(stage: RunStage | undefined) {
-  if (stage === "working") return null;
-  if (stage === "preparing") return "transcript.preparing" as const;
-  if (stage === "resuming") return "transcript.resuming" as const;
-  return "agents.run.starting" as const;
 }
 
 /** Bytes past which a run's final message was cut for its reply (the server keeps 64 KiB of it). */
@@ -113,15 +105,11 @@ export function saidByReply(entries: readonly Entry[], reply: string, whole = tr
   return new Set();
 }
 
-/** How long a run has worked or worked: from when its program took the prompt (or it was claimed) to its end or now. */
+/** How long a run has worked or worked, in words; not of one that began under a minute ago. */
 function worked(run: Run, now: number): string | null {
-  const since = run.accepted_at ?? run.claimed_at;
-  if (!since) return null;
-  const until = run.ended_at ?? now;
-  if (!run.ended_at && until - since < 60_000) return t("agents.run.workingJustNow");
-  // A clock that went back tells no length.
-  if (until - since <= 0) return null;
-  return t(run.ended_at ? "transcript.took" : "agents.run.working", { duration: lengthOfMs(until - since) });
+  const ms = workedMs(run, now);
+  if (ms === null || (!run.ended_at && ms < 60_000)) return null;
+  return t(run.ended_at ? "transcript.took" : "agents.run.working", { duration: lengthOfMs(ms) });
 }
 
 const NOTHING_SAID: ReadonlySet<Entry> = new Set();
@@ -200,7 +188,6 @@ export function RunBlock({
     const repeated = replied ? saidByReply(all, replyWords, transcript.ended) : NOTHING_SAID;
     return repeated.size > 0 ? all.filter((entry) => !repeated.has(entry)) : all;
   }, [all, replied, replyWords, transcript.ended]);
-  const stage = stageOf(run, transcript);
   const thinking = useMemo(
     () => thinkingNow(run, { items: transcript.items, ended: transcript.ended }),
     [run, transcript.items, transcript.ended],
@@ -214,10 +201,9 @@ export function RunBlock({
 
   const handle = agent ? `@${agent.handle}` : t("common.agent");
   const title = runTitle(run, askedBy);
-  const shown: ShownState = run.state === "done" && question ? "awaiting" : run.state;
+  const shown = run.state === "done" && question ? "awaiting" : shownState(run, told);
   const reason = run.state === "failed" || run.state === "not_started" ? reasonWords(run, agent) : null;
   const took = worked(run, now);
-  const program = programName(run.program || agent?.program);
   // Nothing to open: a run that never started, or one whose transcript the server does not keep.
   const hasWork =
     run.state !== "requested" &&
@@ -228,23 +214,16 @@ export function RunBlock({
   const last = lastWords(all);
   const words = !replied && ended && !opened ? last : undefined;
   const notes = "flex flex-col gap-0.5 text-xs text-ink-2";
-  const starting = run.state === "claimed" ? startingNote(stage) : null;
-  // What was told of a run that has started is past; one that starts next waits for nothing.
-  const queued = run.state === "requested" ? told : undefined;
-  const waits = queued?.reason ? queued : undefined;
-  // On the line itself, not under it: it is said for a moment, and its going moves nothing.
-  const aside = doing
-    ? t("transcript.plan.now", { entry: doing })
-    : starting
-      ? t(starting, { program })
-      : queued && !waits && t("agents.waits.next");
+  const waits = waitsNow(run, told);
+  const silent = silentMs(run, told, heardFrom(run, transcript), now);
+  const aside = doing && t("transcript.plan.now", { entry: doing });
 
   return (
     <div className="flex flex-col gap-2.5">
       {newSession && (
         <p className="flex items-center gap-2 text-xs text-ink-3">
           <span aria-hidden className="h-px flex-1 bg-line" />
-          <span className="shrink-0">{t("transcript.newSession", { program })}</span>
+          <span className="shrink-0">{t("transcript.newSession", { agent: handle })}</span>
           <span aria-hidden className="h-px flex-1 bg-line" />
         </p>
       )}
@@ -256,10 +235,7 @@ export function RunBlock({
         <div className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-2.5">
           <Avatar member={agent} size="sm" />
           <span className="min-w-0 truncate text-sm font-medium">{agent?.name ?? t("common.agent")}</span>
-          <StateMark
-            shown={shown}
-            word={thinking ? t("transcript.stage.thinking") : stage ? t(`transcript.stage.${stage}`) : undefined}
-          />
+          <StateMark shown={shown} thinking={thinking} />
           <span
             className="min-w-0 flex-1 basis-24 truncate text-xs text-ink-2"
             title={aside ? `${title} · ${aside}` : title}
@@ -268,36 +244,38 @@ export function RunBlock({
             {aside && (
               <>
                 <span aria-hidden> · </span>
-                <span className={cx(doing && "text-ink")}>{aside}</span>
+                <span className="text-ink">{aside}</span>
               </>
             )}
           </span>
           <span className="flex shrink-0 items-center gap-2 text-xs text-ink-2 tnum">
-            {run.state === "requested" ? (
+            {waits ? (
               <span title={exact(run.requested_at)}>
-                {t("agents.run.queuedAgo", { time: ago(run.requested_at, now) })}
+                {t("agents.run.askedAgo", { time: ago(run.requested_at, now) })}
               </span>
             ) : (
               took && <span>{took}</span>
             )}
             {!!run.ended_at && <When at={run.ended_at} />}
           </span>
-          <IconButton
-            label={t(details ? "transcript.detailsHide" : "transcript.details")}
-            size="sm"
-            aria-expanded={details}
-            className="-mr-1 max-md:size-9"
-            onClick={() => setDetails(!details)}
-          >
-            <Info className="size-3.5" />
-          </IconButton>
+          {!!startedAt(run) && (
+            <IconButton
+              label={t(details ? "transcript.detailsHide" : "transcript.details")}
+              size="sm"
+              aria-expanded={details}
+              className="-mr-1 max-md:size-9"
+              onClick={() => setDetails(!details)}
+            >
+              <Info className="size-3.5" />
+            </IconButton>
+          )}
           <RunStop run={run} />
           {fresh && !readOnly && task && !isChat(task) && (
             <Menu>
               <MenuTrigger asChild>
                 <IconButton
                   ref={menuButton}
-                  label={t("transcript.runActions")}
+                  label={t("transcript.runActions", { agent: handle })}
                   size="sm"
                   className="-mr-1 max-md:size-9"
                 >
@@ -323,6 +301,7 @@ export function RunBlock({
 
         <div className="flex flex-col gap-2.5 pt-1 pr-3 pb-3 pl-10">
           {(waits ||
+            silent ||
             reason ||
             retryable ||
             run.state === "stopped" ||
@@ -330,6 +309,7 @@ export function RunBlock({
             (shown === "awaiting" && question)) && (
             <div className={notes}>
               {waits && <Waits run={run} waits={waits} agent={agent} now={now} />}
+              {silent && <SilentNote agent={agent} ms={silent} />}
               {reason && (
                 <>
                   <span className="text-ink-2">{reason.why}</span>
@@ -345,8 +325,6 @@ export function RunBlock({
             </div>
           )}
 
-          <RunPlace run={run} />
-
           {details && (
             <RunFacts
               run={run}
@@ -355,7 +333,8 @@ export function RunBlock({
             />
           )}
 
-          {hasWork && (ended || entries.some((entry) => entry.kind !== "text")) && (
+          {/* There from its first words on: come later, it would push them down. */}
+          {hasWork && (ended || entries.length > 0) && (
             <button
               type="button"
               aria-expanded={opened}

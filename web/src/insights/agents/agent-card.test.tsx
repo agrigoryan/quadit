@@ -121,14 +121,14 @@ describe("its runs", () => {
 
   it("offers Stop on the run in hand, once", () => {
     show(reading({ state: "working", task: "SVA-1" }), { runs: [run("s1", "t1", 1)] });
-    expect(within(card()).getAllByRole("button", { name: "Stop @claude's run on SVA-1" })).toHaveLength(1);
+    expect(within(card()).getAllByRole("button", { name: "Stop @claude on SVA-1" })).toHaveLength(1);
   });
 
   it("offers Stop on each open run: the one in hand above, any other on its own row", () => {
     // Newest first, as the server gives them: the card has SVA-2's in hand, and SVA-1's is still open.
     show(reading({ state: "working" }), { runs: [run("s2", "t2", 2), run("s1", "t1", 1)] });
-    expect(within(card()).getAllByRole("button", { name: "Stop @claude's run on SVA-2" })).toHaveLength(1);
-    expect(within(card()).getAllByRole("button", { name: "Stop @claude's run on SVA-1" })).toHaveLength(1);
+    expect(within(card()).getAllByRole("button", { name: "Stop @claude on SVA-2" })).toHaveLength(1);
+    expect(within(card()).getAllByRole("button", { name: "Stop @claude on SVA-1" })).toHaveLength(1);
   });
 
   it("says why a queued run waits, as the server said, for whom it is", () => {
@@ -151,9 +151,9 @@ describe("its runs", () => {
   it("shows every open run, then the last few that ended", () => {
     const ended = [1, 2, 3, 4, 5].map((n) => ({ ...run(`e${n}`, "t2", 10 - n, "done"), ended_at: 20 - n }));
     show(reading(), { runs: [...ended, run("q1", "t1", 1, "requested")] });
-    const rows = within(card()).getAllByRole("button", { name: /^Show the run/ });
+    const rows = within(card()).getAllByRole("button", { name: /^Show more: / });
     expect(rows).toHaveLength(4);
-    expect(rows[0]?.textContent).toContain("Queued");
+    expect(rows[0]?.textContent).toContain("Working");
     expect(within(card()).getByRole("button", { name: "2 more" })).toBeTruthy();
   });
 });
@@ -184,7 +184,7 @@ describe("a suspended agent", () => {
       updated_seq: 1,
     } as Run;
     show(undefined, { agent: { ...claude, suspended_at: 1 }, runs: [open] });
-    expect(within(card()).getAllByRole("button", { name: "Stop @claude's run on SVA-1" })).toHaveLength(1);
+    expect(within(card()).getAllByRole("button", { name: "Stop @claude on SVA-1" })).toHaveLength(1);
     expect(within(card()).queryByText(/acted/i)).toBeNull(); // "Has not acted yet" would be untrue
   });
 });

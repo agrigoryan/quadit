@@ -19,7 +19,6 @@ import { useChatOfTask, useChatTasks, useMainChat } from "@/chats/data";
 import { failedReason, outcomeSentence } from "@/chats/outcome-line";
 import { addressedAgents } from "@/detail/run-outlook";
 import { buildTimeline } from "@/detail/timeline-model";
-import { placeWords } from "@/insights/agents/worktree-words";
 import type { FeedEvent, Member, Task, User, Workspace } from "@/types/core";
 import type { Chat, Handoff, HandoffOutcome } from "@/types/chats";
 import type { Run } from "@/types/runs";
@@ -195,8 +194,10 @@ describe("an outcome line", () => {
       "SVA-2 asks Bea: Round or square?",
     );
     expect(said({ outcome: "failed_twice", reason: "program_error" })).toBe("SVA-2 failed twice");
-    expect(said({ outcome: "left_open" })).toBe("SVA-2 was left open after its run ended");
-    expect(said({ outcome: "left_open", result: true })).toBe("SVA-2 was left open after its run ended, with a result");
+    expect(said({ outcome: "left_open" })).toBe("SVA-2 was left open after its agent finished");
+    expect(said({ outcome: "left_open", result: true })).toBe(
+      "SVA-2 was left open after its agent finished, with a result",
+    );
   });
 
   it("names no one it does not know, never a bare @", () => {
@@ -205,9 +206,8 @@ describe("an outcome line", () => {
   });
 
   it("gives a failure's reason in the app's words, or as the server wrote it", () => {
-    // Two runs failing say nothing of how often a program was started: no count.
     expect(failedReason({ task: "SVA-2", title: "", outcome: "failed_twice", reason: "start_failed" })).toBe(
-      "The last one: its program could not be started.",
+      "The last time, its agent could not start.",
     );
     expect(failedReason({ task: "SVA-2", title: "", outcome: "failed_twice", reason: "no_such_reason" })).toBe(
       "no_such_reason",
@@ -258,11 +258,5 @@ describe("the composer in a chat", () => {
         (m) => m.handle,
       ),
     ).toEqual(["cody"]);
-  });
-});
-
-describe("a run in a folder's main checkout", () => {
-  it("says where it ran, with no branch", () => {
-    expect(placeWords({ place: { mode: "main" } })).toBe("In the main checkout of its project's folder");
   });
 });

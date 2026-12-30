@@ -13,7 +13,7 @@
 // and what comes, comes under it. So its words stand where its reply will
 // (the same size, the same edge, the same gap above), the line of the work
 // is in the margin, and nothing comes between its last words and its reply:
-// where it ran is told above its work, why it stopped below.
+// why it stopped is told below its work.
 //
 // The rows are the run block's own (detail/transcript/entries.tsx), as the
 // task's page shows them; this is a chat's block, not the task's.
@@ -32,14 +32,15 @@ import { When } from "@/detail/comment-card";
 import { Entries } from "@/detail/transcript/entries";
 import { doingNow, planOf } from "@/detail/transcript/plan";
 import { RunFacts, RunFiles } from "@/detail/transcript/run-facts";
-import { RunPlace, RunTree } from "@/detail/transcript/run-place";
+import { RunTree } from "@/detail/transcript/run-place";
 import { lastWords, RetryButton, saidByReply, useSeen } from "@/detail/transcript/run-block";
-import { RunStop, StoppedNote } from "@/detail/transcript/run-stop";
+import { RunStop, SilentNote, StoppedNote } from "@/detail/transcript/run-stop";
 import { useTranscriptShows } from "@/detail/transcript/shows";
-import { thinkingNow } from "@/detail/transcript/stage";
+import { heardFrom, thinkingNow } from "@/detail/transcript/stage";
 import { type Entry, entriesOf } from "@/detail/transcript/stretches";
 import { RepliedOn, Waits } from "@/insights/agents/run-row";
-import { programName, reasonWords } from "@/insights/agents/run-words";
+import { silentMs, startedAt, waitsNow, workedMs } from "@/insights/agents/run-state";
+import { reasonWords } from "@/insights/agents/run-words";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { lengthOfMs } from "@/lib/time";
@@ -52,38 +53,25 @@ import { Button } from "@/ui/button";
 import { FileGrid } from "@/ui/file-grid";
 import { Markdown } from "@/ui/markdown";
 
-/** How long a run worked: from when its program took the prompt (or it was claimed) to its end or now; null when that is not known. */
-function workedMs(run: Run, now: number): number | null {
-  const since = run.accepted_at ?? run.claimed_at;
-  if (!since) return null;
-  const length = (run.ended_at ?? now) - since;
-  return length > 0 ? length : null;
-}
-
 /** The steps a run took: its calls of tools and subagents, at the top. */
 const stepsOf = (items: readonly TranscriptItem[]) =>
   items.filter((item) => !item.parent && (item.kind === "tool" || item.kind === "subagent")).length;
 
 /**
- * The fold's words: what the run is or did, for how long. It is starting
- * until its program runs with the prompt or has written something, whatever
- * is being made ready meanwhile; then working (or thinking).
+ * The fold's words: what the run is or did, for how long. It is at work
+ * (or thinking) from the moment it was asked for, unless it is known to
+ * wait (insights/agents/run-state.ts).
  */
-export function foldWords(run: Run, now: number, thinking: boolean, rows: boolean, waits?: WaitsFor): string {
+export function foldWords(run: Run, now: number, thinking: boolean, waits?: WaitsFor): string {
   const ms = workedMs(run, now);
   const duration = ms !== null && ms >= 1000 ? lengthOfMs(ms) : null;
-  const working = () => {
-    if (thinking) return t("transcript.stage.thinking");
-    return duration ? t("chats.turn.working", { duration }) : t("transcript.stage.working");
-  };
   switch (run.state) {
     case "requested":
-      if (waits) return t(waits.reason === "account_held" ? "chats.turn.held" : "chats.turn.waiting");
-      return t("chats.turn.starting");
     case "claimed":
-      return rows ? working() : t("chats.turn.starting");
     case "running":
-      return working();
+      if (waits) return t(waits.reason === "account_held" ? "chats.turn.held" : "chats.turn.waiting");
+      if (thinking) return t("run.state.thinking");
+      return duration ? t("chats.turn.working", { duration }) : t("run.state.working");
     case "failed":
       return duration ? t("chats.turn.failedAfter", { duration }) : t("chats.turn.failed");
     case "stopped":
@@ -95,10 +83,10 @@ export function foldWords(run: Run, now: number, thinking: boolean, rows: boolea
   }
 }
 
-/** The mark before the fold's words: a clock while held/waiting, turning while starting or working, a cross where it failed, a square where it was stopped. */
+/** The mark before the fold's words: a clock while it waits, turning while at work, a cross where it failed, a square where it was stopped. */
 function FoldMark({ run, waits }: { run: Run; waits: WaitsFor | undefined }) {
   if (waits) return <Clock className="size-3.5 text-ink-3" aria-hidden />;
-  if (run.state === "requested" || run.state === "claimed" || run.state === "running")
+  if (isOpenRun(run))
     return <Loader className="size-3.5 animate-spin text-accent-text [animation-duration:2.4s]" aria-hidden />;
   if (run.state === "failed" || run.state === "not_started")
     return <X className="size-3.5 text-danger" strokeWidth={2.4} aria-hidden />;
@@ -108,18 +96,9 @@ function FoldMark({ run, waits }: { run: Run; waits: WaitsFor | undefined }) {
   );
 }
 
-/** Past this long without a word from its program, a start is said to be slow: most take seconds. */
-const SLOW_START_MS = 60_000;
-
-/** How long a run has been starting, once that is long. */
-function slowStart(run: Run, now: number): string | null {
-  const waited = now - (run.claimed_at ?? now);
-  return waited >= SLOW_START_MS ? lengthOfMs(waited) : null;
-}
-
 interface RunProps {
   run: Run;
-  /** Other people read the chat too: the run's facts (whom it was for, when, its use) and its place are shown. */
+  /** Other people read the chat too: the run's facts (whom it was for, when, its use) can be opened. */
   shared: boolean;
   /** The reply it made, whose words the transcript's last ones are not said twice beside. */
   reply: Message | undefined;
@@ -132,8 +111,7 @@ interface RunProps {
 }
 
 function RunFold({ run, shared, reply, waits: told, now, retryable, readOnly, children }: RunProps) {
-  // One that starts next waits for nothing a reader needs told; and what was told of a run that has started is past.
-  const waits = run.state === "requested" && told?.reason ? told : undefined;
+  const waits = waitsNow(run, told);
   const agent = useMember(run.agent_id);
   const shows = useTranscriptShows();
   const here = useRef<HTMLDivElement>(null);
@@ -145,7 +123,7 @@ function RunFold({ run, shared, reply, waits: told, now, retryable, readOnly, ch
   // the reader's eye: it stays as it was.
   const [chosen, setChosen] = useState<boolean | null>(null);
   const [wasOpen, setWasOpen] = useState(open);
-  /** The reader saw it at work: its words stay where they were said. */
+  /** The reader saw it's work: its words stay where they were said. */
   const [watched] = useState(open);
   if (wasOpen !== open) {
     setWasOpen(open);
@@ -168,15 +146,9 @@ function RunFold({ run, shared, reply, waits: told, now, retryable, readOnly, ch
     const repeated = ended && reply ? saidByReply(all, reply.body, transcript.ended) : new Set<Entry>();
     return all.filter((entry) => entry !== spoken && !repeated.has(entry));
   }, [all, ended, reply, spoken, transcript.ended]);
-  // Rows come before the run's own row says it runs: with any, it is at work.
-  const rows = transcript.items.length > 0;
   const thinking = useMemo(
-    () =>
-      thinkingNow(run.state === "claimed" && rows ? { ...run, state: "running" } : run, {
-        items: transcript.items,
-        ended: transcript.ended,
-      }),
-    [run, rows, transcript.items, transcript.ended],
+    () => thinkingNow(run, { items: transcript.items, ended: transcript.ended }),
+    [run, transcript.items, transcript.ended],
   );
   const plan = useMemo(
     () => (live && !transcript.ended ? planOf(transcript.items) : undefined),
@@ -184,17 +156,16 @@ function RunFold({ run, shared, reply, waits: told, now, retryable, readOnly, ch
   );
   const doing = doingNow(plan);
   const steps = transcript.state === "ready" || live ? stepsOf(transcript.items) : 0;
-  const words = [foldWords(run, now, thinking, rows, waits), steps > 0 ? t("chats.turn.steps", { n: steps }) : ""]
+  const words = [foldWords(run, now, thinking, waits), steps > 0 ? t("chats.turn.steps", { n: steps }) : ""]
     .filter(Boolean)
     .join(" · ");
-  const program = programName(run.program || agent?.program);
-  const slow = run.state === "claimed" && !rows ? slowStart(run, now) : null;
+  const silent = silentMs(run, told, heardFrom(run, transcript), now);
   const reason = run.state === "failed" || run.state === "not_started" ? reasonWords(run, agent) : null;
 
-  const noted = !!(waits || slow || reason || retryable || run.state === "stopped" || run.stop_requested_at);
-  // With nothing under it, its line is words alone: a start, or a reply given with no steps.
+  const noted = !!(waits || silent || reason || retryable || run.state === "stopped" || run.stop_requested_at);
+  // With nothing under it, its line is words alone: work just begun, or a reply given with no steps.
   const reading = !open && transcript.state !== "ready" && transcript.state !== "none";
-  const opens = shared || noted || reading || entries.length > 0 || !!run.files?.length;
+  const opens = (shared && !!startedAt(run)) || noted || reading || entries.length > 0 || !!run.files?.length;
   const line = cx(
     "-ml-1 flex min-w-0 items-center gap-1.5 rounded-sm px-1 py-0.5 text-left text-sm",
     troubled && run.state !== "stopped" ? "text-danger" : "text-ink-2",
@@ -248,18 +219,15 @@ function RunFold({ run, shared, reply, waits: told, now, retryable, readOnly, ch
         </div>
         {opens && expanded && (
           <div id={body} className="-ml-3.5 flex flex-col gap-2 border-l-2 border-line pl-3">
-            {shared && (
-              <div className="flex flex-wrap items-baseline gap-x-2 text-xs">
-                <RunPlace run={run} />
-                <button
-                  type="button"
-                  aria-expanded={details}
-                  onClick={() => setDetails(!details)}
-                  className="w-fit rounded-sm text-ink-3 underline-offset-2 hover:text-ink hover:underline max-md:py-1.5"
-                >
-                  {t(details ? "transcript.detailsHide" : "transcript.details")}
-                </button>
-              </div>
+            {shared && !!startedAt(run) && (
+              <button
+                type="button"
+                aria-expanded={details}
+                onClick={() => setDetails(!details)}
+                className="w-fit rounded-sm text-xs text-ink-3 underline-offset-2 hover:text-ink hover:underline max-md:py-1.5"
+              >
+                {t(details ? "transcript.detailsHide" : "transcript.details")}
+              </button>
             )}
             {shared && details && (
               <RunFacts
@@ -283,7 +251,7 @@ function RunFold({ run, shared, reply, waits: told, now, retryable, readOnly, ch
             {noted && (
               <div className="flex flex-col gap-0.5 text-xs text-ink-2">
                 {waits && <Waits run={run} waits={waits} agent={agent} now={now} />}
-                {slow && t("chats.turn.slowStart", { program, duration: slow })}
+                {silent && <SilentNote agent={agent} ms={silent} />}
                 {reason && (
                   <>
                     <span>{reason.why}</span>
@@ -352,11 +320,11 @@ export function AgentTurn({ turn, chat, shared, tasks, waits, now, retryable, re
   );
   return (
     <article aria-label={t("chats.turn.label", { agent: name })} className="group/turn flex flex-col gap-2">
-      {shared && turn.newSession && turn.run && (
+      {turn.newSession && turn.run && (
         <p className="flex items-center gap-2 text-xs text-ink-3">
           <span aria-hidden className="h-px flex-1 bg-line" />
           <span className="shrink-0">
-            {t("transcript.newSession", { program: programName(turn.run.program || agent?.program) })}
+            {t("transcript.newSession", { agent: agent ? `@${agent.handle}` : t("common.agent") })}
           </span>
           <span aria-hidden className="h-px flex-1 bg-line" />
         </p>

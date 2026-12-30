@@ -13,7 +13,7 @@ import { claude, moved, planned, type Step } from "./standin";
 
 /** A run's block in the task's timeline, by its agent and what started it. */
 const runBlock = (page: Page, handle: string, title: string) =>
-  page.getByRole("article", { name: `Run of @${handle}: ${title}` });
+  page.getByRole("article", { name: `@${handle}'s work: ${title}` });
 
 test.describe.configure({ timeout: 150_000 });
 
@@ -105,8 +105,9 @@ test("a working run's transcript shows live in its block, folded per stretch, re
   await page.getByRole("textbox", { name: "New comment" }).fill(`@${handle} once more`);
   await page.getByRole("button", { name: "Send", exact: true }).click();
   const second = runBlock(page, handle, `${OWNER.name} mentioned it`);
-  await expect(second.getByText("Working", { exact: true })).toBeVisible({ timeout: 30_000 });
-  await second.getByRole("button", { name: `Stop @${handle}'s run on ${key}` }).click();
+  // Its first words: its program runs, and is there to pass a stop over.
+  await expect(second.getByText("Once more, then.")).toBeVisible({ timeout: 30_000 });
+  await second.getByRole("button", { name: `Stop @${handle} on ${key}` }).click();
   await expect(second.getByRole("button", { name: "Stopping…" })).toBeDisabled();
   await expect.poll(async () => (await agents.starts()).some((s) => s.signal === "interrupt")).toBe(true);
   await second.getByRole("button", { name: "Force stop" }).click();

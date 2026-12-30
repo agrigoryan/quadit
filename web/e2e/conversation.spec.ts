@@ -21,7 +21,7 @@ async function newAgent(owner: Quadit): Promise<string> {
 }
 
 const runBlock = (page: Page, handle: string, title: string) =>
-  page.getByRole("article", { name: `Run of @${handle}: ${title}` });
+  page.getByRole("article", { name: `@${handle}'s work: ${title}` });
 
 test("a task for an agent from a prompt on the project's page", async ({ page, project, quadit: owner }) => {
   const handle = await newAgent(owner);
@@ -38,7 +38,7 @@ test("a task for an agent from a prompt on the project's page", async ({ page, p
   const title = prompt.split("\n")[0] ?? "";
   await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue(title);
   await expect(page.getByText("It fails when the password has a space.")).toBeVisible();
-  await expect(runBlock(page, handle, `${OWNER.name} assigned it`).getByText("Queued", { exact: true })).toBeVisible();
+  await expect(runBlock(page, handle, `${OWNER.name} assigned it`).getByText("Waiting", { exact: true })).toBeVisible();
 });
 
 test("how much of agents' work shows is the person's, kept by the server", async ({ browser, page }) => {

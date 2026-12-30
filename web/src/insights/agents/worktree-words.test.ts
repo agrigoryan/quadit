@@ -4,14 +4,7 @@
 // state, outcome and reason by its name.
 
 import { describe, expect, it } from "vitest";
-import {
-  holdsWords,
-  latestTree,
-  operationWords,
-  placeWords,
-  treeOfRun,
-  treeWords,
-} from "@/insights/agents/worktree-words";
+import { holdsWords, latestTree, operationWords, treeOfRun, treeWords } from "@/insights/agents/worktree-words";
 import type { Operation, Worktree } from "@/types/worktrees";
 
 const tree = (over: Partial<Worktree> = {}): Worktree => ({
@@ -63,9 +56,7 @@ describe("treeWords", () => {
 
   it("says how it ended, and what may still be on disk", () => {
     expect(treeWords(tree({ end_state: "merged", disk: "gone" }))).toBe("merged into main");
-    expect(treeWords(tree({ end_state: "merged", disk: "made" }))).toBe(
-      "merged into main; its folder is cleaned up next",
-    );
+    expect(treeWords(tree({ end_state: "merged", disk: "made" }))).toBe("merged into main");
     expect(treeWords(tree({ end_state: "removed", disk: "gone" }))).toBe("removed");
     expect(treeWords(tree({ end_state: "abandoned", disk: "gone" }))).toBe("abandoned");
     expect(treeWords(tree({ end_state: "abandoned", disk: "unknown" }))).toMatch(
@@ -79,8 +70,7 @@ describe("treeWords", () => {
     expect(treeWords(tree({ foreign: true, disk: "unknown" }))).toBe(
       "of an earlier machine that ran the agents: not known what is on disk",
     );
-    expect(treeWords(tree({ ahead: 2 }), true)).toBe("a run is working in it");
-    expect(treeWords(undefined)).toBe("no worktree");
+    expect(treeWords(tree({ ahead: 2 }), true)).toBe("being worked on");
   });
 });
 
@@ -92,17 +82,6 @@ describe("latestTree and treeOfRun", () => {
     expect(treeOfRun(trees, { place: { mode: "worktree", branch: "quadit/SVA-12-fix-login" } }, "t1")?.id).toBe("w1");
     expect(treeOfRun(trees, { place: { mode: "worktree" } }, "t1")?.id).toBe("w2");
     expect(treeOfRun(trees, { place: { mode: "worktree" } }, undefined)).toBeUndefined();
-  });
-});
-
-describe("placeWords", () => {
-  it("says the branch and its base, the main checkout, or nothing in place", () => {
-    const place = { mode: "worktree" as const, branch: "quadit/SVA-12-fix-login", base: "main" };
-    expect(placeWords({ place })).toBe("In its own worktree · quadit/SVA-12-fix-login from main");
-    expect(placeWords({ place: { mode: "worktree" } })).toBe("In its own worktree");
-    expect(placeWords({ place: { mode: "main" } })).toBe("In the main checkout of its project's folder");
-    expect(placeWords({ place: { mode: "in_place" } })).toBe("");
-    expect(placeWords({})).toBe("");
   });
 });
 
@@ -169,7 +148,7 @@ describe("operationWords", () => {
   });
 
   it("says an interrupted one is for a person to look at, and one of an earlier machine is only closed", () => {
-    expect(operationWords(op({ state: "unresolved" }))).toMatch(/^Merge interrupted: .*Look at the checkout/);
+    expect(operationWords(op({ state: "unresolved" }))).toMatch(/^Merge interrupted: .*Look at the project's folder/);
     expect(operationWords(op({ kind: "remove", state: "unresolved" }))).toMatch(
       /^Removal interrupted: .*Remove it again/,
     );

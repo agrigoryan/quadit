@@ -76,23 +76,20 @@ export function addressedAgents({ body, task, handTo, thread = [], mentionsMe, m
 }
 
 /**
- * What addressing `agent` on a task of the project with key `project` would do, in words; "" for an outlook a person never meets.
- * In a chat (`chat`), a folder of worktrees is worked in at its main checkout, as the chat's side says of its runs.
+ * What addressing `agent` on a task of the project with key `project` would
+ * do, in words; "" for an outlook a person never meets. In a chat (`chat`)
+ * every message is for its agent, which answers it now or once it is done
+ * with the one before: only what keeps it from answering is said.
  */
 export function outlookWords(outlook: Outlook, agent: Member, project: string, now: number, chat = false): string {
   const name = `@${agent.handle}`;
   switch (outlook.outlook) {
     case "starts":
-      return t(
-        outlook.mode !== "worktree"
-          ? "comment.outlook.starts"
-          : chat
-            ? "comment.outlook.startsMain"
-            : "comment.outlook.startsWorktree",
-        { agent: name },
-      );
+      return chat ? "" : t("comment.outlook.starts", { agent: name });
+    case "chat_busy":
+      return "";
     case "queued":
-      return t("comment.outlook.queued", { agent: name });
+      return chat ? "" : t("comment.outlook.queued", { agent: name });
     case "none":
       return t("comment.outlook.none", { agent: name });
     case "no_program":

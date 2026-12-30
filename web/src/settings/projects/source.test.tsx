@@ -156,7 +156,7 @@ describe("setting the folder", () => {
       await screen.findByText(/^Changing the folder: waiting for the machine that runs the agents/),
     ).toBeInTheDocument();
     expect(
-      await screen.findByText("The folder was not changed. In use: 1 run. Try again once they end.", undefined, {
+      await screen.findByText("The folder was not changed. In use: 1 agent. Try again once they end.", undefined, {
         timeout: 3000,
       }),
     ).toBeInTheDocument();
@@ -222,7 +222,7 @@ describe("the folder as checked", () => {
 
   it("says what is in use as counts", async () => {
     show(read({ in_use: { runs: 2, operations: 1, quarantined: 0 } }));
-    expect(await screen.findByText(/^In use now: 2 runs and 1 merge or removal\./)).toBeInTheDocument();
+    expect(await screen.findByText(/^In use now: 2 agents and 1 merge or removal\./)).toBeInTheDocument();
   });
 });
 
@@ -277,7 +277,7 @@ describe("changing it", () => {
     expect(within(dialog).getByText("SVA-12: quadit/SVA-12-3f2a from main")).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Change all the same" }));
     await waitFor(() => expect(bodies).toEqual([expect.objectContaining({ path: "/srv/game", abandon: ["w1"] })]));
-    expect(await within(dialog).findByText("In use: 1 run and 1 held. Try again once they end.")).toBeInTheDocument();
+    expect(await within(dialog).findByText("In use: 1 agent and 1 held. Try again once they end.")).toBeInTheDocument();
   });
 
   it("lists a live worktree of a task the reader cannot see without its key", async () => {
@@ -312,7 +312,7 @@ describe("changing it", () => {
       }),
     );
     expect(
-      await screen.findByText("The folder was not changed. In use: 2 runs. Try again once they end."),
+      await screen.findByText("The folder was not changed. In use: 2 agents. Try again once they end."),
     ).toBeInTheDocument();
   });
 

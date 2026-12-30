@@ -60,7 +60,7 @@ describe("deleting a workspace whose agents are at work", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete workspace" }));
     expect(
       await screen.findByText(
-        "Not deleted: agents are at work in it (2 runs and 1 merge or removal). Stop them, then delete it once they end.",
+        "Not deleted: agents are at work in it (2 agents and 1 merge or removal). Stop them, then delete it once they end.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByText(/^A merge or removal that started cannot be stopped/)).toBeInTheDocument();
@@ -69,8 +69,8 @@ describe("deleting a workspace whose agents are at work", () => {
       sent.push(...body.changes);
       return { results: body.changes.map(() => ({})) };
     });
-    fireEvent.click(screen.getByRole("button", { name: "Stop all 2 runs" }));
-    expect(await screen.findByText("Stopping 2 runs. Delete it once they end.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Stop all 2 at work" }));
+    expect(await screen.findByText("Stopping 2 agents. Delete it once they end.")).toBeInTheDocument();
     await waitFor(() =>
       expect(sent).toEqual([
         expect.objectContaining({ type: "run.stop", args: { id: "r1" } }),

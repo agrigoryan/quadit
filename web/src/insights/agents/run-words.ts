@@ -6,14 +6,12 @@
 import { isKey, t, tMaybe } from "@/lib/i18n";
 import { exact } from "@/lib/time";
 import type { Member } from "@/types/core";
-import type { Run, RunState, WaitsFor } from "@/types/runs";
+import type { Run, WaitsFor } from "@/types/runs";
+import type { ShownState } from "@/insights/agents/run-state";
 import { baseWords } from "@/insights/agents/worktree-words";
 
-/** What a run's line shows as its state: the run's own, or, for one done whose agent asked a question since, that it waits for an answer. */
-export type ShownState = RunState | "awaiting";
-
-/** The word for a run's state. */
-export const stateWord = (shown: ShownState) => t(`agents.run.${shown}`);
+/** The word for where a run is. */
+export const stateWord = (shown: ShownState) => t(`run.state.${shown}`);
 
 /** A program by its title ("Claude Code"); "its program" when none is known. */
 export const programName = (program: string | undefined) =>
@@ -91,7 +89,6 @@ export function reasonWords(run: Run, agent: Member | undefined): { why: string;
     agent: agent ? `@${agent.handle}` : t("common.agent"),
     program: programName(run.program || agent?.program),
     time: run.resets_at ? exact(run.resets_at) : "",
-    n: run.attempt,
   };
   return { why: t(why, words), todo: isKey(todo) ? t(todo, words) : "" };
 }

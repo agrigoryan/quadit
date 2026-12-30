@@ -119,7 +119,7 @@ describe("a message for an agent at work", () => {
     const run = works();
     mergeRows("runs", [run]);
     const box = show();
-    // For no one at work: nothing to stop.
+    // For no one's work: nothing to stop.
     await user.type(box, "@ana look");
     expect(stopAndSend()).toBeNull();
     await user.clear(box);
@@ -150,7 +150,7 @@ describe("a new session from the comment box", () => {
     fireEvent.pointerDown(screen.getByRole("button", { name: "More options" }), { button: 0, ctrlKey: false });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Reset @ada's context…" }));
     const dialog = await screen.findByRole("dialog", { name: "Reset @ada's context?" });
-    expect(within(dialog).getByText(/SVA-1 starts with a fresh context/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/starts with a fresh context on SVA-1/)).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Reset context" }));
     await waitFor(() =>
       expect(post.mock.calls.map(([, body]) => (body as { changes: unknown[] }).changes[0])).toMatchObject([

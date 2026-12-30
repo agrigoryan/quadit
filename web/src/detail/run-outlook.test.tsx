@@ -111,9 +111,12 @@ describe("whom a comment is for", () => {
 describe("the words for every outlook", () => {
   // Reasons only an agent's words meet never come to a person, and say nothing.
   const forAgents = ["no_asker", "run_cap", "no_progress"];
-  it.each([...outlooks, ...waitsReasons, "no_program"] as const)("says what %s means", (outlook) => {
-    expect(outlookWords({ outlook }, claude, "SVA", 0)).toBeTruthy();
-  });
+  it.each([...outlooks, ...waitsReasons.filter((r) => r !== "chat_busy"), "no_program"] as const)(
+    "says what %s means",
+    (outlook) => {
+      expect(outlookWords({ outlook }, claude, "SVA", 0)).toBeTruthy();
+    },
+  );
   it.each(["workspace_not_allowed", "workspace_off", "workspace_busy"] as const)(
     "says what the workspace's %s means",
     (outlook) => {
@@ -123,15 +126,10 @@ describe("the words for every outlook", () => {
   it.each(forAgents)("says nothing of %s", (outlook) => {
     expect(outlookWords({ outlook } as Outlook, claude, "SVA", 0)).toBe("");
   });
-  it("says a chat starts in its folder's main checkout where a task would get its own worktree, as the chat's side says it", () => {
-    const starts: Outlook = { outlook: "starts", mode: "worktree" };
-    expect(outlookWords(starts, claude, "SVA", 0)).toBe("@claude starts when you send this, in its own worktree.");
-    expect(outlookWords(starts, claude, "SVA", 0, true)).toBe(
-      "@claude starts when you send this, in the main checkout of its project's folder.",
-    );
-    expect(outlookWords({ ...starts, mode: "in_place" }, claude, "SVA", 0, true)).toBe(
-      "@claude starts when you send this.",
-    );
+  it("says in a chat only what keeps its agent from answering", () => {
+    for (const outlook of ["starts", "queued", "chat_busy"] as const)
+      expect(outlookWords({ outlook }, claude, "SVA", 0, true)).toBe("");
+    expect(outlookWords({ outlook: "paused" }, claude, "SVA", 0, true)).toMatch(/^@claude won't start yet\./);
   });
 });
 
@@ -175,12 +173,6 @@ describe("the line under the comment box", () => {
     expect(await screen.findByText("@claude starts when you send this.")).toBeInTheDocument();
   });
 
-  it("says the agent starts in its own worktree, where its project's source makes one a task", async () => {
-    outlook("claude", { outlook: "starts", mode: "worktree" });
-    write("@claude go");
-    expect(await screen.findByText("@claude starts when you send this, in its own worktree.")).toBeInTheDocument();
-  });
-
   it("says the agent waits for the task that blocks this one, the key a link to it", async () => {
     outlook("claude", { outlook: "blocked", task: "SVA-11", cause: "open" });
     outlook("codex", { outlook: "blocked", cause: "not_merged" });
@@ -219,12 +211,12 @@ describe("the line under the comment box", () => {
     ).toBeInTheDocument();
   });
 
-  it("says the agent reads it in its open run, or that it starts nothing", async () => {
+  it("says the agent at work reads it, or that it starts nothing", async () => {
     outlook("claude", { outlook: "queued" });
     outlook("codex", { outlook: "none" });
     write("@claude @codex");
     expect(
-      await screen.findByText("@claude has a run open here. It reads this as it works, or in its next run."),
+      await screen.findByText("@claude already has work here. It reads this with it, or right after."),
     ).toBeInTheDocument();
     expect(await screen.findByText("@codex cannot see this project, so this starts nothing.")).toBeInTheDocument();
   });

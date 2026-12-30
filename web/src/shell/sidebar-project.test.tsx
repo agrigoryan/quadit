@@ -221,7 +221,7 @@ describe("a chat's row", () => {
       decisions: [{ id: "d1", thread_id: "th-c1", state: "open", asked_id: "u1" } as Decision],
     });
     expect(within(chatOf("Savanna")).getByRole("img", { name: "Needs you" })).toBeTruthy();
-    expect(within(chatOf("Ops")).getByRole("img", { name: "Starting" })).toBeTruthy();
+    expect(within(chatOf("Ops")).getByRole("img", { name: "Working" })).toBeTruthy();
     expect(within(own()).getByRole("img", { name: "Working" })).toBeTruthy();
   });
 });

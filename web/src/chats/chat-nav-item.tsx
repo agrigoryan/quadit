@@ -23,7 +23,6 @@ interface Props {
 const KINDS: Record<NonNullable<ChatMark>, NavMark["kind"]> = {
   needs: "needs",
   working: "working",
-  starting: "working",
   held: "waiting",
   waiting: "waiting",
   failed: "failed",

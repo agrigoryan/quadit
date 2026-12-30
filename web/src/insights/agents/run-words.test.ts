@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import { isKey } from "@/lib/i18n";
+import { shownState } from "@/insights/agents/run-state";
 import { reasonWords, runTitle, waitsWords } from "@/insights/agents/run-words";
 import type { Member } from "@/types/core";
 import type { Run } from "@/types/runs";
@@ -16,7 +17,7 @@ const about = { person: null, agent: "@claude", program: "Claude Code", project:
 
 describe("the words for every run the server can send", () => {
   it.each(runStates)("has a word for the state %s", (state) => {
-    expect(isKey(`agents.run.${state}`)).toBe(true);
+    expect(isKey(`run.state.${shownState({ state } as Run, undefined)}`)).toBe(true);
   });
 
   it.each(runReasons)("says why for the reason %s, in whole sentences with a time or without", (reason) => {
@@ -71,9 +72,9 @@ describe("the words for every run the server can send", () => {
     );
   });
 
-  it("says a blocker's worktree not known on disk", () => {
+  it("says a blocker's work not known to be merged", () => {
     expect(waitsWords({ reason: "blocked", task: "SVA-11", cause: "not_known" }, about, 0)).toMatch(
-      /what its worktree holds is not known yet/,
+      /whether its work is merged is not known yet/,
     );
   });
 

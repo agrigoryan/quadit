@@ -27,9 +27,6 @@ export type TranscriptItem = RunItem;
 /** Small facts about an item, each told only when it applies; `exit` 0 is told. */
 export type TranscriptItemMeta = RunItemMeta;
 
-/** Where a claimed run is before its program's first event, and once it has one (core.Stage*). */
-export type RunStage = "preparing" | "resuming" | "starting" | "working";
-
 /**
  * The answer of GET /runs/{id}/items and the body of the stream's `items`
  * event. The stream sends one first, even an empty one, then one each time
@@ -45,7 +42,7 @@ export interface TranscriptPage {
   /** Where to go on from: the last item's rev with `more`, else the transcript's head. */
   rev: number;
   usage?: RunUsage;
-  /** A stage the page does not know is taken as not told. */
+  /** What the server does to start the run (core.Stage*): no page tells it, a run is at work from the moment it is asked for. */
   stage?: string;
   /** There is more after this page. */
   more: boolean;

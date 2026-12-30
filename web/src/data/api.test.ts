@@ -337,15 +337,15 @@ describe("errorMessage", () => {
     expect(errorMessage(new ApiError(400, sizes))).toBe("this project estimates in XS, S, M, L or XL");
   });
 
-  it("says what worktrees hold a task or a project back, as counts, and where to go", () => {
+  it("says what holds a task or a project back, as counts, and where to go", () => {
     const held = (counts?: Record<string, number>) =>
       errorMessage(new ApiError(409, { code: "worktree_live", message: "worktree live", counts }));
     expect(held({ worktrees: 2, operations: 1 })).toBe(
-      "Not done: its work is still held by 2 live worktrees and 1 open merge or removal. Merge, remove or abandon them first, under Worktrees on the task.",
+      "Not done: its work is still held by 2 branches not merged and 1 open merge or removal. Merge, remove or abandon them first, under Branch on the task.",
     );
     expect(held({ worktrees: 1, operations: 0 })).toMatch(
-      /^Not done: its work is still held by 1 live worktree\. Merge/,
+      /^Not done: its work is still held by 1 branch not merged\. Merge/,
     );
-    expect(held()).toMatch(/^Not done: its work is still held by worktrees\./);
+    expect(held()).toMatch(/^Not done: its work is not merged yet\./);
   });
 });

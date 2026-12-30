@@ -1,8 +1,8 @@
 // A task's worktree and its operations in words, the one place they are made
 // (runners design v3.2, 2.5–2.6, 3.6–3.7): how a tree ended and what is on
 // disk ("merged into main", "being made", "not known what is on disk"),
-// what a live one holds as last seen ("3 commits · 2 files changed"), where
-// a run works, and how a merge or a removal stands or ended, each outcome
+// what a live one holds as last seen ("3 commits · 2 files changed"), and
+// how a merge or a removal stands or ended, each outcome
 // and each refusal by its name. Read by a run's block and the side panel
 // (detail/transcript/run-place.tsx), a waiting run's way out
 // (blocked-wait.tsx), a task's worktrees (detail/task-trees.tsx) and a
@@ -25,18 +25,15 @@ export function holdsWords(tree: Worktree): string {
 }
 
 /**
- * A tree in words: how it ended, or, while live, what is on disk; "a run is
- * working in it" while a run of its task works there (`working`). One of an
+ * A tree in words: how it ended, or, while live, what is on disk; "being
+ * worked on" while a run of its task works there (`working`). One of an
  * earlier machine says so first.
  */
-export function treeWords(tree: Worktree | undefined, working = false): string {
-  if (!tree) return t("worktree.none");
+export function treeWords(tree: Worktree, working = false): string {
   const words = ((): string => {
     switch (tree.end_state) {
       case "merged":
-        return tree.disk === "made" || tree.disk === "unknown"
-          ? t("worktree.mergedOnDisk", { base: baseWords(tree.base) })
-          : t("worktree.merged", { base: baseWords(tree.base) });
+        return t("worktree.merged", { base: baseWords(tree.base) });
       case "removed":
         return t("worktree.removed");
       case "abandoned":
@@ -58,20 +55,6 @@ export function latestTree(trees: readonly Worktree[], taskId: string | undefine
   let out: Worktree | undefined;
   for (const w of trees) if (w.task_id === taskId && (!out || w.generation > out.generation)) out = w;
   return out;
-}
-
-/**
- * Where a run works, for one in its task's worktree: "In its own worktree ·
- * quadit/SVA-12-fix-login from main"; for a chat's in a worktree source's
- * main checkout, that; "" in place.
- */
-export function placeWords(run: Pick<Run, "place">): string {
-  const place = run.place;
-  if (place?.mode === "main") return t("worktree.placeMain");
-  if (place?.mode !== "worktree") return "";
-  return place.branch
-    ? t("worktree.placeBranch", { branch: place.branch, base: baseWords(place.base) })
-    : t("worktree.place");
 }
 
 /** The tree of `trees` a run of task `taskId` (the owner of its thread) works in: of its task, on its branch once told, else its latest. */

@@ -4,7 +4,7 @@
 // (the cache asks again when the stream comes back). Two pages reading the
 // same path share one answer. The key they are cached under is here.
 
-import { type QueryKey, useQuery } from "@tanstack/react-query";
+import { type QueryKey, skipToken, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { api, workspacePath } from "@/data/api";
 import { inWorkspace, queryClient, readError } from "@/data/query";
@@ -51,6 +51,12 @@ export function useLive<T>(
     refreshing: query.isFetching && !query.isPending,
     refetch: () => void query.refetch(),
   };
+}
+
+/** The answer useLive last had for `path`, wherever that is shown; reads nothing itself. */
+export function useLastRead<T>(path: string): T | undefined {
+  const slug = useStore((s) => s.slug);
+  return useQuery<T>({ queryKey: liveKey(slug, path), queryFn: skipToken }).data;
 }
 
 /**

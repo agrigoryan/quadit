@@ -1,6 +1,6 @@
 // A new task from a prompt: a box that reads "New task for @ada: …", the
-// agent picked beside it, and under it what making the task would do now,
-// as the server works it out before the task exists (GET
+// agent picked beside it, and, once something is written, what making the
+// task would do now, as the server works it out before the task exists (GET
 // /projects/KEY/run-outlook). Sending makes the task, titled by the first
 // line of what was written (cut at a word to 80 characters), assigned to
 // the agent, with the whole text as its first message (task.create
@@ -64,10 +64,9 @@ export function useAgentsFor(projectId: string | undefined): Member[] {
 
 /**
  * What making the task for the agent would do now, in words; nothing while
- * the server has not said. For a chat (`chat`), which runs in the folder's
- * main checkout whatever its mode, a start is said without the worktree.
+ * the server has not said.
  */
-export function OutlookLine({ project, agent, chat }: { project: Project; agent: Member; chat?: boolean }) {
+export function OutlookLine({ project, agent }: { project: Project; agent: Member }) {
   const now = useNow();
   // Read again as runs and members change, and on a beat: the agents' host changing is no event.
   const { data } = useLive<Outlook>(`/projects/${project.key}/run-outlook?agent=@${agent.handle}`, {
@@ -79,7 +78,7 @@ export function OutlookLine({ project, agent, chat }: { project: Project; agent:
     ? ""
     : data.outlook === "task_closed"
       ? t("prompt.outlookClosed", { agent: `@${agent.handle}`, project: project.key })
-      : outlookWords(chat && data.mode === "worktree" ? { ...data, mode: "in_place" } : data, agent, project.key, now);
+      : outlookWords(data, agent, project.key, now);
   if (!words) return null;
   return (
     <p className="flex items-start gap-1.5">
@@ -169,7 +168,7 @@ export function PromptTaskBox({ project, onMade, autoFocus, className, draft: he
         className="block min-h-16 px-3 pt-2.5 pb-1 text-sm leading-[1.375rem]"
       />
       <div aria-live="polite" className="flex flex-col gap-0.5 px-3 pb-1 text-xs text-ink-2 empty:hidden">
-        {project && agent && <OutlookLine project={project} agent={agent} />}
+        {project && agent && text.trim() !== "" && <OutlookLine project={project} agent={agent} />}
       </div>
       <div className="flex items-center gap-1 px-1.5 pb-1.5">
         <Picker

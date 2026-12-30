@@ -28,8 +28,9 @@ export const workspaceStrings = {
   "general.delete.busy": "Deleting…",
   "general.delete.inUse": "Not deleted: agents are at work in it ({what}). Stop them, then delete it once they end.",
   "general.delete.inUseOperations": "A merge or removal that started cannot be stopped: it ends by itself.",
-  "general.delete.stopAll": "Stop its run | Stop all {n} runs",
-  "general.delete.stopping": "Stopping {n} run. Delete it once it ends. | Stopping {n} runs. Delete it once they end.",
+  "general.delete.stopAll": "Stop its agent | Stop all {n} at work",
+  "general.delete.stopping":
+    "Stopping {n} agent. Delete it once it ends. | Stopping {n} agents. Delete it once they end.",
   "general.delete.done": "{name} was deleted. An admin of this install can restore it for 30 days.",
 
   "members.title": "Members",

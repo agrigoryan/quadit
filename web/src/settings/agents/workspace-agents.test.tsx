@@ -88,10 +88,10 @@ describe("the workspace's agents", () => {
   it("sets the runs at once within the ceiling, empty as the ceiling", async () => {
     show(admin, [row({ parallel: 2, limit: 2, roots: [] })]);
     const sent = accept();
-    const field = screen.getByLabelText("Runs at once");
+    const field = screen.getByLabelText("Agents at work at once");
     expect(field).toHaveValue(2);
     expect(
-      screen.getByText(/^At most 4, the most the install's admin gives this workspace\. Empty: 4\. In force now: 2\./),
+      screen.getByText(/^At most 4, the most the install's admin gives this workspace\. Empty: 4\. Now: 2\./),
     ).toBeInTheDocument();
     fireEvent.change(field, { target: { value: "5" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -107,8 +107,8 @@ describe("the workspace's agents", () => {
   it("shows the server's refusal of the runs at once", async () => {
     show(admin, [row({ ceiling: null, limit: 8, roots: [] })]);
     server.post(CHANGES, refuse(400, "more than the install runs at once"));
-    expect(screen.getByText("Empty: as many as the install runs at once. In force now: 8.")).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Runs at once"), { target: { value: "20" } });
+    expect(screen.getByText("Empty: as many as the install allows. Now: 8.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Agents at work at once"), { target: { value: "20" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("more than the install runs at once");
   });
@@ -124,16 +124,16 @@ describe("the workspace's agents", () => {
   it("shows a member the switch it cannot flip and the runs at once in force, and no folders", () => {
     show(member, [row({ limit: 3 })]);
     expect(screen.getByRole("switch", { name: /^Run agents in this workspace/ })).toBeDisabled();
-    expect(screen.getByText("Runs at once here: 3.")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Runs at once")).toBeNull();
+    expect(screen.getByText("Agents at work at once here: 3.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Agents at work at once")).toBeNull();
     expect(screen.queryByText("Folders projects may use")).toBeNull();
   });
 
   it("shows a project-limited admin the read-only view, matching the server rule", () => {
     show({ ...admin, scope: { projects: ["p1"] } }, [row({ limit: 3 })]);
     expect(screen.getByRole("switch", { name: /^Run agents in this workspace/ })).toBeDisabled();
-    expect(screen.getByText("Runs at once here: 3.")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Runs at once")).toBeNull();
+    expect(screen.getByText("Agents at work at once here: 3.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Agents at work at once")).toBeNull();
     expect(screen.queryByText("Folders projects may use")).toBeNull();
   });
 });

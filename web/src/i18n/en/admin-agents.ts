@@ -181,7 +181,7 @@ export const adminAgentsStrings = {
   "request.reason.unpushed_work":
     "This git source has unpushed merged commits in its server-managed clone. Push or resolve them first.",
   "request.reason.unknown": "Refused.",
-  "request.inUse.runs": "{n} run | {n} runs",
+  "request.inUse.runs": "{n} agent | {n} agents",
   "request.inUse.operations": "{n} merge or removal | {n} merges or removals",
   "request.inUse.quarantined": "{n} held | {n} held",
   "request.inUse.elsewhere": "{n} by another install on that machine | {n} by another install on that machine",

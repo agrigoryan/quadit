@@ -13,7 +13,7 @@ import { useMe, useMember } from "@/data/selectors";
 import { cx } from "@/lib/cx";
 import type { Dict } from "@/data/store";
 import { exact } from "@/lib/time";
-import type { Attached, Message, Member } from "@/types/core";
+import type { Attached, Message } from "@/types/core";
 import { caretToEnd } from "@/detail/caret-to-end";
 import { chatOwner, taskOwner } from "@/data/threads";
 import { type CommentOn, createComment, deleteComment, projectOf, updateComment } from "@/detail/comment-actions";
@@ -130,27 +130,6 @@ function Edited({ earlier, by }: { earlier: Earlier[]; by: Writer }) {
   );
 }
 
-/**
- * Marks a run's reply shown on its own: what an agent's program said last
- * when its run ended, posted for the person the run was for. A reply whose
- * run the timeline holds is shown inside the run's block instead; this one's
- * run is older than what the copy keeps, so the mark only says what it is.
- */
-function RunReply({ author }: { author: Member | undefined }) {
-  const agent = author ? `@${author.handle}` : t("common.agent");
-  return (
-    <Tooltip label={t("comment.fromRunHint", { agent })} side="top">
-      <span
-        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- focusable so the keyboard can show the tooltip that says what it is
-        tabIndex={0}
-        className="min-w-0 shrink truncate text-xs text-ink-3"
-      >
-        {t("comment.fromRun")}
-      </span>
-    </Tooltip>
-  );
-}
-
 interface EntryProps {
   /** What it is written on: an edit that came too late is sent again there. */
   on: CommentOn;
@@ -162,14 +141,12 @@ interface EntryProps {
   projectId?: string;
   readOnly: boolean;
   onReply?: () => void;
-  /** Shown inside its run's block, which says whose run it is. */
-  inRun?: boolean;
   /** How far it got with the agents it asks. */
   asks?: MessageAsk[];
 }
 
 /** One comment or reply: who, when, what they wrote, and what they attached. */
-function Entry({ on, comment, files, earlier, projectId, readOnly, onReply, inRun, asks }: EntryProps) {
+function Entry({ on, comment, files, earlier, projectId, readOnly, onReply, asks }: EntryProps) {
   const me = useMe();
   const can = useCan();
   const author = useMember(comment.author_id);
@@ -194,7 +171,6 @@ function Entry({ on, comment, files, earlier, projectId, readOnly, onReply, inRu
         <Avatar member={author} size="sm" />
         <span className="min-w-0 truncate text-sm font-medium">{author?.name ?? t("common.someone")}</span>
         {comment.kind === "result" && <Badge tone="ok">{t("comment.result")}</Badge>}
-        {comment.run_id && !inRun && <RunReply author={author} />}
         <When at={comment.created_at} />
         {/* An edit by someone else arrives as an event that changes only the text: the history then says it was edited. */}
         {(!!comment.edited_at || earlier.length > 0) && <Edited earlier={earlier} by={writerOf(author)} />}
@@ -318,7 +294,6 @@ export const CommentCard = memo(function CommentCard({ on, readOnly, comment, re
     <article className={cx(!inRun && "rounded-lg border border-line")}>
       <Entry
         on={on}
-        inRun={inRun}
         comment={comment}
         files={files[comment.id] ?? NO_FILES}
         earlier={history?.[comment.id] ?? NO_EDITS}

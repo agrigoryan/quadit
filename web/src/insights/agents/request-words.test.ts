@@ -31,7 +31,7 @@ describe("refusalWords", () => {
   });
 
   it("says what is in use as counts, and nothing for a request not refused", () => {
-    expect(refused("in_use", { runs: 2, operations: 1 })).toMatch(/^In use: 2 runs and 1 /);
+    expect(refused("in_use", { runs: 2, operations: 1 })).toMatch(/^In use: 2 agents and 1 /);
     expect(refusalWords({ state: "done", reason: "", answer: null })).toBe("");
   });
 });

@@ -131,7 +131,7 @@ describe("a merge approval", () => {
     server.post(CHANGES, refuse(409, "busy", "tree_busy", { reason: "merge_unresolved" }));
     fireEvent.click(screen.getByRole("button", { name: "Merge" }));
     expect(
-      await screen.findByText(/^Not now: an earlier merge into this checkout was interrupted/),
+      await screen.findByText(/^Not now: an earlier merge into the project's folder was interrupted/),
     ).toBeInTheDocument();
   });
 
@@ -170,7 +170,7 @@ describe("a merge approval", () => {
       },
     ]);
     expect(screen.getByText("Approved")).toBeInTheDocument();
-    expect(screen.getByText("Approved: the merge is queued.")).toBeInTheDocument();
+    expect(screen.getByText("Approved.")).toBeInTheDocument();
     expect(screen.getByText("Merged into main and pushed to origin")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Merge" })).toBeNull();
   });

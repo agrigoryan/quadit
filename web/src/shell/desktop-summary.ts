@@ -20,6 +20,7 @@ import { chatPath, taskPath } from "@/nav/task-link";
 import { pickAction } from "@/shell/desktop-requests";
 import { type Decision, isOpenCategory, type Task } from "@/types/core";
 import { isOpenRun, type Run } from "@/types/runs";
+import { shownState, startedAt } from "@/insights/agents/run-state";
 import { stateWord } from "@/insights/agents/run-words";
 import type { DesktopAction, DesktopSummary, SummaryList } from "@/types/desktop";
 
@@ -66,7 +67,7 @@ export function useSummary(): DesktopSummary | null {
   const members = useLookup("members");
   const projects = useProjects();
   const runs = useRows("runs");
-  const states = useAgentStates().data;
+  const { data: states, waitsFor } = useAgentStates();
 
   return useMemo(() => {
     if (!workspace) return null;
@@ -112,8 +113,8 @@ export function useSummary(): DesktopSummary | null {
         // A chat has no key of a task's: its name says it.
         key: isChat(task) ? "" : task.row.key,
         title: isChat(task) ? t("chats.inChat", { title: chatName(task.row) }) : task.row.title,
-        state: stateWord(awaiting ? "awaiting" : run.state),
-        since: run.accepted_at ?? run.requested_at,
+        state: stateWord(awaiting ? "awaiting" : shownState(run, waitsFor[run.id])),
+        since: startedAt(run) ?? run.requested_at,
         path: path(task),
         ...(mayStop(run, task, access) ? { stop: stopAction(run) } : {}),
       };
@@ -147,7 +148,7 @@ export function useSummary(): DesktopSummary | null {
         .slice(0, PROJECTS_MAX)
         .map((p) => ({ key: p.key, name: p.name })),
     };
-  }, [workspace, slug, me, openDecisions, tasks, chats, chatName, statuses, members, projects, runs, states]);
+  }, [workspace, slug, me, openDecisions, tasks, chats, chatName, statuses, members, projects, runs, states, waitsFor]);
 }
 
 /** The first LIST_MAX of `items`, and how many more. */
@@ -156,7 +157,7 @@ function listOf<T>(items: T[]): SummaryList<T> {
 }
 
 /**
- * The runs open now, oldest first: queued, starting or working, and an
+ * The runs open now, oldest first: waiting or working, and an
  * agent's newest run on a task, done, when the agent asked a question on
  * the task since, which waits for an answer (as the task's runs say it).
  */

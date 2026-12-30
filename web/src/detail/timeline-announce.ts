@@ -1,5 +1,5 @@
-// What changed in a task's timeline that is worth telling: a run's state
-// that changed, a run that appeared, a new session asked for, a waiting
+// What changed in a task's timeline that is worth telling: where a run is,
+// when that changed, a run that appeared, a new session asked for, a waiting
 // message an agent took, and a message someone else wrote
 // (replies in threads and runs' replies among them). It is told politely to
 // screen readers, and counted for following the bottom
@@ -14,20 +14,25 @@ import type { MessageAsk } from "@/data/task-detail";
 import { joinPhrases, t } from "@/lib/i18n";
 import { waitingFor } from "@/detail/message-asks";
 import type { TimelineItem } from "@/detail/timeline-model";
+import { type ShownState, shownState } from "@/insights/agents/run-state";
 import { stateWord } from "@/insights/agents/run-words";
+import type { WaitsFor } from "@/types/runs";
+
+/** Why each requested run waits, by run id. */
+type Waits = Readonly<Record<string, WaitsFor>>;
 
 interface Seen {
   items: TimelineItem[];
-  /** Each run's state, by run id. */
-  runs: Map<string, string>;
+  /** Where each run is, by run id. */
+  runs: Map<string, ShownState>;
   /** Every message's id, replies and runs' replies among them. */
   messages: Set<string>;
   /** Every new session asked for, by its item's id. */
   fresh: Set<string>;
 }
 
-function seenIn(items: TimelineItem[]): Seen {
-  const runs = new Map<string, string>();
+function seenIn(items: TimelineItem[], waits: Waits): Seen {
+  const runs = new Map<string, ShownState>();
   const messages = new Set<string>();
   const fresh = new Set<string>();
   const thread = (comment: { id: string }, replies: { id: string }[]) => {
@@ -36,7 +41,7 @@ function seenIn(items: TimelineItem[]): Seen {
   };
   for (const item of items) {
     if (item.kind === "run") {
-      runs.set(item.run.id, item.run.state);
+      runs.set(item.run.id, shownState(item.run, waits[item.run.id]));
       if (item.reply) thread(item.reply.comment, item.reply.replies);
     } else if (item.kind === "comment") thread(item.comment, item.replies);
     else if (item.kind === "fresh") fresh.add(item.id);
@@ -55,11 +60,13 @@ interface News {
 }
 
 const NO_ASKS: Record<string, MessageAsk[]> = {};
+const NO_WAITS: Waits = {};
 
 /**
  * What changed since the timeline was last drawn. `ready`: the page's
  * contents have arrived; before that, nothing is news. `asks`: how
  * far each message got with the agents it asks (one taken is news).
+ * `waits`: why each queued run waits.
  * `from`: where the history read starts (its first event); when it moves
  * back, an earlier page was read in, and what it brings is not news.
  */
@@ -68,18 +75,29 @@ export function useTimelineNews(
   ready: boolean,
   asks: Record<string, MessageAsk[]> = NO_ASKS,
   from = 0,
+  waits: Waits = NO_WAITS,
 ): News {
   const me = useMe();
   const members = useLookup("members");
-  const [seen, setSeen] = useState<Seen & { ready: boolean; asks: Record<string, MessageAsk[]>; from: number }>(() => ({
-    ...seenIn(items),
+  const [seen, setSeen] = useState<
+    Seen & { ready: boolean; asks: Record<string, MessageAsk[]>; from: number; waits: Waits }
+  >(() => ({
+    ...seenIn(items, waits),
     ready,
     asks,
     from,
+    waits,
   }));
   const [told, setTold] = useState<News>({ said: "", news: 0 });
-  if (seen.items !== items || seen.ready !== ready || seen.asks !== asks || seen.from !== from) {
-    setSeen({ ...seenIn(items), ready, asks, from });
+  if (
+    seen.items !== items ||
+    seen.ready !== ready ||
+    seen.asks !== asks ||
+    seen.from !== from ||
+    seen.waits !== waits
+  ) {
+    const next = seenIn(items, waits);
+    setSeen({ ...next, ready, asks, from, waits });
     if (seen.ready && ready && seen.from === from) {
       const parts: string[] = [];
       let changed = false;
@@ -97,14 +115,14 @@ export function useTimelineNews(
       for (const item of items) {
         if (item.kind !== "run") continue;
         const { run } = item;
-        const before = seen.runs.get(run.id);
-        if (before === run.state) continue;
+        const state = next.runs.get(run.id);
+        if (!state || seen.runs.get(run.id) === state) continue;
         changed = true;
         const agent = members[run.agent_id];
         parts.push(
           t("transcript.say.run", {
             agent: agent ? `@${agent.handle}` : t("common.agent"),
-            state: stateWord(run.state),
+            state: stateWord(state),
           }),
         );
       }

@@ -193,7 +193,7 @@ describe("the timeline", () => {
     const order = [...list.children].map((li) =>
       within(li as HTMLElement).queryByText("Comment c1")
         ? "c1"
-        : within(li as HTMLElement).queryByRole("article", { name: "Run of @ada: Ann commented" })
+        : within(li as HTMLElement).queryByRole("article", { name: "@ada's work: Ann commented" })
           ? "run"
           : within(li as HTMLElement).queryByRole("article", { name: "Blue or green?" })
             ? "question"
@@ -202,7 +202,7 @@ describe("the timeline", () => {
               : "other",
     );
     expect(order).toEqual(["c1", "run", "question", "c2"]);
-    const block = screen.getByRole("article", { name: "Run of @ada: Ann commented" });
+    const block = screen.getByRole("article", { name: "@ada's work: Ann commented" });
     expect(within(block).getByText("I made it blue.")).toBeInTheDocument();
     expect(screen.getAllByText("I made it blue.")).toHaveLength(1);
   });
@@ -222,11 +222,11 @@ describe("a new session", () => {
   it("is offered for an agent still here, not one suspended or removed", () => {
     load({ comments: [comment("c1", 10)], runs: [run()] }, [ev(10, "message.created", { entity_id: "c1" })]);
     show();
-    expect(screen.getByRole("button", { name: "Run options" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "More for @ada" })).toBeInTheDocument();
     act(() => mergeRows("members", [{ ...ada, suspended_at: 5 }]));
-    expect(screen.queryByRole("button", { name: "Run options" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More for @ada" })).toBeNull();
     act(() => mergeRows("members", [{ ...ada, suspended_at: undefined, removed_at: 6 }]));
-    expect(screen.queryByRole("button", { name: "Run options" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More for @ada" })).toBeNull();
   });
 });
 

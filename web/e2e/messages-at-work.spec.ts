@@ -133,7 +133,7 @@ test("Stop and send does the same from a task's comment box", async ({ page, age
   await agents.play(claudeWorks("Drawing the boss."), claudeSays("Starting over.", "Crimson now."));
   const key = await project.newTask("Draw the boss", `assignee=@${handle}`);
   await page.goto(`/${WORKSPACE.slug}/task/${key}`);
-  const first = page.getByRole("article", { name: `Run of @${handle}: ${OWNER.name} assigned it` });
+  const first = page.getByRole("article", { name: `@${handle}'s work: ${OWNER.name} assigned it` });
   await expect(first.getByText("Drawing the boss.")).toBeVisible({ timeout: 30_000 });
 
   await page.getByRole("textbox", { name: "New comment" }).fill("Make it crimson.");

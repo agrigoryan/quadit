@@ -1,15 +1,12 @@
-// Where a run works, for one in its task's own worktree: the branch and its
-// base, told above its work (run-block.tsx) and at the side
-// (run-aside.tsx). Once it ended, the worktree now, from its row in the copy
-// (what it holds, or how it ended: merged, removed, abandoned, lost; "a run
-// is working in it" while another run of its task works there): told under
-// its work, with the files it changed, so that a run's end puts nothing
-// above what is being read. In place, nothing.
+// What a run of a task left behind on the task's branch, told under its
+// work once it ended, with the files it changed: how much is there and not
+// merged, or how the branch ended (merged, removed, abandoned, lost), from
+// its row in the copy. Where a run works is told in its details
+// (run-facts.tsx), not here.
 
 import { useRowEvenIfGone, useRows } from "@/data/selectors";
 import { useThreadTask } from "@/data/threads";
-import { cx } from "@/lib/cx";
-import { placeWords, treeOfRun, treeWords } from "@/insights/agents/worktree-words";
+import { treeOfRun, treeWords } from "@/insights/agents/worktree-words";
 import { isLive, type Worktree } from "@/types/worktrees";
 import { isOpenRun, type Run } from "@/types/runs";
 
@@ -27,16 +24,12 @@ export function useWorkingIn(tree: Pick<Worktree, "task_id" | "end_state"> | und
   );
 }
 
-export function RunPlace({ run, className }: { run: Run; className?: string }) {
-  const words = placeWords(run);
-  return words ? <p className={cx("text-xs text-ink-2", className)}>{words}</p> : null;
-}
-
-/** What became of an ended run's worktree. */
+/** What an ended run left on its branch, or what became of it since; nothing when it left nothing there. */
 export function RunTree({ run }: { run: Run }) {
   const trees = useRows("worktrees");
   const tree = treeOfRun(trees, run, useThreadTask(run.thread_id)?.id);
   const working = useWorkingIn(tree);
-  if (!run.place?.branch || isOpenRun(run) || !placeWords(run)) return null;
-  return <p className="text-xs text-ink-2">{treeWords(tree, working)}</p>;
+  if (!tree || !run.place?.branch || isOpenRun(run) || working) return null;
+  if (isLive(tree) && tree.ahead === 0 && tree.dirty === 0) return null;
+  return <p className="text-xs text-ink-2">{treeWords(tree)}</p>;
 }

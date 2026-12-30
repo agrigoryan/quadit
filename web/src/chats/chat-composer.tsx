@@ -1,8 +1,8 @@
 // The message box docked at the foot of a chat: large, growing with what is
 // written up to a limit, then scrolling. Enter sends, Shift+Enter is a new
 // line (a mention being picked takes Enter first); Escape leaves the box
-// with the draft kept. Under the text, a row: the chat's agent and where
-// sending would start it (the chat's run outlook), attach, mention, and
+// with the draft kept. Under the text, a row: the chat's agent and what
+// keeps it from answering now, if anything (the chat's run outlook), attach, mention, and
 // Send, which is Stop while a run of the chat is open (a message written
 // then is still sent with Enter or its own button, and reaches the agent as
 // it works; "Stop and send" stops it first). With no agent chosen yet the row
@@ -170,7 +170,7 @@ export function ChatComposer({ chat }: { chat: Chat }) {
             />
           )}
           {agent && (
-            // Where sending would start it, as the server works it out now.
+            // What keeps it from answering, as the server works it out now.
             <div aria-live="polite" className="min-w-0 truncate [&>p]:block [&>p]:truncate [&_svg]:hidden">
               <OutlookLine task={task} agent={agent} />
             </div>

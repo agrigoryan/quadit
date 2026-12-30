@@ -1,10 +1,12 @@
 // The facts of a run (its model, how full its context is, the tokens it
-// used and what it cost when its program told, whom it was
-// for and when), and the files it changed. Each fact shows only when it is
-// known: Codex tells no context window, so it has no meter (D6).
+// used and what it cost when its program told, whom it was for when that is
+// not the reader, its branch, and when), and the files it changed. Each
+// fact shows only when it is known: Codex tells no context window, so it has no meter (D6).
 
 import { useState } from "react";
-import { useMember } from "@/data/selectors";
+import { useMe, useMember } from "@/data/selectors";
+import { startedAt } from "@/insights/agents/run-state";
+import { baseWords } from "@/insights/agents/worktree-words";
 import { dollars, shortCount } from "@/lib/amounts";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
@@ -68,12 +70,22 @@ function tokenWords(usage: RunUsage): string {
 /** What a run cost: a cost under a cent is said so, never "$0.00". */
 const cost = (usd: number) => (usd > 0 && usd < 0.005 ? t("transcript.facts.underCent") : dollars(usd));
 
+interface FactsProps {
+  run: Run;
+  usage?: RunUsage;
+  /** At the side of its task, whose own part names its branch: not named again. */
+  atSide?: boolean;
+  className?: string;
+}
+
 /**
  * A run's facts. `usage` is what its transcript tells as it works; once it
  * ended, the run's own final usage is read.
  */
-export function RunFacts({ run, usage: live, className }: { run: Run; usage?: RunUsage; className?: string }) {
+export function RunFacts({ run, usage: live, atSide, className }: FactsProps) {
   const person = useMember(run.asked_by);
+  const me = useMe().user_id;
+  const began = startedAt(run);
   const usage = live ?? run.usage ?? {};
   const model = run.model || usage.model;
   const tokens = tokenWords(usage);
@@ -87,9 +99,13 @@ export function RunFacts({ run, usage: live, className }: { run: Run; usage?: Ru
       )}
       {tokens && <Fact label={t("transcript.facts.tokens")}>{tokens}</Fact>}
       {usage.cost_usd !== undefined && <Fact label={t("transcript.facts.cost")}>{cost(usage.cost_usd)}</Fact>}
-      {person && <Fact label={t("agents.run.for")}>{person.name}</Fact>}
-      <Fact label={t("agents.run.queued")}>{exact(run.requested_at)}</Fact>
-      {!!run.accepted_at && <Fact label={t("agents.run.started")}>{exact(run.accepted_at)}</Fact>}
+      {person && person.user_id !== me && <Fact label={t("agents.run.for")}>{person.name}</Fact>}
+      {!atSide && run.place?.branch && (
+        <Fact label={t("transcript.facts.branch")}>
+          {t("transcript.facts.branchFrom", { branch: run.place.branch, base: baseWords(run.place.base) })}
+        </Fact>
+      )}
+      {!!began && <Fact label={t("agents.run.started")}>{exact(began)}</Fact>}
       {!!run.ended_at && <Fact label={t("agents.run.ended")}>{exact(run.ended_at)}</Fact>}
     </dl>
   );
@@ -111,7 +127,7 @@ export function RunFiles({ run }: { run: Run }) {
   const shown = all ? files : files.slice(0, FILES_AT_ONCE);
   const added = files.reduce((sum, f) => sum + f.added, 0);
   const removed = files.reduce((sum, f) => sum + f.removed, 0);
-  // In a folder's main checkout others may have changed files too while it ran: it is said so.
+  // In the project's own folder others may have changed files too while it worked: it is said so.
   const heading =
     run.place?.mode === "main"
       ? t("transcript.filesMain", { n: files.length + more })

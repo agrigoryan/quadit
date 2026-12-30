@@ -203,9 +203,17 @@ describe("an agent's page", () => {
   it("says it works on nothing, and why what is queued waits", async () => {
     server({ "/agents": { agents: [], waits_for: { r1: { reason: "paused" } } } });
     show(mia, { runs: [run("r1", "th-t2", "requested")] });
+    const next = await screen.findByRole("region", { name: "Up next" });
+    expect(within(next).getByText("Agents are paused.")).toBeTruthy();
     expect(screen.getByRole("region", { name: "Working now" })).toHaveTextContent("Not working on anything right now.");
-    const next = screen.getByRole("region", { name: "Up next" });
-    expect(await within(next).findByText("Agents are paused.")).toBeTruthy();
+  });
+
+  it("works on what was just asked for once nothing is known to keep it", async () => {
+    server({ "/agents": { agents: [], waits_for: { r1: { reason: "" } } } });
+    show(mia, { runs: [run("r1", "th-t2", "requested")] });
+    const working = screen.getByRole("region", { name: "Working now" });
+    expect(await within(working).findByRole("link", { name: /SVA-2/ })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Up next" })).toBeNull();
   });
 
   it("says in a line what came of each, and why one failed", () => {
@@ -218,7 +226,7 @@ describe("an agent's page", () => {
     });
     const finished = screen.getByRole("region", { name: "Recently finished" });
     const [failed, done] = within(finished).getAllByRole("listitem");
-    expect(failed).toHaveTextContent(/SVA-4.*printed nothing for too long/);
+    expect(failed).toHaveTextContent(/SVA-4.*did nothing for too long/);
     expect(done).toHaveTextContent(/SVA-2.*The boss is drawn\./);
     expect(done).not.toHaveTextContent("More.");
   });

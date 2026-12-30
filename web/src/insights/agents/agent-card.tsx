@@ -21,6 +21,7 @@ import { AgentStateChip } from "@/insights/ui/agent-state";
 import { Badge } from "@/ui/badge";
 import type { AgentWork } from "@/insights/agents/agent-data";
 import { RunRow, StopRun } from "@/insights/agents/run-row";
+import { shownState } from "@/insights/agents/run-state";
 import { stateWord } from "@/insights/agents/run-words";
 import { useSettingsBase } from "@/settings/base";
 import { RemoveAgentDialog } from "@/settings/agents/remove-agent";
@@ -58,11 +59,14 @@ function Doing({
   state,
   work,
   running,
+  waits,
   now,
 }: {
   state: AgentState | undefined;
   work: AgentWork;
   running: Run | undefined;
+  /** Why that run waits, as the server last said. */
+  waits: WaitsFor | undefined;
   now: number;
 }) {
   const held = work.held.filter((task) => (task.lease_until ?? 0) > now);
@@ -72,7 +76,7 @@ function Doing({
   if (running && runTask) {
     lines.push(
       <p key="run" className="flex min-w-0 items-baseline gap-1.5">
-        <span className="shrink-0 text-xs font-medium text-ink-2">{stateWord(running.state)}</span>
+        <span className="shrink-0 text-xs font-medium text-ink-2">{stateWord(shownState(running, waits))}</span>
         <TaskRef task={runTask} />
         <span className="ml-auto shrink-0 self-center">
           <StopRun run={running} />
@@ -267,7 +271,7 @@ export function AgentCard({ member, state, work, runs, waitsFor, resourceNames, 
       {member.suspended_at ? (
         <p className="text-sm text-ink-2">{t("agents.suspendedNote")}</p>
       ) : (
-        <Doing state={state} work={work} running={running} now={now} />
+        <Doing state={state} work={work} running={running} waits={running && waitsFor[running.id]} now={now} />
       )}
       {work.claims.length > 0 && (
         <ul className="-mt-2 text-xs text-ink-2">

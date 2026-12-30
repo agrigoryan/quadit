@@ -140,21 +140,21 @@ afterEach(async () => {
 });
 
 describe("where a run works", () => {
-  it("says its own worktree, its branch and its base", () => {
+  it("is told in its details, by its branch and its base, and not before they are opened", () => {
     load(bea);
     show(run("running", { place: inTree }));
-    expect(screen.getByText("In its own worktree · quadit/SVA-12-boss-fight from main")).toBeInTheDocument();
-    // At work, what it holds is not said yet: it is told at its end.
-    expect(screen.queryByText(/not pushed/)).toBeNull();
+    const branch = "quadit/SVA-12-boss-fight from main";
+    expect(screen.queryByText(branch)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(screen.getByText(branch)).toBeInTheDocument();
   });
 
-  it("says the worktree alone before its branch is named, and nothing in place", () => {
+  it("names no branch where there is none", () => {
     load(bea);
-    show(run("claimed", { place: { mode: "worktree" } }));
-    expect(screen.getByText("In its own worktree")).toBeInTheDocument();
-    cleanup();
-    show(run("running", { place: { mode: "in_place" } }));
-    expect(screen.queryByText(/In its own worktree/)).toBeNull();
+    show(run("running", { place: { mode: "main" } }));
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    expect(screen.queryByText("Branch")).toBeNull();
+    expect(screen.queryByText(/checkout|worktree/)).toBeNull();
   });
 
   it("says after its end what the worktree holds, from its row, or how it ended", () => {
@@ -172,10 +172,16 @@ describe("where a run works", () => {
     expect(screen.getByText("not known what is on disk")).toBeInTheDocument();
   });
 
-  it("says a run is working in it while another run of its task works there", () => {
+  it("says nothing of what it left while another run of its task works on it", () => {
     load(bea, { worktrees: [tree()], runs: [run("running", { id: "r2", place: inTree })] });
     show(run("done", { place: inTree }));
-    expect(screen.getByText("a run is working in it")).toBeInTheDocument();
+    expect(screen.queryByText(/commits|worked on/)).toBeNull();
+  });
+
+  it("says nothing of a branch it left as it was", () => {
+    load(bea, { worktrees: [tree({ ahead: 0, dirty: 0 })] });
+    show(run("done", { place: inTree }));
+    expect(screen.queryByText("no changes")).toBeNull();
   });
 });
 
@@ -217,13 +223,11 @@ describe("a run that waits for a task that blocks it", () => {
     expect(screen.getByRole("button", { name: "Remove the relation" })).toBeInTheDocument();
   });
 
-  it("says what a closed blocker's worktree holds is not known yet, before it was told", () => {
+  it("says whether a closed blocker's work is merged is not known yet, before it was told", () => {
     load(bea, { worktrees: [tree({ ...blockerTree, seen_at: undefined })], relations: [blocks] });
     show(run("requested"), waitsOn("not_known"));
     expect(
-      sentence(
-        "Waits for SVA-11: it is closed, but what its worktree holds is not known yet (it is being made, or not known on disk).",
-      ),
+      sentence("Waits for SVA-11: it is closed, but whether its work is merged is not known yet."),
     ).toBeInTheDocument();
   });
 
@@ -236,7 +240,7 @@ describe("a run that waits for a task that blocks it", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove the relation" }));
     const dialog = screen.getByRole("dialog", { name: "Stop waiting for SVA-11?" });
     const warning =
-      "SVA-11 will no longer block SVA-12, and its run is tried again without SVA-11's work. Undo puts the relation back, but not a run started meanwhile.";
+      "SVA-11 will no longer block SVA-12, and SVA-12 is tried again without SVA-11's work. Undo puts the relation back, but does not stop work begun meanwhile.";
     expect(dialog).toHaveAccessibleDescription(warning);
     // The cursor starts on Cancel: Enter does not remove it unread.
     expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();

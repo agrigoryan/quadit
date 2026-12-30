@@ -30,15 +30,15 @@ test("turning a workspace off holds its runs waiting with the words, and turning
   try {
     const key = await project.newTask("Wait while workspace is off", `assignee=@${handle}`);
     await page.goto(`/${WORKSPACE.slug}/task/${key}`);
-    const run = page.getByRole("article", { name: new RegExp(`^Run of @${handle}: `) });
-    await expect(run.getByText("Queued", { exact: true })).toBeVisible();
+    const run = page.getByRole("article", { name: new RegExp(`^@${handle}'s work: `) });
+    await expect(run.getByText("Waiting", { exact: true })).toBeVisible();
     await expect(
       run.getByText(
         "Agents are turned off in this workspace. Its admins turn them on in the workspace's settings, under Agents.",
       ),
     ).toBeVisible();
 
-    // Turn agents back on and verify the queued run finishes.
+    // Turn agents back on and verify the waiting run finishes.
     await page.goto(`/${WORKSPACE.slug}/settings/agents`);
     await page.getByRole("switch", { name: "Run agents in this workspace" }).click();
     await expect(page.getByRole("switch", { name: "Run agents in this workspace" })).toBeChecked();

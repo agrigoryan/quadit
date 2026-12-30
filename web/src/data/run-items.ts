@@ -7,7 +7,7 @@
 // any longer: when the task's page closes.
 //
 // The read and the stream give the same thing: pages of the items made or
-// changed after a rev, with the run's head rev, its usage and stage. While a
+// changed after a rev, with the run's head rev and its usage. While a
 // page says `more`, the next is asked from the rev of its last item; a page
 // without `more` brings everything up to the head. An item sent again
 // replaces the one with its ordinal unless the one held is newer, so a
@@ -26,12 +26,7 @@ import { isNotFound, readError, retryUnreachable } from "@/data/query";
 import { useStore } from "@/data/store";
 import { t } from "@/lib/i18n";
 import type { RunUsage } from "@/types/runs";
-import type { RunStage, TranscriptItem, TranscriptPage } from "@/types/transcript";
-
-const STAGES: readonly string[] = ["preparing", "resuming", "starting", "working"] satisfies RunStage[];
-
-/** A stage the page knows, or undefined: absent, "" or a word it does not know is not told, and the last told stays. */
-const stageIn = (stage?: string) => (stage && STAGES.includes(stage) ? (stage as RunStage) : undefined);
+import type { TranscriptItem, TranscriptPage } from "@/types/transcript";
 
 /**
  * Where a transcript is: not asked for yet (`idle`), on its way, read
@@ -48,7 +43,6 @@ export interface Transcript {
   /** Where the next read starts: everything up to this rev is held. */
   rev: number;
   usage?: RunUsage;
-  stage?: RunStage;
   /** The run has ended and everything it wrote has been read. */
   ended: boolean;
   /** Everything written up to the last head heard is held: no page of an earlier part is on its way. */
@@ -205,7 +199,6 @@ function take(entry: Entry, page: TranscriptPage, live: boolean) {
     state: "ready",
     rev,
     usage: page.usage ?? entry.shown.usage,
-    stage: stageIn(page.stage) ?? entry.shown.stage,
     ended: entry.shown.ended || (page.ended && !page.more),
     caughtUp: !page.more,
     error: "",

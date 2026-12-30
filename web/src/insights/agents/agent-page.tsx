@@ -17,7 +17,7 @@ import { NeedsYou } from "@/insights/agents/needs-you";
 import { PageSection } from "@/insights/agents/page-section";
 import { NO_NEEDS, useNeeds } from "@/insights/agents/needs";
 import { useRuns } from "@/insights/agents/run-data";
-import { RecentlyFinished, UpNext, WorkingNow } from "@/insights/agents/run-sections";
+import { RecentlyFinished, UpNext, useOpenRuns, WorkingNow } from "@/insights/agents/run-sections";
 import { t } from "@/lib/i18n";
 import { usePageTitle } from "@/lib/ui-state";
 import { useTasksPath } from "@/nav/tasks-path";
@@ -130,6 +130,7 @@ function Agent({ agent }: { agent: Member }) {
   );
   const its = useCallback((run: Run) => run.agent_id === agent.user_id, [agent.user_id]);
   const { runs, error } = useRuns(`agent=${agent.user_id}&limit=${RUNS_READ}`, its);
+  const open = useOpenRuns(runs);
   const now = useNow(15_000);
   return (
     <div className="h-full overflow-y-auto pb-10">
@@ -154,8 +155,8 @@ function Agent({ agent }: { agent: Member }) {
       </header>
       <div>
         <NeedsYou needs={needs} />
-        <WorkingNow runs={runs} now={now} />
-        <UpNext runs={runs} agent={agent} now={now} />
+        <WorkingNow open={open} now={now} />
+        <UpNext open={open} agent={agent} now={now} />
         <RecentlyFinished runs={runs} agent={agent} asking={asking} now={now} />
         {error && (
           <p role="alert" className="px-4 py-2 text-xs text-danger">
