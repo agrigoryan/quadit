@@ -11,6 +11,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useSession } from "@/auth/session";
 import { api } from "@/data/api";
 import { clearOutbox } from "@/data/mutate";
 import { clearStore, loadBootstrap } from "@/data/store";
@@ -164,8 +165,6 @@ describe("why a queued run waits", () => {
       "Nothing asks @claude for it any more, or the person it is for may no longer give it work here. It ends without starting.",
     ],
     [{ reason: "paused" }, "Agents are paused."],
-    [{ reason: "not_installed" }, "Claude Code isn't installed where Quadit runs agents."],
-    [{ reason: "not_signed_in" }, "Claude Code is not signed in where Quadit runs agents."],
     [{ reason: "busy" }, "Quadit is running as many agents as it takes at once."],
     [
       { reason: "workspace_off" },
@@ -182,6 +181,22 @@ describe("why a queued run waits", () => {
   ] as const)("%o: %s", (waits, line) => {
     show(run("requested"), waits);
     expect(screen.getByText(line)).toBeInTheDocument();
+  });
+
+  afterEach(() => useSession.setState({ user: null }));
+  it.each([
+    ["not_installed", "Claude Code isn't installed where Quadit runs agents."],
+    ["not_signed_in", "Claude Code is not signed in where Quadit runs agents."],
+  ] as const)("%s: %s, and who readies it, an install admin with a link to where", (reason, line) => {
+    show(run("requested"), { reason });
+    expect(screen.getByText(new RegExp(`^${line} An install admin fixes that`))).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Fix it in Admin → Agents" })).toBeNull();
+
+    cleanup();
+    useSession.setState({ user: { id: "u1", is_admin: true } as User });
+    show(run("requested"), { reason });
+    expect(screen.getByRole("link", { name: "Fix it in Admin → Agents" })).toHaveAttribute("href", "/admin/agents");
+    expect(screen.queryByText(/An install admin fixes that/)).toBeNull();
   });
 
   it("says, on the Agents page too, which task it waits for, the key a link to it", () => {

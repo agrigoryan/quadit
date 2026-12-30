@@ -151,6 +151,8 @@ export const agentsStrings = {
     "{key} will no longer block {task}, and its run is tried again without {key}'s work. Undo puts the relation back, but not a run started meanwhile.",
   "agents.waits.not_installed": "{program} isn't installed where Quadit runs agents.",
   "agents.waits.not_signed_in": "{program} is not signed in where Quadit runs agents.",
+  "agents.waits.fixIt": "Fix it in Admin → Agents",
+  "agents.waits.adminFixes": "An install admin fixes that, and the run then starts by itself.",
   "agents.waits.no_account_key":
     "{agent} uses an API-key account whose key Quadit cannot read. An admin enters the key again in the agents settings.",
   "agents.waits.needs_api_key_account":

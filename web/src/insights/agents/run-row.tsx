@@ -10,6 +10,7 @@
 import { useState } from "react";
 import { Check, ChevronRight, CircleHelp, Clock, Loader, type LucideIcon, Minus, Square, X } from "lucide-react";
 import { Link } from "react-router";
+import { useSession } from "@/auth/session";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { useChatNames } from "@/data/chat-name";
@@ -130,7 +131,26 @@ export function Waits({
     },
     now,
   );
-  return <span className="text-ink-2">{words}</span>;
+  return (
+    <span className="text-ink-2">
+      {words}
+      {(waits.reason === "not_signed_in" || waits.reason === "not_installed") && <ProgramWayOut />}
+    </span>
+  );
+}
+
+/** What gets a program ready where Quadit runs agents: an install admin's to do, on the page that says how. */
+function ProgramWayOut() {
+  const installAdmin = useSession((s) => !!s.user?.is_admin);
+  if (!installAdmin) return <> {t("agents.waits.adminFixes")}</>;
+  return (
+    <>
+      {" "}
+      <Link to="/admin/agents" className="text-accent-text underline-offset-2 hover:underline">
+        {t("agents.waits.fixIt")}
+      </Link>
+    </>
+  );
 }
 
 /** The question the agent asked after its run, linking to it on the task. Used on a run's block in the task's timeline too. */
