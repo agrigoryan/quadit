@@ -12,23 +12,16 @@ import (
 )
 
 // addedHunk is a new file's text as a diff's hunk: every line added.
-func addedHunk(text string) *DiffWriter { return wholeHunk(text, "@@ -0,0 +1,%d @@", "+") }
+func addedHunk(text string) *DiffWriter {
+	d := &DiffWriter{}
+	d.Change("", text)
+	return d
+}
 
 // deletedHunk is a deleted file's text as a diff's hunk: every line removed.
-func deletedHunk(text string) *DiffWriter { return wholeHunk(text, "@@ -1,%d +0,0 @@", "-") }
-
-// wholeHunk is a hunk of every line of text, each with mark, under a head
-// that counts them.
-func wholeHunk(text, head, mark string) *DiffWriter {
+func deletedHunk(text string) *DiffWriter {
 	d := &DiffWriter{}
-	if text == "" {
-		return d
-	}
-	text = strings.TrimSuffix(text, "\n")
-	d.Line(fmt.Sprintf(head, strings.Count(text, "\n")+1))
-	for line := range strings.SplitSeq(text, "\n") {
-		d.Line(mark + line)
-	}
+	d.Change(text, "")
 	return d
 }
 
@@ -74,19 +67,20 @@ const hunkContext = 3
 // removed and added.
 const maxCompared = 4 << 20
 
-// changedHunks is what made a file's text before into after.
-func changedHunks(before, after string) *DiffWriter {
+// Change adds the hunks of what made a file's text before into after.
+func (d *DiffWriter) Change(before, after string) {
 	switch {
 	case before == after:
-		return &DiffWriter{}
+		return
 	case before == "":
-		return addedHunk(after)
+		d.whole(after, "@@ -0,0 +1,%d @@", "+")
+		return
 	case after == "":
-		return deletedHunk(before)
+		d.whole(before, "@@ -1,%d +0,0 @@", "-")
+		return
 	}
-	was, is := strings.Split(strings.TrimSuffix(before, "\n"), "\n"), strings.Split(strings.TrimSuffix(after, "\n"), "\n")
+	was, is := linesOf(before), linesOf(after)
 	edits := editsOf(was, is)
-	d := &DiffWriter{}
 	for len(edits) > 0 {
 		// Edits whose lines around them touch are one hunk's.
 		n := 1
@@ -107,7 +101,27 @@ func changedHunks(before, after string) *DiffWriter {
 		}
 		marked(d, " ", was[from:from+trail])
 	}
-	return d
+}
+
+// linesOf are the lines of text; the last says so, as a diff does, when
+// nothing ends it.
+func linesOf(text string) []string {
+	whole, ended := strings.CutSuffix(text, "\n")
+	lines := strings.Split(whole, "\n")
+	if !ended {
+		lines[len(lines)-1] += "\n\\ No newline at end of file"
+	}
+	return lines
+}
+
+// whole adds a hunk of every line of text, each with mark, under a head
+// that counts them.
+func (d *DiffWriter) whole(text, head, mark string) {
+	text = strings.TrimSuffix(text, "\n")
+	d.Line(fmt.Sprintf(head, strings.Count(text, "\n")+1))
+	for line := range strings.SplitSeq(text, "\n") {
+		d.Line(mark + line)
+	}
 }
 
 func marked(d *DiffWriter, mark string, lines []string) {

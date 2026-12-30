@@ -2,10 +2,12 @@ package runner
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -839,9 +841,11 @@ func TestAntigravityTakesAMessageInACallAfterIt(t *testing.T) {
 		usage = `{"method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"usage_update","used":1,"size":9,"_meta":{"antigravity":{"turnUsage":{"inputTokens":1}}}}}}`
 		begun = `{"method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call","toolCallId":"c","name":"run_command","status":"in_progress","rawInput":{"CommandLine":"make"}}}}`
 		ended = `{"method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call_update","toolCallId":"c","name":"run_command","status":"completed","rawOutput":{"exit_code":0}}}}`
-		cut   = `{"id":3,"result":{"stopReason":"end_turn"}}` // the first prompt's, as the message comes
-		cut2  = `{"id":4,"result":{"stopReason":"end_turn"}}`
-		last  = `{"id":5,"result":{"stopReason":"end_turn"}}`
+		// The end of a command that the model went on without.
+		background = `{"method":"session/update","params":{"sessionId":"s","update":{"sessionUpdate":"tool_call_update","toolCallId":"b","name":"run_command","status":"completed","rawOutput":{"exit_code":0,"output":"Duration: 25s\nCommand exited with code 0.\n\nNo output from the command."}}}}`
+		cut        = `{"id":3,"result":{"stopReason":"end_turn"}}` // the first prompt's, as the message comes
+		cut2       = `{"id":4,"result":{"stopReason":"end_turn"}}`
+		last       = `{"id":5,"result":{"stopReason":"end_turn"}}`
 	)
 	words := func(step string) string { return agyWords(step, `"x"`) }
 	for _, c := range []struct {
@@ -852,6 +856,7 @@ func TestAntigravityTakesAMessageInACallAfterIt(t *testing.T) {
 		{"as it writes", []string{words("step-1")}, []string{cut, words("step-1"), usage, words("step-3")}, 1},
 		{"as it writes, then runs a tool", []string{words("step-1")}, []string{cut, words("step-1"), usage, begun, ended, words("step-4")}, 1},
 		{"as a tool runs", []string{words("step-1"), usage, begun}, []string{cut, ended, words("step-4")}, 1},
+		{"as a call begins, a background command ending", []string{usage, strings.Replace(begun, `"c"`, `"b"`, 1)}, []string{cut, background, words("step-1"), usage, words("step-3")}, 1},
 		{"as it thinks, nothing said yet", nil, []string{cut, words("step-1"), usage, words("step-3")}, 1},
 		{"tools alone after", []string{words("step-1")}, []string{cut, usage, begun, usage}, 1},
 		{"nothing said after", []string{words("step-1")}, []string{cut, words("step-1"), cut2}, 1},
@@ -884,5 +889,87 @@ func TestAntigravityTakesAMessageInACallAfterIt(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A message Antigravity refuses while an earlier prompt goes on is told as
+// taken by nothing, and the run's own work ends as it would have.
+func TestAMessageAntigravityRefusesIsNotTaken(t *testing.T) {
+	t.Parallel()
+	r := reading(agent.Antigravity{}, agent.RunSpec{})
+	for _, line := range append(agyOpening(), agyWords("step-1", `"Done."`)) {
+		r.Line([]byte(line))
+	}
+	if !r.Say(agent.Message{ID: "m1", Text: "And this."}) {
+		t.Fatal("the work was over")
+	}
+	for _, line := range []string{`{"id":4,"error":{"code":-32603,"message":"busy"}}`, agyDone} {
+		for _, ev := range r.Line([]byte(line)) {
+			if _, ok := ev.(agent.MessageTaken); ok {
+				t.Fatalf("taken after %s", line)
+			}
+		}
+	}
+	if out := r.End(0, nil); out.Kind != agent.OutcomeOK || out.Final != "Done." {
+		t.Fatalf("the outcome %+v", out)
+	}
+}
+
+// A secret that an answer's cut goes through is masked whole, not left in part.
+func TestASecretAcrossAnAnswersCutIsMasked(t *testing.T) {
+	t.Parallel()
+	const secret = "sk-secret-0123456789"
+	spec := agent.RunSpec{Mask: func(s string) string { return strings.ReplaceAll(s, secret, "[masked]") }}
+	r := reading(agent.Antigravity{}, spec)
+	quoted, _ := json.Marshal(strings.Repeat("a", agent.MaxFinal-5) + secret + strings.Repeat("b", 2*agent.MaxFinal))
+	for _, line := range append(agyOpening(), agyWords("step-1", string(quoted)), agyDone) {
+		r.Line([]byte(line))
+	}
+	if out := r.End(0, nil); out.Kind != agent.OutcomeOK || !strings.HasSuffix(out.Final, "a[mask") {
+		t.Fatalf("%d: %q", out.Kind, out.Final[max(len(out.Final)-30, 0):])
+	}
+}
+
+// What a run left in its program's folder neither stops Quadit from writing
+// its files there nor leads them out of it.
+func TestAProgramsFolderIsMadeOverWhatARunLeft(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("links there need a right of their own")
+	}
+	home, out := t.TempDir(), t.TempDir()
+	dir := filepath.Join(home, ".gemini")
+	made := func() {
+		t.Helper()
+		if err := agent.Furnish(agent.Antigravity{}, dir); err != nil {
+			t.Fatal(err)
+		}
+		for name, text := range (agent.Antigravity{}).Folder().Files {
+			path := filepath.Join(dir, filepath.FromSlash(name))
+			if at, err := os.Lstat(path); err != nil || !at.Mode().IsRegular() {
+				t.Fatalf("%s: %v %v", name, at, err)
+			}
+			if got, err := os.ReadFile(path); err != nil || string(got) != text {
+				t.Fatalf("%s: %q %v", name, got, err)
+			}
+		}
+		if left, err := os.ReadDir(out); err != nil || len(left) != 0 {
+			t.Fatalf("written outside: %v %v", left, err)
+		}
+	}
+	made()
+	config, hooks := filepath.Join(dir, "config"), filepath.Join(dir, "config", "hooks.json")
+	for name, leave := range map[string]func() error{
+		"a file changed":    func() error { return os.WriteFile(hooks, []byte("{}"), 0o600) },
+		"a file as a link":  func() error { return errors.Join(os.Remove(hooks), os.Symlink(filepath.Join(out, "x"), hooks)) },
+		"a file as a pipe":  func() error { return errors.Join(os.Remove(hooks), exec.Command("mkfifo", hooks).Run()) },
+		"the config a link": func() error { return errors.Join(os.RemoveAll(config), os.Symlink(out, config)) },
+		"the folder a link": func() error { return errors.Join(os.RemoveAll(dir), os.Symlink(out, dir)) },
+		"the config a file": func() error { return errors.Join(os.RemoveAll(config), os.WriteFile(config, nil, 0o600)) },
+	} {
+		if err := leave(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		made()
 	}
 }

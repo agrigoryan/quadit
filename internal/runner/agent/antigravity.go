@@ -69,6 +69,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -245,7 +246,8 @@ type agyTalk struct {
 	begun     map[string]int // the tool calls begun and not ended, by id, each with the model's calls ended by then: each is begun once
 	// step is the words being said, thinking the thought being thought, by
 	// their item's id; "" for none. said is the words so far, and long that
-	// they are more than is kept.
+	// they are more than is kept: twice what an answer holds, so that what
+	// the cut leaves of a secret is past what masking then cuts (final).
 	step, thinking string
 	said           strings.Builder
 	long           bool
@@ -441,12 +443,18 @@ func (r *agyTalk) started() bool { return len(r.prompts) > 0 }
 // say sends a prompt.
 func (r *agyTalk) say(m Message) {
 	r.prompts = append(r.prompts, m.ID)
-	r.ask("session/prompt", map[string]any{"sessionId": r.session, "prompt": []any{map[string]any{"type": "text", "text": m.Text}}}, r.answered)
+	r.ask("session/prompt", map[string]any{"sessionId": r.session, "prompt": []any{map[string]any{"type": "text", "text": m.Text}}}, func(l agyLine) []Event { return r.answered(m.ID, l) })
 }
 
-// answered reads the end of the first prompt: of its work, or, another
-// waiting, of nothing but its turn (what the model says goes on).
-func (r *agyTalk) answered(l agyLine) []Event {
+// answered reads the end of a prompt. Of the first: of its work, or,
+// another waiting, of nothing but its turn (what the model says goes on).
+// One answered before its turn was refused: nothing tells that its message
+// was taken.
+func (r *agyTalk) answered(prompt string, l agyLine) []Event {
+	if r.prompts[0] != prompt {
+		r.prompts = slices.DeleteFunc(r.prompts, func(id string) bool { return id == prompt })
+		return nil
+	}
 	r.prompts = r.prompts[1:]
 	var end struct {
 		Reason string     `json:"stopReason"`
@@ -628,7 +636,7 @@ func (r *agyTalk) words(item, text string) []Event {
 		r.step = item
 	}
 	if !r.long {
-		kept := CutText(text, MaxFinal-r.said.Len())
+		kept := CutText(text, 2*MaxFinal-r.said.Len())
 		r.said.WriteString(kept)
 		r.long = len(kept) < len(text)
 	}
@@ -686,8 +694,9 @@ func (r *agyTalk) tool(u agyUpdate) []Event {
 	if !ended {
 		return events
 	}
-	if r.begun[key] == r.ended && r.step == "" && r.thinking == "" {
-		r.calls = max(r.calls, 1) // the model waited for it: its next call begins now
+	result, waited := agyResult(u)
+	if waited && r.begun[key] == r.ended && r.step == "" && r.thinking == "" {
+		r.calls = max(r.calls, 1) // the model's next call begins now
 	}
 	delete(r.begun, key)
 	if u.Name == "update_steps" {
@@ -696,7 +705,7 @@ func (r *agyTalk) tool(u agyUpdate) []Event {
 		}
 		return events
 	}
-	return append(events, ToolEnded{ID: key, Result: agyResult(u)})
+	return append(events, ToolEnded{ID: key, Result: result})
 }
 
 // planned is the agent's list as it is now, whole.
@@ -711,12 +720,14 @@ func (r *agyTalk) planned(in agyInput) Event {
 }
 
 // agyExited is what Antigravity writes before a command's output: how long
-// it took, its status, and that the output follows or that there is none.
-var agyExited = regexp.MustCompile(`\A(?:Duration: [^\n]*\n)?Command exited with code -?\d+\.\n\n(?:Command output:\n|No output from the command\.\z)`)
+// it took, for one that was left in the background, its status, and that
+// the output follows or that there is none.
+var agyExited = regexp.MustCompile(`\A(Duration: [^\n]*\n)?Command exited with code -?\d+\.\n\n(?:Command output:\n|No output from the command\.\z)`)
 
-// agyResult is how a tool's call ended.
-func agyResult(u agyUpdate) ToolResult {
-	res := ToolResult{Failed: u.Status == "failed"}
+// agyResult is how a tool's call ended, and whether the model waited for
+// it: not for a command left in the background.
+func agyResult(u agyUpdate) (res ToolResult, waited bool) {
+	res, waited = ToolResult{Failed: u.Status == "failed"}, true
 	var ran struct {
 		Output string `json:"output"`
 		Exit   *int   `json:"exit_code"`
@@ -727,7 +738,9 @@ func agyResult(u agyUpdate) ToolResult {
 		res.Output = problem
 	case json.Unmarshal(u.RawOutput, &ran) == nil:
 		res.Output, res.Exit = strings.ReplaceAll(ran.Output, "\r\n", "\n"), ran.Exit // a terminal's line ends
-		res.Output = res.Output[len(agyExited.FindString(res.Output)):]
+		if said := agyExited.FindStringSubmatch(res.Output); said != nil {
+			res.Output, waited = res.Output[len(said[0]):], said[1] == ""
+		}
 		res.Failed = res.Failed || ran.Exit != nil && *ran.Exit != 0
 	}
 	var content []struct {
@@ -736,12 +749,14 @@ func agyResult(u agyUpdate) ToolResult {
 		New  string `json:"newText"`
 	}
 	_ = json.Unmarshal(u.Content, &content) // of another form: no diff
+	diff := &DiffWriter{}
 	for _, c := range content {
 		if c.Type == "diff" {
-			changedHunks(c.Old, c.New).Told(&res)
+			diff.Change(c.Old, c.New)
 		}
 	}
-	return res
+	diff.Told(&res)
+	return res, waited
 }
 
 // End is the run's outcome once the program ended with exit.
