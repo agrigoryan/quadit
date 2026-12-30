@@ -29,7 +29,7 @@ func (q *quitPause) holds(now time.Time) bool { return q.until.Load() > now.Unix
 
 func (s *Server) appAgentsRoutes() []route {
 	return []route{
-		{"GET /api/v1/app/agents", s.public(s.handleAppAgents), "The desktop app that runs this server, from this machine with its key: the runs and operations under way, the quit pause, and whether this server holds the agents. A read renews a quit pause.", "", "install"},
+		{"GET /api/v1/app/agents", s.public(s.handleAppAgents), "The desktop app that runs this server, from this machine with its key: the runs and operations under way, how many of the runs would wait for their person rather than go on by themselves after a quit, the quit pause, and whether this server holds the agents. A read renews a quit pause.", "", "install"},
 		{"POST /api/v1/app/agents/pause", s.public(s.handlePauseForQuit), "The desktop app pauses the agents while it asks about quitting: no new run or operation starts for 60 s, renewed by its read. Answers as the read.", "", "install"},
 		{"POST /api/v1/app/agents/resume", s.public(s.handleResumeAfterQuit), "The desktop app ends its quit pause. Answers as the read.", "", "install"},
 		{"POST /api/v1/admin/agents/quarantine/{id}/clear", s.signedIn(s.installAdmin(s.handleClearQuarantine)), "Ask the machine that runs the agents to clear a quarantine: its group's processes signaled first (?stop=false: only looked at), then cleared once proven gone. 202 {request}; refused still_held with the processes left.", "stop: false to look without signaling", "install"},
@@ -62,7 +62,7 @@ func (s *Server) appAgents(x *c) error {
 	if u := s.paused.until.Load(); u > time.Now().UnixMilli() {
 		until = &u
 	}
-	return x.ok(map[string]any{"runs_open": open.Runs, "operations_open": open.Operations, "quit_paused_until": until, "holds": s.agentsHost().Holding()})
+	return x.ok(map[string]any{"runs_open": open.Runs, "runs_wait": open.Wait, "operations_open": open.Operations, "quit_paused_until": until, "holds": s.agentsHost().Holding()})
 }
 
 func (s *Server) handleAppAgents(x *c) error {

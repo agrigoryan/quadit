@@ -44,6 +44,16 @@ type Runner struct {
 	Stopping <-chan struct{}
 }
 
+// stopping says whether the runner was told to stop.
+func (r *Runner) stopping() bool {
+	select {
+	case <-r.Stopping:
+		return true
+	default:
+		return false
+	}
+}
+
 // woke wakes the runner after a write that may free a grant.
 func (r *Runner) woke(err error) error {
 	if err == nil && r.Wake != nil {
@@ -436,7 +446,7 @@ func (r *Runner) Settle(fence seam.Fence) error {
 
 // settleRestart is Settle's rule for one unreaped claim: of this binding
 // and an earlier fence, given up (never launched) or ended failed
-// interrupted (launched), its claim kept for its Reaped; of an older
+// interrupted (launched), cut short, its claim kept for its Reaped; of an older
 // binding, no longer that binding's: never launched, back to requested;
 // launched, failed interrupted; either way reaped_at, which says so.
 func (c *cx) settleRestart(run *core.Run, fence, binding int64) error {
@@ -447,7 +457,17 @@ func (c *cx) settleRestart(run *core.Run, fence, binding int64) error {
 		if run.LaunchedAt == 0 {
 			return c.giveUpClaim(*run)
 		}
-		_, err := c.end(run, []string{run.State}, ending{state: core.RunFailed, reason: core.RunInterrupted})
+		// The process ended with no word of it. Its session's file was last
+		// written by the program that is gone, which nothing needs to wait
+		// out: the run that goes on starts once this one is reaped.
+		cutAt, err := c.reads().lastSign(*run)
+		if err != nil {
+			return err
+		}
+		if _, err := c.tx.Update(c.ctx, "agent_sessions", map[string]any{"file_mark": ""}, store.Eq("id", run.SessionID)); err != nil {
+			return err
+		}
+		_, err = c.end(run, []string{run.State}, ending{state: core.RunFailed, reason: core.RunInterrupted, cutAt: cutAt})
 		return err
 	}
 	return c.settle(run, false)

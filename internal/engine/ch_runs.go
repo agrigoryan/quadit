@@ -1,6 +1,7 @@
 // What a person does to an agent's conversation on a task: run.stop stops
 // its run, run.retry asks again what a run that came to nothing was asked,
-// session.fresh makes its next run start a new session.
+// or goes on with one that was cut short, session.fresh makes its next run
+// start a new session.
 
 package engine
 
@@ -205,6 +206,9 @@ type runRetryArgs struct {
 // the run it asks again (RetryOf) and has the same cause; it carries that
 // cause, what the run was given and its program never took, and, as any
 // run, what its person has pending on the conversation.
+//
+// A run that was cut short is not asked again: it goes on from where it
+// was (goOnWith).
 func runRetry(c *cx, a runRetryArgs) error {
 	run, _, err := c.personsRun("id", a.ID, "retry a run")
 	if err != nil {
@@ -223,6 +227,11 @@ func runRetry(c *cx, a runRetryArgs) error {
 	}
 	var conv core.AgentSession
 	if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
+		return err
+	}
+	if run.Reason == core.RunInterrupted {
+		next, err := c.goOnWith(conv, run, false, 0)
+		c.ref = next.ID
 		return err
 	}
 	again := c.newRun(conv, run.ProjectID, run.AskedBy, false, carried[0].Seq, carried[0].Type, verdict{})

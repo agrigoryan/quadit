@@ -130,7 +130,7 @@ func TestAScheduleDoesNotPileUp(t *testing.T) {
 
 // TestAScheduleThatKeepsFailingPauses: three failures in a row pause it and
 // tell its person; one done between starts the count again, and so does
-// resuming it.
+// resuming it; a run cut short is no failure of the schedule.
 func TestAScheduleThatKeepsFailingPauses(t *testing.T) {
 	t.Parallel()
 	s := newScheduled(t, testdb.SQLite(t))
@@ -144,6 +144,11 @@ func TestAScheduleThatKeepsFailingPauses(t *testing.T) {
 	step(func() { s.finish(s.on, s.claim(s.on), "Done.") })
 	step(s.fail)
 	step(s.fail)
+	step(func() {
+		c := s.claim(s.on)
+		s.accept(s.on, c)
+		s.ok("cut short", s.endRun(c, engine.RunEnd{State: core.RunFailed, Reason: core.RunInterrupted}))
+	})
 	if at := s.row(); at.PausedAt != 0 || at.Failures != 2 {
 		t.Fatalf("before the third in a row: %+v", at)
 	}
@@ -155,7 +160,7 @@ func TestAScheduleThatKeepsFailingPauses(t *testing.T) {
 		t.Fatalf("its person was told: %+v", n)
 	}
 	s.pass(24 * time.Hour)
-	s.posted(6)
+	s.posted(7)
 	s.do(s.owner.ID, "schedule.update", M{"id": s.id, "paused": false})
 	if at := s.row(); at.PausedAt != 0 || at.PausedFor != "" || at.Failures != 0 || at.NextAt != s.clock.at.Add(time.Hour).UnixMilli() {
 		t.Fatalf("resumed: %+v", at)

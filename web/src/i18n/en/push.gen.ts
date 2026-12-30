@@ -10,6 +10,7 @@ export const push = {
   "push.decision_asked": "{who} asked you a question in {title}",
   "push.epic_changed": "{who} changed {title}",
   "push.handoff": "A task handed off by {title} moved on",
+  "push.interrupted": "{who} was interrupted in {title}",
   "push.mentioned": "{who} mentioned you in {title}",
   "push.not_needed": "{who} closed your question in {title} as no longer needed",
   "push.picked": "{who} answered your question in {title}",

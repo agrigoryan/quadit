@@ -181,12 +181,16 @@ type Run struct {
 	// AskedBy is the person it is for, "" only for a run that did not
 	// start for want of one (RunNoAsker).
 	AskedBy string `json:"asked_by,omitempty" db:"asked_by,null"`
-	// ContinuesRun is the run this one goes on from, after a usage limit or
-	// a sign-in stopped it once its program had taken the prompt.
+	// ContinuesRun is the run this one goes on from, in its session, after a
+	// usage limit, a sign-in or a stop of Quadit ended it once its program had
+	// taken the prompt.
 	ContinuesRun string `json:"continues_run,omitempty" db:"continues_run,null"`
 	// RetryOf is the run a person asked again (run.retry) that this one
 	// is: it is placed where it was asked again, and its prompt says so.
 	RetryOf string `json:"retry_of,omitempty" db:"retry_of,null"`
+	// Restarts is how many times in a row its work went on by itself after
+	// Quadit stopped under it: 0 for a run a person or an agent asked for.
+	Restarts int `json:"restarts,omitempty" db:"restarts"`
 	// Line is the first run of the chain of continuations this one is of,
 	// set when it is made: its own id for an ordinary run (LineOf), its
 	// predecessor's line for a continuation. What a line was asked is the
@@ -437,6 +441,7 @@ type RunHead struct {
 	AskedBy         string    `db:"asked_by,null"`
 	ContinuesRun    string    `db:"continues_run,null"`
 	RetryOf         string    `db:"retry_of,null"`
+	Restarts        int       `db:"restarts"`
 	Line            string    `db:"line,null"`
 	AccountID       string    `db:"account_id,null"`
 	LoginSeq        int64     `db:"login_seq"`
@@ -465,7 +470,7 @@ type RunHead struct {
 // Run is the run h is the head of, with what it said left empty.
 func (h RunHead) Run() Run {
 	return Run{ID: h.ID, WorkspaceID: h.WorkspaceID, SessionID: h.SessionID, ThreadID: h.ThreadID, AgentID: h.AgentID, ProjectID: h.ProjectID,
-		State: h.State, Reason: h.Reason, CauseSeq: h.CauseSeq, CauseType: h.CauseType, ByAgent: h.ByAgent, AskedBy: h.AskedBy, ContinuesRun: h.ContinuesRun, RetryOf: h.RetryOf, Line: h.Line,
+		State: h.State, Reason: h.Reason, CauseSeq: h.CauseSeq, CauseType: h.CauseType, ByAgent: h.ByAgent, AskedBy: h.AskedBy, ContinuesRun: h.ContinuesRun, RetryOf: h.RetryOf, Restarts: h.Restarts, Line: h.Line,
 		AccountID: h.AccountID, LoginSeq: h.LoginSeq, ClaimID: h.ClaimID, Fence: h.Fence, Binding: h.Binding, ClaimEnd: h.ClaimEnd, SessionGen: h.SessionGen,
 		Attempt: h.Attempt, Program: h.Program, RequestedAt: h.RequestedAt, ClaimedAt: h.ClaimedAt, PreparingAt: h.PreparingAt, LaunchedAt: h.LaunchedAt,
 		AcceptedAt: h.AcceptedAt, ReapedAt: h.ReapedAt, StopRequestedAt: h.StopRequestedAt, Forced: h.ForcedAt != 0, ForcedAt: h.ForcedAt,

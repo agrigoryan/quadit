@@ -57,6 +57,7 @@ type AgentsAdmin struct {
 	Parallel             int               `json:"parallel"`
 	Paused               bool              `json:"paused"`
 	NewWorkspacesAllowed bool              `json:"new_workspaces_allowed"`
+	ContinueInterrupted  bool              `json:"continue_interrupted"`
 	Isolation            string            `json:"isolation"`
 	ContainerImage       string            `json:"container_image,omitempty"`
 	Hold                 HoldView          `json:"hold"`
@@ -109,6 +110,9 @@ type LoginView struct {
 type OpenCounts struct {
 	Runs       int `json:"runs"`
 	Operations int `json:"operations"`
+	// Wait is how many of the runs would wait for their person if Quadit
+	// stopped now, not go on by themselves once it runs again (OpenNow).
+	Wait int `json:"-"`
 }
 
 // QuarantineView is an open quarantine.
@@ -200,7 +204,7 @@ func (e *Engine) ReadAgents(ctx context.Context, thisHost string, here, canHold 
 			return err
 		}
 		out = AgentsAdmin{Enabled: settings.Enabled, CanHold: canHold, Parallel: settings.Parallel, Paused: settings.Paused,
-			NewWorkspacesAllowed: settings.NewWorkspacesAllowed, Isolation: cmp.Or(settings.Isolation, core.IsolationHost),
+			NewWorkspacesAllowed: settings.NewWorkspacesAllowed, ContinueInterrupted: settings.ContinueInterrupted, Isolation: cmp.Or(settings.Isolation, core.IsolationHost),
 			ContainerImage: settings.ContainerImage, Settings: settings,
 			Programs: []ProgramView{}, Logins: []LoginView{}, Accounts: []AccountView{}, Quarantine: []QuarantineView{}, Requests: []HostRequestView{},
 			Hold: HoldView{ThisHost: thisHost, Fence: hold.Fence, Binding: hold.Binding, TakenAt: msOrNil(hold.TakenAt), BoundAt: msOrNil(hold.BoundAt),
@@ -273,6 +277,7 @@ type AgentsChange struct {
 	Parallel             *int    `json:"parallel"`
 	Paused               *bool   `json:"paused"`
 	NewWorkspacesAllowed *bool   `json:"new_workspaces_allowed"`
+	ContinueInterrupted  *bool   `json:"continue_interrupted"`
 	Isolation            *string `json:"isolation"`
 	ContainerImage       *string `json:"container_image"`
 }
@@ -304,6 +309,9 @@ func (e *Engine) SetAgents(ctx context.Context, by string, ch AgentsChange) erro
 	if ch.NewWorkspacesAllowed != nil {
 		set["new_workspaces_allowed"] = *ch.NewWorkspacesAllowed
 	}
+	if ch.ContinueInterrupted != nil {
+		set["continue_interrupted"] = *ch.ContinueInterrupted
+	}
 	if ch.Parallel != nil {
 		if *ch.Parallel < 1 || *ch.Parallel > core.AgentsParallelMost {
 			return invalid("parallel", "parallel is how many runs at once: 1 to %d", core.AgentsParallelMost)
@@ -325,7 +333,7 @@ func (e *Engine) SetAgents(ctx context.Context, by string, ch AgentsChange) erro
 		set["container_image"] = img
 	}
 	if len(set) == 2 {
-		return invalid("", "send enabled, parallel, paused, new_workspaces_allowed, isolation or container_image")
+		return invalid("", "send enabled, parallel, paused, new_workspaces_allowed, continue_interrupted, isolation or container_image")
 	}
 	return e.st.Atomic(ctx, func(db store.DB) error {
 		n, err := db.Update(ctx, "agent_settings", set, store.Eq("id", 1))
@@ -451,6 +459,9 @@ func (e *Engine) OpenNow(ctx context.Context) (OpenCounts, error) {
 	if out.Runs, err = in.Occupancy(ctx, hold.Binding); err != nil {
 		return out, err
 	}
-	out.Operations, err = in.OpenOperations(ctx, hold.Binding)
+	if out.Operations, err = in.OpenOperations(ctx, hold.Binding); err != nil {
+		return out, err
+	}
+	out.Wait, err = waitIfCut(ctx, e.st.In(""), hold.Binding, e.now().UnixMilli())
 	return out, err
 }

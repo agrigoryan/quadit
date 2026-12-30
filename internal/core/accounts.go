@@ -105,18 +105,22 @@ const (
 )
 
 // AgentSettings is the install's one row of how its agents run: whether
-// at all, how many at once, and paused; and whether a workspace made from
-// now on may run them (WorkspaceAgents.Allowed).
+// at all, how many at once, and paused; whether a workspace made from
+// now on may run them (WorkspaceAgents.Allowed); and whether work a stop
+// of Quadit cut short goes on by itself.
 type AgentSettings struct {
-	ID                   int    `json:"-" db:"id"` // always 1
-	Enabled              bool   `json:"enabled" db:"enabled"`
-	Parallel             int    `json:"parallel" db:"parallel"` // 1 to AgentsParallelMost
-	Paused               bool   `json:"paused" db:"paused"`
-	NewWorkspacesAllowed bool   `json:"new_workspaces_allowed" db:"new_workspaces_allowed"`
-	Isolation            string `json:"isolation" db:"isolation"` // IsolationHost, IsolationContainer
-	ContainerImage       string `json:"container_image,omitempty" db:"container_image"`
-	UpdatedAt            int64  `json:"updated_at" db:"updated_at"`
-	UpdatedBy            string `json:"updated_by,omitempty" db:"updated_by,null"`
+	ID                   int  `json:"-" db:"id"` // always 1
+	Enabled              bool `json:"enabled" db:"enabled"`
+	Parallel             int  `json:"parallel" db:"parallel"` // 1 to AgentsParallelMost
+	Paused               bool `json:"paused" db:"paused"`
+	NewWorkspacesAllowed bool `json:"new_workspaces_allowed" db:"new_workspaces_allowed"`
+	// ContinueInterrupted: work cut short as Quadit stopped under it goes
+	// on by itself once Quadit runs again; off, it waits for its person.
+	ContinueInterrupted bool   `json:"continue_interrupted" db:"continue_interrupted"`
+	Isolation           string `json:"isolation" db:"isolation"` // IsolationHost, IsolationContainer
+	ContainerImage      string `json:"container_image,omitempty" db:"container_image"`
+	UpdatedAt           int64  `json:"updated_at" db:"updated_at"`
+	UpdatedBy           string `json:"updated_by,omitempty" db:"updated_by,null"`
 }
 
 // WorkspaceAgents is a workspace's use of the install's agents: what the

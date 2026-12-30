@@ -67,6 +67,7 @@ export interface AgentSettings {
   parallel: number;
   paused: boolean;
   new_workspaces_allowed: boolean;
+  continue_interrupted: boolean;
   isolation: string;
   container_image?: string;
   updated_at: number;
@@ -848,6 +849,7 @@ export interface Run {
   asked_by?: string;
   continues_run?: string;
   retry_of?: string;
+  restarts?: number;
   generation: number;
   attempt: number;
   program?: string;

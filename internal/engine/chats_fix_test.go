@@ -122,7 +122,7 @@ func TestAChatIsToldATaskLeftOpen(t *testing.T) {
 		}
 
 		// Two runs failed, one of them not starting the program: told; a
-		// stop by a person between does not break the two.
+		// stop by a person, or work cut short, between does not break the two.
 		fail := func(started bool) {
 			t.Helper()
 			w.do(o.mia, "message.create", M{"task": "SVA-1", "body": "@beta again"})
@@ -147,6 +147,15 @@ func TestAChatIsToldATaskLeftOpen(t *testing.T) {
 		}
 		if got := len(o.told()); got != before {
 			t.Fatalf("one failure and a stop: %d told, want %d", got, before)
+		}
+		w.do(o.mia, "message.create", M{"task": "SVA-1", "body": "@beta and again"})
+		c = o.claimOf("SVA-1")
+		w.accept(o.r, c)
+		if err := w.endRun(c, engine.RunEnd{State: core.RunFailed, Reason: core.RunInterrupted}); err != nil {
+			t.Fatal(err)
+		}
+		if got := len(o.told()); got != before {
+			t.Fatalf("one failure and one cut short: %d told, want %d", got, before)
 		}
 		fail(true)
 		if out := o.lastOutcome(); len(o.told()) != before+1 || out.Outcome != core.OutcomeFailed || out.By != o.beta || out.Reason != core.RunProgramError {
