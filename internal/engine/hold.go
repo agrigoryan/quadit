@@ -136,11 +136,11 @@ func (e *Engine) holdWith(ctx context.Context, o HoldOptions, write func(store.I
 	var hold core.AgentHold
 	var took bool
 	err = e.st.Atomic(ctx, func(db store.DB) (err error) {
-		now := func() int64 { return e.now().UnixMilli() }
-		if hold, took, err = write(db.Install(), now); err != nil || !took {
+		hold, took, err = write(db.Install(), func() int64 { return e.now().UnixMilli() })
+		if err != nil || !took {
 			return err
 		}
-		return db.Install().EnsureInstallRows(ctx, false, now())
+		return db.Install().EnsureInstallRows(ctx, false, hold.TakenAt)
 	})
 	if err == nil && !took {
 		err = refused
