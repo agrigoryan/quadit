@@ -69,14 +69,10 @@ func (c *cx) postDue(sid string) error {
 		return err
 	}
 	p := newPatch()
-	busy, err := c.beingAnswered(s, ch)
-	if err != nil {
+	if asked, err := c.ask(s, ch, p); err != nil {
 		return err
-	}
-	if busy {
+	} else if !asked {
 		p.put("skipped_at", s.SkippedAt, s.NextAt)
-	} else if err := c.post(s, p); err != nil {
-		return err
 	}
 	if s.Timing.Kind == core.TimingOnce {
 		return c.trash(scheduleRow(s, ch))
@@ -89,13 +85,32 @@ func (c *cx) postDue(sid string) error {
 	return c.save(p, scheduleRow(s, ch))
 }
 
-// post writes schedule s's message in its chat, by the actor, and notes it
-// in p.
-func (c *cx) post(s core.Schedule, p *patch) error {
+// ask has the agent of chat ch do what schedule s says, by the actor, and
+// notes it in p; false when its last message is still on its way to an
+// answer. A last message left with no run to take it (the agent's program
+// could not start) is asked again instead of said twice.
+func (c *cx) ask(s core.Schedule, ch core.Chat, p *patch) (bool, error) {
+	open, left, err := c.lastOf(s, ch)
+	if err != nil || open {
+		return false, err
+	}
+	if left != nil {
+		conv, err := c.session(left.UserID, ChatWork(ch))
+		if err != nil {
+			return false, err
+		}
+		var before []core.Run
+		if err := c.tx.List(c.ctx, &before, store.Q{Where: []store.Cond{store.Eq("session_id", conv.ID)}, Order: "-requested_at,-id", Limit: 1}); err != nil {
+			return false, err
+		}
+		if len(before) > 0 {
+			return true, c.startNext(conv, before[0])
+		}
+	}
 	c.schedule = &s
 	defer func() { c.schedule = nil }()
 	p.put("posted_at", s.PostedAt, c.at)
-	return c.applyNested("message.create", map[string]any{"chat": s.ChatID, "body": s.Body})
+	return true, c.applyNested("message.create", map[string]any{"chat": s.ChatID, "body": s.Body})
 }
 
 // canBeAnswered says whether schedule s's message in ch would be: its
@@ -122,39 +137,41 @@ func (c *cx) canBeAnswered(s core.Schedule, ch core.Chat) (bool, error) {
 	return there && c.canChat(agent, ch) == nil, err
 }
 
-// beingAnswered says whether schedule s's last message still waits for its
-// answer: an open run in chat ch carries it (a run's line, so one that goes
-// on after a usage limit still does, the message deleted since or not), or
-// will next.
-func (c *cx) beingAnswered(s core.Schedule, ch core.Chat) (bool, error) {
+// lastOf says how schedule s's last message stands in chat ch: open while
+// an open run carries it (a run's line, so one that goes on after a usage
+// limit still does, the message deleted since or not) or will next; else
+// left is what of it still asks an agent with no run on its way.
+func (c *cx) lastOf(s core.Schedule, ch core.Chat) (open bool, left *core.Notification, err error) {
 	var last []core.Message
 	if err := c.tx.List(c.ctx, &last, store.Q{Where: []store.Cond{store.Eq("schedule_id", s.ID)}, Order: "-created_seq", Limit: 1}); err != nil || len(last) == 0 {
-		return false, err
-	}
-	var open []core.Run
-	if err := c.tx.List(c.ctx, &open, store.Where(store.Eq("thread_id", ch.ThreadID), store.In("state", core.OpenRunStates))); err != nil || len(open) == 0 {
-		return false, err
+		return false, nil, err
 	}
 	var asks []core.Notification
 	if err := c.tx.List(c.ctx, &asks, store.Where(store.Eq("entity_type", "message"), store.Eq("entity_id", last[0].ID), store.NotNull("asked_by"))); err != nil {
-		return false, err
+		return false, nil, err
 	}
+	var runs []core.Run
+	if err := c.tx.List(c.ctx, &runs, store.Where(store.Eq("thread_id", ch.ThreadID), store.In("state", core.OpenRunStates))); err != nil {
+		return false, nil, err
+	}
+	var waiting []core.Notification
 	for _, n := range asks {
 		if n.RunID == "" {
-			if last[0].DeletedAt != 0 {
-				continue // taken back before a run took it
-			}
-			return true, nil
+			waiting = append(waiting, n)
+			continue
 		}
 		var on core.Run
 		if err := c.tx.Get(c.ctx, &on, store.Eq("id", n.RunID)); err != nil {
-			return false, err
+			return false, nil, err
 		}
-		if slices.ContainsFunc(open, func(r core.Run) bool { return core.LineOf(r) == core.LineOf(on) }) {
-			return true, nil
+		if slices.ContainsFunc(runs, func(r core.Run) bool { return core.LineOf(r) == core.LineOf(on) }) {
+			return true, nil, nil
 		}
 	}
-	return false, nil
+	if waiting, err = c.reads().stillAsking(waiting, ChatWork(ch), ch.ProjectID); err != nil || len(waiting) == 0 {
+		return false, nil, err
+	}
+	return len(runs) > 0, &waiting[0], nil
 }
 
 // schedulesOf is the schedules whose messages run's line was given, and
@@ -167,9 +184,12 @@ func (c *cx) schedulesOf(run core.Run) (ids []string, asked bool, err error) {
 	if err != nil {
 		return nil, false, err
 	}
-	var messageIDs, actorIDs []string
+	unsaid, err := c.reads().unsaid(items[line])
+	if err != nil {
+		return nil, false, err
+	}
+	var messageIDs []string
 	for _, n := range items[line] {
-		actorIDs = append(actorIDs, n.ActorID)
 		if n.EntityType == "message" {
 			messageIDs = append(messageIDs, n.EntityID)
 		}
@@ -178,24 +198,16 @@ func (c *cx) schedulesOf(run core.Run) (ids []string, asked bool, err error) {
 	if err != nil {
 		return nil, false, err
 	}
-	people, err := store.ListIn[core.Member](c.ctx, c.tx, "user_id", actorIDs, store.Eq("kind", core.KindPerson))
-	if err != nil {
-		return nil, false, err
-	}
-	said := map[string]core.Message{}
+	there := map[string]bool{}
 	for _, m := range messages {
-		said[m.ID] = m
+		there[m.ID] = true
 		if m.ScheduleID != "" && !slices.Contains(ids, m.ScheduleID) {
 			ids = append(ids, m.ScheduleID)
 		}
 	}
-	for _, n := range items[line] {
-		m, there := said[n.EntityID]
-		if n.Type == core.NoteHandoff || n.EntityType == "message" && (!there || m.ScheduleID != "") {
-			continue
-		}
-		asked = asked || slices.ContainsFunc(people, func(p core.Member) bool { return p.UserID == n.ActorID })
-	}
+	asked = slices.ContainsFunc(items[line], func(n core.Notification) bool {
+		return !unsaid[n.ID] && (n.EntityType != "message" || there[n.EntityID])
+	})
 	return ids, asked, nil
 }
 

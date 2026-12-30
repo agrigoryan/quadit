@@ -22,10 +22,11 @@ CREATE TABLE notifications (
     run_id       {{ID}} REFERENCES runs (id) DEFERRABLE INITIALLY DEFERRED,
     created_at   {{TS}} NOT NULL,
     read_at      {{TS}},
-    archived_at  {{TS}}
+    archived_at  {{TS}},
+    given_at     {{TS}}
 );
-REPLACE INTO notifications (id, workspace_id, user_id, seq, type, actor_id, thread_id, entity_type, entity_id, title, snippet, addressed, asked_by, run_id, created_at, read_at, archived_at)
-    SELECT id, workspace_id, user_id, seq, type, actor_id, thread_id, entity_type, entity_id, title, snippet, addressed, asked_by, run_id, created_at, read_at, archived_at
+REPLACE INTO notifications (id, workspace_id, user_id, seq, type, actor_id, thread_id, entity_type, entity_id, title, snippet, addressed, asked_by, run_id, created_at, read_at, archived_at, given_at)
+    SELECT id, workspace_id, user_id, seq, type, actor_id, thread_id, entity_type, entity_id, title, snippet, addressed, asked_by, run_id, created_at, read_at, archived_at, given_at
     FROM notifications_before;
 DROP TABLE notifications_before;
 CREATE INDEX notifications_pending ON notifications (user_id, thread_id) WHERE run_id IS NULL AND asked_by IS NOT NULL;

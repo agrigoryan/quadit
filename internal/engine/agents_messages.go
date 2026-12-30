@@ -2,7 +2,7 @@
 // messages its run's person wrote since the grant. The rest of what waits
 // for the agent keeps to the wake rule and the next run: what an agent
 // asked (its caps count runs), what another person wrote (a run is for
-// one), and the outcomes of tasks handed off.
+// one), what a schedule posted (each is a turn of its own), and the outcomes of tasks handed off.
 
 package engine
 
@@ -73,11 +73,11 @@ func (c *cx) heardNow(run core.Run) ([]core.Notification, error) {
 	if err != nil {
 		return nil, err
 	}
-	byAgent, err := c.reads().byAgents(items)
+	unsaid, err := c.reads().unsaid(items)
 	if err != nil {
 		return nil, err
 	}
-	items = slices.DeleteFunc(items, func(n core.Notification) bool { return n.GivenAt != 0 || !hears(run, n, byAgent) })
+	items = slices.DeleteFunc(items, func(n core.Notification) bool { return n.GivenAt != 0 || !hears(run, n, unsaid) })
 	t, err := c.work(run.ThreadID)
 	if err != nil {
 		return nil, err
@@ -85,24 +85,42 @@ func (c *cx) heardNow(run core.Run) ([]core.Notification, error) {
 	return c.reads().stillAsking(items, t, run.ProjectID)
 }
 
-// hears is whether a run under way is given n, unless it was already.
-func hears(run core.Run, n core.Notification, byAgent map[string]bool) bool {
-	return run.StopRequestedAt == 0 && n.AskedBy == run.AskedBy && n.Type != core.NoteHandoff && !byAgent[n.ActorID]
+// hears is whether a run under way is given n, unless it was already;
+// unsaid are the items no person said (runReads.unsaid). The holder's scan
+// for runs with messages waiting (store.Pending.Hearing) asks the same.
+func hears(run core.Run, n core.Notification, unsaid map[string]bool) bool {
+	return run.StopRequestedAt == 0 && n.AskedBy == run.AskedBy && !unsaid[n.ID]
 }
 
-// byAgents are the agents among the authors of items.
-func (r runReads) byAgents(items []core.Notification) (map[string]bool, error) {
-	var actors []string
+// unsaid are, by id, the items that are no person's own words of the
+// moment: an agent's, the news of a task handed off, and what a schedule
+// posted, whose person may not be there.
+func (r runReads) unsaid(items []core.Notification) (map[string]bool, error) {
+	var actors, messages []string
 	for _, n := range items {
 		actors = append(actors, n.ActorID)
+		if n.EntityType == "message" {
+			messages = append(messages, n.EntityID)
+		}
 	}
 	agents, err := store.ListIn[core.Member](r.ctx, r.db, "user_id", actors, store.Eq("kind", core.KindAgent))
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]bool{}
+	scheduled, err := store.ListIn[core.Message](r.ctx, r.db, "id", messages, store.NotNull("schedule_id"))
+	if err != nil {
+		return nil, err
+	}
+	not := map[string]bool{} // agents and messages, by id
 	for _, m := range agents {
-		out[m.UserID] = true
+		not[m.UserID] = true
+	}
+	for _, m := range scheduled {
+		not[m.ID] = true
+	}
+	out := map[string]bool{}
+	for _, n := range items {
+		out[n.ID] = n.Type == core.NoteHandoff || not[n.ActorID] || not[n.EntityID]
 	}
 	return out, nil
 }
@@ -129,7 +147,7 @@ func AsksOf(ctx context.Context, db store.DB, t Work, now int64) (map[string][]A
 	if err != nil {
 		return nil, err
 	}
-	byAgent, err := r.byAgents(items)
+	unsaid, err := r.unsaid(items)
 	if err != nil {
 		return nil, err
 	}
@@ -151,7 +169,7 @@ func AsksOf(ctx context.Context, db store.DB, t Work, now int64) (map[string][]A
 	}
 	for _, n := range items {
 		state := AskWaiting
-		if run, works := at[n.UserID]; works && n.RunID == "" && (!hears(run, n, byAgent) || n.GivenAt != 0 && n.GivenAt < run.ClaimedAt) {
+		if run, works := at[n.UserID]; works && n.RunID == "" && (!hears(run, n, unsaid) || n.GivenAt != 0 && n.GivenAt < run.ClaimedAt) {
 			state = AskNextRun
 		}
 		add(n, state)

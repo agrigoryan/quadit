@@ -329,18 +329,24 @@ func TestAScheduleWaitsForItsAgentsAccount(t *testing.T) {
 }
 
 // TestSchedulesThatPauseTogetherAreEachTold: one run that fails for the
-// third time for two schedules tells their person of both; and a run whose
-// program never took the prompt counts as a failure too.
+// third time for two schedules tells their person of both. A run whose
+// program never took the prompt counts as a failure too, and what it left
+// is asked again, not said again.
 func TestSchedulesThatPauseTogetherAreEachTold(t *testing.T) {
 	t.Parallel()
 	s := newScheduled(t, testdb.SQLite(t))
 	s.do(s.owner.ID, "schedule.create", M{"chat": s.chat, "body": "And the pull requests", "timing": M{"kind": "every", "minutes": 60}})
 	for range core.ScheduleFailuresMost {
 		s.pass(time.Hour)
-		if err := s.endRun(s.claim(s.on), engine.RunEnd{State: core.RunFailed, Reason: core.RunStartFailed}); err != nil {
+		c := s.claim(s.on)
+		if len(c.Items) != 2 {
+			t.Fatalf("the run carries %d messages, want one of each schedule", len(c.Items))
+		}
+		if err := s.endRun(c, engine.RunEnd{State: core.RunFailed, Reason: core.RunStartFailed}); err != nil {
 			t.Fatal(err)
 		}
 	}
+	s.posted(1)
 	if s.row().PausedAt == 0 {
 		t.Fatalf("not paused: %+v", s.row())
 	}

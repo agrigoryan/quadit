@@ -143,16 +143,11 @@ func scheduleRun(c *cx, a idArgs) error {
 	if err != nil {
 		return err
 	}
-	busy, err := c.beingAnswered(s, ch)
-	if err != nil {
-		return err
-	}
-	if busy {
-		return conflictErr("its last message is still waiting or being answered in %s", ch.Key())
-	}
 	p := newPatch()
-	if err := c.post(s, p); err != nil {
+	if asked, err := c.ask(s, ch, p); err != nil {
 		return err
+	} else if !asked {
+		return conflictErr("its last message is still waiting or being answered in %s", ch.Key())
 	}
 	return c.save(p, scheduleRow(s, ch))
 }
