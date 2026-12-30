@@ -21,7 +21,7 @@ import { chatPath, useTaskLink } from "@/nav/task-link";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
 import { DecisionMark } from "@/ui/icons";
-import { MediaThumb } from "@/ui/media";
+import { MediaThumb } from "@/ui/media-thumb";
 import type { Dict } from "@/data/store";
 import { type Entry, optionsOf, outcomeOf, pickedOption } from "@/insights/decisions/data";
 import { revealDecision } from "@/insights/decisions/reveal";

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runfiles"
 	"github.com/agrigoryan/quadit/internal/runner/agent"
 	"github.com/agrigoryan/quadit/internal/runner/fakeagent"
 	"github.com/agrigoryan/quadit/internal/runner/locks"
@@ -716,6 +717,28 @@ func TestEachPromptOfASessionIsTaken(t *testing.T) {
 	starts := w.starts()
 	if len(starts) != 3 || !slices.Contains(starts[1].Argv, "--resume") || !slices.Contains(starts[2].Argv, "--resume") {
 		t.Fatalf("not two attempts in the first run's session: %+v", starts)
+	}
+}
+
+// What a run's quadit saved for its agent to look at goes when the run
+// ends, and only that run's.
+func TestTheFilesARunLookedAtGoWithIt(t *testing.T) {
+	t.Parallel()
+	zero := 0
+	w := newWorld(t, "claude", slices.Concat(working[:2], []fakeagent.Step{{Out: `{"type":"result","subtype":"success","is_error":false,"result":"Done."}`}, {Closed: true}, {Exit: &zero}}))
+	other := id.New()
+	run := w.request(w.grant("SVA-12"))
+	for _, of := range []string{run, other} {
+		write(t, filepath.Join(runfiles.Dir(of), "boss.png"), "a picture")
+	}
+	t.Cleanup(func() { _ = runfiles.Remove(other) })
+	w.serve()
+	w.waitReaped(t, run)
+	if _, err := os.Stat(runfiles.Dir(run)); !os.IsNotExist(err) {
+		t.Fatalf("the run's files are still there: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(runfiles.Dir(other), "boss.png")); err != nil {
+		t.Fatalf("another run's file went too: %v", err)
 	}
 }
 

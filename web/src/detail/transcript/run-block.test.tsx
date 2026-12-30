@@ -1041,15 +1041,12 @@ describe("what the block keeps in view", () => {
     expect(page_).not.toHaveBeenCalled();
   });
 
-  it("shows an image in the agent's words as a link, loading nothing, and this server's own files as images", async () => {
+  it("shows an image in the agent's words as a link, loading nothing", async () => {
     show(run("running"));
-    await sendLive(
-      page([text("Here: ![the boss](https://example.com/boss.png) ![ours](/f/0190a/boss.png)")], { ended: false }),
-    );
+    await sendLive(page([text("Here: ![the boss](https://example.com/boss.png)")], { ended: false }));
     const link = await screen.findByRole("link", { name: "the boss" });
     expect(link).toHaveAttribute("href", "https://example.com/boss.png");
     expect(document.querySelector('img[src="https://example.com/boss.png"]')).toBeNull();
-    expect(document.querySelector('img[alt="ours"]')).toHaveAttribute("src", `${location.origin}/f/0190a/boss.png`);
   });
 
   it("shows an image in a run's summary as a link too", async () => {

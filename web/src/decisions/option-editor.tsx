@@ -10,7 +10,7 @@ import { t } from "@/lib/i18n";
 import type { FileRow } from "@/types/core";
 import { Button, IconButton } from "@/ui/button";
 import { Input } from "@/ui/input";
-import { MediaThumb } from "@/ui/media";
+import { MediaThumb } from "@/ui/media-thumb";
 import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@/ui/menu";
 import { Spinner } from "@/ui/spinner";
 import type { FileRole } from "@/decisions/data";
