@@ -1,6 +1,6 @@
 // The talk with a program: what a runner writes on its standard input and
 // what it reads on its standard output, both lines of the program's own
-// protocol. Each program's file holds its half of it (claude.go, codex.go).
+// protocol. Each program's file holds its half of it (claude.go, codex.go, antigravity.go).
 
 package agent
 

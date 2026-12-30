@@ -1,6 +1,6 @@
 // The agent programs a runner starts, behind one interface: how to start
 // one for an attempt, how to talk with it (talk.go), where it keeps its
-// sessions. One file per program (claude.go, codex.go).
+// sessions. One file per program (claude.go, codex.go, antigravity.go).
 
 package agent
 

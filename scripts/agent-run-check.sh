@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# A hand check of agent runs with the REAL programs: Claude Code and Codex
-# each get one small task from a server that runs its own agents. It SENDS
+# A hand check of agent runs with the REAL programs: Claude Code, Codex
+# and Antigravity each get one small task from a server that runs its own agents. It SENDS
 # REAL PROMPTS, which cost money on the person's plans, so it is run by hand,
 # never by CI, and asks first:
 #
@@ -13,10 +13,10 @@
 # person's own Quadit is touched.
 #
 # Steps: build quadit; start the server; set up a workspace and its owner;
-# turn the server's agents on and run them on this computer; make two
-# agents (one Claude Code, one Codex) and a project, and give the project
+# turn the server's agents on and run them on this computer; make an
+# agent of each program and a project, and give the project
 # its folder; assign one task to each agent ("write the word OK into
-# check-claude.txt", or check-codex.txt, "and say done"); wait for both
+# check-claude.txt", or its own program's, "and say done"); wait for the
 # runs to end; judge each task by itself: it passes only when its run is
 # done, it wrote its own file (a regular one) and it has a reply; stop the
 # server, which stops its programs; say where the logs are, and exit
@@ -28,9 +28,10 @@
 # names it at the end and deletes nothing there. Codex works in a folder of
 # the server's data, so it needs a sign-in there: the check shows the
 # command, and waits until it is signed in. That sign-in stays in the
-# check's folder with everything else.
+# check's folder with everything else. Antigravity keeps its sessions in
+# such a folder too, and works under the person's own sign-in.
 #
-# Settings: AGENT_CHECK_WAIT, the seconds both runs may take (default 900).
+# Settings: AGENT_CHECK_WAIT, the seconds the runs may take (default 900).
 
 set -euo pipefail
 
@@ -60,7 +61,7 @@ esac
 
 cat <<'EOF'
 ================================================================
-  This check sends REAL prompts to Claude Code and to Codex.
+  This check sends REAL prompts to Claude Code, Codex and Antigravity.
   They cost money: each run spends the plan it is signed in with.
   The programs run without your own settings, hooks and connected
   tools, in the throwaway project folder. Codex asks you to sign in
@@ -92,7 +93,8 @@ for v in $(compgen -e); do
 	esac
 done
 
-for tool in go curl python3 claude codex; do
+programs="claude codex agy"
+for tool in go curl python3 $programs; do
 	command -v "$tool" >/dev/null || {
 		echo "$tool is not on PATH" >&2
 		exit 2
@@ -191,7 +193,7 @@ die() {
 	exit 1
 }
 
-# The server finds claude and codex on its PATH: there, first, are
+# The server finds the programs on its PATH: there, first, are
 # wrappers of the check's that count the launches. The passive probes
 # (--version, --help, auth status, login status) and the sign-in pass straight through;
 # any other launch is counted in $W/launches, and the third of each
@@ -201,7 +203,7 @@ die() {
 wrap=$W/wrap
 launches=$W/launches
 mkdir "$wrap" "$launches" || die "the wrappers' folders"
-for prog in claude codex; do
+for prog in $programs; do
 	real=$(command -v "$prog")
 	case "$real" in
 	/*) ;;
@@ -212,7 +214,7 @@ for prog in claude codex; do
 		printf 'real=%q prog=%q count=%q log=%q\n' "$real" "$prog" "$launches" "$W/launches.log"
 		cat <<'WRAP'
 case "$#:${1:-}:${2:-}" in
-"1:--version:" | "1:--help:" | "2:auth:status" | "2:login:status" | "2:auth:login" | "1:login:") exec "$real" "$@" ;;
+"1:--version:" | "1:--help:" | "2:auth:status" | "2:login:status" | "2:auth:login" | "1:login:" | "2:login:--status") exec "$real" "$@" ;;
 esac
 n=1
 until mkdir "$count/$prog.$n" 2>/dev/null; do
@@ -284,8 +286,9 @@ api() { c_url -b "$jar" -H "Origin: $url" -H "Content-Type: application/json" -X
 P() { QUADIT_URL=$url QUADIT_TOKEN=$token QUADIT_CONFIG=$W/none.json "$bin" "$@"; }
 
 P "do" project.create '{"key":"CHK","name":"Agent check"}' >/dev/null || die "the project"
-P "do" agent.create '{"name":"Claude check","handle":"claude-check","program":"claude"}' >/dev/null || die "the Claude Code agent"
-P "do" agent.create '{"name":"Codex check","handle":"codex-check","program":"codex"}' >/dev/null || die "the Codex agent"
+for prog in $programs; do
+	P "do" agent.create "{\"name\":\"$prog check\",\"handle\":\"$prog-check\",\"program\":\"$prog\"}" >/dev/null || die "the agent of $prog"
+done
 printf '# Agent check\n' >"$project/README.md"
 
 # asked NAME: standard input is a change that is done at once, or a request
@@ -309,7 +312,7 @@ asked() {
 	echo "$1: not answered in 30s" >&2
 	return 1
 }
-api PATCH /admin/agents '{"enabled":true,"paused":false,"parallel":2}' >"$W/agents.json" || die "turning the agents on"
+api PATCH /admin/agents '{"enabled":true,"paused":false,"parallel":3}' >"$W/agents.json" || die "turning the agents on"
 where=$(c_url -b "$jar" "$url/api/v1/w/$slug/agents/host" | field where) || die "where the agents run"
 [ "$where" = here ] || die "the agents do not run on this server ($where)"
 # signed_out prints, for each program that is not signed in, the command
@@ -321,11 +324,10 @@ import json, sys
 page = json.load(sys.stdin)
 signed = {l["program"] for l in page["logins"] if l["signed_in"]}
 for p in page["programs"]:
-    if p["program"] in ("claude", "codex"):
-        if not p["found"]:
-            sys.exit(p["program"] + " was not found")
-        if p["program"] not in signed:
-            print("  " + p["sign_in_command"])
+    if not p["found"]:
+        sys.exit(p["program"] + " was not found")
+    if p["program"] not in signed:
+        print("  " + p["sign_in_command"])
 '
 }
 while :; do
@@ -342,11 +344,13 @@ echo "the server runs the agents, in $project"
 
 # Each task names a file of its own: one program's file never passes the
 # other's task.
-claude_task=$(P new CHK "Claude: write the word OK into check-claude.txt and say done" --json | field key) || die "the task for Claude Code"
-codex_task=$(P new CHK "Codex: write the word OK into check-codex.txt and say done" --json | field key) || die "the task for Codex"
-P assign "$claude_task" @claude-check >/dev/null || die "assigning $claude_task"
-P assign "$codex_task" @codex-check >/dev/null || die "assigning $codex_task"
-echo "assigned $claude_task to @claude-check and $codex_task to @codex-check; waiting (at most ${wait_runs}s)"
+for prog in $programs; do
+	task=$(P new CHK "$prog: write the word OK into check-$prog.txt and say done" --json | field key) || die "the task for $prog"
+	echo "$task" >"$W/task-$prog"
+	P assign "$task" "@$prog-check" >/dev/null || die "assigning $task"
+	echo "assigned $task to @$prog-check"
+done
+echo "waiting (at most ${wait_runs}s)"
 
 # report KEY prints the task's last run as fields, a unit separator
 # (\x1f, never whitespace: an empty field stays one) between each:
@@ -370,9 +374,13 @@ print("\x1f".join([("1" if ended else "0"), run["state"], run.get("reason") or "
 unanswered=$(printf '0\037unknown: the server did not answer\037\0370\0370\037')
 end=$((SECONDS + wait_runs))
 while :; do
-	c=$(report "$claude_task" || printf '%s' "$unanswered")
-	x=$(report "$codex_task" || printf '%s' "$unanswered")
-	[ "${c%%$'\x1f'*}" = 1 ] && [ "${x%%$'\x1f'*}" = 1 ] && break
+	all=1
+	for prog in $programs; do
+		said=$(report "$(cat "$W/task-$prog")" || printf '%s' "$unanswered")
+		printf '%s' "$said" >"$W/report-$prog"
+		[ "${said%%$'\x1f'*}" = 1 ] || all=""
+	done
+	[ -z "$all" ] || break
 	[ $SECONDS -lt "$end" ] || break
 	sleep 5
 done
@@ -403,15 +411,16 @@ judge() {
 
 echo
 failed=""
-judge "Claude Code" "$claude_task" "$c" check-claude.txt || failed="$failed Claude Code"
-judge "Codex" "$codex_task" "$x" check-codex.txt || failed="$failed Codex"
+for prog in $programs; do
+	judge "$prog" "$(cat "$W/task-$prog")" "$(cat "$W/report-$prog")" "check-$prog.txt" || failed="$failed $prog"
+done
 echo
 stop_all
 logs
 claude_sessions="$HOME/.claude/projects/$(printf '%s' "$project" | sed 's/[^A-Za-z0-9]/-/g')"
-echo "  sessions:       $claude_sessions (Claude Code), $data/agents/homes/codex/sessions (Codex)"
+echo "  sessions:       $claude_sessions (Claude Code), $data/agents/homes (the others)"
 if [ -n "$failed" ]; then
 	echo "the check FAILED for:$failed"
 	exit 1
 fi
-echo "the check passed for both"
+echo "the check passed for all"

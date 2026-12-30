@@ -5,6 +5,7 @@ package agent
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/agrigoryan/quadit/internal/runner/wire"
@@ -142,9 +143,9 @@ func editsOf(was, is []string) []edit {
 	for i := range kept {
 		kept[i] = make([]int32, len(b)+1)
 	}
-	for i := len(a) - 1; i >= 0; i-- {
-		for j := len(b) - 1; j >= 0; j-- {
-			if a[i] == b[j] {
+	for i, was := range slices.Backward(a) {
+		for j, is := range slices.Backward(b) {
+			if was == is {
 				kept[i][j] = kept[i+1][j+1] + 1
 			} else {
 				kept[i][j] = max(kept[i+1][j], kept[i][j+1])

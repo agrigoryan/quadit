@@ -31,7 +31,7 @@ type ContainerSpec struct {
 	HomeHost     string   // isolated account home mounted at /home/quadit
 	ObjectsHost  string   // optional host git objects dir mounted read-only at the same path for --shared clones
 	Env          []string // KEY=VALUE pairs written to a 0600 --env-file for the container process
-	Program      string   // executable inside container (e.g. "claude", "codex", "/work/.quadit/setup")
+	Program      string   // executable inside container (e.g. "claude", "/work/.quadit/setup")
 	Args         []string // arguments passed to Program
 }
 
