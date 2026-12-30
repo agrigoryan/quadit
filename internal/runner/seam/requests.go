@@ -90,11 +90,6 @@ type TipRead struct {
 	Contains bool   `json:"contains"`
 }
 
-// ChatFolderArgs are a chat_folder_remove's.
-type ChatFolderArgs struct {
-	Thread string `json:"thread"`
-}
-
 // Leftovers is a leftovers answer: the entries of work/, removed/ and
 // chats/, for the engine to keep those no row names.
 type Leftovers struct {

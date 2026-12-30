@@ -143,8 +143,7 @@ func TestPhase5ASecurityPassHTTP(t *testing.T) {
 		}
 		s.change(t, s.owner, "", "agent.create", M{"name": "Beta", "handle": "beta", "program": "claude"})
 		a := s.readyAgents(t, "SVA")
-		opsChatRes := s.change(t, s.owner, "", "chat.create", M{"project": "OPS", "agent": "@beta", "message": "Ops secret plan"})
-		opsChatID := opsChatRes["ref"].(string)
+		_, opsChatID := s.ask(t, s.owner, "OPS", "@beta", "Ops secret plan")
 		var opsChat core.Chat
 		if err := st.In(ws.ID).Get(t.Context(), &opsChat, store.Eq("id", opsChatID)); err != nil {
 			t.Fatal(err)

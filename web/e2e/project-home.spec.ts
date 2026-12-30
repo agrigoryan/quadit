@@ -1,11 +1,11 @@
 import { expect, test } from "./quadit";
 import { WORKSPACE } from "./run";
 
-// A project's own page: its name in the sidebar leads there, and the page
+// A project's overview: its row in the sidebar leads there, and the page
 // shows the project's epic and its current cycle. Folding the project's
 // pages away in the sidebar lasts through a reload.
 
-test("a project's name in the sidebar opens its page, with its epic and its current cycle", async ({
+test("a project's Overview in the sidebar opens its page, with its epic and its current cycle", async ({
   page,
   project,
   quadit,
@@ -16,7 +16,8 @@ test("a project's name in the sidebar opens its page, with its epic and its curr
 
   await page.goto(`/${WORKSPACE.slug}/my-work`);
   const nav = page.getByRole("navigation", { name: "Main" });
-  await nav.getByRole("link", { name: project.name, exact: true }).click();
+  const overview = nav.getByRole("list", { name: project.name, exact: true }).getByRole("link", { name: "Overview" });
+  await overview.click();
 
   await expect(page).toHaveURL(new RegExp(`/${WORKSPACE.slug}/p/${project.key}$`));
   const main = page.getByRole("main");
@@ -27,7 +28,7 @@ test("a project's name in the sidebar opens its page, with its epic and its curr
   await expect(
     main.getByRole("region", { name: "Current cycle" }).getByRole("link", { name: "Cycle 1" }),
   ).toBeVisible();
-  await expect(nav.getByRole("link", { name: project.name, exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(overview).toHaveAttribute("aria-current", "page");
 });
 
 test("a project's pages folded away in the sidebar stay folded after a reload", async ({ page, project }) => {

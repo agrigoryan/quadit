@@ -47,6 +47,7 @@ export const waitsReasons = [
   "account_held",
   "workspace_busy",
   "busy",
+  "chat_busy",
   "source_busy",
   "tree_busy",
   "tree_unknown",

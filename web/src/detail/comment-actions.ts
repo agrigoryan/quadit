@@ -5,6 +5,7 @@
 import type { Changes } from "@/types/changes.gen";
 import { create } from "zustand";
 import { newId } from "@/lib/ids";
+import { ApiError } from "@/data/api";
 import { mutate, send } from "@/data/mutate";
 import { getState } from "@/data/store";
 import type { Chat } from "@/types/chats";
@@ -52,12 +53,28 @@ interface NewComment {
   files?: FileRow[];
   /** Who the task should wait on after it: a task's comment only. */
   handTo?: string | null;
+  /** The agent it is for, in a chat: refused when another answers there by the time it arrives. */
+  agentId?: string;
+  /** Told when the server refused it, with its reason, after it was taken back. */
+  onRefused?: (reason: string | undefined) => void;
   /** The runs to stop first, in the same batch: the message, and what waited, start the next. */
   stops?: Run[];
 }
 
-/** Posts a comment. It shows at once, with its files, and a task is handed on if asked. */
-export function createComment({ on, body, parentId, files = [], handTo, stops = [] }: NewComment) {
+/**
+ * Posts a comment. It shows at once, with its files, and a task is handed on
+ * if asked. What the server refuses is said and taken back.
+ */
+export function createComment({
+  on,
+  body,
+  parentId,
+  files = [],
+  handTo,
+  agentId,
+  onRefused,
+  stops = [],
+}: NewComment): void {
   const me = getState().me;
   if (!me) return;
   const id = newId();
@@ -74,9 +91,10 @@ export function createComment({ on, body, parentId, files = [], handTo, stops = 
   if (parentId) args.parent = parentId;
   if (attached.args) args.attachments = attached.args;
   if (task && handTo) args.waiting_on = handTo;
+  if ("chat" in on && agentId) args.agent = agentId;
 
   const stopped = stops.map((run) => ({ type: "run.stop" as const, args: { id: run.id, keep: true } }));
-  send<"run.stop" | "message.create">([...stopped, { type: "message.create", args }], (tx) => {
+  mutate<"run.stop" | "message.create">([...stopped, { type: "message.create", args }], (tx) => {
     for (const run of stops) tx.patch("runs", run.id, { stop_requested_at: now, stop_requested_by: me.user_id });
     tx.insert("messages", {
       id,
@@ -89,6 +107,8 @@ export function createComment({ on, body, parentId, files = [], handTo, stops = 
     });
     attached.show(tx);
     if (task && handTo) tx.patch("tasks", task.id, { waiting_on_id: handTo, waiting_on_note: null });
+  }).catch((err: unknown) => {
+    if (err instanceof ApiError) onRefused?.(err.reason);
   });
 }
 

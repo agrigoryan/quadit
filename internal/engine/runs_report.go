@@ -235,8 +235,8 @@ type writer func(ctx context.Context, workspaceID string, fn func(store.Tx) erro
 // hold. One that path refuses is not posted, and the run's last message
 // stays on it as its summary. A task in the trash, or gone, gets none.
 func (c *cx) reply(run core.Run, final string) error {
-	t, there, err := WorkOf(c.ctx, c.tx, run.ThreadID, store.Live)
-	if err != nil || !there {
+	t, there, err := WorkOf(c.ctx, c.tx, run.ThreadID)
+	if err != nil || !there || t.DeletedAt != 0 {
 		return err
 	}
 	var asker core.Member

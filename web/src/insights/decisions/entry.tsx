@@ -9,6 +9,7 @@ import { Check, Minus, Pin, ThumbsUp, Undo2 } from "lucide-react";
 import { Link } from "react-router";
 import { cx } from "@/lib/cx";
 import { isMedia } from "@/data/files";
+import { useChatNames } from "@/data/chat-name";
 import { useSlug } from "@/data/selectors";
 import { t } from "@/lib/i18n";
 import { exact } from "@/lib/time";
@@ -152,8 +153,10 @@ interface Props {
 
 export const DecisionEntry = memo(function DecisionEntry({ entry, files, preference, canMake, onMake }: Props) {
   const { decision, project } = entry;
+  const chatName = useChatNames();
   const chat = isChat(entry.task);
   const task = entry.task.row;
+  const title = isChat(entry.task) ? chatName(entry.task.row) : entry.task.row.title;
   const taskLink = useTaskLink(task);
   const slug = useSlug();
   // A question asked in a chat opens the chat, at the question.
@@ -181,7 +184,7 @@ export const DecisionEntry = memo(function DecisionEntry({ entry, files, prefere
             onClick={() => revealDecision(decision.id)}
             aria-label={
               chat
-                ? t("declog.openChat", { title: task.title, question: decision.question })
+                ? t("declog.openChat", { title, question: decision.question })
                 : t("declog.open", { key: task.key, question: decision.question })
             }
             className="min-w-0 flex-1 font-medium text-pretty outline-none after:absolute after:inset-0 after:content-[''] focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent"
@@ -198,11 +201,11 @@ export const DecisionEntry = memo(function DecisionEntry({ entry, files, prefere
           <span className="flex min-w-0 items-center gap-1.5">
             {project && <ProjectGlyph project={project} />}
             {chat ? (
-              <span className="truncate text-ink-2">{t("chats.inChat", { title: task.title })}</span>
+              <span className="truncate text-ink-2">{t("chats.inChat", { title })}</span>
             ) : (
               <>
                 <span className="shrink-0 tnum">{task.key}</span>
-                <span className="truncate text-ink-2">{task.title}</span>
+                <span className="truncate text-ink-2">{title}</span>
               </>
             )}
           </span>

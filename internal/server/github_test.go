@@ -244,7 +244,7 @@ func TestGitHubLinksNoChat(t *testing.T) {
 		s := newSite(t, st)
 		s.change(t, s.owner, "", "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
 		s.change(t, s.owner, "", "agent.create", M{"program": "claude", "name": "Artist", "handle": "artist"})
-		chat, _ := s.change(t, s.owner, "", "chat.create", M{"project": "SVA", "agent": "@artist", "message": "A secret plan"})["key"].(string)
+		chat, _ := s.ask(t, s.owner, "SVA", "@artist", "A secret plan")
 		var mu sync.Mutex
 		var comments []string
 		gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

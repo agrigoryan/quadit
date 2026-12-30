@@ -5,6 +5,7 @@ import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import type { Page } from "@playwright/test";
 
 /** The binary `make build` makes, with the web app inside. */
 export const BINARY = fileURLToPath(new URL("../../bin/quadit", import.meta.url));
@@ -70,4 +71,13 @@ export async function quadit(run: Pick<Run, "url" | "dir">, token: string, args:
     const { stderr, stdout } = err as { stderr?: string; stdout?: string };
     throw new Error(`quadit ${args.join(" ")}: ${stderr || stdout || String(err)}`, { cause: err });
   }
+}
+
+/** The key of a project's main chat, asked for as the page's person. */
+export async function chatOf(page: Page, project: string): Promise<string> {
+  const answer = await page.request.get(`/api/v1/w/${WORKSPACE.slug}/chats?limit=500`);
+  const { chats } = (await answer.json()) as { chats: { key: string; project?: string }[] };
+  const chat = chats.find((c) => c.project === project);
+  if (!chat) throw new Error(`no chat of ${project}`);
+  return chat.key;
 }

@@ -1,30 +1,23 @@
-// What the chat pages read from the copy: the reader's own chats for the
-// sidebar, a chat's tasks (its hand-offs joined to the tasks the reader
-// has), the chat a task came from, and what this browser remembers of the
-// last chat started (its project, and its agent in each project).
+// What the chat pages read from the copy: a project's main chat and the
+// reader's own, a chat's tasks (its hand-offs joined to the tasks the
+// reader has), and the chat a task came from.
 
 import { useMemo } from "react";
-import { useCan } from "@/data/access";
-import { useLookupEvenIfGone, useMe, useRows } from "@/data/selectors";
+import { useLookupEvenIfGone, useRows } from "@/data/selectors";
 import { chatAmong } from "@/data/threads";
-import { readKept, keep } from "@/lib/kept";
 import type { Chat, Handoff } from "@/types/chats";
 import type { Task } from "@/types/core";
-import { isOpenRun, type Run } from "@/types/runs";
+import type { Run } from "@/types/runs";
 import type { Worktree } from "@/types/worktrees";
 import { useEnsureTasks } from "@/data/find-task";
 
-/** How many of the reader's chats the sidebar lists. */
-export const SIDEBAR_CHATS = 8;
-
-/** Newest activity first. */
-const byActivity = (a: Chat, b: Chat) => b.activity_seq - a.activity_seq;
-
-/** The reader's own chats, not archived or trashed, newest activity first. */
-export function useMyChats(): Chat[] {
-  const chats = useRows("chats");
-  const me = useMe().user_id;
-  return useMemo(() => chats.filter((c) => c.created_by === me && !c.archived_at).sort(byActivity), [chats, me]);
+/**
+ * The main chat of a project; with no project, the reader's own, the
+ * workspace chat (the copy holds no one else's). The one place that says
+ * which of an owner's chats that is.
+ */
+export function useMainChat(projectId?: string): Chat | undefined {
+  return useRows("chats").find((c) => c.main && (projectId ? c.project_id === projectId : !c.project_id));
 }
 
 /** One task of a chat, as its side lists it. */
@@ -99,40 +92,10 @@ export function useChatOfTask(taskId: string): Chat | undefined {
   return useMemo(
     () =>
       handoffs
-        .filter((h) => h.task_id === taskId && !chatAmong(chats, h.thread_id)?.deleted_at)
+        .filter((h) => h.task_id === taskId && !!chatAmong(chats, h.thread_id))
         .sort((a, b) => a.created_at - b.created_at)
         .map((h) => chatAmong(chats, h.thread_id))
         .find((chat) => !!chat),
     [handoffs, chats, taskId],
   );
-}
-
-/** Whether a run of the chat is open (asked for, starting or working). */
-export function useChatRunOpen(chat: Chat): boolean {
-  const runs = useRows("runs");
-  return runs.some((r) => r.thread_id === chat.thread_id && isOpenRun(r));
-}
-
-/** Whether the reader may start a chat: a person (an agent starts none) who may write. */
-export function useMayStartChat(): boolean {
-  const me = useMe();
-  const can = useCan();
-  return me.kind !== "agent" && can.write;
-}
-
-const LAST = "quadit.chat.last";
-
-/** The project and agent of the last chat started here: the next one starts with them. */
-interface LastChat {
-  project?: string;
-  /** The agent last picked in each project, by project id. */
-  agents?: Record<string, string>;
-}
-
-export const readLastChat = (): LastChat => readKept<LastChat>(LAST, {});
-
-/** Remembers the project and the agent of a chat just started. */
-export function keepLastChat(projectId: string, agentId: string) {
-  const last = readLastChat();
-  keep(LAST, { project: projectId, agents: { ...last.agents, [projectId]: agentId } });
 }

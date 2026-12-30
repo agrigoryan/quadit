@@ -12,6 +12,7 @@ import { Check, ChevronRight, CircleHelp, Clock, Loader, type LucideIcon, Minus,
 import { Link } from "react-router";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
+import { useChatNames } from "@/data/chat-name";
 import { useLookup, useMe, useMember, useSlug } from "@/data/selectors";
 import { isChat, type TaskOrChat, useThreadTask, useThreadTaskOrChat } from "@/data/threads";
 import { ago, exact, lengthOfHours } from "@/lib/time";
@@ -63,16 +64,17 @@ function TaskKey({ threadId }: { threadId: string }) {
   const task = owner?.kind === "task" ? owner.row : undefined;
   const taskLink = useTaskLink({ key: task?.key ?? "" });
   // A chat's run names the chat and opens it.
+  const chatName = useChatNames();
   const chat = owner?.kind === "chat" ? owner.row : undefined;
   const slug = useSlug();
   if (chat)
     return (
       <Link
         to={chatPath(slug, chat.key)}
-        title={chat.title}
+        title={chatName(chat)}
         className="relative z-[1] min-w-0 shrink truncate text-xs text-ink-3 underline-offset-2 hover:text-ink hover:underline"
       >
-        {t("chats.inChat", { title: chat.title })}
+        {t("chats.inChat", { title: chatName(chat) })}
       </Link>
     );
   if (!task) return null;
@@ -171,11 +173,12 @@ export function StopRun({ run }: { run: Run }) {
 
 /** The way to what a run did: its task, whose timeline shows it as a block. */
 function WorkLink({ parent }: { parent: TaskOrChat }) {
+  const chatName = useChatNames();
   const link = useParentLink(parent);
   return (
     <Link {...link} className="w-fit text-xs text-accent-text underline-offset-2 hover:underline">
       {isChat(parent)
-        ? t("agents.run.chat", { title: parent.row.title })
+        ? t("agents.run.chat", { title: chatName(parent.row) })
         : t("agents.run.work", { key: parent.row.key })}
     </Link>
   );

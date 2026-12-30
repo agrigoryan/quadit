@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -29,6 +30,9 @@ type commentCreateArgs struct {
 	Option   string `json:"option"`
 	Block    string `json:"block"`
 	Parent   string `json:"parent"` // the comment this replies to
+	// Agent, in a chat, is who the words are for (@handle or id): refused
+	// (agent_changed) when another agent answers there by now.
+	Agent string `json:"agent"`
 	// A thread on words of a page: the words (quote) in block, and where
 	// they are: start and end, in characters of the block's text (a
 	// mention counting as its @handle), end in end_block when they run on
@@ -394,7 +398,7 @@ func (c *cx) commentSubject(cm *core.Message, a commentCreateArgs) (Work, error)
 		if a.Task != "" {
 			return Work{}, invalid("chat", "a message is in one place: give task or chat")
 		}
-		ch, err := c.liveChat("chat", a.Chat)
+		ch, err := c.chat("chat", a.Chat)
 		if err != nil {
 			return Work{}, err
 		}
@@ -417,7 +421,45 @@ func (c *cx) commentSubject(cm *core.Message, a commentCreateArgs) (Work, error)
 	if decision.ID != "" && decision.ThreadID != w.ThreadID {
 		return Work{}, invalid("decision", "that decision belongs to another %s", w.Kind())
 	}
-	return w, nil
+	return w, c.isAnswered(w, a.Agent)
+}
+
+// isAnswered refuses a person's message in chat w that no agent would
+// answer, or, with agent given, that another than that one would.
+func (c *cx) isAnswered(w Work, agent string) error {
+	if !w.IsChat() {
+		if agent != "" {
+			return invalid("agent", "only a message in a chat is for an agent: on a task, mention it")
+		}
+		return nil
+	}
+	if c.actor.Kind == core.KindAgent {
+		return nil
+	}
+	refuse := func(reason, format string, args ...any) error {
+		return &Error{Code: CodeConflict, Reason: reason, Field: "chat", Message: fmt.Sprintf(format, args...)}
+	}
+	ch := *w.Chat
+	if ch.AgentID == "" {
+		return refuse(ReasonNoAgent, "%s has no agent to answer yet: choose one first (chat.set_agent)", ch.Key())
+	}
+	if agent != "" {
+		meant, err := c.memberRef("agent", agent)
+		if err != nil {
+			return err
+		}
+		if meant.UserID != ch.AgentID {
+			return refuse(ReasonAgentChanged, "@%s does not answer in %s now: another agent was chosen", meant.Handle, ch.Key())
+		}
+	}
+	answers, err := c.memberRef("chat", ch.AgentID)
+	if err == nil {
+		err = c.canChat(answers, ch)
+	}
+	if isRefusal(err) {
+		return refuse(ReasonNoAgent, "the agent of %s cannot answer there now: choose another (chat.set_agent)", ch.Key())
+	}
+	return err
 }
 
 // commentReaches makes the author a follower of the task (a person; see
@@ -1050,9 +1092,10 @@ func (c *cx) promoteReplies(root core.Message, row target) (core.Message, bool, 
 	return head, true, nil
 }
 
-// chatHearsAsCreator reports whether task t's creator is the agent of a
-// chat that handed t off and will hear how it turns out (live, not
-// archived, its agent and person reaching the task: chatHears): what goes
+// chatHearsAsCreator reports whether task t's creator is an agent of a
+// chat that handed t off, the one that answers there now or the one that
+// made t from there, and the chat will hear how t turns out (chatHears):
+// what goes
 // to it only as the task's creator (a result handed back) is then the
 // chat's to hear, as its outcome (left open, with a result: at once, or
 // when the run at work on the task ends, however it ends), and is neither
@@ -1064,19 +1107,19 @@ func (c *cx) chatHearsAsCreator(t core.Task) (bool, error) {
 	if err != nil || len(rows) == 0 {
 		return false, err
 	}
-	threads := make([]core.ThreadID, len(rows))
-	for i, h := range rows {
-		threads[i] = h.ThreadID
-	}
-	var chats []core.Chat
-	if err := c.tx.List(c.ctx, &chats, store.Where(store.In("thread_id", threads))); err != nil {
-		return false, err
-	}
-	for _, chat := range chats {
-		if chat.AgentID != t.CreatedBy || chat.DeletedAt != 0 || chat.ArchivedAt != 0 {
-			continue
+	for _, h := range rows {
+		var chat core.Chat
+		if err := c.tx.Get(c.ctx, &chat, store.Eq("thread_id", h.ThreadID)); err != nil {
+			return false, err
 		}
-		if hears, err := c.chatHears(chat, t.ProjectID); err != nil || hears {
+		if chat.AgentID != t.CreatedBy {
+			if made, err := c.directHandoff(h, t.CreatedBy); err != nil {
+				return false, err
+			} else if !made {
+				continue
+			}
+		}
+		if hears, err := c.chatHears(chat, h.AskedBy, t.ProjectID); err != nil || hears {
 			return hears, err
 		}
 	}

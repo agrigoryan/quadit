@@ -119,32 +119,39 @@ func ChatNumber(key string) (int64, bool) {
 	return n, err == nil && n > 0
 }
 
-// Chat is an agent's conversation with its person about a project, above
-// the project's tasks: never a task to work on, list or plan. Its agent
-// answers every message, for good; its person (CreatedBy) is the one it
-// works for.
+// Chat is the conversation people have with an agent about the owner's
+// work: a project's, open to everyone who reads the project, or a person's
+// own, of the whole workspace and private to them. It is above tasks:
+// never one to work on, list or plan. Each owner has one main chat, made
+// with it and kept as long; the data takes others beside it.
 type Chat struct {
 	ID          ChatID   `json:"id" db:"id"`
 	WorkspaceID string   `json:"-" db:"workspace_id"`
 	ThreadID    ThreadID `json:"thread_id" db:"thread_id"`
-	ProjectID   string   `json:"project_id" db:"project_id,null"` // "" for a standing chat of no project (C18)
-	Number      int64    `json:"number" db:"number"`
-	Title       string   `json:"title" db:"title"`
-	AgentID     string   `json:"agent_id" db:"agent_id"`
-	CreatedBy   string   `json:"created_by" db:"created_by"`
-	// Extras is what a chat keeps that is not worth a column yet: never
-	// filtered, joined, sorted or checked by the server's SQL.
-	Extras      ChatExtras `json:"extras,omitzero" db:"extras,json"`
-	CreatedAt   int64      `json:"created_at" db:"created_at"`
-	CreatedSeq  int64      `json:"created_seq" db:"created_seq"`
-	UpdatedSeq  int64      `json:"updated_seq" db:"updated_seq"`
-	ActivitySeq int64      `json:"activity_seq" db:"activity_seq"` // the last event on it or in it
-	ArchivedAt  int64      `json:"archived_at,omitempty" db:"archived_at,null"`
-	DeletedAt   int64      `json:"deleted_at,omitempty" db:"deleted_at,null"`
-	DeletedBy   string     `json:"deleted_by,omitempty" db:"deleted_by,null"`
-	// Standing says it is its person's standing chat with its agent, of no
-	// project (C18): one per person and agent.
-	Standing bool `json:"standing,omitempty" db:"standing"`
+	// The owner: exactly one of the two is set.
+	ProjectID string `json:"project_id,omitempty" db:"project_id,null"`
+	PersonID  string `json:"person_id,omitempty" db:"person_id,null"`
+	Main      bool   `json:"main" db:"main"`
+	Number    int64  `json:"number" db:"number"`
+	// AgentID is the agent that answers in it now, "" until a person picks
+	// one. A project's main agent is the one of its main chat.
+	AgentID string `json:"agent_id,omitempty" db:"agent_id,null"`
+	// ContextFromSeq is where the context was last reset: no agent is given
+	// what was said before it. 0 when it never was.
+	ContextFromSeq int64 `json:"context_from_seq,omitempty" db:"context_from_seq"`
+	CreatedAt      int64 `json:"created_at" db:"created_at"`
+	CreatedSeq     int64 `json:"created_seq" db:"created_seq"`
+	UpdatedSeq     int64 `json:"updated_seq" db:"updated_seq"`
+	ActivitySeq    int64 `json:"activity_seq" db:"activity_seq"` // the last event on it or in it
+}
+
+// Title is what a chat is called where only its key would name it: in an
+// inbox, in a prompt.
+func (c Chat) Title() string {
+	if c.ProjectID == "" {
+		return "Workspace chat"
+	}
+	return "Project chat"
 }
 
 // Key is the chat's key, C-<number>.
@@ -165,12 +172,6 @@ type TaskExtras struct {
 	Other map[string]json.RawMessage `json:"-"`
 }
 
-// ChatExtras is a chat's extras. It names no key yet; keys it does not
-// name are kept as they are.
-type ChatExtras struct {
-	Other map[string]json.RawMessage `json:"-"`
-}
-
 // MessageExtras is a message's extras: a result's evidence. Keys it does
 // not name are kept as they are.
 type MessageExtras struct {
@@ -183,12 +184,6 @@ func (x TaskExtras) MarshalJSON() ([]byte, error) { return marshalExtras(x, x.Ot
 
 // UnmarshalJSON reads the extras, keeping the keys it does not name.
 func (x *TaskExtras) UnmarshalJSON(b []byte) error { return unmarshalExtras(b, x, &x.Other) }
-
-// MarshalJSON writes the extras as one object, the keys it does not name among them.
-func (x ChatExtras) MarshalJSON() ([]byte, error) { return marshalExtras(x, x.Other) }
-
-// UnmarshalJSON reads the extras, keeping the keys it does not name.
-func (x *ChatExtras) UnmarshalJSON(b []byte) error { return unmarshalExtras(b, x, &x.Other) }
 
 // MarshalJSON writes the extras as one object, the keys it does not name among them.
 func (x MessageExtras) MarshalJSON() ([]byte, error) { return marshalExtras(x, x.Other) }

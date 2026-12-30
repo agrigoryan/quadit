@@ -10,7 +10,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -68,9 +67,8 @@ func (r *Runner) serveRequest(ctx context.Context, q seam.Request) {
 	if hold != nil {
 		defer hold.Release()
 	}
-	// Cut short by the stop, what was read may be partial: interrupted
-	// (a chat folder removed is removed all the same).
-	if ctx.Err() != nil && a.State == seam.AnswerDone && q.Kind != seam.RequestChatFolder {
+	// Cut short by the stop, what was read may be partial: interrupted.
+	if ctx.Err() != nil && a.State == seam.AnswerDone {
 		a = refused(seam.AnswerInterrupted, nil)
 	}
 	err = r.retry(ctx, "answer", func() error { return r.eng.Answer(r.d.Fence, q.ID, a.Answer) })
@@ -119,11 +117,6 @@ func (r *Runner) act(ctx context.Context, q seam.Request, hold **locks.Hold) rep
 		var args seam.OpCloseArgs
 		if err = json.Unmarshal(q.Args, &args); err == nil && oidForm.MatchString(args.Head) && args.Source.Base != "" {
 			return r.readTip(ctx, args)
-		}
-	case seam.RequestChatFolder:
-		var args seam.ChatFolderArgs
-		if err = json.Unmarshal(q.Args, &args); err == nil && id.Valid(args.Thread) {
-			return r.removeChatFolder(ctx, args.Thread)
 		}
 	default:
 		r.log.Warn("a request of a kind not known", "request", q.ID, "kind", q.Kind)
@@ -430,22 +423,6 @@ func (r *Runner) readTip(ctx context.Context, args seam.OpCloseArgs) reply {
 	return done(seam.TipRead{Tip: tip, Contains: contains})
 }
 
-// removeChatFolder is a chat_folder_remove: under an exclusive try of the
-// chat's lock, its folder removed as a plain folder, never following a
-// link. Busy or cut short, the folder stays, a leftover.
-func (r *Runner) removeChatFolder(ctx context.Context, thread string) reply {
-	h, err := r.locks.Acquire(ctx, 0, locks.Want{Path: locks.Chat(r.path(dirLocks), thread), Mode: locks.Exclusive})
-	if err != nil {
-		return refused(seam.AnswerBusy, nil)
-	}
-	defer h.Release()
-	if err := r.removeChat(thread); err != nil {
-		r.log.Warn("a chat folder was not removed", "thread", thread, "err", err)
-		return refused(seam.AnswerInterrupted, nil)
-	}
-	return done(struct{}{})
-}
-
 // leftovers are the entries of work/, removed/ and chats/: the engine
 // keeps those no row names. Nothing is touched.
 func (r *Runner) leftovers() reply {
@@ -492,20 +469,4 @@ func sizeOf(path string, info fs.FileInfo) int64 {
 		return nil
 	})
 	return n
-}
-
-// removeChat removes a chat's folder anchored at the runner's own folder:
-// no link on the way (chats/ a link redirects nothing), nothing it holds
-// followed (place.Beneath).
-func (r *Runner) removeChat(thread string) error {
-	rel := filepath.Join(dirChats, thread)
-	if !filepath.IsLocal(rel) || filepath.Dir(rel) != dirChats {
-		return fmt.Errorf("%q names no chat folder", thread)
-	}
-	b, err := place.OpenBeneath(r.d.Dir)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = b.Close() }()
-	return b.RemoveAll(rel)
 }

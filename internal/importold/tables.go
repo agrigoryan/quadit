@@ -64,6 +64,11 @@ var newSinceOld = []string{"programs", "accounts", "host_logins", "agent_setting
 	"run_sources", "run_items", "run_transcripts", "handoffs", "operations", "operation_steps", "inventories", "operation_merges", "merge_approvals",
 	"workspace_agents", "entity_ids", "account_api_keys", "source_git"}
 
+// rowsAsOf is the schema version the rows are made for (rows.go). What
+// later versions do to a database's rows is done to them once loaded, as
+// it is to a restored archive's: each project and person gets a main chat.
+const rowsAsOf = 60
+
 // renamed are the tables of Quadit 0.12.1 whose rows load into a table of
 // another name in this version.
 var renamed = map[string]string{"comments": "messages"}

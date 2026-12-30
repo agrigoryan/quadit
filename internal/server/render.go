@@ -176,7 +176,7 @@ func (who *viewer) detailedTaskViews(ctx context.Context, tasks []core.Task) ([]
 }
 
 // fromChats fills each task's chats that handed it off, by key, in the
-// order they did: those not in the trash that the viewer may read.
+// order they did: those the viewer may read.
 func (who *viewer) fromChats(ctx context.Context, tasks []core.Task, views []taskView) error {
 	ids := make([]string, len(tasks))
 	for i, t := range tasks {
@@ -199,7 +199,7 @@ func (who *viewer) fromChats(ctx context.Context, tasks []core.Task, views []tas
 	}
 	keyOf := map[core.ThreadID]string{}
 	for _, c := range chats {
-		if c.DeletedAt == 0 && who.seesChat(c) {
+		if who.seesChat(c) {
 			keyOf[c.ThreadID] = c.Key()
 		}
 	}

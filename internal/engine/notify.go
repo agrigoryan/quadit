@@ -47,8 +47,8 @@ func (c *cx) notify(userID, typ string, n core.Notification) error {
 			return nil // a private page not shared with them: not even its title
 		}
 		if on.kind == core.ThreadChat && on.work.Chat != nil && on.work.Chat.ProjectID == "" &&
-			userID != on.work.Chat.CreatedBy && userID != on.work.Chat.AgentID {
-			return nil // a chat of no project is its starter's and its agent's alone (C18b)
+			userID != on.work.Chat.PersonID && userID != on.work.Chat.AgentID {
+			return nil // a person's own chat is theirs and its agent's alone
 		}
 		where = on.place()
 	}

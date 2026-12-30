@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { type ChatMark, chatMark, groupChats, type MarkFacts } from "@/chats/list-state";
+import { chatMark, type MarkFacts, runOfThread } from "@/chats/marks";
 import type { Chat } from "@/types/chats";
 import type { Run } from "@/types/runs";
 
 const chat = (id: string, activity: number): Chat =>
-  ({ id, thread_id: `t-${id}`, key: id.toUpperCase(), title: id, activity_seq: activity }) as Chat;
+  ({ id, thread_id: `t-${id}`, key: id.toUpperCase(), activity_seq: activity }) as Chat;
 
 const run = (thread: string, state: Run["state"], at: number, more: Partial<Run> = {}): Run =>
   ({ id: `r-${thread}-${at}`, thread_id: thread, state, requested_at: at, ...more }) as Run;
@@ -51,11 +51,20 @@ describe("chatMark", () => {
     expect(
       chatMark(
         a,
-        facts({ lastRun: new Map([["t-a", plain]]), waitsByRun: { [plain.id]: { reason: "account_held" } } }),
+        facts({
+          lastRun: new Map([["t-a", plain]]),
+          waitsByRun: { [plain.id]: { reason: "account_held" } },
+        }),
       ),
     ).toBe("held");
     expect(
-      chatMark(a, facts({ lastRun: new Map([["t-a", plain]]), waitsByRun: { [plain.id]: { reason: "paused" } } })),
+      chatMark(
+        a,
+        facts({
+          lastRun: new Map([["t-a", plain]]),
+          waitsByRun: { [plain.id]: { reason: "paused" } },
+        }),
+      ),
     ).toBe("waiting");
   });
 
@@ -73,37 +82,10 @@ describe("chatMark", () => {
   });
 });
 
-describe("groupChats", () => {
-  const chats = [chat("a", 1), chat("b", 5), chat("c", 3), chat("d", 4), chat("e", 2), chat("f", 0)];
-  const marks = new Map<string, ChatMark>([
-    ["a", "needs"],
-    ["c", "working"],
-    ["d", "failed"],
-    ["e", "unread"],
-    ["f", "starting"],
-  ]);
-
-  it("puts those that need the reader first, then those at work or starting, then the rest by activity", () => {
-    const g = groupChats(chats, marks, 10);
-    expect(g.needs.map((c) => c.id)).toEqual(["a"]);
-    expect(g.working.map((c) => c.id)).toEqual(["c", "f"]);
-    expect(g.recent.map((c) => c.id)).toEqual(["b", "d", "e"]);
-  });
-
-  it("caps the whole, the recent ones giving way first", () => {
-    const g = groupChats(chats, marks, 4);
-    expect([...g.needs, ...g.working, ...g.recent].map((c) => c.id)).toEqual(["a", "c", "f", "b"]);
-    expect(groupChats(chats, marks, 1).recent).toEqual([]);
-  });
-
-  it("keeps held and waiting chats out of working and in recent", () => {
-    const heldMarks = new Map<string, ChatMark>([
-      ["a", "held"],
-      ["b", "waiting"],
-      ["c", "working"],
-    ]);
-    const g = groupChats([chat("a", 10), chat("b", 9), chat("c", 8)], heldMarks, 10);
-    expect(g.working.map((c) => c.id)).toEqual(["c"]);
-    expect(g.recent.map((c) => c.id)).toEqual(["a", "b"]);
+describe("the run that stands for a thread", () => {
+  it("is the one at work, before a newer one that waits for it; else the newest", () => {
+    const at = [run("t-a", "running", 1), run("t-a", "requested", 2), run("t-b", "running", 3)];
+    expect(runOfThread(at, "t-a")).toBe(at[0]);
+    expect(runOfThread([run("t-a", "done", 1), at[1] as Run], "t-a")).toBe(at[1]);
   });
 });

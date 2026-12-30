@@ -26,8 +26,7 @@ const (
 	stopsRuns   = "an agent does not stop runs: a person who may write the task does"
 	retriesRuns = "an agent does not ask a run again: a person who may write the task does"
 	freshens    = "an agent does not start a new session: a person who may write the task does"
-	chats       = "agents make no chats: a chat is a person's, with an agent"
-	keepsChats  = "a chat is its person's to keep: no agent renames, archives, deletes or restores one"
+	keepsChats  = "who answers in a chat, and from where, is for people"
 	chatMerges  = "a merge is asked by a chat's run, never a task's"
 	mergeIsOne  = "a merge decision is a person's to answer or close"
 	cancelsOps  = "an operation is canceled by the person who asked it or a project admin"
@@ -41,8 +40,7 @@ var refusedFor = map[string]string{
 	stopsRuns:   "forbidden [] an agent cannot stop a run; a person who may write the task can",
 	retriesRuns: "forbidden [] an agent cannot retry a run; a person who may write the task can",
 	freshens:    "forbidden [] an agent cannot start a new session; a person who may write the task can",
-	chats:       "forbidden [] agents make no chats: a chat is a person's, with an agent",
-	keepsChats:  "forbidden [] an agent cannot make %s: a chat is its person's to keep",
+	keepsChats:  "forbidden [] an agent cannot make %s: who answers in a chat, and from where, is for people",
 	chatMerges:  "forbidden [] a merge is asked by a chat's run: this run is a task's",
 	mergeIsOne:  "forbidden [] a merge decision is a person's: an agent neither answers nor closes one",
 	cancelsOps:  "forbidden [] canceling another's operation is for a person who is an admin of the project",
@@ -54,7 +52,7 @@ var refusedFor = map[string]string{
 var runClasses = map[string]string{
 	"agent.create": administers, "agent.update": administers,
 	"attachment.add": "", "attachment.remove": "", "attachment.restore": "",
-	"chat.create": chats, "chat.standing": chats, "chat.update": keepsChats, "chat.delete": keepsChats, "chat.restore": keepsChats,
+	"chat.set_agent": keepsChats, "chat.reset": keepsChats,
 	"message.create": "", "message.delete": "", "message.update": "",
 	"session.fresh": freshens,
 	"cycle.create":  "", "cycle.delete": "", "cycle.restore": "", "cycle.update": "",

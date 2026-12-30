@@ -197,7 +197,7 @@ func attachmentAdd(c *cx, a attachArgs) error {
 		o = owner{kind: core.ThreadTask, work: TaskWork(t)}
 	case a.Chat != "":
 		var ch core.Chat
-		ch, err = c.liveChat("chat", a.Chat)
+		ch, err = c.chat("chat", a.Chat)
 		o = owner{kind: core.ThreadChat, work: ChatWork(ch)}
 	case a.Doc != "":
 		var d core.Doc
@@ -439,12 +439,12 @@ func FileOnHiddenPage(ctx context.Context, db store.DB, atts []core.Attachment, 
 }
 
 // FileOnHiddenChat reports whether a file, by its attachments, is on a
-// projectless chat the actor cannot see (C18b), or on one that cannot be read.
+// person's own chat the actor cannot see, or on one that cannot be read.
 func FileOnHiddenChat(ctx context.Context, db store.DB, atts []core.Attachment, userID string, runThread core.ThreadID) bool {
 	for _, a := range atts {
 		var ch core.Chat
 		there, err := store.Find(ctx, db, &ch, store.Eq("thread_id", a.ThreadID))
-		if err != nil || (there && ch.ProjectID == "" && !OwnChat(userID, runThread, ch)) {
+		if err != nil || (there && ch.ProjectID == "" && !ReadsChat(userID, runThread, nil, ch)) {
 			return true
 		}
 	}

@@ -118,7 +118,7 @@ func TestAMergeIsHeldUntilItEnds(t *testing.T) {
 		if _, err := st.Update(t.Context(), "project_sources", map[string]any{"merge_policy": core.MergeAuto}, store.Eq("project_id", project)); err != nil {
 			t.Fatal(err)
 		}
-		s.change(t, s.owner, "", "chat.create", M{"project": "SVA", "agent": "@artist", "message": "Draw the boss, then merge it"})
+		s.ask(t, s.owner, "SVA", "@artist", "Draw the boss, then merge it")
 		c := laptop.claim(t)
 		if c == nil || c.Claim.Chat.Key == "" {
 			t.Fatalf("the chat's claim: %+v", c)
@@ -176,7 +176,7 @@ func TestAHeldMergeEndsWhenTheAgentsMove(t *testing.T) {
 		laptop := s.readyAgents(t, "SVA")
 		laptop.worktrees(t, "SVA")
 		project := s.projectID(t, st, "SVA")
-		s.change(t, s.owner, "", "chat.create", M{"project": "SVA", "agent": "@artist", "message": "Draw the boss, then merge it"})
+		s.ask(t, s.owner, "SVA", "@artist", "Draw the boss, then merge it")
 		c := laptop.claim(t)
 		laptop.accept(t, c)
 		token := c.Claim.Token

@@ -218,35 +218,16 @@ func TestAChatHearsOnlyWhatItsAgentReads(t *testing.T) {
 	})
 }
 
-// TestAChatIsAPersonsToKeep: no run, nor agent, renames, archives,
-// deletes or restores a chat; a caller who may not reach the chat's
-// project is told that before anything says it is a chat. An archived
-// chat starts nothing, its open runs asked to stop; an approval asked on
-// a chat and answered wakes its agent.
-func TestAChatIsAPersonsToKeep(t *testing.T) {
+// TestAChatsAnswerWakesItsAgent: an approval asked on a chat and answered
+// wakes its agent; a caller who may not reach the chat's project finds no
+// chat there.
+func TestAChatsAnswerWakesItsAgent(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		o := newOutcomeWorld(t, st)
 		w := o.world
-		other := w.chat(o.mia, "@alpha", "Another plan")
+		w.do(o.mia, "message.create", M{"chat": o.chat, "body": "Is it good?"})
 		c := o.claimOf(o.chat)
-		for _, a := range []struct {
-			typ  string
-			args M
-		}{
-			{"chat.update", M{"id": other, "title": "Renamed"}},
-			{"chat.update", M{"id": other, "archived": true}},
-			{"chat.delete", M{"id": other}},
-		} {
-			if _, err := w.asRun(o.alpha, c.Run.ID, a.typ, a.args); !isCode(err, engine.CodeForbidden) {
-				t.Fatalf("a run's %s %v: %v", a.typ, a.args, err)
-			}
-		}
-		w.do(o.mia, "chat.delete", M{"id": other})
-		if _, err := w.asRun(o.alpha, c.Run.ID, "chat.restore", M{"id": other}); !isCode(err, engine.CodeForbidden) {
-			t.Fatalf("a run's restore: %v", err)
-		}
-		w.do(o.mia, "chat.restore", M{"id": other})
 
 		// An approval on the chat, answered: the chat's agent is woken.
 		d, err := w.asRun(o.alpha, c.Run.ID, "decision.open", M{"chat": o.chat, "kind": core.DecisionApproval, "question": "Merge SVA-1 into main?"})
@@ -259,20 +240,6 @@ func TestAChatIsAPersonsToKeep(t *testing.T) {
 			t.Fatalf("the answer wakes the chat's agent: %+v", run)
 		}
 
-		// Archived: its open run is asked to stop, and a message starts
-		// nothing.
-		w.do(o.mia, "chat.update", M{"id": o.chat, "archived": true})
-		for _, run := range w.runsOf(o.alpha) {
-			if run.ThreadID == w.chatRow(o.chat).ThreadID && run.Open() {
-				t.Fatalf("an archived chat's run: %+v", run)
-			}
-		}
-		runs := len(w.runsOf(o.alpha))
-		w.do(o.mia, "message.create", M{"chat": o.chat, "body": "Still there?"})
-		if got := len(w.runsOf(o.alpha)); got != runs {
-			t.Fatalf("a message to an archived chat: %d runs, then %d", runs, got)
-		}
-
 		// A caller who may not read the chat's project finds no chat there.
 		ops := w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"}).Ref
 		bea := w.person("bea")
@@ -281,9 +248,9 @@ func TestAChatIsAPersonsToKeep(t *testing.T) {
 			typ  string
 			args M
 		}{
-			{"chat.update", M{"id": other, "title": "Mine"}},
-			{"chat.delete", M{"id": other}},
-			{"message.create", M{"chat": other, "body": "Mine?"}},
+			{"chat.set_agent", M{"id": o.chat, "agent": "@beta"}},
+			{"chat.reset", M{"id": o.chat}},
+			{"message.create", M{"chat": o.chat, "body": "Mine?"}},
 		} {
 			_, err := w.try(bea, a.typ, a.args)
 			var e *engine.Error
@@ -296,9 +263,8 @@ func TestAChatIsAPersonsToKeep(t *testing.T) {
 
 // TestAChatIsNoTaskElsewhere: resources, watches and notes refuse a chat;
 // a suspended agent takes none; a project's new key leaves its chats'
-// keys (C-N) as they were; the trash's purge takes deleted chats with
-// their threads, and the hand-offs of purged tasks with the items they
-// made.
+// keys (C-N) as they were; the trash's purge takes the hand-offs of purged
+// tasks with the items they made.
 func TestAChatIsNoTaskElsewhere(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -320,7 +286,7 @@ func TestAChatIsNoTaskElsewhere(t *testing.T) {
 			}
 		}
 		w.do(w.owner.ID, "member.update", M{"id": o.beta, "suspended": true})
-		if _, err := w.try(o.mia, "chat.create", M{"project": "SVA", "agent": "@beta", "message": "hi"}); !isCode(err, engine.CodeInvalid) {
+		if _, err := w.try(o.mia, "chat.set_agent", M{"id": o.chat, "agent": "@beta"}); !isCode(err, engine.CodeInvalid) {
 			t.Fatalf("a chat with a suspended agent: %v", err)
 		}
 
@@ -333,24 +299,15 @@ func TestAChatIsNoTaskElsewhere(t *testing.T) {
 		w.do(o.mia, "message.create", M{"chat": o.chat, "body": "Still with me?"})
 		w.finish(o.r, o.claimOf(o.chat), "Here.")
 
-		// The trash purged: a deleted chat goes with its thread, a task
-		// purged takes its hand-off rows and the items they made.
-		other := w.do(o.mia, "chat.create", M{"project": "SAM", "agent": "@alpha", "message": "Another plan"}).Key
-		otherThread := w.chatRow(other).ThreadID
-		w.finish(o.r, o.claimOf(other), "Hi.")
+		// The trash purged: a task's hand-off rows go with it, and the items
+		// they made.
 		w.do(o.mia, "task.update", M{"id": "SAM-1", "status": "Done"})
 		if len(o.told()) == 0 {
 			t.Fatal("no outcome told before the purge")
 		}
-		w.do(o.mia, "chat.delete", M{"id": other})
 		w.do(o.mia, "task.delete", M{"id": "SAM-1"})
 		if _, _, err := w.e.PurgeTrash(w.ctx(), -time.Hour); err != nil {
 			t.Fatal(err)
-		}
-		left := w.rows("chats", store.Eq("number", 2)) + w.rows("threads", store.Eq("id", otherThread)) +
-			w.rows("messages", store.Eq("thread_id", otherThread)) + w.rows("runs", store.Eq("thread_id", otherThread))
-		if left != 0 {
-			t.Fatalf("a deleted chat purged: %d rows left", left)
 		}
 		if n := w.rows("handoffs", store.Eq("thread_id", chat.ThreadID)); n != 1 {
 			t.Fatalf("hand-offs left after a task's purge: %d, want SAM-2's alone", n)
@@ -603,8 +560,7 @@ func TestAResultOnAHandedOffTaskIsTheChats(t *testing.T) {
 // told to the chat as left open with a result when the run that posted it
 // ends in any way with the task open (failed, stopped, as well as done),
 // and at once when it is posted with no run at work on the task; once a
-// result. A chat that will not hear it (archived) leaves the result to go
-// back to the task's creator as before.
+// result.
 func TestAResultIsToldHoweverTheRunEnds(t *testing.T) {
 	t.Parallel()
 	ends := map[string]func(w *world, o *outcomeWorld, c *claimed){
@@ -663,25 +619,6 @@ func TestAResultIsToldHoweverTheRunEnds(t *testing.T) {
 		})
 	})
 
-	// The chat archived: it hears nothing, and the result goes back to
-	// its creator, alpha, as to any creator.
-	t.Run("archived", func(t *testing.T) {
-		t.Parallel()
-		testdb.Each(t, func(t *testing.T, st store.Store) {
-			o := newOutcomeWorld(t, st)
-			w := o.world
-			w.do(o.mia, "chat.update", M{"id": o.chat, "archived": true})
-			c := o.claimOf("SVA-1")
-			w.accept(o.r, c)
-			if _, err := w.asRun(o.beta, c.Run.ID, "message.create", M{"task": "SVA-1", "body": "Built.", "kind": "result"}); err != nil {
-				t.Fatal(err)
-			}
-			w.finish2(o.r, c, "Built.")
-			if waits := w.task("SVA-1").WaitingOnID; waits != o.alpha || len(o.told()) != 0 {
-				t.Fatalf("archived chat: waiting on %q, %d told", waits, len(o.told()))
-			}
-		})
-	})
 }
 
 // TestARunTouchesNoMessageOrFileOfAnotherChat: a run on a task that knows

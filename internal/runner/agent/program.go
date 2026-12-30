@@ -104,7 +104,7 @@ type RunSpec struct {
 	APIKey string
 	Folder string // the folder it works in
 	// Dirs are further folders it may read and write: the project folders
-	// open to a chat of no project (C18c).
+	// open to a workspace chat.
 	Dirs []string
 	// Now is the clock a reset time said as a time of day is read against.
 	Now func() time.Time

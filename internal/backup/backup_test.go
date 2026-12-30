@@ -517,7 +517,7 @@ func TestAnArchiveOfAnOlderQuaditIsRefusedBeforeAnythingIsWritten(t *testing.T) 
 				t.Fatalf("the refused restore stored %d files (%v)", stored, err)
 			}
 		}
-		if _, err := backup.Restore(ctx, st, files, nil, bytes.NewReader(withSchema(t, archive.Bytes(), store.OldestSchema, "test"))); err != nil {
+		if _, err := backup.Restore(ctx, st, files, nil, bytes.NewReader(withSchema(t, beforeOwners(t, archive.Bytes()), store.OldestSchema, "test"))); err != nil {
 			t.Fatalf("an archive of the oldest schema this Quadit restores: %v", err)
 		}
 	})

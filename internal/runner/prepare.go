@@ -291,7 +291,7 @@ func (c *claim) prepareSource(ctx context.Context) (ending, bool) {
 	return ending{}, true
 }
 
-// prepareChatFolder is a chat of no project's own folder, made 0700 at
+// prepareChatFolder is a workspace chat's own folder, made 0700 at
 // its first grant (§9): t(thread) T, then each attached source's
 // presence shared T.
 func (c *claim) prepareChatFolder(ctx context.Context) (ending, bool) {

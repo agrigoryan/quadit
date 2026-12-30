@@ -1,4 +1,5 @@
-// Starting an agent's session on a task or in a chat afresh (session.fresh):
+// Starting an agent's session on a task afresh (session.fresh; a chat's
+// context is reset for all its agents at once, chats/reset-context.tsx):
 // its next run starts a new session of its program, which knows nothing of
 // what the earlier ones said there. Offered, in a run block's menu and the
 // comment box's, for an agent whose conversation on the task has a run and
@@ -10,7 +11,7 @@ import { useCan } from "@/data/access";
 import { sendOnce } from "@/data/mutate";
 import { useLookup, useMe, useMember, useRows } from "@/data/selectors";
 import { t } from "@/lib/i18n";
-import { isChat, type TaskOrChat } from "@/data/threads";
+import type { TaskOwner } from "@/data/threads";
 import { isOpenRun, type Run } from "@/types/runs";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
 
@@ -39,7 +40,7 @@ export function freshAgents(runs: readonly Run[]): string[] {
  * the workspace and not suspended, for whoever may write the task; none for
  * anyone else.
  */
-export function useFreshAgents(task: TaskOrChat): string[] {
+export function useFreshAgents(task: TaskOwner): string[] {
   const all = useRows("runs");
   const members = useLookup("members");
   const can = useCan();
@@ -59,7 +60,7 @@ export function useFreshAgents(task: TaskOrChat): string[] {
 }
 
 interface Props {
-  task: TaskOrChat;
+  task: TaskOwner;
   /** The agent's user id; null while nothing is being confirmed. */
   agentId: string | null;
   onClose: () => void;
@@ -79,20 +80,11 @@ export function NewSessionDialog({ task, agentId, onClose, finalFocus }: Props) 
       open={!!agentId}
       onOpenChange={(open) => !open && onClose()}
       title={t("transcript.freshTitle", { agent: handle })}
-      body={
-        isChat(task)
-          ? t("transcript.freshBodyChat", { agent: handle })
-          : t("transcript.freshBody", { agent: handle, key: task.row.key })
-      }
+      body={t("transcript.freshBody", { agent: handle, key: task.row.key })}
       confirm={t("transcript.fresh")}
       safe
       onConfirm={() =>
-        agentId
-          ? sendOnce({
-              type: "session.fresh",
-              args: isChat(task) ? { chat: task.row.id } : { task: task.row.id, agent: agentId },
-            })
-          : undefined
+        agentId ? sendOnce({ type: "session.fresh", args: { task: task.row.id, agent: agentId } }) : undefined
       }
       finalFocus={finalFocus}
     />

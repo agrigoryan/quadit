@@ -1,5 +1,7 @@
 import { type FormEvent, useState } from "react";
 import { useNavigate } from "react-router";
+import { ChatAgentPicker } from "@/chats/chat-agent";
+import { useMainChat } from "@/chats/data";
 import { errorMessage } from "@/data/api";
 import { joinPhrases, t } from "@/lib/i18n";
 import { daysFrom } from "@/lib/days";
@@ -93,6 +95,7 @@ interface GeneralProps {
 /** A project's name, key and colour, its switches, and archiving or deleting it. */
 export function ProjectGeneral({ project, admin, rootOf }: GeneralProps) {
   const base = useSettingsBase();
+  const chat = useMainChat(project.id);
   const navigate = useNavigate();
   const [draft, setDraft] = useState<ProjectDraft>({
     key: project.key,
@@ -165,6 +168,15 @@ export function ProjectGeneral({ project, admin, rootOf }: GeneralProps) {
           )}
         </form>
       </Card>
+
+      {chat && !project.archived_at && (
+        <Section title={t("nav.chat")}>
+          <Card className="flex flex-wrap items-center justify-between gap-3">
+            <p className="max-w-md text-sm text-ink-2">{t("project.chatAgent")}</p>
+            <ChatAgentPicker chat={chat} />
+          </Card>
+        </Section>
+      )}
 
       <Section title={t("project.options")}>
         <Card className="flex flex-col gap-3">

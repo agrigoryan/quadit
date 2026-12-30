@@ -25,15 +25,15 @@ export interface Access {
    * trash (a trashed task is read-only for everyone until it is restored).
    * The one test every control on a task asks.
    */
-  editTask(task: Pick<Task, "project_id" | "deleted_at">): boolean;
+  editTask(task: Partial<Pick<Task, "project_id" | "deleted_at">>): boolean;
   /** May take away or change what this person made (a comment, a file, a question, a view): their own, or anyone's as an admin. */
   editMadeBy(userId: string | undefined, projectId?: string): boolean;
   /**
-   * May rename, archive, delete or restore a chat: a person who may change
-   * things in its project, or for a projectless chat, its starter alone.
-   * Agents and runs may not (the server refuses them).
+   * May say who answers in a chat, and reset its context: a person who may
+   * change things in its project; for a person's own chat, that person, who
+   * alone has it. Agents may not (the server refuses them).
    */
-  keepChat(chat: Pick<Task, "project_id"> & { created_by?: string }): boolean;
+  keepChat(chat: { project_id?: string }): boolean;
   /** May run the workspace: projects, statuses, labels, people, agents, automation, secrets. */
   administer: boolean;
   /** May do what only an owner may: delete the workspace, make someone an owner. */
@@ -73,9 +73,7 @@ export function can(me: Member | null | undefined): Access {
     edit,
     editTask: (task) => !task.deleted_at && edit(task.project_id),
     editMadeBy: (userId, projectId) => edit(projectId) && (admin || (!!userId && userId === me.user_id)),
-    keepChat: (chat) =>
-      me.kind !== "agent" &&
-      (chat.project_id ? edit(chat.project_id) : write && (!chat.created_by || chat.created_by === me.user_id)),
+    keepChat: (chat) => me.kind !== "agent" && edit(chat.project_id),
     administer: admin,
     own: write && me.role === "owner",
   };

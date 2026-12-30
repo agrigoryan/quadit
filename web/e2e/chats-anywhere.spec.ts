@@ -1,40 +1,42 @@
-// Chats without a project and the standing chat per agent (C18):
-// - A chat started with "No project" runs in its own folder with attached
-//   sources, replies to its person, and stays private to its starter (another
-//   workspace member gets 404 and does not see it in /chats).
-// - An agent's page starts and reuses one standing chat per person and agent,
-//   pins it at the top of the agent's chats list, and shows "Open standing chat".
+// The workspace chat: a person's own, over all projects. It runs in its own
+// folder with the projects' sources attached, replies to its person, and
+// stays private to them (another member, even an admin, gets 404 and does
+// not see it in /chats); and a chat whose agent is changed is answered by
+// the new one, which its context reset has start afresh.
 
 import { randomUUID } from "node:crypto";
 import { expect, test } from "./agents";
-import { fromOwnPage, WORKSPACE } from "./run";
+import { chatOf, fromOwnPage, WORKSPACE } from "./run";
 import { claudeSays } from "./standin";
 
 const API = `/api/v1/w/${WORKSPACE.slug}`;
 
-test("a chat without a project runs, replies, and stays private to its starter", async ({
+test("the workspace chat runs, replies, and stays private to its person", async ({
   agents,
   browser,
   handle,
   page,
-  project,
+  project: _project,
 }) => {
-  await agents.play(claudeSays("Answer from the projectless chat.", "Answer from the projectless chat."));
+  await agents.play(claudeSays("Answer from the workspace chat.", "Answer from the workspace chat."));
 
-  await page.goto(`/${WORKSPACE.slug}/chats/new?project=${project.key}&agent=${handle}`);
-  await page.getByRole("heading", { level: 2 }).getByRole("button").click();
-  await page.getByRole("option", { name: "No project" }).click();
-  await expect(page.getByRole("heading", { level: 2, name: "What should we work on?" })).toBeVisible();
+  await page.goto(`/${WORKSPACE.slug}/chat`);
+  await page
+    .locator("main header")
+    .getByRole("button", { name: /^(Pick an agent|Agent that answers here)/ })
+    .click();
+  await page.getByRole("combobox", { name: "Agent that answers here" }).fill(`@${handle}`);
+  await page.getByRole("option", { name: new RegExp(handle) }).click();
 
-  const box = page.getByRole("textbox", { name: `Message to @${handle}` });
+  const box = page.getByRole("textbox", { name: "New message" });
   await box.fill("Look across projects");
   await box.press("Enter");
-
-  await expect(page).toHaveURL(new RegExp(`/${WORKSPACE.slug}/chat/C-\\d+$`));
-  const chatKey = page.url().slice(page.url().lastIndexOf("/") + 1);
-
   const conversation = page.getByRole("log", { name: "Conversation" });
-  await expect(conversation.getByText("Answer from the projectless chat.")).toBeVisible({ timeout: 30_000 });
+  await expect(conversation.getByText("Answer from the workspace chat.")).toBeVisible({ timeout: 30_000 });
+  const mine = (await (await agents.owner.get(`${API}/chats`)).json()) as {
+    chats: { key: string; project?: string }[];
+  };
+  const chatKey = mine.chats.find((c) => !c.project)?.key ?? "";
 
   // Invite another member (even a workspace admin) and confirm they cannot see or read this chat.
   const headers = fromOwnPage(agents.url);
@@ -65,40 +67,47 @@ test("a chat without a project runs, replies, and stays private to its starter",
   }
 });
 
-test("an agent's standing chat is created on first message, pinned on its page, and reused on the next", async ({
+test("another agent answers from the message after it is picked, and a reset leaves a line and starts it afresh", async ({
   agents,
   handle,
   page,
+  project,
 }) => {
+  const other = `other-${randomUUID().slice(0, 6)}`;
+  await agents.cli("do", "agent.create", JSON.stringify({ name: `Other ${other}`, handle: other, program: "claude" }));
+  const key = await chatOf(page, project.key);
+  await agents.cli("do", "chat.set_agent", JSON.stringify({ id: key, agent: `@${handle}` }));
   await agents.play(
-    claudeSays("First standing reply.", "First standing reply."),
-    claudeSays("Second standing reply.", "Second standing reply."),
+    claudeSays("The first answers.", "The first answers."),
+    claudeSays("The second answers.", "The second answers."),
+    claudeSays("Afresh.", "Afresh."),
   );
-
-  // First message from /agents/:handle opens the standing chat.
-  await page.goto(`/${WORKSPACE.slug}/agents/${handle}`);
-  const firstBox = page.getByRole("textbox", { name: `Message to @${handle}` });
-  await firstBox.fill("Start our standing chat");
-  await firstBox.press("Enter");
-
-  await expect(page).toHaveURL(new RegExp(`/${WORKSPACE.slug}/chat/C-\\d+$`));
-  const standingKey = page.url().slice(page.url().lastIndexOf("/") + 1);
+  await page.goto(`/${WORKSPACE.slug}/chat/${key}`);
+  await expect(page).toHaveURL(new RegExp(`/p/${project.key}/chat$`));
   const conversation = page.getByRole("log", { name: "Conversation" });
-  await expect(conversation.getByText("First standing reply.")).toBeVisible({ timeout: 30_000 });
+  const box = page.getByRole("textbox", { name: "New message" });
+  await box.fill("Remember the word heron");
+  await box.press("Enter");
+  await expect(conversation.getByText("The first answers.")).toBeVisible({ timeout: 30_000 });
 
-  // Returning to /agents/:handle shows "Open standing chat" and lists the standing chat.
-  await page.goto(`/${WORKSPACE.slug}/agents/${handle}`);
-  const openLink = page.getByRole("link", { name: "Open standing chat" });
-  await expect(openLink).toBeVisible();
-  await expect(openLink).toHaveAttribute("href", `/${WORKSPACE.slug}/chat/${standingKey}`);
+  await page
+    .locator("main header")
+    .getByRole("button", { name: `Agent that answers here: @${handle}` })
+    .click();
+  await page.getByRole("combobox", { name: "Agent that answers here" }).fill(`@${other}`);
+  await page.getByRole("option", { name: new RegExp(other) }).click();
+  await expect(conversation.getByText(new RegExp(`chose @${other} to answer here`))).toBeVisible();
+  await box.fill("Which word?");
+  await box.press("Enter");
+  await expect(conversation.getByText("The second answers.")).toBeVisible({ timeout: 30_000 });
 
-  // Sending again from /agents/:handle appends to the same standing chat.
-  const secondBox = page.getByRole("textbox", { name: `Message to @${handle}` });
-  await secondBox.fill("Follow up in the standing chat");
-  await secondBox.press("Enter");
-
-  await expect(page).toHaveURL(new RegExp(`/${WORKSPACE.slug}/chat/${standingKey}$`));
-  await expect(page.getByRole("log", { name: "Conversation" }).getByText("Second standing reply.")).toBeVisible({
-    timeout: 30_000,
-  });
+  await page.getByRole("button", { name: "Show the side panel" }).click();
+  await page.getByRole("button", { name: "Reset context" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Reset context" }).click();
+  await expect(conversation.getByText(/reset the context/)).toBeVisible();
+  // What was said stays to read.
+  await expect(conversation.getByText("Remember the word heron")).toBeVisible();
+  await box.fill("And now?");
+  await box.press("Enter");
+  await expect(conversation.getByText("Afresh.")).toBeVisible({ timeout: 30_000 });
 });

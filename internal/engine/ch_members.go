@@ -138,7 +138,10 @@ func (c *cx) addMember(m core.Member) error {
 		}
 		return err
 	}
-	return c.created(seq, "member", m.UserID, inWorkspace(c.ws), m)
+	if err := c.created(seq, "member", m.UserID, inWorkspace(c.ws), m); err != nil || m.Kind != core.KindPerson {
+		return err
+	}
+	return c.openMainChat("", m.UserID)
 }
 
 // leastUsedTint is the tint a new member of the workspace gets: the one

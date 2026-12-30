@@ -308,7 +308,7 @@ func (who *viewer) namedRefs(ctx context.Context, refs []core.Ref) ([]namedRef, 
 			if !there || !who.seesChat(ch) {
 				continue
 			}
-			named.Title, named.Chat = ch.Title, ch.Key()
+			named.Title, named.Chat = ch.Title(), ch.Key()
 		case "epic":
 			var e core.Epic
 			there, err := store.Find(ctx, who.db, &e, store.Eq("id", ref.FromScopeID), store.Live)

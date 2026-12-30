@@ -21,7 +21,7 @@ import { mutate } from "@/data/mutate";
 import { readTaskAgain } from "@/data/task-detail";
 import { retryTranscript, type TranscriptWant, useTranscript } from "@/data/run-items";
 import { useMember } from "@/data/selectors";
-import { getThreadTaskOrChat, useThreadTaskOrChat } from "@/data/threads";
+import { getThreadTaskOrChat, isChat, useThreadTaskOrChat } from "@/data/threads";
 import type { Dict } from "@/data/store";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
@@ -253,7 +253,7 @@ export function RunBlock({
             <Info className="size-3.5" />
           </IconButton>
           <RunStop run={run} />
-          {fresh && !readOnly && task && (
+          {fresh && !readOnly && task && !isChat(task) && (
             <Menu>
               <MenuTrigger asChild>
                 <IconButton
@@ -273,7 +273,7 @@ export function RunBlock({
             </Menu>
           )}
         </div>
-        {task && (
+        {task && !isChat(task) && (
           <NewSessionDialog
             task={task}
             agentId={freshing ? run.agent_id : null}

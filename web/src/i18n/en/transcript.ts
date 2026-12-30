@@ -115,8 +115,6 @@ export const transcript = {
   "transcript.freshTitle": "Reset {agent}'s context?",
   "transcript.freshBody":
     "{agent}'s next run on {key} starts with a fresh context: it won't remember what was said in earlier runs here, and that can't be undone. The task, its comments and its files stay, and it can read them. Nothing runs until someone writes to {agent}, assigns it, or presses Retry on its last run.",
-  "transcript.freshBodyChat":
-    "{agent}'s next run in this chat starts with a fresh context: it gets the chat's latest messages, not the memory of what earlier runs did. That can't be undone. Nothing runs until you write to {agent}, a task from this chat moves on, or someone presses Retry on its last run.",
   // Told to screen readers as the timeline changes.
   "transcript.say.run": "{agent}: {state}",
   "transcript.say.message": "New message from {name}",

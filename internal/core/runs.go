@@ -67,6 +67,7 @@ const (
 	WaitsAccountHeld         = "account_held"          // the program's account is held (Until)
 	WaitsWorkspaceBusy       = "workspace_busy"        // the workspace runs as many runs at once as its limit allows
 	WaitsBusy                = "busy"                  // the agents run as many runs as they take at once
+	WaitsChatBusy            = "chat_busy"             // another reply is in progress in its chat
 	WaitsSourceBusy          = "source_busy"           // another run works in the source's folder itself
 	WaitsTreeBusy            = "tree_busy"             // another run works in the task's worktree
 
@@ -110,7 +111,7 @@ var (
 		WaitsSourceChanging, WaitsAgentsOff, WaitsAgentsElsewhere, WaitsQuiet, WaitsNotInstalled, WaitsNeedsAPIKeyAccount, WaitsNoAccountKey, WaitsNotSignedIn,
 		WaitsNoContainerImage, WaitsPaused,
 		WaitsWorkspaceNotAllowed, WaitsWorkspaceOff, WaitsAccountHeld, WaitsWorkspaceBusy,
-		WaitsBusy, WaitsSourceBusy, WaitsTreeBusy, WaitsTreeUnknown, WaitsTreeForeign, WaitsTreeLost, WaitsMergeUnresolved}
+		WaitsBusy, WaitsChatBusy, WaitsSourceBusy, WaitsTreeBusy, WaitsTreeUnknown, WaitsTreeForeign, WaitsTreeLost, WaitsMergeUnresolved}
 )
 
 // ClaimGiveUp is a claim given up (Run.ClaimEnd): its run goes back to
@@ -152,8 +153,11 @@ type AgentSession struct {
 	FileMark   string          `json:"-" db:"file_mark"`
 	Plan       json.RawMessage `json:"-" db:"plan,json"`
 	Generation int             `json:"generation" db:"generation"`
-	CreatedAt  int64           `json:"created_at" db:"created_at"`
-	UpdatedSeq int64           `json:"updated_seq" db:"updated_seq"`
+	// SeenSeq is the seq of the last message the program was given in this
+	// session: a chat's next run is told what was said after it.
+	SeenSeq    int64 `json:"-" db:"seen_seq"`
+	CreatedAt  int64 `json:"created_at" db:"created_at"`
+	UpdatedSeq int64 `json:"updated_seq" db:"updated_seq"`
 }
 
 // Run is one turn of a conversation, for one person (AskedBy): the
@@ -204,8 +208,11 @@ type Run struct {
 	Binding    int64  `json:"-" db:"binding"`
 	ClaimEnd   string `json:"-" db:"claim_end"`
 	SessionGen int    `json:"-" db:"session_gen"`
-	Attempt    int    `json:"attempt" db:"attempt"`
-	Program    string `json:"program,omitempty" db:"program"`
+	// GivenSeq is the feed's position its grant read at: what was said in a
+	// chat after it, the run was not told.
+	GivenSeq int64  `json:"-" db:"given_seq"`
+	Attempt  int    `json:"attempt" db:"attempt"`
+	Program  string `json:"program,omitempty" db:"program"`
 	// ProgramSession is the program's own session id. It is the computer's
 	// business: no read of a task or the feed shows it.
 	ProgramSession string `json:"-" db:"program_session"`
@@ -302,7 +309,7 @@ type RunUsage struct {
 // lines added and removed.
 type RunFile struct {
 	// Project is the key of the project whose folder the file is in, for
-	// a chat of no project, which works in every project folder (C18d).
+	// a workspace chat, which has every project's folder.
 	Project string `json:"project,omitempty"`
 	Path    string `json:"path"`
 	Added   int    `json:"added"`

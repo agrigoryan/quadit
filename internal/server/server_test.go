@@ -174,6 +174,36 @@ func (s *site) change(t *testing.T, hc *http.Client, token, typ string, args any
 	return out.Results[0]
 }
 
+// mainChat is the main chat of a project, by its key, or with none of the
+// one hc is signed in as.
+func (s *site) mainChat(t *testing.T, hc *http.Client, project string) (key, chatID string) {
+	t.Helper()
+	var out struct {
+		Chats []struct {
+			ID, Key, Project string
+			Main             bool
+		}
+	}
+	s.call(t, hc, "", "GET", w+"/chats?limit=500", nil, 200, &out)
+	for _, ch := range out.Chats {
+		if ch.Main && ch.Project == project {
+			return ch.Key, ch.ID
+		}
+	}
+	t.Fatalf("no main chat of project %q in %+v", project, out.Chats)
+	return "", ""
+}
+
+// ask says message in the main chat of a project (with none, hc's own),
+// for agent to answer.
+func (s *site) ask(t *testing.T, hc *http.Client, project, agent, message string) (key, chatID string) {
+	t.Helper()
+	key, chatID = s.mainChat(t, hc, project)
+	s.change(t, hc, "", "chat.set_agent", M{"id": key, "agent": agent})
+	s.change(t, hc, "", "message.create", M{"chat": key, "body": message})
+	return key, chatID
+}
+
 type M = map[string]any
 
 func TestAPI(t *testing.T) {

@@ -640,7 +640,7 @@ data/milestones.json | deflated | 3 | 37517e5f3dc66819f61f5a7bb8ace1921282415f10
 data/cycles.json | deflated | 3 | 37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570
 data/decisions.json | deflated | 709 | 478a843675887367b8c8a048f57ec076fe25d05ba4dd29116dea44602130617b
 data/decision_options.json | deflated | 384 | d0d76e369ce4efa60d0c35e8a8f0077f90021f118a35b11a15eed1235eb0bffc
-data/threads.json | deflated | 1318 | ea567789c4c049b34f43711ca9ce00303be993f7db0fe96b1ef7bd3be4eaac94
+data/threads.json | deflated | 1624 | 30cad0076a102353ccb8c7d865f37dfe8fc491a10121643c4fc4e289492f1247
 data/messages.json | deflated | 483 | b57ede933faf1ecb4628fa2eb7541b52a1c77b6bd9da1d58103edae1ce46a7e3
 data/relations.json | deflated | 3 | 37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570
 data/links.json | deflated | 3 | 37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570
@@ -652,10 +652,10 @@ data/blocks.json | deflated | 1993 | 77ebc0696a952604ce6d641b9ceacc6085b72fb35cb
 data/properties.json | deflated | 397 | be182b84fd472a4df5f7d24cde2617677310c71a2619c15ddf0278836402e6ce
 data/preferences.json | deflated | 134 | 24085cc7c3325fa74f3db6d810f23fc525110007139aca3048b1ddb24680ee02
 data/views.json | deflated | 3 | 37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570
-data/chats.json | deflated | 3 | 37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570
+data/chats.json | deflated | 774 | d43aaf0cee839ee9b526b5a32becfe84361748a7a2b5b544b9a6bce4d1bbe6a6
 data/handoffs.json | deflated | 3 | 37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570
 data/tasks.json | deflated | 2438 | eedfbee42aea8dc281a24a50ddd45e342251f7dca4e8822d70d5627f5ae30079
-data/events.json | deflated | 41011 | d13544262d4fe84c649c509e4594ff485fb3346036a5d4a71a85aabbae34ed7b
+data/events.json | deflated | 42815 | ea752bb5bab6d13a49766bf237790f8be8a9ad705b83a72c67081ca0c01c5462
 tasks/SVA/SVA-1 Boss design.md | deflated | 731 | 5d296083ad02d6137e3286fcbd56d91dabae98b173d0bb44f46e3d86e43dafef
 tasks/SVA/SVA-2 Boss music.md | deflated | 139 | d991d93cc46ce7ed7bea1d59521d4a9f5d5ba75d5747e9e5316bd34fbd30250e
 tasks/SVA/SVA-3 Explosion effect.md | deflated | 176 | 34046b56614aed05d3b99776206bf73d6dea854f8a1079c9637db83e6d8cc8a1

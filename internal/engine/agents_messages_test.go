@@ -231,3 +231,53 @@ func TestAMessageSaysHowFarItGot(t *testing.T) {
 		is("ended", map[string]string{theirs: engine.AskWaiting, late: engine.AskWaiting})
 	})
 }
+
+// TestWhatWasHeardAtWorkIsNotToldAgain: a chat's message its agent took as
+// it worked is in its session: the run after, which goes on in it for
+// another person, is told what else was said, not that; a session that
+// starts anew is told it with the rest.
+func TestWhatWasHeardAtWorkIsNotToldAgain(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		o := newOutcomeWorld(t, st)
+		w := o.world
+		say := func(whom, body string) { w.do(whom, "message.create", M{"chat": o.chat, "body": body}) }
+		told := func(c *claimed) []string {
+			var out []string
+			for _, it := range c.History {
+				out = append(out, it.Text)
+			}
+			return out
+		}
+		say(o.mia, "First")
+		first := o.claimOf(o.chat)
+		w.accept(o.r, first)
+		say(o.mia, "In red")
+		items, err := w.agents().Give(first.Ref)
+		if err != nil || len(items) != 1 || items[0].Text != "In red" {
+			t.Fatalf("given %+v, %v", items, err)
+		}
+		if err := w.agents().Taken(first.Ref, []string{items[0].ID}); err != nil {
+			t.Fatal(err)
+		}
+		say(w.owner.ID, "How is it going?")
+		w.finish2(o.r, first, "Drawn, in red.")
+
+		second := o.claimOf(o.chat)
+		if !second.Session.Resume || second.AskedBy != "@aram" || !slices.Equal(itemTexts(second), []string{"How is it going?"}) {
+			t.Fatalf("the run after: %+v", second.Grant)
+		}
+		if got := told(second); slices.Contains(got, "In red") || slices.Contains(got, "First") {
+			t.Fatalf("told again what it heard as it worked: %q", got)
+		}
+		w.accept(o.r, second)
+		w.finish2(o.r, second, "Well.")
+
+		w.do(o.mia, "chat.set_agent", M{"id": o.chat, "agent": "@beta"})
+		say(o.mia, "And you?")
+		anew := o.claimOf(o.chat)
+		if got := told(anew); !slices.Contains(got, "In red") {
+			t.Fatalf("an agent new to the chat is not told all of it: %q", got)
+		}
+	})
+}

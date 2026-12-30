@@ -5,11 +5,16 @@
 // sending would start it (the chat's run outlook), attach, mention, and
 // Send, which is Stop while a run of the chat is open (a message written
 // then is still sent with Enter or its own button, and reaches the agent as
-// it works; "Stop and send" stops it first). Files come by the button, by paste, or dropped on the page.
+// it works; "Stop and send" stops it first). With no agent chosen yet the row
+// has the picker in its place, and Send opens it: the message goes to the
+// agent picked. Files come by the button, by paste, or dropped on the page.
 // The draft is kept until it is sent, as a task's is.
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { ArrowUp, AtSign, Square } from "lucide-react";
+import { setChatAgent } from "@/chats/actions";
+import { runOfThread } from "@/chats/marks";
+import { ChatAgentPicker, useAnsweringAgent } from "@/chats/chat-agent";
 import { useCan } from "@/data/access";
 import { readyFiles } from "@/data/comment-files";
 import { useMember, useRows } from "@/data/selectors";
@@ -29,12 +34,9 @@ import { AttachButton, useDropFiles, WaitingFiles } from "@/ui/comment-files";
 import { MentionTextarea, startMention } from "@/ui/mention-textarea";
 import { Tooltip } from "@/ui/tooltip";
 
-/** The chat's open run, the newest asked: what Stop stops. */
+/** The chat's open run, the one at work before one that waits for it: what Stop stops. */
 function useOpenRun(chat: Chat): Run | undefined {
-  const runs = useRows("runs");
-  return runs
-    .filter((r) => r.thread_id === chat.thread_id && isOpenRun(r))
-    .reduce<Run | undefined>((a, b) => (!a || b.requested_at > a.requested_at ? b : a), undefined);
+  return runOfThread(useRows("runs").filter(isOpenRun), chat.thread_id);
 }
 
 const round =
@@ -68,7 +70,9 @@ export function ChatComposer({ chat }: { chat: Chat }) {
   const addFiles = (files: File[]) => addDraftFiles(chat.id, files);
   const { over, drop } = useDropFiles(addFiles);
   const box = useRef<HTMLTextAreaElement>(null);
-  const agent = useMember(chat.agent_id);
+  const agent = useAnsweringAgent(chat);
+  /** The picker is open: since Send was pressed with no agent to send to (then the pick sends), or by itself. */
+  const [picking, setPicking] = useState<"send" | "pick" | null>(null);
   const can = useCan();
   const run = useOpenRun(chat);
   const { files, uploading } = readyFiles(draft.files);
@@ -77,12 +81,31 @@ export function ChatComposer({ chat }: { chat: Chat }) {
   // Stop takes Send's place while a run is open; written meanwhile, the message keeps its own button.
   const stops = !!run && can.edit(chat.project_id);
 
-  const working = useWorking(chat.thread_id, [chat.agent_id]);
+  const working = useWorking(chat.thread_id, agent ? [agent.user_id] : []);
 
   function submit(stops: Run[] = []) {
     if (!canSend) return;
-    createComment({ on: { chat }, body: draft.body.trim(), files, stops });
+    if (!agent) return setPicking("send");
+    // The only agent there is needs no picking; what is chosen here is remembered.
+    if (!chat.agent_id) setChatAgent(chat, agent.user_id);
+    post(agent.user_id, stops);
+  }
+
+  /** Sends what is written for the agent shown. Refused since another answers by now, it is back in the box, unless something else is. */
+  function post(agentId: string, stops: Run[] = []) {
+    const sent = draft;
     editDraft(chat.id, () => EMPTY_DRAFT);
+    createComment({
+      on: { chat },
+      body: sent.body.trim(),
+      files,
+      agentId,
+      stops,
+      onRefused: (reason) => {
+        if (reason === "agent_changed" || reason === "no_agent")
+          editDraft(chat.id, (now) => (now.body === "" && now.files.length === 0 ? sent : now));
+      },
+    });
   }
 
   const send = (
@@ -111,7 +134,7 @@ export function ChatComposer({ chat }: { chat: Chat }) {
         ref={box}
         bare
         aria-label={t("chats.messageLabel")}
-        placeholder={t("chats.message", { agent: handle })}
+        placeholder={agent ? t("chats.message", { agent: handle }) : t("chats.messageAny")}
         value={draft.body}
         projectId={chat.project_id}
         onChange={(body) => editDraft(chat.id, (d) => ({ ...d, body }))}
@@ -133,8 +156,19 @@ export function ChatComposer({ chat }: { chat: Chat }) {
 
       <div className="flex items-center gap-1 px-2 pb-2">
         <div className="flex min-w-0 flex-1 items-center gap-1.5 pl-1.5 text-xs text-ink-2">
-          <Avatar member={agent} size="xs" />
-          <span className="shrink-0 font-medium text-ink">{agent?.name ?? t("common.agent")}</span>
+          {agent ? (
+            <>
+              <Avatar member={agent} size="xs" />
+              <span className="shrink-0 font-medium text-ink">{agent.name}</span>
+            </>
+          ) : (
+            <ChatAgentPicker
+              chat={chat}
+              open={!!picking}
+              onOpenChange={(open) => setPicking(open ? "pick" : null)}
+              onPicked={picking === "send" ? (agentId) => post(agentId) : undefined}
+            />
+          )}
           {agent && (
             // Where sending would start it, as the server works it out now.
             <div aria-live="polite" className="min-w-0 truncate [&>p]:block [&>p]:truncate [&_svg]:hidden">

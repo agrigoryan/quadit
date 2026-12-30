@@ -11,9 +11,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
 import { DecisionBlock } from "@/decisions/decision-block";
 import { type FakeServer, fakeServer, refuse } from "@/test/fake-server";
+import { fakeChat } from "@/test/fake-chat";
 import { WithQuery } from "@/test/query";
 import type { Decision, Member, Task, User, Workspace } from "@/types/core";
-import type { Chat } from "@/types/chats";
 import type { Operation } from "@/types/worktrees";
 import { TooltipProvider } from "@/ui/tooltip";
 
@@ -21,8 +21,15 @@ const CHANGES = "/api/v1/w/acme/changes?events=1";
 const now = Date.now();
 const ann = { user_id: "u1", role: "admin", name: "Ann", kind: "person", handle: "ann" } as Member;
 const ada = { user_id: "a1", role: "member", name: "Ada", kind: "agent", handle: "ada" } as Member;
-const task = { id: "t1", thread_id: "th1", key: "SVA-12", project_id: "p1", status_id: "s1", title: "Boss" } as Task;
-const chat = { id: "c1", thread_id: "thc", key: "C-1", project_id: "p1", title: "Plan", created_by: "u1" } as Chat;
+const task = {
+  id: "t1",
+  thread_id: "th1",
+  key: "SVA-12",
+  project_id: "p1",
+  status_id: "s1",
+  title: "Boss",
+} as Task;
+const chat = fakeChat({ thread_id: "thc" });
 let server: FakeServer;
 
 const decision = (over: Partial<Decision> = {}): Decision => ({

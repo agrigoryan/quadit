@@ -32,7 +32,6 @@ import type { Member } from "@/types/core";
 import { MemberCard } from "@/tasks/member-card";
 import { ProjectTasksPage, ViewPage } from "@/tasks/tasks-page";
 import { MemberMention } from "@/ui/member-mention";
-import { useMayStartChat } from "@/chats/data";
 
 // The larger parts of the app are fetched when first opened.
 /** A member's mention in Markdown opens the card about them. */
@@ -43,9 +42,8 @@ const SettingsRoutes = lazy(() => import("@/settings/routes"));
 const InsightRoutes = lazy(() => import("@/insights/routes"));
 const EpicsPage = lazy(() => import("@/insights/plan/epics-page").then((m) => ({ default: m.EpicsPage })));
 const CyclesPage = lazy(() => import("@/insights/plan/cycles-page").then((m) => ({ default: m.CyclesPage })));
-const ChatsPage = lazy(() => import("@/chats/chats-page").then((m) => ({ default: m.ChatsPage })));
-const ProjectChatsPage = lazy(() => import("@/chats/chats-page").then((m) => ({ default: m.ProjectChatsPage })));
-const NewChatPage = lazy(() => import("@/chats/new-chat").then((m) => ({ default: m.NewChatPage })));
+const ProjectChatPage = lazy(() => import("@/chats/chat-page").then((m) => ({ default: m.ProjectChatPage })));
+const WorkspaceChatPage = lazy(() => import("@/chats/chat-page").then((m) => ({ default: m.WorkspaceChatPage })));
 const ChatPage = lazy(() => import("@/chats/chat-page").then((m) => ({ default: m.ChatPage })));
 const ProjectSettingsPage = lazy(() =>
   import("@/settings/projects/project").then((m) => ({ default: m.ProjectSettingsInProject })),
@@ -72,12 +70,14 @@ function Later({ children }: { children: ReactNode }) {
   return <Suspense fallback={<Loading />}>{children}</Suspense>;
 }
 
-/** The address of what is open, to copy: the task (in the panel or on its page), else a page of the docs, else an epic. */
+/** The address of what is open, to copy: the task (in the panel or on its page), else a chat, a page of the docs, or an epic. */
 function linkInView(slug: string, location: Location, pagePath: string): string | undefined {
   const taskKey = matchPath("/:ws/task/:key", location.pathname)?.params.key;
   if (taskKey) return taskPath(slug, taskKey.toUpperCase());
   const chatKey = matchPath("/:ws/chat/:key", location.pathname)?.params.key;
   if (chatKey) return chatPath(slug, chatKey.toUpperCase());
+  const mainChat = matchPath("/:ws/p/:key/chat", pagePath) ?? matchPath("/:ws/chat", pagePath);
+  if (mainChat) return mainChat.pathnameBase;
   const docId = (matchPath("/:ws/docs/:id", pagePath) ?? matchPath("/:ws/p/:key/docs/:id", pagePath))?.params.id;
   if (docId) return docPath(slug, docId);
   return matchPath("/:ws/p/:key/epics/:id", pagePath)?.pathnameBase;
@@ -133,7 +133,6 @@ export function Shell() {
   // A new task goes in the project in view (and the epic or cycle of the page): offered only to someone who may make one there.
   const projectId = projectInView(location)?.id;
   const mayCreate = useCan().edit(projectId);
-  const mayStartChat = useMayStartChat();
   const openNewTask = () => {
     if (mayCreate) ui.newTask(draftInView(location));
   };
@@ -163,13 +162,6 @@ export function Shell() {
       c: (e) => {
         e.preventDefault();
         openNewTask();
-      },
-      // A new chat, in the project on screen (a browser keeps Cmd+N for a window of its own).
-      "shift+n": (e) => {
-        if (!mayStartChat) return;
-        e.preventDefault();
-        const project = projectInView(location);
-        void navigate(`/${slug}/chats/new${project ? `?project=${project.key}` : ""}`);
       },
       "/": (e) => {
         e.preventDefault(); // or a page that takes typing gets the slash
@@ -222,10 +214,10 @@ export function Shell() {
                   <Route path="my-work" element={<MyWorkPage />} />
                   <Route path="inbox" element={<InboxPage />} />
                   <Route
-                    path="p/:key/chats"
+                    path="p/:key/chat"
                     element={
                       <Later>
-                        <ProjectChatsPage />
+                        <ProjectChatPage />
                       </Later>
                     }
                   />
@@ -293,18 +285,10 @@ export function Shell() {
                   ))}
                   <Route path="trash" element={<TrashPage />} />
                   <Route
-                    path="chats"
+                    path="chat"
                     element={
                       <Later>
-                        <ChatsPage />
-                      </Later>
-                    }
-                  />
-                  <Route
-                    path="chats/new"
-                    element={
-                      <Later>
-                        <NewChatPage />
+                        <WorkspaceChatPage />
                       </Later>
                     }
                   />

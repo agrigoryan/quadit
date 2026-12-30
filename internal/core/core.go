@@ -371,10 +371,6 @@ type Task struct {
 	DeletedBy   string     `json:"deleted_by,omitempty" db:"deleted_by,null"`
 }
 
-// ChatTitleMax is the most letters of a chat's title, made from its first
-// message's first line.
-const ChatTitleMax = 80
-
 // RunTasksMost is how many tasks one run may make, a chat's or a task's:
 // the next is refused, and the agent asks its person before making more.
 const RunTasksMost = 10
@@ -430,12 +426,15 @@ type Handoff struct {
 	ThreadID    ThreadID `json:"thread_id" db:"thread_id"` // the thread that handed it off: a chat's
 	TaskID      string   `json:"task_id" db:"task_id"`
 	RunID       string   `json:"run_id,omitempty" db:"run_id,null"`
-	How         string   `json:"how" db:"how"`
-	Outcome     string   `json:"outcome,omitempty" db:"outcome"`
-	Told        []string `json:"told,omitempty" db:"told,json"`
-	ToldAt      int64    `json:"told_at,omitempty" db:"told_at,null"`
-	CreatedAt   int64    `json:"created_at" db:"created_at"`
-	UpdatedSeq  int64    `json:"updated_seq" db:"updated_seq"`
+	// AskedBy is the person the run that handed it off was for: the run its
+	// outcome starts in the chat is for them too. "" when that is not known.
+	AskedBy    string   `json:"asked_by,omitempty" db:"asked_by,null"`
+	How        string   `json:"how" db:"how"`
+	Outcome    string   `json:"outcome,omitempty" db:"outcome"`
+	Told       []string `json:"told,omitempty" db:"told,json"`
+	ToldAt     int64    `json:"told_at,omitempty" db:"told_at,null"`
+	CreatedAt  int64    `json:"created_at" db:"created_at"`
+	UpdatedSeq int64    `json:"updated_seq" db:"updated_seq"`
 }
 
 // Relation types. One row per pair; the reverse name is derived when read.
