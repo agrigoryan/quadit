@@ -64,7 +64,7 @@ export function useSeen(ref: React.RefObject<HTMLElement | null>, wanted: boolea
 }
 
 /** The note under a starting run's line, by its stage; none once it works. */
-export function startingNote(stage: RunStage | undefined) {
+function startingNote(stage: RunStage | undefined) {
   if (stage === "working") return null;
   if (stage === "preparing") return "transcript.preparing" as const;
   if (stage === "resuming") return "transcript.resuming" as const;

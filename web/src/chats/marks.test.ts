@@ -32,12 +32,12 @@ describe("chatMark", () => {
     expect(chatMark(a, facts({ unreadItems: new Set(["t-a"]), lastRun: working }))).toBe("working");
   });
 
-  it("is working while its newest run is claimed or running", () => {
-    expect(chatMark(a, facts({ lastRun: new Map([["t-a", run("t-a", "claimed", 1)]]) }))).toBe("working");
+  it("is working while its newest run is running", () => {
     expect(chatMark(a, facts({ lastRun: new Map([["t-a", run("t-a", "running", 1)]]) }))).toBe("working");
   });
 
-  it("starting while its newest run is asked for and not taken yet", () => {
+  it("starting while its newest run is asked for, or its program has not taken the prompt", () => {
+    expect(chatMark(a, facts({ lastRun: new Map([["t-a", run("t-a", "claimed", 1)]]) }))).toBe("starting");
     expect(chatMark(a, facts({ lastRun: new Map([["t-a", run("t-a", "requested", 1)]]) }))).toBe("starting");
   });
 

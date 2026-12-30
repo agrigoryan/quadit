@@ -3,7 +3,8 @@
 // reader has), and the chat a task came from.
 
 import { useMemo } from "react";
-import { useLookupEvenIfGone, useRows } from "@/data/selectors";
+import { mayBeGivenWork } from "@/data/access";
+import { useLookupEvenIfGone, useMe, useMembers, useRows } from "@/data/selectors";
 import { chatAmong } from "@/data/threads";
 import type { Chat, Handoff } from "@/types/chats";
 import type { Task } from "@/types/core";
@@ -18,6 +19,23 @@ import { useEnsureTasks } from "@/data/find-task";
  */
 export function useMainChat(projectId?: string): Chat | undefined {
   return useRows("chats").find((c) => c.main && (projectId ? c.project_id === projectId : !c.project_id));
+}
+
+/** Whether people beside the reader may read the chat: its project's; the reader's own is theirs alone. */
+export function useSharedChat(chat: Chat): boolean {
+  const me = useMe().user_id;
+  const members = useMembers();
+  return (
+    !!chat.project_id &&
+    members.some(
+      (m) =>
+        m.kind !== "agent" &&
+        m.user_id !== me &&
+        !m.removed_at &&
+        !m.suspended_at &&
+        mayBeGivenWork(m, chat.project_id),
+    )
+  );
 }
 
 /** One task of a chat, as its side lists it. */

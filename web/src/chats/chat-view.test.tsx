@@ -237,7 +237,8 @@ describe("a chat's conversation", () => {
     const sent = posts();
     open({ runs: [run({ state: "running", ended_at: undefined })], messages: [message("m1", 1)] });
     const turn = screen.getByRole("article", { name: "Ada's turn" });
-    expect(within(turn).getByRole("button", { expanded: true })).toBeInTheDocument();
+    // Nothing to fold away yet.
+    expect(within(turn).queryByRole("button")).toBeNull();
     await waitFor(() => expect(server.streams).toHaveLength(1));
     act(() =>
       server.streams[0]?.send(
@@ -246,6 +247,7 @@ describe("a chat's conversation", () => {
       ),
     );
     expect(await within(turn).findByText("Looking at the floor plan.")).toBeInTheDocument();
+    expect(within(turn).getByRole("button", { expanded: true })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Stop @ada's run on C-1" }));
     await waitFor(() => expect(sent).toContainEqual({ type: "run.stop", args: { id: "r1" } }));
     // Asked: the turn says it is stopping, and offers Force stop.
@@ -275,19 +277,19 @@ describe("a chat's conversation", () => {
       messages: [message("m1", 1)],
     });
     const turn = screen.getByRole("article", { name: "Ada's turn" });
-    expect(within(turn).getByRole("button", { name: /^Starting/ })).toBeInTheDocument();
+    expect(within(turn).getByText("Starting")).toBeInTheDocument();
   });
 
-  it("says a run taken is working once rows come, not starting", async () => {
+  it("says a run taken is starting, whatever is made ready, and working once rows come", async () => {
     const server = fakeTranscripts();
     // A run of its own: transcripts read by earlier tests stay held by run id.
     open({ runs: [run({ id: "r-taken", state: "claimed", ended_at: undefined })], messages: [message("m1", 1)] });
     const turn = screen.getByRole("article", { name: "Ada's turn" });
-    // Taken, nothing written yet: at work, not Starting (that is a run not taken yet).
-    expect(within(turn).getByRole("button", { name: /^Working/ })).toBeInTheDocument();
+    expect(within(turn).getByText("Starting")).toBeInTheDocument();
     await waitFor(() => expect(server.streams).toHaveLength(1));
-    act(() => server.streams[0]?.send("items", page([], { ended: false, stage: "preparing", rev: 1 })));
-    expect(await within(turn).findByRole("button", { name: /^Preparing/ })).toBeInTheDocument();
+    act(() => server.streams[0]?.send("items", page([], { ended: false, stage: "resuming", rev: 1 })));
+    expect(within(turn).getByText("Starting")).toBeInTheDocument();
+    expect(within(turn).queryByText(/Resuming|session/)).toBeNull();
     act(() =>
       server.streams[0]?.send(
         "items",
@@ -295,9 +297,34 @@ describe("a chat's conversation", () => {
       ),
     );
     expect(await within(turn).findByText("Looking at the floor plan.")).toBeInTheDocument();
-    // Rows under it, though its row still says claimed and its stage said preparing: working.
+    // Rows under it, though its row still says claimed and its stage said resuming: working.
     expect(within(turn).getByRole("button", { name: /^Working/ })).toBeInTheDocument();
-    expect(within(turn).queryByRole("button", { name: /^(Starting|Preparing)/ })).toBeNull();
+    expect(within(turn).queryByText("Starting")).toBeNull();
+  });
+
+  it("says a start that takes long is slow, and for how long", () => {
+    fakeTranscripts();
+    const claimed_at = Date.now() - 3 * 60_000;
+    open({ runs: [run({ id: "r-slow", state: "claimed", claimed_at, accepted_at: undefined, ended_at: undefined })] });
+    const turn = screen.getByRole("article", { name: "Ada's turn" });
+    expect(within(turn).getByText(/^Claude Code has not answered for 3m.*longer than usual/)).toBeInTheDocument();
+  });
+
+  it("says whom a run was for and where it ran only where others read the chat too", async () => {
+    const ran = run({ state: "failed", reason: "program_error", place: { mode: "main" } });
+    open({ runs: [ran], messages: [message("m1", 1)] });
+    const place = "In the main checkout of its project's folder";
+    const turn = () => within(screen.getByRole("article", { name: "Ada's turn" }));
+    expect(turn().queryByRole("button", { name: "Details" })).toBeNull();
+    expect(turn().queryByText(place)).toBeNull();
+    // One who does not read this project does not share its chat.
+    const bea = { ...mia, user_id: "u2", name: "Bea", handle: "bea" };
+    open({ runs: [ran], messages: [message("m1", 1)], members: [mia, ada, { ...bea, scope: { projects: ["p2"] } }] });
+    expect(turn().queryByRole("button", { name: "Details" })).toBeNull();
+    open({ runs: [ran], messages: [message("m1", 1)], members: [mia, ada, bea] });
+    expect(turn().getByText(place)).toBeInTheDocument();
+    await userEvent.click(turn().getByRole("button", { name: "Details" }));
+    expect(turn().getByText("Mia")).toBeInTheDocument();
   });
 
   it("says a failed run in its line, and keeps it open on why", () => {
@@ -309,9 +336,9 @@ describe("a chat's conversation", () => {
 
   it("shows Held or Waiting without spinning when a requested run is waiting on a hold", () => {
     const req = run({ state: "requested", claimed_at: undefined, ended_at: undefined });
-    expect(foldWords(req, 1000, undefined, false, false)).toBe("Starting");
-    expect(foldWords(req, 1000, undefined, false, false, { reason: "account_held", until: 9999 })).toBe("Held");
-    expect(foldWords(req, 1000, undefined, false, false, { reason: "paused" })).toBe("Waiting");
+    expect(foldWords(req, 1000, false, false)).toBe("Starting");
+    expect(foldWords(req, 1000, false, false, { reason: "account_held", until: 9999 })).toBe("Held");
+    expect(foldWords(req, 1000, false, false, { reason: "paused" })).toBe("Waiting");
   });
 
   it("sends with Enter, makes a new line with Shift+Enter, and says where its agent would start", async () => {

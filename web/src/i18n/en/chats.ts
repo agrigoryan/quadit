@@ -99,6 +99,8 @@ export const chats = {
   "chats.turn.label": "{agent}'s turn",
   "chats.turn.tasks": "Tasks made in this turn",
   "chats.turn.starting": "Starting",
+  "chats.turn.slowStart":
+    "{program} has not answered for {duration}, longer than usual. You can stop it and send again.",
   "chats.turn.held": "Held",
   "chats.turn.waiting": "Waiting",
   "chats.turn.working": "Working for {duration}",

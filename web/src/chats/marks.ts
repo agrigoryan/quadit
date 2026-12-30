@@ -1,7 +1,8 @@
 // Where a chat stands, for its row in the sidebar: one mark by a fixed
 // priority. "needs": a question or an approval in it waits open on the
 // reader (an ordinary reply needs nobody: it is unread); "working": a run of it is at
-// work; "starting": a run of it is asked for, not yet taken;
+// work; "starting": a run of it is asked for, or its program has not taken
+// the prompt yet;
 // "failed": its last run failed, or the server stopped it (no person
 // did); "unread": an item of it in the reader's inbox is unread, or
 // something happened in it since the reader last had it open (in this
@@ -43,7 +44,8 @@ const failed = (run: Run | undefined) =>
 export function chatMark(chat: Chat, facts: MarkFacts): ChatMark {
   if (facts.asked.has(chat.thread_id)) return "needs";
   const run = facts.lastRun.get(chat.thread_id);
-  if (live(run)) return "working";
+  if (run?.state === "running") return "working";
+  if (run?.state === "claimed") return "starting";
   if (run?.state === "requested") {
     const waits = facts.waitsByRun?.[run.id];
     if (waits) return waits.reason === "account_held" ? "held" : "waiting";

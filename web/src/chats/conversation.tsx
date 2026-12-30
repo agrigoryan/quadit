@@ -13,7 +13,7 @@ import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { ArrowDown } from "lucide-react";
 import { AgentTurn, TaskCards } from "@/chats/agent-turn";
 import { ChatComposer } from "@/chats/chat-composer";
-import { useChatTasks } from "@/chats/data";
+import { useChatTasks, useSharedChat } from "@/chats/data";
 import { MessageBubble } from "@/chats/message-bubble";
 import { useSchedules } from "@/chats/schedules";
 import { OutcomeThinLine } from "@/chats/outcome-line";
@@ -149,6 +149,7 @@ export function Conversation({ chat, loading, waiting }: Props) {
     () => chatTurns(timeline, { me, isAgent: (id) => members[id]?.kind === "agent", handoffs, schedules }),
     [timeline, me, members, handoffs, schedules],
   );
+  const shared = useSharedChat(chat);
   const chatTasks = useChatTasks(chat);
   const tasks = useMemo(() => new Map(chatTasks.map((item) => [item.task.id, item])), [chatTasks]);
   const can = useCan();
@@ -219,6 +220,7 @@ export function Conversation({ chat, loading, waiting }: Props) {
                         <AgentTurn
                           turn={item}
                           chat={chat}
+                          shared={shared}
                           tasks={tasks}
                           waits={item.run ? waits[item.run.id] : undefined}
                           now={now}

@@ -24,10 +24,10 @@ import { Entries } from "@/detail/transcript/entries";
 import { doingNow, planOf } from "@/detail/transcript/plan";
 import { RunFacts, RunFiles } from "@/detail/transcript/run-facts";
 import { RunPlace } from "@/detail/transcript/run-place";
-import { lastWords, RetryButton, sameWords, startingNote, useSeen } from "@/detail/transcript/run-block";
+import { lastWords, RetryButton, sameWords, useSeen } from "@/detail/transcript/run-block";
 import { RunStop, StoppedNote } from "@/detail/transcript/run-stop";
 import { useTranscriptShows } from "@/detail/transcript/shows";
-import { stageOf, thinkingNow } from "@/detail/transcript/stage";
+import { thinkingNow } from "@/detail/transcript/stage";
 import { entriesOf } from "@/detail/transcript/stretches";
 import { Waits } from "@/insights/agents/run-row";
 import { programName, reasonWords } from "@/insights/agents/run-words";
@@ -55,20 +55,12 @@ function workedMs(run: Run, now: number): number | null {
 const stepsOf = (items: readonly TranscriptItem[]) =>
   items.filter((item) => !item.parent && (item.kind === "tool" || item.kind === "subagent")).length;
 
-/** The fold's line: what the run is or did, for how long. */
 /**
- * The fold's words. Starting is only a run not taken yet, as the
- * lists say it; one taken is at work: preparing or resuming while the
- * server says so and it has written nothing, else working (or thinking).
+ * The fold's words: what the run is or did, for how long. It is starting
+ * until its program runs with the prompt or has written something, whatever
+ * is being made ready meanwhile; then working (or thinking).
  */
-export function foldWords(
-  run: Run,
-  now: number,
-  stage: string | undefined,
-  thinking: boolean,
-  rows: boolean,
-  waits?: WaitsFor,
-): string {
+export function foldWords(run: Run, now: number, thinking: boolean, rows: boolean, waits?: WaitsFor): string {
   const ms = workedMs(run, now);
   const duration = ms !== null && ms >= 1000 ? lengthOfMs(ms) : null;
   const working = () => {
@@ -80,8 +72,7 @@ export function foldWords(
       if (waits) return t(waits.reason === "account_held" ? "chats.turn.held" : "chats.turn.waiting");
       return t("chats.turn.starting");
     case "claimed":
-      if (!rows && (stage === "preparing" || stage === "resuming")) return t(`transcript.stage.${stage}`);
-      return working();
+      return rows ? working() : t("chats.turn.starting");
     case "running":
       return working();
     case "failed":
@@ -108,8 +99,19 @@ function FoldMark({ run, waits }: { run: Run; waits: WaitsFor | undefined }) {
   );
 }
 
+/** Past this long without a word from its program, a start is said to be slow: most take seconds. */
+const SLOW_START_MS = 60_000;
+
+/** How long a run has been starting, once that is long. */
+function slowStart(run: Run, now: number): string | null {
+  const waited = now - (run.claimed_at ?? now);
+  return waited >= SLOW_START_MS ? lengthOfMs(waited) : null;
+}
+
 interface RunProps {
   run: Run;
+  /** Other people read the chat too: the run's facts (whom it was for, when, its use) and its place are shown. */
+  shared: boolean;
   /** The reply it made, whose words the transcript's last ones are not said twice beside. */
   reply: Message | undefined;
   waits: WaitsFor | undefined;
@@ -120,7 +122,7 @@ interface RunProps {
   children: (last: ReactNode) => ReactNode;
 }
 
-function RunFold({ run, reply, waits, now, retryable, readOnly, children }: RunProps) {
+function RunFold({ run, shared, reply, waits, now, retryable, readOnly, children }: RunProps) {
   const agent = useMember(run.agent_id);
   const shows = useTranscriptShows();
   const here = useRef<HTMLDivElement>(null);
@@ -148,7 +150,6 @@ function RunFold({ run, reply, waits, now, retryable, readOnly, children }: RunP
   // The reply says the last words, or (with no reply) the turn says them as its reply: not said twice.
   const spoken = last?.kind === "text" && (!reply || sameWords(last.item.body ?? "", reply.body)) ? last : undefined;
   const entries = useMemo(() => (spoken ? all.filter((entry) => entry !== spoken) : all), [all, spoken]);
-  const stage = stageOf(run, transcript);
   // Rows come before the run's own row says it runs: with any, it is at work.
   const rows = transcript.items.length > 0;
   const thinking = useMemo(
@@ -165,15 +166,32 @@ function RunFold({ run, reply, waits, now, retryable, readOnly, children }: RunP
   );
   const doing = doingNow(plan);
   const steps = transcript.state === "ready" || live ? stepsOf(transcript.items) : 0;
-  const words = [
-    foldWords(run, now, stage, thinking, rows, waits),
-    steps > 0 ? t("chats.turn.steps", { n: steps }) : "",
-  ]
+  const words = [foldWords(run, now, thinking, rows, waits), steps > 0 ? t("chats.turn.steps", { n: steps }) : ""]
     .filter(Boolean)
     .join(" · ");
   const program = programName(run.program || agent?.program);
-  const note = run.state === "claimed" && !rows ? startingNote(stage) : null;
+  const slow = run.state === "claimed" && !rows ? slowStart(run, now) : null;
   const reason = run.state === "failed" || run.state === "not_started" ? reasonWords(run, agent) : null;
+
+  const noted = !!(waits || slow || reason || retryable || run.state === "stopped" || run.stop_requested_at);
+  // With nothing under it, its line is words alone: a start, or a reply given with no steps.
+  const reading = !open && transcript.state !== "ready" && transcript.state !== "none";
+  const opens = shared || noted || reading || entries.length > 0 || !!run.files?.length;
+  const line = cx(
+    "-ml-1 flex min-w-0 items-center gap-1.5 rounded-sm px-1 py-0.5 text-left text-sm",
+    troubled && run.state !== "stopped" ? "text-danger" : "text-ink-2",
+  );
+  const saying = (
+    <>
+      <span className="truncate">{words}</span>
+      {doing && (
+        <span className="truncate text-ink">
+          <span aria-hidden> · </span>
+          {t("transcript.plan.now", { entry: doing })}
+        </span>
+      )}
+    </>
+  );
 
   // Its last words, or its summary when its transcript holds none, said as the turn's reply.
   const lastSaid =
@@ -187,38 +205,35 @@ function RunFold({ run, reply, waits, now, retryable, readOnly, children }: RunP
     <>
       <div ref={here} className="flex flex-col gap-1.5">
         <div className="flex min-h-7 items-center gap-2">
-          <button
-            type="button"
-            aria-expanded={expanded}
-            aria-controls={body}
-            onClick={() => setChosen(!expanded)}
-            className={cx(
-              "group -ml-1 flex min-w-0 items-center gap-1.5 rounded-sm px-1 py-0.5 text-left text-sm hover:bg-hover max-md:min-h-9",
-              troubled ? "text-danger" : "text-ink-2 hover:text-ink",
-              run.state === "stopped" && "text-ink-2",
-            )}
-          >
-            <FoldMark run={run} waits={waits} />
-            <span className="truncate">{words}</span>
-            {doing && (
-              <span className="truncate text-ink">
-                <span aria-hidden> · </span>
-                {t("transcript.plan.now", { entry: doing })}
-              </span>
-            )}
-          </button>
+          {opens ? (
+            <button
+              type="button"
+              aria-expanded={expanded}
+              aria-controls={body}
+              onClick={() => setChosen(!expanded)}
+              className={cx(line, "group hover:bg-hover max-md:min-h-9", !troubled && "hover:text-ink")}
+            >
+              <FoldMark run={run} waits={waits} />
+              {saying}
+            </button>
+          ) : (
+            <p className={line}>
+              {open && <FoldMark run={run} waits={waits} />}
+              {saying}
+            </p>
+          )}
           {!!run.ended_at && (
             <span className="opacity-0 transition-opacity group-hover/turn:opacity-100 group-focus-within/turn:opacity-100">
               <When at={run.ended_at} />
             </span>
           )}
         </div>
-        {expanded && (
+        {opens && expanded && (
           <div id={body} className="flex flex-col gap-2.5 border-l-2 border-line pl-3 ml-0.5">
-            {(waits || note || reason || retryable || run.state === "stopped" || run.stop_requested_at) && (
+            {noted && (
               <div className="flex flex-col gap-0.5 text-xs text-ink-2">
                 {run.state === "requested" && waits && <Waits run={run} waits={waits} agent={agent} now={now} />}
-                {note && t(note, { program })}
+                {slow && t("chats.turn.slowStart", { program, duration: slow })}
                 {reason && (
                   <>
                     <span>{reason.why}</span>
@@ -231,7 +246,7 @@ function RunFold({ run, reply, waits, now, retryable, readOnly, children }: RunP
                 {retryable && !readOnly && <RetryButton run={run} />}
               </div>
             )}
-            <RunPlace run={run} />
+            {shared && <RunPlace run={run} />}
             {transcript.state === "loading" && transcript.items.length === 0 && !live && (
               <p className="text-xs text-ink-2">{t("transcript.reading")}</p>
             )}
@@ -245,15 +260,17 @@ function RunFold({ run, reply, waits, now, retryable, readOnly, children }: RunP
             )}
             {entries.length > 0 && <Entries entries={entries} settled={transcript.caughtUp} />}
             <RunFiles run={run} />
-            <button
-              type="button"
-              aria-expanded={details}
-              onClick={() => setDetails(!details)}
-              className="w-fit rounded-sm text-xs text-ink-3 underline-offset-2 hover:text-ink hover:underline max-md:py-1.5"
-            >
-              {t(details ? "transcript.detailsHide" : "transcript.details")}
-            </button>
-            {details && (
+            {shared && (
+              <button
+                type="button"
+                aria-expanded={details}
+                onClick={() => setDetails(!details)}
+                className="w-fit rounded-sm text-xs text-ink-3 underline-offset-2 hover:text-ink hover:underline max-md:py-1.5"
+              >
+                {t(details ? "transcript.detailsHide" : "transcript.details")}
+              </button>
+            )}
+            {shared && details && (
               <RunFacts
                 run={run}
                 usage={live ? transcript.usage : undefined}
@@ -285,6 +302,7 @@ interface Props {
   turn: TurnItem;
   /** The chat's tasks the reader has, by task id. */
   chat: Chat;
+  shared: boolean;
   tasks: ReadonlyMap<string, ChatTask>;
   waits: WaitsFor | undefined;
   now: number;
@@ -293,7 +311,7 @@ interface Props {
   files: Dict<Attached[]>;
 }
 
-export function AgentTurn({ turn, chat, tasks, waits, now, retryable, readOnly, files }: Props) {
+export function AgentTurn({ turn, chat, shared, tasks, waits, now, retryable, readOnly, files }: Props) {
   const agent = useMember(turn.run?.agent_id ?? turn.reply?.author_id);
   const cards = turn.handoffs.flatMap((h) => tasks.get(h.task_id) ?? []);
   const name = agent?.name ?? t("common.agent");
@@ -308,7 +326,7 @@ export function AgentTurn({ turn, chat, tasks, waits, now, retryable, readOnly, 
   );
   return (
     <article aria-label={t("chats.turn.label", { agent: name })} className="group/turn flex flex-col gap-2">
-      {turn.newSession && turn.run && (
+      {shared && turn.newSession && turn.run && (
         <p className="flex items-center gap-2 text-xs text-ink-3">
           <span aria-hidden className="h-px flex-1 bg-line" />
           <span className="shrink-0">
@@ -324,7 +342,15 @@ export function AgentTurn({ turn, chat, tasks, waits, now, retryable, readOnly, 
         </p>
       )}
       {turn.run ? (
-        <RunFold run={turn.run} reply={turn.reply} waits={waits} now={now} retryable={retryable} readOnly={readOnly}>
+        <RunFold
+          run={turn.run}
+          shared={shared}
+          reply={turn.reply}
+          waits={waits}
+          now={now}
+          retryable={retryable}
+          readOnly={readOnly}
+        >
           {tail}
         </RunFold>
       ) : (

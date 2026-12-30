@@ -16,6 +16,14 @@ export function stageOf(run: Run, transcript: Pick<Transcript, "stage" | "items"
 }
 
 /**
+ * A run's stage as a chat says it: only starting, until it works. Whether
+ * its folder is prepared or its session resumed is nothing to a person
+ * waiting for a reply; a task's timeline says which.
+ */
+export const plainStage = (stage: RunStage | undefined): RunStage | undefined =>
+  stage === "preparing" || stage === "resuming" ? "starting" : stage;
+
+/**
  * Whether a working run is thinking now: its only item still running (its
  * plan apart) is a thinking, so that its line does not read as idle while
  * the program thinks with nothing else to show. A transcript that has

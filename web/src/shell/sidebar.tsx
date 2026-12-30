@@ -38,8 +38,10 @@ function Places({ group, slug, collapsed }: { group: DestinationGroup; slug: str
             key={place.id}
             {...row}
             count={place.count === "unread" ? unread.needs : undefined}
-            dot={
-              place.count === "unread" && unread.updates > 0 ? t("nav.unreadUpdates", { n: unread.updates }) : undefined
+            mark={
+              place.count === "unread" && unread.updates > 0
+                ? { kind: "new", label: t("nav.unreadUpdates", { n: unread.updates }) }
+                : undefined
             }
             loud={!!place.count}
           />

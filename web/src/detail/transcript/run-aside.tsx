@@ -6,18 +6,21 @@
 import { useMemo } from "react";
 import { useTranscript } from "@/data/run-items";
 import { useMember, useRows } from "@/data/selectors";
+import { isChat, useThreadTaskOrChat } from "@/data/threads";
 import { t } from "@/lib/i18n";
 import type { Run } from "@/types/runs";
 import { RunFacts } from "@/detail/transcript/run-facts";
 import { RunPlace } from "@/detail/transcript/run-place";
-import { stageOf, thinkingNow } from "@/detail/transcript/stage";
+import { plainStage, stageOf, thinkingNow } from "@/detail/transcript/stage";
 import { StateMark } from "@/insights/agents/run-row";
 import { Avatar } from "@/ui/avatar";
 
 function RunAtWork({ run }: { run: Run }) {
   const agent = useMember(run.agent_id);
   const transcript = useTranscript(run.id, "live");
-  const stage = stageOf(run, transcript);
+  const on = useThreadTaskOrChat(run.thread_id);
+  const told = stageOf(run, transcript);
+  const stage = on && isChat(on) ? plainStage(told) : told;
   const thinking = thinkingNow(run, transcript);
   return (
     <section aria-label={t("transcript.atWork", { agent: agent ? `@${agent.handle}` : t("common.agent") })}>

@@ -1,11 +1,25 @@
 // One destination in a navigation list: an icon, a label and a count.
 
 import type { ReactNode } from "react";
+import { Clock, Loader, X } from "lucide-react";
 import { Link, NavLink } from "react-router";
 import { cx } from "@/lib/cx";
 import { formatNumber } from "@/lib/i18n";
 import { ui } from "@/lib/ui-state";
 import { Tooltip } from "@/ui/tooltip";
+
+/**
+ * What a destination has to say beside its name, one look for each kind
+ * wherever it is shown: `new`, something the reader has not seen (a blue
+ * dot, gone once they have); `needs`, it waits for the reader (a yellow
+ * dot, until they answer); `working`, an agent is at work (turning);
+ * `waiting`, one waits to start (a clock); `failed` (a cross). Its label
+ * says it to those who point at it, and to screen readers.
+ */
+export interface NavMark {
+  kind: "new" | "needs" | "working" | "waiting" | "failed";
+  label: string;
+}
 
 interface Props {
   to: string;
@@ -14,10 +28,8 @@ interface Props {
   /** A count at the right; `loud` gives it the highlighter. */
   count?: number;
   loud?: boolean;
-  /** With no count to show: a quiet dot there instead, said by this label (something waits, none of it urgent). */
-  dot?: string;
-  /** The dot's colour: quiet (the default), the highlighter (it needs the person), or the accent (at work). */
-  dotTone?: "quiet" | "loud" | "working";
+  /** Shown at the right when there is no count to show. */
+  mark?: NavMark;
   /** Icons only: the label moves into a tooltip. */
   collapsed?: boolean;
   /** The keys that go here, shown in that tooltip. */
@@ -29,27 +41,55 @@ interface Props {
   current?: boolean;
 }
 
-export function NavItem({
-  to,
-  icon,
-  label,
-  count,
-  loud,
-  dot,
-  dotTone = "quiet",
-  collapsed,
-  hint,
-  nested,
-  end,
-  current,
-}: Props) {
-  const quiet = !count && dot;
+function MarkShape({ kind }: { kind: NavMark["kind"] }) {
+  switch (kind) {
+    case "new":
+      return <span className="size-1.5 rounded-full bg-accent" />;
+    case "needs":
+      return <span className="size-1.5 rounded-full bg-move" />;
+    case "working":
+      return <Loader className="size-3 animate-spin text-ink-2 [animation-duration:2.4s]" aria-hidden />;
+    case "waiting":
+      return <Clock className="size-3 text-ink-3" aria-hidden />;
+    case "failed":
+      return <X className="size-3 text-danger" strokeWidth={2.4} aria-hidden />;
+  }
+}
+
+/** The mark in its row: as wide as a count, so that it is easy to point at; folded to icons, at the icon's corner. */
+function Mark({ mark, collapsed }: { mark: NavMark; collapsed?: boolean }) {
+  const shape = (
+    <span
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a mark drawn with CSS or an icon, said by its label
+      role="img"
+      aria-label={mark.label}
+      className={cx(
+        "flex shrink-0 items-center justify-center",
+        collapsed ? "absolute mt-[-14px] ml-[14px] rounded-full bg-sunken p-0.5" : "size-[18px]",
+      )}
+    >
+      <MarkShape kind={mark.kind} />
+    </span>
+  );
+  // Folded, the row's own tooltip says it.
+  return collapsed ? (
+    shape
+  ) : (
+    <Tooltip label={mark.label} side="right">
+      {shape}
+    </Tooltip>
+  );
+}
+
+export function NavItem({ to, icon, label, count, loud, mark, collapsed, hint, nested, end, current }: Props) {
+  const said = count ? undefined : mark;
+  const words = said ? `${label} · ${said.label}` : label;
   // The current page is marked by aria-current, not by a className function: folded to icons the link is the
   // tooltip's trigger, which joins class names as strings and would drop a function.
   const shared = {
     to,
     onClick: () => ui.setDrawer(false),
-    "aria-label": collapsed ? label : undefined,
+    "aria-label": collapsed ? words : undefined,
     className: cx(
       "group flex h-7 items-center gap-2 rounded-md text-sm text-ink-2 transition-colors hover:bg-press/60 hover:text-ink",
       "[&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-ink-3",
@@ -74,18 +114,7 @@ export function NavItem({
       {collapsed && !!count && loud && (
         <span className="absolute mt-[-14px] ml-[14px] size-2 rounded-full bg-move ring-2 ring-sunken" />
       )}
-      {quiet && (
-        <span
-          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a dot drawn with CSS, said by its label
-          role="img"
-          aria-label={dot}
-          className={cx(
-            "size-1.5 rounded-full",
-            dotTone === "loud" ? "bg-move" : dotTone === "working" ? "bg-accent" : "bg-ink-3",
-            collapsed ? "absolute mt-[-14px] ml-[14px] ring-2 ring-sunken" : "mr-1.5 shrink-0",
-          )}
-        />
-      )}
+      {said && <Mark mark={said} collapsed={collapsed} />}
     </>
   );
   const link =
@@ -100,7 +129,7 @@ export function NavItem({
     );
   if (!collapsed) return link;
   return (
-    <Tooltip label={label} hint={hint} side="right">
+    <Tooltip label={words} hint={hint} side="right">
       {link}
     </Tooltip>
   );
