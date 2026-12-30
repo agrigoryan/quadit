@@ -336,7 +336,7 @@ func run(which string, args []string) int {
 		case step.Quadit != nil:
 			args := make([]string, len(step.Quadit))
 			for i, a := range step.Quadit {
-				args[i] = strings.ReplaceAll(a, "{key}", keyIn.FindString(prompt.text))
+				args[i] = strings.ReplaceAll(a, "{key}", keyOf(prompt.text))
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			cmd := exec.CommandContext(ctx, "quadit", args...)
@@ -384,8 +384,16 @@ func run(which string, args []string) int {
 	return 0
 }
 
-// keyIn is the first key a prompt names: its task's, or its chat's (C-7).
-var keyIn = regexp.MustCompile(`\b(?:C|[A-Z][A-Z0-9]{1,9})-[0-9]+\b`)
+// keyIn is the key of a prompt's own task or chat (C-7), where its first
+// sentence says it: a folder's name before it may look like one too.
+var keyIn = regexp.MustCompile(`(?:for task|started you again on|agent chat) ((?:C|[A-Z][A-Z0-9]{1,9})-[0-9]+)\b`)
+
+func keyOf(prompt string) string {
+	if m := keyIn.FindStringSubmatch(prompt); m != nil {
+		return m[1]
+	}
+	return ""
+}
 
 // withoutFake is env without what makes a binary a fake program: the
 // quadit a step runs is the test binary as quadit.

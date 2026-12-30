@@ -465,20 +465,29 @@ function runCards(
  * after the last one its run heard: what its person wrote after the run
  * started, up to heard_at. What a schedule posts in that person's name is
  * never heard so: it waits for a run of its own. What the agent itself
- * wrote meanwhile (its answer to what it heard) comes before its reply too.
+ * wrote meanwhile (its answer to what it heard) comes before its reply too,
+ * and the next run of its session after both.
  */
 function repliesAfterWhatWasHeard(cards: RunCard[], atoms: Atom[]): Atom[] {
-  return cards.flatMap(({ item, seq }) => {
-    const { run, reply } = item;
+  const out: Atom[] = [];
+  /** How far down the runs of each session reach so far. */
+  const reached = new Map<string, number>();
+  for (const card of cards) {
+    const { run, reply } = card.item;
+    card.seq = Math.max(card.seq, reached.get(run.session_id) ?? 0);
     const heardAt = run.heard_at;
-    if (!heardAt || !reply) return [];
-    const heard = saidAfter(run.asked_by, seq, atoms, (said) => !said.schedule_id && said.created_at <= heardAt);
-    if (heard.length === 0) return [];
-    item.replyBelow = true;
-    const repliedAt = reply.comment.created_at;
-    const answered = saidAfter(run.agent_id, Math.max(...heard), atoms, (said) => said.created_at <= repliedAt);
-    return [{ kind: "comment", at: repliedAt, seq: Math.max(...heard, ...answered) + 0.25, thread: reply }];
-  });
+    if (!heardAt) continue;
+    const heard = saidAfter(run.asked_by, card.seq, atoms, (said) => !said.schedule_id && said.created_at <= heardAt);
+    if (heard.length === 0) continue;
+    const until = reply?.comment.created_at ?? run.ended_at ?? Infinity;
+    const answered = saidAfter(run.agent_id, Math.max(...heard), atoms, (said) => said.created_at <= until);
+    const last = Math.max(...heard, ...answered);
+    reached.set(run.session_id, last + 0.5);
+    if (!reply) continue;
+    card.item.replyBelow = true;
+    out.push({ kind: "comment", at: reply.comment.created_at, seq: last + 0.25, thread: reply });
+  }
+  return out;
 }
 
 /** Whether a comment was written at or after a place in the feed; one not yet placed (just written here) was. */

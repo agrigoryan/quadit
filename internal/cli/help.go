@@ -221,7 +221,8 @@ In an agent chat
     says what was said since your last run, and quadit show C-7 before=SEQ reads further back.
   - What the person writes while you work, you answer at once, before you go on: quadit comment C-7
     "…", in a line or two. It shows under their words; what you write between your actions shows
-    only in the run's work. Do not repeat it in your last message.
+    only in the run's work. Do not repeat it in your last message. With nothing else left to do,
+    answer in your last message instead.
   - Do yourself only what is quick: a question, a lookup, a few files read, how the work stands.
     Anything longer (a code review, research, a change that is not small) is a task, also when it
     changes no file: the person can follow it, and you stay free to answer. Do not give it to your

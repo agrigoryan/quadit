@@ -284,6 +284,31 @@ describe("buildTimeline", () => {
       "comment:later",
       "comment:next",
     ]);
+    // The next run, asked by what was written before that answer, follows it, the reply there yet or not.
+    const between = {
+      events: sources.events,
+      comments: {
+        ...sources.comments,
+        answer: comment("answer", 14, { author_id: "a1" }),
+        later: comment("later", 13, { author_id: "u2" }),
+      },
+    };
+    between.events = [10, 12, 13, 14, 15].map((seq, i) =>
+      ev(seq, "message.created", { entity_id: ["c1", "heard", "later", "answer", "reply"][i] }),
+    );
+    const next = run("r2", { asked_by: "u2", agent_id: "a1", cause_seq: 13, requested_at: 99_000 });
+    const order = ["comment:c1", "run:r1", "comment:heard", "comment:later", "comment:answer"];
+    const { next: _, ...replied } = between.comments;
+    expect(said(timeline({ events: between.events, comments: replied, runs: [run("r1", heard), next] }))).toEqual([
+      ...order,
+      "comment:reply",
+      "run:r2",
+    ]);
+    const { reply: __, ...working } = replied;
+    expect(said(timeline({ events: between.events, comments: working, runs: [run("r1", heard), next] }))).toEqual([
+      ...order,
+      "run:r2",
+    ]);
   });
 
   it("puts a run after all its person had written when it started, and where it was asked until then", () => {

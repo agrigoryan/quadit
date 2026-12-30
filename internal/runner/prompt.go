@@ -362,11 +362,12 @@ func itemHeadLine(item wire.Item, key string) string {
 
 // buildMessage is what the agent is told while it works: items, with nonce
 // between their lines, for the task or chat key; all are the words of
-// asker, whom its run is for. In a chat it answers them at once.
+// asker, whom its run is for. In a chat it answers a message at once; a
+// question's answer, or one sent back as unclear, is acted on instead.
 func buildMessage(key, asker string, items []wire.Item, nonce string) string {
 	records, _ := promptFacts{Key: key, Items: items}.records(itemsTextMost) // its first is cut to a line where it does not fit
 	text := promptMeanwhile
-	if wire.ChatKeyForm.MatchString(key) {
+	if wire.ChatKeyForm.MatchString(key) && slices.ContainsFunc(items, func(it wire.Item) bool { return it.Decision == "" }) {
 		text = chatMeanwhile
 	}
 	return strings.NewReplacer("{key}", key, "{asker}", "@"+strings.TrimPrefix(asker, "@"), "{nonce}", nonce, "{items}", strings.Join(records, "\n")).Replace(text)
