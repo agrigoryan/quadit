@@ -119,7 +119,7 @@ describe("a message for an agent at work", () => {
     const run = works();
     mergeRows("runs", [run]);
     const box = show();
-    // For no one's work: nothing to stop.
+    // For no one at work: nothing to stop.
     await user.type(box, "@ana look");
     expect(stopAndSend()).toBeNull();
     await user.clear(box);

@@ -1,5 +1,5 @@
 // One turn of a chat's agent, as one block with no frame: first a line that
-// folds what its run did ("Worked for 5s · 4 steps"), open while the run is
+// folds what its run did ("Worked for 5s · Ran 6 commands and edited 3 files"), open while the run is
 // at work with the rows its transcript gives as they come (its words among
 // them). One that ends while it is watched stays open; one that had ended
 // when the chat was opened is folded, but for a run that failed, was
@@ -38,6 +38,7 @@ import { RunStop, SilentNote, StoppedNote } from "@/detail/transcript/run-stop";
 import { useTranscriptShows } from "@/detail/transcript/shows";
 import { heardFrom, thinkingNow } from "@/detail/transcript/stage";
 import { type Entry, entriesOf } from "@/detail/transcript/stretches";
+import { useWhatItDid } from "@/detail/transcript/what-it-did";
 import { RepliedOn, Waits } from "@/insights/agents/run-row";
 import { silentMs, startedAt, waitsNow, workedMs } from "@/insights/agents/run-state";
 import { reasonWords } from "@/insights/agents/run-words";
@@ -46,16 +47,11 @@ import { t } from "@/lib/i18n";
 import { lengthOfMs } from "@/lib/time";
 import type { Chat } from "@/types/chats";
 import type { Attached, Message } from "@/types/core";
-import type { TranscriptItem } from "@/types/transcript";
 import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
 import { Avatar } from "@/ui/avatar";
 import { Button } from "@/ui/button";
 import { FileGrid } from "@/ui/file-grid";
 import { Markdown } from "@/ui/markdown";
-
-/** The steps a run took: its calls of tools and subagents, at the top. */
-const stepsOf = (items: readonly TranscriptItem[]) =>
-  items.filter((item) => !item.parent && (item.kind === "tool" || item.kind === "subagent")).length;
 
 /**
  * The fold's words: what the run is or did, for how long. It is at work
@@ -123,7 +119,7 @@ function RunFold({ run, shared, reply, waits: told, now, retryable, readOnly, ch
   // the reader's eye: it stays as it was.
   const [chosen, setChosen] = useState<boolean | null>(null);
   const [wasOpen, setWasOpen] = useState(open);
-  /** The reader saw it's work: its words stay where they were said. */
+  /** The reader saw it at work: its words stay where they were said. */
   const [watched] = useState(open);
   if (wasOpen !== open) {
     setWasOpen(open);
@@ -132,7 +128,7 @@ function RunFold({ run, shared, reply, waits: told, now, retryable, readOnly, ch
   const expanded = chosen ?? (open || troubled);
   const [details, setDetails] = useState(false);
   const seen = useSeen(here, !open);
-  // Followed while it works; an ended one is read when opened or scrolled to, for its steps and its last words.
+  // Followed while it works; an ended one is read when opened or scrolled to, for what it did and its last words.
   const want: TranscriptWant = live ? "live" : !open && (expanded || seen) ? "once" : "none";
   const transcript = useTranscript(run.id, want);
   const said = !open || transcript.ended;
@@ -155,10 +151,8 @@ function RunFold({ run, shared, reply, waits: told, now, retryable, readOnly, ch
     [live, transcript.items, transcript.ended],
   );
   const doing = doingNow(plan);
-  const steps = transcript.state === "ready" || live ? stepsOf(transcript.items) : 0;
-  const words = [foldWords(run, now, thinking, waits), steps > 0 ? t("chats.turn.steps", { n: steps }) : ""]
-    .filter(Boolean)
-    .join(" · ");
+  const did = useWhatItDid(ended, transcript, shows);
+  const words = [foldWords(run, now, thinking, waits), did].filter(Boolean).join(" · ");
   const silent = silentMs(run, told, heardFrom(run, transcript), now);
   const reason = run.state === "failed" || run.state === "not_started" ? reasonWords(run, agent) : null;
 
@@ -172,7 +166,8 @@ function RunFold({ run, shared, reply, waits: told, now, retryable, readOnly, ch
   );
   const saying = (
     <>
-      <span className="truncate">{words}</span>
+      {/* On a phone what it did may take a second line: it is what the line is there to say. */}
+      <span className={did ? "min-w-0" : "truncate"}>{words}</span>
       {doing && (
         <span className="truncate text-ink">
           <span aria-hidden> · </span>

@@ -117,6 +117,8 @@ interface Seed {
   events?: FeedEvent[];
   chat?: Chat;
   members?: Member[];
+  /** What an ended run's transcript reads as. */
+  items?: TranscriptItem[];
   /** The address opened: the chat's own without. */
   at?: string;
 }
@@ -156,6 +158,7 @@ function open({
   events = [],
   chat = fakeChat(),
   members = [mia, ada, cody],
+  items,
   at = "/acme/p/SVA/chat",
 }: Seed = {}) {
   cleanup();
@@ -181,7 +184,7 @@ function open({
     if (path.includes("/events?")) return { events, more: false };
     if (path.includes("/chats/C-1?raw=1")) return { chat, messages, attachments: [], runs };
     if (path.includes("/run-outlook")) return { outlook: "starts", mode: "in_place" };
-    if (path.includes("/items")) return page([], { ended: false });
+    if (path.includes("/items")) return items ? page(items) : page([], { ended: false });
     return {};
   });
   render(
@@ -231,6 +234,53 @@ describe("a chat's conversation", () => {
 
     await userEvent.click(fold);
     expect(fold).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("says on a finished turn's line what was done, which opens to the command and its output", async () => {
+    // The turn is on screen, so its transcript is read without a click.
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(private seen: (entries: { isIntersecting: boolean }[]) => void) {}
+        observe() {
+          this.seen([{ isIntersecting: true }]);
+        }
+        disconnect() {}
+      },
+    );
+    open({
+      runs: [run({ id: "r9" })],
+      messages: [message("m1", 1), message("m2", 5, { author_id: "a1", run_id: "r9", body: "All green." })],
+      items: [
+        { ordinal: 1, rev: 1, kind: "text", state: "ok", body: "Testing first." },
+        {
+          ordinal: 2,
+          rev: 2,
+          kind: "tool",
+          state: "ok",
+          tool: "Bash",
+          title: "go test ./...",
+          body: "every package passed",
+        },
+        { ordinal: 3, rev: 3, kind: "tool", state: "ok", tool: "Edit", title: "x.go", meta: { path: "x.go" } },
+        { ordinal: 4, rev: 4, kind: "text", state: "ok", body: "All green." },
+      ],
+    });
+    const turn = screen.getByRole("article", { name: "Ada's turn" });
+    const line = await within(turn).findByRole("button", { name: "Worked for 5s · Ran a command and edited a file" });
+    await userEvent.click(line);
+    expect(within(turn).getByText("Testing first.")).toBeInTheDocument();
+    await userEvent.click(within(turn).getByRole("button", { name: "Ran a command and edited a file" }));
+    await userEvent.click(within(turn).getByRole("button", { name: /go test/ }));
+    expect(within(turn).getByText("every package passed")).toBeInTheDocument();
+  });
+
+  it("names the program beside the agent only where two agents share a name", () => {
+    open();
+    const picker = () => screen.getAllByRole("button", { name: "Agent that answers here: @ada" })[0];
+    expect(picker()).not.toHaveTextContent("Claude Code");
+    open({ members: [mia, { ...ada, program: "claude" }, { ...cody, name: "Ada", program: "codex" }] });
+    expect(picker()).toHaveTextContent("Claude Code");
   });
 
   it("keeps a working run open with its live words, and its message box offers Stop", async () => {

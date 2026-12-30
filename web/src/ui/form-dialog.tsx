@@ -27,6 +27,8 @@ interface Props {
   onSubmit: () => Promise<unknown> | void;
   /** Cancel, Escape, the close button, and a submit that went through. */
   onClose: () => void;
+  /** What takes the cursor back when it closes, where what opened it is gone (a menu's item). */
+  finalFocus?: () => HTMLElement | null | undefined;
   /** The fields. The first one has the focus when the dialog opens. */
   children: ReactNode;
 }
@@ -48,6 +50,7 @@ export function FormDialog({
   errors,
   onSubmit,
   onClose,
+  finalFocus,
   children,
 }: Props) {
   const id = useId();
@@ -69,6 +72,7 @@ export function FormDialog({
       title={title}
       description={description}
       size={size}
+      finalFocus={finalFocus}
       footer={
         <>
           <Button className="max-sm:h-10" onClick={onClose}>

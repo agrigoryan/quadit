@@ -24,12 +24,14 @@ export function useAnsweringAgent(chat: Chat): Member | undefined {
   return agents.length === 1 ? agents[0] : undefined;
 }
 
-function Shown({ agent }: { agent: Member | undefined }) {
+/** `among`: the agents there are to choose from. Two that share a name are told apart by the program each runs. */
+function Shown({ agent, among }: { agent: Member | undefined; among: Member[] }) {
+  const sameName = among.filter((a) => a.name === agent?.name).length > 1;
   return (
     <>
       {agent && <Avatar member={agent} size="xs" />}
       <span className="truncate font-medium text-ink">{agent?.name ?? t("chats.pickAgent")}</span>
-      {agent && <span className="shrink-0 text-xs text-ink-3">{programName(agent.program)}</span>}
+      {agent && sameName && <span className="shrink-0 text-xs text-ink-3">{programName(agent.program)}</span>}
     </>
   );
 }
@@ -43,14 +45,14 @@ interface Props {
   onPicked?: (agentId: string) => void;
 }
 
-/** The agent that answers, by name with its program; to pick another for one who may. */
+/** The agent that answers, by name; to pick another for one who may. */
 export function ChatAgentPicker({ chat, open, onOpenChange, onPicked }: Props) {
   const agent = useAnsweringAgent(chat);
   const agents = useAgentsFor(chat.project_id);
   if (!useCan().keepChat(chat))
     return (
       <span className="flex h-8 min-w-0 items-center gap-1.5 px-2 text-sm">
-        <Shown agent={agent} />
+        <Shown agent={agent} among={agents} />
       </span>
     );
   return (
@@ -77,7 +79,7 @@ export function ChatAgentPicker({ chat, open, onOpenChange, onPicked }: Props) {
         aria-label={agent ? `${t("chats.agent")}: @${agent.handle}` : t("chats.pickAgent")}
         className="flex h-8 min-w-0 items-center gap-1.5 rounded-md px-2 text-sm hover:bg-hover data-[state=open]:bg-hover max-md:h-9"
       >
-        <Shown agent={agent} />
+        <Shown agent={agent} among={agents} />
         <ChevronDown className="size-3.5 shrink-0 text-ink-3" aria-hidden />
       </button>
     </Picker>
