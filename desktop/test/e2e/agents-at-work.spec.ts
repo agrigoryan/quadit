@@ -180,12 +180,12 @@ test("with an agent at work in the server on this computer, Stop in the server l
     await list.getByRole("button", { name: "Stop the server on this computer" }).click();
     await expect
       .poll(async () => (await desktop.recorded()).dialogs)
-      .toContainEqual(expect.stringMatching(/^Stop the server and 1 agent run\? /));
+      .toContainEqual(expect.stringMatching(/^Stop the server and 1 agent\? /));
     // Quitting: the app asks again, and Cancel keeps it open.
     await desktop.app.evaluate(({ app }) => app.quit());
     await expect
       .poll(async () => (await desktop.recorded()).dialogs)
-      .toContainEqual(expect.stringMatching(/^Quit and stop 1 agent run\? 1 agent run is under way/));
+      .toContainEqual(expect.stringMatching(/^Quit and stop 1 agent\? Agents work only while Quadit is open/));
     expect(await answers(origin)).toBe(true);
     await expect(list.getByRole("button", { name: "Stop the server on this computer" })).toBeEnabled();
     // The program was never told to stop, and started once.
