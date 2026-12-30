@@ -11,13 +11,15 @@ import (
 // generic predicate. Every engine method the runner calls is one
 // transaction, never nested; on Postgres it takes its row locks in one
 // order: the workspace row, then agent_hold (share), then install rows,
-// then workspace rows. The hold's own take and rebind lock agent_hold
-// alone. A DB gives it with Install(), whatever workspace it is bound to.
+// then workspace rows. The hold's own take and rebind lock agent_hold,
+// then add the install rows that are missing. A DB gives it with
+// Install(), whatever workspace it is bound to.
 type Install interface {
-	// EnsureInstallRows makes, when absent, the rows of the first start:
-	// the programs, a host-login account and its sign-in row per program,
-	// the agents' settings (on or off as enabled says), and the hold,
-	// never taken. Rows already there are left as they are.
+	// EnsureInstallRows makes, when absent, the rows the agents need, at
+	// the first start and, with a version that knows more programs, at the
+	// next take of the hold: the programs, a host-login account and its
+	// sign-in row per program, the agents' settings (on or off as enabled
+	// says), and the hold, never taken. Rows already there are left as they are.
 	EnsureInstallRows(ctx context.Context, enabled bool, now int64) error
 	// HoldRead reads the hold; share takes it FOR SHARE on Postgres, as
 	// every fenced write does before it compares the fence.
