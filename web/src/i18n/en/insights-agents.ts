@@ -2,7 +2,7 @@
 
 export const agentsStrings = {
   "agents.count": "{n} agent | {n} agents",
-  "agents.side.needs": "Needs you: {n} question | Needs you: {n} questions",
+  "agents.side.needs": "Needs you | Needs you in {n} places",
   "agents.side.working": "Working | Working on {n} at once",
   "agents.side.cannot": "No program chosen, so it cannot work",
   "agents.side.fold": "Hide the agents",
@@ -15,6 +15,8 @@ export const agentsStrings = {
   "agents.page.moreOfTask": "Show more of the task",
   "agents.page.moreOfChat": "Show more of the chat",
   "agents.page.lessOf": "Show less",
+  "agents.page.sendBack": "Send back",
+  "agents.page.sendBackHint": "Tell {name} what to change…",
   "agents.page.working": "Working now",
   "agents.page.notWorking": "Not working on anything right now.",
   "agents.page.next": "Up next",

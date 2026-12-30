@@ -13,7 +13,7 @@ import { MemoryRouter, useLocation } from "react-router";
 import { beforeEach, describe, expect, it } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
 import { agentMark, splitAgents, workingRuns } from "@/insights/agents/agent-marks";
-import { questionsOf } from "@/insights/agents/questions";
+import { needsOf } from "@/insights/agents/needs";
 import { SidebarAgents } from "@/insights/agents/sidebar-agents";
 import { readKept } from "@/lib/kept";
 import type { Chat } from "@/types/chats";
@@ -88,7 +88,7 @@ beforeEach(() => localStorage.clear());
 
 describe("an agent's mark", () => {
   const facts = (decisions: Decision[], runs: Run[], tasks: Task[] = [task]) => ({
-    asking: questionsOf(
+    needs: needsOf(
       "u1",
       Object.fromEntries(decisions.map((d) => [d.thread_id, decisions.filter((o) => o.thread_id === d.thread_id)])),
       Object.fromEntries(tasks.map((row) => [row.id, row])),
@@ -100,9 +100,15 @@ describe("an agent's mark", () => {
   it("needs me while a question of it waits open on me, above its work", () => {
     expect(agentMark(ada, facts([ask("d1", "a1")], [run("r1", "a1", "running")]))).toEqual({
       kind: "needs",
-      questions: 1,
+      things: 1,
     });
-    expect(agentMark(ada, facts([ask("d1", "a1"), ask("d2", "a1")], []))).toEqual({ kind: "needs", questions: 2 });
+    expect(agentMark(ada, facts([ask("d1", "a1"), ask("d2", "a1")], []))).toEqual({ kind: "needs", things: 2 });
+    // A task of it handed back counts too; one that waits on someone else does not.
+    const back = (waiting_on_id: string) => ({ ...task, assignee_id: "a1", waiting_on_id }) as Task;
+    expect(agentMark(ada, facts([], [], [back("u1")]))).toEqual({ kind: "needs", things: 1 });
+    expect(agentMark(ada, facts([], [], [back("u2")]))).toBeNull();
+    // With a question open on it, the question is the one thing.
+    expect(agentMark(ada, facts([ask("d1", "a1")], [], [back("u1")]))).toEqual({ kind: "needs", things: 1 });
     // Asked of someone else, or on a task that is gone: nothing waits on me.
     expect(agentMark(ada, facts([ask("d1", "a1", { asked_id: "u2" })], []))).toBeNull();
     expect(agentMark(ada, facts([ask("d1", "a1")], [], []))).toBeNull();
@@ -134,12 +140,12 @@ describe("the sidebar's Agents", () => {
     });
     // Two at once: the number stands beside the mark.
     expect(rows()).toEqual([
-      "Ada: Needs you: 1 question",
+      "Ada: Needs you",
       "Bob: Working on 2 at once",
       "Cid: No program chosen, so it cannot work",
     ]);
     expect(screen.getByRole("img", { name: "Working on 2 at once" })).toHaveTextContent("2");
-    expect(screen.getByRole("img", { name: "Needs you: 1 question" })).toHaveTextContent("");
+    expect(screen.getByRole("img", { name: "Needs you" })).toHaveTextContent("");
   });
 
   it("says Working for one run", () => {

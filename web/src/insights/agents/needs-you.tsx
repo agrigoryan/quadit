@@ -1,20 +1,27 @@
 // "Needs you" on an agent's page: each question it asks of the reader, in
-// full, answered right there. It is the task's own question, drawn by the
-// task's own block (decisions/decision-block.tsx), so an answer or a
-// comment here is one on the task. What was said on the task before is a
-// press away, and the task itself is a link.
+// full, answered right there, and each task it handed back, with what it
+// said, to find good or send back. They are the task's own question and
+// hand-back, drawn by the task's own blocks (decisions/decision-block.tsx,
+// detail/hand-back.tsx), so what is done here is done on the task. What was
+// said on the task before is a press away, and the task itself is a link.
 
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
-import { useRows } from "@/data/selectors";
+import { useLookup, useMember, useOpenDecisionsByThread, useRows } from "@/data/selectors";
 import { useTaskDetail } from "@/data/task-detail";
-import { isChat, type TaskOrChat } from "@/data/threads";
+import { isChat, taskOwner, type TaskOrChat } from "@/data/threads";
+import { nameOf } from "@/decisions/data";
 import { DecisionBlock } from "@/decisions/decision-block";
 import { CommentEntry } from "@/decisions/thread";
+import { createComment } from "@/detail/comment-actions";
+import { HandBack, mayMarkDone } from "@/detail/hand-back";
 import { OnLink, PageSection } from "@/insights/agents/page-section";
-import type { Question } from "@/insights/agents/questions";
+import type { Needs } from "@/insights/agents/needs";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
+import type { Task } from "@/types/core";
+import { Button } from "@/ui/button";
+import { MentionTextarea } from "@/ui/mention-textarea";
 
 /** How many of a task's last messages "Show more" opens; the task has the rest. */
 const MESSAGES_SHOWN = 5;
@@ -33,8 +40,9 @@ function useLastMessages(parent: TaskOrChat) {
   );
 }
 
-function OneQuestion({ question: { decision, parent } }: { question: Question }) {
-  // Its files and comments come with its task's contents.
+/** One thing that waits: what it is on, the block that acts on it, and the task's last messages behind "Show more". */
+function OneNeed({ parent, children }: { parent: TaskOrChat; children: ReactNode }) {
+  // Its files, comments and history come with its task's contents.
   const detail = useTaskDetail(parent.row.id);
   const messages = useLastMessages(parent);
   const [more, setMore] = useState(false);
@@ -44,7 +52,7 @@ function OneQuestion({ question: { decision, parent } }: { question: Question })
       <div className="flex min-w-0 items-baseline">
         <OnLink parent={parent} />
       </div>
-      <DecisionBlock decision={decision} />
+      {children}
       {!settled && (
         <p role="alert" className="text-xs text-danger">
           {t("ins.loadFailed", { why: detail })}
@@ -72,13 +80,84 @@ function OneQuestion({ question: { decision, parent } }: { question: Question })
   );
 }
 
-export function NeedsYou({ questions }: { questions: readonly Question[] }) {
-  if (questions.length === 0) return null;
+/** A task handed back: the result it came with, and the task's own ways out of the wait. */
+function Review({ task, onFound }: { task: Task; onFound: () => void }) {
+  const messages = useLastMessages(taskOwner(task));
+  const result = messages.findLast((m) => m.kind === "result") ?? messages.at(-1);
   return (
-    <PageSection title={t("agents.page.needs")} count={questions.length}>
+    <>
+      {result && (
+        <ul>
+          <CommentEntry comment={result} />
+        </ul>
+      )}
+      <HandBack
+        task={task}
+        onFound={onFound}
+        replyBox={(handTo, close) => <SendBack task={task} handTo={handTo} onSent={close} />}
+      />
+    </>
+  );
+}
+
+/** A comment that hands the task back to whoever handed it over. */
+function SendBack({ task, handTo, onSent }: { task: Task; handTo: string | undefined; onSent: () => void }) {
+  const [body, setBody] = useState("");
+  const to = nameOf(useMember(handTo ?? task.assignee_id), t("common.agent"));
+  const submit = () => {
+    if (!body.trim()) return;
+    createComment({ on: { task }, body: body.trim(), handTo: handTo ?? task.assignee_id });
+    onSent();
+  };
+  return (
+    <div className="mt-2.5 flex flex-col items-end gap-2">
+      <MentionTextarea
+        value={body}
+        onChange={setBody}
+        onSubmit={submit}
+        rows={2}
+        autoFocus
+        placeholder={t("agents.page.sendBackHint", { name: to })}
+        aria-label={t("agents.page.sendBackHint", { name: to })}
+        className="w-full max-sm:text-base"
+      />
+      <Button variant="move" className="max-sm:h-10" disabled={!body.trim()} onClick={submit}>
+        {t("agents.page.sendBack")}
+      </Button>
+    </div>
+  );
+}
+
+/** Tasks found good here that may still be marked done: kept in place for that, though they wait no more. */
+function useFoundGood() {
+  const [ids, setIds] = useState<readonly string[]>([]);
+  const tasks = useLookup("tasks");
+  const statuses = useLookup("statuses");
+  const open = useOpenDecisionsByThread();
+  const kept = ids.flatMap((id) => {
+    const task = tasks[id];
+    return task && mayMarkDone(task, Object.values(statuses), open[task.thread_id] ?? []) ? [task] : [];
+  });
+  return { kept, keep: (id: string) => setIds((had) => [...had.filter((other) => other !== id), id]) };
+}
+
+export function NeedsYou({ needs: { questions, reviews } }: { needs: Needs }) {
+  const { kept, keep } = useFoundGood();
+  const shown = [...reviews, ...kept].sort((a, b) => a.created_at - b.created_at);
+  const waiting = questions.length + reviews.length;
+  if (questions.length + shown.length === 0) return null;
+  return (
+    <PageSection title={t("agents.page.needs")} count={waiting}>
       <ul className="flex flex-col gap-3">
-        {questions.map((question) => (
-          <OneQuestion key={question.decision.id} question={question} />
+        {questions.map(({ decision, parent }) => (
+          <OneNeed key={decision.id} parent={parent}>
+            <DecisionBlock decision={decision} />
+          </OneNeed>
+        ))}
+        {shown.map((task) => (
+          <OneNeed key={task.id} parent={taskOwner(task)}>
+            <Review task={task} onFound={() => keep(task.id)} />
+          </OneNeed>
         ))}
       </ul>
     </PageSection>

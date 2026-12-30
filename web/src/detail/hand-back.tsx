@@ -6,13 +6,13 @@
 // is the action there instead (its card), so nothing shows then; a wait on
 // someone else stays the waiting row's (tasks/properties/waiting.tsx).
 
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import { Check } from "lucide-react";
 import { t } from "@/lib/i18n";
 import { useCan } from "@/data/access";
 import { useMe, useMember, useOpenDecisionsByThread, useStatuses } from "@/data/selectors";
 import { useTaskEvents } from "@/data/task-detail";
-import type { FeedEvent, Task } from "@/types/core";
+import type { Decision, FeedEvent, Status, Task } from "@/types/core";
 import { isOpenCategory } from "@/types/core";
 import { editDraft } from "@/detail/comment-actions";
 import { startComment } from "@/detail/comment-box";
@@ -34,8 +34,28 @@ export function handedBy(events: FeedEvent[]): string | undefined {
   return undefined;
 }
 
+/**
+ * Whether a task just found good may still be marked done: not once it is
+ * closed, waits on someone again, or has a question open.
+ */
+export function mayMarkDone(task: Task, statuses: readonly Status[], open: readonly Decision[]): boolean {
+  const isOpen = isOpenCategory(statuses.find((st) => st.id === task.status_id)?.category);
+  return isOpen && !task.waiting_on_id && !task.waiting_outside && open.length === 0;
+}
+
+interface Props {
+  task: Task;
+  /** Told when it is found good. */
+  onFound?: () => void;
+  /**
+   * What writes the reply, where the task's own comment box is not on the
+   * page: given whoever handed it, to hand it back to. Without, the box.
+   */
+  replyBox?: (handTo: string | undefined, close: () => void) => ReactNode;
+}
+
 /** The hand-back block of a task, or, once it was found good, the offer to mark the task done. Nothing otherwise. */
-export function HandBack({ task }: { task: Task }) {
+export function HandBack({ task, onFound, replyBox }: Props) {
   const me = useMe();
   const can = useCan();
   const open = useOpenDecisionsByThread()[task.thread_id] ?? [];
@@ -46,12 +66,11 @@ export function HandBack({ task }: { task: Task }) {
   const done = statuses.find((st) => st.category === "done");
   // Set when Looks good was pressed here: the offer to mark it done takes the block's place until the person moves on.
   const [found, setFound] = useState(false);
+  const [replying, setReplying] = useState(false);
 
   if (!can.editTask(task)) return null;
   if (found) {
-    // Gone as soon as marking it done would be wrong: it is closed, waits on someone again, or has a question open.
-    const closed = !isOpenCategory(statuses.find((st) => st.id === task.status_id)?.category);
-    if (closed || !done || task.waiting_on_id || task.waiting_outside || open.length > 0) return null;
+    if (!done || !mayMarkDone(task, statuses, open)) return null;
     return (
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm text-ink-2">
         <span className="flex items-center gap-1.5">
@@ -94,13 +113,16 @@ export function HandBack({ task }: { task: Task }) {
           onClick={() => {
             stopWaiting(task);
             setFound(true);
+            onFound?.();
           }}
         >
           {t("handBack.looksGood")}
         </Button>
         <Button
           className="max-sm:h-10"
+          aria-expanded={replyBox && replying}
           onClick={() => {
+            if (replyBox) return setReplying(!replying);
             // The reply hands the task back to whoever handed it, as the comment box's own "then waits on" would.
             editDraft(task.id, (d) => ({ ...d, handTo: hander?.user_id ?? d.handTo }));
             startComment();
@@ -112,6 +134,7 @@ export function HandBack({ task }: { task: Task }) {
           {t("handBack.notMe")}
         </Button>
       </div>
+      {replying && replyBox?.(hander?.user_id, () => setReplying(false))}
     </section>
   );
 }

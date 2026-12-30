@@ -39,7 +39,7 @@ test("a question is asked back about and answered on the agent's page, and the a
   const question = part("Needs you").getByRole("article", { name: "Which boss?" });
   await expect(question.getByRole("article", { name: "The giant" })).toBeVisible({ timeout: 30_000 });
   await expect(part("Needs you").getByRole("link", { name: "Draw the boss" })).toBeVisible();
-  await expect(row.getByRole("img", { name: "Needs you: 1 question" })).toBeVisible();
+  await expect(row.getByRole("img", { name: "Needs you" })).toBeVisible();
   await expect(part("Working now")).toContainText("Not working on anything right now.", { timeout: 30_000 });
 
   // Asked back: the agent answers under the question, which still waits.
@@ -83,6 +83,38 @@ test("a question is asked back about and answered on the agent's page, and the a
   await expect(page.getByText("Draw the boss")).toBeVisible();
   expect((await agents.starts()).filter((s) => s.argv)).toHaveLength(3);
   expect(key).toContain(project.key);
+});
+
+test("a task handed back is sent back, then found good and marked done, on the agent's page", async ({
+  page,
+  agents,
+  project,
+  handle,
+}) => {
+  await agents.play(
+    claudeSays("Drawing.", "Done.", { quadit: ["comment", "{key}", "The map has two islands.", "kind=result"] }),
+    claudeSays("Again.", "Done.", { quadit: ["comment", "{key}", "The map has three islands.", "kind=result"] }),
+  );
+  const key = await project.newTask("Draw the map", `assignee=@${handle}`);
+  await page.goto(`/${WORKSPACE.slug}/agents/${handle}`);
+  const needs = page.getByRole("region", { name: "Needs you", exact: true });
+  const mark = page.getByRole("link", { name: `Runs ${handle}` }).getByRole("img", { name: "Needs you" });
+  await expect(needs.getByText("The map has two islands.")).toBeVisible({ timeout: 30_000 });
+  await expect(mark).toBeVisible();
+
+  await needs.getByRole("button", { name: "Reply" }).click();
+  await needs.getByRole("textbox", { name: `Tell @${handle} what to change…` }).fill("Add a third island.");
+  await needs.getByRole("button", { name: "Send back" }).click();
+  await expect(needs.getByText("The map has three islands.")).toBeVisible({ timeout: 30_000 });
+  expect((await agents.starts()).filter((s) => s.argv).at(-1)?.stdin).toContain("Add a third island.");
+
+  await needs.getByRole("button", { name: "Looks good" }).click();
+  await expect(mark).toHaveCount(0);
+  await needs.getByRole("button", { name: `Mark ${key} done` }).click();
+  await expect(needs).toHaveCount(0);
+  await expect
+    .poll(async () => (JSON.parse(await agents.cli("--json", "show", key)) as { task: { status: string } }).task.status)
+    .toBe("Done");
 });
 
 test("what is queued says why it waits", async ({ page, agents, project, handle }) => {

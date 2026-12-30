@@ -29,7 +29,7 @@ export const agentPath = (slug: string, handle: string) => `/${slug}/agents/${ha
 function navMark(mark: AgentMark): NavMark | undefined {
   switch (mark?.kind) {
     case "needs":
-      return { kind: "needs", count: mark.questions, label: t("agents.side.needs", { n: mark.questions }) };
+      return { kind: "needs", count: mark.things, label: t("agents.side.needs", { n: mark.things }) };
     case "working":
       return { kind: "working", count: mark.runs, label: t("agents.side.working", { n: mark.runs }) };
     case "cannot":

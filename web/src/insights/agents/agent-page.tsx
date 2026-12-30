@@ -1,7 +1,7 @@
 // An agent's own page, at /:ws/agents/:handle. Top to bottom: who it is,
 // with turning it off or on (for an admin, as its settings do) and the way
-// to its settings (under Settings); the questions it asks of the reader,
-// answered here; what it works on now, with Stop; what is queued and why it
+// to its settings (under Settings); the questions it asks of the reader and
+// the tasks it handed back, answered here; what it works on now, with Stop; what is queued and why it
 // waits; what it finished last; and the way to all its tasks, project by
 // project. A part with nothing in it is left out, but for what it works on:
 // with nothing asked of the reader the page opens on that.
@@ -15,7 +15,7 @@ import { mutate, send } from "@/data/mutate";
 import { useLiveTasks, useLookup, useMembers, useProjects } from "@/data/selectors";
 import { NeedsYou } from "@/insights/agents/needs-you";
 import { PageSection } from "@/insights/agents/page-section";
-import { type Question, useQuestions } from "@/insights/agents/questions";
+import { NO_NEEDS, useNeeds } from "@/insights/agents/needs";
 import { useRuns } from "@/insights/agents/run-data";
 import { RecentlyFinished, UpNext, WorkingNow } from "@/insights/agents/run-sections";
 import { t } from "@/lib/i18n";
@@ -116,16 +116,18 @@ function TasksLinks({ agent }: { agent: Member }) {
   );
 }
 
-const NO_QUESTIONS: readonly Question[] = [];
-
 /** How many of its runs are read for what it finished last: several may be on one task. */
 const RUNS_READ = 50;
 
 function Agent({ agent }: { agent: Member }) {
   usePageTitle(agent.name);
   const settings = useSettingsBase();
-  const questions = useQuestions().get(agent.user_id) ?? NO_QUESTIONS;
-  const asking = useMemo(() => new Set(questions.map((q) => q.decision.thread_id)), [questions]);
+  const needs = useNeeds().get(agent.user_id) ?? NO_NEEDS;
+  const asking = useMemo(
+    () =>
+      new Set([...needs.questions.map((q) => q.decision.thread_id), ...needs.reviews.map((task) => task.thread_id)]),
+    [needs],
+  );
   const its = useCallback((run: Run) => run.agent_id === agent.user_id, [agent.user_id]);
   const { runs, error } = useRuns(`agent=${agent.user_id}&limit=${RUNS_READ}`, its);
   const now = useNow(15_000);
@@ -151,7 +153,7 @@ function Agent({ agent }: { agent: Member }) {
         </Link>
       </header>
       <div>
-        <NeedsYou questions={questions} />
+        <NeedsYou needs={needs} />
         <WorkingNow runs={runs} now={now} />
         <UpNext runs={runs} agent={agent} now={now} />
         <RecentlyFinished runs={runs} agent={agent} asking={asking} now={now} />
