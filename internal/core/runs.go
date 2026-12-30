@@ -229,9 +229,12 @@ type Run struct {
 	AcceptedAt  int64 `json:"accepted_at,omitempty" db:"accepted_at,null"`
 	// HeardAt is when the last message its agent took while it worked was
 	// written: of its person's, it heard those up to then.
-	HeardAt  int64 `json:"heard_at,omitempty" db:"heard_at,null"`
-	EndedAt  int64 `json:"ended_at,omitempty" db:"ended_at,null"`
-	ReapedAt int64 `json:"-" db:"reaped_at,null"`
+	HeardAt int64 `json:"heard_at,omitempty" db:"heard_at,null"`
+	EndedAt int64 `json:"ended_at,omitempty" db:"ended_at,null"`
+	// ReapedAt is when nothing of the claim was left on its host: until
+	// then a run that ended may still hold up new work. The feed tells it
+	// only of a run stopped unconfirmed, whose readers wait to know.
+	ReapedAt int64 `json:"reaped_at,omitempty" db:"reaped_at,null"`
 	// SessionLost says the program could not find the session the run was
 	// to resume: the session was given up.
 	SessionLost     bool  `json:"-" db:"session_lost"`

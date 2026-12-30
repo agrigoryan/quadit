@@ -639,6 +639,9 @@ func (c *claim) sawEvents(events []agent.Event) {
 			}
 		case agent.MessageTaken:
 			took = c.messages.took(ev.ID) || took
+		case agent.Compacted:
+			// The program's own housekeeping: nothing its reader can use.
+			c.log.Line("claim", fmt.Sprintf("compacted its conversation: %d to %d tokens", ev.Before, ev.After))
 		case agent.UnreadableLine, agent.ToolBegun, agent.ToolEnded, agent.SubagentBegun, agent.SubagentEnded:
 			c.tools = true // the work may have had effects: not started again
 			c.sawCall(ev)

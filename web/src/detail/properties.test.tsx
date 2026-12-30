@@ -126,8 +126,8 @@ describe("Properties", () => {
     ]);
   });
 
-  it("adds the milestone for a task in an epic, the cycle and estimate where the project has them, and the hand-off limit for an admin", () => {
-    seed({ settings: { cycles: true, estimates: true }, task: { epic_id: "e1" } });
+  it("adds the milestone for a task in an epic, the cycle and estimate where the project has them, and the hand-off limit an admin set", () => {
+    seed({ settings: { cycles: true, estimates: true }, task: { epic_id: "e1", handoff_limit: 2 } });
     renderPanel();
     expect(rowNames()).toEqual([
       "Status",
@@ -237,11 +237,10 @@ describe("Properties", () => {
     await waitFor(() => expect(sent).toEqual([{ type: "task.update", args: { id: "t1", due_on: null } }]));
   });
 
-  it("sets the hand-off limit from its field", async () => {
-    seed();
+  it("changes the hand-off limit from its field", async () => {
+    seed({ task: { handoff_limit: 2 } });
     renderPanel();
     const field = within(section()).getByLabelText("Hand-off limit");
-    expect(field).toHaveAttribute("placeholder", "No limit");
     fireEvent.change(field, { target: { value: "3" } });
     fireEvent.blur(field);
     await waitFor(() => expect(sent).toEqual([{ type: "task.update", args: { id: "t1", handoff_limit: 3 } }]));

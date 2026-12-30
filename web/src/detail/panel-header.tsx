@@ -12,9 +12,11 @@ import {
   Link2,
   Maximize2,
   MoreHorizontal,
+  Repeat,
   Trash2,
   X,
 } from "lucide-react";
+import { useRef, useState } from "react";
 import { Link } from "react-router";
 import { useCan } from "@/data/access";
 import { cx } from "@/lib/cx";
@@ -26,6 +28,7 @@ import type { Task } from "@/types/core";
 import type { TaskLayout } from "@/detail/task-body";
 import type { QueuePlace } from "@/detail/task-view";
 import { restoreTasks, setWatching, trashTasks } from "@/tasks/actions";
+import { HandoffLimitDialog } from "@/tasks/handoff-limit-dialog";
 import { taskPath } from "@/nav/task-link";
 import { useTasksPath } from "@/nav/tasks-path";
 import { Button, IconButton } from "@/ui/button";
@@ -49,6 +52,10 @@ export function PanelHeader({ taskKey, task, layout, onClose, onExpand, queue }:
   const watching = !!useRow("watchers", task ? `${me.user_id}:${task.id}` : undefined);
   const can = useCan();
   const page = layout === "page";
+  const [limiting, setLimiting] = useState(false);
+  const more = useRef<HTMLButtonElement>(null);
+  // Set, here or by someone else meanwhile: the first limit is no longer to be set, and theirs is not written over.
+  if (limiting && task?.handoff_limit) setLimiting(false);
 
   return (
     <header
@@ -103,11 +110,17 @@ export function PanelHeader({ taskKey, task, layout, onClose, onExpand, queue }:
           {can.editTask(task) && (
             <Menu>
               <MenuTrigger asChild>
-                <IconButton label={t("common.more")} className="max-md:size-10">
+                <IconButton ref={more} label={t("common.more")} className="max-md:size-10">
                   <MoreHorizontal className="size-4" />
                 </IconButton>
               </MenuTrigger>
               <MenuContent align="end">
+                {/* Once there is a limit, it is a row among the task's properties, changed there. */}
+                {can.administer && !task.handoff_limit && (
+                  <MenuItem icon={<Repeat />} onSelect={() => setLimiting(true)}>
+                    {t("handoffLimit.ask")}
+                  </MenuItem>
+                )}
                 <MenuItem
                   danger
                   icon={<Trash2 />}
@@ -120,6 +133,9 @@ export function PanelHeader({ taskKey, task, layout, onClose, onExpand, queue }:
                 </MenuItem>
               </MenuContent>
             </Menu>
+          )}
+          {limiting && (
+            <HandoffLimitDialog task={task} onClose={() => setLimiting(false)} finalFocus={() => more.current} />
           )}
         </>
       )}

@@ -117,9 +117,15 @@ test("an admin limits how often the task may pass between agents, and takes the 
 }) => {
   const key = await project.newTask("Paint the castle");
   await page.goto(`/e2e/task/${key}`);
+  // A task with none says nothing of it: the menu sets the first.
   const limit = page.getByRole("region", { name: "Properties" }).getByRole("spinbutton", { name: "Hand-off limit" });
-  await limit.fill("2");
-  await limit.press("Enter");
+  await expect(page.getByRole("region", { name: "Properties" })).toBeVisible();
+  await expect(limit).toHaveCount(0);
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Limit hand-offs…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Limit hand-offs" });
+  await dialog.getByRole("spinbutton", { name: "Hand-off limit" }).fill("2");
+  await dialog.getByRole("button", { name: "Save" }).click();
   await expect.poll(async () => (await quadit.task(key)).handoff_limit).toBe(2);
   expect(await quadit.cli("show", key)).toContain("hand-offs between agents: 2 at most");
   await page.reload();
@@ -128,6 +134,5 @@ test("an admin limits how often the task may pass between agents, and takes the 
   await limit.fill("");
   await limit.press("Enter");
   await expect.poll(async () => (await quadit.task(key)).handoff_limit).toBeUndefined();
-  await page.reload();
-  await expect(limit).toHaveValue("");
+  await expect(limit).toHaveCount(0);
 });

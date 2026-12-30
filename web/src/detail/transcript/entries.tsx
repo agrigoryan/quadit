@@ -382,17 +382,9 @@ function StretchView({ stretch }: { stretch: Stretch }) {
   );
 }
 
-/** The runner's own line: a compaction as a divider across, anything else as a quiet note; an item of a kind this page does not know, the same. */
+/** The runner's own line, as a quiet note; an item of a kind this page does not know, the same. */
 function Notice({ item, unknown }: { item: TranscriptItem; unknown?: boolean }) {
   const text = item.title || item.body || (unknown ? t("transcript.unknownItem") : "");
-  if (!unknown && (item.meta?.before !== undefined || item.meta?.after !== undefined))
-    return (
-      <p className="flex items-center gap-2 py-1 text-xs text-ink-2">
-        <span aria-hidden className="h-px flex-1 bg-line" />
-        <span className="shrink-0">{text}</span>
-        <span aria-hidden className="h-px flex-1 bg-line" />
-      </p>
-    );
   const Icon = item.state === "failed" ? TriangleAlert : unknown ? CircleHelp : Info;
   return (
     <p className={cx("flex items-start gap-1.5 text-xs", item.state === "failed" ? "text-wait" : "text-ink-2")}>

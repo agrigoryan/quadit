@@ -131,14 +131,14 @@ func TestASubagentsWorkIsItsChildrenAndItsAnswerItsBody(t *testing.T) {
 	}
 }
 
-func TestNoticesSayACompactionAndALimitNearOnce(t *testing.T) {
+func TestNoticesSayALimitNearOnceAndNoCompaction(t *testing.T) {
 	t.Parallel()
 	tr := newTestTranscript()
 	resets := time.Date(2026, 12, 17, 15, 4, 0, 0, time.Local)
 	tr.said([]agent.Event{agent.Compacted{Before: 152_000, After: 31_000}, agent.LimitNear{ResetsAt: resets}, agent.LimitNear{ResetsAt: resets}, agent.Noticed{Text: "Not allowed: Bash"}})
 	items := transcriptOf(tr)
-	if len(items) != 3 || items[0].Title != "Compacted: 152k to 31k tokens" || items[0].Meta.Before != 152_000 || items[0].Meta.After != 31_000 ||
-		items[1].Title != "Close to the usage limit, which resets Dec 17 at 15:04" || items[2].Title != "Not allowed: Bash" {
+	if len(items) != 2 ||
+		items[0].Title != "Close to the usage limit, which resets Dec 17 at 15:04" || items[1].Title != "Not allowed: Bash" {
 		t.Fatalf("the notices %q", itemsSaid(items))
 	}
 }
