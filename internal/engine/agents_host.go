@@ -110,8 +110,10 @@ type LoginView struct {
 type OpenCounts struct {
 	Runs       int `json:"runs"`
 	Operations int `json:"operations"`
-	// Wait is how many of the runs would wait for their person if Quadit
-	// stopped now, not go on by themselves once it runs again (OpenNow).
+	// GoOn and Wait are how many of the runs would go on by themselves
+	// once Quadit runs again if it stopped now, and how many would wait for
+	// their person (OpenNow).
+	GoOn int `json:"-"`
 	Wait int `json:"-"`
 }
 
@@ -462,6 +464,6 @@ func (e *Engine) OpenNow(ctx context.Context) (OpenCounts, error) {
 	if out.Operations, err = in.OpenOperations(ctx, hold.Binding); err != nil {
 		return out, err
 	}
-	out.Wait, err = waitIfCut(ctx, e.st.In(""), hold.Binding, e.now().UnixMilli())
+	out.GoOn, out.Wait, err = ifCut(ctx, e.st.In(""), hold.Binding, e.now().UnixMilli())
 	return out, err
 }

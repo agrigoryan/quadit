@@ -144,6 +144,9 @@ func chatReset(c *cx, a chatResetArgs) error {
 	if err := c.giveUpSession(store.Eq("thread_id", ch.ThreadID)); err != nil {
 		return err
 	}
+	if err := c.waitsNoMore(ch.ThreadID, ""); err != nil {
+		return err
+	}
 	p := newPatch()
 	p.put("context_from_seq", ch.ContextFromSeq, c.tx.Seq())
 	return c.saveChat(&ch, p)

@@ -3,9 +3,16 @@ import { FakeClock } from "@/main/child-process.fake";
 import type { AgentsNow, AgentsStep } from "@/main/local-server";
 import { type AgentsEnd, agentsQuestion, QuitAgents, RENEW_MS } from "@/main/quit-agents";
 
-/** How the server's agents stand: `runs` and `operations` under way, the quit pause until `until`, `wait` of the runs waiting for a person after a stop. */
-function stand(runs: number, operations: number, until: number | null = 60_000, wait: number | null = null): AgentsNow {
-  return { runsOpen: runs, runsWait: wait, operationsOpen: operations, quitPausedUntil: until };
+/** How the server's agents stand: `runs` and `operations` under way, the quit pause until `until`, `wait` of the runs waiting for a person after a stop, `goOn` going on. */
+function stand(
+  runs: number,
+  operations: number,
+  until: number | null = 60_000,
+  wait: number | null = null,
+  goOn = runs - (wait ?? 0),
+): AgentsNow {
+  const afterStop = wait === null ? null : { goOn, wait };
+  return { runsOpen: runs, afterStop, operationsOpen: operations, quitPausedUntil: until };
 }
 
 /**
@@ -219,9 +226,11 @@ describe("agentsQuestion", () => {
     expect(says(2, 2)).toContain("You can continue them when you open Quadit again.");
     expect(says(1, 1)).toContain("You can continue it when you open Quadit again.");
     expect(says(3, 1)).toContain("2 agents will continue when you open Quadit again, and 1 will wait for you.");
-    // A merge does not go on: the agents are named beside it.
-    expect(says(2, 0, 1)).toContain("The agents will continue when you open Quadit again.");
-    expect(says(1, 1, 1)).toContain("You can continue the agent's work when you open Quadit again.");
+    // A merge does not go on, nor what was asked to stop: those that do are counted.
+    expect(agentsQuestion(stand(2, 0, null, 0, 1), "quit").detail).toContain("1 agent will continue when");
+    expect(agentsQuestion(stand(1, 0, null, 0, 0), "quit").detail).not.toMatch(/continue/);
+    expect(says(2, 0, 1)).toContain("2 agents will continue when you open Quadit again.");
+    expect(says(1, 1, 1)).toContain("You can continue 1 agent when you open Quadit again.");
     expect(says(2, 0, 0, "stop")).toContain("They will continue when the server runs again.");
     expect(says(2, 0, 0, "restart")).toContain("They will continue once the server has restarted.");
     for (const quiet of [says(0, 0, 1), says(2, null), says(2, 0, 0, "remove")]) expect(quiet).not.toMatch(/continue/);

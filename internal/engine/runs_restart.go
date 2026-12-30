@@ -27,15 +27,21 @@ const (
 
 // goesOnByItself says whether run, cut short at cutAt as Quadit stopped
 // under it, goes on without its person: never what a person asked to stop,
-// nor while an install admin has it so (AgentSettings.ContinueInterrupted).
+// always what was not launched yet, which only starts later, and else
+// while an install admin has it so (AgentSettings.ContinueInterrupted).
 func goesOnByItself(run core.Run, settings core.AgentSettings, cutAt int64) bool {
 	switch {
-	case !settings.ContinueInterrupted || run.StopRequestedAt != 0:
+	case run.StopRequestedAt != 0:
+		return false
+	case run.LaunchedAt == 0:
+		return true
+	case !settings.ContinueInterrupted:
 		return false
 	case run.Restarts == 0:
 		return true
 	}
-	return run.Restarts < restartsMost && cutAt-run.ClaimedAt >= restartWorked.Milliseconds()
+	worked := run.AcceptedAt != 0 && cutAt-run.AcceptedAt >= restartWorked.Milliseconds()
+	return worked && run.Restarts < restartsMost
 }
 
 // agentSettings are the install's; zero when never set.
@@ -82,17 +88,24 @@ func (c *cx) goOnWith(conv core.AgentSession, run core.Run, byAgent bool, restar
 	return next, c.openContinuation(conv, next)
 }
 
+// cutShort says whether run ended because Quadit, or its hold of the work,
+// stopped under it, with no one asking it to: what it was asked still
+// waits for an answer.
+func cutShort(run core.Run) bool {
+	return run.State == core.RunFailed && run.Reason == core.RunInterrupted && run.StopRequestedAt == 0
+}
+
 // tellInterrupted tells the person run was for that it was cut short and
-// waits for them: it ended interrupted, no one asked it to stop, it may
-// still go on, and nothing of its conversation went on after it.
+// waits for them, when they may say Continue (retryWhy).
 func (c *cx) tellInterrupted(run core.Run) error {
-	if run.State != core.RunFailed || run.Reason != core.RunInterrupted || run.StopRequestedAt != 0 {
+	if !cutShort(run) {
 		return nil
 	}
-	if goOn, err := c.reads().goOn(run); err != nil || !goOn {
+	var asker core.Member
+	if found, err := store.Find(c.ctx, c.tx, &asker, store.Eq("user_id", run.AskedBy)); err != nil || !found {
 		return err
 	}
-	if open, err := c.reads().hasOpenRun(run.SessionID); err != nil || open {
+	if why, _, err := c.reads().retryWhy(run, asker); err != nil || why != "" {
 		return err
 	}
 	t, err := c.work(run.ThreadID)
@@ -104,11 +117,15 @@ func (c *cx) tellInterrupted(run core.Run) error {
 	return c.notifyTask(run.AskedBy, core.NoteInterrupted, t, about{entity: "run", id: run.ID})
 }
 
-// waitsNoMore takes out of the inbox what said that work of run's agent
-// there was cut short and waits, as run opens: the work went on, or
-// something new was asked of it.
-func (c *cx) waitsNoMore(run core.Run) error {
-	said := []store.Cond{store.Eq("type", core.NoteInterrupted), store.Eq("actor_id", run.AgentID), store.Eq("thread_id", run.ThreadID), store.Null("archived_at")}
+// waitsNoMore takes out of the inbox what said that work on thread was cut
+// short and waits: that of agentID, as a run of it opens (the work went on,
+// or something new was asked of it), or of every agent (""), as a chat is
+// answered by another or starts afresh.
+func (c *cx) waitsNoMore(thread core.ThreadID, agentID string) error {
+	said := []store.Cond{store.Eq("type", core.NoteInterrupted), store.Eq("thread_id", thread), store.Null("archived_at")}
+	if agentID != "" {
+		said = append(said, store.Eq("actor_id", agentID))
+	}
 	var rows []core.Notification
 	if err := c.tx.List(c.ctx, &rows, store.Where(said...)); err != nil {
 		return err
@@ -121,26 +138,26 @@ func (c *cx) waitsNoMore(run core.Run) error {
 	return nil
 }
 
-// waitIfCut counts the open runs of binding that would wait for their
-// person if Quadit stopped at now, not go on by themselves. One whose
-// program was not launched yet goes back to the queue, and waits for no
-// one.
-func waitIfCut(ctx context.Context, db store.DB, binding, now int64) (int, error) {
+// ifCut counts, of the open runs of binding, those that would go on by
+// themselves if Quadit stopped at now, and those that would wait for their
+// person. One a person asked to stop does neither.
+func ifCut(ctx context.Context, db store.DB, binding, now int64) (goOn, wait int, err error) {
 	r := runReads{ctx: ctx, db: db, at: now}
 	settings, err := r.agentSettings()
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	var open []core.RunHead
-	if err := db.List(ctx, &open, store.Where(store.Eq("binding", binding), store.NotNull("launched_at"), store.Null("reaped_at"),
+	if err := db.List(ctx, &open, store.Where(store.Eq("binding", binding), store.Null("reaped_at"),
 		store.Null("stop_requested_at"), store.In("state", []string{core.RunClaimed, core.RunRunning}))); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	waits := 0
 	for _, h := range open {
-		if !goesOnByItself(h.Run(), settings, now) {
-			waits++
+		if goesOnByItself(h.Run(), settings, now) {
+			goOn++
+		} else {
+			wait++
 		}
 	}
-	return waits, nil
+	return goOn, wait, nil
 }

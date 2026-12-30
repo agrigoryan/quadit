@@ -378,6 +378,11 @@ func (e *Engine) reconsiderOutcomes(ctx context.Context, workspaceID string) err
 			failed = append(failed, err)
 			continue
 		}
+		// Work cut short waits for its person, with the outcomes it had.
+		if ended, err := r.lastEnded(conv.ID); err != nil || cutShort(ended) {
+			failed = append(failed, err)
+			continue
+		}
 		failed = append(failed, e.runWrite(ctx, workspaceID, "run.expire", func(c *cx) error {
 			if err := c.as(n.UserID); err != nil {
 				return err
@@ -398,14 +403,20 @@ func (c *cx) reconsider(convID string) error {
 	if open, err := c.reads().hasOpenRun(conv.ID); err != nil || open {
 		return err
 	}
-	var last []core.Run
-	if err := c.tx.List(c.ctx, &last, store.Q{Where: []store.Cond{store.Eq("session_id", conv.ID), store.In("state", core.EndedRunStates)},
-		Order: "-ended_at,id", Limit: 1}); err != nil {
+	ended, err := c.reads().lastEnded(conv.ID)
+	if err != nil {
 		return err
 	}
-	var ended core.Run
-	if len(last) == 1 {
-		ended = last[0]
-	}
 	return c.startNext(conv, ended)
+}
+
+// lastEnded is the run of conversation convID that ended last, zero for
+// none.
+func (r runReads) lastEnded(convID string) (core.Run, error) {
+	var last []core.Run
+	if err := r.db.List(r.ctx, &last, store.Q{Where: []store.Cond{store.Eq("session_id", convID), store.In("state", core.EndedRunStates)},
+		Order: "-ended_at,-id", Limit: 1}); err != nil || len(last) == 0 {
+		return core.Run{}, err
+	}
+	return last[0], nil
 }

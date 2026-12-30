@@ -317,3 +317,157 @@ func TestTheQuitQuestionKnowsWhatWouldWait(t *testing.T) {
 		wait(1, 0)
 	})
 }
+
+// TestWorkNotLaunchedYetStartsLater: a run whose program was not launched
+// only starts later, whatever the setting, and that is no restart of it.
+func TestWorkNotLaunchedYetStartsLater(t *testing.T) {
+	t.Parallel()
+	eachCut(t, func(t *testing.T, sw *seamWorld, cut func(*seam.Grant)) {
+		sw.setContinues(false)
+		sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha", "message": "Draw it."})
+		g := sw.grant()
+		sw.ok("preparing", sw.r.Preparing(g.Ref))
+		cut(g)
+		next := sw.grant()
+		if got := texts(next.Items); !slices.Equal(got, []string{"Draw it."}) || sw.run(next.Ref.Run).Restarts != 0 {
+			t.Fatalf("asked %q, %d restarts", got, sw.run(next.Ref.Run).Restarts)
+		}
+		sw.waitsNoMore()
+	})
+}
+
+// TestTheTimeToGetReadyIsNotWork: the five minutes count from when the
+// program took its prompt, not from when it was got ready.
+func TestTheTimeToGetReadyIsNotWork(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		g, _ := sw.atWork()
+		sw.quit(g)
+		again := sw.grant()
+		sw.k.pass(time.Minute)
+		sw.begins(again)
+		sw.k.pass(4*time.Minute + 30*time.Second)
+		sw.quit(again)
+		sw.waits(again.Ref.Run)
+	})
+}
+
+// TestOutcomesDoNotStartWorkThatWaits: a chat run that an outcome started
+// and that waits for its person is not started by the clock instead.
+func TestOutcomesDoNotStartWorkThatWaits(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		cw := newChatWorld(t, st)
+		cw.agent("beta")
+		cw.write("Plan the boss.")
+		g := cw.next("Plan the boss.")
+		cw.begin(g)
+		if _, err := cw.asRun(cw.run(g.Ref.Run).AgentID, g.Ref.Run, "task.create", M{"project": "SVA", "title": "The lights", "assignee": cw.owner.ID}); err != nil {
+			t.Fatal(err)
+		}
+		cw.finished(g, seam.Ended{State: core.RunDone, Final: "The lights are yours."})
+		cw.do(cw.owner.ID, "task.update", M{"id": "SVA-1", "status": "Done"})
+		g = cw.grant()
+		if len(g.Items) != 1 || g.Items[0].Type != core.NoteHandoff {
+			t.Fatalf("the outcome started no run: %+v", g.Items)
+		}
+		cw.setContinues(false)
+		cw.ok("preparing", cw.r.Preparing(g.Ref))
+		cw.ok("launched", cw.r.Launched(g.Ref))
+		cw.quit(g)
+		cw.waits(g.Ref.Run)
+		cw.ok("the clock", cw.e.ExpireRuns(cw.ctx()))
+		cw.waits(g.Ref.Run)
+		cw.do(cw.owner.ID, "run.retry", M{"id": g.Ref.Run})
+		if next := cw.grant(); len(next.Items) != 1 || cw.run(next.Ref.Run).CauseSeq != cw.run(g.Ref.Run).CauseSeq {
+			t.Fatalf("continued with %d items: %+v", len(next.Items), cw.run(next.Ref.Run))
+		}
+	})
+}
+
+// TestAnotherAgentTakesWhatWasCutShort: in a chat given to another agent,
+// before the cut or after it, what was asked and not answered is asked of
+// that agent, and nobody is told that it waits.
+func TestAnotherAgentTakesWhatWasCutShort(t *testing.T) {
+	t.Parallel()
+	for _, when := range []string{"before the cut", "after it"} {
+		t.Run(when, func(t *testing.T) {
+			testdb.Each(t, func(t *testing.T, st store.Store) {
+				cw := newChatWorld(t, st)
+				beta := cw.agent("beta")
+				cw.setContinues(false)
+				cw.write("Plan the boss.")
+				g := cw.next("Plan the boss.")
+				cw.begin(g)
+				give := func() { cw.do(cw.owner.ID, "chat.set_agent", M{"id": cw.chat, "agent": "@beta"}) }
+				if when == "before the cut" {
+					give()
+					cw.quit(g)
+				} else {
+					cw.quit(g)
+					cw.waits(g.Ref.Run)
+					give()
+				}
+				next := cw.next("Plan the boss.")
+				if r := cw.run(next.Ref.Run); r.AgentID != beta {
+					t.Fatalf("answered by %s", r.AgentID)
+				}
+				cw.waitsNoMore()
+			})
+		})
+	}
+}
+
+// TestAFreshStartEndsTheWait: once a chat's context starts afresh, nothing
+// asked before waits for its person.
+func TestAFreshStartEndsTheWait(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		cw := newChatWorld(t, st)
+		cw.setContinues(false)
+		cw.write("Plan the boss.")
+		g := cw.next("Plan the boss.")
+		cw.begin(g)
+		cw.quit(g)
+		cw.waits(g.Ref.Run)
+		cw.do(cw.owner.ID, "chat.reset", M{"id": cw.chat})
+		cw.waitsNoMore()
+	})
+}
+
+// TestAnotherPersonsMessageTakesUpWorkCutShort: a message of someone else
+// that waited as the work was cut short starts the agent's next run, which
+// is told to finish that work too: nobody has to say Continue.
+func TestAnotherPersonsMessageTakesUpWorkCutShort(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		sw.setContinues(false)
+		mia := sw.person("mia")
+		g, key := sw.atWork()
+		sw.do(mia, "message.create", M{"task": key, "body": "@alpha in red."})
+		sw.quit(g)
+		next := sw.grant()
+		if r := sw.run(next.Ref.Run); r.AskedBy != mia || !next.Session.Resume || !next.Interrupted || len(next.Items) != 1 {
+			t.Fatalf("the next run: %+v, resume %v, interrupted %v", r, next.Session.Resume, next.Interrupted)
+		}
+		sw.waitsNoMore()
+	})
+}
+
+// TestTheQuitQuestionLeavesOutWhatWasStopped: a run asked to stop neither
+// goes on nor waits.
+func TestTheQuitQuestionLeavesOutWhatWasStopped(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		g, _ := sw.atWork()
+		sw.do(sw.owner.ID, "run.stop", M{"id": g.Ref.Run})
+		open, err := sw.e.OpenNow(sw.ctx())
+		sw.ok("open now", err)
+		if open.Runs != 1 || open.GoOn != 0 || open.Wait != 0 {
+			t.Fatalf("%+v", open)
+		}
+	})
+}

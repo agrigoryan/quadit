@@ -171,19 +171,21 @@ export function agentsQuestion(now: AgentsNow, end: AgentsEnd): { message: strin
 
 /**
  * What becomes of the agents' work `again`: it goes on by itself, waits for
- * the person, or some of each. "" when that is not known, or never comes.
+ * the person, or some of each. "" when that is not known, never comes, or
+ * nothing is left of it (each was asked to stop).
  */
 function afterwards(now: AgentsNow, again: string): string {
-  const { runsOpen, runsWait } = now;
-  if (runsOpen === 0 || runsWait === null || !again) return "";
-  const goOn = Math.max(runsOpen - runsWait, 0);
-  if (goOn > 0 && runsWait > 0)
-    return `${counted(goOn, "agent", "agents")} will continue ${again}, and ${runsWait} will wait for you. `;
-  const one = runsOpen === 1;
-  // Beside a merge or a removal, which does not go on, the agents are named.
-  const named = now.operationsOpen > 0;
-  if (goOn > 0) return `${named ? (one ? "The agent" : "The agents") : one ? "It" : "They"} will continue ${again}. `;
-  return `You can continue ${named ? (one ? "the agent's work" : "the agents' work") : one ? "it" : "them"} ${again}. `;
+  if (!now.afterStop || !again) return "";
+  const { goOn, wait } = now.afterStop;
+  if (goOn > 0 && wait > 0)
+    return `${counted(goOn, "agent", "agents")} will continue ${again}, and ${wait} will wait for you. `;
+  // Beside what does not go on (a merge, an agent that was asked to stop), they are counted.
+  const alone = now.operationsOpen === 0 && now.runsOpen === goOn + wait;
+  if (goOn > 0)
+    return `${alone ? (goOn === 1 ? "It" : "They") : counted(goOn, "agent", "agents")} will continue ${again}. `;
+  if (wait > 0)
+    return `You can continue ${alone ? (wait === 1 ? "it" : "them") : counted(wait, "agent", "agents")} ${again}. `;
+  return "";
 }
 
 function counted(n: number, one: string, many: string): string {

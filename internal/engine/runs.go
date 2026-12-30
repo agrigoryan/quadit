@@ -202,7 +202,7 @@ func (c *cx) openRun(run core.Run) error {
 		if err := c.emit(event{seq: seq, typ: "run.created", entity: "run", entityID: run.ID, place: where, data: core.EventData{Row: run}}); err != nil || !run.Open() {
 			return err
 		}
-		return c.waitsNoMore(run)
+		return c.waitsNoMore(run.ThreadID, run.AgentID)
 	})
 }
 
@@ -774,7 +774,10 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 			return true, err
 		}
 		if goesOn = goesOnByItself(*run, settings, e.cutAt); goesOn {
-			restarts = run.Restarts + 1
+			restarts = run.Restarts
+			if run.LaunchedAt != 0 {
+				restarts++
+			}
 		}
 	}
 	if goesOn {
@@ -790,7 +793,7 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 			return true, err
 		}
 		if passed {
-			return true, c.passOn(ch, conv, *run, goesOn || !accepted && e.state == core.RunFailed)
+			return true, c.passOn(ch, conv, *run, goesOn || cutShort(*run) || !accepted && e.state == core.RunFailed)
 		}
 	}
 	// What its program took on goes on in its session; so does a
