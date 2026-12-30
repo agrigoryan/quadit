@@ -40,7 +40,6 @@ export const transcript = {
   "transcript.thinking": "Thinking…",
   "transcript.thinkingFor": "Thinking… {time}",
   // The agent's words while it is still saying them.
-  "transcript.writing": "Writing…",
   // The run's plan: its to-do list, as a card in the run.
   "transcript.plan.label": "Plan",
   "transcript.plan.title": "Plan",

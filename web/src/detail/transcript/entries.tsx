@@ -2,9 +2,11 @@
 // lines (a compaction as a divider), and each stretch of work as one line
 // that counts it and opens to its rows: a command with the end of its
 // output, an edit with its diff, a read or a search by what it was, a
-// subagent that opens to its own words and work. What failed, and what
-// still runs, stands outside the fold; a call that fails while watched
-// opens. A long list shows its newest part first, the rest behind "Show
+// subagent that opens to its own words and work. The call a stretch is at
+// is named on its line, and what failed stands outside the fold; a call that
+// fails while watched opens. While a run works its entries only grow:
+// nothing drawn is taken away again, so what is above and below keeps its
+// place. A long list shows its newest part first, the rest behind "Show
 // earlier". Output and diffs scroll in boxes the keyboard can reach. Images
 // in the agent's words are links: the page loads nothing from a host the
 // agent named.
@@ -151,6 +153,9 @@ function namedRow(row: WorkRow): string {
   return title || (item.tool ?? "");
 }
 
+/** Whether a row's title is a command or a path: monospace. */
+const isMono = (row: WorkRow) => row.kind === "tool" && ["command", "edit", "read", "search"].includes(row.work);
+
 /** The facts at the end of a row's line: lines an edit added and removed, a failed command's exit code, how long it took. */
 function RowFacts({ item }: { item: TranscriptItem }) {
   const { added, removed, exit, ms } = item.meta ?? {};
@@ -245,12 +250,14 @@ const Row = memo(function Row({ row }: { row: WorkRow }) {
   }
   const kind: WorkKind = row.kind === "tool" ? row.work : row.kind;
   const Icon = item.kind === "tool" && item.state === "failed" ? TriangleAlert : icons[kind];
-  const mono = row.kind === "tool" && (kind === "command" || kind === "edit" || kind === "read" || kind === "search");
   const title = rowTitle(row);
   const line = (
     <>
       <Icon className={cx("size-3.5 shrink-0", row.failed ? "text-danger" : "text-ink-3")} aria-hidden />
-      <span className={cx("min-w-0 truncate", mono && "font-mono text-xs", row.failed && "text-ink")} title={title}>
+      <span
+        className={cx("min-w-0 truncate", isMono(row) && "font-mono text-xs", row.failed && "text-ink")}
+        title={title}
+      >
         {row.kind === "thinking" && item.state === "running" && !row.unfinished ? <ThinkingNow item={item} /> : title}
       </span>
       <StateMark row={row} />
@@ -301,22 +308,44 @@ function Rows({ rows }: { rows: WorkRow[] }) {
   );
 }
 
-/** A stretch of work: its count, which opens to its rows where the setting lets it; what failed or runs stands under it. */
+/** What a stretch is at, on its line: the call that runs, by its title, or a thinking and how long it has gone on. */
+function AtNow({ row }: { row: WorkRow }) {
+  if (row.kind === "thinking")
+    return (
+      <span className="shrink-0">
+        <ThinkingNow key={row.item.ordinal} item={row.item} />
+      </span>
+    );
+  const title = rowTitle(row);
+  return (
+    <span className={cx("min-w-0 truncate", isMono(row) && "font-mono text-xs")} title={title}>
+      {title}
+    </span>
+  );
+}
+
+/** A stretch of work: its count and what it is at, which opens to its rows where the setting lets it; what failed stands under it. */
 function StretchView({ stretch }: { stretch: Stretch }) {
   const [open, setOpen] = useState(false);
-  const { count, rows, standing } = stretch;
+  const { count, rows, standing, now } = stretch;
+  // A thinking with no other work beside it is said by what it is at alone.
+  const counted = !(now?.kind === "thinking" && count && Object.keys(count.counts).length === 1);
   const canOpen = rows.length > 0;
   const words = count && (
     <>
-      <span className="min-w-0 truncate">{countWords(count)}</span>
+      {counted && <span className="min-w-0 shrink-0 truncate max-md:shrink">{countWords(count)}</span>}
       {count.failed > 0 && (
         <span className="shrink-0 text-danger">{t("transcript.failedCount", { n: count.failed })}</span>
       )}
-      {count.running && (
-        <Loader
-          className="size-3 shrink-0 animate-spin text-accent-text [animation-duration:2.4s]"
-          aria-label={t("transcript.running")}
-        />
+      {now && (
+        <>
+          {counted && <span aria-hidden>·</span>}
+          <AtNow row={now} />
+          <Loader
+            className="size-3 shrink-0 animate-spin text-accent-text [animation-duration:2.4s]"
+            aria-label={t("transcript.running")}
+          />
+        </>
       )}
     </>
   );
@@ -373,19 +402,27 @@ function Notice({ item, unknown }: { item: TranscriptItem; unknown?: boolean }) 
   );
 }
 
+/**
+ * How large the agent's words are: as its reply is said where they are
+ * shown (small on a task, reading size in a chat), so that its last words
+ * do not change when they become the reply.
+ */
+type WordsSize = "tight" | "reading";
+
 /** A block being written longer than this is drawn again at most once a second: reading it costs more than a frame. */
 const OVERSIZED = 8 * 1024;
 const OVERSIZED_EVERY_MS = 1000;
 
 /**
  * The agent's words while it says them: its finished blocks, each read once,
- * and the one it is in, tidied so it does not jump (growing.ts); a quiet
- * line under it says it is still being written. Not read aloud as it grows.
+ * and the one it is in, tidied so it does not jump (growing.ts). Nothing is
+ * put under them that would go again once they are said. Not read aloud as
+ * it grows.
  * A block in progress past OVERSIZED (a long list or fence) is drawn again
  * at most once a second, the newest words then; once said, the text is
  * drawn whole at once (TextEntry).
  */
-function GrowingText({ body }: { body: string }) {
+function GrowingText({ body, size }: { body: string; size: WordsSize }) {
   const grown = useMemo(() => splitGrowing(body), [body]);
   const oversized = grown.tail.length > OVERSIZED;
   const [drawn, setDrawn] = useState(body);
@@ -410,26 +447,32 @@ function GrowingText({ body }: { body: string }) {
   const { done, tail } = useMemo(() => (oversized ? splitGrowing(drawn) : grown), [oversized, drawn, grown]);
   const shown = useMemo(() => settleTail(tail), [tail]);
   return (
-    <div aria-busy="true" className="flex flex-col gap-1">
-      <MarkdownParts parts={shown.trim() ? [...done, shown] : done} tight by="agent" />
-      <span className="flex items-center gap-1.5 text-xs text-ink-3">
-        <span aria-hidden className="size-1.5 rounded-full bg-ink-3 motion-safe:animate-pulse" />
-        {t("transcript.writing")}
-      </span>
+    <div aria-busy="true">
+      <MarkdownParts parts={shown.trim() ? [...done, shown] : done} tight={size === "tight"} by="agent" />
     </div>
   );
 }
 
-const TextEntry = memo(function TextEntry({ item, writing }: { item: TranscriptItem; writing: boolean }) {
-  if (writing) return <GrowingText body={item.body ?? ""} />;
-  return <Markdown text={item.body ?? ""} tight by="agent" />;
+interface TextEntryProps {
+  item: TranscriptItem;
+  writing: boolean;
+  size: WordsSize;
+}
+
+const TextEntry = memo(function TextEntry({ item, writing, size }: TextEntryProps) {
+  if (writing) return <GrowingText body={item.body ?? ""} size={size} />;
+  return <Markdown text={item.body ?? ""} tight={size === "tight"} by="agent" />;
 });
 
-/**
- * A run's entries, or a subagent's: the newest first when there are many.
- * `settled` false while an earlier part is still being read.
- */
-export function Entries({ entries, settled = true }: { entries: Entry[]; settled?: boolean }) {
+interface EntriesProps {
+  entries: Entry[];
+  /** False while an earlier part is still being read. */
+  settled?: boolean;
+  size?: WordsSize;
+}
+
+/** A run's entries, or a subagent's: the newest first when there are many. */
+export function Entries({ entries, settled = true, size = "tight" }: EntriesProps) {
   const keys = useMemo(() => entries.map((entry) => entry.key), [entries]);
   const { start, earlier, box } = useNewestFirst(keys, ENTRIES_AT_ONCE, settled);
   return (
@@ -439,7 +482,7 @@ export function Entries({ entries, settled = true }: { entries: Entry[]; settled
         .slice(start)
         .map((entry) =>
           entry.kind === "text" ? (
-            <TextEntry key={entry.key} item={entry.item} writing={entry.writing} />
+            <TextEntry key={entry.key} item={entry.item} writing={entry.writing} size={size} />
           ) : entry.kind === "plan" ? (
             <PlanCard key={entry.key} item={entry.item} />
           ) : entry.kind === "notice" || entry.kind === "unknown" ? (

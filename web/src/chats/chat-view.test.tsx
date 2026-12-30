@@ -15,13 +15,14 @@ import { ChatPage, ProjectChatPage, WorkspaceChatPage } from "@/chats/chat-page"
 import { foldWords } from "@/chats/agent-turn";
 import { api, ApiError } from "@/data/api";
 import { clearOutbox } from "@/data/mutate";
-import { clearStore, loadBootstrap } from "@/data/store";
+import { clearStore, loadBootstrap, mergeRows } from "@/data/store";
 import { fakeTranscripts, page } from "@/test/fake-transcript";
 import { fakeChat } from "@/test/fake-chat";
 import { WithQuery } from "@/test/query";
 import type { Chat, Handoff } from "@/types/chats";
 import type { FeedEvent, Member, Message, Task, User, Workspace } from "@/types/core";
 import type { Run } from "@/types/runs";
+import type { TranscriptItem } from "@/types/transcript";
 import { TooltipProvider } from "@/ui/tooltip";
 
 beforeAll(() => {
@@ -252,6 +253,58 @@ describe("a chat's conversation", () => {
     await waitFor(() => expect(sent).toContainEqual({ type: "run.stop", args: { id: "r1" } }));
     // Asked: the turn says it is stopping, and offers Force stop.
     expect(await within(turn).findByText("Stopping…")).toBeInTheDocument();
+  });
+
+  it("keeps a turn that ends while it is watched as it was: open, its last words now its reply, said once", async () => {
+    const server = fakeTranscripts();
+    open({ runs: [run({ state: "running", ended_at: undefined })], messages: [message("m1", 1)] });
+    const turn = screen.getByRole("article", { name: "Ada's turn" });
+    await waitFor(() => expect(server.streams).toHaveLength(1));
+    const items: TranscriptItem[] = [
+      { ordinal: 1, rev: 1, kind: "text", state: "ok", body: "Looking first." },
+      { ordinal: 2, rev: 2, kind: "text", state: "running", body: "The floor is" },
+    ];
+    act(() => server.streams[0]?.send("items", page(items, { ended: false })));
+    expect(await within(turn).findByText("The floor is")).toBeInTheDocument();
+    // The run ends, its reply in, before the end of its transcript came.
+    act(() => {
+      mergeRows("runs", [run()]);
+      mergeRows("messages", [message("m2", 5, { author_id: "a1", run_id: "r1", body: "The floor is built." })]);
+    });
+    expect(await within(turn).findByText("The floor is built.")).toBeInTheDocument();
+    expect(within(turn).queryByText("The floor is")).toBeNull();
+    expect(within(turn).getByText("Looking first.")).toBeInTheDocument();
+    expect(within(turn).getByRole("button", { name: /^Worked for/ })).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("says once each answer of a run that answered as it heard messages, which its reply joins", async () => {
+    const server = fakeTranscripts();
+    open({ runs: [run({ state: "running", ended_at: undefined })], messages: [message("m1", 1)] });
+    const turn = screen.getByRole("article", { name: "Ada's turn" });
+    await waitFor(() => expect(server.streams).toHaveLength(1));
+    const said = (ordinal: number, body: string): TranscriptItem => ({
+      ordinal,
+      rev: ordinal,
+      kind: "text",
+      state: "ok",
+      body,
+    });
+    const items = [
+      said(1, "Let me look."),
+      said(2, "The floor is built."),
+      said(3, "Checking."),
+      said(4, "Red it is."),
+    ];
+    act(() => server.streams[0]?.send("items", page(items, { ended: true })));
+    expect(await within(turn).findByText("Red it is.")).toBeInTheDocument();
+    const body = "The floor is built.\n\nRed it is.";
+    act(() => {
+      mergeRows("runs", [run()]);
+      mergeRows("messages", [message("m2", 5, { author_id: "a1", run_id: "r1", body })]);
+    });
+    await within(turn).findByRole("button", { name: /^Worked for/ });
+    for (const words of ["Let me look.", "The floor is built.", "Checking.", "Red it is."])
+      expect(within(turn).getAllByText(words)).toHaveLength(1);
   });
 
   it("stops the run at work and sends in one change with Stop and send", async () => {

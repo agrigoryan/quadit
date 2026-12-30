@@ -1,11 +1,19 @@
 // One turn of a chat's agent, as one block with no frame: first a line that
 // folds what its run did ("Worked for 5s · 4 steps"), open while the run is
 // at work with the rows its transcript gives as they come (its words among
-// them), folded once it ended; a run that failed, was stopped or did not
-// start says so in that line and stays open on why. Then its reply, plain
+// them). One that ends while it is watched stays open; one that had ended
+// when the chat was opened is folded, but for a run that failed, was
+// stopped or did not start, which stays open on why. Then its reply, plain
 // prose at reading size; a run that ended with none says its last words
-// (or its summary) there instead. Then the tasks it made, as cards. A
-// message the agent wrote outside a run is the reply alone.
+// (or its summary) there instead. Then the tasks it made, as cards, and the
+// files it changed. A message the agent wrote outside a run is the reply
+// alone.
+//
+// The turn holds still while it is watched: what is drawn keeps its place,
+// and what comes, comes under it. So its words stand where its reply will
+// (the same size, the same edge, the same gap above), the line of the work
+// is in the margin, and nothing comes between its last words and its reply:
+// where it ran is told above its work, why it stopped below.
 //
 // The rows are the run block's own (detail/transcript/entries.tsx), as the
 // task's page shows them; this is a chat's block, not the task's.
@@ -23,12 +31,12 @@ import { When } from "@/detail/comment-card";
 import { Entries } from "@/detail/transcript/entries";
 import { doingNow, planOf } from "@/detail/transcript/plan";
 import { RunFacts, RunFiles } from "@/detail/transcript/run-facts";
-import { RunPlace } from "@/detail/transcript/run-place";
-import { lastWords, RetryButton, sameWords, useSeen } from "@/detail/transcript/run-block";
+import { RunPlace, RunTree } from "@/detail/transcript/run-place";
+import { lastWords, RetryButton, saidByReply, useSeen } from "@/detail/transcript/run-block";
 import { RunStop, StoppedNote } from "@/detail/transcript/run-stop";
 import { useTranscriptShows } from "@/detail/transcript/shows";
 import { thinkingNow } from "@/detail/transcript/stage";
-import { entriesOf } from "@/detail/transcript/stretches";
+import { type Entry, entriesOf } from "@/detail/transcript/stretches";
 import { Waits } from "@/insights/agents/run-row";
 import { programName, reasonWords } from "@/insights/agents/run-words";
 import { cx } from "@/lib/cx";
@@ -88,7 +96,7 @@ export function foldWords(run: Run, now: number, thinking: boolean, rows: boolea
 
 /** The mark before the fold's words: a clock while held/waiting, turning while starting or working, a cross where it failed, a square where it was stopped. */
 function FoldMark({ run, waits }: { run: Run; waits: WaitsFor | undefined }) {
-  if (run.state === "requested" && waits) return <Clock className="size-3.5 text-ink-3" aria-hidden />;
+  if (waits) return <Clock className="size-3.5 text-ink-3" aria-hidden />;
   if (run.state === "requested" || run.state === "claimed" || run.state === "running")
     return <Loader className="size-3.5 animate-spin text-accent-text [animation-duration:2.4s]" aria-hidden />;
   if (run.state === "failed" || run.state === "not_started")
@@ -122,7 +130,9 @@ interface RunProps {
   children: (last: ReactNode) => ReactNode;
 }
 
-function RunFold({ run, shared, reply, waits, now, retryable, readOnly, children }: RunProps) {
+function RunFold({ run, shared, reply, waits: told, now, retryable, readOnly, children }: RunProps) {
+  // One that starts next waits for nothing a reader needs told; and what was told of a run that has started is past.
+  const waits = run.state === "requested" && told?.reason ? told : undefined;
   const agent = useMember(run.agent_id);
   const shows = useTranscriptShows();
   const here = useRef<HTMLDivElement>(null);
@@ -130,12 +140,15 @@ function RunFold({ run, shared, reply, waits, now, retryable, readOnly, children
   const open = isOpenRun(run);
   const live = run.state === "claimed" || run.state === "running";
   const troubled = run.state === "failed" || run.state === "stopped" || run.state === "not_started";
-  // What the reader chose; until they choose, open while it is open or went wrong, folded once it is done.
+  // What the reader chose; until they choose, open while it is open or went wrong. Its end folds nothing under
+  // the reader's eye: it stays as it was.
   const [chosen, setChosen] = useState<boolean | null>(null);
   const [wasOpen, setWasOpen] = useState(open);
+  /** The reader saw it at work: its words stay where they were said. */
+  const [watched] = useState(open);
   if (wasOpen !== open) {
     setWasOpen(open);
-    if (!open) setChosen(null);
+    if (!open) setChosen(chosen ?? true);
   }
   const expanded = chosen ?? (open || troubled);
   const [details, setDetails] = useState(false);
@@ -147,9 +160,13 @@ function RunFold({ run, shared, reply, waits, now, retryable, readOnly, children
   const all = useMemo(() => entriesOf(transcript.items, shows, said), [transcript.items, shows, said]);
   const ended = !open;
   const last = ended ? lastWords(all) : undefined;
-  // The reply says the last words, or (with no reply) the turn says them as its reply: not said twice.
-  const spoken = last?.kind === "text" && (!reply || sameWords(last.item.body ?? "", reply.body)) ? last : undefined;
-  const entries = useMemo(() => (spoken ? all.filter((entry) => entry !== spoken) : all), [all, spoken]);
+  // With no reply, the turn says its last words as one; not of a turn watched and open, where they stand as said.
+  const spoken = reply || (watched && expanded) ? undefined : last;
+  // What is said as the reply is not said twice.
+  const entries = useMemo(() => {
+    const repeated = ended && reply ? saidByReply(all, reply.body, transcript.ended) : new Set<Entry>();
+    return all.filter((entry) => entry !== spoken && !repeated.has(entry));
+  }, [all, ended, reply, spoken, transcript.ended]);
   // Rows come before the run's own row says it runs: with any, it is at work.
   const rows = transcript.items.length > 0;
   const thinking = useMemo(
@@ -203,7 +220,7 @@ function RunFold({ run, shared, reply, waits, now, retryable, readOnly, children
 
   return (
     <>
-      <div ref={here} className="flex flex-col gap-1.5">
+      <div ref={here} className="flex flex-col gap-2">
         <div className="flex min-h-7 items-center gap-2">
           {opens ? (
             <button
@@ -229,10 +246,42 @@ function RunFold({ run, shared, reply, waits, now, retryable, readOnly, children
           )}
         </div>
         {opens && expanded && (
-          <div id={body} className="flex flex-col gap-2.5 border-l-2 border-line pl-3 ml-0.5">
+          <div id={body} className="-ml-3.5 flex flex-col gap-2 border-l-2 border-line pl-3">
+            {shared && (
+              <div className="flex flex-wrap items-baseline gap-x-2 text-xs">
+                <RunPlace run={run} />
+                <button
+                  type="button"
+                  aria-expanded={details}
+                  onClick={() => setDetails(!details)}
+                  className="w-fit rounded-sm text-ink-3 underline-offset-2 hover:text-ink hover:underline max-md:py-1.5"
+                >
+                  {t(details ? "transcript.detailsHide" : "transcript.details")}
+                </button>
+              </div>
+            )}
+            {shared && details && (
+              <RunFacts
+                run={run}
+                usage={live ? transcript.usage : undefined}
+                className="rounded-md bg-sunken px-2.5 py-2"
+              />
+            )}
+            {transcript.state === "loading" && transcript.items.length === 0 && !live && (
+              <p className="text-xs text-ink-2">{t("transcript.reading")}</p>
+            )}
+            {transcript.state === "failed" && (
+              <p className="flex flex-wrap items-center gap-2 text-xs text-ink-2">
+                {t("transcript.readFailed", { why: transcript.error })}
+                <Button size="sm" onClick={() => retryTranscript(run.id)}>
+                  {t("common.tryAgain")}
+                </Button>
+              </p>
+            )}
+            {entries.length > 0 && <Entries entries={entries} settled={transcript.caughtUp} size="reading" />}
             {noted && (
               <div className="flex flex-col gap-0.5 text-xs text-ink-2">
-                {run.state === "requested" && waits && <Waits run={run} waits={waits} agent={agent} now={now} />}
+                {waits && <Waits run={run} waits={waits} agent={agent} now={now} />}
                 {slow && t("chats.turn.slowStart", { program, duration: slow })}
                 {reason && (
                   <>
@@ -246,41 +295,12 @@ function RunFold({ run, shared, reply, waits, now, retryable, readOnly, children
                 {retryable && !readOnly && <RetryButton run={run} />}
               </div>
             )}
-            {shared && <RunPlace run={run} />}
-            {transcript.state === "loading" && transcript.items.length === 0 && !live && (
-              <p className="text-xs text-ink-2">{t("transcript.reading")}</p>
-            )}
-            {transcript.state === "failed" && (
-              <p className="flex flex-wrap items-center gap-2 text-xs text-ink-2">
-                {t("transcript.readFailed", { why: transcript.error })}
-                <Button size="sm" onClick={() => retryTranscript(run.id)}>
-                  {t("common.tryAgain")}
-                </Button>
-              </p>
-            )}
-            {entries.length > 0 && <Entries entries={entries} settled={transcript.caughtUp} />}
-            <RunFiles run={run} />
-            {shared && (
-              <button
-                type="button"
-                aria-expanded={details}
-                onClick={() => setDetails(!details)}
-                className="w-fit rounded-sm text-xs text-ink-3 underline-offset-2 hover:text-ink hover:underline max-md:py-1.5"
-              >
-                {t(details ? "transcript.detailsHide" : "transcript.details")}
-              </button>
-            )}
-            {shared && details && (
-              <RunFacts
-                run={run}
-                usage={live ? transcript.usage : undefined}
-                className="rounded-md bg-sunken px-2.5 py-2"
-              />
-            )}
           </div>
         )}
       </div>
       {children(lastSaid)}
+      {expanded && shared && <RunTree run={run} />}
+      {expanded && <RunFiles run={run} />}
     </>
   );
 }

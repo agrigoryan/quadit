@@ -64,7 +64,7 @@ test("a working run's transcript shows live in its block, folded per stretch, re
   await page.goto(`/${WORKSPACE.slug}/task/${key}`);
   const block = runBlock(page, handle, `${OWNER.name} assigned it`);
 
-  // The agent's words as it says them; the command that runs stands out of the fold.
+  // The agent's words as it says them; the command that runs is named on its stretch's line.
   await expect(block.getByText("tests", { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(block.getByText("go test ./...")).toBeVisible();
   // Loaded again while it works, the page reads it from the start and follows on.
@@ -180,22 +180,22 @@ test("a run's words show as they are said, its thinking as it thinks, and its pl
 
   // Words as they are said: one block that grows, Markdown as far as it goes, then whole.
   await expect(block.locator("strong", { hasText: "two pha" })).toBeVisible();
-  await expect(block.getByText("Writing…")).toBeVisible();
+  await expect(block.locator("[aria-busy]")).toBeVisible();
   await agents.release(gate(5));
   await expect(block.getByText(/and the sec/)).toBeVisible();
   await agents.release(gate(6));
   await expect(block.getByText(/and the second is faster\./)).toBeVisible();
-  await expect(block.getByText("Writing…")).toHaveCount(0);
+  await expect(block.locator("[aria-busy]")).toHaveCount(0);
   await expect(block.getByText(/^The boss now has/)).toHaveCount(1);
   await agents.release(gate(7));
 
   // Ended with an entry still in progress and words still being said: the plan stays as it ended,
   // the line names no entry, and nothing is still being written.
-  await expect(block.getByText("Writing…")).toBeVisible();
+  await expect(block.locator("[aria-busy]")).toBeVisible();
   await agents.release(gate(8));
   await expect(block.getByText("Done", { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(block.getByText(/^Now:/)).toHaveCount(0);
-  await expect(block.getByText("Writing…")).toHaveCount(0);
+  await expect(block.locator("[aria-busy]")).toHaveCount(0);
   await expect(block.getByText(/^One more thing: the arena/)).toBeVisible();
   await expect(plan.getByText("2 of 3 done", { exact: true }).first()).toBeVisible();
   await expect(plan.getByRole("listitem").filter({ hasText: "Test it" })).toHaveText("In progress: Test it");

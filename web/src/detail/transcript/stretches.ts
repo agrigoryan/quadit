@@ -1,9 +1,11 @@
 // What a run's transcript reads as: the agent's words, each on its own, and
 // between two of them its work as one stretch, folded behind a line that
-// counts it ("Ran 6 commands, edited 3 files, and read 12 files"). A
+// counts it ("Ran 6 commands, edited 3 files, and read 12 files") and
+// names the call it is at, on that same line: a call that begins and ends
+// moves nothing. A
 // subagent is one row of its stretch that opens to its own words and work,
-// folded the same way. A failed call, and one still running, stand outside
-// the fold; a subagent with a failure inside it stands as failed, so that
+// folded the same way. A failed call, and one that did not finish, stand
+// outside the fold; a subagent with a failure inside it stands as failed, so that
 // the failure is one click away in every setting. A call still running when
 // its run ended did not finish, and says so. How much shows follows the
 // person's setting: everything; the counts only, with what failed or runs
@@ -93,8 +95,6 @@ export interface WorkCount {
   /** How long it thought, in all. */
   thoughtMs: number;
   failed: number;
-  /** A call in it is still running. */
-  running: boolean;
 }
 
 export interface Stretch {
@@ -104,8 +104,10 @@ export interface Stretch {
   count: WorkCount | null;
   /** Every row, in order, for when it is opened; empty where the setting does not open it. */
   rows: WorkRow[];
-  /** The rows shown while it is folded: what failed, and (outside `messages`) what still runs or did not finish. */
+  /** The rows shown while it is folded: what failed, and (outside `messages`) what did not finish. One that stands stays. */
   standing: WorkRow[];
+  /** What it is at: the newest of its calls still running. */
+  now?: WorkRow;
 }
 
 export type Entry =
@@ -145,11 +147,9 @@ function countOf(rows: WorkRow[]): WorkCount {
   const others = new Set<string>();
   let thoughtMs = 0;
   let failed = 0;
-  let running = false;
   for (const row of rows) {
     const { item } = row;
     if (row.failed) failed++;
-    if (item.state === "running" && !row.unfinished) running = true;
     if (row.kind === "thinking") {
       thoughtMs += Math.max(0, item.meta?.ms ?? 0);
       counts.thinking = (counts.thinking ?? 0) + 1;
@@ -166,7 +166,7 @@ function countOf(rows: WorkRow[]): WorkCount {
     }
     if (kind === "other") others.add(item.tool || item.title || "");
   }
-  return { counts, others: [...others], thoughtMs, failed, running };
+  return { counts, others: [...others], thoughtMs, failed };
 }
 
 /**
@@ -231,8 +231,9 @@ function stretchOf(rows: WorkRow[], shows: TranscriptShows): Stretch | null {
   const failed = rows.filter((row) => row.failed);
   if (shows === "messages")
     return failed.length ? { kind: "work", key, count: null, rows: [], standing: failed } : null;
-  const standing = rows.filter((row) => row.failed || row.item.state !== "ok");
-  return { kind: "work", key, count: countOf(rows), rows: shows === "all" ? rows : [], standing };
+  const standing = rows.filter((row) => row.failed || row.unfinished);
+  const now = rows.findLast((row) => row.item.state === "running" && !row.unfinished);
+  return { kind: "work", key, count: countOf(rows), rows: shows === "all" ? rows : [], standing, now };
 }
 
 const upperFirst = (text: string) => text.charAt(0).toLocaleUpperCase() + text.slice(1);

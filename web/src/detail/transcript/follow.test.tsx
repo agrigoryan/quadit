@@ -112,6 +112,32 @@ describe("following the bottom", () => {
     expect(box.top).toBe(bottom());
   });
 
+  it("lets go as soon as the reader scrolls up, a few pixels too, and takes them along again from the end", () => {
+    const { rerender } = render(<Harness ready news={0} />);
+    scrollTo(bottom());
+    scrollTo(bottom() - 20);
+    const left = box.top;
+    box.height = 1600;
+    rerender(<Harness ready news={1} />);
+    expect(box.top).toBe(left);
+    // The way back is offered with no scroll of theirs since.
+    expect(follow().away).toBe(true);
+
+    // Nor does a little way down, short of the end, take them along.
+    scrollTo(bottom() - 20);
+    scrollTo(bottom() - 40);
+    scrollTo(bottom() - 38);
+    const short = box.top;
+    box.height = 1700;
+    rerender(<Harness ready news={2} />);
+    expect(box.top).toBe(short);
+
+    scrollTo(bottom());
+    box.height = 1800;
+    rerender(<Harness ready news={3} />);
+    expect(box.top).toBe(bottom());
+  });
+
   it("follows the scroll growing shorter (the box under it growing) when asked, at the bottom only", () => {
     render(<Harness ready news={0} resizes />);
     scrollTo(bottom());

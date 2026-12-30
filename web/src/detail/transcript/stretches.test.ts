@@ -74,13 +74,14 @@ describe("entriesOf", () => {
     expect(kinds(entries)).toEqual(["text", "work"]);
   });
 
-  it("keeps what failed and what runs standing outside the fold, and counts the failures", () => {
+  it("keeps what failed standing outside the fold, counts the failures, and names the newest call that runs on the line", () => {
     next = 0;
     const failed = bash("go test", { state: "failed", meta: { exit: 1 } });
     const running = bash("go vet", { state: "running" });
-    const stretch = stretches(entriesOf([bash("ls"), failed, running], "all"))[0];
-    expect(stretch?.standing.map((r) => r.item)).toEqual([failed, running]);
-    expect(stretch?.count).toMatchObject({ failed: 1, running: true });
+    const stretch = stretches(entriesOf([bash("ls", { state: "running" }), failed, running], "all"))[0];
+    expect(stretch?.standing.map((r) => r.item)).toEqual([failed]);
+    expect(stretch?.count).toMatchObject({ failed: 1 });
+    expect(stretch?.now?.item).toBe(running);
   });
 
   it("shows a compaction and the runner's notes on their own, between stretches", () => {
@@ -162,14 +163,14 @@ describe("what must not hide", () => {
     ]);
   });
 
-  it("says a call still running when its run ended did not finish, and counts nothing as running", () => {
+  it("says a call still running when its run ended did not finish, and is at nothing", () => {
     next = 0;
     const items = [bash("go test", { state: "running" })];
     const [live] = stretches(entriesOf(items, "all"));
-    expect(live?.count?.running).toBe(true);
-    expect(live?.standing[0]?.unfinished).toBe(false);
+    expect(live?.now?.item).toBe(items[0]);
+    expect(live?.standing).toEqual([]);
     const [ended] = stretches(entriesOf(items, "all", true));
-    expect(ended?.count?.running).toBe(false);
+    expect(ended?.now).toBeUndefined();
     expect(ended?.standing[0]?.unfinished).toBe(true);
   });
 
