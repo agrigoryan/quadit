@@ -250,7 +250,7 @@ A schedule is a message Quadit posts in an agent chat at set times, as the perso
 - **Who may what**: its words and times are changed by its person alone, or by an agent in a run for them; an admin may also pause, resume and delete it. A run no person's words started (a schedule did, or news of a task handed off) makes no schedules, and changes only the ones that started it.
 
 ```
-quadit schedule                                    # those of the chats you read; chat=C-7 for one
+quadit schedule                                    # those of the agent chats you read; chat=C-7 for one
 quadit schedule add C-7 "Check the open pull requests" daily=09:00 days=mon,fri zone=Europe/Berlin
 quadit schedule add C-7 "Look for failed builds" every=2h
 quadit schedule edit ID monthly=1 time=09:00       # pause, resume and delete take the ID too
