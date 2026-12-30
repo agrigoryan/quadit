@@ -20,6 +20,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/agent"
 	"github.com/agrigoryan/quadit/internal/runner/system"
 	"github.com/agrigoryan/quadit/internal/runner/wire"
@@ -197,7 +198,7 @@ func (c *claim) attempt(ctx context.Context, spec agent.RunSpec, prompt string, 
 	c.transcript.setStage(stage)
 	talk := c.messages.talkWith(c.prog.Talk(spec, pipes.in))
 	defer c.messages.talkEnded()
-	talk.Begin(prompt)
+	talk.Begin(agent.Message{ID: id.New(), Text: prompt}) // each attempt its own: one tried again may be of the same session
 	c.goSafe("the program's input", func() {
 		if err := pipes.in.write(); err != nil {
 			c.log.Line("attempt", err.Error())

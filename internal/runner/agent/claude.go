@@ -627,9 +627,9 @@ type claudeTokens struct {
 }
 
 // Begin writes the prompt.
-func (r *claudeTalk) Begin(prompt string) {
+func (r *claudeTalk) Begin(prompt Message) {
 	r.turning = true
-	r.write(Message{ID: promptID, Text: prompt})
+	r.write(prompt)
 }
 
 // Say gives the agent a message: it reads it once what it does now (a

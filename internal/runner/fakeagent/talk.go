@@ -67,7 +67,8 @@ func listen(which string, args []string, in io.Reader) *talk {
 	return t
 }
 
-// claude reads a line of `claude -p --input-format stream-json`.
+// claude reads a line of `claude -p --input-format stream-json`. A message
+// whose id the session has is passed over, as the program does.
 func (t *talk) claude(line []byte) {
 	var l struct {
 		Type    string `json:"type"`
@@ -76,9 +77,31 @@ func (t *talk) claude(line []byte) {
 			Content string `json:"content"`
 		} `json:"message"`
 	}
-	if json.Unmarshal(line, &l) == nil && l.Type == "user" {
-		t.heard <- given{id: l.UUID, text: l.Message.Content}
+	if json.Unmarshal(line, &l) != nil || l.Type != "user" {
+		return
 	}
+	g := given{id: l.UUID, text: l.Message.Content}
+	if t.knows(g.id) {
+		t.took(g) // says so, and does nothing with it
+		return
+	}
+	t.heard <- g
+}
+
+// knows is whether Claude Code's session already has a message of id, from
+// this start or an earlier one: each is kept beside the scripts, as the
+// program keeps its session's.
+func (t *talk) knows(id string) bool {
+	scripts := os.Getenv("FAKEAGENT_SCRIPTS")
+	if scripts == "" {
+		return false
+	}
+	f, err := os.OpenFile(scripts+".session-"+t.session+"-has-"+id, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return os.IsExist(err)
+	}
+	f.Close()
+	return false
 }
 
 // codex reads a line of `codex app-server`, and answers it.

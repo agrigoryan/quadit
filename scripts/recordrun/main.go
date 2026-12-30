@@ -102,7 +102,7 @@ func record(ctx context.Context, p agent.Program, spec agent.RunSpec, prompt str
 	}
 	inRead.Close()
 	talk := p.Talk(spec, input{inWrite})
-	talk.Begin(prompt)
+	talk.Begin(agent.Message{ID: id.New(), Text: prompt})
 	var lines []string
 	done := []said{}
 	scan := bufio.NewScanner(stdout)

@@ -29,7 +29,7 @@ import (
 func testTimings() *timings {
 	return &timings{
 		round: 20 * time.Millisecond, items: 10 * time.Millisecond, retryFirst: 5 * time.Millisecond, retryMost: 20 * time.Millisecond, writesAfter: 5 * time.Second,
-		idle: 30 * time.Minute, idleInCall: 6 * time.Hour, watchdogTick: 5 * time.Millisecond,
+		idleStart: 5 * time.Minute, idle: 30 * time.Minute, idleInCall: 6 * time.Hour, watchdogTick: 5 * time.Millisecond,
 		ladders: system.Ladders{Stop: []system.LadderStep{{Sig: system.SigInterrupt, Within: 2 * time.Second}, {Sig: system.SigTerminate, Within: time.Second}, {Sig: system.SigKill, Within: time.Second}},
 			Infra: []system.LadderStep{{Sig: system.SigTerminate, Within: time.Second}, {Sig: system.SigKill, Within: time.Second}}, Force: []system.LadderStep{{Sig: system.SigKill, Within: time.Second}}, Poll: 2 * time.Millisecond},
 		drain: 2 * time.Second, attemptWaits: []time.Duration{5 * time.Millisecond, 5 * time.Millisecond},

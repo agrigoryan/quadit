@@ -271,7 +271,7 @@ var codexWords = errorWords{
 type codexTalk struct {
 	spec   RunSpec
 	in     Input
-	prompt string
+	prompt Message
 	// asked are the requests sent and not yet answered, by id: what each
 	// answer does. requests counts them all.
 	asked    map[string]func(codexLine) []Event
@@ -443,7 +443,7 @@ func (r *codexTalk) need(answered func(result json.RawMessage) []Event) func(cod
 
 // Begin says who asks, signs in with the key when there is one, and reads
 // the skills there are; the prompt follows once the thread is open.
-func (r *codexTalk) Begin(prompt string) {
+func (r *codexTalk) Begin(prompt Message) {
 	r.prompt, r.turning = prompt, true
 	r.ask("initialize", map[string]any{"clientInfo": map[string]any{"name": "quadit", "title": "Quadit", "version": "1"}}, r.need(func(json.RawMessage) []Event { return nil }))
 	writeJSON(r.in, map[string]any{"method": "initialized"})
@@ -506,7 +506,7 @@ func (r *codexTalk) opened(result json.RawMessage) []Event {
 		return nil
 	}
 	r.thread, r.usage.Model = opened.Thread.ID, opened.Model
-	r.begin(Message{ID: promptID, Text: r.prompt})
+	r.begin(r.prompt)
 	return []Event{SessionSaid{Session: r.thread}, UsageSaid{Usage: r.usage}}
 }
 

@@ -221,7 +221,7 @@ const agyWarning = "\n⚠ "
 type agyTalk struct {
 	spec   RunSpec
 	in     Input
-	prompt string
+	prompt Message
 	// asked are the requests sent and not yet answered, by id: what each
 	// answer does. requests counts them all.
 	asked    map[string]func(agyLine) []Event
@@ -345,7 +345,7 @@ func (r *agyTalk) need(method string, params any, answered func(result json.RawM
 
 // Begin says who asks, and has the key taken when there is one; the prompt
 // follows once the session is open and set.
-func (r *agyTalk) Begin(prompt string) {
+func (r *agyTalk) Begin(prompt Message) {
 	r.prompt = prompt
 	r.need("initialize", map[string]any{"protocolVersion": 1, "clientInfo": map[string]any{"name": "quadit", "title": "Quadit", "version": "1"},
 		"clientCapabilities": map[string]any{}}, func(json.RawMessage) []Event {
@@ -415,7 +415,7 @@ func (r *agyTalk) options(options []agyOption) {
 
 // start sends the prompt, and what was given meanwhile after it.
 func (r *agyTalk) start() {
-	r.say(Message{ID: promptID, Text: r.prompt})
+	r.say(r.prompt)
 	for _, m := range r.waiting {
 		r.say(m)
 	}

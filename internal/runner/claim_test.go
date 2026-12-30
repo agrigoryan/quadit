@@ -674,6 +674,51 @@ func TestAProgramSilentPastTheIdleLimitIsStopped(t *testing.T) {
 	}
 }
 
+// One that never begins on what it was given is stopped much sooner: a
+// person waits on it, and no work is lost.
+func TestAProgramSilentBeforeItBeganIsStoppedSooner(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude", []fakeagent.Step{working[0], working[2]})
+	run := w.request(w.grant("SVA-12"))
+	w.serve()
+	w.ready(t)
+	w.clock.holdAwake()
+	w.clock.advance(w.times.idleStart)
+	if end := w.waitEnd(t, run); end.State != wire.StateFailed || end.Reason != wire.ReasonIdle {
+		t.Fatalf("the end %+v", end)
+	}
+	if alive(w.starts()[0].PID) || len(w.starts()) != 1 {
+		t.Fatalf("the program runs on, or was started again: %d starts", len(w.starts()))
+	}
+}
+
+// A session is given each prompt under an id of its own: Claude Code
+// passes over one whose id its session has, and the run would wait for
+// good. A first run, a second in its session, and the second's attempt
+// tried again.
+func TestEachPromptOfASessionIsTaken(t *testing.T) {
+	t.Parallel()
+	zero, one := 0, 1
+	done := slices.Concat(working[:2], []fakeagent.Step{{Out: `{"type":"result","subtype":"success","is_error":false,"result":"Done."}`}, {Closed: true}, {Exit: &zero}})
+	w := newWorld(t, "claude", done, []fakeagent.Step{{Exit: &one}}, done)
+	first := w.request(w.grant("SVA-12"))
+	w.serve()
+	if end := w.waitEnd(t, first); end.State != wire.StateDone {
+		t.Fatalf("the first run ended %+v", end)
+	}
+	argv := w.starts()[0].Argv
+	c := w.grant("SVA-12")
+	c.Session.NativeSession, c.Session.Resume = argv[slices.Index(argv, "--session-id")+1], true
+	second := w.request(c)
+	if end := w.waitEnd(t, second); end.State != wire.StateDone {
+		t.Fatalf("the second run ended %+v", end)
+	}
+	starts := w.starts()
+	if len(starts) != 3 || !slices.Contains(starts[1].Argv, "--resume") || !slices.Contains(starts[2].Argv, "--resume") {
+		t.Fatalf("not two attempts in the first run's session: %+v", starts)
+	}
+}
+
 // A program that prints nothing while a command it started runs is given
 // longer: past the idle limit it works on, and is stopped only at the
 // limit of an open call. Once the command ended the idle limit holds again.

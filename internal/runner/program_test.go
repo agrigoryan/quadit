@@ -77,7 +77,7 @@ func reading(p agent.Program, spec agent.RunSpec) agent.Talk {
 		spec.Now = time.Now
 	}
 	talk := p.Talk(spec, noInput{})
-	talk.Begin("Do it.")
+	talk.Begin(agent.Message{ID: "prompt", Text: "Do it."})
 	return talk
 }
 

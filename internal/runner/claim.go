@@ -504,9 +504,9 @@ func (c *claim) attempts(ctx context.Context, resume string) ending {
 		}
 		out, how, err := c.attempt(ctx, spec, prompt, attempt)
 		c.mu.Lock()
-		tools, accepted, wanted := c.tools, c.accept != nil, c.acceptWanted
+		accepted, wanted := c.accept != nil, c.acceptWanted
 		c.mu.Unlock()
-		begun := tools || accepted || wanted // nothing is tried again once the program began
+		begun := c.begun() // nothing is tried again once the program began
 		switch {
 		case how == endedLeft:
 			return failed(wire.ReasonInterrupted, fmt.Sprintf("Something of %s may still run on %s after Quadit stopped this run: what it holds stays closed until it ended, or after a person looked.",
@@ -668,10 +668,14 @@ func (c *claim) sawCall(ev agent.Event) {
 
 // silenceAllowed is how long the program may print nothing now.
 func (c *claim) silenceAllowed() time.Duration {
+	begun := c.begun()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if len(c.calls) > 0 {
+	switch {
+	case len(c.calls) > 0:
 		return c.r.t.idleInCall
+	case !begun:
+		return c.r.t.idleStart
 	}
 	return c.r.t.idle
 }
