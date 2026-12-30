@@ -182,11 +182,22 @@ func (r *Runner) stopHolders(path string) {
 // claimOfOwner is the claim id a group's owner names (run/<run>/<claim>),
 // "" for another owner (op/<op>, probe, source).
 func claimOfOwner(owner string) string {
+	_, claim := runOwner(owner)
+	return claim
+}
+
+// runOfOwner is the run id a claim's owner names, "" for another owner.
+func runOfOwner(owner string) string {
+	run, _ := runOwner(owner)
+	return run
+}
+
+func runOwner(owner string) (run, claim string) {
 	parts := strings.Split(owner, "/")
 	if len(parts) == 3 && parts[0] == "run" {
-		return parts[2]
+		return parts[1], parts[2]
 	}
-	return ""
+	return "", ""
 }
 
 // settleRecords, after Settle, lets go of what an earlier holder left,

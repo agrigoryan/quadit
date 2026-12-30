@@ -69,6 +69,7 @@ describe("shownAs", () => {
   it("shows pictures and videos by their type, as before", () => {
     expect(as("cat.png", "image/png")).toBe("image");
     expect(as("clip", "video/mp4")).toBe("video");
+    expect(as("tone", "audio/mpeg")).toBe("audio");
   });
 
   it("renders Markdown, known by its name or its type", () => {

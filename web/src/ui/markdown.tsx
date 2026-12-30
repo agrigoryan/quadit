@@ -1,10 +1,12 @@
-import { type ComponentProps, createContext, memo, useContext } from "react";
+import { type ComponentProps, createContext, memo, type ReactNode, useContext } from "react";
 import ReactMarkdown, { defaultUrlTransform, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { cx } from "@/lib/cx";
 import { pageIdOf, pageRefInText } from "@/lib/page-refs";
+import { fileIdOf, useFileNamed } from "@/data/file-named";
 import { getProjectByKey, useRows } from "@/data/selectors";
 import { useStore } from "@/data/store";
+import { FileInText } from "@/ui/file-in-text";
 import { MemberMention } from "@/ui/member-mention";
 import { PageMention } from "@/ui/page-mention";
 import { TaskMention } from "@/ui/task-mention";
@@ -16,15 +18,18 @@ import { TaskMention } from "@/ui/task-mention";
 // the text may be changed, the boxes of a task list ("- [ ] milk") can be
 // ticked.
 //
-// Who wrote a text decides how its images show, and every drawing of
+// An image that names a file of the workspace (/f/ID/NAME) is drawn as the
+// file it names, whoever wrote it: a picture, or a tile that opens or
+// downloads anything else.
+//
+// Who wrote a text decides how its other images show, and every drawing of
 // Markdown names it (`by`, required): what an agent wrote may point
-// anywhere, so of its images only this server's own files (/f/…, an
-// upload of the workspace) load, and any other shows as a link with its
-// words, loading nothing until the reader follows it. A person's text
-// shows its images as written. A text more than one may write, or change
-// after its author (a description, a question's details, an answer's
-// note), is "shared": an agent may have written any of it, so it shows
-// its images as an agent's text does.
+// anywhere, so its image from elsewhere shows as a link with its words,
+// loading nothing until the reader follows it. A person's text shows its
+// images as written. A text more than one may write, or change after its
+// author (a description, a question's details, an answer's note), is
+// "shared": an agent may have written any of it, so it shows its images as
+// an agent's text does.
 
 interface Node {
   type: string;
@@ -95,7 +100,7 @@ const remarkRefs = () => (tree: Node) => walk(tree);
 const allowRefs = (url: string) =>
   ["mention:", "task:", "doc:", TITLED].some((scheme) => url.startsWith(scheme)) ? url : defaultUrlTransform(url);
 
-function RefLink({ href, children }: { href?: string; children?: React.ReactNode }) {
+function RefLink({ href, children }: { href?: string; children?: ReactNode }) {
   const handle = href?.startsWith("mention:") ? href.slice(8) : undefined;
   const members = useRows("members");
   const member = handle ? members.find((m) => m.handle === handle) : undefined;
@@ -171,34 +176,46 @@ export type Writer = "agent" | "person" | "shared";
 export const writerOf = (member: { kind?: string } | undefined): Writer =>
   member?.kind === "person" ? "person" : "agent";
 
-/**
- * The whole address of an image that is this server's own file (the same
- * origin, under /f/), or null. Read as the page reads it, against the
- * document: an address without its leading slash is not a file here.
- */
-export function ownFile(src: string): string | null {
-  try {
-    const url = new URL(src, document.baseURI);
-    return url.origin === location.origin && url.pathname.startsWith("/f/") ? url.href : null;
-  } catch {
-    return null;
-  }
+type ImageProps = ComponentProps<"img"> & ExtraProps;
+
+interface TextImageProps {
+  src: unknown;
+  alt?: string;
+  /** What is drawn when it names no file of this workspace that the reader may see. */
+  elsewhere: ReactNode;
 }
 
-/** An image in an agent's words: this server's own file as an image, at the address checked; any other as a link to it, with its words. */
-function AgentImage({ src, alt, node: _node, ...rest }: ComponentProps<"img"> & ExtraProps) {
+/** An image in a text: drawn as the file of this workspace it names, by whatever host, when it names one. */
+function TextImage({ src, ...rest }: TextImageProps) {
+  const id = typeof src === "string" ? fileIdOf(src) : null;
+  return id ? <NamedFile id={id} {...rest} /> : rest.elsewhere;
+}
+
+function NamedFile({ id, alt, elsewhere }: Omit<TextImageProps, "src"> & { id: string }) {
+  const file = useFileNamed(id);
+  if (file) return <FileInText file={file} alt={alt} />;
+  // Not known yet: its words, as a picture still loading shows them.
+  return file === undefined ? <>{alt}</> : elsewhere;
+}
+
+/** An image in a person's words: one from elsewhere as they wrote it. */
+function PersonImage({ node: _node, ...rest }: ImageProps) {
+  return <TextImage src={rest.src} alt={rest.alt} elsewhere={<img {...rest} alt={rest.alt} />} />;
+}
+
+/** An image in an agent's words: one from elsewhere as a link to it, with its words. */
+function AgentImage({ src, alt }: ImageProps) {
   if (typeof src !== "string" || !src) return <>{alt}</>;
-  const own = ownFile(src);
-  if (own) return <img src={own} alt={alt} {...rest} />;
-  return (
+  const link = (
     <a href={src} target="_blank" rel="noreferrer noopener">
       {alt || src}
     </a>
   );
+  return <TextImage src={src} alt={alt} elsewhere={link} />;
 }
 
-const byWriter: Record<Writer, typeof components & { img?: typeof AgentImage }> = {
-  person: components,
+const byWriter: Record<Writer, typeof components & { img: (props: ImageProps) => ReactNode }> = {
+  person: { ...components, img: PersonImage },
   agent: { ...components, img: AgentImage },
   shared: { ...components, img: AgentImage },
 };

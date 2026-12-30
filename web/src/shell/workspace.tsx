@@ -12,6 +12,7 @@ import { Offline } from "@/shell/offline";
 import { Shell } from "@/shell/shell";
 import { Button } from "@/ui/button";
 import { EmptyState } from "@/ui/empty";
+import { FileViewer } from "@/ui/file-viewer";
 import { Loading } from "@/ui/spinner";
 
 /** Loads the workspace named in the address, follows it live, and shows the shell once it is here. */
@@ -61,7 +62,11 @@ export function WorkspaceRoute() {
 
   switch (availability.is) {
     case "ready":
-      return <Shell />;
+      return (
+        <FileViewer>
+          <Shell />
+        </FileViewer>
+      );
     case "offline":
       return <Offline slug={workspaceSlug} userId={userId} onRetry={openAgain} />;
     case "refused":

@@ -175,7 +175,7 @@ describe("a message that asks an agent", () => {
 });
 
 describe("an image in a comment", () => {
-  const body = "Look: ![the boss](https://example.com/boss.png) ![ours](/f/0190a/boss.png)";
+  const body = "Look: ![the boss](https://example.com/boss.png)";
 
   it("loads nothing from elsewhere in an agent's comment or a run's reply: a link with its words", () => {
     for (const run_id of [undefined, "r1"]) {
@@ -183,7 +183,6 @@ describe("an image in a comment", () => {
       show({ body, run_id });
       expect(screen.getByRole("link", { name: "the boss" })).toHaveAttribute("href", "https://example.com/boss.png");
       expect(document.querySelector('img[src="https://example.com/boss.png"]')).toBeNull();
-      expect(document.querySelector('img[alt="ours"]')).toHaveAttribute("src", `${location.origin}/f/0190a/boss.png`);
     }
   });
 

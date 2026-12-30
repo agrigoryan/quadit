@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/agrigoryan/quadit/internal/runfiles"
 )
 
 // fileServer answers for files as the server does: a file's details, its
@@ -239,4 +241,37 @@ func (b *syncBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.buf.String()
+}
+
+// TestARunsFilesStayOutOfTheProject: what an agent's run saves to look at,
+// a file or a picture of a task, goes in the run's own folder, not in the
+// folder it works in, a project's; out= still says where.
+func TestARunsFilesStayOutOfTheProject(t *testing.T) {
+	run := "01a27e00-0000-7000-8000-000000000001"
+	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv("QUADIT_RUN", run)
+	f := &fileServer{name: "boss.png", body: plainFile("a picture")}
+
+	out, err := downloadFrom(t, f, true, testFileID)
+	if want := "would save boss.png to " + filepath.Join(runfiles.Dir(run), "boss.png"); err != nil || out != want {
+		t.Fatalf("a dry run said %q (%v), want %q", out, err, want)
+	}
+	if _, err := os.Stat(runfiles.Dir(run)); !os.IsNotExist(err) {
+		t.Fatalf("a dry run made the folder: %v", err)
+	}
+	for _, name := range []string{"boss.png", "boss-2.png"} {
+		out, err = downloadFrom(t, f, false, testFileID)
+		if want := filepath.Join(runfiles.Dir(run), name); err != nil || out != want {
+			t.Fatalf("saved %q (%v), want %q", out, err, want)
+		}
+		if left, _ := os.ReadDir("."); len(left) != 0 {
+			t.Fatalf("left in the folder it works in: %v", left)
+		}
+	}
+	if out, err = downloadFrom(t, f, false, testFileID, "out=asset.png"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile("asset.png"); string(got) != "a picture" {
+		t.Fatalf("out= wrote %q, said %s", got, out)
+	}
 }

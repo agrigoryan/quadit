@@ -202,10 +202,11 @@ export const carriesFiles = (e: { dataTransfer: DataTransfer | null }) => !!e.da
 
 export const isImage = (f: Pick<FileRow, "content_type"> | undefined) => !!f?.content_type.startsWith("image/");
 export const isVideo = (f: Pick<FileRow, "content_type"> | undefined) => !!f?.content_type.startsWith("video/");
+export const isAudio = (f: Pick<FileRow, "content_type"> | undefined) => !!f?.content_type.startsWith("audio/");
 export const isMedia = (f: Pick<FileRow, "content_type"> | undefined) => isImage(f) || isVideo(f);
 
 /** How the viewer (ui/media.tsx) shows a file: Markdown rendered, other text as it is written. */
-export type Shown = "image" | "video" | "markdown" | "text";
+export type Shown = "image" | "video" | "audio" | "markdown" | "text";
 
 const MARKDOWN_NAME = /\.(md|markdown)$/i;
 
@@ -222,6 +223,13 @@ const TEXT_NAME =
 /** A type served as text, or as a text format: JSON, XML, YAML and the like ("application/atom+xml"). */
 const TEXT_TYPE = /^(text\/|application\/(json|xml|ya?ml|toml|javascript|x-sh|sql)$|[^/]+\/[^/]+\+(json|xml|yaml)$)/;
 
+/**
+ * True for a PDF, which the browser shows itself in a tab of its own (the
+ * Mac app in a window). The viewer cannot hold one: the server lets no page,
+ * its own included, put what it serves in a frame.
+ */
+export const isPdf = (f: Pick<FileRow, "content_type">) => /^application\/pdf\b/i.test(f.content_type);
+
 /** How the viewer shows this file, or null when it cannot and the file downloads. */
 export function shownAs(f: Pick<FileRow, "name" | "content_type">): Shown | null {
   const type = (f.content_type.split(";")[0] ?? "").trim().toLowerCase();
@@ -230,6 +238,7 @@ export function shownAs(f: Pick<FileRow, "name" | "content_type">): Shown | null
   if (type === "text/markdown") return "markdown";
   if (isImage(f)) return "image";
   if (isVideo(f)) return "video";
+  if (isAudio(f)) return "audio";
   return TEXT_TYPE.test(type) ? "text" : null;
 }
 
