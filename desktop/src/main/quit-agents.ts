@@ -120,7 +120,7 @@ const ENDS: Record<AgentsEnd, { message: (what: string) => string; button: strin
     message: (what) => `Quit and stop ${what}?`,
     button: "Quit",
     stops: "Quitting stops",
-    reason: ", which runs the agents only while Quadit is open",
+    reason: "Agents work only while Quadit is open. ",
   },
   stop: {
     message: (what) => `Stop the server and ${what}?`,
@@ -143,23 +143,21 @@ const ENDS: Record<AgentsEnd, { message: (what: string) => string; button: strin
 };
 
 /**
- * The person's question, in the app's words: how many runs and operations
- * are under way, and that quitting (stopping, restarting the server) stops
- * them; and the button that goes on.
+ * The person's question, in the app's words: how many agents, and merges or
+ * removals of a branch, quitting (stopping, restarting the server) stops;
+ * and the button that goes on.
  */
 export function agentsQuestion(now: AgentsNow, end: AgentsEnd): { message: string; detail: string; button: string } {
   const words = ENDS[end];
   const parts = [
-    counted(now.runsOpen, "agent run", "agent runs"),
-    counted(now.operationsOpen, "operation", "operations"),
+    counted(now.runsOpen, "agent", "agents"),
+    counted(now.operationsOpen, "merge or removal", "merges or removals"),
   ].filter((part) => part !== "");
   const what = parts.join(" and ");
-  const one = now.runsOpen + now.operationsOpen === 1;
+  const them = now.runsOpen + now.operationsOpen === 1 ? "it" : "them";
   return {
     message: words.message(what),
-    detail:
-      `${what.charAt(0).toUpperCase()}${what.slice(1)} ${one ? "is" : "are"} under way in the server on this computer` +
-      `${words.reason}. ${words.stops} ${one ? "it" : "them"}. Nothing new starts while you decide.`,
+    detail: `${words.reason}${words.stops} ${them}. Nothing new starts while you decide.`,
     button: words.button,
   };
 }

@@ -196,41 +196,33 @@ describe("QuitAgents.mayStop", () => {
 });
 
 describe("agentsQuestion", () => {
-  it("says how many runs and operations are under way, and that quitting stops them", () => {
+  it("says how many agents, and merges or removals, quitting stops", () => {
     expect(agentsQuestion(stand(2, 1), "quit")).toEqual({
-      message: "Quit and stop 2 agent runs and 1 operation?",
-      detail:
-        "2 agent runs and 1 operation are under way in the server on this computer, which runs the agents only " +
-        "while Quadit is open. Quitting stops them. Nothing new starts while you decide.",
+      message: "Quit and stop 2 agents and 1 merge or removal?",
+      detail: "Agents work only while Quadit is open. Quitting stops them. Nothing new starts while you decide.",
       button: "Quit",
     });
     expect(agentsQuestion(stand(1, 0), "quit")).toMatchObject({
-      message: "Quit and stop 1 agent run?",
-      detail: expect.stringMatching(/^1 agent run is under way .* Quitting stops it\./),
+      message: "Quit and stop 1 agent?",
+      detail: expect.stringContaining("Quitting stops it."),
     });
-    expect(agentsQuestion(stand(0, 3), "quit").message).toBe("Quit and stop 3 operations?");
+    expect(agentsQuestion(stand(0, 3), "quit").message).toBe("Quit and stop 3 merges or removals?");
   });
 
   it("says Stop, Restart or Remove instead of Quit for the server on this computer", () => {
     expect(agentsQuestion(stand(2, 1), "stop")).toEqual({
-      message: "Stop the server and 2 agent runs and 1 operation?",
-      detail:
-        "2 agent runs and 1 operation are under way in the server on this computer. Stopping the server stops them. " +
-        "Nothing new starts while you decide.",
+      message: "Stop the server and 2 agents and 1 merge or removal?",
+      detail: "Stopping the server stops them. Nothing new starts while you decide.",
       button: "Stop",
     });
     expect(agentsQuestion(stand(0, 1), "restart")).toEqual({
-      message: "Restart the server and stop 1 operation?",
-      detail:
-        "1 operation is under way in the server on this computer. Restarting the server stops it. " +
-        "Nothing new starts while you decide.",
+      message: "Restart the server and stop 1 merge or removal?",
+      detail: "Restarting the server stops it. Nothing new starts while you decide.",
       button: "Restart",
     });
     expect(agentsQuestion(stand(1, 0), "remove")).toEqual({
-      message: "Remove the server on this computer and stop 1 agent run?",
-      detail:
-        "1 agent run is under way in the server on this computer. Removing the server stops it. " +
-        "Nothing new starts while you decide.",
+      message: "Remove the server on this computer and stop 1 agent?",
+      detail: "Removing the server stops it. Nothing new starts while you decide.",
       button: "Remove",
     });
   });
