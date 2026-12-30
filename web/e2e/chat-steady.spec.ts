@@ -167,9 +167,9 @@ test("a chat keeps still while its agent works, and its reply is where its last 
   for (const words of [ASKED, FIRST, LAST]) expect(places(frames, words), `"${words}" moved`).toHaveLength(1);
   expect(Math.max(...frames.map((f) => f.fromEnd)), "the reader at the end was left behind").toBeLessThanOrEqual(1);
 
-  // Opened again, its work is folded.
+  // Opened again, its work is folded, its line saying what was done.
   await page.reload();
-  await expect(list.getByRole("button", { name: /^Worked for/ })).toHaveAttribute("aria-expanded", "false");
+  await expect(list.getByRole("button", { name: /^Worked for .+ · Ran / })).toHaveAttribute("aria-expanded", "false");
 });
 
 test("a message sent while the agent works is taken with nothing above it moving", async ({

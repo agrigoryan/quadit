@@ -153,7 +153,7 @@ export const adminAgentsStrings = {
   "admin.agents.request.kind.probe": "Check the programs",
   "admin.agents.request.kind.quarantine_clear": "Clear what is held",
   "admin.agents.request.kind.leftovers": "List leftover folders",
-  "admin.agents.request.kind.tree_inspect": "Look at a worktree again",
+  "admin.agents.request.kind.tree_inspect": "Look at a task's branch again",
   "admin.agents.request.kind.op_close": "Close a merge",
   "admin.agents.request.kind.chat_folder_remove": "Remove a deleted agent chat's folder",
   "admin.agents.request.open": "Waiting",

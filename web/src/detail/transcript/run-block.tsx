@@ -40,6 +40,7 @@ import { useTranscriptShows } from "@/detail/transcript/shows";
 import { doingNow, planOf } from "@/detail/transcript/plan";
 import { heardFrom, thinkingNow } from "@/detail/transcript/stage";
 import { type Entry, entriesOf } from "@/detail/transcript/stretches";
+import { useWhatItDid } from "@/detail/transcript/what-it-did";
 import { Asked, RepliedOn, StateMark, Waits } from "@/insights/agents/run-row";
 import { shownState, silentMs, startedAt, waitsNow, workedMs } from "@/insights/agents/run-state";
 import { reasonWords, runTitle } from "@/insights/agents/run-words";
@@ -211,6 +212,8 @@ export function RunBlock({
     transcript.state !== "none" &&
     !(transcript.state === "ready" && transcript.ended && entries.length === 0);
   const ended = !open;
+  // What it did, on the line that opens it.
+  const did = useWhatItDid(ended, transcript, shows);
   const last = lastWords(all);
   const words = !replied && ended && !opened ? last : undefined;
   const notes = "flex flex-col gap-0.5 text-xs text-ink-2";
@@ -339,10 +342,10 @@ export function RunBlock({
               type="button"
               aria-expanded={opened}
               onClick={() => setOpened(!opened)}
-              className="-ml-1 flex w-fit items-center gap-1 rounded-sm px-1 text-xs text-ink-2 hover:bg-hover hover:text-ink max-md:min-h-9"
+              className="-ml-1 flex w-fit items-center gap-1 rounded-sm px-1 text-left text-xs text-ink-2 hover:bg-hover hover:text-ink max-md:min-h-9"
             >
               <ChevronRight className={cx("size-3 shrink-0 transition-transform", opened && "rotate-90")} aria-hidden />
-              {t(opened ? "transcript.hideWork" : "transcript.showWork")}
+              {opened ? t("transcript.hideWork") : did || t("transcript.showWork")}
             </button>
           )}
 

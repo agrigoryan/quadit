@@ -4,17 +4,19 @@
 // person, after a confirm saying what it does) has the program killed at
 // once. A force stop is sent once, now, never kept for later: offline, the
 // confirm says it was not sent. A stopped run then says how it ended:
-// first, when the server ended it without seeing the program's end, that;
+// first, while its program may still be there and hold up new work, that;
 // then who stopped it and how. The Agents page says the same.
 
 import { useRef, useState } from "react";
 import { Square } from "lucide-react";
 import { NetworkError } from "@/data/api";
 import { useCan } from "@/data/access";
+import { useNow } from "@/data/live";
 import { send, sendOnce } from "@/data/mutate";
 import { useMember } from "@/data/selectors";
 import { useThreadTaskOrChat } from "@/data/threads";
 import { useStore } from "@/data/store";
+import { stillHeld } from "@/insights/agents/run-state";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { lengthOfMs } from "@/lib/time";
@@ -103,17 +105,15 @@ export function SilentNote({ agent, ms }: { agent: Member | undefined; ms: numbe
   );
 }
 
-/**
- * How a stopped run ended, and by whom: for one the server ended without
- * seeing its program's end, that first.
- */
+/** How a stopped run ended, and by whom: first, while it may still hold up new work, that. */
 export function StoppedNote({ run }: { run: Run }) {
+  const now = useNow();
   const by = useMember(run.stop_requested_by);
   if (run.state !== "stopped") return null;
   const name = by?.name ?? t("common.someone");
   return (
     <>
-      {run.stop_confirmed === false && <span className="text-wait">{t("transcript.stopUnconfirmed")}</span>}
+      {stillHeld(run, now) && <span className="text-wait">{t("transcript.stopUnconfirmed")}</span>}
       {run.stop_requested_by && (
         <span>{t(run.forced ? "transcript.forceStoppedBy" : "agents.run.stoppedBy", { name })}</span>
       )}

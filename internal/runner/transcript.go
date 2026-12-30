@@ -179,12 +179,12 @@ func (t *transcript) setStage(stage string) {
 func (t *transcript) notice(text string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.noticeLocked(text, nil)
+	t.noticeLocked(text)
 }
 
-func (t *transcript) noticeLocked(text string, meta *wire.Meta) {
+func (t *transcript) noticeLocked(text string) {
 	now := t.now().UnixMilli()
-	t.add(wire.RunItem{Kind: wire.ItemNotice, State: wire.ItemOK, Title: wire.OneLine(text, wire.MaxTitle), Meta: meta, StartedAt: now, EndedAt: now})
+	t.add(wire.RunItem{Kind: wire.ItemNotice, State: wire.ItemOK, Title: wire.OneLine(text, wire.MaxTitle), StartedAt: now, EndedAt: now})
 }
 
 // said takes what the program's output said: the program works from
@@ -271,12 +271,6 @@ func (t *transcript) said(events []agent.Event) {
 				item.Meta = &wire.Meta{MS: ev.MS}
 			}
 			t.add(item)
-		case agent.Compacted:
-			words := "Compacted"
-			if ev.Before > 0 && ev.After > 0 {
-				words = fmt.Sprintf("Compacted: %s to %s tokens", tokens(ev.Before), tokens(ev.After))
-			}
-			t.noticeLocked(words, &wire.Meta{Before: ev.Before, After: ev.After})
 		case agent.UsageSaid:
 			u := saneUsage(ev.Usage)
 			u.Model = t.title(u.Model)
@@ -295,9 +289,9 @@ func (t *transcript) said(events []agent.Event) {
 			if !ev.ResetsAt.IsZero() {
 				words += ", which resets " + ev.ResetsAt.Local().Format("Jan 2 at 15:04")
 			}
-			t.noticeLocked(words, nil)
+			t.noticeLocked(words)
 		case agent.Noticed:
-			t.noticeLocked(t.text(ev.Text), nil)
+			t.noticeLocked(t.text(ev.Text))
 		}
 	}
 }
@@ -792,7 +786,7 @@ func (t *transcript) take() (itemsWrite, bool) {
 	defer t.mu.Unlock()
 	if lost := t.lost; lost > 0 {
 		t.lost = 0 // first: the notice may let go of more, said next
-		t.noticeLocked(fmt.Sprintf("%d items of this run could not be sent", lost), nil)
+		t.noticeLocked(fmt.Sprintf("%d items of this run could not be sent", lost))
 	}
 	for _, g := range t.growing {
 		t.shown(g, false)
@@ -1025,15 +1019,4 @@ func mergeMeta(a, b *wire.Meta) *wire.Meta {
 		m.Exit = b.Exit
 	}
 	return &m
-}
-
-// tokens is a count of tokens as a person reads it: 950, 31k, 1.2M.
-func tokens(n int64) string {
-	switch {
-	case n >= 1_000_000:
-		return strings.TrimSuffix(fmt.Sprintf("%.1f", float64(n)/1e6), ".0") + "M"
-	case n >= 1000:
-		return fmt.Sprintf("%dk", (n+500)/1000)
-	}
-	return fmt.Sprint(n)
 }

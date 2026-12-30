@@ -89,9 +89,11 @@ test("a working run's transcript shows live in its block, folded per stretch, re
 
   // Opened again later, an ended run's transcript is read once, in two pages (200 items each at most),
   // newest first; the earliest words come with "Show earlier", folded the same way.
-  await page.reload();
   const secondPage = page.waitForResponse((res) => /\/items\?after=[1-9]/.test(res.url()));
-  await block.getByRole("button", { name: "Show what it did" }).click();
+  await page.reload();
+  const did = block.getByRole("button", { name: /^Ran 2 commands and edited a file.*failed$/ });
+  await expect(did).toHaveAttribute("aria-expanded", "false");
+  await did.click();
   expect(((await (await secondPage).json()) as { more: boolean }).more).toBe(false);
   await expect(block.getByText("Note 244.", { exact: true })).toBeVisible();
   await expect(page.getByText("The boss hits harder now.")).toHaveCount(1);

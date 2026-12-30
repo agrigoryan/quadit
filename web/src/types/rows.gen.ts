@@ -857,6 +857,7 @@ export interface Run {
   accepted_at?: number;
   heard_at?: number;
   ended_at?: number;
+  reaped_at?: number;
   stop_requested_at?: number;
   stop_requested_by?: string;
   resets_at?: number;

@@ -185,7 +185,7 @@ describe("the folder as checked", () => {
     expect(await screen.findByText("/home/ann/game")).toBeInTheDocument();
     expect(
       screen.getByText(
-        /^Each task's agent works in its own worktree, on a branch made from main, apart from the others\. In the agent chat, the agent works in the main checkout of \/home\/ann\/game\. Into main, the agent in the agent chat merges what it handed off without asking, and a task you assign directly merges when its agent finishes; then main is pushed to origin/,
+        /^Each task's agent works in its own copy of the folder, on a branch made from main, apart from the others\. In the agent chat, the agent works in \/home\/ann\/game itself\. Into main, the agent in the agent chat merges what it handed off without asking, and a task you assign directly merges when its agent finishes; then main is pushed to origin/,
       ),
     ).toBeInTheDocument();
     expect(screen.getByText("Ready")).toBeInTheDocument();
@@ -273,7 +273,7 @@ describe("changing it", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Change" }));
     fireEvent.change(screen.getByLabelText("Folder"), { target: { value: "/srv/game" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    const dialog = screen.getByRole("dialog", { name: "Abandon 1 worktree?" });
+    const dialog = screen.getByRole("dialog", { name: "Leave 1 open branch behind?" });
     expect(within(dialog).getByText("SVA-12: quadit/SVA-12-3f2a from main")).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Change all the same" }));
     await waitFor(() => expect(bodies).toEqual([expect.objectContaining({ path: "/srv/game", abandon: ["w1"] })]));

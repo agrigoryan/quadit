@@ -44,15 +44,15 @@ export const sourceStrings = {
   "source.chooseLabel": "Choose the folder on this computer",
   "source.pathBad": "A full path: /home/you/code/game, or C:\\code\\game on Windows",
   "source.mode": "How agents work in it",
-  "source.mode.worktree": "Each task in its own worktree",
+  "source.mode.worktree": "Each task on a branch of its own",
   "source.mode.worktreeHint":
-    "Each task gets a worktree and a branch of its own, side by side, made from the base branch. In the agent chat, the agent works in the folder's main checkout and merges the finished branches there. It needs a git repository with a commit.",
+    "Tasks go on side by side, each in its own copy of the folder, on a branch made from the base branch. In the agent chat, the agent works in the folder itself and merges the finished branches there. It needs a git repository with a commit.",
   "source.mode.in_place": "In the folder itself",
   "source.mode.in_placeHint":
-    "Agents work in the folder itself, on whatever is checked out there, one run at a time. Quadit merges and pushes nothing.",
+    "Agents work in the folder itself, on whatever branch it is on, one at a time. Quadit merges and pushes nothing.",
   "source.base": "Base branch",
   "source.baseHint":
-    "Each task's worktree is made from it. Leave it empty for the default branch: origin's, or the checkout's own when there is no remote.",
+    "Each task's branch is made from it. Leave it empty for the default branch: origin's, or the one the folder is on when there is no remote.",
   "source.baseBad": "Not a branch name git takes",
   "source.merge": "Merging finished work",
   "source.merge.auto": "Merge by itself",
@@ -62,9 +62,9 @@ export const sourceStrings = {
   "source.push.never": "Never push",
 
   "source.isolation.worktree":
-    "Each task's agent works in its own worktree, on a branch made from {base}, apart from the others. In the agent chat, the agent works in the main checkout of {path}. {merge}",
+    "Each task's agent works in its own copy of the folder, on a branch made from {base}, apart from the others. In the agent chat, the agent works in {path} itself. {merge}",
   "source.isolation.in_place":
-    "Every agent works in {path} itself, one run at a time, on what is checked out there: they share its files with each other and with anyone else who works in it.",
+    "Every agent works in {path} itself, one at a time, on the branch it is on: they share its files with each other and with anyone else who works in it.",
   "source.isolation.merge.auto.after_merge":
     "Into {base}, the agent in the agent chat merges what it handed off without asking, and a task you assign directly merges when its agent finishes; then {base} is pushed to origin if only the tasks' work would go.",
   "source.isolation.merge.auto.never":
@@ -97,7 +97,7 @@ export const sourceStrings = {
   "source.why.missing": "Nothing is at this path on the machine that runs the agents. Agents wait until it is there.",
   "source.why.not_a_folder": "This path is a file, not a folder. Agents wait until it is fixed.",
   "source.why.not_a_repository":
-    "Worktrees need a git repository with a commit, and this folder is not one. Agents wait until it is, or until it is set to work in the folder itself.",
+    "A branch for each task needs a git repository with a commit, and this folder is not one. Agents wait until it is, or until it is set to work in the folder itself.",
   "source.why.not_top":
     "This folder is inside a repository, not its top folder. Agents wait until the source is the top folder.",
   "source.why.base_missing": "The base branch {base} is not in the repository. Agents wait until it is there.",
@@ -117,10 +117,10 @@ export const sourceStrings = {
   "source.refused.source_clear": "The folder was not removed.",
   "source.refused.source_repin": "The folder was not taken as it is now.",
 
-  "source.inUse": "In use now: {what}. A change of place, a removal or a re-pin is refused until they end.",
-  "source.trees": "Live worktrees",
+  "source.inUse": "In use now: {what}. Until they end, the folder cannot be changed, removed or taken as it is now.",
+  "source.trees": "Open branches",
   "source.treesHint":
-    "A change of place, a removal or a re-pin abandons them: they stay on that machine as they are, no longer Quadit's.",
+    "Changing or removing the folder, or taking it as it is now, leaves these behind: they stay on that machine as they are, and Quadit no longer looks after them.",
   "source.tree": "{key}: {branch} from {base}",
   "source.treeForeign": "of an earlier machine",
   // A tree of a task in a project the reader cannot read: the server leaves its key out.
@@ -128,9 +128,9 @@ export const sourceStrings = {
 
   "source.formTitle": "The folder of {project}",
   "source.save": "Save",
-  "source.abandonTitle": "Abandon {n} worktree? | Abandon {n} worktrees?",
+  "source.abandonTitle": "Leave {n} open branch behind? | Leave {n} open branches behind?",
   "source.abandonBody":
-    "Changing the place abandons the live worktrees of this source. They stay on that machine as they are, with their branches; Quadit no longer looks after them, and their tasks' next runs start new ones.",
+    "Changing the folder leaves these branches behind. The folders their agents worked in stay on that machine as they are, with any work not merged. Quadit no longer looks after them, and their tasks do not go on in them.",
   "source.abandonConfirm": "Change all the same",
   "source.removeTitle": "Remove {project}'s folder?",
   "source.removeBody":
@@ -140,7 +140,7 @@ export const sourceStrings = {
     "Quadit takes the folder now at this path as the project's source, and checks it. Sessions begun in the old one do not go on.",
 
   "source.source_changed": "The folder was changed meanwhile. It is shown as it is now: look, then try again.",
-  "source.worktrees_live": "The worktrees changed meanwhile. They are shown as they are now: look, then try again.",
+  "source.worktrees_live": "The open branches changed meanwhile. They are shown as they are now: look, then try again.",
   "source.unpushed_work":
     "This git source has unpushed merged commits in its server-managed clone. Push or resolve them before replacing or removing it.",
 };

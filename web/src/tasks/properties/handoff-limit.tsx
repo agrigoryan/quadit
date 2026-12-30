@@ -1,5 +1,6 @@
 // How many times a task may pass from agent to agent in all; past it, a
-// person has to take it. Admins set it; nothing set is no limit.
+// person has to take it. Admins set it; nothing set is no limit, and shows
+// no row: the task's menu sets the first one (tasks/handoff-limit-dialog.tsx).
 
 import { useState } from "react";
 import { useCan } from "@/data/access";
@@ -50,7 +51,7 @@ function HandoffLimitField({ task }: { task: Task }) {
 /** Admins set a task's hand-off limit, and the server takes it from no one else. */
 function HandoffLimitRow({ task }: PanelProps) {
   const can = useCan();
-  if (!can.administer) return null;
+  if (!can.administer || !task.handoff_limit) return null;
   return (
     <PropRow label={t("prop.handoffLimit")}>
       <HandoffLimitField task={task} />
