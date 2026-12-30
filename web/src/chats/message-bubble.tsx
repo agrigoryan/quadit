@@ -5,7 +5,7 @@
 // says how far it got (detail/message-asks.tsx).
 
 import { memo, useState } from "react";
-import { MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { Clock, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import type { MessageItem } from "@/chats/turns";
 import { useCan } from "@/data/access";
 import { useMember } from "@/data/selectors";
