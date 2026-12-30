@@ -190,3 +190,39 @@ func TestPhase5BAPIKeyAccountsEngine(t *testing.T) {
 		_ = time.Second
 	})
 }
+
+// TestAKeyRefusedIsGivenToNoRunUntilItChanges: a run whose program refused
+// its account's API key waits for another key, instead of being started with
+// the same one over and over.
+func TestAKeyRefusedIsGivenToNoRunUntilItChanges(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		sealer, err := auth.NewSealer([]byte("the-install-key-of-this-test-32b"))
+		sw.ok("new sealer", err)
+		sw.e = engine.New(st, sealer)
+		sw.e.SetClock(sw.k.now)
+		sw.take()
+		for name, workspace := range map[string]string{"the workspace's": sw.ws.ID, "the install's": ""} {
+			acc, err := sw.e.CreateAccount(sw.ctx(), workspace, sw.owner.ID, engine.AccountCreateArgs{Program: core.ProgramClaude, Name: name, APIKey: "sk-ant-refused-key-of-this-test-1"})
+			sw.ok("create account", err)
+			sw.do(sw.owner.ID, "agent.update", M{"id": "@alpha", "account_id": acc.ID})
+			sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Draw it", "assignee": "@alpha"})
+			g := sw.grant()
+			sw.ok("preparing", sw.r.Preparing(g.Ref))
+			sw.ok("launched", sw.r.Launched(g.Ref))
+			sw.k.pass(time.Second)
+			sw.ok("end", sw.r.End(g.Ref, wire.Ended{ID: id.New(), State: wire.StateFailed, Reason: wire.ReasonNotSignedIn}))
+			sw.ok("reaped", sw.r.Reaped(g.Ref.Fence, g.Ref.ClaimID))
+			sw.noGrant()
+			key := "sk-ant-another-key-of-this-test-2"
+			_, err = sw.e.UpdateAccount(sw.ctx(), workspace, acc.ID, sw.owner.ID, engine.AccountUpdateArgs{APIKey: &key})
+			sw.ok("change the key", err)
+			next := sw.grant()
+			if next.Agent.APIKey != key {
+				t.Fatalf("%s: granted with %q", name, next.Agent.APIKey)
+			}
+			sw.finished(next, seam.Ended{State: core.RunFailed, Reason: core.RunProgramError})
+		}
+	})
+}

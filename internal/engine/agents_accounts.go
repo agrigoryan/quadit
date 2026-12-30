@@ -555,7 +555,7 @@ type accountKey struct {
 
 // accountKeys reads the keys of the api_key accounts ids, by account:
 // those whose key, or the live secret that holds it, is there and opens
-// with the install's key.
+// with the install's key, but not one refused since it last changed.
 func (e *Engine) accountKeys(ctx context.Context, db store.DB, ids []string) (map[string]accountKey, error) {
 	rows, err := store.ListIn[core.AccountKey](ctx, db, "account_id", ids)
 	if err != nil {
@@ -571,17 +571,17 @@ func (e *Engine) accountKeys(ctx context.Context, db store.DB, ids []string) (ma
 	if err != nil {
 		return nil, err
 	}
-	sealedIn := map[string]string{}
+	kept := map[string]core.Secret{}
 	for _, s := range secrets {
-		sealedIn[s.ID] = s.Value
+		kept[s.ID] = s
 	}
 	out := map[string]accountKey{}
 	for _, k := range rows {
-		sealed := k.Value
+		sealed, changed := k.Value, k.UpdatedAt
 		if k.SecretID != "" {
-			sealed = sealedIn[k.SecretID]
+			sealed, changed = kept[k.SecretID].Value, max(changed, kept[k.SecretID].UpdatedAt)
 		}
-		if sealed == "" {
+		if sealed == "" || k.RefusedAt >= changed {
 			continue
 		}
 		if plain, err := e.openSecret(sealed); err == nil {

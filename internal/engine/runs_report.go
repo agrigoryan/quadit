@@ -302,10 +302,18 @@ func (c *cx) unholdAccount(run core.Run) error {
 	return err
 }
 
-// signedOut marks a run's program not signed in on the host, at the
+// signedOut marks the key of the run's account refused, or, of the host's
+// sign-in, its program not signed in there, at the
 // run's sign-in observation and the end's phase: a later observation's
 // word, or this one's at a later phase, stands.
 func (c *cx) signedOut(run core.Run) error {
+	var key core.AccountKey
+	if there, err := store.Find(c.ctx, c.tx, &key, store.Eq("account_id", run.AccountID)); err != nil {
+		return err
+	} else if there {
+		_, err := c.tx.Update(c.ctx, "account_api_keys", map[string]any{"refused_at": max(key.RefusedAt, run.ClaimedAt)}, store.Eq("account_id", run.AccountID))
+		return err
+	}
 	set := map[string]any{"signed_in": false, "signed_seq": run.LoginSeq, "signed_phase": core.SignedByEnd, "checked_at": c.at}
 	if _, err := c.tx.Update(c.ctx, "host_logins", set, store.Eq("account_id", run.AccountID), store.Lt("signed_seq", run.LoginSeq)); err != nil {
 		return err

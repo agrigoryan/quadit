@@ -70,6 +70,9 @@ type AccountKey struct {
 	ObsSeq      int64  `json:"-" db:"obs_seq"`
 	CreatedBy   string `json:"created_by,omitempty" db:"created_by,null"`
 	UpdatedAt   int64  `json:"updated_at" db:"updated_at"`
+	// RefusedAt is when the last run whose program refused the key was
+	// given it: no run is given a key refused since it last changed.
+	RefusedAt int64 `json:"-" db:"refused_at,null"`
 }
 
 // HostLogin is a program's sign-in on the host, the account a host_login

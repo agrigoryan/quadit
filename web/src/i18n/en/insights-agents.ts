@@ -154,7 +154,7 @@ export const agentsStrings = {
   "agents.waits.fixIt": "Fix it in Admin → Agents",
   "agents.waits.adminFixes": "An install admin fixes that, and the run then starts by itself.",
   "agents.waits.no_account_key":
-    "{agent} uses an API-key account whose key Quadit cannot read. An admin enters the key again in the agents settings.",
+    "{agent} uses an API-key account whose key was refused or cannot be read. An admin enters it again in the agents settings.",
   "agents.waits.needs_api_key_account":
     "Container isolation is on: assign this agent an API-key account instead of the host sign-in.",
   "agents.waits.no_container_image":
