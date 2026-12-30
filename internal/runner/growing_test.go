@@ -186,6 +186,7 @@ func TestARunStoppedMidTextEndsWithWhatWasSaid(t *testing.T) {
 	run := w.request(w.grant("SVA-12"))
 	w.serve()
 	w.waitFor(t, "the text said", func() bool { return len(w.transcript(run)) > 0 })
+	w.ready(t) // all of the text is printed
 	w.askStop(run, false)
 	end := w.waitEnd(t, run)
 	items := itemsSaid(w.transcript(run))
