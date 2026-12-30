@@ -35,7 +35,7 @@ func (r *Runner) Give(ref seam.ClaimRef) ([]seam.Item, error) {
 		if err != nil {
 			return err
 		}
-		items, err := c.claimItems(waiting, t.Key, &core.Run{}) // none is a retry's cause
+		items, err := c.claimItems(waiting, t, &core.Run{}) // none is a retry's cause
 		if err != nil {
 			return err
 		}

@@ -6,6 +6,8 @@
 package engine
 
 import (
+	"slices"
+
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/store"
 )
@@ -17,29 +19,33 @@ func (c *cx) askerToAnswer(cm core.Message, t Work) (string, error) {
 	if cm.DecisionID == "" || t.IsChat() {
 		return "", nil
 	}
-	open, err := c.openQuestions([]string{cm.DecisionID})
-	return open[cm.DecisionID], err
+	answerers, err := c.openQuestions([]string{cm.DecisionID}, t)
+	return answerers[cm.DecisionID], err
 }
 
-// openQuestions says, of the decisions given, which are open and not in
-// the trash: who asked each, by its id.
-func (c *cx) openQuestions(ids []string) (map[string]string, error) {
+// openQuestions says, of the decisions given, all on t, which are open and
+// not in the trash: who answers what is asked back about each, by its id.
+// It is who hears its answer (hearsAnswer): whoever asked it, or, for an
+// agent's question in a chat, the agent that answers there now.
+func (c *cx) openQuestions(ids []string, t Work) (map[string]string, error) {
 	ds, err := store.ListIn[core.Decision](c.ctx, c.tx, "id", ids, store.Live, store.Eq("state", core.StateOpen))
 	if err != nil {
 		return nil, err
 	}
-	askers := make(map[string]string, len(ds))
+	answerers := make(map[string]string, len(ds))
 	for _, d := range ds {
-		askers[d.ID] = d.CreatedBy
+		if answerers[d.ID], err = c.hearsAnswer(d, t); err != nil {
+			return nil, err
+		}
 	}
-	return askers, nil
+	return answerers, nil
 }
 
-// questionOf is the agent's own open question that all run carried is
-// about, and the option when it is all about one: where its reply belongs.
+// questionOf is the open question on t, the agent's to answer for, that
+// all run carried is about, and the option when it is all about one: where its reply belongs.
 // Both are "" for a run that was asked anything else, or whose question
 // was answered or closed while it worked: its reply is on the task.
-func (c *cx) questionOf(run core.Run) (decisionID, optionID string, err error) {
+func (c *cx) questionOf(run core.Run, t Work) (decisionID, optionID string, err error) {
 	line := core.LineOf(run)
 	carried, err := c.reads().lineItems([]string{line})
 	if err != nil || len(carried[line]) == 0 {
@@ -52,10 +58,14 @@ func (c *cx) questionOf(run core.Run) (decisionID, optionID string, err error) {
 		}
 		ids = append(ids, n.EntityID)
 	}
-	// One deleted meanwhile still says where it was asked.
 	asked, err := store.ListIn[core.Message](c.ctx, c.tx, "id", ids)
 	if err != nil || len(asked) == 0 {
 		return "", "", err
+	}
+	// One in the trash asked the run nothing, unless all are: deleted
+	// meanwhile, they still say where the run was asked.
+	if live := slices.DeleteFunc(slices.Clone(asked), func(cm core.Message) bool { return cm.DeletedAt != 0 }); len(live) > 0 {
+		asked = live
 	}
 	decisionID, optionID = asked[0].DecisionID, asked[0].OptionID
 	for _, cm := range asked[1:] {
@@ -69,7 +79,7 @@ func (c *cx) questionOf(run core.Run) (decisionID, optionID string, err error) {
 	if decisionID == "" {
 		return "", "", nil
 	}
-	open, err := c.openQuestions([]string{decisionID})
+	open, err := c.openQuestions([]string{decisionID}, t)
 	if err != nil || open[decisionID] != run.AgentID {
 		return "", "", err
 	}

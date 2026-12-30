@@ -26,10 +26,17 @@ const row = "flex flex-col gap-1 border-b border-line/70 py-2 first:pt-0 last:bo
 const line = "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1";
 const when = "shrink-0 text-xs text-ink-3 tnum";
 
-function WorkingRun({ run, now }: { run: Run; now: number }) {
+/**
+ * How many runs are followed as they work. Each is a stream of its own, and
+ * a browser opens six connections to a server over HTTP/1.1: the rest are
+ * left for the workspace's feed, an open task and what the page sends.
+ */
+const FOLLOWED = 3;
+
+function WorkingRun({ run, now, follow }: { run: Run; now: number; follow: boolean }) {
   const parent = useThreadTaskOrChat(run.thread_id);
   const askedBy = useMember(run.asked_by);
-  const transcript = useTranscript(run.id, "live");
+  const transcript = useTranscript(run.id, follow ? "live" : "none");
   const stage = stageOf(run, transcript);
   const word = thinkingNow(run, transcript) ? t("transcript.stage.thinking") : stage && t(`transcript.stage.${stage}`);
   const doing = activityOf(transcript.items);
@@ -62,8 +69,8 @@ export function WorkingNow({ runs, now }: { runs: readonly Run[]; now: number })
         <p className="text-sm text-ink-3">{t("agents.page.notWorking")}</p>
       ) : (
         <ul>
-          {working.map((run) => (
-            <WorkingRun key={run.id} run={run} now={now} />
+          {working.map((run, i) => (
+            <WorkingRun key={run.id} run={run} now={now} follow={i < FOLLOWED} />
           ))}
         </ul>
       )}
@@ -119,18 +126,19 @@ const FINISHED_SHOWN = 5;
 
 /**
  * The last runs that ended, newest first: the last one of each task or
- * chat, none of those told above (at work, queued, or waiting on the
- * reader: `elsewhere`, by thread), and none that ended because nothing
- * asked for it any more.
+ * chat, none of one with a run at work or queued, and none that ended
+ * because nothing asked for it any more. One that went well on a thread
+ * whose question waits on the reader (`asking`) has not finished it, and
+ * the question is told above; one that went wrong there is told.
  */
-export function lastFinished(runs: readonly Run[], elsewhere: ReadonlySet<string>): Run[] {
-  const told = new Set(elsewhere);
-  for (const run of runs) if (isOpenRun(run)) told.add(run.thread_id);
+export function lastFinished(runs: readonly Run[], asking: ReadonlySet<string>): Run[] {
+  const seen = new Set(runs.filter(isOpenRun).map((run) => run.thread_id));
   const out: Run[] = [];
   const ended = runs.filter((run) => !isOpenRun(run) && run.reason !== "no_longer_asked");
   for (const run of ended.sort((a, b) => (b.ended_at ?? b.requested_at) - (a.ended_at ?? a.requested_at))) {
-    if (told.has(run.thread_id)) continue;
-    told.add(run.thread_id);
+    if (seen.has(run.thread_id)) continue;
+    seen.add(run.thread_id);
+    if (run.state === "done" && asking.has(run.thread_id)) continue;
     out.push(run);
     if (out.length === FINISHED_SHOWN) break;
   }
@@ -181,15 +189,15 @@ function FinishedRun({ run, agent, now }: { run: Run; agent: Member; now: number
 export function RecentlyFinished({
   runs,
   agent,
-  elsewhere,
+  asking,
   now,
 }: {
   runs: readonly Run[];
   agent: Member;
-  elsewhere: ReadonlySet<string>;
+  asking: ReadonlySet<string>;
   now: number;
 }) {
-  const finished = useMemo(() => lastFinished(runs, elsewhere), [runs, elsewhere]);
+  const finished = useMemo(() => lastFinished(runs, asking), [runs, asking]);
   if (finished.length === 0) return null;
   return (
     <PageSection title={t("agents.page.finished")}>

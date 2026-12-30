@@ -8,7 +8,6 @@ import { cx } from "@/lib/cx";
 import { isMedia } from "@/data/files";
 import { useHotkeys } from "@/hooks/hotkeys";
 import { t } from "@/lib/i18n";
-import { useMember } from "@/data/selectors";
 import { useThreadTaskOrChat } from "@/data/threads";
 import type { Decision, DecisionOption } from "@/types/core";
 import { DecisionMentions } from "@/detail/mentions";
@@ -26,6 +25,7 @@ import {
   optionsOf,
   pairUp,
   useMemberName,
+  useAnswerer,
   useOpenThreads,
   useOptionFiles,
   useQuestionFiles,
@@ -128,13 +128,16 @@ function AskedDecision({ decision, answerKey = false }: Props) {
   const said = useOpenThreads(decision);
   /** The option whose comments are open under the cards: as chosen, until then the one something was said on. */
   const [chosenThread, setThreadOf] = useState<string | null | undefined>();
-  const threadOf = chosenThread === undefined ? said.option : chosenThread;
+  // Stays on the option it opened on: a comment on another one must not take away what is being written.
+  const [openedOn, setOpenedOn] = useState(said.option);
+  if (!openedOn && said.option) setOpenedOn(said.option);
+  const threadOf = chosenThread === undefined ? said.option && openedOn : chosenThread;
   /** The question's own comments, open: as chosen, until then when there are any. */
   const [chosenTalk, setTalk] = useState<boolean | undefined>();
   const talk = chosenTalk ?? said.question;
-  // Asked by an agent, of the reader: a comment asks it something back.
-  const asker = useMember(decision.created_by);
-  const askBack = viewer.mine && asker?.kind === "agent" ? t("decision.askBack") : undefined;
+  // An agent's, asked of the reader: a comment asks something back.
+  const answerer = useAnswerer(decision);
+  const askBack = viewer.mine && answerer?.kind === "agent" ? t("decision.askBack") : undefined;
   const [editing, setEditing] = useState(false);
 
   const open = decision.state === "open";
@@ -335,7 +338,9 @@ function AskedDecision({ decision, answerKey = false }: Props) {
           decision={decision}
           readOnly={!viewer.canComment}
           autoFocus={chosenTalk}
-          placeholder={askBack ? t("decision.askBackOf", { name: nameOf(asker, "") }) : t("decision.commentOnQuestion")}
+          placeholder={
+            askBack ? t("decision.askBackOf", { name: nameOf(answerer, "") }) : t("decision.commentOnQuestion")
+          }
           className="mt-1.5"
         />
       )}

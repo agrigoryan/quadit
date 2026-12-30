@@ -21,7 +21,7 @@ import { BlockedWait } from "@/insights/agents/blocked-wait";
 const mention = /(^|[^A-Za-z0-9_@/])@([a-z0-9][a-z0-9_-]{1,31})/g;
 
 /** The handles a text mentions. */
-const mentioned = (text: string) => [...text.matchAll(mention)].map((m) => m[2] ?? "");
+export const mentioned = (text: string) => [...text.matchAll(mention)].map((m) => m[2] ?? "");
 
 interface Written {
   /** What is being written. */

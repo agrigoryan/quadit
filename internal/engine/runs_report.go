@@ -260,7 +260,7 @@ func (c *cx) reply(run core.Run, final string) error {
 	if err != nil {
 		return err
 	}
-	decision, option, err := c.questionOf(run)
+	decision, option, err := c.questionOf(run, t)
 	if err != nil {
 		return err
 	}

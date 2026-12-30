@@ -125,3 +125,48 @@ func TestAReplyToMoreThanTheQuestionIsOnTheTask(t *testing.T) {
 		}
 	})
 }
+
+// TestAMessageDeletedBeforeTheRunLeavesTheReplyOnTheQuestion: a comment on
+// the task deleted before the agent began was never asked of it.
+func TestAMessageDeletedBeforeTheRunLeavesTheReplyOnTheQuestion(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		q := newQuestions(t, st)
+		comp := q.ready("SVA")
+		key := q.newTask("Draw the boss")
+		q.finish(comp, q.claim(comp), "On it.")
+		ref := q.ask(q.artist, key, "@aram")
+		gone := q.do(q.owner.ID, "message.create", M{"task": key, "body": "And draw the hat."}).Ref
+		q.do(q.owner.ID, "message.delete", M{"id": gone})
+		q.do(q.owner.ID, "message.create", M{"decision": ref, "body": "What does A cost?"})
+		q.finish(comp, q.claim(comp), "A day.")
+		if said := q.lastSaid(key); said.DecisionID != ref {
+			t.Fatalf("the reply is not on the question: %+v", said)
+		}
+	})
+}
+
+// TestAskingBackInAChatIsAnsweredByItsAgentNow: the agent chosen for a
+// chat after another asked there answers for the question, as it hears the
+// question's answer.
+func TestAskingBackInAChatIsAnsweredByItsAgentNow(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		o := newOutcomeWorld(t, st)
+		w := o.world
+		ref := w.do(o.alpha, "decision.open", M{"chat": o.chat, "question": "Which arena?", "ask": "@mia", "options": []M{{"label": "Old"}, {"label": "New"}}}).Ref
+		w.do(o.mia, "chat.set_agent", M{"id": o.chat, "agent": "@beta"})
+		w.do(o.mia, "message.create", M{"chat": o.chat, "body": "Go on."})
+		w.finish(o.r, o.claimOf(o.chat), "On it.") // with the outcome of the task given out before
+		w.do(o.mia, "message.create", M{"decision": ref, "body": "How big is the new one?"})
+		c := o.claimOf(o.chat)
+		if c.Agent.Handle != "@beta" || len(c.Items) != 1 || c.Items[0].Question != ref {
+			t.Fatalf("what beta is told: %s %+v", c.Agent.Handle, c.Items)
+		}
+		w.finish(o.r, c, "Forty tiles.")
+		var said []core.Message
+		if err := w.db().List(w.ctx(), &said, store.Q{Where: []store.Cond{store.Eq("decision_id", ref), store.Eq("author_id", o.beta)}}); err != nil || len(said) != 1 {
+			t.Fatalf("beta's reply on the question: %+v, %v", said, err)
+		}
+	})
+}

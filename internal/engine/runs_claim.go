@@ -190,7 +190,7 @@ func (c *cx) carryFor(run *core.Run, l look, t Work) (carried, bool, error) {
 		held[n.ID] = true
 		return true
 	})
-	items, err := c.claimItems(asking, t.Key, run)
+	items, err := c.claimItems(asking, t, run)
 	if err != nil {
 		return carried{}, false, err
 	}
@@ -299,7 +299,7 @@ func (c *cx) grantFacts(run core.Run, l look, t Work) (grantFacts, error) {
 // its inbox snippet, tokens blanked out of both. The cause of a run that
 // asks another again (RetryOf), first, has the type retry_ and the state
 // that run ended in: its prompt says so.
-func (c *cx) claimItems(items []core.Notification, key string, run *core.Run) ([]ClaimItem, error) {
+func (c *cx) claimItems(items []core.Notification, t Work, run *core.Run) ([]ClaimItem, error) {
 	var actors, commentIDs []string
 	for _, n := range items {
 		actors = append(actors, n.ActorID)
@@ -325,7 +325,7 @@ func (c *cx) claimItems(items []core.Notification, key string, run *core.Run) ([
 		messageOf[cm.ID] = cm
 		commentedOn = append(commentedOn, cm.DecisionID)
 	}
-	askerOf, err := c.openQuestions(commentedOn)
+	answererOf, err := c.openQuestions(commentedOn, t)
 	if err != nil {
 		return nil, err
 	}
@@ -349,8 +349,8 @@ func (c *cx) claimItems(items []core.Notification, key string, run *core.Run) ([
 			// deleted leaves the assignment it came with.
 			item.Text = ""
 			if cm, ok := messageOf[n.EntityID]; ok {
-				item.Text, item.Scheduled = handedText(auth.BlankTokens(cm.Body), key), cm.ScheduleID != ""
-				if askerOf[cm.DecisionID] == n.UserID {
+				item.Text, item.Scheduled = handedText(auth.BlankTokens(cm.Body), t.Key), cm.ScheduleID != ""
+				if answererOf[cm.DecisionID] == n.UserID {
 					item.Question = cm.DecisionID
 				}
 			}

@@ -337,7 +337,11 @@ function threads(threadId: string, comments: Dict<Message>): Thread[] {
   return tops.map((comment) => ({ comment, replies: replies[comment.id] ?? [] }));
 }
 
-/** What runs replied on the questions still there, by run. */
+/**
+ * What runs replied on the questions still there, by run. A question no
+ * longer needed shows none of its options, so what was said on one of them
+ * is not on its card: the run says it itself.
+ */
 function repliesOnQuestions(
   threadId: string,
   comments: Dict<Message>,
@@ -346,7 +350,8 @@ function repliesOnQuestions(
   const out = new Map<string, { decision: Decision; comment: Message }>();
   for (const comment of Object.values(comments)) {
     const decision = comment.decision_id ? questions.get(comment.decision_id) : undefined;
-    if (comment.thread_id === threadId && comment.run_id && decision) out.set(comment.run_id, { decision, comment });
+    if (comment.thread_id !== threadId || !comment.run_id || !decision) continue;
+    if (!comment.option_id || decision.state !== "not_needed") out.set(comment.run_id, { decision, comment });
   }
   return out;
 }

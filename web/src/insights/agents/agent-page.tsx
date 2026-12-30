@@ -154,7 +154,7 @@ function Agent({ agent }: { agent: Member }) {
         <NeedsYou questions={questions} />
         <WorkingNow runs={runs} now={now} />
         <UpNext runs={runs} agent={agent} now={now} />
-        <RecentlyFinished runs={runs} agent={agent} elsewhere={asking} now={now} />
+        <RecentlyFinished runs={runs} agent={agent} asking={asking} now={now} />
         {error && (
           <p role="alert" className="px-4 py-2 text-xs text-danger">
             {t("ins.loadFailed", { why: error })}

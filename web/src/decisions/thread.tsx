@@ -12,14 +12,15 @@ import { useMember, useRows } from "@/data/selectors";
 import { type MessageAsk, useAsks } from "@/data/task-detail";
 import { useThreadTaskOrChat } from "@/data/threads";
 import { MessageAsks } from "@/detail/message-asks";
+import { mentioned } from "@/detail/run-outlook";
 import { exact } from "@/lib/time";
-import type { Message, Decision } from "@/types/core";
+import type { Decision, Member, Message } from "@/types/core";
 import { Avatar } from "@/ui/avatar";
 import { IconButton } from "@/ui/button";
 import { Markdown, writerOf } from "@/ui/markdown";
 import { MentionTextarea } from "@/ui/mention-textarea";
 import { addComment } from "@/decisions/actions";
-import { nameOf, useThread } from "@/decisions/data";
+import { nameOf, useAnswerer, useThread } from "@/decisions/data";
 import { Ago } from "@/ui/ago";
 
 interface Subject {
@@ -60,24 +61,30 @@ export function ThreadToggle({ open, onToggle, label, className, ...subject }: T
 }
 
 /**
- * Whether the agent that asked is answering `last`, the thread's last
- * comment: a run of it on the task is at work that began after it was
- * written. One written while a run works says itself how far it got (asks).
+ * The agent answering `last`, the thread's last comment, if one is: a run
+ * of it here, for who wrote the comment, is at work that began after it. A
+ * comment that names others is for them. One written while a run works says
+ * itself how far it got (asks).
  */
-function useAnswering(decision: Decision, last: Message | undefined): boolean {
+function useAnswering(decision: Decision, last: Message | undefined): Member | undefined {
   const runs = useRows("runs");
-  if (!last || decision.state !== "open" || last.author_id === decision.created_by) return false;
-  return runs.some(
+  const answerer = useAnswerer(decision);
+  const author = useMember(last?.author_id);
+  if (!last || !answerer || decision.state !== "open" || last.author_id === answerer.user_id) return undefined;
+  const named = mentioned(last.body).filter((handle) => handle !== author?.handle);
+  if (named.length > 0 && !named.includes(answerer.handle)) return undefined;
+  const answers = runs.some(
     (run) =>
       run.thread_id === decision.thread_id &&
-      run.agent_id === decision.created_by &&
+      run.agent_id === answerer.user_id &&
+      run.asked_by === last.author_id &&
       (run.state === "claimed" || run.state === "running") &&
       (run.claimed_at ?? 0) >= last.created_at,
   );
+  return answers ? answerer : undefined;
 }
 
-function Answering({ agentId }: { agentId: string }) {
-  const agent = useMember(agentId);
+function Answering({ agent }: { agent: Member }) {
   return (
     <output className="flex min-h-6 items-center gap-1.5 text-xs text-ink-2">
       <Loader className="size-3.5 animate-spin text-accent-text [animation-duration:2.4s]" aria-hidden />
@@ -94,7 +101,7 @@ export function CommentEntry({
 }: {
   comment: Message;
   asks?: MessageAsk[];
-  answering?: string;
+  answering?: Member;
 }) {
   const author = useMember(comment.author_id);
   return (
@@ -108,7 +115,7 @@ export function CommentEntry({
           </time>
         </p>
         <Markdown text={comment.body} tight by={writerOf(author)} />
-        {answering ? <Answering agentId={answering} /> : <MessageAsks asks={asks} />}
+        {answering ? <Answering agent={answering} /> : <MessageAsks asks={asks} />}
       </div>
     </li>
   );
@@ -143,12 +150,7 @@ export function ThreadBody({ placeholder, autoFocus, className, readOnly, ...sub
       {comments.length > 0 && (
         <ul className="flex flex-col gap-2.5">
           {comments.map((c) => (
-            <CommentEntry
-              key={c.id}
-              comment={c}
-              asks={asks[c.id]}
-              answering={answering && c === last ? decision.created_by : undefined}
-            />
+            <CommentEntry key={c.id} comment={c} asks={asks[c.id]} answering={c === last ? answering : undefined} />
           ))}
         </ul>
       )}

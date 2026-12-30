@@ -4,17 +4,17 @@
 // queued and why; what it finished last; the way to its tasks in each
 // project; turning it off for an admin, and its settings.
 
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { api } from "@/data/api";
 import { clearOutbox } from "@/data/mutate";
-import { clearStore, loadBootstrap } from "@/data/store";
+import { clearStore, loadBootstrap, useStore } from "@/data/store";
 import { lastFinished } from "@/insights/agents/run-sections";
 import { AgentPage } from "@/insights/agents/agent-page";
 import { WithQuery } from "@/test/query";
-import type { Decision, Member, Task, User, Workspace } from "@/types/core";
+import type { Decision, Member, Message, Task, User, Workspace } from "@/types/core";
 import type { Run } from "@/types/runs";
 import { TooltipProvider } from "@/ui/tooltip";
 
@@ -91,7 +91,10 @@ function server(answers: Record<string, unknown> = {}) {
   return sent;
 }
 
-function show(me: Member = mia, over: { runs?: Run[]; agent?: Member; decisions?: Decision[] } = {}) {
+function show(
+  me: Member = mia,
+  over: { runs?: Run[]; agent?: Member; decisions?: Decision[]; messages?: Message[] } = {},
+) {
   cleanup();
   clearStore();
   loadBootstrap("acme", {
@@ -117,6 +120,7 @@ function show(me: Member = mia, over: { runs?: Run[]; agent?: Member; decisions?
     ],
     runs: over.runs ?? [],
     decisions: over.decisions ?? [],
+    messages: over.messages ?? [],
   });
   render(
     <MemoryRouter initialEntries={["/acme/agents/ada"]}>
@@ -162,6 +166,29 @@ describe("an agent's page", () => {
     await waitFor(() => expect(sent.map((change) => change.type)).toEqual(["message.create"]));
     expect(sent[0]?.args).toMatchObject({ decision: "d1", body: "How big is it?" });
     expect(screen.getByRole("region", { name: "Needs you" })).toHaveTextContent("How big is it?");
+  });
+
+  it("keeps what is being written about an option when something is said on another", async () => {
+    server();
+    const said = (id: string, option: string, at: number) =>
+      ({
+        id,
+        thread_id: "th-t2",
+        decision_id: "d1",
+        option_id: option,
+        author_id: "a1",
+        body: id,
+        created_at: at,
+      }) as Message;
+    show(mia, { decisions: [question()], messages: [said("m1", "o1", 2)] });
+    const box = screen.getByRole("textbox", { name: "Comment on The dragon…" });
+    await userEvent.type(box, "Does it");
+    act(() =>
+      useStore.setState((s) => ({
+        collections: { ...s.collections, messages: { ...s.collections.messages, m2: said("m2", "o2", 3) } },
+      })),
+    );
+    expect(screen.getByRole("textbox", { name: "Comment on The dragon…" })).toHaveValue("Does it");
   });
 
   it("opens on what it works on when nothing needs the reader, each with its Stop", () => {
@@ -244,5 +271,9 @@ describe("what it finished last", () => {
       ...["e", "f", "g", "h", "i"].map((thread, i) => ended(thread, thread, 5 - i)),
     ];
     expect(lastFinished(runs, new Set(["b"])).map((r) => r.id)).toEqual(["new", "e", "f", "g", "h"]);
+    // One that went wrong on a thread that asks is told, with what to do.
+    expect(lastFinished([run("bad", "b", "failed", { ended_at: 9 })], new Set(["b"])).map((r) => r.id)).toEqual([
+      "bad",
+    ]);
   });
 });

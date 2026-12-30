@@ -6,8 +6,9 @@
 let run = 0;
 
 function find(elementId: string): HTMLElement | null {
-  const el = document.getElementById(elementId);
-  return el?.closest("[data-task-panel], [data-task-page]") ? el : null;
+  // The page under the panel may show the same question (an agent's page): the task's own is meant.
+  const all = document.querySelectorAll<HTMLElement>(`[id="${CSS.escape(elementId)}"]`);
+  return Array.from(all).find((el) => el.closest("[data-task-panel], [data-task-page]")) ?? null;
 }
 
 /** Scrolls the task panel to this decision, once the panel shows it. */

@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useCan } from "@/data/access";
 import { isImage } from "@/data/files";
 import { useMe, useMember, useRows } from "@/data/selectors";
-import { useThreadTaskOrChat } from "@/data/threads";
+import { isChat, useThreadTaskOrChat } from "@/data/threads";
 import type { Message, Decision, DecisionOption, FileRow, Member } from "@/types/core";
 
 const byRank = (a: { rank: string }, b: { rank: string }) => (a.rank < b.rank ? -1 : a.rank > b.rank ? 1 : 0);
@@ -150,6 +150,18 @@ export function useOpenThreads(decision: Decision): { option: string | null; que
       .reduce<Message | undefined>((last, c) => (last && last.created_at > c.created_at ? last : c), undefined);
     return { option: lastOnOption?.option_id ?? null, question: said.some((c) => !c.option_id) };
   }, [comments, decision.id, decision.state]);
+}
+
+/**
+ * Who answers what is asked back about a question, as the server decides
+ * it (hearsAnswer): whoever asked it, or, for an agent's question in a
+ * chat, the agent that answers there now.
+ */
+export function useAnswerer(decision: Decision): Member | undefined {
+  const owner = useThreadTaskOrChat(decision.thread_id);
+  const asker = useMember(decision.created_by);
+  const chatAgent = useMember(owner && isChat(owner) ? owner.row.agent_id : undefined);
+  return asker?.kind === "agent" && chatAgent ? chatAgent : asker;
 }
 
 /** What the signed-in person may do with a decision. */
