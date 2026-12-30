@@ -1,14 +1,16 @@
 import { useParams } from "react-router";
 import { useLookupEvenIfGone, useProjectByKey, useViews } from "@/data/selectors";
+import { type TasksLayout, useKeepTasksLayout } from "@/nav/tasks-path";
 import { NotFoundPage } from "@/ui/not-found";
 import { normalizeQuery } from "@/tasks/filters";
 import { SamplesNote } from "@/tasks/samples-note";
 import { TasksView } from "@/tasks/tasks-view";
 
 /** /:ws/p/:key/tasks and /:ws/p/:key/board; the project the sample tasks are in says so above them. */
-export function ProjectTasksPage({ layout }: { layout: "list" | "board" }) {
+export function ProjectTasksPage({ layout }: { layout: TasksLayout }) {
   const { key } = useParams();
   const project = useProjectByKey(key);
+  useKeepTasksLayout(project?.id, layout);
   if (!project) return <NotFoundPage />;
   return (
     <div className="flex h-full flex-col">

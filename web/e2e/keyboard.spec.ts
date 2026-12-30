@@ -9,7 +9,7 @@ test("G then a letter goes to the place", async ({ page, project }) => {
   const title = (name: string) => page.getByRole("banner").getByRole("heading", { level: 1, name });
   // Each place with something only it shows.
   const places: [string, RegExp, Locator][] = [
-    ["b", new RegExp(`/e2e/p/${project.key}/board$`), page.getByRole("tab", { name: "Board", selected: true })],
+    ["l", new RegExp(`/e2e/p/${project.key}/timeline$`), page.getByRole("radio", { name: "Weeks" })],
     ["t", new RegExp(`/e2e/p/${project.key}/tasks$`), page.getByRole("tab", { name: "List", selected: true })],
     ["i", /\/e2e\/inbox$/, title("Inbox")],
     ["m", /\/e2e\/my-work$/, title("My work")],

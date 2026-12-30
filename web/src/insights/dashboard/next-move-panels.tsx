@@ -6,13 +6,14 @@ import { useMemo } from "react";
 import { CircleHelp, Globe } from "lucide-react";
 import { Link } from "react-router";
 import { t } from "@/lib/i18n";
-import { useLiveTasks, useLookup, useProjects, useSlug } from "@/data/selectors";
+import { useLiveTasks, useLookup, useProjects } from "@/data/selectors";
 import { exact } from "@/lib/time";
 import { isOpenCategory, type Task } from "@/types/core";
 import { count } from "@/lib/amounts";
 import { Panel, PanelEmpty } from "@/insights/ui/panel";
 import { ProjectGlyph } from "@/ui/project-glyph";
 import { useTaskLink } from "@/nav/task-link";
+import { useTasksPath } from "@/nav/tasks-path";
 import { Ago } from "@/ui/ago";
 
 /** The next move is no member's but an outside event's; the note says which. */
@@ -83,12 +84,12 @@ export function OutsidePanel({ projectId, className }: { projectId: string | und
   );
 }
 
-/** The list of a project's tasks that name nobody: its own filter. */
-const nobodyPath = (slug: string, key: string) => `/${slug}/p/${key}/tasks?waiting_on=none&assignee=none`;
+/** Keeps a project's tasks to those that name nobody. */
+const NOBODY = "?waiting_on=none&assignee=none";
 
 /** Open tasks with no assignee that wait on nobody and on nothing outside: work that will sit until someone picks it up. */
 export function NobodyPanel({ projectId, className }: { projectId: string | undefined; className?: string }) {
-  const slug = useSlug();
+  const tasksPath = useTasksPath();
   const projects = useProjects();
   const open = useOpenTasks(projectId);
   const counts = useMemo(() => {
@@ -113,7 +114,7 @@ export function NobodyPanel({ projectId, className }: { projectId: string | unde
             <span className="min-w-0">
               {only ? (
                 <Link
-                  to={nobodyPath(slug, only.key)}
+                  to={tasksPath(only) + NOBODY}
                   className="font-medium text-accent-text underline-offset-2 hover:underline"
                 >
                   {t("dash.nobody.count", { n: total })}
@@ -129,7 +130,7 @@ export function NobodyPanel({ projectId, className }: { projectId: string | unde
               {rows.map((p) => (
                 <li key={p.id}>
                   <Link
-                    to={nobodyPath(slug, p.key)}
+                    to={tasksPath(p) + NOBODY}
                     className="inline-flex items-center gap-1.5 text-accent-text underline-offset-2 hover:underline"
                   >
                     <ProjectGlyph project={p} />

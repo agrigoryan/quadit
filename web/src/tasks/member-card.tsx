@@ -7,9 +7,9 @@
 import { type ReactElement, useId } from "react";
 import { Link, useLocation } from "react-router";
 import { t } from "@/lib/i18n";
-import { useSlug } from "@/data/selectors";
 import type { Member } from "@/types/core";
 import { projectInView } from "@/nav/project-in-view";
+import { useTasksPath } from "@/nav/tasks-path";
 import { emptyFilters } from "@/tasks/filters";
 import { searchFromFilters } from "@/tasks/url-filters";
 import { Avatar } from "@/ui/avatar";
@@ -77,7 +77,7 @@ function CardContent({ member, onCloseAutoFocus }: { member: Member; onCloseAuto
 
 /** The tasks page of the project in view, kept to the member's tasks. */
 function TasksLink({ member }: { member: Member }) {
-  const slug = useSlug();
+  const tasksPath = useTasksPath();
   const project = projectInView(useLocation());
   if (!project) return null;
   // Only the member is looked up, to write them as "@handle".
@@ -94,7 +94,7 @@ function TasksLink({ member }: { member: Member }) {
     <div className="border-t border-line p-1.5">
       <PopoverClose asChild>
         <Link
-          to={`/${slug}/p/${project.key}/tasks${search}`}
+          to={tasksPath(project) + search}
           className="flex h-8 items-center gap-2 rounded-md px-2 text-sm text-accent-text hover:bg-hover max-md:h-10"
         >
           <span className="flex-1">{t("memberCard.tasks")}</span>

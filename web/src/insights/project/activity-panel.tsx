@@ -4,11 +4,12 @@
 
 import { useMemo } from "react";
 import { Link } from "react-router";
-import { useLiveTasks, useLookup, useMember, useSlug } from "@/data/selectors";
+import { useLiveTasks, useLookup, useMember } from "@/data/selectors";
 import { t } from "@/lib/i18n";
 import { exact } from "@/lib/time";
 import { Panel, PanelEmpty } from "@/insights/ui/panel";
 import { useTaskLink } from "@/nav/task-link";
+import { useTasksPath } from "@/nav/tasks-path";
 import { keyCell } from "@/tasks/task-row";
 import type { Project, Task } from "@/types/core";
 import { Ago } from "@/ui/ago";
@@ -37,7 +38,7 @@ function Row({ task }: { task: Task }) {
 }
 
 export function ActivityPanel({ project, className }: { project: Project; className?: string }) {
-  const slug = useSlug();
+  const tasksPath = useTasksPath();
   const tasks = useLiveTasks();
   const latest = useMemo(
     () =>
@@ -52,7 +53,7 @@ export function ActivityPanel({ project, className }: { project: Project; classN
       title={t("project.home.activity")}
       action={
         <Link
-          to={`/${slug}/p/${project.key}/tasks`}
+          to={tasksPath(project)}
           className="text-xs font-medium text-accent-text underline-offset-2 hover:underline"
         >
           {t("project.home.allTasks")}
