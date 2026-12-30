@@ -4,7 +4,8 @@
 // message an agent wrote outside a run), what its tasks came to, another
 // agent chosen and the context reset as thin lines, and its questions as cards. Replies in
 // a thread follow it in the order they were written: a conversation has
-// no threads. The tasks its agent handed off go under the turn whose run
+// no threads. A run that heard messages as it worked says its reply after
+// them, not above them with its work. The tasks its agent handed off go under the turn whose run
 // made them (the hand-off's run_id); one whose run is not a turn here (a
 // task made by a task the chat handed off, a run older than what is read)
 // under the first reply made at or after it, and one made after every
@@ -32,6 +33,8 @@ export interface TurnItem {
   id: string;
   run?: Run;
   reply?: Message;
+  /** The reply is said further down, after what the run heard: here is its work alone. */
+  replyBelow?: boolean;
   /** The run began a new session of its agent's program. */
   newSession: boolean;
   /** Another agent than the turn before it: the turn says whose it is. */
@@ -55,6 +58,31 @@ interface Whose {
   isAgent: (userId: string) => boolean;
   /** The chat's hand-offs. */
   handoffs: readonly Handoff[];
+}
+
+/**
+ * Moves the reply of each run that heard messages as it worked after the
+ * last of them (heard_at is when it last took one), as a turn of its own.
+ */
+function repliesAfterWhatWasHeard(items: ChatItem[]) {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const turn = items[i];
+    if (turn?.kind !== "turn" || !turn.run?.heard_at || !turn.reply) continue;
+    const { heard_at: heardAt } = turn.run;
+    const heard = items.findLastIndex(
+      (item, at) => at > i && item.kind === "message" && item.message.created_at <= heardAt,
+    );
+    if (heard < 0) continue;
+    turn.replyBelow = true;
+    items.splice(heard + 1, 0, {
+      kind: "turn",
+      id: `message-${turn.reply.id}`,
+      reply: turn.reply,
+      newSession: false,
+      named: false,
+      handoffs: [],
+    });
+  }
 }
 
 export function chatTurns(items: readonly TimelineItem[], { me, isAgent, handoffs }: Whose): ChatItem[] {
@@ -98,6 +126,7 @@ export function chatTurns(items: readonly TimelineItem[], { me, isAgent, handoff
     }
   }
 
+  repliesAfterWhatWasHeard(out);
   const turns = out.filter((item): item is TurnItem => item.kind === "turn");
   let last: string | undefined;
   for (const turn of turns) {
@@ -105,7 +134,13 @@ export function chatTurns(items: readonly TimelineItem[], { me, isAgent, handoff
     turn.named = last !== undefined && agent !== last;
     last = agent;
   }
-  const byRun = new Map(turns.flatMap((turn) => (turn.run ? [[turn.run.id, turn] as const] : [])));
+  // By the reply's run too, and the later one counts: the tasks a run made go under its reply.
+  const byRun = new Map(
+    turns.flatMap((turn) => {
+      const run = turn.run?.id ?? turn.reply?.run_id;
+      return run ? [[run, turn] as const] : [];
+    }),
+  );
   const later: Handoff[] = [];
   const sorted = [...handoffs].sort((a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id));
   for (const handoff of sorted) {

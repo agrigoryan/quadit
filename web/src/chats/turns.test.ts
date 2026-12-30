@@ -64,7 +64,7 @@ function turns(sources: Partial<TimelineSources> & { messages?: Message[] }, han
   return chatTurns(items, { me: "u1", isAgent: (id) => id.startsWith("a"), handoffs });
 }
 
-/** Each item in a word: "me:m1", "them:m2", "turn:r1+m2[h1]", "turn:+m3", "line:…", "later[h2]". */
+/** Each item in a word: "me:m1", "them:m2", "turn:r1+m2[h1]", "turn:r1 (below)" (its reply is further down), "turn:+m3", "line:…", "later[h2]". */
 const shape = (items: ChatItem[]) =>
   items.map((item) => {
     switch (item.kind) {
@@ -72,6 +72,7 @@ const shape = (items: ChatItem[]) =>
         return `${item.mine ? "me" : "them"}:${item.message.id}`;
       case "turn": {
         const tasks = item.handoffs.length ? `[${item.handoffs.map((h) => h.id).join(",")}]` : "";
+        if (item.replyBelow) return `turn:${item.run?.id} (below)${tasks}`;
         return `turn:${item.run?.id ?? ""}${item.reply ? `+${item.reply.id}` : ""}${tasks}`;
       }
       case "question":
@@ -84,6 +85,32 @@ const shape = (items: ChatItem[]) =>
   });
 
 describe("a chat's turns", () => {
+  it("says the reply of a run after the messages it heard as it worked, with the tasks it made", () => {
+    const items = turns(
+      {
+        messages: [
+          message("m1", 1),
+          message("m2", 3),
+          message("m3", 4),
+          message("m4", 6),
+          message("m5", 7, { author_id: "a1", run_id: "r1" }),
+        ],
+        runs: [run("r1", 1, { heard_at: 5000 }), run("r2", 6)],
+      },
+      [handoff("h1", 2, "r1")],
+    );
+    // m4 came after the last it took: it starts the next run.
+    expect(shape(items)).toEqual(["me:m1", "turn:r1 (below)", "me:m2", "me:m3", "turn:+m5[h1]", "me:m4", "turn:r2"]);
+  });
+
+  it("keeps the reply of a run with its work when it heard nothing written since", () => {
+    const items = turns({
+      messages: [message("m1", 1), message("m2", 4), message("m3", 5, { author_id: "a1", run_id: "r1" })],
+      runs: [run("r1", 1, { heard_at: 2000 })],
+    });
+    expect(shape(items)).toEqual(["me:m1", "turn:r1+m3", "me:m2"]);
+  });
+
   it("joins a run and the reply it made into one turn, after the message that asked it", () => {
     const items = turns({
       messages: [message("m1", 1), message("m2", 3, { author_id: "a1", run_id: "r1" })],

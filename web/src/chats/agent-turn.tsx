@@ -296,7 +296,7 @@ export function AgentTurn({ turn, tasks, waits, now, retryable, readOnly, files 
   const name = agent?.name ?? t("common.agent");
   const tail = (last: ReactNode) => (
     <>
-      {turn.reply ? <Said message={turn.reply} files={files[turn.reply.id] ?? NO_FILES} /> : last}
+      {turn.reply ? !turn.replyBelow && <Said message={turn.reply} files={files[turn.reply.id] ?? NO_FILES} /> : last}
       {cards.length > 0 && <TaskCards cards={cards} />}
     </>
   );
