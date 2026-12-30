@@ -166,38 +166,30 @@ func TestAnAgentAtWorkIsNotGivenWhatAScheduleSays(t *testing.T) {
 	})
 }
 
-// TestAStoppedRunIsGivenNothing: a stop settles what waited, and one that
-// keeps it leaves it, with what is written after, for the next run: that
-// is how a person has an agent read now what they write.
+// TestAStoppedRunIsGivenNothing: once a stop is asked, what waited and
+// what is written after are left for the next run, in the same session:
+// that is how a person has an agent read now what they write.
 func TestAStoppedRunIsGivenNothing(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		sw := held(t, st, "SVA")
-		for _, keep := range []bool{false, true} {
-			g, key := sw.atWork()
-			sw.say(key, "Draw it red.")
-			sw.do(sw.owner.ID, "run.stop", M{"id": g.Ref.Run, "keep": keep})
-			if w := sw.pending(); len(w.Messages) != 0 {
-				t.Fatalf("keep %v: listed %v", keep, w.Messages)
-			}
-			if items, err := sw.r.Give(g.Ref); err == nil || len(items) != 0 {
-				t.Fatalf("keep %v: given %+v, %v", keep, items, err)
-			}
-			if keep {
-				sw.say(key, "Stop. Draw a cat.")
-			}
-			sw.finished(g, seam.Ended{State: core.RunStopped})
-			if !keep {
-				sw.noGrant()
-				continue
-			}
-			next := sw.grant()
-			if got := texts(next.Items); !slices.Equal(got, []string{"Draw it red.", "Stop. Draw a cat."}) {
-				t.Fatalf("the next run's items: %q", got)
-			}
-			if next.Session.NativeSession == "" || !next.Session.Resume {
-				t.Fatalf("the next run goes on in the same session: %+v", next.Session)
-			}
+		g, key := sw.atWork()
+		sw.say(key, "Draw it red.")
+		sw.do(sw.owner.ID, "run.stop", M{"id": g.Ref.Run})
+		if w := sw.pending(); len(w.Messages) != 0 {
+			t.Fatalf("listed %v", w.Messages)
+		}
+		if items, err := sw.r.Give(g.Ref); err == nil || len(items) != 0 {
+			t.Fatalf("given %+v, %v", items, err)
+		}
+		sw.say(key, "Stop. Draw a cat.")
+		sw.finished(g, seam.Ended{State: core.RunStopped})
+		next := sw.grant()
+		if got := texts(next.Items); !slices.Equal(got, []string{"Draw it red.", "Stop. Draw a cat."}) {
+			t.Fatalf("the next run's items: %q", got)
+		}
+		if next.Session.NativeSession == "" || !next.Session.Resume {
+			t.Fatalf("the next run goes on in the same session: %+v", next.Session)
 		}
 	})
 }
@@ -261,7 +253,7 @@ func TestAMessageSaysHowFarItGot(t *testing.T) {
 		is("given", map[string]string{mine: engine.AskWaiting, theirs: engine.AskNextRun})
 		sw.ok("taken", sw.r.Taken(g.Ref, []string{items[0].ID}))
 		is("taken", map[string]string{mine: engine.AskReceived, theirs: engine.AskNextRun})
-		sw.do(sw.owner.ID, "run.stop", M{"id": g.Ref.Run, "keep": true})
+		sw.do(sw.owner.ID, "run.stop", M{"id": g.Ref.Run})
 		late := sw.say(key, "Draw a cat.")
 		is("stopped", map[string]string{mine: engine.AskReceived, theirs: engine.AskNextRun, late: engine.AskNextRun})
 		sw.finished(g, seam.Ended{State: core.RunStopped})

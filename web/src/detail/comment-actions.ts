@@ -93,7 +93,7 @@ export function createComment({
   if (task && handTo) args.waiting_on = handTo;
   if ("chat" in on && agentId) args.agent = agentId;
 
-  const stopped = stops.map((run) => ({ type: "run.stop" as const, args: { id: run.id, keep: true } }));
+  const stopped = stops.map((run) => ({ type: "run.stop" as const, args: { id: run.id } }));
   mutate<"run.stop" | "message.create">([...stopped, { type: "message.create", args }], (tx) => {
     for (const run of stops) tx.patch("runs", run.id, { stop_requested_at: now, stop_requested_by: me.user_id });
     tx.insert("messages", {

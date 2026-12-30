@@ -2,7 +2,8 @@
 // messages its run's person wrote since the grant. The rest of what waits
 // for the agent keeps to the wake rule and the next run: what an agent
 // asked (its caps count runs), what another person wrote (a run is for
-// one), what a schedule posted (each is a turn of its own), and the outcomes of tasks handed off.
+// one), what a schedule posted (its person may not be there), and the
+// outcomes of tasks handed off.
 
 package engine
 
@@ -17,8 +18,8 @@ import (
 
 // Give hands a run under way what its person wrote and nothing carries yet
 // (seam.Engine): marked given, in the same write, so no round hands it to
-// the run again. What a stop asked already settled or left to the next run
-// is not given.
+// the run again. Once a stop was asked it is given nothing: what waits is
+// the next run's.
 func (r *Runner) Give(ref seam.ClaimRef) ([]seam.Item, error) {
 	var given []seam.Item
 	err := r.onClaim(ref, "run.give", func(c *cx, run *core.Run) error {
@@ -26,7 +27,7 @@ func (r *Runner) Give(ref seam.ClaimRef) ([]seam.Item, error) {
 		if run.State != core.RunRunning || run.StopRequestedAt != 0 {
 			return claimLost()
 		}
-		waiting, err := c.heardNow(*run)
+		waiting, err := c.reads().heardNow(*run)
 		if err != nil || len(waiting) == 0 {
 			return err
 		}
@@ -63,31 +64,34 @@ func (r *Runner) Give(ref seam.ClaimRef) ([]seam.Item, error) {
 }
 
 // heardNow are the items a run under way may be given: pending, of its
-// person and by a person, not given before, and still asking.
-func (c *cx) heardNow(run core.Run) ([]core.Notification, error) {
+// person and by a person, not given before, and still asking. It decides
+// both for the holder's scan (Pending) and for what Give hands over.
+func (r runReads) heardNow(run core.Run) ([]core.Notification, error) {
 	var conv core.AgentSession
-	if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
+	if err := r.db.Get(r.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
 		return nil, err
 	}
-	items, err := pending(c, conv, run.AskedBy)
+	items, err := r.pending(conv, run.AskedBy)
 	if err != nil {
 		return nil, err
 	}
-	unsaid, err := c.reads().unsaid(items)
+	unsaid, err := r.unsaid(items)
 	if err != nil {
 		return nil, err
 	}
 	items = slices.DeleteFunc(items, func(n core.Notification) bool { return n.GivenAt != 0 || !hears(run, n, unsaid) })
-	t, err := c.work(run.ThreadID)
-	if err != nil {
+	if len(items) == 0 {
+		return nil, nil
+	}
+	t, there, err := WorkOf(r.ctx, r.db, run.ThreadID)
+	if err != nil || !there {
 		return nil, err
 	}
-	return c.reads().stillAsking(items, t, run.ProjectID)
+	return r.stillAsking(items, t, run.ProjectID)
 }
 
 // hears is whether a run under way is given n, unless it was already;
-// unsaid are the items no person said (runReads.unsaid). The holder's scan
-// for runs with messages waiting (store.Pending.Hearing) asks the same.
+// unsaid are the items no person said (runReads.unsaid).
 func hears(run core.Run, n core.Notification, unsaid map[string]bool) bool {
 	return run.StopRequestedAt == 0 && n.AskedBy == run.AskedBy && !unsaid[n.ID]
 }

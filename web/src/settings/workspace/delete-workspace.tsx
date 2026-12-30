@@ -27,13 +27,15 @@ export function DeleteWorkspaceDialog({ workspace, onClose }: { workspace: Works
   const matches = typed.trim() === workspace.slug;
   // What was at work when it was refused, and the runs stopped since.
   const [inUse, setInUse] = useState<Partial<InUse> | null>(null);
-  const [stopping, setStopping] = useState(0);
+  const [stopping, setStopping] = useState<string[]>([]);
   const runs = useRows("runs");
-  const atWork = runs.filter((r) => (r.state === "claimed" || r.state === "running") && !r.stop_requested_at);
+  const atWork = runs.filter(
+    (r) => (r.state === "claimed" || r.state === "running") && !r.stop_requested_at && !stopping.includes(r.id),
+  );
 
   async function stopAll() {
     if (atWork.length === 0) return;
-    setStopping(atWork.length);
+    setStopping(atWork.map((r) => r.id));
     await mutate(
       atWork.map((r) => ({ type: "run.stop" as const, args: { id: r.id } })),
       undefined,
@@ -106,16 +108,15 @@ export function DeleteWorkspaceDialog({ workspace, onClose }: { workspace: Works
           <div role="alert" className="flex flex-col gap-2 rounded-md bg-wait-soft px-2.5 py-2 text-sm text-wait">
             <p>{t("general.delete.inUse", { what: inUseWords(inUse) || "?" })}</p>
             {(inUse.operations ?? 0) > 0 && <p>{t("general.delete.inUseOperations")}</p>}
-            {stopping > 0 ? (
-              <p>{t("general.delete.stopping", { n: stopping })}</p>
+            {/* Offered again when what waited behind a stopped run started another. */}
+            {atWork.length > 0 ? (
+              <div>
+                <Button size="sm" onClick={() => void stopAll()}>
+                  {t("general.delete.stopAll", { n: atWork.length })}
+                </Button>
+              </div>
             ) : (
-              atWork.length > 0 && (
-                <div>
-                  <Button size="sm" onClick={() => void stopAll()}>
-                    {t("general.delete.stopAll", { n: atWork.length })}
-                  </Button>
-                </div>
-              )
+              stopping.length > 0 && <p>{t("general.delete.stopping", { n: stopping.length })}</p>
             )}
           </div>
         )}

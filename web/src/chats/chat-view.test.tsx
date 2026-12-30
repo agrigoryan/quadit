@@ -263,7 +263,7 @@ describe("a chat's conversation", () => {
     await waitFor(() => expect(post).toHaveBeenCalledOnce());
     expect(post.mock.calls[0]?.[1]).toMatchObject({
       changes: [
-        { type: "run.stop", args: { id: "r1", keep: true } },
+        { type: "run.stop", args: { id: "r1" } },
         { type: "message.create", args: { chat: "c1", body: "In red instead" } },
       ],
     });

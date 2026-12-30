@@ -22,18 +22,18 @@ func init() {
 type runStopArgs struct {
 	ID    string `json:"id" quadit:"required"` // the run
 	Force bool   `json:"force,omitempty"`      // kill its program at once instead of asking it to stop
-	Keep  bool   `json:"keep,omitempty"`       // leave what waits for the agent to its next run, which starts once this one ended
 }
 
 // runStop stops a run, by a person who may write its task; an agent stops
 // none. It records who and when, and revokes the run's token at once. A
 // run not yet under way (requested or claimed) ends stopped right there;
 // a running one ends when its computer says so (it hears of the stop by
-// watching the run), or by the server's clock when its claim lapses. What
-// the run's person had queued on the conversation is settled with it: a
-// Stop is not undone by words already sent; what they say next starts a
-// new run. With Keep it stays, for the run that follows: a person who
-// stops the agent to have it read now what they wrote.
+// watching the run), or by the server's clock when its claim lapses.
+//
+// A stop ends this run alone: what else waits for the agent (messages the
+// run did not take, what a schedule posted, the outcomes of tasks handed
+// off) starts the next run once it ended. A person who stops the agent to
+// have it read now what they write sends that after the stop.
 //
 // Force asks the program killed at once, not stopped in order, whether
 // or not a stop was asked before: the run is marked forced, its computer
@@ -72,16 +72,15 @@ func runStop(c *cx, a runStopArgs) error {
 		return err
 	}
 	c.ref = run.ID
-	return c.stopRun(run, a.Force, a.Keep)
+	return c.stopRun(run, a.Force)
 }
 
 // stopRun stops an open run in the actor's name: one not running yet ends
-// stopped, with what its person had pending (unless keep); one running is asked to stop
-// (its computer stops the program and ends it, or the clock does) and its
-// token stops working at once. With force (runStop) a claimed or running
-// run is marked forced too, one asked to stop already included; asking
-// again does nothing.
-func (c *cx) stopRun(run core.Run, force, keep bool) error {
+// stopped; one running is asked to stop (its computer stops the program
+// and ends it, or the clock does) and its token stops working at once.
+// With force (runStop) a claimed or running run is marked forced too, one
+// asked to stop already included; asking again does nothing.
+func (c *cx) stopRun(run core.Run, force bool) error {
 	switch {
 	case !run.Open():
 		return nil
@@ -97,21 +96,13 @@ func (c *cx) stopRun(run core.Run, force, keep bool) error {
 		}
 		return conflictErr("the run moved on as it was being stopped; try again")
 	}
-	var conv core.AgentSession
-	if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
-		return err
-	}
-	if !keep {
-		queued, err := pending(c, conv, run.AskedBy)
-		if err != nil {
-			return err
-		}
-		if err := c.carry(queued, run.ID); err != nil {
+	if run.State != core.RunRunning {
+		if err := c.settleUnstarted(run); err != nil {
 			return err
 		}
 	}
 	if run.State != core.RunRunning {
-		e := ending{state: core.RunStopped, stoppedBy: c.actor.UserID, forced: force && run.State == core.RunClaimed, keeps: keep}
+		e := ending{state: core.RunStopped, stoppedBy: c.actor.UserID, forced: force && run.State == core.RunClaimed}
 		if ended, err := c.end(&run, []string{run.State}, e); err != nil || ended {
 			return err
 		}
@@ -132,6 +123,39 @@ func (c *cx) stopRun(run core.Run, force, keep bool) error {
 		return conflictErr("the run moved on as it was being stopped; try again")
 	}
 	return c.revokeRunToken(run.ID)
+}
+
+// settleUnstarted settles with run, stopped before its program had
+// anything, what it was for: what caused it, and what its person wrote.
+// The rest, carried since a claim or waiting still, starts the next.
+func (c *cx) settleUnstarted(run core.Run) error {
+	var conv core.AgentSession
+	if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
+		return err
+	}
+	waiting, err := c.reads().pending(conv, run.AskedBy)
+	if err != nil {
+		return err
+	}
+	var carried []core.Notification
+	if err := c.tx.List(c.ctx, &carried, store.Where(store.Eq("run_id", run.ID))); err != nil {
+		return err
+	}
+	unsaid, err := c.reads().unsaid(slices.Concat(carried, waiting))
+	if err != nil {
+		return err
+	}
+	beside := func(n core.Notification) bool { return n.Seq != run.CauseSeq && unsaid[n.ID] }
+	var free []string
+	for _, n := range carried {
+		if beside(n) {
+			free = append(free, n.ID)
+		}
+	}
+	if _, err := store.UpdateIn(c.ctx, c.tx, "notifications", map[string]any{"run_id": nil}, "id", free); err != nil {
+		return err
+	}
+	return c.carry(slices.DeleteFunc(waiting, beside), run.ID)
 }
 
 // personsRun finds the run a person's change names, after what the actor
