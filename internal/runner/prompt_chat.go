@@ -443,7 +443,7 @@ func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 const (
 	chatReply = "Your last message is posted in the chat as your reply to {asker}, so do not post it in the chat yourself."
 
-	chatRules = "Follow `quadit help agent` (run it if you have not read it in this session), its \"In an agent chat\" part above all. Never put a secret or a token in anything you write or run, nor a file's contents in a message, a comment or your reply; work on project {project} only, never run `git merge` or `git push` yourself in a chat, and never change who you work as or which server `quadit` uses."
+	chatRules = "Follow `quadit help agent` (run it if you have not read it in this session), its \"In an agent chat\" part above all. Never put a secret or a token in anything you write or run, nor a file's contents in a message, a comment or your reply (its address is fine); work on project {project} only, never run `git merge` or `git push` yourself in a chat, and never change who you work as or which server `quadit` uses."
 
 	chatMainLead = "{folder} is in the main checkout of the repository, the person's own: read it and plan from it; change no file in it and commit nothing there, and never run `git merge`, `git push`, pull, rebase or reset in it yourself."
 	chatMainAuto = "A done task's work goes into {base} with `quadit task merge KEY`, once you have read its result."
@@ -471,7 +471,7 @@ const (
 
 	// How a file shows in the chat: the final message carries no
 	// attachments, but an address in it is drawn as the file it names.
-	chatShow      = "Asked to see something, show it, do not only describe or link it. A picture or other file that is on a task, a comment or a page already goes into your message as `![NAME](ADDRESS)`, its address as `quadit show KEY` prints it after `file:`; the chat draws the picture, the clip or the file there. Do not download it for that, nor attach it again. A new file of your own goes on a message: `quadit comment {key} \"…\" file=PATH`. To look at a file yourself, `quadit download ADDRESS` saves it outside the project and prints the path."
+	chatShow      = "Asked to see something, show it, do not only describe or link it. A picture or other file that is on a task, a comment or a page already goes into your message as `![NAME](ADDRESS)`, its address as `quadit show KEY` prints it after `file:` (a page's files are in what `quadit doc ID` prints); the chat shows the picture, the video, the sound or the file there. Do not download it for that, nor attach it again. A new file of your own goes on a message: `quadit comment {key} \"…\" file=PATH`. To look at a file yourself, `quadit download ADDRESS` saves it outside the project and prints the path."
 	chatShowShort = "Show what {asker} asks to see: a file already in Quadit as `![NAME](ADDRESS)` in your message (the address `quadit show KEY` prints after `file:`), a new one with `quadit comment {key} \"…\" file=PATH`; to look at one yourself, `quadit download ADDRESS`, which saves it outside the project."
 
 	chatPlan = `How you plan:
@@ -494,7 +494,7 @@ const (
 
 	chatPlanShortAnywhere = "Plan as before: few tasks, each naming its project and assigned as you make it (`quadit new PROJECT \"TITLE\" assignee=@WHO`), one that must wait made with `blocked_by=KEY` in the same command, at most 10 a run; say who works on what, naming each task by its key alone."
 
-	chatRulesAnywhere = "Follow `quadit help agent` (run it if you have not read it in this session), its \"In an agent chat\" part above all. Never put a secret or a token in anything you write or run, nor a file's contents in a message, a comment or your reply; write only in this chat's folder, never run `git merge` or `git push` yourself in a chat, and never change who you work as or which server `quadit` uses."
+	chatRulesAnywhere = "Follow `quadit help agent` (run it if you have not read it in this session), its \"In an agent chat\" part above all. Never put a secret or a token in anything you write or run, nor a file's contents in a message, a comment or your reply (its address is fine); write only in this chat's folder, never run `git merge` or `git push` yourself in a chat, and never change who you work as or which server `quadit` uses."
 
 	chatPlanShort = "Plan as before: few tasks, each assigned as you make it (`quadit new {project} \"TITLE\" assignee=@WHO`), one that must wait made with `blocked_by=KEY` in the same command, at most 10 a run; say who works on what, naming each task by its key alone."
 

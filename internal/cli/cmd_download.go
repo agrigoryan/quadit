@@ -118,7 +118,7 @@ func (r *runner) inRunFolder(name string) (string, error) {
 		return name, nil
 	}
 	if !r.dry {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
+		if err := runfiles.Make(dir); err != nil {
 			return "", err
 		}
 	}

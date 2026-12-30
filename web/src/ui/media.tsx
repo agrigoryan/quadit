@@ -3,14 +3,14 @@ import { Download, X } from "lucide-react";
 import { Dialog as RDialog } from "radix-ui";
 import { cx } from "@/lib/cx";
 import { useFileText } from "@/data/file-text";
-import { isVideo, shownAs } from "@/data/files";
+import { isAudio, isVideo, shownAs } from "@/data/files";
 import { t } from "@/lib/i18n";
 import type { FileRow } from "@/types/core";
 import { CarouselArrows, CarouselCount, onCarouselKey, type Steps } from "@/ui/carousel";
 import { Segmented } from "@/ui/segmented";
 import { TextFile, tooLargeToRender } from "@/ui/text-file";
 
-/** The file itself at full size: a picture, or a video with controls. */
+/** The file itself at full size: a picture, or a video or a sound with controls. */
 function MediaFull({ file, className }: { file: FileRow; className?: string }) {
   if (isVideo(file)) {
     return (
@@ -23,6 +23,7 @@ function MediaFull({ file, className }: { file: FileRow; className?: string }) {
       />
     );
   }
+  if (isAudio(file)) return <audio src={file.url} controls preload="metadata" className="w-full max-w-lg" />;
   return (
     <img
       src={file.url}
@@ -78,7 +79,7 @@ const round = cx("flex size-10 shrink-0 items-center justify-center", dark);
 
 /**
  * One file over the whole screen, with its name and a link that downloads
- * it: a picture, a video, or a text file read and shown as text (Markdown
+ * it: a picture, a video, a sound, or a text file read and shown as text (Markdown
  * rendered, or its source at a choice). Escape or a click outside closes it.
  * When it is one of several, the arrows on its sides (below it on a phone)
  * and the arrow keys go to the ones beside it, and round from the last to
@@ -163,7 +164,7 @@ export function Lightbox({ file, files, onShow, onClose }: LightboxProps) {
             )}
           >
             {/* Keyed, so the picture before does not stay up while the next one loads. */}
-            {file && (shown === "image" || shown === "video") && (
+            {file && (shown === "image" || shown === "video" || shown === "audio") && (
               <MediaFull key={file.id} file={file} className="rounded-md" />
             )}
             {file && text && (

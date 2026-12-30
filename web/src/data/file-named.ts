@@ -29,14 +29,15 @@ export function useFileNamed(id: string): FileRow | null | undefined {
     queryFn: async ({ signal }) => {
       try {
         const file = await api.get<FileRow>(workspacePath(slug, `/files/${id}`), signal);
+        // One still going up has no address yet.
+        if (file.state !== "ready") return null;
         return { ...file, url: localPath(file.url) ?? file.url, preview_url: localPath(file.preview_url) };
       } catch (err) {
         if (isNotFound(err)) return null;
         throw err;
       }
     },
-    // What a file is never changes.
-    staleTime: Infinity,
   });
-  return read.isError ? null : read.data;
+  // Asked again each time it is drawn, as who may see it can change; what is known stays drawn meanwhile.
+  return read.data === undefined && read.isError ? null : read.data;
 }

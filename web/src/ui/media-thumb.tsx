@@ -1,6 +1,6 @@
-import { FileText, Play } from "lucide-react";
+import { FileText, Music, Play } from "lucide-react";
 import { cx } from "@/lib/cx";
-import { fileSize, isImage, isVideo } from "@/data/files";
+import { fileSize, isAudio, isImage, isVideo } from "@/data/files";
 import type { FileRow } from "@/types/core";
 
 interface ThumbProps {
@@ -44,11 +44,12 @@ export function MediaThumb({ file, className, contain }: ThumbProps) {
       </span>
     );
   }
+  const Icon = isAudio(file) ? Music : FileText;
   return (
     <span
       className={cx("flex flex-col items-center justify-center gap-1 bg-sunken p-2 text-center text-ink-2", className)}
     >
-      <FileText className="size-5" aria-hidden />
+      <Icon className="size-5" aria-hidden />
       <span className="line-clamp-2 text-2xs break-all">{file.name}</span>
       <span className="text-2xs text-ink-3">{fileSize(file.size)}</span>
     </span>

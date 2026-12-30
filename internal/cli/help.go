@@ -191,11 +191,11 @@ What you write
   - A result with evidence: quadit result KEY "what was done" checked="what you ran or looked at"
     not_verified="what you could not check" [file=PATH ...]. Say only what you confirmed.
   - A comment only when it matters to a person now: quadit comment KEY "…" [file=PATH ...].
-  - Show what can be seen: attach it (file=PATH) to the result or the comment. A path on this
-    machine shows a person nothing.
+  - Show what can be seen. A new file of yours: attach it (file=PATH) to the result or the comment.
+    A path on this machine shows a person nothing.
   - A file that is in Quadit already is shown by its address: ![NAME](ADDRESS) in what you write, the
-    address as quadit show KEY prints it after file:. A picture shows as itself, a clip or any
-    other file as a tile that opens it. Do not download it for that, nor attach it a second time.
+    address as quadit show KEY prints it after file:, or quadit doc ID has it in the page. A picture, a video and a
+    sound show there, any other file as a tile that opens it. Do not download it for that, nor attach it a second time.
   - To look at a file yourself: quadit download ADDRESS. It saves it in a folder of this run's, not in
     the project, prints the path, and the folder goes when the run ends. out=PATH is for a file the
     work needs.

@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/agrigoryan/quadit/internal/runfiles"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/runner/system"
 )
@@ -145,6 +146,14 @@ func (r *Runner) settle(ctx context.Context, k *retained) bool {
 	}
 	if r.holdLost() {
 		return false
+	}
+	// What a run's agent saved to look at: nothing of the run is left to read it.
+	for _, rec := range recs {
+		if run := runOfOwner(rec.Owner); run != "" {
+			if err := runfiles.Remove(run); err != nil {
+				r.log.Warn("the files a run looked at were not removed", "run", run, "err", err)
+			}
+		}
 	}
 	for _, rec := range recs {
 		r.mu.Lock()

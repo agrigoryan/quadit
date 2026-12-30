@@ -112,7 +112,7 @@ describe("images, by who wrote them", () => {
     height: 32,
     uploaded_by: "u1",
     created_at: 0,
-    url: `http://old-host.example:1/f/${ID}/boss.png`,
+    url: `http://old-host.example:1/f/${ID}/${over.name ?? "boss.png"}`,
     ...over,
   });
   /** The server has this file and no other: the calls it got. */
@@ -150,17 +150,39 @@ describe("images, by who wrote them", () => {
     }
   });
 
-  it("draws a clip as a tile that opens it, and what the viewer cannot show as one that downloads", async () => {
+  it("plays a video and a sound where they are named", async () => {
     serve(file({ name: "run.mp4", content_type: "video/mp4", preview_url: `/f/${ID}/preview` }));
-    draw("agent", `![run](/f/${ID}/run.mp4)`);
-    fireEvent.click(await screen.findByRole("button", { name: "Open run.mp4" }));
-    expect(opened).toHaveBeenCalledOnce();
+    draw("agent", `![the run](/f/${ID}/run.mp4)`);
+    expect(await screen.findByLabelText("the run")).toHaveAttribute("src", `/f/${ID}/run.mp4`);
     cleanup();
     queryClient.clear();
 
-    serve(file({ name: "brief.pdf", content_type: "application/pdf" }));
-    draw("agent", `![brief](/f/${ID}/brief.pdf)`);
-    expect(await screen.findByRole("link", { name: "Download brief.pdf" })).toHaveAttribute("download", "brief.pdf");
+    serve(file({ name: "tone.mp3", content_type: "audio/mpeg" }));
+    draw("agent", `![the tone](/f/${ID}/tone.mp3)`);
+    expect((await screen.findByLabelText("the tone")).tagName).toBe("AUDIO");
+  });
+
+  it("draws anything else as a tile: a text opens, a PDF in a tab of its own, the rest downloads", async () => {
+    const tile = async (name: string, content_type: string) => {
+      cleanup();
+      queryClient.clear();
+      serve(file({ name, content_type }));
+      draw("agent", `![it](/f/${ID}/${name})`);
+      return screen.findByLabelText(new RegExp(name));
+    };
+    fireEvent.click(await tile("notes.md", "text/markdown"));
+    expect(opened).toHaveBeenCalledOnce();
+    const pdf = await tile("brief.pdf", "application/pdf");
+    expect(pdf).toHaveAttribute("target", "_blank");
+    expect(pdf).not.toHaveAttribute("download");
+    expect(await tile("all.zip", "application/zip")).toHaveAttribute("download", "all.zip");
+  });
+
+  it("shows nothing of a file still going up", async () => {
+    serve(file({ state: "uploading", url: "" }));
+    const at = draw("agent", `![the boss](/f/${ID}/boss.png)`);
+    expect(await screen.findByRole("link", { name: "the boss" })).toBeInTheDocument();
+    expect(at.querySelector("img")).toBeNull();
   });
 
   it("shows a file that is not there for the reader as a link with its words", async () => {

@@ -1,6 +1,6 @@
 import { useContext } from "react";
 import { cx } from "@/lib/cx";
-import { isImage } from "@/data/files";
+import { isAudio, isImage, isVideo } from "@/data/files";
 import { t } from "@/lib/i18n";
 import type { FileRow } from "@/types/core";
 import { FileTile, tile } from "@/ui/file-tile";
@@ -12,12 +12,16 @@ const MOST_REM = 26;
 /**
  * A file a text shows in its place (Markdown's `![words](address)`): a
  * picture whole, at its own size as far as the text's width and MOST_REM
- * allow, its room kept while it loads; anything else as its tile. A click
- * opens it in the viewer, or downloads what the viewer cannot show.
+ * allow, its room kept while it loads, which a click opens in the viewer; a
+ * video alike and a sound, each with its controls; anything else as its tile.
  */
 export function FileInText({ file, alt }: { file: FileRow; alt?: string }) {
   const open = useContext(OpenFile);
-  if (!isImage(file))
+  if (isAudio(file))
+    return (
+      <audio src={file.url} controls preload="metadata" aria-label={alt || file.name} className="w-96 max-w-full" />
+    );
+  if (!isImage(file) && !isVideo(file))
     return (
       <span className={cx("inline-block w-40 max-w-full align-top", tile)}>
         <FileTile file={file} onOpen={open} />
@@ -28,6 +32,19 @@ export function FileInText({ file, alt }: { file: FileRow; alt?: string }) {
     width && height
       ? { width: `min(${width}px, ${(MOST_REM * width) / height}rem)`, aspectRatio: `${width} / ${height}` }
       : { maxHeight: `${MOST_REM}rem` };
+  if (isVideo(file))
+    return (
+      <video
+        src={file.url}
+        poster={file.preview_url}
+        controls
+        playsInline
+        preload="metadata"
+        aria-label={alt || file.name}
+        style={room}
+        className="max-w-full rounded-md bg-sunken"
+      />
+    );
   return (
     <button
       type="button"

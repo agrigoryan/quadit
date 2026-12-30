@@ -733,7 +733,7 @@ func TestTheFilesARunLookedAtGoWithIt(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = runfiles.Remove(other) })
 	w.serve()
-	w.waitEnd(t, run)
+	w.waitReaped(t, run)
 	if _, err := os.Stat(runfiles.Dir(run)); !os.IsNotExist(err) {
 		t.Fatalf("the run's files are still there: %v", err)
 	}

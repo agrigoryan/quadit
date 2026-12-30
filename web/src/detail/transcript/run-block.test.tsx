@@ -1036,9 +1036,7 @@ describe("what the block keeps in view", () => {
 
   it("shows an image in the agent's words as a link, loading nothing", async () => {
     show(run("running"));
-    await sendLive(
-      page([text("Here: ![the boss](https://example.com/boss.png)")], { ended: false }),
-    );
+    await sendLive(page([text("Here: ![the boss](https://example.com/boss.png)")], { ended: false }));
     const link = await screen.findByRole("link", { name: "the boss" });
     expect(link).toHaveAttribute("href", "https://example.com/boss.png");
     expect(document.querySelector('img[src="https://example.com/boss.png"]')).toBeNull();

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runfiles"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/runner/seam/seamtest"
 	"github.com/agrigoryan/quadit/internal/runner/system"
@@ -19,6 +21,12 @@ import (
 // ended without reaping it would leave it, and gives its record: let go
 // of its gate and running (R42), not a launcher held.
 func (w *world) leaveGroup(t *testing.T, claim string) system.GroupRecord {
+	t.Helper()
+	return w.leaveGroupOf(t, "r-"+claim, claim)
+}
+
+// leaveGroupOf is leaveGroup for a run by its id.
+func (w *world) leaveGroupOf(t *testing.T, run, claim string) system.GroupRecord {
 	t.Helper()
 	gs, err := system.OpenGroups(filepath.Join(w.dir, dirGroups))
 	if err != nil {
@@ -31,7 +39,7 @@ func (w *world) leaveGroup(t *testing.T, claim string) system.GroupRecord {
 	cmd := exec.Command(exe)
 	cmd.Dir = t.TempDir()
 	cmd.Env = append(os.Environ(), "FAKEAGENT=sleep")
-	c, err := gs.Start(cmd, system.GroupSpec{Kind: system.GroupProgram, Owner: "run/r-" + claim + "/" + claim})
+	c, err := gs.Start(cmd, system.GroupSpec{Kind: system.GroupProgram, Owner: "run/" + run + "/" + claim})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,8 +114,10 @@ func calledBefore(e *seamtest.Engine, first, then string) bool {
 func TestTheRecoveryPassStopsWhatAHolderLeftAndReapsItsClaimAfterSettle(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "claude", working)
-	rec := w.leaveGroup(t, "c-left")
-	w.ending = []seam.Ending{{Run: "r-c-left", ClaimID: "c-left", Why: "give_up"}}
+	run := id.New()
+	rec := w.leaveGroupOf(t, run, "c-left")
+	write(t, filepath.Join(runfiles.Dir(run), "boss.png"), "a picture its agent looked at")
+	w.ending = []seam.Ending{{Run: run, ClaimID: "c-left", Why: "give_up"}}
 	w.serve()
 	w.waitFor(t, "the probe", func() bool { return len(w.eng.Of("ProbeBegin")) > 0 })
 	if system.CheckProcess(rec.Pgid, rec.LeaderStart) == system.ProcessOurs {
@@ -119,6 +129,9 @@ func TestTheRecoveryPassStopsWhatAHolderLeftAndReapsItsClaimAfterSettle(t *testi
 	w.waitFor(t, "the record removed", func() bool { return len(w.groupRecords()) == 0 })
 	if len(w.eng.Of("Quarantine")) != 0 {
 		t.Fatal("a group proven gone was quarantined")
+	}
+	if _, err := os.Stat(runfiles.Dir(run)); !os.IsNotExist(err) {
+		t.Fatalf("the files the run looked at are still there: %v", err)
 	}
 }
 

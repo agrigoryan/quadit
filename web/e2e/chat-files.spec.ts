@@ -1,8 +1,8 @@
 // What an agent shows in a chat of the files the workspace has: it names
-// them in its reply by the address `quadit show` prints, and the page draws
-// each as itself, a picture that opens large, a clip and a page of notes as
-// tiles that open, anything else as one that downloads. Looking at one
-// itself (quadit download) leaves nothing in the project's checkout.
+// them in its reply by the address `quadit show` prints, and the page shows
+// each there: a picture, which opens large, a video and a sound that play,
+// anything else as a tile that opens or downloads it. Looking at one itself
+// (quadit download) leaves nothing in the project's checkout.
 
 import { execFile } from "node:child_process";
 import { writeFile } from "node:fs/promises";
@@ -13,6 +13,24 @@ import { claude } from "./standin";
 
 const exec = promisify(execFile);
 const ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="32"><rect width="64" height="32"/></svg>';
+/** A quarter of a second of silence, as a WAV. */
+function silence(): Buffer {
+  const head = Buffer.alloc(44);
+  const bytes = 2000;
+  head.write("RIFF", 0);
+  head.writeUInt32LE(36 + bytes, 4);
+  head.write("WAVEfmt ", 8);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20); // PCM
+  head.writeUInt16LE(1, 22); // one channel
+  head.writeUInt32LE(8000, 24);
+  head.writeUInt32LE(8000, 28);
+  head.writeUInt16LE(1, 32);
+  head.writeUInt16LE(8, 34);
+  head.write("data", 36);
+  head.writeUInt32LE(bytes, 40);
+  return Buffer.concat([head, Buffer.alloc(bytes, 128)]);
+}
 /** A PNG, one pixel. */
 const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
@@ -23,18 +41,28 @@ test("a chat's agent shows the files of a task in its reply, and leaves none in 
   handle,
 }, testInfo) => {
   test.setTimeout(90_000);
-  const paths = ["boss.png", "icon.svg", "notes.md"].map((name) => testInfo.outputPath(name));
+  const paths = ["boss.png", "icon.svg", "notes.md", "tone.wav", "brief.pdf"].map((name) => testInfo.outputPath(name));
   await writeFile(paths[0] as string, Buffer.from(PIXEL, "base64"));
   await writeFile(paths[1] as string, ICON);
   await writeFile(paths[2] as string, "# Notes\n\nThe boss is **round**.\n");
-  const zip = new URL("files/handbook.zip", import.meta.url).pathname;
+  await writeFile(paths[3] as string, silence());
+  await writeFile(paths[4] as string, "%PDF-1.4\n%%EOF\n");
+  const kept = ["clip.webm", "handbook.zip"].map((name) => new URL(`files/${name}`, import.meta.url).pathname);
   const key = await project.newTask("Icons", `file=${paths[0]}`);
-  await agents.cli("comment", key, "The rest", `file=${paths[1]}`, `file=${paths[2]}`, `file=${zip}`);
+  await agents.cli("comment", key, "The rest", ...[...paths.slice(1), ...kept].map((path) => `file=${path}`));
   const files = [...(await agents.cli("show", key)).matchAll(/file: (\S+) (\S+)/g)].map(([, name, at]) => ({
     name,
     at,
   }));
-  expect(files.map((f) => f.name)).toEqual(["boss.png", "icon.svg", "notes.md", "handbook.zip"]);
+  expect(files.map((f) => f.name)).toEqual([
+    "boss.png",
+    "icon.svg",
+    "notes.md",
+    "tone.wav",
+    "brief.pdf",
+    "clip.webm",
+    "handbook.zip",
+  ]);
 
   const chat = await chatOf(page, project.key);
   await agents.cli("do", "chat.set_agent", JSON.stringify({ id: chat, agent: `@${handle}` }));
@@ -60,6 +88,15 @@ test("a chat's agent shows the files of a task in its reply, and leaves none in 
     await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
   }
   await expect(conversation.getByRole("link", { name: "theirs" })).toBeVisible();
+  for (const name of ["clip.webm", "tone.wav"]) {
+    const player = conversation.getByLabel(name, { exact: true });
+    await player.evaluate(async (media: HTMLMediaElement) => {
+      media.muted = true;
+      await media.play();
+    });
+    await expect.poll(() => player.evaluate((media: HTMLMediaElement) => media.currentTime)).toBeGreaterThan(0);
+  }
+  await expect(conversation.getByRole("link", { name: "Open brief.pdf" })).toHaveAttribute("target", "_blank");
   await expect(conversation.getByRole("link", { name: "Download handbook.zip" })).toBeVisible();
   expect(new Set(asked)).toEqual(new Set([new URL(agents.url).host]));
 
