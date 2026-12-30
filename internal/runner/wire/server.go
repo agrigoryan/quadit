@@ -98,13 +98,15 @@ type Sibling struct {
 
 // Item is one inbox item a run carries: what was asked of the agent.
 type Item struct {
-	ID       string   `json:"id"`
-	Seq      int64    `json:"seq"`
-	Type     string   `json:"type"`
-	Author   string   `json:"author"` // a handle
-	Text     string   `json:"text"`
-	Decision string   `json:"decision,omitempty"` // the decision an answer is about
-	Outcome  *Outcome `json:"outcome,omitempty"`  // of an item of type handoff
+	ID       string `json:"id"`
+	Seq      int64  `json:"seq"`
+	Type     string `json:"type"`
+	Author   string `json:"author"` // a handle
+	Text     string `json:"text"`
+	Decision string `json:"decision,omitempty"` // the decision an answer is about
+	// Scheduled says a schedule posted it, as its author.
+	Scheduled bool     `json:"scheduled,omitempty"`
+	Outcome   *Outcome `json:"outcome,omitempty"` // of an item of type handoff
 	// Given says it was given to the agent while an earlier run of it
 	// worked, whose program never said that it took it.
 	Given bool `json:"given,omitempty"`

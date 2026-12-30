@@ -11,6 +11,7 @@ import { clearStore } from "@/data/store";
 import { stopSync } from "@/data/sync";
 import { takeAccountTranscript } from "@/detail/transcript/shows";
 import { adoptAccountTheme, applyTheme, type ThemeChoice } from "@/lib/theme";
+import { browserZone } from "@/lib/time";
 import type { Role, User } from "@/types/core";
 
 interface Membership {
@@ -62,6 +63,8 @@ export async function loadSession(): Promise<void> {
     useSession.setState({ status: "in", user: me.user, workspaces: me.workspaces, half: false });
     adoptAccountTheme(me.user.theme);
     takeAccountTranscript(me.user.transcript);
+    // An account that never said its time zone gets this browser's: an agent asked for something "at nine" sets it by that.
+    if (!me.user.timezone) void api.patch("/api/v1/auth/me", { timezone: browserZone() }).catch(() => {});
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
       // onUnauthorized has run. A session that still owes its second step says so.

@@ -66,6 +66,7 @@ var tables = []*Table{
 	table[core.Cycle]("cycles", "cycle", inWorkspace),
 	table[core.Task]("tasks", "task", inWorkspace),
 	table[core.Chat]("chats", "chat", inWorkspace),
+	table[core.Schedule]("schedules", "schedule", inWorkspace),
 	table[core.TaskLabel]("task_labels", "task label", inWorkspace),
 	table[core.Relation]("task_relations", "relation", inWorkspace),
 	table[core.Worktree]("worktrees", "worktree", inWorkspace),

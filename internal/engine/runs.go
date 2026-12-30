@@ -740,6 +740,9 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 	if ended, err = c.move(run, from, p); err != nil || !ended {
 		return ended, err
 	}
+	if err := c.scheduleRunEnded(*run); err != nil {
+		return true, err
+	}
 	if !e.tellLater {
 		if err := c.outcomeOfRun(*run); err != nil {
 			return true, err

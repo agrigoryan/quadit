@@ -690,6 +690,11 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	change(owner, "", "decision.pick", M{"id": rw.id("decision chat OPS"), "option": "Night"})
 	change(owner, "", "task.update", M{"id": rw.id("task handed across"), "status": "Done"})
 	rw.settle()
+	// A message at set times in each chat: Bea's, and the owner's on OPS,
+	// a day so far that none is due while the test runs.
+	once := M{"kind": "once", "date": "2199-01-01", "time": "09:00", "zone": "Europe/Berlin"}
+	made("schedule", change(bea, "", "schedule.create", M{"chat": rw.id("chat key"), "body": "Say what is left of the second boss.", "timing": once}))
+	made("schedule OPS", change(owner, "", "schedule.create", M{"chat": rw.id("chat OPS key"), "body": "The zqopswords, every night.", "timing": once}))
 
 	// The last event: one every caller may see, so a reader of the live
 	// stream knows where to stop.
@@ -894,6 +899,7 @@ func (rw *richWorkspace) reads() []read {
 		"/tasks/OPS-5/context", "/tasks/SVA-999/context")...)
 
 	// Decisions and search.
+	add(inWS("/schedules", "/schedules", "/schedules?format=text", "/schedules?chat="+chat, "/schedules?chat=C-999")...)
 	add(inWS("/chats", "/chats", "/chats?format=text", "/chats?limit=1&offset=1")...)
 	add(inWS("/decisions", "/decisions", "/decisions?format=text", "/decisions?state=all", "/decisions?state=open", "/decisions?state=picked", "/decisions?state=nope",
 		"/decisions?trash=1", "/decisions?project=SVA", "/decisions?project=OPS", "/decisions?project=NOPE", "/decisions?asked=me", "/decisions?asked=@cy", "/decisions?q=vault",
@@ -993,13 +999,15 @@ var chatShows = map[string]chatPlaces{
 	"GET /api/v1/w/{ws}/events/stream": {"the live feed, as the feed", nil},
 	"GET /api/v1/w/{ws}/bootstrap": {"the starting copy: chats come in their own collection, and their runs, decisions, items, followers and hand-offs name them",
 		[]string{"chats[].id", "chats[].key", "chats[].title", "runs[].task_id", "decisions[].task_id", "handoffs[].chat_id", "notifications[].task_id",
-			"notifications[].title", "notifications[].snippet", "watchers[].subject_id"}},
+			"notifications[].title", "notifications[].snippet", "watchers[].subject_id", "schedules[].chat_id", "schedules[].body"}},
 	"GET /api/v1/w/{ws}/inbox":        {"an item on a chat (a message, a decision asked) opens the chat", []string{"inbox[].chat", "inbox[].title", "inbox[].snippet"}},
 	"GET /api/v1/w/{ws}/decisions":    {"a decision asked in a chat is a person's to answer, wherever decisions are listed", []string{"decisions[].chat"}},
 	"GET /api/v1/w/{ws}/chats":        {"the chats' own list", []string{"chats[].id", "chats[].key", "chats[].title"}},
+	"GET /api/v1/w/{ws}/schedules":    {"a schedule posts in a chat, and says which", []string{"schedules[].chat", "schedules[].body", "error.message"}},
 	"GET /api/v1/w/{ws}/threads/{id}": {"a chat's thread is the chat's", []string{"chat."}},
 	"export data/chats.json":          {"the export keeps the chats apart", nil},
 	"export data/handoffs.json":       {"and their hand-offs", nil},
+	"export data/schedules.json":      {"and what posts in them at set times", nil},
 	"export data/messages.json":       {"what is said in a chat is messages, in its thread", nil},
 	"export data/decisions.json":      {"a chat's questions are decisions, in its thread", nil},
 	"export data/events.json":         {"the whole feed", nil},

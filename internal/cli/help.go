@@ -46,6 +46,10 @@ act       new PROJECT TITLE [field=value ...]      description=- reads it from s
           unclear DECISION NOTE
           close DECISION [NOTE]      a question no longer needed: closed, kept in the history, the note says why;
                                      a merge decision is closed with decision.merge.close
+          schedule [chat=C-7]        what Quadit posts in chats at set times, for the chat's agent to do
+          schedule add C-7 TEXT every=2h | daily=09:00 [days=mon,fri] | monthly=1 time=09:00 | once="2026-01-31 09:00"
+                                     zone=Europe/Berlin for another time zone than your profile's; every= is 15m or more
+          schedule edit ID [body=TEXT] [daily=... as above] | pause ID | resume ID | delete ID
           attach KEY PATH ... [option=ID] | upload PATH | read [all | ID ...]
           download FILE [out=PATH] [preview=1]
                                      save a file (its id, or the address show prints) here under its
@@ -229,6 +233,16 @@ In a chat
     tasks made before; it does not stop a run already under way.
   - Say who works on what before making more. A run makes at most 10 tasks: then ask the person.
   - A choice that is the person's: a decision on the chat, one each; its answer comes back to you.
+  - What the person wants done later, or again and again, is a schedule: a message Quadit posts in
+    this chat for them at its times, which starts you as if they wrote it then. Your program's own
+    timers end with this run. Say what to do in full, as you will be told no more than that:
+      quadit schedule add C-7 "Check the open pull requests and say what needs me" daily=09:00 days=mon,tue
+    (or every=2h, monthly=1 time=09:00, once="2026-01-31 09:00"). Without zone=Europe/Berlin it is
+    on the person's own clock. Tell them what you set. quadit schedule lists those of this chat;
+    quadit schedule edit, pause, resume or delete ID changes one of theirs.
+  - An item marked scheduled came from one: the person may not be there. Do what it says and reply
+    with what matters, briefly when nothing does; a change to code goes into a task. Such a run
+    changes or stops its own schedule, and makes no other.
   - Your prompt lists the work in progress, and how the tasks you handed off turned out: done,
     canceled, waiting on a person, failed twice, or left open (a run ended and the task is still
     open). Reply once; make a follow-up task, a comment or a reassignment only where one is

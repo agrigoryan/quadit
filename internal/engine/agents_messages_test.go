@@ -129,6 +129,40 @@ func TestAnAgentAtWorkIsGivenItsPersonsWordsAlone(t *testing.T) {
 	})
 }
 
+// TestAnAgentAtWorkIsNotGivenWhatAScheduleSays: a schedule's message is its
+// person's by name alone: it waits for a run of its own, while what they
+// write themself beside it is given.
+func TestAnAgentAtWorkIsNotGivenWhatAScheduleSays(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		chat := sw.mainChat("SVA")
+		sw.do(sw.owner.ID, "chat.set_agent", M{"id": chat, "agent": "@alpha"})
+		hourly := sw.do(sw.owner.ID, "schedule.create", M{"chat": chat, "body": "Look at the open tasks", "timing": M{"kind": "every", "minutes": 60}}).Ref
+		sw.do(sw.owner.ID, "message.create", M{"chat": chat, "body": "Plan the boss."})
+		g := sw.grant()
+		sw.ok("preparing", sw.r.Preparing(g.Ref))
+		sw.ok("launched", sw.r.Launched(g.Ref))
+		_, err := sw.r.Accept(g.Ref, seam.Accepted{ID: id.New(), ProgramSession: id.New(), Fresh: true})
+		sw.ok("accept", err)
+		sw.do(sw.owner.ID, "schedule.run", M{"id": hourly})
+		if w := sw.pending(); len(w.Messages) != 0 {
+			t.Fatalf("listed: %v", w.Messages)
+		}
+		sw.do(sw.owner.ID, "message.create", M{"chat": chat, "body": "Make it red."})
+		items := sw.give(g)
+		if got := texts(items); !slices.Equal(got, []string{"Make it red."}) {
+			t.Fatalf("given %v", got)
+		}
+		sw.ok("taken", sw.r.Taken(g.Ref, []string{items[0].ID}))
+		sw.finished(g, seam.Ended{State: core.RunDone, Final: "Planned."})
+		next := sw.grant()
+		if got := texts(next.Items); !slices.Equal(got, []string{"Look at the open tasks"}) || !next.Items[0].Scheduled {
+			t.Fatalf("the next run's items: %+v", next.Items)
+		}
+	})
+}
+
 // TestAStoppedRunIsGivenNothing: a stop settles what waited, and one that
 // keeps it leaves it, with what is written after, for the next run: that
 // is how a person has an agent read now what they write.

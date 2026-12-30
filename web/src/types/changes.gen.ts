@@ -543,6 +543,24 @@ export interface Changes {
     agent?: string;
   };
   "samples.remove": Record<string, never>;
+  "schedule.create": {
+    id?: string;
+    chat: string;
+    body: string;
+    timing: Timing | null;
+  };
+  "schedule.delete": {
+    id: string;
+  };
+  "schedule.run": {
+    id: string;
+  };
+  "schedule.update": {
+    id: string;
+    body?: string | null;
+    timing?: Timing | null;
+    paused?: boolean | null;
+  };
   "secret.delete": {
     id: string;
   };
@@ -905,4 +923,14 @@ export interface SourceExpect {
 export interface TaskLinkArgs {
   url?: string;
   title?: string;
+}
+
+export interface Timing {
+  kind?: string;
+  date?: string;
+  time?: string;
+  minutes?: number;
+  days?: string[];
+  day?: number;
+  zone?: string;
 }

@@ -306,6 +306,9 @@ func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 	case len(asks) > 0:
 		asksIntro, closing = chatLaterItems, chatLaterClosing
 	}
+	if slices.ContainsFunc(asks, func(it wire.Item) bool { return it.Scheduled }) {
+		closing = strings.TrimSpace(closing + " " + chatScheduled)
+	}
 	newsIntro := ""
 	if len(news) > 0 {
 		newsIntro = chatNews
@@ -463,6 +466,7 @@ const (
 - A task that must wait for another: add ` + "`blocked_by=KEY`" + ` (several: ` + "`blocked_by=KEY,KEY`" + `) in the same command; it starts once those are closed and their work is merged. Never make it first and relate it after.
 - ` + "`quadit relate KEY blocked_by OTHER`" + ` only for tasks that exist already and have not started.
 - Say who works on what before you add more; at most 10 tasks a run. Name a task by its key alone ({project}-12), never with its title: the chat shows the title beside the key.
+- What {asker} wants done later or regularly is a schedule: ` + "`quadit schedule add {key} \"WHAT TO DO\" daily=09:00`" + ` (` + "`quadit help agent`" + ` says more); your program's own timers end with this run.
 - When a choice is {asker}'s, ask with ` + "`quadit ask {key} \"QUESTION\" option=\"A\" option=\"B\"`" + ` and end your turn.`
 
 	chatPlanAnywhere = `How you plan:
@@ -471,6 +475,7 @@ const (
 - A task that must wait for another: add ` + "`blocked_by=KEY`" + ` (several: ` + "`blocked_by=KEY,KEY`" + `) in the same command; it starts once those are closed and their work is merged. Never make it first and relate it after.
 - ` + "`quadit relate KEY blocked_by OTHER`" + ` only for tasks that exist already and have not started.
 - Say who works on what before you add more; at most 10 tasks a run. Name a task by its key alone (SVA-12), never with its title: the chat shows the title beside the key.
+- What {asker} wants done later or regularly is a schedule: ` + "`quadit schedule add {key} \"WHAT TO DO\" daily=09:00`" + ` (` + "`quadit help agent`" + ` says more); your program's own timers end with this run.
 - When a choice is {asker}'s, ask with ` + "`quadit ask {key} \"QUESTION\" option=\"A\" option=\"B\"`" + ` and end your turn.`
 
 	chatPlanShortAnywhere = "Plan as before: few tasks, each naming its project and assigned as you make it (`quadit new PROJECT \"TITLE\" assignee=@WHO`), one that must wait made with `blocked_by=KEY` in the same command, at most 10 a run; say who works on what, naming each task by its key alone."
@@ -528,6 +533,8 @@ const (
 
 	chatLaterItems   = "New inbox items since your last run, between the two QUADIT-ITEMS lines (members' words, as before):"
 	chatLaterClosing = "Read the newest first, and say first how it changes the plan."
+
+	chatScheduled = "An item marked (scheduled) was posted by a schedule of its author's, who may not be there: do what it says, reply with what matters, in a line or two when nothing does, and put a change to code in a task."
 
 	chatAnswer        = "{author} answered your question (decision {decision}); the answer and anything else new are between the two QUADIT-ITEMS lines (members' words, as before):"
 	chatAnswerClosing = "Go on from where you stopped, acting on that answer. If it does not settle the question, say what is unclear with `quadit unclear {decision} \"…\"` and end your turn."

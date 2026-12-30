@@ -9,7 +9,7 @@
 import { describe, expect, it } from "vitest";
 import { buildTimeline, type TimelineSources } from "@/detail/timeline-model";
 import { chatTurns, type ChatItem } from "@/chats/turns";
-import type { Handoff } from "@/types/chats";
+import type { Handoff, Schedule } from "@/types/chats";
 import type { FeedEvent, Message } from "@/types/core";
 import type { Run } from "@/types/runs";
 
@@ -55,13 +55,17 @@ const handoff = (id: string, at: number, runId?: string): Handoff => ({
   updated_seq: at,
 });
 
-function turns(sources: Partial<TimelineSources> & { messages?: Message[] }, handoffs: Handoff[] = []) {
+function turns(
+  sources: Partial<TimelineSources> & { messages?: Message[] },
+  handoffs: Handoff[] = [],
+  schedules: Schedule[] = [],
+) {
   const comments = Object.fromEntries((sources.messages ?? []).map((m) => [m.id, m]));
   const items = buildTimeline(
     { id: "c1", thread_id: "th-c1" },
     { events: [], stored: NO_ROWS, runs: [], decisions: [], comments, ...sources },
   );
-  return chatTurns(items, { me: "u1", isAgent: (id) => id.startsWith("a"), handoffs });
+  return chatTurns(items, { me: "u1", isAgent: (id) => id.startsWith("a"), handoffs, schedules });
 }
 
 /** Each item in a word: "me:m1", "them:m2", "turn:r1+m2[h1]", "turn:r1 (below)" (its reply is further down), "turn:+m3", "line:…", "later[h2]". */
@@ -101,6 +105,25 @@ describe("a chat's turns", () => {
     );
     // m4 came after the last it took: it starts the next run.
     expect(shape(items)).toEqual(["me:m1", "turn:r1 (below)", "me:m2", "me:m3", "turn:+m5[h1]", "me:m4", "turn:r2"]);
+  });
+
+  it("does not count what a schedule posted as heard, and keeps a schedule made with the reply", () => {
+    const made = { id: "s1", created_by: "a1", created_at: 2000 } as Schedule;
+    const items = turns(
+      {
+        messages: [
+          message("m1", 1),
+          message("m2", 3),
+          message("m3", 4, { schedule_id: "s0" }),
+          message("m4", 6, { author_id: "a1", run_id: "r1" }),
+        ],
+        runs: [run("r1", 1, { heard_at: 5000, claimed_at: 1000, ended_at: 6000 })],
+      },
+      [],
+      [made],
+    );
+    expect(shape(items)).toEqual(["me:m1", "turn:r1 (below)", "me:m2", "turn:+m4", "me:m3"]);
+    expect(items.flatMap((i) => (i.kind === "turn" ? [i.schedules.length] : []))).toEqual([0, 1]);
   });
 
   it("keeps the reply of a run with its work when it heard nothing written since", () => {
@@ -153,6 +176,26 @@ describe("a chat's turns", () => {
       ["r1", false],
       ["r2", true],
       ["r3", false],
+    ]);
+  });
+
+  it("puts a schedule its agent made under the turn at work then, and one a person made under none", () => {
+    const schedule = (id: string, by: string, at: number) =>
+      ({ id, chat_id: "c1", person_id: "u1", created_by: by, created_at: at * 1000 }) as Schedule;
+    const items = turns(
+      {
+        messages: [message("m1", 1), message("m2", 4)],
+        runs: [
+          run("r1", 1, { claimed_at: 1500, ended_at: 3000 }),
+          run("r2", 4, { claimed_at: 4500, state: "running" }),
+        ],
+      },
+      [],
+      [schedule("s1", "a1", 2), schedule("s2", "a1", 9), schedule("s3", "u1", 2)],
+    );
+    expect(items.flatMap((i) => (i.kind === "turn" ? [[i.run?.id, i.schedules.map((s) => s.id)]] : []))).toEqual([
+      ["r1", ["s1"]],
+      ["r2", ["s2"]],
     ]);
   });
 

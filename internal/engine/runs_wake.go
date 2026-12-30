@@ -10,7 +10,8 @@
 //     closed; a comment or result not addressed to the agent; an unknown
 //     type: not a waking item
 //  5. written by the server in someone's name (a rule, a sync, a job): not
-//     a waking item
+//     a waking item; a schedule's message is its person's own words, given
+//     ahead, and asks as they would
 //  6. nobody it is for (an agent acting outside any run): a not_started
 //     run, no_asker
 //  7. the agent has no program: not_started, no_program
@@ -77,13 +78,16 @@ func (c *cx) wakeFor(agent core.Member, n *core.Notification, t Work) (*core.Run
 	return &run, nil
 }
 
-// asking is who the change's words are for, and how it is made. A rule's
+// asking is who the change's words are for, and how it is made. A
+// schedule's message is its person's, as if they wrote it then. A rule's
 // write, and anything else the server writes in someone's name, is not
 // made in person; a run's change (its token's, or its reply) is for the
 // run's person, an agent asking; a person's own change is for them; an
 // agent acting outside any run asks for nobody.
 func (c *cx) asking() (askedBy string, byAgent, inPerson bool) {
 	switch {
+	case c.schedule != nil:
+		return c.schedule.PersonID, false, true
 	case c.origin != "":
 		return "", false, false
 	case c.run != nil:

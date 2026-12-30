@@ -9,10 +9,11 @@
 // made them (the hand-off's run_id); one whose run is not a turn here (a
 // task made by a task the chat handed off, a run older than what is read)
 // under the first reply made at or after it, and one made after every
-// reply at the end, until a reply comes.
+// reply at the end, until a reply comes. A schedule its agent made goes
+// under the turn at work when it was made.
 
 import type { FreshItem, LineItem, OutcomeItem, TimelineItem } from "@/detail/timeline-model";
-import type { Handoff } from "@/types/chats";
+import type { Handoff, Schedule } from "@/types/chats";
 import type { Decision, Message } from "@/types/core";
 import type { Run } from "@/types/runs";
 
@@ -41,6 +42,8 @@ export interface TurnItem {
   named: boolean;
   /** The tasks handed off in this turn, oldest first. */
   handoffs: Handoff[];
+  /** The schedules its agent made in this turn. */
+  schedules: Schedule[];
 }
 
 export type ChatItem =
@@ -58,11 +61,14 @@ interface Whose {
   isAgent: (userId: string) => boolean;
   /** The chat's hand-offs. */
   handoffs: readonly Handoff[];
+  /** The chat's schedules. */
+  schedules: readonly Schedule[];
 }
 
 /**
  * Moves the reply of each run that heard messages as it worked after the
  * last of them (heard_at is when it last took one), as a turn of its own.
+ * What a schedule posts is never heard so: it waits for a run of its own.
  */
 function repliesAfterWhatWasHeard(items: ChatItem[]) {
   for (let i = items.length - 1; i >= 0; i--) {
@@ -70,7 +76,8 @@ function repliesAfterWhatWasHeard(items: ChatItem[]) {
     if (turn?.kind !== "turn" || !turn.run?.heard_at || !turn.reply) continue;
     const { heard_at: heardAt } = turn.run;
     const heard = items.findLastIndex(
-      (item, at) => at > i && item.kind === "message" && item.message.created_at <= heardAt,
+      (item, at) =>
+        at > i && item.kind === "message" && !item.message.schedule_id && item.message.created_at <= heardAt,
     );
     if (heard < 0) continue;
     turn.replyBelow = true;
@@ -81,11 +88,12 @@ function repliesAfterWhatWasHeard(items: ChatItem[]) {
       newSession: false,
       named: false,
       handoffs: [],
+      schedules: [],
     });
   }
 }
 
-export function chatTurns(items: readonly TimelineItem[], { me, isAgent, handoffs }: Whose): ChatItem[] {
+export function chatTurns(items: readonly TimelineItem[], { me, isAgent, handoffs, schedules }: Whose): ChatItem[] {
   const out: ChatItem[] = [];
   const said = (message: Message) =>
     out.push(
@@ -97,6 +105,7 @@ export function chatTurns(items: readonly TimelineItem[], { me, isAgent, handoff
             newSession: false,
             named: false,
             handoffs: [],
+            schedules: [],
           }
         : { kind: "message", id: message.id, message, mine: message.author_id === me },
     );
@@ -115,6 +124,7 @@ export function chatTurns(items: readonly TimelineItem[], { me, isAgent, handoff
           newSession: item.newSession,
           named: false,
           handoffs: [],
+          schedules: [],
         });
         item.reply?.replies.forEach(said);
         break;
@@ -141,6 +151,15 @@ export function chatTurns(items: readonly TimelineItem[], { me, isAgent, handoff
       return run ? [[run, turn] as const] : [];
     }),
   );
+  for (const schedule of schedules) {
+    const made = turns.find(
+      ({ run }) =>
+        run?.agent_id === schedule.created_by &&
+        (run.claimed_at ?? Infinity) <= schedule.created_at &&
+        schedule.created_at <= (run.ended_at ?? Infinity),
+    );
+    if (made?.run) byRun.get(made.run.id)?.schedules.push(schedule);
+  }
   const later: Handoff[] = [];
   const sorted = [...handoffs].sort((a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id));
   for (const handoff of sorted) {

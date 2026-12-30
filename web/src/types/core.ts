@@ -282,6 +282,8 @@ export type Message = {
   extras?: MessageExtras;
   /** The run whose reply this is: its program's last message, posted when the run ended. */
   run_id?: string;
+  /** The schedule that posted it (types/chats.ts), when one did. */
+  schedule_id?: string;
   author_id: string;
   body: string;
   created_at: number;

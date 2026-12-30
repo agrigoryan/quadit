@@ -4,6 +4,7 @@ import { errorMessage } from "@/data/api";
 import { t } from "@/lib/i18n";
 import { useMe } from "@/data/selectors";
 import { type ThemeChoice, useThemeChoice } from "@/lib/theme";
+import { browserZone } from "@/lib/time";
 import { toast } from "@/lib/toast";
 import { useSettingsBase } from "@/settings/base";
 import { type Account, useAccount, useSaveAccount } from "@/settings/me/account";
@@ -15,14 +16,6 @@ import { Card, Page, Section } from "@/ui/page-layout";
 import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
 import { setTranscriptShows, transcriptShows, useTranscriptShows } from "@/detail/transcript/shows";
-
-const browserZone = () => {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-  } catch {
-    return "UTC";
-  }
-};
 
 /** Every time zone the browser knows, with the saved one kept even if this browser does not list it. */
 function useZones(current: string) {

@@ -65,8 +65,8 @@ func (who *viewer) chatMessages(ctx context.Context, ch core.Chat, before int64)
 
 // chatDetail is a chat in its named form: the chat as GET /chats lists it,
 // what is said in it, latest page first (Older: there is more before it),
-// its decisions, its agent's runs, the tasks it handed
-// off and the files on its messages.
+// its decisions, its agent's runs, the tasks it handed off, what is posted
+// in it at set times and the files on its messages.
 type chatDetail struct {
 	Chat      chatView       `json:"chat"`
 	Messages  []commentView  `json:"messages,omitempty"`
@@ -74,6 +74,7 @@ type chatDetail struct {
 	Decisions []decisionView `json:"decisions,omitempty"`
 	Runs      []chatRunView  `json:"runs,omitempty"`
 	Handoffs  []handoffView  `json:"handoffs,omitempty"`
+	Schedules []scheduleView `json:"schedules,omitempty"`
 	// Seq is the workspace's position when this was read.
 	Seq int64 `json:"seq"`
 }
@@ -158,6 +159,13 @@ func (who *viewer) buildChatDetail(ctx context.Context, ch core.Chat, before int
 		d.Runs = append(d.Runs, chatRunView{ID: r.ID, Agent: names.handle(r.AgentID), State: r.State, Reason: r.Reason, At: formatTime(r.RequestedAt)})
 	}
 	if d.Handoffs, err = who.handoffViews(ctx, ch); err != nil {
+		return d, err
+	}
+	var schedules []core.Schedule
+	if err := who.db.List(ctx, &schedules, store.Q{Where: []store.Cond{store.Eq("chat_id", ch.ID), store.Live}, Order: "created_at,id"}); err != nil {
+		return d, err
+	}
+	if d.Schedules, err = who.scheduleViews(ctx, schedules); err != nil {
 		return d, err
 	}
 	return d, nil
@@ -295,7 +303,7 @@ func (s *Server) handleShowChat(x *c) error {
 }
 
 // text is the chat in full as text: its line as a list gives it, the
-// tasks it handed off, its decisions and what is said in it.
+// tasks it handed off, its schedules, its decisions and what is said in it.
 func (d chatDetail) text() string {
 	var b strings.Builder
 	v := d.Chat
@@ -306,6 +314,9 @@ func (d chatDetail) text() string {
 			fmt.Fprintf(&b, ", %s", h.Outcome)
 		}
 		b.WriteString(")\n")
+	}
+	for _, v := range d.Schedules {
+		b.WriteString("schedule " + scheduleLine(v) + "\n")
 	}
 	for _, dv := range d.Decisions {
 		b.WriteString(dv.text())

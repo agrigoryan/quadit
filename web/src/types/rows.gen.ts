@@ -525,6 +525,7 @@ export interface Message {
   kind: string;
   extras?: MessageExtras;
   run_id?: string;
+  schedule_id?: string;
   author_id: string;
   body: string;
   created_at: number;
@@ -937,6 +938,24 @@ export interface RunUsage {
   turns?: number;
 }
 
+export interface Schedule {
+  id: string;
+  chat_id: string;
+  person_id: string;
+  created_by: string;
+  body: string;
+  timing: Timing;
+  next_at?: number;
+  paused_at?: number;
+  paused_for?: string;
+  posted_at?: number;
+  skipped_at?: number;
+  failures?: number;
+  created_at: number;
+  updated_seq: number;
+  deleted_at?: number;
+}
+
 export interface Scope {
   projects?: string[];
   read_only?: boolean;
@@ -1092,6 +1111,16 @@ export interface Thread {
   project_id?: string;
   kind: string;
   created_at: number;
+}
+
+export interface Timing {
+  kind: string;
+  date?: string;
+  time?: string;
+  minutes?: number;
+  days?: string[];
+  day?: number;
+  zone?: string;
 }
 
 export interface User {

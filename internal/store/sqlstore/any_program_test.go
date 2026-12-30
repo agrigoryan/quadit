@@ -11,7 +11,7 @@ import (
 
 // anyProgramSchema is the version from which the database takes any
 // program the code names.
-const anyProgramSchema = 63
+const anyProgramSchema = 64
 
 // TestAnInstallThatRanTwoProgramsGetsTheNextOne upgrades an install with a
 // program found and signed in, whose account an agent uses: all of it

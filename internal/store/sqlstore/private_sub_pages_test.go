@@ -57,6 +57,7 @@ var columnsAddedSince = map[int][]string{
 	60: {"chats person_id UUID", "chats main BOOLEAN", "chats context_from_seq BIGINT"},
 	61: {"runs given_seq BIGINT", "handoffs asked_by UUID"},
 	62: {"notifications given_at BIGINT", "runs heard_at BIGINT"},
+	63: {"messages schedule_id UUID"},
 }
 
 // tablesAddedSince are the tables today's engine reads or writes on a

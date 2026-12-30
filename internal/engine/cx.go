@@ -62,6 +62,9 @@ type cx struct {
 	asker string
 	// run is the run the change is made for: by its token, or its reply.
 	run *core.Run
+	// schedule is the schedule whose message is being posted (post): the
+	// message names it, and asks the agent for its person.
+	schedule *core.Schedule
 	// warnings are what the change did that its caller may not have meant
 	// (Result.Warnings).
 	warnings []string

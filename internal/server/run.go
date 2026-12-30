@@ -159,13 +159,14 @@ var runners = []func(s *Server, ctx context.Context){
 	(*Server).runSchedule, // backups.go: backups and emptying the trash, on schedule
 	(*Server).runGitHub,   // github.go: GitHub integrations, on their timer
 	func(s *Server, ctx context.Context) { s.repos.Run(ctx) }, // package reposync: repository sources, on their timer
-	(*Server).runRunsClock, // below: lapsed claims and stale runs
+	(*Server).runRunsClock, // below: lapsed claims, stale runs and schedules due
 }
 
 // runsClockEvery is how often the server's clock looks at runs.
 const runsClockEvery = 15 * time.Second
 
-// runRunsClock is the server's clock on runs (engine.ExpireRuns), every
+// runRunsClock is the server's clock on runs (engine.ExpireRuns) and on
+// the schedules that ask for them (engine.PostSchedules), every
 // runsClockEvery, on every server: each of its steps is a conditional
 // write, so servers sharing a database do no harm.
 func (s *Server) runRunsClock(ctx context.Context) {
@@ -178,6 +179,9 @@ func (s *Server) runRunsClock(ctx context.Context) {
 		case <-tick.C:
 			if err := recovered(func() error { return s.eng.ExpireRuns(ctx) }); err != nil && ctx.Err() == nil {
 				s.log.Error("the runs' clock", "err", err)
+			}
+			if err := recovered(func() error { return s.eng.PostSchedules(ctx) }); err != nil && ctx.Err() == nil {
+				s.log.Error("posting schedules", "err", err)
 			}
 		}
 	}

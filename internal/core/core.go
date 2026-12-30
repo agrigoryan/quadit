@@ -495,7 +495,9 @@ type Message struct {
 	Extras     MessageExtras `json:"extras,omitzero" db:"extras,json"`
 	// RunID is the run whose reply this message is: its program's last
 	// message, posted by the server when the run ended done.
-	RunID      string `json:"run_id,omitempty" db:"run_id,null"`
+	RunID string `json:"run_id,omitempty" db:"run_id,null"`
+	// ScheduleID is the schedule that posted it, as its author.
+	ScheduleID string `json:"schedule_id,omitempty" db:"schedule_id,null"`
 	AuthorID   string `json:"author_id" db:"author_id"`
 	Body       string `json:"body" db:"body"`
 	CreatedAt  int64  `json:"created_at" db:"created_at"`

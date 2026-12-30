@@ -4,7 +4,7 @@
 // to pick another; how many tasks came from here; the side panel's switch),
 // and under it the conversation (chats/conversation.tsx), which fills the
 // page down to the message box docked at its foot. The side panel says
-// where the agent runs, the tasks handed off, and holds Reset context; it
+// where the agent runs, its schedules, the tasks handed off, and holds Reset context; it
 // starts closed on a narrow window, and stays as the reader leaves it.
 
 import { type ReactNode, useEffect, useState } from "react";
@@ -16,6 +16,7 @@ import { Conversation } from "@/chats/conversation";
 import { useChatTasks, useMainChat } from "@/chats/data";
 import { markChatSeen } from "@/chats/marks";
 import { ResetContext } from "@/chats/reset-context";
+import { ChatSchedules } from "@/chats/schedules";
 import { useChatNames } from "@/data/chat-name";
 import { useFindTask } from "@/data/find-task";
 import { useReadWhenSeen } from "@/data/inbox-read";
@@ -110,6 +111,7 @@ function ChatSide({ chat }: { chat: Chat }) {
         </Fact>
       )}
       <WhereItRuns chat={chat} />
+      <ChatSchedules chat={chat} />
       <ChatTasks chat={chat} />
       <ResetContext chat={chat} />
     </div>

@@ -77,6 +77,9 @@ var commands = []command{
 	{names: []string{"unclear"}, args: 2, usage: "unclear DECISION NOTE", run: (*runner).unclear},
 	{names: []string{"close"}, args: 1, usage: "close DECISION [NOTE]", run: (*runner).closeQuestion},
 
+	// chats' schedules (cmd_schedule.go)
+	{names: []string{"schedule"}, usage: scheduleUsage, run: (*runner).schedule},
+
 	// files (cmd_files.go, cmd_download.go)
 	{names: []string{"attach"}, args: 2, usage: "attach KEY PATH ...", run: (*runner).attach},
 	{names: []string{"upload"}, args: 1, usage: "upload PATH", run: (*runner).upload},
