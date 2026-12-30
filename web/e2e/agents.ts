@@ -1,6 +1,6 @@
 // The `test` of the specs that drive agents' runs: the server runs the
 // agents itself, so these run against a server of their own, one a worker,
-// whose PATH has the stand-in program first as claude and codex
+// whose PATH has the stand-in program first as claude, codex and agy
 // (standin.ts). Its set-up makes the owner and the workspace, turns the
 // agents on (they are off on a new install: a first take admits at once).
 // Each test gets, beside the owner's signed-in page:

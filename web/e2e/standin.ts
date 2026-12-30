@@ -1,5 +1,5 @@
 // The agents' stand-in program (internal/runner/fakeagent/standin): what a
-// server of the suite finds on its PATH as claude and codex, so that no real
+// server of the suite finds on its PATH as claude, codex and agy, so that no real
 // agent program is ever probed or started. It answers --version and the
 // sign-in checks at once, signed in; any other start plays the next script
 // of its folder's scripts.json (agents.ts writes them), and records what it
@@ -85,6 +85,8 @@ export interface Start {
   start: number;
   ran?: string[];
   said?: string;
+  /** A message given while it worked, and taken. */
+  heard?: string;
   exit?: number;
   signal?: string;
 }

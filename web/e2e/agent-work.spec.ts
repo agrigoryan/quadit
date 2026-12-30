@@ -6,7 +6,7 @@
 // its own worktree is listed under the task's Worktrees, merged by Quadit
 // when its agent finishes under merge policy auto, and by a person's Merge
 // under ask; an agent's card and a chat's message box stop its run; a
-// message sent while a run works waits for the next, a failed run is asked
+// message its run ends without taking starts the next, a failed run is asked
 // again with Retry, and a new session is started from a run's menu.
 
 import { execFile } from "node:child_process";
@@ -162,7 +162,7 @@ test("a chat's run is stopped from its message box", async ({ page, agents, proj
   await expect(conversation.getByText(/Stopped/).first()).toBeVisible();
 });
 
-test("a message queued while a run works, Retry of a failed run, and a new session from a run's menu", async ({
+test("a message a run ends without taking starts the next, Retry of a failed run, and a new session from a run's menu", async ({
   page,
   agents,
   project,
@@ -185,12 +185,12 @@ test("a message queued while a run works, Retry of a failed run, and a new sessi
   const first = runBlock(page, handle, `${OWNER.name} assigned it`);
   await expect(first.getByText("Working", { exact: true })).toBeVisible({ timeout: 30_000 });
 
-  // Written while it works: queued for it, and editable until a run takes it.
+  // Written while it works: it waits for the agent, and is editable until a run takes it.
   const box = page.getByRole("textbox", { name: "New comment" });
   await box.fill("And make it red.");
   await expect(page.getByText(`@${handle} has a run open here.`, { exact: false })).toBeVisible();
   await page.getByRole("button", { name: "Send", exact: true }).click();
-  const queued = page.getByText(`Queued for @${handle}`);
+  const queued = page.getByText(`Waiting for @${handle}`);
   await expect(queued).toBeVisible();
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   await page.getByRole("textbox", { name: "Edit your comment" }).fill("And make it crimson.");
@@ -198,7 +198,7 @@ test("a message queued while a run works, Retry of a failed run, and a new sessi
   await expect(page.getByText("And make it crimson.")).toBeVisible();
   await expect(queued).toBeVisible();
 
-  // The run ends; the next takes the message, as it is now: no longer queued.
+  // The run ends; the next takes the message, as it is now: it waits no more.
   await agents.release(`${gate}-1`);
   const second = runBlock(page, handle, `${OWNER.name} commented`);
   await expect(second.getByText("Working", { exact: true })).toBeVisible({ timeout: 30_000 });

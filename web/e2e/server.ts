@@ -24,7 +24,7 @@ export interface Server {
  * Starts a server and waits until it answers. host is the name it is reached
  * by: 127.0.0.1, or localhost where passkeys are used, which need a name.
  * pathFirst is a folder put first on its PATH: where the agents' stand-in
- * program is, which the server finds as claude and codex (agents.ts).
+ * program is, which the server finds as claude, codex and agy (agents.ts).
  */
 export async function startServer(
   host: "127.0.0.1" | "localhost" = "127.0.0.1",
