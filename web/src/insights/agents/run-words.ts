@@ -19,7 +19,7 @@ export const programName = (program: string | undefined) =>
 
 /** What started a run, naming who: "Ann commented", "An agent mentioned it", "Ann asked again". */
 export function runTitle(run: Run, askedBy: Member | undefined): string {
-  if (run.continues_run) return t("agents.run.cause.goesOn");
+  if (run.continues_run || run.restarts) return t("agents.run.cause.goesOn");
   if (run.retry_of) return t("agents.run.cause.retry", { who: askedBy?.name ?? t("agents.run.someone") });
   const key = `agents.run.cause.${run.cause_type ?? ""}`;
   if (!isKey(key)) return t("agents.run.cause.other");

@@ -1,6 +1,6 @@
 // Where each agent stands, for the sidebar's Agents: one mark by a fixed
 // priority, from what the copy holds. "needs": questions it asked and tasks
-// it handed back wait on the reader, how many (insights/agents/needs.ts,
+// it handed back, or its work cut short, wait on the reader, how many (insights/agents/needs.ts,
 // which its page shows); "working": runs of it are at work (claimed or
 // running), how many; "cannot": it cannot run as it is (it has no program
 // chosen); otherwise nothing. Whether its program is found and signed in
@@ -8,7 +8,7 @@
 
 import { useMemo } from "react";
 import { useRows } from "@/data/selectors";
-import { type Needs, NO_NEEDS, useNeeds } from "@/insights/agents/needs";
+import { type Needs, needsCount, NO_NEEDS, useNeeds } from "@/insights/agents/needs";
 import type { Member } from "@/types/core";
 import type { Run } from "@/types/runs";
 
@@ -23,8 +23,7 @@ export interface AgentFacts {
 }
 
 export function agentMark(agent: Member, facts: AgentFacts): AgentMark {
-  const { questions, reviews } = facts.needs.get(agent.user_id) ?? NO_NEEDS;
-  const things = questions.length + reviews.length;
+  const things = needsCount(facts.needs.get(agent.user_id) ?? NO_NEEDS);
   if (things > 0) return { kind: "needs", things };
   const runs = facts.working.get(agent.user_id) ?? 0;
   if (runs > 0) return { kind: "working", runs };

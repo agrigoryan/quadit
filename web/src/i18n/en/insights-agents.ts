@@ -17,6 +17,10 @@ export const agentsStrings = {
   "agents.page.lessOf": "Show less",
   "agents.page.sendBack": "Send back",
   "agents.page.sendBackHint": "Tell {name} what to change…",
+  // Work cut short that waits for the reader: Continue is the run's own (transcript.continue).
+  "agents.page.interrupted": "{agent} was interrupted before it finished.",
+  "agents.page.leave": "Leave it",
+  "agents.page.leaveHint": "Takes this off the list. You can still continue it later.",
   "agents.page.working": "Working now",
   "agents.page.notWorking": "Not working on anything right now.",
   "agents.page.next": "Up next",
@@ -60,6 +64,7 @@ export const agentsStrings = {
   "run.state.thinking": "Thinking",
   "run.state.awaiting": "Waiting for an answer",
   "run.state.done": "Done",
+  "run.state.interrupted": "Interrupted",
   "run.state.failed": "Failed",
   "run.state.stopped": "Stopped",
   "run.state.not_started": "Not started",
@@ -185,7 +190,7 @@ export const agentsStrings = {
     "This workspace is running {running} agents, as many as it may at once ({parallel}).",
   "agents.waits.agents_elsewhere":
     "Agents run on another machine, which is not taking work. An install admin moves them here, or starts Quadit there again.",
-  "agents.waits.quiet": "The agents just moved to another machine: nothing starts for 30 seconds.",
+  "agents.waits.quiet": "Quadit is getting the agents ready, which takes up to 30 seconds.",
   "agents.waits.tree_busy": "This task's branch is in use by other work or a merge. It starts once that ends.",
   "agents.waits.tree_unknown":
     "Quadit cannot tell what is left of this task's work on disk. A project admin has it checked again on the task.",
@@ -222,9 +227,6 @@ export const agentsStrings = {
     "{agent} could not go on where it left off. It starts afresh next time, and won't remember what was said before.",
   "agents.run.todo.session_lost": "Write to {agent} here to go on.",
   "agents.run.reason.workspace_deleted": "Not started: the workspace was trashed.",
-  "agents.run.reason.interrupted":
-    "Interrupted while {agent} worked: Quadit stopped, or the work was no longer allowed.",
-  "agents.run.todo.interrupted": "Write to {agent} here to go on.",
   "agents.run.reason.usage_limit": "{program} reached its usage limit.",
   "agents.run.todo.usage_limit": "It goes on by itself after {time}.",
   "agents.run.todo.usage_limitUnknown": "It goes on by itself once the limit resets.",

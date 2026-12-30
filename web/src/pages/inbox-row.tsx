@@ -4,6 +4,7 @@ import {
   AtSign,
   CircleCheck,
   CircleDot,
+  CirclePause,
   CircleSlash,
   ClipboardCheck,
   Clock,
@@ -21,6 +22,7 @@ import { Link } from "react-router";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { canSeePage } from "@/data/access";
+import { archive } from "@/data/inbox-archive";
 import { useChatNames } from "@/data/chat-name";
 import { useLookup, useMe, useMember, useSlug } from "@/data/selectors";
 import { useThreadOwner } from "@/data/threads";
@@ -29,16 +31,7 @@ import { linkInText, linkWords, pageIdOf, pageRefInText } from "@/lib/page-refs"
 import { exact } from "@/lib/time";
 import type { Notification, NotificationType } from "@/types/core";
 import type { Doc } from "@/types/docs";
-import {
-  anchorOf,
-  archive,
-  epicPathOf,
-  markOpened,
-  markRead,
-  markUnread,
-  sentenceOf,
-  titleBeside,
-} from "@/pages/inbox-actions";
+import { anchorOf, epicPathOf, markOpened, markRead, markUnread, sentenceOf, titleBeside } from "@/pages/inbox-actions";
 import { chatPath, useTaskLink } from "@/nav/task-link";
 import { Avatar } from "@/ui/avatar";
 import { IconButton } from "@/ui/button";
@@ -60,6 +53,7 @@ const icons: Record<NotificationType, LucideIcon | null> = {
   not_needed: CircleSlash,
   epic_changed: Layers,
   schedule_paused: Clock,
+  interrupted: CirclePause,
 };
 
 /**

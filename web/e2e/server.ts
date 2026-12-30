@@ -16,6 +16,8 @@ export interface Server {
   url: string;
   /** Its temporary directory: the data, and room for a run's files. */
   dir: string;
+  /** Stops it, as a quit does or, with SIGKILL, as a crash does, and starts it again on the same data and address. */
+  restart(signal?: "SIGTERM" | "SIGKILL"): Promise<void>;
   /** Stops it, leaves its log in logDir when one is given, and removes the directory. */
   stop(logDir?: string): Promise<void>;
 }
@@ -37,17 +39,25 @@ export async function startServer(
   const dir = await realpath(await mkdtemp(join(tmpdir(), "quadit-e2e-")));
   const port = await freePort();
   const url = `http://${host}:${port}`;
-  const server = spawn(BINARY, ["serve", "--listen", `127.0.0.1:${port}`, "--data", join(dir, "data"), "--url", url], {
-    stdio: ["ignore", "ignore", "pipe"],
-    // Nothing from the shell that started the run may point it elsewhere.
-    env: {
-      PATH: [pathFirst, process.env.PATH ?? ""].filter(Boolean).join(delimiter),
-      HOME: dir,
-      QUADIT_CONFIG: join(dir, "cli.json"),
-    },
-  });
   let log = "";
-  server.stderr?.on("data", (chunk: Buffer) => (log += chunk.toString()));
+  const start = () => {
+    const server = spawn(
+      BINARY,
+      ["serve", "--listen", `127.0.0.1:${port}`, "--data", join(dir, "data"), "--url", url],
+      {
+        stdio: ["ignore", "ignore", "pipe"],
+        // Nothing from the shell that started the run may point it elsewhere.
+        env: {
+          PATH: [pathFirst, process.env.PATH ?? ""].filter(Boolean).join(delimiter),
+          HOME: dir,
+          QUADIT_CONFIG: join(dir, "cli.json"),
+        },
+      },
+    );
+    server.stderr?.on("data", (chunk: Buffer) => (log += chunk.toString()));
+    return server;
+  };
+  let server = start();
   const stop = async (logDir?: string) => {
     await stopServer(server);
     if (logDir) {
@@ -63,7 +73,12 @@ export async function startServer(
     await stop();
     throw err;
   }
-  return { url, dir, stop };
+  const restart = async (signal: "SIGTERM" | "SIGKILL" = "SIGTERM") => {
+    await stopServer(server, signal);
+    server = start();
+    await waitUntilUp(url, server, () => log);
+  };
+  return { url, dir, restart, stop };
 }
 
 /** A port nothing listens on now. */
@@ -93,10 +108,10 @@ async function waitUntilUp(url: string, server: ChildProcess, log: () => string)
   throw new Error(`quadit serve did not answer on ${url} within 20 s:\n${log()}`);
 }
 
-async function stopServer(server: ChildProcess) {
-  if (server.exitCode !== null) return;
+async function stopServer(server: ChildProcess, signal: "SIGTERM" | "SIGKILL" = "SIGTERM") {
+  if (server.exitCode !== null || server.signalCode !== null) return;
   const exited = new Promise((done) => server.once("exit", done));
-  server.kill("SIGTERM");
+  server.kill(signal);
   const killed = setTimeout(() => server.kill("SIGKILL"), 5_000);
   await exited;
   clearTimeout(killed);

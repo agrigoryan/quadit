@@ -34,6 +34,10 @@ export const adminAgentsStrings = {
   "admin.agents.openRuns": "{n} run | {n} runs",
   "admin.agents.openOperations": "{n} merge or removal | {n} merges or removals",
 
+  "admin.agents.continues": "Continue work after a restart",
+  "admin.agents.continuesHint":
+    "When Quadit quits, updates or crashes while agents work, they go on where they stopped once it runs again. Off, their work waits until someone presses Continue.",
+
   "admin.agents.newWorkspaces": "New workspaces may run agents",
   "admin.agents.newWorkspacesHint":
     "Off, a workspace made from now on runs no agents until you allow it below. Turn it off when the workspaces on this install belong to different people.",

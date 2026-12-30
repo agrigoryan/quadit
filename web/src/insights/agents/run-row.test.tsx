@@ -270,12 +270,6 @@ describe("why a run did not start or failed", () => {
       "Failed: @claude did nothing for too long, so it was stopped.",
       "Write to @claude here to go on.",
     ],
-    [
-      "interrupted",
-      "failed",
-      "Interrupted while @claude worked: Quadit stopped, or the work was no longer allowed.",
-      "Write to @claude here to go on.",
-    ],
     ["usage_limit", "failed", "Claude Code reached its usage limit.", "It goes on by itself once the limit resets."],
     [
       "not_signed_in",
@@ -287,6 +281,12 @@ describe("why a run did not start or failed", () => {
     show(run(state, { reason }));
     expect(screen.getByText(line)).toBeInTheDocument();
     expect(screen.getByText(todo)).toBeInTheDocument();
+  });
+
+  it("says that one was cut short, and not that it failed", () => {
+    show(run("failed", { reason: "interrupted" }));
+    expect(screen.getByText("Interrupted")).toBeInTheDocument();
+    expect(screen.queryByText("Failed")).toBeNull();
   });
 
   it("says why with nothing to do when nothing asks any more", () => {

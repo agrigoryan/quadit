@@ -19,7 +19,7 @@
 // task's page shows them; this is a chat's block, not the task's.
 
 import { type ReactNode, useId, useMemo, useRef, useState } from "react";
-import { ChevronRight, Clock, Loader, Square, X } from "lucide-react";
+import { ChevronRight, CirclePause, Clock, Loader, Square, X } from "lucide-react";
 import type { ChatTask } from "@/chats/data";
 import { ScheduleCard } from "@/chats/schedules";
 import { TaskCard } from "@/chats/task-card";
@@ -39,7 +39,7 @@ import { useTranscriptShows } from "@/detail/transcript/shows";
 import { heardFrom, thinkingNow } from "@/detail/transcript/stage";
 import { type Entry, entriesOf } from "@/detail/transcript/stretches";
 import { RepliedOn, Waits } from "@/insights/agents/run-row";
-import { silentMs, startedAt, waitsNow, workedMs } from "@/insights/agents/run-state";
+import { isInterrupted, silentMs, startedAt, waitsNow, workedMs } from "@/insights/agents/run-state";
 import { reasonWords } from "@/insights/agents/run-words";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
@@ -73,6 +73,8 @@ export function foldWords(run: Run, now: number, thinking: boolean, waits?: Wait
       if (thinking) return t("run.state.thinking");
       return duration ? t("chats.turn.working", { duration }) : t("run.state.working");
     case "failed":
+      if (isInterrupted(run))
+        return duration ? t("chats.turn.interruptedAfter", { duration }) : t("chats.turn.interrupted");
       return duration ? t("chats.turn.failedAfter", { duration }) : t("chats.turn.failed");
     case "stopped":
       return duration ? t("chats.turn.stoppedAfter", { duration }) : t("chats.turn.stopped");
@@ -83,11 +85,12 @@ export function foldWords(run: Run, now: number, thinking: boolean, waits?: Wait
   }
 }
 
-/** The mark before the fold's words: a clock while it waits, turning while at work, a cross where it failed, a square where it was stopped. */
+/** The mark before the fold's words: a clock while it waits, turning while at work, a pause where it was cut short, a cross where it failed, a square where it was stopped. */
 function FoldMark({ run, waits }: { run: Run; waits: WaitsFor | undefined }) {
   if (waits) return <Clock className="size-3.5 text-ink-3" aria-hidden />;
   if (isOpenRun(run))
     return <Loader className="size-3.5 animate-spin text-accent-text [animation-duration:2.4s]" aria-hidden />;
+  if (isInterrupted(run)) return <CirclePause className="size-3.5 text-ink-2" aria-hidden />;
   if (run.state === "failed" || run.state === "not_started")
     return <X className="size-3.5 text-danger" strokeWidth={2.4} aria-hidden />;
   if (run.state === "stopped") return <Square className="size-3 text-ink-2" aria-hidden />;
@@ -118,8 +121,10 @@ function RunFold({ run, shared, reply, waits: told, now, retryable, readOnly, ch
   const body = useId();
   const open = isOpenRun(run);
   const live = run.state === "claimed" || run.state === "running";
+  const interrupted = isInterrupted(run);
   const troubled = run.state === "failed" || run.state === "stopped" || run.state === "not_started";
-  // What the reader chose; until they choose, open while it is open or went wrong. Its end folds nothing under
+  // What the reader chose; until they choose, open while it is open or went wrong: of one cut short, only while it
+  // waits for the reader to continue it. Its end folds nothing under
   // the reader's eye: it stays as it was.
   const [chosen, setChosen] = useState<boolean | null>(null);
   const [wasOpen, setWasOpen] = useState(open);
@@ -129,7 +134,7 @@ function RunFold({ run, shared, reply, waits: told, now, retryable, readOnly, ch
     setWasOpen(open);
     if (!open) setChosen(chosen ?? true);
   }
-  const expanded = chosen ?? (open || troubled);
+  const expanded = chosen ?? (open || (interrupted ? retryable : troubled));
   const [details, setDetails] = useState(false);
   const seen = useSeen(here, !open);
   // Followed while it works; an ended one is read when opened or scrolled to, for its steps and its last words.
@@ -168,7 +173,7 @@ function RunFold({ run, shared, reply, waits: told, now, retryable, readOnly, ch
   const opens = (shared && !!startedAt(run)) || noted || reading || entries.length > 0 || !!run.files?.length;
   const line = cx(
     "-ml-1 flex min-w-0 items-center gap-1.5 rounded-sm px-1 py-0.5 text-left text-sm",
-    troubled && run.state !== "stopped" ? "text-danger" : "text-ink-2",
+    troubled && !interrupted && run.state !== "stopped" ? "text-danger" : "text-ink-2",
   );
   const saying = (
     <>

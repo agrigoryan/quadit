@@ -14,7 +14,7 @@ import { RunStop, StoppedNote } from "@/detail/transcript/run-stop";
 import { activityOf, thinkingNow } from "@/detail/transcript/stage";
 import { OnLink, PageSection } from "@/insights/agents/page-section";
 import { StateMark, Waits } from "@/insights/agents/run-row";
-import { shownState, startedAt, waitsNow } from "@/insights/agents/run-state";
+import { isInterrupted, shownState, startedAt, waitsNow } from "@/insights/agents/run-state";
 import { reasonWords, runTitle } from "@/insights/agents/run-words";
 import { t } from "@/lib/i18n";
 import { ago, exact, lengthOfMs } from "@/lib/time";
@@ -150,9 +150,9 @@ const FINISHED_SHOWN = 5;
 /**
  * The last runs that ended, newest first: the last one of each task or
  * chat, none of one with a run at work or queued, and none that ended
- * because nothing asked for it any more. One that went well on a thread
- * whose question waits on the reader (`asking`) has not finished it, and
- * the question is told above; one that went wrong there is told.
+ * because nothing asked for it any more. One that went well, or was cut
+ * short, on a thread that waits on the reader (`asking`) has not finished
+ * it, and what waits is told above; one that went wrong there is told.
  */
 export function lastFinished(runs: readonly Run[], asking: ReadonlySet<string>): Run[] {
   const seen = new Set(runs.filter(isOpenRun).map((run) => run.thread_id));
@@ -161,7 +161,7 @@ export function lastFinished(runs: readonly Run[], asking: ReadonlySet<string>):
   for (const run of ended.sort((a, b) => (b.ended_at ?? b.requested_at) - (a.ended_at ?? a.requested_at))) {
     if (seen.has(run.thread_id)) continue;
     seen.add(run.thread_id);
-    if (run.state === "done" && asking.has(run.thread_id)) continue;
+    if ((run.state === "done" || isInterrupted(run)) && asking.has(run.thread_id)) continue;
     out.push(run);
     if (out.length === FINISHED_SHOWN) break;
   }

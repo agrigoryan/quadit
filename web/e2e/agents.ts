@@ -42,6 +42,8 @@ export interface AgentsServer {
   /** A step that waits until the test lets it go on (release, by the same name, new to the worker). */
   gate(name: string): Step;
   release(name: string): Promise<void>;
+  /** Stops the server and starts it again (server.ts): what its agents were at is cut short. */
+  restart: Server["restart"];
 }
 
 export interface SourcedProject {
@@ -149,6 +151,7 @@ async function startAgentsServer(): Promise<{ server: Server; agents: AgentsServ
       url: server.url,
       dir: standIn,
       owner,
+      restart: (signal) => server.restart(signal),
       cli: (...args) => quadit(run, token, args),
       play: (...scripts) => play(standIn, scripts),
       starts: () => starts(standIn),

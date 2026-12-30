@@ -8,7 +8,18 @@
 // timeline too (detail/transcript/run-block.tsx).
 
 import { useState } from "react";
-import { Check, ChevronRight, CircleHelp, Clock, Loader, type LucideIcon, Minus, Square, X } from "lucide-react";
+import {
+  Check,
+  ChevronRight,
+  CircleHelp,
+  CirclePause,
+  Clock,
+  Loader,
+  type LucideIcon,
+  Minus,
+  Square,
+  X,
+} from "lucide-react";
 import { Link } from "react-router";
 import { useSession } from "@/auth/session";
 import { cx } from "@/lib/cx";
@@ -32,6 +43,7 @@ const marks: Record<ShownState, { icon: LucideIcon; tone: string; spins?: boolea
   working: { icon: Loader, tone: "text-accent-text", spins: true },
   done: { icon: Check, tone: "text-ok" },
   awaiting: { icon: CircleHelp, tone: "text-wait" },
+  interrupted: { icon: CirclePause, tone: "text-ink-2" },
   failed: { icon: X, tone: "text-danger" },
   stopped: { icon: Square, tone: "text-ink-2" },
   not_started: { icon: Minus, tone: "text-ink-2" },

@@ -91,6 +91,17 @@ function SettingsSection({ data }: { data: AgentsAdmin }) {
               onChange={(paused) => void save({ paused })}
             />
           </div>
+          {data.continue_interrupted !== undefined && (
+            <div className="px-3 py-2">
+              <SwitchRow
+                title={t("admin.agents.continues")}
+                hint={t("admin.agents.continuesHint")}
+                checked={data.continue_interrupted}
+                disabled={change.isPending}
+                onChange={(on) => void save({ continue_interrupted: on })}
+              />
+            </div>
+          )}
           {data.new_workspaces_allowed !== undefined && (
             <div className="px-3 py-2">
               <SwitchRow

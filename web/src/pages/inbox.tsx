@@ -11,6 +11,7 @@ import { useNavigate } from "react-router";
 import { cx } from "@/lib/cx";
 import { formatNumber, t } from "@/lib/i18n";
 import { useCan } from "@/data/access";
+import { archive } from "@/data/inbox-archive";
 import { getState, useStore } from "@/data/store";
 import { useEnsureThreads } from "@/data/find-task";
 import { needsYou, useMe, useRows } from "@/data/selectors";
@@ -19,7 +20,6 @@ import type { Notification } from "@/types/core";
 import { usePageTitle } from "@/lib/ui-state";
 import {
   anchorOf,
-  archive,
   archiveRead,
   epicPathOf,
   markAllRead,

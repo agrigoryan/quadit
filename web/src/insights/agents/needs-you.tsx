@@ -1,6 +1,7 @@
 // "Needs you" on an agent's page: each question it asks of the reader, in
-// full, answered right there, and each task it handed back, with what it
-// said, to find good or send back. They are the task's own question and
+// full, answered right there, each task it handed back, with what it
+// said, to find good or send back, and its work that was cut short, to
+// continue. The first two are the task's own question and
 // hand-back, drawn by the task's own blocks (decisions/decision-block.tsx,
 // detail/hand-back.tsx), so what is done here is done on the task. What was
 // said on the task before is a press away, and the task itself is a link.
@@ -8,15 +9,17 @@
 import { type ReactNode, useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { useLookup, useMember, useOpenDecisionsByThread, useRows } from "@/data/selectors";
-import { useTaskDetail } from "@/data/task-detail";
+import { archive } from "@/data/inbox-archive";
+import { useRetryable, useTaskDetail } from "@/data/task-detail";
 import { isChat, taskOwner, type TaskOrChat } from "@/data/threads";
 import { nameOf } from "@/decisions/data";
 import { DecisionBlock } from "@/decisions/decision-block";
 import { CommentEntry } from "@/decisions/thread";
 import { createComment } from "@/detail/comment-actions";
 import { HandBack, mayMarkDone } from "@/detail/hand-back";
+import { RetryButton } from "@/detail/transcript/run-block";
 import { OnLink, PageSection } from "@/insights/agents/page-section";
-import type { Needs } from "@/insights/agents/needs";
+import { type Needs, needsCount } from "@/insights/agents/needs";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import type { Task } from "@/types/core";
@@ -141,13 +144,38 @@ function useFoundGood() {
   return { kept, keep: (id: string) => setIds((had) => [...had.filter((other) => other !== id), id]) };
 }
 
-export function NeedsYou({ needs: { questions, reviews } }: { needs: Needs }) {
+/** Work cut short that waits for the reader: Continue, where the server says they may, or leave it as it is. */
+function Interrupted({ run, parent, item }: Needs["interrupted"][number]) {
+  const agent = useMember(run.agent_id);
+  // Its own read says whether the reader may.
+  useTaskDetail(parent.row.id);
+  const mayContinue = useRetryable(parent.row.id).has(run.id);
+  return (
+    <div className="flex flex-col gap-1 text-sm">
+      <p>{t("agents.page.interrupted", { agent: agent ? `@${agent.handle}` : t("common.agent") })}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        {mayContinue && <RetryButton run={run} />}
+        <Button
+          size="sm"
+          variant="ghost"
+          className="mt-1 max-md:h-9"
+          title={t("agents.page.leaveHint")}
+          onClick={() => archive([item.id])}
+        >
+          {t("agents.page.leave")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export function NeedsYou({ needs }: { needs: Needs }) {
+  const { questions, reviews, interrupted } = needs;
   const { kept, keep } = useFoundGood();
   const shown = [...reviews, ...kept].sort((a, b) => a.created_at - b.created_at);
-  const waiting = questions.length + reviews.length;
-  if (questions.length + shown.length === 0) return null;
+  if (questions.length + shown.length + interrupted.length === 0) return null;
   return (
-    <PageSection title={t("agents.page.needs")} count={waiting}>
+    <PageSection title={t("agents.page.needs")} count={needsCount(needs)}>
       <ul className="flex flex-col gap-3">
         {questions.map(({ decision, parent }) => (
           <OneNeed key={decision.id} parent={parent}>
@@ -157,6 +185,11 @@ export function NeedsYou({ needs: { questions, reviews } }: { needs: Needs }) {
         {shown.map((task) => (
           <OneNeed key={task.id} parent={taskOwner(task)}>
             <Review task={task} onFound={() => keep(task.id)} />
+          </OneNeed>
+        ))}
+        {interrupted.map((cut) => (
+          <OneNeed key={cut.run.id} parent={cut.parent}>
+            <Interrupted {...cut} />
           </OneNeed>
         ))}
       </ul>

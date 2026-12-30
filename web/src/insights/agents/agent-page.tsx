@@ -125,7 +125,11 @@ function Agent({ agent }: { agent: Member }) {
   const needs = useNeeds().get(agent.user_id) ?? NO_NEEDS;
   const asking = useMemo(
     () =>
-      new Set([...needs.questions.map((q) => q.decision.thread_id), ...needs.reviews.map((task) => task.thread_id)]),
+      new Set([
+        ...needs.questions.map((q) => q.decision.thread_id),
+        ...needs.reviews.map((task) => task.thread_id),
+        ...needs.interrupted.map((cut) => cut.run.thread_id),
+      ]),
     [needs],
   );
   const its = useCallback((run: Run) => run.agent_id === agent.user_id, [agent.user_id]);
