@@ -180,6 +180,7 @@ func buildPrompt(f promptFacts, nonce string) (string, error) {
 	default:
 		text = promptLater
 	}
+	text = strings.Replace(text, "{rules}", askedBack(f.Items)+"{rules}", 1)
 	instructions := ""
 	if s := strings.TrimSpace(f.Instructions); s != "" && !f.Resuming {
 		instructions = strings.NewReplacer("{agent}", agent).Replace(promptInstructions) + "\n" + s + "\n" + promptInstructionsEnd + "\n\n"
@@ -275,7 +276,8 @@ func (f promptFacts) records(room int) (records []string, ok bool) {
 // the prompt's own, as written (their indentation and the spaces that end
 // a line kept), or when they are not to be whole, on its line between
 // double quotes, cut, saying where they are whole; and for an item about a
-// decision, the decision's id. Words the server cut end with its line
+// decision, the decision's id, saying so when it is a comment on the
+// agent's own open question. Words the server cut end with its line
 // saying so (its cutNotice): that line is put after the quote, as the
 // prompt's own.
 func itemRecord(item wire.Item, key string, whole bool) string {
@@ -336,6 +338,9 @@ func itemRecord(item wire.Item, key string, whole bool) string {
 	if id.Valid(item.Decision) {
 		line += "\ndecision " + item.Decision
 	}
+	if id.Valid(item.Question) {
+		line += "\non your question, still open: decision " + item.Question
+	}
 	return line
 }
 
@@ -370,7 +375,20 @@ func buildMessage(key, asker string, items []wire.Item, nonce string) string {
 	if wire.ChatKeyForm.MatchString(key) && slices.ContainsFunc(items, func(it wire.Item) bool { return it.Decision == "" }) {
 		text = chatMeanwhile
 	}
+	if more := askedBack(items); more != "" {
+		text += "\n\n" + strings.TrimSpace(more)
+	}
 	return strings.NewReplacer("{key}", key, "{asker}", "@"+strings.TrimPrefix(asker, "@"), "{nonce}", nonce, "{items}", strings.Join(records, "\n")).Replace(text)
+}
+
+// askedBack is what a prompt says when one of items is a comment on a
+// question the agent asked, still open: what to do about it. It ends with
+// a space, for what comes after it; "" when none is.
+func askedBack(items []wire.Item) string {
+	if !slices.ContainsFunc(items, func(it wire.Item) bool { return id.Valid(it.Question) }) {
+		return ""
+	}
+	return promptAskedBack + " "
 }
 
 // quotable is an item's words as they are put between double quotes: on
@@ -387,6 +405,8 @@ const (
 	promptReply = "Your last message is posted on the task as your reply to {asker}, so do not post it as a comment yourself; use `quadit result` for a result with evidence."
 
 	promptRules = "Follow `quadit help agent` (run it if you have not read it in this session). Above all: read the task first (`quadit show {key}`); when only a person can decide, ask with `quadit ask` and end your turn, never wait in a loop; never put a secret or a token in anything you write or run, nor a file's contents in a comment or your reply; work on {key} only, and never change who you work as or which server `quadit` uses."
+
+	promptAskedBack = "An item on your question does not answer it: the question stays open, and its answer starts you again. Answer what the item says. Your last message is put under the question when you were asked nothing else; otherwise write it there yourself: `quadit comment {key} \"…\" decision=ID`. Until the question is answered do nothing that depends on it, and do not ask it again; close it (`quadit close ID \"…\"`) only when what was written settles it."
 
 	promptInterrupted = "Your last run on {key} was cut short before it ended: see what it did (`quadit show {key}`) before you go on."
 

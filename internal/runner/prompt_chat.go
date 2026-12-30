@@ -309,6 +309,7 @@ func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 	if slices.ContainsFunc(asks, func(it wire.Item) bool { return it.Scheduled }) {
 		closing = strings.TrimSpace(closing + " " + chatScheduled)
 	}
+	closing = strings.TrimSpace(closing + " " + askedBack(asks))
 	newsIntro := ""
 	if len(news) > 0 {
 		newsIntro = chatNews

@@ -228,8 +228,8 @@ func heldIn(ctx context.Context, db store.DB, rep Report, now int64) (core.Run, 
 // (Hold.Write).
 type writer func(ctx context.Context, workspaceID string, fn func(store.Tx) error) error
 
-// reply posts a run's last message as its reply: a comment on its task by
-// the agent, marked as the run's, for the person the run was for, made by
+// reply posts a run's last message as its reply: a comment on its task, or
+// on the question it was asked back about (questionOf), by the agent, marked as the run's, for the person the run was for, made by
 // the ordinary comment path as the run acts (RunMember, within its reach):
 // message.create's role, read-only, approvals and the task's project all
 // hold. One that path refuses is not posted, and the run's last message
@@ -260,7 +260,12 @@ func (c *cx) reply(run core.Run, final string) error {
 	if err != nil {
 		return err
 	}
-	cm := core.Message{ID: mid, WorkspaceID: c.ws, Kind: core.MessagePlain, AuthorID: run.AgentID, Body: final, CreatedAt: c.at, RunID: run.ID}
+	decision, option, err := c.questionOf(run)
+	if err != nil {
+		return err
+	}
+	cm := core.Message{ID: mid, WorkspaceID: c.ws, Kind: core.MessagePlain, AuthorID: run.AgentID, Body: final, CreatedAt: c.at, RunID: run.ID,
+		DecisionID: decision, OptionID: option}
 	return rc.workMessage(cm, t, commentCreateArgs{Body: final})
 }
 

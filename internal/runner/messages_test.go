@@ -221,6 +221,13 @@ func TestAMessageAtWorkIsAnsweredAtOnceInAChat(t *testing.T) {
 	if strings.Contains(task, "quadit comment") || !strings.Contains(task, "> Did you make a task of it?") {
 		t.Errorf("on a task: %s", task)
 	}
+	items[0].Question = "01a27e00-0000-7000-8000-000000000001"
+	for key, said := range map[string]string{"C-3": answer, "SVA-12": "Act on them now"} {
+		if got := buildMessage(key, "bea", items, "a1b2"); !strings.Contains(got, said) || !strings.Contains(got, "the question stays open") || strings.Contains(got, "{") {
+			t.Errorf("on its question in %s: %s", key, got)
+		}
+	}
+	items[0].Question = ""
 	items[0].Type, items[0].Decision = "unclear", "01a27e00-0000-7000-8000-000000000001"
 	if said := buildMessage("C-3", "bea", items, "a1b2"); strings.Contains(said, "quadit comment") {
 		t.Errorf("a decision sent back is not answered by a message: %s", said)

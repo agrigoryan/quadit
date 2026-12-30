@@ -104,6 +104,8 @@ type Item struct {
 	Author   string `json:"author"` // a handle
 	Text     string `json:"text"`
 	Decision string `json:"decision,omitempty"` // the decision an answer is about
+	// Question is the agent's own question, still open, that a comment is on.
+	Question string `json:"question,omitempty"`
 	// Scheduled says a schedule posted it, as its author.
 	Scheduled bool     `json:"scheduled,omitempty"`
 	Outcome   *Outcome `json:"outcome,omitempty"` // of an item of type handoff

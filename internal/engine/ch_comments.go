@@ -252,8 +252,8 @@ func inThread(cm core.Message, th core.ThreadID) error {
 // an option there, tells the people it concerns and hands the task on. An
 // agent is told only of a message for it: one that mentions it, hands it
 // the task or is on a task it follows by choice; or a person's message
-// that mentions nobody, on work that is with the agent or in a thread it
-// wrote in.
+// that mentions nobody, on work that is with the agent, on an open question
+// it asked, or in a thread it wrote in.
 func (c *cx) workMessage(cm core.Message, t Work, a commentCreateArgs) error {
 	before := c.tx.Seq()
 	if t.IsChat() && a.WaitingOn.Set {
@@ -293,8 +293,9 @@ func (c *cx) workMessage(cm core.Message, t Work, a commentCreateArgs) error {
 		}
 	}
 	// A person's comment reaches whom the task is with, whether or not they
-	// follow it: its assignee and whoever it waits on, an agent among them
-	// when the comment is for it (notFor). An agent's reaches only its
+	// follow it: its assignee, whoever it waits on, and whoever asked the
+	// open question it is on; an agent among them when the comment is for
+	// it (notFor). An agent's reaches only its
 	// followers, and whom it mentions or hands the task to.
 	what := about{entity: "message", id: cm.ID, text: cm.Body}
 	// A run's reply is for the person the run was for.
@@ -304,7 +305,11 @@ func (c *cx) workMessage(cm core.Message, t Work, a commentCreateArgs) error {
 		}
 	}
 	if c.actor.Kind != core.KindAgent {
-		for _, with := range []string{t.AssigneeID, t.WaitingOnID} {
+		asker, err := c.askerToAnswer(cm, t)
+		if err != nil {
+			return err
+		}
+		for _, with := range []string{t.AssigneeID, t.WaitingOnID, asker} {
 			skip, err := c.notFor(with, mentioned)
 			if err != nil {
 				return err

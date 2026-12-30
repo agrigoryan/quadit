@@ -202,6 +202,9 @@ When only a person can decide
     program can go on in it; else in a fresh one, and your prompt says so. A run that
     stopped at a usage limit or a sign-in goes on the same way.
   - Never wait in a loop, and never use your program's own question tool.
+  - A comment on your question asks you something back; it is not the answer. Answer it and end your
+    turn: the question stays open, and your last message is put under it when you were asked nothing
+    else. Do nothing that depends on the question, and do not ask it again.
   - An answer that does not settle it: quadit unclear DECISION_ID "what is unclear", and end your turn.
 
 Handing on

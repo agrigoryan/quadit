@@ -22,6 +22,7 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 	later := wire.Item{ID: "01a27e00-0000-7000-8000-0000000000a2", Seq: 57, Type: "comment", Author: "@carl", Text: "Also the changelog."}
 	picked := wire.Item{ID: "01a27e00-0000-7000-8000-0000000000a3", Seq: 60, Type: "picked", Author: "bea", Text: "Use the short form.", Decision: decision}
 	unclear := wire.Item{ID: "01a27e00-0000-7000-8000-0000000000a4", Seq: 61, Type: "unclear", Author: "bea", Text: "Which file did you mean?", Decision: decision}
+	asksBack := wire.Item{ID: "01a27e00-0000-7000-8000-0000000000a5", Seq: 62, Type: "comment", Author: "bea", Text: "What does the short form leave out?", Question: decision}
 	base := promptFacts{Agent: "builder", AskedBy: "bea", Key: "SVA-12", Run: run, Machine: "Test Mac", Folder: "~/devel/game", Program: "Claude Code"}
 	// Siblings not of their form are left out; a title is never said.
 	inWorktree := &promptWorktree{Branch: "quadit/SVA-12-fix-login", Base: "origin/main", Siblings: []wire.Sibling{
@@ -92,6 +93,8 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 		"first-again":          func(p *promptFacts) { p.Items, p.Again = []wire.Item{comment}, true },
 		"answer":               func(p *promptFacts) { p.Items, p.Resuming = []wire.Item{picked, later}, true },
 		"unclear":              func(p *promptFacts) { p.Items, p.Resuming = []wire.Item{unclear}, true },
+		"asked-back":           func(p *promptFacts) { p.Items, p.Resuming = []wire.Item{asksBack}, true },
+		"first-asked-back":     func(p *promptFacts) { p.Items, p.Lost = []wire.Item{asksBack}, true },
 		"continuation":         func(p *promptFacts) { p.Resuming, p.Continues = true, true },
 		"continuation-noitems": func(p *promptFacts) { p.Resuming = true },
 		"continuation-items":   func(p *promptFacts) { p.Items, p.Resuming, p.Continues = []wire.Item{later}, true, true },
@@ -171,6 +174,9 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 		},
 		"chat-unclear": func(p *promptFacts) {
 			p.Key, p.Items, p.Resuming, p.Chat = "C-30", []wire.Item{unclear, failing}, true, chatMain(nil)
+		},
+		"chat-asked-back": func(p *promptFacts) {
+			p.Key, p.Items, p.Resuming, p.Chat = "C-30", []wire.Item{asksBack}, true, chatMain(nil)
 		},
 		"chat-outcomes-first": func(p *promptFacts) {
 			p.Key, p.Items, p.Lost, p.Chat = "C-30", []wire.Item{closed, chatMore}, true, chatMain(nil)

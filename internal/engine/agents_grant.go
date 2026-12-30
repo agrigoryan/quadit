@@ -749,7 +749,7 @@ func sessionRow(conv core.AgentSession) (*wire.SessionPlan, *wire.SessionMark, e
 func wireItems(items []ClaimItem) ([]wire.Item, error) {
 	out := make([]wire.Item, len(items))
 	for i, it := range items {
-		out[i] = wire.Item{ID: it.ID, Seq: it.Seq, Type: it.Type, Author: it.Author, Text: it.Text, Decision: it.Decision, Given: it.Given, Scheduled: it.Scheduled}
+		out[i] = wire.Item{ID: it.ID, Seq: it.Seq, Type: it.Type, Author: it.Author, Text: it.Text, Decision: it.Decision, Question: it.Question, Given: it.Given, Scheduled: it.Scheduled}
 		if it.Outcome != nil {
 			raw, err := json.Marshal(it.Outcome)
 			if err != nil {

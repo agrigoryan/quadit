@@ -44,8 +44,9 @@ const (
 )
 
 // ClaimItem is one item a run carries: its id and feed position, its type,
-// who made it, the words a prompt quotes, and the question it is about
-// when it answers or asks one. The words of an item about a comment are
+// who made it, the words a prompt quotes, the question it is about when it
+// answers or asks one (Decision), and the agent's own question, still
+// open, that it is a comment on (Question). The words of an item about a comment are
 // the comment's body as it is when the run is claimed, Markdown as
 // written (an edit made while it waited is what the run is handed), cut
 // past claimTextMost with a line that says so (cutNotice); those of any
@@ -59,6 +60,7 @@ type ClaimItem struct {
 	Author   string `json:"author"`
 	Text     string `json:"text"`
 	Decision string `json:"decision,omitempty"`
+	Question string `json:"question,omitempty"`
 	// Scheduled says a schedule posted the message, as its author.
 	Scheduled bool `json:"scheduled,omitempty"`
 	// Outcome is, on an item of type handoff, how a task the chat handed
@@ -318,8 +320,14 @@ func (c *cx) claimItems(items []core.Notification, key string, run *core.Run) ([
 		return nil, err
 	}
 	messageOf := map[string]core.Message{}
+	var commentedOn []string
 	for _, cm := range comments {
 		messageOf[cm.ID] = cm
+		commentedOn = append(commentedOn, cm.DecisionID)
+	}
+	askerOf, err := c.openQuestions(commentedOn)
+	if err != nil {
+		return nil, err
 	}
 	facts, err := c.outcomeFacts(items)
 	if err != nil {
@@ -342,6 +350,9 @@ func (c *cx) claimItems(items []core.Notification, key string, run *core.Run) ([
 			item.Text = ""
 			if cm, ok := messageOf[n.EntityID]; ok {
 				item.Text, item.Scheduled = handedText(auth.BlankTokens(cm.Body), key), cm.ScheduleID != ""
+				if askerOf[cm.DecisionID] == n.UserID {
+					item.Question = cm.DecisionID
+				}
 			}
 		}
 		if n.EntityType == "decision" {
