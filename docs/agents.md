@@ -22,7 +22,7 @@ A server on SQLite always holds its install's agents. Of several servers on one 
 An install admin runs them, in the admin area under Agents (`GET` and `PATCH /api/v1/admin/agents`):
 
 - **Run agents**: off on a new install and after a restore. While off, no run starts in any workspace; runs under way go on to their end, and their agents can still be written to.
-- **Agents at work at once**: from 1 to 16, across every workspace, 2 by default. More wait their turn (`busy`). A run counts until its program is proven ended. Each workspace can be held to fewer ([Several workspaces on one install](#several-workspaces-on-one-install)).
+- **Agents at work at once**: from 1 to 16, across every workspace, 10 by default. More wait their turn (`busy`). The programs themselves take most of the memory, a few hundred megabytes each and more for what they start, so on a small machine set fewer. A run counts until its program is proven ended. Each workspace can be held to fewer ([Several workspaces on one install](#several-workspaces-on-one-install)).
 - **Paused**: nothing new starts until it is resumed; runs under way go on.
 
 Merges, removals and clean-ups are held back too: while the agents are off or paused, in the 30 seconds after they move or the install is restored, and while the server stops for the app's quit, none starts; they wait, and what already started goes on to its end. Every member sees whether the agents are on or paused, how many run at once, and which programs are found and signed in (`GET /api/v1/w/-/agents/host`), never a path.
