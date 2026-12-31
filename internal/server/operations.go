@@ -176,7 +176,7 @@ func (s *Server) awaitOp(ctx context.Context, workspaceID, opID string, limit ti
 // is still queued cancels it (caller_left). Besides {operation} the
 // handleMerge holds a merge's call until it ends (3.7): asked by a chat's
 // run, or by a person (C19ah), as quadit task merge does. Its body is
-// {request_id, intent: merge | ask}; its answer, sent once the operation
+// {request_id, intent: merge | ask, without_review}; its answer, sent once the operation
 // ends after whitespace while it runs, {operation: O}. A task merged
 // already answers at once with no operation: {operation: null, outcome:
 // already_in, words}.
@@ -184,6 +184,8 @@ func (s *Server) handleMerge(x *c) error {
 	var b struct {
 		RequestID string `json:"request_id"`
 		Intent    string `json:"intent"`
+		// WithoutReview is a person's: merge though its review has not passed.
+		WithoutReview bool `json:"without_review"`
 	}
 	if err := x.body(&b); err != nil {
 		return err
@@ -191,7 +193,8 @@ func (s *Server) handleMerge(x *c) error {
 	if b.Intent != "merge" && b.Intent != "ask" {
 		return errBad("intent is merge or ask")
 	}
-	res, err := s.apply(x, "task.merge", map[string]any{"task": x.r.PathValue("key"), "ask": b.Intent == "ask", "request_id": b.RequestID})
+	res, err := s.apply(x, "task.merge", map[string]any{"task": x.r.PathValue("key"), "ask": b.Intent == "ask", "request_id": b.RequestID,
+		"without_review": b.WithoutReview})
 	if err != nil {
 		return err
 	}

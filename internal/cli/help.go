@@ -127,7 +127,12 @@ var helpTopics = map[string]string{
   link KEY page=ID             link a page to a task; the page lists the task
   link page=ID task=KEY        the same, written from the page's side
   task merge KEY               merge a task's branch into its base, and push it as the project's
-                               source says; it waits and says what it did or why not
+                               source says; it waits and says what it did or why not.
+                               A change set to be reviewed first merges once its review passed;
+                               a person can merge it before that with --without-review
+  update KEY review=yes|no|default
+                               whether another agent reviews the task's change before it merges;
+                               default leaves it to the project's setting
   render KEY|doc=ID [width=390] [height=N | full=1] [theme=dark] [out=FILE]
                                a picture of how it looks to a person; full=1 takes the whole page
 `,
@@ -215,6 +220,16 @@ When only a person can decide
     else. Do nothing that depends on the question, and do not ask it again.
   - An answer that does not settle it: quadit unclear DECISION_ID "what is unclear", and end your turn.
 
+Reviews before merging
+  - Some changes are reviewed by another agent before they merge: the person said so for the task, or
+    the project is set so. quadit show KEY says it on its "review:" line. Quadit starts the review by
+    itself once the task is done; nothing merges until it has passed.
+  - A review that finds something starts you again with an item of the type review. Fix what it
+    says, commit, and move the task to done yourself (quadit status KEY done): that starts the next
+    review. Say on the task, in your last message, what you did about each point.
+  - You may ask for a review of a change you find risky: quadit update KEY review=yes. Whether one is
+    skipped is for the person to say, never for you.
+
 Handing on
   - quadit comment KEY "…" waiting_on=@who hands the task to that member; a task that waits on
     nobody is nobody's.
@@ -251,6 +266,9 @@ In an agent chat
     A task assigned to an agent with a program is asked to start (a cap or a missing program says
     why it did not); a blocked one waits for its blockers. quadit relate KEY blocks OTHER orders
     tasks made before; it does not stop a run already under way.
+  - When the person says how a piece of work is to be checked, put it on its task as you make it:
+    review=yes ("review this one before merging"), review=no ("just merge it"), or later quadit
+    update KEY review=yes|no. When they say nothing, leave it out: the project's setting holds.
   - Say who works on what before making more. A run makes at most 10 tasks: then ask the person.
   - A choice that is the person's: a decision on the chat, one each; its answer comes back to you.
   - What the person wants done later, or again and again, is a schedule: a message Quadit posts in

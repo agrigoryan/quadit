@@ -31,6 +31,7 @@ const (
 	mergeIsOne  = "a merge decision is a person's to answer or close"
 	schedules   = "a schedule posts in a chat: a chat's run makes and changes them (TestWhoseASchedulesWordsAre), a task's never"
 	postsNow    = "a person posts a schedule's message now; an agent does what it says"
+	reviewsOnly = "a verdict is a reviewer's: the run Quadit started to review the change gives it"
 	cancelsOps  = "an operation is canceled by the person who asked it or a project admin"
 )
 
@@ -47,6 +48,7 @@ var refusedFor = map[string]string{
 	mergeIsOne:  "forbidden [] a merge decision is a person's: an agent neither answers nor closes one",
 	schedules:   "forbidden [] %s is a chat's run to make: this run is a task's",
 	postsNow:    "forbidden [] an agent does not run a schedule: do what it says instead",
+	reviewsOnly: "forbidden [] a verdict is given by the run that reviews the change",
 	cancelsOps:  "forbidden [] canceling another's operation is for a person who is an admin of the project",
 }
 
@@ -79,7 +81,8 @@ var runClasses = map[string]string{
 	"property.create":    "", "property.delete": "", "property.update": "",
 	"relation.add": "", "relation.remove": "",
 	"resource.acquire": "", "resource.create": administers, "resource.delete": administers, "resource.release": "",
-	"rule.create": administers, "rule.delete": administers, "rule.update": administers,
+	"review.finish": reviewsOnly,
+	"rule.create":   administers, "rule.delete": administers, "rule.update": administers,
 	"run.retry":   retriesRuns,
 	"run.stop":    stopsRuns,
 	"samples.add": administers, "samples.remove": administers,

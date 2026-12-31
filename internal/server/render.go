@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/plainjson"
 	"github.com/agrigoryan/quadit/internal/store"
 )
@@ -513,9 +514,41 @@ type taskDetail struct {
 	// (viewer.taskPages); a linked one is also among Links, with its link's id.
 	Pages    []pageView `json:"pages,omitempty"`
 	Watchers []string   `json:"watchers,omitempty"`
+	// Review says how the task's change stands with its review, in words;
+	// "" when nobody wants it reviewed.
+	Review string `json:"review,omitempty"`
 	// Seq is the workspace's position when this was read: ask for
 	// "since=Seq" later to get only what changed.
 	Seq int64 `json:"seq"`
+}
+
+// reviewText is a task's review standing in words.
+func reviewText(s engine.ReviewStanding, names *nameLookup) string {
+	round := func() string {
+		if s.Last.Round > 1 {
+			return fmt.Sprintf(" (review %d)", s.Last.Round)
+		}
+		return ""
+	}
+	switch l := s.Last; {
+	case s.Unreviewed:
+		return "merged without one, as a person said"
+	case s.Passed:
+		return "passed, by " + names.handle(l.ReviewerID) + round()
+	case s.Needed && l != nil && l.State == core.ReviewAsked:
+		return names.handle(l.ReviewerID) + " reviews it" + round() + "; it merges only once that has passed"
+	case l != nil && l.State == core.ReviewNeedsFix:
+		return names.handle(l.ReviewerID) + " found something to fix" + round() + "; the next version is reviewed again once the task is done"
+	case l != nil && l.State == core.ReviewFailed:
+		return "could not be finished; a person says whether it is reviewed again or merged as it is"
+	case s.Needed, s.Applies && s.Lines == nil:
+		return "it is reviewed once the task is done, and merges only once that has passed"
+	case s.Why == core.ReviewWhySmall:
+		return "none: a small change"
+	case s.Why == core.ReviewWhyAsked:
+		return "none, as " + names.handle(s.By) + " said"
+	}
+	return ""
 }
 
 // text is the task in full as text, in this order: the title, a line of
@@ -579,6 +612,9 @@ func (d taskDetail) text() string {
 	}
 	meta = append(meta, fmt.Sprintf("seq: %d", d.Seq))
 	b.WriteString(strings.Join(meta, "   ") + "\n")
+	if d.Review != "" {
+		b.WriteString("review: " + d.Review + "\n")
+	}
 	if t.Description != "" {
 		b.WriteString("---\n" + t.Description)
 		if t.Truncated {

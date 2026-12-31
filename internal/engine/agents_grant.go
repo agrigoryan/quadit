@@ -559,6 +559,9 @@ func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, account core.Ac
 	if g.Session.Plan, g.Session.Mark, err = sessionRow(l.conv); err != nil {
 		return nil, err
 	}
+	if g.Review, err = c.grantReview(run.ReviewID); err != nil {
+		return nil, err
+	}
 	if g.Items, err = wireItems(cr.items); err != nil {
 		return nil, err
 	}

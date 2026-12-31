@@ -233,7 +233,8 @@ func (r runReads) stepOf(run core.Run, goOn, asking bool) int {
 
 // asksStill says whether a run has anything that still asks: of what it
 // and its line carry (lineItems: a continuation goes on what the runs
-// before it were asked), or of its person's pending items on its conversation.
+// before it were asked), or of its person's pending items on its
+// conversation. A review's asks while the review does.
 func (r runReads) asksStill(run core.Run) (bool, error) {
 	asking, err := r.asksStillAll([]core.Run{run})
 	return asking[run.ID], err
@@ -274,7 +275,15 @@ func (r runReads) asksStillAll(runs []core.Run) (map[string]bool, error) {
 	if err != nil {
 		return nil, err
 	}
+	reviews, err := r.reviewsAsked(runs)
+	if err != nil {
+		return nil, err
+	}
 	for _, run := range runs {
+		if run.ReviewID != "" {
+			out[run.ID] = reviews[run.ReviewID]
+			continue
+		}
 		items := slices.Clone(byLine[core.LineOf(run)])
 		for _, n := range waiting {
 			if n.UserID == run.AgentID && n.ThreadID == run.ThreadID && n.AskedBy == run.AskedBy {
@@ -365,7 +374,7 @@ func (e *Engine) reconsiderOutcomes(ctx context.Context, workspaceID string) err
 		}
 		seen[n.UserID+"|"+string(n.ThreadID)] = true
 		var conv core.AgentSession
-		if found, err := store.Find(ctx, db, &conv, store.Eq("agent_id", n.UserID), store.Eq("thread_id", n.ThreadID)); err != nil || !found {
+		if found, err := store.Find(ctx, db, &conv, store.Eq("agent_id", n.UserID), store.Eq("thread_id", n.ThreadID), store.Null("review_id")); err != nil || !found {
 			failed = append(failed, err)
 			continue
 		}

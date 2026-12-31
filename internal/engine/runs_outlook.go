@@ -94,7 +94,7 @@ func (e *Engine) runOutlook(ctx context.Context, db store.DB, agent core.Member,
 	r := runReads{ctx: ctx, db: db, at: now}
 	conv := core.AgentSession{ThreadID: t.ThreadID, AgentID: agent.UserID}
 	if made {
-		if _, err := store.Find(ctx, db, &conv, store.Eq("thread_id", t.ThreadID), store.Eq("agent_id", agent.UserID)); err != nil {
+		if _, err := store.Find(ctx, db, &conv, store.Eq("thread_id", t.ThreadID), store.Eq("agent_id", agent.UserID), store.Null("review_id")); err != nil {
 			return Outlook{}, err
 		}
 	}

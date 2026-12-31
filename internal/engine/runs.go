@@ -213,7 +213,7 @@ func (c *cx) openRun(run core.Run) error {
 func (c *cx) newRun(conv core.AgentSession, projectID, askedBy string, byAgent bool, causeSeq int64, causeType string, v verdict) core.Run {
 	run := core.Run{ID: id.New(), WorkspaceID: c.ws, SessionID: conv.ID, ThreadID: conv.ThreadID, AgentID: conv.AgentID, ProjectID: projectID,
 		State: core.RunRequested, CauseSeq: causeSeq, CauseType: causeType, ByAgent: byAgent, AskedBy: askedBy, Attempt: 1, RequestedAt: c.at}
-	run.Line = run.ID
+	run.Line, run.ReviewID = run.ID, conv.ReviewID
 	if v.reason != "" {
 		run.State, run.Reason, run.EndedAt, run.ResetsAt = core.RunNotStarted, v.reason, c.at, v.lifts
 	}
@@ -227,7 +227,7 @@ func (c *cx) session(agentID string, w Work) (core.AgentSession, error) {
 	if err := c.chatsOwnAgent(agentID, w.ThreadID); err != nil {
 		return conv, err
 	}
-	there, err := store.Find(c.ctx, c.tx, &conv, store.Eq("thread_id", w.ThreadID), store.Eq("agent_id", agentID))
+	there, err := store.Find(c.ctx, c.tx, &conv, store.Eq("thread_id", w.ThreadID), store.Eq("agent_id", agentID), store.Null("review_id"))
 	if err != nil || there {
 		return conv, err
 	}
@@ -265,8 +265,12 @@ func (r runReads) hasOpenRun(convID string) (bool, error) {
 }
 
 // pending is the conversation's pending items, oldest first, of askedBy
-// alone when it is given.
+// alone when it is given. A review has none: what is written to its agent
+// on the task is for the agent's own conversation there.
 func (r runReads) pending(conv core.AgentSession, askedBy string) ([]core.Notification, error) {
+	if conv.ReviewID != "" {
+		return nil, nil
+	}
 	conds := []store.Cond{store.Eq("user_id", conv.AgentID), store.Eq("thread_id", conv.ThreadID), store.Null("run_id"), store.NotNull("asked_by")}
 	if askedBy != "" {
 		conds = append(conds, store.Eq("asked_by", askedBy))
@@ -470,7 +474,7 @@ func (r runReads) readAskFacts(items []core.Notification, tasks []Work) (askFact
 // run, not of the item (asking): a task closed and opened again asks again.
 func (f askFacts) asks(n core.Notification, agentID string, t Work) bool {
 	switch {
-	case n.ThreadID != t.ThreadID || n.ArchivedAt != 0 || n.ActorID == agentID && !selfAssigned(n) && n.Type != core.NoteHandoff:
+	case n.ThreadID != t.ThreadID || n.ArchivedAt != 0 || n.ActorID == agentID && !selfAssigned(n) && n.Type != core.NoteHandoff && n.Type != core.NoteReview:
 	case !slices.Contains(wakingTypes, n.Type) || !n.Addressed:
 	case t.IsChat() && n.Seq != 0 && n.Seq <= t.Chat.ContextFromSeq:
 	case n.Type == core.NoteAssigned && (t.AssigneeID != agentID || t.AskedBy != n.AskedBy):
@@ -675,7 +679,8 @@ type ending struct {
 	// starts nothing after it (S25).
 	last bool
 	// tellLater leaves what the run's end tells the chats that handed its
-	// task off (outcomeOfRun) to the caller.
+	// task off (outcomeOfRun), and what follows for the task (afterRun), to
+	// the caller.
 	tellLater bool
 	// sessionLost says the program could not find the session it was to
 	// resume (a failed run only).
@@ -701,6 +706,14 @@ type ending struct {
 // its person is told that it waits (tellInterrupted). The claim's columns stay until it is reaped; a claim that was to
 // end (claim_end), and a busy backoff (not_before), are ended with the run.
 func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error) {
+	if ended, err = c.endAndGoOn(run, from, e); err != nil || !ended || e.tellLater || e.askedAgain || e.last {
+		return ended, err
+	}
+	return true, c.afterRun(*run)
+}
+
+// endAndGoOn is end short of what follows for its task (afterRun).
+func (c *cx) endAndGoOn(run *core.Run, from []string, e ending) (ended bool, err error) {
 	wasClaimed := run.State != core.RunRequested
 	accepted := run.AcceptedAt != 0
 	p := newPatch()
@@ -989,6 +1002,7 @@ func (c *cx) startNext(conv core.AgentSession, ended core.Run) error {
 		if err != nil {
 			return err
 		}
+		byAgent = byAgent && head.Type != core.NoteReview // for its person (asking)
 		var v verdict
 		if head.Type == core.NoteHandoff {
 			// An outcome's run is an agent's asking, under the chat's cap.

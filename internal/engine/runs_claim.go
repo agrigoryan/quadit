@@ -161,7 +161,7 @@ func (c *cx) carryFor(run *core.Run, l look, t Work) (carried, bool, error) {
 	}
 	// A continuation goes on while anything its line carried still asks.
 	still := len(asking) > 0
-	if !still && run.ContinuesRun != "" {
+	if !still && (run.ContinuesRun != "" || run.ReviewID != "") {
 		if still, err = c.reads().asksStill(*run); err != nil {
 			return carried{}, false, err
 		}

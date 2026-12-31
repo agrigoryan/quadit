@@ -1,4 +1,4 @@
-// quadit task merge KEY [--ask]: a held call (§6.4) that merges a done
+// quadit task merge KEY [--ask | --without-review]: a held call (§6.4) that merges a done
 // task's branch into its base. A chat's program calls it with its run's
 // token, and --ask asks a person's approval first; a person calls it with
 // their own login and merges (C19ah), never asks. The holder's dispatcher
@@ -34,7 +34,27 @@ const mergeWait = 30*time.Minute + 30*time.Second
 const mergeTries = 3
 
 // mergeUsage is what quadit task merge takes.
-const mergeUsage = "task merge KEY [--ask]"
+const mergeUsage = "task merge KEY [--ask | --without-review]"
+
+// reviewUsage is what quadit review takes.
+const reviewUsage = `review pass|fix TEXT`
+
+// review gives the verdict of the review this run carries out, with what
+// was checked, or what must be fixed.
+func (r *runner) review(in input) error {
+	verdict := in.pos[0]
+	if verdict != "pass" && verdict != "fix" || len(in.f) > 0 {
+		return errors.New("usage: quadit " + reviewUsage)
+	}
+	body := strings.Join(in.pos[1:], " ")
+	if body == "-" {
+		var err error
+		if body, err = readStdin(); err != nil {
+			return err
+		}
+	}
+	return r.change("review.finish", map[string]any{"verdict": verdict, "body": body}, in.approval)
+}
 
 // mergeAnswer is the server's answer: the operation, as the pages read
 // it. A task merged already has none: operation is null, outcome is
@@ -72,18 +92,21 @@ func (r *runner) task(in input) error {
 	if len(in.pos) == 0 || in.pos[0] != "merge" || len(in.f) > 0 {
 		return errors.New("usage: quadit " + mergeUsage)
 	}
-	key, ask, ok := mergeArgs(in.pos[1:])
+	key, ask, unreviewed, ok := mergeArgs(in.pos[1:])
 	if !ok {
 		return errors.New("usage: quadit " + mergeUsage)
 	}
 	if ask && !insideRun() {
 		return errors.New("quadit task merge --ask refused: an agent asks a person's approval with it; a person merges with quadit task merge KEY; nothing was sent")
 	}
+	if unreviewed && insideRun() {
+		return errors.New("quadit task merge --without-review refused: only a person merges a change without the review it is set to have; nothing was sent")
+	}
 	intent := "merge"
 	if ask {
 		intent = "ask"
 	}
-	body, err := json.Marshal(map[string]string{"request_id": id.New(), "intent": intent})
+	body, err := json.Marshal(map[string]any{"request_id": id.New(), "intent": intent, "without_review": unreviewed})
 	if err != nil {
 		return err
 	}
@@ -108,19 +131,21 @@ func (r *runner) task(in input) error {
 	return printMerge(r.out, key, a)
 }
 
-// mergeArgs reads KEY [--ask].
-func mergeArgs(args []string) (key string, ask, ok bool) {
+// mergeArgs reads KEY [--ask | --without-review].
+func mergeArgs(args []string) (key string, ask, unreviewed, ok bool) {
 	for _, a := range args {
 		switch {
 		case a == "--ask" && !ask:
 			ask = true
+		case a == "--without-review" && !unreviewed:
+			unreviewed = true
 		case len(a) > 0 && a[0] != '-' && key == "":
 			key = a
 		default:
-			return "", false, false
+			return "", false, false, false
 		}
 	}
-	return key, ask, key != ""
+	return key, ask, unreviewed, key != "" && !(ask && unreviewed)
 }
 
 // printMerge says the outcome: an error for a merge that failed, was not

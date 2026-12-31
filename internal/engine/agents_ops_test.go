@@ -483,6 +483,20 @@ func merges(t *testing.T, e *engine.Engine, st store.Store, ws string, runs map[
 		return err
 	}))
 	do("worktree.accept_loss", M{"worktree": tree.ID})
+	// A verdict is a review's run's: this one stands in for it.
+	rv := core.Review{ID: id.New(), WorkspaceID: ws, TaskID: task.ID, WorktreeID: tree.ID, Head: headH1, Round: 1, ReviewerID: run.AgentID,
+		BuilderID: run.AgentID, AskedBy: owner.UserID, Why: core.ReviewWhyAsked, State: core.ReviewAsked, CreatedAt: now, UpdatedSeq: 1}
+	reviewing := func(reviewID any) {
+		t.Helper()
+		ok("reviewing", st.Write(ctx, ws, func(tx store.Tx) error {
+			_, err := tx.Update(ctx, "runs", map[string]any{"review_id": reviewID}, store.Eq("id", run.ID))
+			return err
+		}))
+	}
+	ok("a review", st.Write(ctx, ws, func(tx store.Tx) error { return tx.Insert(ctx, rv) }))
+	reviewing(rv.ID)
+	as("merging run", "review.finish", M{"verdict": "pass", "body": "The gate opens."})
+	reviewing(nil)
 	// The chat's run ends, and its claim is let go: the agents' places are
 	// the install's.
 	ok("the end", r.End(g.Ref, seam.Ended{ID: id.New(), State: wire.StateDone, Final: "Merged.", SessionGen: g.Session.Generation}))

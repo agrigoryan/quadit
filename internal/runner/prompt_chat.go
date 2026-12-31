@@ -246,6 +246,9 @@ func outcomeFacts(o *wire.Outcome) string {
 		}
 		parts = append(parts, branch)
 	}
+	if o.Reviewer != "" {
+		parts = append(parts, "passed the review of "+handleShown(o.Reviewer))
+	}
 	for _, q := range []struct{ name, words string }{{"title", o.Title}, {decision, o.Decision}, {"its runs ended", o.Reason}} {
 		if w := shortQuote(q.words, titleMost); w != "" {
 			parts = append(parts, q.name+` "`+w+`"`)
@@ -474,11 +477,16 @@ const (
 	chatShow      = "Asked to see something, show it, do not only describe or link it. A picture, a video or any other file that is on a task, a comment or a page already goes into your message as `![NAME](ADDRESS)`, its address as `quadit show KEY` prints it after `file:` (a page's files are in what `quadit doc ID` prints); the chat shows the picture there, plays the video or the sound, and draws any other file as a tile. The `!` is for all of them: without it a reader gets only a link. Do not download it for that, nor attach it again. A new file of your own goes on a message: `quadit comment {key} \"…\" file=PATH`. To look at a file yourself, `quadit download ADDRESS` saves it outside the project and prints the path."
 	chatShowShort = "Show what {asker} asks to see: a file already in Quadit, a video too, as `![NAME](ADDRESS)` in your message (the address `quadit show KEY` prints after `file:`), a new one with `quadit comment {key} \"…\" file=PATH`; to look at one yourself, `quadit download ADDRESS`, which saves it outside the project."
 
+	// Whether a task's change is reviewed before it merges: the person's
+	// word, which the agent passes on.
+	chatReview = "When {asker} says how work is to be checked, put it on its task as you make it: `review=yes` (\"review this before merging\") or `review=no` (\"just merge it\"), later `quadit update KEY review=yes`. Said nothing, leave it out: the project's setting holds. A task that is reviewed merges once its review has passed; Quadit starts the review when the task is done and tells this chat when it has passed, so do not review it yourself and do not wait."
+
 	chatPlan = `How you plan:
 - As few tasks as the work allows: work that hangs together is one task with one owner. Make tasks parallel only when they are independent.
 - Make each task assigned, in one go: ` + "`quadit new {project} \"TITLE\" assignee=@WHO message=\"what to do\"`" + `. A task assigned to an agent starts by itself, also when you assign it to yourself (it runs apart from this chat).
 - A task that must wait for another: add ` + "`blocked_by=KEY`" + ` (several: ` + "`blocked_by=KEY,KEY`" + `) in the same command; it starts once those are closed and their work is merged. Never make it first and relate it after.
 - ` + "`quadit relate KEY blocked_by OTHER`" + ` only for tasks that exist already and have not started.
+- ` + chatReview + `
 - Say who works on what before you add more; at most 10 tasks a run. Name a task by its key alone ({project}-12), never with its title: the chat shows the title beside the key.
 - What {asker} wants done later or regularly is a schedule: ` + "`quadit schedule add {key} \"WHAT TO DO\" daily=09:00`" + ` (` + "`quadit help agent`" + ` says more); your program's own timers end with this run.
 - When a choice is {asker}'s, ask with ` + "`quadit ask {key} \"QUESTION\" option=\"A\" option=\"B\"`" + ` and end your turn.`
@@ -488,6 +496,7 @@ const (
 - Every task names its project, as this chat has none: make each assigned, in one go: ` + "`quadit new PROJECT \"TITLE\" assignee=@WHO message=\"what to do\"`" + ` (PROJECT is a project's key, SVA). A task assigned to an agent starts by itself, also when you assign it to yourself (it runs apart from this chat).
 - A task that must wait for another: add ` + "`blocked_by=KEY`" + ` (several: ` + "`blocked_by=KEY,KEY`" + `) in the same command; it starts once those are closed and their work is merged. Never make it first and relate it after.
 - ` + "`quadit relate KEY blocked_by OTHER`" + ` only for tasks that exist already and have not started.
+- ` + chatReview + `
 - Say who works on what before you add more; at most 10 tasks a run. Name a task by its key alone (SVA-12), never with its title: the chat shows the title beside the key.
 - What {asker} wants done later or regularly is a schedule: ` + "`quadit schedule add {key} \"WHAT TO DO\" daily=09:00`" + ` (` + "`quadit help agent`" + ` says more); your program's own timers end with this run.
 - When a choice is {asker}'s, ask with ` + "`quadit ask {key} \"QUESTION\" option=\"A\" option=\"B\"`" + ` and end your turn.`

@@ -15,6 +15,7 @@ import (
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
 )
@@ -554,12 +555,15 @@ func numbered(evs []core.Event) []string {
 	var lines []string
 	for _, ev := range evs {
 		data := bytes.TrimSpace(ev.Data)
-		lines = append(lines, ev.Type+" "+number(string(data)))
+		lines = append(lines, ev.Type+" "+number(treeBranch.ReplaceAllString(string(data), "$1-#")))
 	}
 	return lines
 }
 
 var uuidish = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
+
+// treeBranch is a branch Quadit made for a task, which ends in random digits.
+var treeBranch = regexp.MustCompile(`(quadit/[A-Z0-9]+-\d+)-[0-9a-f]{12}`)
 
 // openSecrets keeps secrets as they are, for a scenario that is not about
 // sealing them.
@@ -724,4 +728,62 @@ func eventMerges(t *testing.T, e *Engine, h *Hold, st store.Store, ws, owner str
 	do("worktree.accept_loss", M{"worktree": tree.ID})
 	ok("the end", r.End(g.Ref, seam.Ended{ID: id.New(), State: core.RunDone, Final: "Merged.", SessionGen: g.Session.Generation}))
 	ok("the reap", r.Reaped(fence, g.Ref.ClaimID))
+	eventReview(t, r, fence, st, ws, byRun)
+}
+
+// eventReview is the scenario's part on reviews: a task in MRG set to be
+// reviewed is built and done, its review passes, and Quadit merges it.
+func eventReview(t *testing.T, r *Runner, fence seam.Fence, st store.Store, ws string,
+	byRun func(a Actor, typ string, args any) *Result) {
+	t.Helper()
+	ctx := context.Background()
+	type M = map[string]any
+	db := st.In(ws)
+	ok := func(what string, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+	}
+	// Never quiet, as its assignment asks a run.
+	var owner core.Member
+	ok("the owner", db.Get(ctx, &owner, store.Eq("role", string(core.RoleOwner))))
+	key := byRun(Actor{UserID: owner.UserID}, "task.create", M{"project": "MRG", "title": "Draw the moat", "assignee": "@merger", "review": "yes"}).Key
+	start := func() (*seam.Grant, Actor) {
+		t.Helper()
+		g, wait, err := r.Grant(fence, id.New())
+		if err == nil && g != nil && g.Chat.Key != "" { // the merging chat hears of its task meanwhile
+			ok("the chat's run", errors.Join(r.Preparing(g.Ref), r.Launched(g.Ref),
+				r.End(g.Ref, seam.Ended{ID: id.New(), State: core.RunFailed, Reason: core.RunProgramError, SessionGen: g.Session.Generation}), r.Reaped(fence, g.Ref.ClaimID)))
+			g, wait, err = r.Grant(fence, id.New())
+		}
+		if err != nil || g == nil || g.Task.Key != key {
+			t.Fatalf("a grant on %s: %+v, %v, %v", key, g, wait, err)
+		}
+		ok("preparing", r.Preparing(g.Ref))
+		if g.Tree.Disk == seam.DiskNone {
+			facts := seam.TreeFacts{Branch: g.Tree.Branch, BaseOID: strings.Repeat("0", 40)}
+			ok("the tree", errors.Join(r.WorktreeStep(g.Ref, g.Tree.ID, seam.DiskNone, seam.DiskMaking, facts),
+				r.WorktreeStep(g.Ref, g.Tree.ID, seam.DiskMaking, seam.DiskMade, facts)))
+		}
+		ok("launch", r.Launched(g.Ref))
+		_, err = r.Accept(g.Ref, seam.Accepted{ID: id.New(), ProgramSession: id.New(), SessionGen: g.Session.Generation})
+		ok("accept", err)
+		var token core.APIToken
+		ok("its token", db.Get(ctx, &token, store.Eq("run_id", g.Ref.Run)))
+		return g, Actor{UserID: token.UserID, Run: g.Ref.Run, Token: token.ID}
+	}
+	end := func(g *seam.Grant) {
+		t.Helper()
+		lines := 30
+		ok("end", r.End(g.Ref, seam.Ended{ID: id.New(), State: core.RunDone, Final: "Done.", SessionGen: g.Session.Generation,
+			Tree: &wire.Tree{Head: strings.Repeat("4", 40), Ahead: 1, Lines: &lines}}))
+		ok("reaped", r.Reaped(fence, g.Ref.ClaimID))
+	}
+	g, builder := start()
+	byRun(builder, "task.update", M{"id": key, "status": "Done"})
+	end(g)
+	g, reviewer := start()
+	byRun(reviewer, "review.finish", M{"verdict": "pass", "body": "The moat holds water."})
+	end(g)
 }

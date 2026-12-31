@@ -60,6 +60,9 @@ func (c *claim) unmaskedPrompt(resume string, lostHere bool) (string, error) {
 		f.Chat = pc
 		return buildChatPrompt(f, nonce())
 	}
+	if g.Review != nil {
+		return buildReviewPrompt(f, *g.Review)
+	}
 	return buildPrompt(f, nonce())
 }
 

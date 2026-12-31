@@ -580,6 +580,24 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	for _, tree := range trees.Worktrees {
 		rw.n.name(tree.ID, "worktree "+tree.Branch)
 	}
+	// A review of the change in each: SVA-1's found something to fix,
+	// OPS-1's passed.
+	for _, tree := range trees.Worktrees {
+		if err := st.In(laptop.ws).Get(t.Context(), &tree, store.Eq("id", tree.ID)); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().UnixMilli()
+		review := core.Review{ID: id.New(), WorkspaceID: laptop.ws, TaskID: tree.TaskID, WorktreeID: tree.ID, Head: tree.SeenHead, Round: 1,
+			ReviewerID: s.ownerID(t), BuilderID: s.ownerID(t), AskedBy: s.ownerID(t), Why: core.ReviewWhyAsked, State: core.ReviewPassed, Verdict: core.VerdictPass,
+			CreatedAt: at, EndedAt: at, UpdatedSeq: 1}
+		if strings.HasPrefix(tree.Branch, "quadit/SVA-1") {
+			review.State, review.Verdict = core.ReviewNeedsFix, core.VerdictFix
+		}
+		if err := st.In(laptop.ws).Insert(t.Context(), review); err != nil {
+			t.Fatal(err)
+		}
+		rw.n.name(review.ID, "review of "+tree.Branch)
+	}
 	// An operation on OPS-1's tree: the owner's removal, queued.
 	for _, tree := range trees.Worktrees {
 		if !strings.HasPrefix(tree.Branch, "quadit/OPS-1") {
@@ -926,7 +944,7 @@ func (rw *richWorkspace) reads() []read {
 	for _, name := range []string{"statuses", "labels", "epics", "cycles", "templates", "preferences", "webhooks", "integrations", "views", "members"} {
 		add(inWS("/list/{collection}", "/list/"+name+"?project=SVA", "/list/"+name+"?project=OPS")...)
 	}
-	for _, name := range []string{"claims", "runs", "worktrees", "operations", "relations", "attachments", "links", "labels"} {
+	for _, name := range []string{"claims", "runs", "reviews", "worktrees", "operations", "relations", "attachments", "links", "labels"} {
 		add(inWS("/list/{collection}", "/list/"+name+"?task=SVA-1", "/list/"+name+"?task=OPS-1")...)
 	}
 	add(inWS("/list/{collection}", "/list/nope", "/list/milestones?epic="+id("epic Boss fight"), "/list/milestones?epic="+id("epic Hardening"), "/list/milestones?epic="+id("epic Scrapped"),
@@ -1141,7 +1159,7 @@ var notRecorded = map[string]string{
 // collectionNames are the lists /list/{collection} has, in the order they
 // are asked; everyGetRouteWasCalled holds them to the ones the server has.
 var collectionNames = []string{"members", "projects", "statuses", "labels", "epics", "milestones", "cycles", "templates", "preferences", "resources", "secrets", "claims",
-	"runs", "worktrees", "operations", "project_sources", "workspace_agents", "relations", "attachments", "links", "webhooks", "deliveries", "rules", "integrations", "views", "emoji"}
+	"runs", "reviews", "worktrees", "operations", "project_sources", "workspace_agents", "relations", "attachments", "links", "webhooks", "deliveries", "rules", "integrations", "views", "emoji"}
 
 func dayOffset(n int) string { return time.Now().UTC().AddDate(0, 0, n).Format("2006-01-02") }
 

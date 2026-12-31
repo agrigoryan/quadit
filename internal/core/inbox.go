@@ -42,6 +42,10 @@ const (
 	// NoteInterrupted tells the person a run was for that it was cut short
 	// and waits for them: it does not go on by itself.
 	NoteInterrupted = "interrupted"
+	// NoteReview tells the agent that made a change what its review found
+	// that must be fixed, or that it no longer merges: the words are the
+	// message's.
+	NoteReview = "review"
 )
 
 // NoteHeadlines are what a notification outside the app (a push, a mail's
@@ -67,6 +71,7 @@ var NoteHeadlines = map[string]string{
 
 	NoteSchedulePaused: "A schedule in {title} paused: it keeps failing",
 	NoteInterrupted:    "{who} was interrupted in {title}",
+	NoteReview:         "{who} reviewed {title}",
 }
 
 // NoteHeadline is the headline of an inbox item of the type noteType that

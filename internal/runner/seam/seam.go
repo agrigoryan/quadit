@@ -232,12 +232,22 @@ type Grant struct {
 	// History is what a session that starts is told of a chat, and Since what
 	// one that goes on is (Session.Resume): what was said since it was last
 	// given anything.
-	History  GrantHistory     `json:"history,omitzero"`
-	Since    GrantHistory     `json:"since,omitzero"`
-	Sources  []GrantSource    `json:"sources"`
-	Tree     *GrantTree       `json:"tree,omitempty"` // a task's worktree
-	Siblings []wire.Sibling   `json:"siblings,omitempty"`
-	Limits   map[string]int64 `json:"limits,omitempty"`
+	History  GrantHistory   `json:"history,omitzero"`
+	Since    GrantHistory   `json:"since,omitzero"`
+	Sources  []GrantSource  `json:"sources"`
+	Tree     *GrantTree     `json:"tree,omitempty"` // a task's worktree
+	Siblings []wire.Sibling `json:"siblings,omitempty"`
+	// Review is set for a run that reviews the task's change.
+	Review *GrantReview     `json:"review,omitempty"`
+	Limits map[string]int64 `json:"limits,omitempty"`
+}
+
+// GrantReview is the review a run carries out: the commit it is of, who
+// made it, and which review of the change it is, from 1.
+type GrantReview struct {
+	Head    string `json:"head"`
+	Builder string `json:"builder"`
+	Round   int    `json:"round"`
 }
 
 // GrantHistory is a part of a chat's messages, up to the grant: the cursor

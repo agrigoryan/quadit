@@ -101,6 +101,11 @@ worktree.abandon -worktree others wrong: invalid [worktree] worktree is required
 worktree.accept_loss {}: invalid [worktree] worktree is required
 worktree.accept_loss -worktree: invalid [worktree] worktree is required
 worktree.accept_loss -worktree others wrong: invalid [worktree] worktree is required
+review.finish {}: invalid [verdict] verdict is required
+review.finish -body: invalid [body] body is required
+review.finish -body others wrong: invalid [body] body is required
+review.finish -verdict: invalid [verdict] verdict is required
+review.finish -verdict others wrong: invalid [verdict] verdict is required
 status.create {}: invalid [project] a project is required: give its key (SVA) or id
 status.create -category: invalid [category] unknown category ""
 status.create -category others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out

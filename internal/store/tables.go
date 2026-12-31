@@ -70,6 +70,7 @@ var tables = []*Table{
 	table[core.TaskLabel]("task_labels", "task label", inWorkspace),
 	table[core.Relation]("task_relations", "relation", inWorkspace),
 	table[core.Worktree]("worktrees", "worktree", inWorkspace),
+	table[core.Review]("reviews", "review", inWorkspace),
 	table[core.AgentSession]("agent_sessions", "agent session", inWorkspace),
 	table[core.Run]("runs", "run", inWorkspace),
 	table[core.RunSource]("run_sources", "run's source", inWorkspace),

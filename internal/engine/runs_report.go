@@ -178,7 +178,8 @@ func (c *cx) endRun(run core.Run, end RunEnd, cutAt int64) error {
 		}
 		return cmpErr(err, claimLost())
 	}
-	if end.State == core.RunDone && goOn && strings.TrimSpace(end.Final) != "" {
+	// A reviewer has said what it has to say with its verdict.
+	if end.State == core.RunDone && goOn && run.ReviewID == "" && strings.TrimSpace(end.Final) != "" {
 		if err := c.reply(run, end.Final); err != nil {
 			return err
 		}

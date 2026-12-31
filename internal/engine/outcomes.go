@@ -53,6 +53,13 @@ func (c *cx) outcomeOnSave(t core.Task, p *patch) error {
 		}
 		switch st.Category {
 		case core.CatDone:
+			// One held for its review is told once that passed (settleDone).
+			if held, err := c.heldForReview(t); err != nil || held {
+				if err != nil {
+					return err
+				}
+				break
+			}
 			err = c.tellOutcome(t, rows, core.HandoffOutcome{Outcome: core.OutcomeDone}, nil, core.OutcomeCancelled)
 		case core.CatCanceled:
 			err = c.tellOutcome(t, rows, core.HandoffOutcome{Outcome: core.OutcomeCancelled}, nil, core.OutcomeDone)
@@ -114,7 +121,7 @@ func (c *cx) outcomeOfQuestion(t core.Task, d core.Decision) error {
 // posted a result however it ended (failed, stopped, at a limit). Each
 // outcome names the run's agent, and its branch is the run's.
 func (c *cx) outcomeOfRun(run core.Run) error {
-	if c.quiet {
+	if c.quiet || run.ReviewID != "" {
 		return nil
 	}
 	var t core.Task
@@ -560,7 +567,7 @@ func (c *cx) outcomeFacts(items []core.Notification) (map[string]*core.HandoffOu
 		}
 		data.Outcome.Title, data.Outcome.Decision = auth.BlankTokens(data.Outcome.Title), auth.BlankTokens(data.Outcome.Decision)
 		out[n.ID] = data.Outcome
-		people = append(people, data.Outcome.By, data.Outcome.On, data.Outcome.Assignee)
+		people = append(people, data.Outcome.By, data.Outcome.On, data.Outcome.Assignee, data.Outcome.Reviewer)
 	}
 	members, err := store.ListIn[core.Member](c.ctx, c.tx, "user_id", people)
 	if err != nil {
@@ -571,7 +578,7 @@ func (c *cx) outcomeFacts(items []core.Notification) (map[string]*core.HandoffOu
 		handleOf[m.UserID] = "@" + m.Handle
 	}
 	for _, o := range out {
-		o.By, o.On, o.Assignee = handleOf[o.By], handleOf[o.On], handleOf[o.Assignee]
+		o.By, o.On, o.Assignee, o.Reviewer = handleOf[o.By], handleOf[o.On], handleOf[o.Assignee], handleOf[o.Reviewer]
 	}
 	return out, nil
 }

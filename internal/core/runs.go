@@ -155,9 +155,12 @@ type AgentSession struct {
 	Generation int             `json:"generation" db:"generation"`
 	// SeenSeq is the seq of the last message the program was given in this
 	// session: a chat's next run is told what was said after it.
-	SeenSeq    int64 `json:"-" db:"seen_seq"`
-	CreatedAt  int64 `json:"created_at" db:"created_at"`
-	UpdatedSeq int64 `json:"updated_seq" db:"updated_seq"`
+	SeenSeq int64 `json:"-" db:"seen_seq"`
+	// ReviewID is the review this conversation is, "" for the agent's own
+	// in the thread: the one its messages there go to.
+	ReviewID   string `json:"-" db:"review_id,null"`
+	CreatedAt  int64  `json:"created_at" db:"created_at"`
+	UpdatedSeq int64  `json:"updated_seq" db:"updated_seq"`
 }
 
 // Run is one turn of a conversation, for one person (AskedBy): the
@@ -239,6 +242,8 @@ type Run struct {
 	// then a run that ended may still hold up new work. The feed tells it
 	// only of a run stopped unconfirmed, whose readers wait to know.
 	ReapedAt int64 `json:"reaped_at,omitempty" db:"reaped_at,null"`
+	// ReviewID is the review the run carries out; "" for any other run.
+	ReviewID string `json:"review_id,omitempty" db:"review_id,null"`
 	// SessionLost says the program could not find the session the run was
 	// to resume: the session was given up.
 	SessionLost     bool  `json:"-" db:"session_lost"`
@@ -467,6 +472,7 @@ type RunHead struct {
 	BusyReason      string    `db:"busy_reason,null"`
 	BusyCount       int       `db:"busy_count"`
 	Place           *RunPlace `db:"place,json"`
+	ReviewID        string    `db:"review_id,null"`
 	UpdatedSeq      int64     `db:"updated_seq"`
 }
 
@@ -477,7 +483,7 @@ func (h RunHead) Run() Run {
 		AccountID: h.AccountID, LoginSeq: h.LoginSeq, ClaimID: h.ClaimID, Fence: h.Fence, Binding: h.Binding, ClaimEnd: h.ClaimEnd, SessionGen: h.SessionGen,
 		Attempt: h.Attempt, Program: h.Program, RequestedAt: h.RequestedAt, ClaimedAt: h.ClaimedAt, PreparingAt: h.PreparingAt, LaunchedAt: h.LaunchedAt,
 		AcceptedAt: h.AcceptedAt, ReapedAt: h.ReapedAt, StopRequestedAt: h.StopRequestedAt, Forced: h.ForcedAt != 0, ForcedAt: h.ForcedAt,
-		NotBefore: h.NotBefore, BusyReason: h.BusyReason, BusyCount: h.BusyCount, Place: h.Place, UpdatedSeq: h.UpdatedSeq}
+		NotBefore: h.NotBefore, BusyReason: h.BusyReason, BusyCount: h.BusyCount, Place: h.Place, ReviewID: h.ReviewID, UpdatedSeq: h.UpdatedSeq}
 }
 
 // LineOf is the line run is of (Run.Line): a run made before lines were

@@ -38,6 +38,9 @@ type taskUpdateArgs struct {
 	// HandoffLimit is how many times the task may be passed from agent to
 	// agent in all; 0 or null is no limit.
 	HandoffLimit Opt[int] `json:"handoff_limit"`
+	// Review is whether the task's change is reviewed before it merges: yes,
+	// no, or default (null) for as the project is set.
+	Review Opt[string] `json:"review"`
 }
 
 // taskUpdate changes a task's fields: each one given, in the order of the
@@ -67,6 +70,7 @@ func taskUpdate(c *cx, a taskUpdateArgs) error {
 		u.dueAndRank,
 		u.archived,
 		u.handoffLimit,
+		u.review,
 		u.labels,
 	}
 	for _, step := range steps {
@@ -76,6 +80,11 @@ func taskUpdate(c *cx, a taskUpdateArgs) error {
 	}
 	if err := c.saveTask(u.t, u.p, core.EventData{}); err != nil {
 		return err
+	}
+	if u.again {
+		if err := c.settleDone(u.t, nil); err != nil {
+			return err
+		}
 	}
 	if u.p.empty() {
 		return nil
@@ -99,6 +108,8 @@ type taskEdit struct {
 	p      *patch
 	// moved is the status the task goes to, when the update changes it.
 	moved *core.Status
+	// again is set when the task's review, not carried out, is asked again.
+	again bool
 }
 
 func (u *taskEdit) text() error {
@@ -313,6 +324,25 @@ func (u *taskEdit) handoffLimit() error {
 	}
 	u.p.setNumber("handoff_limit", u.a.HandoffLimit, &u.t.HandoffLimit)
 	return nil
+}
+
+// review says whether the task's change is reviewed (reviewWish). Yes, said
+// of one whose last review could not be carried out, asks another.
+func (u *taskEdit) review() error {
+	if !u.a.Review.Set {
+		return nil
+	}
+	before := u.t
+	if err := u.c.reviewWish(&u.t, refOf(u.a.Review)); err != nil {
+		return err
+	}
+	u.p.put("review", before.Review, u.t.Review)
+	u.p.putRef("review_by", before.ReviewBy, u.t.ReviewBy)
+	if u.t.Review != core.ReviewYes {
+		return nil
+	}
+	u.again = true
+	return u.c.reviewAgain(u.t)
 }
 
 // labels sets the task's labels: the whole list when one is given, then

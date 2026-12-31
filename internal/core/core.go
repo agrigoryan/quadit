@@ -261,6 +261,13 @@ type ProjectSettings struct {
 	// EstimateIgnoreUnestimated counts a task without an estimate as 0
 	// points, not 1.
 	EstimateIgnoreUnestimated bool `json:"estimate_ignore_unestimated,omitempty"`
+	// Review is which changes another agent checks before they merge: one
+	// of ReviewRules. ReviewSmall is how many added and removed lines a
+	// small change has at most (0 is ReviewSmallDefault); Reviewer the agent
+	// that checks (a user id; "" lets Quadit choose).
+	Review      string `json:"review,omitempty"`
+	ReviewSmall int    `json:"review_small,omitempty"`
+	Reviewer    string `json:"reviewer,omitempty"`
 }
 
 // Project holds tasks under one key (SVA), with its own workflow.
@@ -339,7 +346,12 @@ type Task struct {
 	WaitingOutside bool `json:"waiting_outside,omitempty" db:"waiting_outside"`
 	// AskedBy is the person an agent works this task for: whoever gave it
 	// to an agent. Agents work on the task with no more access than theirs.
-	AskedBy     string `json:"asked_by,omitempty" db:"asked_by,null"`
+	AskedBy string `json:"asked_by,omitempty" db:"asked_by,null"`
+	// Review is whether this task's change is reviewed before it merges, as
+	// said of it alone: ReviewYes, ReviewNo, or "" as the project is set.
+	// ReviewBy is who said it (a person, or an agent that asked for one).
+	Review      string `json:"review,omitempty" db:"review"`
+	ReviewBy    string `json:"review_by,omitempty" db:"review_by,null"`
 	ParentID    string `json:"parent_id,omitempty" db:"parent_id,null"`
 	EpicID      string `json:"epic_id,omitempty" db:"epic_id,null"`
 	MilestoneID string `json:"milestone_id,omitempty" db:"milestone_id,null"`
@@ -411,6 +423,7 @@ type HandoffOutcome struct {
 	Decision string `json:"decision,omitempty"`
 	Reason   string `json:"reason,omitempty"`
 	Result   bool   `json:"result,omitempty"`
+	Reviewer string `json:"reviewer,omitempty"` // done: the agent whose review of it passed
 }
 
 // Handoff is a task handed off by a chat: made, or assigned to someone, by

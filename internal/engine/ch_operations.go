@@ -118,9 +118,12 @@ func (c *cx) treeOpen(treeID string) error {
 // merged into its base, or (ask) checked and put to a person; a person
 // merges a task's branch (C19ah), never asking.
 type taskMergeArgs struct {
-	Task      string `json:"task" quadit:"required"`
-	Ask       bool   `json:"ask"`
-	RequestID string `json:"request_id" quadit:"required"`
+	Task string `json:"task" quadit:"required"`
+	Ask  bool   `json:"ask"`
+	// WithoutReview is a person's word that it merges though its review has
+	// not passed: a review under way is given up.
+	WithoutReview bool   `json:"without_review"`
+	RequestID     string `json:"request_id" quadit:"required"`
 }
 
 // taskMerge queues a merge (3.7): asked by a chat's run, of a task the
@@ -139,8 +142,13 @@ func taskMerge(c *cx, a taskMergeArgs) error {
 			return invalid("ask", "a person merges, or not: ask is a chat's run's, to put a merge to a person")
 		}
 		origin, intent = core.OpByPerson, map[string]any{"person": c.actor.UserID}
+		if a.WithoutReview {
+			intent["without_review"] = true
+		}
 	case run == nil || c.actor.Kind != core.KindAgent:
 		return forbidden("a merge is asked by a chat's run, with its token, or by a person")
+	case a.WithoutReview:
+		return forbidden("only a person merges a change without the review it is set to have")
 	default:
 		var chat core.Chat
 		if there, err := store.Find(c.ctx, c.tx, &chat, store.Eq("thread_id", run.ThreadID)); err != nil || !there {
@@ -206,6 +214,17 @@ func taskMerge(c *cx, a taskMergeArgs) error {
 		ChatKind: core.ThreadChat}
 	if run != nil {
 		m.ChatThreadID, m.RunID = run.ThreadID, run.ID
+	}
+	if a.WithoutReview {
+		st, err := c.reads().reviewOf(t)
+		if err != nil {
+			return err
+		}
+		if m.Unreviewed = st.waits(); m.Unreviewed {
+			if err := c.dropReview(t); err != nil {
+				return err
+			}
+		}
 	}
 	if err := c.treeOpen(tree.ID); err != nil {
 		return err

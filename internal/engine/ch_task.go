@@ -40,9 +40,12 @@ type taskCreateArgs struct {
 	// For admins, who alone import.
 	KeepEstimate bool     `json:"keep_estimate"`
 	Labels       []string `json:"labels"`
-	DueOn        string   `json:"due_on"`
-	Rank         string   `json:"rank"`
-	Template     string   `json:"template"`
+	// Review is whether the task's change is reviewed before it merges: yes,
+	// no, or left out for as the project is set.
+	Review   string `json:"review"`
+	DueOn    string `json:"due_on"`
+	Rank     string `json:"rank"`
+	Template string `json:"template"`
 	// HandoffLimit is how many times the task may be passed from agent to
 	// agent in all; 0 is no limit.
 	HandoffLimit int `json:"handoff_limit"`
@@ -158,6 +161,9 @@ func taskCreate(c *cx, a taskCreateArgs) error {
 		return err
 	}
 	if t.AskedBy, err = c.askedBy(t); err != nil {
+		return err
+	}
+	if err := c.reviewWish(&t, a.Review); err != nil {
 		return err
 	}
 	if isOutside(a.WaitingOn) {

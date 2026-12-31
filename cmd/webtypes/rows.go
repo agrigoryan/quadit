@@ -75,5 +75,8 @@ var valueLists = []struct {
 	{"DiskState", "Where a worktree stands on disk: Worktree.disk (core.DiskStates).", core.DiskStates},
 	{"TreeEnd", "How a worktree ended: Worktree.end_state (core.TreeEnds).", core.TreeEnds},
 	{"MergeMode", "Whether a chat's agent merges a worktree source's finished branches by itself or asks first: ProjectSource.merge_policy (core.MergeModes).", core.MergeModes},
+	{"ReviewState", "Where a review of a task's change stands: Review.state (core.ReviewStates).", core.ReviewStates},
+	{"ReviewWhy", "Why a change is reviewed, or is not: Review.why, and a task's review standing (core.ReviewWhys).", core.ReviewWhys},
+	{"ReviewRule", "Which changes of a project are reviewed before they merge: Project.settings.review (core.ReviewRules).", core.ReviewRules},
 	{"PushMode", "Whether it then pushes the base to origin: ProjectSource.push_policy (core.PushModes).", core.PushModes},
 }

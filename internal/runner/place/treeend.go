@@ -64,6 +64,7 @@ func TreeAtEnd(ctx context.Context, in InventoryInput, base string) (wire.Tree, 
 		t.Behind, _ = strconv.Atoi(f[0])
 		t.Ahead, _ = strconv.Atoi(f[1])
 	}
+	t.Lines = branchLines(ctx, g, tip, head)
 	t.Merged = head == tip || g.OK(ctx, "merge-base", "--is-ancestor", head, tip)
 	return t, nil
 }
@@ -111,6 +112,27 @@ func treeAtEndStandalone(ctx context.Context, in InventoryInput, base string) (w
 		t.Behind, _ = strconv.Atoi(f[0])
 		t.Ahead, _ = strconv.Atoi(f[1])
 	}
+	t.Lines = branchLines(ctx, g, tip, head)
 	t.Merged = head == tip || g.OK(ctx, "merge-base", "--is-ancestor", head, tip)
 	return t, nil
+}
+
+// branchLines counts the lines head adds and removes since it left tip's
+// history; nil when git does not say.
+func branchLines(ctx context.Context, g GitCall, tip, head string) *int {
+	out, err := g.Run(ctx, "diff", "--numstat", "-z", "--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=none", tip+"..."+head, "--")
+	if err != nil {
+		return nil
+	}
+	lines := 0
+	for rec := range strings.SplitSeq(string(out), "\x00") {
+		added, rest, _ := strings.Cut(rec, "\t")
+		removed, _, _ := strings.Cut(rest, "\t")
+		for _, n := range []string{added, removed} { // "-" for a binary file
+			if n, err := strconv.Atoi(n); err == nil {
+				lines += n
+			}
+		}
+	}
+	return &lines
 }

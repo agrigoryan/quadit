@@ -205,7 +205,7 @@ func (l listeners) inChat(ev core.Event) bool {
 // internalEvent reports whether an event is for the agents' own rows
 // (never offered to webhooks or rules, matching notForListeners).
 func internalEvent(ev core.Event) bool {
-	for _, prefix := range []string{"workspace_agents.", "project_source.", "operation.", "worktree."} {
+	for _, prefix := range []string{"workspace_agents.", "project_source.", "operation.", "worktree.", "review."} {
 		if strings.HasPrefix(ev.Type, prefix) {
 			return true
 		}

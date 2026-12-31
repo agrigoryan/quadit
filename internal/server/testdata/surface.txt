@@ -847,6 +847,9 @@ change resource.release
 change resource.release arg resource
 change resource.release arg user
 change resource.release arg user optional
+change review.finish
+change review.finish arg body
+change review.finish arg verdict
 change rule.create
 change rule.create arg action
 change rule.create arg action optional
@@ -1033,6 +1036,8 @@ change task.create arg project
 change task.create arg project optional
 change task.create arg rank
 change task.create arg rank optional
+change task.create arg review
+change task.create arg review optional
 change task.create arg status
 change task.create arg status optional
 change task.create arg template
@@ -1050,6 +1055,8 @@ change task.merge arg ask
 change task.merge arg ask optional
 change task.merge arg request_id
 change task.merge arg task
+change task.merge arg without_review
+change task.merge arg without_review optional
 change task.move
 change task.move arg id
 change task.move arg project
@@ -1095,6 +1102,8 @@ change task.update arg rank
 change task.update arg rank optional
 change task.update arg remove_labels
 change task.update arg remove_labels optional
+change task.update arg review
+change task.update arg review optional
 change task.update arg status
 change task.update arg status optional
 change task.update arg title
@@ -1281,6 +1290,7 @@ cli request
 cli resolve
 cli restore
 cli result
+cli review
 cli row
 cli rows
 cli run

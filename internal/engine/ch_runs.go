@@ -264,6 +264,9 @@ func (r runReads) retryWhy(run core.Run, asker core.Member) (string, []core.Noti
 	default:
 		return "only a run that failed, was stopped or did not start is asked again", nil, nil
 	}
+	if run.ReviewID != "" {
+		return "a review is asked again on its task", nil, nil
+	}
 	if run.AskedBy != asker.UserID {
 		return "only the person who asked for this can ask it again: write to the agent instead", nil, nil
 	}
@@ -417,7 +420,7 @@ func conversationFresh(c *cx, a conversationFreshArgs) error {
 	w := TaskWork(t)
 	c.key = w.Key
 	var conv core.AgentSession
-	there, err := store.Find(c.ctx, c.tx, &conv, store.Eq("thread_id", w.ThreadID), store.Eq("agent_id", agent.UserID))
+	there, err := store.Find(c.ctx, c.tx, &conv, store.Eq("thread_id", w.ThreadID), store.Eq("agent_id", agent.UserID), store.Null("review_id"))
 	if err != nil || !there {
 		return err
 	}

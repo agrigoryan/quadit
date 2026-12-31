@@ -46,6 +46,7 @@ var opReasons = map[string]map[string]string{
 	core.OpMerge: {
 		"checkout_changed": "changed_since", "not_on_base": "checkout_busy", "base_moved": "changed_since", "git_busy": "checkout_busy",
 		"head_moved": "branch_moved", "branch_checked_out": "checkout_busy", "in_the_way": "checkout_dirty", "unreadable": "changed_since",
+		"not_reviewed": "changed_since",
 	},
 	core.OpRemove: {
 		"tree_unclear": "tree_unknown", "changed": "digest_changed", "branch_changed": "changed_since", "act_failed": "unsafe", "not_proven": "unsafe",
@@ -101,7 +102,9 @@ func refuseOp(reason, format string, a ...any) *opRefusal {
 	return &opRefusal{reason: reason, words: fmt.Sprintf(format, a...)}
 }
 
-// treeBusy says whether a claim not reaped holds the tree.
+// treeBusy says whether a claim not reaped holds the tree. A reviewer asked
+// to stop, its change merged anyway, does not: the merge is started once its
+// claim is reaped (Pending).
 func (c *cx) treeBusy(treeID string) (bool, error) {
 	var rows []core.RunSource
 	if err := c.tx.List(c.ctx, &rows, store.Where(store.Eq("worktree_id", treeID))); err != nil {
@@ -114,9 +117,12 @@ func (c *cx) treeBusy(treeID string) (bool, error) {
 	for _, r := range rows {
 		ids = append(ids, r.RunID)
 	}
-	n, err := c.tx.Count(c.ctx, "runs", store.In("id", ids), store.NotNull("claim_id"), store.Null("reaped_at"))
+	n, err := c.tx.Count(c.ctx, "runs", store.In("id", ids), store.NotNull("claim_id"), store.Null("reaped_at"), notLeavingReview)
 	return n > 0, err
 }
+
+// notLeavingReview leaves out a reviewer's run that was asked to stop.
+var notLeavingReview = store.Either(store.Null("review_id"), store.Null("stop_requested_at"))
 
 // opGuard is why op may not go on now, as submission, Start and each
 // X:before check it again (3.7): nil when it may.
@@ -227,10 +233,13 @@ func (c *cx) taskGuard(op core.Operation, m core.OperationMerge) (*opRefusal, er
 	if there, err := store.Find(c.ctx, c.tx, &t, store.Eq("id", op.TaskID), store.Live); err != nil || !there {
 		return refuseOp("changed_since", "the task is gone"), err
 	}
+	if no, err := c.reviewGuard(t, m); err != nil || no != nil {
+		return no, err
+	}
 	if op.Origin == core.OpByPerson {
 		// A person's merge (C19ah): the task's status is theirs to judge;
 		// no run of the task may be open, and they may still change it.
-		if n, err := c.tx.Count(c.ctx, "runs", store.Eq("thread_id", t.ThreadID), store.In("state", core.OpenRunStates)); err != nil || n > 0 {
+		if n, err := c.tx.Count(c.ctx, "runs", store.Eq("thread_id", t.ThreadID), store.In("state", core.OpenRunStates), notLeavingReview); err != nil || n > 0 {
 			return refuseOp("tree_busy", "a run of %s is open: merge it once the run ends", t.Key), err
 		}
 		if ok, err := c.writesIn(op.AskedBy, t.ProjectID); err != nil || !ok {

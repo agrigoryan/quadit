@@ -15,7 +15,7 @@ import (
 // session among them, what it was cut short at, and its pending items.
 func (c *cx) passAll(ch core.Chat, before string) error {
 	var conv core.AgentSession
-	if there, err := store.Find(c.ctx, c.tx, &conv, store.Eq("thread_id", ch.ThreadID), store.Eq("agent_id", before)); err != nil || !there {
+	if there, err := store.Find(c.ctx, c.tx, &conv, store.Eq("thread_id", ch.ThreadID), store.Eq("agent_id", before), store.Null("review_id")); err != nil || !there {
 		return err // it was never asked anything here
 	}
 	if err := c.passQuestions(ch, before); err != nil {

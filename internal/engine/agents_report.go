@@ -332,33 +332,33 @@ func (r *Runner) End(ref seam.ClaimRef, e seam.Ended) error {
 		if end.Reason == core.RunInterrupted && r.stopping() {
 			cutAt = c.at
 		}
+		if run.ReviewID != "" {
+			// What it leaves of the tree is read before its verdict is taken:
+			// the branch must be as it found it.
+			if err := c.seenByReview(*run, e.Tree); err != nil {
+				return err
+			}
+		}
 		if err := c.endRun(*run, end, cutAt); err != nil {
 			return err
 		}
 		if err := c.tx.Get(c.ctx, run, store.Eq("id", run.ID)); err != nil {
 			return err
 		}
-		if e.Tree != nil && e.Tree.Head != "" {
+		if e.Tree != nil && e.Tree.Head != "" && run.ReviewID == "" {
 			var own core.RunSource
 			if there, err := store.Find(c.ctx, c.tx, &own, store.Eq("run_id", run.ID), store.Eq("role", core.SourceOwn)); err != nil {
 				return err
 			} else if there && own.WorktreeID != "" {
 				if _, err := c.setTree(own.WorktreeID, map[string]any{"run_head": e.Tree.Head, "run_head_at": c.at, "seen_head": e.Tree.Head,
-					"ahead": max(e.Tree.Ahead, 0), "behind": max(e.Tree.Behind, 0), "dirty": max(e.Tree.Dirty, 0), "seen_at": c.at}); err != nil {
+					"ahead": max(e.Tree.Ahead, 0), "behind": max(e.Tree.Behind, 0), "dirty": max(e.Tree.Dirty, 0), "lines": e.Tree.Lines, "seen_at": c.at}); err != nil {
 					return err
 				}
 			}
 		}
-		if run.State == core.RunDone {
-			// A task's run done: its task merged by itself (C19ai).
-			var t core.Task
-			if there, err := store.Find(c.ctx, c.tx, &t, store.Eq("thread_id", run.ThreadID), store.Live); err != nil {
-				return err
-			} else if there {
-				if err := c.mergeWhenDone(t, run); err != nil {
-					return err
-				}
-			}
+		// Its task done: reviewed, or merged by itself (C19ai).
+		if err := c.afterRun(*run); err != nil {
+			return err
 		}
 		set := map[string]any{}
 		if e.Plan != nil {
@@ -382,6 +382,20 @@ func (r *Runner) End(ref seam.ClaimRef, e seam.Ended) error {
 			store.Eq("generation", run.Generation), store.Eq("session_state", core.SessionOK))
 		return err
 	})
+}
+
+// seenByReview keeps what a reviewer's run saw of the tree as it ended.
+// The head the change is merged at (run_head) stays the builder's.
+func (c *cx) seenByReview(run core.Run, seen *wire.Tree) error {
+	if seen == nil || seen.Head == "" {
+		return nil
+	}
+	var rv core.Review
+	if err := c.tx.Get(c.ctx, &rv, store.Eq("id", run.ReviewID)); err != nil {
+		return err
+	}
+	_, err := c.setTree(rv.WorktreeID, map[string]any{"seen_head": seen.Head, "behind": max(seen.Behind, 0), "dirty": max(seen.Dirty, 0), "seen_at": c.at})
+	return err
 }
 
 // ownTree reads tree for the claim run holds it by (its own run_sources

@@ -41,7 +41,7 @@ import (
 
 // wakingTypes are the item types that may ask an agent to work.
 var wakingTypes = []string{core.NoteAssigned, core.NoteMentioned, core.NoteWaitingOn, core.NoteAsked, core.NotePicked, core.NoteUnclear,
-	core.NoteReplied, core.NoteComment, core.NoteResult, core.NoteNotNeeded, core.NoteHandoff}
+	core.NoteReplied, core.NoteComment, core.NoteResult, core.NoteNotNeeded, core.NoteHandoff, core.NoteReview}
 
 // wakeFor applies the rule to item n, about to be put in agent's inbox on
 // task t (t is zero for an item about no task). It marks a waking item
@@ -83,9 +83,13 @@ func (c *cx) wakeFor(agent core.Member, n *core.Notification, t Work) (*core.Run
 // write, and anything else the server writes in someone's name, is not
 // made in person; a run's change (its token's, or its reply) is for the
 // run's person, an agent asking; a person's own change is for them; an
-// agent acting outside any run asks for nobody.
+// agent acting outside any run asks for nobody. What a review found asks
+// for the person the change was for, as they would: its rounds bound it, not
+// the caps.
 func (c *cx) asking() (askedBy string, byAgent, inPerson bool) {
 	switch {
+	case c.asksFor != "":
+		return c.asksFor, false, true
 	case c.schedule != nil:
 		return c.schedule.PersonID, false, true
 	case c.origin != "":

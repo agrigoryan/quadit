@@ -1,0 +1,783 @@
+// Reviews: another agent checks a task's change before it merges, when a
+// person asked for it or the project is set so (the owner's rule: nothing
+// is reviewed unless somebody wants it). Everything of it is decided here:
+//
+//	reviewOf      whether a task's change is reviewed, why, and how it stands
+//	settleDone    what follows once a task is done and nobody works on it:
+//	              its review is asked, or the chats hear that it is done and
+//	              it merges
+//	reviewEnded   what a reviewer's run that ended leaves: the verdict taken,
+//	              another try, or a person asked
+//	sendBack      a change that must be worked on again, to its builder or,
+//	              past core.ReviewRounds, to a person
+//
+// A review is of one version of the change (its head). It is a conversation
+// of its own on the task's thread (AgentSession.ReviewID): the reviewer
+// starts fresh, works in the task's worktree while nobody else does, and
+// neither carries nor hears what others write to that agent on the task.
+// Its runs count in no cap: a review ends after two tries, and a change
+// goes to a person after core.ReviewRounds.
+
+package engine
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/id"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
+	"github.com/agrigoryan/quadit/internal/store"
+)
+
+func init() {
+	register("review.finish", core.RoleMember, reviewFinish)
+}
+
+// causeReview is the cause of a review's run: no inbox item asks it.
+const causeReview = "review"
+
+// reviewTries is how many runs a review gets to come to a verdict.
+const reviewTries = 2
+
+// ReviewStanding is whether a task's change is reviewed before it merges,
+// why, and how far that is, as a read shows it and a merge asks it.
+type ReviewStanding struct {
+	// Applies says reviews are on for the task: it is reviewed, or, with a
+	// project that skips small changes, may turn out to be.
+	Applies bool `json:"applies"`
+	// Needed says the change as it is now waits for a review to pass, or
+	// did; Why is the reason either way (core.ReviewWhys), By who said so.
+	Needed bool   `json:"needed"`
+	Why    string `json:"why"`
+	By     string `json:"by,omitempty"`
+	// Lines are the change's added and removed lines, Small how many a
+	// small one has at most here.
+	Lines *int `json:"lines,omitempty"`
+	Small int  `json:"small"`
+	// Passed says this version's review passed; Unreviewed, that a person
+	// merged it without.
+	Passed     bool `json:"passed,omitempty"`
+	Unreviewed bool `json:"unreviewed,omitempty"`
+	// Last is the task's latest review.
+	Last *core.Review `json:"last,omitempty"`
+
+	tree core.Worktree
+}
+
+// ReviewOf is reviewOf for a read.
+func ReviewOf(ctx context.Context, db store.DB, t core.Task, now int64) (ReviewStanding, error) {
+	return runReads{ctx: ctx, db: db, at: now}.reviewOf(t)
+}
+
+// reviewOf says how task t stands with reviews. What was said of the task
+// itself goes before the project's rule. A version after one that needed a
+// fix is reviewed too, however small, unless a person said not to.
+func (r runReads) reviewOf(t core.Task) (ReviewStanding, error) {
+	var out ReviewStanding
+	var pr core.Project
+	if err := r.db.Get(r.ctx, &pr, store.Eq("id", t.ProjectID)); err != nil {
+		return out, err
+	}
+	out.Small = pr.Settings.SmallLines()
+	var trees []core.Worktree
+	if err := r.db.List(r.ctx, &trees, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID)}, Order: "-generation", Limit: 1}); err != nil {
+		return out, err
+	}
+	if len(trees) > 0 {
+		out.tree = trees[0]
+		out.Lines = out.tree.Lines
+		n, err := r.db.Count(r.ctx, "operation_merges", store.Eq("worktree_id", out.tree.ID), store.Eq("unreviewed", true))
+		if err != nil {
+			return out, err
+		}
+		out.Unreviewed = n > 0 && out.tree.EndState == core.TreeMerged
+	}
+	var reviews []core.Review
+	if err := r.db.List(r.ctx, &reviews, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID)}, Order: "-created_at,-id", Limit: 1}); err != nil {
+		return out, err
+	}
+	if len(reviews) > 0 {
+		out.Last = &reviews[0]
+	}
+	rule := pr.Settings.ReviewRule()
+	small := out.Lines != nil && *out.Lines <= out.Small
+	switch {
+	case t.Review == core.ReviewNo:
+		out.Why, out.By = core.ReviewWhyAsked, t.ReviewBy
+	case t.Review == core.ReviewYes:
+		out.Applies, out.Needed, out.Why, out.By = true, true, core.ReviewWhyAsked, t.ReviewBy
+	case rule == core.ReviewEvery:
+		out.Applies, out.Needed, out.Why = true, true, core.ReviewWhyEvery
+	case rule == core.ReviewLarge:
+		out.Applies, out.Needed, out.Why = true, !small, core.ReviewWhyLarge
+		if small {
+			out.Why = core.ReviewWhySmall
+		}
+	default:
+		out.Why = core.ReviewWhyNone
+	}
+	tree := out.tree
+	if l := out.Last; l != nil && l.WorktreeID == tree.ID {
+		out.Passed = l.State == core.ReviewPassed && l.Head == tree.RunHead
+		if l.State == core.ReviewNeedsFix && t.Review != core.ReviewNo && !out.Needed {
+			out.Applies, out.Needed, out.Why = true, true, core.ReviewWhyFix
+		}
+	}
+	// With no branch, nothing on it, or it merged already, there is nothing
+	// to review.
+	if out.Needed && !out.Passed && (tree.ID == "" || tree.RunHead == "" || tree.Ahead == 0 || !tree.Live()) {
+		out.Needed = false
+	}
+	return out, nil
+}
+
+// waits says the change is held up by its review: it is needed and this
+// version has not passed.
+func (s ReviewStanding) waits() bool { return s.Needed && !s.Passed }
+
+// worksOn says whether an agent works, or is to work, on t otherwise than
+// reviewing it.
+func (r runReads) worksOn(t core.Task) (bool, error) {
+	n, err := r.db.Count(r.ctx, "runs", store.Eq("thread_id", t.ThreadID), store.In("state", core.OpenRunStates), store.Null("review_id"))
+	return n > 0, err
+}
+
+// heldForReview says that t, done, is not yet done for the chats that
+// handed it off: it waits for its review, or may still turn out to need
+// one, once the run that works on it ends. settleDone tells them then.
+func (c *cx) heldForReview(t core.Task) (bool, error) {
+	st, err := c.reads().reviewOf(t)
+	if err != nil || !st.Applies {
+		return false, err
+	}
+	working, err := c.reads().worksOn(t)
+	return working || st.waits(), err
+}
+
+// settleDone is what follows a change of task t, or the end of a run of it
+// (run, nil for a change). Not done, a review under way is given up. Done
+// with nobody at work on it: its review is asked when it needs one that has
+// not passed; otherwise the chats that handed it off hear that it is done,
+// and it merges by itself where it may (mergeWhenDone).
+func (c *cx) settleDone(t core.Task, run *core.Run) error {
+	if c.quiet || c.settling {
+		return nil
+	}
+	if there, err := store.Find(c.ctx, c.tx, &t, store.Eq("id", t.ID), store.Live); err != nil || !there {
+		return err
+	}
+	var status core.Status
+	if err := c.tx.Get(c.ctx, &status, store.Eq("id", t.StatusID)); err != nil {
+		return err
+	}
+	if status.Category != core.CatDone {
+		return c.dropReview(t)
+	}
+	st, err := c.reads().reviewOf(t)
+	if err != nil {
+		return err
+	}
+	if st.waits() {
+		if l := st.Last; l != nil && l.Head == st.tree.RunHead && l.WorktreeID == st.tree.ID {
+			switch l.State {
+			case core.ReviewAsked:
+				return nil
+			case core.ReviewFailed:
+				return nil // it waits for a person: review it again, or merge it anyway
+			}
+		}
+		if err := c.dropReview(t); err != nil {
+			return err
+		}
+		if working, err := c.reads().worksOn(t); err != nil || working {
+			return err
+		}
+		// One that merges without its review is not reviewed.
+		if n, err := c.tx.Count(c.ctx, "operations", store.Eq("worktree_id", st.tree.ID), store.In("state", core.OpenOpStates)); err != nil || n > 0 {
+			return err
+		}
+		return c.askReview(t, st)
+	}
+	if err := c.dropReview(t); err != nil {
+		return err
+	}
+	if st.Applies || st.Last != nil {
+		if working, err := c.reads().worksOn(t); err != nil || working {
+			return err
+		}
+		if err := c.tellDone(t, st); err != nil {
+			return err
+		}
+	}
+	return c.mergeWhenDone(t, run)
+}
+
+// tellDone tells the chats that handed t off that it is done, as its save
+// would have, had it not been held for its review.
+func (c *cx) tellDone(t core.Task, st ReviewStanding) error {
+	rows, err := c.handoffsOn(t.ID)
+	if err != nil || len(rows) == 0 {
+		return err
+	}
+	o := core.HandoffOutcome{Outcome: core.OutcomeDone, By: st.tree.AgentID}
+	if st.Passed {
+		o.Reviewer = st.Last.ReviewerID
+	}
+	return c.tellOutcome(t, rows, o, nil, core.OutcomeCancelled)
+}
+
+// askReview asks for a review of the version of t its tree holds: a review,
+// its conversation and its first run. With no person to run it for, or no
+// agent to run it, none is asked, and the task's read says so.
+func (c *cx) askReview(t core.Task, st ReviewStanding) error {
+	tree := st.tree
+	builder, asker, err := c.workedBy(t, tree)
+	if err != nil || builder == "" {
+		return err
+	}
+	if asker == "" && c.actor.Kind == core.KindPerson {
+		asker = c.actor.UserID
+	}
+	if may, err := c.writesIn(asker, t.ProjectID); err != nil || !may {
+		return err
+	}
+	reviewer, err := c.chooseReviewer(t, builder)
+	if err != nil || reviewer == "" {
+		return err
+	}
+	rv := core.Review{ID: id.New(), WorkspaceID: c.ws, TaskID: t.ID, WorktreeID: tree.ID, Head: tree.RunHead, Round: 1, ReviewerID: reviewer,
+		BuilderID: builder, AskedBy: asker, Why: st.Why, State: core.ReviewAsked, CreatedAt: c.at}
+	if l := st.Last; l != nil && l.WorktreeID == tree.ID {
+		switch {
+		case l.State == core.ReviewNeedsFix && l.Round < core.ReviewRounds:
+			rv.Round = l.Round + 1
+		case l.State == core.ReviewSuperseded:
+			rv.Round = l.Round
+		}
+	}
+	return c.asReview(func() error {
+		if err := ClaimID(c.ctx, c.tx, c.ws, "review", rv.ID); err != nil {
+			return err
+		}
+		rv.UpdatedSeq = c.tx.NextSeq()
+		if err := c.tx.Insert(c.ctx, rv); err != nil {
+			return err
+		}
+		if err := c.touchTask(t.ID, rv.UpdatedSeq); err != nil {
+			return err
+		}
+		if err := c.emit(event{seq: rv.UpdatedSeq, typ: "review.created", entity: "review", entityID: rv.ID, place: inTask(t),
+			data: core.EventData{Row: rv, Key: &t.Key}}); err != nil {
+			return err
+		}
+		conv := core.AgentSession{ID: id.New(), WorkspaceID: c.ws, ThreadID: t.ThreadID, AgentID: reviewer, ReviewID: rv.ID,
+			SessionState: core.SessionNone, CreatedAt: c.at, UpdatedSeq: c.tx.Seq()}
+		if err := c.tx.Insert(c.ctx, conv); err != nil {
+			return err
+		}
+		return c.openRun(c.newRun(conv, t.ProjectID, asker, false, 0, causeReview, verdict{}))
+	})
+}
+
+// asReview runs fn as the engine's own doing, the change's answer kept.
+func (c *cx) asReview(fn func() error) error {
+	ref, key := c.ref, c.key
+	err := c.asEngine(fn)
+	c.ref, c.key = ref, key
+	return err
+}
+
+// workedBy is the agent that last worked in tree, and the person it was
+// for: who a review's findings go back to.
+func (c *cx) workedBy(t core.Task, tree core.Worktree) (agent, person string, err error) {
+	last, there, err := c.lastIn(tree)
+	if err != nil {
+		return "", "", err
+	}
+	if !there {
+		return tree.AgentID, t.AskedBy, nil
+	}
+	return last.AgentID, cmp.Or(last.AskedBy, t.AskedBy), nil
+}
+
+// lastIn is the last run that ended working in tree as its own source, a
+// reviewer's aside.
+func (c *cx) lastIn(tree core.Worktree) (core.Run, bool, error) {
+	var own []core.RunSource
+	if err := c.tx.List(c.ctx, &own, store.Where(store.Eq("worktree_id", tree.ID), store.Eq("role", core.SourceOwn))); err != nil || len(own) == 0 {
+		return core.Run{}, false, err
+	}
+	ids := make([]string, len(own))
+	for i, s := range own {
+		ids[i] = s.RunID
+	}
+	var last []core.Run
+	if err := c.tx.List(c.ctx, &last, store.Q{Where: []store.Cond{store.In("id", ids), store.In("state", core.EndedRunStates), store.Null("review_id")},
+		Order: "-ended_at, -id", Limit: 1}); err != nil || len(last) == 0 {
+		return core.Run{}, false, err
+	}
+	return last[0], true, nil
+}
+
+// chooseReviewer is who reviews a change of builder's in t's project: the
+// agent the project names, while it can work there; else one that runs
+// another program than the builder's, which sees what the builder's misses;
+// else the builder itself, whose review starts with nothing of its own work
+// in mind. "" when none of them can work there now.
+func (c *cx) chooseReviewer(t core.Task, builder string) (string, error) {
+	var pr core.Project
+	if err := c.tx.Get(c.ctx, &pr, store.Eq("id", t.ProjectID)); err != nil {
+		return "", err
+	}
+	return c.e.reviewerFor(c.reads(), pr, builder)
+}
+
+func (e *Engine) reviewerFor(r runReads, pr core.Project, builder string) (string, error) {
+	var agents []core.Member
+	if err := r.db.List(r.ctx, &agents, store.Q{Where: []store.Cond{store.Eq("kind", core.KindAgent), store.Null("removed_at"), store.Null("suspended_at")},
+		Order: "created_at,user_id"}); err != nil {
+		return "", err
+	}
+	agents = slices.DeleteFunc(agents, func(a core.Member) bool { return a.Program == "" || !a.Scope.MayRead(pr.ID) })
+	o, err := e.readOffer(r, nil)
+	if err != nil {
+		return "", err
+	}
+	able := func(a core.Member) bool {
+		_, signedIn := o.accountFor(a)
+		return signedIn && (o.programs[a.Program].Found || o.settings.Isolation == core.IsolationContainer)
+	}
+	programOf := ""
+	for _, a := range agents {
+		if a.UserID == builder {
+			programOf = a.Program
+		}
+	}
+	var other, itself string
+	for _, a := range agents {
+		switch {
+		case pr.Settings != nil && a.UserID == pr.Settings.Reviewer:
+			return a.UserID, nil // chosen: it waits for its sign-in, as any run does
+		case a.UserID == builder:
+			itself = a.UserID
+		case other == "" && a.Program != programOf && able(a):
+			other = a.UserID
+		}
+	}
+	return cmp.Or(other, itself), nil
+}
+
+// openReview is the review of t under way, if there is one.
+func (c *cx) openReview(t core.Task) (core.Review, bool, error) {
+	var rv core.Review
+	there, err := store.Find(c.ctx, c.tx, &rv, store.Eq("task_id", t.ID), store.Eq("state", core.ReviewAsked))
+	return rv, there, err
+}
+
+// dropReview gives up the review of t under way: the task is open again,
+// its branch moved, or nobody wants it reviewed any more. Its run is
+// stopped; what follows for the task is the caller's.
+func (c *cx) dropReview(t core.Task) error {
+	rv, there, err := c.openReview(t)
+	if err != nil || !there {
+		return err
+	}
+	if err := c.endReview(t, &rv, core.ReviewSuperseded, ""); err != nil {
+		return err
+	}
+	was := c.settling
+	c.settling = true
+	defer func() { c.settling = was }()
+	var open []core.Run
+	if err := c.tx.List(c.ctx, &open, store.Where(store.Eq("review_id", rv.ID), store.In("state", core.OpenRunStates))); err != nil {
+		return err
+	}
+	for _, run := range open {
+		if err := c.asReview(func() error { return c.stopRun(run, false) }); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// grantReview is what the run of review reviewID is told of it; nil for "".
+func (c *cx) grantReview(reviewID string) (*seam.GrantReview, error) {
+	if reviewID == "" {
+		return nil, nil
+	}
+	var rv core.Review
+	if err := c.tx.Get(c.ctx, &rv, store.Eq("id", reviewID)); err != nil {
+		return nil, err
+	}
+	var builder core.Member
+	if err := c.tx.Get(c.ctx, &builder, store.Eq("user_id", rv.BuilderID)); err != nil {
+		return nil, err
+	}
+	return &seam.GrantReview{Head: rv.Head, Builder: "@" + builder.Handle, Round: rv.Round}, nil
+}
+
+// endReview ends a review as state, for reason.
+func (c *cx) endReview(t core.Task, rv *core.Review, state, reason string) error {
+	p := newPatch()
+	p.put("state", rv.State, state)
+	p.put("reason", rv.Reason, reason)
+	p.put("ended_at", rv.EndedAt, c.at)
+	rv.State, rv.Reason, rv.EndedAt = state, reason, c.at
+	return c.saveReview(t, *rv, p)
+}
+
+func (c *cx) saveReview(t core.Task, rv core.Review, p *patch) error {
+	return c.asReview(func() error {
+		return c.save(p, target{table: "reviews", entity: "review", id: rv.ID, place: inTask(t), extra: core.EventData{Key: &t.Key}})
+	})
+}
+
+// reviewFinishArgs are review.finish's: the verdict, and what the reviewer
+// writes with it.
+type reviewFinishArgs struct {
+	Verdict string `json:"verdict" quadit:"required"`
+	Body    string `json:"body" quadit:"required"`
+}
+
+// reviewFinish is a reviewer's verdict on the review its run carries out:
+// its words go on the task, telling nobody, and what follows is done as
+// the run ends (reviewEnded), when nothing works in the tree. Said again,
+// the last one counts.
+func reviewFinish(c *cx, a reviewFinishArgs) error {
+	if c.run == nil || c.run.ReviewID == "" {
+		return forbidden("a verdict is given by the run that reviews the change")
+	}
+	verdicts := []string{core.VerdictPass, core.VerdictFix}
+	if !slices.Contains(verdicts, a.Verdict) {
+		return oneOf("verdict", "verdict", a.Verdict, verdicts)
+	}
+	if strings.TrimSpace(a.Body) == "" {
+		return invalid("body", "say what you checked, or what must be fixed")
+	}
+	if c.run.State != core.RunRunning || c.run.StopRequestedAt != 0 {
+		return conflictErr("the run has ended or is stopping: the verdict is not taken")
+	}
+	var rv core.Review
+	if err := c.tx.Get(c.ctx, &rv, store.Eq("id", c.run.ReviewID)); err != nil {
+		return err
+	}
+	if rv.State != core.ReviewAsked {
+		return conflictErr("this review is no longer needed: end your turn")
+	}
+	var t core.Task
+	if err := c.tx.Get(c.ctx, &t, store.Eq("id", rv.TaskID)); err != nil {
+		return err
+	}
+	if err := c.mayWriteIn(t.ProjectID); err != nil {
+		return err
+	}
+	mid, err := c.tellTask(t, a.Body, c.run.ID)
+	if err != nil {
+		return err
+	}
+	p := newPatch()
+	p.put("verdict", rv.Verdict, a.Verdict)
+	p.putRef("message_id", rv.MessageID, mid)
+	if err := c.saveReview(t, rv, p); err != nil {
+		return err
+	}
+	c.ref, c.key = rv.ID, t.Key
+	return nil
+}
+
+// tellTask writes body on t in the actor's name, telling nobody: what
+// follows from it tells whom it concerns.
+func (c *cx) tellTask(t core.Task, body, runID string) (string, error) {
+	mid, err := c.claimID("id", "message", "")
+	if err != nil {
+		return "", err
+	}
+	cm := core.Message{ID: mid, WorkspaceID: c.ws, Kind: core.MessagePlain, AuthorID: c.actor.UserID, Body: body, CreatedAt: c.at, RunID: runID}
+	quietly := c.noNews
+	c.noNews = true
+	err = c.asReview(func() error { return c.workMessage(cm, TaskWork(t), commentCreateArgs{Body: body}) })
+	c.noNews = quietly
+	return mid, err
+}
+
+// afterRun is what follows for a task once run, of it, ended and its tree
+// is written: a reviewer's verdict taken, or the task settled if it is done.
+func (c *cx) afterRun(run core.Run) error {
+	if c.quiet || c.settling {
+		return nil
+	}
+	var t core.Task
+	if there, err := store.Find(c.ctx, c.tx, &t, store.Eq("thread_id", run.ThreadID), store.Live); err != nil || !there {
+		return err
+	}
+	if run.ReviewID != "" {
+		return c.reviewEnded(t, run)
+	}
+	if run.State != core.RunDone {
+		// Such a run merges nothing, but a task its agent had called done may
+		// still wait for its review.
+		if st, err := c.reads().reviewOf(t); err != nil || !st.Applies {
+			return err
+		}
+	}
+	return c.settleDone(t, &run)
+}
+
+// reviewEnded takes what run, of a review of t, left as it ended: its
+// verdict; with none, another try, and after reviewTries a person is asked.
+// One a person stopped, or that was cut short and does not go on, waits for
+// them. A review given up meanwhile only frees the tree.
+func (c *cx) reviewEnded(t core.Task, run core.Run) error {
+	var rv core.Review
+	if err := c.tx.Get(c.ctx, &rv, store.Eq("id", run.ReviewID)); err != nil {
+		return err
+	}
+	if rv.State != core.ReviewAsked {
+		return c.settleDone(t, nil)
+	}
+	if open, err := c.reads().hasOpenRun(run.SessionID); err != nil || open {
+		return err // it goes on
+	}
+	actor := c.actor
+	defer func() { c.actor = actor }()
+	if err := c.as(rv.ReviewerID); err != nil {
+		return err
+	}
+	switch {
+	case run.State == core.RunStopped:
+		return c.endReview(t, &rv, core.ReviewFailed, core.ReviewStopped)
+	case rv.Verdict != "":
+		return c.takeVerdict(t, rv)
+	case cutShort(run):
+		if err := c.endReview(t, &rv, core.ReviewFailed, core.ReviewInterrupted); err != nil {
+			return err
+		}
+		return c.toPerson(t, rv.AskedBy, "The review was cut short. Mark the task done to review it again, or merge it as it is.")
+	}
+	tries, err := c.tx.Count(c.ctx, "runs", store.Eq("review_id", rv.ID), store.NotIn("reason", []string{core.RunUsageLimit, core.RunNotSignedIn}))
+	if err != nil {
+		return err
+	}
+	if tries < reviewTries {
+		var conv core.AgentSession
+		if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
+			return err
+		}
+		next := c.newRun(conv, t.ProjectID, rv.AskedBy, false, 0, causeReview, verdict{})
+		if may, err := c.reads().goOn(next); err != nil {
+			return err
+		} else if may {
+			return c.asReview(func() error { return c.openRun(next) })
+		}
+	}
+	if err := c.endReview(t, &rv, core.ReviewFailed, core.ReviewNoVerdict); err != nil {
+		return err
+	}
+	return c.toPerson(t, rv.AskedBy, "The review could not be finished. Mark the task done to review it again, or merge it as it is.")
+}
+
+// movedByReview is said to the builder when the reviewer changed the
+// branch, which its verdict then says nothing of.
+const movedByReview = "The review does not count: the branch changed while it was being reviewed. Check what is on the branch now, keep what belongs to the task and finish it again."
+
+// takeVerdict does what the verdict of rv says, its reviewer done: a passed
+// change settles as done; one that needs a fix goes back.
+func (c *cx) takeVerdict(t core.Task, rv core.Review) error {
+	var tree core.Worktree
+	if err := c.tx.Get(c.ctx, &tree, store.Eq("id", rv.WorktreeID)); err != nil {
+		return err
+	}
+	if tree.SeenHead != "" && tree.SeenHead != rv.Head {
+		mid, err := c.tellTask(t, movedByReview, "")
+		if err != nil {
+			return err
+		}
+		p := newPatch()
+		p.put("verdict", rv.Verdict, core.VerdictFix)
+		p.putRef("message_id", rv.MessageID, mid)
+		rv.Verdict, rv.MessageID = core.VerdictFix, mid
+		if err := c.saveReview(t, rv, p); err != nil {
+			return err
+		}
+	}
+	if rv.Verdict == core.VerdictPass {
+		if err := c.endReview(t, &rv, core.ReviewPassed, ""); err != nil {
+			return err
+		}
+		return c.settleDone(t, nil)
+	}
+	if err := c.endReview(t, &rv, core.ReviewNeedsFix, ""); err != nil {
+		return err
+	}
+	if rv.Round >= core.ReviewRounds {
+		return c.toPerson(t, rv.AskedBy, strconv.Itoa(rv.Round)+" reviews in a row found something to fix. Read the last one and say how to go on.")
+	}
+	return c.sendBack(t, rv.BuilderID, rv.AskedBy, rv.MessageID)
+}
+
+// sendBack opens t again and asks builder, for person, to work on what
+// message messageID of the task says. A builder that cannot leaves it to
+// the person.
+func (c *cx) sendBack(t core.Task, builder, person, messageID string) error {
+	var agent core.Member
+	there, err := store.Find(c.ctx, c.tx, &agent, store.Eq("user_id", builder), store.Eq("kind", core.KindAgent), store.Null("removed_at"), store.Null("suspended_at"))
+	if err != nil {
+		return err
+	}
+	if !there || agent.Program == "" || !agent.Scope.MayRead(t.ProjectID) {
+		return c.toPerson(t, person, "The agent that made this change can no longer work on it. Say who fixes what the last message says.")
+	}
+	if t, err = c.openAgain(t); err != nil {
+		return err
+	}
+	var cm core.Message
+	if err := c.tx.Get(c.ctx, &cm, store.Eq("id", messageID)); err != nil {
+		return err
+	}
+	self, asks := c.selfNotify, c.asksFor
+	defer func() { c.selfNotify, c.asksFor = self, asks }()
+	c.selfNotify, c.asksFor = true, person
+	delete(c.notified, noteKey(builder, core.Notification{ThreadID: t.ThreadID}))
+	return c.asEngine(func() error {
+		return c.notifyTask(builder, core.NoteReview, TaskWork(t), about{entity: "message", id: cm.ID, text: cm.Body})
+	})
+}
+
+// toPerson opens t again and makes it person's move, with note.
+func (c *cx) toPerson(t core.Task, person, note string) error {
+	t, err := c.openAgain(t)
+	if err != nil {
+		return err
+	}
+	delete(c.notified, noteKey(person, core.Notification{ThreadID: t.ThreadID}))
+	return c.asReview(func() error {
+		if err := c.setWaitingOn(t, person, note); err != nil {
+			return err
+		}
+		return c.notifyTask(person, core.NoteWaitingOn, TaskWork(t), about{entity: "task", id: t.ID, text: note})
+	})
+}
+
+// openAgain moves t, done, back to its project's first started status (or,
+// with none, its first open one).
+func (c *cx) openAgain(t core.Task) (core.Task, error) {
+	if err := c.tx.Get(c.ctx, &t, store.Eq("id", t.ID)); err != nil {
+		return t, err
+	}
+	var now core.Status
+	if err := c.tx.Get(c.ctx, &now, store.Eq("id", t.StatusID)); err != nil || core.OpenCategory(now.Category) {
+		return t, err
+	}
+	var pr core.Project
+	if err := c.tx.Get(c.ctx, &pr, store.Eq("id", t.ProjectID)); err != nil {
+		return t, err
+	}
+	st, err := c.status(pr, "status", core.CatStarted)
+	if isRefusal(err) {
+		st, err = c.defaultStatus(pr)
+	}
+	if err != nil {
+		return t, err
+	}
+	p := newPatch()
+	c.setStatus(p, &t, st)
+	return t, c.asEngine(func() error { return c.saveOther(t, p, core.EventData{}) })
+}
+
+// reviewGuard refuses a merge of a change that waits for its review
+// (opGuard), whoever asked it: but a person's who said to merge it anyway.
+func (c *cx) reviewGuard(t core.Task, m core.OperationMerge) (*opRefusal, error) {
+	if m.Unreviewed {
+		return nil, nil
+	}
+	st, err := c.reads().reviewOf(t)
+	if err != nil || !st.waits() {
+		return nil, err
+	}
+	if m.ChatThreadID != "" {
+		return refuseOp("not_reviewed", "%s is reviewed before it merges, and that has not passed: end your turn, this chat hears when it has", t.Key), nil
+	}
+	return refuseOp("not_reviewed", "%s is reviewed before it merges, and that has not passed", t.Key), nil
+}
+
+// reviewWish applies what is said of one task's review, to its row's two
+// columns: "yes", "no", or "" (null) to leave it to the project. A person
+// says any, and so does a chat's run answering its person's own message:
+// that is their word. Any other agent may only ask for a review, and never
+// against a person's word.
+func (c *cx) reviewWish(t *core.Task, wish string) error {
+	wish = strings.ToLower(strings.TrimSpace(wish))
+	if wish == "default" {
+		wish = ""
+	}
+	if wish != "" && wish != core.ReviewYes && wish != core.ReviewNo {
+		return oneOf("review", "review", wish, []string{core.ReviewYes, core.ReviewNo, "default"})
+	}
+	by := c.actor.UserID
+	persons := c.actor.Kind == core.KindPerson || c.system
+	if !persons && c.run != nil && !c.run.ByAgent {
+		chat, err := c.tx.Count(c.ctx, "chats", store.Eq("thread_id", c.run.ThreadID))
+		if err != nil {
+			return err
+		}
+		if chat > 0 {
+			persons, by = true, c.run.AskedBy
+		}
+	}
+	if wish == t.Review && (wish != core.ReviewYes || t.ReviewBy == by) {
+		return nil
+	}
+	if !persons {
+		switch {
+		case wish != core.ReviewYes:
+			return forbidden("whether a change may skip its review is a person's to say: an agent may only ask for one (review=yes)")
+		case t.Review == core.ReviewNo:
+			return forbidden("a person said that %s merges without a review", cmp.Or(t.Key, "this task"))
+		case t.Review == core.ReviewYes:
+			return nil
+		}
+	}
+	t.Review, t.ReviewBy = wish, by
+	if wish == "" {
+		t.ReviewBy = ""
+	}
+	return nil
+}
+
+// reviewAgain has the last review of t, when it could not be carried out,
+// count no more: settleDone asks another.
+func (c *cx) reviewAgain(t core.Task) error {
+	var last []core.Review
+	if err := c.tx.List(c.ctx, &last, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID)}, Order: "-created_at,-id", Limit: 1}); err != nil ||
+		len(last) == 0 || last[0].State != core.ReviewFailed {
+		return err
+	}
+	return c.endReview(t, &last[0], core.ReviewSuperseded, last[0].Reason)
+}
+
+// reviewsAsked says of each review among runs' whether its run still has
+// anything to do: it is asked, not given up meanwhile.
+func (r runReads) reviewsAsked(runs []core.Run) (map[string]bool, error) {
+	var ids []string
+	for _, run := range runs {
+		if run.ReviewID != "" {
+			ids = append(ids, run.ReviewID)
+		}
+	}
+	out := map[string]bool{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	reviews, err := store.ListIn[core.Review](r.ctx, r.db, "id", ids, store.Eq("state", core.ReviewAsked))
+	if err != nil {
+		return nil, err
+	}
+	for _, rv := range reviews {
+		out[rv.ID] = true
+	}
+	return out, nil
+}

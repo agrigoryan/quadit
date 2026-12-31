@@ -121,6 +121,8 @@ type OperationMerge struct {
 	ChatKind     string   `json:"-" db:"chat_kind"`                                  // always ThreadChat
 	RunID        string   `json:"run_id,omitempty" db:"run_id,null"`
 	DecisionID   string   `json:"decision_id,omitempty" db:"decision_id,null"`
+	// Unreviewed: a person merged it though its review had not passed.
+	Unreviewed bool `json:"unreviewed,omitempty" db:"unreviewed"`
 }
 
 // MergeApproval is a person's merge decision on a chat: the merge a run

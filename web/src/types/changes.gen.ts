@@ -514,6 +514,10 @@ export interface Changes {
     resource: string;
     user?: string;
   };
+  "review.finish": {
+    verdict: string;
+    body: string;
+  };
   "rule.create": {
     id?: string;
     name?: string;
@@ -644,6 +648,7 @@ export interface Changes {
     estimate?: number | TShirtSize | null;
     keep_estimate?: boolean;
     labels?: string[];
+    review?: string;
     due_on?: string;
     rank?: string;
     template?: string;
@@ -660,6 +665,7 @@ export interface Changes {
   "task.merge": {
     task: string;
     ask?: boolean;
+    without_review?: boolean;
     request_id: string;
   };
   "task.move": {
@@ -698,6 +704,7 @@ export interface Changes {
     remove_labels?: string[];
     archived?: boolean | null;
     handoff_limit?: number | null;
+    review?: string | null;
   };
   "template.create": {
     id?: string;
@@ -884,6 +891,9 @@ export interface ProjectSettings {
   estimate_extended?: boolean;
   estimate_zero?: boolean;
   estimate_ignore_unestimated?: boolean;
+  review?: string;
+  review_small?: number;
+  reviewer?: string;
 }
 
 export interface RenameOption {

@@ -626,6 +626,7 @@ export interface OperationMerge {
   chat_thread_id?: string;
   run_id?: string;
   decision_id?: string;
+  unreviewed?: boolean;
 }
 
 export interface OperationStep {
@@ -706,6 +707,9 @@ export interface ProjectSettings {
   estimate_extended?: boolean;
   estimate_zero?: boolean;
   estimate_ignore_unestimated?: boolean;
+  review?: string;
+  review_small?: number;
+  reviewer?: string;
 }
 
 export interface ProjectSource {
@@ -806,6 +810,25 @@ export interface Result {
   warnings?: string[];
 }
 
+export interface Review {
+  id: string;
+  task_id: string;
+  worktree_id: string;
+  head: string;
+  round: number;
+  reviewer_id: string;
+  builder_id: string;
+  asked_by: string;
+  why: string;
+  state: string;
+  verdict?: string;
+  message_id?: string;
+  reason?: string;
+  created_at: number;
+  ended_at?: number;
+  updated_seq: number;
+}
+
 export interface Rule {
   id: string;
   name: string;
@@ -860,6 +883,7 @@ export interface Run {
   heard_at?: number;
   ended_at?: number;
   reaped_at?: number;
+  review_id?: string;
   stop_requested_at?: number;
   stop_requested_by?: string;
   resets_at?: number;
@@ -1036,6 +1060,8 @@ export interface Task {
   waiting_on_note?: string;
   waiting_outside?: boolean;
   asked_by?: string;
+  review?: string;
+  review_by?: string;
   parent_id?: string;
   epic_id?: string;
   milestone_id?: string;
@@ -1245,6 +1271,7 @@ export interface Worktree {
   ahead: number;
   behind: number;
   dirty: number;
+  lines?: number;
   seen_at?: number;
   seen_words?: string;
   created_at: number;
@@ -1281,6 +1308,15 @@ export type TreeEnd = "merged" | "removed" | "abandoned" | "lost";
 
 /** Whether a chat's agent merges a worktree source's finished branches by itself or asks first: ProjectSource.merge_policy (core.MergeModes). */
 export type MergeMode = "auto" | "ask";
+
+/** Where a review of a task's change stands: Review.state (core.ReviewStates). */
+export type ReviewState = "asked" | "passed" | "needs_fix" | "failed" | "superseded";
+
+/** Why a change is reviewed, or is not: Review.why, and a task's review standing (core.ReviewWhys). */
+export type ReviewWhy = "asked" | "every" | "large" | "fix" | "small" | "none";
+
+/** Which changes of a project are reviewed before they merge: Project.settings.review (core.ReviewRules). */
+export type ReviewRule = "" | "large" | "every";
 
 /** Whether it then pushes the base to origin: ProjectSource.push_policy (core.PushModes). */
 export type PushMode = "after_merge" | "never";

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
@@ -89,12 +90,15 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 		"later": func(p *promptFacts) {
 			p.Items, p.Resuming, p.Instructions = []wire.Item{later}, true, "Not given on a resumed session."
 		},
-		"later-interrupted":        func(p *promptFacts) { p.Items, p.Resuming, p.Interrupted = []wire.Item{later}, true, true },
-		"first-again":              func(p *promptFacts) { p.Items, p.Again = []wire.Item{comment}, true },
-		"answer":                   func(p *promptFacts) { p.Items, p.Resuming = []wire.Item{picked, later}, true },
-		"unclear":                  func(p *promptFacts) { p.Items, p.Resuming = []wire.Item{unclear}, true },
-		"asked-back":               func(p *promptFacts) { p.Items, p.Resuming = []wire.Item{asksBack}, true },
-		"first-asked-back":         func(p *promptFacts) { p.Items, p.Lost = []wire.Item{asksBack}, true },
+		"later-interrupted": func(p *promptFacts) { p.Items, p.Resuming, p.Interrupted = []wire.Item{later}, true, true },
+		"first-again":       func(p *promptFacts) { p.Items, p.Again = []wire.Item{comment}, true },
+		"answer":            func(p *promptFacts) { p.Items, p.Resuming = []wire.Item{picked, later}, true },
+		"unclear":           func(p *promptFacts) { p.Items, p.Resuming = []wire.Item{unclear}, true },
+		"asked-back":        func(p *promptFacts) { p.Items, p.Resuming = []wire.Item{asksBack}, true },
+		"first-asked-back":  func(p *promptFacts) { p.Items, p.Lost = []wire.Item{asksBack}, true },
+		"review-found-something": func(p *promptFacts) {
+			p.Items, p.Resuming, p.Worktree = []wire.Item{{ID: "01a27e00-0000-7000-8000-0000000000a6", Seq: 63, Type: "review", Author: "checker", Text: "The total is wrong when a member leaves."}}, true, inWorktree
+		},
 		"continuation":             func(p *promptFacts) { p.Resuming, p.Continues = true, true },
 		"continuation-interrupted": func(p *promptFacts) { p.Resuming, p.Continues, p.Interrupted = true, true, true },
 		"continuation-noitems":     func(p *promptFacts) { p.Resuming = true },
@@ -210,23 +214,47 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 			facts := base
 			f(&facts)
 			got, err := buildPrompt(facts, "a1b2c3d4e5f6")
-			if err != nil {
-				t.Fatal(err)
-			}
-			path := filepath.Join("testdata", "prompts", name+".txt")
-			if *updatePrompts {
-				if err := os.WriteFile(path, []byte(got+"\n"), 0o644); err != nil {
-					t.Fatal(err)
-				}
-			}
-			want, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got+"\n" != string(want) {
-				t.Fatalf("the prompt is not %s:\n%s", path, got)
-			}
+			isGolden(t, name, got, err)
 		})
+	}
+	const head = "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b"
+	for name, rv := range map[string]struct {
+		round int
+		set   func(p *promptFacts)
+	}{
+		"review-first":       {1, func(p *promptFacts) { p.Instructions = "Write British English. {verdict} stays as it is." }},
+		"review-again":       {2, func(*promptFacts) {}},
+		"review-interrupted": {1, func(p *promptFacts) { p.Interrupted = true }},
+		"review-goes-on":     {1, func(p *promptFacts) { p.Resuming, p.Interrupted = true, true }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			facts := base
+			facts.Agent, facts.Worktree = "checker", inWorktree
+			rv.set(&facts)
+			got, err := buildReviewPrompt(facts, seam.GrantReview{Head: head, Builder: "builder", Round: rv.round})
+			isGolden(t, name, got, err)
+		})
+	}
+}
+
+// isGolden holds a prompt that was built to its text in testdata/prompts.
+func isGolden(t *testing.T, name, got string, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join("testdata", "prompts", name+".txt")
+	if *updatePrompts {
+		if err := os.WriteFile(path, []byte(got+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got+"\n" != string(want) {
+		t.Fatalf("the prompt is not %s:\n%s", path, got)
 	}
 }
 
