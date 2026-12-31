@@ -99,6 +99,7 @@ func TestAProgramThatNamesNoModelsIsAnError(t *testing.T) {
 func TestTheHolderAsksTheProgramsForTheirModels(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t, "claude")
+	w.times.modelsFirst = 0
 	w.serve()
 	w.waitFor(t, "the models", func() bool { return len(w.eng.Of("Models")) == 1 })
 	if c := w.eng.Of("Models")[0]; c.Name != core.ProgramClaude || !slices.ContainsFunc(c.Models, func(m core.Model) bool { return m.ID == "opus" && m.Default }) {

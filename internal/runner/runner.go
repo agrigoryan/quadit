@@ -97,6 +97,7 @@ type timings struct {
 	sessionCheck time.Duration
 	probeWithin  time.Duration // one probe at most
 	modelsWithin time.Duration // one program asked for its models, at most
+	modelsFirst  time.Duration // from the start until they are asked for their models: the work that waited starts first
 	modelsEvery  time.Duration // the programs are asked for their models again: one that updated itself offers others
 	setupWithin  time.Duration // a worktree's setup, at most
 	goneWithin   time.Duration // a group's hold file freed after its leader ended, at most
@@ -111,7 +112,7 @@ func defaultTimings() *timings {
 		round: 5 * time.Second, items: 400 * time.Millisecond, retryFirst: 500 * time.Millisecond, retryMost: 15 * time.Second, writesAfter: 25 * time.Second,
 		idleStart: 5 * time.Minute, idle: 30 * time.Minute, idleInCall: 6 * time.Hour, watchdogTick: 10 * time.Second, ladders: system.DefaultLadders(), drain: 5 * time.Second,
 		attemptWaits: []time.Duration{10 * time.Second, time.Minute}, sessionQuiet: 5 * time.Minute, sessionCheck: 30 * time.Second,
-		probeWithin: 10 * time.Second, modelsWithin: 45 * time.Second, modelsEvery: 6 * time.Hour, setupWithin: 8 * time.Minute, goneWithin: 2 * time.Second,
+		probeWithin: 10 * time.Second, modelsWithin: 45 * time.Second, modelsFirst: 2 * time.Second, modelsEvery: 6 * time.Hour, setupWithin: 8 * time.Minute, goneWithin: 2 * time.Second,
 	}
 }
 
@@ -289,7 +290,8 @@ func (r *Runner) Run(ctx context.Context) error {
 	defer stopWork()
 	tick := time.NewTicker(r.t.round)
 	defer tick.Stop()
-	var grantAfter, modelsAfter time.Time
+	var grantAfter time.Time
+	modelsAfter := time.Now().Round(0).Add(r.t.modelsFirst)
 	for {
 		// The wall clock's word: a computer that slept past it asks as it wakes.
 		if now := time.Now().Round(0); now.After(modelsAfter) {
@@ -674,6 +676,9 @@ func (r *Runner) readModels(ctx context.Context) {
 			defer asked.Done()
 			models, signedIn, err := agent.ReadModels(ctx, prog, found.Path, agent.Prober{Env: r.probeEnv, Dir: r.path(dirProbe), Within: r.t.modelsWithin,
 				Groups: r.groups, Owner: "probe"})
+			if err == nil {
+				err = ctx.Err() // the hold may be gone since: nothing is written then
+			}
 			if err == nil {
 				err = r.eng.Models(r.d.Fence, found.Program, models, signedIn)
 				r.fenced(err)
