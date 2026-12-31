@@ -48,6 +48,5 @@ func (r *Runner) Quiet(ref seam.ClaimRef, since int64) error {
 
 // quietNoMore takes out of the inbox what said that run's agent is quiet.
 func (c *cx) quietNoMore(run core.Run) error {
-	said := []store.Cond{store.Eq("type", core.NoteQuiet), store.Eq("thread_id", run.ThreadID), store.Eq("entity_id", run.ID), store.Null("archived_at")}
-	return c.markInbox(run.AskedBy, said, map[string]any{"archived_at": c.at, "read_at": c.at})
+	return c.saidNoMore(core.NoteQuiet, store.Eq("entity_id", run.ID))
 }
