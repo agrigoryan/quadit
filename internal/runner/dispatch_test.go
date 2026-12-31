@@ -227,6 +227,39 @@ func TestAMergeAskedByAChatInTheMainCheckoutBorrowsItsLocks(t *testing.T) {
 	w.waitReaped(t, chat)
 }
 
+// A merge that waits for a chat's checkout holds nothing meanwhile: the
+// chat's own merge takes the repository's lock and is done, long before
+// the other's wait is over; the other follows once the chat has ended.
+func TestAMergeWaitingForAChatsCheckoutDoesNotHoldUpTheChatsOwn(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude", working)
+	w.times.opLockWait = time.Minute
+	src, tree, branch, head := w.doneTree("SVA-12")
+	g := w.grant("SVA-1")
+	g.Task, g.Chat = wire.ClaimOwner{}, wire.ClaimOwner{ID: id.New(), Key: "C-3", Title: "Plan", ProjectKey: "SVA", ProjectID: "p-SVA", ThreadID: id.New()}
+	g.Sources = []seam.GrantSource{{ID: src.ID, Project: "SVA", Path: src.Path, FolderID: src.FolderID, Common: src.Common, CommonID: src.CommonID,
+		Base: "main", Mode: wire.ModeWorktree, Main: true}}
+	chat := w.request(g)
+	w.serve()
+	w.waitFor(t, "the chat's accept", func() bool { return w.accepted(chat) != nil })
+	other := mergeOf(src, tree, branch, head, "SVA-12")
+	w.queue(other)
+	rounds := len(w.eng.Of("Pending"))
+	w.waitFor(t, "a few rounds", func() bool { return len(w.eng.Of("Pending")) > rounds+10 })
+	asked := mergeOf(src, tree, branch, head, "SVA-12")
+	asked.Merge.Chat = w.claimOf(chat)
+	w.queue(asked)
+	if o := outcome(t, w.await(asked.ID)); o.State != seam.OpDone || o.Outcome != seam.MergedNotPushed {
+		t.Fatalf("the chat's merge %+v", o)
+	}
+	if calls := w.eng.Methods(other.ID); len(calls) != 0 {
+		t.Fatalf("a merge took the chat's checkout: %v", calls)
+	}
+	w.askStop(chat, true)
+	w.waitReaped(t, chat)
+	w.waitFor(t, "the other merge's finish", func() bool { _, ok := w.eng.Outcome(other.ID); return ok })
+}
+
 // A tree Pending lists as due is cleaned up by a clean-up of the
 // runner's own, with a fresh id and the tree's version; one that did not
 // end done is not started again for that tree before its backoff.

@@ -26,9 +26,12 @@ import (
 	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
-// opLockWait is how long an operation's first lock may be waited for
-// (§6.5).
-const opLockWait = 2 * time.Minute
+// opLockWait is how long an operation may wait for its locks (§6.5);
+// opLockRetry is between two tries at them, nothing held.
+const (
+	opLockWait  = 2 * time.Minute
+	opLockRetry = 500 * time.Millisecond
+)
 
 // The bounds of a clean-up's backoff, per tree: one that did not end done
 // is not started again for its tree before the backoff, doubling.
@@ -335,20 +338,39 @@ func (o *opRun) inspectInput(git place.GitRun) place.InspectInput {
 		Common: q.Source.Common, CommonID: q.Source.CommonID, Branch: q.Branch, Isolation: q.Isolation, Env: place.GitEnv(r.env)}
 }
 
-// lock takes the operation's locks in §6.2's order. A merge asked by a
-// chat that holds turn(main) takes its own references on the chat's
-// turn(main) and presence(main); any other takes them.
+// lock takes the operation's locks, waiting for busy ones up to
+// opLockWait. It holds none of them between two tries: an operation that
+// kept its repository's lock while it waited for a checkout would hold up
+// the chat working there, whose own merge needs that lock.
 func (o *opRun) lock(ctx context.Context) error {
+	wait := o.r.t.opLockWait
+	if wait == 0 {
+		wait = opLockWait
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		err := o.takeLocks(ctx, time.Until(deadline))
+		left := time.Until(deadline)
+		if !errors.Is(err, locks.ErrBusy) || left <= 0 {
+			return err
+		}
+		if !sleepCtx(ctx, min(opLockRetry, left)) {
+			return ctx.Err()
+		}
+	}
+}
+
+// takeLocks takes the operation's locks in §6.2's order, or none of them.
+// Only the first may be waited for, up to wait; every other is a try. A
+// merge asked by a chat that holds turn(main) takes its own references on
+// the chat's turn(main) and presence(main); any other takes them.
+func (o *opRun) takeLocks(ctx context.Context, wait time.Duration) error {
 	r, q := o.r, o.q
 	check := opSourceCheck(q.Source)
 	var wants []locks.Want
 	var held []system.HeldLock
 	src := system.Place{Source: q.Source.ID}
 	wt := system.Place{Source: q.Source.ID, Tree: q.Tree}
-	wait := r.t.opLockWait
-	if wait == 0 {
-		wait = opLockWait
-	}
 	if q.Source.Common != "" {
 		// The repository's lock first, alone: the tree's registration is
 		// read under it, so the tree's locks asked for are those of the
@@ -358,6 +380,7 @@ func (o *opRun) lock(ctx context.Context) error {
 			return err
 		}
 		o.holds = append(o.holds, h)
+		wait = 0 // the one wait is over
 		held = append(held, system.HeldLock{Path: locks.Repository(q.Source.Common), Mode: system.LockExclusive, Place: src})
 	}
 	var treeTurn, treePresence string
@@ -385,7 +408,6 @@ func (o *opRun) lock(ctx context.Context) error {
 		turn, presence := locks.Turn(mainGit), locks.Presence(mainGit)
 		if lent := r.lendChat(q, turn, presence); lent != nil {
 			o.lent = lent
-			wait = 0 // a chat's held call: every lock a try
 		} else {
 			wants = append(wants, locks.Want{Path: turn, Mode: locks.Exclusive, Check: check}, locks.Want{Path: presence, Mode: locks.Shared})
 		}

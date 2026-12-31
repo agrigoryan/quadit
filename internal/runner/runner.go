@@ -98,7 +98,7 @@ type timings struct {
 	goneWithin   time.Duration // a group's hold file freed after its leader ended, at most
 	gitWithin    time.Duration // the claim's own git (0: place.GitWithin)
 	sourceCheck  time.Duration // a source check in all (0: 30 s)
-	opLockWait   time.Duration // an operation's first lock (0: opLockWait)
+	opLockWait   time.Duration // an operation's locks (0: opLockWait)
 	asleep       bool          // a test's: nothing is kept awake
 }
 
