@@ -10,6 +10,7 @@ export const changeWords = {
   "did.attachment.remove": "removed a file",
   "did.attachment.restore": "restored a file",
   "did.chat.reset": "reset an agent chat's context",
+  "did.chat.set_model": "set the model or reasoning level of an agent chat",
   "did.chat.set_agent": "chose the agent that answers in an agent chat",
   "did.cycle.create": "created a cycle",
   "did.cycle.delete": "deleted a cycle",

@@ -12,6 +12,7 @@ import { clearStore, loadBootstrap } from "@/data/store";
 import { type AgentDraft, AgentRunFields, draftOf } from "@/settings/agents/agent-form";
 import { type FakeServer, fakeServer } from "@/test/fake-server";
 import { useFieldErrors } from "@/ui/form";
+import { TooltipProvider } from "@/ui/tooltip";
 import type { Member, User, Workspace } from "@/types/core";
 
 const me = { user_id: "u1", role: "admin", name: "Ann", kind: "person", handle: "ann" } as Member;
@@ -27,6 +28,9 @@ let server: FakeServer;
 let now: AgentDraft;
 
 beforeEach(() => {
+  // A wide window, with a mouse: jsdom has none.
+  window.matchMedia = (media: string) =>
+    ({ matches: true, media, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList;
   server = fakeServer();
   server.get("/api/v1/w/acme/agents/accounts", []);
 });
@@ -53,71 +57,75 @@ function show(over: Partial<AgentDraft>, programs: unknown[] = [claude, { progra
   } as never);
   render(
     <QueryClientProvider client={queryClient}>
-      <Form first={{ ...draftOf(undefined), program: "claude", ...over }} />
+      <TooltipProvider>
+        <Form first={{ ...draftOf(undefined), program: "claude", ...over }} />
+      </TooltipProvider>
     </QueryClientProvider>,
   );
 }
 
-const model = () => screen.getByLabelText<HTMLSelectElement>("Model");
-const level = () => screen.getByLabelText<HTMLSelectElement>("Reasoning level");
-const labels = (s: HTMLSelectElement) => [...s.options].map((o) => o.text);
-const pick = (s: HTMLSelectElement, text: string) =>
-  fireEvent.change(s, { target: { value: [...s.options].find((o) => o.text === text)?.value } });
+const model = () => screen.getByLabelText<HTMLButtonElement>("Model");
 const read = () => waitFor(() => expect(model().disabled).toBe(false));
+/** Opens the picker and takes the row of this name. */
+const pick = async (name: string) => {
+  fireEvent.keyDown(model(), { key: "Enter" });
+  fireEvent.click(await screen.findByRole("menuitem", { name }));
+};
 
 describe("ModelFields", () => {
-  it("offers the program's models, the older ones apart, and the levels of the chosen one", async () => {
-    show({});
+  it("offers the program's models at a level of its own", async () => {
+    show({ effort: "max" });
     await read();
-    expect(labels(model())).toEqual(["Default (Opus 9)", "Opus 9", "Haiku 9", "Opus 8", "Another model…"]);
-    expect(model().querySelector("optgroup")?.label).toBe("Older models");
-    expect(labels(level())).toEqual(["Default", "Low", "High", "Max"]);
-    pick(level(), "Max");
-    pick(model(), "Opus 8");
+    expect(model()).toHaveAccessibleName("Model: Opus 9 Max");
+    await pick("Older models…");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Opus 8 High" }));
     expect([now.model, now.effort]).toEqual(["claude-opus-8", "high"]);
-    pick(model(), "Haiku 9");
+    await pick("Haiku 9");
     expect([now.model, now.effort]).toEqual(["haiku", ""]);
-    expect(level().disabled).toBe(true);
-    expect(labels(level())).toEqual(["Not available for this model"]);
   });
 
   it("names no default for an account of its own, whose default may be another", async () => {
     show({ accountId: "a1", effort: "max" });
     await read();
-    expect(labels(model())[0]).toBe("Default");
-    expect(labels(level())).toEqual(["Default", "Low", "High", "Max"]);
+    expect(model()).toHaveAccessibleName("Model: Default Max");
   });
 
   it("knows a model by its other name, and keeps one that is not in the list", async () => {
     show({ model: "claude-opus-9", effort: "ultra" });
     await read();
-    expect(model().selectedOptions[0]?.text).toBe("Opus 9");
-    expect(level().selectedOptions[0]?.text).toBe("Ultra (not available for this model)");
-    expect(now.model).toBe("claude-opus-9");
+    expect(model()).toHaveAccessibleName("Model: Opus 9 Max");
+    expect(screen.getByText("Runs at Max, the most this model takes")).toBeVisible();
+    expect([now.model, now.effort]).toEqual(["claude-opus-9", "ultra"]);
     cleanup();
     show({ model: "opus-3", effort: "high" });
     await read();
-    expect(model().selectedOptions[0]?.text).toBe("opus-3 (not in the list)");
-    expect(level().value).toBe("high");
+    expect(model()).toHaveAccessibleName("Model: opus-3 High");
   });
 
-  it("lets a model be typed that the list leaves out, and goes back to the list", async () => {
+  it("lets a model be named that the list leaves out, and goes back to the list", async () => {
     show({});
     await read();
-    pick(model(), "Another model…");
-    fireEvent.change(screen.getByLabelText("Model"), { target: { value: "opus-next" } });
+    await pick("Another model…");
+    fireEvent.change(await screen.findByLabelText("The model's name"), { target: { value: "opus-next" } });
     expect(now.model).toBe("opus-next");
-    fireEvent.click(screen.getByRole("button", { name: "Choose from the list" }));
+    await pick("Default Opus 9");
     expect(now.model).toBe("");
-    expect(model().selectedOptions[0]?.text).toBe("Default (Opus 9)");
+    expect(screen.queryByLabelText("The model's name")).toBeNull();
   });
 
-  it("is typed while the program gave no list; another program starts with its default", async () => {
+  it("offers the usual levels while the program gave no list; another program starts with its default", async () => {
     show({ model: "opus", effort: "max" });
     await read();
-    pick(screen.getByLabelText("Program"), "Codex");
+    fireEvent.change(screen.getByLabelText("Program"), { target: { value: "codex" } });
     expect([now.model, now.effort]).toEqual(["", ""]);
-    expect(screen.getByLabelText("Model").tagName).toBe("INPUT");
-    expect(labels(level())).toEqual(["Default", "Low", "Medium", "High"]);
+    fireEvent.keyDown(model(), { key: "Enter" });
+    fireEvent.keyDown(await screen.findByRole("menuitem", { name: "Default Chosen" }), { key: "ArrowRight" });
+    await screen.findByRole("menuitemradio", { name: "High" });
+    expect(screen.getAllByRole("menuitemradio").map((el) => el.textContent)).toEqual([
+      "Default",
+      "Low",
+      "Medium",
+      "High",
+    ]);
   });
 });

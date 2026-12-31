@@ -14,6 +14,7 @@ import { epic } from "@/tasks/properties/epic";
 import { estimate } from "@/tasks/properties/estimate";
 import { handoffLimit } from "@/tasks/properties/handoff-limit";
 import { label } from "@/tasks/properties/label";
+import { model } from "@/tasks/properties/model";
 import { milestone } from "@/tasks/properties/milestone";
 import { parent } from "@/tasks/properties/parent";
 import { priority } from "@/tasks/properties/priority";
@@ -34,6 +35,7 @@ const TABLE = [
   status,
   category,
   assignee,
+  model,
   waiting,
   priority,
   label,
@@ -76,6 +78,7 @@ export const BULK: (TaskProperty<PropertyName> & { bulk: BulkPart })[] = [
 export const CREATE: (TaskProperty<PropertyName> & { Create: ComponentType<CreateProps> })[] = [
   status,
   assignee,
+  model,
   priority,
   label,
   epic,
@@ -92,6 +95,7 @@ export const CREATE: (TaskProperty<PropertyName> & { Create: ComponentType<Creat
 export const TIMELINE: TaskProperty<PropertyName>[] = [
   status,
   assignee,
+  model,
   waiting,
   handoffLimit,
   priority,

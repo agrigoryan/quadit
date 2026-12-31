@@ -1,7 +1,9 @@
-// What a person does to a chat: says who answers in it (chat.set_agent),
-// and starts the agents' context afresh (chat.reset). Messages are sent as
+// What a person does to a chat: says who answers in it (chat.set_agent)
+// with
+// what model and reasoning level (chat.set_model), and starts the agents' context afresh (chat.reset). Messages are sent as
 // comments are (detail/comment-actions.ts).
 
+import type { ModelChoice } from "@/data/agent-models";
 import { send, sendOnce } from "@/data/mutate";
 import type { Chat } from "@/types/chats";
 
@@ -11,6 +13,11 @@ export function setChatAgent(chat: Chat, agentId: string) {
   send({ type: "chat.set_agent", args: { id: chat.id, agent: agentId } }, (tx) =>
     tx.patch("chats", chat.id, { agent_id: agentId }),
   );
+}
+
+/** Sets what the replies work with from the next one on, "" each for as the agent is set; shown at once. */
+export function setChatModel(chat: Chat, choice: ModelChoice) {
+  send({ type: "chat.set_model", args: { id: chat.id, ...choice } }, (tx) => tx.patch("chats", chat.id, { ...choice }));
 }
 
 /**

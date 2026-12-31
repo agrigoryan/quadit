@@ -59,6 +59,8 @@ export function MultiCreateDialog({ draft, onSingle }: Props) {
           projectId: project.id,
           statusId: fields.statusId || undefined,
           assigneeId: fields.assigneeId || undefined,
+          model: fields.model,
+          effort: fields.effort,
           priority: fields.priority || undefined,
           labelIds: fields.labelIds,
           epicId: fields.epicId || undefined,

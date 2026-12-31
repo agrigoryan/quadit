@@ -87,16 +87,16 @@ test("New agent asks which program it runs as, and its settings show it", async 
   await expect(dialog.getByText("Choose this agent's program")).toBeVisible();
   await dialog.getByLabel("Program").selectOption("Codex");
   // The choices are what the program itself offers, and the levels its model takes.
-  await dialog.getByLabel("Reasoning level").selectOption("Extra high");
-  await dialog.getByLabel("Model").selectOption("GPT Mini");
-  await expect(dialog.getByLabel("Reasoning level").getByRole("option")).toHaveText(["Default", "Low", "Medium"]);
+  await dialog.getByLabel("Model").click();
+  await page.getByRole("menuitem", { name: /^GPT Mini/ }).press("ArrowRight");
+  await expect(page.getByRole("menuitemradio")).toHaveText(["Default", "Low", "Medium"]);
+  await page.getByRole("menuitemradio", { name: "Medium" }).press("Enter");
   await dialog.getByLabel("Instructions").fill("Review **every** change.");
   await dialog.getByRole("button", { name: "Create agent" }).click();
 
   await expect(page).toHaveURL(`/${WORKSPACE.slug}/settings/agents/reviewer-${tag}`);
   await expect(page.getByLabel("Program")).toHaveValue("codex");
-  await expect(page.getByLabel("Model")).toHaveValue("gpt-mini");
-  await expect(page.getByLabel("Reasoning level")).toHaveValue("medium");
+  await expect(page.getByLabel("Model")).toHaveAccessibleName("Model: GPT Mini Medium");
   await expect(page.getByLabel("Instructions")).toHaveValue("Review **every** change.");
 
   // Instructions are kept as typed, and read again from the agent's settings.

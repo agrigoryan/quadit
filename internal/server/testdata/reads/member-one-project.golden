@@ -117,6 +117,7 @@ attachment.remove (member): id (required)
 attachment.restore (member): id (required)
 chat.reset (member): id (required)
 chat.set_agent (member): id (required), agent (required)
+chat.set_model (member): id (required), model, effort
 cycle.create (member): id, project (required), name, starts_on (required), ends_on (required)
 cycle.delete (member): id (required)
 cycle.restore (member): id (required)
@@ -197,10 +198,10 @@ run.retry (member): id (required)
 run.stop (member): id (required), force
 samples.add (admin): agent
 samples.remove (admin): 
-schedule.create (member): id, chat (required), body (required), timing (required)
+schedule.create (member): id, chat (required), body (required), timing (required), model, effort
 schedule.delete (member): id (required)
 schedule.run (member): id (required)
-schedule.update (member): id (required), body, timing, paused
+schedule.update (member): id (required), body, timing, model, effort, paused
 secret.delete (admin): id (required)
 secret.send (member): name (required), method, url, headers, body, body_base64
 secret.set (admin): id, name (required), description, value, hosts, agents, env
@@ -211,14 +212,14 @@ source.update (admin): id, root, title, repo, branch, subdir, authority, write_m
 status.create (admin): id, project (required), name (required), category (required), color, rank
 status.delete (admin): id (required), move_to
 status.update (admin): id (required), name, category, color, rank, is_default
-task.create (member): id, project, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, keep_estimate, labels, review, due_on, rank, template, handoff_limit, number, attachments, links, blocked_by, message
+task.create (member): id, project, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, keep_estimate, labels, review, model, effort, due_on, rank, template, handoff_limit, number, attachments, links, blocked_by, message
 task.delete (member): id (required)
 task.merge (member): task (required), ask, without_review, request_id (required)
 task.move (member): id (required), project (required)
 task.release (member): id (required)
 task.restore (member): id (required)
 task.take (member): id (required), minutes
-task.update (member): id (required), base_seq, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, due_on, rank, labels, add_labels, remove_labels, archived, handoff_limit, review
+task.update (member): id (required), base_seq, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, due_on, rank, labels, add_labels, remove_labels, archived, handoff_limit, review, model, effort
 template.create (member): id, project, name (required), title, description, preset
 template.delete (member): id (required)
 template.update (member): id (required), name, title, description, preset
@@ -27471,6 +27472,41 @@ SVA-2  [Todo]  Explosion effect  @bea
 200
 @artist  working on SVA-1  open=1 queue=0
 @ops  idle  open=0 queue=0
+
+=== GET /api/v1/w/games/agents/models
+200
+{
+ "agents": [
+  {
+   "effort": "",
+   "handle": "@artist",
+   "model": "",
+   "name": "Artist",
+   "program": "claude"
+  },
+  {
+   "effort": "",
+   "handle": "@ops",
+   "model": "",
+   "name": "Ops bot",
+   "program": "claude"
+  }
+ ],
+ "programs": [
+  {
+   "models": [],
+   "program": "claude"
+  }
+ ]
+}
+
+=== GET /api/v1/w/games/agents/models?format=text
+200
+@artist  claude  model: default  effort: default
+@ops  claude  model: default  effort: default
+
+claude, model=ID with the effort= each takes, the lightest first:
+  not known yet: leave the model out
 
 === GET /api/v1/w/games/agents/@ops/settings
 403

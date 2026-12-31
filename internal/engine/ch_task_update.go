@@ -41,6 +41,11 @@ type taskUpdateArgs struct {
 	// Review is whether the task's change is reviewed before it merges: yes,
 	// no, or default (null) for as the project is set.
 	Review Opt[string] `json:"review"`
+	// Model and Effort are the model and the reasoning level its assignee,
+	// an agent, works on it with from its next run on; default (null) for as
+	// the agent is set.
+	Model  Opt[string] `json:"model"`
+	Effort Opt[string] `json:"effort"`
 }
 
 // taskUpdate changes a task's fields: each one given, in the order of the
@@ -71,6 +76,7 @@ func taskUpdate(c *cx, a taskUpdateArgs) error {
 		u.archived,
 		u.handoffLimit,
 		u.review,
+		u.model,
 		u.labels,
 	}
 	for _, step := range steps {
@@ -346,6 +352,18 @@ func (u *taskEdit) review() error {
 	}
 	u.again = true
 	return u.c.reviewAgain(u.t)
+}
+
+// model says what the task's agent works on it with (chooseModel).
+func (u *taskEdit) model() error {
+	before := u.t
+	if err := u.c.chooseModel(&u.t, ifSaid(u.a.Model), ifSaid(u.a.Effort)); err != nil {
+		return err
+	}
+	u.p.put("model", before.Model, u.t.Model)
+	u.p.put("effort", before.Effort, u.t.Effort)
+	u.p.putRef("model_by", before.ModelBy, u.t.ModelBy)
+	return nil
 }
 
 // labels sets the task's labels: the whole list when one is given, then

@@ -517,6 +517,9 @@ type taskDetail struct {
 	// Review says how the task's change stands with its review, in words;
 	// "" when nobody wants it reviewed.
 	Review string `json:"review,omitempty"`
+	// WorksWith says which model and reasoning level its agent works on it
+	// with, in words, when they were chosen for the task; "" when not.
+	WorksWith string `json:"works_with,omitempty"`
 	// Seq is the workspace's position when this was read: ask for
 	// "since=Seq" later to get only what changed.
 	Seq int64 `json:"seq"`
@@ -614,6 +617,9 @@ func (d taskDetail) text() string {
 	b.WriteString(strings.Join(meta, "   ") + "\n")
 	if d.Review != "" {
 		b.WriteString("review: " + d.Review + "\n")
+	}
+	if d.WorksWith != "" {
+		b.WriteString("works with: " + d.WorksWith + "\n")
 	}
 	if t.Description != "" {
 		b.WriteString("---\n" + t.Description)

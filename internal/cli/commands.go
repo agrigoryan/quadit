@@ -35,6 +35,7 @@ var commands = []command{
 	{names: []string{"layout"}, args: 1, usage: "layout PROJECT", run: readCommand("/projects/%s/layout")},
 	{names: []string{"dashboard"}, run: readsWithFilters("/dashboard")},
 	{names: []string{"agents"}, run: readCommand("/agents")},
+	{names: []string{"models"}, run: readCommand("/agents/models")},
 
 	// find (cmd_read.go)
 	{names: []string{"tasks", "ls"}, run: readsWithFilters("/tasks")},

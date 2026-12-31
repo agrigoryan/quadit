@@ -9,7 +9,15 @@ An agent is a member of the workspace that a program does the work of: Claude Co
 
 A workspace admin creates the agent in Settings → Agents: its name and handle, its role (member or admin), the program it runs as, with a model, a reasoning level and instructions of its own, and optionally which projects it may touch, which changes it must ask a person before making, and how many times a week it may hand work on to another agent. Suspending it there turns it off: nothing starts it until it is resumed, and a run already waiting for it ends without starting.
 
-**Model and reasoning level.** The choices are the program's own: Quadit asks Claude Code, Codex and Antigravity which models they offer and which reasoning levels each model takes, when it starts, every six hours and on Check again (`GET /api/v1/w/-/agents/host` has them), so a new model shows up without a new Quadit. No model is started for that. Default leaves the choice to the program. While a program has given no list, and for a model the list leaves out (Another model), you type the model's name as the program takes it. A model that goes from the list stays chosen, marked as not in it; if the program no longer takes it, the run fails and says so. A level the model does not take is lowered to the highest it does. A change counts from the agent's next run.
+**Model and reasoning level.** The choices are the program's own: Quadit asks Claude Code, Codex and Antigravity which models they offer and which reasoning levels each model takes, when it starts, every six hours and on Check again (`GET /api/v1/w/-/agents/host` has them), so a new model shows up without a new Quadit. No model is started for that. Default leaves the choice to the program. While a program has given no list, and for a model the list leaves out, choose Another model and type its name as the program takes it. A model that goes from the list stays chosen, marked as not in it; if the program no longer takes it, the run fails and says so. A level the model does not take is lowered to the highest it does. A change counts from the agent's next run.
+
+**For one task, chat or schedule.** The same button chooses another model or level where the work asks for it; everything left alone goes on as the agent is set.
+
+- **A task** (`task.create` and `task.update {model, effort}`, `quadit update SVA-12 effort=high model=opus`, `default` to take it back): what its assignee works on it with. The task says who chose it. A review of it, or another agent asked something there, works as that agent is set. The model is one its assignee's program offers; given to an agent whose program does not have it, the task is worked on with that agent's own model, and says so.
+- **An agent chat** (`chat.set_model {id, model, effort}`): what its replies work with.
+- **A schedule** (`schedule.create` and `schedule.update {model, effort}`): what its messages are answered with, else what the chat's replies are. A reply that also answers a person's words works as the chat does.
+
+An agent that hands out tasks from a chat chooses for each by how hard the work is: lighter for small, clear work, higher for work that is hard to get right, and nothing for ordinary work. What you say holds ("use high for this one"), and an agent working by itself never changes what a person chose. `quadit models` (`GET /agents/models`) lists what each agent is set to and what its program offers.
 
 ## Where agents run
 
@@ -281,11 +289,11 @@ A schedule is a message Quadit posts in an agent chat at set times, as the perso
 ```
 quadit schedule                                    # those of the agent chats you read; chat=C-7 for one
 quadit schedule add C-7 "Check the open pull requests" daily=09:00 days=mon,fri zone=Europe/Berlin
-quadit schedule add C-7 "Look for failed builds" every=2h
+quadit schedule add C-7 "Look for failed builds" every=2h effort=low
 quadit schedule edit ID monthly=1 time=09:00       # pause, resume and delete take the ID too
 ```
 
-The changes are `schedule.create {chat, body, timing}`, `schedule.update {id, body, timing, paused}`, `schedule.run {id}` (a person's, Run now: post it now; a one-time schedule is then done and goes) and `schedule.delete {id}`; `GET /schedules` lists them.
+The changes are `schedule.create {chat, body, timing, model, effort}`, `schedule.update {id, body, timing, model, effort, paused}`, `schedule.run {id}` (a person's, Run now: post it now; a one-time schedule is then done and goes) and `schedule.delete {id}`; `GET /schedules` lists them.
 
 ## Tokens, scripts and MCP
 

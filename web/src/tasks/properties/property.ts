@@ -210,6 +210,9 @@ export interface BulkPart {
 export interface TaskFields {
   statusId: string;
   assigneeId: string;
+  /** What the agent it is assigned to works on it with; "" for the agent's own. */
+  model: string;
+  effort: string;
   priority: number;
   labelIds: string[];
   epicId: string;

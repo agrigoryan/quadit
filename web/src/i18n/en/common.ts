@@ -54,6 +54,8 @@ export const common = {
   "undo.what.priority": "the priority",
   "undo.what.labels": "the labels",
   "undo.what.review": "the review",
+  "undo.what.model": "the model and reasoning level",
+  "undo.what.effort": "the reasoning level",
   "undo.what.handoff_limit": "the hand-off limit",
   "undo.what.epic": "the epic",
   "undo.what.milestone": "the milestone",

@@ -41,6 +41,7 @@ api GET /api/v1/version
 api GET /api/v1/w/{workspace}/agents
 api GET /api/v1/w/{workspace}/agents/accounts
 api GET /api/v1/w/{workspace}/agents/host
+api GET /api/v1/w/{workspace}/agents/models
 api GET /api/v1/w/{workspace}/agents/{id}/settings
 api GET /api/v1/w/{workspace}/audit
 api GET /api/v1/w/{workspace}/bootstrap
@@ -249,6 +250,12 @@ change chat.reset arg id
 change chat.set_agent
 change chat.set_agent arg agent
 change chat.set_agent arg id
+change chat.set_model
+change chat.set_model arg effort
+change chat.set_model arg effort optional
+change chat.set_model arg id
+change chat.set_model arg model
+change chat.set_model arg model optional
 change cycle.create
 change cycle.create arg ends_on
 change cycle.create arg id
@@ -887,8 +894,12 @@ change samples.remove
 change schedule.create
 change schedule.create arg body
 change schedule.create arg chat
+change schedule.create arg effort
+change schedule.create arg effort optional
 change schedule.create arg id
 change schedule.create arg id optional
+change schedule.create arg model
+change schedule.create arg model optional
 change schedule.create arg timing
 change schedule.delete
 change schedule.delete arg id
@@ -897,7 +908,11 @@ change schedule.run arg id
 change schedule.update
 change schedule.update arg body
 change schedule.update arg body optional
+change schedule.update arg effort
+change schedule.update arg effort optional
 change schedule.update arg id
+change schedule.update arg model
+change schedule.update arg model optional
 change schedule.update arg paused
 change schedule.update arg paused optional
 change schedule.update arg timing
@@ -1008,6 +1023,8 @@ change task.create arg description
 change task.create arg description optional
 change task.create arg due_on
 change task.create arg due_on optional
+change task.create arg effort
+change task.create arg effort optional
 change task.create arg epic
 change task.create arg epic optional
 change task.create arg estimate
@@ -1026,6 +1043,8 @@ change task.create arg message
 change task.create arg message optional
 change task.create arg milestone
 change task.create arg milestone optional
+change task.create arg model
+change task.create arg model optional
 change task.create arg number
 change task.create arg number optional
 change task.create arg parent
@@ -1083,6 +1102,8 @@ change task.update arg description
 change task.update arg description optional
 change task.update arg due_on
 change task.update arg due_on optional
+change task.update arg effort
+change task.update arg effort optional
 change task.update arg epic
 change task.update arg epic optional
 change task.update arg estimate
@@ -1094,6 +1115,8 @@ change task.update arg labels
 change task.update arg labels optional
 change task.update arg milestone
 change task.update arg milestone optional
+change task.update arg model
+change task.update arg model optional
 change task.update arg parent
 change task.update arg parent optional
 change task.update arg priority
@@ -1277,6 +1300,7 @@ cli logout
 cli ls
 cli me
 cli memory
+cli models
 cli new
 cli pick
 cli read

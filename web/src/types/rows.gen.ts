@@ -154,6 +154,8 @@ export interface Chat {
   number: number;
   agent_id?: string;
   context_from_seq?: number;
+  model?: string;
+  effort?: string;
   created_at: number;
   created_seq: number;
   updated_seq: number;
@@ -982,6 +984,8 @@ export interface Schedule {
   created_by: string;
   body: string;
   timing: Timing;
+  model?: string;
+  effort?: string;
   next_at?: number;
   paused_at?: number;
   paused_for?: string;
@@ -1072,6 +1076,9 @@ export interface Task {
   asked_by?: string;
   review?: string;
   review_by?: string;
+  model?: string;
+  effort?: string;
+  model_by?: string;
   parent_id?: string;
   epic_id?: string;
   milestone_id?: string;

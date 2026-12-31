@@ -42,7 +42,11 @@ type taskCreateArgs struct {
 	Labels       []string `json:"labels"`
 	// Review is whether the task's change is reviewed before it merges: yes,
 	// no, or left out for as the project is set.
-	Review   string `json:"review"`
+	Review string `json:"review"`
+	// Model and Effort are the model and the reasoning level its assignee,
+	// an agent, works on it with, left out for as the agent is set.
+	Model    string `json:"model"`
+	Effort   string `json:"effort"`
 	DueOn    string `json:"due_on"`
 	Rank     string `json:"rank"`
 	Template string `json:"template"`
@@ -164,6 +168,9 @@ func taskCreate(c *cx, a taskCreateArgs) error {
 		return err
 	}
 	if err := c.reviewWish(&t, a.Review); err != nil {
+		return err
+	}
+	if err := c.chooseModel(&t, &a.Model, &a.Effort); err != nil {
 		return err
 	}
 	if isOutside(a.WaitingOn) {

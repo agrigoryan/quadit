@@ -139,10 +139,14 @@ type Chat struct {
 	// ContextFromSeq is where the context was last reset: no agent is given
 	// what was said before it. 0 when it never was.
 	ContextFromSeq int64 `json:"context_from_seq,omitempty" db:"context_from_seq"`
-	CreatedAt      int64 `json:"created_at" db:"created_at"`
-	CreatedSeq     int64 `json:"created_seq" db:"created_seq"`
-	UpdatedSeq     int64 `json:"updated_seq" db:"updated_seq"`
-	ActivitySeq    int64 `json:"activity_seq" db:"activity_seq"` // the last event on it or in it
+	// Model and Effort are the model and the reasoning level of the replies
+	// here, "" each as the agent is set (Works).
+	Model       string `json:"model,omitempty" db:"model"`
+	Effort      string `json:"effort,omitempty" db:"effort"`
+	CreatedAt   int64  `json:"created_at" db:"created_at"`
+	CreatedSeq  int64  `json:"created_seq" db:"created_seq"`
+	UpdatedSeq  int64  `json:"updated_seq" db:"updated_seq"`
+	ActivitySeq int64  `json:"activity_seq" db:"activity_seq"` // the last event on it or in it
 }
 
 // Title is what a chat is called where only its key would name it: in an

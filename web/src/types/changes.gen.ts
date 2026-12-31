@@ -67,6 +67,11 @@ export interface Changes {
     id: string;
     agent: string;
   };
+  "chat.set_model": {
+    id: string;
+    model?: string | null;
+    effort?: string | null;
+  };
   "cycle.create": {
     id?: string;
     project: string;
@@ -551,6 +556,8 @@ export interface Changes {
     chat: string;
     body: string;
     timing: Timing | null;
+    model?: string;
+    effort?: string;
   };
   "schedule.delete": {
     id: string;
@@ -562,6 +569,8 @@ export interface Changes {
     id: string;
     body?: string | null;
     timing?: Timing | null;
+    model?: string | null;
+    effort?: string | null;
     paused?: boolean | null;
   };
   "secret.delete": {
@@ -649,6 +658,8 @@ export interface Changes {
     keep_estimate?: boolean;
     labels?: string[];
     review?: string;
+    model?: string;
+    effort?: string;
     due_on?: string;
     rank?: string;
     template?: string;
@@ -705,6 +716,8 @@ export interface Changes {
     archived?: boolean | null;
     handoff_limit?: number | null;
     review?: string | null;
+    model?: string | null;
+    effort?: string | null;
   };
   "template.create": {
     id?: string;

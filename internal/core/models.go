@@ -4,6 +4,7 @@
 package core
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -66,6 +67,45 @@ func WithoutDefault(models []Model) []Model {
 	return out
 }
 
+// offered is where among models the one an agent set to model works with
+// is, -1 when it is not known.
+func offered(models []Model, model string) int {
+	return slices.IndexFunc(models, func(m Model) bool {
+		return model == "" && m.Default || model != "" && (m.ID == model || m.Same == model)
+	})
+}
+
+// ModelNamed is the model of models that a person or an agent means by
+// name: its id, its other id or its name, in any case.
+func ModelNamed(models []Model, name string) (Model, bool) {
+	for _, is := range []func(Model) string{
+		func(m Model) string { return m.ID }, func(m Model) string { return m.Same }, func(m Model) string { return m.Name },
+	} {
+		if at := slices.IndexFunc(models, func(m Model) bool { return name != "" && strings.EqualFold(is(m), name) }); at >= 0 {
+			return models[at], true
+		}
+	}
+	return Model{}, false
+}
+
+// Works is the model and the reasoning level a run works with: what was
+// chosen for its task or chat (model, effort; "" for nothing chosen) where
+// there is such a choice, else what agent is set to. A model its program
+// does not offer was chosen for another agent, or is offered no more, and
+// does not count. The level is one the model takes (LevelFor).
+func Works(models []Model, agent Member, model, effort string) (string, string) {
+	if agent.AccountID != "" {
+		models = WithoutDefault(models)
+	}
+	if model == "" || offered(models, model) < 0 {
+		model = agent.Model
+	}
+	return model, LevelFor(models, model, cmp.Or(effort, agent.Effort))
+}
+
+// Levels are the reasoning levels the programs know, the lightest first.
+func Levels() []string { return slices.Clone(levelOrder) }
+
 // levelOrder are the reasoning levels the programs know, the lightest
 // first.
 var levelOrder = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
@@ -77,9 +117,7 @@ var levelOrder = []string{"none", "minimal", "low", "medium", "high", "xhigh", "
 // it, another refuses the run), so Quadit asks for none. A model that is
 // not among models is not known here: its level is given as it is.
 func LevelFor(models []Model, model, level string) string {
-	at := slices.IndexFunc(models, func(m Model) bool {
-		return model == "" && m.Default || model != "" && (m.ID == model || m.Same == model)
-	})
+	at := offered(models, model)
 	if level == "" || at < 0 || slices.Contains(models[at].Levels, level) {
 		return level
 	}

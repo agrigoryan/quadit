@@ -312,6 +312,10 @@ chat.set_agent -agent: not_found [agent] member "" does not exist in this worksp
 chat.set_agent -agent others wrong: invalid [id] "zz" is not a chat: use its key (C-7) or id
 chat.set_agent -id: invalid [id] "" is not a chat: use its key (C-7) or id
 chat.set_agent -id others wrong: invalid [id] "" is not a chat: use its key (C-7) or id
+chat.set_model {}: invalid [id] "" is not a chat: use its key (C-7) or id
+chat.set_model -effort: ok
+chat.set_model -id: invalid [id] "" is not a chat: use its key (C-7) or id
+chat.set_model -id others wrong: invalid [id] "" is not a chat: use its key (C-7) or id
 chat.reset {}: invalid [id] "" is not a chat: use its key (C-7) or id
 chat.reset -id: invalid [id] "" is not a chat: use its key (C-7) or id
 chat.reset -id others wrong: invalid [id] "" is not a chat: use its key (C-7) or id

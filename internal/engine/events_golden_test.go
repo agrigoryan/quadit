@@ -489,6 +489,7 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 	}
 	chat := mainChat("SVA")
 	do("chat.set_agent", M{"id": chat, "agent": "@artist"})
+	do("chat.set_model", M{"id": chat, "effort": "high"})
 	do("chat.reset", M{"id": chat})
 	do("message.create", M{"chat": chat, "body": "Plan the boss fight\nin two parts"})
 	weekly := do("schedule.create", M{"chat": chat, "body": "Plan the week", "timing": M{"kind": "once", "date": "2199-01-07", "time": "09:00", "zone": "Europe/Berlin"}}).Ref
@@ -748,7 +749,7 @@ func eventReview(t *testing.T, r *Runner, fence seam.Fence, st store.Store, ws s
 	// Never quiet, as its assignment asks a run.
 	var owner core.Member
 	ok("the owner", db.Get(ctx, &owner, store.Eq("role", string(core.RoleOwner))))
-	key := byRun(Actor{UserID: owner.UserID}, "task.create", M{"project": "MRG", "title": "Draw the moat", "assignee": "@merger", "review": "yes"}).Key
+	key := byRun(Actor{UserID: owner.UserID}, "task.create", M{"project": "MRG", "title": "Draw the moat", "assignee": "@merger", "review": "yes", "effort": "high"}).Key
 	start := func() (*seam.Grant, Actor) {
 		t.Helper()
 		g, wait, err := r.Grant(fence, id.New())

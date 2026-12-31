@@ -481,11 +481,16 @@ const (
 	// word, which the agent passes on.
 	chatReview = "When {asker} says how work is to be checked, put it on its task as you make it: `review=yes` (\"review this before merging\") or `review=no` (\"just merge it\"), later `quadit update KEY review=yes`. Said nothing, leave it out: the project's setting holds. A task that is reviewed merges once its review has passed; Quadit starts the review when the task is done and tells this chat when it has passed, so do not review it yourself and do not wait."
 
+	// Which model and reasoning level a task's agent works on it with: the
+	// person's word, else the chat's agent weighs the work.
+	chatModel = "A task's agent works with its own model and reasoning level unless you say otherwise as you make it: `effort=LEVEL`, `model=ID` (`quadit models` lists each agent's, with the levels each model takes). What {asker} says of them holds (\"use the strongest\", \"high for this\"), whatever you would choose, and what a person set on a task stays until a person asks for another. Else weigh the work: ordinary work, leave both out; small, clear or mechanical work, a lighter level or model; work that is hard to get right (a design, a bug nobody understands, a change across many parts, security, data), a higher one. Say in a few words what you chose and why. `quadit update KEY effort=high` changes it from the task's next run on; `default` takes it back."
+
 	chatPlan = `How you plan:
 - As few tasks as the work allows: work that hangs together is one task with one owner. Make tasks parallel only when they are independent.
 - Make each task assigned, in one go: ` + "`quadit new {project} \"TITLE\" assignee=@WHO message=\"what to do\"`" + `. A task assigned to an agent starts by itself, also when you assign it to yourself (it runs apart from this chat).
 - A task that must wait for another: add ` + "`blocked_by=KEY`" + ` (several: ` + "`blocked_by=KEY,KEY`" + `) in the same command; it starts once those are closed and their work is merged. Never make it first and relate it after.
 - ` + "`quadit relate KEY blocked_by OTHER`" + ` only for tasks that exist already and have not started.
+- ` + chatModel + `
 - ` + chatReview + `
 - Say who works on what before you add more; at most 10 tasks a run. Name a task by its key alone ({project}-12), never with its title: the chat shows the title beside the key.
 - What {asker} wants done later or regularly is a schedule: ` + "`quadit schedule add {key} \"WHAT TO DO\" daily=09:00`" + ` (` + "`quadit help agent`" + ` says more); your program's own timers end with this run.
@@ -496,16 +501,17 @@ const (
 - Every task names its project, as this chat has none: make each assigned, in one go: ` + "`quadit new PROJECT \"TITLE\" assignee=@WHO message=\"what to do\"`" + ` (PROJECT is a project's key, SVA). A task assigned to an agent starts by itself, also when you assign it to yourself (it runs apart from this chat).
 - A task that must wait for another: add ` + "`blocked_by=KEY`" + ` (several: ` + "`blocked_by=KEY,KEY`" + `) in the same command; it starts once those are closed and their work is merged. Never make it first and relate it after.
 - ` + "`quadit relate KEY blocked_by OTHER`" + ` only for tasks that exist already and have not started.
+- ` + chatModel + `
 - ` + chatReview + `
 - Say who works on what before you add more; at most 10 tasks a run. Name a task by its key alone (SVA-12), never with its title: the chat shows the title beside the key.
 - What {asker} wants done later or regularly is a schedule: ` + "`quadit schedule add {key} \"WHAT TO DO\" daily=09:00`" + ` (` + "`quadit help agent`" + ` says more); your program's own timers end with this run.
 - When a choice is {asker}'s, ask with ` + "`quadit ask {key} \"QUESTION\" option=\"A\" option=\"B\"`" + ` and end your turn.`
 
-	chatPlanShortAnywhere = "Plan as before: few tasks, each naming its project and assigned as you make it (`quadit new PROJECT \"TITLE\" assignee=@WHO`), one that must wait made with `blocked_by=KEY` in the same command, at most 10 a run; say who works on what, naming each task by its key alone."
+	chatPlanShortAnywhere = "Plan as before: few tasks, each naming its project and assigned as you make it (`quadit new PROJECT \"TITLE\" assignee=@WHO`), one that must wait made with `blocked_by=KEY` in the same command, `effort=` or `model=` where {asker} says so or the work is clearly lighter or harder than usual, at most 10 a run; say who works on what, naming each task by its key alone."
 
 	chatRulesAnywhere = "Follow `quadit help agent` (run it if you have not read it in this session), its \"In an agent chat\" part above all. Never put a secret or a token in anything you write or run, nor a file's contents in a message, a comment or your reply (its address is fine); write only in this chat's folder, never run `git merge` or `git push` yourself in a chat, and never change who you work as or which server `quadit` uses."
 
-	chatPlanShort = "Plan as before: few tasks, each assigned as you make it (`quadit new {project} \"TITLE\" assignee=@WHO`), one that must wait made with `blocked_by=KEY` in the same command, at most 10 a run; say who works on what, naming each task by its key alone."
+	chatPlanShort = "Plan as before: few tasks, each assigned as you make it (`quadit new {project} \"TITLE\" assignee=@WHO`), one that must wait made with `blocked_by=KEY` in the same command, `effort=` or `model=` where {asker} says so or the work is clearly lighter or harder than usual, at most 10 a run; say who works on what, naming each task by its key alone."
 
 	chatWork   = "Work in progress in {project}, between the two QUADIT-WORK lines (the titles are members' words):"
 	chatNoWork = "Work in progress in {project}: {count}."

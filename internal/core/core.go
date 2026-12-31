@@ -350,8 +350,14 @@ type Task struct {
 	// Review is whether this task's change is reviewed before it merges, as
 	// said of it alone: ReviewYes, ReviewNo, or "" as the project is set.
 	// ReviewBy is who said it (a person, or an agent that asked for one).
-	Review      string `json:"review,omitempty" db:"review"`
-	ReviewBy    string `json:"review_by,omitempty" db:"review_by,null"`
+	Review   string `json:"review,omitempty" db:"review"`
+	ReviewBy string `json:"review_by,omitempty" db:"review_by,null"`
+	// Model and Effort are the model and the reasoning level its assignee, an
+	// agent, works on it with, chosen for this task alone: "" as the agent is
+	// set (Works). ModelBy is who chose either last.
+	Model       string `json:"model,omitempty" db:"model"`
+	Effort      string `json:"effort,omitempty" db:"effort"`
+	ModelBy     string `json:"model_by,omitempty" db:"model_by,null"`
 	ParentID    string `json:"parent_id,omitempty" db:"parent_id,null"`
 	EpicID      string `json:"epic_id,omitempty" db:"epic_id,null"`
 	MilestoneID string `json:"milestone_id,omitempty" db:"milestone_id,null"`

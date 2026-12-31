@@ -15,6 +15,8 @@ export function useTaskFields(draft: NewTaskDraft, { shared = false }: { shared?
   const [fields, setFields] = useState<TaskFields>({
     statusId: draft.statusId ?? "",
     assigneeId: draft.assigneeId ?? "",
+    model: "",
+    effort: "",
     priority: 0,
     labelIds: draft.labelIds ?? [],
     epicId: draft.epicId ?? "",
@@ -23,7 +25,13 @@ export function useTaskFields(draft: NewTaskDraft, { shared = false }: { shared?
     templateId: "",
   });
 
-  const change = (patch: Partial<TaskFields>) => setFields((f) => ({ ...f, ...patch }));
+  // A model is one of the agent's it was chosen for.
+  const change = (patch: Partial<TaskFields>) =>
+    setFields((f) => ({
+      ...f,
+      ...(patch.assigneeId !== undefined && patch.assigneeId !== f.assigneeId && { model: "" }),
+      ...patch,
+    }));
 
   function changeProject(id: string) {
     setProjectId(id);

@@ -805,10 +805,26 @@ func (c *cx) reviewGuard(t core.Task, m core.OperationMerge) (*opRefusal, error)
 	return refuseOp("not_reviewed", "%s is reviewed before it merges, and that has not passed", t.Key), nil
 }
 
+// personsWord says whether the change is a person's word, and whose: a
+// person's own, or that of a chat's run answering its person's message,
+// which passes on what they said. by is the actor otherwise.
+func (c *cx) personsWord() (by string, persons bool, err error) {
+	if c.actor.Kind == core.KindPerson || c.system {
+		return c.actor.UserID, true, nil
+	}
+	if c.run == nil || c.run.ByAgent {
+		return c.actor.UserID, false, nil
+	}
+	chat, err := c.tx.Count(c.ctx, "chats", store.Eq("thread_id", c.run.ThreadID))
+	if err != nil || chat == 0 {
+		return c.actor.UserID, false, err
+	}
+	return c.run.AskedBy, true, nil
+}
+
 // reviewWish applies what is said of one task's review, to its row's two
 // columns: "yes", "no", or "" (null) to leave it to the project. A person
-// says any, and so does a chat's run answering its person's own message:
-// that is their word. Any other agent may only ask for a review, and never
+// says any (personsWord). Any other agent may only ask for a review, and never
 // against a person's word.
 func (c *cx) reviewWish(t *core.Task, wish string) error {
 	wish = strings.ToLower(strings.TrimSpace(wish))
@@ -818,16 +834,9 @@ func (c *cx) reviewWish(t *core.Task, wish string) error {
 	if wish != "" && wish != core.ReviewYes && wish != core.ReviewNo {
 		return oneOf("review", "review", wish, []string{core.ReviewYes, core.ReviewNo, "default"})
 	}
-	by := c.actor.UserID
-	persons := c.actor.Kind == core.KindPerson || c.system
-	if !persons && c.run != nil && !c.run.ByAgent {
-		chat, err := c.tx.Count(c.ctx, "chats", store.Eq("thread_id", c.run.ThreadID))
-		if err != nil {
-			return err
-		}
-		if chat > 0 {
-			persons, by = true, c.run.AskedBy
-		}
+	by, persons, err := c.personsWord()
+	if err != nil {
+		return err
 	}
 	if wish == t.Review && (wish != core.ReviewYes || t.ReviewBy == by) {
 		return nil

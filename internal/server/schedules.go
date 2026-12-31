@@ -23,6 +23,8 @@ type scheduleView struct {
 	Body      string      `json:"body"`
 	Timing    core.Timing `json:"timing"`
 	Times     string      `json:"times"`
+	Model     string      `json:"model,omitempty"`
+	Effort    string      `json:"effort,omitempty"`
 	NextAt    int64       `json:"next_at,omitempty"`
 	PausedAt  int64       `json:"paused_at,omitempty"`
 	PausedFor string      `json:"paused_for,omitempty"`
@@ -70,7 +72,7 @@ func (who *viewer) scheduleViews(ctx context.Context, rows []core.Schedule) ([]s
 	for i, r := range rows {
 		ch := chats[r.ChatID]
 		views[i] = scheduleView{ID: r.ID, Chat: ch.Key(), Person: names.handle(r.PersonID), CreatedBy: names.handle(r.CreatedBy), Body: r.Body,
-			Timing: r.Timing, Times: r.Timing.String(), NextAt: r.NextAt, PausedAt: r.PausedAt, PausedFor: r.PausedFor, PostedAt: r.PostedAt, SkippedAt: r.SkippedAt}
+			Timing: r.Timing, Times: r.Timing.String(), Model: r.Model, Effort: r.Effort, NextAt: r.NextAt, PausedAt: r.PausedAt, PausedFor: r.PausedFor, PostedAt: r.PostedAt, SkippedAt: r.SkippedAt}
 	}
 	return views, nil
 }
@@ -109,6 +111,9 @@ func scheduleLine(v scheduleView) string {
 			zone = time.UTC
 		}
 		line += "  next " + time.UnixMilli(v.NextAt).In(zone).Format("Mon 2006-01-02 15:04 MST")
+	}
+	if with := chosenText(v.Model, v.Effort); with != "" {
+		line += "  with " + with
 	}
 	return line + "\n    " + oneLine(v.Body, 200)
 }

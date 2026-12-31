@@ -138,6 +138,7 @@ func (f *runFixture) opens() []runRoute {
 		// cycle's chart.
 		{"GET " + ws + "/dashboard", w + "/dashboard"},
 		{"GET " + ws + "/agents", w + "/agents"},
+		{"GET " + ws + "/agents/models", w + "/agents/models"},
 		{"GET " + ws + "/epics/{ref}/chart", w + "/epics/" + f.epic + "/chart"},
 		{"GET " + ws + "/cycles/{id}/chart", w + "/cycles/" + f.cycle + "/chart"},
 		// The starting copy and the lists of rows (each kind held to the

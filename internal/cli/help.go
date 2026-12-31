@@ -9,6 +9,7 @@ orient    me                         who am I: role, scope, hand-off limit, curs
           work                       what waits on me, what is assigned, unread inbox
           layout PROJECT             statuses, labels, members, epics, the estimates it takes
           dashboard | agents         where everything stands; what each agent is doing
+          models                     the models and reasoning levels each agent has
 find      tasks [filter=value ...]   assignee=me status=todo label=art open=1 q=text sort=priority
                                      count=1 for a number, view=SLUG for a saved view
                                      estimate=5,8 or estimate=M (a T-shirt size) or estimate=none
@@ -48,8 +49,9 @@ act       new PROJECT TITLE [field=value ...]      description=- reads it from s
                                      a merge decision is closed with decision.merge.close
           schedule [chat=C-7]        what Quadit posts in agent chats at set times, for the agent to do
           schedule add C-7 TEXT every=2h | daily=09:00 [days=mon,fri] | monthly=1 time=09:00 | once="2026-01-31 09:00"
-                                     zone=Europe/Berlin for another time zone than your profile's; every= is 15m or more
-          schedule edit ID [body=TEXT] [daily=... as above] | pause ID | resume ID | delete ID
+                                     zone=Europe/Berlin for another time zone than your profile's; every= is 15m or more;
+                                     model= and effort= for other than the chat's own
+          schedule edit ID [body=TEXT] [daily=... model=... as above] | pause ID | resume ID | delete ID
           attach KEY PATH ... [option=ID] | upload PATH | read [all | ID ...]
           download FILE [out=PATH] [preview=1]
                                      save a file (its id, or the address show prints) here under its
@@ -130,6 +132,10 @@ var helpTopics = map[string]string{
                                source says; it waits and says what it did or why not.
                                A change set to be reviewed first merges once its review passed;
                                a person can merge it before that with --without-review
+  update KEY effort=high model=ID
+                               the reasoning level and the model the task's agent works on it
+                               with from its next run on (quadit models lists them); default
+                               leaves them to the agent
   update KEY review=yes|no|default
                                whether another agent reviews the task's change before it merges;
                                default leaves it to the project's setting
@@ -266,6 +272,12 @@ In an agent chat
     A task assigned to an agent with a program is asked to start (a cap or a missing program says
     why it did not); a blocked one waits for its blockers. quadit relate KEY blocks OTHER orders
     tasks made before; it does not stop a run already under way.
+  - A task's agent works with its own model and reasoning level unless its task says otherwise:
+      quadit new SVA "TITLE" assignee=@WHO effort=high model=ID message="what to do"
+    quadit models lists each agent's models and the levels each takes. What the person says of them
+    holds, whatever you would choose. Else weigh the work: leave both out for ordinary work, go
+    lighter for small and clear work, higher for work that is hard to get right. Say what you
+    chose and why. quadit update KEY effort=…|default changes it from the task's next run on.
   - When the person says how a piece of work is to be checked, put it on its task as you make it:
     review=yes ("review this one before merging"), review=no ("just merge it"), or later quadit
     update KEY review=yes|no. When they say nothing, leave it out: the project's setting holds.

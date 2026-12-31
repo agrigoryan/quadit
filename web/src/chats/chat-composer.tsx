@@ -1,8 +1,9 @@
 // The message box docked at the foot of a chat: large, growing with what is
 // written up to a limit, then scrolling. Enter sends, Shift+Enter is a new
 // line (a mention being picked takes Enter first); Escape leaves the box
-// with the draft kept. Under the text, a row: the chat's agent and what
-// keeps it from answering now, if anything (the chat's run outlook), attach, mention, and
+// with the draft kept. Under the text, a row: the chat's agent, the
+// model and level of its replies, what keeps it from answering now, if
+// anything (the chat's run outlook), attach, mention, and
 // Send, which is Stop while a run of the chat is open (a message written
 // then is still sent with Enter or its own button, and reaches the agent as
 // it works; "Stop and send" stops it first). With no agent chosen yet the row
@@ -12,10 +13,11 @@
 
 import { useRef, useState } from "react";
 import { ArrowUp, AtSign, Square } from "lucide-react";
-import { setChatAgent } from "@/chats/actions";
+import { setChatAgent, setChatModel } from "@/chats/actions";
 import { runOfThread } from "@/chats/marks";
 import { ChatAgentPicker, useAnsweringAgent } from "@/chats/chat-agent";
 import { useCan } from "@/data/access";
+import { useModelsFor } from "@/data/agent-models";
 import { readyFiles } from "@/data/comment-files";
 import { useMember, useRows } from "@/data/selectors";
 import { useStore } from "@/data/store";
@@ -32,6 +34,7 @@ import { Avatar } from "@/ui/avatar";
 import { IconButton } from "@/ui/button";
 import { AttachButton, useDropFiles, WaitingFiles } from "@/ui/comment-files";
 import { MentionTextarea, startMention } from "@/ui/mention-textarea";
+import { ModelPicker } from "@/ui/model-picker";
 import { Tooltip } from "@/ui/tooltip";
 
 /** The chat's open run, the one at work before one that waits for it: what Stop stops. */
@@ -71,6 +74,7 @@ export function ChatComposer({ chat }: { chat: Chat }) {
   const { over, drop } = useDropFiles(addFiles);
   const box = useRef<HTMLTextAreaElement>(null);
   const agent = useAnsweringAgent(chat);
+  const models = useModelsFor(agent);
   /** The picker is open: since Send was pressed with no agent to send to (then the pick sends), or by itself. */
   const [picking, setPicking] = useState<"send" | "pick" | null>(null);
   const can = useCan();
@@ -155,11 +159,22 @@ export function ChatComposer({ chat }: { chat: Chat }) {
       />
 
       <div className="flex items-center gap-1 px-2 pb-2">
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 pl-1.5 text-xs text-ink-2">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 pl-1.5 text-xs text-ink-2 max-md:flex-wrap">
           {agent ? (
             <>
               <Avatar member={agent} size="xs" />
               <span className="shrink-0 font-medium text-ink">{agent.name}</span>
+              {can.keepChat(chat) && (
+                <ModelPicker
+                  models={models}
+                  base={agent}
+                  own={t("works.own")}
+                  model={chat.model ?? ""}
+                  effort={chat.effort ?? ""}
+                  look="bare"
+                  onPick={(choice) => setChatModel(chat, choice)}
+                />
+              )}
             </>
           ) : (
             <ChatAgentPicker
@@ -171,7 +186,7 @@ export function ChatComposer({ chat }: { chat: Chat }) {
           )}
           {agent && (
             // What keeps it from answering, as the server works it out now.
-            <div aria-live="polite" className="min-w-0 truncate [&>p]:block [&>p]:truncate [&_svg]:hidden">
+            <div aria-live="polite" className="min-w-0 truncate max-md:order-first max-md:basis-full max-md:empty:hidden [&>p]:block [&>p]:truncate [&_svg]:hidden">
               <OutlookLine task={task} agent={agent} />
             </div>
           )}
