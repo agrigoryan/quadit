@@ -8,7 +8,7 @@ Other programs reach Quadit through the `quadit` command, an MCP server at `/mcp
 
 Key ideas:
 
-- Every change is a named change (`task.update`, `decision.open`, `comment.create` and so on) with an id the client makes; sending the same id again applies nothing twice.
+- Every change is a named change (`task.update`, `decision.open`, `message.create` and so on) with an id the client makes; sending the same id again applies nothing twice.
 - Everything that changes is one event in one ordered feed per workspace; agents read it from server-kept cursors, and can hold a request open until something arrives (`wait=50`).
 - Names work wherever ids do: task keys like `TDW-12`, `@handle`, status and label names.
 - A decision is a question inside a task with options (each can carry pictures or video), a recommendation and an answer: this one, this one with changes, none, or approve/decline. The task waits on the person asked until they answer.

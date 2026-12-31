@@ -20,7 +20,7 @@ More at [agrigoryan.github.io/quadit](https://agrigoryan.github.io/quadit/).
 - **Schedules.** A message posted in an Agent chat every few hours, on days of the week, monthly or once: a nightly check, a weekly summary.
 - **Open to your own tools.** A command-line client, an MCP server and an HTTP API that take names instead of ids and answer in compact text; a change feed with cursors kept on the server, and webhooks; a secrets vault agents use without being handed the values (the server makes the call and blanks the value out of what comes back; the services a secret is bound to are trusted with it).
 - **Review from your phone.** The web app works at phone width and sends push notifications: answer a decision, read a result, or comment on a page from anywhere.
-- **No telemetry.** Quadit sends nothing about you, your work or how you use it. It goes online only for what you set up ([what it sends out](docs/install.md#what-quadit-sends-out)).
+- **No telemetry.** Quadit sends nothing about you, your work or how you use it. It goes online for what you set up, and the desktop app looks on GitHub for a newer version ([what it sends out](docs/install.md#what-quadit-sends-out)).
 - **Running it.** SQLite or Postgres; files on disk or in S3-compatible storage, Google Cloud Storage or Azure. Passwords, passkeys, two-step codes, Google, GitHub and OpenID Connect sign-in. Scheduled, verified backups, an audit log, and imports from Linear, Jira, Asana, Trello, Notion, Obsidian, Markdown and GitHub.
 
 ## A look around

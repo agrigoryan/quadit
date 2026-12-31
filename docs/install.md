@@ -173,7 +173,7 @@ The install secret is not in the copies either: keep `secret.key` somewhere that
 
 An admin can download a workspace as one zip of open formats, in Settings → General → Export workspace or with `GET /api/v1/w/SLUG/export`: tasks and pages as Markdown, every table as JSON, and the uploaded files. Its `README.txt` says what is where.
 
-An export is complete: it contains everything in the workspace, every project and every member's private pages included, which the admin who exports could not open in the app. Treat the file accordingly. A token limited to some projects is refused an export, and each export is written to the audit log.
+An export contains every project and every member's private pages, which the admin who exports could not open in the app. Only other people's workspace agent chats are left out, with their files and their agents' work in them. Treat the file accordingly. A token limited to some projects is refused an export, and each export is written to the audit log.
 
 ## Upgrades
 

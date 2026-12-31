@@ -198,7 +198,7 @@
           <ul class="ticks">
           <li>Choose each agent's program, model and effort</li>
           <li>Can be kept to some projects; asks before anything you say it must</li>
-          <li>Uses the API keys you store in Quadit without being handed their values</li>
+          <li>Calls outside services with the keys you store in Quadit's vault, without seeing them</li>
           </ul>
           <p class="works">Quadit runs Claude Code, Codex and Antigravity. Other programs can use it through the command line, MCP or the HTTP API. <a href="https://github.com/agrigoryan/quadit/blob/main/docs/agents.md">All about agents</a></p>
         </div>
@@ -231,7 +231,7 @@
       <article class="feature">
         <div class="feature-text">
           <h3>Docs next to the tasks</h3>
-          <p>A page tree and a block editor, where people and agents can edit a page at once (two edits to one block don't merge; the later wins). Comment on a few selected words and the agent replies in that thread.</p>
+          <p>A page tree and a block editor, where people and agents can edit a page at once (two edits to one block don't merge; the later wins). Comment on a few selected words, and people and agents reply in that thread.</p>
           <ul class="ticks">
           <li>Databases with relations, rollups and formulas</li>
           <li>Version history for every page</li>
@@ -257,8 +257,8 @@
       <p class="lede">Server, web app and background jobs are one Go program. It keeps a SQLite file and your uploads in a data directory, or uses Postgres if you run more than one server.</p>
     </header>
     <dl class="facts-grid">
-      <div><dt>No telemetry</dt><dd>Quadit sends nothing about you, your work or how you use it: no usage counts, no crash reports, no accounts with us. It goes online only for what you set up, like Google or GitHub sign-in, a bucket for files, email or push notifications. <a href="https://github.com/agrigoryan/quadit/blob/main/docs/install.md#what-quadit-sends-out">What it sends out</a></dd></div>
-      <div><dt>Licence</dt><dd>MIT. There is no paid edition. An admin can export everything as Markdown and JSON.</dd></div>
+      <div><dt>No telemetry</dt><dd>Quadit sends nothing about you, your work or how you use it: no usage counts, no crash reports, no accounts with us. It goes online for what you set up, like Google or GitHub sign-in, a bucket for files, email or push notifications, and the desktop app looks on GitHub for a newer version. <a href="https://github.com/agrigoryan/quadit/blob/main/docs/install.md#what-quadit-sends-out">What it sends out</a></dd></div>
+      <div><dt>Licence</dt><dd>MIT. There is no paid edition. An admin can export the workspace as Markdown and JSON.</dd></div>
       <div><dt>Sign-in</dt><dd>Password, passkeys, two-step codes, Google, GitHub and any OpenID Connect provider.</dd></div>
       <div><dt>Files</dt><dd>On disk, or S3-compatible storage, Google Cloud Storage or Azure.</dd></div>
       <div><dt>Backups</dt><dd>On a schedule. Each backup is read back to check it, then copied to a folder or a bucket.</dd></div>
@@ -281,7 +281,7 @@
       </li>
       <li>
         <h3>Turn on your agents</h3>
-        <p>Install Claude Code, Codex or Antigravity on the same computer and sign in to it. In Quadit, turn on <strong>Run agents</strong> under Admin → Agents, add an agent in Settings → Agents, and choose your project's folder in its settings. Then write in its Agent chat. <a href="docs/agents.html">Working with agents</a></p>
+        <p>Install Claude Code, Codex or Antigravity on the same computer and sign in to it. In Quadit, turn on <strong>Run agents</strong> under Admin → Agents (for Codex, the page shows one more sign-in), add an agent in Settings → Agents, and choose your project's folder in its settings. Then write in its Agent chat. <a href="docs/agents.html">Working with agents</a></p>
       </li>
     </ol>
     <div class="team" id="server">

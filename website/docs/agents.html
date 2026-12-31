@@ -67,8 +67,8 @@
       <h2 id="set-up">Turn on your agents</h2>
       <p>Agents work on the computer that runs Quadit. With the desktop app set up on your computer, that is your computer. With a server, it is the server.</p>
       <ol>
-        <li><strong>Install the program.</strong> Put Claude Code, Codex or Antigravity on that computer and sign in to it there.</li>
-        <li><strong>Turn on Run agents</strong> in Admin → Agents. The page shows which programs it found and whether each is signed in. If one isn't, it gives you the command to run in a terminal. Codex needs a sign-in of its own for Quadit, once.</li>
+        <li><strong>Install the program.</strong> Put Claude Code, Codex or Antigravity on that computer and sign in to it there. It also needs git 2.29 or later.</li>
+        <li><strong>Turn on Run agents</strong> in Admin → Agents. The page shows which programs it found and whether each is signed in. If one isn't, it gives you the command to run in a terminal. Codex needs a sign-in of its own for Quadit, once. If your server uses Postgres, start it with <code>--run-agents</code>.</li>
         <li><strong>Add an agent</strong> in Settings → Agents: a name, a handle such as <code>@atlas</code>, and its program. You can also choose the model, write instructions for it, and limit it to some projects.</li>
         <li><strong>Set the project's folder</strong> in Settings → Projects → your project → Source. Pick a folder on that computer, or give the address of a git repository for Quadit to clone.</li>
       </ol>
@@ -101,7 +101,7 @@
 
       <h2 id="watch">Follow the work</h2>
       <p>The agent's words, its plan, the commands it runs and the files it changes show on the task or in the chat as they happen. When it finishes, its reply stays and the rest folds into one line, such as "Ran 6 commands and edited 3 files". Open the line to see each step.</p>
-      <p>You can write to an agent while it works. It gets your message at its next step and carries on. In a chat it answers you first. If it is going the wrong way, <strong>Stop and send</strong> stops it and starts it again with your message. <strong>Stop</strong> only stops it.</p>
+      <p>You can write to an agent while it works for you. It gets your message at its next step and carries on; one that comes too late starts its next turn. If it is working for someone else, your message waits until that work ends. In a chat it answers you first. If it is going the wrong way, <strong>Stop and send</strong> stops it and starts it again with your message. <strong>Stop</strong> only stops it.</p>
       <p>The Agents page has a page for each agent: what it needs from you, what it is working on, what comes next and what it finished lately.</p>
 
       <h2 id="back">When it comes back to you</h2>
@@ -121,7 +121,7 @@
           <div><p>Agents work directly in the folder, one at a time. Quadit merges and pushes nothing. It works with any folder.</p></div>
         </div>
       </div>
-      <p>With a branch for each task, you choose whether finished work merges by itself or a person is asked first, and whether Quadit then pushes to origin. It merges by itself and pushes unless you change that.</p>
+      <p>With a branch for each task, you choose whether finished work merges by itself or a person is asked first, and whether Quadit then pushes to origin. It merges by itself and pushes unless you change that. A repository that Quadit cloned is always pushed after a merge.</p>
 
       <h2 id="schedules">Work on a schedule</h2>
       <p>Ask for it in the chat, or add it yourself under <strong>Schedules</strong> at the chat's side:</p>
