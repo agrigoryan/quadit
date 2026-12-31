@@ -250,6 +250,7 @@ var claudeWithheld = []string{"AskUserQuestion", "CronCreate", "CronDelete", "Cr
 // waits: for a command in the background, or one in the foreground.
 var claudeHeartbeat = regexp.MustCompile(`\A\s*\{"type":"(keep_alive|tool_progress)"`)
 
+// Heartbeat is one of claudeHeartbeat.
 func (ClaudeCode) Heartbeat(line []byte) bool { return claudeHeartbeat.Match(line) }
 
 // Logged keeps a stream_event's delta as its kind, its block and its size,
