@@ -15,6 +15,7 @@ import { useRows, useRow, useTaskByKey } from "@/data/selectors";
 import { t } from "@/lib/i18n";
 import { removeRelation } from "@/detail/relations";
 import { baseWords, latestTree } from "@/insights/agents/worktree-words";
+import { useProjectSource } from "@/settings/projects/source-data";
 import { useTaskLink } from "@/nav/task-link";
 import type { Relation, Task } from "@/types/core";
 import { isLive, type Worktree } from "@/types/worktrees";
@@ -62,7 +63,7 @@ function waitedTree(trees: readonly Worktree[], blocker: Task | undefined): Work
 }
 
 /** The causes of a closed blocker whose work is waited for, and of them those where its worktree is. */
-const CLOSED = new Set(["working", "not_merged", "not_known"]);
+const CLOSED = new Set(["working", "not_merged", "not_known", "elsewhere"]);
 const IN_TREE = new Set(["not_merged", "not_known"]);
 
 /**
@@ -91,6 +92,7 @@ export function BlockedWait({ taskId, waits, wayOut = true }: { taskId: string; 
           blocker={blocker}
           tree={IN_TREE.has(cause) ? tree : undefined}
           inTree={IN_TREE.has(cause)}
+          merged={cause === "elsewhere" ? latestTree(trees, blocker.id) : undefined}
           back={() => back.current}
         />
       )}
@@ -104,6 +106,7 @@ function WayOut({
   blocker,
   tree,
   inTree,
+  merged,
   back,
 }: {
   taskId: string;
@@ -112,10 +115,13 @@ function WayOut({
   tree: Worktree | undefined;
   /** Whether what is waited for is in a worktree (not a run at work). */
   inTree: boolean;
+  /** The worktree whose work was merged into another branch than the waiting task goes into. */
+  merged: Worktree | undefined;
   back: () => HTMLElement | null;
 }) {
   const can = useCan();
   const task = useRow("tasks", taskId);
+  const source = useProjectSource(task?.project_id);
   const relation = useRows("relations").find(
     (r) => r.type === "blocks" && r.task_id === blocker.id && r.related_task_id === taskId,
   );
@@ -143,6 +149,14 @@ function WayOut({
   const removable = relation && task && can.editTask(task) && can.editTask(blocker) ? { relation, task } : null;
   return (
     <>
+      {merged && (
+        <span>
+          {fill(t("agents.waits.mergeOn"), {
+            from: baseWords(merged.base),
+            into: task?.merge_into || source?.base || t("agents.waits.thisBranch"),
+          })}
+        </span>
+      )}
       {inTree && (
         <span>
           {branch ? fill(t("agents.waits.mergeBranch"), { branch, base }) : fill(t("agents.waits.mergeIt"), { base })}

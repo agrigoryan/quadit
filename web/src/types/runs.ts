@@ -120,7 +120,8 @@ export type WaitsReason = "" | (typeof waitsReasons)[number];
  * Why a task that blocks a run's task keeps it waiting (core.BlockedCauses):
  * it is open, a run of it is at work, or it is closed with its worktree
  * holding commits not in its base (not_merged) or not known to hold none
- * (not_known: being made, or not known on disk).
+ * (not_known: being made, or not known on disk), or its work is merged into
+ * another branch than the waiting task goes into and not there yet (elsewhere).
  */
 export type BlockedCause = (typeof blockedCauses)[number];
 

@@ -307,6 +307,14 @@ func (in install) Pending(ctx context.Context, binding int64, lapse store.Lapse)
 		ORDER BY r.claimed_at, r.id`, binding); err != nil {
 		return p, err
 	}
+	if p.Behind, err = list[core.Run](ctx, in, "r", `FROM runs r JOIN tasks t ON t.thread_id = r.thread_id JOIN workspace_agents wa ON wa.workspace_id = r.workspace_id
+		WHERE r.state = 'requested' AND t.deleted_at IS NULL AND wa.allowed AND wa.enabled
+		AND EXISTS (SELECT 1 FROM task_relations x JOIN tasks b ON b.id = x.task_id JOIN worktrees w ON w.task_id = b.id
+			WHERE x.related_task_id = t.id AND x.type = 'blocks' AND (t.merge_into <> '' OR b.merge_into <> '')
+			AND w.binding = ? AND w.end_state = ?)
+		ORDER BY r.requested_at, r.id`, binding, core.TreeMerged); err != nil {
+		return p, err
+	}
 	if p.Requests, err = list[core.HostRequest](ctx, in, "", "FROM host_requests WHERE binding = ? AND state = ? ORDER BY asked_at, id",
 		binding, core.RequestOpen); err != nil {
 		return p, err

@@ -129,6 +129,8 @@ type Engine interface {
 	// (with lost), or unknown. Refused on a foreign row, and on a row
 	// owned by any claim or operation but owner.
 	Observed(fence Fence, tree string, version int64, facts WorktreeFacts, owner string) (Disk, error)
+	// Arrived says that the work of tree, merged, is in branch (Arrival).
+	Arrived(fence Fence, tree, branch string) error
 	// Start starts a queued operation, or a clean-up made here with the
 	// runner's fresh id. The guards are checked here.
 	Start(fence Fence, op OpStart) error
@@ -395,6 +397,7 @@ type Work struct {
 	Cleanups   []DueTree   `json:"cleanups"`
 	Sources    []string    `json:"sources"` // due for a check
 	Trees      []TreeToSee `json:"trees,omitempty"`
+	Arrivals   []Arrival   `json:"arrivals,omitempty"`
 }
 
 // Request is an open host_requests row of this binding.
@@ -492,6 +495,17 @@ type DueTree struct {
 	Source    OpSource `json:"source"`
 	Branch    string   `json:"branch"`
 	Isolation string   `json:"isolation,omitempty"`
+}
+
+// Arrival is work merged into one branch that a task waits to see in
+// another: the holder looks whether Branch holds Head, and says so once it
+// does (Arrived). The source's base is its project's branch, which a Branch
+// that is not there yet is made from.
+type Arrival struct {
+	Tree   string   `json:"tree"`
+	Source OpSource `json:"source"`
+	Head   string   `json:"head"`
+	Branch string   `json:"branch"`
 }
 
 // TreeToSee is a tree the holder observes.

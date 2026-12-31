@@ -1123,6 +1123,7 @@ export interface Task {
   model?: string;
   effort?: string;
   model_by?: string;
+  merge_into?: string;
   parent_id?: string;
   epic_id?: string;
   milestone_id?: string;

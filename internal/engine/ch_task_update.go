@@ -46,6 +46,9 @@ type taskUpdateArgs struct {
 	// the agent is set.
 	Model  Opt[string] `json:"model"`
 	Effort Opt[string] `json:"effort"`
+	// MergeInto is the branch its work is merged into, from its next
+	// worktree on; default (null) for its project's.
+	MergeInto Opt[string] `json:"merge_into"`
 	// Promises are the promises of its epic's goal it is to keep, by number;
 	// none ([] or null) takes them away, as another epic does.
 	Promises Opt[[]int] `json:"promises"`
@@ -81,6 +84,7 @@ func taskUpdate(c *cx, a taskUpdateArgs) error {
 		u.handoffLimit,
 		u.review,
 		u.model,
+		u.mergeInto,
 		u.labels,
 	}
 	for _, step := range steps {
@@ -387,6 +391,18 @@ func (u *taskEdit) model() error {
 	u.p.put("effort", before.Effort, u.t.Effort)
 	u.p.putRef("model_by", before.ModelBy, u.t.ModelBy)
 	return nil
+}
+
+// mergeInto says which branch the task's work is merged into.
+func (u *taskEdit) mergeInto() error {
+	if !u.a.MergeInto.Set {
+		return nil
+	}
+	if err := u.c.chooseBranch(&u.t, refOf(u.a.MergeInto)); err != nil || u.t.MergeInto == u.before.MergeInto {
+		return err
+	}
+	u.p.put("merge_into", u.before.MergeInto, u.t.MergeInto)
+	return u.c.branchChosen(u.t)
 }
 
 // labels sets the task's labels: the whole list when one is given, then

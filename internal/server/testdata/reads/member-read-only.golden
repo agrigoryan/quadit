@@ -216,14 +216,14 @@ source.update (admin): id, root, title, repo, branch, subdir, authority, write_m
 status.create (admin): id, project (required), name (required), category (required), color, rank
 status.delete (admin): id (required), move_to
 status.update (admin): id (required), name, category, color, rank, is_default
-task.create (member): id, project, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, keep_estimate, labels, review, model, effort, promises, due_on, rank, template, handoff_limit, number, attachments, links, blocked_by, message
+task.create (member): id, project, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, keep_estimate, labels, review, model, effort, merge_into, promises, due_on, rank, template, handoff_limit, number, attachments, links, blocked_by, message
 task.delete (member): id (required)
 task.merge (member): task (required), ask, without_review, request_id (required)
 task.move (member): id (required), project (required)
 task.release (member): id (required)
 task.restore (member): id (required)
 task.take (member): id (required), minutes
-task.update (member): id (required), base_seq, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, due_on, rank, labels, add_labels, remove_labels, archived, handoff_limit, review, model, effort, promises
+task.update (member): id (required), base_seq, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, due_on, rank, labels, add_labels, remove_labels, archived, handoff_limit, review, model, effort, merge_into, promises
 template.create (member): id, project, name (required), title, description, preset
 template.delete (member): id (required)
 template.update (member): id (required), name, title, description, preset

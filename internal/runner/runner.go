@@ -153,8 +153,9 @@ type Runner struct {
 	refusalsSaid map[string]time.Time // the engine's refusals said in the log, by call and reason (fence.go)
 	chores       map[string]bool      // the holder's own acts under way (a source check, an inspection, a request), by what they act on
 	choresWG     sync.WaitGroup
-	closed       bool        // admission closed for good: the runner stops
-	tools        place.Tools // git, caffeinate and Git for Windows' sh, found once
+	fetched      map[string]time.Time // when a branch that work is awaited in was last fetched (arrivals.go)
+	closed       bool                 // admission closed for good: the runner stops
+	tools        place.Tools          // git, caffeinate and Git for Windows' sh, found once
 	claims       sync.WaitGroup
 }
 
@@ -184,7 +185,7 @@ func New(d Deps) (*Runner, error) {
 	r := &Runner{d: d, t: t, log: cmp.Or(d.Logger, slog.New(slog.DiscardHandler)), locks: locks.NewTable(), env: d.Env.Vars(),
 		wake: make(chan struct{}, 1), lost: make(chan struct{}), reserved: map[string]*claim{}, stopped: map[string]bool{},
 		programs: map[string]wire.ProgramFound{}, waits: map[string]*opWait{},
-		owned: map[string]bool{}, cleanups: map[string]*cleanupBackoff{}, chores: map[string]bool{}, retainedSet: map[string]*retained{}}
+		owned: map[string]bool{}, cleanups: map[string]*cleanupBackoff{}, chores: map[string]bool{}, fetched: map[string]time.Time{}, retainedSet: map[string]*retained{}}
 	r.eng = guarded{e: d.Engine, r: r}
 	r.log = slog.New(maskedHandler{h: r.log.Handler(), mask: d.Masker.Text}) // the server's log is masked as a run's is
 	r.alive, r.kill = context.WithCancel(context.Background())
@@ -411,6 +412,9 @@ func (r *Runner) round(ctx, work context.Context, grantAfter *time.Time) {
 					r.log.Warn("a tree was not observed", "tree", t.Tree, "err", err)
 				}
 			})
+		}
+		for _, a := range w.Arrivals {
+			r.chore(work, "arrival/"+a.Tree+" "+a.Branch, func(ctx context.Context) { r.checkArrival(ctx, a) })
 		}
 	}
 	r.pruneAnswers()

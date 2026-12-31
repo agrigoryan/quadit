@@ -2,7 +2,9 @@
 // blocks it is not done with: not closed (cause open), or closed (done)
 // while its work may not be in its base yet: a run of it is at work,
 // claimed or running (cause working), or its live worktree holds commits
-// not in its base (not_merged) or is not known to hold none (not_known). (A run of it only requested has done nothing yet,
+// not in its base (not_merged) or is not known to hold none (not_known), or
+// its work is not yet in the branch the waiting task goes into (elsewhere:
+// merge_into.go). (A run of it only requested has done nothing yet,
 // and starts only if still asked once claimed: it keeps nothing waiting.)
 // A canceled blocker never keeps it waiting; one with no worktree and no
 // run at work does until it is closed. Blocks that run in a circle keep no
@@ -38,24 +40,14 @@ const blockWalkMost = 1000
 // project, then number).
 func (r runReads) readBlocks(st *standing, runs []core.Run) error {
 	st.blocks = map[string]blocker{}
-	var taskIDs []string
+	var waiting []core.Task
 	for _, run := range runs {
 		if w := st.tasks[run.ThreadID]; w.Task != nil {
-			taskIDs = append(taskIDs, w.ID)
+			waiting = append(waiting, *w.Task)
 		}
 	}
-	rels, err := store.ListIn[core.Relation](r.ctx, r.db, "related_task_id", taskIDs, store.Eq("type", core.RelBlocks))
+	rels, blockers, err := blockersOf(r.ctx, r.db, waiting)
 	if err != nil || len(rels) == 0 {
-		return err
-	}
-	var blockerIDs []string
-	for _, rel := range rels {
-		blockerIDs = append(blockerIDs, rel.TaskID)
-	}
-	// Those in the trash too: one there is closed. One gone is no longer
-	// related to anything.
-	blockers, err := store.ListIn[core.Task](r.ctx, r.db, "id", blockerIDs)
-	if err != nil {
 		return err
 	}
 	var statusIDs []string
@@ -70,14 +62,13 @@ func (r runReads) readBlocks(st *standing, runs []core.Run) error {
 	for _, s := range statuses {
 		category[s.ID] = s.Category
 	}
-	blocking := map[string]core.Task{}
 	cause := map[string]string{}
 	var done []core.Task // closed blockers, waited for while their work may not be in
 	for _, b := range blockers {
 		switch cat := category[b.StatusID]; {
 		case cat == core.CatCanceled:
 		case b.DeletedAt == 0 && core.OpenCategory(cat):
-			blocking[b.ID], cause[b.ID] = b, core.BlockedOpen
+			cause[b.ID] = core.BlockedOpen
 		default: // closed: done, or in the trash
 			done = append(done, b)
 		}
@@ -87,17 +78,35 @@ func (r runReads) readBlocks(st *standing, runs []core.Run) error {
 		return err
 	}
 	for _, b := range blockers {
-		if why, waits := waited[b.ID]; waits && cause[b.ID] == "" {
-			blocking[b.ID], cause[b.ID] = b, why
+		if reason, waits := waited[b.ID]; waits && cause[b.ID] == "" {
+			cause[b.ID] = reason
 		}
 	}
-	if len(blocking) == 0 {
+	away, err := r.unreached(waiting, done, rels)
+	if err != nil {
+		return err
+	}
+	elsewhere := map[[2]string]bool{} // a blocker and the task it keeps waiting
+	for _, u := range away {
+		elsewhere[[2]string{u.tree.TaskID, u.waiting}] = true
+	}
+	why := func(rel core.Relation) string {
+		if cause[rel.TaskID] == "" && elsewhere[[2]string{rel.TaskID, rel.RelatedTaskID}] {
+			return core.BlockedElsewhere
+		}
+		return cause[rel.TaskID]
+	}
+	if len(cause)+len(elsewhere) == 0 {
 		return nil
+	}
+	byID := map[string]core.Task{}
+	for _, b := range blockers {
+		byID[b.ID] = b
 	}
 	// A block in a circle keeps nobody: its task reaches its blocker.
 	var from []string
 	for _, rel := range rels {
-		if _, ok := blocking[rel.TaskID]; ok {
+		if why(rel) != "" {
 			from = append(from, rel.RelatedTaskID)
 		}
 	}
@@ -108,20 +117,40 @@ func (r runReads) readBlocks(st *standing, runs []core.Run) error {
 	first := func(a, b core.Task) int {
 		return cmp.Or(cmp.Compare(a.ProjectID, b.ProjectID), cmp.Compare(a.Number, b.Number), cmp.Compare(a.ID, b.ID))
 	}
-	chosen := map[string]core.Task{}
+	chosen := map[string]core.Relation{}
 	for _, rel := range rels {
-		b, ok := blocking[rel.TaskID]
-		if !ok || reached[rel.RelatedTaskID][b.ID] {
+		if why(rel) == "" || reached[rel.RelatedTaskID][rel.TaskID] {
 			continue
 		}
-		if was, has := chosen[rel.RelatedTaskID]; !has || first(b, was) < 0 {
-			chosen[rel.RelatedTaskID] = b
+		if was, has := chosen[rel.RelatedTaskID]; !has || first(byID[rel.TaskID], byID[was.TaskID]) < 0 {
+			chosen[rel.RelatedTaskID] = rel
 		}
 	}
-	for task, b := range chosen {
-		st.blocks[task] = blocker{key: b.Key, projectID: b.ProjectID, cause: cause[b.ID]}
+	for task, rel := range chosen {
+		b := byID[rel.TaskID]
+		st.blocks[task] = blocker{key: b.Key, projectID: b.ProjectID, cause: why(rel)}
 	}
 	return nil
+}
+
+// blockersOf are the tasks that block the waiting ones, and what relates
+// them. Those in the trash too: one there is closed. One gone is no longer
+// related to anything.
+func blockersOf(ctx context.Context, db store.DB, waiting []core.Task) ([]core.Relation, []core.Task, error) {
+	var ids []string
+	for _, t := range waiting {
+		ids = append(ids, t.ID)
+	}
+	rels, err := store.ListIn[core.Relation](ctx, db, "related_task_id", ids, store.Eq("type", core.RelBlocks))
+	if err != nil || len(rels) == 0 {
+		return nil, nil, err
+	}
+	var from []string
+	for _, rel := range rels {
+		from = append(from, rel.TaskID)
+	}
+	blockers, err := store.ListIn[core.Task](ctx, db, "id", from)
+	return rels, blockers, err
 }
 
 // notMerged is, of the closed tasks, by id, why the work of those whose

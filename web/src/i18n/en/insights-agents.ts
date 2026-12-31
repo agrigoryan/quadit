@@ -154,10 +154,14 @@ export const agentsStrings = {
   "agents.waits.blocked.working": "Waits for {key}: it is closed, and its agent is still working on it.",
   "agents.waits.blocked.not_merged": "Waits for {key}: it is closed, but its work is not merged into {base} yet.",
   "agents.waits.blocked.not_known": "Waits for {key}: it is closed, but whether its work is merged is not known yet.",
+  "agents.waits.blocked.elsewhere":
+    "Waits for {key}: its work was merged into another branch than this task goes into, and has not reached this one's yet.",
   "agents.waits.blocked.hidden": "Waits for a task you cannot see.",
   // The ways out of a wait for a closed task's work (insights/agents/blocked-wait.tsx).
   "agents.waits.mergeBranch": "Merge its branch {branch} into {base}, or remove the relation.",
   "agents.waits.mergeIt": "Merge its work into {base}, or remove the relation.",
+  "agents.waits.mergeOn": "Merge {from} into {into}, or remove the relation.",
+  "agents.waits.thisBranch": "the branch of this task",
   "agents.waits.removeRelation": "Remove the relation",
   "agents.waits.removeRelationTitle": "Stop waiting for {key}?",
   "agents.waits.removeRelationBody":

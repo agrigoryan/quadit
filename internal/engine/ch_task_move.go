@@ -73,6 +73,7 @@ func taskMove(c *cx, a taskMoveArgs) error {
 	p.put("epic_id", t.EpicID, "")
 	p.put("milestone_id", t.MilestoneID, "")
 	p.put("cycle_id", t.CycleID, "")
+	p.put("merge_into", t.MergeInto, "")
 	keep, err := c.labelsIn(to, t.LabelIDs)
 	if err != nil {
 		return err
@@ -80,6 +81,7 @@ func taskMove(c *cx, a taskMoveArgs) error {
 	if err := c.setLabels(p, &t, keep); err != nil {
 		return err
 	}
+	t.MergeInto = ""
 	t.ProjectID, t.Number, t.Key = to.ID, n, to.Key+"-"+strconv.Itoa(n)
 	if err := c.saveTask(t, p, core.EventData{MovedFrom: oldKey, FromProjectID: oldProject}); err != nil {
 		return err

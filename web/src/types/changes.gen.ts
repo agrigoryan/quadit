@@ -687,6 +687,7 @@ export interface Changes {
     review?: string;
     model?: string;
     effort?: string;
+    merge_into?: string;
     promises?: number[];
     due_on?: string;
     rank?: string;
@@ -746,6 +747,7 @@ export interface Changes {
     review?: string | null;
     model?: string | null;
     effort?: string | null;
+    merge_into?: string | null;
     promises?: number[] | null;
   };
   "template.create": {

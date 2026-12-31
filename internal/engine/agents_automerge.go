@@ -317,7 +317,7 @@ func mergeWhy(reason, base string, paths []string) string {
 	case "checkout_dirty":
 		return "the main checkout has changes of its own" + in
 	case "checkout_busy":
-		return "the main checkout is busy, or not on " + base
+		return "the main checkout is busy, or " + base + " is checked out in another folder"
 	case "branch_moved":
 		return "the task's branch moved after its run ended"
 	case "base_missing":

@@ -518,6 +518,9 @@ func (r *Runner) Pending(fence seam.Fence) (seam.Work, error) {
 			w.Messages = append(w.Messages, run.ClaimID)
 		}
 	}
+	if w.Arrivals, err = r.arrivals(p.Behind); err != nil {
+		return w, seamErr(err)
+	}
 	for _, q := range p.Requests {
 		req := seam.Request{ID: q.ID, Kind: q.Kind, Args: q.Args, AskedBy: q.AskedBy, TakenFence: seam.Fence(q.TakenFence)}
 		if q.Kind == core.RequestSourceSet {

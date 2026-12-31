@@ -358,9 +358,11 @@ type Task struct {
 	// Model and Effort are the model and the reasoning level its assignee, an
 	// agent, works on it with, chosen for this task alone: "" as the agent is
 	// set (Works). ModelBy is who chose either last.
-	Model       string `json:"model,omitempty" db:"model"`
-	Effort      string `json:"effort,omitempty" db:"effort"`
-	ModelBy     string `json:"model_by,omitempty" db:"model_by,null"`
+	Model   string `json:"model,omitempty" db:"model"`
+	Effort  string `json:"effort,omitempty" db:"effort"`
+	ModelBy string `json:"model_by,omitempty" db:"model_by,null"`
+	// MergeInto is the branch its work is merged into, "" for its project's.
+	MergeInto   string `json:"merge_into,omitempty" db:"merge_into"`
 	ParentID    string `json:"parent_id,omitempty" db:"parent_id,null"`
 	EpicID      string `json:"epic_id,omitempty" db:"epic_id,null"`
 	MilestoneID string `json:"milestone_id,omitempty" db:"milestone_id,null"`

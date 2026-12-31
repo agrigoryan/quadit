@@ -39,8 +39,8 @@ func apartNoted(ctx context.Context, g GitCall, dir string) bool {
 		return true // not known: git is asked to remove it
 	}
 	want := dir
-	if real, err := filepath.EvalSymlinks(filepath.Dir(dir)); err == nil {
-		want = filepath.Join(real, filepath.Base(dir)) // as git names it, itself gone or not
+	if parent, err := filepath.EvalSymlinks(filepath.Dir(dir)); err == nil {
+		want = filepath.Join(parent, filepath.Base(dir)) // as git names it, itself gone or not
 	}
 	for field := range strings.SplitSeq(string(out), "\x00") {
 		if p, ok := strings.CutPrefix(field, "worktree "); ok && filepath.Clean(filepath.FromSlash(p)) == want {

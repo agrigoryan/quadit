@@ -238,6 +238,13 @@ func (g guarded) Observed(fence seam.Fence, tree string, version int64, facts se
 	return v0, g.seenAs("Observed", err)
 }
 
+func (g guarded) Arrived(fence seam.Fence, tree, branch string) error {
+	if err := g.lost(); err != nil {
+		return err
+	}
+	return g.seenAs("Arrived", g.e.Arrived(fence, tree, branch))
+}
+
 func (g guarded) Start(fence seam.Fence, op seam.OpStart) error {
 	if err := g.lost(); err != nil {
 		return err

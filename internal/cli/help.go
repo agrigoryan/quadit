@@ -142,6 +142,9 @@ var helpTopics = map[string]string{
                                the reasoning level and the model the task's agent works on it
                                with from its next run on (quadit models lists them); default
                                leaves them to the agent
+  update KEY merge_into=BRANCH the branch the task's work is merged into, in place of its project's;
+                               it is made if it is not there; default is the project's. Before
+                               the task's work starts: it starts from that branch
   update KEY review=yes|no|default
                                whether another agent reviews the task's change before it merges;
                                default leaves it to the project's setting
@@ -285,6 +288,10 @@ In an agent chat
     holds, whatever you would choose. Else weigh the work: leave both out for ordinary work, go
     lighter for small and clear work, higher for work that is hard to get right. Say what you
     chose and why. quadit update KEY effort=…|default changes it from the task's next run on.
+  - A task's work is merged into its project's branch. When the person wants work kept apart until
+    all of it is there, make each of its tasks with merge_into=BRANCH, which the first of them makes
+    if it is not there. A task that waits for one merged into another branch waits until that work
+    is in its own.
   - When the person says how a piece of work is to be checked, put it on its task as you make it:
     review=yes ("review this one before merging"), review=no ("just merge it"), or later quadit
     update KEY review=yes|no. When they say nothing, leave it out: the project's setting holds.

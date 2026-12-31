@@ -14,6 +14,7 @@ import { epic } from "@/tasks/properties/epic";
 import { estimate } from "@/tasks/properties/estimate";
 import { handoffLimit } from "@/tasks/properties/handoff-limit";
 import { label } from "@/tasks/properties/label";
+import { mergeInto } from "@/tasks/properties/merge-into";
 import { model } from "@/tasks/properties/model";
 import { milestone } from "@/tasks/properties/milestone";
 import { parent } from "@/tasks/properties/parent";
@@ -45,6 +46,7 @@ const TABLE = [
   estimate,
   due,
   parent,
+  mergeInto,
   review,
   handoffLimit,
   project,
@@ -73,7 +75,7 @@ export const BULK: (TaskProperty<PropertyName> & { bulk: BulkPart })[] = [
 
 /**
  * The create dialog's, in its order: the parent before the due date, where
- * the panel has them the other way round, and the estimate last, after them.
+ * the panel has them the other way round, and the estimate after them.
  */
 export const CREATE: (TaskProperty<PropertyName> & { Create: ComponentType<CreateProps> })[] = [
   status,
@@ -85,6 +87,7 @@ export const CREATE: (TaskProperty<PropertyName> & { Create: ComponentType<Creat
   parent,
   due,
   estimate,
+  mergeInto,
 ];
 
 /**
@@ -106,6 +109,7 @@ export const TIMELINE: TaskProperty<PropertyName>[] = [
   estimate,
   due,
   parent,
+  mergeInto,
   review,
   project,
 ];

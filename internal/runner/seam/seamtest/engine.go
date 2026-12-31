@@ -428,6 +428,12 @@ func (e *Engine) Models(f seam.Fence, program string, models []core.Model, _ boo
 	return e.fenced(f)
 }
 
+// Arrived records its call: the tree, and the branch as its name.
+func (e *Engine) Arrived(f seam.Fence, tree, branch string) error {
+	e.record(Call{Method: "Arrived", Op: tree, Name: branch})
+	return e.fenced(f)
+}
+
 // Observed records its call, and answers Disk's.
 func (e *Engine) Observed(f seam.Fence, tree string, _ int64, facts seam.WorktreeFacts, owner string) (seam.Disk, error) {
 	e.record(Call{Method: "Observed", Op: tree, Name: owner, Observed: &facts})

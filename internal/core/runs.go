@@ -90,17 +90,19 @@ const (
 // it is open; or it is closed and its work may not be in its base yet: a
 // run of it is at work (working), its live worktree holds commits not in
 // its base (not_merged), or what its worktree holds is not known
-// (not_known).
+// (not_known); or its work was merged into another branch than the one the
+// waiting task goes into, and has not reached that yet (elsewhere).
 const (
 	BlockedOpen      = "open"
 	BlockedWorking   = "working"
 	BlockedNotMerged = "not_merged"
 	BlockedNotKnown  = "not_known"
+	BlockedElsewhere = "elsewhere"
 )
 
 // BlockedCauses are every cause of a blocked wait: the web app has words
 // for each (cmd/webtypes writes them out for it).
-var BlockedCauses = []string{BlockedOpen, BlockedWorking, BlockedNotMerged, BlockedNotKnown}
+var BlockedCauses = []string{BlockedOpen, BlockedWorking, BlockedNotMerged, BlockedNotKnown, BlockedElsewhere}
 
 // RunStates are every state a run can be in; RunReasons every reason a run
 // did not start or failed; WaitsReasons every reason a requested run waits,
