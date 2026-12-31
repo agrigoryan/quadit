@@ -55,6 +55,7 @@ const (
 	WaitsNoProgram           = "no_program"            // its agent has no program chosen
 	WaitsNoLongerAsked       = "no_longer_asked"       // nothing asks it any more, or its task, project or person no longer stands: it ends without starting
 	WaitsBlocked             = "blocked"               // a task that blocks its task is not closed, or its work is not in its base yet (WaitsFor.Task)
+	WaitsGoal                = "goal"                  // nobody has agreed yet to what its task's epic must deliver
 	WaitsNoSource            = "no_source"             // its project has no source
 	WaitsSourceNotReady      = "source_not_ready"      // its project's source is not ready
 	WaitsAgentsOff           = "agents_off"            // the install's agents are turned off
@@ -107,7 +108,7 @@ var BlockedCauses = []string{BlockedOpen, BlockedWorking, BlockedNotMerged, Bloc
 var (
 	RunStates    = []string{RunRequested, RunClaimed, RunRunning, RunDone, RunFailed, RunStopped, RunNotStarted}
 	RunReasons   = []string{RunNoAsker, RunNoProgram, RunCapped, RunNoProgress, RunNoLongerAsked, RunStartFailed, RunProgramError, RunIdle, RunTimeLimit, RunInterrupted, RunUsageLimit, RunNotSignedIn, RunWorkspaceDeleted}
-	WaitsReasons = []string{WaitsAgentOff, WaitsNoProgram, WaitsNoLongerAsked, WaitsBlocked, WaitsNoSource, WaitsSourceNotReady,
+	WaitsReasons = []string{WaitsAgentOff, WaitsNoProgram, WaitsNoLongerAsked, WaitsBlocked, WaitsGoal, WaitsNoSource, WaitsSourceNotReady,
 		WaitsSourceChanging, WaitsAgentsOff, WaitsAgentsElsewhere, WaitsQuiet, WaitsNotInstalled, WaitsNeedsAPIKeyAccount, WaitsNoAccountKey, WaitsNotSignedIn,
 		WaitsNoContainerImage, WaitsPaused,
 		WaitsWorkspaceNotAllowed, WaitsWorkspaceOff, WaitsAccountHeld, WaitsWorkspaceBusy,

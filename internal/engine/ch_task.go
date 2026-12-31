@@ -45,8 +45,10 @@ type taskCreateArgs struct {
 	Review string `json:"review"`
 	// Model and Effort are the model and the reasoning level its assignee,
 	// an agent, works on it with, left out for as the agent is set.
-	Model    string `json:"model"`
-	Effort   string `json:"effort"`
+	Model  string `json:"model"`
+	Effort string `json:"effort"`
+	// Promises are the promises of its epic's goal it is to keep, by number.
+	Promises []int  `json:"promises"`
 	DueOn    string `json:"due_on"`
 	Rank     string `json:"rank"`
 	Template string `json:"template"`
@@ -206,6 +208,9 @@ func taskCreate(c *cx, a taskCreateArgs) error {
 			return err
 		}
 		t.MilestoneID, t.EpicID = ms.ID, ms.EpicID
+	}
+	if t.Promises, err = c.taskPromises(t.EpicID, a.Promises); err != nil {
+		return err
 	}
 	if t.CycleID, err = c.taskCycle(project, a.Cycle); err != nil {
 		return err

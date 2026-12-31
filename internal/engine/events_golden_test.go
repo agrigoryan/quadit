@@ -491,6 +491,8 @@ func eventScenario(t *testing.T, st store.Store, quiet bool) (evs []core.Event, 
 	do("chat.set_agent", M{"id": chat, "agent": "@artist"})
 	do("chat.set_model", M{"id": chat, "effort": "high"})
 	do("chat.reset", M{"id": chat})
+	goal := as(artist, "goal.propose", M{"chat": chat, "epic": "Trains", "promises": []M{{"text": "The train moves", "proof": "Tryout"}}, "left_out": "Music", "ask": "@aram"}).Ref
+	do("goal.agree", M{"epic": goal, "promises": []M{{"text": "The train moves", "proof": "Tryout"}, {"text": "It rains"}}, "review": "yes"})
 	do("message.create", M{"chat": chat, "body": "Plan the boss fight\nin two parts"})
 	weekly := do("schedule.create", M{"chat": chat, "body": "Plan the week", "timing": M{"kind": "once", "date": "2199-01-07", "time": "09:00", "zone": "Europe/Berlin"}}).Ref
 	do("schedule.update", M{"id": weekly, "body": "Plan it", "paused": true})
@@ -786,5 +788,18 @@ func eventReview(t *testing.T, r *Runner, fence seam.Fence, st store.Store, ws s
 	end(g)
 	g, reviewer := start()
 	byRun(reviewer, "review.finish", M{"verdict": "pass", "body": "The moat holds water."})
+	end(g)
+	// A goal's check: a task of its own, whose run says what it found.
+	person := Actor{UserID: owner.UserID}
+	epic := byRun(person, "epic.create", M{"project": "MRG", "name": "The moat"}).Ref
+	byRun(person, "goal.agree", M{"epic": epic, "promises": []M{{"text": "The moat holds water"}}})
+	byRun(person, "goal.check", M{"epic": epic})
+	var checked core.Epic
+	ok("the goal", db.Get(ctx, &checked, store.Eq("id", epic)))
+	var check core.Task
+	ok("its check", db.Get(ctx, &check, store.Eq("id", checked.Goal.Check.TaskID)))
+	key = check.Key
+	g, checker := start()
+	byRun(checker, "goal.result", M{"promise": 1, "verdict": "pass", "note": "Filled it"})
 	end(g)
 }

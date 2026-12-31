@@ -131,7 +131,7 @@ decision.delete (member): id (required)
 decision.merge.close (member): id (required)
 decision.merge.pick (member): id (required), answer (required)
 decision.open (member): id, task, chat, kind, question (required), details, options, recommended, recommendation, ask, action, args
-decision.pick (member): id (required), option, outcome, note
+decision.pick (member): id (required), option, outcome, note, review
 decision.restore (member): id (required)
 decision.unclear (member): id (required), note (required)
 decision.update (member): id (required), question, details, recommendation, recommended
@@ -150,6 +150,10 @@ epic.create (member): id, project (required), name (required), description, stat
 epic.delete (member): id (required)
 epic.restore (member): id (required)
 epic.update (member): id (required), name, description, state, priority, lead, color, icon, start_on, target_on, rank
+goal.agree (member): epic (required), promises, left_out, review
+goal.check (member): epic (required)
+goal.propose (member): epic (required), project, promises (required), left_out, chat, ask, review
+goal.result (member): promise (required), verdict (required), note, attachments
 integration.create (admin): id, kind, name, project, config, secret, active
 integration.delete (admin): id (required)
 integration.update (admin): id, kind, name, project, config, secret, active
@@ -213,14 +217,14 @@ source.update (admin): id, root, title, repo, branch, subdir, authority, write_m
 status.create (admin): id, project (required), name (required), category (required), color, rank
 status.delete (admin): id (required), move_to
 status.update (admin): id (required), name, category, color, rank, is_default
-task.create (member): id, project, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, keep_estimate, labels, review, model, effort, due_on, rank, template, handoff_limit, number, attachments, links, blocked_by, message
+task.create (member): id, project, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, keep_estimate, labels, review, model, effort, promises, due_on, rank, template, handoff_limit, number, attachments, links, blocked_by, message
 task.delete (member): id (required)
 task.merge (member): task (required), ask, without_review, request_id (required)
 task.move (member): id (required), project (required)
 task.release (member): id (required)
 task.restore (member): id (required)
 task.take (member): id (required), minutes
-task.update (member): id (required), base_seq, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, due_on, rank, labels, add_labels, remove_labels, archived, handoff_limit, review, model, effort
+task.update (member): id (required), base_seq, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, due_on, rank, labels, add_labels, remove_labels, archived, handoff_limit, review, model, effort, promises
 template.create (member): id, project, name (required), title, description, preset
 template.delete (member): id (required)
 template.update (member): id (required), name, title, description, preset
@@ -40006,6 +40010,27 @@ OPS-2  [Todo]  Back up nightly  @ops
   "code": "not_found",
   "field": "epic",
   "message": "no epic \"Boss fight\""
+ }
+}
+
+=== GET /api/v1/w/games/epics/<epic Boss fight>/goal
+200
+{
+ "goal": null
+}
+
+=== GET /api/v1/w/games/epics/<epic Hardening>/goal
+200
+{
+ "goal": null
+}
+
+=== GET /api/v1/w/games/epics/<epic Scrapped>/goal
+404
+{
+ "error": {
+  "code": "not_found",
+  "message": "epic not found"
  }
 }
 

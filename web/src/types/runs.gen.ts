@@ -30,6 +30,7 @@ export const waitsReasons = [
   "no_program",
   "no_longer_asked",
   "blocked",
+  "goal",
   "no_source",
   "source_not_ready",
   "source_changing",

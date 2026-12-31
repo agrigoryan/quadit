@@ -199,6 +199,7 @@ export const agentsStrings = {
     "This task's work is on the machine that ran the agents before. A project admin abandons it on the task.",
   "agents.waits.tree_lost":
     "This task's earlier work was lost, with anything not merged. A project admin accepts the loss on the task.",
+  "agents.waits.goal": "Starts once its goal is approved",
   "agents.waits.merge_unresolved":
     "A merge into {project}'s folder was interrupted. A project admin looks at the folder, then closes the merge on its task.",
   "agents.waits.theProject": "The project",

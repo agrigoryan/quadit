@@ -492,7 +492,7 @@ func TestAnAgentAssigningItselfStartsWork(t *testing.T) {
 			w.finish(r, again, "Done.")
 			again = w.claim(r)
 		}
-		w.ownRunsOf(builder, "SVA-1", 12, 1)
+		w.ownRunsOf(builder, "SVA-1", outcomeCapForTest, 1)
 		capped, err := w.asRun(builder, again.Run.ID, "task.create", M{"project": "SVA", "title": "Music", "assignee": "@builder"})
 		if err != nil {
 			t.Fatal(err)
@@ -773,8 +773,9 @@ func TestAChatIsToldNothingItCannotHear(t *testing.T) {
 	})
 }
 
-// outcomeCapForTest is the chat's cap of outcome runs an hour (C10).
-const outcomeCapForTest = 12
+// outcomeCapForTest is the cap of outcome runs an hour of a chat (C10), and
+// that of runs agents ask of one agent.
+const outcomeCapForTest = 40
 
 // outcomeRuns writes n runs of the chat's agent on it that outcomes
 // started, claimed, a second apart in the last hour.

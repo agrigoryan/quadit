@@ -80,6 +80,9 @@ var commands = []command{
 	{names: []string{"unclear"}, args: 2, usage: "unclear DECISION NOTE", run: (*runner).unclear},
 	{names: []string{"close"}, args: 1, usage: "close DECISION [NOTE]", run: (*runner).closeQuestion},
 
+	// goals (cmd_goal.go)
+	{names: []string{"goal"}, args: 2, usage: goalUsage, run: (*runner).goal},
+
 	// chats' schedules (cmd_schedule.go)
 	{names: []string{"schedule"}, usage: scheduleUsage, run: (*runner).schedule},
 

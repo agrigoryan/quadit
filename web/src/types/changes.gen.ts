@@ -143,6 +143,7 @@ export interface Changes {
     option?: unknown;
     outcome?: string;
     note?: string;
+    review?: string;
   };
   "decision.restore": {
     id: string;
@@ -253,6 +254,30 @@ export interface Changes {
     start_on?: string | null;
     target_on?: string | null;
     rank?: string | null;
+  };
+  "goal.agree": {
+    epic: string;
+    promises?: PromiseArgs[] | null;
+    left_out?: string | null;
+    review?: string | null;
+  };
+  "goal.check": {
+    epic: string;
+  };
+  "goal.propose": {
+    epic: string;
+    project?: string;
+    promises: PromiseArgs[];
+    left_out?: string;
+    chat?: string;
+    ask?: string;
+    review?: string;
+  };
+  "goal.result": {
+    promise: number;
+    verdict: string;
+    note?: string;
+    attachments?: AttachArgs[];
   };
   "integration.create": {
     id?: string;
@@ -660,6 +685,7 @@ export interface Changes {
     review?: string;
     model?: string;
     effort?: string;
+    promises?: number[];
     due_on?: string;
     rank?: string;
     template?: string;
@@ -718,6 +744,7 @@ export interface Changes {
     review?: string | null;
     model?: string | null;
     effort?: string | null;
+    promises?: number[] | null;
   };
   "template.create": {
     id?: string;
@@ -907,6 +934,13 @@ export interface ProjectSettings {
   review?: string;
   review_small?: number;
   reviewer?: string;
+  goals?: boolean;
+}
+
+export interface PromiseArgs {
+  n?: number;
+  text?: string;
+  proof?: string;
 }
 
 export interface RenameOption {

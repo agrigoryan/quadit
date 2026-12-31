@@ -25,6 +25,8 @@ func (s *Server) epicRoutes() []route {
 	return []route{
 		{"GET " + w + "/epics/{ref}", s.workspaceMember(s.handleShowEpic), "One epic, by id or name: its state, priority, lead, dates and description, its progress, milestones (the next one marked), open tasks, resources and last comments. raw=1 gives its rows instead: the epic, its comments, links and their files.",
 			named + "; format: text; raw: true", "find"},
+		{"GET " + w + "/epics/{ref}/goal", s.workspaceMember(s.handleShowGoal), "An epic's goal: its promises, how far each is, the tasks that keep it, and what the last check of the whole found, with its files. {goal}, null for none.",
+			named, "find"},
 		{"GET " + w + "/epics/{ref}/activity", s.workspaceMember(s.handleListEpicActivity), "An epic's history, newest first: the changes to it and its milestones, and the comments and links on it, as feed events. {events, more}.",
 			named + "; before: feed position, to read on from the last event given; limit: default 50, at most 200", "find"},
 		{"GET " + w + "/epics/{ref}/chart", s.workspaceMember(s.handleShowEpicChart), "An epic's scope against started and done, day by day, from its start (or the day it was made) to today or its target date, whichever is later.",
@@ -154,6 +156,8 @@ type epicSummary struct {
 	Color       string `json:"color,omitempty"`
 	Icon        string `json:"icon,omitempty"`
 	Description string `json:"description,omitempty"`
+	// Goal is what it must deliver, nil when nobody said.
+	Goal *goalView `json:"goal,omitempty"`
 	// Milestones in their order, each with its tasks done of all (canceled
 	// left out); Next marks the soonest dated today or later whose tasks are
 	// not all done (one with none is not done), the first in order of a day.
@@ -248,6 +252,10 @@ func (who *viewer) epicSummary(ctx context.Context, epic core.Epic) (epicSummary
 		sum.Priority = engine.PriorityNames[epic.Priority]
 	}
 
+	if sum.Goal, err = who.goalView(ctx, epic); err != nil {
+		return epicSummary{}, err
+	}
+
 	// Milestones, each with its tasks, and the next of them (the web app marks the same one).
 	var milestones []core.Milestone
 	if err := who.db.List(ctx, &milestones, store.Q{Where: []store.Cond{store.Eq("epic_id", epic.ID), store.Live}, Order: "rank"}); err != nil {
@@ -319,6 +327,9 @@ func (sum epicSummary) text() string {
 	b.WriteString("\n")
 	if sum.Description != "" {
 		b.WriteString("\n" + strings.TrimSpace(sum.Description) + "\n")
+	}
+	if sum.Goal != nil {
+		b.WriteString(sum.Goal.text())
 	}
 	if len(sum.Milestones) > 0 {
 		b.WriteString("\n--- milestones\n")

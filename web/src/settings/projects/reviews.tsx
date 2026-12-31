@@ -1,4 +1,5 @@
-// A project's settings for reviews before merging: which changes another
+// A project's settings for goals and reviews: whether its larger work starts
+// with promises a person approves, and, of reviews before merging, which changes another
 // agent checks first, what counts as a small one, and which agent checks.
 // Reviews are of a task's branch: a project whose agents work straight in
 // its folder has none, and says so.
@@ -12,7 +13,7 @@ import { useAgentsFor } from "@/tasks/prompt-task";
 import type { Project, ProjectSettings } from "@/types/core";
 import type { ReviewRule } from "@/types/rows.gen";
 import { Avatar } from "@/ui/avatar";
-import { NativeSelect } from "@/ui/form";
+import { NativeSelect, SwitchRow } from "@/ui/form";
 import { Card, Section } from "@/ui/page-layout";
 import { Picker } from "@/ui/picker";
 
@@ -47,12 +48,23 @@ export function ProjectReviews({ project, disabled, onChange, sourcePath }: Prop
   const reviewer = agents.find((a) => a.user_id === settings.reviewer);
   const programs = new Set(agents.map((a) => a.program));
 
+  const first = (
+    <SwitchRow
+      title={t("goals.first")}
+      hint={t("goals.firstHint")}
+      checked={!!settings.goals}
+      disabled={disabled}
+      onChange={(goals) => onChange({ goals })}
+    />
+  );
+
   if (source?.mode === "in_place") {
     const [before, after = ""] = t("reviews.inPlace", { source: "\u0000" }).split("\u0000");
     return (
-      <Section title={t("reviews.title")}>
-        <Card>
-          <p className="text-sm text-ink-2">
+      <Section title={t("goals.settings")}>
+        <Card className="flex flex-col gap-3">
+          {first}
+          <p className="border-t border-line pt-3 text-sm text-ink-2">
             {before}
             <Link to={sourcePath} className="font-medium text-accent-text hover:underline">
               {t("project.tab.source")}
@@ -64,18 +76,21 @@ export function ProjectReviews({ project, disabled, onChange, sourcePath }: Prop
     );
   }
   return (
-    <Section title={t("reviews.title")}>
+    <Section title={t("goals.settings")}>
       <Card className="flex flex-col gap-3">
-        <Row id="review-rule" title={t("reviews.rule")} hint={t("reviews.ruleHint")}>
-          <NativeSelect
-            id="review-rule"
-            aria-describedby="review-rule-hint"
-            value={rule}
-            disabled={disabled}
-            onChange={(v) => onChange({ review: RULES.find((r) => r.value === v)?.value })}
-            options={RULES.map((r) => ({ value: r.value, label: r.label() }))}
-          />
-        </Row>
+        {first}
+        <div className="border-t border-line pt-3">
+          <Row id="review-rule" title={t("reviews.rule")} hint={t("reviews.ruleHint")}>
+            <NativeSelect
+              id="review-rule"
+              aria-describedby="review-rule-hint"
+              value={rule}
+              disabled={disabled}
+              onChange={(v) => onChange({ review: RULES.find((r) => r.value === v)?.value })}
+              options={RULES.map((r) => ({ value: r.value, label: r.label() }))}
+            />
+          </Row>
+        </div>
         {rule === "large" && (
           <Row id="review-small" title={t("reviews.small")} hint={t("reviews.smallHint")}>
             <NativeSelect

@@ -42,6 +42,7 @@ import { useAnswerKey } from "@/decisions/answer-key";
 import { useTaskDecisions } from "@/decisions/data";
 import { DecisionBlock } from "@/decisions/decision-block";
 import { joinPhrases, t } from "@/lib/i18n";
+import { GoalReport } from "@/goals/goal-report";
 import type { Chat } from "@/types/chats";
 import type { Attached, Message } from "@/types/core";
 import { isOpenRun, type Run } from "@/types/runs";
@@ -261,6 +262,12 @@ export function Conversation({ chat, loading, waiting }: Props) {
                       </li>
                     ) : null;
                   }
+                  case "goal":
+                    return (
+                      <li key={item.id} className="empty:hidden">
+                        <GoalReport epicId={item.epicId} taskId={item.taskId} />
+                      </li>
+                    );
                   case "line":
                     return item.line.kind === "outcome" ? (
                       <OutcomeThinLine

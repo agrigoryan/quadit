@@ -8,6 +8,7 @@ import { common } from "@/i18n/en/common";
 import { decisions } from "@/i18n/en/decisions";
 import { detail } from "@/i18n/en/detail";
 import { docs } from "@/i18n/en/docs";
+import { goals } from "@/i18n/en/goals";
 import { insights } from "@/i18n/en/insights";
 import { pages } from "@/i18n/en/pages";
 import { push } from "@/i18n/en/push.gen";
@@ -23,6 +24,7 @@ export const en = {
   ...detail,
   ...transcript,
   ...reviews,
+  ...goals,
   ...worktrees,
   ...chats,
   ...decisions,

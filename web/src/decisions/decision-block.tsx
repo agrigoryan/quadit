@@ -39,6 +39,9 @@ import {
   UnclearNote,
 } from "@/decisions/decision-meta";
 import { NoteDialog, type NotePrompt } from "@/decisions/note-dialog";
+import { askedGoal } from "@/goals/data";
+import { GoalAnswer } from "@/goals/goal-answer";
+import { PromiseList } from "@/goals/promise-list";
 import { MergeApproval } from "@/decisions/merge-approval";
 import { OptionCard } from "@/decisions/option-card";
 import { QuestionFiles } from "@/decisions/question-files";
@@ -112,7 +115,10 @@ export function DecisionBlock({ decision, answerKey = false }: Props) {
 }
 
 function AskedDecision({ decision, answerKey = false }: Props) {
-  const viewer = useViewer(decision);
+  const goal = useMemo(() => askedGoal(decision), [decision]);
+  const reader = useViewer(decision);
+  // A goal is asked as the list it was proposed with: another list is another question.
+  const viewer = goal ? { ...reader, canEdit: false, canReopen: false } : reader;
   const options = optionsOf(decision);
   const files = useOptionFiles(decision);
   const questionFiles = useQuestionFiles(decision);
@@ -191,6 +197,17 @@ function AskedDecision({ decision, answerKey = false }: Props) {
     });
   }
 
+  function askGoalChanges() {
+    setPrompt({
+      title: t("goals.askChanges.title"),
+      label: t("goals.askChanges.label"),
+      required: t("goals.askChanges.required"),
+      submit: t("goals.askChanges.submit"),
+      tone: viewer.mine ? "move" : "primary",
+      onSubmit: (note) => pick(decision, { outcome: "declined", note }),
+    });
+  }
+
   function askUnclear() {
     setPrompt({
       title: t("decision.unclear.title"),
@@ -228,9 +245,14 @@ function AskedDecision({ decision, answerKey = false }: Props) {
       />
       <DecisionHeader decision={decision} viewer={viewer} onEdit={() => setEditing(true)} onDelete={askDelete} />
       <h3 className="mt-1.5 text-lg leading-snug font-semibold tracking-tight text-balance">{decision.question}</h3>
-      {decision.details && <Markdown text={decision.details} by="shared" className="mt-1.5 text-ink-2" />}
+      {goal && (
+        <div className="mt-1.5">
+          <PromiseList promises={goal.promises} leftOut={goal.leftOut} aside={(p) => p.proof} />
+        </div>
+      )}
+      {!goal && decision.details && <Markdown text={decision.details} by="shared" className="mt-1.5 text-ink-2" />}
       <QuestionFiles files={questionFiles} />
-      {!choice && <ApprovalAction decision={decision} />}
+      {!choice && !goal && <ApprovalAction decision={decision} />}
       <UnclearNote decision={decision} viewer={viewer} />
       <DecisionResult decision={decision} viewer={viewer} onUnclear={askUnclear} />
 
@@ -317,7 +339,12 @@ function AskedDecision({ decision, answerKey = false }: Props) {
         </div>
       ) : (
         <>
-          {viewer.canAnswer && <ApprovalControls decision={decision} viewer={viewer} />}
+          {viewer.canAnswer &&
+            (goal ? (
+              <GoalAnswer decision={decision} goal={goal} viewer={viewer} onAskChanges={askGoalChanges} />
+            ) : (
+              <ApprovalControls decision={decision} viewer={viewer} />
+            ))}
           <div className="mt-1.5 -ml-1.5 flex flex-wrap items-center gap-1">
             <ThreadToggle decision={decision} open={talk} onToggle={() => setTalk(!talk)} label={askBack} />
             {viewer.canClose && !closing && <CloseButton onClick={() => setClosing(true)} />}

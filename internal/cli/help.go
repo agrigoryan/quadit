@@ -47,6 +47,12 @@ act       new PROJECT TITLE [field=value ...]      description=- reads it from s
           unclear DECISION NOTE
           close DECISION [NOTE]      a question no longer needed: closed, kept in the history, the note says why;
                                      a merge decision is closed with decision.merge.close
+          goal C-7 NAME promise="WHAT::PROOF" ... [left_out=TEXT] [review=yes|no] [project=KEY]
+                                     what a larger piece of work must deliver, put to a person before it starts; the
+                                     same NAME again changes it (promise="P2: NEW WORDS" rewords one). Its tasks:
+                                     new KEY TITLE epic=NAME promises=1,3
+          goal check NAME            check every promise again now, on what is merged
+          goal check P1 pass|fail|unchecked [NOTE] [file=PATH ...]     by the run that checks a goal
           schedule [chat=C-7]        what Quadit posts in agent chats at set times, for the agent to do
           schedule add C-7 TEXT every=2h | daily=09:00 [days=mon,fri] | monthly=1 time=09:00 | once="2026-01-31 09:00"
                                      zone=Europe/Berlin for another time zone than your profile's; every= is 15m or more;
@@ -281,6 +287,16 @@ In an agent chat
   - When the person says how a piece of work is to be checked, put it on its task as you make it:
     review=yes ("review this one before merging"), review=no ("just merge it"), or later quadit
     update KEY review=yes|no. When they say nothing, leave it out: the project's setting holds.
+  - Larger work can start with a goal: what it must deliver, as promises the person can check for
+    themselves. Start it so when the person asks to agree first, or when your prompt says this
+    project does:
+      quadit goal C-7 "Train level" promise="The train moves::Tryout, with video" promise="It stops at the wall::Test" left_out="Music"
+    puts it to them and ends your turn; they approve it, or ask for changes (propose the whole list
+    again, changed, under the same name). Then make its tasks with epic="Train level" promises=1,2:
+    every promise has a task, and tasks made before the approval wait for it. A small change needs
+    no goal. What you learn later that changes a promise is proposed again, never changed silently.
+    quadit epic "Train level" says how far each promise is. When all of it is merged Quadit has
+    another agent check every promise again, and this chat hears what that found.
   - Say who works on what before making more. A run makes at most 10 tasks: then ask the person.
   - A choice that is the person's: a decision on the chat, one each; its answer comes back to you.
   - What the person wants done later, or again and again, is a schedule: a message Quadit posts in

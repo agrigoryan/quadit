@@ -32,6 +32,8 @@ const (
 	schedules   = "a schedule posts in a chat: a chat's run makes and changes them (TestWhoseASchedulesWordsAre), a task's never"
 	postsNow    = "a person posts a schedule's message now; an agent does what it says"
 	reviewsOnly = "a verdict is a reviewer's: the run Quadit started to review the change gives it"
+	agrees      = "a goal is a person's to agree to: a run proposes it"
+	checksOnly  = "what a check of a goal found is said by the run that checks it"
 	cancelsOps  = "an operation is canceled by the person who asked it or a project admin"
 )
 
@@ -49,6 +51,8 @@ var refusedFor = map[string]string{
 	schedules:   "forbidden [] %s is a chat's run to make: this run is a task's",
 	postsNow:    "forbidden [] an agent does not run a schedule: do what it says instead",
 	reviewsOnly: "forbidden [] a verdict is given by the run that reviews the change",
+	checksOnly:  "forbidden [] what a check of a goal found is said by the run that checks it",
+	agrees:      "forbidden [] a goal is a person's to agree to: propose it with goal.propose (quadit goal)",
 	cancelsOps:  "forbidden [] canceling another's operation is for a person who is an admin of the project",
 }
 
@@ -68,6 +72,7 @@ var runClasses = map[string]string{
 	"doc.create": "", "doc.delete": "", "doc.edit": "", "doc.restore": "", "doc.revert": "", "doc.snapshot": "", "doc.update": "", "doc.write": "",
 	"emoji.create": "", "emoji.delete": "", "emoji.restore": "",
 	"epic.create": "", "epic.delete": "", "epic.restore": "", "epic.update": "",
+	"goal.agree": agrees, "goal.check": "", "goal.propose": schedules, "goal.result": checksOnly,
 	"integration.create": administers, "integration.delete": administers, "integration.update": administers,
 	"label.create": "", "label.delete": administers, "label.update": administers,
 	"link.remove": "", "link.set": "",
@@ -203,6 +208,9 @@ func ownRunFixtures(t *testing.T, st store.Store) map[string]string {
 	do("decision.close", M{"id": moot, "note": "settled in the comments"})
 	asked := asOwner("decision.open", M{"task": "RUN-1", "question": "Which boss?", "ask": "@runner", "options": []M{{"label": "Big"}, {"label": "Small"}}})
 	do("decision.pick", M{"id": asked, "option": 1})
+	goal := asOwner("epic.create", M{"project": "RUN", "name": "The boss"})
+	asOwner("goal.agree", M{"epic": goal, "promises": []M{{"text": "The boss falls"}}})
+	do("goal.check", M{"epic": goal})
 	emoji := do("emoji.create", M{"name": "boss", "file": upload("boss.png")})
 	do("emoji.delete", M{"id": emoji})
 	do("emoji.restore", M{"id": emoji})

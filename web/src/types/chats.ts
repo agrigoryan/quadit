@@ -104,6 +104,8 @@ export interface HandoffOutcome {
   by?: string;
   /** The agent whose review of it passed (a user id), for "done". */
   reviewer?: string;
+  /** The epic whose goal the task checked as a whole. */
+  goal?: string;
   /** Whom the task waits on, or the decision was asked of (a user id), for "waiting_on_person". */
   on?: string;
   assignee?: string;

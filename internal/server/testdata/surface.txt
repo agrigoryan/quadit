@@ -62,6 +62,7 @@ api GET /api/v1/w/{workspace}/docs/{id}/versions/{version}
 api GET /api/v1/w/{workspace}/epics/{ref}
 api GET /api/v1/w/{workspace}/epics/{ref}/activity
 api GET /api/v1/w/{workspace}/epics/{ref}/chart
+api GET /api/v1/w/{workspace}/epics/{ref}/goal
 api GET /api/v1/w/{workspace}/events
 api GET /api/v1/w/{workspace}/events/stream
 api GET /api/v1/w/{workspace}/export
@@ -347,6 +348,8 @@ change decision.pick arg option
 change decision.pick arg option optional
 change decision.pick arg outcome
 change decision.pick arg outcome optional
+change decision.pick arg review
+change decision.pick arg review optional
 change decision.restore
 change decision.restore arg id
 change decision.unclear
@@ -491,6 +494,36 @@ change epic.update arg state
 change epic.update arg state optional
 change epic.update arg target_on
 change epic.update arg target_on optional
+change goal.agree
+change goal.agree arg epic
+change goal.agree arg left_out
+change goal.agree arg left_out optional
+change goal.agree arg promises
+change goal.agree arg promises optional
+change goal.agree arg review
+change goal.agree arg review optional
+change goal.check
+change goal.check arg epic
+change goal.propose
+change goal.propose arg ask
+change goal.propose arg ask optional
+change goal.propose arg chat
+change goal.propose arg chat optional
+change goal.propose arg epic
+change goal.propose arg left_out
+change goal.propose arg left_out optional
+change goal.propose arg project
+change goal.propose arg project optional
+change goal.propose arg promises
+change goal.propose arg review
+change goal.propose arg review optional
+change goal.result
+change goal.result arg attachments
+change goal.result arg attachments optional
+change goal.result arg note
+change goal.result arg note optional
+change goal.result arg promise
+change goal.result arg verdict
 change integration.create
 change integration.create arg active
 change integration.create arg active optional
@@ -1053,6 +1086,8 @@ change task.create arg priority
 change task.create arg priority optional
 change task.create arg project
 change task.create arg project optional
+change task.create arg promises
+change task.create arg promises optional
 change task.create arg rank
 change task.create arg rank optional
 change task.create arg review
@@ -1121,6 +1156,8 @@ change task.update arg parent
 change task.update arg parent optional
 change task.update arg priority
 change task.update arg priority optional
+change task.update arg promises
+change task.update arg promises optional
 change task.update arg rank
 change task.update arg rank optional
 change task.update arg remove_labels
@@ -1291,6 +1328,7 @@ cli download
 cli emoji
 cli epic
 cli events
+cli goal
 cli import
 cli inbox
 cli layout

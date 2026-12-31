@@ -363,7 +363,7 @@ func TestAnInheritedHandoffIsTheEngines(t *testing.T) {
 }
 
 // TestAChatsOutcomesKeepToTheCapsAndWait: an outcome's run counts against
-// its agent's own cap of 12 an hour too: past it the outcome waits,
+// its agent's own cap an hour too: past it the outcome waits,
 // pending. An outcome whose run was asked, its person then suspended, is
 // not spent when the clock ends that run: it waits, and starts once they
 // are back.
@@ -373,9 +373,9 @@ func TestAChatsOutcomesKeepToTheCapsAndWait(t *testing.T) {
 		o := newOutcomeWorld(t, st)
 		w := o.world
 
-		// Its agent's own cap: twelve runs it asked of itself elsewhere.
+		// Its agent's own cap: as many runs it asked of itself elsewhere.
 		w.do(o.mia, "task.create", M{"project": "SVA", "title": "Elsewhere"})
-		w.ownRunsOf(o.alpha, "SVA-3", 12, 1)
+		w.ownRunsOf(o.alpha, "SVA-3", outcomeCapForTest, 1)
 		before := len(w.runsOf(o.alpha))
 		w.do(o.mia, "task.update", M{"id": "SVA-1", "status": "Done"})
 		told := o.told()

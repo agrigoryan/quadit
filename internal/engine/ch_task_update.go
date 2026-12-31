@@ -46,6 +46,9 @@ type taskUpdateArgs struct {
 	// the agent is set.
 	Model  Opt[string] `json:"model"`
 	Effort Opt[string] `json:"effort"`
+	// Promises are the promises of its epic's goal it is to keep, by number;
+	// none ([] or null) takes them away, as another epic does.
+	Promises Opt[[]int] `json:"promises"`
 }
 
 // taskUpdate changes a task's fields: each one given, in the order of the
@@ -71,6 +74,7 @@ func taskUpdate(c *cx, a taskUpdateArgs) error {
 		u.parent,
 		u.epic,
 		u.milestone,
+		u.promises,
 		u.cycle,
 		u.dueAndRank,
 		u.archived,
@@ -282,6 +286,7 @@ func (u *taskEdit) milestone() error {
 			return err
 		}
 		p.put("epic_id", t.EpicID, ms.EpicID)
+		t.EpicID = ms.EpicID
 		mid = ms.ID
 	}
 	p.put("milestone_id", t.MilestoneID, mid)
@@ -329,6 +334,24 @@ func (u *taskEdit) handoffLimit() error {
 		}
 	}
 	u.p.setNumber("handoff_limit", u.a.HandoffLimit, &u.t.HandoffLimit)
+	return nil
+}
+
+// promises sets which promises the task keeps, once its epic is known: one
+// that went to another epic keeps none of the last one's.
+func (u *taskEdit) promises() error {
+	given := u.a.Promises
+	if !given.Set && (u.t.EpicID == u.before.EpicID || len(u.t.Promises) == 0) {
+		return nil
+	}
+	ns, err := u.c.taskPromises(u.t.EpicID, given.V)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(ns, u.t.Promises) {
+		u.p.put("promises", u.t.Promises, ns)
+	}
+	u.t.Promises = ns
 	return nil
 }
 

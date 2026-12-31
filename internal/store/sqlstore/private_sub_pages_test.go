@@ -60,7 +60,8 @@ var columnsAddedSince = map[int][]string{
 	63: {"messages schedule_id UUID"},
 	67: {"agent_settings continue_interrupted BOOLEAN", "runs restarts INTEGER"},
 	68: {"tasks review TEXT", "tasks review_by UUID", "runs review_id UUID", "agent_sessions review_id UUID"},
-	70: {"tasks model TEXT", "tasks effort TEXT", "tasks model_by UUID", "chats model TEXT", "chats effort TEXT"},
+	70: {"tasks promises JSONB", "epics goal JSONB"},
+	71: {"tasks model TEXT", "tasks effort TEXT", "tasks model_by UUID", "chats model TEXT", "chats effort TEXT"},
 }
 
 // tablesAddedSince are the tables today's engine reads or writes on a

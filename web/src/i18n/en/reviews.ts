@@ -1,6 +1,5 @@
 // Reviews before merging: the project's setting, a task's, and how one stands.
 export const reviews = {
-  "reviews.title": "Reviews",
   "reviews.rule": "Review before merging",
   "reviews.ruleHint":
     "Another agent checks the change first. Whatever you choose here, you can say otherwise in the chat.",
@@ -44,6 +43,7 @@ export const reviews = {
   "reviews.why.fix": "An earlier version was reviewed",
   "reviews.why.small": "Small change, {lines}",
   "reviews.whyNot.you": "You said to just merge it",
+  "reviews.whyNot.goal": "Changes for this goal aren't reviewed",
   "reviews.whyNot.other": "{name} said to just merge it",
 
   "reviews.verdict.passed": "Passed",

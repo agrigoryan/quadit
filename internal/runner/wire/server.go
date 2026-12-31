@@ -82,6 +82,7 @@ type Outcome struct {
 	Pushed   *bool  `json:"pushed"`
 	Merged   *bool  `json:"merged"`
 	Reviewer string `json:"reviewer,omitempty"` // whose review it passed
+	Goal     string `json:"goal,omitempty"`     // the epic whose goal the task checked
 	Decision string `json:"decision"`
 	On       string `json:"on"` // the person it waits on; older servers say none
 	Reason   string `json:"reason"`

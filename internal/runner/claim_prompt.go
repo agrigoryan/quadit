@@ -20,6 +20,7 @@ type attachedFolder struct {
 	Label   string
 	Mode    string // ModeInPlace or ModeWorktree
 	Merge   string // how a done task's work goes into it (C8b)
+	Goals   bool   // larger work there starts with a goal
 }
 
 // prompt is the attempt's prompt: the grant's facts, and of a chat what was
@@ -43,7 +44,7 @@ func (c *claim) unmaskedPrompt(resume string, lostHere bool) (string, error) {
 	if g.Chat.Key != "" {
 		pc := &promptChat{Project: g.Chat.ProjectKey, Anywhere: c.place.chat, Main: c.place.inMain, Work: g.Work, WorkMore: g.WorkMore}
 		if c.place.main != nil {
-			pc.Base, pc.Merge = c.place.main.Base, c.place.main.Merge
+			pc.Base, pc.Merge, pc.Goals = c.place.main.Base, c.place.main.Merge, c.place.main.Goals
 		}
 		if pc.Anywhere {
 			pc.Folders = attachedFolders(c.place.attached, c.home)
@@ -103,7 +104,7 @@ func attachedFolders(sources []seam.GrantSource, home string) []attachedFolder {
 			continue
 		}
 		out = append(out, attachedFolder{Project: s.Project, Path: dir, Label: place.HomeLabel(home, dir), Mode: cmp.Or(s.Mode, wire.ModeInPlace),
-			Merge: s.Merge})
+			Merge: s.Merge, Goals: s.Goals})
 	}
 	slices.SortFunc(out, func(a, b attachedFolder) int { return cmp.Compare(a.Project, b.Project) })
 	return out

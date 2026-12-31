@@ -21,7 +21,7 @@ import (
 // it the items wait for its next run, never dropped. claimOutcomesMost is
 // how many outcomes one claim hands; the rest make the next run.
 const (
-	outcomeCap        = 12
+	outcomeCap        = 40
 	claimOutcomesMost = 20
 )
 
@@ -160,15 +160,18 @@ func (c *cx) outcomeOfRun(run core.Run) error {
 // leftOpen reports whether task t is open and waits on no person: what a
 // chat is told as left open.
 func (c *cx) leftOpen(t core.Task) (bool, error) {
-	var st core.Status
-	if err := c.tx.Get(c.ctx, &st, store.Eq("id", t.StatusID)); err != nil {
+	if open, err := c.isOpen(t); err != nil || !open {
 		return false, err
-	}
-	if !core.OpenCategory(st.Category) {
-		return false, nil
 	}
 	person, err := c.isPerson(t.WaitingOnID)
 	return !person, err
+}
+
+// isOpen reports whether task t is neither done nor canceled.
+func (c *cx) isOpen(t core.Task) (bool, error) {
+	var st core.Status
+	err := c.tx.Get(c.ctx, &st, store.Eq("id", t.StatusID))
+	return core.OpenCategory(st.Category), err
 }
 
 // outcomeOfResult tells the chats that handed task t off of a result just
@@ -307,6 +310,13 @@ func (c *cx) tellOutcome(t core.Task, rows []core.Handoff, o core.HandoffOutcome
 	}
 	if err := c.outcomeTree(t, run, &o); err != nil {
 		return err
+	}
+	if e, err := c.checkedBy(t); err != nil {
+		return err
+	} else if e != nil && (o.Outcome == core.OutcomeDone || o.Outcome == core.OutcomeLeftOpen && len(e.Goal.Check.Results) > 0) {
+		// Left open with its verdicts said, the chat closes it itself.
+
+		o.Goal = e.ID
 	}
 	for _, h := range rows {
 		told := slices.DeleteFunc(slices.Clone(h.Told), func(o string) bool { return slices.Contains(clears, o) })

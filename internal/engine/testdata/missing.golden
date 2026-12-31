@@ -106,6 +106,26 @@ review.finish -body: invalid [body] body is required
 review.finish -body others wrong: invalid [body] body is required
 review.finish -verdict: invalid [verdict] verdict is required
 review.finish -verdict others wrong: invalid [verdict] verdict is required
+epic.create {}: invalid [project] a project is required: give its key (SVA) or id
+epic.create -name: invalid [name] an epic needs a name
+epic.create -name others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
+epic.create -project: invalid [project] a project is required: give its key (SVA) or id
+epic.create -project others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
+goal.agree {}: invalid [epic] epic is required
+goal.agree -epic: invalid [epic] epic is required
+goal.agree -epic others wrong: invalid [epic] epic is required
+goal.agree -promises: invalid [promises] a goal needs at least one promise: what it must deliver
+goal.agree -promises others wrong: not_found [epic] epic "zz" does not exist in this workspace
+goal.check {}: invalid [epic] epic is required
+goal.check -epic: invalid [epic] epic is required
+goal.check -epic others wrong: invalid [epic] epic is required
+goal.result {}: invalid [promise] promise is required
+goal.result -note: invalid [note] say what is wrong with it, or why it could not be checked
+goal.result -note others wrong: invalid [promise] “The gate” has no promise P-7
+goal.result -promise: invalid [promise] promise is required
+goal.result -promise others wrong: invalid [promise] promise is required
+goal.result -verdict: invalid [verdict] verdict is required
+goal.result -verdict others wrong: invalid [verdict] verdict is required
 status.create {}: invalid [project] a project is required: give its key (SVA) or id
 status.create -category: invalid [category] unknown category ""
 status.create -category others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
@@ -125,11 +145,6 @@ label.update {}: invalid [id] id is required
 label.update -color: ok
 label.update -id: invalid [id] id is required
 label.update -id others wrong: invalid [id] id is required
-epic.create {}: invalid [project] a project is required: give its key (SVA) or id
-epic.create -name: invalid [name] an epic needs a name
-epic.create -name others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
-epic.create -project: invalid [project] a project is required: give its key (SVA) or id
-epic.create -project others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
 epic.update {}: invalid [id] id is required
 epic.update -id: invalid [id] id is required
 epic.update -id others wrong: invalid [id] id is required
@@ -319,6 +334,16 @@ chat.set_model -id others wrong: invalid [id] "" is not a chat: use its key (C-7
 chat.reset {}: invalid [id] "" is not a chat: use its key (C-7) or id
 chat.reset -id: invalid [id] "" is not a chat: use its key (C-7) or id
 chat.reset -id others wrong: invalid [id] "" is not a chat: use its key (C-7) or id
+goal.propose {}: invalid [promises] promises is required
+goal.propose -chat: invalid [chat] a goal is proposed in an agent chat: say which, or write it yourself with goal.agree
+goal.propose -chat others wrong: invalid [promises] promises is required
+goal.propose -epic: invalid [epic] say which epic, by its name: one is made when there is none
+goal.propose -epic others wrong: invalid [promises] promises is required
+goal.propose -left_out: ok
+goal.propose -project: invalid [project] a project is required: give its key (SVA) or id
+goal.propose -project others wrong: invalid [promises] promises is required
+goal.propose -promises: invalid [promises] promises is required
+goal.propose -promises others wrong: invalid [promises] promises is required
 schedule.create {}: invalid [chat] chat is required
 schedule.create -body: invalid [body] a schedule needs the message it posts
 schedule.create -body others wrong: invalid [timing] timing is required

@@ -306,6 +306,7 @@ type GrantSource struct {
 	// after_merge or never.
 	Merge       string `json:"merge,omitempty"`
 	Push        string `json:"push,omitempty"`
+	Goals       bool   `json:"goals,omitempty"`     // its project agrees on goals first (ProjectSettings.Goals)
 	Subfolder   string `json:"subfolder,omitempty"` // relative subfolder for a git source, if any
 	AuthToken   string `json:"-"`                   // decrypted secret for git source fetch: masked, never serialized
 	AuthMissing bool   `json:"-"`                   // true when a configured git secret could not be loaded
