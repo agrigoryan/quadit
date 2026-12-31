@@ -88,18 +88,26 @@ func ModelNamed(models []Model, name string) (Model, bool) {
 	return Model{}, false
 }
 
-// Works is the model and the reasoning level a run works with: what was
-// chosen for its task or chat (model, effort; "" for nothing chosen) where
-// there is such a choice, else what agent is set to. A model its program
-// does not offer was chosen for another agent, or is offered no more, and
-// does not count. The level is one the model takes (LevelFor).
-func Works(models []Model, agent Member, model, effort string) (string, string) {
+// ModelChoice is a model and a reasoning level chosen for some work, ""
+// each for nothing chosen.
+type ModelChoice struct{ Model, Effort string }
+
+// Works is the model and the reasoning level a run works with: each the
+// first that was chosen of chosen, the nearest to the work first (a
+// schedule's, then its chat's), else what agent is set to. A model its
+// program does not offer was chosen for another agent, or is offered no
+// more, and does not count. The level is one the model takes (LevelFor).
+func Works(models []Model, agent Member, chosen ...ModelChoice) (model, effort string) {
 	if agent.AccountID != "" {
 		models = WithoutDefault(models)
 	}
-	if model == "" || offered(models, model) < 0 {
-		model = agent.Model
+	for _, c := range chosen {
+		if model == "" && c.Model != "" && offered(models, c.Model) >= 0 {
+			model = c.Model
+		}
+		effort = cmp.Or(effort, c.Effort)
 	}
+	model = cmp.Or(model, agent.Model)
 	return model, LevelFor(models, model, cmp.Or(effort, agent.Effort))
 }
 

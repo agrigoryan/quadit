@@ -57,7 +57,8 @@ func (c *cx) chosenModel(agentID, model, effort string, sayModel, sayEffort *str
 }
 
 // chooseModel applies what is said of the model and the level t's agent
-// works on it with. An agent's own word does not go against a person's.
+// works on it with. An agent working by itself does not change
+// what another chose: that may have been a person's word, passed on.
 func (c *cx) chooseModel(t *core.Task, model, effort *string) error {
 	before := *t
 	var err error
@@ -69,14 +70,8 @@ func (c *cx) chooseModel(t *core.Task, model, effort *string) error {
 	}
 	if _, persons, err := c.personsWord(); err != nil {
 		return err
-	} else if !persons && before.ModelBy != "" {
-		var by core.Member
-		if _, err := store.Find(c.ctx, c.tx, &by, store.Eq("user_id", before.ModelBy)); err != nil {
-			return err
-		}
-		if by.Kind == core.KindPerson {
-			return forbidden("a person chose the model and the reasoning level of %s: only they, or another person, change them", cmp.Or(t.Key, "this task"))
-		}
+	} else if !persons && before.ModelBy != "" && before.ModelBy != c.actor.UserID {
+		return forbidden("someone else chose the model and the reasoning level of %s: a person changes them, or an agent a person asks in a chat", cmp.Or(t.Key, "this task"))
 	}
 	t.ModelBy = c.actor.UserID
 	if t.Model == "" && t.Effort == "" {
@@ -121,32 +116,30 @@ func (c *cx) modelNamed(agentID, before, said string) (string, error) {
 	return m.ID, nil
 }
 
-// chosenFor is the model and the level chosen for what run is of, "" for
-// none: a task's for its assignee's own work on it, a chat's for its
-// replies. A review of the task, or another agent asked something there,
-// works as that agent is set.
-func (c *cx) chosenFor(run core.Run, w Work) (model, effort string, err error) {
+// chosenFor is what was chosen for what run is of, the nearest first
+// (core.Works): a task's for its assignee's own work on it; a schedule's
+// for the replies to it alone, then its chat's. A review of the task, or
+// another agent asked something there, works as that agent is set.
+func (c *cx) chosenFor(run core.Run, w Work) ([]core.ModelChoice, error) {
 	switch {
 	case w.Chat != nil:
+		chats := core.ModelChoice{Model: w.Chat.Model, Effort: w.Chat.Effort}
 		s, err := c.scheduleAlone(run)
-		return cmp.Or(s.Model, w.Chat.Model), cmp.Or(s.Effort, w.Chat.Effort), err
+		return []core.ModelChoice{{Model: s.Model, Effort: s.Effort}, chats}, err
 	case w.Task != nil && run.ReviewID == "" && run.AgentID == w.Task.AssigneeID:
-		return w.Task.Model, w.Task.Effort, nil
+		return []core.ModelChoice{{Model: w.Task.Model, Effort: w.Task.Effort}}, nil
 	}
-	return "", "", nil
+	return nil, nil
 }
 
 // scheduleAlone is the schedule whose message run answers, the last to post
 // of several; none once a person's own words are among what it answers.
 func (c *cx) scheduleAlone(run core.Run) (core.Schedule, error) {
+	var s core.Schedule
 	ids, asked, err := c.schedulesOf(run)
 	if err != nil || asked || len(ids) == 0 {
-		return core.Schedule{}, err
+		return s, err
 	}
-	var last []core.Schedule
-	err = c.tx.List(c.ctx, &last, store.Q{Where: []store.Cond{store.In("id", ids)}, Order: "-posted_at,-id", Limit: 1})
-	if err != nil || len(last) == 0 {
-		return core.Schedule{}, err
-	}
-	return last[0], nil
+	_, err = store.Find(c.ctx, c.tx, &s, store.Eq("id", ids[len(ids)-1]))
+	return s, err
 }

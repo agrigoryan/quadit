@@ -172,7 +172,7 @@ export function ChatComposer({ chat }: { chat: Chat }) {
                   model={chat.model ?? ""}
                   effort={chat.effort ?? ""}
                   look="bare"
-                  onPick={(choice) => setChatModel(chat, choice)}
+                  onPick={(choice) => setChatModel(chat, agent.user_id, choice)}
                 />
               )}
             </>
@@ -186,7 +186,10 @@ export function ChatComposer({ chat }: { chat: Chat }) {
           )}
           {agent && (
             // What keeps it from answering, as the server works it out now.
-            <div aria-live="polite" className="min-w-0 truncate max-md:order-first max-md:basis-full max-md:empty:hidden [&>p]:block [&>p]:truncate [&_svg]:hidden">
+            <div
+              aria-live="polite"
+              className="min-w-0 truncate max-md:order-first max-md:basis-full max-md:empty:hidden [&>p]:block [&>p]:truncate [&_svg]:hidden"
+            >
               <OutlookLine task={task} agent={agent} />
             </div>
           )}

@@ -22,7 +22,7 @@ export const addSchedule = (chat: Chat, body: string, timing: Timing, choice: Mo
   );
 
 /** Changes what a schedule says, when, or what it is answered with. Rejects with the server's refusal. */
-export const editSchedule = (schedule: Schedule, body: string, timing: Timing, choice: ModelChoice) =>
+export const editSchedule = (schedule: Schedule, body: string, timing: Timing, choice: Partial<ModelChoice>) =>
   mutate({ type: "schedule.update", args: { id: schedule.id, body, timing, ...choice } }, undefined, { quiet: true });
 
 export const pauseSchedule = (schedule: Schedule, paused: boolean) =>

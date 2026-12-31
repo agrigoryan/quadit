@@ -26,9 +26,7 @@ beforeEach(() => {
     unobserve() {}
     disconnect() {}
   };
-  Element.prototype.scrollIntoView ??= () => {};
-  globalThis.CSS ??= {} as typeof CSS;
-  CSS.escape ??= (s: string) => s;
+  globalThis.CSS ??= { escape: (s: string) => s } as typeof CSS;
 });
 
 const show = (choice: Partial<ModelChoice> = {}, base: Partial<ModelChoice> = { model: "mid", effort: "medium" }) =>
@@ -108,8 +106,8 @@ describe("ModelPicker", () => {
     const base = { model: "mid", effort: "low" };
     const note = (model: string, effort: string) => choiceNote(models, base, { model, effort }, "Ann");
     expect(note("big", "max")).toBe("");
-    expect(note("", "max")).toBe("Runs at High, the most this model takes");
-    expect(note("small", "high")).toBe("This model has no reasoning levels");
+    expect(note("", "max")).toBe("This model has no level Max, so it runs at High");
+    expect(note("small", "high")).toBe("This model has no level High, so it runs at its default");
     expect(note("gone", "")).toBe("Ann doesn't have this model, so its own is used");
     expect(choiceNote([], base, { model: "gone", effort: "max" }, "Ann")).toBe("");
   });

@@ -268,11 +268,11 @@ func (c *cx) grantFacts(run core.Run, l look, t Work) (grantFacts, error) {
 	if _, err := store.Find(c.ctx, c.tx, &program, store.Eq("program", a.Program)); err != nil {
 		return out, err
 	}
-	model, effort, err := c.chosenFor(run, t)
+	chosen, err := c.chosenFor(run, t)
 	if err != nil {
 		return out, err
 	}
-	model, effort = core.Works(program.Models, a, model, effort)
+	model, effort := core.Works(program.Models, a, chosen...)
 	out.agent = seam.GrantAgent{Handle: "@" + a.Handle, Name: a.Name, Program: a.Program, Model: model, Effort: effort, Instructions: a.Instructions}
 	var project core.Project
 	if t.ProjectID != "" {

@@ -23,25 +23,8 @@ type Fields = Record<string, unknown>;
 
 type Update = Omit<Changes["task.update"], "id">;
 
-/** The row field each argument of task.update lands in, for those that are one plain field. */
-const FIELD_OF: Partial<Record<keyof Update, keyof Task>> = {
-  title: "title",
-  description: "description",
-  status: "status_id",
-  priority: "priority",
-  assignee: "assignee_id",
-  parent: "parent_id",
-  epic: "epic_id",
-  milestone: "milestone_id",
-  cycle: "cycle_id",
-  estimate: "estimate",
-  due_on: "due_on",
-  rank: "rank",
-  handoff_limit: "handoff_limit",
-};
-
 /** What a change is called when it is undone: "change {the status} of SVA-12". */
-type Changed = "status" | "assignee" | "waitingOn" | "priority" | "labels" | keyof typeof SIMPLE;
+type Changed = "status" | "assignee" | "waitingOn" | "priority" | "labels" | "model" | keyof typeof SIMPLE;
 const SIMPLE = {
   epic: "epic_id",
   milestone: "milestone_id",
@@ -53,9 +36,18 @@ const SIMPLE = {
   title: "title",
   description: "description",
   review: "review",
+} as const satisfies Partial<Record<keyof Update, keyof Task>>;
+
+/** The row field each argument of task.update lands in, for those that are one plain field. */
+const FIELD_OF: Partial<Record<keyof Update, keyof Task>> = {
+  ...SIMPLE,
   model: "model",
   effort: "effort",
-} as const satisfies Partial<Record<keyof Update, keyof Task>>;
+  status: "status_id",
+  priority: "priority",
+  assignee: "assignee_id",
+  rank: "rank",
+};
 
 /** The tasks an undo step names: the one's key, or how many. */
 const named = (tasks: Task[]) => (tasks.length === 1 && tasks[0] ? tasks[0].key : t("undo.tasks", { n: tasks.length }));

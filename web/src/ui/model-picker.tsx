@@ -87,7 +87,8 @@ function useRows({ models, base, own, model, effort }: Props) {
   const row = (id: string, label: string): Row => {
     const is = id === "" ? model === "" : id === chosen;
     // The level chosen goes along to another model; back to nothing chosen, nothing stays.
-    const pick = { model: id, effort: id === "" ? "" : levelKept(models, id, effort) };
+    // One chosen by its other id stays named by that.
+    const pick = { model: is ? model : id, effort: id === "" ? "" : levelKept(models, id, effort) };
     const works = id || (base.model ?? "");
     const at = (level: string) => levelKept(models, works, level || (base.effort ?? ""));
     return {
@@ -95,7 +96,7 @@ function useRows({ models, base, own, model, effort }: Props) {
       label,
       works,
       pick,
-      level: at(is ? effort : pick.effort),
+      level: at(pick.effort),
       levels: levelsOf(models, works),
       ownLevel: at(""),
     };
@@ -206,7 +207,7 @@ function Choices(props: Props) {
   const levelsFor = (row: Row): ReactNode => (
     <MenuRadioGroup
       value={row.id === chosen ? effort || "own" : undefined}
-      onValueChange={(v) => onPick({ model: row.id, effort: v === "own" ? "" : v })}
+      onValueChange={(v) => onPick({ model: row.pick.model, effort: v === "own" ? "" : v })}
     >
       <MenuRadioItem value="own" className={rowClass}>
         <Name name={t("agent.effortDefault")} level={row.ownLevel} />
@@ -257,7 +258,7 @@ function Choices(props: Props) {
         >
           {what}
         </MenuSubTrigger>
-        <MenuSubContent>
+        <MenuSubContent aria-description={t("works.effortInfo")}>
           <div className="flex items-center justify-between gap-3 pr-2">
             <MenuLabel>{t("agent.effort")}</MenuLabel>
             <Tooltip label={t("works.effortInfo")} side="top">
@@ -336,7 +337,9 @@ export function choiceNote(
     choice.model && !modelOf(models, choice.model) && t("works.lacksModel", { agent }),
     choice.effort &&
       effort !== choice.effort &&
-      (effort ? t("works.lowered", { level: levelName(effort) }) : t("works.noLevels")),
+      (effort
+        ? t("works.lowered", { asked: levelName(choice.effort), level: levelName(effort) })
+        : t("works.noLevel", { asked: levelName(choice.effort) })),
   ]
     .filter(Boolean)
     .join(". ");

@@ -110,7 +110,7 @@ func TestAModelItsAgentHasNot(t *testing.T) {
 }
 
 // TestAPersonsChoiceOfModelStays: a task's agent may choose where nobody
-// did, and never goes against a person.
+// did, and never goes against a person or another agent.
 func TestAPersonsChoiceOfModelStays(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
@@ -123,6 +123,9 @@ func TestAPersonsChoiceOfModelStays(t *testing.T) {
 		}
 		sw.do(sw.owner.ID, "task.update", M{"id": key, "effort": "low"})
 		sw.refused(engine.CodeForbidden, beta, "task.update", M{"id": key, "effort": "max"})
+		// Nor against another agent, which may have passed a person's word on.
+		other := sw.do(sw.agent("gamma"), "task.create", M{"project": "SVA", "title": "Another", "effort": "high"}).Key
+		sw.refused(engine.CodeForbidden, beta, "task.update", M{"id": other, "effort": "low"})
 	})
 }
 
@@ -160,6 +163,12 @@ func TestAChatsOwnModelAndLevel(t *testing.T) {
 		sw.do(me, "schedule.update", M{"id": id, "model": nil})
 		sw.do(me, "schedule.run", M{"id": id})
 		works("a schedule's reply at its level alone", "big low")
+
+		// Of several, the last to post counts, one that posts once too.
+		sw.do(me, "schedule.run", M{"id": id})
+		once := sw.do(me, "schedule.create", M{"chat": chat, "body": "Once", "timing": M{"kind": "once", "date": "2099-01-01", "time": "09:00", "zone": "UTC"}, "model": "mid", "effort": "high"}).Ref
+		sw.do(me, "schedule.run", M{"id": once})
+		works("a reply to two schedules", "mid high")
 
 		sw.do(me, "chat.set_model", M{"id": chat, "model": "default", "effort": nil})
 		sw.do(me, "message.create", M{"chat": chat, "body": "And the wall"})

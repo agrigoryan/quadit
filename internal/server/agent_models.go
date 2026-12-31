@@ -132,15 +132,15 @@ func (who *viewer) worksWithText(ctx context.Context, t core.Task, names *nameLo
 	if err != nil {
 		return "", err
 	}
-	model, effort := core.Works(models[agent.Program], agent, t.Model, t.Effort)
+	model, effort := core.Works(models[agent.Program], agent, core.ModelChoice{Model: t.Model, Effort: t.Effort})
 	if t.Model != "" && model != t.Model {
 		out += "; " + names.handle(agent.UserID) + " has no such model, so works with its own"
 	}
 	if t.Effort != "" && effort != t.Effort {
 		if effort == "" {
-			out += "; that model has no reasoning levels"
+			out += "; that model has no such level, so works at its own"
 		} else {
-			out += "; that model takes " + effort + " at most"
+			out += "; that model has no such level, so works at " + effort
 		}
 	}
 	return out, nil

@@ -9,6 +9,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -198,11 +199,12 @@ func (c *cx) schedulesOf(run core.Run) (ids []string, asked bool, err error) {
 	if err != nil {
 		return nil, false, err
 	}
+	slices.SortFunc(messages, func(a, b core.Message) int { return cmp.Compare(a.CreatedSeq, b.CreatedSeq) })
 	there := map[string]bool{}
 	for _, m := range messages {
 		there[m.ID] = true
-		if m.ScheduleID != "" && !slices.Contains(ids, m.ScheduleID) {
-			ids = append(ids, m.ScheduleID)
+		if m.ScheduleID != "" {
+			ids = append(slices.DeleteFunc(ids, func(id string) bool { return id == m.ScheduleID }), m.ScheduleID)
 		}
 	}
 	asked = slices.ContainsFunc(items[line], func(n core.Notification) bool {

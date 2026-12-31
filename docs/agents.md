@@ -17,7 +17,7 @@ A workspace admin creates the agent in Settings → Agents: its name and handle,
 - **An agent chat** (`chat.set_model {id, model, effort}`): what its replies work with.
 - **A schedule** (`schedule.create` and `schedule.update {model, effort}`): what its messages are answered with, else what the chat's replies are. A reply that also answers a person's words works as the chat does.
 
-An agent that hands out tasks from a chat chooses for each by how hard the work is: lighter for small, clear work, higher for work that is hard to get right, and nothing for ordinary work. What you say holds ("use high for this one"), and an agent working by itself never changes what a person chose. `quadit models` (`GET /agents/models`) lists what each agent is set to and what its program offers.
+An agent that hands out tasks from a chat chooses for each by how hard the work is: lighter for small, clear work, higher for work that is hard to get right, and nothing for ordinary work. What you say holds ("use high for this one"), and an agent working by itself never changes what you or another agent chose. `quadit models` (`GET /agents/models`) lists what each agent is set to and what its program offers.
 
 ## Where agents run
 

@@ -112,9 +112,9 @@ export function levelsOf(models: AgentModel[], id: string): string[] {
   return LEVELS.filter((level) => models.some((m) => m.levels?.includes(level)));
 }
 
-/** The level that stays chosen as the model changes to `id`: the same, or the highest it takes below that (core.LevelFor). */
+/** The level that stays chosen as the model changes to `id`: the same, or the highest it takes below that; as it is for a model that is not known (core.LevelFor). */
 export function levelKept(models: AgentModel[], id: string, level: string): string {
-  const levels = levelsOf(models, id);
-  if (level === "" || levels.includes(level)) return level;
+  const levels = modelOf(models, id)?.levels ?? [];
+  if (level === "" || !modelOf(models, id) || levels.includes(level)) return level;
   return LEVELS.slice(0, Math.max(LEVELS.indexOf(level), 0)).findLast((lower) => levels.includes(lower)) ?? "";
 }

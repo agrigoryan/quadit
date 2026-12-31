@@ -184,7 +184,7 @@ export function PromptTaskBox({ project, onMade, autoFocus, className, draft: he
           placeholder={t("prompt.agent")}
           value={agent?.user_id ?? ""}
           items={memberItems(agents, undefined)}
-          onPick={(id) => setDraft({ agentId: id, model: "" })}
+          onPick={(id) => setDraft({ agentId: id, model: "", effort: "" })}
         >
           <Button variant="ghost" size="sm" className="min-w-0 max-md:h-9">
             {agent && <Avatar member={agent} size="xs" />}
@@ -201,7 +201,8 @@ export function PromptTaskBox({ project, onMade, autoFocus, className, draft: he
               model={model}
               effort={effort}
               look="bare"
-              onPick={setDraft}
+              // Chosen for this agent: it is picked with them.
+              onPick={(choice) => setDraft({ ...choice, agentId: agent.user_id })}
             />
           )}
         </div>

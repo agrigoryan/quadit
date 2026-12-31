@@ -94,7 +94,7 @@ describe("ModelFields", () => {
     show({ model: "claude-opus-9", effort: "ultra" });
     await read();
     expect(model()).toHaveAccessibleName("Model: Opus 9 Max");
-    expect(screen.getByText("Runs at Max, the most this model takes")).toBeVisible();
+    expect(screen.getByText("This model has no level Ultra, so it runs at Max")).toBeVisible();
     expect([now.model, now.effort]).toEqual(["claude-opus-9", "ultra"]);
     cleanup();
     show({ model: "opus-3", effort: "high" });

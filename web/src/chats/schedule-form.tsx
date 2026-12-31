@@ -1,6 +1,6 @@
 // The form of a schedule: what Quadit posts in the chat, when, and what the
-// agent answers it with. Its
-// times are on the clock of whoever makes it, and one edited keeps its own.
+// agent answers it with. Its times are on the clock of whoever makes it, and
+// one edited keeps its own.
 
 import { useState } from "react";
 import { useAnsweringAgent } from "@/chats/chat-agent";
@@ -39,7 +39,8 @@ export function ScheduleForm({ chat, schedule, onClose }: Props) {
   const [unit, setUnit] = useState(inHours ? "hours" : "minutes");
   const [amount, setAmount] = useState(String((was?.minutes ?? 60) / (inHours ? 60 : 1)));
   const models = useModelsFor(agent);
-  const [choice, setChoice] = useState({ model: schedule?.model ?? "", effort: schedule?.effort ?? "" });
+  const [opened] = useState({ model: schedule?.model ?? "", effort: schedule?.effort ?? "" });
+  const [choice, setChoice] = useState(opened);
   const errors = useFieldErrors(["body", "timing", "model"]);
 
   function timing(): Timing {
@@ -60,7 +61,9 @@ export function ScheduleForm({ chat, schedule, onClose }: Props) {
 
   async function submit() {
     if (!body.trim()) refuse("body", t("chats.schedule.noBody"));
-    if (schedule) await editSchedule(schedule, body.trim(), timing(), choice);
+    // Left as it was, the choice is not sent: it may have been changed elsewhere meanwhile.
+    const chosen = choice.model !== opened.model || choice.effort !== opened.effort ? choice : {};
+    if (schedule) await editSchedule(schedule, body.trim(), timing(), chosen);
     else await addSchedule(chat, body.trim(), timing(), choice, agent?.user_id);
     onClose();
   }
@@ -187,7 +190,10 @@ export function ScheduleForm({ chat, schedule, onClose }: Props) {
           <ModelPicker
             id="schedule-model"
             models={models}
-            base={worksWith(models, agent, chat.model ?? "", chat.effort ?? "")}
+            base={{
+              model: worksWith(models, agent, chat.model ?? "", "").model,
+              effort: chat.effort || agent.effort,
+            }}
             own={t("works.ownChat")}
             {...choice}
             look="field"
