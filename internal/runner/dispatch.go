@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,12 +27,9 @@ import (
 	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
-// opLockWait is how long an operation may wait for its locks (§6.5);
-// opLockRetry is between two tries at them, nothing held.
-const (
-	opLockWait  = 2 * time.Minute
-	opLockRetry = 500 * time.Millisecond
-)
+// opLockWait is how long an operation's first lock may be waited for
+// (§6.5).
+const opLockWait = 2 * time.Minute
 
 // The bounds of a clean-up's backoff, per tree: one that did not end done
 // is not started again for its tree before the backoff, doubling.
@@ -236,7 +234,11 @@ func (r *Runner) runOp(work context.Context, q seam.QueuedOp) {
 	if err := o.lock(work); err != nil {
 		// Busy, or its place not the one recorded: nothing started, it
 		// stays queued and is tried again (a clean-up: after its backoff).
-		r.log.Info("an operation did not take its locks: it stays queued", "op", q.ID, "err", err)
+		level := slog.LevelInfo
+		if errors.Is(err, locks.ErrBusy) {
+			level = slog.LevelDebug // it may be so every round while a chat works
+		}
+		r.log.Log(work, level, "an operation did not take its locks: it stays queued", "op", q.ID, "err", err)
 		return
 	}
 	kept := false // its locks stay held: something of it may still run
@@ -338,39 +340,25 @@ func (o *opRun) inspectInput(git place.GitRun) place.InspectInput {
 		Common: q.Source.Common, CommonID: q.Source.CommonID, Branch: q.Branch, Isolation: q.Isolation, Env: place.GitEnv(r.env)}
 }
 
-// lock takes the operation's locks, waiting for busy ones up to
-// opLockWait. It holds none of them between two tries: an operation that
-// kept its repository's lock while it waited for a checkout would hold up
-// the chat working there, whose own merge needs that lock.
+// lock takes the operation's locks in §6.2's order, or none of them. Only
+// the first may be waited for; every later one is a try, so nothing is
+// held while waiting: an operation that kept its repository's lock while
+// it waited for a checkout would hold up the chat working there, whose
+// own merge needs that lock. Busy, it is read again from Pending and
+// tried in a later round. A merge asked by a chat that holds turn(main)
+// takes its own references on the chat's turn(main) and presence(main);
+// any other takes them.
 func (o *opRun) lock(ctx context.Context) error {
-	wait := o.r.t.opLockWait
-	if wait == 0 {
-		wait = opLockWait
-	}
-	deadline := time.Now().Add(wait)
-	for {
-		err := o.takeLocks(ctx, time.Until(deadline))
-		left := time.Until(deadline)
-		if !errors.Is(err, locks.ErrBusy) || left <= 0 {
-			return err
-		}
-		if !sleepCtx(ctx, min(opLockRetry, left)) {
-			return ctx.Err()
-		}
-	}
-}
-
-// takeLocks takes the operation's locks in §6.2's order, or none of them.
-// Only the first may be waited for, up to wait; every other is a try. A
-// merge asked by a chat that holds turn(main) takes its own references on
-// the chat's turn(main) and presence(main); any other takes them.
-func (o *opRun) takeLocks(ctx context.Context, wait time.Duration) error {
 	r, q := o.r, o.q
 	check := opSourceCheck(q.Source)
 	var wants []locks.Want
 	var held []system.HeldLock
 	src := system.Place{Source: q.Source.ID}
 	wt := system.Place{Source: q.Source.ID, Tree: q.Tree}
+	wait := r.t.opLockWait
+	if wait == 0 {
+		wait = opLockWait
+	}
 	if q.Source.Common != "" {
 		// The repository's lock first, alone: the tree's registration is
 		// read under it, so the tree's locks asked for are those of the
