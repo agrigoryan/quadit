@@ -263,6 +263,9 @@ func (e *Engine) readStarts(r runReads, runs []core.Run) (starts, error) {
 	if err = r.readBlocks(&s.st, runs); err != nil {
 		return s, err
 	}
+	if err = r.readGoals(&s.st); err != nil {
+		return s, err
+	}
 	if s.asking, err = r.asksStillAll(runs); err != nil {
 		return s, err
 	}

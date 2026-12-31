@@ -33,6 +33,7 @@ type Epic struct {
 	StartOn     string   `json:"start_on,omitempty" db:"start_on,null"`
 	TargetOn    string   `json:"target_on,omitempty" db:"target_on,null"`
 	Rank        string   `json:"rank" db:"rank"`
+	Goal        *Goal    `json:"goal,omitempty" db:"goal,json"` // what it must deliver
 	CreatedBy   string   `json:"created_by" db:"created_by"`
 	CreatedAt   int64    `json:"created_at" db:"created_at"`
 	UpdatedAt   int64    `json:"updated_at" db:"updated_at"`

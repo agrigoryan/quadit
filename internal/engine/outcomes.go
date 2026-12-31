@@ -308,6 +308,11 @@ func (c *cx) tellOutcome(t core.Task, rows []core.Handoff, o core.HandoffOutcome
 	if err := c.outcomeTree(t, run, &o); err != nil {
 		return err
 	}
+	if e, err := c.checkedBy(t); err != nil {
+		return err
+	} else if e != nil {
+		o.Goal = e.ID
+	}
 	for _, h := range rows {
 		told := slices.DeleteFunc(slices.Clone(h.Told), func(o string) bool { return slices.Contains(clears, o) })
 		if slices.Contains(told, o.Outcome) {

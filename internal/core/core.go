@@ -268,6 +268,9 @@ type ProjectSettings struct {
 	Review      string `json:"review,omitempty"`
 	ReviewSmall int    `json:"review_small,omitempty"`
 	Reviewer    string `json:"reviewer,omitempty"`
+	// Goals: agents agree with a person on what a larger piece of work must
+	// deliver before they start on it.
+	Goals bool `json:"goals,omitempty"`
 }
 
 // Project holds tasks under one key (SVA), with its own workflow.
@@ -356,6 +359,9 @@ type Task struct {
 	EpicID      string `json:"epic_id,omitempty" db:"epic_id,null"`
 	MilestoneID string `json:"milestone_id,omitempty" db:"milestone_id,null"`
 	CycleID     string `json:"cycle_id,omitempty" db:"cycle_id,null"`
+	// Promises are the promises of its epic's goal it is to keep, by number
+	// (Promise.N), in order.
+	Promises []int `json:"promises,omitempty" db:"promises,json"`
 	// Estimate is in points; nil is none, which is not the same as 0.
 	Estimate      *int     `json:"estimate,omitempty" db:"estimate"`
 	LabelIDs      []string `json:"label_ids,omitempty" db:"label_ids,json"`
@@ -424,6 +430,7 @@ type HandoffOutcome struct {
 	Reason   string `json:"reason,omitempty"`
 	Result   bool   `json:"result,omitempty"`
 	Reviewer string `json:"reviewer,omitempty"` // done: the agent whose review of it passed
+	Goal     string `json:"goal,omitempty"`     // the epic whose goal the task checked
 }
 
 // Handoff is a task handed off by a chat: made, or assigned to someone, by

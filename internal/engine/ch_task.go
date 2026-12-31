@@ -42,7 +42,9 @@ type taskCreateArgs struct {
 	Labels       []string `json:"labels"`
 	// Review is whether the task's change is reviewed before it merges: yes,
 	// no, or left out for as the project is set.
-	Review   string `json:"review"`
+	Review string `json:"review"`
+	// Promises are the promises of its epic's goal it is to keep, by number.
+	Promises []int  `json:"promises"`
 	DueOn    string `json:"due_on"`
 	Rank     string `json:"rank"`
 	Template string `json:"template"`
@@ -199,6 +201,9 @@ func taskCreate(c *cx, a taskCreateArgs) error {
 			return err
 		}
 		t.MilestoneID, t.EpicID = ms.ID, ms.EpicID
+	}
+	if t.Promises, err = c.taskPromises(t.EpicID, a.Promises); err != nil {
+		return err
 	}
 	if t.CycleID, err = c.taskCycle(project, a.Cycle); err != nil {
 		return err

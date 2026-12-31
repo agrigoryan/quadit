@@ -110,11 +110,14 @@ func (e *Engine) runOutlook(ctx context.Context, db store.DB, agent core.Member,
 		// The task would stand as it is made.
 		st.tasks[t.ThreadID] = t
 	}
+	if err := r.readGoals(&st); err != nil {
+		return Outlook{}, err
+	}
 	// Whether the asker may give the agent work comes before anything
 	// that would start or queue; a task that blocks this one, after
 	// whether a run would start at all (decide), before its queue.
 	w := st.waitsOn(run)
-	if askedBy != "" && w.Reason != "" && w.Reason != core.WaitsBlocked {
+	if askedBy != "" && w.Reason != "" && w.Reason != core.WaitsBlocked && w.Reason != core.WaitsGoal {
 		return Outlook{Outlook: w.Reason}, nil
 	}
 	v := verdict{reason: core.RunNoAsker}
@@ -127,7 +130,7 @@ func (e *Engine) runOutlook(ctx context.Context, db store.DB, agent core.Member,
 	switch {
 	case v.reason != "":
 		return Outlook{Outlook: v.reason, Until: v.lifts}, nil
-	case w.Reason == core.WaitsBlocked:
+	case w.Reason == core.WaitsBlocked || w.Reason == core.WaitsGoal:
 		return Outlook{Outlook: w.Reason, Task: w.Task, Cause: w.Cause, taskProject: w.taskProject}, nil
 	case v.open:
 		return Outlook{Outlook: OutlookQueued}, nil

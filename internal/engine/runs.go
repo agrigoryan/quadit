@@ -557,6 +557,8 @@ type standing struct {
 	current  map[string]bool
 	members  map[string]core.Member
 	blocks   map[string]blocker
+	// goals are the epics whose goal nobody agreed to yet (readGoals).
+	goals map[string]bool
 }
 
 // readStanding reads the standing of runs, in a few reads.
@@ -621,6 +623,9 @@ func (st standing) why(run core.Run) string {
 	case st.goOn(run):
 		if _, blocked := st.blocks[st.tasks[run.ThreadID].ID]; blocked {
 			return core.WaitsBlocked
+		}
+		if t := st.tasks[run.ThreadID].Task; t != nil && st.goals[t.EpicID] && run.ReviewID == "" {
+			return core.WaitsGoal
 		}
 		return ""
 	case !st.wsLive:

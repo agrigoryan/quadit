@@ -501,6 +501,23 @@ func merges(t *testing.T, e *engine.Engine, st store.Store, ws string, runs map[
 	// the install's.
 	ok("the end", r.End(g.Ref, seam.Ended{ID: id.New(), State: wire.StateDone, Final: "Merged.", SessionGen: g.Session.Generation}))
 	ok("the reap", r.Reaped(fence, g.Ref.ClaimID))
+
+	// What a check of a goal found is its run's to say.
+	epic := do("epic.create", M{"project": "MRG", "name": "The gate"}).Ref
+	do("goal.agree", M{"epic": epic, "promises": []M{{"text": "The gate opens"}}})
+	do("goal.check", M{"epic": epic})
+	var checked core.Epic
+	ok("the goal", db.Get(ctx, &checked, store.Eq("id", epic)))
+	var check core.Task
+	ok("its check", db.Get(ctx, &check, store.Eq("id", checked.Goal.Check.TaskID)))
+	for g = launch(t, e, st); g.Task.Key != check.Key; g = launch(t, e, st) { // the chat hears of its task meanwhile
+		ok("the chat's run", errors.Join(r.End(g.Ref, seam.Ended{ID: id.New(), State: wire.StateDone, Final: "Heard.", SessionGen: g.Session.Generation}), r.Reaped(fence, g.Ref.ClaimID)))
+	}
+	ok("its token", db.Get(ctx, &token, store.Eq("run_id", g.Ref.Run)))
+	runs["checking run"] = engine.Actor{UserID: token.UserID, Run: g.Ref.Run, Token: token.ID}
+	as("checking run", "goal.result", M{"promise": 1, "verdict": "fail", "note": "It sticks"})
+	ok("the check's end", r.End(g.Ref, seam.Ended{ID: id.New(), State: wire.StateDone, Final: "It sticks.", SessionGen: g.Session.Generation}))
+	ok("its reap", r.Reaped(fence, g.Ref.ClaimID))
 }
 
 // TestAnOperationsHostFactsAreItsHostReaders: the steps' facts and a

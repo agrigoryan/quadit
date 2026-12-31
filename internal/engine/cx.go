@@ -51,11 +51,15 @@ type cx struct {
 	// waits for the conversation's next run and starts none (wakeFor).
 	pendFor string
 	// asksFor, when set, is the person an agent's item asks for, as if they
-	// wrote it: what a review found (sendBack).
+	// wrote it: what a review found (sendBack), and the check of a goal
+	// (checkDue).
 	asksFor string
 	// settling is set while a review is given up (dropReview): the end of
 	// its run settles nothing, its caller does.
 	settling bool
+	// proposing is set while goal.propose opens its decision: nothing else
+	// may ask a person to agree to a goal.
+	proposing bool
 	// origin, when set, is stamped on every event the write emits, so the
 	// rule that caused a change is known and rules do not set each other off.
 	origin string

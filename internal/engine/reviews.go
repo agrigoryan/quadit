@@ -74,9 +74,10 @@ func ReviewOf(ctx context.Context, db store.DB, t core.Task, now int64) (ReviewS
 }
 
 // reviewOf says how task t stands with reviews. What was said of the task
-// itself goes before the project's rule. Once a version of the change was
-// reviewed, every later one is too (a fix, a conflict resolved), however
-// small, unless a person said not to.
+// itself goes before what was said of its epic's goal, and that before the
+// project's rule. Once a version of the change was reviewed, every later one
+// is too (a fix, a conflict resolved), however small, unless a person said
+// not to.
 func (r runReads) reviewOf(t core.Task) (ReviewStanding, error) {
 	var out ReviewStanding
 	var pr core.Project
@@ -103,6 +104,10 @@ func (r runReads) reviewOf(t core.Task) (ReviewStanding, error) {
 	if len(reviews) > 0 {
 		out.Last = &reviews[0]
 	}
+	goal, err := r.goalReview(t)
+	if err != nil {
+		return out, err
+	}
 	rule := pr.Settings.ReviewRule()
 	small := out.Lines != nil && *out.Lines <= out.Small
 	switch {
@@ -110,6 +115,10 @@ func (r runReads) reviewOf(t core.Task) (ReviewStanding, error) {
 		out.Why, out.By = core.ReviewWhyAsked, t.ReviewBy
 	case t.Review == core.ReviewYes:
 		out.Applies, out.Needed, out.Why, out.By = true, true, core.ReviewWhyAsked, t.ReviewBy
+	case goal.Review == core.ReviewNo:
+		out.Why, out.By = core.ReviewWhyGoal, goal.AgreedBy
+	case goal.Review == core.ReviewYes:
+		out.Applies, out.Needed, out.Why, out.By = true, true, core.ReviewWhyGoal, goal.AgreedBy
 	case rule == core.ReviewEvery:
 		out.Applies, out.Needed, out.Why = true, true, core.ReviewWhyEvery
 	case rule == core.ReviewLarge:
@@ -124,7 +133,8 @@ func (r runReads) reviewOf(t core.Task) (ReviewStanding, error) {
 	if l := out.Last; l != nil && l.WorktreeID == tree.ID {
 		out.Passed = l.State == core.ReviewPassed && l.Head == tree.RunHead
 		reviewed := l.State == core.ReviewNeedsFix || l.State == core.ReviewPassed || l.Round > 1
-		if reviewed && t.Review != core.ReviewNo && !out.Needed {
+		saidNo := t.Review == core.ReviewNo || t.Review == "" && goal.Review == core.ReviewNo
+		if reviewed && !saidNo && !out.Needed {
 			out.Applies, out.Needed, out.Why = true, true, core.ReviewWhyFix
 		}
 	}
