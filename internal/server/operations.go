@@ -68,43 +68,65 @@ func (s *Server) opView(x *c, f engine.OpFacts) (engine.OperationView, bool, err
 			return engine.OperationView{}, false, err
 		}
 	}
+	sight, err := operationSights[f.Op.Kind](s, x, f)
+	if err != nil {
+		return engine.OperationView{}, false, err
+	}
+	sight.Admin = x.asPerson() && x.projectAdmin(f.ProjectID)
+	return engine.ViewOperation(f, sight), true, nil
+}
+
+// operationSights are what a reader of the task sees besides of an
+// operation, by its kind.
+var operationSights = map[string]func(s *Server, x *c, f engine.OpFacts) (engine.OperationSight, error){
+	core.OpMerge:  (*Server).mergeSight,
+	core.OpRemove: (*Server).removalSight,
+}
+
+// asPerson says the caller is a person, not an agent nor a run's token.
+func (x *c) asPerson() bool { return x.user.Kind == core.KindPerson && x.runThread == "" }
+
+// mergeSight: who reaches the chat that asked a merge sees its origin and
+// its diagnostics. A merge of no chat's, a person's or one by itself, shows
+// its diagnostics to whom it was for and to the project's admins, and they
+// alone see what the host found.
+func (s *Server) mergeSight(x *c, f engine.OpFacts) (engine.OperationSight, error) {
 	var sight engine.OperationSight
-	if f.Merge != nil && f.Merge.ChatThreadID != "" {
+	if f.Merge.ChatThreadID != "" {
 		var th core.Thread
 		if there, err := store.Find(x.ctx(), x.db, &th, store.Eq("id", f.Merge.ChatThreadID)); err != nil {
-			return engine.OperationView{}, false, err
+			return sight, err
 		} else if there && x.seesThread(x.ctx(), th) {
 			sight.Origin, sight.Diagnostics = true, true
 		}
 	}
-	person := x.user.Kind == core.KindPerson && x.runThread == ""
-	switch {
-	case !person:
-	case f.Op.Kind == core.OpRemove:
-		// A removal's: the project's admins alone, its asker as any other
-		// reader once no longer one (A5).
-		sight.Diagnostics = x.projectAdmin(f.ProjectID)
-		sight.Host = sight.Diagnostics
-	case f.Op.Origin == core.OpByPerson && (f.Op.AskedBy == x.user.ID || x.admin() == nil):
-		// A person's merge has no chat: its asker and the project's
-		// admins read its diagnostics.
-		sight.Diagnostics, sight.Host = true, true
-	case f.Op.Origin == core.OpBySystem && f.Op.Kind == core.OpMerge:
-		// A merge by itself (C19ai): the person its run was for, and the
-		// project's admins.
+	if !x.asPerson() {
+		return sight, nil
+	}
+	switch f.Op.Origin {
+	case core.OpByPerson:
+		sight.Host = f.Op.AskedBy == x.user.ID || x.admin() == nil
+		sight.Diagnostics = sight.Diagnostics || sight.Host
+	case core.OpBySystem:
+		// A merge by itself (C19ai) is for the person its run was for.
 		asker, err := engine.MergeFor(x.ctx(), x.db, f.Op)
 		if err != nil {
-			return engine.OperationView{}, false, err
+			return sight, err
 		}
-		sight.Diagnostics = asker == x.user.ID || x.admin() == nil
-		sight.Host = sight.Diagnostics
+		sight.Host = asker == x.user.ID || x.admin() == nil
+		sight.Diagnostics = sight.Host
 	default:
-		// An agent's merge: its origin's readers read its diagnostics;
-		// the host's facts, only its asker and the project's admins.
 		sight.Host = sight.Diagnostics && (f.Op.AskedBy == x.user.ID || x.admin() == nil)
 	}
-	sight.Admin = person && x.projectAdmin(f.ProjectID)
-	return engine.ViewOperation(f, sight), true, nil
+	return sight, nil
+}
+
+// removalSight: the project's admins alone see a removal's diagnostics and
+// what the host found, its asker as any other reader once no longer one
+// (A5).
+func (s *Server) removalSight(x *c, f engine.OpFacts) (engine.OperationSight, error) {
+	admin := x.asPerson() && x.projectAdmin(f.ProjectID)
+	return engine.OperationSight{Diagnostics: admin, Host: admin}, nil
 }
 
 // operation reads an operation the caller may read, or not found.

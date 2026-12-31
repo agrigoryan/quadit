@@ -46,7 +46,14 @@ import type { Task } from "@/types/core";
 import type { HostRequest, TreeFacts } from "@/types/host-requests";
 import { waitsForReview } from "@/types/reviews";
 import { isOpenRun } from "@/types/runs";
-import { type Inventory, type InventoryCounts, isLive, type Operation, type Worktree } from "@/types/worktrees";
+import {
+  type Inventory,
+  type InventoryCounts,
+  isLive,
+  type Operation,
+  type OperationKind,
+  type Worktree,
+} from "@/types/worktrees";
 import { Button, IconButton } from "@/ui/button";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
 import { FormAlert, Note } from "@/ui/form";
@@ -180,6 +187,29 @@ function AtRisk({ op, tree, admin }: { op: Operation; tree: Worktree; admin: boo
   );
 }
 
+/** What a person does about an interrupted operation: its button, and what is asked before. */
+interface Closing {
+  label: Key;
+  title: Key;
+  body: Key;
+  /** It changes nothing on disk. */
+  safe?: boolean;
+  /** Closing it asks for the same again; any other takes the person's words on how it was settled. */
+  again?: boolean;
+}
+
+const CLOSING: Record<OperationKind, Closing> = {
+  merge: { label: "trees.closeMerge", title: "trees.closeMergeTitle", body: "trees.closeMergeBody", safe: true },
+  remove: { label: "trees.removeAgain", title: "trees.removeTitle", body: "operation.remove.unresolved", again: true },
+};
+
+/** Any kind's, of an earlier machine that ran the agents. */
+const CLOSING_FOREIGN: Closing = {
+  label: "trees.closeForeign",
+  title: "trees.closeForeignTitle",
+  body: "trees.closeForeignBody",
+};
+
 /** An interrupted operation, and what a person does about it. */
 function Unresolved({ op, admin }: { op: Operation; admin: boolean }) {
   const slug = useSlug();
@@ -188,15 +218,13 @@ function Unresolved({ op, admin }: { op: Operation; admin: boolean }) {
   const [asked, setAsked] = useState<HostRequest | undefined>();
   const request = useHostRequest(asked, undefined);
   const wordsId = useId();
-  const merge = op.kind === "merge" && !op.foreign;
-  const again = op.kind === "remove" && !op.foreign;
-  const label = t(merge ? "trees.closeMerge" : again ? "trees.removeAgain" : "trees.closeForeign");
+  const { label, title, body, safe = false, again = false } = op.foreign ? CLOSING_FOREIGN : CLOSING[op.kind];
   return (
     <>
       {admin && !request && (
         <div className="mt-1.5">
           <Button size="sm" onClick={() => setAsking(true)}>
-            {label}
+            {t(label)}
           </Button>
         </div>
       )}
@@ -209,10 +237,10 @@ function Unresolved({ op, admin }: { op: Operation; admin: boolean }) {
       <ConfirmDialog
         open={asking}
         onOpenChange={setAsking}
-        safe={merge}
-        title={t(merge ? "trees.closeMergeTitle" : again ? "trees.removeTitle" : "trees.closeForeignTitle")}
-        body={t(merge ? "trees.closeMergeBody" : again ? "operation.remove.unresolved" : "trees.closeForeignBody")}
-        confirm={label}
+        safe={safe}
+        title={t(title)}
+        body={t(body)}
+        confirm={t(label)}
         onConfirm={async () => {
           try {
             const out = await closeOperation(slug, op.id, words.trim(), again);

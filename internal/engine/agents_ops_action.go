@@ -85,9 +85,7 @@ type opRecord struct {
 	steps []seam.StepRecord
 }
 
-func (opRecord) queued(*pendingRead, *seam.QueuedOp) error           { return nil }
 func (opRecord) wrote(*cx, seam.StepName, seam.StepFacts) error      { return nil }
-func (opRecord) ending(*cx, seam.Outcome, *opResult) error           { return nil }
 func (opRecord) refused(*cx, string) error                           { return nil }
 func (opRecord) canceled(*cx, string) error                          { return nil }
 func (opRecord) place(_ *Runner, s core.ProjectSource) seam.OpSource { return opSource(s) }

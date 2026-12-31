@@ -316,17 +316,17 @@ func (in install) Pending(ctx context.Context, binding int64, lapse store.Lapse)
 		ORDER BY s.set_at, s.id`, binding); err != nil {
 		return p, err
 	}
-	// A merge waits for the last claim on its tree to be reaped: one by
-	// itself is queued as the run ended, one a person has merged without its
-	// review as the reviewer is stopped, and the tree is still the claim's
-	// until then. Operations
-	// start only in a workspace allowed and switched on.
+	// An operation waits for the last claim on its tree to be reaped: a merge
+	// by itself is queued as the run ended, one a person has merged without
+	// its review as the reviewer is stopped, and the tree is still the
+	// claim's until then. Operations start only in a workspace allowed and
+	// switched on.
 	if p.Operations, err = list[core.Operation](ctx, in, "o", `FROM operations o
 		JOIN workspace_agents wa ON wa.workspace_id = o.workspace_id
 		WHERE o.binding = ? AND o.state = ? AND wa.allowed AND wa.enabled
-		AND NOT (o.kind = ? AND EXISTS (SELECT 1 FROM run_sources x JOIN runs r ON r.id = x.run_id AND r.claim_id = x.claim_id
-			WHERE x.worktree_id = o.worktree_id AND r.reaped_at IS NULL))
-		ORDER BY o.created_at, o.id`, binding, core.OpQueued, core.OpMerge); err != nil {
+		AND NOT EXISTS (SELECT 1 FROM run_sources x JOIN runs r ON r.id = x.run_id AND r.claim_id = x.claim_id
+			WHERE x.worktree_id = o.worktree_id AND r.reaped_at IS NULL)
+		ORDER BY o.created_at, o.id`, binding, core.OpQueued); err != nil {
 		return p, err
 	}
 	// A clean-up is due on a merged tree that is made (an unknown one
