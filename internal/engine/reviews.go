@@ -555,6 +555,9 @@ func (c *cx) reviewBefore(rv core.Review) (core.Review, string, error) {
 		if there, err := store.Find(c.ctx, c.tx, &said, store.Eq("id", b.MessageID)); err != nil {
 			return core.Review{}, "", err
 		} else if there && said.RunID != "" {
+			if said.DeletedAt != 0 {
+				said.Body = "What it said was deleted since: the task says what is left to do."
+			}
 			return b, said.Body, nil
 		}
 	}

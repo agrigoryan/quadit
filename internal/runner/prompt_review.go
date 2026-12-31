@@ -6,6 +6,7 @@ package runner
 
 import (
 	"strings"
+	"unicode"
 
 	"github.com/agrigoryan/quadit/internal/runner/place"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
@@ -56,7 +57,7 @@ func foundBefore(text string) string {
 	cut := len(runes) > foundMost
 	lines := strings.Split(string(runes[:min(len(runes), foundMost)]), "\n")
 	for i, l := range lines {
-		lines[i] = strings.TrimRight("> "+wire.LineOf(l), " ")
+		lines[i] = strings.TrimRight("> "+strings.Map(shownAsWritten, l), " ")
 	}
 	if cut {
 		lines = append(lines, "> (there is more: read it on the task)")
@@ -65,6 +66,18 @@ func foundBefore(text string) string {
 }
 
 const foundMost = 6000
+
+// shownAsWritten leaves a line its spaces, which may be what a problem is
+// shown by, and takes the characters out that do not show.
+func shownAsWritten(r rune) rune {
+	switch {
+	case r == '\t':
+		return r
+	case unicode.IsControl(r) || wire.Unseen(r):
+		return -1
+	}
+	return r
+}
 
 const (
 	reviewFirst = `Quadit started you, {agent}, on {machine} in {folder}, to review the change made for task {key} before it is merged. This is run {run}, for {asker}. {builder} built it. Nobody answers you in this conversation. What you do is shown on the task as it happens.

@@ -217,7 +217,7 @@ export function RunBlock({
   const reason = run.state === "failed" || run.state === "not_started" ? reasonWords(run, agent) : null;
   // Its verdict counts once taken: not when the review was stopped, or given up, after it.
   const taken = review?.state === "passed" || review?.state === "needs_fix";
-  const verdict = taken && review.message_id === reply?.comment.id && review.verdict;
+  const verdict = taken && reply?.comment.run_id === run.id && review.verdict;
   const took = worked(run, now);
   // Nothing to open: a run that never started, or one whose transcript the server does not keep.
   const hasWork =

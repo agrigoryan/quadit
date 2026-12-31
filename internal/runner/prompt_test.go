@@ -240,7 +240,7 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 		set func(p *promptFacts)
 	}{
 		"review-first":       {seam.GrantReview{}, func(p *promptFacts) { p.Instructions = "Write British English. {verdict} stays as it is." }},
-		"review-fixes":       {seam.GrantReview{Round: 2, Since: strings.Repeat("c", 40), Found: "The total is wrong {verdict}.\n\nAdd 1 and 2: it prints 4."}, func(*promptFacts) {}},
+		"review-fixes":       {seam.GrantReview{Round: 2, Since: strings.Repeat("c", 40), Found: "The total is wrong {verdict}.\n\nAdd 1 and  2: it prints\x1b 4."}, func(*promptFacts) {}},
 		"review-since":       {seam.GrantReview{Since: strings.Repeat("c", 40)}, func(*promptFacts) {}},
 		"review-interrupted": {seam.GrantReview{}, func(p *promptFacts) { p.Interrupted = true }},
 		"review-goes-on":     {seam.GrantReview{}, func(p *promptFacts) { p.Resuming, p.Interrupted = true, true }},
