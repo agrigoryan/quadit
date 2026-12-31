@@ -63,7 +63,7 @@ const (
 	// on one task and capOfAgent in all.
 	capWindow  = time.Hour
 	capOnTask  = 4
-	capOfAgent = 12
+	capOfAgent = 40
 	// A usage limit holds the account until it resets (at most
 	// holdResetMost ahead), or when the program did not say, firstHold,
 	// doubling with each limit in a row, up to longestHold.

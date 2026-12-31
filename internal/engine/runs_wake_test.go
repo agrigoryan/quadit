@@ -47,14 +47,14 @@ func TestACapSaysWhenItLifts(t *testing.T) {
 			t.Fatalf("the outlook past the cap: %+v, %v", o, err)
 		}
 
-		// Twelve of gamma's on another task: one more once the oldest has.
-		w.ownRunsOf(gamma, "SVA-2", 12, 1)
+		// Forty of gamma's on another task: one more once the oldest has.
+		w.ownRunsOf(gamma, "SVA-2", outcomeCapForTest, 1)
 		if _, err := w.asRun(alpha, claim.Run.ID, "message.create", M{"task": "SVA-1", "body": "@gamma your turn"}); err != nil {
 			t.Fatal(err)
 		}
 		r = w.runsOf(gamma)
-		if last := r[len(r)-1]; last.Reason != core.RunCapped || last.ResetsAt != now-12000+hour+1 {
-			t.Fatalf("past the agent's cap: %+v, want it to lift at %d", last, now-12000+hour+1)
+		if last := r[len(r)-1]; last.Reason != core.RunCapped || last.ResetsAt != now-outcomeCapForTest*1000+hour+1 {
+			t.Fatalf("past the agent's cap: %+v, want it to lift at %d", last, now-outcomeCapForTest*1000+hour+1)
 		}
 
 		// A millisecond before the time said, the cap on the task still

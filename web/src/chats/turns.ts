@@ -150,14 +150,17 @@ export function chatTurns(items: readonly TimelineItem[], { me, isAgent, handoff
   return withGoals(out);
 }
 
-/** Puts what each check of a goal found after the turn that reports it: the first after the chat heard of the check. */
+/** Puts what each check of a goal found after the turn that reports it: the first after the chat heard of the check. A check closed twice is shown once. */
 function withGoals(items: ChatItem[]): ChatItem[] {
   const out: ChatItem[] = [];
   let heard: ChatItem[] = [];
+  const shown = new Set<string>();
   for (const item of items) {
     out.push(item);
     if (item.kind === "line" && item.line.kind === "outcome" && item.line.outcome.goal) {
       const { taskId, outcome } = item.line;
+      if (shown.has(taskId)) continue;
+      shown.add(taskId);
       heard.push({ kind: "goal", id: `goal-${item.id}`, epicId: outcome.goal as string, taskId });
     } else if (item.kind === "turn" && !item.replyBelow) {
       out.push(...heard);

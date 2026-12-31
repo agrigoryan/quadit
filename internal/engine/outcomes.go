@@ -21,7 +21,7 @@ import (
 // it the items wait for its next run, never dropped. claimOutcomesMost is
 // how many outcomes one claim hands; the rest make the next run.
 const (
-	outcomeCap        = 12
+	outcomeCap        = 40
 	claimOutcomesMost = 20
 )
 
