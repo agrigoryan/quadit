@@ -581,12 +581,13 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 		rw.n.name(tree.ID, "worktree "+tree.Branch)
 	}
 	// A review of the change in each: SVA-1's found something to fix,
-	// OPS-1's passed.
-	for _, tree := range trees.Worktrees {
+	// OPS-1's passed. Each is of a millisecond of its own, as they are read
+	// latest first.
+	for i, tree := range trees.Worktrees {
 		if err := st.In(laptop.ws).Get(t.Context(), &tree, store.Eq("id", tree.ID)); err != nil {
 			t.Fatal(err)
 		}
-		at := time.Now().UnixMilli()
+		at := time.Now().UnixMilli() + int64(i)
 		review := core.Review{ID: id.New(), WorkspaceID: laptop.ws, TaskID: tree.TaskID, WorktreeID: tree.ID, Head: tree.SeenHead, Round: 1,
 			ReviewerID: s.ownerID(t), BuilderID: s.ownerID(t), AskedBy: s.ownerID(t), Why: core.ReviewWhyAsked, State: core.ReviewPassed, Verdict: core.VerdictPass,
 			CreatedAt: at, EndedAt: at, UpdatedSeq: 1}
