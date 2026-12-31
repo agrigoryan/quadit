@@ -64,7 +64,7 @@ func (e *Engine) RunOutlook(ctx context.Context, db store.DB, agent core.Member,
 			return Outlook{Outlook: OutlookTaskClosed}, nil
 		}
 	}
-	return e.runOutlook(ctx, db, agent, askedBy, byAgent, t, true, now)
+	return e.runOutlook(ctx, db, agent, askedBy, t, true, now)
 }
 
 // NewTaskOutlook says what would happen at now (ms) if a task were made in
@@ -86,11 +86,11 @@ func (e *Engine) NewTaskOutlook(ctx context.Context, db store.DB, agent core.Mem
 		return Outlook{Outlook: OutlookTaskClosed}, err
 	}
 	t := TaskWork(core.Task{ID: id.New(), ThreadID: core.ThreadID(id.New()), WorkspaceID: p.WorkspaceID, ProjectID: p.ID, StatusID: first.ID})
-	return e.runOutlook(ctx, db, agent, askedBy, byAgent, t, false, now)
+	return e.runOutlook(ctx, db, agent, askedBy, t, false, now)
 }
 
 // runOutlook is RunOutlook past the task's own state; t is made or not.
-func (e *Engine) runOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, t Work, made bool, now int64) (Outlook, error) {
+func (e *Engine) runOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, t Work, made bool, now int64) (Outlook, error) {
 	r := runReads{ctx: ctx, db: db, at: now}
 	conv := core.AgentSession{ThreadID: t.ThreadID, AgentID: agent.UserID}
 	if made {

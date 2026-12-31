@@ -347,7 +347,7 @@ func TestWordsToARunAtWorkMoveItsLine(t *testing.T) {
 		beta := sw.agent("beta")
 		g, key := sw.atWork()
 		sw.roundsOf(beta, key, 12, g.Ref.Run)
-		sw.say(key, "Then have it coloured.")
+		sw.say(key, "Then paint it.")
 		items := sw.give(g)
 		sw.ok("taken", sw.r.Taken(g.Ref, []string{items[0].ID}))
 		if _, err := sw.asRun(sw.run(g.Ref.Run).AgentID, g.Ref.Run, "message.create", M{"task": key, "body": "@beta your turn"}); err != nil {
@@ -402,6 +402,42 @@ func TestContinueIsForOnesOwn(t *testing.T) {
 		w.do(ana, "run.retry", M{"id": hers.ID})
 		if run := w.openRun(beta); run.AskedBy != ana || run.ThreadID != hers.ThreadID {
 			t.Fatalf("she went on with hers: %+v", run)
+		}
+	})
+}
+
+// TestAStopGoesOnOnceItsAgentIsFree: a stop that is told to go on while its
+// agent works on something else there goes on when that ends.
+func TestAStopGoesOnOnceItsAgentIsFree(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		mia, beta := w.person("mia"), w.agent("beta")
+		w.agent("alpha")
+		comp := w.ready("SVA")
+		key, c, stopped := w.inCircles(comp, mia, beta, "Draw the boss")
+		other := w.do(mia, "task.create", M{"project": "SVA", "title": "Draw the door"}).Key
+		w.roundsOf(beta, other, 12, c.Run.ID)
+		if _, err := w.asRun(w.run(c.Run.ID).AgentID, c.Run.ID, "message.create", M{"task": other, "body": "@beta and this"}); err != nil {
+			t.Fatal(err)
+		}
+		runs := w.runsOf(beta)
+		second := runs[len(runs)-1]
+		w.finish(comp, c, "Passed on.")
+		w.do(mia, "message.create", M{"task": other, "body": "@beta what is this?"})
+		busy := w.claim(comp)
+		w.do(mia, "run.retry", M{"id": stopped.ID})
+		if w.toldCircles(mia) != 0 {
+			t.Fatalf("all of the line goes on, and the inbox says so %d times", w.toldCircles(mia))
+		}
+		w.finish(comp, busy, "A door.")
+		found := false
+		for _, run := range w.runsOf(beta) {
+			found = found || run.ThreadID == second.ThreadID && run.Open() && run.Root == second.Root
+		}
+		if key == other || !found {
+			t.Fatal("what was told to go on did not start as the agent's other work there ended")
 		}
 	})
 }

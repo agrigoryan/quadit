@@ -300,7 +300,7 @@ func (r runReads) retryWhy(run core.Run, asker core.Member) (string, []core.Noti
 	// until its line goes on there.
 	last := len(latest) == 0 || latest[0].ID == run.ID
 	if run.Reason == core.RunCircles {
-		by, err := r.stoppedInCircles(run.SessionID, rootOf(run))
+		by, err := r.stoppedInCircles(run.SessionID, rootOf(run), run.AskedBy)
 		if err != nil {
 			return "", nil, err
 		}
@@ -356,6 +356,9 @@ func (r runReads) retryWhy(run core.Run, asker core.Member) (string, []core.Noti
 	if err := r.db.List(r.ctx, &items, store.Q{Where: []store.Cond{store.Eq("user_id", run.AgentID), store.Eq("thread_id", run.ThreadID),
 		store.Either(given...)}, Order: "seq"}); err != nil {
 		return "", nil, err
+	}
+	if run.Reason == core.RunCircles {
+		items = nil // what waits of its line, and no other's
 	}
 	for _, n := range line {
 		if !slices.ContainsFunc(items, func(have core.Notification) bool { return have.ID == n.ID }) {

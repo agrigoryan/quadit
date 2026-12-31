@@ -283,12 +283,16 @@ func (r runReads) asksStillAll(runs []core.Run) (map[string]bool, error) {
 			out[run.ID] = reviews[run.ReviewID]
 			continue
 		}
-		items := slices.Clone(byLine[core.LineOf(run)])
+		var its []core.Notification
 		for _, n := range waiting {
 			if n.UserID == run.AgentID && n.ThreadID == run.ThreadID && n.AskedBy == run.AskedBy {
-				items = append(items, n)
+				its = append(its, n)
 			}
 		}
+		if its, err = r.notStopped(its, run.SessionID, rootOf(run)); err != nil {
+			return nil, err
+		}
+		items := append(slices.Clone(byLine[core.LineOf(run)]), its...)
 		if w, ok := works[run.ThreadID]; ok {
 			out[run.ID] = len(facts.asking(items, w, run.ProjectID)) > 0
 		}

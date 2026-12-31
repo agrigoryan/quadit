@@ -200,7 +200,7 @@ func (c *cx) openRun(run core.Run) error {
 		if err := c.waitsNoMore(run.ThreadID, run.AgentID); err != nil {
 			return err
 		}
-		return c.circlesGoOn(run)
+		return c.letGo(store.Eq("session_id", run.SessionID), store.Eq("root", rootOf(run)), store.Eq("asked_by", run.AskedBy))
 	})
 	if err != nil || run.Reason != core.RunCircles {
 		return err
@@ -256,12 +256,10 @@ type runReads struct {
 	ctx context.Context
 	db  store.DB
 	at  int64 // now, in ms
-	// goesOn is the line that goes on now, though it was stopped (cx.goesOn).
-	goesOn string
 }
 
 // reads gives the change's transaction to the queue's reads.
-func (c *cx) reads() runReads { return runReads{ctx: c.ctx, db: c.tx, at: c.at, goesOn: c.goesOn} }
+func (c *cx) reads() runReads { return runReads{ctx: c.ctx, db: c.tx, at: c.at} }
 
 // hasOpenRun says whether the conversation has an open run.
 func (r runReads) hasOpenRun(convID string) (bool, error) {

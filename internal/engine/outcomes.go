@@ -470,7 +470,7 @@ func (r runReads) decideOutcome(agent core.Member, conv core.AgentSession, asked
 	if agent.Program == "" {
 		return verdict{reason: core.RunNoProgram}, nil
 	}
-	if v, err := r.inCircles(conv, root); err != nil || v != (verdict{}) {
+	if v, err := r.inCircles(conv, root, askedBy); err != nil || v != (verdict{}) {
 		return v, err
 	}
 	open, err := r.hasOpenRun(conv.ID)

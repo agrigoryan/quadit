@@ -202,7 +202,8 @@ func (who *viewer) handoffViews(ctx context.Context, ch core.Chat) ([]handoffVie
 }
 
 // threadRuns are a thread's open runs, however many and old, and the
-// newest taskRunsShown of those that ended, newest first.
+// newest taskRunsShown of those that ended, with those that wait stopped in
+// circles, newest first.
 func (who *viewer) threadRuns(ctx context.Context, th core.ThreadID) ([]core.Run, error) {
 	var open, ended []core.Run
 	if err := who.db.List(ctx, &open, store.Q{Where: []store.Cond{store.Eq("thread_id", th), store.In("state", core.OpenRunStates)}, Order: "-requested_at,id"}); err != nil {
@@ -212,7 +213,14 @@ func (who *viewer) threadRuns(ctx context.Context, th core.ThreadID) ([]core.Run
 		Limit: taskRunsShown}); err != nil {
 		return nil, err
 	}
-	return mergeRuns(open, ended), nil
+	// What stopped in circles and waits for its person's Continue, however
+	// old.
+	var stopped []core.Run
+	if err := who.db.List(ctx, &stopped, store.Q{Where: []store.Cond{store.Eq("thread_id", th), store.Eq("reason", core.RunCircles), store.Eq("moved", false)},
+		Order: "-requested_at,id"}); err != nil {
+		return nil, err
+	}
+	return mergeRuns(open, slices.Concat(ended, stopped)), nil
 }
 
 // chatRows is a chat with the rows that hang on it, as stored: what the

@@ -57,9 +57,6 @@ type cx struct {
 	// root, when set, is the line of work what the change asks belongs to
 	// (core.Run.Root), where the change itself cannot tell (rootHere).
 	root string
-	// goesOn is the line of work that, stopped in circles, goes on now
-	// (lineGoesOn).
-	goesOn string
 	// settling is set while a review is given up (dropReview): the end of
 	// its run settles nothing, its caller does.
 	settling bool

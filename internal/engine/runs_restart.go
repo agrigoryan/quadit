@@ -125,19 +125,13 @@ func (c *cx) tellInterrupted(run core.Run) error {
 func (c *cx) waitsNoMore(thread core.ThreadID, agentID string) error {
 	on := []store.Cond{store.Eq("thread_id", thread)}
 	if agentID == "" {
-		if err := c.circlesNoMore(on...); err != nil {
+		if err := c.letGo(on...); err != nil {
 			return err
 		}
 	} else {
 		on = append(on, store.Eq("actor_id", agentID))
 	}
 	return c.saidNoMore(core.NoteInterrupted, on...)
-}
-
-// circlesNoMore takes out of the inbox what said that work stopped in
-// circles, of the items where says.
-func (c *cx) circlesNoMore(where ...store.Cond) error {
-	return c.saidNoMore(core.NoteCircles, where...)
 }
 
 // saidNoMore archives the items of type typ where says, whoever's they are.

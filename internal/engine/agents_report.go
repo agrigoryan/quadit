@@ -365,7 +365,7 @@ func (r *Runner) End(ref seam.ClaimRef, e seam.Ended) error {
 			return err
 		}
 		if moved {
-			if err := c.lineGoesOn(rootOf(*run), func(core.Run) bool { return true }); err != nil {
+			if err := c.lineGoesOn(rootOf(*run), func(core.Run, Work) bool { return true }); err != nil {
 				return err
 			}
 		}

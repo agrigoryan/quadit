@@ -333,7 +333,6 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 	var comments []core.Message
 	var links []core.TaskLink
 	var watchers []core.Watcher
-	var runs []core.Run
 	if err := who.db.List(ctx, &comments, store.Q{Where: []store.Cond{store.Eq("thread_id", t.ThreadID), store.Live}, Order: "created_seq"}); err != nil {
 		return nil, err
 	}
@@ -343,17 +342,10 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 	if err := who.db.List(ctx, &watchers, store.Where(store.Eq("subject_type", core.ThreadTask), store.Eq("subject_id", t.ID))); err != nil {
 		return nil, err
 	}
-	// Its open runs, however many and old (each with its Stop), and the
-	// newest taskRunsShown of those that ended.
-	if err := who.db.List(ctx, &runs, store.Q{Where: []store.Cond{store.Eq("thread_id", t.ThreadID), store.In("state", core.OpenRunStates)}, Order: "-requested_at,id"}); err != nil {
+	runs, err := who.threadRuns(ctx, t.ThreadID)
+	if err != nil {
 		return nil, err
 	}
-	var ended []core.Run
-	if err := who.db.List(ctx, &ended, store.Q{Where: []store.Cond{store.Eq("thread_id", t.ThreadID), store.NotIn("state", core.OpenRunStates)}, Order: "-requested_at,id",
-		Limit: taskRunsShown}); err != nil {
-		return nil, err
-	}
-	runs = mergeRuns(runs, ended)
 	// Why each queued run waits, worked out now.
 	waits, err := who.eng.RunsWaitFor(ctx, who.db, runs, who.now().UnixMilli())
 	if err != nil {
