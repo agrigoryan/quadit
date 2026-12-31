@@ -8,15 +8,8 @@ package improve
 import (
 	"math"
 	"slices"
-)
 
-// Better is which way a number gets better.
-type Better string
-
-// The two ways a number gets better.
-const (
-	Lower  Better = "lower"
-	Higher Better = "higher"
+	"github.com/agrigoryan/quadit/internal/core"
 )
 
 // StartRuns is how many times the start is measured, before any try: how far
@@ -64,24 +57,24 @@ const (
 // A measurement that never varies needs one look. Any other is taken in turns
 // with the best version's, as a computer that got slower or faster since then
 // would otherwise decide.
-func Next(better Better, best float64, m Measured) Step {
+func Next(better core.Better, best float64, m Measured) Step {
 	if len(m.Try) == 0 {
 		return MeasureTry
 	}
 	if steady(m.Start) {
-		if gain(better, best, Middle(m.Try)) > 0 {
+		if better.Gain(best, Middle(m.Try)) > 0 {
 			return Keep
 		}
 		return Undo
 	}
-	if len(m.Best) == 0 && gain(better, best, m.Try[0]) < -spread(m.Start) {
+	if len(m.Best) == 0 && better.Gain(best, m.Try[0]) < -spread(m.Start) {
 		return Undo // clearly worse
 	}
 	if len(m.Best) < len(m.Try) {
 		return MeasureBest
 	}
 	if len(m.Best) >= fewRounds {
-		won := gain(better, Middle(m.Best), Middle(m.Try))
+		won := better.Gain(Middle(m.Best), Middle(m.Try))
 		enough := needed * spread(m.Start, m.Best, m.Try)
 		switch {
 		case won <= 0, len(m.Best) >= rounds && won <= enough:
@@ -105,17 +98,6 @@ func Middle(values []float64) float64 {
 		return v[half]
 	}
 	return v[half-1] + (v[half]-v[half-1])/2
-}
-
-// Reached reports whether value is at target or past it.
-func Reached(better Better, target, value float64) bool { return gain(better, target, value) >= 0 }
-
-// gain is how much better now is than was, below 0 for worse.
-func gain(better Better, was, now float64) float64 {
-	if better == Higher {
-		return now - was
-	}
-	return was - now
 }
 
 // steady reports whether every one of values is the same.
