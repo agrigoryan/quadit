@@ -81,6 +81,13 @@ describe("ModelFields", () => {
     expect(labels(level())).toEqual(["Not available for this model"]);
   });
 
+  it("names no default for an account of its own, whose default may be another", async () => {
+    show({ accountId: "a1", effort: "max" });
+    await read();
+    expect(labels(model())[0]).toBe("Default");
+    expect(labels(level())).toEqual(["Default", "Low", "High", "Max"]);
+  });
+
   it("knows a model by its other name, and keeps one that is not in the list", async () => {
     show({ model: "claude-opus-9", effort: "ultra" });
     await read();

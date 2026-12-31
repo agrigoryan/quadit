@@ -24,7 +24,9 @@ interface HostRead {
   programs: { program: Program; models: AgentModel[] }[] | null;
 }
 
-/** The levels offered while a model's own are not known. */
+/** The reasoning levels the programs know, the lightest first (core.levelOrder). */
+const LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
+/** Those to choose from while no list is known. */
 const COMMON_LEVELS = ["low", "medium", "high"];
 
 /**
@@ -43,14 +45,20 @@ export function modelOf(models: AgentModel[], id: string): AgentModel | undefine
   return models.find((m) => (id === "" ? m.default : m.id === id || m.same === id));
 }
 
-/** The reasoning levels to choose from for an agent set to the model `id`. */
+/** The models for an agent with an account of its own, whose default is not known (core.WithoutDefault). */
+export const withoutDefault = (models: AgentModel[]) => models.map((m) => ({ ...m, default: false }));
+
+/** The reasoning levels to choose from for an agent set to the model `id`: every one its program has when the model is not known. */
 export function levelsOf(models: AgentModel[], id: string): string[] {
   const model = modelOf(models, id);
-  return model ? (model.levels ?? []) : COMMON_LEVELS;
+  if (model) return model.levels ?? [];
+  if (models.length === 0) return COMMON_LEVELS;
+  return LEVELS.filter((level) => models.some((m) => m.levels?.includes(level)));
 }
 
-/** The level that stays chosen as the model changes to `id`: the same, or the highest one it takes. */
+/** The level that stays chosen as the model changes to `id`: the same, or the highest it takes below that (core.LevelFor). */
 export function levelKept(models: AgentModel[], id: string, level: string): string {
   const levels = levelsOf(models, id);
-  return level === "" || levels.includes(level) ? level : (levels.at(-1) ?? "");
+  if (level === "" || levels.includes(level)) return level;
+  return LEVELS.slice(0, Math.max(LEVELS.indexOf(level), 0)).findLast((lower) => levels.includes(lower)) ?? "";
 }

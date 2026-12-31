@@ -13,13 +13,22 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
 )
 
 // ReadModels asks prog, at path, which models it offers, for at most
-// p.Within.
-func ReadModels(ctx context.Context, prog Program, path string, p Prober) ([]core.Model, error) {
+// p.Within, and whether it is signed in as it says so: signed out, a
+// program names fewer than its person has.
+func ReadModels(ctx context.Context, prog Program, path string, p Prober) ([]core.Model, bool, error) {
+	in, _, err := signedIn(ctx, prog, path, p)
+	in = in && err == nil
+	models, err := listModels(ctx, prog, path, p)
+	return models, in, err
+}
+
+func listModels(ctx context.Context, prog Program, path string, p Prober) ([]core.Model, error) {
 	keeps, err := os.MkdirTemp(p.Dir, "models-")
 	if err != nil {
 		return nil, err
@@ -27,15 +36,31 @@ func ReadModels(ctx context.Context, prog Program, path string, p Prober) ([]cor
 	defer func() { _ = os.RemoveAll(keeps) }() // made here, and only for this
 	base := p.Env
 	p.Env = func(prog Program) []string { return append(base(prog), prog.Env()...) } // as a run's, so that a person's own setup stays out
-	inRead, inWrite := io.Pipe()
-	outRead, outWrite := io.Pipe()
+	// Pipes of the system's, which the program holds itself: what it said
+	// is read whole after it ended, and nothing here copies in between.
+	inRead, inWrite, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	defer inWrite.Close()
+	defer inRead.Close()
+	outRead, outWrite, err := os.Pipe()
+	if err != nil {
+		return nil, err
+	}
+	defer outRead.Close()
+	defer outWrite.Close()
 	var models []core.Model
 	var asked error
-	_, err = p.start(ctx, prog, path, prog.ListModels(keeps), streams{in: inRead, out: outWrite, err: io.Discard, talk: func() {
+	_, err = p.start(ctx, prog, path, prog.ListModels(keeps), streams{in: inRead, out: outWrite, err: io.Discard, started: func() {
+		_ = inRead.Close()
+		_ = outWrite.Close()
+	}, talk: func() {
 		models, asked = prog.Models(Asking{in: inWrite, out: bufio.NewReader(io.LimitReader(outRead, maxModelsOutput)), folder: p.Dir})
 	}, hangUp: func() {
-		_ = inWrite.Close()
-		_ = outRead.Close()
+		// Its output ends with it, unless a process that left its group holds it.
+		_ = outRead.SetReadDeadline(time.Now().Add(time.Second))
+		_ = inWrite.SetWriteDeadline(time.Now().Add(time.Second))
 	}})
 	switch {
 	case asked != nil:

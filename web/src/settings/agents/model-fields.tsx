@@ -4,7 +4,7 @@
 // the list leaves out.
 
 import { useState } from "react";
-import { type AgentModel, levelKept, levelsOf, modelOf, useAgentModels } from "@/data/agent-models";
+import { type AgentModel, levelKept, levelsOf, modelOf, useAgentModels, withoutDefault } from "@/data/agent-models";
 import { t, tMaybe } from "@/lib/i18n";
 import type { AgentDraft } from "@/settings/agents/agent-form";
 import { Button } from "@/ui/button";
@@ -27,7 +27,7 @@ interface Props {
 export function ModelFields({ draft, set, errors, disabled }: Props) {
   const offered = useAgentModels(draft.program);
   const [typing, setTyping] = useState(false);
-  const models = offered ?? [];
+  const models = draft.accountId ? withoutDefault(offered ?? []) : (offered ?? []);
   const typed = !!draft.program && !!offered && (offered.length === 0 || typing);
   const id = draft.model.trim();
   const levels = levelsOf(models, id);

@@ -44,3 +44,14 @@ func TestAListIsKeptWithoutWhatNoAgentCouldBeGiven(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// An account of its own may have another default, so a level is given as it
+// is where the default is meant, and still held to a model that is named.
+func TestAnAccountsDefaultIsNotKnown(t *testing.T) {
+	t.Parallel()
+	models := []Model{{ID: "a", Default: true, Levels: []string{"low", "high"}}}
+	theirs := WithoutDefault(models)
+	if LevelFor(theirs, "", "max") != "max" || LevelFor(theirs, "a", "max") != "high" || LevelFor(models, "", "max") != "high" {
+		t.Errorf("levels for %+v", theirs)
+	}
+}

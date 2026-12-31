@@ -25,7 +25,7 @@ func askedModels(t *testing.T, prog agent.Program, env []string) ([]core.Model, 
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	models, err := agent.ReadModels(t.Context(), prog, self, agent.Prober{Dir: dir, Within: 20 * time.Second, Groups: groups, Owner: "probe",
+	models, _, err := agent.ReadModels(t.Context(), prog, self, agent.Prober{Dir: dir, Within: 20 * time.Second, Groups: groups, Owner: "probe",
 		Env: func(p agent.Program) []string { return append(os.Environ(), append(env, "FAKEAGENT="+p.Name())...) }})
 	if left, _ := os.ReadDir(dir); len(left) != 0 {
 		t.Errorf("%s left %v behind", prog.Title(), left)

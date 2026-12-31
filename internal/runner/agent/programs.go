@@ -133,11 +133,13 @@ func (p Prober) probe(ctx context.Context, prog Program, path string, args []str
 }
 
 // streams are a probe's input and outputs. A program that is talked with
-// has a talk, which runs beside it: the program is stopped once the talk
-// is over, and hangUp ends a talk whose program has gone.
+// has a talk, which runs beside it: started is told once the program has
+// its ends of the pipes, the program is stopped once the talk is over, and
+// hangUp bounds a talk whose program has gone.
 type streams struct {
 	in       io.Reader
 	out, err io.Writer
+	started  func()
 	talk     func()
 	hangUp   func()
 }
@@ -164,13 +166,13 @@ func (p Prober) start(ctx context.Context, prog Program, path string, args []str
 	if err != nil {
 		return -1, err
 	}
+	if s.started != nil {
+		s.started()
+	}
 	group := child.Group
 	if err := child.Run(); err != nil {
 		group.Release()
 		group.Signal(system.SigKill)
-		if s.hangUp != nil {
-			s.hangUp()
-		}
 		_ = cmd.Wait()
 		_ = p.Groups.Settle(child.Record)
 		return -1, err

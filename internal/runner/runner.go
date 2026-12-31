@@ -134,6 +134,7 @@ type Runner struct {
 	lose sync.Once
 
 	mu           sync.Mutex
+	reading      sync.Mutex // held while the programs are asked for their models
 	admit        bool
 	reserved     map[string]*claim // claim ids reserved: nil while its Grant is out, or being abandoned
 	stopped      map[string]bool   // claims Pending said must end (true: at once)
@@ -654,8 +655,11 @@ func (r *Runner) probe(ctx context.Context) {
 
 // readModels asks each program found which models it offers, all at once,
 // and tells the engine. One that does not say is as it was: the list it
-// gave last stays. No run waits for it.
+// gave last stays. One reading at a time, so that the later one is the one
+// kept. No run waits for it.
 func (r *Runner) readModels(ctx context.Context) {
+	r.reading.Lock()
+	defer r.reading.Unlock()
 	r.mu.Lock()
 	programs := slices.Collect(maps.Values(r.programs))
 	r.mu.Unlock()
@@ -668,10 +672,10 @@ func (r *Runner) readModels(ctx context.Context) {
 		asked.Add(1)
 		r.goSafe("a program's models", func() {
 			defer asked.Done()
-			models, err := agent.ReadModels(ctx, prog, found.Path, agent.Prober{Env: r.probeEnv, Dir: r.path(dirProbe), Within: r.t.modelsWithin,
+			models, signedIn, err := agent.ReadModels(ctx, prog, found.Path, agent.Prober{Env: r.probeEnv, Dir: r.path(dirProbe), Within: r.t.modelsWithin,
 				Groups: r.groups, Owner: "probe"})
 			if err == nil {
-				err = r.eng.Models(r.d.Fence, found.Program, models, found.SignedIn)
+				err = r.eng.Models(r.d.Fence, found.Program, models, signedIn)
 				r.fenced(err)
 			}
 			if err != nil && ctx.Err() == nil {

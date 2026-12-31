@@ -268,8 +268,12 @@ func (c *cx) grantFacts(run core.Run, l look, t Work) (grantFacts, error) {
 	if _, err := store.Find(c.ctx, c.tx, &program, store.Eq("program", a.Program)); err != nil {
 		return out, err
 	}
+	models := program.Models
+	if a.AccountID != "" {
+		models = core.WithoutDefault(models)
+	}
 	out.agent = seam.GrantAgent{Handle: "@" + a.Handle, Name: a.Name, Program: a.Program, Model: a.Model,
-		Effort: core.LevelFor(program.Models, a.Model, a.Effort), Instructions: a.Instructions}
+		Effort: core.LevelFor(models, a.Model, a.Effort), Instructions: a.Instructions}
 	var project core.Project
 	if t.ProjectID != "" {
 		if err := c.tx.Get(c.ctx, &project, store.Eq("id", t.ProjectID)); err != nil {

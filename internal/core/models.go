@@ -55,6 +55,17 @@ func CleanModels(listed []Model) []Model {
 	return out
 }
 
+// WithoutDefault is models for an agent with an account of its own: the
+// default is told of the machine's own sign-in, and an account's may be
+// another.
+func WithoutDefault(models []Model) []Model {
+	out := slices.Clone(models)
+	for i := range out {
+		out[i].Default = false
+	}
+	return out
+}
+
 // levelOrder are the reasoning levels the programs know, the lightest
 // first.
 var levelOrder = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"}
