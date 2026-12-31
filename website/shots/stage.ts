@@ -168,8 +168,8 @@ export async function playTheDay(stage: Stage) {
   ]);
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   await stage.maya("schedule", "add", chat, "Go through the new crash reports and make a task for each new one.", "daily=09:00", "days=mon,tue,wed,thu,fri", `zone=${zone}`);
-  await stage.maya("schedule", "add", chat, "Write a summary of the week for the team.", "daily=16:00", "days=fri", `zone=${zone}`);
   const [, morning] = /([0-9a-f]{8}-[0-9a-f-]{27})/.exec(await stage.maya("--json", "schedule", `chat=${chat}`)) ?? [];
+  await stage.maya("schedule", "add", chat, "Write a summary of the week for the team.", "daily=16:00", "days=fri", `zone=${zone}`);
   await stage.maya("do", "schedule.run", JSON.stringify({ id: morning }));
   await stage.until("One new crash overnight", "show", chat);
 

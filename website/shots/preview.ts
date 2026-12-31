@@ -1,7 +1,7 @@
 // Looks at the site itself: serves website/ on a free port, photographs the
 // whole page at 1440, 768, 390 and 360 pixels wide in the dark theme (the
 // site's own) and the light one a visitor can pick, into website/shots/preview/ (kept out of the deployed site), and
-// renders the 1200×630 sharing picture og.html describes into website/og.png.
+// with --og renders the 1200×630 sharing picture og.html describes into website/og.png.
 //
 //   node website/shots/preview.ts
 //   AXE=/path/to/axe.min.js node website/shots/preview.ts    # also runs axe-core on each width and theme
@@ -85,12 +85,14 @@ try {
       await page.close();
     }
   }
-  const og = await browser.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1 });
-  await og.goto(`${url}/shots/og.html`);
-  await og.evaluate(() => document.fonts.ready);
-  await og.waitForFunction(() => [...document.images].every((i) => i.complete));
-  await og.screenshot({ path: join(site, "og.png") });
-  console.log("  og.png");
+  if (process.argv.includes("--og")) {
+    const og = await browser.newPage({ viewport: { width: 1200, height: 630 }, deviceScaleFactor: 1 });
+    await og.goto(`${url}/shots/og.html`);
+    await og.evaluate(() => document.fonts.ready);
+    await og.waitForFunction(() => [...document.images].every((i) => i.complete));
+    await og.screenshot({ path: join(site, "og.png") });
+    console.log("  og.png");
+  }
 } finally {
   await browser.close();
   server.close();

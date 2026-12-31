@@ -28,10 +28,10 @@ website/shots/optimize.sh                    # website/img/
 node website/shots/video.ts                  # website/video/hero-app*, about two minutes
 node website/shots/video.ts --drift          # website/video/hero-app-drift*
 node website/shots/video.ts --captions       # website/video/hero-app-captions*
-node website/shots/preview.ts                # website/og.png and preview/
+node website/shots/preview.ts                # preview/; with --og, website/og.png too
 ```
 
-`capture.ts` and `video.ts` never touch another server: each makes its own data directory in the system's temp folder and removes it when done. To photograph a server you already seeded, give its address: `QUADIT_SHOTS_URL=http://127.0.0.1:4791 node website/shots/capture.ts`.
+`capture.ts` and `video.ts` never touch another server: each makes its own data directory in the system's temp folder and removes it when done.
 
 To check accessibility as well, fetch axe-core (`npm pack axe-core`, then unpack it) and run `AXE=path/to/axe.min.js node website/shots/preview.ts`.
 

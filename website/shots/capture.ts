@@ -9,7 +9,6 @@
 //
 //   make build
 //   node website/shots/capture.ts                 # from the repository's root
-//   QUADIT_SHOTS_URL=http://127.0.0.1:4791 node website/shots/capture.ts   # an already seeded server
 
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -21,17 +20,13 @@ const OUT = join(here, "raw");
 
 async function main() {
   await mkdir(OUT, { recursive: true });
-  let url = process.env.QUADIT_SHOTS_URL;
-  let stop = async () => {};
+  const server = await startAndSeed();
+  const { url, stop } = server;
   const browser = await chromium.launch();
   try {
-    if (!url) {
-      const server = await startAndSeed();
-      ({ url, stop } = server);
-      const context = await signedIn(browser, url);
-      await playTheDay(await openStage(context.request, server));
-      await context.close();
-    }
+    const context = await signedIn(browser, url);
+    await playTheDay(await openStage(context.request, server));
+    await context.close();
     await desktopShots(browser, url);
     await phoneShots(browser, url);
   } finally {
