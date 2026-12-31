@@ -929,6 +929,7 @@ export interface Run {
   continues_run?: string;
   retry_of?: string;
   restarts?: number;
+  quiet_since?: number;
   generation: number;
   attempt: number;
   program?: string;

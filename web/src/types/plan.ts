@@ -120,6 +120,7 @@ export type NotificationType =
   | "schedule_paused"
   | "interrupted"
   | "circles"
+  | "quiet"
   | "review";
 
 export type Notification = {

@@ -53,6 +53,8 @@ export type Run = {
   claimed_at?: number;
   /** When the program took the prompt. */
   accepted_at?: number;
+  /** Since when nothing came of its agent, which was asked to look at what it waits for and did not answer. */
+  quiet_since?: number;
   /** When the last message the agent took while it worked was written. */
   heard_at?: number;
   ended_at?: number;

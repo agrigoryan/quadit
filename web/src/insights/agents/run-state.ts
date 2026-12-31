@@ -70,11 +70,13 @@ export function workedMs(run: Run, now: number): number | null {
 const SLOW_START_MS = 60_000;
 
 /**
- * How long nothing has come of a run that should be at work, once that is
- * longer than a start takes; null otherwise. `heard`: its agent said or did
+ * How long nothing has come of a run that should be at work: once that is
+ * longer than a start takes, or once its agent, asked to look at what it
+ * waits for, did not answer; null otherwise. `heard`: its agent said or did
  * something, or that is not known yet (detail/transcript/stage.ts heardFrom).
  */
 export function silentMs(run: Run, told: WaitsFor | undefined, heard: boolean, now: number): number | null {
+  if (isOpenRun(run) && run.quiet_since) return Math.max(now - run.quiet_since, 0);
   if (!isOpenRun(run) || heard || waitsNow(run, told)) return null;
   const length = now - (startedAt(run) ?? run.requested_at);
   return length >= SLOW_START_MS ? length : null;

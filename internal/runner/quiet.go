@@ -26,14 +26,17 @@ type quietTimes struct {
 
 var defaultQuiet = quietTimes{first: 15 * time.Minute, most: 2 * time.Hour, answer: 10 * time.Minute, worked: 5 * time.Minute}
 
-// sign is a sign of life of the agent's: when, in time awake and in unix ms.
+// sign is a sign of life of the agent's: which one, and when, in time awake
+// and in unix ms.
 type sign struct {
+	n     int
 	awake time.Duration
 	at    int64
 }
 
+// signNow is one that comes now; c.mu held.
 func (c *claim) signNow() sign {
-	return sign{awake: c.r.d.Clock.Awake(), at: c.r.d.Clock.Now().UnixMilli()}
+	return sign{n: c.sign.n + 1, awake: c.r.d.Clock.Awake(), at: c.r.d.Clock.Now().UnixMilli()}
 }
 
 // isSign is whether an event is the agent's own doing. What a program says
@@ -52,6 +55,7 @@ type quietWatch struct {
 	c       *claim
 	asked   bool          // and not answered yet
 	askedAt time.Duration // when it was last asked, in time awake
+	before  int           // its last sign by then (sign.n)
 	times   int           // how often it was asked in this silence
 }
 
@@ -65,8 +69,9 @@ func (q *quietWatch) look(printed time.Duration) {
 	now := c.r.d.Clock.Awake()
 	if q.asked {
 		switch {
-		case last.awake > q.askedAt:
+		case last.n != q.before:
 			q.asked = false
+			q.waits(true)
 			q.tell(0)
 		case now-q.askedAt >= t.answer:
 			q.tell(last.at)
@@ -75,19 +80,30 @@ func (q *quietWatch) look(printed time.Duration) {
 	}
 	if q.times > 0 && last.awake-q.askedAt >= t.worked {
 		q.times = 0
+		q.waits(false)
 	}
 	silent := now - max(last.awake, printed)
 	if !working || c.stopped() || silent < min(t.first<<min(q.times, 8), t.most) {
 		return
 	}
-	q.asked, q.askedAt = true, now
+	q.asked, q.askedAt, q.before = true, now, last.n
 	q.times++
 	c.log.Line("quiet", "nothing for "+silent.String()+": the agent is asked to look")
 	c.messages.check(quietPrompt(c.key, c.g.AskedBy, silent))
 }
 
+// waits says whether the agent answered in this silence (claim.waitsOn).
+func (q *quietWatch) waits(on bool) {
+	q.c.mu.Lock()
+	q.c.waitsOn = on
+	q.c.mu.Unlock()
+}
+
 // over takes back what was told: the attempt ended.
-func (q *quietWatch) over() { q.tell(0) }
+func (q *quietWatch) over() {
+	q.waits(false)
+	q.tell(0)
+}
 
 // tell has the claim's writer write since when the agent is quiet, 0 for
 // not.

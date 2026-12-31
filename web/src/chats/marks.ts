@@ -15,6 +15,7 @@ import { useKnownWaits } from "@/data/agent-states";
 import { keep, readKept } from "@/lib/kept";
 import type { Chat } from "@/types/chats";
 import type { Decision, Notification } from "@/types/core";
+import { waitsForReader } from "@/insights/agents/needs";
 import { isInterrupted, waitsNow } from "@/insights/agents/run-state";
 import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
 
@@ -123,7 +124,7 @@ const askedOf = lastAnswer((decisions: readonly Decision[], me: string) => {
 const cutShortOf = lastAnswer((notifications: readonly Notification[], me: string) => {
   const out = new Set<string>();
   for (const n of notifications)
-    if ((n.type === "interrupted" || n.type === "circles") && n.user_id === me && n.thread_id && !n.archived_at)
+    if (waitsForReader(n) && n.user_id === me && n.thread_id && !n.archived_at)
       out.add(n.thread_id);
   return out;
 });

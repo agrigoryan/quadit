@@ -26,8 +26,8 @@ CREATE TABLE notifications (
     given_at     {{TS}},
     root         {{ID}}
 );
-REPLACE INTO notifications (id, workspace_id, user_id, seq, type, actor_id, thread_id, entity_type, entity_id, title, snippet, addressed, asked_by, run_id, created_at, read_at, archived_at, given_at)
-    SELECT id, workspace_id, user_id, seq, type, actor_id, thread_id, entity_type, entity_id, title, snippet, addressed, asked_by, run_id, created_at, read_at, archived_at, given_at
+REPLACE INTO notifications (id, workspace_id, user_id, seq, type, actor_id, thread_id, entity_type, entity_id, title, snippet, addressed, asked_by, run_id, created_at, read_at, archived_at, given_at, root)
+    SELECT id, workspace_id, user_id, seq, type, actor_id, thread_id, entity_type, entity_id, title, snippet, addressed, asked_by, run_id, created_at, read_at, archived_at, given_at, root
     FROM notifications_before;
 DROP TABLE notifications_before;
 CREATE INDEX notifications_pending ON notifications (user_id, thread_id) WHERE run_id IS NULL AND asked_by IS NOT NULL;
