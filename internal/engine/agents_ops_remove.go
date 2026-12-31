@@ -31,6 +31,7 @@ var removalKind = actionKind{
 	},
 	open: openRemoval,
 	show: showRemovals,
+	view: viewRemoval,
 }
 
 // removing is a removal: its operation, the inventory it took of what it
@@ -96,6 +97,16 @@ func showRemovals(ctx context.Context, db store.DB, facts []*OpFacts) error {
 		f.Inventory = cmp.Or(byID[f.Op.InventoryID], f.Own)
 	}
 	return nil
+}
+
+// viewRemoval: what a removal would lose is counted for every reader; what
+// it found is its Host readers'.
+func viewRemoval(f OpFacts, sight OperationSight, res opResult, v *OperationView, pub *publicResult) {
+	v.InventoryID = strPtr(f.Op.InventoryID)
+	pub.Inventory, pub.AtRisk = res.Inventory, atRiskOf(f.Inventory)
+	if sight.Host && f.Own != nil {
+		v.Inventory = viewInventory(f.Own)
+	}
 }
 
 // guard is a removal's admission (H21): a tree not lost, made or unknown,
@@ -254,6 +265,45 @@ func (a removing) close(c *cx, args operationCloseArgs) error {
 	return worktreeRemove(c, worktreeRemoveArgs{Worktree: a.op.WorktreeID, RequestID: cmpStr(args.RequestID, id.New())})
 }
 
+// startCleanup makes and starts a clean-up of a tree still due (3.7): a
+// removal of the system's, at the tree's row version.
+func (r *Runner) startCleanup(s seam.OpStart) error {
+	if !id.Valid(s.ID) || !id.Valid(s.Tree) {
+		return refused("bad_args", "a clean-up names its own new id and its tree")
+	}
+	var tree core.Worktree
+	if there, err := store.Find(r.ctx, r.e.st.In(""), &tree, store.Eq("id", s.Tree)); err != nil || !there {
+		return seamErr(cmpErr(err, notFound("worktree", s.Tree)))
+	}
+	return seamErr(r.write(tree.WorkspaceID, "operation.start", func(c *cx) error {
+		if n, err := c.tx.Count(c.ctx, "operations", store.Eq("id", s.ID), store.Eq("state", core.OpRunning)); err != nil || n > 0 {
+			return err // a replay
+		}
+		if err := r.admitted(c.tx); err != nil {
+			return err
+		}
+		// That tree's alone, in this write (S32).
+		at, due, err := c.tx.Install().CleanupDue(c.ctx, r.h.Binding(), s.Tree)
+		if err != nil {
+			return err
+		}
+		if !due || at.UpdatedSeq != s.Version {
+			return refused("changed_since", "the worktree's clean-up is no longer due")
+		}
+		if err := c.tx.Get(c.ctx, &tree, store.Eq("id", s.Tree)); err != nil {
+			return err
+		}
+		if err := c.as(tree.AgentID); err != nil {
+			return err
+		}
+		op := core.Operation{ID: s.ID, WorkspaceID: tree.WorkspaceID, Kind: core.OpRemove, Origin: core.OpBySystem, SourceID: tree.SourceID,
+			WorktreeID: tree.ID, TaskID: tree.TaskID, Binding: r.h.Binding(), State: core.OpRunning, RequestID: s.ID,
+			Intent:    intentOf(map[string]any{"kind": "cleanup", "tree": tree.ID, "version": s.Version, "request_id": s.ID}),
+			CreatedAt: c.at, StartedAt: c.at}
+		return c.addOp(op)
+	}))
+}
+
 // The runner's inventory digests are bare hex; the row keeps
 // "sha256:<hex>", and it goes back to the runner as it made it. Its ids
 // are UUIDs, kept as they are.
@@ -304,4 +354,114 @@ func (c *cx) writeInventory(op core.Operation, rec seam.InventoryRecord) error {
 	}
 	return c.tx.Insert(c.ctx, core.Inventory{ID: rec.ID, WorkspaceID: op.WorkspaceID, OperationID: op.ID, Kind: core.OpRemove,
 		WorktreeID: op.WorktreeID, Binding: op.Binding, Mode: rec.Mode, Digest: rowDigest(rec.Digest), Facts: facts, At: c.at})
+}
+
+// InventoryView is a removal's own inventory, for its Host readers: facts
+// in the runner's names for its mode (no physical identities).
+type InventoryView struct {
+	ID     string          `json:"id"`
+	Mode   string          `json:"mode"`
+	Digest string          `json:"digest"`
+	At     int64           `json:"at"`
+	Facts  json.RawMessage `json:"facts"`
+}
+
+// viewInventory is inv as InventoryView: the mode's facts writeInventory
+// stored beside the record's identities.
+func viewInventory(inv *core.Inventory) *InventoryView {
+	var stored struct {
+		Facts json.RawMessage `json:"facts"`
+	}
+	_ = json.Unmarshal(inv.Facts, &stored) // a row writeInventory wrote: null facts at worst
+	if len(stored.Facts) == 0 {
+		stored.Facts = json.RawMessage("null")
+	}
+	return &InventoryView{ID: inv.ID, Mode: inv.Mode, Digest: inv.Digest, At: inv.At, Facts: stored.Facts}
+}
+
+// atRisk counts what removing a tree loses, by its inventory: commits no
+// other ref holds, changed and untracked paths, refs that name no commit
+// or disappear with it besides the branch.
+type atRisk struct {
+	Commits   int `json:"commits"`
+	Changed   int `json:"changed"`
+	Untracked int `json:"untracked"`
+	Refs      int `json:"refs"`
+}
+
+// atRiskOf counts an inventory's facts (writeInventory's {record, facts},
+// the facts in the runner's names for the mode).
+func atRiskOf(inv *core.Inventory) *atRisk {
+	if inv == nil {
+		return nil
+	}
+	// The runner's facts, by its mode (runner/place): a tree's whole
+	// inventory; a plain folder's {folder, branch}; an admin dir's
+	// {admin, branch}; a branch's alone.
+	type branchFacts struct {
+		AtRisk []string `json:"at_risk"`
+	}
+	var stored struct {
+		Facts struct {
+			AtRisk    []string          `json:"at_risk"`
+			Refs      []json.RawMessage `json:"refs"`
+			Staged    []string          `json:"staged"`
+			Conflicts []string          `json:"conflicts"`
+			Working   []struct {
+				Fact struct {
+					Path string `json:"path"`
+				} `json:"fact"`
+			} `json:"working"`
+			Untracked []json.RawMessage `json:"untracked"`
+			Folder    *struct {
+				Entries []json.RawMessage `json:"entries"`
+			} `json:"folder"`
+			Admin  json.RawMessage `json:"admin"` // a tree's: the admin dir's entries; an admin dir's: its inventory
+			Branch json.RawMessage `json:"branch"`
+		} `json:"facts"`
+	}
+	if json.Unmarshal(inv.Facts, &stored) != nil {
+		return nil
+	}
+	f := stored.Facts
+	commits := map[string]bool{}
+	add := func(oids []string) {
+		for _, o := range oids {
+			commits[o] = true
+		}
+	}
+	r := &atRisk{}
+	switch inv.Mode {
+	case "tree":
+		changed := map[string]bool{}
+		for _, p := range append(slices.Clone(f.Staged), f.Conflicts...) {
+			changed[p] = true
+		}
+		for _, w := range f.Working {
+			changed[w.Fact.Path] = true
+		}
+		add(f.AtRisk)
+		r.Changed, r.Untracked, r.Refs = len(changed), len(f.Untracked), max(len(f.Refs)-1, 0) // the branch, named first, is what the removal deletes
+	case "folder", "admin_dir":
+		var b branchFacts
+		_ = json.Unmarshal(f.Branch, &b) // none when the branch is gone
+		add(b.AtRisk)
+		if f.Folder != nil {
+			r.Untracked = len(f.Folder.Entries) // a plain folder's files are git's no longer
+		}
+		var admin struct {
+			AtRisk []string          `json:"at_risk"`
+			Refs   []json.RawMessage `json:"refs"`
+		}
+		if inv.Mode == "admin_dir" && json.Unmarshal(f.Admin, &admin) == nil {
+			add(admin.AtRisk)
+			r.Refs = len(admin.Refs)
+		}
+	case "branch":
+		add(f.AtRisk)
+	default:
+		return nil
+	}
+	r.Commits = len(commits)
+	return r
 }

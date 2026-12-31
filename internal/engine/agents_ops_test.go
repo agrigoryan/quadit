@@ -538,6 +538,24 @@ func TestAnOperationsHostFactsAreItsHostReaders(t *testing.T) {
 	}
 }
 
+// TestAnOperationThatLostARowIsNotRead: a merge without what was asked
+// merged says so, instead of being shown as if nothing were missing.
+func TestAnOperationThatLostARowIsNotRead(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ms := mergeWorld(t, st)
+		res, err := ms.merge(false, id.New())
+		ms.ok("merge", err)
+		ms.ok("lose its row", st.Atomic(ms.ctx(), func(db store.DB) error {
+			_, err := db.Delete(ms.ctx(), "operation_merges", store.Eq("operation_id", res.Ref))
+			return err
+		}))
+		if f, _, err := ms.e.OperationFacts(ms.ctx(), ms.ws.ID, res.Ref); err == nil {
+			t.Fatalf("it is read as %+v", f)
+		}
+	})
+}
+
 // TestAMergeActsOnWhatItWasAskedFor (S1, S2): a merge merges into the base
 // it was asked for, whatever its project's base is now; it pushes only
 // when asked with its push and its project still pushes after a merge: a

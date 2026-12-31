@@ -379,11 +379,10 @@ func worktreeRemove(c *cx, a worktreeRemoveArgs) error {
 	}
 	op := core.Operation{ID: id.New(), WorkspaceID: c.ws, Kind: core.OpRemove, Origin: core.OpByPerson, SourceID: tree.SourceID, WorktreeID: tree.ID,
 		TaskID: tree.TaskID, Binding: binding, State: core.OpQueued, AskedBy: c.actor.UserID, RequestID: a.RequestID, Intent: intent, CreatedAt: c.at}
-	if no, err := c.opGuard(op, removing{opRecord: opRecord{op: &op}}, seam.StepNone, binding); err != nil || no != nil {
-		if no != nil {
-			return opRefused(no)
-		}
+	if no, err := c.opGuard(op, removing{opRecord: opRecord{op: &op}}, seam.StepNone, binding); err != nil {
 		return err
+	} else if no != nil {
+		return opRefused(no)
 	}
 	if a.Confirms != "" {
 		var inv core.Inventory

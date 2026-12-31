@@ -16,7 +16,7 @@ import (
 
 // actions are the operations the runner can do.
 var actions = map[seam.OpKind]action{
-	seam.OpMerge:   {needs: needs{checkout: true}, run: runMerge},
+	seam.OpMerge:   {needs: needs{checkout: true}, lender: mergeLender, run: runMerge},
 	seam.OpRemoval: {needs: needs{treeAlone: true}, run: runRemoval},
 	seam.OpCleanup: {needs: needs{treeAlone: true}, run: runRemoval},
 }
@@ -24,6 +24,9 @@ var actions = map[seam.OpKind]action{
 // action is how the runner does one kind of operation.
 type action struct {
 	needs needs
+	// lender is the claim whose hold on the checkout it may use instead of
+	// waiting for its own, "" for none; nil when no claim lends to it.
+	lender func(q seam.QueuedOp) string
 	// run is its one attempt, its locks held and its start written; git runs
 	// as groups of the operation's own. The error is seam.ErrFence alone.
 	run func(ctx context.Context, o *opRun, git place.GitRun) (seam.Outcome, error)
@@ -39,6 +42,15 @@ type needs struct {
 // unreadable is an operation failed before its attempt.
 func unreadable(words string) seam.Outcome {
 	return seam.Outcome{State: seam.OpFailed, Reason: ops.ReasonUnreadable, Words: words}
+}
+
+// mergeLender: the chat that asked a merge works in the checkout, and waits
+// for it.
+func mergeLender(q seam.QueuedOp) string {
+	if q.Merge == nil {
+		return ""
+	}
+	return q.Merge.Chat
 }
 
 func runMerge(ctx context.Context, o *opRun, git place.GitRun) (seam.Outcome, error) {

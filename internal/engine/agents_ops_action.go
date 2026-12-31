@@ -38,6 +38,9 @@ type actionKind struct {
 	open func(ctx context.Context, db store.DB, r opRecord) (action, error)
 	// show fills in what the readers of operations of the kind are shown.
 	show func(ctx context.Context, db store.DB, facts []*OpFacts) error
+	// view adds what a reader with sight sees of an operation of the kind:
+	// to it, and to its result, of which res is what is kept.
+	view func(f OpFacts, sight OperationSight, res opResult, v *OperationView, pub *publicResult)
 }
 
 // action is one operation, as its kind does it.

@@ -12,7 +12,6 @@ import (
 	"slices"
 
 	"github.com/agrigoryan/quadit/internal/core"
-	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -61,29 +60,6 @@ type OperationSight struct {
 	// Admin is a project admin's sight: a push's remote address in its
 	// steps (A7).
 	Admin bool
-}
-
-// InventoryView is a removal's own inventory, for its Host readers: facts
-// in the runner's names for its mode (no physical identities).
-type InventoryView struct {
-	ID     string          `json:"id"`
-	Mode   string          `json:"mode"`
-	Digest string          `json:"digest"`
-	At     int64           `json:"at"`
-	Facts  json.RawMessage `json:"facts"`
-}
-
-// viewInventory is inv as InventoryView: the mode's facts writeInventory
-// stored beside the record's identities.
-func viewInventory(inv *core.Inventory) *InventoryView {
-	var stored struct {
-		Facts json.RawMessage `json:"facts"`
-	}
-	_ = json.Unmarshal(inv.Facts, &stored) // a row writeInventory wrote: null facts at worst
-	if len(stored.Facts) == 0 {
-		stored.Facts = json.RawMessage("null")
-	}
-	return &InventoryView{ID: inv.ID, Mode: inv.Mode, Digest: inv.Digest, At: inv.At, Facts: stored.Facts}
 }
 
 // OperationView is an operation as 3.9 projects it.
@@ -157,136 +133,23 @@ type publicResult struct {
 	MayPush    bool     `json:"may_push,omitempty"`
 }
 
-// atRisk counts what removing a tree loses, by its inventory: commits no
-// other ref holds, changed and untracked paths, refs that name no commit
-// or disappear with it besides the branch.
-type atRisk struct {
-	Commits   int `json:"commits"`
-	Changed   int `json:"changed"`
-	Untracked int `json:"untracked"`
-	Refs      int `json:"refs"`
-}
-
-// atRiskOf counts an inventory's facts (writeInventory's {record, facts},
-// the facts in the runner's names for the mode).
-func atRiskOf(inv *core.Inventory) *atRisk {
-	if inv == nil {
-		return nil
-	}
-	// The runner's facts, by its mode (runner/place): a tree's whole
-	// inventory; a plain folder's {folder, branch}; an admin dir's
-	// {admin, branch}; a branch's alone.
-	type branchFacts struct {
-		AtRisk []string `json:"at_risk"`
-	}
-	var stored struct {
-		Facts struct {
-			AtRisk    []string          `json:"at_risk"`
-			Refs      []json.RawMessage `json:"refs"`
-			Staged    []string          `json:"staged"`
-			Conflicts []string          `json:"conflicts"`
-			Working   []struct {
-				Fact struct {
-					Path string `json:"path"`
-				} `json:"fact"`
-			} `json:"working"`
-			Untracked []json.RawMessage `json:"untracked"`
-			Folder    *struct {
-				Entries []json.RawMessage `json:"entries"`
-			} `json:"folder"`
-			Admin  json.RawMessage `json:"admin"` // a tree's: the admin dir's entries; an admin dir's: its inventory
-			Branch json.RawMessage `json:"branch"`
-		} `json:"facts"`
-	}
-	if json.Unmarshal(inv.Facts, &stored) != nil {
-		return nil
-	}
-	f := stored.Facts
-	commits := map[string]bool{}
-	add := func(oids []string) {
-		for _, o := range oids {
-			commits[o] = true
-		}
-	}
-	r := &atRisk{}
-	switch inv.Mode {
-	case "tree":
-		changed := map[string]bool{}
-		for _, p := range append(slices.Clone(f.Staged), f.Conflicts...) {
-			changed[p] = true
-		}
-		for _, w := range f.Working {
-			changed[w.Fact.Path] = true
-		}
-		add(f.AtRisk)
-		r.Changed, r.Untracked, r.Refs = len(changed), len(f.Untracked), max(len(f.Refs)-1, 0) // the branch, named first, is what the removal deletes
-	case "folder", "admin_dir":
-		var b branchFacts
-		_ = json.Unmarshal(f.Branch, &b) // none when the branch is gone
-		add(b.AtRisk)
-		if f.Folder != nil {
-			r.Untracked = len(f.Folder.Entries) // a plain folder's files are git's no longer
-		}
-		var admin struct {
-			AtRisk []string          `json:"at_risk"`
-			Refs   []json.RawMessage `json:"refs"`
-		}
-		if inv.Mode == "admin_dir" && json.Unmarshal(f.Admin, &admin) == nil {
-			add(admin.AtRisk)
-			r.Refs = len(admin.Refs)
-		}
-	case "branch":
-		add(f.AtRisk)
-	default:
-		return nil
-	}
-	r.Commits = len(commits)
-	return r
-}
-
 // ViewOperation projects an operation for a reader with sight.
 func ViewOperation(f OpFacts, sight OperationSight) OperationView {
 	op := f.Op
 	v := OperationView{ID: op.ID, Kind: op.Kind, TaskID: strPtr(op.TaskID), WorktreeID: op.WorktreeID, SourceID: op.SourceID, State: op.State,
-		Step: op.Step, Outcome: op.Outcome, EndedBy: strPtr(op.EndedBy), Foreign: f.Foreign, InventoryID: strPtr(op.InventoryID),
+		Step: op.Step, Outcome: op.Outcome, EndedBy: strPtr(op.EndedBy), Foreign: f.Foreign,
 		CreatedAt: op.CreatedAt, StartedAt: intPtr(op.StartedAt), EndedAt: intPtr(op.EndedAt), UpdatedSeq: op.UpdatedSeq}
 	var res opResult
 	_ = json.Unmarshal(op.Result, &res)
 	if f.Stranded() {
 		v.State, res.Reason = strandedState(op), cmp.Or(res.Reason, ReasonAgentsMoved)
 	}
-	pub := publicResult{Why: res.Reason, BaseAhead: res.BaseAhead, Paths: res.Paths, Inventory: res.Inventory, AtRisk: atRiskOf(f.Inventory)}
-	if sight.Origin {
-		// The decision put to the chat's person, or why none was: the
-		// chat's, for whoever reaches it (A2).
-		pub.NoDecision, pub.Decision = res.NoDecision, res.Decision
-	}
-	var steps []seam.StepRecord
-	for _, st := range f.Steps {
-		rec := seam.StepRecord{Name: seam.StepName(st.Step)}
-		if json.Unmarshal(st.Data, &rec.Facts) == nil {
-			steps = append(steps, rec)
-		}
-	}
-	if m := mergedOf(op, steps); m != nil {
-		pub.Merged, pub.Commits = m.OID, m.Commits
-	}
-	pub.PushedCommits = res.PushedCommits
-	pub.Pushed = op.Outcome == seam.MergedPushed
-	if res.Asked != nil {
-		pub.Head, pub.Base, pub.MayPush = res.Asked.Head, res.Asked.Base, res.Asked.MayPush
-	}
-	v.Result, _ = json.Marshal(pub)
-	switch {
-	case op.Origin == core.OpByPerson || op.Origin == core.OpBySystem:
+	if op.Origin == core.OpByPerson || op.Origin == core.OpBySystem {
 		v.AskedBy, v.Origin = strPtr(op.AskedBy), op.Origin
-	case f.Merge != nil && sight.Origin:
-		m := f.Merge
-		v.AskedBy, v.Ask, v.ChatThreadID, v.RunID, v.DecisionID = strPtr(op.AskedBy), &m.Ask, strPtr(string(m.ChatThreadID)), strPtr(m.RunID), strPtr(m.DecisionID)
-		v.Origin = op.Origin
-	case f.Merge != nil:
-		v.ByAgent = op.Origin == core.OpByRun
 	}
+	pub := publicResult{Why: res.Reason, Paths: res.Paths}
+	actionKinds[op.Kind].view(f, sight, res, &v, &pub)
+	v.Result, _ = json.Marshal(pub)
 	if sight.Diagnostics {
 		d := op.Diagnostics
 		v.Diagnostics = &d
@@ -300,9 +163,6 @@ func ViewOperation(f OpFacts, sight OperationSight) OperationView {
 			}
 			v.Steps = append(v.Steps, step)
 		}
-	}
-	if sight.Host && f.Own != nil {
-		v.Inventory = viewInventory(f.Own)
 	}
 	return v
 }
@@ -601,6 +461,9 @@ func OpFactsOf(ctx context.Context, db store.DB, ops []core.Operation) ([]OpFact
 	}
 	byKind := map[string][]*OpFacts{}
 	for i, op := range ops {
+		if _, there := project[op.WorktreeID]; !there {
+			return nil, fmt.Errorf("operation %s: its worktree is not there", op.ID)
+		}
 		out[i] = OpFacts{Op: op, ProjectID: project[op.WorktreeID], Steps: stepsOf[op.ID], Foreign: op.Binding != binding}
 		byKind[op.Kind] = append(byKind[op.Kind], &out[i])
 	}

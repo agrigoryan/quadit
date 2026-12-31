@@ -218,7 +218,7 @@ type opRun struct {
 	action action
 	writes context.Context
 	holds  []*locks.Hold // the repository's first, then the rest (lock)
-	lent   *locks.Hold   // a chat's checkout references, lent to a merge it asked
+	lent   *locks.Hold   // a claim's checkout references, lent to what it asked
 	held   []system.HeldLock
 }
 
@@ -299,8 +299,8 @@ func (r *Runner) runOp(work context.Context, q seam.QueuedOp) (done bool) {
 // it waited for a checkout would hold up the chat working there, whose
 // own merge needs that lock. Busy, it is read again from Pending and
 // tried in a later round. Which it takes besides the repository's, its
-// action says (needs). One asked by a chat that holds turn(main) takes its
-// own references on the chat's turn(main) and presence(main); any other
+// action says (needs). One asked by a claim that holds turn(main) takes its
+// own references on the claim's turn(main) and presence(main); any other
 // takes them.
 func (o *opRun) lock(ctx context.Context) error {
 	r, q := o.r, o.q
@@ -347,7 +347,7 @@ func (o *opRun) lock(ctx context.Context) error {
 			return err
 		}
 		turn, presence := locks.Turn(mainGit), locks.Presence(mainGit)
-		if lent := r.lendChat(q, turn, presence); lent != nil {
+		if lent := o.borrow(turn, presence); lent != nil {
 			o.lent = lent
 		} else {
 			wants = append(wants, locks.Want{Path: turn, Mode: locks.Exclusive, Check: check}, locks.Want{Path: presence, Mode: locks.Shared})
@@ -422,15 +422,15 @@ func (r *Runner) adminOf(tree, common string) (string, error) {
 	return "", nil
 }
 
-// lendChat is the asking chat's references on turn and presence, lent to
-// the merge, when that chat's claim runs here and holds them.
-func (r *Runner) lendChat(q seam.QueuedOp, turn, presence string) *locks.Hold {
-	if q.Merge == nil || q.Merge.Chat == "" {
+// borrow is a claim's references on turn and presence, lent to the
+// operation, when its action names one that runs here and holds them.
+func (o *opRun) borrow(turn, presence string) *locks.Hold {
+	if o.action.lender == nil {
 		return nil
 	}
-	r.mu.Lock()
-	c := r.reserved[q.Merge.Chat]
-	r.mu.Unlock()
+	o.r.mu.Lock()
+	c := o.r.reserved[o.action.lender(o.q)]
+	o.r.mu.Unlock()
 	if c == nil {
 		return nil
 	}

@@ -7,7 +7,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
-	"maps"
+	"fmt"
 	"slices"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -33,6 +33,7 @@ var mergeKind = actionKind{
 		return a, db.Get(ctx, &a.m, store.Eq("operation_id", r.op.ID))
 	},
 	show: showMerges,
+	view: viewMerge,
 }
 
 // merging is a merge: its operation, and what was asked merged.
@@ -45,15 +46,59 @@ func (merging) kind() seam.OpKind { return seam.OpMerge }
 
 // showMerges gives merges what was asked merged.
 func showMerges(ctx context.Context, db store.DB, facts []*OpFacts) error {
-	byOp := map[string]*OpFacts{}
-	for _, f := range facts {
-		byOp[f.Op.ID] = f
+	ids := make([]string, len(facts))
+	for i, f := range facts {
+		ids[i] = f.Op.ID
 	}
-	merges, err := store.ListIn[core.OperationMerge](ctx, db, "operation_id", slices.Collect(maps.Keys(byOp)))
+	merges, err := store.ListIn[core.OperationMerge](ctx, db, "operation_id", ids)
+	if err != nil {
+		return err
+	}
+	byOp := map[string]*core.OperationMerge{}
 	for i := range merges {
-		byOp[merges[i].OperationID].Merge = &merges[i]
+		byOp[merges[i].OperationID] = &merges[i]
 	}
-	return err
+	for _, f := range facts {
+		if f.Merge = byOp[f.Op.ID]; f.Merge == nil {
+			return fmt.Errorf("merge %s: what was asked merged is not there", f.Op.ID)
+		}
+	}
+	return nil
+}
+
+// viewMerge: what a merge made and pushed is every reader's; who asked it,
+// where, and the decision put to the chat's person (or why none was) are
+// the chat's, for whoever reaches it (A2). Another reader sees that an
+// agent asked, when one did.
+func viewMerge(f OpFacts, sight OperationSight, res opResult, v *OperationView, pub *publicResult) {
+	op := f.Op
+	var steps []seam.StepRecord
+	for _, st := range f.Steps {
+		rec := seam.StepRecord{Name: seam.StepName(st.Step)}
+		if json.Unmarshal(st.Data, &rec.Facts) == nil {
+			steps = append(steps, rec)
+		}
+	}
+	if m := mergedOf(op, steps); m != nil {
+		pub.Merged, pub.Commits = m.OID, m.Commits
+	}
+	pub.Pushed, pub.PushedCommits, pub.BaseAhead = op.Outcome == seam.MergedPushed, res.PushedCommits, res.BaseAhead
+	if res.Asked != nil {
+		pub.Head, pub.Base, pub.MayPush = res.Asked.Head, res.Asked.Base, res.Asked.MayPush
+	}
+	if sight.Origin {
+		pub.NoDecision, pub.Decision = res.NoDecision, res.Decision
+	}
+	if op.Origin != core.OpByRun && op.Origin != core.OpByApproval {
+		return
+	}
+	if !sight.Origin {
+		v.ByAgent = op.Origin == core.OpByRun
+		return
+	}
+	m := f.Merge
+	v.AskedBy, v.Ask, v.ChatThreadID, v.RunID, v.DecisionID = strPtr(op.AskedBy), &m.Ask, strPtr(string(m.ChatThreadID)), strPtr(m.RunID), strPtr(m.DecisionID)
+	v.Origin = op.Origin
 }
 
 // guard: the tree is live and made, at the head and the base the merge was

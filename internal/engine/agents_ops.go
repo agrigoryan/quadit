@@ -78,8 +78,10 @@ var notLeavingReview = store.Either(store.Null("review_id"), store.Null("stop_re
 // when it may.
 func (c *cx) opGuard(op core.Operation, act action, to seam.StepName, binding int64) (*opRefusal, error) {
 	var tree core.Worktree
-	if there, err := store.Find(c.ctx, c.tx, &tree, store.Eq("id", op.WorktreeID)); err != nil || !there {
-		return refuseOp("changed_since", "the worktree is gone"), err
+	if there, err := store.Find(c.ctx, c.tx, &tree, store.Eq("id", op.WorktreeID)); err != nil {
+		return nil, err
+	} else if !there {
+		return refuseOp("changed_since", "the worktree is gone"), nil
 	}
 	if tree.Binding != binding {
 		return refuseOp("changed_since", "the worktree is another machine's"), nil
@@ -263,15 +265,8 @@ func (r *Runner) Start(fence seam.Fence, s seam.OpStart) error {
 		case op.State != core.OpQueued:
 			return refused("not_queued", "the operation is %s", op.State)
 		}
-		if wait, waits, err := r.admission(c.tx); err != nil {
-			return err
-		} else if waits {
-			return notAdmitted(wait) // it stays queued
-		}
-		if wait, waits, err := r.workspaceAdmission(c.tx); err != nil {
-			return err
-		} else if waits {
-			return notAdmitted(wait) // it stays queued
+		if err := r.admitted(c.tx); err != nil {
+			return err // it stays queued
 		}
 		act, err := openAction(c.ctx, c.tx, opRecord{op: op})
 		if err != nil {
@@ -291,11 +286,18 @@ func (r *Runner) Start(fence seam.Fence, s seam.OpStart) error {
 	return err
 }
 
-// notAdmitted is a start refused while no work is admitted (S9): the
-// operation is left as it was, to start once it is; the reason is the
-// wait's.
-func notAdmitted(w seam.Wait) error {
-	return refused(cmpStr(strings.Join(w.Reasons, ","), "not_admitted"), "no work is admitted now: it waits, queued")
+// admitted is nil while work is admitted. A start refused while none is
+// (S9) leaves the operation as it was, to start once it is; the reason is
+// the wait's.
+func (r *Runner) admitted(db store.DB) error {
+	for _, admission := range []func(store.DB) (seam.Wait, bool, error){r.admission, r.workspaceAdmission} {
+		if wait, waits, err := admission(db); err != nil {
+			return err
+		} else if waits {
+			return refused(cmpStr(strings.Join(wait.Reasons, ","), "not_admitted"), "no work is admitted now: it waits, queued")
+		}
+	}
+	return nil
 }
 
 // refuseStart ends an operation refused at its start: failed with the
@@ -329,52 +331,6 @@ func (c *cx) setOp(op *core.Operation, set map[string]any, conds ...store.Cond) 
 		return err
 	}
 	return c.opChanged(op.ID, false)
-}
-
-// startCleanup makes and starts a clean-up of a tree still due (3.7): a
-// removal of the system's, at the tree's row version.
-func (r *Runner) startCleanup(s seam.OpStart) error {
-	if !id.Valid(s.ID) || !id.Valid(s.Tree) {
-		return refused("bad_args", "a clean-up names its own new id and its tree")
-	}
-	var tree core.Worktree
-	if there, err := store.Find(r.ctx, r.e.st.In(""), &tree, store.Eq("id", s.Tree)); err != nil || !there {
-		return seamErr(cmpErr(err, notFound("worktree", s.Tree)))
-	}
-	return seamErr(r.write(tree.WorkspaceID, "operation.start", func(c *cx) error {
-		if n, err := c.tx.Count(c.ctx, "operations", store.Eq("id", s.ID), store.Eq("state", core.OpRunning)); err != nil || n > 0 {
-			return err // a replay
-		}
-		if wait, waits, err := r.admission(c.tx); err != nil {
-			return err
-		} else if waits {
-			return notAdmitted(wait)
-		}
-		if wait, waits, err := r.workspaceAdmission(c.tx); err != nil {
-			return err
-		} else if waits {
-			return notAdmitted(wait)
-		}
-		// That tree's alone, in this write (S32).
-		at, due, err := c.tx.Install().CleanupDue(c.ctx, r.h.Binding(), s.Tree)
-		if err != nil {
-			return err
-		}
-		if !due || at.UpdatedSeq != s.Version {
-			return refused("changed_since", "the worktree's clean-up is no longer due")
-		}
-		if err := c.tx.Get(c.ctx, &tree, store.Eq("id", s.Tree)); err != nil {
-			return err
-		}
-		if err := c.as(tree.AgentID); err != nil {
-			return err
-		}
-		op := core.Operation{ID: s.ID, WorkspaceID: tree.WorkspaceID, Kind: core.OpRemove, Origin: core.OpBySystem, SourceID: tree.SourceID,
-			WorktreeID: tree.ID, TaskID: tree.TaskID, Binding: r.h.Binding(), State: core.OpRunning, RequestID: s.ID,
-			Intent:    intentOf(map[string]any{"kind": "cleanup", "tree": tree.ID, "version": s.Version, "request_id": s.ID}),
-			CreatedAt: c.at, StartedAt: c.at}
-		return c.addOp(op)
-	}))
 }
 
 // Step writes a step of a running operation of this binding, by
