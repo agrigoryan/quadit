@@ -26,6 +26,7 @@ import type {
   PalettePart,
   TaskProperty,
 } from "@/tasks/properties/property";
+import { review } from "@/tasks/properties/review";
 import { status } from "@/tasks/properties/status";
 import { waiting } from "@/tasks/properties/waiting";
 
@@ -42,6 +43,7 @@ const TABLE = [
   estimate,
   due,
   parent,
+  review,
   handoffLimit,
   project,
 ] as const;
@@ -100,6 +102,7 @@ export const TIMELINE: TaskProperty<PropertyName>[] = [
   estimate,
   due,
   parent,
+  review,
   project,
 ];
 

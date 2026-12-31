@@ -21,6 +21,7 @@ export const pages = {
   "inbox.type.status": "{who} changed the status",
   "inbox.type.not_needed": "{who} marked your question no longer needed",
   "inbox.type.epic_changed": "{who} changed the epic",
+  "inbox.type.review": "{who} sent the change back",
   "inbox.type.schedule_paused": "A schedule paused: it keeps failing",
   "inbox.type.interrupted": "{who} was interrupted",
   "inbox.unread": "Unread",

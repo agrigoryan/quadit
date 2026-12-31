@@ -96,6 +96,8 @@ export interface HandoffOutcome {
   outcome: "done" | "cancelled" | "waiting_on_person" | "failed_twice" | "left_open" | (string & {});
   /** Who caused it (a user id): who closed it, who asked, the agent whose run ended. */
   by?: string;
+  /** The agent whose review of it passed (a user id), for "done". */
+  reviewer?: string;
   /** Whom the task waits on, or the decision was asked of (a user id), for "waiting_on_person". */
   on?: string;
   assignee?: string;

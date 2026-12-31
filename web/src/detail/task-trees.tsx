@@ -36,11 +36,15 @@ import {
   useOperation,
   useTreeAdmin,
 } from "@/detail/tree-data";
+import { useReviewStanding } from "@/data/task-detail";
+import { askReviewAgain } from "@/tasks/actions";
 import { useWorkingIn } from "@/detail/transcript/run-place";
 import { askRefusalWords } from "@/insights/agents/request-words";
+import { mergeAnywayWords } from "@/insights/agents/review-words";
 import { baseWords, isOpenOperation, operationWords, treeWords } from "@/insights/agents/worktree-words";
 import type { Task } from "@/types/core";
 import type { HostRequest, TreeFacts } from "@/types/host-requests";
+import { waitsForReview } from "@/types/reviews";
 import { isOpenRun } from "@/types/runs";
 import { type Inventory, type InventoryCounts, isLive, type Operation, type Worktree } from "@/types/worktrees";
 import { Button, IconButton } from "@/ui/button";
@@ -243,7 +247,7 @@ function standsWords(op: Operation, base: string): string {
 
 /**
  * One of the task's trees. `mergeable`: its latest, the reader may change
- * the task, and no run of it nor merge or removal of its trees is open.
+ * the task, and no run of it (a review's aside) nor merge or removal of its trees is open.
  */
 function TreeItem({
   tree,
@@ -267,6 +271,9 @@ function TreeItem({
   const inspect = useHostRequest(inspecting, undefined);
   const [merging, setMerging] = useState(false);
   const source = useRows("project_sources").find((s) => s.id === tree.source_id);
+  const standing = useReviewStanding(task.id);
+  // Merged now, it goes without the review it is set to have.
+  const unreviewed = mergeable && waitsForReview(standing);
   const pushes = source?.push === "after_merge";
   const wordsId = useId();
   const open = ops.find(isOpenOperation);
@@ -292,6 +299,7 @@ function TreeItem({
   const canAbandon = free && live;
   const canAccept = admin && tree.end_state === "lost" && !tree.ended_by;
   const canMerge = mergeable && !merging && live && tree.disk === "made" && !tree.foreign;
+  const reviewAgain = canMerge && unreviewed && standing?.last?.state === "failed";
   // What gets a stuck branch going again stands on the line; what is seldom wanted is in its menu.
   const mustInspect = canInspect && live && tree.disk === "unknown";
   const mustAbandon = canAbandon && tree.foreign;
@@ -307,7 +315,7 @@ function TreeItem({
     setError("");
     setMerging(true);
     try {
-      await mergeTask(slug, task.key);
+      await mergeTask(slug, task.key, unreviewed);
     } catch (err) {
       if (!(err instanceof NetworkError)) setError(refusal(err));
     } finally {
@@ -379,7 +387,7 @@ function TreeItem({
       {inspect?.state === "open" && <p className="text-xs text-ink-3">{t("trees.waitingAnswer")}</p>}
       {inspect?.state === "done" && <p className="text-xs text-ink-2">{inspectedWords(inspect, tree)}</p>}
       <FormAlert>{error}</FormAlert>
-      {(mayCancel || canMerge || mustInspect || mustAbandon || canAccept) && (
+      {(mayCancel || canMerge || reviewAgain || mustInspect || mustAbandon || canAccept) && (
         <div className="flex flex-wrap gap-1.5">
           {canMerge && (
             <Button
@@ -388,6 +396,11 @@ function TreeItem({
               onClick={() => setAsking("merge")}
             >
               {t("trees.merge")}
+            </Button>
+          )}
+          {reviewAgain && (
+            <Button size="sm" onClick={() => void act(() => askReviewAgain(task))}>
+              {t("reviews.again")}
             </Button>
           )}
           {mayCancel && open && (
@@ -429,12 +442,17 @@ function TreeItem({
         open={asking === "merge"}
         onOpenChange={(o) => setAsking(o ? "merge" : null)}
         safe
-        title={t(pushes ? "trees.mergeTitlePush" : "trees.mergeTitle", {
-          branch: tree.branch,
-          base: baseWords(tree.base),
-        })}
-        body={t("trees.mergeBody")}
-        confirm={t("trees.merge")}
+        title={
+          unreviewed
+            ? t("reviews.merge.title", { key: task.key })
+            : t(pushes ? "trees.mergeTitlePush" : "trees.mergeTitle", {
+                branch: tree.branch,
+                base: baseWords(tree.base),
+              })
+        }
+        body={unreviewed && standing ? mergeAnywayWords(standing, who) : t("trees.mergeBody")}
+        confirm={t(unreviewed ? "reviews.merge.anyway" : "trees.merge")}
+        cancel={unreviewed ? t("reviews.merge.wait") : undefined}
         onConfirm={() => void merge()}
       />
       <ConfirmDialog
@@ -493,7 +511,9 @@ export function TaskTrees({ task }: { task: Task }) {
   const trees = all.filter((w) => w.task_id === task.id).sort((a, b) => b.generation - a.generation);
   if (trees.length === 0) return null;
   const ops = allOps.filter((o) => o.task_id === task.id).sort((a, b) => b.created_at - a.created_at);
-  const free = !ops.some(isOpenOperation) && !runs.some((r) => r.thread_id === task.thread_id && isOpenRun(r));
+  // A review under way does not keep a person from merging: it is given up.
+  const free =
+    !ops.some(isOpenOperation) && !runs.some((r) => r.thread_id === task.thread_id && isOpenRun(r) && !r.review_id);
   return (
     <Section title={t("trees.title", { n: trees.length })}>
       <ul className="flex flex-col divide-y divide-line">

@@ -51,6 +51,7 @@ const SIMPLE = {
   handoff_limit: "handoff_limit",
   title: "title",
   description: "description",
+  review: "review",
 } as const satisfies Partial<Record<keyof Update, keyof Task>>;
 
 /** The tasks an undo step names: the one's key, or how many. */
@@ -251,6 +252,11 @@ export const setDue = setter("due_on");
 export const setEstimate = setter("estimate");
 /** How many times the tasks may pass from agent to agent in all; null is no limit. */
 export const setHandoffLimit = setter("handoff_limit");
+/** Whether the tasks' changes are reviewed before they merge: "yes", "no", or null for as the project is set. */
+export const setReview = setter("review");
+/** Asks once more for a review that was not finished: a task it left open is called done again first. */
+export const askReviewAgain = (task: Task) =>
+  mutate({ type: "task.update", args: { id: task.id, status: "done", review: "yes" } }, undefined, { quiet: true });
 export const setTitle = setter("title");
 export const setDescription = setter("description");
 

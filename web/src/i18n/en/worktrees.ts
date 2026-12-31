@@ -83,6 +83,7 @@ export const worktrees = {
   // Why one failed, by its reason: the server's and the machine's that runs it.
   "operation.why.interrupted": "Quadit stopped before it began. Ask again.",
   "operation.why.out_of_time": "it took too long and stopped before it changed anything",
+  "operation.why.not_reviewed": "it is reviewed before it merges, and that has not passed yet",
   "operation.why.changed_since": "the work changed since it was asked. Ask again.",
   "operation.why.source_not_ready": "the project's folder is not ready",
   "operation.why.source_busy": "the project's folder is in use",
@@ -233,6 +234,7 @@ export const worktrees = {
   "merge.expired": "Asked more than a day ago: it can no longer be answered. The agent asks again.",
   "merge.answer.queued": "Approved.",
   "merge.answer.declined": "Declined: not merged.",
+  "merge.answer.not_reviewed": "Approved, but it now waits for a review, which has not passed: not merged.",
   "merge.answer.changed_since": "Approved, but the work changed since it was asked: not merged. The agent asks again.",
   "merge.answer.tree_busy": "Not now: other work, a merge or a removal is using this branch. Answer again later.",
   "merge.answer.merge_unresolved":

@@ -36,6 +36,7 @@ export const tasks = {
   "prop.parent": "Parent",
   "prop.project": "Project",
   "prop.template": "Template",
+  "prop.review": "Review",
   "prop.handoffLimit": "Hand-off limit",
   "prop.handoffLimit.none": "No limit",
   "handoffLimit.ask": "Limit hand-offs…",

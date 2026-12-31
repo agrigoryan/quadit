@@ -12,6 +12,7 @@ import { api } from "@/data/api";
 import { clearOutbox } from "@/data/mutate";
 import { clearStore, getState, loadBootstrap } from "@/data/store";
 import type { Member, Project, ProjectSettings, User, Workspace } from "@/types/core";
+import type { Source } from "@/types/sources";
 import { ProjectGeneral } from "@/settings/projects/general";
 import { WithQuery } from "@/test/query";
 import { TooltipProvider } from "@/ui/tooltip";
@@ -26,6 +27,8 @@ beforeAll(() => {
     unobserve() {}
     disconnect() {}
   };
+  // A picker scrolls to what is picked; jsdom cannot.
+  Object.assign(Element.prototype, { scrollIntoView() {} });
 });
 
 beforeEach(() => {
@@ -43,7 +46,11 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-function show(settings?: ProjectSettings, icon?: string) {
+function show(
+  settings?: ProjectSettings,
+  icon?: string,
+  more: { members?: Member[]; project_sources?: Source[] } = {},
+) {
   clearStore();
   const project = { id: "p1", key: "SVA", name: "Live", rank: "a", settings, icon } as Project;
   loadBootstrap("acme", {
@@ -52,6 +59,7 @@ function show(settings?: ProjectSettings, icon?: string) {
     user: { id: "u1" } as User,
     workspace: { id: "w", slug: "acme", name: "Acme" } as Workspace,
     projects: [project],
+    ...more,
   });
   render(
     <MemoryRouter>
@@ -136,5 +144,45 @@ describe("the project's estimates", () => {
     expect(counts).toBeChecked();
     fireEvent.click(counts);
     await waitFor(() => expect(lastSettings()).toMatchObject({ estimate_ignore_unestimated: true }));
+  });
+});
+
+describe("reviews before merging", () => {
+  const agent = (id: string, name: string, program: string) =>
+    ({ user_id: id, kind: "agent", name, handle: name.toLowerCase(), program }) as Member;
+  const claude = agent("a1", "Claude", "claude");
+  const codex = agent("a2", "Codex", "codex");
+
+  it("are only when asked until the project says otherwise, and a small change has a size of its own", async () => {
+    show({}, undefined, { members: [claude, codex] });
+    const rule = screen.getByLabelText<HTMLSelectElement>("Review before merging");
+    expect(rule.selectedOptions[0]?.textContent).toBe("When I ask");
+    expect(screen.queryByLabelText("A small change is up to")).toBeNull();
+    fireEvent.change(rule, { target: { value: "large" } });
+    expect(lastSettings()).toEqual({ review: "large" });
+    cleanup();
+    show({ review: "large" }, undefined, { members: [claude, codex] });
+    const small = screen.getByLabelText<HTMLSelectElement>("A small change is up to");
+    expect(small.selectedOptions[0]?.textContent).toBe("20 lines");
+    fireEvent.change(small, { target: { value: "50" } });
+    await waitFor(() => expect(lastSettings()).toEqual({ review: "large", review_small: 50 }));
+  });
+
+  it("are done by the agent picked, else by one that is not the builder", () => {
+    show({}, undefined, { members: [claude, codex] });
+    fireEvent.click(screen.getByRole("button", { name: /Reviewer|A different agent/ }));
+    fireEvent.click(screen.getByRole("option", { name: /Codex/ }));
+    expect(lastSettings()).toEqual({ reviewer: "a2" });
+  });
+
+  it("say so when every agent runs the same program", () => {
+    show({}, undefined, { members: [claude, agent("a3", "Second", "claude")] });
+    expect(screen.getByText(/All your agents run Claude Code/)).toBeInTheDocument();
+  });
+
+  it("need branches: a project worked in place says where to change that", () => {
+    show({}, undefined, { project_sources: [{ id: "s1", project_id: "p1", mode: "in_place" } as Source] });
+    expect(screen.queryByLabelText("Review before merging")).toBeNull();
+    expect(screen.getByRole("link", { name: "Source" })).toHaveAttribute("href", "/acme/settings/projects/SVA/source");
   });
 });

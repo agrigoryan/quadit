@@ -114,7 +114,8 @@ export type NotificationType =
   | "not_needed"
   | "epic_changed"
   | "schedule_paused"
-  | "interrupted";
+  | "interrupted"
+  | "review";
 
 export type Notification = {
   id: string;

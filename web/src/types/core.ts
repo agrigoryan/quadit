@@ -13,7 +13,7 @@
 // Nothing here imports from outside this folder.
 
 import type { TranscriptShows } from "@/types/transcript";
-import type { MergeAsked } from "@/types/rows.gen";
+import type { MergeAsked, ReviewRule } from "@/types/rows.gen";
 
 export type Category = "backlog" | "unstarted" | "started" | "done" | "canceled";
 export const CATEGORIES: Category[] = ["backlog", "unstarted", "started", "done", "canceled"];
@@ -124,6 +124,12 @@ export type ProjectSettings = {
   estimate_zero?: boolean;
   /** A task without an estimate counts 0 points, not 1. */
   estimate_ignore_unestimated?: boolean;
+  /** Which changes another agent reviews before they merge; left out, those someone asks it of. */
+  review?: ReviewRule;
+  /** How many added and removed lines a small change has at most; left out, 20. */
+  review_small?: number;
+  /** The agent that reviews, by its user id; left out, Quadit picks one that is not the builder. */
+  reviewer?: string;
 };
 
 /** A project's estimate scale by name; "points" is any whole number. */
@@ -212,6 +218,9 @@ export type Task = {
   asked_by?: string;
   /** How many times the task may pass from agent to agent in all; absent is no limit. */
   handoff_limit?: number;
+  /** Whether its change is reviewed before it merges, as review_by said; absent, as its project is set. */
+  review?: string;
+  review_by?: string;
   rank: string;
   due_on?: string;
   created_by: string;

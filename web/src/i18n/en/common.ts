@@ -53,6 +53,7 @@ export const common = {
   "undo.what.waitingOn": "who it waits on",
   "undo.what.priority": "the priority",
   "undo.what.labels": "the labels",
+  "undo.what.review": "the review",
   "undo.what.handoff_limit": "the hand-off limit",
   "undo.what.epic": "the epic",
   "undo.what.milestone": "the milestone",

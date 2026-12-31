@@ -14,6 +14,7 @@ import { push } from "@/i18n/en/push.gen";
 import { settings } from "@/i18n/en/settings";
 import { tasks } from "@/i18n/en/tasks";
 import { transcript } from "@/i18n/en/transcript";
+import { reviews } from "@/i18n/en/reviews";
 import { worktrees } from "@/i18n/en/worktrees";
 
 export const en = {
@@ -21,6 +22,7 @@ export const en = {
   ...tasks,
   ...detail,
   ...transcript,
+  ...reviews,
   ...worktrees,
   ...chats,
   ...decisions,

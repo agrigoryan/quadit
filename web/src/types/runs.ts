@@ -40,6 +40,8 @@ export type Run = {
   continues_run?: string;
   /** How many times in a row its work went on by itself after Quadit stopped under it. */
   restarts?: number;
+  /** The review of the task's change it carries out (types/reviews.ts). */
+  review_id?: string;
   /** The run a person asked again (run.retry) that this one is. */
   retry_of?: string;
   generation: number;

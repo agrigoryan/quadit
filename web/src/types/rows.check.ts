@@ -15,6 +15,7 @@ import type * as Automation from "@/types/automation";
 import type * as Chats from "@/types/chats";
 import type * as Docs from "@/types/docs";
 import type * as Plan from "@/types/plan";
+import type * as Reviews from "@/types/reviews";
 import type * as Runs from "@/types/runs";
 import type * as Worktrees from "@/types/worktrees";
 import type * as Server from "@/types/rows.gen";
@@ -110,6 +111,7 @@ export type RowsAgree = [
   Check<Agrees<Drift<"Ref", Docs.DocRef, Server.Ref>>>,
   Check<Agrees<Drift<"DocSource", Docs.DocSource, Server.DocSource>>>,
   Check<Agrees<Drift<"Presence", Docs.PresenceEntry, Server.Presence>>>,
+  Check<Agrees<Drift<"Review", Reviews.Review, Server.Review>>>,
   Check<Agrees<Drift<"Worktree", Worktrees.Worktree, Server.Worktree>>>,
   // An operation and a source are sent as views of their own (engine.OperationView, engine.SourceView: steps,
   // origin and asker by reader; merge and push for merge_policy and push_policy, checking), not as the rows here:

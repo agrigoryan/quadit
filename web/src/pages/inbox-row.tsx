@@ -54,6 +54,7 @@ const icons: Record<NotificationType, LucideIcon | null> = {
   epic_changed: Layers,
   schedule_paused: Clock,
   interrupted: CirclePause,
+  review: ClipboardCheck,
 };
 
 /**

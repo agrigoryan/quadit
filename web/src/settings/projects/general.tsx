@@ -13,6 +13,7 @@ import type { Project, ProjectSettings } from "@/types/core";
 import { extendedValues, SCALES, scaleValues, sizeOf } from "@/tasks/estimates";
 import { useSettingsBase } from "@/settings/base";
 import { KEY_RE, PROJECT_FIELDS, type ProjectDraft, ProjectFields } from "@/settings/projects/project-form";
+import { ProjectReviews } from "@/settings/projects/reviews";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
 import { FormAlert, FormField, FormFoot, NativeSelect, SwitchRow, useFieldErrors, useSubmit } from "@/ui/form";
 import { Card, Section } from "@/ui/page-layout";
@@ -176,6 +177,15 @@ export function ProjectGeneral({ project, admin, rootOf }: GeneralProps) {
             <ChatAgentPicker chat={chat} />
           </Card>
         </Section>
+      )}
+
+      {!project.archived_at && (
+        <ProjectReviews
+          project={project}
+          disabled={!admin}
+          onChange={setOption}
+          sourcePath={`${rootOf(project.key)}/source`}
+        />
       )}
 
       <Section title={t("project.options")}>

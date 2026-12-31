@@ -28,6 +28,7 @@ import type { Chat, Handoff, Schedule } from "@/types/chats";
 import type { Integration, Rule, Webhook } from "@/types/automation";
 import type { BlockRow, DBProperty, DBView, Doc } from "@/types/docs";
 import type { Preference } from "@/types/plan";
+import type { Review } from "@/types/reviews";
 import type { Operation, Worktree } from "@/types/worktrees";
 import type { Source } from "@/types/sources";
 import type { Run } from "@/types/runs";
@@ -73,6 +74,8 @@ export interface Collections {
   runs: Dict<Run>;
   /** The worktrees of tasks the reader may read, live and ended (a task's history). */
   worktrees: Dict<Worktree>;
+  /** The reviews of those tasks' changes. */
+  reviews: Dict<Review>;
   /** The merges and removals of those worktrees. */
   operations: Dict<Operation>;
   /** The live source of each project the reader may read; a retired one leaves the copy. */
@@ -120,6 +123,7 @@ export const COLLECTION_OF: Record<string, CollectionName> = {
   notification: "notifications",
   watcher: "watchers",
   run: "runs",
+  review: "reviews",
   worktree: "worktrees",
   operation: "operations",
   project_source: "project_sources",

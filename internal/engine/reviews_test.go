@@ -78,6 +78,22 @@ func (rs *reviewScene) verdict(verdict, body, head string) {
 	rs.k.pass(time.Second)
 }
 
+// mergedAt has the runner carry out merge op, listed for it, of the branch
+// at head.
+func (rs *reviewScene) mergedAt(op, head string) {
+	rs.t.Helper()
+	q, there := rs.pendingOp(op)
+	if !there {
+		rs.t.Fatal("the merge is not listed")
+	}
+	rs.ok("start", rs.r.Start(rs.fence(), seam.OpStart{ID: op, Kind: seam.OpMerge, Tree: q.Tree, Version: q.Version}))
+	rs.ok("checked", rs.r.Step(rs.fence(), op, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: head, PreviewTree: previewT1}}))
+	rs.ok("merging", rs.r.Step(rs.fence(), op, seam.StepChecked, seam.StepMergingBefore, seam.StepFacts{}))
+	rs.ok("merged", rs.r.Step(rs.fence(), op, seam.StepMergingBefore, seam.StepMerged,
+		seam.StepFacts{Merged: &seam.MergeResult{OID: mergeM1, Tree: previewT1, Parents: []string{baseB0, head}}}))
+	rs.ok("finish", rs.r.Finish(rs.fence(), op, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed, Reason: core.NotPushedNever}))
+}
+
 func (rs *reviewScene) category() string {
 	rs.t.Helper()
 	var st core.Status
@@ -113,8 +129,15 @@ func TestNothingIsReviewedUnlessSomeoneWantsIt(t *testing.T) {
 				if s.Why != c.why || s.Needed != c.reviewed || s.Lines == nil || *s.Lines != c.lines {
 					t.Fatalf("the standing: %+v", s)
 				}
-				if merges := len(rs.merges()); (merges == 1) == c.reviewed || (s.Last != nil) != c.reviewed {
-					t.Fatalf("%d merges, last review %+v", merges, s.Last)
+				ops := rs.merges()
+				if (len(ops) == 1) == c.reviewed || (s.Last != nil) != c.reviewed {
+					t.Fatalf("merges %+v, last review %+v", ops, s.Last)
+				}
+				if len(ops) == 1 {
+					rs.mergedAt(ops[0].ID, headH1)
+					if again := rs.merges(); len(again) != 1 {
+						t.Fatalf("merged again: %+v", again)
+					}
 				}
 			})
 		})
@@ -178,8 +201,12 @@ func TestAChangeMergesOnceItsReviewPassed(t *testing.T) {
 		if m.Head != headH1 || m.Unreviewed {
 			t.Fatalf("the merge: %+v", m)
 		}
-		if _, there := rs.pendingOp(ops[0].ID); !there {
-			t.Fatal("the merge is not listed")
+		rs.mergedAt(ops[0].ID, headH1)
+		if ops := rs.merges(); len(ops) != 1 {
+			t.Fatalf("merged again: %+v", ops)
+		}
+		if s := rs.standing(); !s.Passed || s.Unreviewed {
+			t.Fatalf("after the merge: %+v", s)
 		}
 	})
 }
@@ -306,18 +333,12 @@ func TestAPersonMergesWithoutTheReview(t *testing.T) {
 		if rv := rs.last(); rv.State != core.ReviewSuperseded {
 			t.Fatalf("asked again under the merge: %+v", rv)
 		}
-		q, there := rs.pendingOp(op)
-		if !there {
-			t.Fatal("not listed")
-		}
-		rs.ok("start", rs.r.Start(rs.fence(), seam.OpStart{ID: op, Kind: seam.OpMerge, Tree: q.Tree, Version: q.Version}))
-		rs.ok("checked", rs.r.Step(rs.fence(), op, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: headH1, PreviewTree: previewT1}}))
-		rs.ok("merging", rs.r.Step(rs.fence(), op, seam.StepChecked, seam.StepMergingBefore, seam.StepFacts{}))
-		rs.ok("merged", rs.r.Step(rs.fence(), op, seam.StepMergingBefore, seam.StepMerged,
-			seam.StepFacts{Merged: &seam.MergeResult{OID: mergeM1, Tree: previewT1, Parents: []string{baseB0, headH1}}}))
-		rs.ok("finish", rs.r.Finish(rs.fence(), op, seam.Outcome{State: seam.OpDone, Outcome: seam.MergedNotPushed, Reason: core.NotPushedNever}))
+		rs.mergedAt(op, headH1)
 		if s := rs.standing(); !s.Unreviewed || s.Needed {
 			t.Fatalf("after the merge: %+v", s)
+		}
+		if rv := rs.last(); rv.State != core.ReviewSuperseded || len(rs.merges()) != 0 {
+			t.Fatalf("asked for more after the merge: %+v, %+v", rv, rs.merges())
 		}
 	})
 }

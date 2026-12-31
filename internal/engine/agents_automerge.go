@@ -130,9 +130,8 @@ func (c *cx) tellMerge(op core.Operation, why string, paths []string) error {
 	if op.Kind != core.OpMerge || (op.State != core.OpDone && op.State != core.OpFailed) {
 		return nil
 	}
-	// A task merged without its review is told as done only now (settleDone).
 	if op.State == core.OpDone && op.Outcome != string(seam.Asked) {
-		if err := c.settleDone(core.Task{ID: op.TaskID}, nil); err != nil {
+		if err := c.mergedDone(op.TaskID); err != nil {
 			return err
 		}
 	}

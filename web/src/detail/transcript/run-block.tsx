@@ -20,7 +20,7 @@ import { ChevronRight, Info, MoreHorizontal, Play, RotateCcw, SquarePen } from "
 import { mutate } from "@/data/mutate";
 import { readTaskAgain } from "@/data/task-detail";
 import { retryTranscript, type TranscriptWant, useTranscript } from "@/data/run-items";
-import { useMember } from "@/data/selectors";
+import { useMember, useRow } from "@/data/selectors";
 import { getThreadTaskOrChat, isChat, useThreadTaskOrChat } from "@/data/threads";
 import type { Dict } from "@/data/store";
 import { cx } from "@/lib/cx";
@@ -45,6 +45,7 @@ import { Asked, RepliedOn, StateMark, Waits } from "@/insights/agents/run-row";
 import { isInterrupted, shownState, silentMs, startedAt, waitsNow, workedMs } from "@/insights/agents/run-state";
 import { reasonWords, runTitle } from "@/insights/agents/run-words";
 import { Avatar } from "@/ui/avatar";
+import { Badge } from "@/ui/badge";
 import { Button, IconButton } from "@/ui/button";
 import { Markdown } from "@/ui/markdown";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/ui/menu";
@@ -201,9 +202,11 @@ export function RunBlock({
   const doing = useMemo(() => doingNow(plan), [plan]);
 
   const handle = agent ? `@${agent.handle}` : t("common.agent");
-  const title = runTitle(run, askedBy);
+  const review = useRow("reviews", run.review_id);
+  const title = review && review.round > 1 ? t("reviews.runAgain") : runTitle(run, askedBy);
   const shown = run.state === "done" && question ? "awaiting" : shownState(run, told);
   const reason = run.state === "failed" || run.state === "not_started" ? reasonWords(run, agent) : null;
+  const verdict = review && review.message_id === reply?.comment.id && review.verdict;
   const took = worked(run, now);
   // Nothing to open: a run that never started, or one whose transcript the server does not keep.
   const hasWork =
@@ -238,7 +241,13 @@ export function RunBlock({
         <div className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-2.5">
           <Avatar member={agent} size="sm" />
           <span className="min-w-0 truncate text-sm font-medium">{agent?.name ?? t("common.agent")}</span>
-          <StateMark shown={shown} thinking={thinking} />
+          {verdict ? (
+            <Badge tone={verdict === "pass" ? "ok" : "danger"}>
+              {t(verdict === "pass" ? "reviews.verdict.passed" : "reviews.verdict.needs_fix")}
+            </Badge>
+          ) : (
+            <StateMark shown={shown} thinking={thinking} />
+          )}
           <span
             className="min-w-0 flex-1 basis-24 truncate text-xs text-ink-2"
             title={aside ? `${title} · ${aside}` : title}

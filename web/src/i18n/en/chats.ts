@@ -123,6 +123,7 @@ export const chats = {
 
   "chats.outcome.done": "{task} was closed",
   "chats.outcome.doneBy": "{task} was closed by {name}",
+  "chats.outcome.doneReviewed": "{task} is done: {name}'s review passed",
   "chats.outcome.cancelled": "{task} was canceled",
   "chats.outcome.cancelledBy": "{task} was canceled by {name}",
   "chats.outcome.waiting": "{task} waits on a person",

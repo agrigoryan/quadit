@@ -34,11 +34,13 @@ export const removeTree = (slug: string, id: string, confirms?: string) =>
 /**
  * Merges task `key`'s latest worktree, as a person. The answer is held until
  * the merge ends; the operation comes through the feed meanwhile.
+ * `withoutReview`: though the review it is set to have has not passed.
  */
-export const mergeTask = (slug: string, key: string) =>
+export const mergeTask = (slug: string, key: string, withoutReview: boolean) =>
   api.post<{ operation: Operation }>(workspacePath(slug, `/tasks/${encodeURIComponent(key)}/merge`), {
     request_id: newId(),
     intent: "merge",
+    ...(withoutReview ? { without_review: true } : {}),
   });
 
 /** Has the machine look at the tree again: a request. */

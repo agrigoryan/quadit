@@ -12,7 +12,9 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { queryClient } from "@/data/query";
 import { clearStore, loadBootstrap } from "@/data/store";
+import { taskKeys } from "@/data/task-detail";
 import { TaskTrees } from "@/detail/task-trees";
 import { type FakeServer, fakeServer, refuse } from "@/test/fake-server";
 import { WithQuery } from "@/test/query";
@@ -74,7 +76,7 @@ function show(
   trees: Worktree[],
   operations: Operation[] = [],
   me: Member = admin,
-  more: { runs?: Run[]; project_sources?: Source[] } = {},
+  more: { runs?: Run[]; project_sources?: Source[]; members?: Member[] } = {},
 ) {
   clearStore();
   loadBootstrap("acme", {
@@ -160,6 +162,30 @@ describe("a task's worktrees", () => {
       await screen.findByText("Other work, a merge or a removal is using it. Try again once it ends."),
     ).toBeInTheDocument();
     expect(screen.queryByText("Merging…")).toBeNull();
+  });
+
+  it("merges a change that waits for its review only after saying what that leaves out", async () => {
+    const reviewing = { id: "r1", thread_id: "th1", state: "running", review_id: "v1", requested_at: now } as Run;
+    const agent = { user_id: "a2", kind: "agent", handle: "codex", name: "Codex" } as Member;
+    show([tree()], [], member, { runs: [reviewing], members: [member, agent] });
+    queryClient.setQueryData(taskKeys.detail("acme", "t1"), {
+      review: {
+        applies: true,
+        needed: true,
+        why: "every",
+        small: 20,
+        last: { id: "v1", state: "asked", reviewer_id: "a2" },
+      },
+    });
+    const bodies = posted(`${W}/tasks/SVA-12/merge`, { operation: op({ kind: "merge" }) });
+    fireEvent.click(await screen.findByRole("button", { name: "Merge quadit/SVA-12-boss" }));
+    const dialog = await screen.findByRole("dialog", { name: "Merge SVA-12 without a review?" });
+    expect(within(dialog).getByText(/@codex hasn't finished/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Wait for the review" })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Merge anyway" }));
+    await waitFor(() =>
+      expect(bodies).toEqual([{ request_id: expect.any(String), intent: "merge", without_review: true }]),
+    );
   });
 
   it("asks without the push when the source never pushes", () => {

@@ -216,6 +216,28 @@ func (c *cx) settleDone(t core.Task, run *core.Run) error {
 	return c.mergeWhenDone(t, run)
 }
 
+// mergedDone is what follows the merge of a task: a review still under way
+// is given up, and the chats that handed the task off hear that it is done,
+// which waited for the review a person merged it without. Its worktree ends
+// only after this, so nothing here asks for a review or a merge.
+func (c *cx) mergedDone(taskID string) error {
+	var t core.Task
+	if there, err := store.Find(c.ctx, c.tx, &t, store.Eq("id", taskID), store.Live); err != nil || !there {
+		return err
+	}
+	st, err := c.reads().reviewOf(t)
+	if err != nil {
+		return err
+	}
+	if err := c.dropReview(t); err != nil {
+		return err
+	}
+	if t.CompletedAt == 0 || !st.Applies && st.Last == nil {
+		return nil
+	}
+	return c.tellDone(t, st)
+}
+
 // tellDone tells the chats that handed t off that it is done, as its save
 // would have, had it not been held for its review.
 func (c *cx) tellDone(t core.Task, st ReviewStanding) error {
