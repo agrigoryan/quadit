@@ -4,7 +4,7 @@
 // they wrote is how far it got with the agent, whose reply comes here too.
 
 import { useState } from "react";
-import { Loader, MessageSquare, SendHorizontal } from "lucide-react";
+import { MessageSquare, SendHorizontal } from "lucide-react";
 import { cx } from "@/lib/cx";
 import { MOD } from "@/hooks/hotkeys";
 import { t } from "@/lib/i18n";
@@ -22,6 +22,7 @@ import { MentionTextarea } from "@/ui/mention-textarea";
 import { addComment } from "@/decisions/actions";
 import { nameOf, useAnswerer, useThread } from "@/decisions/data";
 import { Ago } from "@/ui/ago";
+import { WorkingMark } from "@/ui/working-mark";
 
 interface Subject {
   decision: Decision;
@@ -87,7 +88,7 @@ function useAnswering(decision: Decision, last: Message | undefined): Member | u
 function Answering({ agent }: { agent: Member }) {
   return (
     <output className="flex min-h-6 items-center gap-1.5 text-xs text-ink-2">
-      <Loader className="size-3.5 animate-spin text-accent-text [animation-duration:2.4s]" aria-hidden />
+      <WorkingMark className="size-3.5 text-accent-text" />
       {t("decision.answering", { agent: nameOf(agent, t("common.agent")) })}
     </output>
   );

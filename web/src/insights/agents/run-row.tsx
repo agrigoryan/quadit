@@ -8,18 +8,7 @@
 // timeline too (detail/transcript/run-block.tsx).
 
 import { useState } from "react";
-import {
-  Check,
-  ChevronRight,
-  CircleHelp,
-  CirclePause,
-  Clock,
-  Loader,
-  type LucideIcon,
-  Minus,
-  Square,
-  X,
-} from "lucide-react";
+import { Check, ChevronRight, CircleHelp, CirclePause, Clock, type LucideIcon, Minus, Square, X } from "lucide-react";
 import { Link } from "react-router";
 import { useSession } from "@/auth/session";
 import { cx } from "@/lib/cx";
@@ -37,10 +26,12 @@ import { type ShownState, shownState, startedAt, stillHeld, waitsNow, workedMs }
 import { chatPath, useParentLink, useTaskLink } from "@/nav/task-link";
 import { Avatar } from "@/ui/avatar";
 import { BlockedWait } from "@/insights/agents/blocked-wait";
+import { WorkingMark } from "@/ui/working-mark";
 
-const marks: Record<ShownState, { icon: LucideIcon; tone: string; spins?: boolean }> = {
+/** Each state's icon and colour; the one with no icon has the working mark. */
+const marks: Record<ShownState, { icon?: LucideIcon; tone: string }> = {
   waiting: { icon: Clock, tone: "text-ink-2" },
-  working: { icon: Loader, tone: "text-accent-text", spins: true },
+  working: { tone: "text-accent-text" },
   done: { icon: Check, tone: "text-ok" },
   awaiting: { icon: CircleHelp, tone: "text-wait" },
   interrupted: { icon: CirclePause, tone: "text-ink-2" },
@@ -51,14 +42,10 @@ const marks: Record<ShownState, { icon: LucideIcon; tone: string; spins?: boolea
 
 /** The state as a mark and its word ("Thinking" for one at work that only thinks now), read first on the line. Used on a run's block in the task's timeline too. */
 export function StateMark({ shown, thinking }: { shown: ShownState; thinking?: boolean }) {
-  const { icon: Icon, tone, spins } = marks[shown];
+  const { icon: Icon, tone } = marks[shown];
   return (
     <span className={cx("flex shrink-0 items-center gap-1 text-xs font-medium", tone)}>
-      <Icon
-        className={cx("size-3.5", spins && "animate-spin [animation-duration:2.4s]")}
-        strokeWidth={2.4}
-        aria-hidden
-      />
+      {Icon ? <Icon className="size-3.5" strokeWidth={2.4} aria-hidden /> : <WorkingMark className="size-3.5" />}
       {thinking ? t("run.state.thinking") : stateWord(shown)}
     </span>
   );

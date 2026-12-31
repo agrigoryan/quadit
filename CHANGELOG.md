@@ -33,6 +33,7 @@ Quadit now runs your agents itself. You say what you want in a project's Agent c
 - Runs in Docker or another OCI container, for agents with an API-key account ([container isolation](docs/agents.md#several-workspaces-on-one-install)).
 - Several workspaces on one install: an install admin says which may run agents, how many at once, and which folders their projects may use.
 - An Agents section in the sidebar and a page for each agent, with its runs and tasks.
+- A mark of its own for an agent at work, the four squares of the logo lit one after another, in the sidebar, chats, tasks and the agents' pages.
 - Right-click menus on tasks, cards, projects and pages.
 - Desktop app: a folder chooser for a project's source, and Start at login on Windows as well as macOS.
 - `quadit import-old` brings in the data of 0.12.1, with `--dry-run` to see first what would come and `--workspace` to bring only some workspaces.

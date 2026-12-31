@@ -4,7 +4,9 @@ Thanks for helping. Bug reports and feature ideas go in [issues](https://github.
 
 ## Build and run
 
-You need Go (the version in `go.mod`), Node.js 24 and pnpm 10.
+You need Go (the version in `go.mod`), Node.js 24 and pnpm 10. The exact pnpm is the `packageManager` of `web/package.json` and `desktop/package.json`, the same in both and in the `Dockerfile`; pnpm switches to it by itself.
+
+Every checkout and git worktree takes its packages from pnpm's one store. On macOS the files are copy-on-write clones: `du` counts them in full for each worktree, but they take almost no space of their own.
 
 ```bash
 make build        # the web app, then the binary with it inside: bin/quadit

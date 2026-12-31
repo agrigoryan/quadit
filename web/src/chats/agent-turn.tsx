@@ -19,7 +19,7 @@
 // task's page shows them; this is a chat's block, not the task's.
 
 import { type ReactNode, useId, useMemo, useRef, useState } from "react";
-import { ChevronRight, CirclePause, Clock, Loader, Square, X } from "lucide-react";
+import { ChevronRight, CirclePause, Clock, Square, X } from "lucide-react";
 import type { ChatTask } from "@/chats/data";
 import { ScheduleCard } from "@/chats/schedules";
 import { TaskCard } from "@/chats/task-card";
@@ -52,6 +52,7 @@ import { Avatar } from "@/ui/avatar";
 import { Button } from "@/ui/button";
 import { FileGrid } from "@/ui/file-grid";
 import { Markdown } from "@/ui/markdown";
+import { WorkingMark } from "@/ui/working-mark";
 
 /**
  * The fold's words: what the run is or did, for how long. It is at work
@@ -81,11 +82,10 @@ export function foldWords(run: Run, now: number, thinking: boolean, waits?: Wait
   }
 }
 
-/** The mark before the fold's words: a clock while it waits, turning while at work, a pause where it was cut short, a cross where it failed, a square where it was stopped. */
+/** The mark before the fold's words: a clock while it waits, the working mark while at work, a pause where it was cut short, a cross where it failed, a square where it was stopped. */
 function FoldMark({ run, waits }: { run: Run; waits: WaitsFor | undefined }) {
   if (waits) return <Clock className="size-3.5 text-ink-3" aria-hidden />;
-  if (isOpenRun(run))
-    return <Loader className="size-3.5 animate-spin text-accent-text [animation-duration:2.4s]" aria-hidden />;
+  if (isOpenRun(run)) return <WorkingMark className="size-3.5 text-accent-text" />;
   if (isInterrupted(run)) return <CirclePause className="size-3.5 text-ink-2" aria-hidden />;
   if (run.state === "failed" || run.state === "not_started")
     return <X className="size-3.5 text-danger" strokeWidth={2.4} aria-hidden />;

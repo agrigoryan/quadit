@@ -74,6 +74,19 @@
   --animate-sheet: sheet 220ms var(--ease-out-quint);
   --animate-drawer: drawer 200ms var(--ease-out-quint);
 
+  /* One square of the working mark (ui/working-mark.tsx). */
+  --animate-lit: lit 1.6s linear infinite;
+
+  @keyframes lit {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    70%,
+    85% {
+      opacity: 0.22;
+    }
+  }
   @keyframes pop {
     from {
       opacity: 0;

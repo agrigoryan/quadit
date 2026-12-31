@@ -22,7 +22,6 @@ import {
   FileText,
   Globe,
   Info,
-  Loader,
   type LucideIcon,
   Search,
   SquareTerminal,
@@ -41,6 +40,7 @@ import { scrollBox } from "@/detail/transcript/scroll-box";
 import { countWords, type Entry, type Stretch, type WorkKind, type WorkRow } from "@/detail/transcript/stretches";
 import { Markdown, MarkdownParts } from "@/ui/markdown";
 import { PlanCard } from "@/detail/transcript/plan-card";
+import { WorkingMark } from "@/ui/working-mark";
 
 /** How many entries a long run shows at first, and how many more each "Show earlier" brings. */
 const ENTRIES_AT_ONCE = 30;
@@ -95,7 +95,7 @@ const icons: Record<WorkKind, LucideIcon> = {
   other: Wrench,
 };
 
-/** A row's state as a mark: a spinner while it runs, a cross when it failed, nothing when it went well; one still running when its run ended did not finish. */
+/** A row's state as a mark: the working mark while it runs, a cross when it failed, nothing when it went well; one still running when its run ended did not finish. */
 function StateMark({ row }: { row: WorkRow }) {
   const { item } = row;
   if (row.unfinished)
@@ -106,12 +106,7 @@ function StateMark({ row }: { row: WorkRow }) {
       </span>
     );
   if (item.state === "running")
-    return (
-      <Loader
-        className="size-3.5 shrink-0 animate-spin text-accent-text [animation-duration:2.4s]"
-        aria-label={t("transcript.running")}
-      />
-    );
+    return <WorkingMark className="size-3.5 text-accent-text" label={t("transcript.running")} />;
   if (item.state === "failed")
     return <X className="size-3.5 shrink-0 text-danger" aria-label={t("transcript.failed")} />;
   return null;
@@ -341,10 +336,7 @@ function StretchView({ stretch }: { stretch: Stretch }) {
         <>
           {counted && <span aria-hidden>·</span>}
           <AtNow row={now} />
-          <Loader
-            className="size-3 shrink-0 animate-spin text-accent-text [animation-duration:2.4s]"
-            aria-label={t("transcript.running")}
-          />
+          <WorkingMark className="size-3 text-accent-text" label={t("transcript.running")} />
         </>
       )}
     </>
