@@ -546,7 +546,9 @@ export interface Changes {
   };
   "review.finish": {
     verdict: string;
-    body: string;
+    body?: string;
+    problems?: ProblemArgs[];
+    notes?: string[];
   };
   "rule.create": {
     id?: string;
@@ -920,6 +922,11 @@ export interface Preset {
   assignee?: string;
   estimate?: number | null;
   decision?: DecisionOpenArgs | null;
+}
+
+export interface ProblemArgs {
+  what?: string;
+  shown?: string;
 }
 
 export interface ProjectSettings {

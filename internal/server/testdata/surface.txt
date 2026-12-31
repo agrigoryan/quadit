@@ -889,6 +889,11 @@ change resource.release arg user
 change resource.release arg user optional
 change review.finish
 change review.finish arg body
+change review.finish arg body optional
+change review.finish arg notes
+change review.finish arg notes optional
+change review.finish arg problems
+change review.finish arg problems optional
 change review.finish arg verdict
 change rule.create
 change rule.create arg action

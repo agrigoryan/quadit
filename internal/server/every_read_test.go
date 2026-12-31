@@ -591,7 +591,7 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 			ReviewerID: s.ownerID(t), BuilderID: s.ownerID(t), AskedBy: s.ownerID(t), Why: core.ReviewWhyAsked, State: core.ReviewPassed, Verdict: core.VerdictPass,
 			CreatedAt: at, EndedAt: at, UpdatedSeq: 1}
 		if strings.HasPrefix(tree.Branch, "quadit/SVA-1") {
-			review.State, review.Verdict = core.ReviewNeedsFix, core.VerdictFix
+			review.State, review.Verdict, review.Notes = core.ReviewNeedsFix, core.VerdictFix, []string{"The old menu still says 2025."}
 		}
 		if err := st.In(laptop.ws).Insert(t.Context(), review); err != nil {
 			t.Fatal(err)

@@ -32,6 +32,7 @@ import { CommentCard, When } from "@/detail/comment-card";
 import type { CommentOn } from "@/detail/comment-actions";
 import type { Earlier } from "@/detail/timeline-model";
 import { Entries } from "@/detail/transcript/entries";
+import { ReviewNotes } from "@/detail/transcript/review-notes";
 import { RunFacts, RunFiles } from "@/detail/transcript/run-facts";
 import { RunTree } from "@/detail/transcript/run-place";
 import { NewSessionDialog } from "@/detail/transcript/new-session";
@@ -402,6 +403,7 @@ export function RunBlock({
             />
           </div>
         )}
+        {verdict && <ReviewNotes notes={review.notes} />}
       </article>
     </div>
   );

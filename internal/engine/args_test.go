@@ -76,6 +76,7 @@ func TestRequiredArgumentsAreTheOnesRefused(t *testing.T) {
 		"link.set url":              "only for a url link; the others need ref",
 		"secret.set value":          "only for a new secret",
 		"integration.create kind":   "integration.update reads the same arguments, where it may be left out",
+		"review.finish body":        "what must be fixed is said in problems, each with how it shows",
 		"rule.create name":          "rule.update reads the same arguments, where it may be left out",
 		"rule.create action":        "rule.update reads the same arguments, where it may be left out",
 		"rule.update id":            "rule.create reads the same arguments, where it is made up when left out",

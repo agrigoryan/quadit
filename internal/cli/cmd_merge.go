@@ -37,23 +37,41 @@ const mergeTries = 3
 const mergeUsage = "task merge KEY [--ask | --without-review]"
 
 // reviewUsage is what quadit review takes.
-const reviewUsage = `review pass|fix TEXT`
+const reviewUsage = `review pass "WHAT YOU CHECKED" [note=TEXT ...] | review fix "WHAT IS WRONG::HOW IT SHOWS" ... [note=TEXT ...]`
 
 // review gives the verdict of the review this run carries out, with what
-// was checked, or what must be fixed.
+// was checked, or each problem that must be fixed and how it shows.
 func (r *runner) review(in input) error {
 	verdict := in.pos[0]
-	if verdict != "pass" && verdict != "fix" || len(in.f) > 0 {
-		return errors.New("usage: quadit " + reviewUsage)
+	a := map[string]any{"verdict": verdict}
+	for k, notes := range in.f {
+		if k != "note" {
+			return errors.New("usage: quadit " + reviewUsage)
+		}
+		a["notes"] = notes
 	}
-	body := strings.Join(in.pos[1:], " ")
-	if body == "-" {
-		var err error
-		if body, err = readStdin(); err != nil {
+	said := in.pos[1:]
+	if len(said) == 1 && said[0] == "-" {
+		text, err := readStdin()
+		if err != nil {
 			return err
 		}
+		said = []string{text}
 	}
-	return r.change("review.finish", map[string]any{"verdict": verdict, "body": body}, in.approval)
+	switch verdict {
+	case "pass":
+		a["body"] = strings.Join(said, " ")
+	case "fix":
+		problems := make([]map[string]string, len(said))
+		for i, p := range said {
+			what, shown, _ := strings.Cut(p, "::")
+			problems[i] = map[string]string{"what": what, "shown": shown}
+		}
+		a["problems"] = problems
+	default:
+		return errors.New("usage: quadit " + reviewUsage)
+	}
+	return r.change("review.finish", a, in.approval)
 }
 
 // mergeAnswer is the server's answer: the operation, as the pages read

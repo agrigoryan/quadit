@@ -253,6 +253,10 @@ type GrantReview struct {
 	Head    string `json:"head"`
 	Builder string `json:"builder"`
 	Round   int    `json:"round"`
+	// Since is the commit an earlier review of the change was of, "" for
+	// none, and Found what it said must be fixed, "" when it passed.
+	Since string `json:"since,omitempty"`
+	Found string `json:"found,omitempty"`
 }
 
 // GrantHistory is a part of a chat's messages, up to the grant: the cursor

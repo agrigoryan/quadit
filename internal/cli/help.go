@@ -238,7 +238,8 @@ Reviews before merging
     itself once the task is done; nothing merges until it has passed.
   - A review that finds something starts you again with an item of the type review. Fix what it
     says, commit, and move the task to done yourself (quadit status KEY done): that starts the next
-    review. Say on the task, in your last message, what you did about each point.
+    review, which looks only at what was found and what you changed since. Say on the task, in your
+    last message, what you did about each point. A review's notes are for the person: leave them.
   - You may ask for a review of a change you find risky: quadit update KEY review=yes. Whether one is
     skipped is for the person to say, never for you.
 

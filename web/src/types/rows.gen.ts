@@ -878,6 +878,7 @@ export interface Review {
   state: string;
   verdict?: string;
   message_id?: string;
+  notes?: string[];
   reason?: string;
   created_at: number;
   ended_at?: number;

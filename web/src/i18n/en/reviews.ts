@@ -51,6 +51,7 @@ export const reviews = {
   "reviews.run": "Reviews the change",
   "reviews.runAgain": "Reviews the change again",
   "reviews.again": "Review again",
+  "reviews.notes": "{n} note, nothing to do | {n} notes, nothing to do",
 
   "reviews.merge.title": "Merge {key} without a review?",
   "reviews.merge.asked":
