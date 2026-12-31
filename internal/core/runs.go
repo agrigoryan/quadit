@@ -203,7 +203,8 @@ type Run struct {
 	Line string `json:"-" db:"line,null"`
 	// Root is the run its line of work goes back to: the one a person's own
 	// words started, whichever agents and tasks came between; its own id for
-	// that run. Moved says it left something new on its task's branch.
+	// that run. Moved says it left something new, or that its person wrote
+	// to it as it worked.
 	Root       string `json:"-" db:"root,null"`
 	Moved      bool   `json:"-" db:"moved"`
 	Generation int    `json:"generation" db:"generation"` // the conversation's, when it was accepted

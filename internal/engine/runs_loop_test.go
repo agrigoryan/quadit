@@ -288,3 +288,120 @@ func TestWhatNoRunWorkedOnIsOfTheLineThatMadeIt(t *testing.T) {
 		}
 	})
 }
+
+// inCircles has mia's words start alpha on a task, twelve more runs of beta
+// end there, and alpha, at work, ask beta once more: the line stops. It is
+// alpha's claim, and beta's stopped run.
+func (w *world) inCircles(comp host, mia, beta, title string) (key string, c *claimed, stopped core.Run) {
+	w.t.Helper()
+	key = w.do(mia, "task.create", M{"project": "SVA", "title": title, "assignee": "@alpha"}).Key
+	c = w.claim(comp)
+	w.roundsOf(beta, key, 12, c.Run.ID)
+	if _, err := w.asRun(w.run(c.Run.ID).AgentID, c.Run.ID, "message.create", M{"task": key, "body": "@beta your turn"}); err != nil {
+		w.t.Fatal(err)
+	}
+	runs := w.runsOf(beta)
+	return key, c, runs[len(runs)-1]
+}
+
+// TestAnotherLineLeavesWhatStopped: a run of another line on the same task,
+// for the same person, neither takes what waits in the one that was stopped
+// nor says that it goes on; Continue starts it once, and no more.
+func TestAnotherLineLeavesWhatStopped(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		mia, beta := w.person("mia"), w.agent("beta")
+		w.agent("alpha")
+		comp := w.ready("SVA")
+		key, c, stopped := w.inCircles(comp, mia, beta, "Draw the boss")
+		w.finish(comp, c, "Passed on.")
+		w.do(mia, "message.create", M{"task": key, "body": "@beta what is this?"})
+		other := w.claim(comp)
+		if len(other.Items) != 1 || other.Items[0].Type != core.NoteMentioned {
+			t.Fatalf("her own words were given with what waits: %+v", other.Items)
+		}
+		w.finish(comp, other, "A boss.")
+		if stopped.Reason != core.RunCircles || w.toldCircles(mia) != 1 {
+			t.Fatalf("the stopped line: %+v, told %d", stopped, w.toldCircles(mia))
+		}
+		w.do(mia, "run.retry", M{"id": stopped.ID})
+		again := w.claim(comp)
+		if again.Items[0].Type != core.NoteMentioned || w.toldCircles(mia) != 0 {
+			t.Fatalf("it goes on as it was asked: %+v, told %d", again.Items, w.toldCircles(mia))
+		}
+		w.finish(comp, again, "Drawn.")
+		if _, err := w.try(mia, "run.retry", M{"id": stopped.ID}); err == nil {
+			t.Fatal("what went on and was done was started again")
+		}
+	})
+}
+
+// TestWordsToARunAtWorkMoveItsLine: what a person writes to an agent at
+// work, and it took, is a word from them.
+func TestWordsToARunAtWorkMoveItsLine(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		beta := sw.agent("beta")
+		g, key := sw.atWork()
+		sw.roundsOf(beta, key, 12, g.Ref.Run)
+		sw.say(key, "Then have it coloured.")
+		items := sw.give(g)
+		sw.ok("taken", sw.r.Taken(g.Ref, []string{items[0].ID}))
+		if _, err := sw.asRun(sw.run(g.Ref.Run).AgentID, g.Ref.Run, "message.create", M{"task": key, "body": "@beta your turn"}); err != nil {
+			t.Fatal(err)
+		}
+		for _, run := range sw.runsOf(beta) {
+			if run.Reason == core.RunCircles {
+				t.Fatalf("stopped, though its person had just spoken: %+v", run)
+			}
+		}
+	})
+}
+
+// TestContinueIsForOnesOwn: Continue starts what waits for the person who
+// said it; what waits in the same line for another keeps waiting for them.
+func TestContinueIsForOnesOwn(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		mia, ana, beta := w.person("mia"), w.person("ana"), w.agent("beta")
+		w.agent("alpha")
+		comp := w.ready("SVA")
+		key, c, stopped := w.inCircles(comp, mia, beta, "Draw the boss")
+		other := w.do(mia, "task.create", M{"project": "SVA", "title": "Draw the door"}).Key
+		w.roundsOf(beta, other, 12, c.Run.ID)
+		if _, err := w.asRun(w.run(c.Run.ID).AgentID, c.Run.ID, "message.create", M{"task": other, "body": "@beta and this"}); err != nil {
+			t.Fatal(err)
+		}
+		runs := w.runsOf(beta)
+		hers := runs[len(runs)-1]
+		if key == other || hers.Reason != core.RunCircles || w.toldCircles(mia) != 2 {
+			t.Fatalf("both stopped: %+v, told %d", hers, w.toldCircles(mia))
+		}
+		if err := w.st.Write(w.ctx(), w.ws.ID, func(tx store.Tx) error {
+			if _, err := tx.Update(w.ctx(), "runs", map[string]any{"asked_by": ana}, store.Eq("id", hers.ID)); err != nil {
+				return err
+			}
+			_, err := tx.Update(w.ctx(), "notifications", map[string]any{"asked_by": ana}, store.Eq("seq", hers.CauseSeq), store.Eq("user_id", beta))
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		w.finish(comp, c, "Passed on.")
+		w.do(mia, "run.retry", M{"id": stopped.ID})
+		w.finish(comp, w.claim(comp), "Drawn.")
+		for _, run := range w.runsOf(beta) {
+			if run.ThreadID == hers.ThreadID && run.Open() {
+				t.Fatalf("what waits for ana was started by mia: %+v", run)
+			}
+		}
+		w.do(ana, "run.retry", M{"id": hers.ID})
+		if run := w.openRun(beta); run.AskedBy != ana || run.ThreadID != hers.ThreadID {
+			t.Fatalf("she went on with hers: %+v", run)
+		}
+	})
+}

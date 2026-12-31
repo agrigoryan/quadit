@@ -200,7 +200,7 @@ func (c *cx) openRun(run core.Run) error {
 		if err := c.waitsNoMore(run.ThreadID, run.AgentID); err != nil {
 			return err
 		}
-		return c.circlesNoMore(store.Eq("thread_id", run.ThreadID), store.Eq("actor_id", run.AgentID), store.Eq("user_id", run.AskedBy))
+		return c.circlesGoOn(run)
 	})
 	if err != nil || run.Reason != core.RunCircles {
 		return err
@@ -256,10 +256,12 @@ type runReads struct {
 	ctx context.Context
 	db  store.DB
 	at  int64 // now, in ms
+	// goesOn is the line that goes on now, though it was stopped (cx.goesOn).
+	goesOn string
 }
 
 // reads gives the change's transaction to the queue's reads.
-func (c *cx) reads() runReads { return runReads{ctx: c.ctx, db: c.tx, at: c.at} }
+func (c *cx) reads() runReads { return runReads{ctx: c.ctx, db: c.tx, at: c.at, goesOn: c.goesOn} }
 
 // hasOpenRun says whether the conversation has an open run.
 func (r runReads) hasOpenRun(convID string) (bool, error) {
@@ -853,6 +855,9 @@ func (c *cx) endAndGoOn(run *core.Run, from []string, e ending) (ended bool, err
 			return true, err
 		}
 		mine = slices.DeleteFunc(mine, func(n core.Notification) bool { return waiting[n.ID] })
+		if mine, err = c.reads().notStopped(mine, conv.ID, rootOf(*run)); err != nil {
+			return true, err
+		}
 		if err := c.carry(mine, run.ID); err != nil {
 			return true, err
 		}

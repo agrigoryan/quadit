@@ -209,6 +209,10 @@ func (r *Runner) Taken(ref seam.ClaimRef, items []string) error {
 		if _, err := store.UpdateIn(c.ctx, c.tx, "notifications", map[string]any{"run_id": run.ID}, "id", ids); err != nil {
 			return err
 		}
+		// Its person's own words (heardNow): the line goes in no circles.
+		if _, err := c.tx.Update(c.ctx, "runs", map[string]any{"moved": true}, store.Eq("id", run.ID)); err != nil {
+			return err
+		}
 		p := newPatch()
 		p.put("heard_at", run.HeardAt, heard)
 		_, err = c.move(run, []string{core.RunRunning}, p)

@@ -240,7 +240,7 @@ func runRetry(c *cx, a runRetryArgs) error {
 	}
 	c.ref = again.ID
 	if run.Reason == core.RunCircles {
-		return c.lineGoesOn(rootOf(run))
+		return c.personGoesOn(rootOf(run))
 	}
 	return nil
 }
@@ -296,8 +296,17 @@ func (r runReads) retryWhy(run core.Run, asker core.Member) (string, []core.Noti
 	if err := r.db.List(r.ctx, &latest, store.Q{Where: []store.Cond{store.Eq("session_id", run.SessionID)}, Order: "-requested_at,-id", Limit: 1}); err != nil {
 		return "", nil, err
 	}
-	// What stopped in circles waits, pending, whatever ran there since.
-	if len(latest) == 1 && latest[0].ID != run.ID && run.Reason != core.RunCircles {
+	// What stopped in circles waits, pending, whatever else ran there since,
+	// until its line goes on there.
+	last := len(latest) == 0 || latest[0].ID == run.ID
+	if run.Reason == core.RunCircles {
+		by, err := r.stoppedInCircles(run.SessionID, rootOf(run))
+		if err != nil {
+			return "", nil, err
+		}
+		last = by == run.ID
+	}
+	if !last {
 		return "a later run of the agent on this task came after it: ask again from there", nil, nil
 	}
 	if open, err := r.hasOpenRun(run.SessionID); err != nil || open {
@@ -332,6 +341,16 @@ func (r runReads) retryWhy(run core.Run, asker core.Member) (string, []core.Noti
 			return "", nil, err
 		}
 		line = lines[core.LineOf(run)]
+	}
+	if run.Reason == core.RunCircles {
+		var conv core.AgentSession
+		if err := r.db.Get(r.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
+			return "", nil, err
+		}
+		if line, err = r.pending(conv, run.AskedBy); err != nil {
+			return "", nil, err
+		}
+		line = slices.DeleteFunc(line, func(n core.Notification) bool { return n.Root != rootOf(run) })
 	}
 	var items []core.Notification
 	if err := r.db.List(r.ctx, &items, store.Q{Where: []store.Cond{store.Eq("user_id", run.AgentID), store.Eq("thread_id", run.ThreadID),

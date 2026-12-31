@@ -160,15 +160,24 @@ func (r runReads) decide(agent core.Member, conv core.AgentSession, askedBy, roo
 // inCircles is row 8's verdict on one more run in the line of root, in
 // conversation conv; zero while the line gets somewhere.
 func (r runReads) inCircles(conv core.AgentSession, root string) (verdict, error) {
-	yes, err := r.circles(root, conv.ThreadID)
-	if err != nil || !yes {
+	if root == "" {
+		return verdict{}, nil
+	}
+	by, err := r.stoppedInCircles(conv.ID, root)
+	if err != nil {
 		return verdict{}, err
+	}
+	stopped := by != ""
+	if !stopped || root == r.goesOn {
+		if yes, err := r.circles(root, conv.ThreadID); err != nil || !yes {
+			return verdict{}, err
+		}
 	}
 	if open, err := r.hasOpenRun(conv.ID); err != nil || open {
 		return verdict{open: open}, err // asked again as that run ends
 	}
-	if said, err := r.saidInCircles(conv.ID, root); err != nil || said {
-		return verdict{held: said}, err
+	if stopped {
+		return verdict{held: true}, nil
 	}
 	return verdict{reason: core.RunCircles}, nil
 }
