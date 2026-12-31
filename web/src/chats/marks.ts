@@ -124,8 +124,7 @@ const askedOf = lastAnswer((decisions: readonly Decision[], me: string) => {
 const cutShortOf = lastAnswer((notifications: readonly Notification[], me: string) => {
   const out = new Set<string>();
   for (const n of notifications)
-    if (waitsForReader(n) && n.user_id === me && n.thread_id && !n.archived_at)
-      out.add(n.thread_id);
+    if (waitsForReader(n) && n.user_id === me && n.thread_id && !n.archived_at) out.add(n.thread_id);
   return out;
 });
 

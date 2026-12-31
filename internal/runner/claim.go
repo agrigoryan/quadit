@@ -77,7 +77,8 @@ type claim struct {
 	planNow, planSent int
 	sign              sign // the agent's last sign of life
 	// quietSince is since when the agent is quiet though it was asked to
-	// look (unix ms), 0 while it is not; quietSent, what of it is written.
+	// look (unix ms), 0 while it is not; quietSent, what of it is written
+	// (quietUnknown after a write that may have failed).
 	quietSince, quietSent int64
 	// waitsOn is the agent having answered, asked in this silence: it waits
 	// for something, whether or not a call of its is open.

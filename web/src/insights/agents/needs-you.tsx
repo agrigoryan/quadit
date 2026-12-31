@@ -184,7 +184,7 @@ function Quiet({ parent, item }: Needs["interrupted"][number]) {
   const run = useLookup("runs")[item.entity_id ?? ""];
   return (
     <div className="flex flex-col gap-2 text-sm">
-      <SilentNote agent={agent} ms={Math.max(now - (run?.quiet_since || item.created_at), 0)} />
+      {run?.quiet_since && <SilentNote agent={agent} ms={Math.max(now - run.quiet_since, 0)} />}
       <div className="flex flex-wrap items-center gap-2">
         {run && <RunStop run={run} />}
         <Button

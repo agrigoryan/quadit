@@ -628,7 +628,7 @@ func (r *codexTalk) pass() {
 	case !r.turning:
 		first := r.waiting[0]
 		r.waiting = r.waiting[1:]
-		if r.final != "" {
+		if r.final != "" && !first.Check { // what was said before a check is no answer
 			r.answers = append(r.answers, r.final)
 		}
 		r.final, r.finalSure, r.completed = "", false, false

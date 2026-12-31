@@ -227,6 +227,9 @@ func (w *itemsWriter) sendQuiet() bool {
 	case c.r.fenced(err):
 		return false
 	default:
+		c.mu.Lock()
+		c.quietSent = quietUnknown // it may have committed all the same
+		c.mu.Unlock()
 		c.log.Line("quiet", "not committed: "+c.masked(err.Error()))
 		return false
 	}

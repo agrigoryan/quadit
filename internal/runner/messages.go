@@ -84,6 +84,10 @@ func (m *messages) give() {
 		ids[i] = it.ID
 	}
 	m.mu.Lock()
+	if m.said != "" || m.talk != talk {
+		m.mu.Unlock()
+		return // a check went meanwhile: these wait until it is taken
+	}
 	m.said, m.items = msg.ID, ids // before it is said: the program may take it at once
 	m.mu.Unlock()
 	if talk.Say(msg) {
@@ -131,6 +135,7 @@ func (m *messages) check(text string) {
 			m.said = ""
 		}
 		m.mu.Unlock()
+		m.kick() // what it held back
 	}
 }
 

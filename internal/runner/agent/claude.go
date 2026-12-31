@@ -432,9 +432,10 @@ type claudeTalk struct {
 	// turning: a turn of the agent's goes on. said are the messages given
 	// and not yet taken; aside, the subagents at work in the background.
 	turning bool
-	said    map[string]bool
-	aside   int
-	over    bool // the input was let go of: the program ends once its work is done
+	// said's value is whether it is a check (Message.Check).
+	said  map[string]bool
+	aside int
+	over  bool // the input was let go of: the program ends once its work is done
 	// answers are the last messages of the turns that ended before a
 	// message began another.
 	answers  []string
@@ -714,7 +715,7 @@ func (r *claudeTalk) Say(m Message) bool {
 	if r.said == nil {
 		r.said = map[string]bool{}
 	}
-	r.said[m.ID] = true
+	r.said[m.ID] = m.Check
 	r.write(m)
 	return true
 }
@@ -727,12 +728,13 @@ func (r *claudeTalk) write(m Message) {
 // it. One taken between two turns begins a turn of its own, and the answer
 // before it stays the run's too.
 func (r *claudeTalk) taken(id string) []Event {
-	if !r.said[id] {
+	check, ok := r.said[id]
+	if !ok {
 		return nil // the prompt
 	}
 	delete(r.said, id)
 	if !r.turning {
-		if r.result != nil && r.result.Result != "" {
+		if r.result != nil && r.result.Result != "" && !check { // what was said before a check is no answer
 			r.answers = append(r.answers, r.result.Result)
 		}
 		r.turning, r.result = true, nil

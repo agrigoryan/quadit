@@ -498,7 +498,7 @@ They were written after what you were asked before, so where they differ they ho
 
 	promptQuiet = `A check by Quadit, not a message from {asker}: nothing has come from you on {key} for {minutes} minutes.
 
-If a command, a script or a subagent of yours is still at work, look now at what it has printed so far. If it is getting somewhere, keep waiting. If it hangs or has failed, stop it, on the other computer too if it runs on one, and go on another way. If you wait for nothing, go on.
+If a command, a script or a subagent of yours is still at work, find out now whether it gets anywhere. That it still runs proves nothing: look at what it has printed so far, and for something that changed since you last looked (new output, a file it writes, the processor time it used). If nothing did, read what it runs to see what it waits for. If it gets somewhere, keep waiting. If it hangs or has failed, stop it, on the other computer too if it runs on one, and go on another way. If you wait for nothing, go on.
 
 Do not post anything about this check. When your work is done, your last message is still your whole reply to {asker}, as if this check had not come.`
 

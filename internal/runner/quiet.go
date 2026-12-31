@@ -40,14 +40,17 @@ func (c *claim) signNow() sign {
 }
 
 // isSign is whether an event is the agent's own doing. What a program says
-// by itself is not: its session, its counts, that it passed a message on.
+// by itself is not: its session, its counts, that it passed a message on, that it compacts.
 func isSign(ev agent.Event) bool {
 	switch ev.(type) {
-	case agent.SessionSaid, agent.MessageTaken, agent.UsageSaid, agent.LimitNear, agent.Noticed, agent.UnreadableLine:
+	case agent.SessionSaid, agent.Compacted, agent.MessageTaken, agent.UsageSaid, agent.LimitNear, agent.Noticed, agent.UnreadableLine:
 		return false
 	}
 	return true
 }
+
+// quietUnknown is a claim's quietSent when what is written is not known.
+const quietUnknown = -1
 
 // quietWatch is an attempt's: its watchdog looks at each tick, and it is
 // over with the attempt.
