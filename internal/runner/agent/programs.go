@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os/exec"
 	"slices"
 	"strings"
@@ -123,28 +124,50 @@ const probeReap = 5 * time.Second
 // maxProbeOutput is the most of a probe's output kept.
 const maxProbeOutput = 64 << 10
 
-// probe runs a program briefly (its version, its sign-in) in a group of
-// its own, written down in p.Groups before it runs, for at most p.Within:
-// it gives the exit status and the start of what it printed. Once it
-// exited, or past Within, the whole group is stopped, its leader still
-// unreaped, so the group is still its own; its record is removed once
-// both proofs hold, and stays otherwise, for the next pass to quarantine.
+// probe runs a program briefly (its version, its sign-in): it gives the
+// exit status and the start of what it printed.
 func (p Prober) probe(ctx context.Context, prog Program, path string, args []string) (int, []byte, error) {
+	out := &capped{max: maxProbeOutput}
+	exit, err := p.start(ctx, prog, path, args, streams{out: out, err: out})
+	return exit, out.bytes(), err
+}
+
+// streams are a probe's input and outputs. A program that is talked with
+// has a talk, which runs beside it: started is told once the program has
+// its ends of the pipes, the program is stopped once the talk is over, and
+// hangUp bounds a talk whose program has gone.
+type streams struct {
+	in       io.Reader
+	out, err io.Writer
+	started  func()
+	talk     func()
+	hangUp   func()
+}
+
+// start runs a program in a group of its own, written down in p.Groups
+// before it runs, for at most p.Within, and gives its exit status. Once it
+// exited, or its talk is over, or past Within, the whole group is stopped,
+// its leader still unreaped, so the group is still its own; its record is
+// removed once both proofs hold, and stays otherwise, for the next pass to
+// quarantine.
+func (p Prober) start(ctx context.Context, prog Program, path string, args []string, s streams) (int, error) {
 	if p.Groups == nil {
-		return -1, nil, errors.New("a probe runs through the runner's groups, and none were given")
+		return -1, errors.New("a probe runs through the runner's groups, and none were given")
 	}
 	ctx, cancel := context.WithTimeout(ctx, p.Within)
 	defer cancel()
-	out := &capped{max: maxProbeOutput}
 	cmd, err := system.ProgramCommand(context.WithoutCancel(ctx), path, args)
 	if err != nil {
-		return -1, nil, err
+		return -1, err
 	}
-	cmd.Dir, cmd.Env, cmd.Stdout, cmd.Stderr = p.Dir, p.Env(prog), out, out
+	cmd.Dir, cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr = p.Dir, p.Env(prog), s.in, s.out, s.err
 	cmd.WaitDelay = time.Second // what it left holding its output is stopped below
 	child, err := p.Groups.Start(cmd, system.GroupSpec{Kind: system.GroupProbe, Owner: p.Owner, Folders: []system.GroupFolder{{Path: p.Dir}}})
 	if err != nil {
-		return -1, nil, err
+		return -1, err
+	}
+	if s.started != nil {
+		s.started()
 	}
 	group := child.Group
 	if err := child.Run(); err != nil {
@@ -152,10 +175,21 @@ func (p Prober) probe(ctx context.Context, prog Program, path string, args []str
 		group.Signal(system.SigKill)
 		_ = cmd.Wait()
 		_ = p.Groups.Settle(child.Record)
-		return -1, nil, err
+		return -1, err
 	}
+	var talked chan struct{} // nil, never ready: no talk
+	if s.talk != nil {
+		talked = make(chan struct{})
+		go func() {
+			defer close(talked)
+			s.talk()
+		}()
+	}
+	over := false
 	select {
 	case <-group.LeaderEnded():
+	case <-talked:
+		over = true
 	case <-ctx.Done():
 	}
 	group.Signal(system.SigKill) // what it left behind goes with it
@@ -169,19 +203,25 @@ func (p Prober) probe(ctx context.Context, prog Program, path string, args []str
 		_ = p.Groups.Settle(child.Record) // not proven gone: the record stays
 		waited <- err
 	}()
+	if s.talk != nil {
+		s.hangUp()
+		<-talked // what it read is whole, and nobody else's now
+	}
 	select {
 	case err = <-waited:
 	case <-time.After(probeReap):
-		return -1, out.bytes(), fmt.Errorf("it did not end within %s of being killed", probeReap)
+		return -1, fmt.Errorf("it did not end within %s of being killed", probeReap)
 	}
 	var exitErr *exec.ExitError
-	if err != nil && !errors.As(err, &exitErr) {
-		return -1, out.bytes(), err
+	switch {
+	case over:
+		return 0, nil // stopped, having answered
+	case ctx.Err() != nil:
+		return -1, ctx.Err()
+	case err != nil && !errors.As(err, &exitErr):
+		return -1, err
 	}
-	if ctx.Err() != nil {
-		return -1, out.bytes(), ctx.Err()
-	}
-	return cmd.ProcessState.ExitCode(), out.bytes(), nil
+	return cmd.ProcessState.ExitCode(), nil
 }
 
 // capped keeps what is written to it up to max bytes, and takes the rest

@@ -422,6 +422,50 @@ func TestTheHolderReportsWhatItFinds(t *testing.T) {
 	})
 }
 
+// TestTheModelsAProgramLists: the holder's list is kept whole, an empty one
+// or one read signed out never replaces it, and a run gets its agent's
+// reasoning level as far as the agent's model takes it.
+func TestTheModelsAProgramLists(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		sw.k.pass(engine.HoldQuiet + time.Second)
+		names := func() string {
+			t.Helper()
+			view, err := sw.e.ReadAgents(sw.ctx(), "", true, true)
+			sw.ok("agents", err)
+			var out []string
+			for _, p := range view.Programs {
+				for _, m := range p.Models {
+					out = append(out, p.Program+"/"+m.ID)
+				}
+			}
+			return strings.Join(out, " ")
+		}
+		few := []core.Model{{ID: "small", Name: "Small", Default: true}}
+		all := []core.Model{{ID: "big", Name: "Big", Default: true, Levels: []string{"low", "medium", "high"}}, {ID: "small", Name: "Small"}}
+		sw.ok("signed out, the first list", sw.r.Models(sw.fence(), core.ProgramClaude, few, false))
+		if got := names(); got != "claude/small" {
+			t.Fatalf("models %q", got)
+		}
+		sw.ok("signed in", sw.r.Models(sw.fence(), core.ProgramClaude, all, true))
+		sw.ok("signed out", sw.r.Models(sw.fence(), core.ProgramClaude, few, false))
+		sw.ok("none", sw.r.Models(sw.fence(), core.ProgramClaude, nil, true))
+		if got := names(); got != "claude/big claude/small" {
+			t.Fatalf("models %q", got)
+		}
+		if err := sw.r.Models(sw.fence()-1, core.ProgramClaude, few, true); err == nil {
+			t.Fatal("a server that no longer holds the agents wrote a list")
+		}
+
+		sw.do(sw.owner.ID, "agent.update", M{"id": "@alpha", "program": core.ProgramClaude, "model": "", "effort": "max"})
+		sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+		if g := sw.grant(); g.Agent.Effort != "high" || g.Agent.Model != "" {
+			t.Fatalf("the run gets %q at %q", g.Agent.Model, g.Agent.Effort)
+		}
+	})
+}
+
 // TestATreeKeepsItsSlot: each new tree of a source takes the lowest slot
 // no live tree of it holds, and keeps it while trees before it end.
 func TestATreeKeepsItsSlot(t *testing.T) {

@@ -33,7 +33,7 @@ func testTimings() *timings {
 		ladders: system.Ladders{Stop: []system.LadderStep{{Sig: system.SigInterrupt, Within: 2 * time.Second}, {Sig: system.SigTerminate, Within: time.Second}, {Sig: system.SigKill, Within: time.Second}},
 			Infra: []system.LadderStep{{Sig: system.SigTerminate, Within: time.Second}, {Sig: system.SigKill, Within: time.Second}}, Force: []system.LadderStep{{Sig: system.SigKill, Within: time.Second}}, Poll: 2 * time.Millisecond},
 		drain: 2 * time.Second, attemptWaits: []time.Duration{5 * time.Millisecond, 5 * time.Millisecond},
-		sessionQuiet: 5 * time.Minute, sessionCheck: 10 * time.Millisecond, probeWithin: 10 * time.Second,
+		sessionQuiet: 5 * time.Minute, sessionCheck: 10 * time.Millisecond, probeWithin: 10 * time.Second, modelsWithin: 10 * time.Second, modelsFirst: time.Hour, modelsEvery: time.Hour,
 		setupWithin: 10 * time.Second, goneWithin: 2 * time.Second, asleep: true, opLockWait: 100 * time.Millisecond,
 	}
 }

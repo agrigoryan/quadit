@@ -609,6 +609,26 @@ func (r *Runner) Programs(ref seam.ProbeRef, found []seam.Found) error {
 	}))
 }
 
+// Models keeps what a program listed as its models. Signed out, a program
+// lists fewer than its person has: that list never replaces one.
+func (r *Runner) Models(fence seam.Fence, program string, models []core.Model, signedIn bool) error {
+	if err := r.fenced(fence); err != nil {
+		return err
+	}
+	models = core.CleanModels(models)
+	if len(models) == 0 {
+		return nil
+	}
+	where := []store.Cond{store.Eq("program", program)}
+	if !signedIn {
+		where = append(where, store.Null("models"))
+	}
+	return seamErr(r.h.Install(r.ctx, func(db store.DB) error {
+		_, err := db.Update(r.ctx, "programs", map[string]any{"models": models}, where...)
+		return err
+	}))
+}
+
 // Quarantine writes a group that could not be reaped, with the places it
 // keeps; one open already for the record is kept as it is.
 func (r *Runner) Quarantine(fence seam.Fence, q seam.QuarantineRow) error {

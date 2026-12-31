@@ -896,7 +896,7 @@ func load(ctx context.Context, l store.Loader, schema int, name string, body io.
 				settle(row, interrupted)
 			case "programs":
 				// Unobserved: the restored install's host probes its own.
-				row["found"], row["version"], row["path"], row["checked_at"], row["seen_seq"] = false, "", "", nil, 0
+				row["found"], row["version"], row["path"], row["checked_at"], row["seen_seq"], row["models"] = false, "", "", nil, 0, nil
 			case "host_logins":
 				row["signed_in"], row["sign_in"], row["checked_at"], row["signed_seq"], row["signed_phase"] = false, core.SignInUnknown, nil, 0, 0
 			case "agent_settings":

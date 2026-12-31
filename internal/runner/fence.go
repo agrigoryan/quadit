@@ -8,6 +8,7 @@ package runner
 import (
 	"time"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
 )
 
@@ -220,6 +221,13 @@ func (g guarded) Programs(ref seam.ProbeRef, found []seam.Found) error {
 		return err
 	}
 	return g.seenAs("Programs", g.e.Programs(ref, found))
+}
+
+func (g guarded) Models(fence seam.Fence, program string, models []core.Model, signedIn bool) error {
+	if err := g.lost(); err != nil {
+		return err
+	}
+	return g.seenAs("Models", g.e.Models(fence, program, models, signedIn))
 }
 
 func (g guarded) Observed(fence seam.Fence, tree string, version int64, facts seam.WorktreeFacts, owner string) (seam.Disk, error) {

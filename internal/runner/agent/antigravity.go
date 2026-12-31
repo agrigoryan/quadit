@@ -99,6 +99,59 @@ func (Antigravity) Command(spec RunSpec) []string {
 	return args
 }
 
+// ListModels starts the protocol's server in a folder of its own: opening
+// a session, which it is asked its models in, leaves a file there.
+func (Antigravity) ListModels(keeps string) []string {
+	return []string{"acp", "--gemini-dir", keeps}
+}
+
+// Models are those of a new session's settings. A session tells the levels
+// of the model it works with alone, so it is set to each in turn; nothing
+// is asked of any.
+//
+// Recorded from Antigravity 1.6.7 (2026-12-31, testdata/models/agy.jsonl).
+func (Antigravity) Models(ask Asking) ([]core.Model, error) {
+	if err := ask.call(1, "initialize", map[string]any{"protocolVersion": 1, "clientInfo": map[string]any{"name": "quadit", "title": "Quadit", "version": "1"},
+		"clientCapabilities": map[string]any{}}, &struct{}{}); err != nil {
+		return nil, err
+	}
+	var session struct {
+		ID      string      `json:"sessionId"`
+		Options []agyOption `json:"configOptions"`
+	}
+	if err := ask.call(2, "session/new", map[string]any{"cwd": ask.folder, "mcpServers": []any{}}, &session); err != nil {
+		return nil, err
+	}
+	offered, byDefault := agyChoices(session.Options, "model")
+	var models []core.Model
+	for i, m := range offered {
+		var set struct {
+			Options []agyOption `json:"configOptions"`
+		}
+		if err := ask.call(3+i, "session/set_config_option", map[string]any{"sessionId": session.ID, "configId": "model", "value": m.Value}, &set); err != nil {
+			return nil, err
+		}
+		model := core.Model{ID: m.Value, Name: m.Name, Default: m.Value == byDefault}
+		levels, _ := agyChoices(set.Options, "thought_level")
+		for _, l := range levels {
+			model.Levels = append(model.Levels, l.Value)
+		}
+		models = append(models, model)
+	}
+	return models, nil
+}
+
+// agyChoices are what a setting of the session may be, and what it is.
+func agyChoices(options []agyOption, id string) ([]agyChoice, string) {
+	for _, o := range options {
+		if o.ID == id {
+			now, _ := o.Value.(string)
+			return o.Choices, now
+		}
+	}
+	return nil, ""
+}
+
 // Env is nothing more: it is given only the runner's environment.
 func (Antigravity) Env() []string { return nil }
 
@@ -310,8 +363,15 @@ type agyTokens struct {
 
 // agyOption is a setting of the session.
 type agyOption struct {
-	ID    string `json:"id"`
-	Value any    `json:"currentValue"`
+	ID      string      `json:"id"`
+	Value   any         `json:"currentValue"`
+	Choices []agyChoice `json:"options"`
+}
+
+// agyChoice is a value a setting may have.
+type agyChoice struct {
+	Value string `json:"value"`
+	Name  string `json:"name"`
 }
 
 // agyInput is a tool's input, with the fields the talk uses.

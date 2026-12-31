@@ -114,6 +114,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -126,6 +127,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
@@ -165,6 +167,77 @@ func (ClaudeCode) Command(spec RunSpec) []string {
 	}
 	args = append(args, "--permission-mode", "bypassPermissions", "--disallowedTools")
 	return append(args, claudeWithheld...)
+}
+
+// ListModels starts it as a run is, on the project's settings alone, with
+// no session named: nothing is said to it but the question.
+func (ClaudeCode) ListModels(string) []string {
+	return []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "project"}
+}
+
+// Models are those of its answer to initialize, the Agent SDK's
+// supportedModels. The entry named default says which of the others the
+// program works with when given none.
+//
+// Recorded from Claude Code 2.1.358 (2026-12-31, scrubbed in
+// testdata/models/claude.jsonl). Its overflow is in no documentation: the
+// program's own menu keeps those models under "more".
+func (ClaudeCode) Models(ask Asking) ([]core.Model, error) {
+	const request = "models"
+	if err := ask.tell(map[string]any{"type": "control_request", "request_id": request, "request": map[string]any{"subtype": "initialize"}}); err != nil {
+		return nil, err
+	}
+	var listed []struct {
+		Value    string   `json:"value"`
+		Resolved string   `json:"resolvedModel"`
+		Name     string   `json:"displayName"`
+		Levels   []string `json:"supportedEffortLevels"`
+		Overflow bool     `json:"overflow"`
+	}
+	err := ask.answer(func(line []byte) (bool, error) {
+		var l struct {
+			Type     string `json:"type"`
+			Response struct {
+				ID       string `json:"request_id"`
+				Error    string `json:"error"`
+				Response struct {
+					Models json.RawMessage `json:"models"`
+				} `json:"response"`
+			} `json:"response"`
+		}
+		if json.Unmarshal(line, &l) != nil || l.Type != "control_response" || l.Response.ID != request {
+			return false, nil //nolint:nilerr // a line of another form
+		}
+		if l.Response.Error != "" {
+			return true, errors.New(l.Response.Error)
+		}
+		return true, json.Unmarshal(l.Response.Response.Models, &listed)
+	})
+	if err != nil {
+		return nil, err
+	}
+	const byDefault = "default"
+	var models []core.Model
+	for _, m := range listed {
+		same := m.Resolved
+		if same == m.Value {
+			same = ""
+		}
+		models = append(models, core.Model{ID: m.Value, Name: m.Name, Same: same, Older: m.Overflow, Levels: m.Levels})
+	}
+	at := slices.IndexFunc(models, func(m core.Model) bool { return m.ID == byDefault })
+	if at < 0 {
+		return models, nil
+	}
+	standsFor := models[at].Same
+	models[at].Default = true
+	if one := slices.IndexFunc(models, func(m core.Model) bool {
+		return m.ID != byDefault && standsFor != "" && (m.ID == standsFor || m.Same == standsFor)
+	}); one >= 0 { // listed by its own name too: that one is shown
+		models[one].Default = true
+		models = slices.Delete(models, at, at+1)
+	}
+	return models, nil
 }
 
 // claudeWithheld are Claude Code's own tools a run is not given: the one
