@@ -706,6 +706,11 @@ func grantTreeOf(tree core.Worktree) *seam.GrantTree {
 func (c *cx) grantSource(s core.ProjectSource, projectKey string, main bool) (seam.GrantSource, error) {
 	gs := seam.GrantSource{ID: s.ID, Project: projectKey, Path: s.Path, FolderID: s.Identity, CommonID: s.CommonID, Common: s.CommonDir,
 		Base: s.Base, Mode: cmp.Or(s.Mode, core.FolderInPlace), Main: main, Merge: s.MergePolicy, Push: s.PushPolicy}
+	var pr core.Project
+	if err := c.tx.Get(c.ctx, &pr, store.Eq("id", s.ProjectID)); err != nil {
+		return gs, err
+	}
+	gs.Goals = pr.Settings != nil && pr.Settings.Goals
 	if s.Kind == core.SourceKindGit {
 		var sg core.SourceGit
 		if ok, err := store.Find(c.ctx, c.tx, &sg, store.Eq("source_id", s.ID)); err != nil {

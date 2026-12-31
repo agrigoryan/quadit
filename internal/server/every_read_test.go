@@ -981,6 +981,7 @@ func (rw *richWorkspace) reads() []read {
 	add(inWS("/cycles/{id}/chart", "/cycles/"+id("cycle SVA now")+"/chart", "/cycles/"+id("cycle OPS now")+"/chart", "/cycles/"+id("cycle SVA gone")+"/chart", "/cycles/"+id("project SVA")+"/chart")...)
 	add(inWS("/epics/{ref}", "/epics/"+id("epic Boss fight"), "/epics/"+id("epic Boss fight")+"?format=text", "/epics/"+id("epic Boss fight")+"?raw=1",
 		"/epics/hardening", "/epics/Hardening?format=text", "/epics/"+id("epic Scrapped"), "/epics/Nope", "/epics/Boss%20fight?project=OPS")...)
+	add(inWS("/epics/{ref}/goal", "/epics/"+id("epic Boss fight")+"/goal", "/epics/"+id("epic Hardening")+"/goal", "/epics/"+id("epic Scrapped")+"/goal")...)
 	add(inWS("/epics/{ref}/activity", "/epics/"+id("epic Boss fight")+"/activity", "/epics/"+id("epic Hardening")+"/activity?limit=1", "/epics/"+id("epic Scrapped")+"/activity")...)
 	add(inWS("/epics/{ref}/chart", "/epics/"+id("epic Boss fight")+"/chart", "/epics/"+id("epic Hardening")+"/chart", "/epics/"+id("project SVA")+"/chart")...)
 	add(inWS("/agents", "/agents", "/agents?format=text")...)

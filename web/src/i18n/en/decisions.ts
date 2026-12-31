@@ -44,6 +44,7 @@ export const decisions = {
   "decision.action.project.delete": "delete a project",
   "decision.action.project.update": "change a project",
   "decision.action.doc.delete": "delete a doc",
+  "decision.action.goal.agree": "start on a goal",
   "decision.action.epic.delete": "delete an epic",
   "decision.action.cycle.delete": "delete a cycle",
   "decision.action.label.delete": "delete a label",

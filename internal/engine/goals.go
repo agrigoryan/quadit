@@ -22,7 +22,7 @@ import (
 // PromiseStanding is how far one promise of a goal is, by the tasks that
 // are to keep it.
 type PromiseStanding struct {
-	core.Promise
+	core.GoalPromise
 	State string `json:"state"` // one of core.PromiseStates
 	// Tasks are the ids of the tasks that are to keep it, canceled ones
 	// left out, oldest first.
@@ -76,7 +76,7 @@ func (r runReads) goalOf(e core.Epic) (*GoalStanding, error) {
 	}
 	due := false
 	for _, p := range list {
-		ps := PromiseStanding{Promise: p, State: core.PromiseNotStarted}
+		ps := PromiseStanding{GoalPromise: p, State: core.PromiseNotStarted}
 		finished := int64(0) // when its last task was
 		for _, t := range tasks {
 			if !slices.Contains(t.Promises, p.N) || steps[t.ID] == "" {
@@ -365,12 +365,15 @@ type goalResultArgs struct {
 	Promise int    `json:"promise" quadit:"required"`
 	Verdict string `json:"verdict" quadit:"required"`
 	Note    string `json:"note"`
-	// Message is the comment on the check's task that shows it.
-	Message string `json:"message"`
+	// Attachments are the files that show it, as a message's.
+	Attachments []attachArgs `json:"attachments"`
 }
 
-// goalResult says what a check found of one promise; said again, the last
-// word counts.
+// foundWords open the comment that says what a check found of a promise.
+var foundWords = map[string]string{core.PromisePass: "holds", core.PromiseFail: "is broken", core.PromiseUnchecked: "could not be checked"}
+
+// goalResult says what a check found of one promise, with a comment on the
+// check's task that shows it; said again, the last word counts.
 func goalResult(c *cx, a goalResultArgs) error {
 	only := forbidden("what a check of a goal found is said by the run that checks it")
 	if c.run == nil {
@@ -391,7 +394,8 @@ func goalResult(c *cx, a goalResultArgs) error {
 		return only
 	}
 	g := *e.Goal
-	if !slices.ContainsFunc(g.Promises, func(p core.Promise) bool { return p.N == a.Promise }) {
+	i := slices.IndexFunc(g.Promises, func(p core.GoalPromise) bool { return p.N == a.Promise })
+	if i < 0 {
 		return invalid("promise", "“%s” has no promise P%d", e.Name, a.Promise)
 	}
 	if !slices.Contains(core.PromiseVerdicts, a.Verdict) {
@@ -401,16 +405,16 @@ func goalResult(c *cx, a goalResultArgs) error {
 	if note == "" && a.Verdict != core.PromisePass {
 		return invalid("note", "say what is wrong with it, or why it could not be checked")
 	}
-	if a.Message != "" {
-		if there, err := store.Find(c.ctx, c.tx, &core.Message{}, store.Eq("id", a.Message), store.Eq("thread_id", t.ThreadID), store.Live); err != nil {
-			return err
-		} else if !there {
-			return invalid("message", "no such comment on %s", t.Key)
-		}
+	body := fmt.Sprintf("**P%d %s:** %s", a.Promise, foundWords[a.Verdict], g.Promises[i].Text)
+	if note != "" {
+		body += "\n\n" + note
+	}
+	if err := c.applyNested("message.create", map[string]any{"task": t.Key, "body": body, "attachments": a.Attachments}); err != nil {
+		return err
 	}
 	check := *g.Check
 	check.Results = slices.DeleteFunc(slices.Clone(check.Results), func(r core.PromiseResult) bool { return r.N == a.Promise })
-	check.Results = append(check.Results, core.PromiseResult{N: a.Promise, Verdict: a.Verdict, Note: note, MessageID: a.Message})
+	check.Results = append(check.Results, core.PromiseResult{N: a.Promise, Verdict: a.Verdict, Note: note, MessageID: c.subRef})
 	slices.SortFunc(check.Results, func(x, y core.PromiseResult) int { return x.N - y.N })
 	g.Check = &check
 	c.key = t.Key

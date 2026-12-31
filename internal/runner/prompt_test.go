@@ -168,6 +168,23 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 		"chat-left-open-in-place": func(p *promptFacts) {
 			p.Key, p.Items, p.Chat = "C-30", []wire.Item{leftResult, leftBare}, &promptChat{Project: "SVA", Work: work}
 		},
+		"chat-goals": func(p *promptFacts) {
+			chat := chatMain(work)
+			chat.Goals = true
+			p.Key, p.Items, p.Chat = "C-30", []wire.Item{chatAsk}, chat
+		},
+		"chat-goal-checked": func(p *promptFacts) {
+			chat, of := chatMain(work), *closed.Outcome
+			chat.Goals, of.Goal = true, "01a27e00-0000-7000-8000-0000000000e9"
+			checked := closed
+			checked.Outcome = &of
+			p.Key, p.Items, p.Resuming, p.Chat = "C-30", []wire.Item{checked}, true, chat
+		},
+		"chat-anywhere-goals": func(p *promptFacts) {
+			chat := chatAnywhere(work)
+			chat.Folders[0].Goals = true
+			p.Key, p.Folder, p.Items, p.Chat = "C-40", "~/.config/quadit/runner/chats/C-40-01a27e00-0000-7000-8000-0000000000e1", []wire.Item{chatAsk}, chat
+		},
 		"chat-mixed": func(p *promptFacts) {
 			p.Key, p.Items, p.Resuming, p.Chat = "C-30", []wire.Item{chatMore, closed, waiting}, true, chatMain(work)
 		},

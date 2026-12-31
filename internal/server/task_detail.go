@@ -42,6 +42,9 @@ func (who *viewer) buildTaskDetail(ctx context.Context, t core.Task, maxChars in
 		return d, err
 	}
 	d.Review = reviewText(review, names)
+	if d.Promises, err = who.taskPromises(ctx, t); err != nil {
+		return d, err
+	}
 	d.Task.Description, d.Task.Truncated = truncate(d.Task.Description, maxChars)
 
 	// Its sub-tasks, in their order.

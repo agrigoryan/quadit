@@ -132,6 +132,7 @@ func (f *runFixture) opens() []runRoute {
 		{"GET " + ws + "/decisions", w + "/decisions"},
 		{"GET " + ws + "/epics/{ref}", w + "/epics/" + f.epic},
 		{"GET " + ws + "/epics/{ref}/activity", w + "/epics/" + f.epic + "/activity"},
+		{"GET " + ws + "/epics/{ref}/goal", w + "/epics/" + f.epic + "/goal"},
 		{"GET " + ws + "/inbox", w + "/inbox"},
 		{"GET " + ws + "/search", w + "/search?q=boss"},
 		// How work goes: the dashboard, the agents, an epic's and a

@@ -320,6 +320,7 @@ export interface Epic {
   start_on?: string;
   target_on?: string;
   rank: string;
+  goal?: Goal;
   created_by: string;
   created_at: number;
   updated_at: number;
@@ -365,6 +366,38 @@ export interface File {
   deleted_at?: number;
   url?: string;
   preview_url?: string;
+}
+
+export interface Goal {
+  promises?: GoalPromise[];
+  left_out?: string;
+  agreed_by?: string;
+  agreed_at?: number;
+  review?: string;
+  thread_id?: string;
+  asked?: GoalAsk;
+  check?: GoalCheck;
+}
+
+export interface GoalAsk {
+  promises: GoalPromise[] | null;
+  left_out?: string;
+  decision_id: string;
+  sent_back?: boolean;
+  review?: string;
+}
+
+export interface GoalCheck {
+  task_id: string;
+  round: number;
+  at: number;
+  results?: PromiseResult[];
+}
+
+export interface GoalPromise {
+  n: number;
+  text: string;
+  proof?: string;
 }
 
 export interface Handoff {
@@ -720,6 +753,7 @@ export interface ProjectSettings {
   review?: string;
   review_small?: number;
   reviewer?: string;
+  goals?: boolean;
 }
 
 export interface ProjectSource {
@@ -743,6 +777,13 @@ export interface ProjectSource {
   retired_by?: string;
   retired_why?: string;
   updated_seq: number;
+}
+
+export interface PromiseResult {
+  n: number;
+  verdict: string;
+  note?: string;
+  message_id?: string;
 }
 
 export interface PushSubscription {
@@ -1076,6 +1117,7 @@ export interface Task {
   epic_id?: string;
   milestone_id?: string;
   cycle_id?: string;
+  promises?: number[];
   estimate?: number;
   label_ids?: string[];
   lease_holder_id?: string;
@@ -1324,6 +1366,10 @@ export type ReviewState = "asked" | "passed" | "needs_fix" | "failed" | "superse
 
 /** Why a change is reviewed, or is not: Review.why, and a task's review standing (core.ReviewWhys). */
 export type ReviewWhy = "asked" | "goal" | "every" | "large" | "fix" | "small" | "none";
+
+/** How far a promise of an epic's goal is (core.PromiseStates). */
+export type PromiseState =
+  "not_started" | "building" | "in_review" | "being_fixed" | "to_check" | "proven" | "broken" | "not_checked";
 
 /** Which changes of a project are reviewed before they merge: Project.settings.review (core.ReviewRules). */
 export type ReviewRule = "" | "large" | "every";

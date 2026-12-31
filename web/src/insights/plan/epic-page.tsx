@@ -4,7 +4,18 @@
 // (tasks/row-keys.ts), and its activity and comments.
 
 import { useMemo, useRef, useState } from "react";
-import { ChevronLeft, Diamond, Ellipsis, Eye, EyeOff, Pencil, Plus, Trash2, TriangleAlert } from "lucide-react";
+import {
+  ChevronLeft,
+  Diamond,
+  Ellipsis,
+  Eye,
+  EyeOff,
+  ListChecks,
+  Pencil,
+  Plus,
+  Trash2,
+  TriangleAlert,
+} from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router";
 import { t } from "@/lib/i18n";
 import { useCan } from "@/data/access";
@@ -13,6 +24,8 @@ import type { Epic, Project, Task } from "@/types/core";
 import { ui, usePageTitle } from "@/lib/ui-state";
 import { useEscapeBack } from "@/nav/escape-back";
 import { setWatchingEpic, updateEpic } from "@/insights/plan/actions";
+import { GoalDialog } from "@/goals/goal-dialog";
+import { GoalSection } from "@/goals/goal-section";
 import { EpicActivity } from "@/insights/plan/epic-activity";
 import { EpicDescription } from "@/insights/plan/epic-description";
 import { EpicResources } from "@/insights/plan/epic-resources";
@@ -68,6 +81,7 @@ function EpicView({ project, epic }: { project: Project; epic: Epic }) {
   const can = useCan();
   const readOnly = !can.edit(project.id);
   const [editing, setEditing] = useState(false);
+  const [promising, setPromising] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const risk = riskOf(epic, tally);
   const list = `/${slug}/p/${project.key}/epics`;
@@ -118,6 +132,11 @@ function EpicView({ project, epic }: { project: Project; epic: Epic }) {
               <MenuItem icon={<Pencil />} onSelect={() => setEditing(true)}>
                 {t("common.edit")}
               </MenuItem>
+              {me.kind !== "agent" && (
+                <MenuItem icon={<ListChecks />} onSelect={() => setPromising(true)}>
+                  {t(epic.goal ? "goals.edit" : "goals.set")}
+                </MenuItem>
+              )}
               <MenuItem icon={<Trash2 />} danger onSelect={() => setDeleting(true)}>
                 {t("epic.delete")}
               </MenuItem>
@@ -208,6 +227,8 @@ function EpicView({ project, epic }: { project: Project; epic: Epic }) {
             </Labelled>
           </div>
 
+          <GoalSection epic={epic} tasks={tasks} readOnly={readOnly} />
+
           <EpicResources epic={epic} readOnly={readOnly} />
 
           <div className="mt-4 max-w-xl">
@@ -262,6 +283,7 @@ function EpicView({ project, epic }: { project: Project; epic: Epic }) {
       <BulkBar tasks={rows.selected} onClear={rows.clear} />
 
       {editing && <EpicDialog projectId={project.id} epic={epic} onClose={() => setEditing(false)} />}
+      {promising && <GoalDialog epic={epic} onClose={() => setPromising(false)} />}
       {deleting && <DeleteEpic epic={epic} onClose={() => setDeleting(false)} onDeleted={() => navigate(list)} />}
     </div>
   );

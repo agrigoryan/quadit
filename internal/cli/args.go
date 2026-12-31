@@ -77,11 +77,12 @@ func readInput(name string, rest []string) input {
 // API takes for each.
 var priorities = map[string]int{"none": 0, "urgent": 1, "high": 2, "medium": 3, "low": 4}
 
-// listKeys, intKeys and boolKeys are the fields whose value is sent as a
-// list (written a,b,c), a number or a yes or no; any other is sent as text.
+// listKeys, numbersKeys, intKeys and boolKeys are the fields whose value is
+// sent as a list (written a,b,c), a list of numbers, a number or a yes or no; any other is sent as text.
 var (
-	listKeys = map[string]bool{"labels": true, "add_labels": true, "remove_labels": true, "event_types": true, "blocked_by": true}
-	intKeys  = map[string]bool{"priority": true, "estimate": true, "base_seq": true, "minutes": true, "recommended": true,
+	listKeys    = map[string]bool{"labels": true, "add_labels": true, "remove_labels": true, "event_types": true, "blocked_by": true}
+	numbersKeys = map[string]bool{"promises": true}
+	intKeys     = map[string]bool{"priority": true, "estimate": true, "base_seq": true, "minutes": true, "recommended": true,
 		"occurrence": true, "start": true, "end": true}
 	boolKeys = map[string]bool{"archived": true, "resolved": true, "active": true, "shared": true}
 )
@@ -138,6 +139,8 @@ func apiValue(key, v string) any {
 		if n, ok := priorities[strings.ToLower(v)]; ok {
 			return n
 		}
+	case numbersKeys[key]:
+		return numbers(v)
 	case listKeys[key]:
 		if v == "" {
 			return []string{}
@@ -158,6 +161,23 @@ func apiValue(key, v string) any {
 		}
 	}
 	return v
+}
+
+// numbers reads a list of numbers written 1,3 (or P1,P3); what is not one
+// is sent as it is, for the server to say what the field takes.
+func numbers(v string) any {
+	out := []int{}
+	for part := range strings.SplitSeq(v, ",") {
+		if part = strings.TrimSpace(part); part == "" {
+			continue
+		}
+		n, err := strconv.Atoi(strings.TrimLeft(part, "Pp"))
+		if err != nil {
+			return v
+		}
+		out = append(out, n)
+	}
+	return out
 }
 
 // argsFrom turns the field=value arguments into a change's arguments,

@@ -149,7 +149,7 @@ func (c *cx) goalEpic(projectRef, ref string) (core.Epic, error) {
 
 // promiseList is a goal's list as given, each promise with its number:
 // known are the promises the goal names already.
-func promiseList(known []core.Promise, given []promiseArgs) ([]core.Promise, error) {
+func promiseList(known []core.GoalPromise, given []promiseArgs) ([]core.GoalPromise, error) {
 	if len(given) > core.PromisesMost {
 		return nil, invalid("promises", "a goal has at most %d promises: more is more than one goal", core.PromisesMost)
 	}
@@ -157,18 +157,18 @@ func promiseList(known []core.Promise, given []promiseArgs) ([]core.Promise, err
 	for _, p := range known {
 		next = max(next, p.N+1)
 	}
-	out := make([]core.Promise, len(given))
+	out := make([]core.GoalPromise, len(given))
 	for i, p := range given {
-		q := core.Promise{N: p.N, Text: strings.TrimSpace(p.Text), Proof: strings.TrimSpace(p.Proof)}
+		q := core.GoalPromise{N: p.N, Text: strings.TrimSpace(p.Text), Proof: strings.TrimSpace(p.Proof)}
 		if q.Text == "" {
 			return nil, invalid("promises", "promise %d says nothing", i+1)
 		}
 		if len(q.Text) > core.PromiseTextMost || len(q.Proof) > core.PromiseTextMost {
 			return nil, invalid("promises", "promise %d is too long: say it in a sentence, %d characters at most", i+1, core.PromiseTextMost)
 		}
-		same := func(k core.Promise) bool { return k.Text == q.Text }
+		same := func(k core.GoalPromise) bool { return k.Text == q.Text }
 		if q.N != 0 {
-			same = func(k core.Promise) bool { return k.N == q.N }
+			same = func(k core.GoalPromise) bool { return k.N == q.N }
 		}
 		at := slices.IndexFunc(known, same)
 		if q.N != 0 && at < 0 {
@@ -195,7 +195,7 @@ func promiseList(known []core.Promise, given []promiseArgs) ([]core.Promise, err
 
 // goalText is a goal's list in words, for whoever reads the decision
 // without its card.
-func goalText(list []core.Promise, leftOut string) string {
+func goalText(list []core.GoalPromise, leftOut string) string {
 	var b strings.Builder
 	for _, p := range list {
 		fmt.Fprintf(&b, "- P%d: %s", p.N, p.Text)
@@ -304,7 +304,7 @@ func (c *cx) goalAskGone(d core.Decision) error {
 
 // agree has the actor agree, for epic e, to list: what goal g becomes. No
 // task keeps a promise that is gone.
-func (c *cx) agree(e core.Epic, g core.Goal, list []core.Promise, leftOut, review string) error {
+func (c *cx) agree(e core.Epic, g core.Goal, list []core.GoalPromise, leftOut, review string) error {
 	was := g.Promises
 	g.Promises, g.LeftOut, g.AgreedBy, g.AgreedAt, g.Asked = list, leftOut, c.actor.UserID, c.at, nil
 	g.Review = cmp.Or(review, g.Review)
@@ -314,7 +314,7 @@ func (c *cx) agree(e core.Epic, g core.Goal, list []core.Promise, leftOut, revie
 		check := *g.Check
 		check.Round = 0
 		check.Results = slices.DeleteFunc(slices.Clone(check.Results), func(r core.PromiseResult) bool {
-			return !slices.ContainsFunc(list, func(p core.Promise) bool { return p.N == r.N && slices.Contains(was, p) })
+			return !slices.ContainsFunc(list, func(p core.GoalPromise) bool { return p.N == r.N && slices.Contains(was, p) })
 		})
 		g.Check = &check
 	}
@@ -325,10 +325,10 @@ func (c *cx) agree(e core.Epic, g core.Goal, list []core.Promise, leftOut, revie
 }
 
 // dropPromises takes from the tasks of epic e every promise not in list.
-func (c *cx) dropPromises(e core.Epic, list []core.Promise) error {
+func (c *cx) dropPromises(e core.Epic, list []core.GoalPromise) error {
 	return c.eachTask(store.TaskFilter{EpicIDs: []string{e.ID}, Archived: true}, func(t core.Task) error {
 		left := slices.DeleteFunc(slices.Clone(t.Promises), func(n int) bool {
-			return !slices.ContainsFunc(list, func(p core.Promise) bool { return p.N == n })
+			return !slices.ContainsFunc(list, func(p core.GoalPromise) bool { return p.N == n })
 		})
 		if len(left) == len(t.Promises) {
 			return nil
@@ -421,7 +421,7 @@ func (c *cx) taskPromises(epicID string, ns []int) ([]int, error) {
 	slices.Sort(ns)
 	ns = slices.Compact(ns)
 	for _, n := range ns {
-		if !slices.ContainsFunc(known, func(p core.Promise) bool { return p.N == n }) {
+		if !slices.ContainsFunc(known, func(p core.GoalPromise) bool { return p.N == n }) {
 			return nil, invalid("promises", "“%s” has no promise P%d", e.Name, n)
 		}
 	}

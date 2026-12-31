@@ -119,7 +119,7 @@ In a folder of worktrees, each task's agent commits to its task's branch; Quadit
 
 ### Reviews before merging
 
-Another agent can check a task's change before it merges. That is off until somebody asks for it: a project's General settings say which changes are reviewed, under Reviews (`review` in the project's `settings`; the project's source must be worked in worktrees).
+Another agent can check a task's change before it merges. That is off until somebody asks for it: a project's General settings say which changes are reviewed, under Goals and reviews (`review` in the project's `settings`; the project's source must be worked in worktrees).
 
 | Setting | What |
 | --- | --- |
@@ -127,7 +127,7 @@ Another agent can check a task's change before it merges. That is off until some
 | A small change is up to (`review_small`) | How many added and removed lines a small change has at most, 20 unless the project says otherwise. Quadit counts them on the task's branch each time its agent ends; a change with a picture or another binary file is never small |
 | Reviewer (`reviewer`) | The agent that reviews. Left out, Quadit picks an agent of the project that runs another program than the builder's, else another agent, else the builder itself, started afresh. With none that can, the task waits for its person |
 
-**One task can differ.** Say it in the agent chat ("just merge this one", "have this reviewed"), change Review on the task, or `quadit update KEY review=yes|no|default`. What a person said of a task goes before the project's setting, both ways. An agent may ask for a review of its own task, never take one away. The task says how it stands and why: "Not reviewed. Small change, 6 lines".
+**One task can differ, and one goal.** Say it in the agent chat ("just merge this one", "have this reviewed"), change Review on the task, or `quadit update KEY review=yes|no|default`. What a person said of a task goes before what they said of its [goal](#goals) (Review each change before merging, on its approval), and that before the project's setting, both ways. An agent may ask for a review of its own task, never take one away. The task says how it stands and why: "Not reviewed. Small change, 6 lines".
 
 **How it goes.** When the task is done, or its agent has handed back a result, and the agent has ended, Quadit starts the reviewer in the task's worktree, and holds the merge until that exact commit passed; nothing else merges it meanwhile, neither Quadit, a chat's agent nor an approval. The reviewer reads the task and the change, runs the project's checks, changes nothing, and ends with `quadit review pass "TEXT"` or `quadit review fix "TEXT"`. Only a change that does not do what was asked, loses or corrupts data, or crashes or breaks something is held up; the rest is a note. What must be fixed is posted on the task and goes straight to the builder, which goes on in its session; the new version is reviewed again, a small one too. After three versions in a row that need a fix, the task stops and asks its person. A review that ends with no verdict is tried once more, then waits for a person: Review again, or merge it anyway. A chat that handed the task off hears that it is done once its review passed. A branch that conflicts with the base goes back to the builder, and what comes of it is reviewed.
 
@@ -219,6 +219,7 @@ The Agents page in the admin area says whether the agents run, where, the progra
 
 - the agent is suspended or no longer in the workspace (`agent_off`), has no program chosen (`no_program`), or nothing asks it for the run any more, or the person it is for may no longer give it work there (`no_longer_asked`: it then ends without starting);
 - a task that blocks it is open, or its work may not be in its base yet (`blocked`);
+- its epic's [goal](#goals) waits for a person to approve it (`goal`);
 - the project has no source (`no_source`), its source is not ready (`source_not_ready`), or it is being changed (`source_changing`);
 - the agents are turned off (`agents_off`), or no server holds them yet (`agents_elsewhere`; meanwhile what a person asks of the agents' machine, such as a source change or check, a merge or a removal, is refused `agents_unbound`);
 - the server just started and looks at what was under way, or the agents just moved or the install was restored: nothing starts for up to 30 seconds (`quiet`);
@@ -471,6 +472,21 @@ quadit do milestone.update '{"id": "Beta", "description": "Playable, with sound"
 - Comments on an epic are plain comments with files (`attachments: [{file}]`): replies (`parent`), edits, resolving and deleting work as on a task. A result, a hand-off (`waiting_on`) and a thread on words are for tasks and pages, and are refused. A comment's mentions are told, its replies reach the thread, and the epic's followers hear it; commenting makes nobody follow the epic.
 - An epic's links are its resources: a url or a page (`kind: url` or `doc`). Code links (branch, commit, pull request, issue) are a task's.
 - Following an epic (`watch.set` with `type: epic`) is following its tasks, and the epic itself: whoever follows it hears, as `epic_changed`, when its state, start or target date or lead changes, or a milestone is added, removed or moved, in one item per change that says what (`State: planned → active; Lead: none → @ann`, `Milestone added: Beta (2026-12-10)`), and hears its comments. Whoever made the change does not. An inbox item about an epic carries `epic` (its id) in its line and its JSON.
+
+### Goals
+
+An epic can have a goal: a short list of promises, what will be true when it is delivered, each with how it is shown, which a person agrees to before agents start on it. Asked in the agent chat, the agent proposes one ("agree with me first on what this must deliver"); with "Agree on promises before larger work" on, in the project's General settings under Goals and reviews (`goals` in its `settings`, off by default), it starts all larger work so. A small change needs none.
+
+```bash
+quadit goal C-7 "Train level" promise="The train moves::Tryout, with video" promise="Old saves open::Test" left_out="Music"
+quadit new SVA "Moving carriages" epic="Train level" promises=1 assignee=@coder
+quadit epic "Train level"                      # how far each promise is
+quadit goal check "Train level"                # check every promise again now
+```
+
+- **The approval.** `quadit goal` (`goal.propose`) makes the epic when there is none of that name, and asks the chat's person on a decision that covers exactly that list: Approve, or Ask for changes. The same name again proposes a changed list, which takes the first one's place; until it is approved the one agreed holds. `promise="P2: NEW WORDS::PROOF"` rewords a promise and keeps its number, and one with the same words keeps its own. Tasks of the epic wait (`goal`) until its first list is approved. Only a person agrees: they can also write or change the list themselves on the epic's page (Agree on promises, in its menu; `goal.agree`).
+- **How far it is.** A task says which promises it is to keep (`promises=1,3`), and `quadit show` prints them to whoever builds and whoever reviews it. The epic's page and `quadit epic` say of each promise whether it is not started, being built, in review, being fixed, or merged and checked at the end (`GET /epics/{ref}/goal`).
+- **The check of the whole.** Once every task of the epic is closed and merged, and every promise has one, Quadit makes a task of its own, Check the goal, for the agent that would review a change: it tries each promise on what is merged and says `quadit goal check P1 pass|fail|unchecked "TEXT" file=PATH`. The chat then reports, with each promise, what shows it and what could not be checked. What broke becomes a task, and once that is merged every promise is checked again. After three checks in a row that found something broken, the next one starts when somebody asks: Check again on the epic's page, or `quadit goal check`.
 
 ## Projects
 

@@ -124,6 +124,8 @@ export type ProjectSettings = {
   estimate_zero?: boolean;
   /** A task without an estimate counts 0 points, not 1. */
   estimate_ignore_unestimated?: boolean;
+  /** Larger work starts with a goal a person approves. */
+  goals?: boolean;
   /** Which changes another agent reviews before they merge; left out, those someone asks it of. */
   review?: ReviewRule;
   /** How many added and removed lines a small change has at most; left out, 20. */
@@ -221,6 +223,8 @@ export type Task = {
   /** Whether its change is reviewed before it merges, as review_by said; absent, as its project is set. */
   review?: string;
   review_by?: string;
+  /** The promises of its epic's goal it is to keep, by their numbers. */
+  promises?: number[];
   rank: string;
   due_on?: string;
   created_by: string;

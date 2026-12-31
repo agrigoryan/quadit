@@ -34,6 +34,7 @@ type promptChat struct {
 	// Merge is the folder's (C8b): MergeAsk, or else it merges without
 	// asking; how is quadit task merge's (C8c).
 	Merge       string
+	Goals       bool // larger work here starts with a goal
 	Work        []wire.WorkItem
 	WorkMore    int
 	History     []wire.Item
@@ -109,6 +110,9 @@ func (c *promptChat) anywhereText() string {
 		case a.Mode == wire.ModeWorktree:
 			how = "the main checkout of a folder of worktrees"
 		}
+		if a.Goals {
+			how += "; larger work there starts with a goal"
+		}
 		lines = append(lines, "- "+a.Project+": "+a.Path+" ("+how+")")
 	}
 	if len(lines) == 0 {
@@ -124,6 +128,33 @@ func pick(anywhere bool, text, anywhereText string) string {
 		return anywhereText
 	}
 	return text
+}
+
+// goalsText is how a chat agrees with its person on what a piece of work
+// must deliver: always there to be asked for, and where the project says
+// so, how its larger work starts.
+func (c *promptChat) goalsText() string {
+	when := ""
+	switch {
+	case c.Goals:
+		when = chatGoalsFirst
+	case slices.ContainsFunc(c.Folders, func(a attachedFolder) bool { return a.Goals }):
+		when = chatGoalsSome
+	default:
+		return "- " + chatGoalsAsked
+	}
+	return "- " + when + " " + strings.ReplaceAll(chatGoalsHow, "{where}", pick(c.Anywhere, "", " project=PROJECT"))
+}
+
+// goalsShort is goalsText for a session that was told before.
+func (c *promptChat) goalsShort() string {
+	switch {
+	case c.Goals:
+		return chatGoalsShort
+	case slices.ContainsFunc(c.Folders, func(a attachedFolder) bool { return a.Goals }):
+		return chatGoalsShortSome
+	}
+	return chatGoalsShortAsked
 }
 
 func (c *promptChat) mainText() string {
@@ -246,6 +277,9 @@ func outcomeFacts(o *wire.Outcome) string {
 		}
 		parts = append(parts, branch)
 	}
+	if o.Goal != "" {
+		parts = append(parts, "it checked a whole goal")
+	}
 	if o.Reviewer != "" {
 		parts = append(parts, "passed the review of "+handleShown(o.Reviewer))
 	}
@@ -313,6 +347,9 @@ func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 		closing = strings.TrimSpace(closing + " " + chatScheduled)
 	}
 	closing = strings.TrimSpace(closing + " " + askedBack(asks))
+	if i := slices.IndexFunc(news, func(it wire.Item) bool { return it.Outcome != nil && id.Valid(it.Outcome.Goal) }); i >= 0 {
+		closing = strings.TrimSpace(closing + " " + strings.ReplaceAll(chatNewsGoal, "{epic}", news[i].Outcome.Goal))
+	}
 	newsIntro := ""
 	if len(news) > 0 {
 		newsIntro = chatNews
@@ -378,7 +415,7 @@ func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 			closing += "\n\n"
 		}
 		text = pick(c.Anywhere, chatFirst, chatFirstAnywhere) + "\n\n" + strings.TrimSpace(f.placeText()) + "\n\n" + lost + "{instructions}{interrupted}{history}{work}" + blocks + closing +
-			chatOwnWork + "\n\n" + chatShow + "\n\n" + pick(c.Anywhere, chatPlan, chatPlanAnywhere) + "\n\n" + pick(c.Anywhere, chatRules, chatRulesAnywhere)
+			chatOwnWork + "\n\n" + chatShow + "\n\n" + pick(c.Anywhere, chatPlan, chatPlanAnywhere) + "\n" + c.goalsText() + "\n\n" + pick(c.Anywhere, chatRules, chatRulesAnywhere)
 	} else {
 		if closing != "" {
 			closing += " "
@@ -391,7 +428,7 @@ func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 		if blocks != "" {
 			text += "\n\n"
 		}
-		text += "{work}" + closing + chatOwnWorkShort + " " + chatShowShort + " " + pick(c.Anywhere, chatPlanShort, chatPlanShortAnywhere) + " " + pick(c.Anywhere, chatRules, chatRulesAnywhere)
+		text += "{work}" + closing + chatOwnWorkShort + " " + chatShowShort + " " + pick(c.Anywhere, chatPlanShort, chatPlanShortAnywhere) + " " + c.goalsShort() + " " + pick(c.Anywhere, chatRules, chatRulesAnywhere)
 	}
 	instructions := ""
 	if s := strings.TrimSpace(f.Instructions); s != "" && !f.Resuming {
@@ -480,6 +517,18 @@ const (
 	// Whether a task's change is reviewed before it merges: the person's
 	// word, which the agent passes on.
 	chatReview = "When {asker} says how work is to be checked, put it on its task as you make it: `review=yes` (\"review this before merging\") or `review=no` (\"just merge it\"), later `quadit update KEY review=yes`. Said nothing, leave it out: the project's setting holds. A task that is reviewed merges once its review has passed; Quadit starts the review when the task is done and tells this chat when it has passed, so do not review it yourself and do not wait."
+
+	// A goal: what a piece of work must deliver, agreed before it starts.
+	chatGoalsAsked = "When {asker} wants to agree first on what a piece of work must deliver, start it with a goal: `quadit goal {key} \"NAME\" promise=\"WHAT WILL BE TRUE::HOW IT IS SHOWN\"` puts it to them (`quadit help agent` says more)."
+	chatGoalsFirst = "Larger work starts with a goal, before you make any task of it: work that takes more than one task, or whose result {asker} will want to try. A small change, a question or a fix needs none."
+	chatGoalsSome  = "Where the list of folders says so, larger work starts with a goal, before you make any task of it: work that takes more than one task, or whose result {asker} will want to try. A small change, a question or a fix needs none."
+	chatGoalsHow   = "`quadit goal {key} \"NAME\"{where} promise=\"WHAT WILL BE TRUE::HOW IT IS SHOWN\" promise=\"…\" left_out=\"WHAT IT DOES NOT COVER\"` puts it to {asker}, who approves it or asks for changes; end your turn then. Promises are {asker}'s to check: few, in their words, about what they will see or get, nothing about code; the proof is a word or two (\"Test\", \"Tryout, with video\"). Asked for changes, or when you learn later that a promise must change, propose the whole list again under the same name, never change it silently. Once it is approved, make the tasks with `epic=\"NAME\" promises=1,3`, so that every promise has a task. When all of it is merged Quadit has every promise checked again by itself and this chat hears of it: make no task for that."
+
+	chatGoalsShortAsked = "Asked to agree first on what work must deliver: `quadit goal`, as before."
+	chatGoalsShort      = "Larger work starts with a goal {asker} approves (`quadit goal {key} \"NAME\" promise=\"WHAT::PROOF\" left_out=\"…\"`), then its tasks with `epic=\"NAME\" promises=1,3`; a small change needs none."
+	chatGoalsShortSome  = "Larger work of a project whose folder says so starts with a goal {asker} approves (`quadit goal {key} \"NAME\" project=PROJECT promise=\"WHAT::PROOF\" left_out=\"…\"`), then its tasks with `epic=\"NAME\" promises=1,3`; a small change needs none."
+
+	chatNewsGoal = "One of them checked a whole goal: `quadit epic {epic}` says what it found of each promise. Report it to {asker}: open with whether the goal is met, then what the check showed, as short as it can be, with its pictures or videos (their addresses are there, shown as `![NAME](ADDRESS)`), what was left out or could not be checked, and at most one improvement you would suggest. The chat itself shows each promise with what was found, so do not list them all. For each promise that broke, make a task that fixes it (`epic=\"NAME\" promises=N`) without asking first; the goal is checked again once that is merged, unless the epic says it is not: then ask {asker} how to go on. The check's task has nothing to merge."
 
 	chatPlan = `How you plan:
 - As few tasks as the work allows: work that hangs together is one task with one owner. Make tasks parallel only when they are independent.

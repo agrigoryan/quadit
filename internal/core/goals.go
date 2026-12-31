@@ -5,10 +5,10 @@ package core
 
 import "slices"
 
-// Promise is one thing a goal must deliver, in a person's words, and how it
+// GoalPromise is one thing a goal must deliver, in a person's words, and how it
 // is shown to hold. N names it for as long as the goal is there: P3 stays
 // P3 when others come and go.
-type Promise struct {
+type GoalPromise struct {
 	N     int    `json:"n"`
 	Text  string `json:"text"`
 	Proof string `json:"proof,omitempty"`
@@ -25,10 +25,10 @@ const (
 // none until AgreedAt is set; until then the epic's tasks wait. A list
 // proposed after that waits in Asked, and the agreed one holds meanwhile.
 type Goal struct {
-	Promises []Promise `json:"promises,omitempty"`
-	LeftOut  string    `json:"left_out,omitempty"`
-	AgreedBy string    `json:"agreed_by,omitempty"`
-	AgreedAt int64     `json:"agreed_at,omitempty"`
+	Promises []GoalPromise `json:"promises,omitempty"`
+	LeftOut  string        `json:"left_out,omitempty"`
+	AgreedBy string        `json:"agreed_by,omitempty"`
+	AgreedAt int64         `json:"agreed_at,omitempty"`
 	// Review is whether every change made for the goal is reviewed before
 	// it merges, as its person said: ReviewYes, ReviewNo, or "" as the
 	// project is set.
@@ -44,10 +44,10 @@ type Goal struct {
 // GoalAsk is a list put to a person, on a decision; SentBack once they
 // asked for changes, until another is proposed.
 type GoalAsk struct {
-	Promises   []Promise `json:"promises"`
-	LeftOut    string    `json:"left_out,omitempty"`
-	DecisionID string    `json:"decision_id"`
-	SentBack   bool      `json:"sent_back,omitempty"`
+	Promises   []GoalPromise `json:"promises"`
+	LeftOut    string        `json:"left_out,omitempty"`
+	DecisionID string        `json:"decision_id"`
+	SentBack   bool          `json:"sent_back,omitempty"`
 	// Review is what the goal's Review starts as on the decision.
 	Review string `json:"review,omitempty"`
 }
@@ -105,14 +105,14 @@ func (g *Goal) Holds() bool { return g != nil && g.AgreedAt == 0 }
 
 // Known are the promises the goal names now: those agreed, and those of a
 // list being asked.
-func (g *Goal) Known() []Promise {
+func (g *Goal) Known() []GoalPromise {
 	if g == nil {
 		return nil
 	}
 	all := slices.Clone(g.Promises)
 	if g.Asked != nil {
 		for _, p := range g.Asked.Promises {
-			if !slices.ContainsFunc(all, func(q Promise) bool { return q.N == p.N }) {
+			if !slices.ContainsFunc(all, func(q GoalPromise) bool { return q.N == p.N }) {
 				all = append(all, p)
 			}
 		}

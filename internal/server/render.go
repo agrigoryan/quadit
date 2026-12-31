@@ -517,6 +517,9 @@ type taskDetail struct {
 	// Review says how the task's change stands with its review, in words;
 	// "" when nobody wants it reviewed.
 	Review string `json:"review,omitempty"`
+	// Promises says, in lines of text, which promises of its epic's goal
+	// the task is to keep, or, of a goal's check, how to report on them.
+	Promises string `json:"promises,omitempty"`
 	// Seq is the workspace's position when this was read: ask for
 	// "since=Seq" later to get only what changed.
 	Seq int64 `json:"seq"`
@@ -625,6 +628,7 @@ func (d taskDetail) text() string {
 	for _, a := range d.Attachments {
 		fmt.Fprintf(&b, "file: %s %s\n", a.Name, a.URL)
 	}
+	b.WriteString(d.Promises)
 	if len(d.Subtasks) > 0 {
 		b.WriteString("--- sub-tasks\n")
 		for _, s := range d.Subtasks {
@@ -875,6 +879,12 @@ func (n *nameLookup) changeText(changes map[string]core.FieldChange) string {
 		}
 		switch t := v.(type) {
 		case map[string]any:
+			if promises, ok := t["promises"].([]any); ok {
+				return fmt.Sprintf("%d promises", len(promises))
+			}
+			if _, ok := t["asked"]; ok {
+				return "asked"
+			}
 			// A set of limits: its parts in words, not as Go prints a map.
 			if len(t) == 0 {
 				return ""
