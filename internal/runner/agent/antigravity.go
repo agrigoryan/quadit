@@ -160,7 +160,7 @@ func (Antigravity) Env() []string { return nil }
 // is not to be billed to it unless the pass list says so.
 func (Antigravity) Keeps(string) bool { return false }
 
-// Heartbeat: Antigravity prints none.
+// Heartbeat is never: Antigravity prints none.
 func (Antigravity) Heartbeat([]byte) bool { return false }
 
 // Logged keeps, of a piece of the agent's words or thoughts and of an

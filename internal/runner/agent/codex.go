@@ -192,7 +192,7 @@ func (Codex) Keeps(name string) bool {
 	return strings.HasPrefix(name, "OPENAI_") || slices.Contains(codexKept, name)
 }
 
-// Heartbeat: Codex prints none.
+// Heartbeat is never: Codex prints none.
 func (Codex) Heartbeat([]byte) bool { return false }
 
 // Logged keeps, of a piece of a text or an output (a delta) and of an
