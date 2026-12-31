@@ -12,7 +12,7 @@ import (
 
 // passAll passes on what waits for agent before in chat ch, whose agent it
 // was until now: its run not started yet, one that waits to go on in its
-// session among them, and its pending items.
+// session among them, what it was cut short at, and its pending items.
 func (c *cx) passAll(ch core.Chat, before string) error {
 	var conv core.AgentSession
 	if there, err := store.Find(c.ctx, c.tx, &conv, store.Eq("thread_id", ch.ThreadID), store.Eq("agent_id", before)); err != nil || !there {
@@ -25,8 +25,11 @@ func (c *cx) passAll(ch core.Chat, before string) error {
 	if err != nil {
 		return err
 	}
+	if err := c.waitsNoMore(ch.ThreadID, ""); err != nil {
+		return err
+	}
 	if last.State != core.RunRequested {
-		return c.passOn(ch, conv, last, false)
+		return c.passOn(ch, conv, last, cutShort(last))
 	}
 	if _, err := c.end(&last, []string{core.RunRequested}, ending{state: core.RunNotStarted, reason: core.RunNoLongerAsked,
 		summary: "another agent answers here now; asked again of it", askedAgain: true}); err != nil {

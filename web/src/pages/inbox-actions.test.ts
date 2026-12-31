@@ -2,12 +2,13 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/data/api";
+import { archive } from "@/data/inbox-archive";
 import { clearOutbox } from "@/data/mutate";
 import { clearStore, getState, loadBootstrap } from "@/data/store";
 import { clearUndo, nextUndo, undo } from "@/data/undo";
 import { useToasts } from "@/lib/toast";
 import type { Member, User, Workspace } from "@/types/core";
-import { archive, archiveRead, markAllRead, markOpened, markRead } from "@/pages/inbox-actions";
+import { archiveRead, markAllRead, markOpened, markRead } from "@/pages/inbox-actions";
 
 type Sent = { type: string; args: Record<string, unknown> };
 let requests: Sent[][] = [];

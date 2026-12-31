@@ -39,6 +39,9 @@ const (
 	// NoteSchedulePaused tells a schedule's person that it paused itself,
 	// its runs failing (ScheduleFailed).
 	NoteSchedulePaused = "schedule_paused"
+	// NoteInterrupted tells the person a run was for that it was cut short
+	// and waits for them: it does not go on by itself.
+	NoteInterrupted = "interrupted"
 )
 
 // NoteHeadlines are what a notification outside the app (a push, a mail's
@@ -63,6 +66,7 @@ var NoteHeadlines = map[string]string{
 	NoteHandoff:     "A task handed off by {title} moved on",
 
 	NoteSchedulePaused: "A schedule in {title} paused: it keeps failing",
+	NoteInterrupted:    "{who} was interrupted in {title}",
 }
 
 // NoteHeadline is the headline of an inbox item of the type noteType that

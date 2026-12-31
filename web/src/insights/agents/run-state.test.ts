@@ -20,6 +20,11 @@ describe("where a run is", () => {
     expect(shownState(run({ state: "claimed" }), { reason: "paused" })).toBe("working");
   });
 
+  it("was interrupted, not failed, when it was cut short", () => {
+    expect(shownState(run({ state: "failed", reason: "interrupted" }), undefined)).toBe("interrupted");
+    expect(shownState(run({ state: "failed", reason: "idle" }), undefined)).toBe("failed");
+  });
+
   it("counts its work from when it was taken, so that the count never starts over", () => {
     const taken = { claimed_at: 2000, state: "claimed" } as const;
     expect(workedMs(run({}), 9000)).toBeNull();

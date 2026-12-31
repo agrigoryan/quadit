@@ -61,7 +61,7 @@ func TestOnlyAChosenLimitOfRunsAtOnceIsKept(t *testing.T) {
 						t.Errorf("%d at once (chosen: %v), want %d", got.AtOnce(), got.Parallel != nil, c.want)
 					}
 					got.Parallel = nil
-					if want := (core.AgentSettings{ID: 1, Enabled: true, Paused: true, Isolation: core.IsolationContainer, ContainerImage: "img", UpdatedAt: 7}); got != want {
+					if want := (core.AgentSettings{ID: 1, Enabled: true, Paused: true, ContinueInterrupted: true, Isolation: core.IsolationContainer, ContainerImage: "img", UpdatedAt: 7}); got != want {
 						t.Errorf("the rest is %+v, want %+v", got, want)
 					}
 				}

@@ -42,7 +42,7 @@ func (s *Server) agentsHostRoutes() []route {
 	const w = "/api/v1/w/{ws}"
 	return []route{
 		{"GET /api/v1/admin/agents", s.signedIn(s.installAdmin(s.handleShowAgents)), "The install's agents: on or off, how many at once, paused, which machine holds them, its programs and sign-ins, what is open, quarantines and recent requests to the host.", "", "install"},
-		{"PATCH /api/v1/admin/agents", s.signedIn(s.installAdmin(s.handleUpdateAgents)), "Change the install's agents: {enabled?, parallel?, paused?, new_workspaces_allowed?}. Answers as GET.", "", "install"},
+		{"PATCH /api/v1/admin/agents", s.signedIn(s.installAdmin(s.handleUpdateAgents)), "Change the install's agents: {enabled?, parallel?, paused?, new_workspaces_allowed?, continue_interrupted?}. Answers as GET.", "", "install"},
 		{"GET /api/v1/admin/agents/workspaces", s.signedIn(s.installAdmin(s.handleListAgentWorkspaces)), "Every workspace's grant of the install's agents: allowed, ceiling, roots, enabled, parallel, runs under way and sources outside roots.", "", "install"},
 		{"PATCH /api/v1/admin/agents/workspaces/{id}", s.signedIn(s.installAdmin(s.handleUpdateAgentWorkspace)), "Change one workspace's agent grant: {allowed?, ceiling?, roots?}. Answers with the updated grant row.", "", "install"},
 		{"POST /api/v1/admin/agents/accounts", s.signedIn(s.installAdmin(s.handleCreateInstallAccount)), "Add an install-level API-key account for a program: {program, name, api_key}. Answers 201 with the account (never the key).", "", "install"},

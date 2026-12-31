@@ -199,7 +199,10 @@ func (c *cx) openRun(run core.Run) error {
 		return err
 	}
 	return c.asEngine(func() error {
-		return c.emit(event{seq: seq, typ: "run.created", entity: "run", entityID: run.ID, place: where, data: core.EventData{Row: run}})
+		if err := c.emit(event{seq: seq, typ: "run.created", entity: "run", entityID: run.ID, place: where, data: core.EventData{Row: run}}); err != nil || !run.Open() {
+			return err
+		}
+		return c.waitsNoMore(run.ThreadID, run.AgentID)
 	})
 }
 
@@ -677,6 +680,9 @@ type ending struct {
 	// sessionLost says the program could not find the session it was to
 	// resume (a failed run only).
 	sessionLost bool
+	// cutAt is when Quadit stopped under a run that would have worked on
+	// (interrupted only); 0 for one that ended any other way.
+	cutAt int64
 }
 
 // end ends a run that is in one of the states from: it writes the ending,
@@ -691,7 +697,8 @@ type ending struct {
 // person's pending items, as it was going to carry them (of one stopped,
 // stopRun chose which). A run whose program took the prompt and met a usage limit or
 // a missing sign-in goes on in a new run, in the same session, once that
-// clears. The claim's columns stay until it is reaped; a claim that was to
+// clears; one Quadit stopped under goes on so at once (goesOnByItself), or
+// its person is told that it waits (tellInterrupted). The claim's columns stay until it is reaped; a claim that was to
 // end (claim_end), and a busy backoff (not_before), are ended with the run.
 func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error) {
 	wasClaimed := run.State != core.RunRequested
@@ -760,6 +767,19 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 	// A run a person asked to stop, or that may not go on, goes on in
 	// nothing.
 	goesOn := (e.reason == core.RunUsageLimit || e.reason == core.RunNotSignedIn) && run.StopRequestedAt == 0
+	restarts := 0
+	if e.cutAt != 0 {
+		settings, err := c.reads().agentSettings()
+		if err != nil {
+			return true, err
+		}
+		if goesOn = goesOnByItself(*run, settings, e.cutAt); goesOn {
+			restarts = run.Restarts
+			if run.LaunchedAt != 0 {
+				restarts++
+			}
+		}
+	}
 	if goesOn {
 		if goesOn, err = c.reads().goOn(*run); err != nil {
 			return true, err
@@ -773,22 +793,18 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 			return true, err
 		}
 		if passed {
-			return true, c.passOn(ch, conv, *run, goesOn || !accepted && e.state == core.RunFailed)
+			return true, c.passOn(ch, conv, *run, goesOn || cutShort(*run) || !accepted && e.state == core.RunFailed)
 		}
 	}
-	// A continuation that met the limit again before its program took the
-	// prompt continues the same run: that session is the one to go on in.
-	// What it took on is let go, for the next to carry.
-	if goesOn && !accepted && run.ContinuesRun != "" {
-		if _, err := c.tx.Update(c.ctx, "notifications", map[string]any{"run_id": nil}, store.Eq("run_id", run.ID)); err != nil {
-			return true, err
-		}
-		next := c.newRun(conv, run.ProjectID, run.AskedBy, run.ByAgent, 0, run.CauseType, verdict{})
-		next.ContinuesRun, next.Line = run.ContinuesRun, core.LineOf(*run)
-		return true, c.openContinuation(conv, next)
+	// What its program took on goes on in its session; so does a
+	// continuation that met the limit again before its program took the
+	// prompt, and whatever Quadit stopped under.
+	if goesOn && (accepted || run.ContinuesRun != "" || e.cutAt != 0) {
+		_, err := c.goOnWith(conv, *run, run.ByAgent, restarts)
+		return true, err
 	}
 	switch {
-	case goesOn && !accepted:
+	case goesOn:
 		if _, err := c.tx.Update(c.ctx, "notifications", map[string]any{"run_id": nil}, store.Eq("run_id", run.ID)); err != nil {
 			return true, err
 		}
@@ -815,11 +831,6 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 			return true, err
 		}
 	}
-	if goesOn && accepted {
-		next := c.newRun(conv, run.ProjectID, run.AskedBy, run.ByAgent, 0, run.CauseType, verdict{})
-		next.ContinuesRun, next.Line = run.ID, core.LineOf(*run)
-		return true, c.openContinuation(conv, next)
-	}
 	if e.askedAgain || e.last {
 		return true, nil
 	}
@@ -836,11 +847,13 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 			given = append(given, n.ID)
 		}
 	}
-	if err := c.startNext(conv, *run); err != nil || len(given) == 0 {
+	if err := c.startNext(conv, *run); err != nil {
 		return true, err
 	}
-	_, err = store.UpdateIn(c.ctx, c.tx, "notifications", map[string]any{"run_id": nil}, "id", given, store.Eq("run_id", run.ID))
-	return true, err
+	if _, err := store.UpdateIn(c.ctx, c.tx, "notifications", map[string]any{"run_id": nil}, "id", given, store.Eq("run_id", run.ID)); err != nil {
+		return true, err
+	}
+	return true, c.tellInterrupted(*run)
 }
 
 // openContinuation opens run, which goes on in conversation conv's

@@ -14,7 +14,7 @@ import { clearStore, loadBootstrap, useStore } from "@/data/store";
 import { lastFinished } from "@/insights/agents/run-sections";
 import { AgentPage } from "@/insights/agents/agent-page";
 import { WithQuery } from "@/test/query";
-import type { Decision, Member, Message, Task, User, Workspace } from "@/types/core";
+import type { Decision, Member, Message, Notification, Task, User, Workspace } from "@/types/core";
 import type { Run } from "@/types/runs";
 import { TooltipProvider } from "@/ui/tooltip";
 
@@ -93,7 +93,13 @@ function server(answers: Record<string, unknown> = {}) {
 
 function show(
   me: Member = mia,
-  over: { runs?: Run[]; agent?: Member; decisions?: Decision[]; messages?: Message[] } = {},
+  over: {
+    runs?: Run[];
+    agent?: Member;
+    decisions?: Decision[];
+    messages?: Message[];
+    notifications?: Notification[];
+  } = {},
 ) {
   cleanup();
   clearStore();
@@ -121,6 +127,7 @@ function show(
     runs: over.runs ?? [],
     decisions: over.decisions ?? [],
     messages: over.messages ?? [],
+    notifications: over.notifications ?? [],
   });
   render(
     <MemoryRouter initialEntries={["/acme/agents/ada"]}>
@@ -189,6 +196,50 @@ describe("an agent's page", () => {
       })),
     );
     expect(screen.getByRole("textbox", { name: "Comment on The dragon…" })).toHaveValue("Does it");
+  });
+
+  describe("work cut short that waits", () => {
+    const cut = run("r1", "th-t2", "failed", { reason: "interrupted", ended_at: 2 });
+    const told = {
+      id: "n1",
+      user_id: "u1",
+      type: "interrupted",
+      entity_id: "r1",
+      actor_id: "a1",
+      thread_id: "th-t2",
+      created_at: 2,
+    } as Notification;
+    const needs = () => screen.getByRole("region", { name: "Needs you" });
+
+    it("is continued from the page, and told there alone", async () => {
+      const sent = server({
+        "/events": { events: [], more: null },
+        "/tasks/t2": {
+          task: task(2, "s1"),
+          messages: [],
+          attachments: [],
+          runs: [run("r1", "th-t2", "failed", { reason: "interrupted", ended_at: 2 })],
+          retryable: ["r1"],
+        },
+      });
+      show(mia, { runs: [cut], notifications: [told] });
+      expect(needs()).toHaveTextContent(/SVA-2.*@ada was interrupted before it finished\./);
+      expect(screen.queryByRole("region", { name: "Recently finished" })).toBeNull();
+      await userEvent.click(await within(needs()).findByRole("button", { name: "Continue" }));
+      await waitFor(() => expect(sent).toContainEqual({ type: "run.retry", args: { id: "r1" } }));
+    });
+
+    it("offers no Continue the server did not say, and may be left", async () => {
+      const sent = server();
+      show(mia, { runs: [cut], notifications: [told] });
+      expect(within(needs()).queryByRole("button", { name: "Continue" })).toBeNull();
+      await userEvent.click(within(needs()).getByRole("button", { name: "Leave it" }));
+      await waitFor(() =>
+        expect(sent).toContainEqual({ type: "notification.read", args: { ids: ["n1"], archive: true } }),
+      );
+      expect(screen.queryByRole("region", { name: "Needs you" })).toBeNull();
+      expect(screen.getByRole("region", { name: "Recently finished" })).toHaveTextContent("Interrupted");
+    });
   });
 
   it("opens on what it works on when nothing needs the reader, each with its Stop", () => {

@@ -34,6 +34,10 @@ export const adminAgentsStrings = {
   "admin.agents.openRuns": "{n} run | {n} runs",
   "admin.agents.openOperations": "{n} merge or removal | {n} merges or removals",
 
+  "admin.agents.continues": "Continue work after a restart",
+  "admin.agents.continuesHint":
+    "When Quadit quits, updates or crashes while agents work, they go on where they stopped once it runs again. Off, their work waits until someone presses Continue.",
+
   "admin.agents.newWorkspaces": "New workspaces may run agents",
   "admin.agents.newWorkspacesHint":
     "Off, a workspace made from now on runs no agents until you allow it below. Turn it off when the workspaces on this install belong to different people.",
@@ -77,7 +81,7 @@ export const adminAgentsStrings = {
   "admin.agents.here.title": "Run agents on this machine?",
   "admin.agents.here.lead": "The machine that runs them now stops running them. What that means:",
   "admin.agents.here.stops":
-    "Runs under way there end, interrupted. Their agents are written to again to go on, and start a new session here.",
+    "Runs under way there end, interrupted. Continue starts each again here, in a new session.",
   "admin.agents.here.trees":
     "Worktrees there stay there, of an earlier machine: they can be abandoned, never removed from here. Merges or removals open there can only be closed.",
   "admin.agents.here.folders":

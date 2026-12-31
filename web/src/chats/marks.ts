@@ -1,6 +1,7 @@
 // Where a chat stands, for its row in the sidebar: one mark by a fixed
 // priority. "needs": a question or an approval in it waits open on the
-// reader (an ordinary reply needs nobody: it is unread); "working": a run of it is at
+// reader, or work cut short that they may continue (an ordinary reply needs
+// nobody: it is unread); "working": a run of it is at
 // work, from the moment it is asked for; "held", "waiting": one waits, for
 // its agent's usage limit or for something else;
 // "failed": its last run failed, or the server stopped it (no person
@@ -14,14 +15,14 @@ import { useKnownWaits } from "@/data/agent-states";
 import { keep, readKept } from "@/lib/kept";
 import type { Chat } from "@/types/chats";
 import type { Decision, Notification } from "@/types/core";
-import { waitsNow } from "@/insights/agents/run-state";
+import { isInterrupted, waitsNow } from "@/insights/agents/run-state";
 import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
 
 export type ChatMark = "needs" | "working" | "held" | "waiting" | "failed" | "unread" | null;
 
 /** What the marks are worked out from, each by thread id. */
 export interface MarkFacts {
-  /** Threads with an open question asked of the reader. */
+  /** Threads with an open question asked of the reader, or work cut short that waits for them. */
   asked: ReadonlySet<string>;
   /** Threads with an unread item in the reader's inbox. */
   unreadItems: ReadonlySet<string>;
@@ -38,9 +39,9 @@ export interface MarkFacts {
 /** A run is at work while it is claimed or running. */
 const live = (run: Run | undefined) => run?.state === "claimed" || run?.state === "running";
 
-/** Its last run failed, or was stopped with no person asking (the server ended it). */
+/** Its last run failed, or was stopped with no person asking (the server ended it). One cut short did not fail. */
 const failed = (run: Run | undefined) =>
-  run?.state === "failed" || (run?.state === "stopped" && !run.stop_requested_by);
+  (run?.state === "failed" && !isInterrupted(run)) || (run?.state === "stopped" && !run.stop_requested_by);
 
 export function chatMark(chat: Chat, facts: MarkFacts): ChatMark {
   if (facts.asked.has(chat.thread_id)) return "needs";
@@ -100,8 +101,11 @@ function lastAnswer<A, R>(fn: (rows: A, me: string) => R): (rows: A, me: string)
 /** A chat's mark, from the copy: its questions, the reader's inbox, its runs, and what this browser saw of it. */
 export function useChatMark(chat: Chat | undefined): ChatMark {
   const me = useMe().user_id;
-  const asked = askedOf(useRows("decisions"), me);
-  const unreadItems = unreadOf(useRows("notifications"), me);
+  const inbox = useRows("notifications");
+  const asking = askedOf(useRows("decisions"), me);
+  const cutShort = cutShortOf(inbox, me);
+  const asked = cutShort.size === 0 ? asking : new Set([...asking, ...cutShort]);
+  const unreadItems = unreadOf(inbox, me);
   const runs = useRows("runs");
   const lastRun = newestRuns(runs, me);
   const runsById = indexRuns(runs, me);
@@ -113,6 +117,13 @@ export function useChatMark(chat: Chat | undefined): ChatMark {
 const askedOf = lastAnswer((decisions: readonly Decision[], me: string) => {
   const out = new Set<string>();
   for (const d of decisions) if (d.state === "open" && d.asked_id === me) out.add(d.thread_id);
+  return out;
+});
+
+const cutShortOf = lastAnswer((notifications: readonly Notification[], me: string) => {
+  const out = new Set<string>();
+  for (const n of notifications)
+    if (n.type === "interrupted" && n.user_id === me && n.thread_id && !n.archived_at) out.add(n.thread_id);
   return out;
 });
 

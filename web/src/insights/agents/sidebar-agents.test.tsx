@@ -17,7 +17,7 @@ import { needsOf } from "@/insights/agents/needs";
 import { SidebarAgents } from "@/insights/agents/sidebar-agents";
 import { readKept } from "@/lib/kept";
 import type { Chat } from "@/types/chats";
-import type { Decision, Member, Project, Task, User, Workspace } from "@/types/core";
+import type { Decision, Member, Notification, Project, Task, User, Workspace } from "@/types/core";
 import type { Run } from "@/types/runs";
 import { TooltipProvider } from "@/ui/tooltip";
 
@@ -87,12 +87,20 @@ const rows = () =>
 beforeEach(() => localStorage.clear());
 
 describe("an agent's mark", () => {
-  const facts = (decisions: Decision[], runs: Run[], tasks: Task[] = [task]) => ({
+  const facts = (
+    decisions: Decision[],
+    runs: Run[],
+    tasks: Task[] = [task],
+    inbox: Notification[] = [],
+    done = false,
+  ) => ({
     needs: needsOf(
       "u1",
       Object.fromEntries(decisions.map((d) => [d.thread_id, decisions.filter((o) => o.thread_id === d.thread_id)])),
       Object.fromEntries(tasks.map((row) => [row.id, row])),
       {},
+      inbox,
+      () => !done,
     ),
     working: workingRuns(runs),
   });
@@ -112,6 +120,24 @@ describe("an agent's mark", () => {
     // Asked of someone else, or on a task that is gone: nothing waits on me.
     expect(agentMark(ada, facts([ask("d1", "a1", { asked_id: "u2" })], []))).toBeNull();
     expect(agentMark(ada, facts([ask("d1", "a1")], [], []))).toBeNull();
+  });
+
+  it("needs me while its work was cut short and waits, on a task still open", () => {
+    const cut = { ...run("r1", "a1", "failed"), thread_id: "th-t1", reason: "interrupted" } as Run;
+    const told = {
+      id: "n1",
+      user_id: "u1",
+      type: "interrupted",
+      entity_id: "r1",
+      actor_id: "a1",
+      thread_id: "th-t1",
+      created_at: 1,
+    } as Notification;
+    expect(agentMark(ada, facts([], [cut], [task], [told]))).toEqual({ kind: "needs", things: 1 });
+    // Taken back as the agent works there again, or left by the reader; or the task was done otherwise.
+    expect(agentMark(ada, facts([], [cut], [task], [{ ...told, archived_at: 2 }]))).toBeNull();
+    expect(agentMark(ada, facts([], [cut], [task], [told], true))).toBeNull();
+    expect(agentMark(ada, facts([], [cut], [], [told]))).toBeNull();
   });
 
   it("is working while runs of it are claimed or running, with how many", () => {

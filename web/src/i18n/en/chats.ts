@@ -101,6 +101,8 @@ export const chats = {
   "chats.turn.done": "Done",
   "chats.turn.failed": "Failed",
   "chats.turn.failedAfter": "Failed after {duration}",
+  "chats.turn.interrupted": "Interrupted",
+  "chats.turn.interruptedAfter": "Interrupted after {duration}",
   "chats.turn.stopped": "Stopped",
   "chats.turn.stoppedAfter": "Stopped after {duration}",
   "chats.turn.notStarted": "Did not start",

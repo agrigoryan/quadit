@@ -276,16 +276,15 @@ func (c *cx) grantFacts(run core.Run, l look, t Work) (grantFacts, error) {
 	if out.nextOrdinal, err = nextOrdinal(c.ctx, c.tx, run.ID); err != nil {
 		return out, err
 	}
-	var before []core.Run
-	if err := c.tx.List(c.ctx, &before, store.Q{Where: []store.Cond{store.Eq("session_id", run.SessionID), store.In("state", core.EndedRunStates)},
-		Order: "-ended_at,id", Limit: 1}); err != nil {
+	before, err := c.reads().lastEnded(run.SessionID)
+	if err != nil {
 		return out, err
 	}
 	// The last run was cut short: it was interrupted, or it met a limit
 	// and this run, which was to go on in its session, starts afresh.
-	out.interrupted = len(before) == 1 && (before[0].Reason == core.RunInterrupted ||
-		run.ContinuesRun == "" && (before[0].AcceptedAt != 0 || before[0].ContinuesRun != "") &&
-			(before[0].Reason == core.RunUsageLimit || before[0].Reason == core.RunNotSignedIn))
+	out.interrupted = before.Reason == core.RunInterrupted ||
+		run.ContinuesRun == "" && (before.AcceptedAt != 0 || before.ContinuesRun != "") &&
+			(before.Reason == core.RunUsageLimit || before.Reason == core.RunNotSignedIn)
 	var asker core.Member
 	if _, err := store.Find(c.ctx, c.tx, &asker, store.Eq("user_id", run.AskedBy)); err != nil {
 		return out, err

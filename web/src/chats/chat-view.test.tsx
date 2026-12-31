@@ -450,6 +450,8 @@ describe("a chat's conversation", () => {
     expect(foldWords(req, 1000, false)).toBe("Working");
     expect(foldWords(req, 1000, false, { reason: "account_held", until: 9999 })).toBe("Usage limit reached");
     expect(foldWords(req, 1000, false, { reason: "paused" })).toBe("Waiting");
+    const cut = { ...req, state: "failed", reason: "interrupted", claimed_at: 1000, ended_at: 61_000 } as Run;
+    expect(foldWords(cut, 99_000, false)).toMatch(/^Interrupted after 1/);
   });
 
   it("sends with Enter, makes a new line with Shift+Enter, and says nothing of how its agent starts", async () => {

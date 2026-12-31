@@ -107,8 +107,8 @@ func (c *cx) outcomeOfQuestion(t core.Task, d core.Decision) error {
 
 // outcomeOfRun tells the chats that handed off the task of run, which
 // just ended (its tree stored), what it leaves: two runs in a row that
-// failed (of those done or failed: one a person stopped, or that never
-// was claimed, says nothing of the work), a done run taking that back; and a run that left
+// failed (of those done or failed: one a person stopped, that was cut
+// short, or that never was claimed, says nothing of the work), a done run taking that back; and a run that left
 // the task open and waiting on no person, once a run (the task's next run
 // to start takes it back: outcomeRunStarts): a done one, and one that
 // posted a result however it ended (failed, stopped, at a limit). Each
@@ -125,17 +125,17 @@ func (c *cx) outcomeOfRun(run core.Run) error {
 	if err != nil || len(rows) == 0 {
 		return err
 	}
-	switch run.State {
-	case core.RunFailed:
+	switch {
+	case run.State == core.RunFailed && run.Reason != core.RunInterrupted:
 		var last []core.Run
 		if err := c.tx.List(c.ctx, &last, store.Q{Where: []store.Cond{store.Eq("thread_id", run.ThreadID),
-			store.In("state", []string{core.RunDone, core.RunFailed})}, Order: "-updated_seq", Limit: 2}); err != nil {
+			store.In("state", []string{core.RunDone, core.RunFailed}), store.Ne("reason", core.RunInterrupted)}, Order: "-updated_seq", Limit: 2}); err != nil {
 			return err
 		}
 		if len(last) == 2 && !slices.ContainsFunc(last, func(r core.Run) bool { return r.State != core.RunFailed }) {
 			return c.tellOutcome(t, rows, core.HandoffOutcome{Outcome: core.OutcomeFailed, By: run.AgentID, Reason: run.Reason}, &run)
 		}
-	case core.RunDone:
+	case run.State == core.RunDone:
 		if err := c.untell(rows, core.OutcomeFailed); err != nil {
 			return err
 		}

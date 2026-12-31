@@ -58,6 +58,7 @@ var columnsAddedSince = map[int][]string{
 	61: {"runs given_seq BIGINT", "handoffs asked_by UUID"},
 	62: {"notifications given_at BIGINT", "runs heard_at BIGINT"},
 	63: {"messages schedule_id UUID"},
+	67: {"agent_settings continue_interrupted BOOLEAN", "runs restarts INTEGER"},
 }
 
 // tablesAddedSince are the tables today's engine reads or writes on a

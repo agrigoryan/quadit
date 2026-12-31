@@ -149,7 +149,7 @@ func (end *RunEnd) check(reasons []string) error {
 // sign-in marks the program not signed in on the host, unless a later
 // observation said otherwise (signedOut). What comes next on the
 // conversation is then started (end).
-func (c *cx) endRun(run core.Run, end RunEnd) error {
+func (c *cx) endRun(run core.Run, end RunEnd, cutAt int64) error {
 	// A done after a stop is not taken, for the stop: the computer ends
 	// the run stopped.
 	if end.State == core.RunDone && run.StopRequestedAt != 0 {
@@ -171,7 +171,7 @@ func (c *cx) endRun(run core.Run, end RunEnd) error {
 	lost := end.SessionState == SessionLost
 	ended, err := c.end(&run, from, ending{state: end.State, reason: end.Reason, summary: summaryOf(end.Final), resetsAt: end.ResetsAt,
 		model: end.Model, usage: end.Usage, files: []core.RunFile(end.Files), filesMore: end.FilesMore, confirmed: true, tellLater: true,
-		sessionLost: lost && end.State == core.RunFailed})
+		sessionLost: lost && end.State == core.RunFailed, cutAt: cutAt})
 	if err != nil || !ended {
 		if err == nil && run.State == core.RunClaimed && end.State == core.RunDone {
 			return invalid("state", "a run is done only once its program took the prompt (accept)")

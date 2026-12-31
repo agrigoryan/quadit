@@ -112,6 +112,8 @@ export interface AgentsAdmin {
   requests: HostRequest[];
   /** Whether a workspace made from now on may run agents (its grant's `allowed`). */
   new_workspaces_allowed?: boolean;
+  /** Whether work cut short as Quadit stopped goes on by itself once it runs again. */
+  continue_interrupted?: boolean;
   /** Execution isolation mode: host process or Docker/OCI container. */
   isolation?: "host" | "container";
   /** Default container image used when isolation === "container" (accounts may override). */
@@ -121,7 +123,16 @@ export interface AgentsAdmin {
 }
 
 export type AgentsChange = Partial<
-  Pick<AgentsAdmin, "enabled" | "parallel" | "paused" | "new_workspaces_allowed" | "isolation" | "container_image">
+  Pick<
+    AgentsAdmin,
+    | "enabled"
+    | "parallel"
+    | "paused"
+    | "new_workspaces_allowed"
+    | "continue_interrupted"
+    | "isolation"
+    | "container_image"
+  >
 >;
 
 export const PARALLEL_MIN = 1;

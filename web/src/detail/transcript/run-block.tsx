@@ -12,11 +12,11 @@
 // the reply's; a run with no reply shows its last words, or its summary
 // when its transcript has none. The files it changed close it. A failed,
 // stopped or not-started run the server says may be asked again offers
-// Retry; the latest run of a conversation with nothing open offers, in its
+// Retry (Continue, for one cut short); the latest run of a conversation with nothing open offers, in its
 // menu, a new session.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, Info, MoreHorizontal, RotateCcw, SquarePen } from "lucide-react";
+import { ChevronRight, Info, MoreHorizontal, Play, RotateCcw, SquarePen } from "lucide-react";
 import { mutate } from "@/data/mutate";
 import { readTaskAgain } from "@/data/task-detail";
 import { retryTranscript, type TranscriptWant, useTranscript } from "@/data/run-items";
@@ -42,7 +42,7 @@ import { heardFrom, thinkingNow } from "@/detail/transcript/stage";
 import { type Entry, entriesOf } from "@/detail/transcript/stretches";
 import { useWhatItDid } from "@/detail/transcript/what-it-did";
 import { Asked, RepliedOn, StateMark, Waits } from "@/insights/agents/run-row";
-import { shownState, silentMs, startedAt, waitsNow, workedMs } from "@/insights/agents/run-state";
+import { isInterrupted, shownState, silentMs, startedAt, waitsNow, workedMs } from "@/insights/agents/run-state";
 import { reasonWords, runTitle } from "@/insights/agents/run-words";
 import { Avatar } from "@/ui/avatar";
 import { Button, IconButton } from "@/ui/button";
@@ -389,12 +389,13 @@ export function RunBlock({
 }
 
 /**
- * Retry: asks the run again (run.retry), once however often it is pressed
- * while that is on its way. A refusal (what it was asked was deleted since,
+ * Retry, or Continue for one that was cut short: asks the run again, or to
+ * go on (run.retry), once however often it is pressed while that is on its way. A refusal (what it was asked was deleted since,
  * the task closed) is said, and the task is read again: the button goes.
  */
 export function RetryButton({ run }: { run: Run }) {
   const [busy, setBusy] = useState(false);
+  const goesOn = isInterrupted(run);
   return (
     <span>
       <Button
@@ -408,8 +409,8 @@ export function RetryButton({ run }: { run: Run }) {
             .finally(() => setBusy(false));
         }}
       >
-        <RotateCcw className="size-3" aria-hidden />
-        {t("transcript.retry")}
+        {goesOn ? <Play className="size-3" aria-hidden /> : <RotateCcw className="size-3" aria-hidden />}
+        {t(goesOn ? "transcript.continue" : "transcript.retry")}
       </Button>
     </span>
   );

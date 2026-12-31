@@ -36,8 +36,10 @@ export type Run = {
   by_agent: boolean;
   /** The person it is for; absent only on a run that did not start for want of one. */
   asked_by?: string;
-  /** The run it goes on from, after a usage limit or a sign-in stopped that one. */
+  /** The run it goes on from, after a usage limit, a sign-in or a stop of Quadit ended that one. */
   continues_run?: string;
+  /** How many times in a row its work went on by itself after Quadit stopped under it. */
+  restarts?: number;
   /** The run a person asked again (run.retry) that this one is. */
   retry_of?: string;
   generation: number;

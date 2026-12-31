@@ -214,10 +214,10 @@ func (c *cx) schedulesOf(run core.Run) (ids []string, asked bool, err error) {
 // scheduleRunEnded counts, as run ends, how many runs in a row failed of
 // the schedules it answered: one that comes to ScheduleFailuresMost pauses,
 // and its person is told. A run that waits out a usage limit or a sign-in
-// is not over yet, and one stopped or never started says nothing of the
-// schedule.
+// is not over yet, and one stopped, cut short or never started says nothing
+// of the schedule.
 func (c *cx) scheduleRunEnded(run core.Run) error {
-	failed := run.State == core.RunFailed && run.Reason != core.RunUsageLimit && run.Reason != core.RunNotSignedIn
+	failed := run.State == core.RunFailed && !slices.Contains([]string{core.RunUsageLimit, core.RunNotSignedIn, core.RunInterrupted}, run.Reason)
 	if !failed && run.State != core.RunDone {
 		return nil
 	}

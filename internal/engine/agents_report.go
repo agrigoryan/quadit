@@ -328,7 +328,11 @@ func (r *Runner) End(ref seam.ClaimRef, e seam.Ended) error {
 		if !ClaimHolds(*run, c.at) {
 			return claimLost()
 		}
-		if err := c.endRun(*run, end); err != nil {
+		var cutAt int64
+		if end.Reason == core.RunInterrupted && r.stopping() {
+			cutAt = c.at
+		}
+		if err := c.endRun(*run, end, cutAt); err != nil {
 			return err
 		}
 		if err := c.tx.Get(c.ctx, run, store.Eq("id", run.ID)); err != nil {

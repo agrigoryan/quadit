@@ -20,25 +20,29 @@ describe("the words for every run the server can send", () => {
     expect(isKey(`run.state.${shownState({ state } as Run, undefined)}`)).toBe(true);
   });
 
-  it.each(runReasons)("says why for the reason %s, in whole sentences with a time or without", (reason) => {
-    for (const resets_at of [undefined, Date.UTC(2026, 10, 24, 12)]) {
-      const run = {
-        id: "r1",
-        agent_id: "a1",
-        state: "failed",
-        reason,
-        attempt: 1,
-        program: "claude",
-        resets_at,
-      } as Run;
-      const words = reasonWords(run, agent);
-      expect(words?.why).toBeTruthy();
-      // Nothing left blank: no {name} unfilled, no word missing before a full stop.
-      for (const text of [words?.why ?? "", words?.todo ?? ""]) {
-        expect(text).not.toMatch(/[{}]|\s\.|\b(at|after)\s*\./);
+  // "Interrupted" is said whole by its state's word.
+  it.each(runReasons.filter((reason) => reason !== "interrupted"))(
+    "says why for the reason %s, in whole sentences with a time or without",
+    (reason) => {
+      for (const resets_at of [undefined, Date.UTC(2026, 10, 24, 12)]) {
+        const run = {
+          id: "r1",
+          agent_id: "a1",
+          state: "failed",
+          reason,
+          attempt: 1,
+          program: "claude",
+          resets_at,
+        } as Run;
+        const words = reasonWords(run, agent);
+        expect(words?.why).toBeTruthy();
+        // Nothing left blank: no {name} unfilled, no word missing before a full stop.
+        for (const text of [words?.why ?? "", words?.todo ?? ""]) {
+          expect(text).not.toMatch(/[{}]|\s\.|\b(at|after)\s*\./);
+        }
       }
-    }
-  });
+    },
+  );
 
   it.each(["", ...waitsReasons] as const)("says why a queued run waits for %s", (reason) => {
     expect(waitsWords({ reason }, about, 0)).toBeTruthy();

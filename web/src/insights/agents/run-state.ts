@@ -10,9 +10,14 @@ import { isOpenRun, type Run, type RunState, type WaitsFor } from "@/types/runs"
 
 /**
  * What a run is shown as: `waiting`, `working`, how it ended, or, for one
- * done whose agent asked a question since, `awaiting` its answer.
+ * done whose agent asked a question since, `awaiting` its answer. One cut
+ * short is `interrupted`, not failed: it did nothing wrong, and goes on.
  */
-export type ShownState = "waiting" | "working" | "awaiting" | Exclude<RunState, "requested" | "claimed" | "running">;
+export type ShownState =
+  "waiting" | "working" | "awaiting" | "interrupted" | Exclude<RunState, "requested" | "claimed" | "running">;
+
+/** Whether a run was cut short, as Quadit stopped under it, before it was done. */
+export const isInterrupted = (run: Run): boolean => run.state === "failed" && run.reason === "interrupted";
 
 /** Why a run waits, while something is known to keep it from starting: not once it was taken, nor when it starts next. */
 export const waitsNow = (run: Run, told: WaitsFor | undefined): WaitsFor | undefined =>
@@ -25,6 +30,8 @@ export function shownState(run: Run, told: WaitsFor | undefined): ShownState {
     case "claimed":
     case "running":
       return waitsNow(run, told) ? "waiting" : "working";
+    case "failed":
+      return isInterrupted(run) ? "interrupted" : "failed";
     default:
       return run.state;
   }

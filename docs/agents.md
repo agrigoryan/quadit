@@ -24,6 +24,7 @@ An install admin runs them, in the admin area under Agents (`GET` and `PATCH /ap
 - **Run agents**: off on a new install and after a restore. While off, no run starts in any workspace; runs under way go on to their end, and their agents can still be written to.
 - **Agents at work at once**: from 1 to 16, across every workspace, 10 by default. More wait their turn (`busy`). The programs themselves take most of the memory, a few hundred megabytes each and more for what they start, so on a small machine set fewer. A run counts until its program is proven ended. Each workspace can be held to fewer ([Several workspaces on one install](#several-workspaces-on-one-install)).
 - **Paused**: nothing new starts until it is resumed; runs under way go on.
+- **Continue work after a restart** (`continue_interrupted`): on by default. Off, work cut short as Quadit stopped waits for Continue ([When Quadit stops](#when-quadit-stops)).
 
 Merges, removals and clean-ups are held back too: while the agents are off or paused, in the 30 seconds after they move or the install is restored, and while the server stops for the app's quit, none starts; they wait, and what already started goes on to its end. Every member sees whether the agents are on or paused, how many run at once, and which programs are found and signed in (`GET /api/v1/w/-/agents/host`), never a path.
 
@@ -202,7 +203,7 @@ The Agents page in the admin area says whether the agents run, where, the progra
 - a task that blocks it is open, or its work may not be in its base yet (`blocked`);
 - the project has no source (`no_source`), its source is not ready (`source_not_ready`), or it is being changed (`source_changing`);
 - the agents are turned off (`agents_off`), or no server holds them yet (`agents_elsewhere`; meanwhile what a person asks of the agents' machine, such as a source change or check, a merge or a removal, is refused `agents_unbound`);
-- they just moved or the install was restored: nothing starts for 30 seconds (`quiet`);
+- the server just started and looks at what was under way, or the agents just moved or the install was restored: nothing starts for up to 30 seconds (`quiet`);
 - the agent's program is not installed (`not_installed`) or not signed in (`not_signed_in`) on the agents' machine, or the agent uses an API-key account whose key is missing, was refused or cannot be read (`no_account_key`: enter the key again);
 - the agents are paused (`paused`);
 - the install admin has not allowed agents in the workspace (`workspace_not_allowed`), or its admins turned them off there (`workspace_off`);
@@ -212,9 +213,15 @@ The Agents page in the admin area says whether the agents run, where, the progra
 - the task's worktree is not known to be as Quadit made it (`tree_unknown`), is another machine's (`tree_foreign`: abandon it), or was lost and nobody accepted the loss (`tree_lost`);
 - a merge into the source is unresolved (`merge_unresolved`).
 
-An agent has at most one open run on a task; two different agents can work on one task at once. A program that prints nothing is stopped and its run fails: after 5 minutes before the agent has begun, 30 minutes once it has, and 6 hours while a command or a subagent of its own is still running. A run taken but not preparing within a minute, not started 15 minutes after its preparation began, or whose program has not taken its prompt 10 minutes after it started goes back to the queue, and fails to start after its third time; a run that ends before its program took its prompt gives back what it was handed, which waits for the agent's next run. A run whose program had started when the server stopped, or when the agents moved, ends failed, interrupted, and is not started again by itself: a new start would not know what the first one did and could do it a second time, so look at what it did, then ask again.
+An agent has at most one open run on a task; two different agents can work on one task at once. A program that prints nothing is stopped and its run fails: after 5 minutes before the agent has begun, 30 minutes once it has, and 6 hours while a command or a subagent of its own is still running. A run taken but not preparing within a minute, not started 15 minutes after its preparation began, or whose program has not taken its prompt 10 minutes after it started goes back to the queue, and fails to start after its third time; a run that ends before its program took its prompt gives back what it was handed, which waits for the agent's next run. A run whose program had started when the server stopped, or when the agents moved, ends interrupted ([When Quadit stops](#when-quadit-stops)).
 
 A run is handed at most 100 of the items that ask it for work, and at most 1 MiB of them: the one that caused it and the latest, a comment's words cut at 16 KiB with a line that says so, and any token in them blanked. The rest stay in the agent's inbox, waiting for its next run, and the run is told how many it was not handed. The prompt the program starts with quotes each item whole while the prompt has room, else on one line, cut, saying where its words are whole; the program reads the whole of what it needs with `quadit`. A run a person asked again with Retry says so in its prompt: who asked, and how the run it asks again ended.
+
+### When Quadit stops
+
+Agents work only while the server runs. Work cut short because it was quit or updated, its machine restarted, or it crashed goes on by itself once Quadit runs again: in the same session of the agent's program, or in a fresh one with what was asked and said if that session cannot be resumed. The agent is told that it was cut short, maybe in the middle of a step, and to look at what is done already before it goes on. The limit on agents at work at once holds then too.
+
+It waits for you instead when an install admin turned continuing off, when it was cut short again before it had worked five minutes, or after it went on five times in a row (so that work which stops Quadit does not use up your plan), and when the agents were moved to another machine while it worked. It is then marked Interrupted, with **Continue** in the chat, on the task and under Needs you on the agent's page, and the person it was for finds it in their inbox. Continue is `run.retry` in the API. Work you stopped never goes on by itself, and neither does a merge that was under way: Quadit looks at how far it got, and asks you when it cannot tell.
 
 ### What is gone
 

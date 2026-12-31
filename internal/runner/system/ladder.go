@@ -54,6 +54,8 @@ func DefaultLadders() Ladders {
 // Ladder stops a process group: each step's signal to the whole group,
 // then the step's time for the group to be gone, before the next. Each
 // signal goes only to a group whose leader is still the process recorded.
+// What the program started outside the group and left running as it ended
+// is ended then (endLeft).
 // With LeaderEnded, the leader is the runner's own, reaped once the
 // ladder is done; without, it is not the runner's to reap. A cut that
 // closes makes the ladder give way to its steps at once (the runner
@@ -71,8 +73,11 @@ func (l Ladders) Ladder(group *ProcessGroup, steps []LadderStep, leaderEnded <-c
 		}
 		deadline := time.Now().Add(step.Within)
 		for {
-			if !ChanOpen(leaderEnded) && !group.Alive() {
-				return true
+			if !ChanOpen(leaderEnded) {
+				group.endLeft()
+				if !group.Alive() {
+					return true
+				}
 			}
 			if !time.Now().Before(deadline) {
 				break

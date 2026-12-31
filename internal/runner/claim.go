@@ -385,7 +385,7 @@ func (c *claim) refused(what string, err error) ending {
 	if end, ok := c.endedYet(); !ok {
 		return end
 	}
-	return failed(wire.ReasonInterrupted, "Quadit stopped before this run started.", what+": "+err.Error())
+	return failed(wire.ReasonInterrupted, "", what+": "+err.Error())
 }
 
 // endedYet is the end of a claim that ended before its program started:
@@ -397,7 +397,7 @@ func (c *claim) endedYet() (ending, bool) {
 	case c.stopped():
 		return ending{end: wire.Ended{State: wire.StateStopped}, line: "stopped before it started"}, false
 	case c.ctx.Err() != nil:
-		return failed(wire.ReasonInterrupted, "Quadit stopped before this run started.", "Quadit stopped before this run started"), false
+		return failed(wire.ReasonInterrupted, "", "Quadit stopped before this run started"), false
 	}
 	return ending{}, true
 }
@@ -524,8 +524,7 @@ func (c *claim) attempts(ctx context.Context, resume string) ending {
 		case how == endedByStop:
 			return ending{end: wire.Ended{State: wire.StateStopped, Final: c.lastWords(out)}, line: "stopped: a member asked it to stop"}
 		case how == endedInfra:
-			// The agent's last words, if it said any, else why it stopped.
-			return failed(wire.ReasonInterrupted, cmp.Or(c.lastWords(out), "Quadit stopped on "+r.d.Machine+" while this run worked."), "Quadit stopped while this run worked")
+			return failed(wire.ReasonInterrupted, c.lastWords(out), "Quadit stopped while this run worked")
 		case out.Kind == agent.OutcomeUsageLimit:
 			end := failed(wire.ReasonUsageLimit, c.lastWords(out), c.prog.Title()+"'s usage limit")
 			if !out.ResetsAt.IsZero() {

@@ -635,6 +635,14 @@ describe("asking again and starting afresh", () => {
     await waitFor(() => expect(changes()).toMatchObject([{ type: "run.retry", args: { id: "r1" } }]));
   });
 
+  it("offers Continue, not Retry, on work that was cut short", async () => {
+    const changes = posts();
+    show(run("failed", { reason: "interrupted" }), { retryable: true });
+    expect(within(block()).queryByRole("button", { name: "Retry" })).toBeNull();
+    fireEvent.click(within(block()).getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(changes()).toMatchObject([{ type: "run.retry", args: { id: "r1" } }]));
+  });
+
   it("asks once while Retry is on its way, and on a refusal says why and reads the task again", async () => {
     let answer: (v: unknown) => void = () => {};
     const post = vi.spyOn(api, "post").mockImplementation(() => new Promise((resolve) => (answer = resolve)));

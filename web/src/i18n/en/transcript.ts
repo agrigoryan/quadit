@@ -101,6 +101,8 @@ export const transcript = {
   "transcript.newActivity": "New activity",
   // Asking a run that came to nothing again (run.retry): the same request, for you.
   "transcript.retry": "Retry",
+  // The same of one that was cut short: it goes on from where it was.
+  "transcript.continue": "Continue",
   "transcript.runActions": "More for {agent}",
   // Starting an agent's conversation on a task afresh (conversation.fresh), from a run's menu or the comment box's.
   "transcript.freshFromHere": "Reset context…",

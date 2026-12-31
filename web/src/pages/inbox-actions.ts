@@ -2,6 +2,7 @@
 // `notification.read` change (internal/engine/ch_inbox.go); a reply is a
 // comment where the item was said.
 
+import { archive } from "@/data/inbox-archive";
 import { send } from "@/data/mutate";
 import { getRowEvenIfGone } from "@/data/selectors";
 import { getState } from "@/data/store";
@@ -81,32 +82,6 @@ export function markOpened(id: string) {
 
 export const markRead = (ids: string[]) => setRead(ids, true);
 export const markUnread = (ids: string[]) => setRead(ids, false);
-
-/** Takes items out of the inbox. Undone, they are back in it, unread if they were. */
-export function archive(ids: string[]) {
-  const { notifications } = getState().collections;
-  const unread = ids.filter((id) => notifications[id] && !notifications[id].read_at);
-  const back: Batch = {
-    changes: [{ type: "notification.read", args: { ids, unarchive: true } }],
-    show: (tx) => {
-      for (const id of ids) tx.patch("notifications", id, { archived_at: null });
-      for (const id of unread) tx.patch("notifications", id, { read_at: null });
-    },
-  };
-  // Taking an item out marks it read: one that was unread is made so again.
-  if (unread.length > 0) back.changes.push({ type: "notification.read", args: { ids: unread, unread: true } });
-  sendUndoable(
-    t("undo.archive", { n: ids.length }),
-    {
-      changes: [{ type: "notification.read", args: { ids, archive: true } }],
-      show: (tx) => {
-        const now = Date.now();
-        for (const id of ids) tx.patch("notifications", id, { archived_at: now, read_at: now });
-      },
-    },
-    back,
-  );
-}
 
 /** Takes the read items of those shown out of the inbox, in one step to undo; the unread stay. */
 export function archiveRead(shown: Notification[]) {

@@ -137,6 +137,19 @@ describe("running agents", () => {
     );
   });
 
+  it("saves whether work goes on by itself after a restart", async () => {
+    open(base({ continue_interrupted: true }));
+    const sent: unknown[] = [];
+    server.patch(PATH, (body: unknown) => {
+      sent.push(body);
+      return base({ continue_interrupted: false });
+    });
+    const sw = await screen.findByRole("switch", { name: /^Continue work after a restart/ });
+    expect(sw).toBeChecked();
+    fireEvent.click(sw);
+    await waitFor(() => expect(sent).toEqual([{ continue_interrupted: false }]));
+  });
+
   it("says what is under way now", async () => {
     open(base({ open: { runs: 2, operations: 1 } }));
     expect(await screen.findByText("Under way now: 2 runs, 1 merge or removal.")).toBeInTheDocument();

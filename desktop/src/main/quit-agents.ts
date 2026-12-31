@@ -114,38 +114,45 @@ function underWay(now: AgentsNow): boolean {
   return now.runsOpen + now.operationsOpen > 0;
 }
 
-/** What the question says for each end: its verb, its button, and what doing it stops. */
-const ENDS: Record<AgentsEnd, { message: (what: string) => string; button: string; stops: string; reason: string }> = {
+/** What the question says for each end: its verb, its button, what doing it stops, and when the agents go on ("" for never). */
+const ENDS: Record<
+  AgentsEnd,
+  { message: (what: string) => string; button: string; stops: string; reason: string; again: string }
+> = {
   quit: {
     message: (what) => `Quit and stop ${what}?`,
     button: "Quit",
     stops: "Quitting stops",
     reason: "Agents work only while Quadit is open. ",
+    again: "when you open Quadit again",
   },
   stop: {
     message: (what) => `Stop the server and ${what}?`,
     button: "Stop",
     stops: "Stopping the server stops",
     reason: "",
+    again: "when the server runs again",
   },
   restart: {
     message: (what) => `Restart the server and stop ${what}?`,
     button: "Restart",
     stops: "Restarting the server stops",
     reason: "",
+    again: "once the server has restarted",
   },
   remove: {
     message: (what) => `Remove the server on this computer and stop ${what}?`,
     button: "Remove",
     stops: "Removing the server stops",
     reason: "",
+    again: "",
   },
 };
 
 /**
  * The person's question, in the app's words: how many agents, and merges or
  * removals of a branch, quitting (stopping, restarting the server) stops;
- * and the button that goes on.
+ * what becomes of the agents' work; and the button that goes on.
  */
 export function agentsQuestion(now: AgentsNow, end: AgentsEnd): { message: string; detail: string; button: string } {
   const words = ENDS[end];
@@ -157,9 +164,28 @@ export function agentsQuestion(now: AgentsNow, end: AgentsEnd): { message: strin
   const them = now.runsOpen + now.operationsOpen === 1 ? "it" : "them";
   return {
     message: words.message(what),
-    detail: `${words.reason}${words.stops} ${them}. Nothing new starts while you decide.`,
+    detail: `${words.reason}${words.stops} ${them}. ${afterwards(now, words.again)}Nothing new starts while you decide.`,
     button: words.button,
   };
+}
+
+/**
+ * What becomes of the agents' work `again`: it goes on by itself, waits for
+ * the person, or some of each. "" when that is not known, never comes, or
+ * nothing is left of it (each was asked to stop).
+ */
+function afterwards(now: AgentsNow, again: string): string {
+  if (!now.afterStop || !again) return "";
+  const { goOn, wait } = now.afterStop;
+  if (goOn > 0 && wait > 0)
+    return `${counted(goOn, "agent", "agents")} will continue ${again}, and ${wait} will wait for you. `;
+  // Beside what does not go on (a merge, an agent that was asked to stop), they are counted.
+  const alone = now.operationsOpen === 0 && now.runsOpen === goOn + wait;
+  if (goOn > 0)
+    return `${alone ? (goOn === 1 ? "It" : "They") : counted(goOn, "agent", "agents")} will continue ${again}. `;
+  if (wait > 0)
+    return `You can continue ${alone ? (wait === 1 ? "it" : "them") : counted(wait, "agent", "agents")} ${again}. `;
+  return "";
 }
 
 function counted(n: number, one: string, many: string): string {

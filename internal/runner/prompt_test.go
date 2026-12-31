@@ -89,15 +89,16 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 		"later": func(p *promptFacts) {
 			p.Items, p.Resuming, p.Instructions = []wire.Item{later}, true, "Not given on a resumed session."
 		},
-		"later-interrupted":    func(p *promptFacts) { p.Items, p.Resuming, p.Interrupted = []wire.Item{later}, true, true },
-		"first-again":          func(p *promptFacts) { p.Items, p.Again = []wire.Item{comment}, true },
-		"answer":               func(p *promptFacts) { p.Items, p.Resuming = []wire.Item{picked, later}, true },
-		"unclear":              func(p *promptFacts) { p.Items, p.Resuming = []wire.Item{unclear}, true },
-		"asked-back":           func(p *promptFacts) { p.Items, p.Resuming = []wire.Item{asksBack}, true },
-		"first-asked-back":     func(p *promptFacts) { p.Items, p.Lost = []wire.Item{asksBack}, true },
-		"continuation":         func(p *promptFacts) { p.Resuming, p.Continues = true, true },
-		"continuation-noitems": func(p *promptFacts) { p.Resuming = true },
-		"continuation-items":   func(p *promptFacts) { p.Items, p.Resuming, p.Continues = []wire.Item{later}, true, true },
+		"later-interrupted":        func(p *promptFacts) { p.Items, p.Resuming, p.Interrupted = []wire.Item{later}, true, true },
+		"first-again":              func(p *promptFacts) { p.Items, p.Again = []wire.Item{comment}, true },
+		"answer":                   func(p *promptFacts) { p.Items, p.Resuming = []wire.Item{picked, later}, true },
+		"unclear":                  func(p *promptFacts) { p.Items, p.Resuming = []wire.Item{unclear}, true },
+		"asked-back":               func(p *promptFacts) { p.Items, p.Resuming = []wire.Item{asksBack}, true },
+		"first-asked-back":         func(p *promptFacts) { p.Items, p.Lost = []wire.Item{asksBack}, true },
+		"continuation":             func(p *promptFacts) { p.Resuming, p.Continues = true, true },
+		"continuation-interrupted": func(p *promptFacts) { p.Resuming, p.Continues, p.Interrupted = true, true, true },
+		"continuation-noitems":     func(p *promptFacts) { p.Resuming = true },
+		"continuation-items":       func(p *promptFacts) { p.Items, p.Resuming, p.Continues = []wire.Item{later}, true, true },
 		"first-retry": func(p *promptFacts) {
 			retry := comment
 			retry.Type = "retry_failed"
@@ -168,6 +169,9 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 		},
 		"chat-continuation-news": func(p *promptFacts) {
 			p.Key, p.Items, p.Resuming, p.Continues, p.Chat = "C-30", []wire.Item{closed}, true, true, chatMain(work)
+		},
+		"chat-continuation-interrupted": func(p *promptFacts) {
+			p.Key, p.Resuming, p.Continues, p.Interrupted, p.Chat = "C-30", true, true, true, chatMain(work)
 		},
 		"chat-fresh-fallback": func(p *promptFacts) {
 			p.Key, p.Items, p.Lost, p.Chat = "C-30", []wire.Item{chatMore}, true, chatMain(work)

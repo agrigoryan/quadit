@@ -25,6 +25,12 @@ describe("chatMark", () => {
     expect(chatMark(a, facts({ asked: new Set(["t-a"]), lastRun: working }))).toBe("needs");
   });
 
+  it("does not call work that was cut short failed", () => {
+    const last = (reason: Run["reason"]) => new Map([["t-a", run("t-a", "failed", 1, { reason })]]);
+    expect(chatMark(a, facts({ lastRun: last("interrupted") }))).toBeNull();
+    expect(chatMark(a, facts({ lastRun: last("idle") }))).toBe("failed");
+  });
+
   it("is unread, nothing louder, when an item of it in the reader's inbox is unread (an ordinary reply)", () => {
     expect(chatMark(a, facts({ unreadItems: new Set(["t-a"]) }))).toBe("unread");
     // At work, it says so first.
