@@ -49,9 +49,9 @@ var Outlooks = []string{OutlookStarts, OutlookQueued, OutlookNone, OutlookTaskCl
 
 // RunOutlook says what would happen at now (ms) if someone addressed
 // agent on task t, for askedBy ("" for nobody: an agent outside any run),
-// an agent asking or not, by the wake rule's rows (decide) and what the
+// by the wake rule's rows (decide) and what the
 // install's agents offer (starts.of).
-func (e *Engine) RunOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, t Work, now int64) (Outlook, error) {
+func (e *Engine) RunOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, t Work, now int64) (Outlook, error) {
 	if !agent.Scope.MayRead(t.ProjectID) || t.DeletedAt != 0 {
 		return Outlook{Outlook: OutlookNone}, nil
 	}
@@ -72,7 +72,7 @@ func (e *Engine) RunOutlook(ctx context.Context, db store.DB, agent core.Member,
 // answer for a task not yet made, which has no conversation and the
 // project's first status (task_closed when that is not open, or the
 // project is archived).
-func (e *Engine) NewTaskOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, p core.Project, now int64) (Outlook, error) {
+func (e *Engine) NewTaskOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, p core.Project, now int64) (Outlook, error) {
 	if !agent.Scope.MayRead(p.ID) || p.DeletedAt != 0 {
 		return Outlook{Outlook: OutlookNone}, nil
 	}
