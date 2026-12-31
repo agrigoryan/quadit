@@ -12,6 +12,7 @@ export const runStates = ["requested", "claimed", "running", "done", "failed", "
 export const runReasons = [
   "no_asker",
   "no_program",
+  "circles",
   "run_cap",
   "no_progress",
   "no_longer_asked",

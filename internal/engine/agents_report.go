@@ -339,6 +339,9 @@ func (r *Runner) End(ref seam.ClaimRef, e seam.Ended) error {
 				return err
 			}
 		}
+		if err := c.leftMoved(*run, e.Tree); err != nil {
+			return err
+		}
 		if err := c.endRun(*run, end, cutAt); err != nil {
 			return err
 		}

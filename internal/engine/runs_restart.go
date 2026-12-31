@@ -71,7 +71,7 @@ func (r runReads) lastSign(run core.Run) (int64, error) {
 // Any other asks for the first time what this one was to. What the program
 // never took is let go first, for the next to carry.
 func (c *cx) goOnWith(conv core.AgentSession, run core.Run, byAgent bool, restarts int) (core.Run, error) {
-	next := c.newRun(conv, run.ProjectID, run.AskedBy, byAgent, 0, run.CauseType, verdict{})
+	next := c.newRun(conv, run.ProjectID, run.AskedBy, rootOf(run), byAgent, 0, run.CauseType, verdict{})
 	next.Restarts = restarts
 	next.ContinuesRun = run.ID
 	if run.AcceptedAt == 0 {
@@ -118,11 +118,11 @@ func (c *cx) tellInterrupted(run core.Run) error {
 }
 
 // waitsNoMore takes out of the inbox what said that work on thread was cut
-// short and waits: that of agentID, as a run of it opens (the work went on,
+// short, or stopped in circles, and waits: that of agentID, as a run of it opens (the work went on,
 // or something new was asked of it), or of every agent (""), as a chat is
 // answered by another or starts afresh.
 func (c *cx) waitsNoMore(thread core.ThreadID, agentID string) error {
-	said := []store.Cond{store.Eq("type", core.NoteInterrupted), store.Eq("thread_id", thread), store.Null("archived_at")}
+	said := []store.Cond{store.In("type", []string{core.NoteInterrupted, core.NoteCircles}), store.Eq("thread_id", thread), store.Null("archived_at")}
 	if agentID != "" {
 		said = append(said, store.Eq("actor_id", agentID))
 	}

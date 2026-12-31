@@ -59,11 +59,6 @@ const (
 	forceWithin = 30 * time.Second
 	// attemptsMost is how many claims a run gets before it failed to start.
 	attemptsMost = 3
-	// The caps on runs an agent asks for: in capWindow, at most capOnTask
-	// on one task and capOfAgent in all.
-	capWindow  = time.Hour
-	capOnTask  = 4
-	capOfAgent = 40
 	// A usage limit holds the account until it resets (at most
 	// holdResetMost ahead), or when the program did not say, firstHold,
 	// doubling with each limit in a row, up to longestHold.
@@ -198,24 +193,29 @@ func (c *cx) openRun(run core.Run) error {
 	if err != nil {
 		return err
 	}
-	return c.asEngine(func() error {
+	err = c.asEngine(func() error {
 		if err := c.emit(event{seq: seq, typ: "run.created", entity: "run", entityID: run.ID, place: where, data: core.EventData{Row: run}}); err != nil || !run.Open() {
 			return err
 		}
 		return c.waitsNoMore(run.ThreadID, run.AgentID)
 	})
+	if err != nil || run.Reason != core.RunCircles {
+		return err
+	}
+	return c.asEngine(func() error { return c.tellCircles(run) })
 }
 
 // newRun is a run of a session, in project projectID (its work's, now),
 // for askedBy, caused by an item of type causeType at causeSeq, as the
 // wake rule's verdict v says: requested, or not_started with its reason
 // (ended as it is made). Its thread and agent are the session's, for good.
-func (c *cx) newRun(conv core.AgentSession, projectID, askedBy string, byAgent bool, causeSeq int64, causeType string, v verdict) core.Run {
+// It is of the line of root, or begins its own ("").
+func (c *cx) newRun(conv core.AgentSession, projectID, askedBy, root string, byAgent bool, causeSeq int64, causeType string, v verdict) core.Run {
 	run := core.Run{ID: id.New(), WorkspaceID: c.ws, SessionID: conv.ID, ThreadID: conv.ThreadID, AgentID: conv.AgentID, ProjectID: projectID,
 		State: core.RunRequested, CauseSeq: causeSeq, CauseType: causeType, ByAgent: byAgent, AskedBy: askedBy, Attempt: 1, RequestedAt: c.at}
-	run.Line, run.ReviewID = run.ID, conv.ReviewID
+	run.Line, run.Root, run.ReviewID = run.ID, cmp.Or(root, run.ID), conv.ReviewID
 	if v.reason != "" {
-		run.State, run.Reason, run.EndedAt, run.ResetsAt = core.RunNotStarted, v.reason, c.at, v.lifts
+		run.State, run.Reason, run.EndedAt = core.RunNotStarted, v.reason, c.at
 	}
 	return run
 }
@@ -973,6 +973,7 @@ func (c *cx) startNext(conv core.AgentSession, ended core.Run) error {
 	if err != nil {
 		return err
 	}
+	held := map[string]bool{} // in circles, with a run that says so already
 	for {
 		items, err := c.reads().pending(conv, "")
 		if err != nil || len(items) == 0 {
@@ -983,7 +984,7 @@ func (c *cx) startNext(conv core.AgentSession, ended core.Run) error {
 		if err != nil {
 			return err
 		}
-		items = slices.DeleteFunc(items, func(n core.Notification) bool { return waiting[n.ID] })
+		items = slices.DeleteFunc(items, func(n core.Notification) bool { return waiting[n.ID] || held[n.ID] })
 		if len(items) == 0 {
 			return nil
 		}
@@ -1003,7 +1004,7 @@ func (c *cx) startNext(conv core.AgentSession, ended core.Run) error {
 			return nil
 		}
 		// What starts the run: the oldest item that is no outcome, else the
-		// oldest outcome (outcomes have a cap of their own).
+		// oldest outcome.
 		head := asking[0]
 		if i := slices.IndexFunc(asking, func(n core.Notification) bool { return n.Type != core.NoteHandoff }); i > 0 {
 			head = asking[i]
@@ -1015,15 +1016,20 @@ func (c *cx) startNext(conv core.AgentSession, ended core.Run) error {
 		byAgent = byAgent && head.Type != core.NoteReview // for its person (asking)
 		var v verdict
 		if head.Type == core.NoteHandoff {
-			// An outcome's run is an agent's asking, under the chat's cap.
+			// An outcome's run is an agent's asking.
 			byAgent = true
-			if v, v.open, err = c.reads().decideOutcome(agent, conv, head.AskedBy); err != nil || v.open {
-				return err
-			}
-		} else if v, err = c.reads().decide(agent, conv, head.AskedBy, byAgent); err != nil || v.open {
+			v, err = c.reads().decideOutcome(agent, conv, head.AskedBy, head.Root)
+		} else {
+			v, err = c.reads().decide(agent, conv, head.AskedBy, head.Root, byAgent)
+		}
+		if err != nil || v.open {
 			return err
 		}
-		run := c.newRun(conv, t.ProjectID, head.AskedBy, byAgent, head.Seq, head.Type, v)
+		if v.held {
+			held[head.ID] = true
+			continue
+		}
+		run := c.newRun(conv, t.ProjectID, head.AskedBy, head.Root, byAgent, head.Seq, head.Type, v)
 		if err := c.openRun(run); err != nil {
 			return err
 		}

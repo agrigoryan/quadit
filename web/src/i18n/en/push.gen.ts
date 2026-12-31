@@ -6,6 +6,7 @@
 
 export const push = {
   "push.assigned": "{who} assigned you {title}",
+  "push.circles": "{who} stopped in {title}: agents are going in circles",
   "push.comment": "{who} commented on {title}",
   "push.decision_asked": "{who} asked you a question in {title}",
   "push.epic_changed": "{who} changed {title}",

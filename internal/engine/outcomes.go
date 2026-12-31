@@ -17,13 +17,9 @@ import (
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
-// outcomeCap is how many runs a chat's outcomes start in capWindow; past
-// it the items wait for its next run, never dropped. claimOutcomesMost is
-// how many outcomes one claim hands; the rest make the next run.
-const (
-	outcomeCap        = 40
-	claimOutcomesMost = 20
-)
+// claimOutcomesMost is how many outcomes one claim hands; the rest make the
+// next run.
+const claimOutcomesMost = 20
 
 // outcomeOnSave is what a task's save tells the chats that handed it off,
 // and what it takes back, each condition by itself: closed (done or
@@ -433,8 +429,9 @@ func (c *cx) tellChat(chat core.Chat, h core.Handoff, o core.HandoffOutcome) err
 
 // wakeForOutcome is the wake rule for an outcome item n on chat: it is
 // for the hand-off's person and asks as an agent does; it waits, pending, for
-// the conversation's open run, past the chat's cap of outcome runs, and
-// while its person is not a current member (wantsOutcomeRun).
+// the conversation's open run, and while its person is not a current member
+// (decideOutcome). It is of the line of the work on the task, or begins one
+// when a person's own act made the outcome.
 func (c *cx) wakeForOutcome(agent core.Member, n *core.Notification, chat Work) (*core.Run, error) {
 	if !chat.IsChat() || chat.Chat.AgentID != agent.UserID || !agent.Scope.MayRead(chat.ProjectID) {
 		return nil, nil
@@ -448,43 +445,42 @@ func (c *cx) wakeForOutcome(agent core.Member, n *core.Notification, chat Work) 
 	if err != nil {
 		return nil, err
 	}
-	v, wait, err := c.reads().decideOutcome(agent, conv, h.AskedBy)
-	if err != nil || wait {
+	var task core.Task
+	if err := c.tx.Get(c.ctx, &task, store.Eq("id", h.TaskID)); err != nil {
 		return nil, err
 	}
-	run := c.newRun(conv, chat.ProjectID, h.AskedBy, true, n.Seq, n.Type, v)
+	if n.Root, err = c.rootHere(task.ThreadID); err != nil {
+		return nil, err
+	}
+	v, err := c.reads().decideOutcome(agent, conv, h.AskedBy, n.Root)
+	if err != nil || v.open || v.held {
+		return nil, err
+	}
+	run := c.newRun(conv, chat.ProjectID, h.AskedBy, n.Root, true, n.Seq, n.Type, v)
 	if v.reason != "" {
 		n.RunID = run.ID
 	}
 	return &run, nil
 }
 
-// decideOutcome is what an outcome item of conversation conv, for
-// askedBy, starts: nothing yet (wait) while askedBy is not a current
-// member, while outcomeCap runs of the conversation caused by outcomes
-// were asked in the last capWindow, or capOfAgent runs an agent asked of
-// the agent in all (capReached), or while it has an open run (the clock
-// looks again: reconsiderOutcomes); a
-// not_started run for an agent with no program; else a requested run.
-func (r runReads) decideOutcome(agent core.Member, conv core.AgentSession, askedBy string) (verdict, bool, error) {
+// decideOutcome is what an outcome item of conversation conv, for askedBy,
+// in the line of work of root, starts: nothing yet (held) while askedBy is
+// not a current member (the clock looks again: reconsiderOutcomes); a
+// not_started run for an agent with no program, or a line that goes in
+// circles; nothing while it has a run open; else a requested run.
+func (r runReads) decideOutcome(agent core.Member, conv core.AgentSession, askedBy, root string) (verdict, error) {
 	current, err := r.currentMembers([]string{askedBy})
 	if err != nil || !current[askedBy] {
-		return verdict{}, true, err
+		return verdict{held: true}, err
 	}
 	if agent.Program == "" {
-		return verdict{reason: core.RunNoProgram}, false, nil
+		return verdict{reason: core.RunNoProgram}, nil
 	}
-	since, counted := store.Gte("requested_at", r.at-capWindow.Milliseconds()), store.Either(store.NotNull("claimed_at"), store.In("state", core.OpenRunStates))
-	n, err := r.db.Count(r.ctx, "runs", store.Eq("session_id", conv.ID), store.Eq("cause_type", core.NoteHandoff), since, counted)
-	if err != nil || n >= outcomeCap {
-		return verdict{}, true, err
-	}
-	// The agent's own cap holds too: an outcome's run is an agent's asking.
-	if n, err = r.db.Count(r.ctx, "runs", store.Eq("agent_id", agent.UserID), store.Eq("by_agent", true), since, counted); err != nil || n >= capOfAgent {
-		return verdict{}, true, err
+	if v, err := r.inCircles(conv, root, true); err != nil || v != (verdict{}) {
+		return v, err
 	}
 	open, err := r.hasOpenRun(conv.ID)
-	return verdict{}, open, err
+	return verdict{open: open}, err
 }
 
 // waitingOutcomes are, of items, the outcomes whose person is not a

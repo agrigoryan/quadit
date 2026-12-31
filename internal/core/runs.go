@@ -31,8 +31,9 @@ const (
 	// not_started
 	RunNoAsker          = "no_asker"          // the item was made by an agent outside any run: nobody it is for
 	RunNoProgram        = "no_program"        // the agent has no program chosen
-	RunCapped           = "run_cap"           // too many runs an agent asked for in the last hour (ResetsAt)
-	RunNoProgress       = "no_progress"       // the agent's last two runs on the task changed nothing
+	RunCircles          = "circles"           // agents went round and round in its line of work (Run.Root)
+	RunCapped           = "run_cap"           // of old rows alone: an hourly limit there was
+	RunNoProgress       = "no_progress"       // of old rows alone: the agent's last two runs on the task changed nothing
 	RunNoLongerAsked    = "no_longer_asked"   // when a computer took it, nothing it carried still asked anything
 	RunWorkspaceDeleted = "workspace_deleted" // its workspace went to the trash before it started
 	// failed
@@ -107,7 +108,7 @@ var BlockedCauses = []string{BlockedOpen, BlockedWorking, BlockedNotMerged, Bloc
 // app has words for each: cmd/webtypes writes them out for it.
 var (
 	RunStates    = []string{RunRequested, RunClaimed, RunRunning, RunDone, RunFailed, RunStopped, RunNotStarted}
-	RunReasons   = []string{RunNoAsker, RunNoProgram, RunCapped, RunNoProgress, RunNoLongerAsked, RunStartFailed, RunProgramError, RunIdle, RunTimeLimit, RunInterrupted, RunUsageLimit, RunNotSignedIn, RunWorkspaceDeleted}
+	RunReasons   = []string{RunNoAsker, RunNoProgram, RunCircles, RunCapped, RunNoProgress, RunNoLongerAsked, RunStartFailed, RunProgramError, RunIdle, RunTimeLimit, RunInterrupted, RunUsageLimit, RunNotSignedIn, RunWorkspaceDeleted}
 	WaitsReasons = []string{WaitsAgentOff, WaitsNoProgram, WaitsNoLongerAsked, WaitsBlocked, WaitsGoal, WaitsNoSource, WaitsSourceNotReady,
 		WaitsSourceChanging, WaitsAgentsOff, WaitsAgentsElsewhere, WaitsQuiet, WaitsNotInstalled, WaitsNeedsAPIKeyAccount, WaitsNoAccountKey, WaitsNotSignedIn,
 		WaitsNoContainerImage, WaitsPaused,
@@ -180,7 +181,7 @@ type Run struct {
 	CauseSeq  int64  `json:"cause_seq,omitempty" db:"cause_seq"`
 	CauseType string `json:"cause_type,omitempty" db:"cause_type"`
 	// ByAgent says an agent's words caused it (in a run of its own): such
-	// runs count against the caps.
+	// runs may go in circles.
 	ByAgent bool `json:"by_agent" db:"by_agent"`
 	// AskedBy is the person it is for, "" only for a run that did not
 	// start for want of one (RunNoAsker).
@@ -199,7 +200,12 @@ type Run struct {
 	// set when it is made: its own id for an ordinary run (LineOf), its
 	// predecessor's line for a continuation. What a line was asked is the
 	// items of its runs.
-	Line       string `json:"-" db:"line,null"`
+	Line string `json:"-" db:"line,null"`
+	// Root is the run its line of work goes back to: the one a person's own
+	// words started, whichever agents and tasks came between; its own id for
+	// that run. Moved says it left something new on its task's branch.
+	Root       string `json:"-" db:"root,null"`
+	Moved      bool   `json:"-" db:"moved"`
 	Generation int    `json:"generation" db:"generation"` // the conversation's, when it was accepted
 	// The claim: the account it runs under and the sign-in observation it
 	// was granted at (LoginSeq), the claim's own id (each report names it),
@@ -259,8 +265,7 @@ type Run struct {
 	BusyCount       int    `json:"-" db:"busy_count"`
 	StopRequestedBy string `json:"stop_requested_by,omitempty" db:"stop_requested_by,null"`
 	// ResetsAt is when a limit lifts: for usage_limit, when the program said
-	// its limit resets; for run_cap, when the hourly cap lifts (no_progress
-	// may still refuse an agent then).
+	// its limit resets.
 	ResetsAt int64 `json:"resets_at,omitempty" db:"resets_at,null"`
 	// Place is where it works in its project's source: the source's mode
 	// when it was claimed, and in a worktree source the task's branch and
@@ -452,6 +457,7 @@ type RunHead struct {
 	RetryOf         string    `db:"retry_of,null"`
 	Restarts        int       `db:"restarts"`
 	Line            string    `db:"line,null"`
+	Root            string    `db:"root,null"`
 	AccountID       string    `db:"account_id,null"`
 	LoginSeq        int64     `db:"login_seq"`
 	ClaimID         string    `db:"claim_id,null"`
@@ -480,7 +486,7 @@ type RunHead struct {
 // Run is the run h is the head of, with what it said left empty.
 func (h RunHead) Run() Run {
 	return Run{ID: h.ID, WorkspaceID: h.WorkspaceID, SessionID: h.SessionID, ThreadID: h.ThreadID, AgentID: h.AgentID, ProjectID: h.ProjectID,
-		State: h.State, Reason: h.Reason, CauseSeq: h.CauseSeq, CauseType: h.CauseType, ByAgent: h.ByAgent, AskedBy: h.AskedBy, ContinuesRun: h.ContinuesRun, RetryOf: h.RetryOf, Restarts: h.Restarts, Line: h.Line,
+		State: h.State, Reason: h.Reason, CauseSeq: h.CauseSeq, CauseType: h.CauseType, ByAgent: h.ByAgent, AskedBy: h.AskedBy, ContinuesRun: h.ContinuesRun, RetryOf: h.RetryOf, Restarts: h.Restarts, Line: h.Line, Root: h.Root,
 		AccountID: h.AccountID, LoginSeq: h.LoginSeq, ClaimID: h.ClaimID, Fence: h.Fence, Binding: h.Binding, ClaimEnd: h.ClaimEnd, SessionGen: h.SessionGen,
 		Attempt: h.Attempt, Program: h.Program, RequestedAt: h.RequestedAt, ClaimedAt: h.ClaimedAt, PreparingAt: h.PreparingAt, LaunchedAt: h.LaunchedAt,
 		AcceptedAt: h.AcceptedAt, ReapedAt: h.ReapedAt, StopRequestedAt: h.StopRequestedAt, Forced: h.ForcedAt != 0, ForcedAt: h.ForcedAt,

@@ -229,6 +229,18 @@ describe("an agent's page", () => {
       await waitFor(() => expect(sent).toContainEqual({ type: "run.retry", args: { id: "r1" } }));
     });
 
+    it("is told apart from agents that went in circles, which go on the same way", async () => {
+      const circling = run("r1", "th-t2", "not_started", { reason: "circles", ended_at: 2 });
+      const sent = server({
+        "/events": { events: [], more: null },
+        "/tasks/t2": { task: task(2, "s1"), messages: [], attachments: [], runs: [circling], retryable: ["r1"] },
+      });
+      show(mia, { runs: [circling], notifications: [{ ...told, type: "circles" }] });
+      expect(needs()).toHaveTextContent(/Agents kept starting each other over and over/);
+      await userEvent.click(await within(needs()).findByRole("button", { name: "Continue" }));
+      await waitFor(() => expect(sent).toContainEqual({ type: "run.retry", args: { id: "r1" } }));
+    });
+
     it("offers no Continue the server did not say, and may be left", async () => {
       const sent = server();
       show(mia, { runs: [cut], notifications: [told] });

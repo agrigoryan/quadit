@@ -42,7 +42,15 @@ import { heardFrom, thinkingNow } from "@/detail/transcript/stage";
 import { type Entry, entriesOf } from "@/detail/transcript/stretches";
 import { useWhatItDid } from "@/detail/transcript/what-it-did";
 import { Asked, RepliedOn, StateMark, Waits } from "@/insights/agents/run-row";
-import { isInterrupted, shownState, silentMs, startedAt, waitsNow, workedMs } from "@/insights/agents/run-state";
+import {
+  isInCircles,
+  isInterrupted,
+  shownState,
+  silentMs,
+  startedAt,
+  waitsNow,
+  workedMs,
+} from "@/insights/agents/run-state";
 import { reasonWords, runTitle } from "@/insights/agents/run-words";
 import { Avatar } from "@/ui/avatar";
 import { Badge } from "@/ui/badge";
@@ -400,13 +408,13 @@ export function RunBlock({
 }
 
 /**
- * Retry, or Continue for one that was cut short: asks the run again, or to
+ * Retry, or Continue for one that was cut short or stopped as agents went in circles: asks the run again, or to
  * go on (run.retry), once however often it is pressed while that is on its way. A refusal (what it was asked was deleted since,
  * the task closed) is said, and the task is read again: the button goes.
  */
 export function RetryButton({ run }: { run: Run }) {
   const [busy, setBusy] = useState(false);
-  const goesOn = isInterrupted(run);
+  const goesOn = isInterrupted(run) || isInCircles(run);
   return (
     <span>
       <Button

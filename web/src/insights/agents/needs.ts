@@ -2,7 +2,8 @@
 // counts and what its page puts first, one and the same, so that the mark
 // never points at nothing. It is the open questions it asks of them, its
 // tasks that wait on them, handed back for a look at the result, and its
-// work that was cut short and does not go on by itself, which the server
+// work that was cut short, or stopped as agents went in circles, and does
+// not go on by itself, which the server
 // says by an inbox item and takes back once the agent works there again.
 // Only on live tasks and chats: one in the trash or the archive waits on no
 // one.
@@ -19,7 +20,7 @@ export interface Needs {
   questions: { decision: Decision; parent: TaskOrChat }[];
   /** Its tasks handed back, oldest first; one with a question of the reader's open is told by that question. */
   reviews: Task[];
-  /** Its work cut short, oldest first, each by the inbox item that says it (its entity is the run, which this copy may not hold). */
+  /** Its work cut short, or stopped as agents went in circles, oldest first, each by the inbox item that says it (its entity is the run, which this copy may not hold). */
   interrupted: { parent: TaskOrChat; item: Notification }[];
 }
 
@@ -56,7 +57,7 @@ export function needsOf(
     if (task.waiting_on_id === me && !task.waiting_outside && task.assignee_id && !asking.has(task.thread_id))
       of(task.assignee_id).reviews.push(task);
   for (const item of inbox) {
-    if (item.type !== "interrupted" || item.archived_at || item.user_id !== me) continue;
+    if ((item.type !== "interrupted" && item.type !== "circles") || item.archived_at || item.user_id !== me) continue;
     const parent = item.thread_id && taskOrChatAmong(tasks, chats, item.thread_id);
     if (parent && item.actor_id && (isChat(parent) || isOpen(parent.row)))
       of(item.actor_id).interrupted.push({ parent, item });

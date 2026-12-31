@@ -84,7 +84,7 @@ export function reasonWords(run: Run, agent: Member | undefined): { why: string;
   const why = `agents.run.reason.${run.reason}`;
   if (!run.reason || !isKey(why)) return null;
   // A limit whose time is not known (an older row, a program that did not say) has words without one.
-  const untimed = (run.reason === "usage_limit" || run.reason === "run_cap") && !run.resets_at;
+  const untimed = run.reason === "usage_limit" && !run.resets_at;
   const todo = `agents.run.todo.${run.reason}${untimed ? "Unknown" : ""}`;
   const words = {
     agent: agent ? `@${agent.handle}` : t("common.agent"),

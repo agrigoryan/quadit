@@ -119,6 +119,7 @@ export type NotificationType =
   | "epic_changed"
   | "schedule_paused"
   | "interrupted"
+  | "circles"
   | "review";
 
 export type Notification = {

@@ -19,6 +19,9 @@ export type ShownState =
 /** Whether a run was cut short, as Quadit stopped under it, before it was done. */
 export const isInterrupted = (run: Run): boolean => run.state === "failed" && run.reason === "interrupted";
 
+/** Whether a run did not start because agents went in circles: a person may let them go on. */
+export const isInCircles = (run: Run): boolean => run.state === "not_started" && run.reason === "circles";
+
 /** Why a run waits, while something is known to keep it from starting: not once it was taken, nor when it starts next. */
 export const waitsNow = (run: Run, told: WaitsFor | undefined): WaitsFor | undefined =>
   run.state === "requested" && told?.reason ? told : undefined;

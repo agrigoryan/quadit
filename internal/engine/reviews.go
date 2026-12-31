@@ -384,7 +384,11 @@ func (c *cx) askReview(t core.Task, st ReviewStanding) error {
 		if err := c.tx.Insert(c.ctx, conv); err != nil {
 			return err
 		}
-		return c.openRun(c.newRun(conv, t.ProjectID, asker, false, 0, causeReview, verdict{}))
+		root, err := c.reads().rootOn(t.ThreadID)
+		if err != nil {
+			return err
+		}
+		return c.openRun(c.newRun(conv, t.ProjectID, asker, root, false, 0, causeReview, verdict{}))
 	})
 }
 
@@ -674,7 +678,7 @@ func (c *cx) reviewEnded(t core.Task, run core.Run) error {
 		if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
 			return err
 		}
-		next := c.newRun(conv, t.ProjectID, rv.AskedBy, false, 0, causeReview, verdict{})
+		next := c.newRun(conv, t.ProjectID, rv.AskedBy, rootOf(run), false, 0, causeReview, verdict{})
 		if may, err := c.reads().goOn(next); err != nil {
 			return err
 		} else if may {

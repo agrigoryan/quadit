@@ -19,6 +19,8 @@ export const agentsStrings = {
   "agents.page.sendBackHint": "Tell {name} what to change…",
   // Work cut short that waits for the reader: Continue is the run's own (transcript.continue).
   "agents.page.interrupted": "{agent} was interrupted before it finished.",
+  "agents.page.circles":
+    "Agents kept starting each other over and over, so Quadit stopped them. If the work is worth it, let them go on.",
   "agents.page.leave": "Leave it",
   "agents.page.leaveHint": "Takes this off the list. You can still continue it later.",
   "agents.page.working": "Working now",
@@ -209,9 +211,11 @@ export const agentsStrings = {
   "agents.run.todo.no_asker": "Write to {agent} here to start it.",
   "agents.run.reason.no_program": "Not started: {agent} has no program chosen.",
   "agents.run.todo.no_program": "An admin chooses one in the agent's settings.",
-  "agents.run.reason.run_cap": "Not started: agents started {agent} too often in the last hour.",
-  "agents.run.todo.run_cap": "The hourly limit lifts at {time}. Write to {agent} here to start it now.",
-  "agents.run.todo.run_capUnknown": "Write to {agent} here to start it now.",
+  "agents.run.reason.circles": "Not started: agents kept starting each other over and over.",
+  "agents.run.todo.circles": "If the work is worth it, Continue lets them go on.",
+  // Of runs an older version did not start: it had an hourly limit.
+  "agents.run.reason.run_cap": "Not started: an hourly limit, which Quadit no longer has, held {agent} back.",
+  "agents.run.todo.run_cap": "Retry starts it, or write to {agent} here.",
   "agents.run.reason.no_progress": "Not started: its last two tries on this task changed nothing.",
   "agents.run.todo.no_progress": "Write to {agent} here to start it.",
   "agents.run.reason.no_longer_asked":

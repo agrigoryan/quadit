@@ -58,7 +58,7 @@ export type Run = {
   ended_at?: number;
   stop_requested_at?: number;
   stop_requested_by?: string;
-  /** When a limit lifts: for a usage limit, when the program said it resets; for run_cap, when the hourly limit lifts. */
+  /** For a usage limit, when the program said it resets. */
   resets_at?: number;
   /** Where it works: the source's mode when claimed, and in a worktree the task's branch and its base once known. */
   place?: RunPlace;
@@ -145,12 +145,11 @@ export interface WaitsFor {
  * it starts, is queued behind its open run there, starts
  * nothing (`none`: it may not read the task; `task_closed`; `no_program`:
  * the agent has none chosen), or why its run would wait, with its facts.
- * Reasons only an agent's words meet (no_asker, run_cap, no_progress)
+ * Reasons only an agent's words meet (no_asker, circles)
  * never come to a person.
  */
 export interface Outlook {
-  outlook:
-    (typeof outlooks)[number] | Exclude<WaitsReason, ""> | Extract<RunReason, "no_asker" | "run_cap" | "no_progress">;
+  outlook: (typeof outlooks)[number] | Exclude<WaitsReason, ""> | Extract<RunReason, "no_asker" | "circles">;
   /** blocked: the key of the task that blocks it, given only to a reader of that task's project. */
   task?: string;
   /** blocked: why that task does. */

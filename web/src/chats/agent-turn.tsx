@@ -40,7 +40,7 @@ import { heardFrom, thinkingNow } from "@/detail/transcript/stage";
 import { type Entry, entriesOf } from "@/detail/transcript/stretches";
 import { useWhatItDid } from "@/detail/transcript/what-it-did";
 import { RepliedOn, Waits } from "@/insights/agents/run-row";
-import { isInterrupted, silentMs, startedAt, waitsNow, workedMs } from "@/insights/agents/run-state";
+import { isInCircles, isInterrupted, silentMs, startedAt, waitsNow, workedMs } from "@/insights/agents/run-state";
 import { reasonWords } from "@/insights/agents/run-words";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
@@ -82,11 +82,11 @@ export function foldWords(run: Run, now: number, thinking: boolean, waits?: Wait
   }
 }
 
-/** The mark before the fold's words: a clock while it waits, the working mark while at work, a pause where it was cut short, a cross where it failed, a square where it was stopped. */
+/** The mark before the fold's words: a clock while it waits, the working mark while at work, a pause where it was cut short or agents went in circles, a cross where it failed, a square where it was stopped. */
 function FoldMark({ run, waits }: { run: Run; waits: WaitsFor | undefined }) {
   if (waits) return <Clock className="size-3.5 text-ink-3" aria-hidden />;
   if (isOpenRun(run)) return <WorkingMark className="size-3.5 text-accent-text" />;
-  if (isInterrupted(run)) return <CirclePause className="size-3.5 text-ink-2" aria-hidden />;
+  if (isInterrupted(run) || isInCircles(run)) return <CirclePause className="size-3.5 text-ink-2" aria-hidden />;
   if (run.state === "failed" || run.state === "not_started")
     return <X className="size-3.5 text-danger" strokeWidth={2.4} aria-hidden />;
   if (run.state === "stopped") return <Square className="size-3 text-ink-2" aria-hidden />;

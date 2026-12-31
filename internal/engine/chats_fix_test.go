@@ -362,34 +362,17 @@ func TestAnInheritedHandoffIsTheEngines(t *testing.T) {
 	})
 }
 
-// TestAChatsOutcomesKeepToTheCapsAndWait: an outcome's run counts against
-// its agent's own cap an hour too: past it the outcome waits,
-// pending. An outcome whose run was asked, its person then suspended, is
+// TestAnOutcomeWaitsForItsPerson: an outcome whose run was asked, its person then suspended, is
 // not spent when the clock ends that run: it waits, and starts once they
 // are back.
-func TestAChatsOutcomesKeepToTheCapsAndWait(t *testing.T) {
+func TestAnOutcomeWaitsForItsPerson(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		o := newOutcomeWorld(t, st)
 		w := o.world
 
-		// Its agent's own cap: as many runs it asked of itself elsewhere.
-		w.do(o.mia, "task.create", M{"project": "SVA", "title": "Elsewhere"})
-		w.ownRunsOf(o.alpha, "SVA-3", outcomeCapForTest, 1)
-		before := len(w.runsOf(o.alpha))
 		w.do(o.mia, "task.update", M{"id": "SVA-1", "status": "Done"})
-		told := o.told()
-		if len(told) != 1 || told[0].RunID != "" || len(w.runsOf(o.alpha)) != before {
-			t.Fatalf("past the agent's cap: %+v, runs %d then %d", told, before, len(w.runsOf(o.alpha)))
-		}
-		if _, err := w.db().Delete(w.ctx(), "runs", store.Eq("thread_id", w.task("SVA-3").ThreadID)); err != nil {
-			t.Fatal(err)
-		}
-		w.expire()
 		run := w.openRun(o.alpha)
-		if run.CauseType != core.NoteHandoff {
-			t.Fatalf("the cap gone, the clock starts the outcome: %+v", run)
-		}
 
 		// Its person suspended before the claim: the run ends, the outcome
 		// waits; back, it starts again.

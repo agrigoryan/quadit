@@ -42,6 +42,9 @@ const (
 	// NoteInterrupted tells the person a run was for that it was cut short
 	// and waits for them: it does not go on by itself.
 	NoteInterrupted = "interrupted"
+	// NoteCircles tells the person a run was for that agents go in circles
+	// there, so it did not start and waits for them.
+	NoteCircles = "circles"
 	// NoteReview tells the agent that made a change what its review found
 	// that must be fixed, or that it no longer merges: the words are the
 	// message's.
@@ -71,6 +74,7 @@ var NoteHeadlines = map[string]string{
 
 	NoteSchedulePaused: "A schedule in {title} paused: it keeps failing",
 	NoteInterrupted:    "{who} was interrupted in {title}",
+	NoteCircles:        "{who} stopped in {title}: agents are going in circles",
 	NoteReview:         "{who} reviewed {title}",
 }
 
@@ -119,4 +123,7 @@ type Notification struct {
 	// its person while it works). Pending still, it was given and its
 	// program never said that it took it: the next run's prompt says so.
 	GivenAt int64 `json:"-" db:"given_at,null"`
+	// Root is, of an item an agent's work made, the root of that work's line
+	// (Run.Root): the run it starts is of the line too.
+	Root string `json:"-" db:"root,null"`
 }

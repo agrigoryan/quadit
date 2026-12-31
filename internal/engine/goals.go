@@ -251,6 +251,10 @@ func (c *cx) checkDue(eid string) error {
 	}
 	// The work is for them, as if they gave it.
 	c.asker, c.asksFor = e.Goal.AgreedBy, e.Goal.AgreedBy
+	// The check goes on with the work it checks.
+	if c.root, err = c.reads().rootOfEpic(e.ID); err != nil {
+		return err
+	}
 	_, err = c.checkGoal(e, st.in)
 	return err
 }
@@ -360,8 +364,7 @@ func goalCheckAsked(c *cx, a goalCheckArgs) error {
 	if err := c.mayWriteIn(e.ProjectID); err != nil {
 		return err
 	}
-	person, _, _ := c.asking()
-	if person == "" {
+	if person, _, _ := c.asking(); person == "" {
 		return forbidden("a goal is checked for a person: an agent asks for it in a run")
 	}
 	st, err := c.reads().goalOf(e)
@@ -374,10 +377,6 @@ func goalCheckAsked(c *cx, a goalCheckArgs) error {
 	case st.Checking:
 		return conflictErr("“%s” is being checked already", e.Name)
 	}
-	// It is asked for the person, a run's too: a goal is checked once at a
-	// time, which bounds it, not the caps on what agents ask of agents.
-	defer func(was string) { c.asksFor = was }(c.asksFor)
-	c.asksFor = person
 	started, err := c.checkGoal(e, st.in)
 	if err == nil && !started {
 		return conflictErr("no agent can check it now")

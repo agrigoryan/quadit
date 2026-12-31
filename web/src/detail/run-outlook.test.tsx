@@ -110,7 +110,7 @@ describe("whom a comment is for", () => {
 
 describe("the words for every outlook", () => {
   // Reasons only an agent's words meet never come to a person, and say nothing.
-  const forAgents = ["no_asker", "run_cap", "no_progress"];
+  const forAgents = ["no_asker", "circles"];
   it.each([...outlooks, ...waitsReasons.filter((r) => r !== "chat_busy"), "no_program"] as const)(
     "says what %s means",
     (outlook) => {

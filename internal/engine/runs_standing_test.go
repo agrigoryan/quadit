@@ -367,29 +367,21 @@ func TestAnUnclearAnswerAsksOnlyWhileItsQuestionIsOpen(t *testing.T) {
 	})
 }
 
-// TestOnlyRecentEmptyRunsHoldAnAgentBack: two empty runs asked by an agent
-// hold back another agent's asking only while they are of the last hour;
-// a run that only read or archived its inbox changed nothing.
-func TestOnlyRecentEmptyRunsHoldAnAgentBack(t *testing.T) {
+// TestReadingTheInboxIsNoChange: a run that only read or archived its inbox
+// changed nothing.
+func TestReadingTheInboxIsNoChange(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		w := newWorld(t, st)
-		k := w.withClock()
 		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		alpha, delta := w.agent("alpha"), w.agent("delta")
+		alpha := w.agent("alpha")
 		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
-		w.ownRunsOf(delta, key, 2, 0)
-		k.pass(2 * time.Hour)
-		comp := w.ready("SVA")
-		c := w.claim(comp)
+		c := w.claim(w.ready("SVA"))
 		if _, err := w.asRun(alpha, c.Run.ID, "notification.read", M{"all": true}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := w.asRun(alpha, c.Run.ID, "message.create", M{"task": key, "body": "@delta your turn"}); err != nil {
+		if _, err := w.asRun(alpha, c.Run.ID, "message.create", M{"task": key, "body": "Half of it."}); err != nil {
 			t.Fatal(err)
-		}
-		if r := w.runsOf(delta); r[len(r)-1].State != core.RunRequested {
-			t.Fatalf("held back by empty runs of hours ago: %+v", r[len(r)-1].Reason)
 		}
 		if r := w.run(c.Run.ID); r.Changes != 1 {
 			t.Fatalf("a run that read its inbox and commented counts %d changes", r.Changes)

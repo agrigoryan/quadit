@@ -144,7 +144,7 @@ function useFoundGood() {
   return { kept, keep: (id: string) => setIds((had) => [...had.filter((other) => other !== id), id]) };
 }
 
-/** Work cut short that waits for the reader: Continue, where the server says they may, or leave it as it is. */
+/** Work cut short, or stopped as agents went in circles, that waits for the reader: Continue, where the server says they may, or leave it as it is. */
 function Interrupted({ parent, item }: Needs["interrupted"][number]) {
   const agent = useMember(item.actor_id);
   // Its own read brings the run, and says whether the reader may.
@@ -153,7 +153,11 @@ function Interrupted({ parent, item }: Needs["interrupted"][number]) {
   const mayContinue = useRetryable(parent.row.id).has(item.entity_id ?? "");
   return (
     <div className="flex flex-col gap-1 text-sm">
-      <p>{t("agents.page.interrupted", { agent: agent ? `@${agent.handle}` : t("common.agent") })}</p>
+      <p>
+        {item.type === "circles"
+          ? t("agents.page.circles")
+          : t("agents.page.interrupted", { agent: agent ? `@${agent.handle}` : t("common.agent") })}
+      </p>
       <div className="flex flex-wrap items-center gap-2">
         {run && mayContinue && <RetryButton run={run} />}
         <Button

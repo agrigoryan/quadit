@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
@@ -422,8 +421,8 @@ func TestATaskMadeBlockedWaitsForItsBlocker(t *testing.T) {
 
 // TestAnAgentAssigningItselfStartsWork: inside a run, an agent that
 // assigns itself another task than the run's starts a run of its own on
-// it, for the run's person, agent-caused: the caps hold (a capped one
-// starts nothing and its item is kept). On the run's own task, and
+// it, for the run's person, agent-caused: in circles it
+// starts nothing and its item is kept. On the run's own task, and
 // outside any run, nothing starts.
 func TestAnAgentAssigningItselfStartsWork(t *testing.T) {
 	t.Parallel()
@@ -485,14 +484,14 @@ func TestAnAgentAssigningItselfStartsWork(t *testing.T) {
 			t.Fatalf("assigned itself outside a run: %d runs, then %d", before, after)
 		}
 
-		// The caps reached: no run starts, the item is kept.
+		// In circles: no run starts, the item is kept.
 		w.do(mia, "message.create", M{"chat": chat, "body": "One more?"})
 		again := w.claim(r)
 		for again.Owner().Key != chat {
 			w.finish(r, again, "Done.")
 			again = w.claim(r)
 		}
-		w.ownRunsOf(builder, "SVA-1", outcomeCapForTest, 1)
+		w.roundsOf(builder, "SVA-1", 200, w.run(again.Run.ID).Root)
 		capped, err := w.asRun(builder, again.Run.ID, "task.create", M{"project": "SVA", "title": "Music", "assignee": "@builder"})
 		if err != nil {
 			t.Fatal(err)
@@ -503,20 +502,20 @@ func TestAnAgentAssigningItselfStartsWork(t *testing.T) {
 			if run.ThreadID != music.ThreadID {
 				continue
 			}
-			if run.State != core.RunNotStarted || run.Reason != core.RunCapped {
-				t.Fatalf("past the caps: %+v", run)
+			if run.State != core.RunNotStarted || run.Reason != core.RunCircles {
+				t.Fatalf("in circles: %+v", run)
 			}
 			cappedRuns++
 		}
 		if cappedRuns != 1 {
-			t.Fatalf("past the caps: %d not_started run_cap runs, want 1", cappedRuns)
+			t.Fatalf("in circles: %d not_started runs, want 1", cappedRuns)
 		}
 		kept := false
 		for _, n := range w.inbox(builder) {
 			kept = kept || n.ThreadID == music.ThreadID && n.Type == core.NoteAssigned && n.AskedBy == mia
 		}
 		if !kept {
-			t.Fatal("the capped assignment's item is gone")
+			t.Fatal("the stopped assignment's item is gone")
 		}
 	})
 }
@@ -692,7 +691,6 @@ func TestAChatIsToldNothingItCannotHear(t *testing.T) {
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		o := newOutcomeWorld(t, st)
 		w := o.world
-		k := w.withClock()
 		w.do(w.owner.ID, "project.create", M{"key": "OPS", "name": "Operations"})
 
 		// Deleted: nothing.
@@ -711,28 +709,13 @@ func TestAChatIsToldNothingItCannotHear(t *testing.T) {
 			t.Fatalf("a task moved out of reach: %d told", got)
 		}
 
-		// Past the cap: the outcome waits, no run; the next run carries it.
-		o.outcomeRuns(outcomeCapForTest)
-		before := len(w.runsOf(o.alpha))
-		w.do(w.owner.ID, "task.update", M{"id": "SVA-1", "status": "Canceled"})
-		told := o.told()
-		if len(told) != 1 || told[0].RunID != "" || told[0].AskedBy != o.mia || len(w.runsOf(o.alpha)) != before {
-			t.Fatalf("past the cap: %+v, runs %d then %d", told, before, len(w.runsOf(o.alpha)))
-		}
-		w.do(o.mia, "message.create", M{"chat": o.chat, "body": "And the arena?"})
-		c := o.claimOf(o.chat)
-		if !slices.ContainsFunc(c.Items, func(i wire.Item) bool { return i.Type == core.NoteHandoff }) {
-			t.Fatalf("the next run carries the waiting outcome: %+v", c.Items)
-		}
-		w.finish(o.r, c, "Canceled, I see.")
-
 		// The chat's person suspended: the outcome waits, no run; the clock
 		// starts nothing for it until they are back.
 		w.do(w.owner.ID, "member.update", M{"id": o.mia, "suspended": true})
 		w.do(w.owner.ID, "task.update", M{"id": "SVA-1", "status": "Done"})
-		told = o.told()
+		told := o.told()
 		last := told[len(told)-1]
-		if len(told) != 2 || last.RunID != "" || last.AskedBy != o.mia {
+		if len(told) != 1 || last.RunID != "" || last.AskedBy != o.mia {
 			t.Fatalf("the person suspended: %+v", told)
 		}
 		requested := func() int {
@@ -747,17 +730,12 @@ func TestAChatIsToldNothingItCannotHear(t *testing.T) {
 		if err := w.e.ExpireAndReap(w.ctx()); err != nil || requested() != 0 {
 			t.Fatalf("a run for a suspended person: %v, %d requested", err, requested())
 		}
-		// Back, but the chat's cap still holds; once its hour lifts, the
-		// clock starts the held outcome.
+		// Back, the clock starts the held outcome.
 		w.do(w.owner.ID, "member.update", M{"id": o.mia, "suspended": false})
-		if err := w.e.ExpireAndReap(w.ctx()); err != nil || requested() != 0 {
-			t.Fatalf("the person back, under the cap: %v, %d requested", err, requested())
-		}
-		k.pass(time.Hour)
 		if err := w.e.ExpireAndReap(w.ctx()); err != nil || requested() != 1 {
-			t.Fatalf("the cap lifted, the clock starts the held outcome: %v, %d requested", err, requested())
+			t.Fatalf("the person back, the clock starts the held outcome: %v, %d requested", err, requested())
 		}
-		c = o.claimOf(o.chat)
+		c := o.claimOf(o.chat)
 		if len(c.Items) != 1 || c.Items[0].Outcome == nil || c.Items[0].Outcome.Outcome != core.OutcomeDone {
 			t.Fatalf("the held outcome: %+v", c.Items)
 		}
@@ -767,33 +745,10 @@ func TestAChatIsToldNothingItCannotHear(t *testing.T) {
 		w.do(w.owner.ID, "member.remove", M{"id": o.mia})
 		w.do(w.owner.ID, "task.update", M{"id": "SVA-1", "status": "Todo"})
 		w.do(w.owner.ID, "task.update", M{"id": "SVA-1", "status": "Done"})
-		if got := len(o.told()); got != 2 {
+		if got := len(o.told()); got != 1 {
 			t.Fatalf("the person removed: %d told", got)
 		}
 	})
-}
-
-// outcomeCapForTest is the cap of outcome runs an hour of a chat (C10), and
-// that of runs agents ask of one agent.
-const outcomeCapForTest = 40
-
-// outcomeRuns writes n runs of the chat's agent on it that outcomes
-// started, claimed, a second apart in the last hour.
-func (o *outcomeWorld) outcomeRuns(n int) {
-	o.t.Helper()
-	chat := o.chatRow(o.chat)
-	var conv core.AgentSession
-	if err := o.db().Get(o.ctx(), &conv, store.Eq("thread_id", chat.ThreadID), store.Eq("agent_id", o.alpha)); err != nil {
-		o.t.Fatal(err)
-	}
-	for i := range n {
-		at := o.e.Now() - int64(n-i)*1000
-		if err := o.db().Insert(o.ctx(), core.Run{ID: id.New(), WorkspaceID: o.ws.ID, SessionID: conv.ID, ThreadID: chat.ThreadID, AgentID: o.alpha,
-			ProjectID: chat.ProjectID, State: core.RunDone, ByAgent: true, AskedBy: o.mia, CauseType: core.NoteHandoff, Attempt: 1,
-			RequestedAt: at, ClaimedAt: at, EndedAt: at}); err != nil {
-			o.t.Fatal(err)
-		}
-	}
 }
 
 // eventsOf is the events of type typ, oldest first.

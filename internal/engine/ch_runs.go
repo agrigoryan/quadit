@@ -225,27 +225,49 @@ func runRetry(c *cx, a runRetryArgs) error {
 	if why != "" {
 		return conflictErr("%s", why)
 	}
-	var conv core.AgentSession
-	if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
-		return err
-	}
 	if run.Reason == core.RunInterrupted {
+		var conv core.AgentSession
+		if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
+			return err
+		}
 		next, err := c.goOnWith(conv, run, false, 0)
 		c.ref = next.ID
 		return err
 	}
-	again := c.newRun(conv, run.ProjectID, run.AskedBy, false, carried[0].Seq, carried[0].Type, verdict{})
-	again.RetryOf = run.ID
-	if err := c.openRun(again); err != nil {
+	again, err := c.askAgain(run, carried)
+	if err != nil {
 		return err
 	}
 	c.ref = again.ID
+	if run.Reason == core.RunCircles {
+		return c.goRoundAgain(run)
+	}
+	return nil
+}
+
+// askAgain opens the run that asks run again, for its person, carrying the
+// items carried: in run's line where that went in circles, which it goes on
+// with, and as the person's new words otherwise.
+func (c *cx) askAgain(run core.Run, carried []core.Notification) (core.Run, error) {
+	var conv core.AgentSession
+	if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
+		return core.Run{}, err
+	}
+	root := ""
+	if run.Reason == core.RunCircles {
+		root = rootOf(run)
+	}
+	again := c.newRun(conv, run.ProjectID, run.AskedBy, root, false, carried[0].Seq, carried[0].Type, verdict{})
+	again.RetryOf = run.ID
+	if err := c.openRun(again); err != nil {
+		return again, err
+	}
 	ids := make([]string, len(carried))
 	for i, n := range carried {
 		ids[i] = n.ID
 	}
-	_, err = store.UpdateIn(c.ctx, c.tx, "notifications", map[string]any{"run_id": again.ID}, "id", ids)
-	return err
+	_, err := store.UpdateIn(c.ctx, c.tx, "notifications", map[string]any{"run_id": again.ID}, "id", ids)
+	return again, err
 }
 
 // retryWhy is why run cannot be asked again by person asker now

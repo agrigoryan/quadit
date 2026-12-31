@@ -123,13 +123,13 @@ func (e *Engine) runOutlook(ctx context.Context, db store.DB, agent core.Member,
 	v := verdict{reason: core.RunNoAsker}
 	if askedBy != "" {
 		var err error
-		if v, err = r.decide(agent, conv, askedBy, byAgent); err != nil {
+		if v, err = r.decide(agent, conv, askedBy, "", byAgent); err != nil {
 			return Outlook{}, err
 		}
 	}
 	switch {
 	case v.reason != "":
-		return Outlook{Outlook: v.reason, Until: v.lifts}, nil
+		return Outlook{Outlook: v.reason}, nil
 	case w.Reason == core.WaitsBlocked || w.Reason == core.WaitsGoal:
 		return Outlook{Outlook: w.Reason, Task: w.Task, Cause: w.Cause, taskProject: w.taskProject}, nil
 	case v.open:

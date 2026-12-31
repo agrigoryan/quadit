@@ -36,8 +36,7 @@ import (
 //     attemptsMost it failed, start_failed); one launched, or that made
 //     changes, failed, interrupted, and is not asked again (no launched run
 //     returns to requested);
-//   - a chat's outcomes held pending (a cap reached, its person not a
-//     current member) start their run once that no longer holds
+//   - a chat's outcomes held pending (its person not a current member) start their run once that no longer holds
 //     (reconsiderOutcomes).
 //
 // What a run needs is read first, and only a run that needs a step is
@@ -354,8 +353,8 @@ func (c *cx) unclaim(run *core.Run, attempt int) error {
 
 // reconsiderOutcomes is the clock's look at a workspace's chats whose
 // outcomes are held, pending with no run: once nothing holds them any
-// more (decideOutcome: the cap's hour lifted, the chat's person can be
-// asked for again, no run open), what is pending on the chat starts as
+// more (decideOutcome: the chat's person can be asked for again, no run
+// open), what is pending on the chat starts as
 // when its last run ended (startNext). Each chat is read first, and
 // written only when it would start something.
 func (e *Engine) reconsiderOutcomes(ctx context.Context, workspaceID string) error {
@@ -372,7 +371,6 @@ func (e *Engine) reconsiderOutcomes(ctx context.Context, workspaceID string) err
 		if seen[n.UserID+"|"+string(n.ThreadID)] {
 			continue
 		}
-		seen[n.UserID+"|"+string(n.ThreadID)] = true
 		var conv core.AgentSession
 		if found, err := store.Find(ctx, db, &conv, store.Eq("agent_id", n.UserID), store.Eq("thread_id", n.ThreadID), store.Null("review_id")); err != nil || !found {
 			failed = append(failed, err)
@@ -383,10 +381,11 @@ func (e *Engine) reconsiderOutcomes(ctx context.Context, workspaceID string) err
 			failed = append(failed, err)
 			continue
 		}
-		if _, wait, err := r.decideOutcome(agent, conv, n.AskedBy); err != nil || wait {
+		if v, err := r.decideOutcome(agent, conv, n.AskedBy, n.Root); err != nil || v.open || v.held {
 			failed = append(failed, err)
 			continue
 		}
+		seen[n.UserID+"|"+string(n.ThreadID)] = true
 		// Work cut short waits for its person, with the outcomes it had.
 		if ended, err := r.lastEnded(conv.ID); err != nil || cutShort(ended) {
 			failed = append(failed, err)
