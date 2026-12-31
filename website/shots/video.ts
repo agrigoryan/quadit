@@ -1,68 +1,81 @@
-// Records the film at the top of the website: one task in the real app,
-// worked by the agent Claude, the whole app in frame. The task "App icon for
-// 2.0" is Claude's; Claude takes it (In Progress) and says so, asks which of
-// three icons with a picture on each, the recommended one is picked in the
-// page, and Claude posts the finished icon and marks the task Done. Claude's
-// steps are the quadit CLI with Claude's own token, as an agent works, timed
-// against the film (film.ts). Nobody is seen operating the app: no pointer,
-// no forms; the page scrolls itself to what comes next.
+// Records the film at the top of the website: one wish in a project's Agent
+// chat, from the message to the finished picture, the whole app in frame.
+// Maya asks for an app icon; Atlas, who answers in the chat, makes the task
+// and gives it to Iris; the task shows Iris at work, then Iris's question
+// with a picture per option; the recommended one is picked in the page, Iris
+// finishes it, and Atlas shows it in the chat. Quadit runs both agents
+// itself; the program it starts is a stand-in that plays what they say and
+// do here (stage.ts), timed against the film (film.ts). Nobody is seen
+// operating the app: no pointer; the page scrolls itself to what comes next.
 //
 // It starts its own server on a free port with an empty data directory and
-// seeds it as capture.ts does (server.ts), then adds what only the film
-// needs: the agent Claude and the task, made through the CLI before filming
-// starts, and the board without the seed's own icon task. The frames go to
-// website/shots/raw/video/ (ignored by git); encode-video.sh turns them into
-// website/video/. The film plays once and ends on the finished task, which
-// stays on screen. About two minutes, most of it encoding.
+// seeds it as capture.ts does (server.ts), without the seed's own icon task.
+// The frames go to website/shots/raw/video/ (ignored by git);
+// encode-video.sh turns them into website/video/. The film plays once and
+// ends on the finished icon, which stays on screen. About two minutes, most
+// of it encoding.
 //
 //   make build
 //   node website/shots/video.ts                   # from the repository's root: hero-app
 //   node website/shots/video.ts --drift           # hero-app-drift: the camera leans a little toward each change
 //   node website/shots/video.ts --captions        # hero-app-captions: a caption per beat
+//   node website/shots/video.ts --draft           # the frames alone, nothing encoded
 
 import { execFile } from "node:child_process";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import type { BrowserContext, Page } from "@playwright/test";
-import { type Film, prepare, startFilm } from "./film.ts";
-import { QUADIT, WS, chromium, here, signedIn, startAndSeed } from "./server.ts";
+import type { Page } from "@playwright/test";
+import { claude } from "../../web/e2e/standin.ts";
+import { type Film, FPS, prepare, startFilm } from "./film.ts";
+import { WS, chromium, here, signedIn, startAndSeed } from "./server.ts";
+import { type Stage, init, openStage, ran, says } from "./stage.ts";
 
 const CAPTIONS = process.argv.includes("--captions");
 const DRIFT = process.argv.includes("--drift");
 const NAME = ["hero-app", DRIFT && "drift", CAPTIONS && "captions"].filter(Boolean).join("-");
 const RAW = join(here, "raw/video", NAME);
 const ART = join(here, "art");
+const WISH = "We need a new app icon for 2.0. Show me three directions first.";
 const TITLE = "App icon for 2.0";
 const QUESTION = "Which direction for the 2.0 icon?";
 
 async function main() {
-  const { url, dir, stop } = await startAndSeed();
+  const server = await startAndSeed();
   const browser = await chromium.launch();
+  let poster = 0;
   try {
-    const context = await signedIn(browser, url, { motion: true });
-    const { claude, key } = await cast(context, url, dir);
+    const context = await signedIn(browser, server.url, { motion: true });
+    const stage = await openStage(context.request, server);
+    // The seed's own icon task goes to the trash, so there is only the one the film is about.
+    await stage.maya("do", "task.delete", JSON.stringify({ id: "TDW-1" }));
     await prepare(context);
     const page = await context.newPage();
-    await page.goto(`/${WS}/task/${key}`);
-    await page.getByRole("main").getByRole("button", { name: /^Assignee: Claude/ }).waitFor();
+    await page.goto(`/${WS}/p/TDW/chat`);
+    await page.getByRole("heading", { name: "What should we work on in Tidewell?" }).waitFor();
+    await page.getByRole("button", { name: "Hide the side panel" }).click();
     await page.evaluate(() => document.fonts.ready);
     await pictures(page);
 
     await rm(RAW, { recursive: true, force: true });
     // How far the camera leans in toward a change: never so far that the app leaves the frame.
     const film = await startFilm(page, RAW, { lean: DRIFT ? 1.08 : 1 });
-    await play(page, film, claude, key);
+    await play(page, film, stage);
     const { beats, length } = await film.stop();
 
+    // The poster is the question with its pictures: the film begins in an empty chat, which says little.
+    poster = Math.round(((beats.find((b) => b.name.startsWith("the pick"))?.at ?? 0) * FPS) / 1000) - 3;
     console.log(`${NAME}: ${(length / 1000).toFixed(1)} s`);
     for (const beat of beats) console.log(`  ${(beat.at / 1000).toFixed(1).padStart(5)} s  ${beat.name}`);
+  } catch (err) {
+    console.error(err); // first: the film's own frames fail once the browser is closed
+    throw err;
   } finally {
     await browser.close();
-    await stop();
+    await server.stop();
   }
-  // The film plays once and stays on its last frame: the poster is its first.
-  const encoded = await promisify(execFile)("bash", [join(here, "encode-video.sh"), NAME]);
+  if (process.argv.includes("--draft")) return;
+  const encoded = await promisify(execFile)("bash", [join(here, "encode-video.sh"), NAME, String(poster)]);
   process.stdout.write(encoded.stdout);
 }
 
@@ -71,128 +84,162 @@ async function main() {
  * names. One change finishes before the next starts, and the page never
  * scrolls while something in it is changing.
  */
-async function play(page: Page, film: Film, claude: (...args: string[]) => Promise<void>, key: string) {
-  const main = page.getByRole("main");
+async function play(page: Page, film: Film, stage: Stage) {
+  // The task opens beside the chat it came from.
+  const panel = page.locator("[data-task-panel]");
+  const conversation = page.getByRole("log", { name: "Conversation" });
   const caption = (text: string | null) => (CAPTIONS ? film.caption(text) : Promise.resolve());
-  const status = main.getByRole("button", { name: /^Status:/ });
 
-  film.beat("the task, Claude's");
-  await caption("Give an agent a task");
+  // The finished icon, as Atlas shows it at the end.
+  const icon = /https?:\S*\/f\/\S+/.exec(await stage.maya("upload", join(ART, "icon-tideclock.png")))?.[0];
+  if (!icon) throw new Error("the icon's upload gave no address");
+
+  await stage.play(
+    [
+      init,
+      stage.gate("plan"),
+      says("Iris draws the icons here. I'll make a task of it, with what 2.0 needs."),
+      ...ran("quadit tasks project=TDW label=design", "Look at the design tasks", "TDW-6, TDW-7, TDW-8"),
+      stage.gate("give"),
+      {
+        quadit: ["new", "TDW", TITLE, "assignee=@iris", "labels=design", "priority=high", "description=Three directions for the home screen, legible at 29 pt. Maya picks one."],
+      },
+      ...claude.done("Iris is on it, and will ask you to pick one of three."),
+    ],
+    [
+      init,
+      { quadit: ["take", "{key}"] },
+      says("Three directions: a wave, a tide clock and a lighthouse. I'll draw each and try it at the small sizes."),
+      stage.gate("draw"),
+      ...ran("magick icon-*.png -resize 87x87 small-%d.png", "Try each at 29 pt", "3 pictures"),
+      ...ran("open sheet.png", "Look at them on a busy home screen"),
+      stage.gate("ask"),
+      {
+        quadit: [
+          "ask",
+          "{key}",
+          QUESTION,
+          "option=Wave::One bold wave. Strong at large sizes, busy below 40 pt.",
+          `file=${join(ART, "icon-wave.png")}`,
+          "option=Tide clock::A dial with the moon and the water line. Says what the app does.",
+          `file=${join(ART, "icon-tideclock.png")}`,
+          "option=Lighthouse::Warm and friendly; the beam turns to noise when small.",
+          `file=${join(ART, "icon-lighthouse.png")}`,
+          "recommended=2",
+          "why=Reads best at 29 pt on a busy home screen.",
+          "ask=@maya",
+        ],
+      },
+      ...claude.done("The tide clock is my pick. Which one is yours?"),
+    ],
+    // The task waits for Maya, and Atlas hears of it.
+    [init, claude.thought("heard", 900), ...claude.done("Iris has three directions for you to pick from, and recommends the tide clock.")],
+  );
+
+  film.beat("the project's Agent chat, empty");
+  await caption("Say what you want");
+  await film.hold(700);
+  const box = page.getByRole("textbox", { name: "New message" });
+  await box.focus();
+  await box.pressSequentially(WISH, { delay: 55 });
+  await film.hold(350);
+  await box.press("Enter");
+  await conversation.getByText(WISH).waitFor();
+
+  film.beat("Atlas plans it and gives it to Iris");
+  await caption("The agent plans it and hands it out");
+  await film.hold(700);
+  await stage.release("plan");
+  await conversation.getByText("Iris draws the icons here.").waitFor();
+  await film.hold(1500);
+  await stage.release("give");
+  const reply = conversation.getByText("Iris is on it");
+  await reply.waitFor();
+  const card = conversation.getByRole("link", { name: new RegExp(TITLE) }).last();
+  await card.waitFor();
+  await film.ring(card);
+  await film.lean(card, 1800);
+  await film.hold(1700);
+
+  film.beat("the task beside the chat: Iris at work");
+  await caption("Watch the work, or don't");
+  await film.lean(null, 400);
+  await film.press(card);
+  await panel.getByText("Three directions: a wave").waitFor();
   await film.hold(1200);
-
-  film.beat("Claude takes it: In Progress, and says so");
-  await caption("It gets to work");
-  await film.lean(status, 2400);
-  await claude("take", key);
-  await main.getByText("@claude is working on this").waitFor();
-  await film.ring(status);
-  await film.hold(1100);
-  await claude("comment", key, "On it. Three directions coming.");
-  const comment = main.getByRole("article").filter({ hasText: "On it. Three directions coming." });
-  await comment.waitFor();
-  await film.ring(comment);
-  await film.lean(comment, 2000);
+  await stage.release("draw");
+  await panel.getByText("Ran 2 commands").waitFor();
   await film.hold(1500);
 
-  film.beat("Claude asks, with a picture per option");
+  film.beat("Iris asks, with a picture per option");
   await caption("It asks when the call is yours");
-  await claude(
-    "ask",
-    key,
-    QUESTION,
-    "option=Wave::One bold wave. Strong at large sizes, busy below 40 pt.",
-    `file=${join(ART, "icon-wave.png")}`,
-    "option=Tide clock::A dial with the moon and the water line. Says what the app does.",
-    `file=${join(ART, "icon-tideclock.png")}`,
-    "option=Lighthouse::Warm and friendly; the beam turns to noise when small.",
-    `file=${join(ART, "icon-lighthouse.png")}`,
-    "recommended=2",
-    "why=Reads best at 29 pt on a busy home screen.",
-    "ask=@maya",
-  );
-  const question = main.getByRole("article", { name: QUESTION });
+  await stage.release("ask");
+  const question = panel.getByRole("article", { name: QUESTION });
   await question.getByText("Your answer is needed").waitFor();
   await pictures(page);
-  await film.ring(question);
-  await film.hold(800);
-  // The cards with their "This one" buttons, whole.
+  await film.hold(300);
   const tideClock = question.getByRole("article", { name: "Tide clock" });
   await film.scrollTo(tideClock, 700);
+  await film.ring(question);
   await film.lean(question, 2400);
-  await film.hold(2000);
+  await film.hold(2500);
+
+  // What Iris does with the answer, and then Atlas with Iris's result.
+  await stage.started(3);
+  await stage.play(
+    [
+      init,
+      stage.gate("final"),
+      says("Tide clock it is. I'll make the final sizes."),
+      ...ran("magick tideclock.svg -resize 1024x1024 icon-1024.png", "Make every size", "9 pictures"),
+      stage.gate("result"),
+      // Done first: a result on an open task would hand it to Maya to look at.
+      { quadit: ["update", "{key}", "status=Done"] },
+      {
+        quadit: ["result", "{key}", "The Tide clock icon, final, at every size from 1024 to 29 pt.", "checked=29, 40 and 60 pt on light and dark wallpapers", `file=${join(ART, "icon-tideclock.png")}`],
+      },
+      ...claude.done("The icon is final."),
+    ],
+    [init, stage.gate("tell"), claude.thought("read", 900), ...claude.done(`The new icon is ready, at every size the App Store and the home screen need.\n\n![The Tide clock icon](${icon})`)],
+  );
 
   film.beat("the pick: Tide clock");
   await caption("You pick");
-  await film.lean(tideClock, 2000);
-  await film.hold(350);
+  await film.lean(tideClock, 1600);
   await film.press(tideClock.getByRole("button", { name: "This one", exact: true }));
   await tideClock.getByText("Picked").waitFor();
   await film.ring(tideClock);
-  await film.hold(1400);
+  await film.hold(1200);
 
-  film.beat("Claude's result, and Done");
+  film.beat("Iris finishes it");
   await caption("It finishes the job");
-  await claude(
-    "result",
-    key,
-    "The Tide clock icon, final, at every size from 1024 to 29 pt.",
-    "checked=29, 40 and 60 pt on light and dark wallpapers",
-    `file=${join(ART, "icon-tideclock.png")}`,
-  );
-  const result = main.getByRole("article").filter({ hasText: "The Tide clock icon, final" });
+  await stage.release("final");
+  const working = panel.getByText("Tide clock it is.");
+  await film.scrollTo(working, 600);
+  await film.hold(700);
+  await stage.release("result");
+  const result = panel.getByRole("article").filter({ hasText: "The Tide clock icon, final" }).last();
   await result.waitFor();
+  await panel.getByText("The icon is final.").waitFor();
   await pictures(page);
-  await film.scrollTo(result, 800);
+  await film.scrollTo(result, 700);
   await film.ring(result);
-  await film.lean(result, 2000);
-  await film.hold(1400);
-  await claude("update", key, "status=Done");
-  await status.filter({ hasText: "Done" }).waitFor();
-  await film.ring(status);
-  await film.lean(null, 1800);
-  // The last frame stays on the page once the film has played: the ring gone, the camera at rest, nothing moving.
-  await film.hold(900);
+  await film.lean(result, 1800);
+  await film.hold(1700);
+
+  film.beat("the icon, in the chat");
+  await caption("And tells you when it's done");
+  await film.lean(null, 700);
+  await film.press(panel.getByRole("button", { name: "Close", exact: true }));
+  await panel.waitFor({ state: "hidden" });
+  await film.hold(500);
+  await stage.release("tell");
+  await conversation.getByText("The new icon is ready").waitFor();
+  await conversation.getByRole("img", { name: "The Tide clock icon" }).waitFor();
+  await pictures(page);
+  await film.hold(1900);
   film.beat("the last frame, held");
   await film.hold(1000);
-}
-
-/**
- * The agent Claude, answering to Maya; the task, Claude's; and a way to run
- * the quadit CLI as Claude. The seed's own icon task goes to the trash, so
- * the board has only the one the film is about.
- */
-async function cast(context: BrowserContext, url: string, dir: string) {
-  // A write made with the sign-in cookie names its origin, as the app's pages do.
-  const token = async (user?: string) => {
-    const res = await context.request.post(`/api/v1/w/${WS}/tokens`, {
-      data: { name: "video", ...(user ? { user } : {}) },
-      headers: { Origin: url },
-    });
-    if (!res.ok()) throw new Error(`token: ${res.status()} ${await res.text()}`);
-    return ((await res.json()) as { token: string }).token;
-  };
-  const cli = (as: string) => async (...args: string[]) =>
-    (
-      await promisify(execFile)(QUADIT, args, {
-        env: { PATH: process.env.PATH ?? "", HOME: dir, QUADIT_URL: url, QUADIT_TOKEN: as, QUADIT_CONFIG: join(dir, "video-cli.json") },
-      })
-    ).stdout;
-  const maya = cli(await token());
-  await maya(
-    "do",
-    "agent.create",
-    JSON.stringify({ name: "Claude", handle: "claude", responsible: "@maya", description: "Design, code and docs, through the quadit CLI" }),
-  );
-  await maya("do", "task.delete", JSON.stringify({ id: "TDW-1" }));
-  const made = await maya(
-    "--json",
-    "do",
-    "task.create",
-    JSON.stringify({ project: "TDW", title: TITLE, assignee: "@claude", description: "Three directions for the home screen, legible at 29 pt." }),
-  );
-  const { key } = JSON.parse(made) as { key: string };
-  const claude = cli(await token("@claude"));
-  return { claude: async (...args: string[]) => void (await claude(...args)), key };
 }
 
 /** Waits until every picture on the page has loaded. */

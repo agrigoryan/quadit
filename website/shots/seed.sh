@@ -38,6 +38,8 @@ web -c "$(jar maya)" -X POST "$B/api/v1/auth/setup" \
   || { echo "setup failed: is the server fresh and running at $B?" >&2; exit 1; }
 WS=harbor-studio
 settok maya "$(token_of maya)"
+# Without the samples a new workspace comes with.
+web -b "$(jar maya)" -X DELETE "$B/api/v1/w/$WS/samples" >/dev/null
 
 # Two more people, by invitation.
 for p in "jonas:Jonas Lindqvist" "priya:Priya Raman"; do
@@ -59,10 +61,10 @@ done
 MAYA=@maya JONAS=@jonas PRIYA=@priya
 
 for a in \
-  "{\"name\":\"Atlas\",\"handle\":\"atlas\",\"role\":\"admin\",\"responsible\":\"$MAYA\",\"description\":\"Plans the cycle, hands out work, keeps the board honest\"}" \
-  "{\"name\":\"Iris\",\"handle\":\"iris\",\"responsible\":\"$JONAS\",\"description\":\"Icons, illustrations and App Store screenshots\"}" \
-  "{\"name\":\"Forge\",\"handle\":\"forge\",\"responsible\":\"$PRIYA\",\"description\":\"Swift and server code, with tests\"}" \
-  "{\"name\":\"Scout\",\"handle\":\"scout\",\"responsible\":\"$PRIYA\",\"description\":\"Builds, device checks and release notes\"}"; do
+  "{\"name\":\"Atlas\",\"handle\":\"atlas\",\"role\":\"admin\",\"program\":\"claude\",\"description\":\"Plans the cycle, hands out work, keeps the board honest\"}" \
+  "{\"name\":\"Iris\",\"handle\":\"iris\",\"program\":\"claude\",\"description\":\"Icons, illustrations and App Store screenshots\"}" \
+  "{\"name\":\"Forge\",\"handle\":\"forge\",\"program\":\"claude\",\"description\":\"Swift and server code, with tests\"}" \
+  "{\"name\":\"Scout\",\"handle\":\"scout\",\"program\":\"claude\",\"description\":\"Builds, device checks and release notes\"}"; do
   do_ maya agent.create "$a"
 done
 for a in atlas iris forge scout; do settok "$a" "$(token_of maya "@$a")"; done
@@ -78,28 +80,34 @@ do_ maya milestone.create "{\"epic\":\"Tidewell 2.0\",\"name\":\"App Store relea
 CYCLE=1
 do_ maya preference.create '{"body":"Icons stay legible at 29 pt: no thin lines, no more than three colours.","project":"TDW","labels":["design"]}'
 
-task() { do_ "$1" task.create "$2"; }
+# An agent's task is taken by the agent itself: given by a person, each would
+# start the agent (stage.ts starts the ones the pictures show at work).
+task() {
+  local key
+  key=$(asj "$1" "do" task.create "$2" | json 'd["key"]')
+  [ -z "${3:-}" ] || as "$3" assign "$key" "@$3"
+}
 E='"epic":"Tidewell 2.0"'
 C="\"cycle\":\"$CYCLE\""
-task maya "{\"project\":\"TDW\",\"title\":\"App icon for 2.0\",\"assignee\":\"@iris\",\"labels\":[\"design\"],$E,$C,\"priority\":2,\"estimate\":3,\"status\":\"In Progress\",\"description\":\"The 1.x icon is a blue square with a sine wave. For 2.0 we want something that reads on a crowded home screen.\\n\\n- legible at 29 pt\\n- works on light and dark wallpapers\\n- three directions, then we pick one\"}"
-task maya "{\"project\":\"TDW\",\"title\":\"Redraw the tide chart at 120 fps\",\"assignee\":\"@forge\",\"labels\":[\"ios\"],$E,$C,\"priority\":2,\"estimate\":5,\"status\":\"In Progress\"}"
-task maya "{\"project\":\"TDW\",\"title\":\"Offline cache for station data\",\"assignee\":\"@forge\",\"labels\":[\"ios\",\"server\"],$E,$C,\"priority\":3,\"estimate\":3,\"status\":\"Todo\"}"
+task maya "{\"project\":\"TDW\",\"title\":\"App icon for 2.0\",\"labels\":[\"design\"],$E,$C,\"priority\":2,\"estimate\":3,\"status\":\"In Progress\",\"description\":\"The 1.x icon is a blue square with a sine wave. For 2.0 we want something that reads on a crowded home screen.\\n\\n- legible at 29 pt\\n- works on light and dark wallpapers\\n- three directions, then we pick one\"}" iris
+task maya "{\"project\":\"TDW\",\"title\":\"Redraw the tide chart at 120 fps\",\"labels\":[\"ios\"],$E,$C,\"priority\":2,\"estimate\":5,\"status\":\"In Progress\"}" forge
+task maya "{\"project\":\"TDW\",\"title\":\"Offline cache for station data\",\"labels\":[\"ios\",\"server\"],$E,$C,\"priority\":3,\"estimate\":3,\"status\":\"Todo\"}" forge
 task maya "{\"project\":\"TDW\",\"title\":\"Small-craft advisory alerts\",\"assignee\":\"$PRIYA\",\"labels\":[\"ios\"],$E,$C,\"priority\":2,\"estimate\":5,\"status\":\"Todo\",\"due_on\":\"$(day 5)\"}"
-task maya "{\"project\":\"TDW\",\"title\":\"Tide chart clips its label at low water\",\"assignee\":\"@forge\",\"labels\":[\"ios\",\"bug\"],$C,\"priority\":3,\"estimate\":1,\"status\":\"In Progress\"}"
+task maya "{\"project\":\"TDW\",\"title\":\"Tide chart clips its label at low water\",\"labels\":[\"ios\",\"bug\"],$C,\"priority\":3,\"estimate\":1,\"status\":\"In Progress\"}" forge
 task maya "{\"project\":\"TDW\",\"title\":\"Onboarding: three screens, not five\",\"assignee\":\"$JONAS\",\"labels\":[\"design\",\"copy\"],$E,$C,\"priority\":3,\"estimate\":2,\"status\":\"In Progress\"}"
 task maya "{\"project\":\"TDW\",\"title\":\"Next high tide widget\",\"labels\":[\"design\",\"ios\"],\"epic\":\"Lock Screen widgets\",\"status\":\"Backlog\",\"estimate\":5}"
 task maya "{\"project\":\"TDW\",\"title\":\"Moon phase on the Lock Screen\",\"labels\":[\"design\"],\"epic\":\"Lock Screen widgets\",\"status\":\"Backlog\",\"estimate\":2}"
 task maya "{\"project\":\"TDW\",\"title\":\"Crash opening a station in iPad split view\",\"assignee\":\"$PRIYA\",\"labels\":[\"ios\",\"bug\"],$C,\"priority\":1,\"estimate\":2,\"status\":\"In Progress\"}"
-task maya "{\"project\":\"TDW\",\"title\":\"Release notes for beta 3\",\"assignee\":\"@scout\",\"labels\":[\"copy\"],$E,$C,\"priority\":3,\"estimate\":1,\"status\":\"Todo\"}"
+task maya "{\"project\":\"TDW\",\"title\":\"Answer the TestFlight feedback\",\"labels\":[\"copy\"],$E,$C,\"priority\":3,\"estimate\":1,\"status\":\"Todo\"}" scout
 task maya "{\"project\":\"TDW\",\"title\":\"Portuguese translation\",\"labels\":[\"copy\"],\"status\":\"Backlog\",\"estimate\":3}"
-task maya "{\"project\":\"TDW\",\"title\":\"Swell height in feet or metres by region\",\"assignee\":\"@forge\",\"labels\":[\"ios\"],$E,$C,\"priority\":3,\"estimate\":2,\"status\":\"In Progress\"}"
-task maya "{\"project\":\"TDW\",\"title\":\"Beta 3 to external testers\",\"assignee\":\"@scout\",\"labels\":[\"ios\"],$E,$C,\"priority\":2,\"estimate\":1,\"status\":\"Todo\"}"
-task maya "{\"project\":\"TDW\",\"parent\":\"TDW-2\",\"title\":\"Build chart paths off the main thread\",\"assignee\":\"@forge\",\"labels\":[\"ios\"],\"status\":\"Done\",\"estimate\":2}"
-task maya "{\"project\":\"TDW\",\"parent\":\"TDW-2\",\"title\":\"Cache the hour labels' glyphs\",\"assignee\":\"@forge\",\"labels\":[\"ios\"],\"status\":\"Todo\",\"estimate\":1}"
+task maya "{\"project\":\"TDW\",\"title\":\"Swell height in feet or metres by region\",\"labels\":[\"ios\"],$E,$C,\"priority\":3,\"estimate\":2,\"status\":\"In Progress\"}" forge
+task maya "{\"project\":\"TDW\",\"title\":\"Beta 3 to external testers\",\"labels\":[\"ios\"],$E,$C,\"priority\":2,\"estimate\":1,\"status\":\"Todo\"}" scout
+task maya "{\"project\":\"TDW\",\"parent\":\"TDW-2\",\"title\":\"Build chart paths off the main thread\",\"labels\":[\"ios\"],\"status\":\"Done\",\"estimate\":2}" forge
+task maya "{\"project\":\"TDW\",\"parent\":\"TDW-2\",\"title\":\"Cache the hour labels' glyphs\",\"labels\":[\"ios\"],\"status\":\"Todo\",\"estimate\":1}" forge
 task maya "{\"project\":\"TDW\",\"title\":\"Sunrise and sunset under the chart\",\"labels\":[\"ios\"],$E,\"status\":\"Done\",\"estimate\":1}"
-task maya "{\"project\":\"TDW\",\"title\":\"Wind arrows point the wrong way in the southern hemisphere\",\"assignee\":\"@forge\",\"labels\":[\"ios\",\"bug\"],$C,\"status\":\"In Progress\",\"priority\":2,\"estimate\":1}"
+task maya "{\"project\":\"TDW\",\"title\":\"Wind arrows point the wrong way in the southern hemisphere\",\"labels\":[\"ios\",\"bug\"],$C,\"status\":\"In Progress\",\"priority\":2,\"estimate\":1}" forge
 task maya '{"project":"WEB","title":"Press kit with the new icon","labels":[],"status":"Backlog"}'
-task maya "{\"project\":\"WEB\",\"title\":\"App Store screenshots for 2.0\",\"assignee\":\"@iris\",\"status\":\"Todo\"}"
+task maya "{\"project\":\"WEB\",\"title\":\"App Store screenshots for 2.0\",\"status\":\"Todo\"}" iris
 do_ maya relation.add '{"task":"TDW-13","type":"blocked_by","other":"TDW-9"}'
 do_ maya resource.create '{"name":"iPhone 15 test device","description":"The shared phone on the desk, for device checks"}'
 do_ maya resource.create '{"name":"Build Mac","description":"Signs and uploads builds"}'
@@ -120,31 +128,18 @@ as forge take TDW-12
 as forge ask TDW-12 "Swell height for US stations?" option="Feet::What US charts and forecasts use" option="Metres::One unit everywhere" recommended=1 ask="$MAYA"
 D=$(asj maya show TDW-12 | json 'd["decisions"][0]["id"]')
 as maya pick "$D" 1 note="Feet in the US, metres elsewhere; a setting to override."
-as forge result TDW-12 "Feet for US stations, metres elsewhere, and a units setting." checked="unit tests for 14 regions" measured="settings screen at 1x and 3x"
-as forge update TDW-12 status=Done
 as forge take TDW-5
 as forge comment TDW-5 "At the lowest tides the label sat under the axis. It now moves above the curve when there is no room below." waiting_on="$PRIYA"
 as scout take TDW-13
 as scout approval TDW-13 "Send beta 3 to the 140 external testers?" ask="$MAYA"
-as priya comment TDW-9 "Reproduced on iPad Air in split view at one third width. @forge can you look at the layout pass?"
-as atlas comment TDW-3 "Planned for this cycle after the chart work. @forge takes it once TDW-2 is done."
-as jonas comment TDW-1 "Love where these are going. Whichever we pick, keep the corner radius of the system mask."
+as priya comment TDW-9 "Reproduced on iPad Air in split view at one third width. It goes away with the sidebar closed."
+as atlas comment TDW-3 "Planned for this cycle after the chart work. Forge takes it once TDW-2 is done."
+as jonas comment TDW-1 "@maya Love where these are going. Whichever we pick, keep the corner radius of the system mask."
 
-# Agents at work: shared machines, and session records.
+# The machines agents take turns on.
 as scout "do" resource.acquire '{"resource":"iPhone 15 test device","task":"TDW-13","note":"smoke test of beta 3"}'
 as forge "do" resource.acquire '{"resource":"Build Mac","task":"TDW-2","note":"profiling build"}'
 as iris "do" resource.acquire '{"resource":"iPhone 15 test device","task":"TDW-1","note":"icons on a real home screen"}'
-session() {
-  local who=$1 task=$2 title=$3; shift 3
-  local id
-  id=$(asj "$who" "do" session.start "{\"task\":\"$task\",\"title\":\"$title\"}" | json 'd.get("ref") or d["results"][0]["ref"]')
-  do_ "$who" session.update "{\"id\":\"$id\",\"add_steps\":$1${2:+,\"state\":\"$2\"}}"
-}
-session forge TDW-2 "Profile the chart on iPhone 12" '[{"text":"Instruments trace: path building is 9 ms a frame"},{"text":"Moved path building to a background queue"},{"text":"Now 3.1 ms a frame; 120 fps on ProMotion"}]'
-session iris TDW-1 "Three icon directions" '[{"text":"Sketched nine directions, kept three"},{"text":"Rendered each at 1024, 180, 87 and 58 px"},{"text":"Checked them on light and dark wallpapers"}]'
-session scout TDW-13 "Smoke test beta 3" '[{"text":"Installed build 2.0 (312) on the test iPhone"},{"text":"Opened 20 stations, offline and online"}]'
-session atlas TDW-3 "Plan cycle 14" '[{"text":"Moved 4 tasks in, 2 out"},{"text":"Asked Maya about the beta date"}]' "done"
-
 # Docs: a plan with a thread on a few of its words, a principles page, and a database.
 PLAN=$(asj maya "do" doc.create "$(python3 - <<'PY'
 import json

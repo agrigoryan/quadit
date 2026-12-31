@@ -5,14 +5,15 @@
 // as the demo workspace's owner in the dark theme at twice the pixels.
 
 import { type ChildProcess, execFile, spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { Browser, BrowserContext } from "@playwright/test";
+import { standInPath } from "../../web/e2e/standin.ts";
 
 export const here = dirname(fileURLToPath(import.meta.url));
 export const root = resolve(here, "../..");
@@ -31,12 +32,18 @@ export const PHONE = { width: 390, height: 844 };
  * also removes its data directory. `dir` is a scratch folder that goes with it.
  */
 export async function startAndSeed() {
-  const dir = await mkdtemp(join(tmpdir(), "quadit-shots-"));
+  // As the system names it, with no link in its way (macOS's /var is one): the agents' folders must be.
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "quadit-shots-")));
+  // The agents' programs are the stand-in of the end-to-end tests, which plays the scripts stage.ts
+  // and video.ts give it: no real agent program is found or started.
+  const standIn = join(dir, "stand-in");
+  await mkdir(standIn);
+  const bin = await standInPath(standIn);
   const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
   const server = spawn(QUADIT, ["serve", "--listen", `127.0.0.1:${port}`, "--data", join(dir, "data"), "--url", url], {
     stdio: ["ignore", "ignore", "inherit"],
-    env: { PATH: process.env.PATH ?? "", HOME: dir, QUADIT_CONFIG: join(dir, "cli.json") },
+    env: { PATH: [bin, process.env.PATH ?? ""].join(delimiter), HOME: dir, QUADIT_CONFIG: join(dir, "cli.json") },
   });
   const stop = async () => {
     await stopServer(server);
@@ -52,7 +59,7 @@ export async function startAndSeed() {
     await stop();
     throw err;
   }
-  return { url, dir, stop };
+  return { url, dir, standIn, stop };
 }
 
 /** A browser signed in as the owner, in the dark theme, at twice the pixels. */

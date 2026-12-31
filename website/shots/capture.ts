@@ -1,7 +1,7 @@
 // Takes the website's screenshots of the real app. It starts the binary
 // `make build` made on a free port with a new, empty data directory (as
 // web/e2e/global-setup.ts does), fills it with seed.sh, signs in as the
-// demo workspace's owner and photographs each screen the site shows, at
+// demo workspace's owner, sets its agents to work (stage.ts) and photographs each screen the site shows, at
 // device pixel ratio 2 in the dark theme: desktop 1440×900, phone 390×844
 // (server.ts).
 // The PNGs land in website/shots/raw/; optimize.sh turns them into the
@@ -15,6 +15,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { Browser, Page } from "@playwright/test";
 import { WS, chromium, here, signedIn, startAndSeed } from "./server.ts";
+import { openStage, playTheDay } from "./stage.ts";
 
 const OUT = join(here, "raw");
 
@@ -22,9 +23,15 @@ async function main() {
   await mkdir(OUT, { recursive: true });
   let url = process.env.QUADIT_SHOTS_URL;
   let stop = async () => {};
-  if (!url) ({ url, stop } = await startAndSeed());
   const browser = await chromium.launch();
   try {
+    if (!url) {
+      const server = await startAndSeed();
+      ({ url, stop } = server);
+      const context = await signedIn(browser, url);
+      await playTheDay(await openStage(context.request, server));
+      await context.close();
+    }
     await desktopShots(browser, url);
     await phoneShots(browser, url);
   } finally {
@@ -56,6 +63,21 @@ async function desktopShots(browser: Browser, url: string) {
   const context = await signedIn(browser, url);
   const page = await context.newPage();
 
+  await page.goto(`/${WS}/p/TDW/chat`);
+  await page.getByText("The stutter is fixed and merged.").waitFor();
+  await shot(page, "chat");
+
+  await page.goto(`/${WS}/task/TDW-2`);
+  const work = page.getByRole("article", { name: "@forge's work: Maya Okafor mentioned it" });
+  await work.getByRole("button", { name: /^Ran 2 commands and edited a file/ }).click();
+  await work.getByRole("button", { name: /TideChart\.swift/ }).click();
+  await page.waitForTimeout(300);
+  await shot(page, "work");
+
+  await page.goto(`/${WS}/agents/iris`);
+  await page.getByRole("region", { name: "Needs you" }).getByText("Which direction for the 2.0 icon?").waitFor();
+  await shot(page, "agent");
+
   await page.goto(`/${WS}/p/TDW/board`);
   await page.getByText("Redraw the tide chart at 120 fps").first().waitFor();
   await shot(page, "board");
@@ -71,7 +93,7 @@ async function desktopShots(browser: Browser, url: string) {
   await page.keyboard.press("Escape");
 
   await page.goto(`/${WS}/task/TDW-1`);
-  const question = page.getByRole("region", { name: "Decisions" }).getByRole("article", { name: "Which direction for the 2.0 icon?" });
+  const question = page.getByRole("main").getByRole("article", { name: "Which direction for the 2.0 icon?" });
   await question.waitFor();
   await question.scrollIntoViewIfNeeded();
   await page.waitForTimeout(300);

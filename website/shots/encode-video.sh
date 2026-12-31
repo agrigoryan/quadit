@@ -3,15 +3,17 @@
 # per frame) into the files the page loads, in website/video/: the video as
 # H.264 MP4 (for every browser) and AV1 WebM (smaller, for the browsers that
 # play it), each 2880 pixels wide for high-density screens (NAME@2x) and
-# 1440 for the rest (NAME), its first frame as NAME-poster and its last as
+# 1440 for the rest (NAME), one frame (FRAME, or its first) as NAME-poster and its last as
 # NAME-end, in the formats the site's pictures use. Needs
 # ffmpeg with libx264 and libsvtav1, and ImageMagick 7 (magick). video.ts
 # runs it; run it alone to encode the same frames again.
 #
-#   website/shots/encode-video.sh NAME
+#   website/shots/encode-video.sh NAME [FRAME]
 set -euo pipefail
 
-name=${1:?usage: encode-video.sh NAME}
+name=${1:?usage: encode-video.sh NAME [FRAME]}
+# The frame shown until the film plays, and to who asks for less motion: the first unless given.
+poster=${2:-0}
 here=$(cd "$(dirname "$0")" && pwd)
 raw=$here/raw/video/$name
 out=$here/../video
@@ -29,7 +31,7 @@ encode() {
 encode 2880 31 40 "$name@2x"
 encode 1440 28 38 "$name"
 
-# The first and the last frame as stills, as the site's other pictures are made (optimize.sh).
+# The poster and the last frame as stills, as the site's other pictures are made (optimize.sh).
 still() {
   local frame=$1 file=$2
   magick "$frame" -strip -quality 60 "$out/$file@2x.avif"
@@ -39,7 +41,7 @@ still() {
   magick "$frame" -strip -resize 1440x -define png:compression-level=9 -colors 256 "$out/$file.png"
 }
 frames=("$raw"/*.png)
-still "${frames[0]}" "$name-poster"
+still "${frames[$poster]}" "$name-poster"
 still "${frames[${#frames[@]} - 1]}" "$name-end"
 
 for f in "$out/$name".* "$out/$name"@2x.* "$out/$name"-poster* "$out/$name"-end*; do
