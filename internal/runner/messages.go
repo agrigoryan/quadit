@@ -105,8 +105,33 @@ func (m *messages) took(id string) bool {
 		return false
 	}
 	m.taken = append(m.taken, m.items...)
+	if len(m.items) == 0 {
+		m.kick() // a check: nothing of it is written, and what came meanwhile waits
+	}
 	m.said, m.items = "", nil
 	return true
+}
+
+// check says text to the program as Quadit's own (agent.Message.Check),
+// unless a person's message is on its way already, which asks as much. It
+// does not say whether the program heard.
+func (m *messages) check(text string) {
+	m.mu.Lock()
+	talk, free := m.talk, m.said == ""
+	msg := agent.Message{ID: id.New(), Text: text, Check: true}
+	if talk == nil || !free {
+		m.mu.Unlock()
+		return
+	}
+	m.said = msg.ID // before it is said: the program may take it at once
+	m.mu.Unlock()
+	if !talk.Say(msg) {
+		m.mu.Lock()
+		if m.said == msg.ID {
+			m.said = ""
+		}
+		m.mu.Unlock()
+	}
 }
 
 // toWrite are the items taken and not written.

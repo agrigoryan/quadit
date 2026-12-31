@@ -182,6 +182,7 @@ func (c *claim) attempt(ctx context.Context, spec agent.RunSpec, prompt string, 
 	c.attemptN = n
 	c.mu.Lock()
 	c.calls = map[string]bool{}
+	c.sign = c.signNow()
 	c.mu.Unlock()
 	r.log.Info("a run's program started", c.logAttrs()...)
 	switch group.LaunchSaid(system.LaunchWithin, c.forceAsked) { // a force stop waits on nothing
@@ -269,6 +270,8 @@ func (c *claim) attempt(ctx context.Context, spec agent.RunSpec, prompt string, 
 
 	how := endedItself
 	finished := true // nothing of the group is left once it is stopped
+	quiet := quietWatch{c: c}
+	defer quiet.over()
 	tick := time.NewTicker(t.watchdogTick)
 	defer tick.Stop()
 	// What ended the program is decided when it exits: a stop asked by
@@ -319,6 +322,8 @@ watch:
 					if c.stopped() || isClosed(c.forceAsked) {
 						how = endedByStop // a member's stop won while it went
 					}
+				} else {
+					quiet.look(time.Duration(lastOutput.Load()))
 				}
 			}
 		}

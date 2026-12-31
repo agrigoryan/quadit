@@ -196,6 +196,10 @@ type Run struct {
 	// Restarts is how many times in a row its work went on by itself after
 	// Quadit stopped under it: 0 for a run a person or an agent asked for.
 	Restarts int `json:"restarts,omitempty" db:"restarts"`
+	// QuietSince is since when nothing came of its agent, which Quadit asked
+	// to look at what it waits for and which did not answer; 0 while the
+	// agent is heard from. It means nothing once the run ended.
+	QuietSince int64 `json:"quiet_since,omitempty" db:"quiet_since,null"`
 	// Line is the first run of the chain of continuations this one is of,
 	// set when it is made: its own id for an ordinary run (LineOf), its
 	// predecessor's line for a continuation. What a line was asked is the

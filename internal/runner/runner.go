@@ -89,6 +89,7 @@ type timings struct {
 	idle         time.Duration // the idle watchdog, in time awake: how long a program may print nothing
 	idleStart    time.Duration // the same before the agent began on what it was given: nothing is lost by stopping it, and a person waits
 	idleInCall   time.Duration // the same while a tool or a subagent it started has not ended: a build prints nothing here
+	quiet        quietTimes    // when an agent gone quiet is asked to look (quiet.go)
 	watchdogTick time.Duration
 	ladders      system.Ladders
 	drain        time.Duration   // the pipes after the program exited
@@ -110,7 +111,7 @@ type timings struct {
 func defaultTimings() *timings {
 	return &timings{
 		round: 5 * time.Second, items: 400 * time.Millisecond, retryFirst: 500 * time.Millisecond, retryMost: 15 * time.Second, writesAfter: 25 * time.Second,
-		idleStart: 5 * time.Minute, idle: 30 * time.Minute, idleInCall: 6 * time.Hour, watchdogTick: 10 * time.Second, ladders: system.DefaultLadders(), drain: 5 * time.Second,
+		idleStart: 5 * time.Minute, idle: 30 * time.Minute, idleInCall: 6 * time.Hour, quiet: defaultQuiet, watchdogTick: 10 * time.Second, ladders: system.DefaultLadders(), drain: 5 * time.Second,
 		attemptWaits: []time.Duration{10 * time.Second, time.Minute}, sessionQuiet: 5 * time.Minute, sessionCheck: 30 * time.Second,
 		probeWithin: 10 * time.Second, modelsWithin: 45 * time.Second, modelsFirst: 2 * time.Second, modelsEvery: 6 * time.Hour, setupWithin: 8 * time.Minute, goneWithin: 2 * time.Second,
 	}

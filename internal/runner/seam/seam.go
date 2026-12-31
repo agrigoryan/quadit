@@ -87,6 +87,10 @@ type Engine interface {
 	// Taken says the program took items given while it worked: they are
 	// the run's. A replay is harmless.
 	Taken(ref ClaimRef, items []string) error
+	// Quiet says since when (unix ms) nothing came of the run's agent,
+	// which was asked to look at what it waits for and did not answer; 0,
+	// that it was heard from again. A replay is harmless.
+	Quiet(ref ClaimRef, since int64) error
 	// End is idempotent by report id.
 	End(ref ClaimRef, e Ended) error
 	// Reaped is said only when the claim's groups are verified empty and

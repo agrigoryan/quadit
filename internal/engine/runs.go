@@ -770,6 +770,11 @@ func (c *cx) endAndGoOn(run *core.Run, from []string, e ending) (ended bool, err
 	if ended, err = c.move(run, from, p); err != nil || !ended {
 		return ended, err
 	}
+	if run.QuietSince != 0 { // it no longer waits for anyone to look
+		if err := c.quietNoMore(*run); err != nil {
+			return true, err
+		}
+	}
 	if err := c.scheduleRunEnded(*run); err != nil {
 		return true, err
 	}

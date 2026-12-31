@@ -75,6 +75,10 @@ type claim struct {
 	// the session's row; planSent the version of it written.
 	plan              *wire.SessionPlan
 	planNow, planSent int
+	sign              sign // the agent's last sign of life
+	// quietSince is since when the agent is quiet though it was asked to
+	// look (unix ms), 0 while it is not; quietSent, what of it is written.
+	quietSince, quietSent int64
 }
 
 // ending is how a claim's run ends: its End, or none (the engine ended
@@ -619,6 +623,9 @@ func nonce() string {
 func (c *claim) sawEvents(events []agent.Event) {
 	accepted, took := false, false
 	c.mu.Lock()
+	if slices.ContainsFunc(events, isSign) {
+		c.sign = c.signNow()
+	}
 	for _, ev := range events {
 		switch ev := ev.(type) {
 		case agent.SessionSaid:

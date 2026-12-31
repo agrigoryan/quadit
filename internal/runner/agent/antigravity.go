@@ -181,7 +181,7 @@ func (Antigravity) Logged(line []byte) []byte {
 
 // Talk is the talk of a run of spec.
 func (Antigravity) Talk(spec RunSpec, in Input) Talk {
-	return &agyTalk{spec: spec, in: in, asked: map[string]func(agyLine) []Event{}, begun: map[string]int{}}
+	return &agyTalk{spec: spec, in: in, asked: map[string]func(agyLine) []Event{}, checks: map[string]bool{}, begun: map[string]int{}}
 }
 
 // SignedIn is the command that says whether someone is signed in.
@@ -288,6 +288,7 @@ type agyTalk struct {
 	// the last answer (the first of them may have begun before it), of all
 	// there were.
 	prompts      []string
+	checks       map[string]bool // the prompts that are checks (Message.Check)
 	unread       []string
 	calls, ended int
 	over         bool // the input was let go of
@@ -503,6 +504,7 @@ func (r *agyTalk) started() bool { return len(r.prompts) > 0 }
 // say sends a prompt.
 func (r *agyTalk) say(m Message) {
 	r.prompts = append(r.prompts, m.ID)
+	r.checks[m.ID] = m.Check
 	r.ask("session/prompt", map[string]any{"sessionId": r.session, "prompt": []any{map[string]any{"type": "text", "text": m.Text}}}, func(l agyLine) []Event { return r.answered(m.ID, l) })
 }
 
@@ -540,10 +542,10 @@ func (r *agyTalk) answered(prompt string, l agyLine) []Event {
 		}
 		r.close()
 	} else {
-		if r.final != "" { // said whole, and nothing after it: its answer
+		if r.final != "" && !r.checks[r.prompts[0]] { // said whole, and nothing after it: its answer
 			r.answers = append(r.answers, r.final)
-			r.final = ""
 		}
+		r.final = ""
 		r.unread, r.calls = append(r.unread, r.prompts[0]), 0
 	}
 	return append(events, UsageSaid{Usage: r.usage})
