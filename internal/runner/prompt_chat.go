@@ -134,7 +134,7 @@ func pick(anywhere bool, text, anywhereText string) string {
 // must deliver: always there to be asked for, and where the project says
 // so, how its larger work starts.
 func (c *promptChat) goalsText() string {
-	when := ""
+	var when string
 	switch {
 	case c.Goals:
 		when = chatGoalsFirst
