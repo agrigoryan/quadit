@@ -89,6 +89,7 @@ func (r *Runner) act(ctx context.Context, q seam.Request, hold **locks.Hold) rep
 	switch q.Kind {
 	case seam.RequestProbe:
 		r.probe(ctx)
+		r.readModels(ctx)
 		return done(struct{}{})
 	case seam.RequestLeftovers:
 		return r.leftovers()

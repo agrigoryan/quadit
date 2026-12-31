@@ -1,11 +1,12 @@
 // The fields of an agent, shared by "New agent" and the agent's own page.
 
-import { t, tMaybe } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 import { useProjects } from "@/data/selectors";
 import { type Program, PROGRAMS } from "@/types/core";
 import { useWorkspaceAccounts } from "@/settings/agents/workspace-accounts";
 import { ASKS_FIRST, AsksBefore } from "@/settings/agents/asks-before";
 import { type AgentMember, toLimit } from "@/settings/agents/data";
+import { ModelFields } from "@/settings/agents/model-fields";
 import { AvatarInput } from "@/settings/ui/avatar-input";
 import { MultiPick } from "@/settings/ui/multi-pick";
 import { type FieldErrors, FormField, NativeSelect, SwitchRow } from "@/ui/form";
@@ -35,11 +36,9 @@ export interface AgentDraft {
   instructions: string;
 }
 
-const EFFORTS = ["low", "medium", "high"];
 /** The longest instructions the server takes, in characters; the count shows from INSTRUCTIONS_NEAR on. */
 const INSTRUCTIONS_MOST = 8000;
 const INSTRUCTIONS_NEAR = 7000;
-const MODEL_MOST = 100;
 
 /** Instructions are counted in code points, as the server counts them (Go's runes), not in UTF-16 units. */
 // oxlint-disable-next-line typescript/no-misused-spread -- code points are what the server counts
@@ -224,7 +223,6 @@ export function AgentProfileFields({ draft, set, errors, creating, disabled, see
 
 /** The program Quadit starts for the agent, and what it is given. */
 export function AgentRunFields({ draft, set, errors, disabled, instructions = true }: Props) {
-  const efforts = draft.effort && !EFFORTS.includes(draft.effort) ? [...EFFORTS, draft.effort] : EFFORTS;
   const count = characters(draft.instructions);
   const { data: accounts } = useWorkspaceAccounts();
   const matchingAccounts = (accounts ?? []).filter((a) => a.program === draft.program);
@@ -235,7 +233,8 @@ export function AgentRunFields({ draft, set, errors, disabled, instructions = tr
           <NativeSelect
             id="agent-program"
             value={draft.program}
-            onChange={(v) => set({ program: v as Program, accountId: "" })}
+            // A model and its levels are the program's: another has its own.
+            onChange={(v) => set({ program: v as Program, accountId: "", model: "", effort: "" })}
             disabled={disabled}
             options={[
               ...(draft.program ? [] : [{ value: "", label: t("agent.programChoose") }]),
@@ -243,30 +242,7 @@ export function AgentRunFields({ draft, set, errors, disabled, instructions = tr
             ]}
           />
         </FormField>
-        <FormField label={t("agent.model")} htmlFor="agent-model" error={errors.fields.model}>
-          <Input
-            id="agent-model"
-            value={draft.model}
-            onChange={(e) => set({ model: e.target.value })}
-            disabled={disabled}
-            maxLength={MODEL_MOST}
-            placeholder={t("agent.modelDefault")}
-            autoCapitalize="none"
-            spellCheck={false}
-          />
-        </FormField>
-        <FormField label={t("agent.effort")} htmlFor="agent-effort" error={errors.fields.effort}>
-          <NativeSelect
-            id="agent-effort"
-            value={draft.effort}
-            onChange={(v) => set({ effort: v })}
-            disabled={disabled}
-            options={[
-              { value: "", label: t("agent.effortDefault") },
-              ...efforts.map((e) => ({ value: e, label: tMaybe(`agent.effort.${e}`, e) })),
-            ]}
-          />
-        </FormField>
+        <ModelFields draft={draft} set={set} errors={errors} disabled={disabled} />
       </div>
       {draft.program && (matchingAccounts.length > 0 || draft.accountId) && (
         <FormField

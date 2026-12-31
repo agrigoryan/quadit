@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
 )
 
@@ -29,7 +30,7 @@ type Call struct {
 	DiskFrom seam.Disk
 	DiskTo   seam.Disk
 	Tree     seam.TreeFacts
-	Name     string // BranchTaken's name, Unprepared's reason, Observed's owner
+	Name     string // BranchTaken's name, Unprepared's reason, Observed's owner, Models' program
 	Err      error  // what the call was answered, of those Fail may fail
 	// The holder's: a source check's facts, a request's answer, a tree's
 	// facts as Observed was given them, a quarantine's row.
@@ -38,6 +39,7 @@ type Call struct {
 	Answer     *seam.Answer
 	Observed   *seam.WorktreeFacts
 	Quarantine *seam.QuarantineRow
+	Models     []core.Model // as the program listed them
 }
 
 // Engine is the fake. Its zero value is ready; set the hooks before use.
@@ -418,6 +420,12 @@ func (e *Engine) ProbeBegin(f seam.Fence) (seam.ProbeRef, error) {
 func (e *Engine) Programs(ref seam.ProbeRef, _ []seam.Found) error {
 	e.record(Call{Method: "Programs"})
 	return e.fenced(ref.Fence)
+}
+
+// Models records its call; it answers seam.ErrFence for another fence.
+func (e *Engine) Models(f seam.Fence, program string, models []core.Model, _ bool) error {
+	e.record(Call{Method: "Models", Name: program, Models: models})
+	return e.fenced(f)
 }
 
 // Observed records its call, and answers Disk's.

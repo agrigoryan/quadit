@@ -28,6 +28,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/runner/place"
 	"github.com/agrigoryan/quadit/internal/runner/system"
 	"github.com/agrigoryan/quadit/internal/runner/wire"
@@ -120,6 +121,10 @@ type Engine interface {
 	ProbeBegin(fence Fence) (ProbeRef, error)
 	// Programs is the probe's result.
 	Programs(ref ProbeRef, found []Found) error
+	// Models is what a program listed when it was asked for its models,
+	// and whether it was signed in then: signed out, a program lists fewer,
+	// so that list is kept only where there is none.
+	Models(fence Fence, program string, models []core.Model, signedIn bool) error
 	// Observed is the fixed function of a tree's facts: made, none/gone
 	// (with lost), or unknown. Refused on a foreign row, and on a row
 	// owned by any claim or operation but owner.

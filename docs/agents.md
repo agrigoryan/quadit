@@ -7,7 +7,9 @@ An agent is a member of the workspace that a program does the work of: Claude Co
 
 ## Your agent
 
-A workspace admin creates the agent in Settings → Agents: its name and handle, its role (member or admin), the program it runs as, with a model, an effort and instructions of its own, and optionally which projects it may touch, which changes it must ask a person before making, and how many times a week it may hand work on to another agent. Suspending it there turns it off: nothing starts it until it is resumed, and a run already waiting for it ends without starting.
+A workspace admin creates the agent in Settings → Agents: its name and handle, its role (member or admin), the program it runs as, with a model, a reasoning level and instructions of its own, and optionally which projects it may touch, which changes it must ask a person before making, and how many times a week it may hand work on to another agent. Suspending it there turns it off: nothing starts it until it is resumed, and a run already waiting for it ends without starting.
+
+**Model and reasoning level.** The choices are the program's own: Quadit asks Claude Code, Codex and Antigravity which models they offer and which reasoning levels each model takes, when it starts, every six hours and on Check again (`GET /api/v1/w/-/agents/host` has them), so a new model shows up without a new Quadit. No model is started for that. Default leaves the choice to the program. While a program has given no list, and for a model the list leaves out (Another model), you type the model's name as the program takes it. A model that goes from the list stays chosen, marked as not in it; if the program no longer takes it, the run fails and says so. A level the model does not take is lowered to the highest it does. A change counts from the agent's next run.
 
 ## Where agents run
 

@@ -16,7 +16,7 @@ trap 'rm -rf "$TMP"' EXIT
 
 uuid() { python3 -c 'import os,time;t=int(time.time()*1000);b=bytearray(t.to_bytes(6,"big")+os.urandom(10));b[6]=0x70|(b[6]&15);b[8]=0x80|(b[8]&63);h=b.hex();print(f"{h[:8]}-{h[8:12]}-{h[12:16]}-{h[16:20]}-{h[20:]}")'; }
 day() { date -v"$1"d +%F 2>/dev/null || date -d "$1 days" +%F; }   # today plus or minus some days
-change() { curl -sf -b "$JAR" -X POST "$B/api/v1/w/games/changes" -d "{\"id\":\"$(uuid)\",\"type\":\"$1\",\"args\":$2}" >/dev/null || { echo "failed: $1 $2" >&2; exit 1; }; }
+change() { curl -sf -b "$JAR" -H "Origin: $B" -H "Content-Type: application/json" -X POST "$B/api/v1/w/games/changes" -d "{\"id\":\"$(uuid)\",\"type\":\"$1\",\"args\":$2}" >/dev/null || { echo "failed: $1 $2" >&2; exit 1; }; }
 png() { python3 - "$1" "$2" "$3" "$4" <<'PY'
 import struct, sys, zlib, math
 path, w, h, kind = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]
@@ -55,8 +55,8 @@ change epic.create '{"project":"SVA","name":"Level 2: the docks","state":"planne
 change template.create '{"name":"Review","project":"SVA","title":"Review: ","preset":{"priority":2,"labels":["art"]}}'
 change preference.create '{"body":"No rings as the main shape of an explosion.","project":"SVA","labels":["art"]}'
 
-TOK=$(curl -sf -b "$JAR" -X POST "$B/api/v1/w/games/tokens" -d '{"user":"@artist","name":"seed"}' | python3 -c 'import json,sys;print(json.load(sys.stdin)["token"])')
-CODER=$(curl -sf -b "$JAR" -X POST "$B/api/v1/w/games/tokens" -d '{"user":"@coder","name":"seed"}' | python3 -c 'import json,sys;print(json.load(sys.stdin)["token"])')
+TOK=$(curl -sf -b "$JAR" -H "Origin: $B" -H "Content-Type: application/json" -X POST "$B/api/v1/w/games/tokens" -d '{"user":"@artist","name":"seed"}' | python3 -c 'import json,sys;print(json.load(sys.stdin)["token"])')
+CODER=$(curl -sf -b "$JAR" -H "Origin: $B" -H "Content-Type: application/json" -X POST "$B/api/v1/w/games/tokens" -d '{"user":"@coder","name":"seed"}' | python3 -c 'import json,sys;print(json.load(sys.stdin)["token"])')
 export QUADIT_URL=$B
 
 change task.create '{"project":"SVA","title":"Boss explosion effect","assignee":"@artist","labels":["art"],"epic":"Boss fight","priority":2,"estimate":3,"description":"When the boss dies it should feel **big**.\n\n- readable at 1x\n- no more than 24 frames"}'

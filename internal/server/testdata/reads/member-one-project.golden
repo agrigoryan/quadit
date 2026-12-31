@@ -514,16 +514,19 @@ surface: 8.0 (within 8.x nothing is removed or renamed)
  "programs": [
   {
    "found": true,
+   "models": [],
    "program": "agy",
    "version": "1.0"
   },
   {
    "found": true,
+   "models": [],
    "program": "claude",
    "version": "1.0"
   },
   {
    "found": true,
+   "models": [],
    "program": "codex",
    "version": "1.0"
   }

@@ -15,9 +15,12 @@ type Program struct {
 	// SignInCommand is what a person types on that host to sign it in for
 	// its runs.
 	SignInCommand string `json:"-" db:"sign_in_command"`
-	ObsSeq        int64  `json:"-" db:"obs_seq"`
-	SeenSeq       int64  `json:"-" db:"seen_seq"`
-	CheckedAt     int64  `json:"checked_at,omitempty" db:"checked_at,null"`
+	// Models are those it offers, as it last listed them; none before it
+	// ever did. A list that could not be read leaves the last one.
+	Models    []Model `json:"models,omitempty" db:"models,json"`
+	ObsSeq    int64   `json:"-" db:"obs_seq"`
+	SeenSeq   int64   `json:"-" db:"seen_seq"`
+	CheckedAt int64   `json:"checked_at,omitempty" db:"checked_at,null"`
 }
 
 // Isolation modes for running agents (AgentSettings.Isolation, Worktree.Isolation).

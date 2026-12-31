@@ -553,6 +553,15 @@ export interface Milestone {
   deleted_at?: number;
 }
 
+export interface Model {
+  id: string;
+  name: string;
+  same?: string;
+  default?: boolean;
+  older?: boolean;
+  levels?: string[];
+}
+
 export interface Notification {
   id: string;
   user_id: string;
@@ -675,6 +684,7 @@ export interface Program {
   program: string;
   found: boolean;
   version?: string;
+  models?: Model[];
   checked_at?: number;
 }
 

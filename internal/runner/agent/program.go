@@ -67,6 +67,12 @@ type Program interface {
 	// before its login, or a provider billed by rules not known here),
 	// and whether it decides one.
 	KeyInEnv(env []string) (string, bool)
+	// ListModels is the argument list that starts the program to be asked
+	// which models it offers, with a folder of its own to keep things in
+	// (RunSpec.Keeps), and Models asks it, in its own protocol: no session
+	// of a person's is touched and no model is called.
+	ListModels(keeps string) []string
+	Models(ask Asking) ([]core.Model, error)
 	// SignIn is the command that signs a person in, in the program's own way.
 	SignIn() []string
 	// KeyVar is the variable its API key goes in, for an account of a key.
