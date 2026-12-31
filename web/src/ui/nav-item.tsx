@@ -1,18 +1,19 @@
 // One destination in a navigation list: an icon, a label and a count.
 
 import type { ReactNode } from "react";
-import { CircleSlash, Clock, Loader, X } from "lucide-react";
+import { CircleSlash, Clock, X } from "lucide-react";
 import { Link, NavLink } from "react-router";
 import { cx } from "@/lib/cx";
 import { formatNumber } from "@/lib/i18n";
 import { ui } from "@/lib/ui-state";
 import { Tooltip } from "@/ui/tooltip";
+import { WorkingMark } from "@/ui/working-mark";
 
 /**
  * What a destination has to say beside its name, one look for each kind
  * wherever it is shown: `new`, something the reader has not seen (a blue
  * dot, gone once they have); `needs`, it waits for the reader (a yellow
- * dot, until they answer); `working`, an agent is at work (turning);
+ * dot, until they answer); `working`, an agent is at work (the four squares);
  * `waiting`, one waits to start (a clock); `failed` (a cross); `off`, it
  * cannot work as it is set up. More than one of it is a number beside the
  * mark. Its label says it to those who point at it, and to screen readers.
@@ -50,7 +51,7 @@ function MarkShape({ kind }: { kind: NavMark["kind"] }) {
     case "needs":
       return <span className="size-1.5 rounded-full bg-move" />;
     case "working":
-      return <Loader className="size-3 animate-spin text-ink-2 [animation-duration:2.4s]" aria-hidden />;
+      return <WorkingMark className="size-3 text-ink-2" />;
     case "waiting":
       return <Clock className="size-3 text-ink-3" aria-hidden />;
     case "failed":
