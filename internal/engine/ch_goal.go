@@ -354,17 +354,24 @@ func (c *cx) agree(e core.Epic, g core.Goal, list []core.GoalPromise, leftOut, r
 
 // dropPromises takes from the tasks of epic e every promise not in list.
 func (c *cx) dropPromises(e core.Epic, list []core.GoalPromise) error {
-	return c.eachTask(store.TaskFilter{EpicIDs: []string{e.ID}, Archived: true}, func(t core.Task) error {
+	var tasks []core.Task // those in the trash too: they may come back
+	if err := c.tx.List(c.ctx, &tasks, store.Q{Where: []store.Cond{store.Eq("epic_id", e.ID)}, Order: "id"}); err != nil {
+		return err
+	}
+	for _, t := range tasks {
 		left := slices.DeleteFunc(slices.Clone(t.Promises), func(n int) bool {
 			return !slices.ContainsFunc(list, func(p core.GoalPromise) bool { return p.N == n })
 		})
 		if len(left) == len(t.Promises) {
-			return nil
+			continue
 		}
 		p := newPatch()
 		p.put("promises", t.Promises, left)
-		return c.saveOther(t, p, core.EventData{})
-	})
+		if err := c.saveOther(t, p, core.EventData{}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 type goalAgreeArgs struct {
@@ -425,6 +432,13 @@ func goalAgreed(c *cx, a goalAgreeArgs) error {
 			return err
 		}
 		return c.dropPromises(e, nil)
+	}
+	// Another person's own chat is not theirs to hear of the goal in.
+	var chat core.Chat
+	if there, err := store.Find(c.ctx, c.tx, &chat, store.Eq("thread_id", g.ThreadID)); err != nil {
+		return err
+	} else if there && chat.PersonID != "" && chat.PersonID != c.actor.UserID {
+		g.ThreadID = ""
 	}
 	return c.agree(e, g, list, leftOut, "")
 }

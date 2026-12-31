@@ -160,15 +160,18 @@ func (c *cx) outcomeOfRun(run core.Run) error {
 // leftOpen reports whether task t is open and waits on no person: what a
 // chat is told as left open.
 func (c *cx) leftOpen(t core.Task) (bool, error) {
-	var st core.Status
-	if err := c.tx.Get(c.ctx, &st, store.Eq("id", t.StatusID)); err != nil {
+	if open, err := c.isOpen(t); err != nil || !open {
 		return false, err
-	}
-	if !core.OpenCategory(st.Category) {
-		return false, nil
 	}
 	person, err := c.isPerson(t.WaitingOnID)
 	return !person, err
+}
+
+// isOpen reports whether task t is neither done nor canceled.
+func (c *cx) isOpen(t core.Task) (bool, error) {
+	var st core.Status
+	err := c.tx.Get(c.ctx, &st, store.Eq("id", t.StatusID))
+	return core.OpenCategory(st.Category), err
 }
 
 // outcomeOfResult tells the chats that handed task t off of a result just
@@ -310,7 +313,9 @@ func (c *cx) tellOutcome(t core.Task, rows []core.Handoff, o core.HandoffOutcome
 	}
 	if e, err := c.checkedBy(t); err != nil {
 		return err
-	} else if e != nil && o.Outcome == core.OutcomeDone {
+	} else if e != nil && (o.Outcome == core.OutcomeDone || o.Outcome == core.OutcomeLeftOpen && len(e.Goal.Check.Results) > 0) {
+		// Left open with its verdicts said, the chat closes it itself.
+
 		o.Goal = e.ID
 	}
 	for _, h := range rows {

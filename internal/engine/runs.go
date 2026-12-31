@@ -454,6 +454,11 @@ func (r runReads) readAskFacts(items []core.Notification, tasks []Work) (askFact
 	return f, nil
 }
 
+// ownTypes are the items that ask an agent though it caused them itself: a
+// chat's news, what a review found, and what its chat sent back to it
+// (chatSendsBack: no other comment of its own reaches it).
+var ownTypes = []string{core.NoteHandoff, core.NoteReview, core.NoteComment}
+
 // asks is the one place that says whether item n, in the inbox of agent
 // agentID, still asks it to work on task t, by its kind, read as f says:
 // the wake rule as an item is written (waking), the clock, a claim and
@@ -474,7 +479,7 @@ func (r runReads) readAskFacts(items []core.Notification, tasks []Work) (askFact
 // run, not of the item (asking): a task closed and opened again asks again.
 func (f askFacts) asks(n core.Notification, agentID string, t Work) bool {
 	switch {
-	case n.ThreadID != t.ThreadID || n.ArchivedAt != 0 || n.ActorID == agentID && !selfAssigned(n) && n.Type != core.NoteHandoff && n.Type != core.NoteReview:
+	case n.ThreadID != t.ThreadID || n.ArchivedAt != 0 || n.ActorID == agentID && !selfAssigned(n) && !slices.Contains(ownTypes, n.Type):
 	case !slices.Contains(wakingTypes, n.Type) || !n.Addressed:
 	case t.IsChat() && n.Seq != 0 && n.Seq <= t.Chat.ContextFromSeq:
 	case n.Type == core.NoteAssigned && (t.AssigneeID != agentID || t.AskedBy != n.AskedBy):

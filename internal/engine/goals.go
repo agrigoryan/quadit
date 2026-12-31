@@ -278,7 +278,7 @@ func (c *cx) checkGoal(e core.Epic, in []string) (bool, error) {
 	}
 	g := *e.Goal
 	about := "Everything made for this goal is merged. Check each promise again on the whole:\n\n" + quoted(goalText(g.Promises, ""))
-	if err := c.applyNested("task.create", map[string]any{"project": pr.ID, "title": "Check the goal “" + e.Name + "”", "epic": e.ID,
+	if err := c.applyNested("task.create", map[string]any{"project": pr.ID, "title": quoted("Check the goal “" + e.Name + "”"), "epic": e.ID,
 		"assignee": agent, "description": about}); err != nil {
 		return false, err
 	}
@@ -360,7 +360,8 @@ func goalCheckAsked(c *cx, a goalCheckArgs) error {
 	if err := c.mayWriteIn(e.ProjectID); err != nil {
 		return err
 	}
-	if person, _, _ := c.asking(); person == "" {
+	person, _, _ := c.asking()
+	if person == "" {
 		return forbidden("a goal is checked for a person: an agent asks for it in a run")
 	}
 	st, err := c.reads().goalOf(e)
@@ -373,6 +374,10 @@ func goalCheckAsked(c *cx, a goalCheckArgs) error {
 	case st.Checking:
 		return conflictErr("“%s” is being checked already", e.Name)
 	}
+	// It is asked for the person, a run's too: a goal is checked once at a
+	// time, which bounds it, not the caps on what agents ask of agents.
+	defer func(was string) { c.asksFor = was }(c.asksFor)
+	c.asksFor = person
 	started, err := c.checkGoal(e, st.in)
 	if err == nil && !started {
 		return conflictErr("no agent can check it now")
@@ -412,6 +417,11 @@ func goalResult(c *cx, a goalResultArgs) error {
 	}
 	if e == nil || c.actor.UserID != t.AssigneeID {
 		return only
+	}
+	if open, err := c.isOpen(*t.Task); err != nil {
+		return err
+	} else if !open {
+		return conflictErr("this check is over: its task is closed")
 	}
 	g := *e.Goal
 	i := slices.IndexFunc(g.Promises, func(p core.GoalPromise) bool { return p.N == a.Promise })

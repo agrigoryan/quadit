@@ -555,6 +555,10 @@ func (c *cx) chatSendsBack(t core.Task, note string, what about) error {
 	if err != nil || !slices.ContainsFunc(rows, func(h core.Handoff) bool { return h.ThreadID == c.run.ThreadID }) {
 		return err
 	}
+	// The comment itself may have changed whom the task waits on.
+	if err := c.tx.Get(c.ctx, &t, store.Eq("id", t.ID)); err != nil {
+		return err
+	}
 	if left, err := c.leftOpen(t); err != nil || !left {
 		return err
 	}

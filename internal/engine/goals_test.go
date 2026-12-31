@@ -2,6 +2,7 @@ package engine_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -423,6 +424,9 @@ func TestACheckSaysOnlyWhatItSaw(t *testing.T) {
 			}
 			_, err := g.asRun(ct.AssigneeID, c.Run.ID, "task.update", M{"id": ct.Key, "status": "Done"})
 			g.ok("the check done", err)
+			if _, err := g.asRun(ct.AssigneeID, c.Run.ID, "goal.result", M{"promise": 2, "verdict": "unchecked", "note": "Late"}); err == nil {
+				t.Fatal("a check that is over changed its word")
+			}
 			if st, _ := g.standing(epic); st.Checking {
 				t.Fatal("done, it is still under way until its run ends")
 			}
@@ -492,6 +496,23 @@ func TestAChatSendsBackWhatItHandedOff(t *testing.T) {
 		}
 		asked(mine, 1)
 		asked(other, 0)
+		// Its own agent, at work apart from the chat, goes on too.
+		own := g.byChat("task.create", M{"project": "SVA", "title": "Sing it", "assignee": "@alpha"}).Key
+		g.finish(g.r, g.c, "Two tasks.")
+		o := &outcomeWorld{world: g.world, r: g.r}
+		g.finish(g.r, o.claimOf(own), "Half of it.")
+		g.do(g.mia, "message.create", M{"chat": g.chat, "body": "How is it?"})
+		g.c = o.claimOf(g.chat)
+		g.byChat("message.create", M{"task": own, "body": "The end is missing."})
+		if !slices.ContainsFunc(g.runsOf(g.alpha), func(r core.Run) bool { return r.ThreadID == g.task(own).ThreadID && r.State == core.RunRequested }) {
+			t.Fatalf("sent back to itself, it starts nothing: %+v", g.runsOf(g.alpha))
+		}
+		// Handed to a person in the same go, it is theirs.
+		before := g.rows("notifications", store.Eq("user_id", g.alpha), store.Eq("type", core.NoteComment))
+		g.byChat("message.create", M{"task": own, "body": "Listen to it.", "waiting_on": "@mia"})
+		if n := g.rows("notifications", store.Eq("user_id", g.alpha), store.Eq("type", core.NoteComment)); n != before {
+			t.Fatal("a task handed to a person went on with its agent")
+		}
 		g.do(g.mia, "task.update", M{"id": mine, "status": "Done"})
 		asked(mine, 1)
 	})

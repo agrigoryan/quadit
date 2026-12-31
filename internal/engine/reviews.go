@@ -115,7 +115,7 @@ func (r runReads) reviewOf(t core.Task) (ReviewStanding, error) {
 		out.Why, out.By = core.ReviewWhyAsked, t.ReviewBy
 	case t.Review == core.ReviewYes:
 		out.Applies, out.Needed, out.Why, out.By = true, true, core.ReviewWhyAsked, t.ReviewBy
-	case check:
+	case check && out.tree.Ahead == 0: // it changed nothing, as it should
 		out.Why = core.ReviewWhyNone
 	case goal == core.ReviewNo:
 		out.Why, out.By = core.ReviewWhyGoal, agreedBy
@@ -135,7 +135,7 @@ func (r runReads) reviewOf(t core.Task) (ReviewStanding, error) {
 	if l := out.Last; l != nil && l.WorktreeID == tree.ID {
 		out.Passed = l.State == core.ReviewPassed && l.Head == tree.RunHead
 		reviewed := l.State == core.ReviewNeedsFix || l.State == core.ReviewPassed || l.Round > 1
-		saidNo := t.Review == core.ReviewNo || t.Review == "" && (check || goal == core.ReviewNo)
+		saidNo := t.Review == core.ReviewNo || t.Review == "" && goal == core.ReviewNo
 		if reviewed && !saidNo && !out.Needed {
 			out.Applies, out.Needed, out.Why = true, true, core.ReviewWhyFix
 		}
