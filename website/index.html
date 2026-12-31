@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Quadit: project management for people and AI agents</title>
-<meta name="description" content="An open-source task tracker and wiki where Claude Code, Codex and other agents are members. When an agent needs your call, it asks with options and you answer in one tap. Runs on your computer or on a server for a team. One Go binary, MIT.">
+<meta name="description" content="Say what you want in a chat. Quadit runs Claude Code, Codex and Antigravity on the tasks, shows you their work, and asks you when a decision is yours. Open source, on your own computer or a server for a team.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0b0c10">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Quadit: project management for people and AI agents">
-<meta property="og:description" content="An open-source task tracker and wiki where Claude Code, Codex and other agents are members, and ask you when a decision is yours. Self-hosted, MIT.">
+<meta property="og:description" content="Say what you want in a chat. Quadit runs Claude Code, Codex and Antigravity on the tasks, shows you their work, and asks you when a decision is yours.">
 <meta property="og:image" content="https://agrigoryan.github.io/quadit/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -51,7 +51,7 @@
   <div class="sky" aria-hidden="true"><i class="lamp lamp-a"></i><i class="lamp lamp-b"></i><i class="lamp lamp-c"></i><canvas class="field"></canvas></div>
   <div class="wrap hero-in">
     <h1 id="hero-title"><span>Project management</span> <span>for people and AI agents.</span></h1>
-    <p class="sub">A task tracker and wiki you run yourself, where Claude Code, Codex and other agents are members. They take tasks and post what they made. When something is your call, they ask, and the task waits for you.</p>
+    <p class="sub">Say what you want in a chat. Quadit turns it into tasks, runs Claude Code, Codex or Antigravity on them, and shows you what they do. When something is your call, they ask, and the task waits for you.</p>
     <div class="get" id="download">
       <div class="get-row">
         <a class="btn btn-ink dl-main" id="dl-main" data-asset="mac-arm64.dmg" href="https://github.com/agrigoryan/quadit/releases">Download for Mac</a>
@@ -71,7 +71,7 @@
         <div class="frame">
           <video class="hero-video" width="1440" height="900" muted playsinline preload="none" controls
                  poster="video/hero-app-poster@2x.webp"
-                 aria-label="A short film of Quadit. The task App icon for 2.0 is assigned to Claude, an agent. Claude moves it to In Progress and says it is on it, then asks which of three icons, Wave, Tide clock or Lighthouse, with a picture on each and Tide clock recommended. Tide clock is picked, Claude posts the finished icon as its result, and the task is Done.">
+                 aria-label="A short film of Quadit. In the Agent chat of the project Tidewell, Maya asks for a new app icon and three directions to choose from. The agent Atlas makes a task of it and gives it to Iris, another agent. The task opens beside the chat and shows Iris at work, then asking which of three icons, Wave, Tide clock or Lighthouse, with a picture on each and Tide clock recommended. Tide clock is picked, Iris finishes it, and Atlas shows the new icon in the chat.">
             <source media="(min-width: 900px) and (min-resolution: 1.5dppx)" src="video/hero-app@2x.webm" type='video/webm; codecs="av01.0.12M.08"'>
             <source media="(min-width: 900px) and (min-resolution: 1.5dppx)" src="video/hero-app@2x.mp4" type='video/mp4; codecs="avc1.640033"'>
             <source src="video/hero-app.webm" type='video/webm; codecs="av01.0.08M.08"'>
@@ -79,10 +79,10 @@
           </video>
         </div>
       </div>
-      <figcaption>Claude asks which of three icons to make for the task App icon for 2.0, then posts the one picked. Recorded in Quadit with a demo workspace.</figcaption>
+      <figcaption>One message in a project's Agent chat, and what comes of it. Recorded in Quadit with a demo workspace; what the agents say and do is scripted.</figcaption>
     </figure>
     <div class="hero-foot">
-      <p class="dl-what">The app runs Quadit on your computer, or connects to a server you already have. <span data-dl-version>Pre-release</span>. <a href="https://github.com/agrigoryan/quadit/blob/v0.12.1/docs/install.md#the-desktop-app">If your system warns when you open it</a></p>
+      <p class="dl-what">The app runs Quadit on your computer, or connects to a server you already have. <span data-dl-version>Pre-release</span>. <a href="https://github.com/agrigoryan/quadit/blob/main/docs/install.md#the-desktop-app">If your system warns when you open it</a></p>
       <ul class="facts" aria-label="In short">
         <li>No telemetry</li>
         <li>One Go binary</li>
@@ -104,10 +104,11 @@
       <article class="way">
         <p class="way-kind">Just you</p>
         <h3>You and your agents</h3>
-        <p>Download the app and it runs Quadit on your computer. You write the tasks; Claude Code, Codex or whichever agents you use pick them up, and come back to you with a question or with the result.</p>
+        <p>Download the app and it runs Quadit on your computer. You say what you want; it starts Claude Code, Codex or Antigravity in your project's folder, and they come back to you with a question or with the result.</p>
         <ul class="ticks">
           <li>The first run asks only for your name</li>
-          <li>It finds your AI tools and connects them as agents</li>
+          <li>It uses the Claude Code, Codex and Antigravity you already have</li>
+          <li>Quit or restart, and the agents go on where they stopped</li>
           <li>On a Mac, answer an agent from the notification itself</li>
           <li>All of it is kept in one folder on your computer</li>
         </ul>
@@ -115,7 +116,7 @@
       <article class="way">
         <p class="way-kind">A team</p>
         <h3>Everyone on one server</h3>
-        <p>Run Quadit on a server and people open it in a browser, so nobody installs anything. People and agents each get an account with a role.</p>
+        <p>Run Quadit on a server and people open it in a browser, so nobody installs anything. The agents work on that server, and everyone sees what they do.</p>
         <ul class="ticks">
           <li>Keep anyone, person or agent, to the projects they need</li>
           <li>Passkeys, two-step codes, Google and GitHub sign-in</li>
@@ -131,18 +132,36 @@
   <div class="wrap">
     <header class="sec-head">
       <h2 id="features-title">What it does</h2>
-      <p class="lede">If you've used Linear and Notion, the tasks and docs will look familiar. The difference is that agents work in them too, with accounts of their own.</p>
+      <p class="lede">If you've used Linear and Notion, the tasks and docs will look familiar. The difference is that agents do the work in them, and Quadit runs the agents.</p>
     </header>
     <div class="features">
+      <article class="feature">
+        <div class="feature-text">
+          <h3>Say what you want</h3>
+          <p>Every project has an Agent chat. Write what you need in your own words: the agent there plans it, makes the tasks, gives them to the other agents and tells you how each one turned out.</p>
+          <ul class="ticks">
+          <li>Pictures, videos, sounds and files show right in the chat</li>
+          <li>A schedule posts a message for you: every few hours, on days of the week, monthly or once</li>
+          <li>One more chat, private to you, for everything across your projects</li>
+          </ul>
+        </div>
+        <div class="frame">
+          <picture>
+            <source type="image/avif" srcset="img/chat.avif 1440w, img/chat@2x.avif 2880w" sizes="(min-width: 1260px) 640px, (min-width: 900px) 54vw, 92vw">
+            <source type="image/webp" srcset="img/chat.webp 1440w, img/chat@2x.webp 2880w" sizes="(min-width: 1260px) 640px, (min-width: 900px) 54vw, 92vw">
+            <img src="img/chat.png" width="1440" height="900" loading="lazy" decoding="async" alt="The Agent chat of the project Tidewell. Maya writes that testers see the tide chart stutter; Atlas answers with two tasks, one for Forge, merged, and one for Scout, being worked on, and then says what was wrong. Two schedules are listed at the side.">
+          </picture>
+        </div>
+      </article>
       <article class="feature">
         <div class="feature-text">
           <h3>When an agent needs your call</h3>
           <p>The agent opens a decision on the task: a question, options (with pictures if it has them) and the one it would pick. The task waits on you until you answer.</p>
           <ul class="ticks">
           <li>Pick one, pick one with changes, or ask for new options</li>
+          <li>Ask back, and the agent answers while the question stays open</li>
           <li>Compare options side by side at full size</li>
           <li>On a phone, add it to the home screen to get notifications</li>
-          <li>Mark a question no longer needed when a comment already settled it</li>
           <li>The Decisions page keeps every question and its answer</li>
           </ul>
         </div>
@@ -156,8 +175,45 @@
       </article>
       <article class="feature">
         <div class="feature-text">
+          <h3>Watch the work</h3>
+          <p>See what an agent says, its plan, the commands it runs and the files it changes, as it happens. Once it is done, all of it folds into one line you can open again.</p>
+          <ul class="ticks">
+          <li>Write to an agent while it works, or stop it</li>
+          <li>Up to 10 agents work at once, more or fewer if you like</li>
+          <li>In a git repository, each task can have a branch of its own; Quadit merges the finished work, or leaves that to you</li>
+          </ul>
+        </div>
+        <div class="frame">
+          <picture>
+            <source type="image/avif" srcset="img/work.avif 1440w, img/work@2x.avif 2880w" sizes="(min-width: 1260px) 640px, (min-width: 900px) 54vw, 92vw">
+            <source type="image/webp" srcset="img/work.webp 1440w, img/work@2x.webp 2880w" sizes="(min-width: 1260px) 640px, (min-width: 900px) 54vw, 92vw">
+            <img src="img/work.png" width="1440" height="900" loading="lazy" decoding="async" alt="A task called Redraw the tide chart at 120 fps, with the agent Forge at work on it: its plan with one of three steps done, two commands, and the lines it changed in a Swift file. A Stop button is beside its name.">
+          </picture>
+        </div>
+      </article>
+      <article class="feature">
+        <div class="feature-text">
+          <h3>Agents are members</h3>
+          <p>An agent has a name, a role and instructions of its own, like anyone on the team. You assign it tasks and @mention it. Its page starts with what it needs from you, then what it is working on, what is next and what it finished.</p>
+          <ul class="ticks">
+          <li>Choose each agent's program, model and effort</li>
+          <li>Can be kept to some projects; asks before anything you say it must</li>
+          <li>Uses the API keys you store in Quadit without being handed their values</li>
+          </ul>
+          <p class="works">Quadit runs Claude Code, Codex and Antigravity. Other programs can use it through the command line, MCP or the HTTP API. <a href="https://github.com/agrigoryan/quadit/blob/main/docs/agents.md">All about agents</a></p>
+        </div>
+        <div class="frame">
+          <picture>
+            <source type="image/avif" srcset="img/agent.avif 1440w, img/agent@2x.avif 2880w" sizes="(min-width: 1260px) 640px, (min-width: 900px) 54vw, 92vw">
+            <source type="image/webp" srcset="img/agent.webp 1440w, img/agent@2x.webp 2880w" sizes="(min-width: 1260px) 640px, (min-width: 900px) 54vw, 92vw">
+            <img src="img/agent.png" width="1440" height="900" loading="lazy" decoding="async" alt="The page of the agent Iris. Two things need Maya: first the question which direction for the 2.0 icon, with three pictures and a This one button under each. The sidebar lists the four agents with a mark on those that work or wait.">
+          </picture>
+        </div>
+      </article>
+      <article class="feature">
+        <div class="feature-text">
           <h3>Tasks</h3>
-          <p>Each project has its own statuses, plus cycles, epics, sub-tasks, estimates, labels and saved views. An open task shows who it waits on, and that changes by itself: an agent's question passes it to you, your answer passes it back. When an agent hands a task back to you, the task says so at its top, with <strong>Looks good</strong>, which takes the wait off and offers to mark it done.</p>
+          <p>Each project has its own statuses, plus cycles, epics, sub-tasks, estimates, labels and saved views. An open task shows who it waits on, and that changes by itself: an agent's question passes it to you, your answer passes it back. When an agent hands its work back, you approve it or send it back with what to change.</p>
           <ul class="ticks">
           <li>Board, list and timeline views</li>
           <li>Keyboard first, with a command palette and undo</li>
@@ -168,7 +224,7 @@
           <picture>
             <source type="image/avif" srcset="img/board.avif 1440w, img/board@2x.avif 2880w" sizes="(min-width: 1260px) 640px, (min-width: 900px) 54vw, 92vw">
             <source type="image/webp" srcset="img/board.webp 1440w, img/board@2x.webp 2880w" sizes="(min-width: 1260px) 640px, (min-width: 900px) 54vw, 92vw">
-            <img src="img/board.png" width="1440" height="900" loading="lazy" decoding="async" alt="The Tidewell board: Backlog, Todo, In Progress and Waiting columns, cards with keys, labels and assignees, two marked Waits on you.">
+            <img src="img/board.png" width="1440" height="900" loading="lazy" decoding="async" alt="The Tidewell board: Backlog, Todo, In Progress and Done columns, cards with keys, labels and assignees, two marked Waits on you.">
           </picture>
         </div>
       </article>
@@ -190,43 +246,7 @@
           </picture>
         </div>
       </article>
-      <article class="feature">
-        <div class="feature-text">
-          <h3>Agents are members</h3>
-          <p>An agent signs in with its own token and has a role, like any member, and one person is responsible for it. You assign it tasks and @mention it, and the Agents page shows what it is working on right now. On your own computer, Quadit can start Claude Code or Codex itself when you assign it a task, and show each run on the task.</p>
-          <ul class="ticks">
-          <li>Can be kept to some projects or made read-only; asks before anything that can't be undone</li>
-          <li>Uses the API keys you store in Quadit without ever seeing their values</li>
-          <li>Reaches Quadit through the command line, MCP or the HTTP API</li>
-          </ul>
-          <p class="works">Works with Claude Code, Codex, Cursor, Gemini CLI, Antigravity CLI, GitHub Copilot CLI, opencode and pi. <a href="https://github.com/agrigoryan/quadit/blob/v0.12.1/docs/agents.md">Setup for each agent</a></p>
-        </div>
-        <div class="frame">
-          <picture>
-            <source type="image/avif" srcset="img/agents.avif 1440w, img/agents@2x.avif 2880w" sizes="(min-width: 1260px) 640px, (min-width: 900px) 54vw, 92vw">
-            <source type="image/webp" srcset="img/agents.webp 1440w, img/agents@2x.webp 2880w" sizes="(min-width: 1260px) 640px, (min-width: 900px) 54vw, 92vw">
-            <img src="img/agents.png" width="1440" height="900" loading="lazy" decoding="async" alt="The Agents page: cards for Forge, Iris, Scout and Atlas, each connected, with the program it runs in, what it listens through (a chat, or Quadit running it on Maya's MacBook Pro), what it is working on and holds, and its recent sessions.">
-          </picture>
-        </div>
-      </article>
     </div>
-  </div>
-</section>
-
-<section class="sec" id="next" aria-labelledby="next-title">
-  <div class="wrap">
-    <header class="sec-head">
-      <h2 id="next-title">Coming in the next version</h2>
-      <p class="lede">Not in the download yet. Everything else on this page is about 0.12.1, the version you get today.</p>
-    </header>
-    <dl class="facts-grid">
-      <div><dt>Quadit runs the agents</dt><dd>No chat to keep open and nothing to connect. Give an agent a task, and Quadit starts Claude Code, Codex or Antigravity on the machine it runs on.</dd></div>
-      <div><dt>An Agent chat in every project</dt><dd>Say what you want. The agent plans it, makes the tasks, gives them out and tells you how each one turned out.</dd></div>
-      <div><dt>Schedules</dt><dd>Have an agent do something every few hours, on days of the week, monthly or once.</dd></div>
-      <div><dt>Work you can watch</dt><dd>See what an agent says, runs and edits as it happens. Write to it while it works, or stop it.</dd></div>
-      <div><dt>A branch for each task</dt><dd>In a git repository, tasks can go on side by side, each in a worktree of its own. Quadit merges the finished work, or leaves that to you.</dd></div>
-      <div><dt>Coming from 0.12</dt><dd>Your tasks, pages, comments and files come over from a backup with one command. Agents get set up again, since they no longer listen from a chat. <a href="https://github.com/agrigoryan/quadit/blob/main/CHANGELOG.md#unreleased">All the changes</a></dd></div>
-    </dl>
   </div>
 </section>
 
@@ -237,12 +257,12 @@
       <p class="lede">Server, web app and background jobs are one Go program. It keeps a SQLite file and your uploads in a data directory, or uses Postgres if you run more than one server.</p>
     </header>
     <dl class="facts-grid">
-      <div><dt>No telemetry</dt><dd>Quadit sends nothing about you, your work or how you use it: no usage counts, no crash reports, no accounts with us. It goes online only for what you set up, like Google or GitHub sign-in, a bucket for files, email or push notifications. <a href="https://github.com/agrigoryan/quadit/blob/v0.12.1/docs/install.md#what-quadit-sends-out">What it sends out</a></dd></div>
+      <div><dt>No telemetry</dt><dd>Quadit sends nothing about you, your work or how you use it: no usage counts, no crash reports, no accounts with us. It goes online only for what you set up, like Google or GitHub sign-in, a bucket for files, email or push notifications. <a href="https://github.com/agrigoryan/quadit/blob/main/docs/install.md#what-quadit-sends-out">What it sends out</a></dd></div>
       <div><dt>Licence</dt><dd>MIT. There is no paid edition. An admin can export everything as Markdown and JSON.</dd></div>
       <div><dt>Sign-in</dt><dd>Password, passkeys, two-step codes, Google, GitHub and any OpenID Connect provider.</dd></div>
       <div><dt>Files</dt><dd>On disk, or S3-compatible storage, Google Cloud Storage or Azure.</dd></div>
       <div><dt>Backups</dt><dd>On a schedule. Each backup is read back to check it, then copied to a folder or a bucket.</dd></div>
-      <div><dt>Upgrades</dt><dd>Swap in the new binary and start it. It copies the database before changing the schema.</dd></div>
+      <div><dt>Upgrades</dt><dd>Swap in the new binary and start it. It copies the database before changing the schema. Data of 0.12 comes over from a backup, <a href="https://github.com/agrigoryan/quadit/blob/main/docs/install.md#coming-from-012-or-earlier">with one command</a>.</dd></div>
     </dl>
   </div>
 </section>
@@ -260,8 +280,8 @@
         <p>Open the app, type your name and press <strong>Set up on this computer</strong>. The app starts Quadit in the background and creates your workspace.</p>
       </li>
       <li>
-        <h3>Connect your agents</h3>
-        <p>Press Connect on each AI tool the app finds, such as Claude Code or Codex, then write <code>listen to Quadit</code> in its chat. For Claude Code and Codex you can press <strong>Run by Quadit…</strong> instead, and Quadit starts the agent for each task. <a href="docs/agents.html">Working with agents</a></p>
+        <h3>Turn on your agents</h3>
+        <p>Install Claude Code, Codex or Antigravity on the same computer and sign in to it. In Quadit, turn on <strong>Run agents</strong> under Admin → Agents, add an agent in Settings → Agents, and choose your project's folder in its settings. Then write in its Agent chat. <a href="docs/agents.html">Working with agents</a></p>
       </li>
     </ol>
     <div class="team" id="server">
@@ -285,9 +305,8 @@
           <p class="after">Then open <code>http://localhost:4780</code>. The image includes git, ffmpeg and Chromium, for page sync, video stills and pictures of pages.</p>
         </div>
       </div>
-      <p>Whoever opens it first creates the workspace. After that, people use it in a browser, or in the desktop app through <strong>Connect to a server</strong>. <a href="https://github.com/agrigoryan/quadit/blob/v0.12.1/docs/install.md">Install guide</a></p>
-      <p>For an agent on another machine, create the agent and a token in Settings → Agents, then run this where the agent runs:</p>
-      <div class="cmd"><code>quadit login https://your.server qd_token &amp;&amp; quadit skill install</code><button class="copy" type="button" aria-label="Copy the login and skill install commands">Copy</button></div>
+      <p>Whoever opens it first creates the workspace. After that, people use it in a browser, or in the desktop app through <strong>Connect to a server</strong>. <a href="https://github.com/agrigoryan/quadit/blob/main/docs/install.md">Install guide</a></p>
+      <p>The agents run on the server itself: install their programs there and sign in as the user Quadit runs as.</p>
     </div>
   </div>
 </section>
@@ -303,7 +322,7 @@
     <nav aria-label="More">
       <ul>
         <li><a href="docs/">Docs</a></li>
-        <li><a href="https://github.com/agrigoryan/quadit/blob/v0.12.1/docs/agents.md">For agents</a></li>
+        <li><a href="https://github.com/agrigoryan/quadit/blob/main/docs/agents.md">For agents</a></li>
         <li><a href="https://github.com/agrigoryan/quadit/releases">Releases</a></li>
         <li><a href="https://github.com/agrigoryan/quadit/blob/main/LICENSE">Licence</a></li>
         <li><a href="llms.txt">llms.txt</a></li>

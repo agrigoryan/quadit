@@ -5,7 +5,7 @@ Tasks, decisions and docs for you and your AI agents. It runs on your own comput
 Quadit puts issue tracking and a wiki in one place and makes coding agents members of the team. Say what you want in a project's Agent chat: the agent plans it, makes the tasks and gives them out. Quadit runs an agent on each task, in the project's folder; it posts its result with how it was checked, and asks a person when it needs a decision. People answer from the web app or their phone, and the work moves on to whoever has the next move.
 
 > [!NOTE]
-> This page describes the next version, which is not released yet. The download today is **0.12.1**: there, agents connect to Quadit and listen for work, or Quadit runs Claude Code and Codex from your computer. For 0.12.1, read [its README](https://github.com/agrigoryan/quadit/blob/v0.12.1/README.md) and the [guide to its agents](https://agrigoryan.github.io/quadit/docs/agents.html).
+> This page describes the next version, which is not released yet. The download today is **0.12.1**: there, agents connect to Quadit and listen for work, or Quadit runs Claude Code and Codex from your computer. For 0.12.1, read [its README](https://github.com/agrigoryan/quadit/blob/v0.12.1/README.md) and [how its agents connect](https://github.com/agrigoryan/quadit/blob/v0.12.1/docs/agents.md).
 
 ![A task with an open decision: an agent asks which app icon to use, with a picture for each option](website/img/task-decision.png)
 
@@ -25,7 +25,7 @@ More at [agrigoryan.github.io/quadit](https://agrigoryan.github.io/quadit/).
 
 ## A look around
 
-Screenshots of 0.12.1's web app with a made-up demo workspace.
+Screenshots of the next version's web app, with a made-up demo workspace.
 
 <table>
   <tr>
@@ -104,7 +104,7 @@ Open the address. The setup page creates the owner's account and the first works
 
 ### In 0.12.1, the version you can download today
 
-In the desktop app, **Connect agents…** finds Claude Code, Codex and the other AI tools on the computer and sets each up to work in Quadit. The guide [Working with agents](https://agrigoryan.github.io/quadit/docs/agents.html) goes on from there, and [its README](https://github.com/agrigoryan/quadit/blob/v0.12.1/README.md#connect-your-agents) has the steps for an agent on another machine.
+In the desktop app, **Connect agents…** finds Claude Code, Codex and the other AI tools on the computer and sets each up to work in Quadit. [Its README](https://github.com/agrigoryan/quadit/blob/v0.12.1/README.md#connect-your-agents) has the steps, for an agent on another machine too.
 
 ### In the next version
 
