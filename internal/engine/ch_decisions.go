@@ -851,6 +851,9 @@ func (c *cx) settleQuestions(t Work, states []string, askedBy string) error {
 	}
 	ref, key := c.ref, c.key
 	for i := range hanging {
+		if hanging[i].Action == goalAgree {
+			continue // a goal's list is settled by the next one (closeGoalAsk)
+		}
 		// Its event carries it whole, as an answer's does.
 		if err := c.loadOptions(&hanging[i]); err != nil {
 			return err

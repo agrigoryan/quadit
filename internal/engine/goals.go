@@ -38,6 +38,8 @@ type GoalStanding struct {
 	CheckTask string `json:"check_task,omitempty"`
 	// Due: everything is merged, and what was not checked since is to be.
 	Due bool `json:"due,omitempty"`
+	// in are the ids of the tasks whose work is merged.
+	in []string
 }
 
 // GoalOf says how far the goal of epic e is; nil for an epic without one.
@@ -69,27 +71,34 @@ func (r runReads) goalOf(e core.Epic) (*GoalStanding, error) {
 	for _, t := range tasks {
 		switch {
 		case check != nil && t.ID == check.TaskID:
-			out.CheckTask, out.Checking = t.ID, steps[t.ID] != core.PromiseToCheck && steps[t.ID] != ""
-		case steps[t.ID] != "" && steps[t.ID] != core.PromiseToCheck:
+			// Its status says it: closed, it is over, though its run may still end.
+			st := core.Status{}
+			if err := r.db.Get(r.ctx, &st, store.Eq("id", t.StatusID)); err != nil {
+				return nil, err
+			}
+			out.CheckTask, out.Checking = t.ID, core.OpenCategory(st.Category)
+		case steps[t.ID] == core.PromiseToCheck:
+			out.in = append(out.in, t.ID)
+		case steps[t.ID] != "":
 			allDone = false
 		}
 	}
 	due := false
 	for _, p := range list {
 		ps := PromiseStanding{GoalPromise: p, State: core.PromiseNotStarted}
-		finished := int64(0) // when its last task was
+		since := false // whether work for it was merged since the last check began
 		for _, t := range tasks {
 			if !slices.Contains(t.Promises, p.N) || steps[t.ID] == "" {
 				continue
 			}
 			ps.Tasks = append(ps.Tasks, t.ID)
 			ps.State = furthest(ps.State, steps[t.ID], len(ps.Tasks) == 1)
-			finished = max(finished, t.CompletedAt)
+			since = since || check != nil && (t.CompletedAt > check.At || !slices.Contains(check.Tasks, t.ID))
 		}
 		if check != nil && !out.Checking && ps.State == core.PromiseToCheck {
 			i := slices.IndexFunc(check.Results, func(res core.PromiseResult) bool { return res.N == p.N })
 			switch {
-			case finished > check.At:
+			case since:
 			case i < 0 && check.Round != 0: // the check ended without a word on it
 				ps.State = core.PromiseNotChecked
 			case i >= 0:
@@ -107,7 +116,7 @@ func (r runReads) goalOf(e core.Epic) (*GoalStanding, error) {
 		}
 		out.Promises = append(out.Promises, ps)
 	}
-	out.Due = due && allDone && !out.Checking && !g.Holds() && g.Asked == nil && (check == nil || check.Round < core.GoalRounds)
+	out.Due = due && allDone && !out.Checking && !g.Holds() && g.Asked == nil && (check == nil || !check.Broken() || check.Round < core.GoalRounds)
 	return out, nil
 }
 
@@ -187,6 +196,9 @@ func (r runReads) goalSteps(tasks []core.Task) (map[string]string, error) {
 	return out, nil
 }
 
+// restingEpics are the states of an epic whose goal is not checked by itself.
+var restingEpics = []string{core.EpicDone, core.EpicCanceled, core.EpicPaused}
+
 // CheckGoals starts the check of every goal, in every workspace, whose
 // work is all merged. Every server's clock calls it: whether one is due
 // and its start are one write, so each is checked once.
@@ -200,7 +212,7 @@ func (e *Engine) CheckGoals(ctx context.Context) error {
 		db := e.st.In(ws.ID)
 		var epics []core.Epic
 		if err := db.List(ctx, &epics, store.Q{Where: []store.Cond{store.NotNull("goal"), store.Live,
-			store.NotIn("state", []string{core.EpicDone, core.EpicCanceled, core.EpicPaused})}, Order: "id"}); err != nil {
+			store.NotIn("state", restingEpics)}, Order: "id"}); err != nil {
 			failed = append(failed, err)
 			continue
 		}
@@ -221,7 +233,7 @@ func (e *Engine) CheckGoals(ctx context.Context) error {
 // the person who agreed to it, while they may work there.
 func (c *cx) checkDue(eid string) error {
 	var e core.Epic
-	if there, err := store.Find(c.ctx, c.tx, &e, store.Eq("id", eid), store.Live); err != nil || !there {
+	if there, err := store.Find(c.ctx, c.tx, &e, store.Eq("id", eid), store.Live, store.NotIn("state", restingEpics)); err != nil || !there {
 		return err
 	}
 	st, err := c.reads().goalOf(e)
@@ -239,14 +251,15 @@ func (c *cx) checkDue(eid string) error {
 	}
 	// The work is for them, as if they gave it.
 	c.asker, c.asksFor = e.Goal.AgreedBy, e.Goal.AgreedBy
-	_, err = c.checkGoal(e)
+	_, err = c.checkGoal(e, st.in)
 	return err
 }
 
 // checkGoal makes the task that checks goal of e, by the actor, for an
 // agent as reviews choose one, and gives it to the goal's chat to hear of;
-// false when no agent can check now.
-func (c *cx) checkGoal(e core.Epic) (bool, error) {
+// false when no agent can check now. The work of the tasks in is merged: it
+// is what the check sees.
+func (c *cx) checkGoal(e core.Epic, in []string) (bool, error) {
 	var pr core.Project
 	if err := c.tx.Get(c.ctx, &pr, store.Eq("id", e.ProjectID)); err != nil {
 		return false, err
@@ -264,7 +277,7 @@ func (c *cx) checkGoal(e core.Epic) (bool, error) {
 		return false, err
 	}
 	g := *e.Goal
-	about := "Everything made for this goal is merged. Check each promise again on the whole:\n\n" + goalText(g.Promises, "")
+	about := "Everything made for this goal is merged. Check each promise again on the whole:\n\n" + quoted(goalText(g.Promises, ""))
 	if err := c.applyNested("task.create", map[string]any{"project": pr.ID, "title": "Check the goal “" + e.Name + "”", "epic": e.ID,
 		"assignee": agent, "description": about}); err != nil {
 		return false, err
@@ -273,8 +286,8 @@ func (c *cx) checkGoal(e core.Epic) (bool, error) {
 	if err := c.tx.Get(c.ctx, &t, store.Eq("id", c.subRef)); err != nil {
 		return false, err
 	}
-	check := core.GoalCheck{TaskID: t.ID, Round: 1, At: c.at}
-	if g.Check != nil && slices.ContainsFunc(g.Check.Results, func(r core.PromiseResult) bool { return r.Verdict == core.PromiseFail }) {
+	check := core.GoalCheck{TaskID: t.ID, Round: 1, At: c.at, Promises: g.Promises, Tasks: in}
+	if g.Check != nil && g.Check.Broken() {
 		check.Round = g.Check.Round + 1
 	}
 	g.Check = &check
@@ -285,6 +298,10 @@ func (c *cx) checkGoal(e core.Epic) (bool, error) {
 		return c.chatOfCheck(e, t)
 	})
 }
+
+// quoted is a person's or an agent's text as Quadit repeats it: whoever it
+// names is not called on again.
+func quoted(text string) string { return strings.ReplaceAll(text, "@", "@\u2060") }
 
 // chatOfCheck has the chat e's goal was agreed in, or its project's, hear
 // how task t, its check, turns out, as of a task it handed off.
@@ -343,6 +360,9 @@ func goalCheckAsked(c *cx, a goalCheckArgs) error {
 	if err := c.mayWriteIn(e.ProjectID); err != nil {
 		return err
 	}
+	if person, _, _ := c.asking(); person == "" {
+		return forbidden("a goal is checked for a person: an agent asks for it in a run")
+	}
 	st, err := c.reads().goalOf(e)
 	if err != nil {
 		return err
@@ -353,7 +373,7 @@ func goalCheckAsked(c *cx, a goalCheckArgs) error {
 	case st.Checking:
 		return conflictErr("“%s” is being checked already", e.Name)
 	}
-	started, err := c.checkGoal(e)
+	started, err := c.checkGoal(e, st.in)
 	if err == nil && !started {
 		return conflictErr("no agent can check it now")
 	}
@@ -390,13 +410,16 @@ func goalResult(c *cx, a goalResultArgs) error {
 	if err != nil {
 		return err
 	}
-	if e == nil {
+	if e == nil || c.actor.UserID != t.AssigneeID {
 		return only
 	}
 	g := *e.Goal
 	i := slices.IndexFunc(g.Promises, func(p core.GoalPromise) bool { return p.N == a.Promise })
 	if i < 0 {
 		return invalid("promise", "“%s” has no promise P%d", e.Name, a.Promise)
+	}
+	if !slices.Contains(g.Check.Promises, g.Promises[i]) {
+		return conflictErr("P%d was changed since this check began: leave it out, it is checked again after this one", a.Promise)
 	}
 	if !slices.Contains(core.PromiseVerdicts, a.Verdict) {
 		return oneOf("verdict", "verdict", a.Verdict, core.PromiseVerdicts)
@@ -405,7 +428,7 @@ func goalResult(c *cx, a goalResultArgs) error {
 	if note == "" && a.Verdict != core.PromisePass {
 		return invalid("note", "say what is wrong with it, or why it could not be checked")
 	}
-	body := fmt.Sprintf("**P%d %s:** %s", a.Promise, foundWords[a.Verdict], g.Promises[i].Text)
+	body := fmt.Sprintf("**P%d %s:** %s", a.Promise, foundWords[a.Verdict], quoted(g.Promises[i].Text))
 	if note != "" {
 		body += "\n\n" + note
 	}

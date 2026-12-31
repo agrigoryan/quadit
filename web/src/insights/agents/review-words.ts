@@ -18,6 +18,7 @@ function why(s: ReviewStanding, { me, name }: Names): string {
     return t(yours ? "reviews.whyNot.you" : "reviews.whyNot.other", { name: name(s.by) });
   }
   if (s.why === "small") return t("reviews.why.small", { lines: t("reviews.lines", { n: s.lines ?? 0 }) });
+  if (s.why === "goal" && !s.applies) return t("reviews.whyNot.goal");
   return s.why === "none" ? "" : t(`reviews.why.${s.why}`);
 }
 

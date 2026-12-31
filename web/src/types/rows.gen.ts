@@ -391,6 +391,8 @@ export interface GoalCheck {
   task_id: string;
   round: number;
   at: number;
+  promises?: GoalPromise[];
+  tasks?: string[];
   results?: PromiseResult[];
 }
 

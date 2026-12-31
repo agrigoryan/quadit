@@ -83,6 +83,9 @@ func goalPropose(c *cx, a goalProposeArgs) error {
 	if err := c.mayWriteIn(e.ProjectID); err != nil {
 		return err
 	}
+	if chat.ProjectID != "" && chat.ProjectID != e.ProjectID {
+		return invalid("chat", "a goal is proposed in the agent chat of its own project, or in a person's own")
+	}
 	g := core.Goal{}
 	if e.Goal != nil {
 		g = *e.Goal
@@ -115,8 +118,26 @@ func goalPropose(c *cx, a goalProposeArgs) error {
 	if err != nil {
 		return err
 	}
-	g.Asked = &core.GoalAsk{Promises: list, LeftOut: leftOut, DecisionID: c.subRef, Review: a.Review}
-	return c.saveGoal(e, &g)
+	asked := c.subRef
+	var d core.Decision
+	if err := c.tx.Get(c.ctx, &d, store.Eq("id", asked)); err != nil {
+		return err
+	}
+	if d.AskedID != "" {
+		may, err := c.writesIn(d.AskedID, e.ProjectID)
+		if err != nil {
+			return err
+		}
+		if !may {
+			return invalid("ask", "whoever is asked to approve a goal must be able to write in its project")
+		}
+	}
+	g.Asked = &core.GoalAsk{Promises: list, LeftOut: leftOut, DecisionID: asked, Review: a.Review}
+	if err := c.saveGoal(e, &g); err != nil {
+		return err
+	}
+	// What only an earlier list named is gone, and its number free.
+	return c.dropPromises(e, g.Known())
 }
 
 // goalEpic is the epic a goal is proposed for: by id, or by name in the
@@ -253,6 +274,9 @@ func (c *cx) goalAnswered(d core.Decision, chat Work, a decisionPickArgs, agreed
 	if e == nil || e.Goal.Asked.SentBack {
 		return conflictErr("this goal was changed since: answer the list proposed last")
 	}
+	if err := c.mayWriteIn(e.ProjectID); err != nil {
+		return err
+	}
 	if a.Review != "" && (!agreed || a.Review != core.ReviewYes && a.Review != core.ReviewNo) {
 		return oneOf("review", "review", a.Review, []string{core.ReviewYes, core.ReviewNo})
 	}
@@ -296,10 +320,14 @@ func (c *cx) goalAskGone(d core.Decision) error {
 	}
 	g := *e.Goal
 	g.Asked = nil
+	left := &g
 	if g.Holds() {
-		return c.saveGoal(*e, nil)
+		left = nil
 	}
-	return c.saveGoal(*e, &g)
+	if err := c.saveGoal(*e, left); err != nil {
+		return err
+	}
+	return c.dropPromises(*e, left.Known())
 }
 
 // agree has the actor agree, for epic e, to list: what goal g becomes. No
@@ -357,7 +385,7 @@ func goalAgreed(c *cx, a goalAgreeArgs) error {
 	if c.actor.Kind != core.KindPerson || c.run != nil {
 		return forbidden("a goal is a person's to agree to: propose it with goal.propose (quadit goal)")
 	}
-	e, err := loadLive[core.Epic](c, "epic", "epic", a.Epic)
+	e, err := c.readableEpic("epic", a.Epic)
 	if err != nil {
 		return err
 	}
@@ -428,22 +456,18 @@ func (c *cx) taskPromises(epicID string, ns []int) ([]int, error) {
 	return ns, nil
 }
 
-// goalReview is the goal t's change is made for, as its reviews go by it:
-// none when t's epic has none that was agreed; its check is no change to
-// review.
-func (r runReads) goalReview(t core.Task) (core.Goal, error) {
+// goalReview is what the goal t's change is made for says of its review,
+// and who agreed to it: nothing when t's epic has none that was agreed.
+// check says that t is the goal's check, which is no change to review.
+func (r runReads) goalReview(t core.Task) (review, by string, check bool, err error) {
 	if t.EpicID == "" {
-		return core.Goal{}, nil
+		return "", "", false, nil
 	}
 	var e core.Epic
 	if there, err := store.Find(r.ctx, r.db, &e, store.Eq("id", t.EpicID), store.Live); err != nil || !there || e.Goal == nil || e.Goal.AgreedAt == 0 {
-		return core.Goal{}, err
+		return "", "", false, err
 	}
-	g := *e.Goal
-	if g.Check != nil && g.Check.TaskID == t.ID {
-		g.Review = core.ReviewNo
-	}
-	return g, nil
+	return e.Goal.Review, e.Goal.AgreedBy, e.Goal.Check != nil && e.Goal.Check.TaskID == t.ID, nil
 }
 
 // readGoals reads into st which epics of its tasks wait for a person to

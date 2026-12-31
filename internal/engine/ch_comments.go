@@ -324,6 +324,11 @@ func (c *cx) workMessage(cm core.Message, t Work, a commentCreateArgs) error {
 			}
 		}
 	}
+	if t.Task != nil && cm.Kind != core.MessageResult && len(mentioned) == 0 {
+		if err := c.chatSendsBack(*t.Task, note, what); err != nil {
+			return err
+		}
+	}
 	if err := c.notifyWatchers(t, note, what); err != nil {
 		return err
 	}
@@ -530,13 +535,36 @@ func (c *cx) commentReaches(cm core.Message, t Work) ([]core.Member, error) {
 // a comment that mentions members is for them, and an agent's comment is
 // for the agents it mentions or hands the task to, so that an agent is
 // woken only for what is asked of it, and two agents do not keep answering
-// each other.
+// each other. (A chat sending back a task it handed off asks: chatSendsBack.)
 func (c *cx) notFor(userID string, mentioned []core.Member) (bool, error) {
 	named := slices.ContainsFunc(mentioned, func(m core.Member) bool { return m.UserID != c.actor.UserID })
 	if c.actor.Kind != core.KindAgent && !named {
 		return false, nil
 	}
 	return c.isAgent(userID)
+}
+
+// chatSendsBack tells the agent task t is with of a comment that names nobody
+// when a chat that handed t off makes it while t is open: it says what is
+// still missing, and the agent goes on with that, the chat's own agent too.
+func (c *cx) chatSendsBack(t core.Task, note string, what about) error {
+	if c.run == nil || t.AssigneeID == "" || t.ThreadID == c.run.ThreadID {
+		return nil
+	}
+	rows, err := c.handoffsOn(t.ID)
+	if err != nil || !slices.ContainsFunc(rows, func(h core.Handoff) bool { return h.ThreadID == c.run.ThreadID }) {
+		return err
+	}
+	if left, err := c.leftOpen(t); err != nil || !left {
+		return err
+	}
+	if agent, err := c.isAgent(t.AssigneeID); err != nil || !agent {
+		return err
+	}
+	self := c.selfNotify
+	defer func() { c.selfNotify = self }()
+	c.selfNotify = true
+	return c.notifyTask(t.AssigneeID, note, TaskWork(t), what)
 }
 
 // threadPeople are those a reply, which mentions the members given,

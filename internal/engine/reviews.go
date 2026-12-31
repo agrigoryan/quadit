@@ -104,7 +104,7 @@ func (r runReads) reviewOf(t core.Task) (ReviewStanding, error) {
 	if len(reviews) > 0 {
 		out.Last = &reviews[0]
 	}
-	goal, err := r.goalReview(t)
+	goal, agreedBy, check, err := r.goalReview(t)
 	if err != nil {
 		return out, err
 	}
@@ -115,10 +115,12 @@ func (r runReads) reviewOf(t core.Task) (ReviewStanding, error) {
 		out.Why, out.By = core.ReviewWhyAsked, t.ReviewBy
 	case t.Review == core.ReviewYes:
 		out.Applies, out.Needed, out.Why, out.By = true, true, core.ReviewWhyAsked, t.ReviewBy
-	case goal.Review == core.ReviewNo:
-		out.Why, out.By = core.ReviewWhyGoal, goal.AgreedBy
-	case goal.Review == core.ReviewYes:
-		out.Applies, out.Needed, out.Why, out.By = true, true, core.ReviewWhyGoal, goal.AgreedBy
+	case check:
+		out.Why = core.ReviewWhyNone
+	case goal == core.ReviewNo:
+		out.Why, out.By = core.ReviewWhyGoal, agreedBy
+	case goal == core.ReviewYes:
+		out.Applies, out.Needed, out.Why, out.By = true, true, core.ReviewWhyGoal, agreedBy
 	case rule == core.ReviewEvery:
 		out.Applies, out.Needed, out.Why = true, true, core.ReviewWhyEvery
 	case rule == core.ReviewLarge:
@@ -133,7 +135,7 @@ func (r runReads) reviewOf(t core.Task) (ReviewStanding, error) {
 	if l := out.Last; l != nil && l.WorktreeID == tree.ID {
 		out.Passed = l.State == core.ReviewPassed && l.Head == tree.RunHead
 		reviewed := l.State == core.ReviewNeedsFix || l.State == core.ReviewPassed || l.Round > 1
-		saidNo := t.Review == core.ReviewNo || t.Review == "" && goal.Review == core.ReviewNo
+		saidNo := t.Review == core.ReviewNo || t.Review == "" && (check || goal == core.ReviewNo)
 		if reviewed && !saidNo && !out.Needed {
 			out.Applies, out.Needed, out.Why = true, true, core.ReviewWhyFix
 		}

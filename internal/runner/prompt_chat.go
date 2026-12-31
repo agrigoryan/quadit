@@ -347,8 +347,14 @@ func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 		closing = strings.TrimSpace(closing + " " + chatScheduled)
 	}
 	closing = strings.TrimSpace(closing + " " + askedBack(asks))
-	if i := slices.IndexFunc(news, func(it wire.Item) bool { return it.Outcome != nil && id.Valid(it.Outcome.Goal) }); i >= 0 {
-		closing = strings.TrimSpace(closing + " " + strings.ReplaceAll(chatNewsGoal, "{epic}", news[i].Outcome.Goal))
+	var checked []string // the goals a check of which ended
+	for _, it := range news {
+		if it.Outcome != nil && id.Valid(it.Outcome.Goal) {
+			checked = append(checked, "`quadit epic "+it.Outcome.Goal+"`")
+		}
+	}
+	if len(checked) > 0 {
+		closing = strings.TrimSpace(closing + " " + strings.ReplaceAll(chatNewsGoal, "{epics}", strings.Join(checked, ", ")))
 	}
 	newsIntro := ""
 	if len(news) > 0 {
@@ -528,7 +534,7 @@ const (
 	chatGoalsShort      = "Larger work starts with a goal {asker} approves (`quadit goal {key} \"NAME\" promise=\"WHAT::PROOF\" left_out=\"…\"`), then its tasks with `epic=\"NAME\" promises=1,3`; a small change needs none."
 	chatGoalsShortSome  = "Larger work of a project whose folder says so starts with a goal {asker} approves (`quadit goal {key} \"NAME\" project=PROJECT promise=\"WHAT::PROOF\" left_out=\"…\"`), then its tasks with `epic=\"NAME\" promises=1,3`; a small change needs none."
 
-	chatNewsGoal = "One of them checked a whole goal: `quadit epic {epic}` says what it found of each promise. Report it to {asker}: open with whether the goal is met, then what the check showed, as short as it can be, with its pictures or videos (their addresses are there, shown as `![NAME](ADDRESS)`), what was left out or could not be checked, and at most one improvement you would suggest. The chat itself shows each promise with what was found, so do not list them all. For each promise that broke, make a task that fixes it (`epic=\"NAME\" promises=N`) without asking first; the goal is checked again once that is merged, unless the epic says it is not: then ask {asker} how to go on. The check's task has nothing to merge."
+	chatNewsGoal = "Where one checked a whole goal, {epics} says what it found of each promise. Report each goal to {asker}: open with whether the goal is met, then what the check showed, as short as it can be, with its pictures or videos (their addresses are there, shown as `![NAME](ADDRESS)`), what was left out or could not be checked, and at most one improvement you would suggest. The chat itself shows each promise with what was found, so do not list them all. For each promise that broke, make a task that fixes it (`epic=\"NAME\" promises=N`) without asking first; the goal is checked again once that is merged, unless the epic says it is not: then ask {asker} how to go on. The check's task has nothing to merge."
 
 	chatPlan = `How you plan:
 - As few tasks as the work allows: work that hangs together is one task with one owner. Make tasks parallel only when they are independent.

@@ -310,7 +310,7 @@ func (c *cx) tellOutcome(t core.Task, rows []core.Handoff, o core.HandoffOutcome
 	}
 	if e, err := c.checkedBy(t); err != nil {
 		return err
-	} else if e != nil {
+	} else if e != nil && o.Outcome == core.OutcomeDone {
 		o.Goal = e.ID
 	}
 	for _, h := range rows {

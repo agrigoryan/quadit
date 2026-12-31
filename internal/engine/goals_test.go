@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -222,6 +223,14 @@ func (g *goalScene) standing(epic string) (*engine.GoalStanding, string) {
 	return st, strings.Join(states, " ")
 }
 
+// taskKey is the key of the task of epic's last check.
+func taskKey(g *goalScene, epic string) string {
+	g.t.Helper()
+	var t core.Task
+	g.ok("the check", g.db().Get(g.ctx(), &t, store.Eq("id", g.epicOf(epic).Goal.Check.TaskID)))
+	return t.Key
+}
+
 func (g *goalScene) clock() {
 	g.t.Helper()
 	g.ok("the goals' clock", g.e.CheckGoals(g.ctx()))
@@ -321,5 +330,169 @@ func TestAGoalIsCheckedOnceItsWorkIsMerged(t *testing.T) {
 			t.Fatal("asked by a person, it was not checked")
 		}
 		g.refused("conflict", g.mia, "goal.check", M{"epic": epic})
+	})
+}
+
+// TestAGoalStaysInItsProject: it is proposed where its project's people
+// read, to one of them, and nobody learns of an epic they may not read.
+func TestAGoalStaysInItsProject(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		g := goalWorld(t, st)
+		g.do(g.owner.ID, "project.create", M{"key": "SEC", "name": "Secret"})
+		g.do(g.owner.ID, "epic.create", M{"project": "SEC", "name": "Hidden plan"})
+		if _, err := g.asRun(g.alpha, g.c.Run.ID, "goal.propose", M{"project": "SEC", "epic": "Hidden plan", "promises": trainPromises}); err == nil {
+			t.Fatal("another project's goal was proposed in this one's chat")
+		}
+		g.do(g.owner.ID, "member.update", M{"id": "@mia", "scope": M{"projects": []string{"SVA"}}})
+		err := g.refused("not_found", g.mia, "goal.agree", M{"epic": "Hidden plam", "promises": trainPromises})
+		if strings.Contains(fmt.Sprintf("%+v", *err), "Hidden plan") {
+			t.Fatalf("a name nobody showed them: %+v", *err)
+		}
+	})
+}
+
+// TestAGoalNeverAgreedLeavesNothing: its decision closed, no task keeps its
+// promises, and the next list starts afresh; one sent back is not taken
+// away by another question of its agent.
+func TestAGoalNeverAgreedLeavesNothing(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		g := goalWorld(t, st)
+		epic := g.byChat("goal.propose", M{"epic": "Train level", "promises": trainPromises}).Ref
+		g.do(g.mia, "milestone.create", M{"epic": epic, "name": "Beta"})
+		key := g.do(g.mia, "task.create", M{"project": "SVA", "title": "Move it"}).Key
+		g.do(g.mia, "task.update", M{"id": key, "milestone": "Beta", "promises": []int{1}})
+		if task := g.task(key); task.EpicID != epic || len(task.Promises) != 1 {
+			t.Fatalf("a milestone and a promise at once: %+v", task)
+		}
+		g.byChat("decision.close", M{"id": g.epicOf(epic).Goal.Asked.DecisionID})
+		if ps := g.task(key).Promises; len(ps) != 0 {
+			t.Fatalf("with no goal the task keeps %v", ps)
+		}
+
+		g.byChat("goal.propose", M{"epic": epic, "promises": trainPromises})
+		asked := g.epicOf(epic).Goal.Asked.DecisionID
+		g.do(g.mia, "decision.pick", M{"id": asked, "outcome": "declined", "note": "And rain"})
+		g.byChat("decision.open", M{"chat": g.chat, "question": "Which rain?", "options": []M{{"label": "Light"}, {"label": "Heavy"}}})
+		if s := g.decision(asked).State; s != core.StateSentBack {
+			t.Fatalf("sent back, with another question asked, it is %s", s)
+		}
+		g.byChat("decision.close", M{"id": asked})
+		if goal := g.epicOf(epic).Goal; goal != nil {
+			t.Fatalf("closed, it leaves %+v", goal)
+		}
+	})
+}
+
+// TestACheckSaysOnlyWhatItSaw: what a check found stands for the promises
+// as they were and the work merged as it began; the rest is checked again.
+// It is over once its task is closed, and a check that found nothing broken
+// ends the count of those that did.
+func TestACheckSaysOnlyWhatItSaw(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		g := goalWorld(t, st)
+		epic := g.do(g.mia, "epic.create", M{"project": "SVA", "name": "Train level"}).Ref
+		g.do(g.mia, "goal.agree", M{"epic": epic, "promises": []M{{"text": "The train moves, @beta says"}, {"text": "It stops"}}})
+		g.finish(g.r, g.c, "On it.")
+		work := func(title string, n int) string {
+			g.k.pass(time.Second)
+			return g.do(g.mia, "task.create", M{"project": "SVA", "title": title, "epic": epic, "promises": []int{n}}).Key
+		}
+		done := func(key string) {
+			g.k.pass(time.Second)
+			g.do(g.mia, "task.update", M{"id": key, "status": "Done"})
+		}
+		// check runs the check now asked, saying verdicts of P1 and P2, and
+		// calls during once its run is at work.
+		o := &outcomeWorld{world: g.world, r: g.r}
+		check := func(during func(), verdicts ...string) {
+			t.Helper()
+			var ct core.Task
+			g.ok("the check", g.db().Get(g.ctx(), &ct, store.Eq("id", g.epicOf(epic).Goal.Check.TaskID)))
+			c := o.claimOf(ct.Key)
+			if during != nil {
+				during()
+			}
+			for i, v := range verdicts {
+				_, err := g.asRun(ct.AssigneeID, c.Run.ID, "goal.result", M{"promise": i + 1, "verdict": v, "note": "Seen"})
+				if (v == "") != (err != nil) {
+					t.Fatalf("P%d %q: %v", i+1, v, err)
+				}
+			}
+			_, err := g.asRun(ct.AssigneeID, c.Run.ID, "task.update", M{"id": ct.Key, "status": "Done"})
+			g.ok("the check done", err)
+			if st, _ := g.standing(epic); st.Checking {
+				t.Fatal("done, it is still under way until its run ends")
+			}
+			g.finish(g.r, c, "Checked.")
+		}
+		states := func(want string) {
+			t.Helper()
+			if _, s := g.standing(epic); s != want {
+				t.Fatalf("%s, want %s", s, want)
+			}
+		}
+
+		move, stop := work("Move", 1), work("Stop", 2)
+		done(move)
+		g.do(g.mia, "goal.check", M{"epic": epic}) // before all is there
+		if task := g.task(taskKey(g, epic)); strings.Contains(task.Description, "@beta") {
+			t.Fatalf("the check calls on whom a promise names: %s", task.Description)
+		}
+		check(func() { done(stop) }, "pass", "pass")
+		states("proven to_check")
+		g.clock()
+		check(func() {
+			g.do(g.mia, "goal.agree", M{"epic": epic, "promises": []M{{"n": 1, "text": "The train moves by itself"}, {"n": 2, "text": "It stops"}}})
+		}, "", "fail")
+		states("to_check broken")
+
+		done(work("Fix", 2))
+		for range core.GoalRounds - 1 {
+			g.clock()
+			check(nil, "pass", "fail")
+			done(work("Fix", 2))
+		}
+		g.clock()
+		check(nil, "pass", "pass")
+		states("proven proven")
+		done(work("More", 2))
+		g.do(g.mia, "epic.update", M{"id": epic, "state": "paused"})
+		before := g.epicOf(epic).Goal.Check.TaskID
+		g.clock()
+		if g.epicOf(epic).Goal.Check.TaskID != before {
+			t.Fatal("a paused epic was checked")
+		}
+		g.do(g.mia, "epic.update", M{"id": epic, "state": "active"})
+		g.clock()
+		if g.epicOf(epic).Goal.Check.TaskID == before {
+			t.Fatal("after a check that found nothing broken, new work was not checked")
+		}
+	})
+}
+
+// TestAChatSendsBackWhatItHandedOff: a comment of a chat's run on a task it
+// handed off that is open asks the task's agent, naming nobody; on a task
+// that is done, or one it has nothing to do with, it asks nobody.
+func TestAChatSendsBackWhatItHandedOff(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		g := goalWorld(t, st)
+		mine := g.byChat("task.create", M{"project": "SVA", "title": "Count them", "assignee": "@beta"}).Key
+		other := g.do(g.mia, "task.create", M{"project": "SVA", "title": "Paint it"}).Key
+		g.do(g.mia, "task.update", M{"id": other, "assignee": "@beta"})
+		asked := func(key string, want int) {
+			t.Helper()
+			g.byChat("message.create", M{"task": key, "body": "The count is missing."})
+			if n := g.rows("notifications", store.Eq("user_id", g.beta), store.Eq("thread_id", g.task(key).ThreadID), store.Eq("type", core.NoteComment)); n != want {
+				t.Fatalf("%s: %d comments for its agent, want %d", key, n, want)
+			}
+		}
+		asked(mine, 1)
+		asked(other, 0)
+		g.do(g.mia, "task.update", M{"id": mine, "status": "Done"})
+		asked(mine, 1)
 	})
 }

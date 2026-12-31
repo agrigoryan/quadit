@@ -45,7 +45,7 @@ export interface GoalStanding {
 /** How far the goal of an epic is; undefined until read, and for an epic without one. Pass undefined to read nothing. */
 export function useGoal(epicId: string | undefined): GoalStanding | undefined {
   const { data } = useLive<{ goal: GoalStanding | null }>(epicId ? `/epics/${epicId}/goal` : null, {
-    only: ["epic", "task", "review", "worktree", "operation"],
+    only: ["epic", "task", "review", "worktree", "operation", "run"],
   });
   return data?.goal ?? undefined;
 }

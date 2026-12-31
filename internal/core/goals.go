@@ -57,10 +57,19 @@ type GoalAsk struct {
 // the checks in a row that found something broken, this one included; 0
 // once another list was agreed since.
 type GoalCheck struct {
-	TaskID  string          `json:"task_id"`
-	Round   int             `json:"round"`
-	At      int64           `json:"at"` // when it was asked
-	Results []PromiseResult `json:"results,omitempty"`
+	TaskID string `json:"task_id"`
+	Round  int    `json:"round"`
+	At     int64  `json:"at"` // when it was asked
+	// Promises are the list as the check was asked it, and Tasks those whose
+	// work was merged then: it says nothing of what came or changed since.
+	Promises []GoalPromise   `json:"promises,omitempty"`
+	Tasks    []string        `json:"tasks,omitempty"`
+	Results  []PromiseResult `json:"results,omitempty"`
+}
+
+// Broken says that the check found a promise that does not hold.
+func (c *GoalCheck) Broken() bool {
+	return slices.ContainsFunc(c.Results, func(r PromiseResult) bool { return r.Verdict == PromiseFail })
 }
 
 // GoalRounds is how many checks in a row Quadit starts by itself.

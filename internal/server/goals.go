@@ -71,11 +71,7 @@ func (who *viewer) goalView(ctx context.Context, epic core.Epic) (*goalView, err
 	if c := g.Check; c != nil {
 		out.CheckedAt, out.Rounds = c.At, c.Round
 		ids = append(ids, c.TaskID)
-		for _, r := range c.Results {
-			if r.Verdict == core.PromiseFail {
-				out.OnRequest = c.Round >= core.GoalRounds && !st.Checking
-			}
-		}
+		out.OnRequest = c.Broken() && c.Round >= core.GoalRounds && !st.Checking
 	}
 	var shown []string
 	for _, p := range st.Promises {
@@ -96,7 +92,7 @@ func (who *viewer) goalView(ctx context.Context, epic core.Epic) (*goalView, err
 		out.Check = keys[g.Check.TaskID]
 	}
 	files := map[string][]attachmentView{}
-	if len(shown) > 0 {
+	if len(shown) > 0 && out.Check != "" { // the check's task is still in this project
 		if files, _, err = who.attachments(ctx, store.In("message_id", shown)); err != nil {
 			return nil, err
 		}

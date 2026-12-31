@@ -43,6 +43,7 @@ export const reviews = {
   "reviews.why.fix": "An earlier version was reviewed",
   "reviews.why.small": "Small change, {lines}",
   "reviews.whyNot.you": "You said to just merge it",
+  "reviews.whyNot.goal": "Changes for this goal aren't reviewed",
   "reviews.whyNot.other": "{name} said to just merge it",
 
   "reviews.verdict.passed": "Passed",

@@ -280,6 +280,7 @@ func (u *taskEdit) milestone() error {
 			return err
 		}
 		p.put("epic_id", t.EpicID, ms.EpicID)
+		t.EpicID = ms.EpicID
 		mid = ms.ID
 	}
 	p.put("milestone_id", t.MilestoneID, mid)
