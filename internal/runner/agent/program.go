@@ -292,6 +292,9 @@ type (
 	// Compacted is the conversation compacted, from Before tokens to
 	// After when told.
 	Compacted struct{ Before, After int64 }
+	// Background is how many commands and subagents work on beside the
+	// agent's turns now, as the program says.
+	Background struct{ Working int }
 	// UsageSaid is what the program told of its use so far, whole.
 	UsageSaid struct{ Usage wire.Usage }
 	// LimitNear is the provider warning that the account nears its usage
@@ -319,6 +322,7 @@ func (SubagentBegun) isEvent()  {}
 func (SubagentEnded) isEvent()  {}
 func (Thought) isEvent()        {}
 func (Compacted) isEvent()      {}
+func (Background) isEvent()     {}
 func (UsageSaid) isEvent()      {}
 func (LimitNear) isEvent()      {}
 func (Noticed) isEvent()        {}

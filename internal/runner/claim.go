@@ -83,6 +83,8 @@ type claim struct {
 	// waitsOn is the agent having answered, asked in this silence: it waits
 	// for something, whether or not a call of its is open.
 	waitsOn bool
+	// aside is whether something of the agent's works on beside its turns.
+	aside bool
 }
 
 // ending is how a claim's run ends: its End, or none (the engine ended
@@ -652,6 +654,8 @@ func (c *claim) sawEvents(events []agent.Event) {
 		case agent.Compacted:
 			// The program's own housekeeping: nothing its reader can use.
 			c.log.Line("claim", fmt.Sprintf("compacted its conversation: %d to %d tokens", ev.Before, ev.After))
+		case agent.Background:
+			c.aside = ev.Working > 0
 		case agent.UnreadableLine, agent.ToolBegun, agent.ToolEnded, agent.SubagentBegun, agent.SubagentEnded:
 			c.tools = true // the work may have had effects: not started again
 			c.sawCall(ev)
@@ -687,7 +691,7 @@ func (c *claim) silenceAllowed() time.Duration {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	switch {
-	case len(c.calls) > 0 || c.waitsOn:
+	case len(c.calls) > 0 || c.aside || c.waitsOn:
 		return c.r.t.idleInCall
 	case !begun:
 		return c.r.t.idleStart

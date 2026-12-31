@@ -28,6 +28,7 @@ type messages struct {
 	said  string    // the id of the message said and not taken; "" for none
 	items []string  // the inbox items it carries
 	taken []string  // items taken, not written yet
+	due   string    // a check to say (check); "" for none
 }
 
 func newMessages(c *claim) *messages {
@@ -63,10 +64,14 @@ func (m *messages) give() {
 	accepted := c.acceptDone
 	c.mu.Unlock()
 	m.mu.Lock()
-	talk, free := m.talk, m.said == ""
+	talk, free, due := m.talk, m.said == "", m.due
+	m.due = ""
 	m.mu.Unlock()
 	if !accepted || talk == nil || !free || c.stopped() {
 		return
+	}
+	if due != "" && m.say(talk, agent.Message{ID: id.New(), Text: due, Check: true}, nil) {
+		return // what waits goes once it is taken
 	}
 	items, err := c.r.eng.Give(c.ref)
 	if err != nil {
@@ -83,21 +88,26 @@ func (m *messages) give() {
 	for i, it := range items {
 		ids[i] = it.ID
 	}
-	m.mu.Lock()
-	if m.said != "" || m.talk != talk {
-		m.mu.Unlock()
-		return // a check went meanwhile: these wait until it is taken
-	}
-	m.said, m.items = msg.ID, ids // before it is said: the program may take it at once
-	m.mu.Unlock()
-	if talk.Say(msg) {
+	if m.say(talk, msg, ids) {
 		c.log.Line("messages", "said to the program: "+msg.ID)
 		return
 	}
 	c.log.Line("messages", "came as its work ended: left for the next run")
+}
+
+// say says msg, which carries items, to talk's program, and whether it can
+// still hear.
+func (m *messages) say(talk *liveTalk, msg agent.Message, items []string) bool {
+	m.mu.Lock()
+	m.said, m.items = msg.ID, items // before it is said: the program may take it at once
+	m.mu.Unlock()
+	if talk.Say(msg) {
+		return true
+	}
 	m.mu.Lock()
 	m.said, m.items = "", nil
 	m.mu.Unlock()
+	return false
 }
 
 // took keeps that the program took the message of id, to be written; false
@@ -116,27 +126,15 @@ func (m *messages) took(id string) bool {
 	return true
 }
 
-// check says text to the program as Quadit's own (agent.Message.Check),
-// unless a person's message is on its way already, which asks as much. It
-// does not say whether the program heard.
+// check has text said to the program as Quadit's own (agent.Message.Check),
+// by the one that says a person's messages, so that the two never cross;
+// not when one of those is on its way already, which asks as much. It does
+// not say whether the program heard.
 func (m *messages) check(text string) {
 	m.mu.Lock()
-	talk, free := m.talk, m.said == ""
-	msg := agent.Message{ID: id.New(), Text: text, Check: true}
-	if talk == nil || !free {
-		m.mu.Unlock()
-		return
-	}
-	m.said = msg.ID // before it is said: the program may take it at once
+	m.due = text
 	m.mu.Unlock()
-	if !talk.Say(msg) {
-		m.mu.Lock()
-		if m.said == msg.ID {
-			m.said = ""
-		}
-		m.mu.Unlock()
-		m.kick() // what it held back
-	}
+	m.kick()
 }
 
 // toWrite are the items taken and not written.
@@ -168,7 +166,7 @@ func (m *messages) talkWith(t agent.Talk) *liveTalk {
 func (m *messages) talkEnded() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.talk, m.said, m.items = nil, "", nil
+	m.talk, m.said, m.items, m.due = nil, "", nil, ""
 }
 
 // liveTalk is an attempt's talk as two speak to it: what reads the

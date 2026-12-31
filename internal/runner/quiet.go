@@ -40,10 +40,11 @@ func (c *claim) signNow() sign {
 }
 
 // isSign is whether an event is the agent's own doing. What a program says
-// by itself is not: its session, its counts, that it passed a message on, that it compacts.
+// by itself is not: its session, its counts, that it passed a message on,
+// that it compacts, what works beside it.
 func isSign(ev agent.Event) bool {
 	switch ev.(type) {
-	case agent.SessionSaid, agent.Compacted, agent.MessageTaken, agent.UsageSaid, agent.LimitNear, agent.Noticed, agent.UnreadableLine:
+	case agent.SessionSaid, agent.Compacted, agent.Background, agent.MessageTaken, agent.UsageSaid, agent.LimitNear, agent.Noticed, agent.UnreadableLine:
 		return false
 	}
 	return true

@@ -990,6 +990,7 @@ func (r *claudeTalk) system(l claudeLine, d claudeDetail) []Event {
 		events = append(events, c)
 	case "background_tasks_changed":
 		r.aside = len(d.Tasks)
+		events = append(events, Background{Working: r.aside})
 	case "task_started":
 		if id := toolKey(d.ToolUseID); r.calls[id].subagent && d.IsBackgrounded {
 			call := r.calls[id]

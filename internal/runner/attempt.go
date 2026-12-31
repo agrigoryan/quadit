@@ -181,7 +181,7 @@ func (c *claim) attempt(ctx context.Context, spec agent.RunSpec, prompt string, 
 	}
 	c.attemptN = n
 	c.mu.Lock()
-	c.calls = map[string]bool{}
+	c.calls, c.aside = map[string]bool{}, false
 	c.sign = c.signNow()
 	c.mu.Unlock()
 	r.log.Info("a run's program started", c.logAttrs()...)
