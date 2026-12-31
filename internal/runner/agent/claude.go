@@ -246,6 +246,12 @@ func (ClaudeCode) Models(ask Asking) ([]core.Model, error) {
 // cloud triggers): when an agent works is Quadit's to say.
 var claudeWithheld = []string{"AskUserQuestion", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "RemoteTrigger"}
 
+// claudeHeartbeat is what Claude Code prints every half minute while it
+// waits: for a command in the background, or one in the foreground.
+var claudeHeartbeat = regexp.MustCompile(`\A\s*\{"type":"(keep_alive|tool_progress)"`)
+
+func (ClaudeCode) Heartbeat(line []byte) bool { return claudeHeartbeat.Match(line) }
+
 // Logged keeps a stream_event's delta as its kind, its block and its size,
 // not its text: a secret said in two pieces is not whole in two lines of
 // the log (the whole block's line, masked, follows); every other line as
@@ -430,7 +436,7 @@ type claudeTalk struct {
 	spec RunSpec
 	in   Input
 	// turning: a turn of the agent's goes on. said are the messages given
-	// and not yet taken; aside, the subagents at work in the background.
+	// and not yet taken; aside, the commands and subagents at work in the background.
 	turning bool
 	// said's value is whether it is a check (Message.Check).
 	said  map[string]bool
@@ -634,11 +640,9 @@ type claudeDetail struct {
 	IsReplay bool   `json:"isReplay"`
 	UUID     string `json:"uuid"`
 	// Tasks are what works in the background now (background_tasks_changed).
-	Tasks []struct {
-		Type string `json:"task_type"`
-	} `json:"tasks"`
-	Model      string `json:"model"`                // system/init's
-	ThinkingMS int64  `json:"thinking_duration_ms"` // an assistant line's, of its thinking
+	Tasks      []json.RawMessage `json:"tasks"`
+	Model      string            `json:"model"`                // system/init's
+	ThinkingMS int64             `json:"thinking_duration_ms"` // an assistant line's, of its thinking
 	Message    *struct {
 		ID    string        `json:"id"`
 		Model string        `json:"model"`
@@ -743,9 +747,10 @@ func (r *claudeTalk) taken(id string) []Event {
 }
 
 // letGo closes the input once nothing more is to come of it: the turn over,
-// no message on its way, and no subagent at work whose end begins another
-// turn. A command left in the background may never end: Claude Code decides
-// how long it waits for one, once its input is closed.
+// no message on its way, and nothing at work in the background, whose end
+// begins another turn. A command left there may never end, and with its
+// input closed Claude Code (2.1.358) waited for one past the 10 minutes it
+// documents, out of reach: open, the agent can be asked to look at it.
 func (r *claudeTalk) letGo() {
 	if !r.over && !r.turning && len(r.said) == 0 && r.aside == 0 {
 		r.over = true
@@ -984,12 +989,7 @@ func (r *claudeTalk) system(l claudeLine, d claudeDetail) []Event {
 		}
 		events = append(events, c)
 	case "background_tasks_changed":
-		r.aside = 0
-		for _, t := range d.Tasks {
-			if t.Type == "local_agent" {
-				r.aside++
-			}
-		}
+		r.aside = len(d.Tasks)
 	case "task_started":
 		if id := toolKey(d.ToolUseID); r.calls[id].subagent && d.IsBackgrounded {
 			call := r.calls[id]

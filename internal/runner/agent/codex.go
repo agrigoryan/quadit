@@ -192,6 +192,8 @@ func (Codex) Keeps(name string) bool {
 	return strings.HasPrefix(name, "OPENAI_") || slices.Contains(codexKept, name)
 }
 
+func (Codex) Heartbeat([]byte) bool { return false }
+
 // Logged keeps, of a piece of a text or an output (a delta) and of an
 // answer to a request, what it is and its size: a secret said in two
 // pieces is not whole in two lines of the log (the whole item's line,

@@ -251,7 +251,9 @@ func (c *claim) attempt(ctx context.Context, spec agent.RunSpec, prompt string, 
 		defer readers.Done()
 		defer lines.End()
 		agent.EachLine(pipes.outRead, func(line []byte, discarded bool) {
-			lastOutput.Store(int64(r.d.Clock.Awake()))
+			if discarded || !c.prog.Heartbeat(line) {
+				lastOutput.Store(int64(r.d.Clock.Awake()))
+			}
 			lines.Add(agent.OutputLine{Text: line, Discarded: discarded})
 		})
 	})

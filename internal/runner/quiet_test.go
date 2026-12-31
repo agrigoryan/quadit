@@ -119,3 +119,33 @@ func TestWhatWasSaidBeforeACheckIsNoAnswer(t *testing.T) {
 		t.Fatalf("the answer %q", end.Final)
 	}
 }
+
+// Claude Code with a command left in the background says over and over that
+// it is there: it is asked all the same, its turn over, and what it said
+// before is no answer.
+func TestClaudeCodeIsAskedOfACommandInTheBackground(t *testing.T) {
+	t.Parallel()
+	zero := 0
+	works := func(tasks string) fakeagent.Step {
+		return fakeagent.Step{Out: `{"type":"system","subtype":"background_tasks_changed","tasks":[` + tasks + `],"session_id":"{session}"}`}
+	}
+	says := func(words string) fakeagent.Step {
+		return fakeagent.Step{Out: `{"type":"result","subtype":"success","is_error":false,"result":"` + words + `","session_id":"{session}"}`}
+	}
+	gate := filepath.Join(t.TempDir(), "gate")
+	w := newWorld(t, "claude", script(at("claude"), steps(works(`{"task_id":"b1","task_type":"local_bash"}`), says("Waiting for the build."),
+		fakeagent.Step{WaitFor: gate}, fakeagent.Step{Out: `{"type":"keep_alive"}`}, fakeagent.Step{Hear: true}), at("claude"),
+		steps(works(""), says("It hung."), fakeagent.Step{Closed: true}, fakeagent.Step{Exit: &zero})))
+	run := w.request(w.grant("SVA-12"))
+	w.serve()
+	w.waitFor(t, "the accept", func() bool { return w.accepted(run) != nil })
+	w.settle()
+	w.clock.holdAwake()
+	w.clock.advance(w.times.quiet.first - time.Second)
+	open(t, gate)
+	w.settle()
+	w.clock.advance(time.Second)
+	if end := w.waitEnd(t, run); end.State != wire.StateDone || end.Final != "It hung." || len(w.heard()) != 1 {
+		t.Fatalf("the end %+v, heard %q", end, w.heard())
+	}
+}

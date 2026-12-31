@@ -51,6 +51,9 @@ type Program interface {
 	Keeps(name string) bool
 	// Logged is what the run's log keeps of a line of its output.
 	Logged(line []byte) []byte
+	// Heartbeat is whether a line of its output says only that the program
+	// is there: one that hangs prints it as well.
+	Heartbeat(line []byte) bool
 	// Talk is the talk of one attempt with the program, writing on in.
 	Talk(spec RunSpec, in Input) Talk
 	// SignedIn is the argument list of its passive sign-in check, and
