@@ -88,7 +88,7 @@ func (r runReads) goalOf(e core.Epic) (*GoalStanding, error) {
 		ps := PromiseStanding{GoalPromise: p, State: core.PromiseNotStarted}
 		since := false // whether work for it was merged since the last check began
 		for _, t := range tasks {
-			if !slices.Contains(t.Promises, p.N) || steps[t.ID] == "" {
+			if !slices.Contains(t.Promises, p.N) || steps[t.ID] == "" || check != nil && t.ID == check.TaskID {
 				continue
 			}
 			ps.Tasks = append(ps.Tasks, t.ID)

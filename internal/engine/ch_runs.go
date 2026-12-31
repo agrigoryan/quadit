@@ -240,7 +240,7 @@ func runRetry(c *cx, a runRetryArgs) error {
 	}
 	c.ref = again.ID
 	if run.Reason == core.RunCircles {
-		return c.goRoundAgain(run)
+		return c.lineGoesOn(rootOf(run))
 	}
 	return nil
 }
@@ -296,7 +296,8 @@ func (r runReads) retryWhy(run core.Run, asker core.Member) (string, []core.Noti
 	if err := r.db.List(r.ctx, &latest, store.Q{Where: []store.Cond{store.Eq("session_id", run.SessionID)}, Order: "-requested_at,-id", Limit: 1}); err != nil {
 		return "", nil, err
 	}
-	if len(latest) == 1 && latest[0].ID != run.ID {
+	// What stopped in circles waits, pending, whatever ran there since.
+	if len(latest) == 1 && latest[0].ID != run.ID && run.Reason != core.RunCircles {
 		return "a later run of the agent on this task came after it: ask again from there", nil, nil
 	}
 	if open, err := r.hasOpenRun(run.SessionID); err != nil || open {
@@ -369,15 +370,18 @@ func (r runReads) retryWhy(run core.Run, asker core.Member) (string, []core.Noti
 
 // RunsToRetry says which of runs person asker may ask again now
 // (run.retry): by run id. Only the latest run of each conversation among
-// runs is looked at, and only one that was for asker, so it reads the
+// runs is looked at, with those stopped in circles, and only one that was for asker, so it reads the
 // same in any number of runs.
 func RunsToRetry(ctx context.Context, db store.DB, asker core.Member, runs []core.Run, now int64) (map[string]bool, error) {
 	out := map[string]bool{}
 	if asker.Kind == core.KindAgent || !asker.Role.AtLeast(core.RoleMember) || asker.Scope != nil && asker.Scope.ReadOnly {
 		return out, nil
 	}
-	latest := map[string]core.Run{}
+	latest := map[string]core.Run{} // by conversation; each stopped in circles by itself
 	for _, run := range runs {
+		if run.Reason == core.RunCircles {
+			latest[run.ID] = run
+		}
 		if had, ok := latest[run.SessionID]; !ok || run.RequestedAt > had.RequestedAt || run.RequestedAt == had.RequestedAt && run.ID > had.ID {
 			latest[run.SessionID] = run
 		}

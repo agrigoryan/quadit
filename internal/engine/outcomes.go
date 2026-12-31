@@ -445,11 +445,7 @@ func (c *cx) wakeForOutcome(agent core.Member, n *core.Notification, chat Work) 
 	if err != nil {
 		return nil, err
 	}
-	var task core.Task
-	if err := c.tx.Get(c.ctx, &task, store.Eq("id", h.TaskID)); err != nil {
-		return nil, err
-	}
-	if n.Root, err = c.rootHere(task.ThreadID); err != nil {
+	if n.Root, err = c.rootOfOutcome(h); err != nil {
 		return nil, err
 	}
 	v, err := c.reads().decideOutcome(agent, conv, h.AskedBy, n.Root)
@@ -457,9 +453,7 @@ func (c *cx) wakeForOutcome(agent core.Member, n *core.Notification, chat Work) 
 		return nil, err
 	}
 	run := c.newRun(conv, chat.ProjectID, h.AskedBy, n.Root, true, n.Seq, n.Type, v)
-	if v.reason != "" {
-		n.RunID = run.ID
-	}
+	startedBy(n, run)
 	return &run, nil
 }
 
@@ -476,7 +470,7 @@ func (r runReads) decideOutcome(agent core.Member, conv core.AgentSession, asked
 	if agent.Program == "" {
 		return verdict{reason: core.RunNoProgram}, nil
 	}
-	if v, err := r.inCircles(conv, root, true); err != nil || v != (verdict{}) {
+	if v, err := r.inCircles(conv, root); err != nil || v != (verdict{}) {
 		return v, err
 	}
 	open, err := r.hasOpenRun(conv.ID)

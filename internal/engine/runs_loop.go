@@ -3,33 +3,37 @@
 // is stopped is a line of work that goes round and round.
 //
 // Every run belongs to the line of the person's words it goes back to
-// (core.Run.Root), across tasks, chats and the tasks agents make. A line
-// moves when a run leaves something new on its branch, or when a person says
-// to go on. It goes in circles once agents asked for many runs in it since
-// it last moved: on one task (circleOnTask), or anywhere (circleInLine). One
-// that keeps moving without end is stopped too, much later (circleInAll).
+// (core.Run.Root), across tasks, chats and the tasks agents make, whoever
+// asks for it: an agent, or the server going on with their work (a review's
+// findings, a goal's check). A line moves when a run leaves something new, or
+// when a person says to go on. It goes in circles once many runs ended in it
+// since it last moved: on one task or chat (circleOnThread), or anywhere
+// (circleInLine). One that keeps moving without end is stopped too, much
+// later (circleInAll).
 //
-// The run that would be one more does not start (core.RunCircles), and its
-// person is told, once for the line. Continue (run.retry) starts it, with
-// all that was stopped in the line, and counting begins anew.
+// What would start one more is kept, pending, with a run that did not start
+// (core.RunCircles) to say so, and its person is told. The line goes on with
+// all that waits in it (lineGoesOn) when that person says Continue
+// (run.retry), or when a run still at work leaves something new after all.
 
 package engine
 
 import (
 	"cmp"
+	"slices"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/runner/wire"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
-// How many runs agents ask for in one line of work before it goes in
+// How many runs one line of work has before it goes in
 // circles. They are far past what work that gets somewhere needs, and no
 // setting: a person's Continue is the way past them.
 const (
-	circleOnTask = 12
-	circleInLine = 200
-	circleInAll  = 1000
+	circleOnThread = 12
+	circleInLine   = 200
+	circleInAll    = 1000
 )
 
 // rootOf is the root of run's line: itself, for one from before lines had
@@ -63,78 +67,99 @@ func (r runReads) rootOfEpic(epicID string) (string, error) {
 }
 
 // rootHere is the root of the line that an item the change makes on thread
-// belongs to: that of the change's run; when the server goes on with an
-// agent's work, that of the work on thread; "" for a person's own words, a
-// schedule's among them, which begin a line.
-func (c *cx) rootHere(thread core.ThreadID) (string, error) {
+// belongs to: that of the change's run; when the server goes on with work
+// done already, that of the work on thread; "" for a person's own words, a
+// schedule's among them, which begin a line. own says it is a person's.
+func (c *cx) rootHere(thread core.ThreadID) (root string, own bool, err error) {
 	switch {
 	case c.root != "":
-		return c.root, nil
+		return c.root, false, nil
 	case c.schedule != nil:
-		return "", nil
+		return "", true, nil
 	case c.run != nil:
-		return rootOf(*c.run), nil
-	case c.system || c.asksFor != "" || c.actor.Kind == core.KindAgent:
-		return c.reads().rootOn(thread)
+		return rootOf(*c.run), false, nil
+	case c.system || c.origin != "" || c.asksFor != "" || c.actor.Kind == core.KindAgent:
+		root, err = c.reads().rootOn(thread)
+		return root, false, err
 	}
-	return "", nil
+	return "", true, nil
 }
 
-// leftMoved marks run, about to end, as one that left something new on its
-// task's branch, when the tree it ends with says so. It is asked before the
-// run ends: its end may start the next.
-func (c *cx) leftMoved(run core.Run, now *wire.Tree) error {
-	if now == nil || now.Head == "" || now.Ahead <= 0 || run.ReviewID != "" {
-		return nil
+// rootOfOutcome is rootHere for how the task that h handed off turned out:
+// one no run worked on goes back to the run that handed it off.
+func (c *cx) rootOfOutcome(h core.Handoff) (string, error) {
+	var t core.Task
+	if err := c.tx.Get(c.ctx, &t, store.Eq("id", h.TaskID)); err != nil {
+		return "", err
+	}
+	root, own, err := c.rootHere(t.ThreadID)
+	if err != nil || own || root != "" || h.RunID == "" {
+		return root, err
+	}
+	return c.reads().latestRoot(store.Eq("id", h.RunID))
+}
+
+// leftMoved marks run, about to end, as one that left something new: a commit
+// on its task's branch, when the tree it ends with says so, or, where it
+// worked in the project's folder itself, files it changed. It says whether it
+// did. It is asked before the run ends: its end may start the next.
+func (c *cx) leftMoved(run core.Run, now *wire.Tree, files int) (bool, error) {
+	if run.ReviewID != "" {
+		return false, nil
 	}
 	var own core.RunSource
-	if there, err := store.Find(c.ctx, c.tx, &own, store.Eq("run_id", run.ID), store.Eq("role", core.SourceOwn)); err != nil || !there || own.WorktreeID == "" {
-		return err
+	there, err := store.Find(c.ctx, c.tx, &own, store.Eq("run_id", run.ID), store.Eq("role", core.SourceOwn))
+	if err != nil {
+		return false, err
 	}
-	var tree core.Worktree
-	if err := c.tx.Get(c.ctx, &tree, store.Eq("id", own.WorktreeID)); err != nil {
-		return err
+	moved := files > 0
+	if there && own.WorktreeID != "" {
+		var tree core.Worktree
+		if err := c.tx.Get(c.ctx, &tree, store.Eq("id", own.WorktreeID)); err != nil {
+			return false, err
+		}
+		moved = now != nil && now.Head != "" && now.Ahead > 0 && now.Head != cmp.Or(tree.RunHead, tree.BaseOID)
 	}
-	if now.Head == cmp.Or(tree.RunHead, tree.BaseOID) {
-		return nil
+	if !moved {
+		return false, nil
 	}
-	_, err := c.tx.Update(c.ctx, "runs", map[string]any{"moved": true}, store.Eq("id", run.ID))
-	return err
+	_, err = c.tx.Update(c.ctx, "runs", map[string]any{"moved": true}, store.Eq("id", run.ID))
+	return true, err
 }
 
-// circles reports whether one more run that an agent asks for, on thread
-// (chat: a chat's), would have the line of root go in circles.
-func (r runReads) circles(root string, thread core.ThreadID, chat bool) (bool, error) {
+// circles reports whether the line of root goes in circles, for one more run
+// on thread that no person asks for.
+func (r runReads) circles(root string, thread core.ThreadID) (bool, error) {
 	if root == "" {
 		return false, nil
 	}
 	line := store.Eq("root", root)
-	// Continuations are the same work going on.
-	asked := []store.Cond{line, store.Eq("by_agent", true), store.Null("continues_run")}
 	said, err := r.latestAt("requested_at", line, store.NotNull("retry_of"))
 	if err != nil {
 		return false, err
 	}
-	n, err := r.db.Count(r.ctx, "runs", append(asked, store.Gte("requested_at", said),
-		store.Either(store.NotNull("claimed_at"), store.In("state", core.OpenRunStates)))...)
+	// The first run is a person's; continuations are the same work going on.
+	n, err := r.db.Count(r.ctx, "runs", line, store.Ne("id", root), store.Null("continues_run"), store.Gte("requested_at", said),
+		store.Either(store.NotNull("claimed_at"), store.In("state", core.OpenRunStates)))
 	if err != nil || n >= circleInAll {
 		return err == nil, err
 	}
-	// Runs still queued may yet get somewhere, and what a chat hears of its
-	// tasks is those tasks' work: neither counts.
-	asked = append(asked, store.NotNull("claimed_at"), store.Ne("cause_type", core.NoteHandoff))
 	past := func(most int, where ...store.Cond) (bool, error) {
-		moved, err := r.latestAt("ended_at", append(where, line, store.Eq("moved", true))...)
+		where = append(where, line)
+		moved, err := r.latestAt("ended_at", append(slices.Clip(where), store.Eq("moved", true))...)
 		if err != nil {
 			return false, err
 		}
-		n, err := r.db.Count(r.ctx, "runs", append(append(where, asked...), store.Gte("requested_at", max(said, moved)))...)
+		// Runs under way or queued may yet get somewhere; a review is of
+		// something new; and what a chat hears of its tasks is those tasks'
+		// work, unless its run failed.
+		n, err := r.db.Count(r.ctx, "runs", append(where, store.Ne("id", root), store.Null("continues_run"), store.Null("review_id"),
+			store.NotNull("claimed_at"), store.NotNull("ended_at"), store.Gte("requested_at", max(said, moved)),
+			store.Either(store.Ne("cause_type", core.NoteHandoff), store.Eq("state", core.RunFailed)))...)
 		return n >= most, err
 	}
-	if !chat {
-		if yes, err := past(circleOnTask, store.Eq("thread_id", thread)); err != nil || yes {
-			return yes, err
-		}
+	if yes, err := past(circleOnThread, store.Eq("thread_id", thread)); err != nil || yes {
+		return yes, err
 	}
 	return past(circleInLine)
 }
@@ -152,30 +177,17 @@ func (r runReads) latestAt(at string, where ...store.Cond) (int64, error) {
 	return last[0].RequestedAt, nil
 }
 
-// stoppedInCircles reports whether the conversation's latest run is one that
-// did not start because its line went in circles: what else is asked there
-// in circles waits with it.
-func (r runReads) stoppedInCircles(convID string) (bool, error) {
+// saidInCircles reports whether the latest run that conversation convID has
+// in the line of root says already that it goes in circles.
+func (r runReads) saidInCircles(convID, root string) (bool, error) {
 	var last []core.Run
-	err := r.db.List(r.ctx, &last, store.Q{Where: []store.Cond{store.Eq("session_id", convID)}, Order: "-requested_at,-id", Limit: 1})
+	err := r.db.List(r.ctx, &last, store.Q{Where: []store.Cond{store.Eq("session_id", convID), store.Eq("root", root)}, Order: "-requested_at,-id", Limit: 1})
 	return len(last) == 1 && last[0].Reason == core.RunCircles, err
 }
 
 // tellCircles tells the person run was for that its line goes in circles
-// and stopped, unless their inbox says so of the line already.
+// and that it waits for them.
 func (c *cx) tellCircles(run core.Run) error {
-	var said []core.Notification
-	if err := c.tx.List(c.ctx, &said, store.Where(store.Eq("user_id", run.AskedBy), store.Eq("type", core.NoteCircles), store.Null("archived_at"))); err != nil {
-		return err
-	}
-	for _, n := range said {
-		var of core.Run
-		if there, err := store.Find(c.ctx, c.tx, &of, store.Eq("id", n.EntityID)); err != nil {
-			return err
-		} else if there && rootOf(of) == rootOf(run) {
-			return nil
-		}
-	}
 	t, err := c.work(run.ThreadID)
 	if err != nil {
 		return err
@@ -183,32 +195,53 @@ func (c *cx) tellCircles(run core.Run) error {
 	// It is the stopped agent's, whoever's words asked for the run, and
 	// comes beside what else the change tells them of the thread.
 	key := noteKey(run.AskedBy, core.Notification{ThreadID: run.ThreadID})
-	actor, told := c.actor, c.notified[key]
-	defer func() { c.actor, c.notified[key] = actor, told }()
-	if err := c.as(run.AgentID); err != nil {
-		return err
-	}
+	told := c.notified[key]
 	delete(c.notified, key)
-	return c.notifyTask(run.AskedBy, core.NoteCircles, t, about{entity: "run", id: run.ID})
+	err = c.asAgent(run.AgentID, func() error {
+		return c.notifyTask(run.AskedBy, core.NoteCircles, t, about{entity: "run", id: run.ID})
+	})
+	c.notified[key] = told
+	return err
 }
 
-// goRoundAgain starts the other runs that did not start in run's line, as
-// its person, who said to go on, may ask each again.
-func (c *cx) goRoundAgain(run core.Run) error {
-	var stopped []core.Run
-	if err := c.tx.List(c.ctx, &stopped, store.Q{Where: []store.Cond{store.Eq("root", rootOf(run)), store.Eq("reason", core.RunCircles), store.Ne("id", run.ID)},
-		Order: "requested_at,id"}); err != nil {
+// asAgent runs fn with the agent as the actor its events name.
+func (c *cx) asAgent(agentID string, fn func() error) error {
+	was := c.actor
+	defer func() { c.actor = was }()
+	if err := c.as(agentID); err != nil {
 		return err
 	}
-	for _, other := range stopped {
-		why, carried, err := c.reads().retryWhy(other, c.actor)
-		if err != nil {
-			return err
-		}
-		if why != "" {
+	return fn()
+}
+
+// lineGoesOn starts what waits in the line of root, which went in circles
+// and does no more, in each conversation it was stopped in. With a
+// credential held to some projects, those of the others keep waiting.
+func (c *cx) lineGoesOn(root string) error {
+	var stopped []core.Run
+	if err := c.tx.List(c.ctx, &stopped, store.Q{Where: []store.Cond{store.Eq("root", root), store.Eq("reason", core.RunCircles)}, Order: "requested_at,id"}); err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, run := range stopped {
+		if seen[run.SessionID] || c.mayWriteIn(run.ProjectID) != nil {
 			continue
 		}
-		if _, err := c.askAgain(other, carried); err != nil {
+		seen[run.SessionID] = true
+		if said, err := c.reads().saidInCircles(run.SessionID, root); err != nil {
+			return err
+		} else if !said {
+			continue // it went on already
+		}
+		// Work cut short waits for its person, with what else waits there.
+		if ended, err := c.reads().lastEnded(run.SessionID); err != nil {
+			return err
+		} else if cutShort(ended) {
+			continue
+		}
+		if err := c.asEngine(func() error {
+			return c.asAgent(run.AgentID, func() error { return c.reconsider(run.SessionID) })
+		}); err != nil {
 			return err
 		}
 	}

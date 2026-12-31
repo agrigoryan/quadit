@@ -15,9 +15,9 @@
 //  6. nobody it is for (an agent acting outside any run): a not_started
 //     run, no_asker
 //  7. the agent has no program: not_started, no_program
-//  8. an agent asked (in a run of its own) and the line of work goes in
-//     circles (runs_loop.go): not_started, circles; the item stays pending
-//     when the conversation's latest run says so already
+//  8. no person asked, and the line of work goes in circles
+//     (runs_loop.go): the item stays pending, with a not_started run,
+//     circles, to say so, unless one does already
 //  9. the conversation has an open run: the item stays pending
 //  10. otherwise: a requested run
 //
@@ -50,7 +50,7 @@ func (c *cx) wakeFor(agent core.Member, n *core.Notification, t Work) (*core.Run
 		return c.wakeForOutcome(agent, n, t)
 	}
 	var err error
-	if n.Root, err = c.rootHere(n.ThreadID); err != nil {
+	if n.Root, _, err = c.rootHere(n.ThreadID); err != nil {
 		return nil, err
 	}
 	if c.pendFor != "" {
@@ -67,15 +67,24 @@ func (c *cx) wakeFor(agent core.Member, n *core.Notification, t Work) (*core.Run
 	if err != nil {
 		return nil, err
 	}
-	v, err := c.reads().decide(agent, conv, askedBy, n.Root, byAgent)
+	v, err := c.reads().decide(agent, conv, askedBy, n.Root)
 	if err != nil || v.open || v.held {
 		return nil, err
 	}
 	run := c.newRun(conv, t.ProjectID, askedBy, n.Root, byAgent, n.Seq, n.Type, v)
-	if v.reason != "" {
+	startedBy(n, run)
+	return &run, nil
+}
+
+// startedBy is what item n keeps of the run it started: one that says why
+// nothing started has it attached, but for a line in circles, where it waits,
+// pending, for the line to go on; and its line, so that what is asked again
+// of a run that failed is of the same.
+func startedBy(n *core.Notification, run core.Run) {
+	n.Root = rootOf(run)
+	if run.State == core.RunNotStarted && run.Reason != core.RunCircles {
 		n.RunID = run.ID
 	}
-	return &run, nil
 }
 
 // asking is who the change's words are for, and how it is made. A
@@ -133,34 +142,32 @@ type verdict struct {
 }
 
 // decide is rows 6 to 10 for a waking item of conversation conv, for
-// askedBy, an agent asking or not, in the line of work of root.
-func (r runReads) decide(agent core.Member, conv core.AgentSession, askedBy, root string, byAgent bool) (verdict, error) {
+// askedBy, in the line of work of root ("" for a person's own words).
+func (r runReads) decide(agent core.Member, conv core.AgentSession, askedBy, root string) (verdict, error) {
 	switch {
 	case askedBy == "":
 		return verdict{reason: core.RunNoAsker}, nil
 	case agent.Program == "":
 		return verdict{reason: core.RunNoProgram}, nil
 	}
-	if byAgent {
-		if v, err := r.inCircles(conv, root, false); err != nil || v != (verdict{}) {
-			return v, err
-		}
+	if v, err := r.inCircles(conv, root); err != nil || v != (verdict{}) {
+		return v, err
 	}
 	open, err := r.hasOpenRun(conv.ID)
 	return verdict{open: open}, err
 }
 
-// inCircles is row 8's verdict on an agent's asking in the line of root, in
-// conversation conv (chat: a chat's); zero while the line gets somewhere.
-func (r runReads) inCircles(conv core.AgentSession, root string, chat bool) (verdict, error) {
-	yes, err := r.circles(root, conv.ThreadID, chat)
+// inCircles is row 8's verdict on one more run in the line of root, in
+// conversation conv; zero while the line gets somewhere.
+func (r runReads) inCircles(conv core.AgentSession, root string) (verdict, error) {
+	yes, err := r.circles(root, conv.ThreadID)
 	if err != nil || !yes {
 		return verdict{}, err
 	}
 	if open, err := r.hasOpenRun(conv.ID); err != nil || open {
 		return verdict{open: open}, err // asked again as that run ends
 	}
-	if said, err := r.stoppedInCircles(conv.ID); err != nil || said {
+	if said, err := r.saidInCircles(conv.ID, root); err != nil || said {
 		return verdict{held: said}, err
 	}
 	return verdict{reason: core.RunCircles}, nil

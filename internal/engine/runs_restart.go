@@ -118,14 +118,31 @@ func (c *cx) tellInterrupted(run core.Run) error {
 }
 
 // waitsNoMore takes out of the inbox what said that work on thread was cut
-// short, or stopped in circles, and waits: that of agentID, as a run of it opens (the work went on,
+// short and waits: that of agentID, as a run of it opens (the work went on,
 // or something new was asked of it), or of every agent (""), as a chat is
-// answered by another or starts afresh.
+// answered by another or starts afresh, with what said that it stopped in
+// circles.
 func (c *cx) waitsNoMore(thread core.ThreadID, agentID string) error {
-	said := []store.Cond{store.In("type", []string{core.NoteInterrupted, core.NoteCircles}), store.Eq("thread_id", thread), store.Null("archived_at")}
-	if agentID != "" {
-		said = append(said, store.Eq("actor_id", agentID))
+	on := []store.Cond{store.Eq("thread_id", thread)}
+	if agentID == "" {
+		if err := c.circlesNoMore(on...); err != nil {
+			return err
+		}
+	} else {
+		on = append(on, store.Eq("actor_id", agentID))
 	}
+	return c.saidNoMore(core.NoteInterrupted, on...)
+}
+
+// circlesNoMore takes out of the inbox what said that work stopped in
+// circles, of the items where says.
+func (c *cx) circlesNoMore(where ...store.Cond) error {
+	return c.saidNoMore(core.NoteCircles, where...)
+}
+
+// saidNoMore archives the items of type typ where says, whoever's they are.
+func (c *cx) saidNoMore(typ string, where ...store.Cond) error {
+	said := append(slices.Clip(where), store.Eq("type", typ), store.Null("archived_at"))
 	var rows []core.Notification
 	if err := c.tx.List(c.ctx, &rows, store.Where(said...)); err != nil {
 		return err

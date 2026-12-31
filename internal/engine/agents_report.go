@@ -339,7 +339,8 @@ func (r *Runner) End(ref seam.ClaimRef, e seam.Ended) error {
 				return err
 			}
 		}
-		if err := c.leftMoved(*run, e.Tree); err != nil {
+		moved, err := c.leftMoved(*run, e.Tree, len(end.Files))
+		if err != nil {
 			return err
 		}
 		if err := c.endRun(*run, end, cutAt); err != nil {
@@ -363,6 +364,11 @@ func (r *Runner) End(ref seam.ClaimRef, e seam.Ended) error {
 		if err := c.afterRun(*run); err != nil {
 			return err
 		}
+		if moved {
+			if err := c.lineGoesOn(rootOf(*run)); err != nil {
+				return err
+			}
+		}
 		set := map[string]any{}
 		if e.Plan != nil {
 			plan, err := json.Marshal(e.Plan)
@@ -381,7 +387,7 @@ func (r *Runner) End(ref seam.ClaimRef, e seam.Ended) error {
 		if len(set) == 0 || e.SessionGen != run.SessionGen {
 			return nil
 		}
-		_, err := c.tx.Update(c.ctx, "agent_sessions", set, store.Eq("id", run.SessionID),
+		_, err = c.tx.Update(c.ctx, "agent_sessions", set, store.Eq("id", run.SessionID),
 			store.Eq("generation", run.Generation), store.Eq("session_state", core.SessionOK))
 		return err
 	})

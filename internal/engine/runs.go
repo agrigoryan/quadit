@@ -197,7 +197,10 @@ func (c *cx) openRun(run core.Run) error {
 		if err := c.emit(event{seq: seq, typ: "run.created", entity: "run", entityID: run.ID, place: where, data: core.EventData{Row: run}}); err != nil || !run.Open() {
 			return err
 		}
-		return c.waitsNoMore(run.ThreadID, run.AgentID)
+		if err := c.waitsNoMore(run.ThreadID, run.AgentID); err != nil {
+			return err
+		}
+		return c.circlesNoMore(store.Eq("thread_id", run.ThreadID), store.Eq("actor_id", run.AgentID), store.Eq("user_id", run.AskedBy))
 	})
 	if err != nil || run.Reason != core.RunCircles {
 		return err
@@ -1020,7 +1023,7 @@ func (c *cx) startNext(conv core.AgentSession, ended core.Run) error {
 			byAgent = true
 			v, err = c.reads().decideOutcome(agent, conv, head.AskedBy, head.Root)
 		} else {
-			v, err = c.reads().decide(agent, conv, head.AskedBy, head.Root, byAgent)
+			v, err = c.reads().decide(agent, conv, head.AskedBy, head.Root)
 		}
 		if err != nil || v.open {
 			return err
@@ -1033,8 +1036,15 @@ func (c *cx) startNext(conv core.AgentSession, ended core.Run) error {
 		if err := c.openRun(run); err != nil {
 			return err
 		}
+		if err := c.updateItems([]core.Notification{head}, map[string]any{"root": rootOf(run)}); err != nil {
+			return err
+		}
 		if v.reason == "" {
 			return nil
+		}
+		if v.reason == core.RunCircles {
+			held[head.ID] = true
+			continue
 		}
 		if err := c.carry([]core.Notification{head}, run.ID); err != nil {
 			return err

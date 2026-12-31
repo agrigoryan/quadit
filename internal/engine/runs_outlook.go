@@ -123,7 +123,7 @@ func (e *Engine) runOutlook(ctx context.Context, db store.DB, agent core.Member,
 	v := verdict{reason: core.RunNoAsker}
 	if askedBy != "" {
 		var err error
-		if v, err = r.decide(agent, conv, askedBy, "", byAgent); err != nil {
+		if v, err = r.decide(agent, conv, askedBy, ""); err != nil {
 			return Outlook{}, err
 		}
 	}

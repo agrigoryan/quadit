@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/engine"
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/store"
 	"github.com/agrigoryan/quadit/internal/testdb"
@@ -37,7 +38,7 @@ func (w *world) pass(comp host, key string, other map[string]string) int {
 }
 
 // TestAgentsPassingATaskRoundAreStopped: two agents that keep waking each
-// other on a task are stopped; the person it was for is told once, and
+// other on a task are stopped; the person it was for is told, and
 // Continue lets them go on as long again.
 func TestAgentsPassingATaskRoundAreStopped(t *testing.T) {
 	t.Parallel()
@@ -48,7 +49,7 @@ func TestAgentsPassingATaskRoundAreStopped(t *testing.T) {
 		key := w.do(mia, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
 		comp := w.ready("SVA")
 		other := map[string]string{alpha: "@beta", beta: "@alpha"}
-		if n := w.pass(comp, key, other); n != 13 { // mia's own and twelve that agents asked for
+		if n := w.pass(comp, key, other); n < 13 || n > 14 { // mia's own, twelve that agents asked for, and one at work as the twelfth ended
 			t.Fatalf("they passed it %d times", n)
 		}
 		var stopped []core.Run
@@ -65,7 +66,7 @@ func TestAgentsPassingATaskRoundAreStopped(t *testing.T) {
 		if w.toldCircles(mia) != 0 {
 			t.Fatal("it goes on, and the inbox still says it is stopped")
 		}
-		if n := w.pass(comp, key, other); n != 13 || w.toldCircles(mia) != 1 {
+		if n := w.pass(comp, key, other); n < 13 || n > 14 || w.toldCircles(mia) != 1 {
 			t.Fatalf("told to go on, they passed it %d more times, told %d", n, w.toldCircles(mia))
 		}
 	})
@@ -118,7 +119,7 @@ func TestWorkThatMovesIsNotInCircles(t *testing.T) {
 		}
 		// Even one that commits is not without end.
 		w.roundsOf(beta, key, 800, c.Run.ID)
-		if run := asks("The last"); run.Reason != core.RunCircles || w.toldCircles(mia) != 1 {
+		if run := asks("The last"); run.Reason != core.RunCircles || w.toldCircles(mia) != 2 { // each task stopped says so
 			t.Fatalf("a thousand runs from one word: %+v, told %d", run, w.toldCircles(mia))
 		}
 	})
@@ -151,17 +152,17 @@ func TestAChatInCirclesGoesOnWithAllOfIt(t *testing.T) {
 		if err := w.db().List(w.ctx(), &stopped, store.Q{Where: []store.Cond{store.Eq("reason", core.RunCircles)}, Order: "requested_at,id"}); err != nil {
 			t.Fatal(err)
 		}
-		if len(stopped) != 2 || w.toldCircles(o.mia) != 1 {
+		if len(stopped) != 2 || w.toldCircles(o.mia) != 2 {
 			t.Fatalf("stopped %+v, told %d times", stopped, w.toldCircles(o.mia))
 		}
 		w.do(o.mia, "run.retry", M{"id": stopped[0].ID})
 		open := map[string]bool{}
 		for _, agent := range []string{o.alpha, o.beta} {
 			for _, run := range w.runsOf(agent) {
-				open[run.RetryOf] = open[run.RetryOf] || run.Open()
+				open[run.SessionID] = open[run.SessionID] || run.Open()
 			}
 		}
-		if !open[stopped[0].ID] || !open[stopped[1].ID] || w.toldCircles(o.mia) != 0 {
+		if !open[stopped[0].SessionID] || !open[stopped[1].SessionID] || w.toldCircles(o.mia) != 0 {
 			t.Fatalf("one Continue started %v of %+v, still told %d", open, stopped, w.toldCircles(o.mia))
 		}
 	})
@@ -205,6 +206,85 @@ func TestARunThatCommitsMovesItsLine(t *testing.T) {
 		rs.built(headH1, 30)
 		if rs.run(run).Moved {
 			t.Fatal("it committed nothing, and is marked")
+		}
+	})
+}
+
+// TestWhatStoppedInCirclesIsNotLost: what waits in a line that goes in
+// circles stays its person's to go on with, whoever else has the agent work
+// there meanwhile, and starts by itself once a run that was still at work
+// leaves something new.
+func TestWhatStoppedInCirclesIsNotLost(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		w := newWorld(t, st)
+		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
+		mia, ana, beta := w.person("mia"), w.person("ana"), w.agent("beta")
+		w.agent("alpha")
+		key := w.do(mia, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
+		comp := w.ready("SVA")
+		c := w.claim(comp)
+		w.roundsOf(beta, key, 12, c.Run.ID)
+		if _, err := w.asRun(w.run(c.Run.ID).AgentID, c.Run.ID, "message.create", M{"task": key, "body": "@beta your turn"}); err != nil {
+			t.Fatal(err)
+		}
+		runs := w.runsOf(beta)
+		stopped := runs[len(runs)-1]
+		w.finish(comp, c, "Passed on.")
+		w.do(ana, "message.create", M{"task": key, "body": "@beta what is this?"})
+		w.finish(comp, w.claim(comp), "A boss.")
+		if stopped.Reason != core.RunCircles || w.toldCircles(mia) != 1 {
+			t.Fatalf("another person's words: %+v, told %d", stopped, w.toldCircles(mia))
+		}
+		w.do(mia, "run.retry", M{"id": stopped.ID})
+		if run := w.openRun(beta); run.AskedBy != mia || run.RetryOf != stopped.ID {
+			t.Fatalf("she went on with it: %+v", run)
+		}
+	})
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		rs := reviewWorld(t, st, nil)
+		var beta core.Member
+		rs.ok("beta", rs.db().Get(rs.ctx(), &beta, store.Eq("handle", "beta")))
+		root := rs.run(rs.g.Ref.Run).Root
+		rs.roundsOf(beta.UserID, rs.key, 12, root)
+		if _, err := rs.asRun(rs.run(rs.g.Ref.Run).AgentID, rs.g.Ref.Run, "message.create", M{"task": rs.key, "body": "@beta your turn"}); err != nil {
+			t.Fatal(err)
+		}
+		runs := rs.runsOf(beta.UserID)
+		if last := runs[len(runs)-1]; last.Reason != core.RunCircles {
+			t.Fatalf("in circles: %+v", last)
+		}
+		rs.built(headH1, 30)
+		if run := rs.openRun(beta.UserID); run.Root != root || rs.toldCircles(rs.owner.ID) != 0 {
+			t.Fatalf("it committed after all: %+v, told %d", run, rs.toldCircles(rs.owner.ID))
+		}
+	})
+}
+
+// TestWhatNoRunWorkedOnIsOfTheLineThatMadeIt: how a task turned out by the
+// server's own doing goes back to the run that made the task, and is no new
+// word of a person's.
+func TestWhatNoRunWorkedOnIsOfTheLineThatMadeIt(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		o := newOutcomeWorld(t, st)
+		first := o.runsOf(o.alpha)[0]
+		if err := o.e.System(o.ctx(), o.ws.ID, o.owner.ID, func(s *engine.Sys) error {
+			s.From(id.New())
+			return s.Do("task.update", M{"id": "SVA-2", "status": "Done"})
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if run := o.openRun(o.alpha); run.Root != first.ID || o.told()[0].Root != first.ID {
+			t.Fatalf("a rule's doing: %+v, %+v; the line is %s", run, o.told(), first.ID)
+		}
+		// A person's own act begins a line, which what is asked again stays in.
+		c := o.claimOf(o.chat)
+		o.do(o.mia, "task.update", M{"id": "SVA-1", "status": "Canceled"})
+		o.finish(o.r, c, "Lights on.")
+		told := o.told()
+		if last := told[len(told)-1]; last.Root == first.ID || last.AskedBy != o.mia {
+			t.Fatalf("a person's own act: %+v", last)
 		}
 	})
 }
