@@ -262,6 +262,50 @@ func TestWhatAReviewFindsGoesBackToTheBuilder(t *testing.T) {
 	})
 }
 
+// TestAResultHandedBackIsReviewed: an agent that posts its result and
+// leaves its task open for its person has the change reviewed at once; what
+// the review finds is the builder's move, not the person's; and what passed
+// merges only once the task is done, with no second review.
+func TestAResultHandedBackIsReviewed(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		rs := reviewWorld(t, st, M{"review": "every"})
+		result := func() {
+			run := rs.run(rs.g.Ref.Run)
+			_, err := rs.asRun(run.AgentID, run.ID, "message.create", M{"task": rs.key, "kind": "result", "body": "The boss is drawn."})
+			rs.ok("the result", err)
+		}
+		result()
+		if task := rs.task(rs.key); task.WaitingOnID != rs.owner.ID {
+			t.Fatalf("handed back: %+v", task)
+		}
+		rs.built(headH1, 5)
+		if rv := rs.last(); rv.State != core.ReviewAsked {
+			t.Fatalf("not reviewed: %+v", rv)
+		}
+		rs.start()
+		rs.verdict("fix", "No head.", headH1)
+		if task := rs.task(rs.key); task.WaitingOnID != "" {
+			t.Fatalf("still the person's move: %+v", task)
+		}
+		rs.start()
+		if rs.g.Review != nil || len(rs.g.Items) != 1 || rs.g.Items[0].Type != core.NoteReview {
+			t.Fatalf("back to the builder: %+v", rs.g)
+		}
+		result()
+		rs.built(headH2, 6)
+		rs.start()
+		rs.verdict("pass", "It has a head.", headH2)
+		if task := rs.task(rs.key); rs.last().State != core.ReviewPassed || task.WaitingOnID != rs.owner.ID || len(rs.merges()) != 0 {
+			t.Fatalf("passed: %+v, %+v", rs.last(), task)
+		}
+		rs.status("Done")
+		if ops := rs.merges(); len(ops) != 1 || rs.last().Round != 2 {
+			t.Fatalf("done: %+v, %+v", ops, rs.last())
+		}
+	})
+}
+
 // TestAVerdictIsOfTheVersionReviewed: a reviewer that moved the branch
 // passes nothing: the task goes back to its builder.
 func TestAVerdictIsOfTheVersionReviewed(t *testing.T) {
@@ -542,6 +586,193 @@ func TestReviewSettingsAreChecked(t *testing.T) {
 		var pr core.Project
 		if err := w.db().Get(w.ctx(), &pr, store.Eq("key", "SVA")); err != nil || w.member(pr.Settings.Reviewer).Handle != "alpha" {
 			t.Fatalf("%+v, %v", pr.Settings, err)
+		}
+	})
+}
+
+// TestABranchGitCouldNotCompareIsNotTakenForEmpty: a run that ended with
+// its head read, but not what it holds, leaves a change to review.
+func TestABranchGitCouldNotCompareIsNotTakenForEmpty(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		rs := reviewWorld(t, st, M{"review": "every"})
+		rs.status("Done")
+		rs.ok("end", rs.r.End(rs.g.Ref, seam.Ended{ID: id.New(), State: core.RunDone, Final: "Drawn.", Tree: &wire.Tree{Head: headH1}, SessionGen: rs.g.Session.Generation}))
+		rs.reaped()
+		if ops := rs.merges(); len(ops) != 0 || rs.last().State != core.ReviewAsked {
+			t.Fatalf("merges %+v, %+v", ops, rs.standing())
+		}
+	})
+}
+
+// TestOnceReviewedEveryVersionIs: a fix is reviewed though it leaves a
+// small change, and still is when the task is opened and closed under it.
+func TestOnceReviewedEveryVersionIs(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		rs := reviewWorld(t, st, M{"review": "large"})
+		rs.status("Done")
+		rs.built(headH1, 90)
+		rs.start()
+		rs.verdict("fix", "It loses the score.", headH1)
+		rs.start()
+		rs.status("Done")
+		rs.built(headH2, 5)
+		for range 2 {
+			if rv := rs.last(); rv.State != core.ReviewAsked || rv.Round != 2 || rv.Head != headH2 || len(rs.merges()) != 0 {
+				t.Fatalf("the fix: %+v, merges %+v", rv, rs.merges())
+			}
+			rs.status("In Progress")
+			rs.k.pass(time.Second)
+			rs.status("Done")
+			rs.k.pass(time.Second)
+		}
+	})
+}
+
+// TestAReviewIsCalledOffByWhoAskedForIt: the same person's no, after their
+// yes, ends the review under way.
+func TestAReviewIsCalledOffByWhoAskedForIt(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		rs := reviewWorld(t, st, nil)
+		rs.do(rs.owner.ID, "task.update", M{"id": rs.key, "review": "yes"})
+		rs.status("Done")
+		rs.built(headH1, 5)
+		rs.do(rs.owner.ID, "task.update", M{"id": rs.key, "review": "no"})
+		if rv := rs.last(); rv.State != core.ReviewSuperseded || len(rs.merges()) != 1 {
+			t.Fatalf("called off: %+v, merges %+v", rv, rs.merges())
+		}
+	})
+}
+
+// TestAStoppedReviewsVerdictDoesNotCount: given before the stop, by a run
+// that then crashed.
+func TestAStoppedReviewsVerdictDoesNotCount(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		rs := reviewWorld(t, st, M{"review": "every"})
+		rs.status("Done")
+		rs.built(headH1, 5)
+		rs.start()
+		run := rs.run(rs.g.Ref.Run)
+		_, err := rs.asRun(run.AgentID, run.ID, "review.finish", M{"verdict": "pass", "body": "Good."})
+		rs.ok("the verdict", err)
+		rs.do(rs.owner.ID, "run.stop", M{"id": run.ID})
+		rs.ok("end", rs.r.End(rs.g.Ref, seam.Ended{ID: id.New(), State: core.RunFailed, Reason: core.RunInterrupted, Tree: &wire.Tree{Head: headH1}, SessionGen: rs.g.Session.Generation}))
+		if rv := rs.last(); rv.State != core.ReviewFailed || rv.Reason != core.ReviewStopped || len(rs.merges()) != 0 {
+			t.Fatalf("after the stop: %+v, merges %+v", rv, rs.merges())
+		}
+	})
+}
+
+// TestAReviewAskedAsTheMergeWaitsStarts: the merge, refused, makes way.
+func TestAReviewAskedAsTheMergeWaitsStarts(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		rs := reviewWorld(t, st, nil)
+		rs.status("Done")
+		rs.built(headH1, 5)
+		op := rs.merges()[0].ID
+		rs.do(rs.owner.ID, "task.update", M{"id": rs.key, "review": "yes"})
+		q, _ := rs.pendingOp(op)
+		if err := rs.r.Start(rs.fence(), seam.OpStart{ID: op, Kind: seam.OpMerge, Tree: q.Tree, Version: q.Version}); err == nil {
+			t.Fatal("merged unreviewed")
+		}
+		if rv := rs.last(); rv.State != core.ReviewAsked {
+			t.Fatalf("not reviewed: %+v", rv)
+		}
+	})
+}
+
+// TestWhoReviews: with no other program, another agent; with no agent that
+// can, the person is asked.
+func TestWhoReviews(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		rs := reviewWorld(t, st, M{"review": "every"})
+		rs.do(rs.owner.ID, "agent.create", M{"program": rs.member(rs.run(rs.g.Ref.Run).AgentID).Program, "name": "Gamma", "handle": "gamma", "role": "member"})
+		rs.do(rs.owner.ID, "member.update", M{"id": "@beta", "suspended": true})
+		rs.status("Done")
+		rs.built(headH1, 5)
+		if rv := rs.last(); rs.member(rv.ReviewerID).Handle != "gamma" {
+			t.Fatalf("reviewed by @%s", rs.member(rv.ReviewerID).Handle)
+		}
+		rs.status("In Progress")
+		rs.do(rs.owner.ID, "member.update", M{"id": "@gamma", "suspended": true})
+		rs.do(rs.owner.ID, "member.update", M{"id": "@alpha", "suspended": true})
+		rs.status("Done")
+		if task := rs.task(rs.key); rs.category() != core.CatStarted || task.WaitingOnID != rs.owner.ID || len(rs.merges()) != 0 {
+			t.Fatalf("with nobody to review it: %+v", task)
+		}
+	})
+}
+
+// handedOff gives the task to a chat that hears how it goes, and returns
+// what it was told: each time the task was done.
+func (rs *reviewScene) handedOff() func() []*core.HandoffOutcome {
+	rs.t.Helper()
+	builder := rs.g
+	chat := rs.chat(rs.owner.ID, "@alpha", "Watch the boss")
+	rs.ok("handed off", rs.db().Insert(rs.ctx(), core.Handoff{ID: id.New(), WorkspaceID: rs.ws.ID, ThreadID: rs.threadOf(chat), TaskID: rs.task(rs.key).ID,
+		How: "assigned", AskedBy: rs.owner.ID, CreatedAt: rs.e.Now(), UpdatedSeq: 1}))
+	rs.start() // the chat's own run, ended, so that it is free
+	rs.ok("the chat's end", rs.r.End(rs.g.Ref, seam.Ended{ID: id.New(), State: core.RunDone, Final: "Watching.", SessionGen: rs.g.Session.Generation}))
+	rs.reaped()
+	rs.g = builder
+	return func() []*core.HandoffOutcome {
+		var out []*core.HandoffOutcome
+		for _, ev := range rs.eventsOf("handoff.updated") {
+			if data, _ := ev.Payload(); data.Outcome != nil && data.Outcome.Outcome == core.OutcomeDone {
+				out = append(out, data.Outcome)
+			}
+		}
+		return out
+	}
+}
+
+// TestAChatHearsWhatAReviewHeldBack: once, when reviews are turned off
+// meanwhile; and that it is merged, when a person merged it without.
+func TestAChatHearsWhatAReviewHeldBack(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		rs := reviewWorld(t, st, M{"review": "every"})
+		told := rs.handedOff()
+		rs.status("Done")
+		rs.do(rs.owner.ID, "project.update", M{"id": "SVA", "settings": M{}})
+		rs.built(headH1, 5)
+		if got := told(); len(got) != 1 {
+			t.Fatalf("turned off: told %+v", got)
+		}
+	})
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		rs := reviewWorld(t, st, M{"review": "every"})
+		told := rs.handedOff()
+		rs.status("Done")
+		rs.built(headH1, 5)
+		op := rs.do(rs.owner.ID, "task.merge", M{"task": rs.key, "without_review": true, "request_id": id.New()}).Ref
+		rs.mergedAt(op, headH1)
+		if got := told(); len(got) != 1 || got[0].Merged == nil || !*got[0].Merged {
+			t.Fatalf("merged without it: told %+v", got)
+		}
+	})
+}
+
+// TestAMergeWithoutReviewThatWasCanceledIsForgotten: reviewed and merged
+// after it, the change does not say it was not.
+func TestAMergeWithoutReviewThatWasCanceledIsForgotten(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		rs := reviewWorld(t, st, M{"review": "every"})
+		rs.status("Done")
+		rs.built(headH1, 5)
+		op := rs.do(rs.owner.ID, "task.merge", M{"task": rs.key, "without_review": true, "request_id": id.New()}).Ref
+		rs.do(rs.owner.ID, "operation.cancel", M{"id": op}) // and it is reviewed after all
+		rs.start()
+		rs.verdict("pass", "Good.", headH1)
+		rs.mergedAt(rs.merges()[0].ID, headH1)
+		if s := rs.standing(); s.Unreviewed || !s.Passed {
+			t.Fatalf("reviewed: %+v", s)
 		}
 	})
 }

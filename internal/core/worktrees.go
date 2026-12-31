@@ -68,7 +68,7 @@ type Worktree struct {
 	Behind    int    `json:"behind" db:"behind"`
 	Dirty     int    `json:"dirty" db:"dirty"`
 	// Lines are the lines the branch adds and removes since its base, as its
-	// last run ended (binary files count none); nil when not known.
+	// last run ended; nil when not known, or when it changes a binary file.
 	Lines      *int   `json:"lines,omitempty" db:"lines"`
 	SeenAt     int64  `json:"seen_at,omitempty" db:"seen_at,null"`
 	SeenWords  string `json:"seen_words,omitempty" db:"seen_words"`

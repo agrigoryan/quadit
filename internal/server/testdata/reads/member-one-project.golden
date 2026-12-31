@@ -3951,7 +3951,7 @@ SVA-2  [Todo]  @bea  waits on @bea  Explosion effect  #art  in SVA-1
    "type": "blocks"
   }
  ],
- "review": "@aram found something to fix; the next version is reviewed again once the task is done",
+ "review": "@aram found something to fix; the next version is reviewed again once it is handed back",
  "seq": 343,
  "subtasks": [
   {
@@ -4010,7 +4010,7 @@ SVA-2  [Todo]  @bea  waits on @bea  Explosion effect  #art  in SVA-1
 SVA-1  Boss design
 status: In Progress   priority: high   assignee: @artist   waits on: @aram (review the result)   held by: @artist
 labels: art, bug   epic: Boss fight   milestone: Alpha   hand-offs between agents: 2 at most   cycle: 1   due: <day+5>   estimate: 3 points   seq: 343
-review: @aram found something to fix; the next version is reviewed again once the task is done
+review: @aram found something to fix; the next version is reviewed again once it is handed back
 ---
 Four phases.
 
@@ -4956,7 +4956,7 @@ seq: 343
    "type": "blocks"
   }
  ],
- "review": "@aram found something to fix; the next version is reviewed again once the task is done",
+ "review": "@aram found something to fix; the next version is reviewed again once it is handed back",
  "seq": 343,
  "subtasks": [
   {
@@ -5954,7 +5954,7 @@ seq: 291
    "type": "blocks"
   }
  ],
- "review": "@aram found something to fix; the next version is reviewed again once the task is done",
+ "review": "@aram found something to fix; the next version is reviewed again once it is handed back",
  "seq": 343,
  "subtasks": [
   {
@@ -6014,7 +6014,7 @@ seq: 291
 SVA-1  Boss design
 status: In Progress   priority: high   assignee: @artist   waits on: @aram (review the result)   held by: @artist
 labels: art, bug   epic: Boss fight   milestone: Alpha   hand-offs between agents: 2 at most   cycle: 1   due: <day+5>   estimate: 3 points   seq: 343
-review: @aram found something to fix; the next version is reviewed again once the task is done
+review: @aram found something to fix; the next version is reviewed again once it is handed back
 ---
 Four phases.
 
@@ -7249,7 +7249,7 @@ data: {}
     "type": "blocks"
    }
   ],
-  "review": "@aram found something to fix; the next version is reviewed again once the task is done",
+  "review": "@aram found something to fix; the next version is reviewed again once it is handed back",
   "seq": 343,
   "subtasks": [
    {
@@ -7309,7 +7309,7 @@ data: {}
 SVA-1  Boss design
 status: In Progress   priority: high   assignee: @artist   waits on: @aram (review the result)   held by: @artist
 labels: art, bug   epic: Boss fight   milestone: Alpha   hand-offs between agents: 2 at most   cycle: 1   due: <day+5>   estimate: 3 points   seq: 343
-review: @aram found something to fix; the next version is reviewed again once the task is done
+review: @aram found something to fix; the next version is reviewed again once it is handed back
 ---
 Four phases.
 

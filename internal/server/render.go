@@ -537,12 +537,12 @@ func reviewText(s engine.ReviewStanding, names *nameLookup) string {
 		return "passed, by " + names.handle(l.ReviewerID) + round()
 	case s.Needed && l != nil && l.State == core.ReviewAsked:
 		return names.handle(l.ReviewerID) + " reviews it" + round() + "; it merges only once that has passed"
-	case l != nil && l.State == core.ReviewNeedsFix:
-		return names.handle(l.ReviewerID) + " found something to fix" + round() + "; the next version is reviewed again once the task is done"
-	case l != nil && l.State == core.ReviewFailed:
+	case s.Applies && l != nil && l.State == core.ReviewNeedsFix:
+		return names.handle(l.ReviewerID) + " found something to fix" + round() + "; the next version is reviewed again once it is handed back"
+	case s.Applies && l != nil && l.State == core.ReviewFailed:
 		return "could not be finished; a person says whether it is reviewed again or merged as it is"
 	case s.Needed, s.Applies && s.Lines == nil:
-		return "it is reviewed once the task is done, and merges only once that has passed"
+		return "it is reviewed once the work is handed back, and merges only once that has passed"
 	case s.Why == core.ReviewWhySmall:
 		return "none: a small change"
 	case s.Why == core.ReviewWhyAsked:

@@ -672,7 +672,10 @@ func (c *cx) refuseStart(op *core.Operation, no *opRefusal) error {
 		"diagnostics": no.words, "started_at": c.at, "ended_at": c.at}, store.Eq("state", core.OpQueued)); err != nil {
 		return err
 	}
-	return c.tellMerge(*op, no.reason, nil)
+	if err := c.tellMerge(*op, no.reason, nil); err != nil || no.reason != "not_reviewed" {
+		return err
+	}
+	return c.reviewAfterMerge(op.TaskID)
 }
 
 // setOp writes an operation's columns while it is as conds say, with a
@@ -923,6 +926,11 @@ func (c *cx) finish(op *core.Operation, o seam.Outcome) error {
 	}
 	if _, err := c.setTree(tree.ID, treeSet); err != nil {
 		return err
+	}
+	if treeSet["end_state"] == core.TreeMerged {
+		if err := c.mergedDone(op.TaskID); err != nil {
+			return err
+		}
 	}
 	if _, ended := treeSet["end_state"]; ended {
 		return c.closeMergeDecisions(store.Eq("worktree_id", tree.ID), "tree_ended")

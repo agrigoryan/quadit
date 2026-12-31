@@ -491,8 +491,14 @@ func operationCancel(c *cx, a idArgs) error {
 	default:
 		return conflictErr("the operation is %s: only a queued one is canceled", op.State)
 	}
-	return c.setOp(&op, map[string]any{"state": core.OpCanceled, "outcome": "by_person", "ended_by": c.actor.UserID, "ended_at": c.at},
-		store.Eq("state", core.OpQueued))
+	if err := c.setOp(&op, map[string]any{"state": core.OpCanceled, "outcome": "by_person", "ended_by": c.actor.UserID, "ended_at": c.at},
+		store.Eq("state", core.OpQueued)); err != nil {
+		return err
+	}
+	if m, err := c.opMerge(op); err != nil || m == nil || !m.Unreviewed {
+		return err
+	}
+	return c.reviewAfterMerge(op.TaskID)
 }
 
 type operationCloseArgs struct {
@@ -595,6 +601,9 @@ func (r *Runner) answerOpClose(c *cx, q core.HostRequest, a seam.Answer) error {
 		if tree.Live() && tree.OpenedAt != 0 {
 			if _, err := c.setTree(tree.ID, map[string]any{"end_state": core.TreeMerged, "ended_at": c.at, "end_words": "found merged"},
 				store.Eq("end_state", "")); err != nil {
+				return err
+			}
+			if err := c.mergedDone(op.TaskID); err != nil {
 				return err
 			}
 			if err := c.closeMergeDecisions(store.Eq("worktree_id", tree.ID), "tree_ended"); err != nil {

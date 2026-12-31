@@ -11,7 +11,7 @@ CREATE TABLE reviews (
     reviewer_id  {{ID}} NOT NULL REFERENCES users (id),
     builder_id   {{ID}} NOT NULL REFERENCES users (id),
     asked_by     {{ID}} NOT NULL REFERENCES users (id),  -- the person its runs are for
-    why          TEXT NOT NULL CHECK (why IN ('asked', 'every', 'large', 'fix')),
+    why          TEXT NOT NULL CHECK (why IN ('asked', 'goal', 'every', 'large', 'fix')),
     state        TEXT NOT NULL CHECK (state IN ('asked', 'passed', 'needs_fix', 'failed', 'superseded')),
     verdict      TEXT NOT NULL DEFAULT '' CHECK (verdict IN ('', 'pass', 'fix')),
     message_id   {{ID}},                                 -- what the reviewer wrote, on the task

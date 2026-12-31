@@ -145,7 +145,7 @@ func mergeArgs(args []string) (key string, ask, unreviewed, ok bool) {
 			return "", false, false, false
 		}
 	}
-	return key, ask, unreviewed, key != "" && !(ask && unreviewed)
+	return key, ask, unreviewed, key != "" && (!ask || !unreviewed)
 }
 
 // printMerge says the outcome: an error for a merge that failed, was not

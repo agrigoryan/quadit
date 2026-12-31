@@ -135,7 +135,7 @@ func (c *cx) outcomeOfRun(run core.Run) error {
 	switch {
 	case run.State == core.RunFailed && run.Reason != core.RunInterrupted:
 		var last []core.Run
-		if err := c.tx.List(c.ctx, &last, store.Q{Where: []store.Cond{store.Eq("thread_id", run.ThreadID),
+		if err := c.tx.List(c.ctx, &last, store.Q{Where: []store.Cond{store.Eq("thread_id", run.ThreadID), store.Null("review_id"),
 			store.In("state", []string{core.RunDone, core.RunFailed}), store.Ne("reason", core.RunInterrupted)}, Order: "-updated_seq", Limit: 2}); err != nil {
 			return err
 		}

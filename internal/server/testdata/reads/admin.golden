@@ -5025,7 +5025,7 @@ ARC-1  [Todo]  In an archived project
    "type": "blocks"
   }
  ],
- "review": "@aram found something to fix; the next version is reviewed again once the task is done",
+ "review": "@aram found something to fix; the next version is reviewed again once it is handed back",
  "seq": 343,
  "subtasks": [
   {
@@ -5084,7 +5084,7 @@ ARC-1  [Todo]  In an archived project
 SVA-1  Boss design
 status: In Progress   priority: high   assignee: @artist   waits on: @aram (review the result)   held by: @artist
 labels: art, bug   epic: Boss fight   milestone: Alpha   hand-offs between agents: 2 at most   cycle: 1   due: <day+5>   estimate: 3 points   seq: 343
-review: @aram found something to fix; the next version is reviewed again once the task is done
+review: @aram found something to fix; the next version is reviewed again once it is handed back
 ---
 Four phases.
 
@@ -5533,6 +5533,7 @@ How many phases?
    "type": "relates"
   }
  ],
+ "review": "it is reviewed once the work is handed back, and merges only once that has passed",
  "seq": 343,
  "subtasks": [
   {
@@ -5582,6 +5583,7 @@ How many phases?
 OPS-1  Rotate keys
 status: Todo   priority: high   assignee: @aram   waits on: @cy (answer: Which night?)
 labels: infra   epic: Hardening   milestone: Audit   cycle: 1   seq: 343
+review: it is reviewed once the work is handed back, and merges only once that has passed
 ---
 Every key in the vault.
 file: vault.txt http://quadit.test/f/<file vault.txt>/vault.txt
@@ -5718,7 +5720,7 @@ file: nights.txt http://quadit.test/f/<file nights.txt>/nights.txt
  ],
  "retryable": [],
  "review": {
-  "applies": false,
+  "applies": true,
   "last": {
    "asked_by": "<@aram>",
    "builder_id": "<@aram>",
@@ -5737,7 +5739,7 @@ file: nights.txt http://quadit.test/f/<file nights.txt>/nights.txt
   },
   "needed": false,
   "small": 20,
-  "why": "none"
+  "why": "fix"
  },
  "runs": [
   {
@@ -6746,7 +6748,7 @@ seq: 343
    "type": "blocks"
   }
  ],
- "review": "@aram found something to fix; the next version is reviewed again once the task is done",
+ "review": "@aram found something to fix; the next version is reviewed again once it is handed back",
  "seq": 343,
  "subtasks": [
   {
@@ -6920,6 +6922,7 @@ seq: 343
    "type": "relates"
   }
  ],
+ "review": "it is reviewed once the work is handed back, and merges only once that has passed",
  "seq": 343,
  "subtasks": [
   {
@@ -7877,7 +7880,7 @@ seq: 291
    "type": "blocks"
   }
  ],
- "review": "@aram found something to fix; the next version is reviewed again once the task is done",
+ "review": "@aram found something to fix; the next version is reviewed again once it is handed back",
  "seq": 343,
  "subtasks": [
   {
@@ -7937,7 +7940,7 @@ seq: 291
 SVA-1  Boss design
 status: In Progress   priority: high   assignee: @artist   waits on: @aram (review the result)   held by: @artist
 labels: art, bug   epic: Boss fight   milestone: Alpha   hand-offs between agents: 2 at most   cycle: 1   due: <day+5>   estimate: 3 points   seq: 343
-review: @aram found something to fix; the next version is reviewed again once the task is done
+review: @aram found something to fix; the next version is reviewed again once it is handed back
 ---
 Four phases.
 
@@ -9240,7 +9243,7 @@ data: {}
     "type": "blocks"
    }
   ],
-  "review": "@aram found something to fix; the next version is reviewed again once the task is done",
+  "review": "@aram found something to fix; the next version is reviewed again once it is handed back",
   "seq": 343,
   "subtasks": [
    {
@@ -9300,7 +9303,7 @@ data: {}
 SVA-1  Boss design
 status: In Progress   priority: high   assignee: @artist   waits on: @aram (review the result)   held by: @artist
 labels: art, bug   epic: Boss fight   milestone: Alpha   hand-offs between agents: 2 at most   cycle: 1   due: <day+5>   estimate: 3 points   seq: 343
-review: @aram found something to fix; the next version is reviewed again once the task is done
+review: @aram found something to fix; the next version is reviewed again once it is handed back
 ---
 Four phases.
 

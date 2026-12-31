@@ -1323,7 +1323,7 @@ export type MergeMode = "auto" | "ask";
 export type ReviewState = "asked" | "passed" | "needs_fix" | "failed" | "superseded";
 
 /** Why a change is reviewed, or is not: Review.why, and a task's review standing (core.ReviewWhys). */
-export type ReviewWhy = "asked" | "every" | "large" | "fix" | "small" | "none";
+export type ReviewWhy = "asked" | "goal" | "every" | "large" | "fix" | "small" | "none";
 
 /** Which changes of a project are reviewed before they merge: Project.settings.review (core.ReviewRules). */
 export type ReviewRule = "" | "large" | "every";

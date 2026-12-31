@@ -109,7 +109,8 @@ func (c *cx) headOfDone(tree core.Worktree) (bool, error) {
 // reviewed was said.
 func (c *cx) doneBySave(t core.Task, p *patch) error {
 	_, moved := p.set["status_id"]
-	if _, said := p.set["review_by"]; !moved && !said {
+	_, said := p.set["review"]
+	if _, by := p.set["review_by"]; !moved && !said && !by {
 		return nil
 	}
 	if t.CompletedAt != 0 && moved {
@@ -129,11 +130,6 @@ func (c *cx) doneBySave(t core.Task, p *patch) error {
 func (c *cx) tellMerge(op core.Operation, why string, paths []string) error {
 	if op.Kind != core.OpMerge || (op.State != core.OpDone && op.State != core.OpFailed) {
 		return nil
-	}
-	if op.State == core.OpDone && op.Outcome != string(seam.Asked) {
-		if err := c.mergedDone(op.TaskID); err != nil {
-			return err
-		}
 	}
 	if op.Origin == core.OpByApproval {
 		return c.tellApproval(op, why, paths)

@@ -67,22 +67,22 @@ const (
 // Why a change is reviewed, or is not (Review.Why, and the reads').
 const (
 	ReviewWhyAsked = "asked" // said of the task itself
+	ReviewWhyGoal  = "goal"  // said of the goal the task belongs to
 	ReviewWhyEvery = "every" // the project reviews every change
 	ReviewWhyLarge = "large" // the project reviews all but small ones
-	ReviewWhyFix   = "fix"   // the version before it needed a fix
+	ReviewWhyFix   = "fix"   // an earlier version of it was reviewed
 	ReviewWhySmall = "small" // not reviewed: a small change
 	ReviewWhyNone  = "none"  // not reviewed: nobody asked
 )
 
 // ReviewWhys are every reason above.
-var ReviewWhys = []string{ReviewWhyAsked, ReviewWhyEvery, ReviewWhyLarge, ReviewWhyFix, ReviewWhySmall, ReviewWhyNone}
+var ReviewWhys = []string{ReviewWhyAsked, ReviewWhyGoal, ReviewWhyEvery, ReviewWhyLarge, ReviewWhyFix, ReviewWhySmall, ReviewWhyNone}
 
 // Why a review could not be carried out (Review.Reason, state failed).
 const (
 	ReviewStopped     = "stopped"     // a person stopped it
 	ReviewInterrupted = "interrupted" // Quadit stopped under it, and waits for a person
 	ReviewNoVerdict   = "no_verdict"  // the reviewer ended without a verdict, twice
-	ReviewNoReviewer  = "no_reviewer" // no agent, or no person to run it for
 )
 
 // Review is another agent's check of one version (Head) of a task's

@@ -74,8 +74,9 @@ func ReviewOf(ctx context.Context, db store.DB, t core.Task, now int64) (ReviewS
 }
 
 // reviewOf says how task t stands with reviews. What was said of the task
-// itself goes before the project's rule. A version after one that needed a
-// fix is reviewed too, however small, unless a person said not to.
+// itself goes before the project's rule. Once a version of the change was
+// reviewed, every later one is too (a fix, a conflict resolved), however
+// small, unless a person said not to.
 func (r runReads) reviewOf(t core.Task) (ReviewStanding, error) {
 	var out ReviewStanding
 	var pr core.Project
@@ -90,11 +91,10 @@ func (r runReads) reviewOf(t core.Task) (ReviewStanding, error) {
 	if len(trees) > 0 {
 		out.tree = trees[0]
 		out.Lines = out.tree.Lines
-		n, err := r.db.Count(r.ctx, "operation_merges", store.Eq("worktree_id", out.tree.ID), store.Eq("unreviewed", true))
-		if err != nil {
+		var err error
+		if out.Unreviewed, err = r.mergedUnreviewed(out.tree); err != nil {
 			return out, err
 		}
-		out.Unreviewed = n > 0 && out.tree.EndState == core.TreeMerged
 	}
 	var reviews []core.Review
 	if err := r.db.List(r.ctx, &reviews, store.Q{Where: []store.Cond{store.Eq("task_id", t.ID)}, Order: "-created_at,-id", Limit: 1}); err != nil {
@@ -123,16 +123,37 @@ func (r runReads) reviewOf(t core.Task) (ReviewStanding, error) {
 	tree := out.tree
 	if l := out.Last; l != nil && l.WorktreeID == tree.ID {
 		out.Passed = l.State == core.ReviewPassed && l.Head == tree.RunHead
-		if l.State == core.ReviewNeedsFix && t.Review != core.ReviewNo && !out.Needed {
+		reviewed := l.State == core.ReviewNeedsFix || l.State == core.ReviewPassed || l.Round > 1
+		if reviewed && t.Review != core.ReviewNo && !out.Needed {
 			out.Applies, out.Needed, out.Why = true, true, core.ReviewWhyFix
 		}
 	}
 	// With no branch, nothing on it, or it merged already, there is nothing
-	// to review.
-	if out.Needed && !out.Passed && (tree.ID == "" || tree.RunHead == "" || tree.Ahead == 0 || !tree.Live()) {
+	// to review. A branch git could not compare with its base (Lines nil,
+	// none ahead) may hold something.
+	empty := tree.RunHead == "" || tree.RunHead == tree.BaseOID || tree.Ahead == 0 && tree.Lines != nil
+	if out.Needed && !out.Passed && (tree.ID == "" || empty || !tree.Live()) {
 		out.Needed = false
 	}
 	return out, nil
+}
+
+// mergedUnreviewed says that tree was merged by a person's word that its
+// review could be left out.
+func (r runReads) mergedUnreviewed(tree core.Worktree) (bool, error) {
+	if tree.EndState != core.TreeMerged {
+		return false, nil
+	}
+	var anyway []core.OperationMerge
+	if err := r.db.List(r.ctx, &anyway, store.Where(store.Eq("worktree_id", tree.ID), store.Eq("unreviewed", true))); err != nil || len(anyway) == 0 {
+		return false, err
+	}
+	ids := make([]string, len(anyway))
+	for i, m := range anyway {
+		ids[i] = m.OperationID
+	}
+	n, err := r.db.Count(r.ctx, "operations", store.In("id", ids), store.In("state", []string{core.OpDone, core.OpClosed}))
+	return n > 0, err
 }
 
 // waits says the change is held up by its review: it is needed and this
@@ -159,10 +180,11 @@ func (c *cx) heldForReview(t core.Task) (bool, error) {
 }
 
 // settleDone is what follows a change of task t, or the end of a run of it
-// (run, nil for a change). Not done, a review under way is given up. Done
-// with nobody at work on it: its review is asked when it needs one that has
-// not passed; otherwise the chats that handed it off hear that it is done,
-// and it merges by itself where it may (mergeWhenDone).
+// (run, nil for a change). Neither done nor handed back, a review under way
+// is given up. Done with nobody at work on it: its review is asked when it
+// needs one that has not passed; otherwise the chats that handed it off
+// hear that it is done, and it merges by itself where it may
+// (mergeWhenDone).
 func (c *cx) settleDone(t core.Task, run *core.Run) error {
 	if c.quiet || c.settling {
 		return nil
@@ -174,12 +196,23 @@ func (c *cx) settleDone(t core.Task, run *core.Run) error {
 	if err := c.tx.Get(c.ctx, &status, store.Eq("id", t.StatusID)); err != nil {
 		return err
 	}
-	if status.Category != core.CatDone {
-		return c.dropReview(t)
-	}
 	st, err := c.reads().reviewOf(t)
 	if err != nil {
 		return err
+	}
+	if status.Category != core.CatDone {
+		// A result handed back is reviewed before its person has to look at
+		// it. The task merges once somebody calls it done, all the same.
+		back, err := c.handedBack(st)
+		if err != nil {
+			return err
+		}
+		if !back || !st.waits() || !core.OpenCategory(status.Category) {
+			return c.dropReview(t)
+		}
+		if l := st.Last; run == nil && l != nil && l.State != core.ReviewAsked && l.Head == st.tree.RunHead && l.WorktreeID == st.tree.ID {
+			return nil // reviewed as it is: the next move is the builder's or a person's
+		}
 	}
 	if st.waits() {
 		if l := st.Last; l != nil && l.Head == st.tree.RunHead && l.WorktreeID == st.tree.ID {
@@ -205,21 +238,48 @@ func (c *cx) settleDone(t core.Task, run *core.Run) error {
 	if err := c.dropReview(t); err != nil {
 		return err
 	}
-	if st.Applies || st.Last != nil {
-		if working, err := c.reads().worksOn(t); err != nil || working {
-			return err
-		}
-		if err := c.tellDone(t, st); err != nil {
-			return err
-		}
+	// The chats hear it now if they did not as it was called done; reviews
+	// may have been turned off since.
+	if working, err := c.reads().worksOn(t); err != nil || working {
+		return err
+	}
+	if err := c.tellDone(t, st); err != nil {
+		return err
 	}
 	return c.mergeWhenDone(t, run)
 }
 
+// handedBack says that the last run on the task's branch ended done and
+// posted a result, which is how an agent hands back work it leaves for
+// somebody else to call done.
+func (c *cx) handedBack(st ReviewStanding) (bool, error) {
+	if st.tree.ID == "" {
+		return false, nil
+	}
+	last, there, err := c.lastIn(st.tree)
+	if err != nil || !there || last.State != core.RunDone {
+		return false, err
+	}
+	return c.postedResult(last)
+}
+
+// reviewAfterMerge asks for the review of a task that a queued merge, which
+// will not be, kept from being asked.
+func (c *cx) reviewAfterMerge(taskID string) error {
+	var t core.Task
+	if there, err := store.Find(c.ctx, c.tx, &t, store.Eq("id", taskID), store.Live); err != nil || !there {
+		return err
+	}
+	ref, key := c.ref, c.key
+	err := c.settleDone(t, nil)
+	c.ref, c.key = ref, key
+	return err
+}
+
 // mergedDone is what follows the merge of a task: a review still under way
 // is given up, and the chats that handed the task off hear that it is done,
-// which waited for the review a person merged it without. Its worktree ends
-// only after this, so nothing here asks for a review or a merge.
+// which waited for the review a person merged it without. Its worktree has
+// ended.
 func (c *cx) mergedDone(taskID string) error {
 	var t core.Task
 	if there, err := store.Find(c.ctx, c.tx, &t, store.Eq("id", taskID), store.Live); err != nil || !there {
@@ -232,7 +292,7 @@ func (c *cx) mergedDone(taskID string) error {
 	if err := c.dropReview(t); err != nil {
 		return err
 	}
-	if t.CompletedAt == 0 || !st.Applies && st.Last == nil {
+	if t.CompletedAt == 0 {
 		return nil
 	}
 	return c.tellDone(t, st)
@@ -253,23 +313,34 @@ func (c *cx) tellDone(t core.Task, st ReviewStanding) error {
 }
 
 // askReview asks for a review of the version of t its tree holds: a review,
-// its conversation and its first run. With no person to run it for, or no
-// agent to run it, none is asked, and the task's read says so.
+// its conversation and its first run. It is run for the person the change
+// was made for, or, when they can no longer work there, for who calls it
+// done now. With no agent to review it, that person is asked.
 func (c *cx) askReview(t core.Task, st ReviewStanding) error {
 	tree := st.tree
 	builder, asker, err := c.workedBy(t, tree)
 	if err != nil || builder == "" {
 		return err
 	}
-	if asker == "" && c.actor.Kind == core.KindPerson {
-		asker = c.actor.UserID
-	}
-	if may, err := c.writesIn(asker, t.ProjectID); err != nil || !may {
+	may, err := c.writesIn(asker, t.ProjectID)
+	if err != nil {
 		return err
+	}
+	if !may && c.actor.Kind == core.KindPerson {
+		asker = c.actor.UserID
+		if may, err = c.writesIn(asker, t.ProjectID); err != nil {
+			return err
+		}
+	}
+	if !may {
+		return nil
 	}
 	reviewer, err := c.chooseReviewer(t, builder)
-	if err != nil || reviewer == "" {
+	if err != nil {
 		return err
+	}
+	if reviewer == "" {
+		return c.toPerson(t, asker, "No agent can review this change now. Mark the task done once one can, or merge it as it is.")
 	}
 	rv := core.Review{ID: id.New(), WorkspaceID: c.ws, TaskID: t.ID, WorktreeID: tree.ID, Head: tree.RunHead, Round: 1, ReviewerID: reviewer,
 		BuilderID: builder, AskedBy: asker, Why: st.Why, State: core.ReviewAsked, CreatedAt: c.at}
@@ -348,7 +419,7 @@ func (c *cx) lastIn(tree core.Worktree) (core.Run, bool, error) {
 // chooseReviewer is who reviews a change of builder's in t's project: the
 // agent the project names, while it can work there; else one that runs
 // another program than the builder's, which sees what the builder's misses;
-// else the builder itself, whose review starts with nothing of its own work
+// else another agent; else the builder itself, whose review starts with nothing of its own work
 // in mind. "" when none of them can work there now.
 func (c *cx) chooseReviewer(t core.Task, builder string) (string, error) {
 	var pr core.Project
@@ -364,7 +435,7 @@ func (e *Engine) reviewerFor(r runReads, pr core.Project, builder string) (strin
 		Order: "created_at,user_id"}); err != nil {
 		return "", err
 	}
-	agents = slices.DeleteFunc(agents, func(a core.Member) bool { return a.Program == "" || !a.Scope.MayRead(pr.ID) })
+	agents = slices.DeleteFunc(agents, func(a core.Member) bool { return a.Program == "" || !mayWorkIn(a, pr.ID) })
 	o, err := e.readOffer(r, nil)
 	if err != nil {
 		return "", err
@@ -379,7 +450,7 @@ func (e *Engine) reviewerFor(r runReads, pr core.Project, builder string) (strin
 			programOf = a.Program
 		}
 	}
-	var other, itself string
+	var other, same, itself string
 	for _, a := range agents {
 		switch {
 		case pr.Settings != nil && a.UserID == pr.Settings.Reviewer:
@@ -388,9 +459,11 @@ func (e *Engine) reviewerFor(r runReads, pr core.Project, builder string) (strin
 			itself = a.UserID
 		case other == "" && a.Program != programOf && able(a):
 			other = a.UserID
+		case same == "" && a.Program == programOf && able(a):
+			same = a.UserID
 		}
 	}
-	return cmp.Or(other, itself), nil
+	return cmp.Or(other, same, itself), nil
 }
 
 // openReview is the review of t under way, if there is one.
@@ -570,7 +643,7 @@ func (c *cx) reviewEnded(t core.Task, run core.Run) error {
 		return err
 	}
 	switch {
-	case run.State == core.RunStopped:
+	case run.State == core.RunStopped || run.StopRequestedAt != 0: // stopped, however it then ended
 		return c.endReview(t, &rv, core.ReviewFailed, core.ReviewStopped)
 	case rv.Verdict != "":
 		return c.takeVerdict(t, rv)
@@ -655,6 +728,12 @@ func (c *cx) sendBack(t core.Task, builder, person, messageID string) error {
 	}
 	if t, err = c.openAgain(t); err != nil {
 		return err
+	}
+	if t.WaitingOnID != "" {
+		// A person was to look at the result: it is the builder's move again.
+		if err := c.asReview(func() error { return c.setWaitingOn(t, "", "") }); err != nil {
+			return err
+		}
 	}
 	var cm core.Message
 	if err := c.tx.Get(c.ctx, &cm, store.Eq("id", messageID)); err != nil {

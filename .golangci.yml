@@ -106,7 +106,7 @@ linters:
       # to their code: the engine's catalogue is a map with no order, and
       # TestCatalog checks it whole. One central list of every change would
       # make each new change an edit in two files.
-      - path: internal/engine/ch_[^/]*\.go
+      - path: internal/engine/(ch_[^/]*|reviews)\.go
         linters: [gochecknoinits]
 
 formatters:

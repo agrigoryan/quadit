@@ -332,6 +332,9 @@ func (u *taskEdit) review() error {
 	if !u.a.Review.Set {
 		return nil
 	}
+	if err := u.c.mayWriteIn(u.t.ProjectID); err != nil {
+		return err // asking again a review that failed changes no field of the task
+	}
 	before := u.t
 	if err := u.c.reviewWish(&u.t, refOf(u.a.Review)); err != nil {
 		return err

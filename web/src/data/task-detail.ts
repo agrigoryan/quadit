@@ -70,6 +70,7 @@ interface RawTask {
 
 export const taskKeys = {
   /** A task opened whole: its rows go to the store; its history and mentions are the data. */
+  details: (slug: string) => [...inWorkspace(slug), "task"] as const,
   detail: (slug: string, taskId: string) => [...inWorkspace(slug), "task", taskId] as const,
   /** A task the store does not have, looked up by key or id to put it there. */
   row: (slug: string, keyOrId: string) => [...inWorkspace(slug), "task-row", keyOrId] as const,
@@ -354,6 +355,9 @@ onEvents((events) => {
   const slug = getState().slug;
   const touched: Record<string, FeedEvent[]> = {};
   const queued = new Set<string>();
+  // How a project reviews changes is in how each of its tasks stands.
+  if (events.some((ev) => ev.type === "project.updated"))
+    void queryClient.invalidateQueries({ queryKey: taskKeys.details(slug) });
   for (const ev of events) {
     if (ev.scope_type !== "task" && ev.scope_type !== "chat") continue;
     (touched[ev.scope_id] ??= []).push(ev);
