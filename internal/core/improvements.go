@@ -86,3 +86,102 @@ func (l ImproveLimits) Over(better Better, p ImproveProgress) string {
 	}
 	return ""
 }
+
+// Where an improvement stands (Improvement.State).
+const (
+	ImprovePreparing = "preparing" // its agent works out how to measure
+	ImproveAsked     = "asked"     // a person is asked to approve that
+	ImproveRunning   = "running"
+	ImproveEnded     = "ended" // Improvement.EndedFor says why
+)
+
+// ImproveStates are every state above.
+var ImproveStates = []string{ImprovePreparing, ImproveAsked, ImproveRunning, ImproveEnded}
+
+// Improvement is a task whose agent makes a number better, try by try. The
+// task has its agent, model, branch, review and merge; this is what is
+// measured, how far it got and when it ends.
+type Improvement struct {
+	ID          string `json:"id" db:"id"`
+	WorkspaceID string `json:"-" db:"workspace_id"`
+	TaskID      string `json:"task_id" db:"task_id"`
+	// PersonID is who it is for: its runs are theirs, and they are asked.
+	PersonID string `json:"person_id" db:"person_id"`
+	State    string `json:"state" db:"state"`
+	EndedFor string `json:"ended_for,omitempty" db:"ended_for"`
+	// Measure is how it is measured as a person approved it, nil until then;
+	// Asked is what waits for their word. The approved one holds meanwhile.
+	Measure *Measure    `json:"measure,omitempty" db:"measure,json"`
+	Asked   *ImproveAsk `json:"asked,omitempty" db:"asked,json"`
+	// Limits are what it ends at, a person's to change while it runs.
+	Limits ImproveLimits `json:"limits" db:"limits,json"`
+	// StartHead is the commit it started from and Start what that measured.
+	StartHead string    `json:"start_head,omitempty" db:"start_head"`
+	Start     []float64 `json:"start,omitempty" db:"start_values,json"`
+	// BestTryID is the last try kept, "" while the start is still the best.
+	BestTryID string `json:"best_try_id,omitempty" db:"best_try_id,null"`
+	// WorkedMS is how long it worked, waiting not counted.
+	WorkedMS   int64 `json:"worked_ms,omitempty" db:"worked_ms"`
+	CreatedAt  int64 `json:"created_at" db:"created_at"`
+	StartedAt  int64 `json:"started_at,omitempty" db:"started_at,null"`
+	EndedAt    int64 `json:"ended_at,omitempty" db:"ended_at,null"`
+	UpdatedSeq int64 `json:"updated_seq" db:"updated_seq"`
+}
+
+// Measure is what an improvement measures, and how. Quadit keeps the script
+// and runs it: the agent that makes the tries cannot change it.
+type Measure struct {
+	What   string `json:"what"`           // in a person's words: "time to open the board"
+	Unit   string `json:"unit,omitempty"` // "ms"
+	Better Better `json:"better"`
+	Script string `json:"script"`
+	// Always is what must stay true whatever the number does, in words; the
+	// script checks it.
+	Always []string `json:"always,omitempty"`
+}
+
+// ImproveAsk is a measure put to a person on a decision, with the limits its
+// agent suggests and, in a sentence, why those.
+type ImproveAsk struct {
+	Measure    Measure       `json:"measure"`
+	Limits     ImproveLimits `json:"limits"`
+	Why        string        `json:"why,omitempty"`
+	DecisionID string        `json:"decision_id"`
+}
+
+// Where a try stands (Try.State).
+const (
+	TryChanging  = "changing"  // its agent is at it
+	TryMeasuring = "measuring" // Quadit checks and measures it
+	TryKept      = "kept"
+	TryUndone    = "undone" // no better than the best
+	TryBroken    = "broken" // something that must stay true did not, or it gave no number
+	TryCutOff    = "cut_off"
+)
+
+// TryStates are every state above.
+var TryStates = []string{TryChanging, TryMeasuring, TryKept, TryUndone, TryBroken, TryCutOff}
+
+// Try is one idea of an improvement: changed, measured, then kept or undone.
+type Try struct {
+	ID            string `json:"id" db:"id"`
+	WorkspaceID   string `json:"-" db:"workspace_id"`
+	ImprovementID string `json:"improvement_id" db:"improvement_id"`
+	TaskID        string `json:"task_id" db:"task_id"` // the improvement's
+	N             int    `json:"n" db:"n"`             // 1 for the first
+	AgentID       string `json:"agent_id" db:"agent_id"`
+	State         string `json:"state" db:"state"`
+	// Idea is what its agent tried and Lesson what it learned, in its words.
+	Idea   string `json:"idea,omitempty" db:"idea"`
+	Lesson string `json:"lesson,omitempty" db:"lesson"`
+	// Head is its commit, kept whether or not the try is.
+	Head string `json:"head,omitempty" db:"head"`
+	// Values are what it measured and BestValues what the best version did
+	// beside it.
+	Values     []float64 `json:"values,omitempty" db:"measured,json"`
+	BestValues []float64 `json:"best_values,omitempty" db:"best_measured,json"`
+	Note       string    `json:"note,omitempty" db:"note"` // what broke
+	CreatedAt  int64     `json:"created_at" db:"created_at"`
+	EndedAt    int64     `json:"ended_at,omitempty" db:"ended_at,null"`
+	UpdatedSeq int64     `json:"updated_seq" db:"updated_seq"`
+}

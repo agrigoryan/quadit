@@ -624,7 +624,8 @@ func (run *purge) tasksOf(f store.TaskFilter) error {
 		if err := run.delete(rowsIn("task_labels", store.Eq("task_id", t.ID)), rowsIn("task_relations", store.Eq("task_id", t.ID)), rowsIn("task_relations", store.Eq("related_task_id", t.ID)),
 			rowsIn("task_links", store.Eq("task_id", t.ID)), rowsIn("watchers", store.Eq("subject_type", core.ThreadTask), store.Eq("subject_id", t.ID)),
 			rowsIn("refs", store.Eq("from_scope_type", core.ThreadTask), store.Eq("from_scope_id", t.ID)), rowsIn("refs", store.Eq("to_type", core.ThreadTask), store.Eq("to_id", t.ID)),
-			rowsIn("reviews", store.Eq("task_id", t.ID)), rowsIn("tasks", store.Eq("id", t.ID)),
+			rowsIn("reviews", store.Eq("task_id", t.ID)),
+			rowsIn("tries", store.Eq("task_id", t.ID)), rowsIn("improvements", store.Eq("task_id", t.ID)), rowsIn("tasks", store.Eq("id", t.ID)),
 			rowsIn("threads", store.Eq("id", t.ThreadID))); err != nil {
 			return err
 		}

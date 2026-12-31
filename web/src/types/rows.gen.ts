@@ -434,6 +434,39 @@ export interface Identity {
   created_at: number;
 }
 
+export interface ImproveAsk {
+  measure: Measure;
+  limits: ImproveLimits;
+  why?: string;
+  decision_id: string;
+}
+
+export interface ImproveLimits {
+  endless?: boolean;
+  target?: number;
+  tries?: number;
+  minutes?: number;
+}
+
+export interface Improvement {
+  id: string;
+  task_id: string;
+  person_id: string;
+  state: string;
+  ended_for?: string;
+  measure?: Measure;
+  asked?: ImproveAsk;
+  limits: ImproveLimits;
+  start_head?: string;
+  start?: number[];
+  best_try_id?: string;
+  worked_ms?: number;
+  created_at: number;
+  started_at?: number;
+  ended_at?: number;
+  updated_seq: number;
+}
+
 export interface Integration {
   id: string;
   kind: string;
@@ -497,6 +530,14 @@ export interface Label {
   description?: string;
   updated_seq: number;
   deleted_at?: number;
+}
+
+export interface Measure {
+  what: string;
+  unit?: string;
+  better: string;
+  script: string;
+  always?: string[];
 }
 
 export interface Member {
@@ -1211,6 +1252,24 @@ export interface Timing {
   days?: string[];
   day?: number;
   zone?: string;
+}
+
+export interface Try {
+  id: string;
+  improvement_id: string;
+  task_id: string;
+  n: number;
+  agent_id: string;
+  state: string;
+  idea?: string;
+  lesson?: string;
+  head?: string;
+  values?: number[];
+  best_values?: number[];
+  note?: string;
+  created_at: number;
+  ended_at?: number;
+  updated_seq: number;
 }
 
 export interface User {

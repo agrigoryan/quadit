@@ -24127,6 +24127,7 @@ seq: 343
    "updated_seq": 338
   }
  ],
+ "improvements": [],
  "labels": [
   {
    "color": "#9a6bff",
@@ -25453,6 +25454,7 @@ seq: 343
    "updated_seq": 79
   }
  ],
+ "tries": [],
  "user": {
   "created_at": 1700000000000,
   "email": "owner@example.com",
@@ -26792,6 +26794,7 @@ seq: 343
    "updated_seq": 338
   }
  ],
+ "improvements": [],
  "labels": [
   {
    "color": "#9a6bff",
@@ -28004,6 +28007,7 @@ seq: 343
    "updated_seq": 79
   }
  ],
+ "tries": [],
  "user": {
   "created_at": 1700000000000,
   "email": "owner@example.com",
@@ -28803,6 +28807,7 @@ seq: 343
    "id": "<id #532>"
   }
  ],
+ "improvements": [],
  "labels": [
   {
    "id": "<id #269>",
@@ -29209,6 +29214,7 @@ seq: 343
    "title": "Sprite: "
   }
  ],
+ "tries": [],
  "user": {
   "created_at": 1700000000000,
   "email": "owner@example.com",
@@ -29795,6 +29801,7 @@ seq: 343
    "updated_seq": 338
   }
  ],
+ "improvements": [],
  "labels": [
   {
    "id": "<label last>",
@@ -30268,6 +30275,7 @@ seq: 343
   }
  ],
  "templates": [],
+ "tries": [],
  "user": {
   "created_at": 1700000000000,
   "email": "owner@example.com",
@@ -32296,6 +32304,38 @@ needs_fix  task=<task SVA-1>  id=<review of quadit/SVA-1-boss>
    "worktree_id": "<worktree quadit/SVA-1-boss>"
   }
  ]
+}
+
+=== GET /api/v1/w/games/list/improvements
+200
+{
+ "improvements": []
+}
+
+=== GET /api/v1/w/games/list/improvements?format=text
+200
+nothing
+
+=== GET /api/v1/w/games/list/improvements?trash=1
+200
+{
+ "improvements": []
+}
+
+=== GET /api/v1/w/games/list/tries
+200
+{
+ "tries": []
+}
+
+=== GET /api/v1/w/games/list/tries?format=text
+200
+nothing
+
+=== GET /api/v1/w/games/list/tries?trash=1
+200
+{
+ "tries": []
 }
 
 === GET /api/v1/w/games/list/worktrees
@@ -34466,6 +34506,30 @@ nothing
  ]
 }
 
+=== GET /api/v1/w/games/list/improvements?task=SVA-1
+200
+{
+ "improvements": []
+}
+
+=== GET /api/v1/w/games/list/improvements?task=OPS-1
+200
+{
+ "improvements": []
+}
+
+=== GET /api/v1/w/games/list/tries?task=SVA-1
+200
+{
+ "tries": []
+}
+
+=== GET /api/v1/w/games/list/tries?task=OPS-1
+200
+{
+ "tries": []
+}
+
 === GET /api/v1/w/games/list/worktrees?task=SVA-1
 200
 {
@@ -34853,6 +34917,7 @@ nothing
    "deliveries",
    "emoji",
    "epics",
+   "improvements",
    "integrations",
    "labels",
    "links",
@@ -34870,6 +34935,7 @@ nothing
    "secrets",
    "statuses",
    "templates",
+   "tries",
    "views",
    "webhooks",
    "workspace_agents",
@@ -42158,6 +42224,8 @@ data/blocks.json
 data/properties.json
 data/preferences.json
 data/views.json
+data/improvements.json
+data/tries.json
 data/chats.json
 data/schedules.json
 data/handoffs.json
@@ -44761,6 +44829,14 @@ Nothing here needs this product to be read.
   "updated_seq": 248
  }
 ]
+
+=== GET /api/v1/w/games/export: data/improvements.json
+200
+[]
+
+=== GET /api/v1/w/games/export: data/tries.json
+200
+[]
 
 === GET /api/v1/w/games/export: data/chats.json
 200
