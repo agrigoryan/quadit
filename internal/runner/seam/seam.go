@@ -605,7 +605,7 @@ type OpStart struct {
 	ID      string `json:"id"`
 	Kind    OpKind `json:"kind"`
 	Tree    string `json:"tree"`
-	Version int64  `json:"version,omitempty"` // a clean-up's tree row version
+	Version int64  `json:"version,omitempty"` // the tree's row version it was listed at: a clean-up's is held to it
 }
 
 // StepName is a step of an operation's one attempt.

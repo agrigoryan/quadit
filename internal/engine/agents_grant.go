@@ -397,7 +397,7 @@ func (r *Runner) attachedSources(c *cx, run core.Run, facts starts) ([]attachedS
 			continue
 		}
 		if slices.ContainsFunc(facts.ops[s.ID], func(op core.Operation) bool {
-			return op.Kind == core.OpMerge && op.State == core.OpUnresolved
+			return actionKinds[op.Kind].inCheckout && op.State == core.OpUnresolved
 		}) {
 			continue
 		}

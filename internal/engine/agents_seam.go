@@ -709,19 +709,11 @@ func (r *Runner) Recovery(fence seam.Fence, cursor string) (seam.RecoveryPage, e
 		return page, err
 	}
 	for _, o := range p.Operations {
-		op := seam.RunningOp{ID: o.Operation.ID, Kind: opKind(o.Operation), Tree: o.Operation.WorktreeID, Source: opSource(sources[o.Operation.SourceID])}
-		if o.Operation.Kind == core.OpMerge {
-			var m core.OperationMerge
-			if err := r.e.st.In("").Get(r.ctx, &m, store.Eq("operation_id", o.Operation.ID)); err != nil {
-				return page, err
-			}
-			op.Source = mergeSource(sources[o.Operation.SourceID], m)
-			if tok, err := r.sourceGitToken(sources[o.Operation.SourceID]); err != nil {
-				op.Source.AuthMissing = true
-			} else {
-				op.Source.AuthToken = tok
-			}
+		act, err := openAction(r.ctx, r.e.st.In(""), opRecord{op: &o.Operation})
+		if err != nil {
+			return page, err
 		}
+		op := seam.RunningOp{ID: o.Operation.ID, Kind: act.kind(), Tree: o.Operation.WorktreeID, Source: act.place(r, sources[o.Operation.SourceID])}
 		for _, st := range o.Steps {
 			rec := seam.StepRecord{Name: seam.StepName(st.Step)}
 			if len(st.Data) > 0 {
@@ -759,18 +751,6 @@ func (r *Runner) sourcesByID(ids []string) (map[string]core.ProjectSource, error
 		out[s.ID] = s
 	}
 	return out, nil
-}
-
-// opKind is an operation's kind as the seam says it: a removal of the
-// system's is a clean-up.
-func opKind(o core.Operation) seam.OpKind {
-	switch {
-	case o.Kind == core.OpMerge:
-		return seam.OpMerge
-	case o.Origin == core.OpBySystem:
-		return seam.OpCleanup
-	}
-	return seam.OpRemoval
 }
 
 // opSource is a source's recorded place, as an operation acts in it.

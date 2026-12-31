@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -38,47 +39,15 @@ func (e *Engine) OperationFacts(ctx context.Context, workspaceID, opID string) (
 
 // opFactsIn reads an operation's facts in db.
 func opFactsIn(ctx context.Context, db store.DB, opID string) (OpFacts, bool, error) {
-	var f OpFacts
-	if there, err := store.Find(ctx, db, &f.Op, store.Eq("id", opID)); err != nil || !there {
-		return f, false, err
+	var op core.Operation
+	if there, err := store.Find(ctx, db, &op, store.Eq("id", opID)); err != nil || !there {
+		return OpFacts{Op: op}, false, err
 	}
-	hold, err := heldBy(ctx, db.Install())
+	facts, err := OpFactsOf(ctx, db, []core.Operation{op})
 	if err != nil {
-		return f, false, err
+		return OpFacts{Op: op}, false, err
 	}
-	f.Foreign = f.Op.Binding != hold.Binding
-	var tree core.Worktree
-	if err := db.Get(ctx, &tree, store.Eq("id", f.Op.WorktreeID)); err != nil {
-		return f, false, err
-	}
-	f.ProjectID = tree.ProjectID
-	if f.Op.Kind == core.OpMerge {
-		var m core.OperationMerge
-		if err := db.Get(ctx, &m, store.Eq("operation_id", opID)); err != nil {
-			return f, false, err
-		}
-		f.Merge = &m
-	}
-	if err := db.List(ctx, &f.Steps, store.Q{Where: []store.Cond{store.Eq("operation_id", opID)}, Order: "n"}); err != nil {
-		return f, false, err
-	}
-	if f.Op.Kind == core.OpRemove {
-		var own core.Inventory
-		if there, err := store.Find(ctx, db, &own, store.Eq("operation_id", opID)); err != nil {
-			return f, false, err
-		} else if there {
-			f.Own, f.Inventory = &own, &own
-		}
-		if f.Op.InventoryID != "" {
-			var named core.Inventory
-			if there, err := store.Find(ctx, db, &named, store.Eq("id", f.Op.InventoryID)); err != nil {
-				return f, false, err
-			} else if there {
-				f.Inventory = &named
-			}
-		}
-	}
-	return f, true, nil
+	return facts[0], true, nil
 }
 
 // OperationSight is what a reader of an operation may see beyond the
@@ -384,7 +353,8 @@ func strandedState(op core.Operation) string {
 }
 
 // mainWait is what an open operation of a source keeps a run in the
-// source's main checkout waiting for, under binding: a merge unresolved,
+// source's main checkout waiting for, under binding: one that works there
+// (a merge) unresolved,
 // or running under an earlier binding (it reads unresolved), keeps it
 // merge_unresolved; one queued or running under this binding keeps it
 // source_busy; one queued under an earlier binding keeps nothing, as
@@ -392,7 +362,7 @@ func strandedState(op core.Operation) string {
 func mainWait(op core.Operation, binding int64) string {
 	foreign := op.Binding != binding
 	switch {
-	case op.Kind != core.OpMerge, foreign && op.State == core.OpQueued:
+	case !actionKinds[op.Kind].inCheckout, foreign && op.State == core.OpQueued:
 		return ""
 	case op.State == core.OpUnresolved, foreign:
 		return core.WaitsMergeUnresolved
@@ -609,69 +579,39 @@ func OpFactsOf(ctx context.Context, db store.DB, ops []core.Operation) ([]OpFact
 	if err != nil {
 		return nil, err
 	}
-	ids, trees, invs := make([]string, len(ops)), make([]string, len(ops)), []string{}
+	ids, trees := make([]string, len(ops)), make([]string, len(ops))
 	for i, op := range ops {
 		ids[i], trees[i] = op.ID, op.WorktreeID
-		if op.InventoryID != "" {
-			invs = append(invs, op.InventoryID)
-		}
 	}
-	var (
-		ts      []core.Worktree
-		merges  []core.OperationMerge
-		steps   []core.OperationStep
-		removes []core.Inventory
-	)
-	if err := db.List(ctx, &ts, store.Q{Where: []store.Cond{store.In("id", trees)}}); err != nil {
+	ts, err := store.ListIn[core.Worktree](ctx, db, "id", trees)
+	if err != nil {
 		return nil, err
 	}
-	if err := db.List(ctx, &merges, store.Q{Where: []store.Cond{store.In("operation_id", ids)}}); err != nil {
+	steps, err := store.ListIn[core.OperationStep](ctx, db, "operation_id", ids)
+	if err != nil {
 		return nil, err
 	}
-	if err := db.List(ctx, &steps, store.Q{Where: []store.Cond{store.In("operation_id", ids)}, Order: "n"}); err != nil {
-		return nil, err
-	}
-	if err := db.List(ctx, &removes, store.Q{Where: []store.Cond{store.In("operation_id", ids)}}); err != nil {
-		return nil, err
-	}
-	if len(invs) > 0 {
-		var named []core.Inventory
-		if err := db.List(ctx, &named, store.Q{Where: []store.Cond{store.In("id", invs)}}); err != nil {
-			return nil, err
-		}
-		removes = append(named, removes...)
-	}
-	project := map[string]string{}
+	slices.SortFunc(steps, func(a, b core.OperationStep) int { return cmp.Compare(a.N, b.N) })
+	project, stepsOf := map[string]string{}, map[string][]core.OperationStep{}
 	for _, t := range ts {
 		project[t.ID] = t.ProjectID
 	}
+	for _, s := range steps {
+		stepsOf[s.OperationID] = append(stepsOf[s.OperationID], s)
+	}
+	byKind := map[string][]*OpFacts{}
 	for i, op := range ops {
-		f := OpFacts{Op: op, ProjectID: project[op.WorktreeID], Foreign: op.Binding != binding}
-		for j := range merges {
-			if merges[j].OperationID == op.ID {
-				f.Merge = &merges[j]
-			}
+		out[i] = OpFacts{Op: op, ProjectID: project[op.WorktreeID], Steps: stepsOf[op.ID], Foreign: op.Binding != binding}
+		byKind[op.Kind] = append(byKind[op.Kind], &out[i])
+	}
+	for kind, facts := range byKind {
+		k, there := actionKinds[kind]
+		if !there {
+			return nil, fmt.Errorf("operation %s: no kind %q", facts[0].Op.ID, kind)
 		}
-		for _, s := range steps {
-			if s.OperationID == op.ID {
-				f.Steps = append(f.Steps, s)
-			}
+		if err := k.show(ctx, db, facts); err != nil {
+			return nil, err
 		}
-		if op.Kind == core.OpRemove {
-			for j := range removes {
-				if inv := removes[j]; op.InventoryID != "" && inv.ID == op.InventoryID || op.InventoryID == "" && inv.OperationID == op.ID {
-					f.Inventory = &removes[j]
-					break
-				}
-			}
-			for j := range removes {
-				if removes[j].OperationID == op.ID {
-					f.Own = &removes[j]
-					break
-				}
-			}
-		}
-		out[i] = f
 	}
 	return out, nil
 }

@@ -83,7 +83,11 @@ func (e *Engine) expireApprovals(ctx context.Context, workspaceID string) error 
 			if err != nil {
 				return err
 			}
-			return c.tellApproval(op, "expired", nil) // the chat that asked hears it did not merge
+			act, err := openAction(c.ctx, c.tx, opRecord{op: &op})
+			if err != nil {
+				return err
+			}
+			return act.canceled(c, "expired")
 		})
 		if err != nil {
 			failed = append(failed, err)

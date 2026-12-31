@@ -88,7 +88,7 @@ func (c *cx) mergeWhenDone(t core.Task, run *core.Run) error {
 		SourceID: src.ID, SourceRev: src.Rev, Branch: tree.Branch, Head: tree.RunHead, Base: tree.Base,
 		MayPush: src.PushPolicy == core.PushAfterMerge, ChatKind: core.ThreadChat}
 	ref, key := c.ref, c.key
-	err = c.insertOp(op, &m)
+	err = c.insertOp(op, m)
 	c.ref, c.key = ref, key
 	return err
 }
@@ -127,26 +127,22 @@ func (c *cx) doneBySave(t core.Task, p *patch) error {
 // itself ended (done or failed), as the tree's agent, and tells the person
 // its run was for. A failed one leaves the tree live: the next run of the
 // task that ends done tries again.
-func (c *cx) tellMerge(op core.Operation, why string, paths []string) error {
-	if op.Kind != core.OpMerge || (op.State != core.OpDone && op.State != core.OpFailed) {
+func (c *cx) tellMerge(op core.Operation, m core.OperationMerge, why string, paths []string) error {
+	if op.State != core.OpDone && op.State != core.OpFailed {
 		return nil
 	}
 	if op.Origin == core.OpByApproval {
-		return c.tellApproval(op, why, paths)
+		return c.tellApproval(op, m, why, paths)
 	}
 	if op.Origin != core.OpBySystem {
 		return nil
-	}
-	m, err := c.opMerge(op)
-	if err != nil {
-		return err
 	}
 	var task core.Task
 	if there, err := store.Find(c.ctx, c.tx, &task, store.Eq("id", op.TaskID), store.Live); err != nil || !there {
 		return err
 	}
 	t := TaskWork(task)
-	body := mergeWords(op, *m, t.Key, why, baseAhead(op), paths)
+	body := mergeWords(op, m, t.Key, why, baseAhead(op), paths)
 	if err := c.asOp(op); err != nil {
 		return err
 	}
@@ -222,10 +218,9 @@ func commits(n int) string {
 // chat's agent, for whoever sees the chat; an item to the agent, for the
 // person who approved, that waits for their next run there and starts
 // none; and, when it did not merge or did not push, told to that person.
-func (c *cx) tellApproval(op core.Operation, why string, paths []string) error {
-	m, err := c.opMerge(op)
-	if err != nil || m.ChatThreadID == "" {
-		return err // the chat was purged: there is nowhere to say it
+func (c *cx) tellApproval(op core.Operation, m core.OperationMerge, why string, paths []string) error {
+	if m.ChatThreadID == "" {
+		return nil // the chat was purged: there is nowhere to say it
 	}
 	var task core.Task
 	if there, err := store.Find(c.ctx, c.tx, &task, store.Eq("id", op.TaskID)); err != nil || !there {
@@ -235,7 +230,7 @@ func (c *cx) tellApproval(op core.Operation, why string, paths []string) error {
 	if there, err := store.Find(c.ctx, c.tx, &chat, store.Eq("thread_id", m.ChatThreadID)); err != nil || !there || chat.AgentID == "" {
 		return err
 	}
-	body := mergeWords(op, *m, task.Key, why, baseAhead(op), paths)
+	body := mergeWords(op, m, task.Key, why, baseAhead(op), paths)
 	actor, system, pend := c.actor, c.system, c.pendFor
 	ref, key := c.ref, c.key
 	defer func() { c.actor, c.system, c.pendFor, c.ref, c.key = actor, system, pend, ref, key }()
