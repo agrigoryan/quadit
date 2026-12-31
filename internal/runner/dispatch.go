@@ -376,13 +376,28 @@ func (o *opRun) lock(ctx context.Context) error {
 	return nil
 }
 
-// release lets go of the operation's references.
+// release removes the operation's own folder, if it made one, and lets go of
+// its references.
 func (o *opRun) release() {
+	o.r.removeApart(o.writes, o.q.ID, o.q.Source)
 	for _, h := range slices.Backward(o.holds) {
 		h.Release()
 	}
 	if o.lent != nil {
 		o.lent.Release()
+	}
+}
+
+// removeApart removes the folder operation op made for itself, if it did:
+// once it ended, or found left by a holder that stopped. One that stays is
+// among the leftovers.
+func (r *Runner) removeApart(ctx context.Context, op string, src seam.OpSource) {
+	dir := r.path(dirApart, op)
+	if _, err := os.Lstat(dir); place.IsGone(err) || src.Common == "" {
+		return
+	}
+	if err := place.RemoveApart(ctx, r.gitRun("op/"+op, nil).In(src.Path, place.GitEnv(r.env)), dir); err != nil {
+		r.log.Warn("an operation's own folder was not removed", "op", op, "folder", dir, "err", err)
 	}
 }
 

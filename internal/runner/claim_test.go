@@ -600,6 +600,33 @@ func TestATreeIsMadeBetweenItsStepsAndObservedBeforeItIsUsedAgain(t *testing.T) 
 	}
 }
 
+// A task that is to be merged into a branch of its own starts from there: one
+// that is no branch yet is made from the project's, and one that is, is
+// taken as it is.
+func TestATaskStartsFromTheBranchItMergesInto(t *testing.T) {
+	t.Parallel()
+	for _, there := range []bool{false, true} {
+		w := newWorld(t, "claude", fixture("claude-fresh", 0, ""))
+		g, repo := w.treeGrant("SVA-12")
+		want := g.Tree.BaseOID
+		if there {
+			git(t, repo, "checkout", "-q", "-b", "faster")
+			git(t, repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "ahead")
+			want = gitOut(t, repo, "rev-parse", "HEAD")
+			git(t, repo, "checkout", "-q", g.Tree.Base)
+		}
+		g.Sources[0].Base, g.Tree.Base, g.Tree.BaseOID = g.Tree.Base, "faster", ""
+		run := w.request(g)
+		w.serve()
+		if end := w.waitEnd(t, run); end.State != wire.StateDone || end.Tree == nil || end.Tree.Head != want {
+			t.Fatalf("there %v: the end %+v", there, end)
+		}
+		if at := gitOut(t, repo, "rev-parse", "refs/heads/faster"); at != want {
+			t.Fatalf("there %v: the branch is at %s, want %s", there, at, want)
+		}
+	}
+}
+
 // A tree whose facts are not those of a made one is not started in.
 func TestATreeObservedNotMadeIsNotStartedIn(t *testing.T) {
 	t.Parallel()

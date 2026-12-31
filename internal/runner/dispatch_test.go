@@ -164,6 +164,35 @@ func TestAQueuedMergeRunsStartToFinishAndAnswersItsHeldCall(t *testing.T) {
 	}
 }
 
+// A merge into a branch the project's folder is not on is done in a folder
+// of its own, which is gone once it ended; the project's folder stays as it
+// was.
+func TestAMergeIntoABranchNotCheckedOutLeavesNoFolder(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude")
+	src, tree, branch, head := w.doneTree("SVA-12")
+	git(t, src.Path, "branch", "faster")
+	src.Base = "faster"
+	op := mergeOf(src, tree, branch, head, "SVA-12")
+	w.queue(op)
+	got := w.await(op.ID)
+	w.serve()
+	if o := outcome(t, got); o.State != seam.OpDone || o.Outcome != seam.MergedNotPushed {
+		t.Fatalf("the outcome %+v", o)
+	}
+	git(t, src.Path, "merge-base", "--is-ancestor", head, "faster")
+	if on := gitOut(t, src.Path, "rev-parse", "--abbrev-ref", "HEAD"); on != "main" || dirThere(filepath.Join(src.Path, "hello.txt")) {
+		t.Fatalf("the project's folder is on %s", on)
+	}
+	w.waitFor(t, "its folder gone", func() bool {
+		left, err := os.ReadDir(filepath.Join(w.dir, dirApart))
+		return err == nil && len(left) == 0
+	})
+	if trees := gitOut(t, src.Path, "worktree", "list"); strings.Contains(trees, dirApart) {
+		t.Fatalf("git still has it: %s", trees)
+	}
+}
+
 // One wait, then tries (§6.2): a merge whose repository another holds
 // waits for it within its budget, lets everything go, and stays queued,
 // never started; once the lock is free it runs.

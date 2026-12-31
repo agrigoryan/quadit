@@ -265,7 +265,10 @@ func (c *claim) makeTree(ctx context.Context, s seam.GrantSource, t *treePlace, 
 			end, _ := c.notReady(s, errors.New("configured git authentication secret could not be loaded"))
 			return end, false, false
 		}
-		b, err := c.freshBase(ctx, g, t.base, s.AuthToken)
+		b, err := c.freshBase(ctx, g, t.base, s)
+		if err == nil {
+			err = place.OwnBranch(ctx, g, b)
+		}
 		if err != nil {
 			end, _ := c.notReady(s, err)
 			return end, false, false
@@ -380,22 +383,33 @@ func deleteHeld(held []system.HeldLock, path string) []system.HeldLock {
 	return out
 }
 
-// freshBase is the base, origin's fetched first (only the base branch,
-// into its remote-tracking branch): a fetch that fails is a notice, and
-// the base as last fetched is used.
-func (c *claim) freshBase(ctx context.Context, g place.GitCall, name, authToken string) (place.Base, error) {
+// freshBase is the base named, origin's fetched first (only that branch,
+// into its remote-tracking branch): a fetch that fails is a notice, and the
+// base as last fetched is used. One of the task's own that is no branch yet
+// is new, from where the project's is.
+func (c *claim) freshBase(ctx context.Context, g place.GitCall, name string, s seam.GrantSource) (place.Base, error) {
+	own := name != "" && s.Base != "" && name != s.Base
 	if place.HasOrigin(ctx, g) && name != "" {
 		fetch := g
 		fetch.Network = true
-		fetch.AuthToken = authToken
+		fetch.AuthToken = s.AuthToken
 		if err := place.FetchBase(ctx, fetch, name); err != nil {
 			if ctx.Err() != nil {
 				return place.Base{}, err
 			}
-			c.transcript.notice(fmt.Sprintf("Could not get the latest %s from origin, so the work starts from the last copy of it: %s", name, c.masked(place.GitWords(err))))
+			// A branch of the task's own may be here alone: git says so.
+			if !own || !strings.Contains(err.Error(), "couldn't find remote ref") {
+				c.transcript.notice(fmt.Sprintf("Could not get the latest %s from origin, so the work starts from the last copy of it: %s", name, c.masked(place.GitWords(err))))
+			}
 		}
 	}
-	return place.FindBase(ctx, g, name)
+	b, err := place.FindBase(ctx, g, name)
+	if !own || !errors.Is(err, place.ErrNoBranch) {
+		return b, err
+	}
+	b, err = c.freshBase(ctx, g, s.Base, s)
+	b.Name = name
+	return b, err
 }
 
 // atEnd is the run's worktree as it ended (place.TreeAtEnd): its

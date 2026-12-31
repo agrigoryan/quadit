@@ -199,6 +199,7 @@ func New(d Deps) (*Runner, error) {
 const (
 	dirWork    = "work"
 	dirRemoved = "removed"
+	dirApart   = "apart" // an operation's own folder, by its id (place.MakeApart)
 	dirChats   = "chats"
 	dirClones  = "clones"
 	dirHomes   = "homes"
@@ -221,7 +222,7 @@ func (r *Runner) path(parts ...string) string {
 // for a bounded while (§4.3) before Run returns.
 func (r *Runner) Run(ctx context.Context) error {
 	defer r.shut()
-	for _, d := range []string{dirWork, dirRemoved, dirChats, dirClones, dirHomes, dirLocks, dirGroups, dirLogs, dirProbe} {
+	for _, d := range []string{dirWork, dirRemoved, dirApart, dirChats, dirClones, dirHomes, dirLocks, dirGroups, dirLogs, dirProbe} {
 		if err := os.MkdirAll(r.path(d), 0o700); err != nil {
 			return err
 		}

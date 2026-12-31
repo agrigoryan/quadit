@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -192,6 +193,9 @@ func TestTheRecoveryPassChecksSourcesFinishesOperationsAndObservesTrees(t *testi
 	w.eng.SourceFor = func(string) seam.SourceRef {
 		return seam.SourceRef{Path: src.Path, Mode: wire.ModeInPlace, Base: "main", AskedSeq: 9}
 	}
+	// op-2 was stopped in a folder of its own.
+	apart := filepath.Join(w.dir, dirApart, "op-2")
+	git(t, src.Path, "worktree", "add", "-q", "-b", "faster", apart)
 	pages := map[string]seam.RecoveryPage{
 		"": {Operations: []seam.RunningOp{{ID: "op-1", Kind: seam.OpRemoval, Tree: tree.Tree, Source: tree.Source,
 			Steps: []seam.StepRecord{{Name: seam.StepInspected}, {Name: seam.StepMovingBefore}}}}, Next: "2"},
@@ -210,6 +214,9 @@ func TestTheRecoveryPassChecksSourcesFinishesOperationsAndObservesTrees(t *testi
 	}
 	if o, _ := w.eng.Outcome("op-2"); o.State != seam.OpFailed || o.Reason != seam.ReasonInterrupted {
 		t.Fatalf("op-2 %+v", o)
+	}
+	if dirThere(apart) || strings.Contains(gitOut(t, src.Path, "worktree", "list"), dirApart) {
+		t.Fatal("op-2's own folder is left")
 	}
 	seen := w.eng.Of("Observed")
 	if len(seen) != 1 || seen[0].Op != tree.Tree || seen[0].Name != "" || seen[0].Observed.HeadOnBranch == "" {

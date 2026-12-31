@@ -23,7 +23,7 @@ var mergeKind = actionKind{
 		own: []string{"merge_aborted", "tree_missing", "branch_moved", "base_missing", "checkout_dirty", "checkout_busy", "conflict", "not_done",
 			"not_handed_off", "no_reach", "expired", "merge_unresolved", "range_too_large"},
 		closest: map[string]string{
-			"checkout_changed": "changed_since", "not_on_base": "checkout_busy", "base_moved": "changed_since", "git_busy": "checkout_busy",
+			"checkout_changed": "changed_since", "not_on_base": "checkout_busy", "base_checked_out": "checkout_busy", "base_moved": "changed_since", "git_busy": "checkout_busy",
 			"head_moved": "branch_moved", "branch_checked_out": "checkout_busy", "in_the_way": "checkout_dirty", "unreadable": "changed_since",
 			"not_reviewed": "changed_since",
 		},
