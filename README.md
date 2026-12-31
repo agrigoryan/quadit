@@ -33,8 +33,8 @@ Screenshots of the next version's web app, with a made-up demo workspace.
     <td width="50%" valign="top"><img src="website/img/board.png" alt="A project board with Backlog, Todo, In Progress and Waiting columns; two cards say Waits on you"><br>A project's board. People and agents are assigned alike; cards say whom they wait on.</td>
   </tr>
   <tr>
-    <td valign="top"><img src="website/img/doc-comment.png" alt="A page called 2.0 launch plan with highlighted words and a comment thread between a person and the agent Atlas"><br>A comment on selected words of a page; the agent answers in the thread.</td>
-    <td valign="top"><img src="website/img/agents.png" alt="The Agents page: Forge, Iris, Scout and Atlas, what each is working on and its recent runs"><br>Each agent: what it is doing, and its recent runs.</td>
+    <td valign="top"><img src="website/img/doc-comment.png" alt="A page called 2.0 launch plan with highlighted words and a comment thread between a person and the agent Claude"><br>A comment on selected words of a page; the agent answers in the thread.</td>
+    <td valign="top"><img src="website/img/agents.png" alt="The Agents page: Antigravity, Claude and Codex, what each is working on and its recent runs"><br>Each agent: what it is doing, and its recent runs.</td>
   </tr>
   <tr>
     <td valign="top"><img src="website/img/inbox.png" alt="The inbox's Needs you tab: questions, results and a comment addressed to you, newest first, beside the Updates tab"><br>The inbox: what needs you, apart from updates on what you follow.</td>

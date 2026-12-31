@@ -63,13 +63,13 @@ async function desktopShots(browser: Browser, url: string) {
   await shot(page, "chat");
 
   await page.goto(`/${WS}/task/TDW-2`);
-  const work = page.getByRole("article", { name: "@forge's work: Maya Okafor mentioned it" });
+  const work = page.getByRole("article", { name: "@codex's work: Maya Okafor mentioned it" });
   await work.getByRole("button", { name: /^Ran 2 commands and edited a file/ }).click();
   await work.getByRole("button", { name: /TideChart\.swift/ }).click();
   await page.waitForTimeout(300);
   await shot(page, "work");
 
-  await page.goto(`/${WS}/agents/iris`);
+  await page.goto(`/${WS}/agents/antigravity`);
   await page.getByRole("region", { name: "Needs you" }).getByText("Which direction for the 2.0 icon?").waitFor();
   await shot(page, "agent");
 
@@ -113,7 +113,7 @@ async function desktopShots(browser: Browser, url: string) {
   await shot(page, "database");
 
   await page.goto(`/${WS}/agents`);
-  await page.getByText("Forge").first().waitFor();
+  await page.getByText("Codex").first().waitFor();
   await shot(page, "agents");
 
   await page.goto(`/${WS}/decisions`);

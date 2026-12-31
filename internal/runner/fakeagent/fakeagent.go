@@ -24,6 +24,7 @@
 //	                   each SIGINT it passes over one more ({"signal": …})
 //	FAKEAGENT_SIGNIN   when set, the program is signed in only while this
 //	                   file exists
+//	FAKEAGENT_MODEL    the model Codex says it works with, gpt-x unset
 //	FAKEAGENT_VERSION_GATE  when set, --version waits while this file exists
 //	                   (writing FILE.waiting meanwhile)
 package fakeagent

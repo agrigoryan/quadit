@@ -69,7 +69,7 @@
       <ol>
         <li><strong>Install the program.</strong> Put Claude Code, Codex or Antigravity on that computer and sign in to it there. It also needs git 2.29 or later.</li>
         <li><strong>Turn on Run agents</strong> in Admin → Agents. The page shows which programs it found and whether each is signed in. If one isn't, it gives you the command to run in a terminal. Codex needs a sign-in of its own for Quadit, once. If your server uses Postgres, start it with <code>--run-agents</code>.</li>
-        <li><strong>Add an agent</strong> in Settings → Agents: a name, a handle such as <code>@atlas</code>, and its program. You can also choose the model, write instructions for it, and limit it to some projects.</li>
+        <li><strong>Add an agent</strong> in Settings → Agents: a name, a handle such as <code>@claude</code>, and its program. You can also choose the model, write instructions for it, and limit it to some projects.</li>
         <li><strong>Set the project's folder</strong> in Settings → Projects → your project → Source. Pick a folder on that computer, or give the address of a git repository for Quadit to clone.</li>
       </ol>
       <p>An agent works with your rights on that computer, or with those of the user the server runs as. It can read and change what that user can, other folders too, and what is written in a task can steer it. Give a project only a folder you would trust its agents with. On a server, an admin can have agents run <a href="https://github.com/agrigoryan/quadit/blob/main/docs/agents.md#several-workspaces-on-one-install">in containers</a> instead.</p>
@@ -93,7 +93,7 @@
       <p>You don't have to go through the chat. Any of these starts the agent on a task:</p>
       <ul>
         <li>assign the task to it;</li>
-        <li>mention it in a comment, such as <code>@forge</code>;</li>
+        <li>mention it in a comment, such as <code>@codex</code>;</li>
         <li>comment on a task that is already its own;</li>
         <li>answer a question it asked.</li>
       </ul>

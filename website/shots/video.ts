@@ -1,9 +1,9 @@
 // Records the film at the top of the website: one wish in a project's Agent
 // chat, from the message to the finished picture, the whole app in frame.
-// Maya asks for an app icon; Atlas, who answers in the chat, makes the task
-// and gives it to Iris; the task shows Iris at work, then Iris's question
-// with a picture per option; the recommended one is picked in the page, Iris
-// finishes it, and Atlas shows it in the chat. Quadit runs both agents
+// Maya asks for an app icon; Claude, who answers in the chat, makes the task
+// and gives it to Antigravity; the task shows Antigravity at work, then its
+// question with a picture per option; the recommended one is picked in the
+// page, Antigravity finishes it, and Claude shows it in the chat. Quadit runs both agents
 // itself; the program it starts is a stand-in that plays what they say and
 // do here (stage.ts), timed against the film (film.ts). Nobody is seen
 // operating the app: no pointer; the page scrolls itself to what comes next.
@@ -29,7 +29,8 @@ import type { Page } from "@playwright/test";
 import { claude } from "../../web/e2e/standin.ts";
 import { type Film, FPS, prepare, startFilm } from "./film.ts";
 import { WS, chromium, here, signedIn, startAndSeed } from "./server.ts";
-import { type Stage, init, openStage, ran, says } from "./stage.ts";
+import { antigravity, claudeCode } from "./programs.ts";
+import { type Stage, openStage } from "./stage.ts";
 
 const CAPTIONS = process.argv.includes("--captions");
 const DRIFT = process.argv.includes("--drift");
@@ -90,29 +91,29 @@ async function play(page: Page, film: Film, stage: Stage) {
   const conversation = page.getByRole("log", { name: "Conversation" });
   const caption = (text: string | null) => (CAPTIONS ? film.caption(text) : Promise.resolve());
 
-  // The finished icon, as Atlas shows it at the end.
+  // The finished icon, as Claude shows it at the end.
   const icon = /https?:\S*\/f\/\S+/.exec(await stage.maya("upload", join(ART, "icon-tideclock.png")))?.[0];
   if (!icon) throw new Error("the icon's upload gave no address");
 
   await stage.play(
     [
-      init,
+      ...claudeCode.init,
       stage.gate("plan"),
-      says("Iris draws the icons here. I'll make a task of it, with what 2.0 needs."),
-      ...ran("quadit tasks project=TDW label=design", "Look at the design tasks", "TDW-6, TDW-7, TDW-8"),
+      ...claudeCode.says("Antigravity draws the icons here. I'll make a task of it, with what 2.0 needs."),
+      ...claudeCode.ran("quadit tasks project=TDW label=design", "Look at the design tasks", "TDW-6, TDW-7, TDW-8"),
       stage.gate("give"),
       {
-        quadit: ["new", "TDW", TITLE, "assignee=@iris", "labels=design", "priority=high", "description=Three directions for the home screen, legible at 29 pt. Maya picks one."],
+        quadit: ["new", "TDW", TITLE, "assignee=@antigravity", "labels=design", "priority=high", "description=Three directions for the home screen, legible at 29 pt. Maya picks one."],
       },
-      ...claude.done("Iris is on it, and will ask you to pick one of three."),
+      ...claudeCode.done("Antigravity is on it, and will ask you to pick one of three."),
     ],
     [
-      init,
+      ...antigravity.init,
       { quadit: ["take", "{key}"] },
-      says("Three directions: a wave, a tide clock and a lighthouse. I'll draw each and try it at the small sizes."),
+      ...antigravity.says("Three directions: a wave, a tide clock and a lighthouse. I'll draw each and try it at the small sizes."),
       stage.gate("draw"),
-      ...ran("magick icon-*.png -resize 87x87 small-%d.png", "Try each at 29 pt", "3 pictures"),
-      ...ran("open sheet.png", "Look at them on a busy home screen"),
+      ...antigravity.ran("magick icon-*.png -resize 87x87 small-%d.png", "Try each at 29 pt", "3 pictures"),
+      ...antigravity.ran("open sheet.png", "Look at them on a busy home screen"),
       stage.gate("ask"),
       {
         quadit: [
@@ -130,10 +131,10 @@ async function play(page: Page, film: Film, stage: Stage) {
           "ask=@maya",
         ],
       },
-      ...claude.done("The tide clock is my pick. Which one is yours?"),
+      ...antigravity.done("The tide clock is my pick. Which one is yours?"),
     ],
-    // The task waits for Maya, and Atlas hears of it.
-    [init, claude.thought("heard", 900), ...claude.done("Iris has three directions for you to pick from, and recommends the tide clock.")],
+    // The task waits for Maya, and Claude hears of it.
+    [...claudeCode.init, claude.thought("heard", 900), ...claudeCode.done("Antigravity has three directions for you to pick from, and recommends the tide clock.")],
   );
 
   film.beat("the project's Agent chat, empty");
@@ -146,14 +147,14 @@ async function play(page: Page, film: Film, stage: Stage) {
   await box.press("Enter");
   await conversation.getByText(WISH).waitFor();
 
-  film.beat("Atlas plans it and gives it to Iris");
+  film.beat("Claude plans it and gives it to Antigravity");
   await caption("The agent plans it and hands it out");
   await film.hold(700);
   await stage.release("plan");
-  await conversation.getByText("Iris draws the icons here.").waitFor();
+  await conversation.getByText("Antigravity draws the icons here.").waitFor();
   await film.hold(1500);
   await stage.release("give");
-  const reply = conversation.getByText("Iris is on it");
+  const reply = conversation.getByText("Antigravity is on it");
   await reply.waitFor();
   const card = conversation.getByRole("link", { name: new RegExp(TITLE) }).last();
   await card.waitFor();
@@ -161,7 +162,7 @@ async function play(page: Page, film: Film, stage: Stage) {
   await film.lean(card, 1800);
   await film.hold(1700);
 
-  film.beat("the task beside the chat: Iris at work");
+  film.beat("the task beside the chat: Antigravity at work");
   await caption("Watch the work, or don't");
   await film.lean(null, 400);
   await film.press(card);
@@ -171,7 +172,7 @@ async function play(page: Page, film: Film, stage: Stage) {
   await panel.getByText("Ran 2 commands").waitFor();
   await film.hold(1500);
 
-  film.beat("Iris asks, with a picture per option");
+  film.beat("Antigravity asks, with a picture per option");
   await caption("It asks when the call is yours");
   await stage.release("ask");
   const question = panel.getByRole("article", { name: QUESTION });
@@ -184,23 +185,23 @@ async function play(page: Page, film: Film, stage: Stage) {
   await film.lean(question, 2400);
   await film.hold(2500);
 
-  // What Iris does with the answer, and then Atlas with Iris's result.
+  // What Antigravity does with the answer, and then Claude with Antigravity's result.
   await stage.started(3);
   await stage.play(
     [
-      init,
+      ...antigravity.init,
       stage.gate("final"),
-      says("Tide clock it is. I'll make the final sizes."),
-      ...ran("magick tideclock.svg -resize 1024x1024 icon-1024.png", "Make every size", "9 pictures"),
+      ...antigravity.says("Tide clock it is. I'll make the final sizes."),
+      ...antigravity.ran("magick tideclock.svg -resize 1024x1024 icon-1024.png", "Make every size", "9 pictures"),
       stage.gate("result"),
       // Done first: a result on an open task would hand it to Maya to look at.
       { quadit: ["update", "{key}", "status=Done"] },
       {
         quadit: ["result", "{key}", "The Tide clock icon, final, at every size from 1024 to 29 pt.", "checked=29, 40 and 60 pt on light and dark wallpapers", `file=${join(ART, "icon-tideclock.png")}`],
       },
-      ...claude.done("The icon is final."),
+      ...antigravity.done("The icon is final."),
     ],
-    [init, stage.gate("tell"), claude.thought("read", 900), ...claude.done(`The new icon is ready, at every size the App Store and the home screen need.\n\n![The Tide clock icon](${icon})`)],
+    [...claudeCode.init, stage.gate("tell"), claude.thought("read", 900), ...claudeCode.done(`The new icon is ready, at every size the App Store and the home screen need.\n\n![The Tide clock icon](${icon})`)],
   );
 
   film.beat("the pick: Tide clock");
@@ -211,7 +212,7 @@ async function play(page: Page, film: Film, stage: Stage) {
   await film.ring(tideClock);
   await film.hold(1200);
 
-  film.beat("Iris finishes it");
+  film.beat("Antigravity finishes it");
   await caption("It finishes the job");
   await stage.release("final");
   const working = panel.getByText("Tide clock it is.");

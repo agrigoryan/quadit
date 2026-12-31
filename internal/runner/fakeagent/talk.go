@@ -131,7 +131,11 @@ func (t *talk) codex(line []byte) {
 		if l.Params.ThreadID != "" {
 			t.session = l.Params.ThreadID
 		}
-		result = map[string]any{"thread": map[string]any{"id": t.session}, "model": "gpt-x"}
+		model, told := os.LookupEnv("FAKEAGENT_MODEL")
+		if !told {
+			model = "gpt-x"
+		}
+		result = map[string]any{"thread": map[string]any{"id": t.session}, "model": model}
 	case "turn/start":
 		t.turns++
 		turn["id"], hears = fmt.Sprintf("turn-%d", t.turns), true

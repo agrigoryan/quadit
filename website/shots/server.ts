@@ -38,7 +38,8 @@ export async function startAndSeed() {
   // and video.ts give it: no real agent program is found or started.
   const standIn = join(dir, "stand-in");
   await mkdir(standIn);
-  const bin = await standInPath(standIn);
+  // It works with no model, so none is named.
+  const bin = await standInPath(standIn, { FAKEAGENT_MODEL: "" });
   const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
   const server = spawn(QUADIT, ["serve", "--listen", `127.0.0.1:${port}`, "--data", join(dir, "data"), "--url", url], {

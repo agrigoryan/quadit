@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fills a fresh Quadit server with the demo workspace the website's
-# screenshots show: a small studio (three people, four agents) building
+# screenshots show: a small studio (three people, three agents) building
 # "Tidewell", a tide and weather app. Everything in it is made up.
 #
 #   QUADIT_SEED_URL=http://127.0.0.1:4791 website/shots/seed.sh
@@ -60,14 +60,14 @@ for h in maya jonas priya; do
 done
 MAYA=@maya JONAS=@jonas PRIYA=@priya
 
+# Each agent is named after the program it runs on.
 for a in \
-  "{\"name\":\"Atlas\",\"handle\":\"atlas\",\"role\":\"admin\",\"program\":\"claude\",\"description\":\"Plans the cycle, hands out work, keeps the board honest\"}" \
-  "{\"name\":\"Iris\",\"handle\":\"iris\",\"program\":\"claude\",\"description\":\"Icons, illustrations and App Store screenshots\"}" \
-  "{\"name\":\"Forge\",\"handle\":\"forge\",\"program\":\"claude\",\"description\":\"Swift and server code, with tests\"}" \
-  "{\"name\":\"Scout\",\"handle\":\"scout\",\"program\":\"claude\",\"description\":\"Builds, device checks and release notes\"}"; do
+  "{\"name\":\"Claude\",\"handle\":\"claude\",\"role\":\"admin\",\"program\":\"claude\",\"description\":\"Plans the cycle, hands out work, keeps the board honest\"}" \
+  "{\"name\":\"Codex\",\"handle\":\"codex\",\"program\":\"codex\",\"description\":\"Swift and server code, with tests\"}" \
+  "{\"name\":\"Antigravity\",\"handle\":\"antigravity\",\"program\":\"agy\",\"description\":\"Icons, illustrations and App Store screenshots\"}"; do
   do_ maya agent.create "$a"
 done
-for a in atlas iris forge scout; do settok "$a" "$(token_of maya "@$a")"; done
+for a in claude codex antigravity; do settok "$a" "$(token_of maya "@$a")"; done
 
 for l in design:#8b5cf6 ios:#3b82f6 server:#10b981 bug:#ef4444 copy:#f59e0b; do
   do_ maya label.create "{\"name\":\"${l%%:*}\",\"color\":\"${l##*:}\",\"project\":\"TDW\"}"
@@ -89,57 +89,57 @@ task() {
 }
 E='"epic":"Tidewell 2.0"'
 C="\"cycle\":\"$CYCLE\""
-task maya "{\"project\":\"TDW\",\"title\":\"App icon for 2.0\",\"labels\":[\"design\"],$E,$C,\"priority\":2,\"estimate\":3,\"status\":\"In Progress\",\"description\":\"The 1.x icon is a blue square with a sine wave. For 2.0 we want something that reads on a crowded home screen.\\n\\n- legible at 29 pt\\n- works on light and dark wallpapers\\n- three directions, then we pick one\"}" iris
-task maya "{\"project\":\"TDW\",\"title\":\"Redraw the tide chart at 120 fps\",\"labels\":[\"ios\"],$E,$C,\"priority\":2,\"estimate\":5,\"status\":\"In Progress\"}" forge
-task maya "{\"project\":\"TDW\",\"title\":\"Offline cache for station data\",\"labels\":[\"ios\",\"server\"],$E,$C,\"priority\":3,\"estimate\":3,\"status\":\"Todo\"}" forge
+task maya "{\"project\":\"TDW\",\"title\":\"App icon for 2.0\",\"labels\":[\"design\"],$E,$C,\"priority\":2,\"estimate\":3,\"status\":\"In Progress\",\"description\":\"The 1.x icon is a blue square with a sine wave. For 2.0 we want something that reads on a crowded home screen.\\n\\n- legible at 29 pt\\n- works on light and dark wallpapers\\n- three directions, then we pick one\"}" antigravity
+task maya "{\"project\":\"TDW\",\"title\":\"Redraw the tide chart at 120 fps\",\"labels\":[\"ios\"],$E,$C,\"priority\":2,\"estimate\":5,\"status\":\"In Progress\"}" codex
+task maya "{\"project\":\"TDW\",\"title\":\"Offline cache for station data\",\"labels\":[\"ios\",\"server\"],$E,$C,\"priority\":3,\"estimate\":3,\"status\":\"Todo\"}" codex
 task maya "{\"project\":\"TDW\",\"title\":\"Small-craft advisory alerts\",\"assignee\":\"$PRIYA\",\"labels\":[\"ios\"],$E,$C,\"priority\":2,\"estimate\":5,\"status\":\"Todo\",\"due_on\":\"$(day 5)\"}"
-task maya "{\"project\":\"TDW\",\"title\":\"Tide chart clips its label at low water\",\"labels\":[\"ios\",\"bug\"],$C,\"priority\":3,\"estimate\":1,\"status\":\"In Progress\"}" forge
+task maya "{\"project\":\"TDW\",\"title\":\"Tide chart clips its label at low water\",\"labels\":[\"ios\",\"bug\"],$C,\"priority\":3,\"estimate\":1,\"status\":\"In Progress\"}" codex
 task maya "{\"project\":\"TDW\",\"title\":\"Onboarding: three screens, not five\",\"assignee\":\"$JONAS\",\"labels\":[\"design\",\"copy\"],$E,$C,\"priority\":3,\"estimate\":2,\"status\":\"In Progress\"}"
 task maya "{\"project\":\"TDW\",\"title\":\"Next high tide widget\",\"labels\":[\"design\",\"ios\"],\"epic\":\"Lock Screen widgets\",\"status\":\"Backlog\",\"estimate\":5}"
 task maya "{\"project\":\"TDW\",\"title\":\"Moon phase on the Lock Screen\",\"labels\":[\"design\"],\"epic\":\"Lock Screen widgets\",\"status\":\"Backlog\",\"estimate\":2}"
 task maya "{\"project\":\"TDW\",\"title\":\"Crash opening a station in iPad split view\",\"assignee\":\"$PRIYA\",\"labels\":[\"ios\",\"bug\"],$C,\"priority\":1,\"estimate\":2,\"status\":\"In Progress\"}"
-task maya "{\"project\":\"TDW\",\"title\":\"Answer the TestFlight feedback\",\"labels\":[\"copy\"],$E,$C,\"priority\":3,\"estimate\":1,\"status\":\"Todo\"}" scout
+task maya "{\"project\":\"TDW\",\"title\":\"Answer the TestFlight feedback\",\"labels\":[\"copy\"],$E,$C,\"priority\":3,\"estimate\":1,\"status\":\"Todo\"}" claude
 task maya "{\"project\":\"TDW\",\"title\":\"Portuguese translation\",\"labels\":[\"copy\"],\"status\":\"Backlog\",\"estimate\":3}"
-task maya "{\"project\":\"TDW\",\"title\":\"Swell height in feet or metres by region\",\"labels\":[\"ios\"],$E,$C,\"priority\":3,\"estimate\":2,\"status\":\"In Progress\"}" forge
-task maya "{\"project\":\"TDW\",\"title\":\"Beta 3 to external testers\",\"labels\":[\"ios\"],$E,$C,\"priority\":2,\"estimate\":1,\"status\":\"Todo\"}" scout
-task maya "{\"project\":\"TDW\",\"parent\":\"TDW-2\",\"title\":\"Build chart paths off the main thread\",\"labels\":[\"ios\"],\"status\":\"Done\",\"estimate\":2}" forge
-task maya "{\"project\":\"TDW\",\"parent\":\"TDW-2\",\"title\":\"Cache the hour labels' glyphs\",\"labels\":[\"ios\"],\"status\":\"Todo\",\"estimate\":1}" forge
+task maya "{\"project\":\"TDW\",\"title\":\"Swell height in feet or metres by region\",\"labels\":[\"ios\"],$E,$C,\"priority\":3,\"estimate\":2,\"status\":\"In Progress\"}" codex
+task maya "{\"project\":\"TDW\",\"title\":\"Beta 3 to external testers\",\"labels\":[\"ios\"],$E,$C,\"priority\":2,\"estimate\":1,\"status\":\"Todo\"}" claude
+task maya "{\"project\":\"TDW\",\"parent\":\"TDW-2\",\"title\":\"Build chart paths off the main thread\",\"labels\":[\"ios\"],\"status\":\"Done\",\"estimate\":2}" codex
+task maya "{\"project\":\"TDW\",\"parent\":\"TDW-2\",\"title\":\"Cache the hour labels' glyphs\",\"labels\":[\"ios\"],\"status\":\"Todo\",\"estimate\":1}" codex
 task maya "{\"project\":\"TDW\",\"title\":\"Sunrise and sunset under the chart\",\"labels\":[\"ios\"],$E,\"status\":\"Done\",\"estimate\":1}"
-task maya "{\"project\":\"TDW\",\"title\":\"Wind arrows point the wrong way in the southern hemisphere\",\"labels\":[\"ios\",\"bug\"],$C,\"status\":\"In Progress\",\"priority\":2,\"estimate\":1}" forge
+task maya "{\"project\":\"TDW\",\"title\":\"Wind arrows point the wrong way in the southern hemisphere\",\"labels\":[\"ios\",\"bug\"],$C,\"status\":\"In Progress\",\"priority\":2,\"estimate\":1}" codex
 task maya '{"project":"WEB","title":"Press kit with the new icon","labels":[],"status":"Backlog"}'
-task maya "{\"project\":\"WEB\",\"title\":\"App Store screenshots for 2.0\",\"status\":\"Todo\"}" iris
+task maya "{\"project\":\"WEB\",\"title\":\"App Store screenshots for 2.0\",\"status\":\"Todo\"}" antigravity
 do_ maya relation.add '{"task":"TDW-13","type":"blocked_by","other":"TDW-9"}'
 do_ maya resource.create '{"name":"iPhone 15 test device","description":"The shared phone on the desk, for device checks"}'
 do_ maya resource.create '{"name":"Build Mac","description":"Signs and uploads builds"}'
 
-# The decision the screenshots centre on: Iris asks, with a picture per option.
-as iris take TDW-1
-as iris ask TDW-1 "Which direction for the 2.0 icon?" \
+# The decision the screenshots centre on: Antigravity asks, with a picture per option.
+as antigravity take TDW-1
+as antigravity ask TDW-1 "Which direction for the 2.0 icon?" \
   option="Wave::One bold wave. Strong at large sizes, busy below 40 pt." file="$ART/icon-wave.png" \
   option="Tide clock::A dial with the moon and the water line. Says what the app does." file="$ART/icon-tideclock.png" \
   option="Lighthouse::Warm and friendly; the beam turns to noise when small." file="$ART/icon-lighthouse.png" \
   recommended=2 why="Reads best at 29 pt on a busy home screen, and the dial is ours alone." ask="$MAYA"
 
 # Results with evidence, and decisions already answered.
-as forge take TDW-17
-as forge result TDW-17 "Arrows now use the bearing the wind blows from, everywhere." checked="Hobart, Auckland and Valparaíso stations in the simulator" measured="0 of 212 stations off by more than 1°" not_verified="on a device in the southern hemisphere"
-as forge update TDW-17 status=Done
-as forge take TDW-12
-as forge ask TDW-12 "Swell height for US stations?" option="Feet::What US charts and forecasts use" option="Metres::One unit everywhere" recommended=1 ask="$MAYA"
+as codex take TDW-17
+as codex result TDW-17 "Arrows now use the bearing the wind blows from, everywhere." checked="Hobart, Auckland and Valparaíso stations in the simulator" measured="0 of 212 stations off by more than 1°" not_verified="on a device in the southern hemisphere"
+as codex update TDW-17 status=Done
+as codex take TDW-12
+as codex ask TDW-12 "Swell height for US stations?" option="Feet::What US charts and forecasts use" option="Metres::One unit everywhere" recommended=1 ask="$MAYA"
 D=$(asj maya show TDW-12 | json 'd["decisions"][0]["id"]')
 as maya pick "$D" 1 note="Feet in the US, metres elsewhere; a setting to override."
-as forge take TDW-5
-as forge comment TDW-5 "At the lowest tides the label sat under the axis. It now moves above the curve when there is no room below." waiting_on="$PRIYA"
-as scout take TDW-13
-as scout approval TDW-13 "Send beta 3 to the 140 external testers?" ask="$MAYA"
+as codex take TDW-5
+as codex comment TDW-5 "At the lowest tides the label sat under the axis. It now moves above the curve when there is no room below." waiting_on="$PRIYA"
+as claude take TDW-13
+as claude approval TDW-13 "Send beta 3 to the 140 external testers?" ask="$MAYA"
 as priya comment TDW-9 "Reproduced on iPad Air in split view at one third width. It goes away with the sidebar closed."
-as atlas comment TDW-3 "Planned for this cycle after the chart work. Forge takes it once TDW-2 is done."
+as claude comment TDW-3 "Planned for this cycle after the chart work. Codex takes it once TDW-2 is done."
 as jonas comment TDW-1 "@maya Love where these are going. Whichever we pick, keep the corner radius of the system mask."
 
 # The machines agents take turns on.
-as scout "do" resource.acquire '{"resource":"iPhone 15 test device","task":"TDW-13","note":"smoke test of beta 3"}'
-as forge "do" resource.acquire '{"resource":"Build Mac","task":"TDW-2","note":"profiling build"}'
-as iris "do" resource.acquire '{"resource":"iPhone 15 test device","task":"TDW-1","note":"icons on a real home screen"}'
+as claude "do" resource.acquire '{"resource":"iPhone 15 test device","task":"TDW-13","note":"smoke test of beta 3"}'
+as codex "do" resource.acquire '{"resource":"Build Mac","task":"TDW-2","note":"profiling build"}'
+as antigravity "do" resource.acquire '{"resource":"iPhone 15 test device","task":"TDW-1","note":"icons on a real home screen"}'
 # Docs: a plan with a thread on a few of its words, a principles page, and a database.
 PLAN=$(asj maya "do" doc.create "$(python3 - <<'PY'
 import json
@@ -174,7 +174,7 @@ PY
 BLOCK=$(asj maya doc "$PLAN" | json '[b["id"] for b in d["blocks"] if isinstance(b.get("content"),list) and "widgets in 2.1" in "".join(c.get("text","") for c in b["content"] if isinstance(c,dict))][0]')
 as jonas comment page="$PLAN" block="$BLOCK" quote="Lock Screen widgets in 2.1" "Could the high-tide widget make 2.0? Testers ask for it more than anything else."
 T=$(asj jonas comments "$PLAN" | json '(d.get("threads") or d.get("comments"))[0]["id"]' 2>/dev/null || true)
-[ -n "${T:-}" ] && as atlas reply "$T" "It needs the offline cache first. If that lands this week, Forge estimates two more days for the widget."
+[ -n "${T:-}" ] && as claude reply "$T" "It needs the offline cache first. If that lands this week, Codex estimates two more days for the widget."
 
 asj maya "do" doc.create "$(python3 -c 'import json;print(json.dumps({"title":"Design principles","icon":"🧭","project":"TDW","markdown":"1. The chart is the app. Everything else is one tap away.\n2. Legible in sunlight, with wet hands.\n3. No account, no ads, no surprises.\n"}))')" >/dev/null
 
