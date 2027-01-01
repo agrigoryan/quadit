@@ -199,6 +199,32 @@ func FetchBase(ctx context.Context, g GitCall, name string) error {
 	return err
 }
 
+// StartOf is where work that goes into the branch name starts from, origin's
+// fetched first. A branch that is nowhere yet, when it is not the
+// project's, starts from where the project's is. failed hears of a fetch
+// that did not work, when what was fetched last is used.
+func StartOf(ctx context.Context, g GitCall, name, project string, failed func(name string, err error)) (Base, error) {
+	own := name != "" && project != "" && name != project
+	if name != "" && HasOrigin(ctx, g) {
+		if err := FetchBase(ctx, g, name); err != nil {
+			if ctx.Err() != nil {
+				return Base{}, err
+			}
+			// A branch of a task's own may be here alone: git says so.
+			if !own || !strings.Contains(err.Error(), "couldn't find remote ref") {
+				failed(name, err)
+			}
+		}
+	}
+	b, err := FindBase(ctx, g, name)
+	if !own || !errors.Is(err, ErrNoBranch) {
+		return b, err
+	}
+	b, err = StartOf(ctx, g, project, project, failed)
+	b.Name = name
+	return b, err
+}
+
 // urlSecrets are the user and password of a URL as git may say it.
 var urlSecrets = regexp.MustCompile(`://[^/@\s]+@`)
 

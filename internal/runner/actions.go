@@ -73,7 +73,7 @@ func runMerge(ctx context.Context, o *opRun, git place.GitRun) (seam.Outcome, er
 	m := &ops.Merge{
 		Engine: r.eng, Fence: r.d.Fence, Op: q.ID,
 		Git: git, Env: r.env, HooksEnv: place.ScriptEnv(r.env, nil, r.d.Quadit), AuthToken: q.Source.AuthToken, Mask: r.d.Masker.Text,
-		Dir: q.Source.Path, Apart: r.path(dirApart, q.ID), FolderID: q.Source.FolderID, CommonID: q.Source.CommonID, Base: q.Source.Base,
+		Dir: q.Source.Path, Apart: o.ownFolder, FolderID: q.Source.FolderID, CommonID: q.Source.CommonID, Base: q.Source.Base,
 		Key: q.Merge.Key, Branch: q.Branch, Head: q.Merge.Head, BaseCommit: q.BaseOID, Tree: tree, Isolation: q.Isolation,
 		Push: q.Source.Push == wire.PushAfterMerge, Ask: q.Merge.Ask, Earlier: q.Merge.Earlier,
 		Started: r.d.Clock.Now(), Now: r.d.Clock.Now,

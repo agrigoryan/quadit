@@ -31,6 +31,9 @@ func (c *cx) chooseBranch(t *core.Task, said string) error {
 	if branch == asSet {
 		branch = ""
 	}
+	if branch == t.MergeInto {
+		return nil
+	}
 	src, there, err := c.sourceOf(t.ProjectID)
 	if err != nil {
 		return err
@@ -97,8 +100,8 @@ type unreachedWork struct {
 
 // unreached is the work of blockers that the tasks waiting for them, by
 // rels, do not have in their own branch yet. Only work of the same
-// repository is waited for, and only where one of the two goes into a
-// branch of its own.
+// repository is waited for. Where the work went is its worktree's to say:
+// the task may go elsewhere since.
 func (r runReads) unreached(waiting, blockers []core.Task, rels []core.Relation) ([]unreachedWork, error) {
 	tasks := map[string]core.Task{}
 	for _, t := range slices.Concat(waiting, blockers) {
@@ -109,7 +112,7 @@ func (r runReads) unreached(waiting, blockers []core.Task, rels []core.Relation)
 	for _, rel := range rels {
 		b, there := tasks[rel.TaskID]
 		w, waits := tasks[rel.RelatedTaskID]
-		if there && waits && (b.MergeInto != "" || w.MergeInto != "") {
+		if there && waits {
 			pairs, projects, from = append(pairs, rel), append(projects, w.ProjectID), append(from, b.ID)
 		}
 	}
@@ -168,6 +171,9 @@ func (r *Runner) arrivals(runs []core.Run) ([]seam.Arrival, error) {
 			return nil, err
 		}
 		for _, u := range away {
+			if u.src.State != core.SourceReady || u.src.CheckedBinding != r.h.Binding() {
+				continue // not known to be the repository the work is in
+			}
 			key := u.tree.ID + " " + u.branch
 			if asked[key] {
 				continue

@@ -15,7 +15,6 @@ import { useRows, useRow, useTaskByKey } from "@/data/selectors";
 import { t } from "@/lib/i18n";
 import { removeRelation } from "@/detail/relations";
 import { baseWords, latestTree } from "@/insights/agents/worktree-words";
-import { useProjectSource } from "@/settings/projects/source-data";
 import { useTaskLink } from "@/nav/task-link";
 import type { Relation, Task } from "@/types/core";
 import { isLive, type Worktree } from "@/types/worktrees";
@@ -92,7 +91,7 @@ export function BlockedWait({ taskId, waits, wayOut = true }: { taskId: string; 
           blocker={blocker}
           tree={IN_TREE.has(cause) ? tree : undefined}
           inTree={IN_TREE.has(cause)}
-          merged={cause === "elsewhere" ? latestTree(trees, blocker.id) : undefined}
+          apart={waits.apart}
           back={() => back.current}
         />
       )}
@@ -106,7 +105,7 @@ function WayOut({
   blocker,
   tree,
   inTree,
-  merged,
+  apart,
   back,
 }: {
   taskId: string;
@@ -115,13 +114,12 @@ function WayOut({
   tree: Worktree | undefined;
   /** Whether what is waited for is in a worktree (not a run at work). */
   inTree: boolean;
-  /** The worktree whose work was merged into another branch than the waiting task goes into. */
-  merged: Worktree | undefined;
+  /** The branch its work is in, and the one the waiting task goes into, where those differ. */
+  apart: WaitsFor["apart"];
   back: () => HTMLElement | null;
 }) {
   const can = useCan();
   const task = useRow("tasks", taskId);
-  const source = useProjectSource(task?.project_id);
   const relation = useRows("relations").find(
     (r) => r.type === "blocks" && r.task_id === blocker.id && r.related_task_id === taskId,
   );
@@ -149,14 +147,7 @@ function WayOut({
   const removable = relation && task && can.editTask(task) && can.editTask(blocker) ? { relation, task } : null;
   return (
     <>
-      {merged && (
-        <span>
-          {fill(t("agents.waits.mergeOn"), {
-            from: baseWords(merged.base),
-            into: task?.merge_into || source?.base || t("agents.waits.thisBranch"),
-          })}
-        </span>
-      )}
+      {apart && <span>{fill(t("agents.waits.mergeOn"), apart)}</span>}
       {inTree && (
         <span>
           {branch ? fill(t("agents.waits.mergeBranch"), { branch, base }) : fill(t("agents.waits.mergeIt"), { base })}

@@ -506,7 +506,9 @@ type WaitsFor struct {
 	Reason string `json:"reason"`
 	Task   string `json:"task,omitempty"`
 	Cause  string `json:"cause,omitempty"`
-	Until  int64  `json:"until,omitempty"`
+	// Apart is, for a cause elsewhere, where the work is and is to get.
+	Apart *Apart `json:"apart,omitempty"`
+	Until int64  `json:"until,omitempty"`
 	// Busy is, for busy, how many runs are open and how many the agents
 	// take at once.
 	Busy        *Busy `json:"busy,omitempty"`
@@ -522,9 +524,15 @@ func (st standing) waitsOn(run core.Run) WaitsFor {
 	w := WaitsFor{Reason: st.why(run)}
 	if w.Reason == core.WaitsBlocked {
 		b := st.blocks[st.tasks[run.ThreadID].ID]
-		w.Task, w.Cause, w.taskProject = b.key, b.cause, b.projectID
+		w.Task, w.Cause, w.Apart, w.taskProject = b.key, b.cause, b.apart, b.projectID
 	}
 	return w
+}
+
+// Apart is work merged into the branch From that is not in Into yet.
+type Apart struct {
+	From string `json:"from"`
+	Into string `json:"into"`
 }
 
 // Busy is a busy wait's counts.

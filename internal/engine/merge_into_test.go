@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -58,9 +59,11 @@ func TestATaskWaitsUntilWorkReachesItsOwnBranch(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {
 		as, next := mergedApart(t, st)
-		if w := as.waitOf(next); w.Reason != core.WaitsBlocked || w.Cause != core.BlockedElsewhere || w.Task != as.key {
+		if w := as.waitOf(next); w.Reason != core.WaitsBlocked || w.Cause != core.BlockedElsewhere || w.Task != as.key || w.Apart == nil || *w.Apart != (engine.Apart{From: "faster", Into: "main"}) {
 			t.Fatalf("waits for %+v", w)
 		}
+		// Where it went is what counts, not where the task would go next.
+		as.do(as.owner.ID, "task.update", M{"id": as.key, "merge_into": nil})
 		look := as.pending().Arrivals
 		if len(look) != 1 || look[0].Head != headH1 || look[0].Branch != "main" || look[0].Source.Base != "main" {
 			t.Fatalf("the runner looks for %+v", look)
@@ -134,6 +137,29 @@ func TestAWorktreeNotMadeYetTakesTheBranchChosen(t *testing.T) {
 		as.start()
 		if as.g.Tree.ID != g.Tree.ID || as.g.Tree.Base != "faster" {
 			t.Fatalf("the worktree %+v, given before as %+v", as.g.Tree, g.Tree)
+		}
+	})
+}
+
+// The branch a person chose is not an agent's to take back, by itself: not
+// by changing it, and not by moving the task away.
+func TestAnAgentDoesNotTakeBackTheBranchAPersonChose(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		as := autoWorld(t, st, core.MergeAuto)
+		as.do(as.owner.ID, "project.create", M{"key": "WEB", "name": "Website"})
+		key := as.do(as.owner.ID, "task.create", M{"project": "SVA", "title": "Load faster", "merge_into": "faster"}).Key
+		agent := as.run(as.g.Ref.Run).AgentID
+		for typ, args := range map[string]M{"task.update": {"id": key, "merge_into": "default"}, "task.move": {"id": key, "project": "WEB"}} {
+			_, err := as.asRun(agent, as.g.Ref.Run, typ, args)
+			var no *engine.Error
+			if !errors.As(err, &no) || no.Code != engine.CodeForbidden {
+				t.Errorf("%s by an agent: %v", typ, err)
+			}
+		}
+		moved := as.do(as.owner.ID, "task.move", M{"id": key, "project": "WEB"}).Key
+		if into := as.task(moved).MergeInto; into != "" {
+			t.Fatalf("moved by a person, it goes into %q", into)
 		}
 	})
 }

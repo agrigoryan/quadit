@@ -217,9 +217,11 @@ type opRun struct {
 	q      seam.QueuedOp
 	action action
 	writes context.Context
-	holds  []*locks.Hold // the repository's first, then the rest (lock)
-	lent   *locks.Hold   // a claim's checkout references, lent to what it asked
+	after  context.Context // its letting go, in this round or a later one: no stop ends it
+	holds  []*locks.Hold   // the repository's first, then the rest (lock)
+	lent   *locks.Hold     // a claim's checkout references, lent to what it asked
 	held   []system.HeldLock
+	apart  bool // it asked where to make a folder of its own (ownFolder)
 }
 
 func (o *opRun) owner() string { return "op/" + o.q.ID }
@@ -236,7 +238,7 @@ func (r *Runner) runOp(work context.Context, q seam.QueuedOp) (done bool) {
 	defer cancel()
 	stopWrites := context.AfterFunc(work, func() { time.AfterFunc(r.t.writesAfter, cancel) })
 	defer stopWrites()
-	o := &opRun{r: r, q: q, action: action, writes: writes}
+	o := &opRun{r: r, q: q, action: action, writes: writes, after: context.WithoutCancel(work)}
 	if err := o.lock(work); err != nil {
 		// Busy, or its place not the one recorded: nothing started, it
 		// stays queued and is tried again (a clean-up: after its backoff).
@@ -376,10 +378,19 @@ func (o *opRun) lock(ctx context.Context) error {
 	return nil
 }
 
+// ownFolder is where the operation makes a folder of its own, which its
+// release removes.
+func (o *opRun) ownFolder() string {
+	o.apart = true
+	return o.r.path(dirApart, o.q.ID)
+}
+
 // release removes the operation's own folder, if it made one, and lets go of
 // its references.
 func (o *opRun) release() {
-	o.r.removeApart(o.writes, o.q.ID, o.q.Source)
+	if o.apart {
+		o.r.removeApart(o.after, o.q.ID, o.q.Source)
+	}
 	for _, h := range slices.Backward(o.holds) {
 		h.Release()
 	}
@@ -393,7 +404,7 @@ func (o *opRun) release() {
 // among the leftovers.
 func (r *Runner) removeApart(ctx context.Context, op string, src seam.OpSource) {
 	dir := r.path(dirApart, op)
-	if _, err := os.Lstat(dir); place.IsGone(err) || src.Common == "" {
+	if src.Common == "" {
 		return
 	}
 	if err := place.RemoveApart(ctx, r.gitRun("op/"+op, nil).In(src.Path, place.GitEnv(r.env)), dir); err != nil {

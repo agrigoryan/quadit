@@ -61,11 +61,11 @@ type Merge struct {
 	AuthToken string       // optional HTTPS token for git fetch and push (never passed to local hooks/merge)
 	Mask      func(string) string
 
-	Dir      string // the source's toplevel: where it merges when the base is checked out there
-	Apart    string // where it makes a folder of its own to merge in otherwise; whoever runs it removes that (place.RemoveApart)
-	FolderID string // its pinned identity
-	CommonID string // its common dir's pinned identity
-	Base     string // the base branch
+	Dir      string        // the source's toplevel: where it merges when the base is checked out there
+	Apart    func() string // where to make a folder of its own to merge in otherwise, asked once it needs one; whoever gives it removes that (place.RemoveApart)
+	FolderID string        // its pinned identity
+	CommonID string        // its common dir's pinned identity
+	Base     string        // the base branch
 
 	Key        string // the task's key, for the message
 	Branch     string // the tree's branch
@@ -302,7 +302,7 @@ func (m *merging) physical() error {
 
 // hasCheckout is whether where it merges has the base checked out: not
 // before its own folder is made, when the source's is on another branch.
-func (m *merging) hasCheckout() bool { return !m.apart || m.at == m.Apart }
+func (m *merging) hasCheckout() bool { return !m.apart || m.at != m.Dir }
 
 // checkoutFree is that nothing is under way in the checkout it merges in,
 // and no tracked file changed there.
@@ -328,10 +328,11 @@ func (m *merging) ownFolder() error {
 	}
 	g := m.Merge.Git.In(m.Dir, m.Env)
 	g.Within = MergeWithin
-	if err := place.MakeApart(m.ctx, g, m.Apart, m.Base); err != nil {
+	dir := m.Apart()
+	if err := place.MakeApart(m.ctx, g, dir, m.Base); err != nil {
 		return m.refuse(ReasonUnreadable, "the folder to merge in could not be made: %s", place.GitWords(err))
 	}
-	m.at = m.Apart
+	m.at = dir
 	return nil
 }
 

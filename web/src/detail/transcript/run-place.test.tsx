@@ -236,13 +236,13 @@ describe("a run that waits for a task that blocks it", () => {
       worktrees: [tree({ ...blockerTree, base: "faster", end_state: "merged", ended_at: 5 })],
       relations: [blocks],
     });
-    show(run("requested"), waitsOn("elsewhere"));
+    show(run("requested"), waitsOn("elsewhere", { apart: { from: "faster", into: "main" } }));
     expect(
       sentence(
         "Waits for SVA-11: its work was merged into another branch than this task goes into, and has not reached this one's yet.",
       ),
     ).toBeInTheDocument();
-    expect(sentence("Merge faster into the branch of this task, or remove the relation.")).toBeInTheDocument();
+    expect(sentence("Merge faster into main, or remove the relation.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove the relation" })).toBeInTheDocument();
   });
 

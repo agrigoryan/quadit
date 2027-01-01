@@ -136,6 +136,8 @@ export interface WaitsFor {
   task?: string;
   /** blocked: why that task does. */
   cause?: BlockedCause;
+  /** blocked, elsewhere: the branch that task's work is in, and the one it is to get into. */
+  apart?: { from: string; into: string };
   until?: number;
   /** busy: how many runs the server has going, of how many at once (4.4). */
   busy?: { running: number; parallel: number };
@@ -155,6 +157,8 @@ export interface Outlook {
   task?: string;
   /** blocked: why that task does. */
   cause?: BlockedCause;
+  /** blocked, elsewhere: the branch that task's work is in, and the one it is to get into. */
+  apart?: { from: string; into: string };
   until?: number;
   /** starts: the mode of the source it would start in, in place or in the task's own worktree. */
   mode?: SourceMode;

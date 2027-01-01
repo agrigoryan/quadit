@@ -1,7 +1,9 @@
 package runner
 
 import (
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/agrigoryan/quadit/internal/runner/seam"
@@ -36,4 +38,35 @@ func TestWorkIsToldOnceItReachesTheBranchItIsAwaitedIn(t *testing.T) {
 	}
 	git(t, src.Path, "branch", "-f", "faster", "main")
 	w.waitFor(t, "told in the branch", func() bool { return arrived("faster") })
+}
+
+// A branch that only origin has is looked at as origin has it, not taken
+// for one not made yet.
+func TestWorkIsNotToldInABranchOnlyOriginHas(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude")
+	src, tree, _, head := w.doneTree("SVA-12")
+	src.Base = "main"
+	origin := filepath.Join(t.TempDir(), "origin.git")
+	git(t, src.Path, "init", "-q", "--bare", origin)
+	git(t, src.Path, "remote", "add", "origin", origin)
+	git(t, src.Path, "push", "-q", "origin", "main", "main:refs/heads/release")
+	git(t, src.Path, "update-ref", "-d", "refs/remotes/origin/release")
+	git(t, src.Path, "merge", "-q", head)
+	git(t, src.Path, "push", "-q", "origin", "main")
+	w.eng.Work = func() seam.Work {
+		return seam.Work{Arrivals: []seam.Arrival{{Tree: tree, Source: src, Head: head, Branch: "release"}, {Tree: tree, Source: src, Head: head, Branch: "new"}}}
+	}
+	w.serve()
+	w.waitFor(t, "told in the one not made yet", func() bool { return len(w.eng.Of("Arrived")) > 0 })
+	w.waitFor(t, "the branch fetched", func() bool {
+		return strings.Contains(gitOut(t, src.Path, "branch", "-r"), "origin/release")
+	})
+	rounds := len(w.eng.Of("Pending"))
+	w.waitFor(t, "some rounds", func() bool { return len(w.eng.Of("Pending")) > rounds+3 })
+	for _, c := range w.eng.Of("Arrived") {
+		if c.Name != "new" {
+			t.Fatalf("told in %s", c.Name)
+		}
+	}
 }

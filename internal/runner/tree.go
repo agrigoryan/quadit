@@ -383,33 +383,13 @@ func deleteHeld(held []system.HeldLock, path string) []system.HeldLock {
 	return out
 }
 
-// freshBase is the base named, origin's fetched first (only that branch,
-// into its remote-tracking branch): a fetch that fails is a notice, and the
-// base as last fetched is used. One of the task's own that is no branch yet
-// is new, from where the project's is.
+// freshBase is where work that goes into the branch name starts from
+// (place.StartOf): a fetch that fails is a notice.
 func (c *claim) freshBase(ctx context.Context, g place.GitCall, name string, s seam.GrantSource) (place.Base, error) {
-	own := name != "" && s.Base != "" && name != s.Base
-	if place.HasOrigin(ctx, g) && name != "" {
-		fetch := g
-		fetch.Network = true
-		fetch.AuthToken = s.AuthToken
-		if err := place.FetchBase(ctx, fetch, name); err != nil {
-			if ctx.Err() != nil {
-				return place.Base{}, err
-			}
-			// A branch of the task's own may be here alone: git says so.
-			if !own || !strings.Contains(err.Error(), "couldn't find remote ref") {
-				c.transcript.notice(fmt.Sprintf("Could not get the latest %s from origin, so the work starts from the last copy of it: %s", name, c.masked(place.GitWords(err))))
-			}
-		}
-	}
-	b, err := place.FindBase(ctx, g, name)
-	if !own || !errors.Is(err, place.ErrNoBranch) {
-		return b, err
-	}
-	b, err = c.freshBase(ctx, g, s.Base, s)
-	b.Name = name
-	return b, err
+	g.AuthToken = s.AuthToken
+	return place.StartOf(ctx, g, name, s.Base, func(name string, err error) {
+		c.transcript.notice(fmt.Sprintf("Could not get the latest %s from origin, so the work starts from the last copy of it: %s", name, c.masked(place.GitWords(err))))
+	})
 }
 
 // atEnd is the run's worktree as it ended (place.TreeAtEnd): its

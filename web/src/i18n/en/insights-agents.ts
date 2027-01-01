@@ -161,7 +161,6 @@ export const agentsStrings = {
   "agents.waits.mergeBranch": "Merge its branch {branch} into {base}, or remove the relation.",
   "agents.waits.mergeIt": "Merge its work into {base}, or remove the relation.",
   "agents.waits.mergeOn": "Merge {from} into {into}, or remove the relation.",
-  "agents.waits.thisBranch": "the branch of this task",
   "agents.waits.removeRelation": "Remove the relation",
   "agents.waits.removeRelationTitle": "Stop waiting for {key}?",
   "agents.waits.removeRelationBody":

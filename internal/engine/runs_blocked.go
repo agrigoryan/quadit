@@ -28,6 +28,7 @@ import (
 type blocker struct {
 	key, projectID string
 	cause          string
+	apart          *Apart // elsewhere: where its work is
 }
 
 // blockWalkMost is how many tasks a walk along blocks reaches at most:
@@ -86,12 +87,12 @@ func (r runReads) readBlocks(st *standing, runs []core.Run) error {
 	if err != nil {
 		return err
 	}
-	elsewhere := map[[2]string]bool{} // a blocker and the task it keeps waiting
+	elsewhere := map[[2]string]*Apart{} // a blocker and the task it keeps waiting
 	for _, u := range away {
-		elsewhere[[2]string{u.tree.TaskID, u.waiting}] = true
+		elsewhere[[2]string{u.tree.TaskID, u.waiting}] = &Apart{From: u.tree.Base, Into: u.branch}
 	}
 	why := func(rel core.Relation) string {
-		if cause[rel.TaskID] == "" && elsewhere[[2]string{rel.TaskID, rel.RelatedTaskID}] {
+		if cause[rel.TaskID] == "" && elsewhere[[2]string{rel.TaskID, rel.RelatedTaskID}] != nil {
 			return core.BlockedElsewhere
 		}
 		return cause[rel.TaskID]
@@ -128,7 +129,11 @@ func (r runReads) readBlocks(st *standing, runs []core.Run) error {
 	}
 	for task, rel := range chosen {
 		b := byID[rel.TaskID]
-		st.blocks[task] = blocker{key: b.Key, projectID: b.ProjectID, cause: why(rel)}
+		by := blocker{key: b.Key, projectID: b.ProjectID, cause: why(rel)}
+		if by.cause == core.BlockedElsewhere {
+			by.apart = elsewhere[[2]string{rel.TaskID, rel.RelatedTaskID}]
+		}
+		st.blocks[task] = by
 	}
 	return nil
 }

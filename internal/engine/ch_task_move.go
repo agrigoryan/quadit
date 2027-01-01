@@ -50,6 +50,12 @@ func taskMove(c *cx, a taskMoveArgs) error {
 	if err := c.noLiveTree(t.ID, "", "moving "+t.Key+" to another project"); err != nil {
 		return err
 	}
+	// A branch of its own is one of this project's repository: it goes back
+	// to the project's, by who may say so.
+	into := t.MergeInto
+	if err := c.chooseBranch(&t, ""); err != nil {
+		return err
+	}
 	if err := c.checkPeopleCanFollow(t, to); err != nil {
 		return err
 	}
@@ -73,7 +79,7 @@ func taskMove(c *cx, a taskMoveArgs) error {
 	p.put("epic_id", t.EpicID, "")
 	p.put("milestone_id", t.MilestoneID, "")
 	p.put("cycle_id", t.CycleID, "")
-	p.put("merge_into", t.MergeInto, "")
+	p.put("merge_into", into, t.MergeInto)
 	keep, err := c.labelsIn(to, t.LabelIDs)
 	if err != nil {
 		return err
@@ -81,7 +87,6 @@ func taskMove(c *cx, a taskMoveArgs) error {
 	if err := c.setLabels(p, &t, keep); err != nil {
 		return err
 	}
-	t.MergeInto = ""
 	t.ProjectID, t.Number, t.Key = to.ID, n, to.Key+"-"+strconv.Itoa(n)
 	if err := c.saveTask(t, p, core.EventData{MovedFrom: oldKey, FromProjectID: oldProject}); err != nil {
 		return err

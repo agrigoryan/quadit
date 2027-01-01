@@ -41,7 +41,7 @@ func (r *repo) commitIn(dir, name, content string) string {
 func (r *repo) merge(e *seamtest.Engine, push bool) *Merge {
 	return &Merge{
 		Engine: e, Fence: 1, Op: "op1", Git: place.Ungrouped(place.GitRun{Exe: r.exe}), Env: r.env, HooksEnv: r.env,
-		Dir: r.main, Apart: filepath.Join(r.dir, "apart"), FolderID: r.id(r.main), CommonID: r.in.CommonID, Base: "main",
+		Dir: r.main, Apart: func() string { return filepath.Join(r.dir, "apart") }, FolderID: r.id(r.main), CommonID: r.in.CommonID, Base: "main",
 		Key: "T-1", Branch: r.branch, Head: r.git(r.tree, "rev-parse", "HEAD"),
 		BaseCommit: r.git(r.main, "merge-base", "main", r.branch), Tree: r.tree, Push: push,
 	}
@@ -268,11 +268,11 @@ func TestABaseNotCheckedOutIsMergedIntoApart(t *testing.T) {
 
 	g := m.Git.In(r.main, r.env)
 	for range 2 { // again, it is gone already
-		if err := place.RemoveApart(context.Background(), g, m.Apart); err != nil {
+		if err := place.RemoveApart(context.Background(), g, m.Apart()); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := os.Lstat(m.Apart); !place.IsGone(err) || strings.Contains(r.git(r.main, "worktree", "list", "--porcelain"), m.Apart) {
+	if _, err := os.Lstat(m.Apart()); !place.IsGone(err) || strings.Contains(r.git(r.main, "worktree", "list", "--porcelain"), m.Apart()) {
 		t.Fatalf("its folder is left: %v", err)
 	}
 }
