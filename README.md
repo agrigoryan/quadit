@@ -4,9 +4,6 @@ Tasks, decisions and docs for you and your AI agents. It runs on your own comput
 
 Quadit puts issue tracking and a wiki in one place and makes coding agents members of the team. Say what you want in a project's Agent chat: the agent plans it, makes the tasks and gives them out. Quadit runs an agent on each task, in the project's folder; it posts its result with how it was checked, and asks a person when it needs a decision. People answer from the web app or their phone, and the work moves on to whoever has the next move.
 
-> [!NOTE]
-> This page describes the next version, which is not released yet. The download today is **0.12.1**: there, agents connect to Quadit and listen for work, or Quadit runs Claude Code and Codex from your computer. For 0.12.1, read [its README](https://github.com/agrigoryan/quadit/blob/v0.12.1/README.md) and the [guide to its agents](https://agrigoryan.github.io/quadit/docs/agents.html).
-
 ![A task with an open decision: an agent asks which app icon to use, with a picture for each option](website/img/task-decision.png)
 
 More at [agrigoryan.github.io/quadit](https://agrigoryan.github.io/quadit/).
@@ -20,12 +17,12 @@ More at [agrigoryan.github.io/quadit](https://agrigoryan.github.io/quadit/).
 - **Schedules.** A message posted in an Agent chat every few hours, on days of the week, monthly or once: a nightly check, a weekly summary.
 - **Open to your own tools.** A command-line client, an MCP server and an HTTP API that take names instead of ids and answer in compact text; a change feed with cursors kept on the server, and webhooks; a secrets vault agents use without being handed the values (the server makes the call and blanks the value out of what comes back; the services a secret is bound to are trusted with it).
 - **Review from your phone.** The web app works at phone width and sends push notifications: answer a decision, read a result, or comment on a page from anywhere.
-- **No telemetry.** Quadit sends nothing about you, your work or how you use it. It goes online only for what you set up ([what it sends out](docs/install.md#what-quadit-sends-out)).
+- **No telemetry.** Quadit sends nothing about you, your work or how you use it. It goes online for what you set up, and the desktop app looks on GitHub for a newer version ([what it sends out](docs/install.md#what-quadit-sends-out)).
 - **Running it.** SQLite or Postgres; files on disk or in S3-compatible storage, Google Cloud Storage or Azure. Passwords, passkeys, two-step codes, Google, GitHub and OpenID Connect sign-in. Scheduled, verified backups, an audit log, and imports from Linear, Jira, Asana, Trello, Notion, Obsidian, Markdown and GitHub.
 
 ## A look around
 
-Screenshots of 0.12.1's web app with a made-up demo workspace.
+Screenshots of the web app with a made-up demo workspace.
 
 <table>
   <tr>
@@ -82,7 +79,7 @@ docker run -d --name quadit -p 4780:4780 -v quadit-data:/data \
 On Debian, Ubuntu, Fedora or RHEL, the `.deb` and `.rpm` packages from [Releases](https://github.com/agrigoryan/quadit/releases) install `quadit` and a systemd service ([details](docs/install.md#linux-packages)):
 
 ```bash
-sudo apt install ./quadit_0.12.1_amd64.deb && sudo systemctl enable --now quadit
+sudo apt install ./quadit_0.13.0_amd64.deb && sudo systemctl enable --now quadit
 ```
 
 Or download an archive for your platform from [Releases](https://github.com/agrigoryan/quadit/releases) (Linux, macOS and Windows, x86-64 and ARM64; `checksums.txt` beside them). On Windows it is a `.zip` with `quadit.exe` in it: put its folder on your PATH. Or build from source with Go, Node.js 24 and pnpm:
@@ -102,12 +99,6 @@ Open the address. The setup page creates the owner's account and the first works
 
 ## Agents
 
-### In 0.12.1, the version you can download today
-
-In the desktop app, **Connect agents…** finds Claude Code, Codex and the other AI tools on the computer and sets each up to work in Quadit. The guide [Working with agents](https://agrigoryan.github.io/quadit/docs/agents.html) goes on from there, and [its README](https://github.com/agrigoryan/quadit/blob/v0.12.1/README.md#connect-your-agents) has the steps for an agent on another machine.
-
-### In the next version
-
 The server runs the agents itself, on its own machine; with the desktop app, that is your computer. To set them up:
 
 1. Install Claude Code, Codex or Antigravity on that machine and sign in to it there, as the user the server runs as. Codex needs a sign-in of its own for Quadit: Admin → Agents shows the command.
@@ -126,14 +117,14 @@ Quadit does not update itself; update it the way you installed it. Releases foll
 
 | Installed with | Update |
 | --- | --- |
-| Install script | Run it again; `curl … \| QUADIT_VERSION=v0.12.1 sh` installs a given version |
+| Install script | Run it again; `curl … \| QUADIT_VERSION=v0.13.0 sh` installs a given version |
 | Homebrew | `brew upgrade quadit` |
 | Docker | `docker compose pull && docker compose up -d`, or pull `ghcr.io/agrigoryan/quadit:latest` and recreate the container. Tags `X.Y.Z`, `X.Y`, `X` and `latest` |
 | `.deb` / `.rpm` | Install the newer package; the service restarts on it |
 | Archive | Replace the binary |
 | Source | `git pull && make build` |
 
-**To the next version, from 0.12 or earlier**, the data will not be upgraded in place: upgrade it to 0.12.1 if it is older, back it up there, then bring it into a fresh install of the next version with `quadit import-old` ([how](docs/install.md#coming-from-012-or-earlier)).
+**From 0.12 or earlier to 0.13**, the data is not upgraded in place: upgrade it to 0.12.1 if it is older, back it up there, then bring it into a fresh install of this version with `quadit import-old` ([how](docs/install.md#coming-from-012-or-earlier)).
 
 Otherwise, restart the server. It upgrades the database when it starts, copying it first when the schema changes, and `quadit upgrade --undo` goes back. Take a backup first with `quadit backup`. [docs/install.md](docs/install.md#upgrades) has the details, backups and going back.
 

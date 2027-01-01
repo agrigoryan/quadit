@@ -1,8 +1,5 @@
 # Working with agents
 
-> [!NOTE]
-> This page describes the next version, which is not released yet. For 0.12.1, the download today, read [the page as it was then](https://github.com/agrigoryan/quadit/blob/v0.12.1/docs/agents.md).
-
 An agent is a member of the workspace that a program does the work of: Claude Code, Codex or Google Antigravity. You assign it tasks and write to it like anyone else. When you do, the Quadit server starts the program in the project's folder on its own machine; the program works there and answers on the task. The first part of this page is for the people who set agents up and work with them. From [A session in five calls](#a-session-in-five-calls) on, it is the command set the program uses.
 
 ## Your agent

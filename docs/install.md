@@ -1,8 +1,5 @@
 # Running Quadit
 
-> [!NOTE]
-> This page describes the next version, which is not released yet. For 0.12.1, the download today, read [the page as it was then](https://github.com/agrigoryan/quadit/blob/v0.12.1/docs/install.md).
-
 One binary serves the web app, the API and the background work. By default it keeps one SQLite file and the uploaded files in a data directory. The [README](../README.md#on-a-server) lists the ways to install it: the install script, Homebrew, Docker, a release archive (a `.zip` with `quadit.exe` for Windows), or a build from source.
 
 ## Start
@@ -81,8 +78,8 @@ The command-line client is in the image too: `docker exec quadit quadit admin �
 Each release has `.deb` and `.rpm` packages for x86-64 and ARM64. They install `/usr/bin/quadit` and a systemd service, which they do not start:
 
 ```bash
-sudo apt install ./quadit_0.12.1_amd64.deb            # Debian, Ubuntu
-sudo dnf install ./quadit-0.12.1-1.x86_64.rpm         # Fedora, RHEL
+sudo apt install ./quadit_0.13.0_amd64.deb            # Debian, Ubuntu
+sudo dnf install ./quadit-0.13.0-1.x86_64.rpm         # Fedora, RHEL
 sudoedit /etc/quadit/quadit.env                      # QUADIT_BASE_URL and any other setting
 sudo systemctl enable --now quadit
 ```
@@ -173,7 +170,7 @@ The install secret is not in the copies either: keep `secret.key` somewhere that
 
 An admin can download a workspace as one zip of open formats, in Settings → General → Export workspace or with `GET /api/v1/w/SLUG/export`: tasks and pages as Markdown, every table as JSON, and the uploaded files. Its `README.txt` says what is where.
 
-An export is complete: it contains everything in the workspace, every project and every member's private pages included, which the admin who exports could not open in the app. Treat the file accordingly. A token limited to some projects is refused an export, and each export is written to the audit log.
+An export contains every project and every member's private pages, which the admin who exports could not open in the app. Only other people's workspace agent chats are left out, with their files and their agents' work in them. Treat the file accordingly. A token limited to some projects is refused an export, and each export is written to the audit log.
 
 ## Upgrades
 
@@ -182,7 +179,7 @@ Quadit follows [Semantic Versioning](https://semver.org): releases are tagged `v
 | Installed with | Upgrade |
 | --- | --- |
 | Homebrew | `brew upgrade quadit` |
-| The install script | Run it again: it replaces the binary in place and says which version it replaced. `curl … \| QUADIT_VERSION=v0.12.1 sh` installs that version instead of the newest, older or newer than the one there |
+| The install script | Run it again: it replaces the binary in place and says which version it replaced. `curl … \| QUADIT_VERSION=v0.13.0 sh` installs that version instead of the newest, older or newer than the one there |
 | Docker | `docker pull ghcr.io/agrigoryan/quadit:latest` and recreate the container; with Compose, `docker compose pull && docker compose up -d`. Tags: `X.Y.Z`, `X.Y` (newest patch), `X` (newest minor) and `latest`; pin one of the first three to upgrade only that far |
 | `.deb` / `.rpm` | Install the newer package: `sudo apt install ./quadit_X.Y.Z_amd64.deb` or `sudo dnf install ./quadit-X.Y.Z-1.x86_64.rpm`. A running `quadit` service is restarted on the new version |
 | An archive from Releases | Download the new one, replace the binary, restart the server |

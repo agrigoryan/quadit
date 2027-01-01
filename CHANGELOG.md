@@ -4,6 +4,8 @@ What changed in each release of Quadit, newest first. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-31
+
 Quadit now runs your agents itself. You say what you want in a project's Agent chat, and Quadit starts Claude Code, Codex or Antigravity on its own machine, shows what it does and merges the finished work. Agents no longer connect from other computers and listen for work.
 
 ### Upgrading
@@ -440,7 +442,8 @@ The first public release.
 - A desktop app for macOS, Windows and Linux (pre-release, not signed yet): a window for each server, sign-in through the browser, answers from a notification or the menu bar, quick capture, and Connect, which sets up Claude Code, Codex and other agent harnesses to work in Quadit.
 - Install with the install script, Homebrew, Docker (`ghcr.io/agrigoryan/quadit`), `.deb` and `.rpm` packages with a systemd service, or the archives on GitHub Releases.
 
-[Unreleased]: https://github.com/agrigoryan/quadit/compare/v0.12.1...HEAD
+[Unreleased]: https://github.com/agrigoryan/quadit/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/agrigoryan/quadit/releases/tag/v0.13.0
 [0.12.1]: https://github.com/agrigoryan/quadit/releases/tag/v0.12.1
 [0.12.0]: https://github.com/agrigoryan/quadit/releases/tag/v0.12.0
 [0.11.0]: https://github.com/agrigoryan/quadit/releases/tag/v0.11.0
