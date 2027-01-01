@@ -21,10 +21,7 @@ test("the workspace chat runs, replies, and stays private to its person", async 
   await agents.play(claudeSays("Answer from the workspace chat.", "Answer from the workspace chat."));
 
   await page.goto(`/${WORKSPACE.slug}/chat`);
-  await page
-    .locator("main header")
-    .getByRole("button", { name: /^(Pick an agent|Agent that answers here)/ })
-    .click();
+  await page.getByRole("button", { name: /^(Pick an agent|Agent that answers here)/ }).click();
   await page.getByRole("combobox", { name: "Agent that answers here" }).fill(`@${handle}`);
   await page.getByRole("option", { name: new RegExp(handle) }).click();
 
@@ -90,10 +87,7 @@ test("another agent answers from the message after it is picked, and a reset lea
   await box.press("Enter");
   await expect(conversation.getByText("The first answers.")).toBeVisible({ timeout: 30_000 });
 
-  await page
-    .locator("main header")
-    .getByRole("button", { name: `Agent that answers here: @${handle}` })
-    .click();
+  await page.getByRole("button", { name: `Agent that answers here: @${handle}` }).click();
   await page.getByRole("combobox", { name: "Agent that answers here" }).fill(`@${other}`);
   await page.getByRole("option", { name: new RegExp(other) }).click();
   await expect(conversation.getByText(new RegExp(`chose @${other} to answer here`))).toBeVisible();

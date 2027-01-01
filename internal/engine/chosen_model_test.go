@@ -173,6 +173,17 @@ func TestAChatsOwnModelAndLevel(t *testing.T) {
 		sw.do(me, "chat.set_model", M{"id": chat, "model": "default", "effort": nil})
 		sw.do(me, "message.create", M{"chat": chat, "body": "And the wall"})
 		works("a reply as the agent is set", "mid medium")
-		sw.refused(engine.CodeForbidden, sw.agent("beta"), "chat.set_model", M{"id": chat, "effort": "low"})
+
+		beta := sw.agent("beta")
+		sw.do(me, "agent.update", M{"id": "@beta", "program": core.ProgramClaude, "model": "small"})
+		// What was chosen for one agent's replies is not for another's.
+		sw.do(me, "chat.set_model", M{"id": chat, "model": "big", "effort": "high"})
+		sw.do(me, "chat.set_agent", M{"id": chat, "agent": "@alpha"}) // the same one: nothing changes
+		sw.do(me, "message.create", M{"chat": chat, "body": "And the roof"})
+		works("a reply of the same agent", "big high")
+		sw.do(me, "chat.set_agent", M{"id": chat, "agent": "@beta"})
+		sw.do(me, "message.create", M{"chat": chat, "body": "And the moat"})
+		works("another agent's reply", "small ")
+		sw.refused(engine.CodeForbidden, beta, "chat.set_model", M{"id": chat, "effort": "low"})
 	})
 }

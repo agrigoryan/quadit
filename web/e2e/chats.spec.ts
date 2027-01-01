@@ -80,7 +80,7 @@ test("a project opens on its chat: an agent is picked with the first message, wh
 
   // It is remembered, for everyone and after a reload.
   await page.reload();
-  const picker = page.locator("main header").getByRole("button", { name: `Agent that answers here: @${AGENT.handle}` });
+  const picker = page.getByRole("button", { name: `Agent that answers here: @${AGENT.handle}` });
   await expect(picker).toBeVisible();
   await expect(conversation.getByText("Plan the boss fight")).toBeVisible();
 });

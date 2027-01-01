@@ -118,7 +118,7 @@ export function ProjectReviews({ project, disabled, onChange, sourcePath }: Prop
             <Picker
               label={t("reviews.reviewer")}
               value={reviewer?.user_id ?? ANY}
-              empty={t("chats.noAgents")}
+              empty={t("prompt.noneHere")}
               items={[
                 {
                   id: ANY,

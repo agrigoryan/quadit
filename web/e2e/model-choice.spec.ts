@@ -2,6 +2,7 @@
 // picker (ui/model-picker.tsx) for a task as it is made and on its page,
 // for a chat and for a schedule: the stand-in program is started with them.
 
+import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { type AgentsServer, expect, test } from "./agents";
 import { chatOf, WORKSPACE } from "./run";
@@ -69,6 +70,23 @@ test("a chat's replies and a schedule's have a model and a level of their own", 
   await page.getByRole("button", { name: "Send" }).click();
   await expect.poll(() => worked(agents), { timeout: 30_000 }).toEqual(["opus max"]);
   await expect(page.getByText("All is well.")).toBeVisible({ timeout: 30_000 });
+
+  // Another agent, chosen beside it, starts as it is set; the first one again does too.
+  const other = `other-${randomUUID().slice(0, 6)}`;
+  await agents.cli(
+    "do",
+    "agent.create",
+    JSON.stringify({ name: "Other", handle: other, program: "claude", effort: "low" }),
+  );
+  const answers = (who: string) => page.getByRole("button", { name: `Agent that answers here: @${who}` });
+  await answers(handle).click();
+  await page.getByRole("option", { name: /^Other/ }).click();
+  await expect(answers(other)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Model: Opus Low" })).toBeVisible();
+  await agents.cli("do", "chat.set_agent", JSON.stringify({ id: key, agent: `@${handle}` }));
+  await expect(page.getByRole("button", { name: "Model: Opus", exact: true })).toBeVisible();
+  await agents.cli("do", "chat.set_model", JSON.stringify({ id: key, model: "opus", effort: "max" }));
+  await expect(page.getByRole("button", { name: "Model: Opus Max" })).toBeVisible();
 
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.getByRole("button", { name: "Show the side panel" }).click();

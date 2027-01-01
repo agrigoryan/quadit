@@ -3,25 +3,26 @@
 // agents' context afresh (chat.reset). Messages are sent as comments are
 // (detail/comment-actions.ts).
 
-import type { ModelChoice } from "@/data/agent-models";
 import { send, sendOnce } from "@/data/mutate";
+import type { AgentChosen } from "@/tasks/agent-choice";
 import type { Chat } from "@/types/chats";
 
-/** Makes an agent the one that answers in a chat from now on; shown at once. */
-export function setChatAgent(chat: Chat, agentId: string) {
-  if (agentId === chat.agent_id) return;
-  send({ type: "chat.set_agent", args: { id: chat.id, agent: agentId } }, (tx) =>
-    tx.patch("chats", chat.id, { agent_id: agentId }),
-  );
-}
-
 /**
- * Sets what the replies work with from the next one on, "" each for as the agent is set; shown at once.
- * `agentId` is the agent they were chosen for: it answers from now on where none is chosen yet.
+ * Chooses who answers in a chat from now on, and what the replies work with
+ * from the next one on, "" each for as the agent is set; shown at once.
+ * Another agent starts with nothing chosen, as the server has it.
  */
-export function setChatModel(chat: Chat, agentId: string, choice: ModelChoice) {
-  if (!chat.agent_id) setChatAgent(chat, agentId);
-  send({ type: "chat.set_model", args: { id: chat.id, ...choice } }, (tx) => tx.patch("chats", chat.id, { ...choice }));
+export function chooseForChat(chat: Chat, { agentId, model, effort }: AgentChosen) {
+  const replaced = !!chat.agent_id && agentId !== chat.agent_id;
+  const has = { model: (!replaced && chat.model) || "", effort: (!replaced && chat.effort) || "" };
+  if (agentId !== chat.agent_id)
+    send({ type: "chat.set_agent", args: { id: chat.id, agent: agentId } }, (tx) =>
+      tx.patch("chats", chat.id, { agent_id: agentId, ...has }),
+    );
+  if (model !== has.model || effort !== has.effort)
+    send({ type: "chat.set_model", args: { id: chat.id, model, effort } }, (tx) =>
+      tx.patch("chats", chat.id, { model, effort }),
+    );
 }
 
 /**

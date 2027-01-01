@@ -1,9 +1,9 @@
 // A chat's own page: a project's at /:ws/p/KEY/chat, the reader's own (the
 // workspace chat) at /:ws/chat. /:ws/chat/C-N, which links in texts and the
-// inbox carry, leads to the same pages. A header (the agent that answers,
-// to pick another; how many tasks came from here; the side panel's switch),
-// and under it the conversation (chats/conversation.tsx), which fills the
-// page down to the message box docked at its foot. The side panel has
+// inbox carry, leads to the same pages. The conversation
+// (chats/conversation.tsx) fills the page down to the message box docked at
+// its foot, where the agent that answers is chosen; the top bar has how many
+// tasks came from here and the side panel's switch. The side panel has
 // the agent's work under way, its schedules, the tasks handed off and what
 // becomes of them, and Reset context; it starts closed on a narrow window,
 // and stays as the reader leaves it.
@@ -11,7 +11,6 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { PanelRight } from "lucide-react";
 import { Link, Navigate, useLocation, useParams } from "react-router";
-import { ChatAgentPicker } from "@/chats/chat-agent";
 import { ChatTasks } from "@/chats/chat-tasks";
 import { Conversation } from "@/chats/conversation";
 import { useChatTasks, useMainChat } from "@/chats/data";
@@ -33,6 +32,7 @@ import { usePageTitle } from "@/lib/ui-state";
 import { useProjectSource } from "@/settings/projects/source-data";
 import { projectChatPath, taskPath, workspaceChatPath } from "@/nav/task-link";
 import { useTasksPath } from "@/nav/tasks-path";
+import { PageActions } from "@/ui/page-actions";
 import type { Chat } from "@/types/chats";
 import { IconButton } from "@/ui/button";
 import { EmptyState } from "@/ui/empty";
@@ -119,14 +119,11 @@ function useSidePanel(): [boolean, () => void] {
   return [open, toggle];
 }
 
-/** The chat's header: who answers in it, how many tasks came from it, and the side panel's switch. */
-function ChatHeader({ chat, side, onSide }: { chat: Chat; side: boolean; onSide: () => void }) {
+/** In the top bar: how many tasks came from the chat, and the side panel's switch. */
+function ChatActions({ chat, side, onSide }: { chat: Chat; side: boolean; onSide: () => void }) {
   const tasks = useChatTasks(chat).length;
   return (
-    <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-2 md:px-4">
-      <div className="flex min-w-0 flex-1">
-        <ChatAgentPicker chat={chat} />
-      </div>
+    <PageActions>
       {tasks > 0 && (
         <button
           type="button"
@@ -140,13 +137,11 @@ function ChatHeader({ chat, side, onSide }: { chat: Chat; side: boolean; onSide:
         label={t(side ? "chats.sidePanel.hide" : "chats.sidePanel.show")}
         aria-pressed={side}
         aria-controls="chat-side"
-        size="sm"
-        className="max-md:size-9"
         onClick={onSide}
       >
         <PanelRight className="size-4" />
       </IconButton>
-    </header>
+    </PageActions>
   );
 }
 
@@ -172,10 +167,10 @@ function ChatBody({ chat }: { chat: Chat }) {
   const waiting = status === "waiting";
   const loading = status === "loading" || waiting;
   return (
-    // Bounded by the page, so that its conversation scrolls between the header and the message box; marked as a
+    // Bounded by the page, so that its conversation scrolls above the message box; marked as a
     // task's page, so that an address's #decision-… or #comment-… is brought into view and lit.
     <div {...drop.handlers} data-task-page className="relative flex h-full min-h-0 flex-col">
-      <ChatHeader chat={chat} side={side} onSide={toggleSide} />
+      <ChatActions chat={chat} side={side} onSide={toggleSide} />
       {!loading && status !== "ready" && (
         <p role="alert" className="shrink-0 px-4 pt-2 text-sm text-danger md:px-6">
           {t("detail.loadFailed")}: {status}

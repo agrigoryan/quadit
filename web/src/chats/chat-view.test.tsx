@@ -5,7 +5,7 @@
 // a failed run open on why; Enter sending and Shift+Enter a new line; who
 // answers, picked before the first message and changed later; the context
 // reset, with its line; and the side panel, closed on a narrow window,
-// opened from the header and remembered.
+// opened from the top bar and remembered.
 
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -18,6 +18,7 @@ import { clearOutbox } from "@/data/mutate";
 import { clearStore, loadBootstrap, mergeRows } from "@/data/store";
 import { fakeTranscripts, page } from "@/test/fake-transcript";
 import { fakeChat } from "@/test/fake-chat";
+import { PageActionsPlace } from "@/ui/page-actions";
 import { WithQuery } from "@/test/query";
 import type { Chat, Handoff } from "@/types/chats";
 import type { FeedEvent, Member, Message, Task, User, Workspace } from "@/types/core";
@@ -191,6 +192,9 @@ function open({
     <MemoryRouter initialEntries={[at]}>
       <WithQuery>
         <TooltipProvider>
+          <header>
+            <PageActionsPlace />
+          </header>
           <Routes>
             <Route path="/acme/p/:key/chat" element={<ProjectChatPage />} />
             <Route path="/acme/chat" element={<WorkspaceChatPage />} />
@@ -512,9 +516,10 @@ describe("who answers in a chat", () => {
     expect(sent[0]?.args).toEqual({ id: "c1", agent: "a1" });
   });
 
-  it("is named in the header, and changed there; the conversation says so, and whose turn is whose", async () => {
+  it("is named in the message box, and changed there, with the model chosen for the one before gone; the conversation says so, and whose turn is whose", async () => {
     const sent = posts();
     open({
+      chat: fakeChat({ effort: "high" }),
       members: [mia, ada, cody2],
       runs: [run(), run({ id: "r2", session_id: "s2", agent_id: "a2", cause_seq: 7, requested_at: 7000 })],
       messages: [
@@ -529,13 +534,11 @@ describe("who answers in a chat", () => {
     expect(await within(log).findByText(/chose @cody to answer here/)).toBeInTheDocument();
     expect(within(screen.getByRole("article", { name: "Cody's turn" })).getByText("Cody")).toBeInTheDocument();
     expect(within(screen.getByRole("article", { name: "Ada's turn" })).queryByText("Ada")).toBeNull();
-    await userEvent.click(
-      within(screen.getByRole("banner")).getByRole("button", {
-        name: "Agent that answers here: @ada",
-      }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Agent that answers here: @ada" }));
     await userEvent.click(await screen.findByRole("option", { name: /Cody/ }));
     await waitFor(() => expect(sent).toEqual([{ type: "chat.set_agent", args: { id: "c1", agent: "a2" } }]));
+    expect(screen.getByRole("button", { name: "Agent that answers here: @cody" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Model: .*High/ })).toBeNull();
   });
 });
 
@@ -574,7 +577,7 @@ describe("a chat's address", () => {
   });
 });
 
-describe("a chat's header and side panel", () => {
+describe("a chat's side panel and its switch in the top bar", () => {
   it("counts its tasks; the side panel starts closed on a narrow window, opens and is remembered", async () => {
     open({ runs: [run()] });
     const header = screen.getByRole("banner");
