@@ -224,6 +224,7 @@ async function play(page: Page, film: Film, stage: Stage) {
   await panel.getByText("The icon is final.").waitFor();
   await pictures(page);
   await film.scrollTo(result, 700);
+  await film.scrollTo(result, 250); // its picture took its room meanwhile
   await film.ring(result);
   await film.lean(result, 1800);
   await film.hold(1700);
@@ -236,8 +237,10 @@ async function play(page: Page, film: Film, stage: Stage) {
   await film.hold(500);
   await stage.release("tell");
   await conversation.getByText("The new icon is ready").waitFor();
-  await conversation.getByRole("img", { name: "The Tide clock icon" }).waitFor();
+  const shown = conversation.getByRole("img", { name: "The Tide clock icon" });
+  await shown.waitFor();
   await pictures(page);
+  await film.scrollTo(shown, 500);
   await film.hold(1900);
   film.beat("the last frame, held");
   await film.hold(1000);
