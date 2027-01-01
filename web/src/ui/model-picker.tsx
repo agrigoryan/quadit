@@ -136,6 +136,7 @@ export function ModelPicker(props: Props) {
   // One that may be named by hand is worked with as it is, in the list or not.
   const works =
     onOther && model ? { model, effort: levelKept(models, model, effort) } : worksWith(models, base, model, effort);
+  const maker = makerOf(models, works.model);
   const name = modelName(models, works.model) || t("agent.modelDefault");
 
   return (
@@ -153,7 +154,7 @@ export function ModelPicker(props: Props) {
             LOOKS[look],
           )}
         >
-          <MakerMark maker={makerOf(models, works.model)} />
+          {maker && <MakerMark maker={maker} />}
           <Name name={name} level={works.effort} />
           {look !== "row" && <ChevronDown className="size-3 shrink-0 text-ink-3" aria-hidden />}
         </button>

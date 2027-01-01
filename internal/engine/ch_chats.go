@@ -80,7 +80,8 @@ type chatSetAgentArgs struct {
 
 // chatSetAgent makes an agent the one that answers in a chat from now on.
 // A reply its agent of before is at goes on, and is posted; everything
-// that waits for that agent there is the new one's (passOn).
+// that waits for that agent there is the new one's (passOn). The new one's
+// replies work as it is set, until a model is chosen for them.
 func chatSetAgent(c *cx, a chatSetAgentArgs) error {
 	ch, err := c.personsChat(a.ID)
 	if err != nil {
@@ -100,6 +101,11 @@ func chatSetAgent(c *cx, a chatSetAgentArgs) error {
 	before := ch.AgentID
 	p := newPatch()
 	p.putRef("agent_id", before, agent.UserID)
+	if before != "" {
+		// What the replies work with was chosen for the agent before.
+		p.put("model", ch.Model, "")
+		p.put("effort", ch.Effort, "")
+	}
 	if err := c.saveChat(&ch, p); err != nil || before == "" {
 		return err
 	}

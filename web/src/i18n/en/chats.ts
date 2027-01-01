@@ -5,8 +5,6 @@ export const chats = {
   "chats.ofProject": "{project} agent chat",
   "chats.workspace": "Workspace agent chat",
   "chats.agent": "Agent that answers here",
-  "chats.pickAgent": "Pick an agent",
-  "chats.noAgents": "No agent that can run has access here. Add one in Settings, Agents.",
   "chats.empty.project": "What should we work on in {project}?",
   "chats.empty.projectLead": "The agent plans the work, makes the tasks and tells you here how each goes.",
   "chats.empty.workspace": "What should we work on?",

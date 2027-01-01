@@ -638,7 +638,7 @@ describe("CreateTaskDialog, for an agent", () => {
     fireEvent.click(await screen.findByRole("option", { name: /Operations/ }));
     fireEvent.click(screen.getByRole("button", { name: "For an agent" }));
     expect(screen.getByRole("button", { name: /Operations/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /For @ada/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Agent: @ada/ }));
     fireEvent.click(await screen.findByRole("option", { name: /Bo/ }));
     fireEvent.change(await screen.findByRole("textbox", { name: "New task for @bo" }), {
       target: { value: "Fix the login page" },

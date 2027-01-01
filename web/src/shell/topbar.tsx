@@ -4,6 +4,7 @@ import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { ui, useUi } from "@/lib/ui-state";
 import { ConnectionIndicator } from "@/shell/connection";
+import { PageActionsPlace } from "@/ui/page-actions";
 import { SidebarToggle } from "@/shell/sidebar";
 import { RestLoadingHint } from "@/ui/rest-note";
 import { UserMenu } from "@/shell/user-menu";
@@ -42,6 +43,7 @@ export function TopBar({ onNewTask }: Props) {
       <h1 className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</h1>
 
       <RestLoadingHint />
+      <PageActionsPlace />
       <ConnectionIndicator />
 
       <button

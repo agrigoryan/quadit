@@ -7,21 +7,24 @@ import type { ModelChoice } from "@/data/agent-models";
 import { send, sendOnce } from "@/data/mutate";
 import type { Chat } from "@/types/chats";
 
-/** Makes an agent the one that answers in a chat from now on; shown at once. */
+/**
+ * Makes an agent the one that answers in a chat from now on; shown at once.
+ * In another's place it starts with no model chosen, as the server has it.
+ */
 export function setChatAgent(chat: Chat, agentId: string) {
   if (agentId === chat.agent_id) return;
+  const fresh = chat.agent_id ? { model: "", effort: "" } : {};
   send({ type: "chat.set_agent", args: { id: chat.id, agent: agentId } }, (tx) =>
-    tx.patch("chats", chat.id, { agent_id: agentId }),
+    tx.patch("chats", chat.id, { agent_id: agentId, ...fresh }),
   );
 }
 
-/**
- * Sets what the replies work with from the next one on, "" each for as the agent is set; shown at once.
- * `agentId` is the agent they were chosen for: it answers from now on where none is chosen yet.
- */
-export function setChatModel(chat: Chat, agentId: string, choice: ModelChoice) {
-  if (!chat.agent_id) setChatAgent(chat, agentId);
-  send({ type: "chat.set_model", args: { id: chat.id, ...choice } }, (tx) => tx.patch("chats", chat.id, { ...choice }));
+/** Sets what the replies of the chat's agent work with from the next one on, "" each for as the agent is set; shown at once. */
+export function setChatModel(chat: Chat, { model, effort }: ModelChoice) {
+  if (model === (chat.model ?? "") && effort === (chat.effort ?? "")) return;
+  send({ type: "chat.set_model", args: { id: chat.id, model, effort } }, (tx) =>
+    tx.patch("chats", chat.id, { model, effort }),
+  );
 }
 
 /**

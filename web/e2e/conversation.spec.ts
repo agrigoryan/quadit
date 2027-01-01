@@ -26,7 +26,7 @@ const runBlock = (page: Page, handle: string, title: string) =>
 test("a task for an agent from a prompt on the project's page", async ({ page, project, quadit: owner }) => {
   const handle = await newAgent(owner);
   await page.goto(`/${WORKSPACE.slug}/p/${project.key}`);
-  await page.getByRole("button", { name: /^For @/ }).click();
+  await page.getByRole("button", { name: /^Agent: @/ }).click();
   await page.getByRole("option", { name: new RegExp(`Conv ${handle}`) }).click();
   const box = page.getByRole("textbox", { name: `New task for @${handle}` });
   const prompt = `Fix the login page on Safari ${randomUUID().slice(0, 4)}\n\nIt fails when the password has a space.`;

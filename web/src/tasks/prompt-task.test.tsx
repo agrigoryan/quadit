@@ -107,7 +107,7 @@ describe("the prompt box", () => {
       target: { value: "Draw the boss" },
     });
     expect(await screen.findByText("@ada starts when you send this.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /For @ada/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Agent: @ada/ }));
     fireEvent.click(await screen.findByRole("option", { name: /Bo/ }));
     expect(await screen.findByText("@bo has no program chosen, so this starts nothing.")).toBeInTheDocument();
   });
@@ -136,7 +136,7 @@ describe("the prompt box", () => {
     expect(
       await screen.findByText("SVA is archived or a new task there starts closed, so @ada won't start."),
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /For @ada/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Agent: @ada/ }));
     expect(await screen.findByRole("option", { name: /Bo/ })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: /Cy/ })).toBeNull();
   });
@@ -144,7 +144,7 @@ describe("the prompt box", () => {
   it("does not pick another agent for the person when theirs can no longer be given the task", async () => {
     fakeServer().get(/run-outlook/, { outlook: "starts" });
     show();
-    fireEvent.click(screen.getByRole("button", { name: /For @ada/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Agent: @ada/ }));
     fireEvent.click(await screen.findByRole("option", { name: /Bo/ }));
     const box = await screen.findByRole("textbox", { name: "New task for @bo" });
     fireEvent.change(box, { target: { value: "Draw the boss" } });
