@@ -643,7 +643,13 @@ func (c *cx) handOn(cm core.Message, t core.Task, a commentCreateArgs, note stri
 			Order: "-updated_seq", Limit: 1}); err != nil {
 			return err
 		}
-		if len(ds) > 0 && ds[0].DecidedBy != c.actor.UserID {
+		// What a goal's check found is its chat's to hear, not for who
+		// answered a question of it to look at.
+		check, err := c.checkedBy(t)
+		if err != nil {
+			return err
+		}
+		if check == nil && len(ds) > 0 && ds[0].DecidedBy != c.actor.UserID {
 			handTo = ds[0].DecidedBy
 		} else if t.CreatedBy != c.actor.UserID {
 			hears, err := c.chatHearsAsCreator(t)
@@ -1134,7 +1140,8 @@ func (c *cx) promoteReplies(root core.Message, row target) (core.Message, bool, 
 
 // chatHearsAsCreator reports whether task t's creator is an agent of a
 // chat that handed t off, the one that answers there now or the one that
-// made t from there, and the chat will hear how t turns out (chatHears):
+// made t from there, or t is a goal's check, which Quadit made for the
+// chat, and the chat will hear how t turns out (chatHears):
 // what goes
 // to it only as the task's creator (a result handed back) is then the
 // chat's to hear, as its outcome (left open, with a result: at once, or
@@ -1147,12 +1154,16 @@ func (c *cx) chatHearsAsCreator(t core.Task) (bool, error) {
 	if err != nil || len(rows) == 0 {
 		return false, err
 	}
+	checks, err := c.checkedBy(t)
+	if err != nil {
+		return false, err
+	}
 	for _, h := range rows {
 		var chat core.Chat
 		if err := c.tx.Get(c.ctx, &chat, store.Eq("thread_id", h.ThreadID)); err != nil {
 			return false, err
 		}
-		if chat.AgentID != t.CreatedBy {
+		if checks == nil && chat.AgentID != t.CreatedBy {
 			if made, err := c.directHandoff(h, t.CreatedBy); err != nil {
 				return false, err
 			} else if !made {

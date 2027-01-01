@@ -249,9 +249,10 @@ func (c *capped) bytes() []byte {
 // workspace, the run's token, with which its quadit commands act for that
 // run, the run's id (QUADIT_RUN), with which they know they work for one,
 // and the worktree's slot (QUADIT_SLOT, "" none), which a setup script
-// picks its ports by. A probe is given none; a setup script all of them.
+// picks its ports by; and the quadit binary that started it (QUADIT_BIN,
+// core.RunsQuadit). A probe is given none; a setup script all of them.
 type RunVars struct {
-	URL, Workspace, Token, Run, Slot string
+	URL, Workspace, Token, Run, Slot, Quadit string
 }
 
 // Env is the run's variables as a program's, or a setup script's, are
@@ -260,5 +261,6 @@ func (v *RunVars) Env() []string {
 	if v == nil {
 		return nil
 	}
-	return []string{"QUADIT_URL=" + v.URL, "QUADIT_WORKSPACE=" + v.Workspace, "QUADIT_TOKEN=" + v.Token, "QUADIT_RUN=" + v.Run, "QUADIT_SLOT=" + v.Slot}
+	return []string{"QUADIT_URL=" + v.URL, "QUADIT_WORKSPACE=" + v.Workspace, "QUADIT_TOKEN=" + v.Token, "QUADIT_RUN=" + v.Run, "QUADIT_SLOT=" + v.Slot,
+		"QUADIT_BIN=" + v.Quadit}
 }

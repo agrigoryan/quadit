@@ -10,6 +10,17 @@ import "os"
 // QUADIT_TOKEN exported is not a run.
 func InsideRun() bool { return os.Getenv("QUADIT_RUN") != "" }
 
+// RunsQuadit is the quadit binary of the server that started the run this
+// one works for, "" for none. It is first in the run's PATH, but a program
+// whose shell reads the person's own settings (Codex) may find another
+// quadit before it, of another version.
+func RunsQuadit() string {
+	if !InsideRun() {
+		return ""
+	}
+	return os.Getenv("QUADIT_BIN")
+}
+
 // NotInRun is what a command refused inside a run says: the install's own
 // commands (serve, admin, backup, restore, upgrade) and the person's own
 // setup (login, logout, use, runner). It guards against an accident, not

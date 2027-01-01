@@ -56,11 +56,11 @@ func (c *cx) outcomeOnSave(t core.Task, p *patch) error {
 				}
 				break
 			}
-			err = c.tellOutcome(t, rows, core.HandoffOutcome{Outcome: core.OutcomeDone}, nil, core.OutcomeCancelled)
+			err = c.tellOutcome(t, core.HandoffOutcome{Outcome: core.OutcomeDone}, nil, core.OutcomeCancelled)
 		case core.CatCanceled:
-			err = c.tellOutcome(t, rows, core.HandoffOutcome{Outcome: core.OutcomeCancelled}, nil, core.OutcomeDone)
+			err = c.tellOutcome(t, core.HandoffOutcome{Outcome: core.OutcomeCancelled}, nil, core.OutcomeDone)
 		default:
-			err = c.untell(rows, core.OutcomeDone, core.OutcomeCancelled)
+			err = c.untell(t.ID, core.OutcomeDone, core.OutcomeCancelled)
 		}
 		if err != nil {
 			return err
@@ -75,9 +75,9 @@ func (c *cx) outcomeOnSave(t core.Task, p *patch) error {
 	}
 	if person {
 		on, _ := waiting.To.(string)
-		return c.tellOutcome(t, rows, core.HandoffOutcome{Outcome: core.OutcomeWaiting, On: on}, nil)
+		return c.tellOutcome(t, core.HandoffOutcome{Outcome: core.OutcomeWaiting, On: on}, nil)
 	}
-	return c.untell(rows, core.OutcomeWaiting)
+	return c.untell(t.ID, core.OutcomeWaiting)
 }
 
 // isPerson reports whether userID, a patch's value, is a member who is
@@ -105,7 +105,7 @@ func (c *cx) outcomeOfQuestion(t core.Task, d core.Decision) error {
 	if err != nil || len(rows) == 0 {
 		return err
 	}
-	return c.tellOutcome(t, rows, core.HandoffOutcome{Outcome: core.OutcomeWaiting, On: d.AskedID, Decision: d.Question}, nil)
+	return c.tellOutcome(t, core.HandoffOutcome{Outcome: core.OutcomeWaiting, On: d.AskedID, Decision: d.Question}, nil)
 }
 
 // outcomeOfRun tells the chats that handed off the task of run, which
@@ -139,10 +139,10 @@ func (c *cx) outcomeOfRun(run core.Run) error {
 			return err
 		}
 		if len(last) == 2 && !slices.ContainsFunc(last, func(r core.Run) bool { return r.State != core.RunFailed }) {
-			return c.tellOutcome(t, rows, core.HandoffOutcome{Outcome: core.OutcomeFailed, By: run.AgentID, Reason: run.Reason}, &run)
+			return c.tellOutcome(t, core.HandoffOutcome{Outcome: core.OutcomeFailed, By: run.AgentID, Reason: run.Reason}, &run)
 		}
 	case run.State == core.RunDone:
-		if err := c.untell(rows, core.OutcomeFailed); err != nil {
+		if err := c.untell(t.ID, core.OutcomeFailed); err != nil {
 			return err
 		}
 	}
@@ -153,7 +153,7 @@ func (c *cx) outcomeOfRun(run core.Run) error {
 	if left, err := c.leftOpen(t); err != nil || !left {
 		return err
 	}
-	return c.tellOutcome(t, rows, core.HandoffOutcome{Outcome: core.OutcomeLeftOpen, By: run.AgentID, Result: result}, &run)
+	return c.tellOutcome(t, core.HandoffOutcome{Outcome: core.OutcomeLeftOpen, By: run.AgentID, Result: result}, &run)
 }
 
 // leftOpen reports whether task t is open and waits on no person: what a
@@ -196,13 +196,10 @@ func (c *cx) outcomeOfResult(t core.Task) error {
 		return err
 	}
 	// Each result is told: one told before is no longer the news.
-	if err := c.untell(rows, core.OutcomeLeftOpen); err != nil {
+	if err := c.untell(t.ID, core.OutcomeLeftOpen); err != nil {
 		return err
 	}
-	if rows, err = c.handoffsOn(t.ID); err != nil {
-		return err
-	}
-	return c.tellOutcome(t, rows, core.HandoffOutcome{Outcome: core.OutcomeLeftOpen, Result: true}, nil)
+	return c.tellOutcome(t, core.HandoffOutcome{Outcome: core.OutcomeLeftOpen, Result: true}, nil)
 }
 
 // postedResult reports whether run posted a result on its task: one by
@@ -244,7 +241,7 @@ func (c *cx) outcomeRunStarts(run core.Run) error {
 	if err != nil || len(rows) == 0 {
 		return err
 	}
-	return c.untell(rows, core.OutcomeLeftOpen)
+	return c.untell(t.ID, core.OutcomeLeftOpen)
 }
 
 // handoffsOn is the hand-off rows of task taskID.
@@ -254,9 +251,14 @@ func (c *cx) handoffsOn(taskID string) ([]core.Handoff, error) {
 	return rows, err
 }
 
-// untell forgets, of rows, the conditions told that no longer stand, so
-// that each is told again when it comes back; the others stay told.
-func (c *cx) untell(rows []core.Handoff, outcomes ...string) error {
+// untell forgets, for the chats that handed task taskID off, the
+// conditions told that no longer stand, so that each is told again when it
+// comes back; the others stay told.
+func (c *cx) untell(taskID string, outcomes ...string) error {
+	rows, err := c.handoffsOn(taskID)
+	if err != nil {
+		return err
+	}
 	for _, h := range rows {
 		told := slices.DeleteFunc(slices.Clone(h.Told), func(o string) bool { return slices.Contains(outcomes, o) })
 		if len(told) == len(h.Told) {
@@ -293,15 +295,19 @@ func (c *cx) chatHears(chat core.Chat, askedBy, projectID string) (bool, error) 
 	return RunMember(*agent, *person).Scope.MayRead(projectID), nil
 }
 
-// tellOutcome tells each chat of rows that task t turned out as o says,
-// once while the condition stands; clears are the conditions that end as
+// tellOutcome tells each chat that handed task t off that it turned out as o
+// says, once while the condition stands; clears are the conditions that end as
 // it does (a task closed done is no longer canceled). A chat whose agent
 // may not hear of the task (chatHears) is told nothing. An outcome a run of the chat itself caused is the
 // chat's own doing: it is kept as told, with no line and no item. The
 // facts are taken now: the task's, who caused it (o.By, else the change's
 // actor), and the branch of run's worktree when run is given, else of
 // the task's latest.
-func (c *cx) tellOutcome(t core.Task, rows []core.Handoff, o core.HandoffOutcome, run *core.Run, clears ...string) error {
+func (c *cx) tellOutcome(t core.Task, o core.HandoffOutcome, run *core.Run, clears ...string) error {
+	rows, err := c.handoffsOn(t.ID)
+	if err != nil || len(rows) == 0 {
+		return err
+	}
 	o.Task, o.Title, o.Assignee = t.Key, auth.BlankTokens(t.Title), t.AssigneeID
 	o.Decision = auth.BlankTokens(o.Decision)
 	if o.By == "" && !c.system && c.origin == "" {

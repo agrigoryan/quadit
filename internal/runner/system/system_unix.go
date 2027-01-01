@@ -236,6 +236,11 @@ func Launch() {
 	os.Exit(127)
 }
 
+// become is the system's part of Become: the process turns into program.
+func become(program string) {
+	_ = syscall.Exec(program, append([]string{program}, os.Args[1:]...), os.Environ())
+}
+
 // LeftGroup is the group a runner recorded before it stopped: its id and
 // its leader's start.
 func LeftGroup(pid int, start string) *ProcessGroup {

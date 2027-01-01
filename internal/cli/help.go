@@ -342,7 +342,8 @@ In an agent chat
     result: quadit task merge KEY. It checks the task, its branch and the checkout, merges, and
     pushes the base as the project's source says; with merge ask, run quadit task merge KEY --ask
     and end your turn: the person's yes merges it. It says what it did or why it
-    refused: tell the person that, and never work around a refusal by hand.
+    refused: tell the person that, and never work around a refusal by hand. A change that
+    conflicts with the base goes back to its agent by itself: you hear of it once it is done.
 
 Never
   - reveal a secret or a token, or put one in anything you write or run, or a file's contents in a comment or your reply;

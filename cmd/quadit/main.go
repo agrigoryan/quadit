@@ -22,6 +22,7 @@ var version = "dev"
 // machine to app, and everything else to the command-line client.
 func main() {
 	system.Launch() // a program a runner starts, held until it is written down
+	system.Become(core.RunsQuadit())
 	args := os.Args[1:]
 	if len(args) > 0 && core.InsideRun() && installSide(args) {
 		fmt.Fprintln(os.Stderr, core.NotInRun(args[0]))

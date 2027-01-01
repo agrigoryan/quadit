@@ -70,7 +70,7 @@ func TestTaskMergeIsOneHeldCallUnderOneRequestID(t *testing.T) {
 	mu.Lock()
 	answer = `{"operation":{"id":"o2","state":"failed","outcome":"conflict","result":{"why":"conflict","paths":["a.go"]},"diagnostics":"SVA-12 conflicts with main"}}`
 	mu.Unlock()
-	if _, err := run("merge", "SVA-12"); err == nil || err.Error() != "quadit task merge SVA-12 failed (conflict): SVA-12 conflicts with main (1 paths: [a.go]); nothing was merged" ||
+	if _, err := run("merge", "SVA-12"); err == nil || err.Error() != "quadit task merge SVA-12 failed (conflict): SVA-12 conflicts with main (1 paths: [a.go]); the task is open again and its conflict goes to the agent that made the change: comment nothing there, you hear of it once it is done, and merge it then; nothing was merged" ||
 		sent()[len(sent())-1]["intent"] != "merge" {
 		t.Fatalf("a conflict: %v", err)
 	}
