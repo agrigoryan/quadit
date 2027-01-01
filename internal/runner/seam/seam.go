@@ -453,6 +453,8 @@ type QueuedOp struct {
 	// removal names.
 	Merge    *MergeAsked      `json:"merge,omitempty"`
 	Confirms *InventoryRecord `json:"confirms,omitempty"`
+	// Measure is a measurement's.
+	Measure *MeasureAsked `json:"measure,omitempty"`
 }
 
 // OpSource is the source an operation, a clean-up or an observation acts
@@ -479,6 +481,55 @@ type MergeAsked struct {
 	// turn(main) and presence(main) beside the chat's. "" otherwise.
 	Chat    string         `json:"chat,omitempty"`
 	Earlier []EarlierMerge `json:"earlier,omitempty"` // the done merges of the same checkout and base
+}
+
+// MeasureAsked is what a measurement measures, and what becomes of it. Each
+// version is measured in a folder apart, at its very commit, prepared as a
+// worktree is; the tree itself is only read, and put in order at the end.
+type MeasureAsked struct {
+	// Keep is the name its commit is kept under, whatever becomes of it
+	// (refs/quadit/tries/<Keep>).
+	Keep string `json:"keep"`
+	// Head is the version measured. "" is what the tree holds now, which is
+	// committed first with Message.
+	Head    string `json:"head,omitempty"`
+	Message string `json:"message,omitempty"`
+	// Beside is the version it is measured in turns with, "" for none.
+	Beside string `json:"beside,omitempty"`
+	// Try says what it is judged by: the tree is then left on Head when it is
+	// better, on Beside when it is not. Without it, each version is measured
+	// Times times, and the tree stays as it is.
+	Try   *TryAsked `json:"try,omitempty"`
+	Times int       `json:"times,omitempty"`
+	// Script measures: it works in the version's folder, writes its number to
+	// the file QUADIT_MEASURED names, and fails when something that must stay
+	// true is not. It runs at most WithinMS.
+	Script   string `json:"script"`
+	WithinMS int64  `json:"within_ms"`
+	// Found is what an attempt cut short had measured already: only the tree
+	// is still to be put in order.
+	Found *Measurement `json:"found,omitempty"`
+	// Container is what the script runs in, nil for the computer itself.
+	Container *GrantContainer `json:"container,omitempty"`
+}
+
+// TryAsked is what a try is judged by.
+type TryAsked struct {
+	Better core.Better `json:"better"`
+	Best   float64     `json:"best"`  // what the best version is said to measure
+	Start  []float64   `json:"start"` // what the start measured
+}
+
+// Measurement is what was measured of one version, and of the one beside it.
+type Measurement struct {
+	Values []float64 `json:"values,omitempty"`
+	Beside []float64 `json:"beside,omitempty"`
+	// Broken is why it gave no number, in the script's last words; "" when it
+	// gave one. Same says it is the version beside it, unchanged: not measured.
+	Broken string `json:"broken,omitempty"`
+	Same   bool   `json:"same,omitempty"`
+	// SlowestMS is how long the slowest measurement took.
+	SlowestMS int64 `json:"slowest_ms,omitempty"`
 }
 
 // EarlierMerge is a done merge of the same checkout and base, as C9
@@ -615,6 +666,7 @@ const (
 	OpMerge   OpKind = "merge"
 	OpRemoval OpKind = "removal"
 	OpCleanup OpKind = "cleanup" // a removal with origin system
+	OpMeasure OpKind = "measure"
 )
 
 // OpStart starts an operation: a queued one by its id, or a clean-up
@@ -647,6 +699,10 @@ const (
 	StepMerged        StepName = "merged"
 	StepPushingBefore StepName = "pushing:before"
 	StepPushed        StepName = "pushed"
+	// Measuring. None is an act that cannot be done again: one cut short is
+	// asked again with what it found.
+	StepSaved    StepName = "saved"
+	StepMeasured StepName = "measured"
 )
 
 // IsIntent is whether the step is written before an irreversible act.
@@ -663,6 +719,8 @@ type StepFacts struct {
 	Merged    *MergeResult     `json:"merged,omitempty"`    // merged
 	Push      *PushIntent      `json:"push,omitempty"`      // pushing:before
 	Pushed    *PushResult      `json:"pushed,omitempty"`    // pushed
+	Saved     string           `json:"saved,omitempty"`     // saved: the commit measured
+	Measured  *Measurement     `json:"measured,omitempty"`  // measured
 }
 
 // InventoryRecord is a removal's inventory as the engine writes it once
@@ -748,6 +806,15 @@ const (
 	AlreadyIn         = "already_in"
 	Asked             = "asked"
 	Removed           = "removed"
+)
+
+// The outcomes of a done measurement: of a try, and of versions measured to
+// be told.
+const (
+	MeasuredKept   = "kept"
+	MeasuredUndone = "undone"
+	MeasuredBroken = "broken"
+	Measured       = "measured"
 )
 
 // The reasons of a failed operation the runner gives (a refusal from

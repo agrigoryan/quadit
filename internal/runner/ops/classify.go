@@ -57,6 +57,7 @@ var begun = map[seam.OpKind]func(r Recovering, ctx context.Context, last seam.St
 	seam.OpMerge:   Recovering.merge,
 	seam.OpRemoval: Recovering.removal,
 	seam.OpCleanup: Recovering.removal,
+	seam.OpMeasure: Recovering.measure,
 }
 
 // facts are the facts of the step named, the zero value without it.
@@ -67,6 +68,12 @@ func (r Recovering) facts(name seam.StepName) seam.StepFacts {
 		}
 	}
 	return seam.StepFacts{}
+}
+
+// measure: a measurement has no act that cannot be done again, so it never
+// writes an intent and none is ever found begun.
+func (r Recovering) measure(_ context.Context, last seam.StepName) Classified {
+	return Classified{Outcome: unresolved(seam.ReasonInterrupted, "the holder stopped after "+string(last))}
 }
 
 func (r Recovering) removal(_ context.Context, last seam.StepName) Classified {

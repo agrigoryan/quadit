@@ -276,7 +276,7 @@ func (r *Runner) recoverOps(ctx context.Context) ([]seam.TreeToSee, bool) {
 				out.Recovered = c.Recovered
 			}
 			out.Words = r.d.Masker.Text(out.Words)
-			r.removeApart(ctx, op.ID, op.Source)
+			r.removeAparts(ctx, op.ID, op.Source)
 			err := r.retry(ctx, "finish", func() error { return r.eng.Finish(r.d.Fence, op.ID, out) })
 			if r.holdLost() {
 				return nil, false

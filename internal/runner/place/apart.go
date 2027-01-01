@@ -19,6 +19,12 @@ func MakeApart(ctx context.Context, g GitCall, dir, branch string) error {
 	return err
 }
 
+// MakeApartAt makes a folder apart at dir that holds commit, on no branch.
+func MakeApartAt(ctx context.Context, g GitCall, dir, commit string) error {
+	_, err := g.Run(ctx, "worktree", "add", "--quiet", "--detach", dir, commit)
+	return err
+}
+
 // RemoveApart removes the folder apart at dir and what the repository notes
 // of it, whatever is in it; one that is not there is removed. g runs in the
 // repository.

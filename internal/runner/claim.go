@@ -837,18 +837,11 @@ func (c *claim) reap() {
 // provenGone proves a group gone, waiting goneWithin at most for what
 // still holds its hold file to let go.
 func (c *claim) provenGone(rec system.GroupRecord) bool {
-	deadline := time.Now().Add(c.r.t.goneWithin)
-	for {
-		err := c.r.groupGone(rec)
-		if err == nil {
-			return true
-		}
-		if !time.Now().Before(deadline) {
-			c.log.Line("end", fmt.Sprintf("its group %s is not proven gone: %v", rec.ID, err))
-			return false
-		}
-		time.Sleep(c.r.t.ladders.Poll)
+	err := c.r.provenGone(rec)
+	if err != nil {
+		c.log.Line("end", fmt.Sprintf("its group %s is not proven gone: %v", rec.ID, err))
 	}
+	return err == nil
 }
 
 // held is what the claim's groups are recorded with of its locks.

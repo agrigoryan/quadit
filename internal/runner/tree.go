@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -493,7 +492,7 @@ func (c *claim) setUp(prep context.Context, t *treePlace) (ending, bool) {
 	began := time.Now()
 	lines, err := c.runSetup(prep, t, setup)
 	took := time.Since(began)
-	if errors.Is(err, errSetupCut) {
+	if errors.Is(err, errScriptCut) {
 		if end, ok := c.endedYet(); !ok {
 			return end, false
 		}
@@ -518,143 +517,22 @@ func (c *claim) setUp(prep context.Context, t *treePlace) (ending, bool) {
 	return ending{}, true
 }
 
-// errSetupCut is a setup ended by a stop, or the runner stopping: not a
-// failure of the setup's own.
-var errSetupCut = errors.New("the setup was cut short")
-
-// The bounds of a setup's last lines told.
-const (
-	setupLines     = 20
-	setupLinesMost = 2000
-)
-
-// runSetup runs the worktree's .quadit/setup in it, through the groups
-// like a program: held until its group is written down, with the
-// claim's locks, which it and all it starts inherit. Its environment is
-// the scripts' (§10) with the run's variables and the worktree's; it
-// runs at most setupWithin, until prep ends; what it started and left
-// running is stopped with it. It gives its last lines, masked.
+// runSetup runs the worktree's .quadit/setup in it, with the claim's locks,
+// which it and all it starts inherit. Its environment is the scripts' (§10)
+// with the run's variables and the worktree's; it runs at most setupWithin,
+// until prep ends.
 func (c *claim) runSetup(prep context.Context, t *treePlace, setup string) (string, error) {
-	r := c.r
-	var cmd *exec.Cmd
-	var err error
-	setupContainer := ""
-	envCleanup := func() {}
-	setupEnv := append(c.scriptEnv(), "QUADIT_TASK="+c.g.Task.Key, "QUADIT_WORKTREE="+t.path, "QUADIT_MAIN_CHECKOUT="+c.place.main.Path)
+	s := scriptRun{file: setup, dir: t.path, within: c.r.t.setupWithin, owner: c.owner(),
+		env:     append(c.scriptEnv(), "QUADIT_TASK="+c.g.Task.Key, "QUADIT_WORKTREE="+t.path, "QUADIT_MAIN_CHECKOUT="+c.place.main.Path),
+		inherit: c.place.files(), locks: c.held(), folders: c.place.folders(), started: c.addGroup, force: c.forceAsked}
 	if c.g.Container != nil {
-		setupContainer = "quadit-setup-" + c.ref.ClaimID
-		objectsHost := ""
-		if c.place.main != nil && c.place.main.Common != "" {
-			objectsHost = filepath.Join(c.place.main.Common, "objects")
-		}
-		cmd, envCleanup, err = system.ContainerCommand(prep, system.ContainerSpec{
-			Docker:      r.tools.Docker,
-			HostEnv:     r.env,
-			EnvDir:      r.path(dirLocks),
-			DirTag:      r.dirTag(),
-			Name:        setupContainer,
-			Image:       c.g.Container.Image,
-			WorkHost:    t.path,
-			HomeHost:    c.home,
-			ObjectsHost: objectsHost,
-			Env:         setupEnv,
-			Program:     system.ContainerWorkDir + "/.quadit/setup",
-		})
-		if err == nil {
-			cmd.Dir = t.path
-		}
-	} else {
-		cmd, err = place.SetupCommand(prep, r.tools, setup)
-		if err == nil {
-			cmd.Dir = t.path
-			cmd.Env = setupEnv
+		s.container = &scriptContainer{name: "quadit-setup-" + c.ref.ClaimID, image: c.g.Container.Image,
+			program: system.ContainerWorkDir + "/.quadit/setup", home: c.home}
+		if common := c.place.main.Common; common != "" {
+			s.container.objects = filepath.Join(common, "objects")
 		}
 	}
-	defer envCleanup()
-	if err != nil {
-		return "", fmt.Errorf("it could not be started: %w", err)
-	}
-	if setupContainer != "" {
-		defer func() { _ = system.StopContainer(r.tools.Docker, r.env, setupContainer) }()
-	}
-	out := &place.TailBuffer{Most: 16 << 10}
-	cmd.Stdout, cmd.Stderr = out, out
-	cmd.WaitDelay = 2 * time.Second // what it left holding its output does not hold the run
-	child, err := r.groups.Start(cmd, system.GroupSpec{Kind: system.GroupSetup, Owner: c.owner(), Container: setupContainer, Inherit: c.place.files(), Locks: c.held(), Folders: c.place.folders()})
-	if err != nil {
-		return "", fmt.Errorf("it could not be started: %w", err)
-	}
-	c.addGroup(child.Record)
-	group := child.Group
-	defer group.Release()
-	abandon := func() {
-		group.Release()
-		group.Signal(system.SigKill)
-		_ = cmd.Wait()
-	}
-	if prep.Err() != nil {
-		abandon()
-		return "", errSetupCut
-	}
-	if err := child.Run(); err != nil {
-		abandon()
-		return "", fmt.Errorf("it could not be let go: %w", err)
-	}
-	if group.LaunchSaid(system.LaunchWithin, c.forceAsked) == system.LaunchFolderMoved {
-		_ = cmd.Wait()
-		return "", errors.New("its worktree was moved or replaced as it started")
-	}
-	exited := group.LeaderEnded()
-	timer := time.NewTimer(r.t.setupWithin)
-	defer timer.Stop()
-	var why error
-	select {
-	case <-exited:
-	case <-timer.C:
-		why = fmt.Errorf("it took longer than %s", r.t.setupWithin)
-	case <-prep.Done():
-		why = errSetupCut
-	}
-	if (system.ChanOpen(exited) || group.Alive()) && !r.t.ladders.Ladder(group, r.t.ladders.Infra, exited) {
-		// Something of it may still run: the claim's end quarantines it.
-		go func() { _ = cmd.Wait() }()
-		return c.setupLines(out), errors.New("what it started could not be stopped")
-	}
-	_ = cmd.Wait()
-	// The program starts in its place only once what the setup started is
-	// proven gone (both proofs): a helper that left its group and holds
-	// its hold file ends the claim, quarantined at its end.
-	if !c.provenGone(child.Record) {
-		return c.setupLines(out), errors.New("what it started is not proven gone")
-	}
-	switch {
-	case why != nil:
-		return c.setupLines(out), why
-	case cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 0:
-		return c.setupLines(out), fmt.Errorf("it ended with %s", cmd.ProcessState)
-	}
-	return "", nil
-}
-
-// setupLines are the last lines a setup printed: masked first, then cut,
-// so no secret is cut in two; a first line cut by the tail kept is
-// dropped.
-func (c *claim) setupLines(out *place.TailBuffer) string {
-	text, cut := out.Tail()
-	if cut {
-		_, text, _ = strings.Cut(text, "\n")
-	}
-	return lastLines(c.masked(text))
-}
-
-// lastLines are the last lines of text, bounded.
-func lastLines(text string) string {
-	lines := strings.Split(strings.TrimRight(strings.ToValidUTF8(text, "�"), "\n"), "\n")
-	text = strings.Join(lines[max(0, len(lines)-setupLines):], "\n")
-	if len(text) > setupLinesMost {
-		text = "…" + strings.ToValidUTF8(text[len(text)-setupLinesMost:], "")
-	}
-	return strings.TrimSpace(text)
+	return c.r.runScript(prep, s)
 }
 
 // vars are the run's variables: what its program and its setup are

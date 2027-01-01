@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/agrigoryan/quadit/internal/id"
@@ -221,7 +222,7 @@ type opRun struct {
 	holds  []*locks.Hold   // the repository's first, then the rest (lock)
 	lent   *locks.Hold     // a claim's checkout references, lent to what it asked
 	held   []system.HeldLock
-	apart  bool // it asked where to make a folder of its own (ownFolder)
+	apart  []string // the folders of its own it asked where to make (ownFolder)
 }
 
 func (o *opRun) owner() string { return "op/" + o.q.ID }
@@ -364,6 +365,10 @@ func (o *opRun) lock(ctx context.Context) error {
 			held = append(held, system.HeldLock{Path: treePresence, Mode: system.LockExclusive, Place: wt})
 		}
 	}
+	if o.action.needs.measuring {
+		wants = append(wants, locks.Want{Path: r.path(dirLocks, "measuring.lock"), Mode: locks.Exclusive})
+		held = append(held, system.HeldLock{Path: r.path(dirLocks, "measuring.lock"), Mode: system.LockExclusive})
+	}
 	if len(wants) == 0 {
 		o.held = held
 		return nil
@@ -375,21 +380,63 @@ func (o *opRun) lock(ctx context.Context) error {
 		return err
 	}
 	o.holds, o.held = append(o.holds, h), held
+	if o.action.needs.repositoryShortly && q.Source.Common != "" {
+		o.holds[0].Release()
+		o.holds, o.held = o.holds[1:], held[1:]
+	}
 	return nil
 }
 
-// ownFolder is where the operation makes a folder of its own, which its
-// release removes.
-func (o *opRun) ownFolder() string {
-	o.apart = true
-	return o.r.path(dirApart, o.q.ID)
+// inRepository does act with the repository's lock held, for an operation
+// that let it go (needs.repositoryShortly). It waits for the lock with the
+// tree's turn held, which holds nobody up: who has the repository's lock
+// only tries for a tree's.
+func (o *opRun) inRepository(ctx context.Context, act func(git place.GitRun) error) error {
+	r, q := o.r, o.q
+	wait := r.t.opLockWait
+	if wait == 0 {
+		wait = opLockWait
+	}
+	path := locks.Repository(q.Source.Common)
+	h, err := r.locks.Acquire(ctx, wait, locks.Want{Path: path, Mode: locks.Exclusive, Check: opSourceCheck(q.Source)})
+	if err != nil {
+		return err
+	}
+	defer h.Release()
+	held := append([]system.HeldLock{{Path: path, Mode: system.LockExclusive, Place: system.Place{Source: q.Source.ID}}}, o.held...)
+	return act(r.gitRun(o.owner(), held))
 }
 
-// release removes the operation's own folder, if it made one, and lets go of
+// ownFolder is where the operation makes a folder of its own, which its
+// release removes: name tells several apart, "" when it makes one.
+func (o *opRun) ownFolder(name string) string {
+	dir := o.r.path(dirApart, o.q.ID)
+	if name != "" {
+		dir += "-" + name
+	}
+	if !slices.Contains(o.apart, dir) {
+		o.apart = append(o.apart, dir)
+	}
+	return dir
+}
+
+// release removes the operation's own folders, if it made any, and lets go of
 // its references.
 func (o *opRun) release() {
-	if o.apart {
-		o.r.removeApart(o.after, o.q.ID, o.q.Source)
+	remove := func(git place.GitRun) error {
+		for _, dir := range o.apart {
+			o.r.removeApart(o.after, git, dir, o.q.Source)
+		}
+		return nil
+	}
+	switch {
+	case len(o.apart) == 0:
+	case o.action.needs.repositoryShortly:
+		if err := o.inRepository(o.after, remove); err != nil {
+			o.r.log.Warn("an operation's own folders stay: its repository is busy", "op", o.q.ID, "err", err)
+		}
+	default:
+		_ = remove(o.r.gitRun(o.owner(), nil)) // it says itself what it could not remove
 	}
 	for _, h := range slices.Backward(o.holds) {
 		h.Release()
@@ -399,16 +446,32 @@ func (o *opRun) release() {
 	}
 }
 
-// removeApart removes the folder operation op made for itself, if it did:
-// once it ended, or found left by a holder that stopped. One that stays is
-// among the leftovers.
-func (r *Runner) removeApart(ctx context.Context, op string, src seam.OpSource) {
-	dir := r.path(dirApart, op)
+// removeApart removes the folder dir an operation made for itself. One that
+// stays is among the leftovers.
+func (r *Runner) removeApart(ctx context.Context, git place.GitRun, dir string, src seam.OpSource) {
 	if src.Common == "" {
 		return
 	}
-	if err := place.RemoveApart(ctx, r.gitRun("op/"+op, nil).In(src.Path, place.GitEnv(r.env)), dir); err != nil {
-		r.log.Warn("an operation's own folder was not removed", "op", op, "folder", dir, "err", err)
+	if err := place.RemoveApart(ctx, git.In(src.Path, place.GitEnv(r.env)), dir); err != nil {
+		r.log.Warn("an operation's own folder was not removed", "folder", dir, "err", err)
+	}
+}
+
+// removeAparts removes the folders operation op made for itself, found left
+// by a holder that stopped.
+func (r *Runner) removeAparts(ctx context.Context, op string, src seam.OpSource) {
+	entries, err := os.ReadDir(r.path(dirApart))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		r.log.Warn("the operations' own folders could not be listed", "err", err)
+	}
+	names := []string{op} // git may note one that is gone
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), op+"-") {
+			names = append(names, e.Name())
+		}
+	}
+	for _, name := range names {
+		r.removeApart(ctx, r.gitRun("op/"+op, nil), r.path(dirApart, name), src)
 	}
 }
 

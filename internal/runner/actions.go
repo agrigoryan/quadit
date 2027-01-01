@@ -19,6 +19,7 @@ var actions = map[seam.OpKind]action{
 	seam.OpMerge:   {needs: needs{checkout: true}, lender: mergeLender, run: runMerge},
 	seam.OpRemoval: {needs: needs{treeAlone: true}, run: runRemoval},
 	seam.OpCleanup: {needs: needs{treeAlone: true}, run: runRemoval},
+	seam.OpMeasure: {needs: needs{repositoryShortly: true, measuring: true}, run: runMeasure},
 }
 
 // action is how the runner does one kind of operation.
@@ -32,9 +33,16 @@ type action struct {
 	run func(ctx context.Context, o *opRun, git place.GitRun) (seam.Outcome, error)
 }
 
-// needs are the locks an operation takes besides its repository's and its
-// tree's turn, which every one does.
+// needs are how an operation takes locks besides its repository's and its
+// tree's turn, which every one takes.
 type needs struct {
+	// repositoryShortly lets the repository's lock go once the tree's turn is
+	// held: it may take long, and asks for the repository again for each act
+	// that needs it (opRun.inRepository).
+	repositoryShortly bool
+	// measuring has one of them run at a time on this computer: two would
+	// slow each other down.
+	measuring bool
 	checkout  bool // the project's own checkout: its turn, and that it stays there
 	treeAlone bool // no one present in the tree either: it goes away
 }
@@ -73,7 +81,7 @@ func runMerge(ctx context.Context, o *opRun, git place.GitRun) (seam.Outcome, er
 	m := &ops.Merge{
 		Engine: r.eng, Fence: r.d.Fence, Op: q.ID,
 		Git: git, Env: r.env, HooksEnv: place.ScriptEnv(r.env, nil, r.d.Quadit), AuthToken: q.Source.AuthToken, Mask: r.d.Masker.Text,
-		Dir: q.Source.Path, Apart: o.ownFolder, FolderID: q.Source.FolderID, CommonID: q.Source.CommonID, Base: q.Source.Base,
+		Dir: q.Source.Path, Apart: func() string { return o.ownFolder("") }, FolderID: q.Source.FolderID, CommonID: q.Source.CommonID, Base: q.Source.Base,
 		Key: q.Merge.Key, Branch: q.Branch, Head: q.Merge.Head, BaseCommit: q.BaseOID, Tree: tree, Isolation: q.Isolation,
 		Push: q.Source.Push == wire.PushAfterMerge, Ask: q.Merge.Ask, Earlier: q.Merge.Earlier,
 		Started: r.d.Clock.Now(), Now: r.d.Clock.Now,
