@@ -183,6 +183,34 @@ func TestAChatIsToldATaskLeftOpen(t *testing.T) {
 	})
 }
 
+// TestATaskDoneWhileItWaitsIsToldOnce: marked done while it waits on a
+// person, which its save clears, a task stays told as done: its chat does
+// not hear so again as the run that did it ends.
+func TestATaskDoneWhileItWaitsIsToldOnce(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		o := newOutcomeWorld(t, st)
+		w := o.world
+		c := o.claimOf("SVA-1")
+		w.do(o.mia, "task.update", M{"id": "SVA-1", "waiting_on": "@mia"})
+		if _, err := w.asRun(o.beta, c.Run.ID, "task.update", M{"id": "SVA-1", "status": "Done"}); err != nil {
+			t.Fatal(err)
+		}
+		before := len(o.told())
+		var h core.Handoff
+		if err := w.db().Get(w.ctx(), &h, store.Eq("thread_id", w.chatRow(o.chat).ThreadID), store.Eq("task_id", w.task("SVA-1").ID)); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(h.Told, []string{core.OutcomeDone}) {
+			t.Fatalf("told: %v", h.Told)
+		}
+		w.finish(o.r, c, "Done.")
+		if out := o.lastOutcome(); len(o.told()) != before || out.Outcome != core.OutcomeDone {
+			t.Fatalf("told again: %d, want %d, %+v", len(o.told()), before, out)
+		}
+	})
+}
+
 // TestAChatHearsOnlyWhatItsAgentReads: the chat's agent hears of a task
 // only while both its person and itself read the task's project: an
 // outcome of a task moved where only the person reads is not told, and an

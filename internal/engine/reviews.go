@@ -326,15 +326,11 @@ func (c *cx) mergedDone(taskID string) error {
 // tellDone tells the chats that handed t off that it is done, as its save
 // would have, had it not been held for its review.
 func (c *cx) tellDone(t core.Task, st ReviewStanding) error {
-	rows, err := c.handoffsOn(t.ID)
-	if err != nil || len(rows) == 0 {
-		return err
-	}
 	o := core.HandoffOutcome{Outcome: core.OutcomeDone, By: st.tree.AgentID}
 	if st.Passed {
 		o.Reviewer = st.Last.ReviewerID
 	}
-	return c.tellOutcome(t, rows, o, nil, core.OutcomeCancelled)
+	return c.tellOutcome(t, o, nil, core.OutcomeCancelled)
 }
 
 // askReview asks for a review of the version of t its tree holds: a review,

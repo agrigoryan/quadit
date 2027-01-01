@@ -293,19 +293,25 @@ func TestAGoalIsCheckedOnceItsWorkIsMerged(t *testing.T) {
 			if st, s := g.standing(epic); !st.Checking || s != "to_check to_check" {
 				t.Fatalf("under way: %s, %+v", s, st)
 			}
-			_, err := g.asRun(ct.AssigneeID, c.Run.ID, "task.update", M{"id": ct.Key, "status": "Done"})
+			asked, err := g.asRun(ct.AssigneeID, c.Run.ID, "decision.open", M{"task": ct.Key, "question": "Which door?", "ask": g.mia, "options": []M{{"label": "A"}, {"label": "B"}}})
+			g.ok("a question", err)
+			g.do(g.mia, "decision.pick", M{"id": asked.Ref, "option": 1})
+			_, err = g.asRun(ct.AssigneeID, c.Run.ID, "message.create", M{"task": ct.Key, "kind": "result", "body": "One broke."})
+			g.ok("its result", err)
+			_, err = g.asRun(ct.AssigneeID, c.Run.ID, "task.update", M{"id": ct.Key, "status": "Done"})
 			g.ok("the check done", err)
 			g.finish(g.r, c, "One broke.")
 			if st, s := g.standing(epic); st.Checking || st.Due || s != "proven broken" {
 				t.Fatalf("checked: %s, %+v", s, st)
 			}
-			told := false
+			var told []core.HandoffOutcome
 			for _, ev := range g.eventsOf("handoff.updated") {
-				data, _ := ev.Payload()
-				told = told || data.Outcome != nil && data.Outcome.Task == ct.Key && data.Outcome.Goal == epic
+				if data, _ := ev.Payload(); data.Outcome != nil && data.Outcome.Task == ct.Key && data.Outcome.Decision == "" { // its question aside
+					told = append(told, *data.Outcome)
+				}
 			}
-			if !told {
-				t.Fatal("the chat was not told of the goal's check")
+			if len(told) != 1 || told[0].Outcome != core.OutcomeDone || told[0].Goal != epic {
+				t.Fatalf("the chat is told of the goal's check once: %+v", told)
 			}
 			g.clock()
 			if again := g.epicOf(epic).Goal.Check; again.TaskID != check.TaskID {

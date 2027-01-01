@@ -529,6 +529,83 @@ func TestAReviewedChangeThatNoLongerFitsGoesBack(t *testing.T) {
 	})
 }
 
+// TestAConflictGoesBackWhoeverHadItMerged: a merge a chat's agent asked
+// for, one a person approved there and one of a change nobody reviewed
+// meet a conflict: each time the builder is asked to work it out, once.
+func TestAConflictGoesBackWhoeverHadItMerged(t *testing.T) {
+	t.Parallel()
+	conflict := seam.Outcome{State: seam.OpFailed, Reason: "conflict", Paths: []string{"boss.go"}}
+	goesBack := func(rs *reviewScene, op string) {
+		rs.t.Helper()
+		var tree core.Worktree
+		rs.ok("the tree", rs.db().Get(rs.ctx(), &tree, store.Eq("task_id", rs.task(rs.key).ID)))
+		builder := tree.AgentID
+		q, _ := rs.pendingOp(op)
+		rs.ok("start", rs.r.Start(rs.fence(), seam.OpStart{ID: op, Kind: seam.OpMerge, Tree: q.Tree, Version: q.Version}))
+		rs.ok("finish", rs.r.Finish(rs.fence(), op, conflict))
+		if c := rs.category(); c != core.CatStarted {
+			rs.t.Fatalf("the task is %s", c)
+		}
+		var runs []core.Run
+		rs.ok("its runs", rs.db().List(rs.ctx(), &runs, store.Where(store.Eq("thread_id", rs.task(rs.key).ThreadID), store.Eq("state", core.RunRequested))))
+		if len(runs) != 1 || runs[0].AgentID != builder {
+			rs.t.Fatalf("back to the builder: %+v", runs)
+		}
+		var said []core.Message
+		rs.ok("what the task says", rs.db().List(rs.ctx(), &said, store.Q{Where: []store.Cond{store.Eq("thread_id", rs.task(rs.key).ThreadID)}, Order: "-id", Limit: 1}))
+		if len(said) != 1 || !strings.Contains(said[0].Body, "did not merge") || said[0].AuthorID != builder {
+			rs.t.Fatalf("said as the builder, whoever asked for the merge: %+v", said)
+		}
+	}
+	for _, review := range []M{{"review": "every"}, {}} {
+		testdb.Each(t, func(t *testing.T, st store.Store) {
+			rs := reviewWorld(t, st, review)
+			rs.handedOff()
+			rs.status("Done")
+			rs.built(headH1, 5)
+			if len(review) > 0 {
+				rs.start()
+				rs.verdict("pass", "Good.", headH1)
+			}
+			rs.start() // the chat hears of it
+			run := rs.run(rs.g.Ref.Run)
+			res, err := rs.asRun(run.AgentID, run.ID, "task.merge", M{"task": rs.key, "request_id": id.New()})
+			rs.ok("the chat's merge", err)
+			goesBack(rs, res.Ref)
+		})
+	}
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		rs := &reviewScene{autoWorld(t, st, core.MergeAsk)}
+		rs.handedOff()
+		rs.status("Done")
+		rs.built(headH1, 5)
+		rs.start()
+		run := rs.run(rs.g.Ref.Run)
+		res, err := rs.asRun(run.AgentID, run.ID, "task.merge", M{"task": rs.key, "ask": true, "request_id": id.New()})
+		rs.ok("the chat asks", err)
+		q, _ := rs.pendingOp(res.Ref)
+		rs.ok("start", rs.r.Start(rs.fence(), seam.OpStart{ID: q.ID, Kind: seam.OpMerge, Tree: q.Tree, Version: q.Version}))
+		rs.ok("checked", rs.r.Step(rs.fence(), q.ID, seam.StepNone, seam.StepChecked, seam.StepFacts{Checked: &seam.MergeChecked{BaseBefore: baseB0, Head: headH1, PreviewTree: previewT1}}))
+		rs.ok("asked", rs.r.Finish(rs.fence(), q.ID, seam.Outcome{State: seam.OpDone, Outcome: seam.Asked}))
+		var link core.MergeApproval
+		rs.ok("the decision", rs.db().Get(rs.ctx(), &link, store.Eq("ask_operation_id", q.ID)))
+		rs.ok("the chat's end", rs.r.End(rs.g.Ref, seam.Ended{ID: id.New(), State: core.RunDone, Final: "Asked.", SessionGen: rs.g.Session.Generation}))
+		rs.do(rs.owner.ID, "decision.merge.pick", M{"id": link.DecisionID, "answer": "yes"})
+		var ops []core.Operation
+		rs.ok("the merge", rs.db().List(rs.ctx(), &ops, store.Where(store.Eq("origin", core.OpByApproval))))
+		if len(ops) != 1 {
+			t.Fatalf("approved: %+v", ops)
+		}
+		goesBack(rs, ops[0].ID)
+	})
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		rs := reviewWorld(t, st, M{})
+		rs.status("Done")
+		rs.built(headH1, 5)
+		goesBack(rs, rs.merges()[0].ID)
+	})
+}
+
 // TestAVerdictShowsWhatItHoldsUp: a problem holds a change up only with how
 // it shows; notes are few, kept beside the verdict's words, and the builder
 // is not given them.

@@ -19,6 +19,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -207,6 +208,9 @@ func printMerge(out io.Writer, key string, a mergeAnswer) error {
 		fmt.Fprintln(out)
 		return nil
 	case "failed":
+		if reason == "conflict" && os.Getenv("QUADIT_RUN") != "" {
+			words += "; the task is open again and its conflict goes to the agent that made the change: comment nothing there, you hear of it once it is done, and merge it then"
+		}
 		return fmt.Errorf("quadit task merge %s failed (%s): %s; nothing was merged", key, reason, cmp.Or(words, reason))
 	}
 	return fmt.Errorf("quadit task merge %s ended %s (%s): %s; look at the task before asking again", key, op.State, reason, cmp.Or(words, reason))

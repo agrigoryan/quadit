@@ -141,60 +141,90 @@ func (c *cx) doneBySave(t core.Task, p *patch) error {
 	return c.settleDone(t, nil)
 }
 
-// tellMerge says on the task's thread, in fixed words, how a merge by
-// itself ended (done or failed), as the tree's agent, and tells the person
-// its run was for. A failed one leaves the tree live: the next run of the
-// task that ends done tries again.
+// tellMerge says how a merge ended (done or failed) where nobody waits for
+// its answer: a merge by itself on the task, an approved one on its chat.
+// One that met a conflict goes back to be worked out, whoever had it
+// merged but a person, who reads that in the answer and says what follows.
 func (c *cx) tellMerge(op core.Operation, m core.OperationMerge, why string, paths []string) error {
-	if op.State != core.OpDone && op.State != core.OpFailed {
+	if op.State != core.OpDone && op.State != core.OpFailed || op.Origin == core.OpByPerson {
 		return nil
 	}
-	if op.Origin == core.OpByApproval {
-		return c.tellApproval(op, m, why, paths)
+	said := ""
+	var err error
+	switch op.Origin {
+	case core.OpByApproval:
+		err = c.tellApproval(op, m, why, paths)
+	case core.OpBySystem:
+		said, err = c.tellTaskMerged(op, m, why, paths)
 	}
-	if op.Origin != core.OpBySystem {
-		return nil
+	if err != nil || why != "conflict" {
+		return err
 	}
+	return c.conflicted(op, m, paths, said)
+}
+
+// tellTaskMerged says on the task's thread, in fixed words, how a merge by
+// itself ended, as the tree's agent, and tells the person its run was for.
+// A failed one leaves the tree live: the next run of the task that ends
+// done tries again. It returns the message, "" for a task that is gone.
+func (c *cx) tellTaskMerged(op core.Operation, m core.OperationMerge, why string, paths []string) (string, error) {
 	var task core.Task
 	if there, err := store.Find(c.ctx, c.tx, &task, store.Eq("id", op.TaskID), store.Live); err != nil || !there {
-		return err
+		return "", err
 	}
 	t := TaskWork(task)
 	body := mergeWords(op, m, t.Key, why, baseAhead(op), paths)
 	if err := c.asOp(op); err != nil {
-		return err
+		return "", err
 	}
 	mid, err := c.claimID("id", "message", "")
 	if err != nil {
-		return err
+		return "", err
 	}
 	cm := core.Message{ID: mid, WorkspaceID: c.ws, Kind: core.MessagePlain, AuthorID: c.actor.UserID, Body: body, CreatedAt: c.at}
 	ref, key := c.ref, c.key
 	defer func() { c.ref, c.key = ref, key }()
 	if err := c.workMessage(cm, t, commentCreateArgs{Body: body}); err != nil {
-		return err
+		return "", err
 	}
 	asker, err := MergeFor(c.ctx, c.tx, op)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if err := c.notifyTask(asker, core.NoteComment, t, about{entity: "message", id: cm.ID, text: body}); err != nil || why != "conflict" {
-		return err
-	}
-	// A reviewed change that no longer fits its base goes back to its agent,
-	// and what comes of that is reviewed again.
-	if n, err := c.tx.Count(c.ctx, "reviews", store.Eq("worktree_id", m.WorktreeID), store.Eq("head", m.Head), store.Eq("state", core.ReviewPassed)); err != nil || n == 0 {
+	return mid, c.notifyTask(asker, core.NoteComment, t, about{entity: "message", id: cm.ID, text: body})
+}
+
+// conflicted sends a change that does not fit its base back to the agent
+// that made it, reviewed or not: what comes of it is settled as any end of
+// the task is. said is the message of the task that says so, "" when none
+// was written yet.
+func (c *cx) conflicted(op core.Operation, m core.OperationMerge, paths []string, said string) error {
+	var task core.Task
+	if there, err := store.Find(c.ctx, c.tx, &task, store.Eq("id", op.TaskID), store.Live); err != nil || !there {
 		return err
 	}
 	var tree core.Worktree
 	if err := c.tx.Get(c.ctx, &tree, store.Eq("id", m.WorktreeID)); err != nil {
 		return err
 	}
+	// The task's readers are told as the tree's agent: who approved the
+	// merge, or had their chat ask it, is that chat's readers' alone (A6).
+	actor := c.actor
+	defer func() { c.actor = actor }()
+	if err := c.as(tree.AgentID); err != nil {
+		return err
+	}
+	if said == "" {
+		var err error
+		if said, err = c.tellTask(task, mergeWords(op, m, task.Key, "conflict", 0, paths), ""); err != nil {
+			return err
+		}
+	}
 	builder, person, err := c.workedBy(task, tree)
 	if err != nil {
 		return err
 	}
-	return c.sendBack(task, builder, person, cm.ID)
+	return c.sendBack(task, builder, person, said)
 }
 
 // mergeWords say how merge op of task key ended, in fixed words: a merge
@@ -202,8 +232,11 @@ func (c *cx) tellMerge(op core.Operation, m core.OperationMerge, why string, pat
 func mergeWords(op core.Operation, m core.OperationMerge, key, why string, ahead int, paths []string) string {
 	what := key + " (" + m.Branch + " at " + shortOID(m.Head) + ") into " + m.Base
 	as, again := "as the task finished", " The next run of the task that ends done tries again."
-	if op.Origin == core.OpByApproval {
+	switch op.Origin {
+	case core.OpByApproval:
 		as, again = "as approved", ""
+	case core.OpByRun:
+		again = "" // its chat hears of the task's end, and merges it then
 	}
 	switch op.Outcome {
 	case seam.MergedPushed:
