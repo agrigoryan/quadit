@@ -26,9 +26,16 @@ func init() {
 	register("goal.result", core.RoleMember, goalResult)
 }
 
-// errGoalAsk is why the decision on a goal is not edited or found unclear:
-// it covers the list it was asked with.
-var errGoalAsk = conflictErr("this decision is on a goal, as it was proposed: propose the goal again with what should change")
+// goalProposal is what holds of the decision a proposed goal asks: it
+// covers the list it was asked with. The next list settles it (closeGoalAsk).
+var goalProposal = proposal{
+	with:     "goal.propose (quadit goal)",
+	fixed:    conflictErr("this decision is on a goal, as it was proposed: propose the goal again with what should change"),
+	reviewed: true,
+	outlives: true,
+	answered: (*cx).goalAnswered,
+	gone:     (*cx).goalAskGone,
+}
 
 type promiseArgs struct {
 	// N keeps the promise the number it has; left out, one with the same
@@ -111,16 +118,8 @@ func goalPropose(c *cx, a goalProposeArgs) error {
 	if g.AgreedAt != 0 {
 		question = "Approve the changed goal “" + e.Name + "”?"
 	}
-	c.proposing = true
-	err = c.applyNested("decision.open", map[string]any{"chat": chat.Key(), "kind": core.DecisionApproval, "question": question, "ask": a.Ask,
-		"details": goalText(list, leftOut), "action": goalAgree, "args": map[string]any{"epic": e.ID, "promises": list, "left_out": leftOut}})
-	c.proposing = false
+	d, err := c.propose("chat", chat.Key(), goalAgree, question, goalText(list, leftOut), a.Ask, map[string]any{"epic": e.ID, "promises": list, "left_out": leftOut})
 	if err != nil {
-		return err
-	}
-	asked := c.subRef
-	var d core.Decision
-	if err := c.tx.Get(c.ctx, &d, store.Eq("id", asked)); err != nil {
 		return err
 	}
 	if d.AskedID != "" {
@@ -132,7 +131,7 @@ func goalPropose(c *cx, a goalProposeArgs) error {
 			return invalid("ask", "whoever is asked to approve a goal must be able to write in its project")
 		}
 	}
-	g.Asked = &core.GoalAsk{Promises: list, LeftOut: leftOut, DecisionID: asked, Review: a.Review}
+	g.Asked = &core.GoalAsk{Promises: list, LeftOut: leftOut, DecisionID: d.ID, Review: a.Review}
 	if err := c.saveGoal(e, &g); err != nil {
 		return err
 	}
@@ -266,29 +265,29 @@ func (c *cx) saveGoal(e core.Epic, g *core.Goal) error {
 // goalAnswered takes a person's answer to the decision d on a goal: agreed,
 // its list holds from now on; else it was sent back. A decision on a list
 // that is no longer the one asked answers nothing.
-func (c *cx) goalAnswered(d core.Decision, chat Work, a decisionPickArgs, agreed bool) error {
+func (c *cx) goalAnswered(d core.Decision, chat Work, a decisionPickArgs, agreed bool) (bool, error) {
 	e, err := c.goalOf(d)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if e == nil || e.Goal.Asked.SentBack {
-		return conflictErr("this goal was changed since: answer the list proposed last")
+		return false, conflictErr("this goal was changed since: answer the list proposed last")
 	}
 	if err := c.mayWriteIn(e.ProjectID); err != nil {
-		return err
+		return false, err
 	}
 	if a.Review != "" && (!agreed || a.Review != core.ReviewYes && a.Review != core.ReviewNo) {
-		return oneOf("review", "review", a.Review, []string{core.ReviewYes, core.ReviewNo})
+		return false, oneOf("review", "review", a.Review, []string{core.ReviewYes, core.ReviewNo})
 	}
 	g := *e.Goal
 	ask := *g.Asked
 	if !agreed {
 		ask.SentBack = true
 		g.Asked = &ask
-		return c.asReview(func() error { return c.saveGoal(*e, &g) })
+		return false, c.asReview(func() error { return c.saveGoal(*e, &g) })
 	}
 	g.ThreadID = chat.ThreadID
-	return c.asReview(func() error { return c.agree(*e, g, ask.Promises, ask.LeftOut, cmp.Or(a.Review, ask.Review)) })
+	return false, c.asReview(func() error { return c.agree(*e, g, ask.Promises, ask.LeftOut, cmp.Or(a.Review, ask.Review)) })
 }
 
 // goalOf is the epic whose goal decision d asks about, nil when it asks no
@@ -311,9 +310,6 @@ func (c *cx) goalOf(d core.Decision) (*core.Epic, error) {
 // goalAskGone takes back the list decision d asks, as d is closed or
 // deleted: the agreed one stays, and an epic with none has no goal.
 func (c *cx) goalAskGone(d core.Decision) error {
-	if d.Action != goalAgree {
-		return nil
-	}
 	e, err := c.goalOf(d)
 	if err != nil || e == nil {
 		return err

@@ -1,12 +1,14 @@
 package ops
 
 import (
+	"cmp"
 	"context"
 	"errors"
 
 	"github.com/agrigoryan/quadit/internal/improve"
 	"github.com/agrigoryan/quadit/internal/runner/place"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
+	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // The reasons a measurement fails for.
@@ -14,9 +16,6 @@ const (
 	// ReasonCannotMeasure: the version it is measured beside, which gave a
 	// number before, gives none now: it says nothing of the one measured.
 	ReasonCannotMeasure = "cannot_measure"
-	// ReasonWrongBranch: the tree is not on its own branch, or git is in the
-	// middle of something there.
-	ReasonWrongBranch = "wrong_branch"
 )
 
 // Bench is where versions are measured.
@@ -32,8 +31,9 @@ type BrokenError struct{ Words string }
 
 func (e *BrokenError) Error() string { return e.Words }
 
-// Measuring is one measurement: what the tree holds is saved as a commit,
-// measured at its bench, and the tree then put on the version that won. It
+// Measuring is one measurement: what the tree holds is saved as a commit, a
+// version is measured at its bench, and the tree then put, on its own branch
+// whatever it was on before, on the version that is to stay. It
 // does nothing that cannot be done again, so one cut short at any step is
 // simply asked again, with what it had found.
 type Measuring struct {
@@ -47,6 +47,10 @@ type Measuring struct {
 	Env    []string
 	Tree   string // the task's worktree
 	Branch string // its branch, by its short name
+	Base   string // the branch it was cut from
+	// Apart says the tree is a clone of its own, cut from BaseOID.
+	Apart   bool
+	BaseOID string
 
 	steps stepper
 }
@@ -75,12 +79,10 @@ func (m *Measuring) run(ctx context.Context) (seam.Outcome, error) {
 		return seam.Outcome{}, err
 	}
 	outcome, on := m.verdict(head, *found)
-	if on != "" {
-		if err := m.putOn(ctx, on); err != nil {
-			return m.failure(ctx, err)
-		}
+	if err := m.putOn(ctx, on); err != nil {
+		return m.failure(ctx, err)
 	}
-	return seam.Outcome{State: seam.OpDone, Outcome: outcome}, nil
+	return seam.Outcome{State: seam.OpDone, Outcome: outcome, Tree: m.left(ctx)}, nil
 }
 
 // failure is the outcome of err, which is not the version's.
@@ -94,23 +96,34 @@ func (m *Measuring) failure(ctx context.Context, err error) (seam.Outcome, error
 	return failed(ReasonUnreadable, place.GitWords(err)), nil
 }
 
+// left is the worktree as it is left, nil when it cannot be read: what was
+// measured holds all the same.
+func (m *Measuring) left(ctx context.Context) *wire.Tree {
+	t, err := place.TreeAtEnd(ctx, place.InventoryInput{Git: m.Git, Tree: m.Tree, Branch: m.Branch, Env: m.Env, Standalone: m.Apart, BaseOID: m.BaseOID}, m.Base)
+	if err != nil && t.Head == "" {
+		return nil
+	}
+	return &t
+}
+
 // git runs in the tree.
 func (m *Measuring) git() place.GitCall { return m.Git.In(m.Tree, m.Env) }
 
-// save is the commit measured: the one asked, or what the tree holds now,
-// committed if it was not. It is kept under a name of its own, so that it can
-// be looked at whether or not it stays on the branch.
+// save keeps what the tree holds as a commit under a name of its own, so that
+// it can be looked at whatever becomes of it, and is the commit to measure.
+// It was kept already when an earlier attempt had measured.
 func (m *Measuring) save(ctx context.Context) (string, error) {
-	g := m.git()
-	if m.Asked.Head != "" {
+	if m.Asked.Found != nil {
 		return m.Asked.Head, nil
 	}
-	on, code, err := g.RunCode(ctx, "symbolic-ref", "--quiet", "HEAD")
-	if err != nil && code != 1 {
+	g := m.git()
+	// On another branch than its own, the commit is nobody's but this one's.
+	if on, code, err := g.RunCode(ctx, "symbolic-ref", "--quiet", "HEAD"); err != nil && code != 1 {
 		return "", err
-	}
-	if string(on) != "refs/heads/"+m.Branch+"\n" {
-		return "", m.steps.inconsistent(ReasonWrongBranch, "the worktree is not on its branch "+m.Branch)
+	} else if code == 0 && string(on) != "refs/heads/"+m.Branch+"\n" {
+		if _, err := g.Run(ctx, "switch", "--quiet", "--detach"); err != nil {
+			return "", err
+		}
 	}
 	if _, err := g.Run(ctx, "add", "--all"); err != nil {
 		return "", err
@@ -127,12 +140,12 @@ func (m *Measuring) save(ctx context.Context) (string, error) {
 			return "", err
 		}
 	}
-	head, err := g.Line(ctx, "rev-parse", "--verify", "HEAD^{commit}")
+	held, err := g.Line(ctx, "rev-parse", "--verify", "HEAD^{commit}")
 	if err != nil {
 		return "", err
 	}
-	_, err = g.Run(ctx, "update-ref", "refs/quadit/tries/"+m.Asked.Keep, head)
-	return head, err
+	_, err = g.Run(ctx, "update-ref", "refs/quadit/tries/"+m.Asked.Keep, held)
+	return cmp.Or(m.Asked.Head, held), err
 }
 
 // measure measures head, and the version beside it in turns with it.
@@ -185,13 +198,13 @@ func (m *Measuring) next(found seam.Measurement) improve.Step {
 }
 
 // verdict is how the measurement ends with what was found, and the version
-// the tree is to be put on, "" to leave it.
+// the tree is put on.
 func (m *Measuring) verdict(head string, found seam.Measurement) (outcome, on string) {
 	switch {
 	case m.Asked.Try == nil && found.Broken != "":
-		return seam.MeasuredBroken, ""
+		return seam.MeasuredBroken, head
 	case m.Asked.Try == nil:
-		return seam.Measured, ""
+		return seam.Measured, head
 	case found.Broken != "":
 		return seam.MeasuredBroken, m.Asked.Beside
 	case !found.Same && m.next(found) == improve.Keep:

@@ -21,8 +21,9 @@ import (
 // actionKinds are the kinds of operation there are. Another is a line here
 // and one in the runner's own table, with its file on each side.
 var actionKinds = map[string]actionKind{
-	core.OpMerge:  mergeKind,
-	core.OpRemove: removalKind,
+	core.OpMerge:   mergeKind,
+	core.OpRemove:  removalKind,
+	core.OpMeasure: measureKind,
 }
 
 // actionKind is what holds of every operation of a kind.

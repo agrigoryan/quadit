@@ -60,8 +60,8 @@ type cx struct {
 	// settling is set while a review is given up (dropReview): the end of
 	// its run settles nothing, its caller does.
 	settling bool
-	// proposing is set while goal.propose opens its decision: nothing else
-	// may ask a person to agree to a goal.
+	// proposing is set while a proposal opens its decision (propose):
+	// nothing else may ask a person what it asks.
 	proposing bool
 	// origin, when set, is stamped on every event the write emits, so the
 	// rule that caused a change is known and rules do not set each other off.

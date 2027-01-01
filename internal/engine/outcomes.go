@@ -124,6 +124,9 @@ func (c *cx) outcomeOfRun(run core.Run) error {
 	if found, err := store.Find(c.ctx, c.tx, &t, store.Eq("thread_id", run.ThreadID)); err != nil || !found || t.DeletedAt != 0 {
 		return err // a chat's run, or a task gone: no task handed off
 	}
+	if _, under, err := c.reads().improving(t.ID); err != nil || under {
+		return err // a run of it is one try: it tells as it ends
+	}
 	rows, err := c.handoffsOn(t.ID)
 	if err != nil || len(rows) == 0 {
 		return err

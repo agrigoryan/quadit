@@ -75,10 +75,10 @@ func TestATryIsMeasuredInAFolderOfItsOwnSetUpAsTheTasks(t *testing.T) {
 func TestAMeasuringScriptThatGivesNoNumberBreaksTheTry(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct{ script, says string }{
-		"fails":   {"echo 2 tests failed\nexit 1\n", "2 tests failed"},
-		"silent":  {"true\n", "without writing a number"},
-		"words":   {"echo fast > \"$QUADIT_MEASURED\"\n", `"fast", which is not a number`},
-		"no end":  {"sleep 60\n", "took longer than"},
+		"fails":    {"echo 2 tests failed\nexit 1\n", "2 tests failed"},
+		"silent":   {"true\n", "without writing a number"},
+		"words":    {"echo fast > \"$QUADIT_MEASURED\"\n", `"fast", which is not a number`},
+		"no end":   {"sleep 60\n", "took longer than"},
 		"infinite": {"echo inf > \"$QUADIT_MEASURED\"\n", "not a number"},
 	} {
 		t.Run(name, func(t *testing.T) {

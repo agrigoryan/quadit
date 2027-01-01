@@ -139,6 +139,12 @@ func launch(t *testing.T, e *engine.Engine, st store.Store) *seam.Grant {
 	if err := r.Preparing(g.Ref); err != nil {
 		t.Fatal(err)
 	}
+	if g.Tree != nil && g.Tree.Disk == seam.DiskNone {
+		facts := seam.TreeFacts{Branch: g.Tree.Branch, BaseOID: baseB0}
+		if err := errors.Join(r.WorktreeStep(g.Ref, g.Tree.ID, seam.DiskNone, seam.DiskMaking, facts), r.WorktreeStep(g.Ref, g.Tree.ID, seam.DiskMaking, seam.DiskMade, facts)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := r.Launched(g.Ref); err != nil {
 		t.Fatal(err)
 	}

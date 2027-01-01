@@ -56,10 +56,11 @@ const (
 	ImproveNoGain    = "no_gain"  // ImproveStale tries in a row gained nothing
 	ImproveByPerson  = "person"   // a person stopped it
 	ImproveNotViable = "unusable" // it could not be measured any more
+	ImproveFailed    = "failed"   // its agent failed time and again
 )
 
 // ImproveEnds are every reason above.
-var ImproveEnds = []string{ImproveReached, ImproveNoTries, ImproveNoTime, ImproveNoGain, ImproveByPerson, ImproveNotViable}
+var ImproveEnds = []string{ImproveReached, ImproveNoTries, ImproveNoTime, ImproveNoGain, ImproveByPerson, ImproveNotViable, ImproveFailed}
 
 // ImproveProgress is how far an improvement is.
 type ImproveProgress struct {
@@ -92,11 +93,12 @@ const (
 	ImprovePreparing = "preparing" // its agent works out how to measure
 	ImproveAsked     = "asked"     // a person is asked to approve that
 	ImproveRunning   = "running"
-	ImproveEnded     = "ended" // Improvement.EndedFor says why
+	ImproveFinishing = "finishing" // it stopped trying (EndedFor): start and best are measured once more, side by side
+	ImproveEnded     = "ended"
 )
 
 // ImproveStates are every state above.
-var ImproveStates = []string{ImprovePreparing, ImproveAsked, ImproveRunning, ImproveEnded}
+var ImproveStates = []string{ImprovePreparing, ImproveAsked, ImproveRunning, ImproveFinishing, ImproveEnded}
 
 // Improvement is a task whose agent makes a number better, try by try. The
 // task has its agent, model, branch, review and merge; this is what is
@@ -117,11 +119,19 @@ type Improvement struct {
 	Limits ImproveLimits `json:"limits" db:"limits,json"`
 	// StartHead is the commit it started from and Start what that measured.
 	StartHead string    `json:"start_head,omitempty" db:"start_head"`
-	Start     []float64 `json:"start,omitempty" db:"start_values,json"`
+	Start     []float64 `json:"start_values,omitempty" db:"start_values,json"`
+	// SlowestMS is how long the slowest measurement of the start took.
+	SlowestMS int64 `json:"slowest_ms,omitempty" db:"slowest_ms"`
+	// End is what the best version measured at the end, and StartAgain what
+	// the start did beside it: what it gained, on the same computer at once.
+	End        []float64 `json:"end_values,omitempty" db:"end_values,json"`
+	StartAgain []float64 `json:"start_again,omitempty" db:"start_again,json"`
 	// BestTryID is the last try kept, "" while the start is still the best.
 	BestTryID string `json:"best_try_id,omitempty" db:"best_try_id,null"`
 	// WorkedMS is how long it worked, waiting not counted.
-	WorkedMS   int64 `json:"worked_ms,omitempty" db:"worked_ms"`
+	WorkedMS int64 `json:"worked_ms,omitempty" db:"worked_ms"`
+	// Failures is how many of its runs and measurements failed in a row.
+	Failures   int   `json:"failures,omitempty" db:"failures"`
 	CreatedAt  int64 `json:"created_at" db:"created_at"`
 	StartedAt  int64 `json:"started_at,omitempty" db:"started_at,null"`
 	EndedAt    int64 `json:"ended_at,omitempty" db:"ended_at,null"`
@@ -140,13 +150,33 @@ type Measure struct {
 	Always []string `json:"always,omitempty"`
 }
 
-// ImproveAsk is a measure put to a person on a decision, with the limits its
-// agent suggests and, in a sentence, why those.
+// ImproveAsk is a measure its agent proposes, with the limits it suggests
+// and, in a sentence, why those. Quadit measures the start with it, and then
+// puts it to a person on a decision.
 type ImproveAsk struct {
-	Measure    Measure       `json:"measure"`
-	Limits     ImproveLimits `json:"limits"`
-	Why        string        `json:"why,omitempty"`
-	DecisionID string        `json:"decision_id"`
+	Measure Measure       `json:"measure"`
+	Limits  ImproveLimits `json:"limits"`
+	Why     string        `json:"why,omitempty"`
+	// Broken is what went wrong as the start was measured: its agent is to
+	// propose one that works.
+	Broken     string `json:"broken,omitempty"`
+	DecisionID string `json:"decision_id,omitempty"`
+}
+
+// What is measured (OperationMeasure.Of).
+const (
+	MeasureStart = "start" // the version it starts from
+	MeasureTry   = "try"
+	MeasureEnd   = "end" // the best, beside the start
+)
+
+// OperationMeasure is what an operation that measures is about.
+type OperationMeasure struct {
+	OperationID   string `json:"-" db:"operation_id"`
+	WorkspaceID   string `json:"-" db:"workspace_id"`
+	ImprovementID string `json:"-" db:"improvement_id"`
+	TryID         string `json:"-" db:"try_id,null"`
+	Of            string `json:"-" db:"of_what"`
 }
 
 // Where a try stands (Try.State).
@@ -154,7 +184,7 @@ const (
 	TryChanging  = "changing"  // its agent is at it
 	TryMeasuring = "measuring" // Quadit checks and measures it
 	TryKept      = "kept"
-	TryUndone    = "undone" // no better than the best
+	TryUndone    = "undone" // no better than the best, or it changed nothing
 	TryBroken    = "broken" // something that must stay true did not, or it gave no number
 	TryCutOff    = "cut_off"
 )
@@ -178,8 +208,8 @@ type Try struct {
 	Head string `json:"head,omitempty" db:"head"`
 	// Values are what it measured and BestValues what the best version did
 	// beside it.
-	Values     []float64 `json:"values,omitempty" db:"measured,json"`
-	BestValues []float64 `json:"best_values,omitempty" db:"best_measured,json"`
+	Values     []float64 `json:"measured,omitempty" db:"measured,json"`
+	BestValues []float64 `json:"best_measured,omitempty" db:"best_measured,json"`
 	Note       string    `json:"note,omitempty" db:"note"` // what broke
 	CreatedAt  int64     `json:"created_at" db:"created_at"`
 	EndedAt    int64     `json:"ended_at,omitempty" db:"ended_at,null"`

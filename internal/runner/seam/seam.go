@@ -485,20 +485,20 @@ type MergeAsked struct {
 
 // MeasureAsked is what a measurement measures, and what becomes of it. Each
 // version is measured in a folder apart, at its very commit, prepared as a
-// worktree is; the tree itself is only read, and put in order at the end.
+// worktree is; the tree itself is saved first and put in order at the end.
 type MeasureAsked struct {
 	// Keep is the name its commit is kept under, whatever becomes of it
 	// (refs/quadit/tries/<Keep>).
 	Keep string `json:"keep"`
-	// Head is the version measured. "" is what the tree holds now, which is
-	// committed first with Message.
+	// Head is the version measured, "" for what the tree holds now. What it
+	// holds is committed first either way, with Message, and kept under Keep.
 	Head    string `json:"head,omitempty"`
-	Message string `json:"message,omitempty"`
+	Message string `json:"message"`
 	// Beside is the version it is measured in turns with, "" for none.
 	Beside string `json:"beside,omitempty"`
 	// Try says what it is judged by: the tree is then left on Head when it is
 	// better, on Beside when it is not. Without it, each version is measured
-	// Times times, and the tree stays as it is.
+	// Times times, and the tree is left on Head.
 	Try   *TryAsked `json:"try,omitempty"`
 	Times int       `json:"times,omitempty"`
 	// Script measures: it works in the version's folder, writes its number to
@@ -506,8 +506,8 @@ type MeasureAsked struct {
 	// true is not. It runs at most WithinMS.
 	Script   string `json:"script"`
 	WithinMS int64  `json:"within_ms"`
-	// Found is what an attempt cut short had measured already: only the tree
-	// is still to be put in order.
+	// Found is what an attempt cut short had measured of Head already: only
+	// the tree is still to be put in order.
 	Found *Measurement `json:"found,omitempty"`
 	// Container is what the script runs in, nil for the computer itself.
 	Container *GrantContainer `json:"container,omitempty"`
@@ -863,6 +863,9 @@ type Outcome struct {
 	BaseAhead int        `json:"base_ahead,omitempty"`
 	Paths     []string   `json:"paths,omitempty"` // a conflict's, a dirty checkout's
 	Recovered *Recovered `json:"recovered,omitempty"`
+	// Tree is the worktree as a measurement left it, nil when it could not
+	// be read.
+	Tree *wire.Tree `json:"tree,omitempty"`
 }
 
 // QuarantineRow is a group that could not be reaped, with the places it

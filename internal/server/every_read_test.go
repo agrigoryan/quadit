@@ -16,6 +16,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -38,10 +39,14 @@ import (
 // same however slowly the test runs (QUADIT_READS_PAUSE waits that long
 // before the reads, to show it).
 func readsClock(t *testing.T) func() time.Time {
-	start := time.Now().Add(readsShift())
+	start := readsStart()
 	var ticks atomic.Int64
 	return func() time.Time { return start.Add(time.Duration(ticks.Add(1)) * time.Millisecond) }
 }
+
+// readsStart is when the reads' clock starts: one moment for all who ask, as
+// a slow run of the test would otherwise begin on one day and end on the next.
+var readsStart = sync.OnceValue(func() time.Time { return time.Now().Add(readsShift()) })
 
 // readsShift is how far the reads' clock is from the wall clock.
 func readsShift() time.Duration {
@@ -58,7 +63,7 @@ func readsShift() time.Duration {
 // clock an hour behind), and a cycle made by one and charted by the other
 // is then a day off.
 func readsDay(n int) string {
-	return time.Now().Add(readsShift()).UTC().AddDate(0, 0, n).Format("2006-01-02")
+	return readsStart().UTC().AddDate(0, 0, n).Format("2006-01-02")
 }
 
 // TestEveryReadAnswersEachCallerTheSame holds every read the server has to

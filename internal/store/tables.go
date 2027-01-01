@@ -88,6 +88,7 @@ var tables = []*Table{
 	table[core.OperationStep]("operation_steps", "operation step", inWorkspace),
 	table[core.Inventory]("inventories", "inventory", inWorkspace),
 	table[core.OperationMerge]("operation_merges", "merge", inWorkspace),
+	table[core.OperationMeasure]("operation_measures", "measurement", inWorkspace),
 	table[core.MergeApproval]("merge_approvals", "merge approval", inWorkspace),
 	table[core.Doc]("docs", "page", inWorkspace),
 	table[core.Block]("doc_blocks", "block", inWorkspace),

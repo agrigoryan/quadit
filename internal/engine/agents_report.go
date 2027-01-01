@@ -354,8 +354,9 @@ func (r *Runner) End(ref seam.ClaimRef, e seam.Ended) error {
 			if there, err := store.Find(c.ctx, c.tx, &own, store.Eq("run_id", run.ID), store.Eq("role", core.SourceOwn)); err != nil {
 				return err
 			} else if there && own.WorktreeID != "" {
-				if _, err := c.setTree(own.WorktreeID, map[string]any{"run_head": e.Tree.Head, "run_head_at": c.at, "seen_head": e.Tree.Head,
-					"ahead": max(e.Tree.Ahead, 0), "behind": max(e.Tree.Behind, 0), "dirty": max(e.Tree.Dirty, 0), "lines": e.Tree.Lines, "seen_at": c.at}); err != nil {
+				now := treeSeen(*e.Tree, c.at)
+				now["run_head"], now["run_head_at"] = e.Tree.Head, c.at
+				if _, err := c.setTree(own.WorktreeID, now); err != nil {
 					return err
 				}
 			}
@@ -391,6 +392,11 @@ func (r *Runner) End(ref seam.ClaimRef, e seam.Ended) error {
 			store.Eq("generation", run.Generation), store.Eq("session_state", core.SessionOK))
 		return err
 	})
+}
+
+// treeSeen are a worktree's columns for it seen as t at at.
+func treeSeen(t wire.Tree, at int64) map[string]any {
+	return map[string]any{"seen_head": t.Head, "ahead": max(t.Ahead, 0), "behind": max(t.Behind, 0), "dirty": max(t.Dirty, 0), "lines": t.Lines, "seen_at": at}
 }
 
 // seenByReview keeps what a reviewer's run saw of the tree as it ended.

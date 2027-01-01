@@ -802,4 +802,42 @@ func eventReview(t *testing.T, r *Runner, fence seam.Fence, st store.Store, ws s
 	g, checker := start()
 	byRun(checker, "goal.result", M{"promise": 1, "verdict": "pass", "note": "Filled it"})
 	end(g)
+
+	// An improvement: prepared, approved, one try kept and one cut off by its
+	// person's stop.
+	better := byRun(person, "improve.start", M{"project": "MRG", "what": "Make the moat fill faster", "agent": "@merger"})
+	key = better.Key
+	measured := func(head, outcome string, found seam.Measurement) {
+		t.Helper()
+		work, err := r.Pending(fence)
+		ok("the work", err)
+		for _, q := range work.Operations {
+			if q.Kind != seam.OpMeasure {
+				continue
+			}
+			lines := 30
+			ok("the measurement", errors.Join(r.Start(fence, seam.OpStart{ID: q.ID, Kind: q.Kind, Tree: q.Tree, Version: q.Version}),
+				r.Step(fence, q.ID, seam.StepNone, seam.StepSaved, seam.StepFacts{Saved: head}),
+				r.Step(fence, q.ID, seam.StepSaved, seam.StepMeasured, seam.StepFacts{Measured: &found}),
+				r.Finish(fence, q.ID, seam.Outcome{State: seam.OpDone, Outcome: outcome, Tree: &wire.Tree{Head: head, Ahead: 1, Lines: &lines}})))
+			return
+		}
+		t.Fatal("nothing is to be measured")
+	}
+	start0, best := strings.Repeat("0", 40), strings.Repeat("5", 40)
+	g, improver := start()
+	byRun(improver, "improve.propose", M{"what": "Time to fill", "unit": "s", "better": "lower", "script": "echo 9 > \"$QUADIT_MEASURED\"", "always": []string{"It holds water"}})
+	end(g)
+	measured(start0, seam.Measured, seam.Measurement{Values: []float64{9, 9, 9, 9, 9}, SlowestMS: 20})
+	byRun(person, "improve.limits", M{"id": better.Ref, "limits": M{"tries": 5}})
+	byRun(person, "improve.approve", M{"id": better.Ref})
+	g, improver = start()
+	byRun(improver, "improve.try", M{"idea": "A wider pipe"})
+	end(g)
+	measured(best, seam.MeasuredKept, seam.Measurement{Values: []float64{6}})
+	g, improver = start()
+	byRun(improver, "improve.try", M{"idea": "Two pipes", "learned": "Width helps"})
+	byRun(person, "improve.stop", M{"id": better.Ref})
+	ok("end", errors.Join(r.End(g.Ref, seam.Ended{ID: id.New(), State: core.RunStopped, SessionGen: g.Session.Generation}), r.Reaped(fence, g.Ref.ClaimID)))
+	measured(best, seam.Measured, seam.Measurement{Values: []float64{6}, Beside: []float64{9}})
 }

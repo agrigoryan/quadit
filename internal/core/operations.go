@@ -23,8 +23,8 @@ const (
 	SourceAttached = "attached"
 )
 
-// Operation is what Quadit itself does in a worktree, a merge or a removal
-// of it, done by the holder in one attempt: queued, then running through its steps (Step), then ended.
+// Operation is what Quadit itself does in a worktree, a merge, a
+// removal of it or a measurement, done by the holder in one attempt: queued, then running through its steps (Step), then ended.
 type Operation struct {
 	ID          string          `json:"id" db:"id"`
 	WorkspaceID string          `json:"-" db:"workspace_id"`
@@ -53,8 +53,9 @@ type Operation struct {
 
 // The kinds and origins of an operation.
 const (
-	OpMerge  = "merge"
-	OpRemove = "remove"
+	OpMerge   = "merge"
+	OpRemove  = "remove"
+	OpMeasure = "measure"
 
 	OpByRun      = "run"
 	OpByApproval = "approval"
@@ -63,7 +64,7 @@ const (
 )
 
 // OpKinds are the kinds of operation.
-var OpKinds = []string{OpMerge, OpRemove}
+var OpKinds = []string{OpMerge, OpRemove, OpMeasure}
 
 // The states of an operation: open while queued, running or unresolved.
 const (

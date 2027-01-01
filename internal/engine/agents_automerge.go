@@ -98,10 +98,14 @@ func (c *cx) mergeWhenDone(t core.Task, run *core.Run) error {
 // reported the head as it ended (run_head_at is its end). A failed run's
 // head, or an older run's under a later one that reported none, is never
 // merged by the system (S7). A reviewer's run changes nothing and counts
-// for nothing.
+// for nothing. An improvement's is the best version, which Quadit left the
+// tree on as it ended.
 func (c *cx) headOfDone(tree core.Worktree) (bool, error) {
 	last, there, err := c.lastIn(tree)
-	return there && last.State == core.RunDone && last.EndedAt == tree.RunHeadAt, err
+	if err != nil || there && last.State == core.RunDone && last.EndedAt == tree.RunHeadAt {
+		return err == nil, err
+	}
+	return c.endMeasured(tree)
 }
 
 // doneBySave is saveTask's caller of settleDone: a task moved to a status
@@ -112,6 +116,11 @@ func (c *cx) doneBySave(t core.Task, p *patch) error {
 	_, said := p.set["review"]
 	if _, by := p.set["review_by"]; !moved && !said && !by {
 		return nil
+	}
+	if moved {
+		if err := c.improveClosed(t); err != nil {
+			return err
+		}
 	}
 	if t.CompletedAt != 0 && moved {
 		// Called done once more, a review that could not be carried out is

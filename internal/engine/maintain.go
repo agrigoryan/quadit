@@ -406,6 +406,17 @@ type rowsOf struct {
 // rowsIn is the rows of table that all of conds select.
 func rowsIn(table string, conds ...store.Cond) rowsOf { return rowsOf{table, conds} }
 
+// improvement removes the improvement a task is, with its tries, and what
+// says which operations measured it: those stay.
+func (run *purge) improvement(taskID string) error {
+	imp, there, err := run.c.reads().improvementOn(taskID)
+	if err != nil || !there {
+		return err
+	}
+	return run.delete(rowsIn("operation_measures", store.Eq("improvement_id", imp.ID)), rowsIn("tries", store.Eq("improvement_id", imp.ID)),
+		rowsIn("improvements", store.Eq("id", imp.ID)))
+}
+
 func (run *purge) delete(rows ...rowsOf) error {
 	for _, r := range rows {
 		if _, err := run.c.tx.Delete(run.ctx, r.table, r.conds...); err != nil {
@@ -621,11 +632,13 @@ func (run *purge) tasksOf(f store.TaskFilter) error {
 				return err
 			}
 		}
+		if err := run.improvement(t.ID); err != nil {
+			return err
+		}
 		if err := run.delete(rowsIn("task_labels", store.Eq("task_id", t.ID)), rowsIn("task_relations", store.Eq("task_id", t.ID)), rowsIn("task_relations", store.Eq("related_task_id", t.ID)),
 			rowsIn("task_links", store.Eq("task_id", t.ID)), rowsIn("watchers", store.Eq("subject_type", core.ThreadTask), store.Eq("subject_id", t.ID)),
 			rowsIn("refs", store.Eq("from_scope_type", core.ThreadTask), store.Eq("from_scope_id", t.ID)), rowsIn("refs", store.Eq("to_type", core.ThreadTask), store.Eq("to_id", t.ID)),
-			rowsIn("reviews", store.Eq("task_id", t.ID)),
-			rowsIn("tries", store.Eq("task_id", t.ID)), rowsIn("improvements", store.Eq("task_id", t.ID)), rowsIn("tasks", store.Eq("id", t.ID)),
+			rowsIn("reviews", store.Eq("task_id", t.ID)), rowsIn("tasks", store.Eq("id", t.ID)),
 			rowsIn("threads", store.Eq("id", t.ThreadID))); err != nil {
 			return err
 		}

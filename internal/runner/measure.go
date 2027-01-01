@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/runner/agent"
 	"github.com/agrigoryan/quadit/internal/runner/ops"
 	"github.com/agrigoryan/quadit/internal/runner/place"
@@ -28,7 +29,8 @@ func runMeasure(ctx context.Context, o *opRun, git place.GitRun) (seam.Outcome, 
 		return unreadable("the measurement names no version, or its worktree is not there"), nil
 	}
 	m := &ops.Measuring{Engine: r.eng, Fence: r.d.Fence, Op: q.ID, Asked: *q.Measure, Bench: &bench{o: o, versions: map[string]*version{}},
-		Git: git, Env: place.GitEnv(r.env), Tree: tree, Branch: q.Branch}
+		Git: git, Env: place.GitEnv(r.env), Tree: tree, Branch: q.Branch,
+		Base: q.Source.Base, Apart: q.Isolation == core.IsolationContainer, BaseOID: q.BaseOID}
 	return m.Run(ctx)
 }
 

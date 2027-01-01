@@ -378,6 +378,9 @@ func taskDelete(c *cx, a idArgs) error {
 	if err := c.saveTask(t, p, core.EventData{Deleted: true}); err != nil {
 		return err
 	}
+	if err := c.dropImprovement(t); err != nil {
+		return err
+	}
 	// Its open runs are asked to stop, and what waits for their agents is
 	// settled with them: there is nothing to work on, nor is there if the
 	// task comes back.

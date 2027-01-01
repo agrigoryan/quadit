@@ -178,10 +178,13 @@ func (c *cx) endRun(run core.Run, end RunEnd, cutAt int64) error {
 		}
 		return cmpErr(err, claimLost())
 	}
-	// A reviewer has said what it has to say with its verdict.
-	if end.State == core.RunDone && goOn && run.ReviewID == "" && strings.TrimSpace(end.Final) != "" {
-		if err := c.reply(run, end.Final); err != nil {
+	if end.State == core.RunDone && goOn && strings.TrimSpace(end.Final) != "" {
+		if answers, err := c.reads().answers(run); err != nil {
 			return err
+		} else if answers {
+			if err := c.reply(run, end.Final); err != nil {
+				return err
+			}
 		}
 	}
 	if err := c.outcomeOfRun(run); err != nil {
@@ -201,6 +204,18 @@ func (c *cx) endRun(run core.Run, end RunEnd, cutAt int64) error {
 		return c.unholdAccount(run)
 	}
 	return nil
+}
+
+// answers says whether run's last message is an answer to somebody. A
+// reviewer has said what it has to say with its verdict, and a try is told
+// by what it measured; but a try's agent was also handed what its person
+// wrote meanwhile, and answers that.
+func (r runReads) answers(run core.Run) (bool, error) {
+	if run.ReviewID != "" || run.CauseType != causeImprove {
+		return run.ReviewID == "", nil
+	}
+	items, err := r.lineItems([]string{core.LineOf(run)})
+	return len(items[core.LineOf(run)]) > 0, err
 }
 
 // heldIn reads, through db at now, the run a report names, refusing it as

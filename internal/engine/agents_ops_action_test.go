@@ -29,6 +29,12 @@ func TestAnActionKeepsToItsOwnOriginsStepsAndOutcomes(t *testing.T) {
 			done:   []string{"removed"},
 			failed: []string{"needs_confirmation", "digest_changed", "too_large", "unsafe", "branch_checked_out"},
 		},
+		core.OpMeasure: {
+			origins: []string{"system"},
+			steps:   []string{"saved", "measured"},
+			done:    []string{"kept", "undone", "broken"}, // a try's
+			failed:  []string{"cannot_measure", "not_wanted", "tree_missing"},
+		},
 	}
 	if len(kinds) != len(actionKinds) || len(kinds) != len(core.OpKinds) {
 		t.Fatalf("%d kinds are held to their own, of %d with an action and %d named", len(kinds), len(actionKinds), len(core.OpKinds))
@@ -58,8 +64,9 @@ func TestAnActionKeepsToItsOwnOriginsStepsAndOutcomes(t *testing.T) {
 		for _, mode := range []string{"tree", "folder", "admin_dir", "branch"} {
 			r := opRecord{op: &core.Operation{ID: "op1", Kind: kind, Origin: core.OpByPerson}}
 			act := map[string]action{
-				core.OpMerge:  merging{opRecord: r},
-				core.OpRemove: removing{opRecord: r, own: &seam.InventoryRecord{Mode: mode, OID: "1"}},
+				core.OpMerge:   merging{opRecord: r},
+				core.OpRemove:  removing{opRecord: r, own: &seam.InventoryRecord{Mode: mode, OID: "1"}},
+				core.OpMeasure: measuring{opRecord: r, of: core.OperationMeasure{Of: core.MeasureTry}},
 			}[kind]
 			for _, from := range append(steps, "") {
 				for _, to := range act.next(seam.StepName(from)) {

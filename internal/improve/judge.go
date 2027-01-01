@@ -16,6 +16,16 @@ import (
 // those lie apart is how much the measurement varies by itself.
 const StartRuns = 5
 
+// EndRuns is how many times the start and the best are measured at the end,
+// side by side, to say what was gained: once where a measurement never
+// varies, which start, what the start measured first, shows.
+func EndRuns(start []float64) int {
+	if steady(start) {
+		return 1
+	}
+	return StartRuns
+}
+
 // Measured is what was measured for one try so far, each in the order it was:
 // finite numbers only, as a try that gives none is broken and not judged.
 type Measured struct {

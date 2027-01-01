@@ -204,6 +204,10 @@ func (c *cx) settleDone(t core.Task, run *core.Run) error {
 	if there, err := store.Find(c.ctx, c.tx, &t, store.Eq("id", t.ID), store.Live); err != nil || !there {
 		return err
 	}
+	// An improvement under way is settled as it ends, on its best version.
+	if _, under, err := c.reads().improving(t.ID); err != nil || under {
+		return err
+	}
 	var status core.Status
 	if err := c.tx.Get(c.ctx, &status, store.Eq("id", t.StatusID)); err != nil {
 		return err
@@ -725,6 +729,9 @@ func (c *cx) afterRun(run core.Run) error {
 	}
 	if run.ReviewID != "" {
 		return c.reviewEnded(t, run)
+	}
+	if taken, err := c.improveRunEnded(t, run); err != nil || taken {
+		return err
 	}
 	if run.State != core.RunDone {
 		// Such a run merges nothing, but a task its agent had called done may

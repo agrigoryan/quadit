@@ -107,8 +107,8 @@ func TestATryThatChangedNothingIsNotMeasured(t *testing.T) {
 	}
 }
 
-// Two versions measured to be told are measured in turns, and nothing of the
-// tree is touched.
+// Two versions measured to be told are measured in turns, and the tree keeps
+// what it held.
 func TestVersionsMeasuredToBeToldLeaveTheTree(t *testing.T) {
 	r, e := newRepo(t), &seamtest.Engine{}
 	r.write(r.tree, "new.txt", "new\n")
@@ -141,10 +141,41 @@ func TestAMeasurementThatCannotBeMadeLeavesTheTry(t *testing.T) {
 	if !there(filepath.Join(r.tree, "new.txt")) {
 		t.Fatal("the try is gone")
 	}
+}
+
+// Whatever branch its agent left the worktree on, what it holds is the try;
+// it ends on its own branch, and the other one is as the agent left it.
+func TestATryMadeOnAnotherBranchIsTheTry(t *testing.T) {
+	r := newRepo(t)
 	r.git(r.tree, "switch", "-q", "-c", "elsewhere")
-	m.Engine = &seamtest.Engine{}
-	if out, err := m.Run(context.Background()); err != nil || out.Reason != ReasonWrongBranch {
+	r.write(r.tree, "new.txt", "new\n")
+	m := r.try(&seamtest.Engine{}, &numbers{rest: 90.0})
+	if out, err := m.Run(context.Background()); err != nil || out.Outcome != seam.MeasuredKept {
 		t.Fatalf("%+v, %v", out, err)
+	}
+	if on := r.git(r.tree, "branch", "--show-current"); on != r.branch || !there(filepath.Join(r.tree, "new.txt")) {
+		t.Errorf("the worktree is on %q", on)
+	}
+	if r.git(r.main, "rev-parse", "elsewhere") != m.Asked.Beside {
+		t.Error("the other branch moved")
+	}
+}
+
+// At the end a version named is measured, and the worktree left on it: what
+// it held besides is kept aside.
+func TestAVersionNamedIsWhatTheTreeIsLeftOn(t *testing.T) {
+	r := newRepo(t)
+	m := r.try(&seamtest.Engine{}, &numbers{rest: 50.0})
+	m.Asked.Head, m.Asked.Beside, m.Asked.Try, m.Asked.Times = m.Asked.Beside, "", nil, 1
+	r.write(r.tree, "half.txt", "half a try\n")
+	if out, err := m.Run(context.Background()); err != nil || out.Outcome != seam.Measured {
+		t.Fatalf("%+v, %v", out, err)
+	}
+	if r.git(r.tree, "rev-parse", r.branch) != m.Asked.Head || there(filepath.Join(r.tree, "half.txt")) {
+		t.Error("the worktree is not on the version named")
+	}
+	if got := r.git(r.main, "show", "refs/quadit/tries/t1:half.txt"); got != "half a try" {
+		t.Errorf("what it held besides is gone: %q", got)
 	}
 }
 

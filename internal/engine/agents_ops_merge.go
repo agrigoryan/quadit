@@ -374,6 +374,9 @@ func (c *cx) taskGuard(op core.Operation, m core.OperationMerge) (*opRefusal, er
 	if no, err := c.reviewGuard(t, m); err != nil || no != nil {
 		return no, err
 	}
+	if _, under, err := c.reads().improving(t.ID); err != nil || under {
+		return refuseOp("not_done", "%s is still being improved", t.Key), err
+	}
 	if op.Origin == core.OpByPerson {
 		// A person's merge (C19ah): the task's status is theirs to judge;
 		// no run of the task may be open, and they may still change it.

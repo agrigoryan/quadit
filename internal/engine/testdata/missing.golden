@@ -126,6 +126,35 @@ goal.result -promise: invalid [promise] promise is required
 goal.result -promise others wrong: invalid [promise] promise is required
 goal.result -verdict: invalid [verdict] verdict is required
 goal.result -verdict others wrong: invalid [verdict] verdict is required
+improve.start {}: invalid [what] what is required
+improve.start -agent: invalid [agent] agent is required
+improve.start -agent others wrong: invalid [agent] agent is required
+improve.start -project: invalid [project] a project is required: give its key (SVA) or id
+improve.start -project others wrong: not_found [agent] member "zz" does not exist in this workspace
+improve.start -what: invalid [what] what is required
+improve.start -what others wrong: invalid [what] what is required
+improve.propose {}: invalid [what] what is required
+improve.propose -always: ok
+improve.propose -better: invalid [better] better is required
+improve.propose -better others wrong: invalid [better] better is required
+improve.propose -script: invalid [script] script is required
+improve.propose -script others wrong: invalid [script] script is required
+improve.propose -what: invalid [what] what is required
+improve.propose -what others wrong: invalid [what] what is required
+improve.limits {}: invalid [id] id is required
+improve.limits -id: invalid [id] id is required
+improve.limits -id others wrong: invalid [id] id is required
+improve.limits -limits: invalid [limits] limits is required
+improve.limits -limits others wrong: invalid [limits] limits is required
+improve.approve {}: invalid [id] id is required
+improve.approve -id: invalid [id] id is required
+improve.approve -id others wrong: invalid [id] id is required
+improve.try {}: invalid [idea] idea is required
+improve.try -idea: invalid [idea] idea is required
+improve.try -idea others wrong: invalid [idea] idea is required
+improve.stop {}: invalid [id] a task is required: give its key (SVA-12) or id
+improve.stop -id: invalid [id] a task is required: give its key (SVA-12) or id
+improve.stop -id others wrong: invalid [id] a task is required: give its key (SVA-12) or id
 status.create {}: invalid [project] a project is required: give its key (SVA) or id
 status.create -category: invalid [category] unknown category ""
 status.create -category others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out

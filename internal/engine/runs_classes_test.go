@@ -34,6 +34,8 @@ const (
 	reviewsOnly = "a verdict is a reviewer's: the run Quadit started to review the change gives it"
 	agrees      = "a goal is a person's to agree to: a run proposes it"
 	checksOnly  = "what a check of a goal found is said by the run that checks it"
+	improvesIt  = "how an improvement is measured and what each try is are said by the agent that works on it"
+	asksIts     = "whether and how long an improvement goes on is its person's to say"
 	cancelsOps  = "an operation is canceled by the person who asked it or a project admin"
 )
 
@@ -53,6 +55,8 @@ var refusedFor = map[string]string{
 	reviewsOnly: "forbidden [] a verdict is given by the run that reviews the change",
 	checksOnly:  "forbidden [] what a check of a goal found is said by the run that checks it",
 	agrees:      "forbidden [] a goal is a person's to agree to: propose it with goal.propose (quadit goal)",
+	improvesIt:  "forbidden [] %s is said by the agent that works on an improvement, in its run",
+	asksIts:     "forbidden [] only a person changes, approves or stops an improvement: say in your reply what you would change",
 	cancelsOps:  "forbidden [] canceling another's operation is for a person who is an admin of the project",
 }
 
@@ -73,6 +77,8 @@ var runClasses = map[string]string{
 	"emoji.create": "", "emoji.delete": "", "emoji.restore": "",
 	"epic.create": "", "epic.delete": "", "epic.restore": "", "epic.update": "",
 	"goal.agree": agrees, "goal.check": "", "goal.propose": schedules, "goal.result": checksOnly,
+	"improve.approve": asksIts, "improve.limits": asksIts, "improve.stop": asksIts, "improve.propose": improvesIt, "improve.try": improvesIt,
+	"improve.start":      schedules,
 	"integration.create": administers, "integration.delete": administers, "integration.update": administers,
 	"label.create": "", "label.delete": administers, "label.update": administers,
 	"link.remove": "", "link.set": "",
