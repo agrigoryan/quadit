@@ -9,7 +9,7 @@
 // what is new in it (someone else's message, a run starting, ending) is
 // told politely to screen readers, not every row a working agent writes.
 
-import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { ArrowDown } from "lucide-react";
 import { AgentTurn, TaskCards } from "@/chats/agent-turn";
 import { ChatComposer } from "@/chats/chat-composer";
@@ -17,7 +17,7 @@ import { useChatTasks, useSharedChat } from "@/chats/data";
 import { MessageBubble } from "@/chats/message-bubble";
 import { useSchedules } from "@/chats/schedules";
 import { OutcomeThinLine } from "@/chats/outcome-line";
-import { chatTurns } from "@/chats/turns";
+import { type ChatItem, chatTurns } from "@/chats/turns";
 import { useCan } from "@/data/access";
 import { useNow } from "@/data/live";
 import { useAttachmentsOn, useLookup, useLookupEvenIfGone, useMe, useMember, useRows } from "@/data/selectors";
@@ -200,6 +200,66 @@ export function Conversation({ chat, loading, waiting }: Props) {
   // An agent chosen before anything was said is no conversation yet.
   const empty = ready && !earlier && items.every((item) => item.kind === "line");
 
+  /** One item, a turn with those said as its run worked in it. */
+  const draw = (item: ChatItem): ReactNode => {
+    switch (item.kind) {
+      case "message":
+        return (
+          <li key={item.id}>
+            <MessageBubble
+              item={item}
+              on={on}
+              files={files[item.message.id] ?? NO_FILES}
+              readOnly={readOnly}
+              asks={asksToSay(asks[item.message.id], item.message, runs)}
+            />
+          </li>
+        );
+      case "turn":
+        return (
+          <AgentTurn
+            key={item.id}
+            turn={item}
+            draw={draw}
+            chat={chat}
+            shared={shared}
+            tasks={tasks}
+            waits={item.run ? waits[item.run.id] : undefined}
+            now={now}
+            retryable={!!item.run && retryable.has(item.run.id)}
+            readOnly={readOnly}
+            files={files}
+          />
+        );
+      case "question":
+        return (
+          <li key={item.id}>
+            <DecisionBlock decision={item.decision} answerKey={item.decision.id === answers} />
+          </li>
+        );
+      case "handoffs": {
+        const cards = item.handoffs.flatMap((h) => tasks.get(h.task_id) ?? []);
+        return cards.length > 0 ? (
+          <li key={item.id}>
+            <TaskCards cards={cards} />
+          </li>
+        ) : null;
+      }
+      case "goal":
+        return (
+          <li key={item.id} className="empty:hidden">
+            <GoalReport epicId={item.epicId} taskId={item.taskId} />
+          </li>
+        );
+      case "line":
+        return item.line.kind === "outcome" ? (
+          <OutcomeThinLine key={item.id} taskId={item.line.taskId} outcome={item.line.outcome} at={item.line.at} />
+        ) : (
+          <ThinLine key={item.id} item={item.line} />
+        );
+    }
+  };
+
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
       <div ref={scroller} data-task-scroll className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -218,69 +278,7 @@ export function Conversation({ chat, loading, waiting }: Props) {
               aria-label={t("chats.conversation")}
               className="flex flex-col gap-6"
             >
-              {items.map((item) => {
-                switch (item.kind) {
-                  case "message":
-                    return (
-                      <li key={item.id}>
-                        <MessageBubble
-                          item={item}
-                          on={on}
-                          files={files[item.message.id] ?? NO_FILES}
-                          readOnly={readOnly}
-                          asks={asksToSay(asks[item.message.id], item.message, runs)}
-                        />
-                      </li>
-                    );
-                  case "turn":
-                    return (
-                      <li key={item.id} data-run={item.run?.id}>
-                        <AgentTurn
-                          turn={item}
-                          chat={chat}
-                          shared={shared}
-                          tasks={tasks}
-                          waits={item.run ? waits[item.run.id] : undefined}
-                          now={now}
-                          retryable={!!item.run && retryable.has(item.run.id)}
-                          readOnly={readOnly}
-                          files={files}
-                        />
-                      </li>
-                    );
-                  case "question":
-                    return (
-                      <li key={item.id}>
-                        <DecisionBlock decision={item.decision} answerKey={item.decision.id === answers} />
-                      </li>
-                    );
-                  case "handoffs": {
-                    const cards = item.handoffs.flatMap((h) => tasks.get(h.task_id) ?? []);
-                    return cards.length > 0 ? (
-                      <li key={item.id}>
-                        <TaskCards cards={cards} />
-                      </li>
-                    ) : null;
-                  }
-                  case "goal":
-                    return (
-                      <li key={item.id} className="empty:hidden">
-                        <GoalReport epicId={item.epicId} taskId={item.taskId} />
-                      </li>
-                    );
-                  case "line":
-                    return item.line.kind === "outcome" ? (
-                      <OutcomeThinLine
-                        key={item.id}
-                        taskId={item.line.taskId}
-                        outcome={item.line.outcome}
-                        at={item.line.at}
-                      />
-                    ) : (
-                      <ThinLine key={item.id} item={item.line} />
-                    );
-                }
-              })}
+              {items.map(draw)}
             </ol>
           )}
           {waiting && (

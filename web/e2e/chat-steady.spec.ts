@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { type AgentsServer, expect, test } from "./agents";
 import { chatOf, OWNER, WORKSPACE } from "./run";
-import { claude, type Step } from "./standin";
+import { claude, claudeSays, type Step } from "./standin";
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -148,6 +148,7 @@ async function send(page: Page, words: string) {
 
 const LIST = "[role=log]";
 const ASKED = "Make the arena round.";
+const KEEP = "Keep the torches.";
 
 test("a chat keeps still while its agent works, and its reply is where its last words were said", async ({
   page,
@@ -184,7 +185,7 @@ test("a message sent while the agent works is taken with nothing above it moving
   await send(page, ASKED);
   await expect(list.getByText(FIRST)).toBeVisible({ timeout: 30_000 });
   await measure(page, LIST, [ASKED, FIRST]);
-  await send(page, "Keep the torches.");
+  await send(page, KEEP);
   await expect(list.getByText(`Waiting for @${handle}`)).toBeVisible();
   await agents.release(gate);
   await expect(list.getByText(/^Worked for/)).toBeVisible({ timeout: 30_000 });
@@ -193,6 +194,137 @@ test("a message sent while the agent works is taken with nothing above it moving
   const frames = await measured(page);
   expect(shrinks(frames), "the conversation got shorter").toEqual([]);
   for (const words of [ASKED, FIRST]) expect(places(frames, words), `"${words}" moved`).toHaveLength(1);
+});
+
+test("a message its agent takes as it works leaves the reply where its words are said, under what it answers", async ({
+  page,
+  agents,
+  project,
+  handle,
+}) => {
+  const gate = randomUUID();
+  const taken = [{ hear: true }, { quadit: ["comment", "{key}", "They stay."] }, ...work().slice(2)];
+  await agents.play([claude.init(), claude.text("m0", FIRST), agents.gate(gate), ...taken]);
+  const list = await newChat(page, agents, project.key, handle);
+  await send(page, ASKED);
+  await expect(list.getByText(FIRST)).toBeVisible({ timeout: 30_000 });
+  await measure(page, LIST, [ASKED, FIRST, KEEP, "They stay.", "The walls can stay.", LAST]);
+  await send(page, KEEP);
+  await expect(list.getByText(`Waiting for @${handle}`)).toBeVisible();
+  await agents.release(gate);
+  await expect(list.getByText(/^Worked for/)).toBeVisible({ timeout: 30_000 });
+  await expect(list.getByText("nothing else in the level had to move.")).toHaveCount(1);
+
+  const frames = await measured(page);
+  expect(shrinks(frames), "the conversation got shorter").toEqual([]);
+  const order = [ASKED, FIRST, KEEP, "They stay.", "The walls can stay.", LAST];
+  for (const words of order) expect(places(frames, words), `"${words}" moved`).toHaveLength(1);
+  const tops = order.map((words) => frames.at(-1)?.words[words]?.[0]?.top ?? -1);
+  expect(tops).toEqual([...tops].sort((a, b) => a - b));
+
+  // Opened again: its work folded above, its reply under the message it took.
+  await page.reload();
+  await expect(list.getByRole("button", { name: /^Worked for .+ · Ran / })).toHaveAttribute("aria-expanded", "false");
+  const said = (await list.innerText()).replace(/\s+/g, " ");
+  expect(said).toMatch(/Make the arena round\..*Keep the torches\..*They stay\..*The arena is round now/);
+});
+
+/** What Codex and Antigravity write as they say words, and as their work is done. */
+const others = {
+  codex: {
+    says: (id: string, text: string) => ({
+      method: "item/completed",
+      params: { threadId: "{session}", item: { id, type: "agentMessage", text } },
+    }),
+    done: {
+      method: "turn/completed",
+      params: { threadId: "{session}", turn: { id: "turn-1", status: "completed" } },
+    },
+  },
+  agy: {
+    says: (messageId: string, text: string) => ({
+      method: "session/update",
+      params: {
+        sessionId: "{session}",
+        update: { sessionUpdate: "agent_message_chunk", messageId, content: { type: "text", text } },
+      },
+    }),
+    // {prompt} is a number: put in without its quotes below.
+    done: { id: "{prompt}", result: { stopReason: "end_turn" } },
+  },
+};
+
+for (const [program, { says, done }] of Object.entries(others))
+  test(`what ${program} says under a message it takes stays there as its reply`, async ({ page, agents, project }) => {
+    const gate = randomUUID();
+    const line = (it: object): Step => ({ out: JSON.stringify(it).replace('"{prompt}"', "{prompt}") });
+    await agents.play([
+      line(says("m1", FIRST)),
+      agents.gate(gate),
+      { hear: true },
+      line(says("m2", "The walls can stay.")),
+      PACE,
+      line(says("m3", REPLY)),
+      PACE,
+      line(done),
+      { closed: true },
+      { exit: 0 },
+    ]);
+    const handle = `${program}-${randomUUID().slice(0, 6)}`;
+    await agents.cli("do", "agent.create", JSON.stringify({ name: handle, handle, program }));
+    const list = await newChat(page, agents, project.key, handle);
+    await send(page, ASKED);
+    await expect(list.getByText(FIRST)).toBeVisible({ timeout: 30_000 });
+    await measure(page, LIST, [FIRST, KEEP, "The walls can stay.", LAST]);
+    await send(page, KEEP);
+    await expect(list.getByText(KEEP)).toBeVisible();
+    await agents.release(gate);
+    await expect(list.getByText(/^Worked for/)).toBeVisible({ timeout: 30_000 });
+    await expect(list.getByText("nothing else in the level had to move.")).toHaveCount(1);
+
+    const frames = await measured(page);
+    for (const words of [FIRST, KEEP, "The walls can stay.", LAST])
+      expect(places(frames, words), `"${words}" moved`).toHaveLength(1);
+    const said = (await list.innerText()).replace(/\s+/g, " ");
+    expect(said).toMatch(
+      /I look at the arena first\..*Keep the torches\..*The walls can stay\..*The arena is round now/,
+    );
+  });
+
+test("a message that comes as the agent says its last words leaves them, now its reply, where they are", async ({
+  page,
+  agents,
+  project,
+  handle,
+}) => {
+  const gate = randomUUID();
+  const [start, rest] = [REPLY.slice(0, 60), REPLY.slice(60)];
+  await agents.play(
+    [
+      claude.init(),
+      ...claude.begin("m1", "text"),
+      claude.says(start),
+      agents.gate(gate),
+      claude.says(rest),
+      claude.text("m1", REPLY),
+      ...claude.done(REPLY),
+    ],
+    claudeSays("Looking at the torches.", "The torches stay."),
+  );
+  const list = await newChat(page, agents, project.key, handle);
+  await send(page, ASKED);
+  await expect(list.getByText(LAST)).toBeVisible({ timeout: 30_000 });
+  await measure(page, LIST, [ASKED, LAST]);
+  await send(page, KEEP);
+  await expect(list.getByText(KEEP)).toBeVisible();
+  await agents.release(gate);
+  await expect(list.getByText("The torches stay.")).toBeVisible({ timeout: 30_000 });
+  await expect(list.getByText("nothing else in the level had to move.")).toHaveCount(1);
+
+  const frames = await measured(page);
+  for (const words of [ASKED, LAST]) expect(places(frames, words), `"${words}" moved`).toHaveLength(1);
+  const said = (await list.innerText()).replace(/\s+/g, " ");
+  expect(said).toMatch(/The arena is round now.*Keep the torches\..*The torches stay\./);
 });
 
 test("a reader who scrolled up is not moved by what the agent does, nor by its reply", async ({

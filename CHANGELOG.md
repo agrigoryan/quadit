@@ -13,6 +13,7 @@ What changed in each release of Quadit, newest first. The format follows [Keep a
 ### Fixed
 
 - An agent whose program is not signed in no longer shows as Idle: its page says what is missing.
+- In an Agent chat, what an agent does after you write to it shows under your message as it happens. Its reply no longer jumps there from above when it finishes.
 
 ## [0.13.0] - 2026-12-31
 

@@ -362,6 +362,93 @@ describe("a chat's conversation", () => {
       expect(within(turn).getAllByText(words)).toHaveLength(1);
   });
 
+  describe("with a message sent as its agent works", () => {
+    const said = (ordinal: number, body: string, started_at: number): TranscriptItem => ({
+      ordinal,
+      rev: ordinal,
+      kind: "text",
+      state: "ok",
+      body,
+      started_at,
+    });
+    const log = () => screen.getByRole("log", { name: "Conversation" });
+    /** The list's words in order, each once, of those asked about. */
+    const order = (...words: string[]) => {
+      const text = log().textContent ?? "";
+      for (const word of words) expect(text.split(word), word).toHaveLength(2);
+      return [...words].sort((a, b) => text.indexOf(a) - text.indexOf(b));
+    };
+    const reply = (id: string, body: string) => message("m3", 7, { author_id: "a1", run_id: id, body });
+    const working = (id: string) => run({ id, state: "running", claimed_at: 2000, ended_at: undefined });
+    const asked = [message("m1", 1, { body: "Build it." }), message("m2", 4, { body: "In red." })];
+
+    it("goes on under it, and its reply stays where its words were said", async () => {
+      const server = fakeTranscripts();
+      open({ runs: [working("r-said-1")], messages: asked });
+      await waitFor(() => expect(server.streams).toHaveLength(1));
+      const items = [said(1, "Looking first.", 3000), said(2, "The floor is red.", 5000)];
+      act(() => server.streams[0]?.send("items", page(items, { ended: false })));
+      await within(log()).findByText("The floor is red.");
+      const words = ["Build it.", "Looking first.", "In red.", "The floor is red."];
+      expect(order(...words)).toEqual(words);
+      act(() => {
+        mergeRows("runs", [run({ id: "r-said-1", claimed_at: 2000, heard_at: 4000 })]);
+        mergeRows("messages", [reply("r-said-1", "The floor is red.")]);
+      });
+      await within(log()).findByRole("button", { name: /^Worked for/ });
+      expect(order(...words)).toEqual(words);
+      // One line folds all of its work, and leaves the reply.
+      await userEvent.click(within(log()).getByRole("button", { name: /^Worked for/ }));
+      expect(log()).not.toHaveTextContent("Looking first.");
+      expect(order("In red.", "The floor is red.")).toEqual(["In red.", "The floor is red."]);
+    });
+
+    it("leaves the words it was saying as the message came, now its reply, above it", async () => {
+      const server = fakeTranscripts();
+      open({ runs: [working("r-said-2")], messages: asked });
+      await waitFor(() => expect(server.streams).toHaveLength(1));
+      act(() => server.streams[0]?.send("items", page([said(1, "The floor is blue.", 3000)], { ended: false })));
+      await within(log()).findByText("The floor is blue.");
+      // It ended without having taken it: the next run does.
+      act(() => {
+        mergeRows("runs", [run({ id: "r-said-2", claimed_at: 2000 })]);
+        mergeRows("messages", [reply("r-said-2", "The floor is blue.")]);
+      });
+      await within(log()).findByText(/^Worked for/);
+      expect(order("The floor is blue.", "In red.")).toEqual(["The floor is blue.", "In red."]);
+    });
+
+    it("leaves each answer where it was given, though its reply joins them; opened later, says them as one", async () => {
+      const server = fakeTranscripts();
+      const ended = run({ id: "r-said-3", claimed_at: 2000, heard_at: 4000 });
+      const joined = reply("r-said-3", "The floor is built.\n\nRed it is.");
+      open({ runs: [working("r-said-3")], messages: asked });
+      await waitFor(() => expect(server.streams).toHaveLength(1));
+      const items = [said(1, "The floor is built.", 3000), said(2, "Red it is.", 5000)];
+      act(() => server.streams[0]?.send("items", page(items, { ended: true })));
+      await within(log()).findByText("Red it is.");
+      act(() => {
+        mergeRows("runs", [ended]);
+        mergeRows("messages", [joined]);
+      });
+      await within(log()).findByRole("button", { name: /^Worked for/ });
+      const words = ["The floor is built.", "In red.", "Red it is."];
+      expect(order(...words)).toEqual(words);
+      open({ runs: [ended], messages: [...asked, joined], items });
+      expect(order(...words)).toEqual(["In red.", "The floor is built.", "Red it is."]);
+    });
+
+    it("opened later, says the reply under the last message it took, above one that waited for the next run", () => {
+      const later = message("m4", 6, { body: "And a door." });
+      open({
+        runs: [run({ id: "r-said-4", claimed_at: 2000, heard_at: 4000 })],
+        messages: [...asked, later, reply("r-said-4", "It is red.")],
+      });
+      const words = ["Build it.", "In red.", "It is red.", "And a door."];
+      expect(order(...words)).toEqual(words);
+    });
+  });
+
   it("stops the run at work and sends in one change with Stop and send", async () => {
     fakeTranscripts();
     const post = vi.fn((_path: string, _body?: unknown) => Promise.resolve({ results: [{}, {}] }));

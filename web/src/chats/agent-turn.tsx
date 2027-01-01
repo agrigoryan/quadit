@@ -9,6 +9,12 @@
 // files it changed. A message the agent wrote outside a run is the reply
 // alone.
 //
+// What was said to the run as it worked, and what its agent answered, stand
+// where they came, and the turn goes on under each, in a part of its own
+// (chats/turns.ts): the work begun since, then the reply. One line folds
+// the work of all of them. Opened again later, the reply is under the last
+// message the run knew of, as anyone who reads the answer expects it.
+//
 // The turn holds still while it is watched: what is drawn keeps its place,
 // and what comes, comes under it. So its words stand where its reply will
 // (the same size, the same edge, the same gap above), the line of the work
@@ -18,12 +24,12 @@
 // The rows are the run block's own (detail/transcript/entries.tsx), as the
 // task's page shows them; this is a chat's block, not the task's.
 
-import { type ReactNode, useId, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useId, useMemo, useRef, useState } from "react";
 import { ChevronRight, CirclePause, Clock, Square, X } from "lucide-react";
 import type { ChatTask } from "@/chats/data";
 import { ScheduleCard } from "@/chats/schedules";
 import { TaskCard } from "@/chats/task-card";
-import type { TurnItem } from "@/chats/turns";
+import type { ChatItem, Made, TurnItem } from "@/chats/turns";
 import { retryTranscript, type TranscriptWant, useTranscript } from "@/data/run-items";
 import { useMember } from "@/data/selectors";
 import type { Dict } from "@/data/store";
@@ -33,11 +39,12 @@ import { Entries } from "@/detail/transcript/entries";
 import { doingNow, planOf } from "@/detail/transcript/plan";
 import { RunFacts, RunFiles } from "@/detail/transcript/run-facts";
 import { RunTree } from "@/detail/transcript/run-place";
+import { splitAt } from "@/detail/transcript/parts";
 import { lastWords, RetryButton, saidByReply, useSeen } from "@/detail/transcript/run-block";
 import { RunStop, SilentNote, StoppedNote } from "@/detail/transcript/run-stop";
 import { useTranscriptShows } from "@/detail/transcript/shows";
 import { heardFrom, thinkingNow } from "@/detail/transcript/stage";
-import { type Entry, entriesOf } from "@/detail/transcript/stretches";
+import { entriesOf } from "@/detail/transcript/stretches";
 import { useWhatItDid } from "@/detail/transcript/what-it-did";
 import { RepliedOn, Waits } from "@/insights/agents/run-row";
 import { isInCircles, isInterrupted, silentMs, startedAt, waitsNow, workedMs } from "@/insights/agents/run-state";
@@ -46,7 +53,7 @@ import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { lengthOfMs } from "@/lib/time";
 import type { Chat } from "@/types/chats";
-import type { Attached, Message } from "@/types/core";
+import type { Attached, Member, Message } from "@/types/core";
 import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
 import { Avatar } from "@/ui/avatar";
 import { Button } from "@/ui/button";
@@ -95,21 +102,27 @@ function FoldMark({ run, waits }: { run: Run; waits: WaitsFor | undefined }) {
   );
 }
 
-interface RunProps {
-  run: Run;
+interface Props {
+  turn: TurnItem;
+  chat: Chat;
   /** Other people read the chat too: the run's facts (whom it was for, when, its use) can be opened. */
   shared: boolean;
-  /** The reply it made, whose words the transcript's last ones are not said twice beside. */
-  reply: Message | undefined;
+  /** The chat's tasks the reader has, by task id. */
+  tasks: ReadonlyMap<string, ChatTask>;
   waits: WaitsFor | undefined;
   now: number;
   retryable: boolean;
   readOnly: boolean;
-  /** Its last words, for a run that ended with no reply: given to the turn to say as its reply. */
-  children: (last: ReactNode) => ReactNode;
+  files: Dict<Attached[]>;
+  /** Draws what was said as the run worked. */
+  draw: (item: ChatItem) => ReactNode;
 }
 
-function RunFold({ run, shared, reply, waits: told, now, retryable, readOnly, children }: RunProps) {
+function RunTurn(props: Props & { run: Run }) {
+  const { turn, run, chat, shared, tasks, waits: told, now, retryable, readOnly, files, draw } = props;
+  const { more } = turn;
+  /** The reply it made, whose words the transcript's last ones are not said twice beside. */
+  const reply = turn.reply ?? turn.repliedOn?.comment;
   const waits = waitsNow(run, told);
   const agent = useMember(run.agent_id);
   const shows = useTranscriptShows();
@@ -132,21 +145,40 @@ function RunFold({ run, shared, reply, waits: told, now, retryable, readOnly, ch
   }
   const expanded = chosen ?? (open || (interrupted ? retryable : troubled));
   const [details, setDetails] = useState(false);
-  const seen = useSeen(here, !open);
+  // Down to the last message it knew of: what came after waits for the next run, and its reply is above that.
+  const known = more.findLastIndex((part) => part.known) + 1;
+  // With no reply, its last words are said under that message, which may be read with its first line out of sight.
+  const seen = useSeen(here, !open) || (!reply && known > 0);
   // Followed while it works; an ended one is read when opened or scrolled to, for what it did and its last words.
   const want: TranscriptWant = live ? "live" : !open && (expanded || seen) ? "once" : "none";
   const transcript = useTranscript(run.id, want);
   const said = !open || transcript.ended;
-  const all = useMemo(() => entriesOf(transcript.items, shows, said), [transcript.items, shows, said]);
   const ended = !open;
+  // Watched, it went on under every message, and stays so.
+  const reach = watched ? more.length : known;
+  const parts = useMemo(() => {
+    const times = more.slice(0, reach).map((part) => part.since);
+    return splitAt(transcript.items, times).map((items) => entriesOf(items, shows, said));
+  }, [transcript.items, more, reach, shows, said]);
+  const all = useMemo(() => parts.flat(), [parts]);
   const last = ended ? lastWords(all) : undefined;
   // With no reply, the turn says its last words as one; not of a turn watched and open, where they stand as said.
   const spoken = reply || (watched && expanded) ? undefined : last;
+  const answers = useMemo(
+    () => (ended && reply ? [...saidByReply(all, reply.body, transcript.ended)] : []),
+    [all, ended, reply, transcript.ended],
+  );
+  const answer = last && answers.includes(last) ? last : undefined;
+  // A reply that joins several answers says only the last of them where the reader saw each of them given.
+  const standing = watched && expanded && answers.length > 1 ? answer : undefined;
   // What is said as the reply is not said twice.
-  const entries = useMemo(() => {
-    const repeated = ended && reply ? saidByReply(all, reply.body, transcript.ended) : new Set<Entry>();
-    return all.filter((entry) => entry !== spoken && !repeated.has(entry));
-  }, [all, ended, reply, spoken, transcript.ended]);
+  const drawn = useMemo(() => {
+    const repeated = new Set(standing ? [standing] : answers);
+    return parts.map((entries) => entries.filter((entry) => entry !== spoken && !repeated.has(entry)));
+  }, [parts, answers, standing, spoken]);
+  const partOf = (entry: typeof last) => (entry ? parts.findIndex((entries) => entries.includes(entry)) : -1);
+  /** The part that says the reply: the one its words were said in, when they were watched. */
+  const replyIn = watched && answer ? partOf(answer) : reach;
   const thinking = useMemo(
     () => thinkingNow(run, { items: transcript.items, ended: transcript.ended }),
     [run, transcript.items, transcript.ended],
@@ -164,7 +196,12 @@ function RunFold({ run, shared, reply, waits: told, now, retryable, readOnly, ch
   const noted = !!(waits || silent || reason || retryable || run.state === "stopped" || run.stop_requested_at);
   // With nothing under it, its line is words alone: work just begun, or a reply given with no steps.
   const reading = !open && transcript.state !== "ready" && transcript.state !== "none";
-  const opens = (shared && !!startedAt(run)) || noted || reading || entries.length > 0 || !!run.files?.length;
+  const opens =
+    (shared && !!startedAt(run)) ||
+    noted ||
+    reading ||
+    drawn.some((entries) => entries.length > 0) ||
+    !!run.files?.length;
   const line = cx(
     "-ml-1 flex min-w-0 items-center gap-1.5 rounded-sm px-1 py-0.5 text-left text-sm",
     troubled && !interrupted && run.state !== "stopped" ? "text-danger" : "text-ink-2",
@@ -182,104 +219,147 @@ function RunFold({ run, shared, reply, waits: told, now, retryable, readOnly, ch
     </>
   );
 
-  // Its last words, or its summary when its transcript holds none, said as the turn's reply.
-  const lastSaid =
-    reply || !ended ? null : spoken ? (
-      <Markdown text={spoken.item.body ?? ""} by="agent" />
-    ) : !last && run.summary ? (
-      <Markdown text={run.summary} by="agent" />
-    ) : null;
+  /** Its state, told under the last of its work. */
+  const notes = noted && (
+    <div className="flex flex-col gap-0.5 text-xs text-ink-2">
+      {waits && <Waits run={run} waits={waits} agent={agent} now={now} />}
+      {silent && <SilentNote agent={agent} ms={silent} />}
+      {reason && (
+        <>
+          <span>{reason.why}</span>
+          {reason.todo && <span>{reason.todo}</span>}
+        </>
+      )}
+      <StoppedNote run={run} />
+      {/* Stop is the message box's; a stop under way offers Force stop here. */}
+      {open && run.stop_requested_at && <RunStop run={run} className="mt-1" />}
+      {retryable && !readOnly && <RetryButton run={run} />}
+    </div>
+  );
+  const startsToRead = transcript.state === "loading" && transcript.items.length === 0 && !live;
+  const above = ((shared && !!startedAt(run)) || startsToRead || transcript.state === "failed") && (
+    <>
+      {shared && !!startedAt(run) && (
+        <button
+          type="button"
+          aria-expanded={details}
+          onClick={() => setDetails(!details)}
+          className="w-fit rounded-sm text-xs text-ink-3 underline-offset-2 hover:text-ink hover:underline max-md:py-1.5"
+        >
+          {t(details ? "transcript.detailsHide" : "transcript.details")}
+        </button>
+      )}
+      {shared && details && (
+        <RunFacts run={run} usage={live ? transcript.usage : undefined} className="rounded-md bg-sunken px-2.5 py-2" />
+      )}
+      {startsToRead && <p className="text-xs text-ink-2">{t("transcript.reading")}</p>}
+      {transcript.state === "failed" && (
+        <p className="flex flex-wrap items-center gap-2 text-xs text-ink-2">
+          {t("transcript.readFailed", { why: transcript.error })}
+          <Button size="sm" onClick={() => retryTranscript(run.id)}>
+            {t("common.tryAgain")}
+          </Button>
+        </p>
+      )}
+    </>
+  );
+
+  const workOf = (part: number): ReactNode => {
+    const entries = drawn[part] ?? [];
+    const first = part === 0 && above;
+    const last = part === reach && notes;
+    if (!opens || !expanded || !(first || entries.length > 0 || last)) return null;
+    return (
+      <div id={`${body}-${part}`} className="-ml-3.5 flex flex-col gap-2 border-l-2 border-line pl-3">
+        {first}
+        {entries.length > 0 && <Entries entries={entries} settled={transcript.caughtUp} size="reading" />}
+        {last}
+      </div>
+    );
+  };
+  /** The reply; with none, its last words, or its summary when its transcript holds none, said as one. */
+  const saidIn = (part: number): ReactNode => {
+    if (turn.reply)
+      return (
+        part === replyIn && (
+          <Said message={turn.reply} body={standing?.item.body} files={files[turn.reply.id] ?? NO_FILES} />
+        )
+      );
+    if (reply) return null;
+    if (spoken) return part === partOf(spoken) && <Markdown text={spoken.item.body ?? ""} by="agent" />;
+    return part === reach && ended && !last && !!run.summary && <Markdown text={run.summary} by="agent" />;
+  };
+  const under = (part: number) => (
+    <>
+      {saidIn(part)}
+      {part === replyIn && turn.repliedOn && (
+        <p className="text-sm">
+          <RepliedOn question={turn.repliedOn.decision} parent={chatOwner(chat)} />
+        </p>
+      )}
+      <MadeHere made={more[part - 1] ?? turn} chat={chat} tasks={tasks} />
+      {part === reach && expanded && shared && <RunTree run={run} />}
+      {part === reach && expanded && <RunFiles run={run} />}
+    </>
+  );
 
   return (
     <>
-      <div ref={here} className="flex flex-col gap-2">
-        <div className="flex min-h-7 items-center gap-2">
-          {opens ? (
-            <button
-              type="button"
-              aria-expanded={expanded}
-              aria-controls={body}
-              onClick={() => setChosen(!expanded)}
-              className={cx(line, "group hover:bg-hover max-md:min-h-9", !troubled && "hover:text-ink")}
-            >
-              <FoldMark run={run} waits={waits} />
-              {saying}
-            </button>
-          ) : (
-            <p className={line}>
-              {open && <FoldMark run={run} waits={waits} />}
-              {saying}
-            </p>
-          )}
-          {!!run.ended_at && (
-            <span className="opacity-0 transition-opacity group-hover/turn:opacity-100 group-focus-within/turn:opacity-100">
-              <When at={run.ended_at} />
-            </span>
-          )}
-        </div>
-        {opens && expanded && (
-          <div id={body} className="-ml-3.5 flex flex-col gap-2 border-l-2 border-line pl-3">
-            {shared && !!startedAt(run) && (
-              <button
-                type="button"
-                aria-expanded={details}
-                onClick={() => setDetails(!details)}
-                className="w-fit rounded-sm text-xs text-ink-3 underline-offset-2 hover:text-ink hover:underline max-md:py-1.5"
-              >
-                {t(details ? "transcript.detailsHide" : "transcript.details")}
-              </button>
-            )}
-            {shared && details && (
-              <RunFacts
-                run={run}
-                usage={live ? transcript.usage : undefined}
-                className="rounded-md bg-sunken px-2.5 py-2"
-              />
-            )}
-            {transcript.state === "loading" && transcript.items.length === 0 && !live && (
-              <p className="text-xs text-ink-2">{t("transcript.reading")}</p>
-            )}
-            {transcript.state === "failed" && (
-              <p className="flex flex-wrap items-center gap-2 text-xs text-ink-2">
-                {t("transcript.readFailed", { why: transcript.error })}
-                <Button size="sm" onClick={() => retryTranscript(run.id)}>
-                  {t("common.tryAgain")}
-                </Button>
-              </p>
-            )}
-            {entries.length > 0 && <Entries entries={entries} settled={transcript.caughtUp} size="reading" />}
-            {noted && (
-              <div className="flex flex-col gap-0.5 text-xs text-ink-2">
-                {waits && <Waits run={run} waits={waits} agent={agent} now={now} />}
-                {silent && <SilentNote agent={agent} ms={silent} />}
-                {reason && (
-                  <>
-                    <span>{reason.why}</span>
-                    {reason.todo && <span>{reason.todo}</span>}
-                  </>
-                )}
-                <StoppedNote run={run} />
-                {/* Stop is the message box's; a stop under way offers Force stop here. */}
-                {open && run.stop_requested_at && <RunStop run={run} className="mt-1" />}
-                {retryable && !readOnly && <RetryButton run={run} />}
-              </div>
-            )}
+      <li data-run={run.id}>
+        <TurnBlock agent={agent}>
+          <TurnHead turn={turn} agent={agent} />
+          <div ref={here} className="flex flex-col gap-2">
+            <div className="flex min-h-7 items-center gap-2">
+              {opens ? (
+                <button
+                  type="button"
+                  aria-expanded={expanded}
+                  aria-controls={parts.map((_, part) => `${body}-${part}`).join(" ")}
+                  onClick={() => setChosen(!expanded)}
+                  className={cx(line, "group hover:bg-hover max-md:min-h-9", !troubled && "hover:text-ink")}
+                >
+                  <FoldMark run={run} waits={waits} />
+                  {saying}
+                </button>
+              ) : (
+                <p className={line}>
+                  {open && <FoldMark run={run} waits={waits} />}
+                  {saying}
+                </p>
+              )}
+              {!!run.ended_at && (
+                <span className="opacity-0 transition-opacity group-hover/turn:opacity-100 group-focus-within/turn:opacity-100">
+                  <When at={run.ended_at} />
+                </span>
+              )}
+            </div>
+            {workOf(0)}
           </div>
-        )}
-      </div>
-      {children(lastSaid)}
-      {expanded && shared && <RunTree run={run} />}
-      {expanded && <RunFiles run={run} />}
+          {under(0)}
+        </TurnBlock>
+      </li>
+      {more.map(({ after }, i) => (
+        <Fragment key={after.at(-1)?.id}>
+          {after.map(draw)}
+          {/* With nothing in it yet it leaves no gap. */}
+          <li data-run={run.id} className="has-[>article:empty]:hidden">
+            <TurnBlock agent={agent}>
+              {workOf(i + 1)}
+              {under(i + 1)}
+            </TurnBlock>
+          </li>
+        </Fragment>
+      ))}
     </>
   );
 }
 
-/** What the agent said: prose at reading size, and the files that came with it. */
-function Said({ message, files }: { message: Message; files: Attached[] }) {
+/** What the agent said: prose at reading size, and the files that came with it. `body`: what of it is said here, when not all. */
+function Said({ message, body = message.body, files }: { message: Message; body?: string; files: Attached[] }) {
   return (
     // Its id is the address of it: a link at #comment-<id> scrolls here (detail/reveal-hash.ts).
     <div id={`comment-${message.id}`} className="scroll-mt-3">
-      <Markdown text={message.body} by="agent" className="text-ink" />
+      <Markdown text={body} by="agent" className="text-ink" />
       {files.length > 0 && <FileGrid files={files} small className="mt-2" />}
     </div>
   );
@@ -287,39 +367,19 @@ function Said({ message, files }: { message: Message; files: Attached[] }) {
 
 const NO_FILES: Attached[] = [];
 
-interface Props {
-  turn: TurnItem;
-  /** The chat's tasks the reader has, by task id. */
-  chat: Chat;
-  shared: boolean;
-  tasks: ReadonlyMap<string, ChatTask>;
-  waits: WaitsFor | undefined;
-  now: number;
-  retryable: boolean;
-  readOnly: boolean;
-  files: Dict<Attached[]>;
-}
+const TurnBlock = ({ agent, children }: { agent: Member | undefined; children: ReactNode }) => (
+  <article
+    aria-label={t("chats.turn.label", { agent: agent?.name ?? t("common.agent") })}
+    className="group/turn flex flex-col gap-2"
+  >
+    {children}
+  </article>
+);
 
-export function AgentTurn({ turn, chat, shared, tasks, waits, now, retryable, readOnly, files }: Props) {
-  const agent = useMember(turn.run?.agent_id ?? turn.reply?.author_id);
-  const cards = turn.handoffs.flatMap((h) => tasks.get(h.task_id) ?? []);
-  const name = agent?.name ?? t("common.agent");
-  const tail = (last: ReactNode) => (
-    <>
-      {turn.reply ? !turn.replyBelow && <Said message={turn.reply} files={files[turn.reply.id] ?? NO_FILES} /> : last}
-      {turn.repliedOn && (
-        <p className="text-sm">
-          <RepliedOn question={turn.repliedOn.decision} parent={chatOwner(chat)} />
-        </p>
-      )}
-      {cards.length > 0 && <TaskCards cards={cards} />}
-      {turn.schedules.map((schedule) => (
-        <ScheduleCard key={schedule.id} schedule={schedule} chat={chat} />
-      ))}
-    </>
-  );
+/** Above a turn, where it is so: that its agent started afresh, and whose turn it is. */
+function TurnHead({ turn, agent }: { turn: TurnItem; agent: Member | undefined }) {
   return (
-    <article aria-label={t("chats.turn.label", { agent: name })} className="group/turn flex flex-col gap-2">
+    <>
       {turn.newSession && turn.run && (
         <p className="flex items-center gap-2 text-xs text-ink-3">
           <span aria-hidden className="h-px flex-1 bg-line" />
@@ -332,34 +392,51 @@ export function AgentTurn({ turn, chat, shared, tasks, waits, now, retryable, re
       {turn.named && (
         <p className="flex items-center gap-1.5 text-xs font-medium text-ink">
           <Avatar member={agent} size="xs" />
-          {name}
+          {agent?.name ?? t("common.agent")}
         </p>
       )}
-      {turn.run ? (
-        <RunFold
-          run={turn.run}
-          shared={shared}
-          reply={turn.reply ?? turn.repliedOn?.comment}
-          waits={waits}
-          now={now}
-          retryable={retryable}
-          readOnly={readOnly}
-        >
-          {tail}
-        </RunFold>
-      ) : (
-        <>
-          {turn.reply && (
-            <span className="-mb-1 opacity-0 transition-opacity group-hover/turn:opacity-100 group-focus-within/turn:opacity-100">
-              <When at={turn.reply.created_at} />
-            </span>
-          )}
-          {tail(null)}
-        </>
-      )}
-    </article>
+    </>
   );
 }
+
+/** What was made in a turn, or in a part of it: its tasks as cards, and its schedules. */
+function MadeHere({ made, chat, tasks }: { made: Made } & Pick<Props, "chat" | "tasks">) {
+  const cards = made.handoffs.flatMap((h) => tasks.get(h.task_id) ?? []);
+  return (
+    <>
+      {cards.length > 0 && <TaskCards cards={cards} />}
+      {made.schedules.map((schedule) => (
+        <ScheduleCard key={schedule.id} schedule={schedule} chat={chat} />
+      ))}
+    </>
+  );
+}
+
+/** A message its agent wrote outside a run. */
+function MessageTurn({ turn, chat, tasks, files }: Props) {
+  const { reply } = turn;
+  const agent = useMember(reply?.author_id);
+  return (
+    <li>
+      <TurnBlock agent={agent}>
+        <TurnHead turn={turn} agent={agent} />
+        {reply && (
+          <>
+            <span className="-mb-1 opacity-0 transition-opacity group-hover/turn:opacity-100 group-focus-within/turn:opacity-100">
+              <When at={reply.created_at} />
+            </span>
+            <Said message={reply} files={files[reply.id] ?? NO_FILES} />
+          </>
+        )}
+        <MadeHere made={turn} chat={chat} tasks={tasks} />
+      </TurnBlock>
+    </li>
+  );
+}
+
+/** A turn, as the list's items: one, and for a run two more for each message it goes on under. */
+export const AgentTurn = (props: Props) =>
+  props.turn.run ? <RunTurn {...props} run={props.turn.run} /> : <MessageTurn {...props} />;
 
 /** The tasks a turn made. */
 export function TaskCards({ cards }: { cards: ChatTask[] }) {
