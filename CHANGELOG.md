@@ -13,6 +13,9 @@ What changed in each release of Quadit, newest first. The format follows [Keep a
 ### Fixed
 
 - An agent whose program is not signed in no longer shows as Idle: its page says what is missing.
+- A finished change that conflicts with the base goes back to the agent that made it also when a chat's agent merges it, when a person approved the merge, and when nobody reviewed it. Before, nobody was asked to work the conflict out, and the work stayed unmerged ([merging](docs/agents.md#merging)).
+- An Agent chat no longer reports a finished task twice, as it did when the task had waited on a person just before, and no longer says that a goal's final check waits on you while it is still under way.
+- An agent's `quadit` commands use the version of the server that started it also when the program's shell finds another installed one first, from this version on.
 
 ## [0.13.0] - 2026-12-31
 
