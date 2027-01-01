@@ -226,3 +226,12 @@ type Try struct {
 	EndedAt    int64     `json:"ended_at,omitempty" db:"ended_at,null"`
 	UpdatedSeq int64     `json:"updated_seq" db:"updated_seq"`
 }
+
+// TryUnderWay is the try of tries, an improvement's in order, that has not
+// ended; nil for none. Only the last can be.
+func TryUnderWay(tries []Try) *Try {
+	if n := len(tries); n > 0 && tries[n-1].EndedAt == 0 {
+		return &tries[n-1]
+	}
+	return nil
+}

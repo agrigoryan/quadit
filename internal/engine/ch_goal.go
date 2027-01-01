@@ -249,7 +249,7 @@ func (c *cx) closeGoalAsk(ask *core.GoalAsk) error {
 	if err := c.loadOptions(&d); err != nil {
 		return err
 	}
-	return c.asReview(func() error { return c.closeQuestion(&d, t, "") })
+	return c.aside(func() error { return c.closeQuestion(&d, t, "") })
 }
 
 // saveGoal writes epic e's goal, nil for none.
@@ -285,10 +285,10 @@ func (c *cx) goalAnswered(d core.Decision, chat Work, a decisionPickArgs, agreed
 	if !agreed {
 		ask.SentBack = true
 		g.Asked = &ask
-		return false, c.asReview(func() error { return c.saveGoal(*e, &g) })
+		return false, c.aside(func() error { return c.saveGoal(*e, &g) })
 	}
 	g.ThreadID = chat.ThreadID
-	return false, c.asReview(func() error { return c.agree(*e, g, ask.Promises, ask.LeftOut, cmp.Or(a.Review, ask.Review)) })
+	return false, c.aside(func() error { return c.agree(*e, g, ask.Promises, ask.LeftOut, cmp.Or(a.Review, ask.Review)) })
 }
 
 // goalOf is the epic whose goal decision d asks about, nil when it asks no

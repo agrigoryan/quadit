@@ -175,6 +175,15 @@ func (c *cx) asEngine(fn func() error) error {
 	return err
 }
 
+// aside runs fn as the engine's own doing (asEngine) in the middle of a
+// change, whose answer stays its own.
+func (c *cx) aside(fn func() error) error {
+	ref, key := c.ref, c.key
+	err := c.asEngine(fn)
+	c.ref, c.key = ref, key
+	return err
+}
+
 // openRun writes a new run (requested, or not_started with its reason)
 // and tells the feed.
 func (c *cx) openRun(run core.Run) error {

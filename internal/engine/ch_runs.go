@@ -323,8 +323,8 @@ func (r runReads) retryWhy(run core.Run, asker core.Member) (string, []core.Noti
 		return "the agent cannot be asked on this task now: it, the task or your access to it changed", nil, nil
 	}
 	if run.Reason == core.RunInterrupted {
-		if asks, err := r.improvementsAsk([]core.Run{run}, st.tasks); err != nil || asks[run.ID] {
-			return "", nil, err // the try goes on: no item asks it
+		if asks, err := r.askersAsk([]core.Run{run}, st.tasks); err != nil || asks[run.ID] {
+			return "", nil, err // it goes on: no item asks it
 		}
 	}
 	causeSeq := run.CauseSeq

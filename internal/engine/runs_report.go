@@ -206,28 +206,17 @@ func (c *cx) endRun(run core.Run, end RunEnd, cutAt int64) error {
 	return nil
 }
 
-// answers says whether run's last message is an answer to somebody. A
-// reviewer has said what it has to say with its verdict, and an
-// improvement's agent with what it proposed and what its try measured; but
-// one that was also handed what somebody wrote answers that.
+// answers says whether run's last message is an answer to somebody: every
+// one the inbox asked is, but an improvement's agent's first, which only was
+// given the task.
 func (r runReads) answers(run core.Run) (bool, error) {
-	if run.ReviewID != "" {
-		return false, nil
+	if by, there := askerOf(run); there {
+		return by.answers(r, run)
 	}
-	if run.CauseType != causeImprove {
-		if run.CauseType != core.NoteAssigned {
-			return true, nil
-		}
-		w, there, err := WorkOf(r.ctx, r.db, run.ThreadID)
-		if err != nil || !there || w.IsChat() {
-			return true, err
-		}
-		if _, improves, err := r.improving(w.ID); err != nil || !improves {
-			return true, err
-		}
+	if run.CauseType == core.NoteAssigned {
+		return r.answersImproving(run)
 	}
-	items, err := r.lineItems([]string{core.LineOf(run)})
-	return slices.ContainsFunc(items[core.LineOf(run)], func(n core.Notification) bool { return n.Type != core.NoteAssigned }), err
+	return true, nil
 }
 
 // heldIn reads, through db at now, the run a report names, refusing it as

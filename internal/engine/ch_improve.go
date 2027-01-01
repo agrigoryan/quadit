@@ -278,13 +278,13 @@ func (c *cx) improveAnswered(d core.Decision, _ Work, _ decisionPickArgs, agreed
 	p.put("asked", imp.Asked, (*core.ImproveAsk)(nil))
 	if !agreed {
 		p.put("state", imp.State, core.ImprovePreparing)
-		return false, c.asReview(func() error { return c.saveImprovement(imp, t, p) })
+		return false, c.aside(func() error { return c.saveImprovement(imp, t, p) })
 	}
 	p.put("state", imp.State, core.ImproveRunning)
 	p.put("measure", imp.Measure, &imp.Asked.Measure)
 	p.put("limits", imp.Limits, imp.Asked.Limits)
 	p.put("started_at", imp.StartedAt, c.at)
-	return true, c.asReview(func() error {
+	return true, c.aside(func() error {
 		if err := c.saveImprovement(imp, t, p); err != nil {
 			return err
 		}
@@ -305,7 +305,7 @@ func (c *cx) improveAskGone(d core.Decision) error {
 	p := newPatch()
 	p.put("asked", imp.Asked, (*core.ImproveAsk)(nil))
 	p.put("state", imp.State, core.ImprovePreparing)
-	return c.asReview(func() error { return c.saveImprovement(imp, t, p) })
+	return c.aside(func() error { return c.saveImprovement(imp, t, p) })
 }
 
 // improvementAsking is the improvement decision d asks about, nil when it
@@ -354,7 +354,7 @@ func improveLimits(c *cx, a improveLimitsArgs) error {
 	if err := c.saveImprovement(&imp, t, p); err != nil {
 		return err
 	}
-	return c.asReview(func() error { return c.improveOn(imp, t) })
+	return c.aside(func() error { return c.improveOn(imp, t) })
 }
 
 type improveTryArgs struct {
@@ -377,10 +377,11 @@ func improveTry(c *cx, a improveTryArgs) error {
 	if err != nil {
 		return err
 	}
-	if len(tries) == 0 || tries[len(tries)-1].State != core.TryChanging {
+	under := core.TryUnderWay(tries)
+	if under == nil || under.State != core.TryChanging {
 		return conflictErr("no try of %s is under way", t.Key)
 	}
-	now := tries[len(tries)-1]
+	now := *under
 	p := newPatch()
 	p.put("idea", now.Idea, cutRunes(strings.TrimSpace(a.Idea), improveTextMost))
 	if said := strings.TrimSpace(a.Learned); said != "" && len(tries) > 1 {
@@ -409,12 +410,12 @@ func improveStop(c *cx, a idArgs) error {
 		return nil
 	}
 	if imp.State == core.ImproveRunning {
-		return c.asReview(func() error { return c.endFor(imp, t, core.ImproveByPerson) })
+		return c.aside(func() error { return c.endFor(imp, t, core.ImproveByPerson) })
 	}
 	if err := c.dropImprovement(t); err != nil {
 		return err
 	}
-	return c.asReview(func() error { return c.moveTask(t, core.CatCanceled) })
+	return c.aside(func() error { return c.moveTask(t, core.CatCanceled) })
 }
 
 // improvementToChange is an improvement a person names, by its id or its

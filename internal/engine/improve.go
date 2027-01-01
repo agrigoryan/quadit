@@ -88,28 +88,52 @@ func wantsRun(imp core.Improvement) bool {
 	return imp.State == core.ImproveRunning || imp.State == core.ImprovePreparing
 }
 
+// improveAsker asks the runs that prepare an improvement and make its tries.
+var improveAsker = asker{
+	asked:   func(run core.Run) bool { return run.CauseType == causeImprove },
+	asks:    runReads.improvementsAsk,
+	answers: runReads.answersMeanwhile,
+}
+
 // improvementsAsk says, for each of runs the improvement of its task asked,
 // by run, whether it still does.
 func (r runReads) improvementsAsk(runs []core.Run, works map[core.ThreadID]Work) (map[string]bool, error) {
-	out := map[string]bool{}
-	var tasks []string
-	for _, run := range runs {
-		if run.CauseType == causeImprove {
-			tasks = append(tasks, works[run.ThreadID].ID)
-		}
+	tasks := make([]string, len(runs))
+	for i, run := range runs {
+		tasks[i] = works[run.ThreadID].ID
 	}
 	imps, err := store.ListIn[core.Improvement](r.ctx, r.db, "task_id", tasks)
 	if err != nil {
 		return nil, err
 	}
+	out := map[string]bool{}
 	for _, run := range runs {
-		if run.CauseType != causeImprove {
-			continue
-		}
 		w := works[run.ThreadID]
 		out[run.ID] = w.Task != nil && w.AssigneeID == run.AgentID && slices.ContainsFunc(imps, func(i core.Improvement) bool { return i.TaskID == w.ID && wantsRun(i) })
 	}
 	return out, nil
+}
+
+// answersMeanwhile says whether run was handed something somebody wrote: its
+// last message answers that. What it proposed, and what its try measured,
+// say the rest.
+func (r runReads) answersMeanwhile(run core.Run) (bool, error) {
+	line := core.LineOf(run)
+	items, err := r.lineItems([]string{line})
+	return slices.ContainsFunc(items[line], func(n core.Notification) bool { return n.Type != core.NoteAssigned }), err
+}
+
+// answersImproving is answersMeanwhile for a run its agent was given the
+// task with, when the task is an improvement under way; any other's answers.
+func (r runReads) answersImproving(run core.Run) (bool, error) {
+	w, there, err := WorkOf(r.ctx, r.db, run.ThreadID)
+	if err != nil || !there || w.IsChat() {
+		return true, err
+	}
+	if _, under, err := r.improving(w.ID); err != nil || !under {
+		return true, err
+	}
+	return r.answersMeanwhile(run)
 }
 
 // grantImprove is what run, on t, is told of the improvement t is; nil for
@@ -155,8 +179,8 @@ func (r runReads) nextOf(imp core.Improvement, t core.Task) (improveStep, error)
 		return nothing, err
 	}
 	var try core.Try // the one under way
-	if n := len(tries); n > 0 && tries[n-1].EndedAt == 0 {
-		try = tries[n-1]
+	if now := core.TryUnderWay(tries); now != nil {
+		try = *now
 	}
 	often := imp.Failures >= failuresMost
 	switch imp.State {
@@ -228,7 +252,7 @@ func (c *cx) nextTry(imp core.Improvement, t core.Task, next improveStep) error 
 	if err := c.tx.Insert(c.ctx, next.try); err != nil {
 		return err
 	}
-	if err := c.asReview(func() error { return c.created(seq, "try", next.try.ID, inTask(t), next.try) }); err != nil {
+	if err := c.aside(func() error { return c.created(seq, "try", next.try.ID, inTask(t), next.try) }); err != nil {
 		return err
 	}
 	if next.try.N > 1 && (next.try.N-1)%freshTries == 0 {
@@ -299,10 +323,11 @@ func (c *cx) endImproving(imp core.Improvement, t core.Task, _ improveStep) erro
 // cutOff ends the try under way, if one is: nothing says what it was worth.
 func (c *cx) cutOff(imp core.Improvement, t core.Task) error {
 	tries, err := c.reads().triesOf(imp.ID)
-	if n := len(tries); err != nil || n == 0 || tries[n-1].EndedAt != 0 {
+	now := core.TryUnderWay(tries)
+	if err != nil || now == nil {
 		return err
 	}
-	last, p := tries[len(tries)-1], newPatch()
+	last, p := *now, newPatch()
 	p.put("state", last.State, core.TryCutOff)
 	p.put("ended_at", last.EndedAt, c.at)
 	return c.saveTry(&last, t, p)
@@ -322,7 +347,7 @@ func (c *cx) improved(imp core.Improvement, t core.Task, tries []core.Try) error
 	}
 	switch {
 	case t.CompletedAt != 0: // its person called it done as it ran: that is their word
-		if err := c.asReview(func() error { return c.settleDone(t, nil) }); err != nil {
+		if err := c.aside(func() error { return c.settleDone(t, nil) }); err != nil {
 			return err
 		}
 	case imp.BestTryID == "":
@@ -336,7 +361,7 @@ func (c *cx) improved(imp core.Improvement, t core.Task, tries []core.Try) error
 			return err
 		}
 	}
-	return c.asReview(func() error {
+	return c.aside(func() error {
 		return c.notifyTask(imp.PersonID, core.NoteComment, TaskWork(t), about{entity: "task", id: t.ID, text: words})
 	})
 }
@@ -433,17 +458,16 @@ func (r runReads) lastOf(t core.Task, imp core.Improvement) (lastDone, error) {
 	if len(runs) > 0 {
 		out.run = runs[0]
 	}
-	op, _, err := r.lastMeasured(imp.ID)
-	out.op = op
+	var err error
+	out.op, err = r.lastMeasured(imp.ID)
 	return out, err
 }
 
-// lastMeasured is the last measurement asked of an improvement, and what it
-// is about.
-func (r runReads) lastMeasured(improvementID string) (core.Operation, core.OperationMeasure, error) {
+// lastMeasured is the last measurement asked of an improvement.
+func (r runReads) lastMeasured(improvementID string) (core.Operation, error) {
 	var of []core.OperationMeasure
 	if err := r.db.List(r.ctx, &of, store.Where(store.Eq("improvement_id", improvementID))); err != nil || len(of) == 0 {
-		return core.Operation{}, core.OperationMeasure{}, err
+		return core.Operation{}, err
 	}
 	ids := make([]string, len(of))
 	for i, m := range of {
@@ -451,10 +475,9 @@ func (r runReads) lastMeasured(improvementID string) (core.Operation, core.Opera
 	}
 	ops, err := store.ListIn[core.Operation](r.ctx, r.db, "id", ids)
 	if err != nil || len(ops) == 0 {
-		return core.Operation{}, core.OperationMeasure{}, err
+		return core.Operation{}, err
 	}
-	last := slices.MaxFunc(ops, func(a, b core.Operation) int { return int(a.UpdatedSeq - b.UpdatedSeq) })
-	return last, of[slices.IndexFunc(of, func(m core.OperationMeasure) bool { return m.OperationID == last.ID })], nil
+	return slices.MaxFunc(ops, func(a, b core.Operation) int { return int(a.UpdatedSeq - b.UpdatedSeq) }), nil
 }
 
 // improveBusy says whether something is under way on t, or is to be: a run
@@ -487,7 +510,7 @@ func (c *cx) improveRun(imp core.Improvement, t core.Task, _ improveStep) error 
 	}
 	// A line of its own each time: an improvement is no going round in
 	// circles, however many tries it makes.
-	return c.asReview(func() error {
+	return c.aside(func() error {
 		return c.openRun(c.newRun(conv, t.ProjectID, imp.PersonID, "", false, 0, causeImprove, verdict{}))
 	})
 }
@@ -507,7 +530,7 @@ func (c *cx) improveRunEnded(t core.Task, run core.Run) (taken bool, err error) 
 	if run.AgentID == t.AssigneeID && run.State == core.RunFailed && run.StopRequestedAt == 0 && run.Reason != core.RunInterrupted && run.Reason != core.RunUsageLimit && run.Reason != core.RunNotSignedIn {
 		p.put("failures", imp.Failures, imp.Failures+1)
 	}
-	return true, c.asReview(func() error {
+	return true, c.aside(func() error {
 		if err := c.saveImprovement(&imp, t, p); err != nil {
 			return err
 		}
@@ -532,7 +555,7 @@ func (c *cx) improveClosed(t core.Task) error {
 	if t.CanceledAt != 0 || imp.State != core.ImproveRunning {
 		return c.dropImprovement(t)
 	}
-	return c.asReview(func() error { return c.endFor(imp, t, core.ImproveByPerson) })
+	return c.aside(func() error { return c.endFor(imp, t, core.ImproveByPerson) })
 }
 
 // dropImprovement ends the improvement under way that task t is, where it is:
@@ -547,7 +570,7 @@ func (c *cx) dropImprovement(t core.Task) error {
 	p.put("ended_for", imp.EndedFor, cmp.Or(imp.EndedFor, core.ImproveByPerson))
 	p.put("ended_at", imp.EndedAt, c.at)
 	p.put("asked", imp.Asked, (*core.ImproveAsk)(nil))
-	return c.asReview(func() error {
+	return c.aside(func() error {
 		if err := c.cutOff(imp, t); err != nil {
 			return err
 		}
@@ -716,6 +739,6 @@ func (e *Engine) goOnImproving(r runReads, workspaceID string, imp core.Improvem
 		if err := c.as(t.AssigneeID); err != nil {
 			return err
 		}
-		return c.asReview(func() error { return c.improveOn(imp, t) })
+		return c.aside(func() error { return c.improveOn(imp, t) })
 	})
 }

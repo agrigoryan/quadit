@@ -19,7 +19,7 @@ var actions = map[seam.OpKind]action{
 	seam.OpMerge:   {needs: needs{checkout: true}, lender: mergeLender, run: runMerge},
 	seam.OpRemoval: {needs: needs{treeAlone: true}, run: runRemoval},
 	seam.OpCleanup: {needs: needs{treeAlone: true}, run: runRemoval},
-	seam.OpMeasure: {needs: needs{repositoryShortly: true, measuring: true}, run: runMeasure},
+	seam.OpMeasure: {needs: needs{repositoryShortly: true, oneAtATime: "measuring"}, run: runMeasure},
 }
 
 // action is how the runner does one kind of operation.
@@ -40,11 +40,11 @@ type needs struct {
 	// held: it may take long, and asks for the repository again for each act
 	// that needs it (opRun.inRepository).
 	repositoryShortly bool
-	// measuring has one of them run at a time on this computer: two would
-	// slow each other down.
-	measuring bool
-	checkout  bool // the project's own checkout: its turn, and that it stays there
-	treeAlone bool // no one present in the tree either: it goes away
+	checkout          bool // the project's own checkout: its turn, and that it stays there
+	treeAlone         bool // no one present in the tree either: it goes away
+	// oneAtATime names what only one operation at a time does on this
+	// computer, "" for none: two measurements would slow each other down.
+	oneAtATime string
 }
 
 // unreadable is an operation failed before its attempt.

@@ -7,15 +7,6 @@ export const goals = {
   "goals.leftOut": "Left out:",
   "goals.reviewEach": "Review each change before merging",
   "goals.approve": "Approve",
-  "goals.askChanges": "Ask for changes",
-  "goals.askChanges.title": "What should change?",
-  "goals.askChanges.label": "What should change",
-  "goals.askChanges.required": "Say what should change",
-  "goals.askChanges.submit": "Ask for changes",
-  "goals.askedChanges": "Changes asked for",
-
-  "goals.replaced": "Replaced",
-  "goals.replacedBy": "{name} proposed a newer list",
 
   "goals.promises": "Promises",
   "goals.proven": "{done} of {n} proven",

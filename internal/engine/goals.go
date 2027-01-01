@@ -295,7 +295,7 @@ func (c *cx) checkGoal(e core.Epic, in []string) (bool, error) {
 		check.Round = g.Check.Round + 1
 	}
 	g.Check = &check
-	return true, c.asReview(func() error {
+	return true, c.aside(func() error {
 		if err := c.saveGoal(e, &g); err != nil {
 			return err
 		}

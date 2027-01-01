@@ -524,7 +524,7 @@ quadit improve stop SVA-40
 - **A try.** The agent says what it changes, commits it and ends its turn. Quadit runs the approved script in a clean copy of that commit, set up by `.quadit/setup`: what the agent left uncommitted does not count, and it cannot change how it is measured. Where the number varies by itself, the try and the best version so far are measured in turns, up to five times each, and a gain counts only when it is larger than that. A try that does not count is undone.
 - **The end.** Start and best are measured once more, side by side, so that what was gained is not a guess. The result then goes the way of any finished task: [reviewed](#reviews-before-merging) if the project asks for it (once, for a number that got better by a trick or something that broke) and [merged](#merging) as the source says. One a person stopped waits for them to say Merge or Throw away. With nothing gained there is nothing to merge.
 
-An improvement is a task: its page has the agent's work, its runs, its branch and its questions. The script runs on the server's machine as the agents' programs do ([what a program, a setup and git get](#what-a-program-a-setup-and-git-get)). Other work on that machine makes a time longer, which is why the try and the best are measured in turns; for steady numbers, run fewer agents beside it.
+An improvement is a task: its page has the agent's work, its runs, its branch and its questions. The script runs on the server's machine as the agents' programs do ([what a program, a setup and git get](#what-a-program-a-setup-and-git-get)), and one measurement runs at a time.
 
 ## Projects
 

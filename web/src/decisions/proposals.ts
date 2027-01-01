@@ -24,3 +24,6 @@ export const PROPOSALS: Readonly<Record<string, Proposal>> = {
   "goal.agree": { About: GoalAbout, Answer: GoalAnswer },
   "improve.approve": { About: MeasureAbout, Answer: MeasureAnswer },
 };
+
+/** Whether it asks to agree to something proposed, which can be changed and proposed anew. */
+export const isProposal = (decision: Decision) => !!decision.action && decision.action in PROPOSALS;

@@ -365,9 +365,10 @@ func (o *opRun) lock(ctx context.Context) error {
 			held = append(held, system.HeldLock{Path: treePresence, Mode: system.LockExclusive, Place: wt})
 		}
 	}
-	if o.action.needs.measuring {
-		wants = append(wants, locks.Want{Path: r.path(dirLocks, "measuring.lock"), Mode: locks.Exclusive})
-		held = append(held, system.HeldLock{Path: r.path(dirLocks, "measuring.lock"), Mode: system.LockExclusive})
+	if name := o.action.needs.oneAtATime; name != "" {
+		path := r.path(dirLocks, name+".lock")
+		wants = append(wants, locks.Want{Path: path, Mode: locks.Exclusive})
+		held = append(held, system.HeldLock{Path: path, Mode: system.LockExclusive})
 	}
 	if len(wants) == 0 {
 		o.held = held

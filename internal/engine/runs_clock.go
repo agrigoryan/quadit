@@ -237,8 +237,8 @@ func (r runReads) stepOf(run core.Run, goOn, asking bool) int {
 // asksStill says whether a run has anything that still asks: of what it
 // and its line carry (lineItems: a continuation goes on what the runs
 // before it were asked), or of its person's pending items on its
-// conversation. A review's asks while the review does, and one an
-// improvement asked while that wants it.
+// conversation. One that Quadit itself asked asks while its
+// asker does.
 func (r runReads) asksStill(run core.Run) (bool, error) {
 	asking, err := r.asksStillAll([]core.Run{run})
 	return asking[run.ID], err
@@ -279,21 +279,13 @@ func (r runReads) asksStillAll(runs []core.Run) (map[string]bool, error) {
 	if err != nil {
 		return nil, err
 	}
-	reviews, err := r.reviewsAsked(runs)
-	if err != nil {
-		return nil, err
-	}
-	improvements, err := r.improvementsAsk(runs, works)
+	asked, err := r.askersAsk(runs, works)
 	if err != nil {
 		return nil, err
 	}
 	for _, run := range runs {
-		if run.ReviewID != "" {
-			out[run.ID] = reviews[run.ReviewID]
-			continue
-		}
-		if improvements[run.ID] {
-			out[run.ID] = true
+		if by, there := askerOf(run); there && (asked[run.ID] || by.alone) {
+			out[run.ID] = asked[run.ID]
 			continue
 		}
 		var its []core.Notification

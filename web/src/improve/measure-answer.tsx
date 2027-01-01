@@ -3,16 +3,14 @@
 // answer: when it stops and which agent works on it, then Start.
 
 import "@/insights/viz.css";
-import { useState } from "react";
 import { useRow, useRows } from "@/data/selectors";
 import type { AnswerProps } from "@/decisions/proposals";
 import { approveMeasure, type Improving } from "@/improve/data";
-import { LIMIT_FIELDS, LimitFields, useLimits } from "@/improve/limit-fields";
+import { LIMIT_FIELDS } from "@/improve/limit-fields";
 import { AlwaysTrue, Readings, Script, WhichWay } from "@/improve/measure-facts";
 import { amount, middle } from "@/improve/numbers";
+import { SettingsFields, useSettings } from "@/improve/settings-fields";
 import { t } from "@/lib/i18n";
-import { AgentChoice, type AgentChosen } from "@/tasks/agent-choice";
-import { useAgentsFor } from "@/tasks/prompt-task";
 import type { Decision } from "@/types/core";
 import type { ImproveAsk } from "@/types/improve";
 import { Button } from "@/ui/button";
@@ -58,43 +56,32 @@ export function MeasureAnswer(props: AnswerProps) {
 }
 
 function Answer({ viewer, onAskChanges, of, asked }: AnswerProps & { of: Improving; asked: ImproveAsk }) {
-  const { task } = of;
-  const agents = useAgentsFor(task.project_id);
-  const limits = useLimits(asked.limits);
-  const [chosen, setChosen] = useState<AgentChosen>({
-    agentId: task.assignee_id ?? "",
-    model: task.model ?? "",
-    effort: task.effort ?? "",
-  });
+  const typed = useSettings(of, asked.limits);
   const errors = useFieldErrors(LIMIT_FIELDS);
   const { busy, run } = useSubmit(errors, { once: true });
-  const agent = agents.find((a) => a.user_id === chosen.agentId);
-  const { args } = limits;
+  const { settings } = typed;
   return (
     <form
       className="mt-4 flex flex-col gap-3"
       onSubmit={(e) => {
         e.preventDefault();
-        if (args && agent && !busy) void run(() => approveMeasure(of, args, chosen));
+        if (settings && !busy) void run(() => approveMeasure(of, settings));
       }}
     >
-      <LimitFields limits={limits} unit={asked.measure.unit} why={asked.why} refused={errors.fields} />
-      <div className="-ml-2">
-        <AgentChoice agents={agents} agent={agent} model={chosen.model} effort={chosen.effort} onPick={setChosen} />
-      </div>
+      <SettingsFields of={typed} unit={asked.measure.unit} why={asked.why} refused={errors.fields} />
       <FormAlert>{errors.form}</FormAlert>
       <div className="flex flex-wrap items-center gap-2">
         <Button
           type="submit"
           variant={viewer.mine ? "move" : "secondary"}
           className="max-sm:h-10 max-sm:flex-1"
-          disabled={!args || !agent || busy}
+          disabled={!settings || busy}
           data-answer
         >
           {t("improve.start")}
         </Button>
         <Button className="max-sm:h-10 max-sm:flex-1" onClick={onAskChanges}>
-          {t("goals.askChanges")}
+          {t("decision.askChanges")}
         </Button>
       </div>
     </form>

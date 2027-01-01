@@ -277,8 +277,8 @@ type GrantImprove struct {
 
 // TryNow is the try the run is to make, nil when it makes none.
 func (g *GrantImprove) TryNow() *core.Try {
-	if n := len(g.Tries); n > 0 && g.Of.State == core.ImproveRunning && g.Tries[n-1].State == core.TryChanging {
-		return &g.Tries[n-1]
+	if now := core.TryUnderWay(g.Tries); now != nil && now.State == core.TryChanging && g.Of.State == core.ImproveRunning {
+		return now
 	}
 	return nil
 }

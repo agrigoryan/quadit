@@ -197,10 +197,10 @@ function AskedDecision({ decision, answerKey = false }: Props) {
 
   function askOtherwise() {
     setPrompt({
-      title: t("goals.askChanges.title"),
-      label: t("goals.askChanges.label"),
-      required: t("goals.askChanges.required"),
-      submit: t("goals.askChanges.submit"),
+      title: t("decision.askChanges.title"),
+      label: t("decision.askChanges.label"),
+      required: t("decision.askChanges.required"),
+      submit: t("decision.askChanges.submit"),
       tone: viewer.mine ? "move" : "primary",
       onSubmit: (note) => pick(decision, { outcome: "declined", note }),
     });

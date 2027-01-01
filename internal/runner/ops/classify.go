@@ -48,16 +48,19 @@ func Classify(ctx context.Context, r Recovering) Classified {
 	if !slices.ContainsFunc(r.Steps, func(s Step) bool { return s.Name.IsIntent() }) {
 		return Classified{Outcome: failed(seam.ReasonInterrupted, "the holder stopped before its first act")}
 	}
-	return begun[r.Kind](r, ctx, last)
+	if class, is := begun[r.Kind]; is {
+		return class(r, ctx, last)
+	}
+	return Classified{Outcome: unresolved(seam.ReasonInterrupted, "the holder stopped after "+string(last))}
 }
 
 // begun is how an operation left running after its first act is classed, by
-// its kind and its last step.
+// its kind and its last step. A measurement is none of them: it has no act
+// that cannot be done again, and so writes no intent.
 var begun = map[seam.OpKind]func(r Recovering, ctx context.Context, last seam.StepName) Classified{
 	seam.OpMerge:   Recovering.merge,
 	seam.OpRemoval: Recovering.removal,
 	seam.OpCleanup: Recovering.removal,
-	seam.OpMeasure: Recovering.measure,
 }
 
 // facts are the facts of the step named, the zero value without it.
@@ -68,12 +71,6 @@ func (r Recovering) facts(name seam.StepName) seam.StepFacts {
 		}
 	}
 	return seam.StepFacts{}
-}
-
-// measure: a measurement has no act that cannot be done again, so it never
-// writes an intent and none is ever found begun.
-func (r Recovering) measure(_ context.Context, last seam.StepName) Classified {
-	return Classified{Outcome: unresolved(seam.ReasonInterrupted, "the holder stopped after "+string(last))}
 }
 
 func (r Recovering) removal(_ context.Context, last seam.StepName) Classified {

@@ -40,6 +40,15 @@ func init() {
 // causeReview is the cause of a review's run: no inbox item asks it.
 const causeReview = "review"
 
+// reviewAsker asks a reviewer's runs, which say what they have to with their
+// verdict.
+var reviewAsker = asker{
+	asked:   func(run core.Run) bool { return run.ReviewID != "" },
+	asks:    runReads.reviewsAsk,
+	alone:   true,
+	answers: func(runReads, core.Run) (bool, error) { return false, nil },
+}
+
 // reviewTries is how many runs a review gets to come to a verdict.
 const reviewTries = 2
 
@@ -368,7 +377,7 @@ func (c *cx) askReview(t core.Task, st ReviewStanding) error {
 			rv.Round = l.Round
 		}
 	}
-	return c.asReview(func() error {
+	return c.aside(func() error {
 		if err := ClaimID(c.ctx, c.tx, c.ws, "review", rv.ID); err != nil {
 			return err
 		}
@@ -394,14 +403,6 @@ func (c *cx) askReview(t core.Task, st ReviewStanding) error {
 		}
 		return c.openRun(c.newRun(conv, t.ProjectID, asker, root, false, 0, causeReview, verdict{}))
 	})
-}
-
-// asReview runs fn as the engine's own doing, the change's answer kept.
-func (c *cx) asReview(fn func() error) error {
-	ref, key := c.ref, c.key
-	err := c.asEngine(fn)
-	c.ref, c.key = ref, key
-	return err
 }
 
 // workedBy is the agent that last worked in tree, and the person it was
@@ -512,7 +513,7 @@ func (c *cx) dropReview(t core.Task) error {
 		return err
 	}
 	for _, run := range open {
-		if err := c.asReview(func() error { return c.stopRun(run, false) }); err != nil {
+		if err := c.aside(func() error { return c.stopRun(run, false) }); err != nil {
 			return err
 		}
 	}
@@ -579,7 +580,7 @@ func (c *cx) endReview(t core.Task, rv *core.Review, state, reason string) error
 }
 
 func (c *cx) saveReview(t core.Task, rv core.Review, p *patch) error {
-	return c.asReview(func() error {
+	return c.aside(func() error {
 		return c.save(p, target{table: "reviews", entity: "review", id: rv.ID, place: inTask(t), extra: core.EventData{Key: &t.Key}})
 	})
 }
@@ -712,7 +713,7 @@ func (c *cx) tellTask(t core.Task, body, runID string) (string, error) {
 	cm := core.Message{ID: mid, WorkspaceID: c.ws, Kind: core.MessagePlain, AuthorID: c.actor.UserID, Body: body, CreatedAt: c.at, RunID: runID}
 	quietly := c.noNews
 	c.noNews = true
-	err = c.asReview(func() error { return c.workMessage(cm, TaskWork(t), commentCreateArgs{Body: body}) })
+	err = c.aside(func() error { return c.workMessage(cm, TaskWork(t), commentCreateArgs{Body: body}) })
 	c.noNews = quietly
 	return mid, err
 }
@@ -787,7 +788,7 @@ func (c *cx) reviewEnded(t core.Task, run core.Run) error {
 		if may, err := c.reads().goOn(next); err != nil {
 			return err
 		} else if may {
-			return c.asReview(func() error { return c.openRun(next) })
+			return c.aside(func() error { return c.openRun(next) })
 		}
 	}
 	if err := c.endReview(t, &rv, core.ReviewFailed, core.ReviewNoVerdict); err != nil {
@@ -852,7 +853,7 @@ func (c *cx) sendBack(t core.Task, builder, person, messageID string) error {
 	}
 	if t.WaitingOnID != "" {
 		// A person was to look at the result: it is the builder's move again.
-		if err := c.asReview(func() error { return c.setWaitingOn(t, "", "") }); err != nil {
+		if err := c.aside(func() error { return c.setWaitingOn(t, "", "") }); err != nil {
 			return err
 		}
 	}
@@ -876,7 +877,7 @@ func (c *cx) toPerson(t core.Task, person, note string) error {
 		return err
 	}
 	delete(c.notified, noteKey(person, core.Notification{ThreadID: t.ThreadID}))
-	return c.asReview(func() error {
+	return c.aside(func() error {
 		if err := c.setWaitingOn(t, person, note); err != nil {
 			return err
 		}
@@ -990,25 +991,21 @@ func (c *cx) reviewAgain(t core.Task) error {
 	return c.endReview(t, &last[0], core.ReviewSuperseded, last[0].Reason)
 }
 
-// reviewsAsked says of each review among runs' whether its run still has
-// anything to do: it is asked, not given up meanwhile.
-func (r runReads) reviewsAsked(runs []core.Run) (map[string]bool, error) {
-	var ids []string
-	for _, run := range runs {
-		if run.ReviewID != "" {
-			ids = append(ids, run.ReviewID)
-		}
-	}
-	out := map[string]bool{}
-	if len(ids) == 0 {
-		return out, nil
+// reviewsAsk says of each of runs, all of reviews, by run, whether its
+// review still has anything for it to do: it is asked, not given up
+// meanwhile.
+func (r runReads) reviewsAsk(runs []core.Run, _ map[core.ThreadID]Work) (map[string]bool, error) {
+	ids := make([]string, len(runs))
+	for i, run := range runs {
+		ids[i] = run.ReviewID
 	}
 	reviews, err := store.ListIn[core.Review](r.ctx, r.db, "id", ids, store.Eq("state", core.ReviewAsked))
 	if err != nil {
 		return nil, err
 	}
-	for _, rv := range reviews {
-		out[rv.ID] = true
+	out := map[string]bool{}
+	for _, run := range runs {
+		out[run.ID] = slices.ContainsFunc(reviews, func(rv core.Review) bool { return rv.ID == run.ReviewID })
 	}
 	return out, nil
 }

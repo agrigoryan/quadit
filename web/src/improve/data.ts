@@ -171,29 +171,25 @@ export async function startImproving(args: ToStart): Promise<string> {
   return results[0]?.key ?? "";
 }
 
-/** Has it begin as it was proposed, with a person's own limits, agent and model; rejects with the server's reason. */
-export const approveMeasure = (
-  { imp, task }: Improving,
-  limits: LimitArgs,
-  chosen: ModelChoice & { agentId: string },
-) =>
-  mutate(
-    [...toAgent(task, chosen), { type: "improve.approve", args: { id: imp.id, limits } }] as ChangeSpec[],
-    undefined,
-    { quiet: true },
-  );
+/** What a person sets of one: when it ends, and who works on it. */
+export interface ImproveSettings {
+  limits: LimitArgs;
+  agent: ModelChoice & { agentId: string };
+}
 
-/** Sets when one that runs ends, and who works on it; rejects with the server's reason. */
-export const changeImproving = (
-  { imp, task }: Improving,
-  limits: LimitArgs,
-  chosen: ModelChoice & { agentId: string },
-) =>
-  mutate(
-    [...toAgent(task, chosen), { type: "improve.limits", args: { id: imp.id, limits } }] as ChangeSpec[],
-    undefined,
-    { quiet: true },
-  );
+/** Sends a change of its limits, with its agent's when that differs; rejects with the server's reason. */
+const withSettings =
+  (type: "improve.approve" | "improve.limits") =>
+  ({ imp, task }: Improving, { limits, agent }: ImproveSettings) =>
+    mutate([...toAgent(task, agent), { type, args: { id: imp.id, limits } }] as ChangeSpec[], undefined, {
+      quiet: true,
+    });
+
+/** Has it begin as it was proposed, with a person's own settings. */
+export const approveMeasure = withSettings("improve.approve");
+
+/** Changes the settings of one that runs. */
+export const changeImproving = withSettings("improve.limits");
 
 /** Stops it: what it gained so far stays. Before it began, that drops it. */
 export const stopImproving = (imp: Improvement) => sendOnce({ type: "improve.stop", args: { id: imp.id } });

@@ -52,7 +52,7 @@ export function GoalAnswer({ decision, viewer, onAskChanges }: AnswerProps) {
           {t("goals.approve")}
         </Button>
         <Button className="max-sm:h-10 max-sm:flex-1" onClick={onAskChanges}>
-          {t("goals.askChanges")}
+          {t("decision.askChanges")}
         </Button>
       </div>
     </div>
