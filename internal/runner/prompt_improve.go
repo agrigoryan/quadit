@@ -188,7 +188,7 @@ QUADIT-ITEMS-{nonce}`
 
 	improveTry = "Make try {n} now.\n{facts}\n\n" +
 		"- One idea, the one you think helps most now. Find where the number comes from before you guess, and do not repeat what was tried. When small ideas stop helping, try something quite different.\n" +
-		"- Say what it is before you start: `quadit try \"WHAT YOU CHANGE AND WHY IT SHOULD HELP\" learned=\"WHAT THE LAST TRY SHOWED\"` (leave learned out for the first).\n" +
+		"- Say what it is before you start: `quadit try \"WHAT YOU CHANGE\" learned=\"WHAT THE LAST TRY SHOWED\"` (leave learned out for the first). What you change is one short line that {asker} understands, like \"Read all cards in one query\"; what it showed is a sentence or two.\n" +
 		"- Your folder holds the best version so far. Change it there, check that it works, commit it, and end your turn. Do not begin the next idea: Quadit measures this one, keeps it or undoes it, and starts you again with what came out.\n" +
 		"- You may measure for yourself (`quadit improve {key}` shows the script), but only what Quadit measures counts.\n" +
 		"- Make it truly better. Nothing that knows it is being measured, leaves out work that is needed, puts the cost elsewhere, or weakens a test, a check or the data measured with. Another agent looks for that at the end, and such a change is thrown away.\n" +

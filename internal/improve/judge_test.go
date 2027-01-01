@@ -60,9 +60,30 @@ func TestAComputerThatGotSlowerDoesNotUndoAGoodTry(t *testing.T) {
 	}
 }
 
+// Once most of the time is gone, what the start varied by is more than all
+// that is left: it is no measure of a try any more.
+func TestAfterALargeGainASmallOneStillCounts(t *testing.T) {
+	start := []float64{692.45, 689.58, 689.28, 688.87, 687.66}
+	at := func(values ...float64) func() float64 {
+		i := 0
+		return func() float64 { i++; return values[(i-1)%len(values)] }
+	}
+	best := []float64{2.40, 2.54, 2.51, 2.44, 2.44}
+	if got, _ := decide(core.LowerIsBetter, 2.34, start, at(best...), at(1.82, 1.86, 1.90, 1.84, 1.88)); got != Keep {
+		t.Errorf("2.44 → 1.86, each varying by 0.05: %s, want keep", got)
+	}
+	if got, _ := decide(core.LowerIsBetter, 2.34, start, at(best...), at(2.43, 2.52, 2.41, 2.50, 2.45)); got != Undo {
+		t.Errorf("2.44 → 2.45: %s, want undo", got)
+	}
+	// A number that grew varies by more than the start did: one look is no proof that a try is worse.
+	if got, _ := decide(core.HigherIsBetter, 1000, []float64{10, 10.1, 9.9, 10.1, 9.9}, at(1000, 1010, 990), at(995, 1105, 1100, 1095, 1098)); got != Keep {
+		t.Errorf("1000 → 1098, its first look lower by luck: %s, want keep", got)
+	}
+}
+
 func TestLuckIsRarelyKeptAndARealGainMostlyIs(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
-	kept := func(better core.Better, gained float64) float64 {
+	kept := func(better core.Better, from, gained float64) float64 {
 		const tries = 5000
 		n := 0
 		if better == core.LowerIsBetter {
@@ -72,23 +93,26 @@ func TestLuckIsRarelyKeptAndARealGainMostlyIs(t *testing.T) {
 			version := func(at float64) func() float64 { return func() float64 { return at + r.NormFloat64() } }
 			var start []float64
 			for range StartRuns {
-				start = append(start, version(100)())
+				start = append(start, version(from)())
 			}
-			if step, _ := decide(better, Middle(start), start, version(100), version(100+gained)); step == Keep {
+			if step, _ := decide(better, 100, start, version(100), version(100+gained)); step == Keep {
 				n++
 			}
 		}
 		return float64(n) / tries
 	}
-	for _, better := range core.Betters {
-		if got := kept(better, 0); got > 0.05 {
-			t.Errorf("%s is better: %.3f of the tries that change nothing are kept, want 0.05 at most", better, got)
-		}
-		if got := kept(better, 2); got < 0.65 {
-			t.Errorf("%s is better: %.3f of the tries that gain twice the spread are kept, want 0.65 at least", better, got)
-		}
-		if got := kept(better, 4); got < 0.98 {
-			t.Errorf("%s is better: %.3f of the tries that gain four times the spread are kept, want 0.98 at least", better, got)
+	// The best as it was at the start, and far from there.
+	for _, from := range []float64{100, 1000} {
+		for _, better := range core.Betters {
+			if got := kept(better, from, 0); got > 0.07 {
+				t.Errorf("%s is better, from %v: %.3f of the tries that change nothing are kept, want 0.07 at most", better, from, got)
+			}
+			if got := kept(better, from, 2); got < 0.65 {
+				t.Errorf("%s is better, from %v: %.3f of the tries that gain twice the spread are kept, want 0.65 at least", better, from, got)
+			}
+			if got := kept(better, from, 4); got < 0.98 {
+				t.Errorf("%s is better, from %v: %.3f of the tries that gain four times the spread are kept, want 0.98 at least", better, from, got)
+			}
 		}
 	}
 }

@@ -103,9 +103,11 @@ export function UnderWay({ of, tries, facts }: { of: Improving; tries: readonly 
           <p className="line-clamp-2 text-sm font-medium [overflow-wrap:anywhere]">
             {t("improve.try.named", { n: now.n, idea: now.idea || t("improve.try.thinking") })}
           </p>
-          <p className="text-xs text-ink-2">
-            {t(at === 0 ? "improve.try.changingHint" : "improve.try.measuringHint", { agent })}
-          </p>
+          {!!now.idea && (
+            <p className="text-xs text-ink-2">
+              {t(at === 0 ? "improve.try.changingHint" : "improve.try.measuringHint", { agent })}
+            </p>
+          )}
         </div>
       </div>
       <ol className="grid w-84 max-w-full grid-cols-2 gap-2 text-xs">
