@@ -53,7 +53,8 @@ func TestATryIsSavedMeasuredAndKeptOrUndone(t *testing.T) {
 			r, e := newRepo(t), &seamtest.Engine{}
 			r.write(r.tree, "base.txt", "changed\n")
 			r.write(r.tree, "new.txt", "new\n")
-			m := r.try(e, &numbers{rest: c.gives})
+			m := r.try(e, nil)
+			m.Bench = &numbers{of: map[string]any{m.Asked.Beside: 100.0}, rest: c.gives}
 			out, err := m.Run(context.Background())
 			if err != nil || out.State != seam.OpDone || out.Outcome != c.outcome {
 				t.Fatalf("%+v, %v", out, err)
@@ -92,7 +93,7 @@ func TestATryMeasuredAlreadyIsOnlyPutInOrder(t *testing.T) {
 	if out, err := m.Run(context.Background()); err != nil || out.Outcome != seam.MeasuredUndone || len(b.runs) > 0 {
 		t.Fatalf("%+v, %v, measured %v", out, err, b.runs)
 	}
-	m.Asked.Found.Values[0] = 80
+	m.Asked.Found = &seam.Measurement{Values: []float64{80, 80}, Beside: []float64{100}}
 	m.Engine = &seamtest.Engine{}
 	if out, err := m.Run(context.Background()); err != nil || out.Outcome != seam.MeasuredKept || r.git(r.tree, "rev-parse", r.branch) != m.Asked.Head {
 		t.Fatalf("%+v, %v", out, err)
@@ -149,7 +150,8 @@ func TestATryMadeOnAnotherBranchIsTheTry(t *testing.T) {
 	r := newRepo(t)
 	r.git(r.tree, "switch", "-q", "-c", "elsewhere")
 	r.write(r.tree, "new.txt", "new\n")
-	m := r.try(&seamtest.Engine{}, &numbers{rest: 90.0})
+	m := r.try(&seamtest.Engine{}, nil)
+	m.Bench = &numbers{of: map[string]any{m.Asked.Beside: 100.0}, rest: 90.0}
 	if out, err := m.Run(context.Background()); err != nil || out.Outcome != seam.MeasuredKept {
 		t.Fatalf("%+v, %v", out, err)
 	}
@@ -177,6 +179,52 @@ func TestAVersionNamedIsWhatTheTreeIsLeftOn(t *testing.T) {
 	if got := r.git(r.main, "show", "refs/quadit/tries/t1:half.txt"); got != "half a try" {
 		t.Errorf("what it held besides is gone: %q", got)
 	}
+}
+
+// Somebody who works in the worktree while it is measured loses nothing: the
+// measurement fails, and what the tree holds now is measured next.
+func TestWhatComesToTheTreeWhileItIsMeasuredStays(t *testing.T) {
+	for name, edit := range map[string]func(r *repo){
+		"a file": func(r *repo) { r.write(r.tree, "mine.txt", "mine\n") },
+		"a commit": func(r *repo) {
+			r.write(r.tree, "mine.txt", "mine\n")
+			r.git(r.tree, "add", "-A")
+			r.git(r.tree, "commit", "-q", "-m", "mine")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRepo(t)
+			r.write(r.tree, "new.txt", "new\n")
+			m := r.try(&seamtest.Engine{}, nil)
+			b := &editing{numbers: numbers{rest: 120.0}, edit: func() { edit(r) }}
+			m.Bench = b
+			if out, err := m.Run(context.Background()); err != nil || out.State != seam.OpFailed || out.Reason != ReasonTreeChanged {
+				t.Fatalf("%+v, %v", out, err)
+			}
+			if !there(filepath.Join(r.tree, "mine.txt")) || !there(filepath.Join(r.tree, "new.txt")) {
+				t.Fatal("what the worktree held is gone")
+			}
+			// Asked again with what was found of the version before, it measures this one.
+			m.Engine, m.Asked.Head, m.Asked.Found, b.runs, b.edit = &seamtest.Engine{}, r.git(r.main, "rev-parse", "refs/quadit/tries/t1"), &seam.Measurement{Values: []float64{120}}, nil, func() {}
+			if out, err := m.Run(context.Background()); err != nil || out.Outcome != seam.MeasuredUndone || len(b.runs) != 1 {
+				t.Fatalf("%+v, %v, measured %v", out, err, b.runs)
+			}
+			if got := r.git(r.main, "show", "refs/quadit/tries/t1:mine.txt"); got != "mine" {
+				t.Errorf("what came to it is not kept: %q", got)
+			}
+		})
+	}
+}
+
+// editing is a bench while which somebody works in the worktree.
+type editing struct {
+	numbers
+	edit func()
+}
+
+func (e *editing) Measure(ctx context.Context, commit string) (float64, int64, error) {
+	e.edit()
+	return e.numbers.Measure(ctx, commit)
 }
 
 func TestAMeasurementCutShortIsInterrupted(t *testing.T) {

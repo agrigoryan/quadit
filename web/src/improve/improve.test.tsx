@@ -79,6 +79,7 @@ interface Held {
   tries?: Try[];
   decisions?: Decision[];
   task?: Partial<Task>;
+  project_sources?: object[];
 }
 
 function show(path: string, held: Held = {}) {
@@ -95,7 +96,8 @@ function show(path: string, held: Held = {}) {
     improvements: held.improvements ?? [running],
     tries: held.tries ?? [...tries, now],
     decisions: held.decisions ?? [],
-  });
+    project_sources: held.project_sources ?? [],
+  } as Parameters<typeof loadBootstrap>[1]);
   return render(
     <WithQuery>
       <MemoryRouter initialEntries={[`/acme/p/SVA/improvements${path}`]}>
@@ -259,4 +261,39 @@ it("asks what becomes of one a person stopped, and merges it by finishing its ta
   expect(screen.getByText("12% lower")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Merge" }));
   await waitFor(() => expect(sent).toMatchObject([{ type: "task.update", args: { id: "t1", status: "s2" } }]));
+});
+
+it("says to look first at a gain that was gone at the end", () => {
+  const gone = {
+    ...running,
+    state: "ended",
+    ended_for: "tries",
+    start_again: [1000],
+    end_values: [1010],
+  } as Improvement;
+  show("/SVA-1", { improvements: [gone], tries });
+  expect(screen.getByText(/no better once more at the end/)).toBeInTheDocument();
+});
+
+it("merges one itself where the project's work merges only when somebody says so", async () => {
+  changes();
+  const merged: unknown[] = [];
+  server.post("/api/v1/w/acme/tasks/SVA-1/merge", (body: unknown) => {
+    merged.push(body);
+    return { operation: {} };
+  });
+  const ended = {
+    ...running,
+    state: "ended",
+    ended_for: "person",
+    start_again: [1000],
+    end_values: [880],
+  } as Improvement;
+  show("/SVA-1", {
+    improvements: [ended],
+    tries,
+    project_sources: [{ id: "so1", project_id: "p1", mode: "worktree", merge: "ask" }],
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Merge" }));
+  await waitFor(() => expect(merged).toMatchObject([{ intent: "merge" }]));
 });

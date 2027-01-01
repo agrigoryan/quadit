@@ -65,8 +65,23 @@ func (c *cx) measure(imp core.Improvement, t core.Task, next improveStep) error 
 		return err
 	}
 	hold, err := heldBy(c.ctx, c.e.st.Install())
-	if err != nil || !there || hold.HostID == "" || tree.Binding != hold.Binding {
+	if err != nil || hold.HostID == "" {
 		return err
+	}
+	if !there {
+		// What it was measured in was given up: nothing can be any more.
+		p := newPatch()
+		p.put("failures", imp.Failures, failuresMost)
+		return c.saveImprovement(&imp, t, p)
+	}
+	if tree.Binding != hold.Binding {
+		return nil
+	}
+	if of == core.MeasureStart {
+		// Who proposed it is who asks for its approval.
+		if agent, err := c.isAgent(t.AssigneeID); err != nil || !agent {
+			return err
+		}
 	}
 	op := core.Operation{ID: id.New(), WorkspaceID: c.ws, Kind: core.OpMeasure, Origin: core.OpBySystem, SourceID: tree.SourceID, WorktreeID: tree.ID, TaskID: t.ID,
 		Binding: hold.Binding, State: core.OpQueued, RequestID: id.New(), Intent: intentOf(map[string]any{"improvement": imp.ID, "of": of, "try": try}), CreatedAt: c.at}
@@ -138,10 +153,10 @@ func (a measuring) queued(p *pendingRead, q *seam.QueuedOp) error {
 			return err
 		}
 	case core.MeasureEnd:
-		m.Message, m.Head, m.Beside, m.Times = "Left as it ended", best, imp.StartHead, improve.EndRuns(imp.Start)
+		m.Message, m.Head, m.Beside, m.Times = "Left as it ended", best, imp.StartHead, improve.EndRuns(append(everMeasured(tries), imp.Start)...)
 	}
 	if imp.Measure != nil {
-		m.Script = imp.Measure.Script
+		m.Script, m.Start = imp.Measure.Script, imp.StartHead
 	}
 	if q.Isolation == core.IsolationContainer {
 		if m.Container, err = r.measuringContainer(a.op.TaskID); err != nil {
@@ -150,6 +165,19 @@ func (a measuring) queued(p *pendingRead, q *seam.QueuedOp) error {
 	}
 	q.Measure = m
 	return nil
+}
+
+// everMeasured is what was measured of each version at every try.
+func everMeasured(tries []core.Try) [][]float64 {
+	var out [][]float64
+	for _, t := range tries {
+		for _, values := range [][]float64{t.Values, t.BestValues} {
+			if len(values) > 0 {
+				out = append(out, values)
+			}
+		}
+	}
+	return out
 }
 
 // before is what the last attempt at the same try had measured, and the
@@ -163,11 +191,13 @@ func (a measuring) before(r runReads) (string, *seam.Measurement, error) {
 	for i, m := range of {
 		ids[i] = m.OperationID
 	}
+	slices.Sort(ids) // as they were asked
 	steps, err := opStepsOf(r.ctx, r.db, ids)
 	if err != nil {
 		return "", nil, err
 	}
-	for _, s := range steps {
+	for _, op := range slices.Backward(ids) {
+		s := steps[op]
 		was := opRecord{steps: s}
 		if found := was.facts(seam.StepMeasured).Measured; found != nil {
 			return was.facts(seam.StepSaved).Saved, found, nil
@@ -297,6 +327,10 @@ func (a measuring) started(c *cx, imp *core.Improvement, t core.Task, p *patch, 
 	if err := c.saveImprovement(imp, t, p); err != nil {
 		return err
 	}
+	// Given to a person meanwhile, it waits until an agent has it again.
+	if agent, err := c.isAgent(t.AssigneeID); err != nil || !agent {
+		return err
+	}
 	return c.askMeasure(*imp, t)
 }
 
@@ -306,7 +340,8 @@ func (a measuring) tried(c *cx, imp *core.Improvement, t core.Task, p *patch, ou
 	if err := c.tx.Get(c.ctx, &try, store.Eq("id", a.of.TryID)); err != nil {
 		return err
 	}
-	if try.EndedAt == 0 {
+	// Stopped while it was measured, it is dropped as every try under way is.
+	if try.EndedAt == 0 && imp.State == core.ImproveRunning {
 		states := map[string]string{seam.MeasuredKept: core.TryKept, seam.MeasuredUndone: core.TryUndone, seam.MeasuredBroken: core.TryBroken}
 		q := newPatch()
 		q.put("state", try.State, states[outcome])
@@ -368,16 +403,4 @@ func (a measuring) over(c *cx, take func(imp *core.Improvement, t core.Task) err
 			return c.improveOn(imp, t)
 		})
 	})
-}
-
-// endMeasured says the tree's head is the one Quadit left it on as an
-// improvement ended.
-func (c *cx) endMeasured(tree core.Worktree) (bool, error) {
-	var ops []core.Operation
-	if err := c.tx.List(c.ctx, &ops, store.Where(store.Eq("worktree_id", tree.ID), store.Eq("kind", core.OpMeasure), store.Eq("state", core.OpDone),
-		store.Eq("ended_at", tree.RunHeadAt))); err != nil || len(ops) == 0 {
-		return false, err
-	}
-	n, err := c.tx.Count(c.ctx, "operation_measures", store.Eq("operation_id", ops[0].ID), store.Eq("of_what", core.MeasureEnd))
-	return n > 0, err
 }

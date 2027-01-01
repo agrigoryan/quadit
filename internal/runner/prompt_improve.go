@@ -76,6 +76,8 @@ func improveNow(f promptFacts, g seam.GrantImprove) (text, facts string) {
 	imp := g.Of
 	try := g.TryNow()
 	switch {
+	case g.Aside:
+		return improveAside, ""
 	case imp.State == core.ImprovePreparing && imp.Asked != nil && imp.Asked.Broken != "":
 		return improveBroken + "\n\n" + improvePropose, foundBefore(imp.Asked.Broken)
 	case imp.State == core.ImprovePreparing:
@@ -186,10 +188,12 @@ QUADIT-ITEMS-{nonce}`
 
 	improveBetween = "There is no try for you to make now: {asker} is to approve how it is measured, or Quadit is at work on it (`quadit improve {key}` shows where it stands). Change no file. Answer what {asker} wrote; how it is measured, its limits and its stop are theirs to change, on the improvement's page."
 
+	improveAside = "Another agent is at this improvement, and Quadit measures what its folder holds: change no file here. Look at what {asker} asks and answer it."
+
 	improveTry = "Make try {n} now.\n{facts}\n\n" +
 		"- One idea, the one you think helps most now. Find where the number comes from before you guess, and do not repeat what was tried. When small ideas stop helping, try something quite different.\n" +
 		"- Say what it is before you start: `quadit try \"WHAT YOU CHANGE\" learned=\"WHAT THE LAST TRY SHOWED\"` (leave learned out for the first). What you change is one short line that {asker} understands, like \"Read all cards in one query\"; what it showed is a sentence or two.\n" +
-		"- Your folder holds the best version so far. Change it there, check that it works, commit it, and end your turn. Do not begin the next idea: Quadit measures this one, keeps it or undoes it, and starts you again with what came out.\n" +
+		"- Your folder holds the best version so far. Change it there, check that it works, commit it, and end your turn. Leave nothing else behind: whatever the folder holds then is the try. Files that came with how it is measured, such as its test data, are always measured as they were approved. Do not begin the next idea: Quadit measures this one, keeps it or undoes it, and starts you again with what came out.\n" +
 		"- You may measure for yourself (`quadit improve {key}` shows the script), but only what Quadit measures counts.\n" +
 		"- Make it truly better. Nothing that knows it is being measured, leaves out work that is needed, puts the cost elsewhere, or weakens a test, a check or the data measured with. Another agent looks for that at the end, and such a change is thrown away.\n" +
 		"- Ask nothing and wait for nobody: where there is a choice, make it."

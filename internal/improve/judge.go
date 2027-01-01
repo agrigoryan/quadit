@@ -18,12 +18,12 @@ const StartRuns = 5
 
 // EndRuns is how many times the start and the best are measured at the end,
 // side by side, to say what was gained: once where a measurement never
-// varies, which start, what the start measured first, shows.
-func EndRuns(start []float64) int {
-	if steady(start) {
-		return 1
+// varies, as no version's measured so far did.
+func EndRuns(versions ...[]float64) int {
+	if slices.ContainsFunc(versions, func(values []float64) bool { return !steady(values) }) {
+		return StartRuns
 	}
-	return StartRuns
+	return 1
 }
 
 // Measured is what was measured for one try so far, each in the order it was:
@@ -66,7 +66,9 @@ const (
 // Next is what to do for a try with what was measured so far. best is the
 // middle of what the best version measured when it was kept.
 //
-// A measurement that never varies needs one look. Any other is taken in turns
+// A measurement that never varies needs one look to see that a try is no
+// better, and one more at each version to see that it is: a time in whole
+// milliseconds may be the same five times and still vary. Any other is taken in turns
 // with the best version's, as a computer that got slower or faster since then
 // would otherwise decide.
 func Next(better core.Better, best float64, m Measured) Step {
@@ -74,10 +76,16 @@ func Next(better core.Better, best float64, m Measured) Step {
 		return MeasureTry
 	}
 	if steady(m.Start) {
-		if better.Gain(best, Middle(m.Try)) > 0 {
+		switch {
+		case better.Gain(best, m.Try[0]) <= 0:
+			return Undo
+		case len(m.Best) == 0:
+			return MeasureBest
+		case len(m.Try) == 1:
+			return MeasureTry
+		case m.Best[0] == best && steady(m.Best) && steady(m.Try):
 			return Keep
 		}
-		return Undo
 	}
 	start := m.Start
 	if far(best, Middle(start)) {

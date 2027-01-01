@@ -147,7 +147,11 @@ export const improve = {
   "improve.result.nothing": "Nothing made it better, so the project stays as it was.",
   "improve.next.ask": "Merge what it has?",
   "improve.next.askHint": "You stopped it, so nothing is merged until you say.",
+  "improve.next.askHintLook":
+    "It was no better once more at the end, or could not be measured then. Look at the change first.",
   "improve.next.merge": "Merge",
+  "improve.next.merging": "Merging…",
+  "improve.next.yours": "It merges when you say so.",
   "improve.next.drop": "Throw away",
   "improve.next.dropTitle": "Throw away what it gained?",
   "improve.next.dropBody": "The project stays as it was. The tries stay here to read.",

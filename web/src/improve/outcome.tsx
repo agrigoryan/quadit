@@ -6,10 +6,12 @@ import "@/insights/viz.css";
 import { useState } from "react";
 import { Link } from "react-router";
 import { useCan } from "@/data/access";
-import { useMe, useMembers, useRows, useStatuses } from "@/data/selectors";
+import { NetworkError } from "@/data/api";
+import { useMe, useMembers, useRows, useSlug, useStatuses } from "@/data/selectors";
 import { useReviewStanding } from "@/data/task-detail";
 import { nameOf } from "@/decisions/data";
-import { type Facts, type Improving, measureOf, wentFrom } from "@/improve/data";
+import { mergeTask, treeRefusal } from "@/detail/tree-data";
+import { type Facts, gainHeld, type Improving, measureOf, wentFrom } from "@/improve/data";
 import { amount, gainWords } from "@/improve/numbers";
 import { standingWords } from "@/insights/agents/review-words";
 import { t } from "@/lib/i18n";
@@ -80,43 +82,69 @@ export function Outcome({ of, tries, facts }: { of: Improving; tries: readonly T
 }
 
 /** What becomes of what it gained. */
-function Next({ of: { task }, facts: { standing } }: { of: Improving; facts: Facts }) {
+function Next({ of: { imp, task }, facts: { standing } }: { of: Improving; facts: Facts }) {
   const link = useTaskLink(task);
   const may = useCan().editTask(task);
   const statuses = useStatuses(task.project_id);
+  const slug = useSlug();
+  const reviewed = !waitsForReview(useReviewStanding(task.id));
+  // Where a project's work merges only when somebody says so, this is where they do.
+  const asks = useRows("project_sources").some((s) => s.project_id === task.project_id && s.merge === "ask");
   const [dropping, setDropping] = useState(false);
-  const change = (
-    <Link {...link} className={buttonLook("secondary", "md")}>
-      {t("improve.seeChange")}
-    </Link>
-  );
+  const [merging, setMerging] = useState(false);
+  const [refused, setRefused] = useState("");
+  if (standing === "dropped") return null;
+  const waits = standing === "waits";
+  const yours = standing === "done" && asks && reviewed;
   const to = (category: "done" | "canceled") => {
     const status = statuses.find((s) => s.category === category);
     if (status) setStatus([task], status.id);
   };
-  if (standing === "dropped") return null;
+  async function merge() {
+    if (waits) to("done"); // which merges it, or has it reviewed first, where nobody is asked
+    if (!asks || !reviewed) return;
+    setRefused("");
+    setMerging(true);
+    try {
+      await mergeTask(slug, task.key, false);
+    } catch (err) {
+      // An answer that never came says nothing: how the merge ends shows here all the same.
+      if (!(err instanceof NetworkError)) setRefused(treeRefusal(err));
+    } finally {
+      setMerging(false);
+    }
+  }
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg border border-line px-4 py-3">
       <div className="min-w-0 flex-1 basis-64 text-sm">
-        {standing === "waits" ? (
+        {waits ? (
           <>
             <p className="font-medium">{t("improve.next.ask")}</p>
-            <p className="text-ink-2">{t("improve.next.askHint")}</p>
+            <p className="text-ink-2">
+              {t(imp.ended_for === "person" && gainHeld(imp) ? "improve.next.askHint" : "improve.next.askHintLook")}
+            </p>
           </>
+        ) : yours ? (
+          <p className="font-medium">{t("improve.next.yours")}</p>
         ) : (
           <Merging taskId={task.id} />
         )}
+        {refused && (
+          <p role="alert" className="text-danger">
+            {refused}
+          </p>
+        )}
       </div>
       <div className="flex flex-wrap gap-2">
-        {standing === "waits" && may && (
-          <>
-            <Button variant="move" onClick={() => to("done")}>
-              {t("improve.next.merge")}
-            </Button>
-            <Button onClick={() => setDropping(true)}>{t("improve.next.drop")}</Button>
-          </>
+        {(waits || yours) && may && (
+          <Button variant="move" disabled={merging} onClick={() => void merge()}>
+            {t(merging ? "improve.next.merging" : "improve.next.merge")}
+          </Button>
         )}
-        {change}
+        {waits && may && <Button onClick={() => setDropping(true)}>{t("improve.next.drop")}</Button>}
+        <Link {...link} className={buttonLook("secondary", "md")}>
+          {t("improve.seeChange")}
+        </Link>
       </div>
       <ConfirmDialog
         open={dropping}

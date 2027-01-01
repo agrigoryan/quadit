@@ -527,6 +527,8 @@ change goal.result arg note optional
 change goal.result arg promise
 change goal.result arg verdict
 change improve.approve
+change improve.approve arg decision
+change improve.approve arg decision optional
 change improve.approve arg id
 change improve.approve arg limits
 change improve.approve arg limits optional

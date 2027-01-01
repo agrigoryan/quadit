@@ -437,6 +437,144 @@ func TestAnotherAgentGoesOnWithTheTry(t *testing.T) {
 	}
 }
 
+// Stopped while its last try was measured, that try is dropped, as the person
+// was told, whatever it measured.
+func TestATryMeasuredAsItIsStoppedIsDropped(t *testing.T) {
+	t.Parallel()
+	is := improveWorld(t, testdb.SQLite(t))
+	is.approved(nil)
+	is.tried(commit(5), seam.MeasuredKept, 700)
+	is.start()
+	is.ends(seam.Ended{State: core.RunDone, Final: "Done."})
+	best := is.now().BestTryID
+	is.do(is.owner.ID, "improve.stop", M{"id": is.id})
+	is.measured(commit(6), seam.MeasuredKept, seam.Measurement{Values: []float64{500}})
+	if imp, tries := is.now(), is.tries(); imp.BestTryID != best || tries[1].State == core.TryKept {
+		t.Fatalf("%+v, %+v", imp, tries)
+	}
+	if asked := is.measured(commit(5), seam.Measured, seam.Measurement{Values: []float64{700}, Beside: []float64{1000}}); asked.Head != commit(5) {
+		t.Errorf("it is left on %s", asked.Head)
+	}
+	if tries := is.tries(); tries[1].State != core.TryCutOff {
+		t.Errorf("%+v", tries[1])
+	}
+}
+
+// What was no better once more at the end, or could not be measured then, is
+// a person's to look at before it merges.
+func TestAGainNotSeenAgainAtTheEndWaitsForAPerson(t *testing.T) {
+	t.Parallel()
+	for name, end := range map[string]struct {
+		outcome string
+		found   seam.Measurement
+	}{
+		"no better": {seam.Measured, seam.Measurement{Values: []float64{1050}, Beside: []float64{1000}}},
+		"broken":    {seam.MeasuredBroken, seam.Measurement{Broken: "a test failed"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			is := improveWorld(t, testdb.SQLite(t))
+			is.approved(M{"tries": 1})
+			is.tried(commit(5), seam.MeasuredKept, 700)
+			is.measured(commit(5), end.outcome, end.found)
+			if task := is.task(is.key); is.now().State != core.ImproveEnded || task.CompletedAt != 0 || task.WaitingOnID != is.owner.ID || len(is.merges()) != 0 {
+				t.Fatalf("%+v, merges %+v", task, is.merges())
+			}
+			is.do(is.owner.ID, "task.update", M{"id": is.key, "status": "Done"})
+			if len(is.merges()) != 1 {
+				t.Error("called done, it does not merge")
+			}
+		})
+	}
+}
+
+// Called done before it was approved, what its agent committed to measure
+// with is no result.
+func TestCalledDoneBeforeItBeganNothingMerges(t *testing.T) {
+	t.Parallel()
+	is := improveWorld(t, testdb.SQLite(t))
+	is.proposes(nil)
+	is.measured(headH1, seam.Measured, seam.Measurement{Values: []float64{1000, 1000, 1000, 1000, 1000}})
+	is.do(is.owner.ID, "task.update", M{"id": is.key, "status": "Done"})
+	if is.now().State != core.ImproveEnded || len(is.merges()) != 0 {
+		t.Fatalf("%+v, merges %+v", is.now(), is.merges())
+	}
+}
+
+// A question seen before it was asked anew approves nothing.
+func TestOnlyTheProposalSeenIsApproved(t *testing.T) {
+	t.Parallel()
+	is := improveWorld(t, testdb.SQLite(t))
+	is.proposes(nil)
+	is.measured(baseB0, seam.Measured, seam.Measurement{Values: []float64{1000, 1000, 1000, 1000, 1000}})
+	is.refused("conflict", is.owner.ID, "improve.approve", M{"id": is.id, "decision": id.New()})
+	is.do(is.owner.ID, "improve.approve", M{"id": is.id, "decision": is.now().Asked.DecisionID})
+}
+
+// Another agent asked something on the task neither makes the try nor
+// proposes anything.
+func TestAnotherAgentAskedOnTheTaskMakesNoTry(t *testing.T) {
+	t.Parallel()
+	is := improveWorld(t, testdb.SQLite(t))
+	is.start()
+	is.ends(seam.Ended{State: core.RunDone, Final: "What do you want better?"})
+	is.do(is.owner.ID, "agent.create", M{"program": "codex", "name": "Beta", "handle": "beta", "role": "member"})
+	is.do(is.owner.ID, "message.create", M{"task": is.key, "body": "@beta what do you think?"})
+	is.k.pass(engine.HoldQuiet + time.Second)
+	is.start()
+	if g := is.g.Improve; g == nil || !g.Aside || g.TryNow() != nil {
+		t.Fatalf("told %+v", g)
+	}
+	if err := is.says("improve.propose", M{"what": "x", "better": "lower", "script": "true"}); err == nil {
+		t.Fatal("it proposed how to measure")
+	}
+}
+
+// Preparing that keeps failing is its person's: nothing is asked of its
+// agent again before they said something.
+func TestPreparingThatKeepsFailingWaitsForItsPerson(t *testing.T) {
+	t.Parallel()
+	is := improveWorld(t, testdb.SQLite(t))
+	for range 5 {
+		is.start()
+		is.ends(seam.Ended{State: core.RunFailed, Reason: core.RunProgramError})
+		is.k.pass(time.Hour)
+		is.ok("the clock", is.e.GoOnImproving(is.ctx()))
+	}
+	for range 3 {
+		is.k.pass(time.Hour)
+		is.ok("the clock", is.e.GoOnImproving(is.ctx()))
+	}
+	is.noGrant()
+	if is.task(is.key).WaitingOnID != is.owner.ID {
+		t.Fatalf("%+v", is.task(is.key))
+	}
+}
+
+// With a person for its assignee, what was measured is kept and nothing is
+// measured again and again; an agent goes on.
+func TestGivenToAPersonAnImprovementWaits(t *testing.T) {
+	t.Parallel()
+	is := improveWorld(t, testdb.SQLite(t))
+	agent := is.agentID()
+	is.proposes(nil)
+	is.do(is.owner.ID, "task.update", M{"id": is.key, "assignee": is.owner.ID})
+	start := seam.Measurement{Values: []float64{1000, 1000, 1000, 1000, 1000}}
+	is.measured(baseB0, seam.Measured, start)
+	is.ok("the clock", is.e.GoOnImproving(is.ctx()))
+	if is.measures() != nil || is.now().State != core.ImprovePreparing {
+		t.Fatalf("%+v", is.now())
+	}
+	is.do(is.owner.ID, "task.update", M{"id": is.key, "assignee": agent})
+	is.k.pass(engine.HoldQuiet + time.Second)
+	is.start()
+	is.ends(seam.Ended{State: core.RunDone, Final: "It is measured as I proposed."})
+	is.measured(baseB0, seam.Measured, start)
+	if is.now().State != core.ImproveAsked {
+		t.Fatalf("%+v", is.now())
+	}
+}
+
 func TestAnImprovementIsPurgedWithItsTask(t *testing.T) {
 	t.Parallel()
 	testdb.Each(t, func(t *testing.T, st store.Store) {

@@ -7,7 +7,7 @@ import type { ModelChoice } from "@/data/agent-models";
 import { useLive } from "@/data/live";
 import { type ChangeSpec, mutate, sendOnce } from "@/data/mutate";
 import { useLookup, useOpenDecisionsByThread, useRows } from "@/data/selectors";
-import { middle } from "@/improve/numbers";
+import { gain, middle } from "@/improve/numbers";
 import type { LimitArgs } from "@/types/changes.gen";
 import type { Decision, Task } from "@/types/core";
 import { isClosedCategory, isDoneCategory } from "@/types/core";
@@ -94,6 +94,12 @@ export function wentFrom(
     : { was: middle(imp.start_again), now: end };
 }
 
+/** Whether what it gained was there once more when both were measured again at the end. */
+export function gainHeld(imp: Improvement): boolean {
+  const [was, now] = [middle(imp.start_again), middle(imp.end_values)];
+  return !!imp.measure && was !== undefined && now !== undefined && gain(imp.measure.better, was, now) > 0;
+}
+
 /** What is going on with an improvement, for its badge and its page. */
 export type Standing =
   | "preparing"
@@ -177,13 +183,21 @@ export interface ImproveSettings {
   agent: ModelChoice & { agentId: string };
 }
 
+/** The question answered is the one shown: a newer one may have taken its place. */
+const seen = (type: string, imp: Improvement) =>
+  type === "improve.approve" && imp.asked?.decision_id ? { decision: imp.asked.decision_id } : {};
+
 /** Sends a change of its limits, with its agent's when that differs; rejects with the server's reason. */
 const withSettings =
   (type: "improve.approve" | "improve.limits") =>
   ({ imp, task }: Improving, { limits, agent }: ImproveSettings) =>
-    mutate([...toAgent(task, agent), { type, args: { id: imp.id, limits } }] as ChangeSpec[], undefined, {
-      quiet: true,
-    });
+    mutate(
+      [...toAgent(task, agent), { type, args: { id: imp.id, limits, ...seen(type, imp) } }] as ChangeSpec[],
+      undefined,
+      {
+        quiet: true,
+      },
+    );
 
 /** Has it begin as it was proposed, with a person's own settings. */
 export const approveMeasure = withSettings("improve.approve");

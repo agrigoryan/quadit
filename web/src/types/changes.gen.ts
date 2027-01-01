@@ -281,6 +281,7 @@ export interface Changes {
   };
   "improve.approve": {
     id: string;
+    decision?: string;
     limits?: LimitArgs;
   };
   "improve.limits": {

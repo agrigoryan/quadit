@@ -25,19 +25,31 @@ func decide(better core.Better, at float64, start []float64, best, try func() fl
 
 func always(v float64) func() float64 { return func() float64 { return v } }
 
-func TestANumberThatNeverVariesNeedsOneMeasurement(t *testing.T) {
+func TestANumberThatNeverVariesNeedsFewMeasurements(t *testing.T) {
 	start := []float64{120, 120, 120, 120, 120}
 	for _, c := range []struct {
 		better core.Better
 		try    float64
 		want   Step
+		after  int
 	}{
-		{core.LowerIsBetter, 119, Keep}, {core.LowerIsBetter, 120, Undo}, {core.LowerIsBetter, 121, Undo},
-		{core.HigherIsBetter, 121, Keep}, {core.HigherIsBetter, 120, Undo}, {core.HigherIsBetter, 119, Undo},
+		{core.LowerIsBetter, 119, Keep, 3}, {core.LowerIsBetter, 120, Undo, 1}, {core.LowerIsBetter, 121, Undo, 1},
+		{core.HigherIsBetter, 121, Keep, 3}, {core.HigherIsBetter, 120, Undo, 1}, {core.HigherIsBetter, 119, Undo, 1},
 	} {
-		if got, n := decide(c.better, 120, start, always(120), always(c.try)); got != c.want || n != 1 {
-			t.Errorf("%s is better, 120 → %v: %s after %d, want %s after 1", c.better, c.try, got, n, c.want)
+		if got, n := decide(c.better, 120, start, always(120), always(c.try)); got != c.want || n != c.after {
+			t.Errorf("%s is better, 120 → %v: %s after %d, want %s after %d", c.better, c.try, got, n, c.want, c.after)
 		}
+	}
+}
+
+// A time in whole milliseconds may be the same five times at the start and
+// still vary: one lucky look keeps no try.
+func TestAStartThatHappenedNotToVaryProvesNoGain(t *testing.T) {
+	start := []float64{100, 100, 100, 100, 100}
+	n := 0
+	lucky := func() float64 { n++; return []float64{99, 102, 101, 102, 102}[(n-1)%5] }
+	if got, _ := decide(core.LowerIsBetter, 100, start, always(100), lucky); got != Undo {
+		t.Errorf("99 once and 102 after that: %s, want undo", got)
 	}
 }
 

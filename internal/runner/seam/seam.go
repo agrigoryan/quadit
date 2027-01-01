@@ -273,11 +273,14 @@ type GrantReview struct {
 type GrantImprove struct {
 	Of    core.Improvement `json:"of"`
 	Tries []core.Try       `json:"tries"`
+	// Aside says the run's agent is not the one that improves it: somebody
+	// asked it something on the task, and it makes no try.
+	Aside bool `json:"aside,omitempty"`
 }
 
 // TryNow is the try the run is to make, nil when it makes none.
 func (g *GrantImprove) TryNow() *core.Try {
-	if now := core.TryUnderWay(g.Tries); now != nil && now.State == core.TryChanging && g.Of.State == core.ImproveRunning {
+	if now := core.TryUnderWay(g.Tries); now != nil && now.State == core.TryChanging && !g.Aside && g.Of.State == core.ImproveRunning {
 		return now
 	}
 	return nil
@@ -514,6 +517,9 @@ type MeasureAsked struct {
 	Message string `json:"message"`
 	// Beside is the version it is measured in turns with, "" for none.
 	Beside string `json:"beside,omitempty"`
+	// Start is the version it was approved on, "" before: the files added
+	// up to it belong to how it is measured, and are the same for every one.
+	Start string `json:"start,omitempty"`
 	// Try says what it is judged by: the tree is then left on Head when it is
 	// better, on Beside when it is not. Without it, each version is measured
 	// Times times, and the tree is left on Head.

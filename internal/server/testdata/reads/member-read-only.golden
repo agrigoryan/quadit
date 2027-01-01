@@ -153,7 +153,7 @@ goal.agree (member): epic (required), promises, left_out, review
 goal.check (member): epic (required)
 goal.propose (member): epic (required), project, promises (required), left_out, chat, ask, review
 goal.result (member): promise (required), verdict (required), note, attachments
-improve.approve (member): id (required), limits
+improve.approve (member): id (required), decision, limits
 improve.limits (member): id (required), limits (required)
 improve.propose (member): task, what (required), unit, better (required), script (required), always, limits, why
 improve.start (member): id, project (required), what (required), details, agent (required), model, effort

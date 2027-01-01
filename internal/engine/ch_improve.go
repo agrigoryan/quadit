@@ -231,6 +231,9 @@ func improvePropose(c *cx, a improveProposeArgs) error {
 
 type improveApproveArgs struct {
 	ID string `json:"id" quadit:"required"`
+	// Decision is the question they saw, when it is to be that one: another
+	// may have taken its place since.
+	Decision string `json:"decision"`
 	// Limits are the person's own, where they differ from those suggested.
 	Limits limitArgs `json:"limits"`
 }
@@ -244,6 +247,9 @@ func improveApproved(c *cx, a improveApproveArgs) error {
 	}
 	if imp.State != core.ImproveAsked {
 		return conflictErr("nothing of %s waits for approval now", t.Key)
+	}
+	if a.Decision != "" && a.Decision != imp.Asked.DecisionID {
+		return conflictErr("how %s is measured was proposed anew since: look at the new proposal", t.Key)
 	}
 	ask := *imp.Asked
 	if ask.Limits, err = a.Limits.on(ask.Limits); err != nil {
@@ -465,6 +471,9 @@ func (c *cx) improvementOfRun(ref string) (core.Improvement, core.Task, error) {
 	}
 	if t, err = c.task("task", cmp.Or(ref, on.ID)); err != nil {
 		return imp, t, err
+	}
+	if c.run.AgentID != t.AssigneeID {
+		return imp, t, notIts
 	}
 	if t.ID != on.ID {
 		return imp, t, forbidden("this run is on %s, not on %s", on.Key, t.Key)

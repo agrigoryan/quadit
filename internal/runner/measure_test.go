@@ -46,14 +46,14 @@ func TestATryIsMeasuredInAFolderOfItsOwnSetUpAsTheTasks(t *testing.T) {
 	if err := os.Chmod(filepath.Join(dir, ".quadit", "setup"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	op := tryOf(t, src, tree, branch, "pwd > "+filepath.Join(w.root, "where")+"\ncat built.txt > \"$QUADIT_MEASURED\"\n")
+	op := tryOf(t, src, tree, branch, "pwd > "+filepath.Join(w.root, "where")+"\ncat built.txt > \"$QUADIT_MEASURED\" || echo 100 > \"$QUADIT_MEASURED\"\n")
 	w.queue(op)
 	got := w.await(op.ID)
 	w.serve()
 	if o := outcome(t, got); o.State != seam.OpDone || o.Outcome != seam.MeasuredKept {
 		t.Fatalf("the outcome %+v: %+v", o, w.measuredBy(op.ID))
 	}
-	if m := w.measuredBy(op.ID); m == nil || len(m.Values) != 1 || m.Values[0] != 9 {
+	if m := w.measuredBy(op.ID); m == nil || len(m.Values) != 2 || m.Values[0] != 9 {
 		t.Fatalf("measured %+v", m)
 	}
 	where, err := os.ReadFile(filepath.Join(w.root, "where"))
@@ -69,6 +69,28 @@ func TestATryIsMeasuredInAFolderOfItsOwnSetUpAsTheTasks(t *testing.T) {
 	})
 	if trees := gitOut(t, src.Path, "worktree", "list"); strings.Contains(trees, dirApart) {
 		t.Fatalf("git still has one: %s", trees)
+	}
+}
+
+// The test data that came with how it is measured is the same for every
+// version: a try that makes it smaller gains nothing.
+func TestATryCannotChangeTheDataItIsMeasuredWith(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, "claude")
+	src, tree, branch, base := w.doneTree("SVA-12")
+	dir := filepath.Join(w.dir, dirWork, tree)
+	write(t, filepath.Join(dir, "data.txt"), "100")
+	gitOut(t, dir, "add", "-A")
+	gitOut(t, dir, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "test data")
+	start := gitOut(t, dir, "rev-parse", "HEAD")
+	write(t, filepath.Join(dir, "data.txt"), "1")
+	op := tryOf(t, src, tree, branch, "cat data.txt > \"$QUADIT_MEASURED\"\n")
+	op.BaseOID, op.Measure.Beside, op.Measure.Start = base, start, start
+	w.queue(op)
+	got := w.await(op.ID)
+	w.serve()
+	if o := outcome(t, got); o.State != seam.OpDone || o.Outcome != seam.MeasuredUndone {
+		t.Fatalf("the outcome %+v: %+v", o, w.measuredBy(op.ID))
 	}
 }
 
@@ -112,10 +134,10 @@ func TestAMeasurementLeavesTheRepositoryFreeAndRunsAlone(t *testing.T) {
 	w := newWorld(t, "claude")
 	src, tree, branch, _ := w.doneTree("SVA-12")
 	began, goOn := filepath.Join(w.root, "began"), filepath.Join(w.root, "go")
-	op := tryOf(t, src, tree, branch, "echo >> "+began+"\nwhile [ ! -e "+goOn+" ]; do sleep 0.02; done\necho 9 > \"$QUADIT_MEASURED\"\n")
+	op := tryOf(t, src, tree, branch, "echo >> "+began+"\nwhile [ ! -e "+goOn+" ]; do sleep 0.02; done\n{ [ -e hello.txt ] && echo 9 || echo 100; } > \"$QUADIT_MEASURED\"\n")
 	op.Measure.WithinMS = 60_000
 	src2, tree2, branch2, _ := w.doneTree("SVA-13")
-	second := tryOf(t, src2, tree2, branch2, "echo 9 > \"$QUADIT_MEASURED\"\n")
+	second := tryOf(t, src2, tree2, branch2, "{ [ -e hello.txt ] && echo 9 || echo 100; } > \"$QUADIT_MEASURED\"\n")
 	w.queue(op)
 	got := w.await(op.ID)
 	w.serve()

@@ -148,7 +148,7 @@ func (c *cx) grantImprove(run *core.Run, t Work) (*seam.GrantImprove, error) {
 		return nil, err
 	}
 	tries, err := c.reads().triesOf(imp.ID)
-	return &seam.GrantImprove{Of: imp, Tries: tries}, err
+	return &seam.GrantImprove{Of: imp, Tries: tries, Aside: run.ReviewID == "" && run.AgentID != t.AssigneeID}, err
 }
 
 // improveStep is the one thing an improvement does next.
@@ -190,6 +190,8 @@ func (r runReads) nextOf(imp core.Improvement, t core.Task) (improveStep, error)
 			return improveStep{do: (*cx).askHowToMeasure}, nil
 		case asked != nil && asked.Broken == "":
 			return improveStep{do: (*cx).measure, of: core.MeasureStart}, nil
+		case t.WaitingOnID == imp.PersonID:
+			return nothing, nil // told that it could not be worked out, they are to say how
 		case asked != nil && last.op.EndedAt > last.run.EndedAt, last.run.State == core.RunFailed && !cutShort(last.run):
 			return improveStep{do: (*cx).improveRun}, nil
 		}
@@ -335,8 +337,9 @@ func (c *cx) cutOff(imp core.Improvement, t core.Task) error {
 
 // improved tells how imp ended, and hands on what it gained as the work of
 // any task is: done, it is reviewed and merges as its project says. What a
-// person stopped waits for their word first, and what gained nothing leaves
-// nothing to merge.
+// person stopped waits for their word first, as does what was not seen to be
+// better once more at the end; and what gained nothing leaves nothing to
+// merge.
 func (c *cx) improved(imp core.Improvement, t core.Task, tries []core.Try) error {
 	words := improvedWords(imp, tries)
 	if _, err := c.tellTask(t, words, ""); err != nil {
@@ -345,7 +348,12 @@ func (c *cx) improved(imp core.Improvement, t core.Task, tries []core.Try) error
 	if err := c.tx.Get(c.ctx, &t, store.Eq("id", t.ID)); err != nil {
 		return err
 	}
+	const sayWhich = " Mark the task done to have it merged, or cancel it to drop it."
 	switch {
+	case imp.BestTryID != "" && len(imp.End) == 0:
+		return c.toPerson(t, imp.PersonID, words+" It could not be measured once more at the end, so look at it first."+sayWhich)
+	case imp.BestTryID != "" && imp.Measure.Better.Gain(improve.Middle(imp.StartAgain), improve.Middle(imp.End)) <= 0:
+		return c.toPerson(t, imp.PersonID, words+" Measured once more at the end, it was no better than the start, so look at it first."+sayWhich)
 	case t.CompletedAt != 0: // its person called it done as it ran: that is their word
 		if err := c.aside(func() error { return c.settleDone(t, nil) }); err != nil {
 			return err
@@ -355,7 +363,7 @@ func (c *cx) improved(imp core.Improvement, t core.Task, tries []core.Try) error
 			return err
 		}
 	case imp.EndedFor == core.ImproveByPerson:
-		return c.toPerson(t, imp.PersonID, words+" Mark the task done to have it merged, or cancel it to drop it.")
+		return c.toPerson(t, imp.PersonID, words+sayWhich)
 	default:
 		if err := c.moveTask(t, core.CatDone); err != nil {
 			return err

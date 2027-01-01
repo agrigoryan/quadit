@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -104,6 +105,9 @@ func (b *bench) prepare(ctx context.Context, commit string) *version {
 		return v
 	}
 	git := r.gitRun(o.owner(), o.held)
+	if v.err = b.fix(ctx, git.In(v.dir, place.GitEnv(r.env))); v.err != nil {
+		return v
+	}
 	if _, v.err = place.CopyIncluded(ctx, git.In(o.q.Source.Path, place.GitEnv(r.env)), o.q.Source.Path, v.dir, place.MaxIncludeFiles); v.err != nil {
 		return v
 	}
@@ -119,6 +123,27 @@ func (b *bench) prepare(ctx context.Context, commit string) *version {
 		v.err = b.broken("The project's .quadit/setup failed", lines, err)
 	}
 	return v
+}
+
+// fix gives a version the files that came with how it is measured, such as
+// its test data, as they were approved: a try that changed them changes no
+// number with that.
+func (b *bench) fix(ctx context.Context, g place.GitCall) error {
+	start := b.o.q.Measure.Start
+	if start == "" || b.o.q.BaseOID == "" {
+		return nil
+	}
+	out, err := g.Run(ctx, "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--diff-filter=A", b.o.q.BaseOID, start, "--")
+	if err != nil {
+		return err
+	}
+	files := strings.FieldsFunc(string(out), func(r rune) bool { return r == 0 })
+	for some := range slices.Chunk(files, 200) {
+		if _, err := g.Run(ctx, append([]string{"--literal-pathspecs", "checkout", "--quiet", start, "--"}, some...)...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // broken is the error of a script that failed: the version's, in words with

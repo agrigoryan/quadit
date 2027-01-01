@@ -16,6 +16,9 @@ const (
 	// ReasonCannotMeasure: the version it is measured beside, which gave a
 	// number before, gives none now: it says nothing of the one measured.
 	ReasonCannotMeasure = "cannot_measure"
+	// ReasonTreeChanged: somebody changed the worktree while its version was
+	// measured. It stays as they left it, and that is measured next.
+	ReasonTreeChanged = "tree_changed"
 )
 
 // Bench is where versions are measured.
@@ -53,6 +56,7 @@ type Measuring struct {
 	BaseOID string
 
 	steps stepper
+	held  string // the commit that holds what the tree held
 }
 
 // Run measures, and says how it ended.
@@ -111,11 +115,9 @@ func (m *Measuring) git() place.GitCall { return m.Git.In(m.Tree, m.Env) }
 
 // save keeps what the tree holds as a commit under a name of its own, so that
 // it can be looked at whatever becomes of it, and is the commit to measure.
-// It was kept already when an earlier attempt had measured.
+// What an earlier attempt found holds while the tree is on that version or
+// was put back already; anything else in it is measured anew.
 func (m *Measuring) save(ctx context.Context) (string, error) {
-	if m.Asked.Found != nil {
-		return m.Asked.Head, nil
-	}
 	g := m.git()
 	// On another branch than its own, the commit is nobody's but this one's.
 	if on, code, err := g.RunCode(ctx, "symbolic-ref", "--quiet", "HEAD"); err != nil && code != 1 {
@@ -144,6 +146,13 @@ func (m *Measuring) save(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	m.held = held
+	if m.Asked.Found != nil {
+		if held == m.Asked.Head || held == m.Asked.Beside {
+			return m.Asked.Head, nil
+		}
+		m.Asked.Head, m.Asked.Found = "", nil
+	}
 	_, err = g.Run(ctx, "update-ref", "refs/quadit/tries/"+m.Asked.Keep, held)
 	return cmp.Or(m.Asked.Head, held), err
 }
@@ -171,6 +180,9 @@ func (m *Measuring) measure(ctx context.Context, head string) (*seam.Measurement
 		case improve.MeasureBest:
 			v, took, err := m.Bench.Measure(ctx, m.Asked.Beside)
 			if broken, ok := errors.AsType[*BrokenError](err); ok {
+				if m.Asked.Try == nil {
+					return &seam.Measurement{Broken: broken.Words}, nil // nothing to judge: only to be told
+				}
 				return nil, m.steps.inconsistent(ReasonCannotMeasure, broken.Words)
 			}
 			if err != nil {
@@ -223,12 +235,23 @@ func (m *Measuring) sameFiles(ctx context.Context, a, b string) (bool, error) {
 }
 
 // putOn puts the tree, its index and its branch on commit. What the tree held
-// was saved before; what git ignores stays.
+// was saved before, and nothing came to it since; what git ignores stays.
 func (m *Measuring) putOn(ctx context.Context, commit string) error {
 	g := m.git()
+	now, err := g.Line(ctx, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil {
+		return err
+	}
+	changed, err := g.Run(ctx, "status", "--porcelain", "--untracked-files=all")
+	if err != nil {
+		return err
+	}
+	if now != m.held || len(changed) > 0 {
+		return m.steps.inconsistent(ReasonTreeChanged, "the worktree was changed while it was measured")
+	}
 	if _, err := g.Run(ctx, "reset", "--quiet", "--hard"); err != nil {
 		return err
 	}
-	_, err := g.Run(ctx, "switch", "--quiet", "--discard-changes", "--force-create", m.Branch, commit)
+	_, err = g.Run(ctx, "switch", "--quiet", "--discard-changes", "--force-create", m.Branch, commit)
 	return err
 }

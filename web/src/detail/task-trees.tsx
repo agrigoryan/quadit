@@ -30,8 +30,8 @@ import {
   inspectTree,
   inventoryOf,
   mergeTask,
+  treeRefusal,
   removeTree,
-  treeRefusalCode,
   useMayMerge,
   useOperation,
   useTreeAdmin,
@@ -39,7 +39,6 @@ import {
 import { useReviewStanding } from "@/data/task-detail";
 import { askReviewAgain } from "@/tasks/actions";
 import { useWorkingIn } from "@/detail/transcript/run-place";
-import { askRefusalWords } from "@/insights/agents/request-words";
 import { mergeAnywayWords } from "@/insights/agents/review-words";
 import { baseWords, isOpenOperation, operationWords, treeWords } from "@/insights/agents/worktree-words";
 import type { Task } from "@/types/core";
@@ -59,12 +58,6 @@ import { ConfirmDialog } from "@/ui/confirm-dialog";
 import { FormAlert, Note } from "@/ui/form";
 import { Input } from "@/ui/input";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/ui/menu";
-
-/** A refusal of an act on a tree in words. */
-function refusal(err: unknown): string {
-  const code = treeRefusalCode(err);
-  return code ? t(`trees.refused.${code}`) : (askRefusalWords(err) ?? errorMessage(err));
-}
 
 /** The removal outcomes that wait for a person to look at what was found. */
 const AT_RISK = new Set(["needs_confirmation", "digest_changed"]);
@@ -179,7 +172,7 @@ function AtRisk({ op, tree, admin }: { op: Operation; tree: Worktree; admin: boo
         confirm={t("trees.removeAnyway")}
         onConfirm={() =>
           removeTree(slug, tree.id, inventory?.id).catch((err: unknown) => {
-            throw new Error(refusal(err));
+            throw new Error(treeRefusal(err));
           })
         }
       />
@@ -252,7 +245,7 @@ function Unresolved({ op, admin }: { op: Operation; admin: boolean }) {
             const out = await closeOperation(slug, op.id, words.trim(), again);
             if (out.request) setAsked(out.request);
           } catch (err) {
-            throw new Error(refusal(err));
+            throw new Error(treeRefusal(err));
           }
         }}
       >
@@ -354,7 +347,7 @@ function TreeItem({
     try {
       await mergeTask(slug, task.key, unreviewed);
     } catch (err) {
-      if (!(err instanceof NetworkError)) setError(refusal(err));
+      if (!(err instanceof NetworkError)) setError(treeRefusal(err));
     } finally {
       setMerging(false);
     }
@@ -365,7 +358,7 @@ function TreeItem({
     try {
       await what();
     } catch (err) {
-      setError(refusal(err));
+      setError(treeRefusal(err));
     }
   }
 
@@ -500,7 +493,7 @@ function TreeItem({
         confirm={t("trees.remove")}
         onConfirm={() =>
           removeTree(slug, tree.id).catch((err: unknown) => {
-            throw new Error(refusal(err));
+            throw new Error(treeRefusal(err));
           })
         }
       />
@@ -512,7 +505,7 @@ function TreeItem({
         confirm={t("trees.abandon")}
         onConfirm={() =>
           abandonTree(slug, tree, words.trim()).catch((err: unknown) => {
-            throw new Error(refusal(err));
+            throw new Error(treeRefusal(err));
           })
         }
       >
@@ -531,7 +524,7 @@ function TreeItem({
         confirm={t("trees.acceptLoss")}
         onConfirm={() =>
           acceptLoss(slug, tree.id).catch((err: unknown) => {
-            throw new Error(refusal(err));
+            throw new Error(treeRefusal(err));
           })
         }
       />
