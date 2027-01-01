@@ -21,6 +21,10 @@ func tryOf(t *testing.T, src seam.OpSource, tree, branch, script string) seam.Qu
 			Try: &seam.TryAsked{Better: core.LowerIsBetter, Best: 100, Start: []float64{100, 100, 100, 100, 100}}}}
 }
 
+// inScript is path as a word of a script: the backslashes of a Windows one
+// would be taken for escapes.
+func inScript(path string) string { return "'" + filepath.ToSlash(path) + "'" }
+
 // measuredBy gives what op found, as its step said.
 func (w *world) measuredBy(op string) *seam.Measurement {
 	for _, c := range w.eng.Of("Step") {
@@ -46,7 +50,7 @@ func TestATryIsMeasuredInAFolderOfItsOwnSetUpAsTheTasks(t *testing.T) {
 	if err := os.Chmod(filepath.Join(dir, ".quadit", "setup"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	op := tryOf(t, src, tree, branch, "pwd > "+filepath.Join(w.root, "where")+"\ncat built.txt > \"$QUADIT_MEASURED\" || echo 100 > \"$QUADIT_MEASURED\"\n")
+	op := tryOf(t, src, tree, branch, "pwd > "+inScript(filepath.Join(w.root, "where"))+"\ncat built.txt > \"$QUADIT_MEASURED\" || echo 100 > \"$QUADIT_MEASURED\"\n")
 	w.queue(op)
 	got := w.await(op.ID)
 	w.serve()
@@ -134,7 +138,7 @@ func TestAMeasurementLeavesTheRepositoryFreeAndRunsAlone(t *testing.T) {
 	w := newWorld(t, "claude")
 	src, tree, branch, _ := w.doneTree("SVA-12")
 	began, goOn := filepath.Join(w.root, "began"), filepath.Join(w.root, "go")
-	op := tryOf(t, src, tree, branch, "echo >> "+began+"\nwhile [ ! -e "+goOn+" ]; do sleep 0.02; done\n{ [ -e hello.txt ] && echo 9 || echo 100; } > \"$QUADIT_MEASURED\"\n")
+	op := tryOf(t, src, tree, branch, "echo >> "+inScript(began)+"\nwhile [ ! -e "+inScript(goOn)+" ]; do sleep 0.02; done\n{ [ -e hello.txt ] && echo 9 || echo 100; } > \"$QUADIT_MEASURED\"\n")
 	op.Measure.WithinMS = 60_000
 	src2, tree2, branch2, _ := w.doneTree("SVA-13")
 	second := tryOf(t, src2, tree2, branch2, "{ [ -e hello.txt ] && echo 9 || echo 100; } > \"$QUADIT_MEASURED\"\n")
