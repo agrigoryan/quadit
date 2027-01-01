@@ -39,11 +39,9 @@ import {
   UnclearNote,
 } from "@/decisions/decision-meta";
 import { NoteDialog, type NotePrompt } from "@/decisions/note-dialog";
-import { askedGoal } from "@/goals/data";
-import { GoalAnswer } from "@/goals/goal-answer";
-import { PromiseList } from "@/goals/promise-list";
 import { MergeApproval } from "@/decisions/merge-approval";
 import { OptionCard } from "@/decisions/option-card";
+import { PROPOSALS } from "@/decisions/proposals";
 import { QuestionFiles } from "@/decisions/question-files";
 import { ThreadBody, ThreadToggle } from "@/decisions/thread";
 
@@ -115,10 +113,10 @@ export function DecisionBlock({ decision, answerKey = false }: Props) {
 }
 
 function AskedDecision({ decision, answerKey = false }: Props) {
-  const goal = useMemo(() => askedGoal(decision), [decision]);
+  const proposal = PROPOSALS[decision.action ?? ""];
   const reader = useViewer(decision);
-  // A goal is asked as the list it was proposed with: another list is another question.
-  const viewer = goal ? { ...reader, canEdit: false, canReopen: false } : reader;
+  // A proposal is asked as it was made: another one is another question.
+  const viewer = proposal ? { ...reader, canEdit: false, canReopen: false } : reader;
   const options = optionsOf(decision);
   const files = useOptionFiles(decision);
   const questionFiles = useQuestionFiles(decision);
@@ -197,7 +195,7 @@ function AskedDecision({ decision, answerKey = false }: Props) {
     });
   }
 
-  function askGoalChanges() {
+  function askOtherwise() {
     setPrompt({
       title: t("goals.askChanges.title"),
       label: t("goals.askChanges.label"),
@@ -245,14 +243,15 @@ function AskedDecision({ decision, answerKey = false }: Props) {
       />
       <DecisionHeader decision={decision} viewer={viewer} onEdit={() => setEditing(true)} onDelete={askDelete} />
       <h3 className="mt-1.5 text-lg leading-snug font-semibold tracking-tight text-balance">{decision.question}</h3>
-      {goal && (
+      {proposal ? (
         <div className="mt-1.5">
-          <PromiseList promises={goal.promises} leftOut={goal.leftOut} aside={(p) => p.proof} />
+          <proposal.About decision={decision} />
         </div>
+      ) : (
+        decision.details && <Markdown text={decision.details} by="shared" className="mt-1.5 text-ink-2" />
       )}
-      {!goal && decision.details && <Markdown text={decision.details} by="shared" className="mt-1.5 text-ink-2" />}
       <QuestionFiles files={questionFiles} />
-      {!choice && !goal && <ApprovalAction decision={decision} />}
+      {!choice && !proposal && <ApprovalAction decision={decision} />}
       <UnclearNote decision={decision} viewer={viewer} />
       <DecisionResult decision={decision} viewer={viewer} onUnclear={askUnclear} />
 
@@ -340,8 +339,8 @@ function AskedDecision({ decision, answerKey = false }: Props) {
       ) : (
         <>
           {viewer.canAnswer &&
-            (goal ? (
-              <GoalAnswer decision={decision} goal={goal} viewer={viewer} onAskChanges={askGoalChanges} />
+            (proposal ? (
+              <proposal.Answer decision={decision} viewer={viewer} onAskChanges={askOtherwise} />
             ) : (
               <ApprovalControls decision={decision} viewer={viewer} />
             ))}

@@ -152,6 +152,8 @@ const HANGING = new Set<CollectionName>([
   "runs",
   "links",
   "reviews",
+  "improvements",
+  "tries",
   "worktrees",
   "operations",
   "messages",

@@ -8,9 +8,8 @@
 // dialog, which also picks the project.
 
 import { useState } from "react";
-import { Bot, ChevronDown } from "lucide-react";
+import { Bot } from "lucide-react";
 import { mayBeGivenWork, useCan } from "@/data/access";
-import { useModelsFor } from "@/data/agent-models";
 import { errorMessage } from "@/data/api";
 import { useLive, useNow } from "@/data/live";
 import { useMembers } from "@/data/selectors";
@@ -23,12 +22,9 @@ import type { Member, Project } from "@/types/core";
 import type { Outlook } from "@/types/runs";
 import { outlookWords } from "@/detail/run-outlook";
 import { createTask } from "@/tasks/actions";
-import { memberItems } from "@/tasks/property-picker";
-import { Avatar } from "@/ui/avatar";
+import { AgentChoice } from "@/tasks/agent-choice";
 import { Button } from "@/ui/button";
 import { MentionTextarea } from "@/ui/mention-textarea";
-import { Picker } from "@/ui/picker";
-import { ModelPicker } from "@/ui/model-picker";
 import { Tooltip } from "@/ui/tooltip";
 
 /** How long a title made from a prompt may be. */
@@ -126,7 +122,6 @@ export function PromptTaskBox({ project, onMade, autoFocus, className, draft: he
   // The one picked while it may still be given the task; none, if it was picked and may no longer be
   // (the person picks again: the box does not choose another for them); the first, until one is picked.
   const agent = picked ? agents.find((a) => a.user_id === picked) : agents[0];
-  const models = useModelsFor(agent);
   if (agents.length === 0 || (project && !can.edit(project.id))) return null;
   const handle = agent ? `@${agent.handle}` : "";
   const canSend = !!project && !!agent && text.trim() !== "" && !sending;
@@ -179,32 +174,8 @@ export function PromptTaskBox({ project, onMade, autoFocus, className, draft: he
         {project && agent && text.trim() !== "" && <OutlookLine project={project} agent={agent} />}
       </div>
       <div className="flex items-center gap-1 px-1.5 pb-1.5">
-        <Picker
-          label={t("prompt.agent")}
-          placeholder={t("prompt.agent")}
-          value={agent?.user_id ?? ""}
-          items={memberItems(agents, undefined)}
-          onPick={(id) => setDraft({ agentId: id, model: "", effort: "" })}
-        >
-          <Button variant="ghost" size="sm" className="min-w-0 max-md:h-9">
-            {agent && <Avatar member={agent} size="xs" />}
-            <span className="truncate">{agent ? t("prompt.for", { agent: handle }) : t("prompt.pickAgent")}</span>
-            <ChevronDown className="size-3 shrink-0 text-ink-3" aria-hidden />
-          </Button>
-        </Picker>
-        <div className="mr-auto flex min-w-0 items-center">
-          {agent && (
-            <ModelPicker
-              models={models}
-              base={agent}
-              own={t("works.own")}
-              model={model}
-              effort={effort}
-              look="bare"
-              // Chosen for this agent: it is picked with them.
-              onPick={(choice) => setDraft({ ...choice, agentId: agent.user_id })}
-            />
-          )}
+        <div className="mr-auto min-w-0">
+          <AgentChoice agents={agents} agent={agent} model={model} effort={effort} onPick={setDraft} />
         </div>
         <Tooltip label={`${MOD} Enter`}>
           <Button variant="primary" size="sm" className="max-md:h-9" disabled={!canSend} onClick={() => void send()}>

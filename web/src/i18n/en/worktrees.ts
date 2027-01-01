@@ -43,6 +43,14 @@ export const worktrees = {
   "operation.remove.elsewhere": "Removal of an earlier machine that ran the agents, not known how it ended. Close it.",
   "operation.remove.canceled": "Removal canceled",
   "operation.remove.closed": "Removal closed by a person",
+  "operation.measure.queued": "Measurement waiting to start",
+  "operation.measure.running": "Measuring",
+  "operation.measure.failed": "Not measured",
+  "operation.measure.unresolved": "Measuring was interrupted. Close it here, and it is measured again.",
+  "operation.measure.elsewhere":
+    "Measurement of an earlier machine that ran the agents, not known how it ended. Close it.",
+  "operation.measure.canceled": "Measurement canceled",
+  "operation.measure.closed": "Measurement closed by a person",
   "operation.done.merged_pushed": "Merged into {base} and pushed to origin",
   "operation.done.merged_not_pushed": "Merged into {base}, not pushed",
   "operation.done.merged_push_unknown":
@@ -51,6 +59,7 @@ export const worktrees = {
   "operation.done.asked": "A person is asked to approve the merge",
   "operation.done.merged": "Merged into {base}",
   "operation.done.removed": "Removed",
+  "operation.done.measured": "Measured",
   // A merge's commits (result.commits), and when its push carried none (pushed_commits 0): origin held them.
   "operation.commits": "{n} commit | {n} commits",
   "operation.originHadThem": "origin had them already",
@@ -122,6 +131,8 @@ export const worktrees = {
   "operation.why.branch_changed": "the branch moved or is checked out",
   "operation.why.act_failed": "git or the file system failed",
   "operation.why.not_proven": "it could not be proven gone",
+  "operation.why.cannot_measure": "it could not be measured",
+  "operation.why.not_wanted": "the improvement ended",
   "operation.why.unknown": "refused",
   "operation.canceled.by_person": "by a person",
   "operation.canceled.caller_left": "the agent that asked stopped waiting",
@@ -179,6 +190,8 @@ export const worktrees = {
   "trees.cancelLabel": "Cancel the waiting merge or removal",
   "trees.removeAgain": "Remove again",
   "trees.closeMerge": "I have looked: close it",
+  "trees.closeMeasure": "Close it",
+  "trees.closeMeasureTitle": "Close the interrupted measurement?",
   "trees.closeMergeTitle": "Close the interrupted merge?",
   "trees.closeMergeBody":
     "Quadit reads the base branch in the project's folder: if it holds the merge, this branch counts as merged; if not, it stays, and the merge can be asked again.",

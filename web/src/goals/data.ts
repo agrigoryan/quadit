@@ -81,9 +81,8 @@ export interface AskedGoal {
   leftOut: string;
 }
 
-/** The goal a decision puts to a person, or null for any other decision. */
-export function askedGoal(decision: Decision): AskedGoal | null {
-  if (decision.action !== "goal.agree") return null;
+/** The goal that a decision to agree on one (goal.agree) puts to a person. */
+export function askedGoal(decision: Decision): AskedGoal {
   const args = decision.action_args as { epic?: string; promises?: GoalPromise[]; left_out?: string } | undefined;
   return { epicId: args?.epic ?? "", promises: args?.promises ?? [], leftOut: args?.left_out ?? "" };
 }

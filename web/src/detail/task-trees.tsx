@@ -201,6 +201,12 @@ interface Closing {
 const CLOSING: Record<OperationKind, Closing> = {
   merge: { label: "trees.closeMerge", title: "trees.closeMergeTitle", body: "trees.closeMergeBody", safe: true },
   remove: { label: "trees.removeAgain", title: "trees.removeTitle", body: "operation.remove.unresolved", again: true },
+  measure: {
+    label: "trees.closeMeasure",
+    title: "trees.closeMeasureTitle",
+    body: "operation.measure.unresolved",
+    safe: true,
+  },
 };
 
 /** Any kind's, of an earlier machine that ran the agents. */
@@ -306,8 +312,11 @@ function TreeItem({
   const wordsId = useId();
   const open = ops.find(isOpenOperation);
   // The clean-up Quadit does after a merge says nothing the tree's words do not ("merged into main"): the
-  // merge before it is what is told, and who asked it. A clean-up that did not end well is told.
-  const last = open ?? ops.find((o) => !(o.origin === "system" && o.kind === "remove" && o.state === "done")) ?? ops[0];
+  // merge before it is what is told, and who asked it. Nor does a measurement: its result is on the improvement's
+  // page. One of either that did not end well is told.
+  const quiet = (o: Operation) =>
+    o.state === "done" && (o.kind === "measure" || (o.kind === "remove" && o.origin === "system"));
+  const last = open ?? ops.find((o) => !quiet(o)) ?? ops[0];
   const live = isLive(tree);
   const atRisk =
     !open &&

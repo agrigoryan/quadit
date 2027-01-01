@@ -105,11 +105,12 @@ function mergedWords(op: Operation, where: { base: string }): string {
 const DONE_WORDS: Record<OperationKind, (op: Operation, where: { base: string }) => string> = {
   merge: mergedWords,
   remove: () => t("operation.done.removed"),
+  measure: () => t("operation.done.measured"),
 };
 
 /**
- * How an operation stands or ended, in words: a merge into `base`, or a
- * removal. Every outcome and every refusal by its name; an interrupted one
+ * How an operation stands or ended, in words: a merge into `base`, a
+ * removal or a measurement. Every outcome and every refusal by its name; an interrupted one
  * says what a person does about it.
  */
 export function operationWords(op: Operation, base?: string): string {

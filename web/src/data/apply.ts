@@ -25,7 +25,7 @@ export function normalize(collection: CollectionName, row: AnyRow): AnyRow {
 
 /** Copy-on-write over the collections: only tables that change are copied. */
 /** The rows of a task the copy holds apart from it: they leave with it (moved out of reach, or purged). */
-const TASK_ROWS = ["runs", "links", "reviews", "worktrees", "operations"] as const;
+const TASK_ROWS = ["runs", "links", "reviews", "improvements", "tries", "worktrees", "operations"] as const;
 
 /**
  * What a row hangs on, as the rows that leave with a task name it: its

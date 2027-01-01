@@ -1,25 +1,26 @@
-// How a person answers a goal proposed to them (decisions/decision-block.tsx):
+// A goal proposed to a person, on its decision (decisions/proposals.ts): its
+// promises, and how they answer:
 // Approve, with whether each change made for it is reviewed before it
 // merges, or Ask for changes.
 
 import { useState } from "react";
 import { useRow, useRows } from "@/data/selectors";
 import { pick } from "@/decisions/actions";
-import type { Viewer } from "@/decisions/data";
-import type { AskedGoal } from "@/goals/data";
+import type { AnswerProps } from "@/decisions/proposals";
+import { askedGoal } from "@/goals/data";
+import { PromiseList } from "@/goals/promise-list";
 import { t } from "@/lib/i18n";
 import type { Decision } from "@/types/core";
 import { Button } from "@/ui/button";
 import { Checkbox } from "@/ui/form";
 
-interface Props {
-  decision: Decision;
-  goal: AskedGoal;
-  viewer: Viewer;
-  onAskChanges: () => void;
+export function GoalAbout({ decision }: { decision: Decision }) {
+  const goal = askedGoal(decision);
+  return <PromiseList promises={goal.promises} leftOut={goal.leftOut} aside={(p) => p.proof} />;
 }
 
-export function GoalAnswer({ decision, goal, viewer, onAskChanges }: Props) {
+export function GoalAnswer({ decision, viewer, onAskChanges }: AnswerProps) {
+  const goal = askedGoal(decision);
   const epic = useRow("epics", goal.epicId);
   const project = useRow("projects", epic?.project_id);
   // Agents that work straight in the project's folder have no change to review.
