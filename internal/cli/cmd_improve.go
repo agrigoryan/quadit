@@ -17,7 +17,7 @@ const improveUsage = `improve [KEY | project=KEY] | improve start PROJECT WHAT [
   | improve propose WHAT better=lower|higher script=FILE [unit=ms] [always=TEXT ...] [LIMITS] [why=TEXT] | improve approve KEY [LIMITS] | improve limits KEY LIMITS | improve stop KEY
   LIMITS are any of time=8h, tries=50, target=200 (target=none for none), or endless=yes`
 
-const tryUsage = `try "WHAT YOU CHANGE AND WHY IT SHOULD HELP" [learned="WHAT THE LAST TRY SHOWED"]`
+const tryUsage = `try "WHAT YOU CHANGE" [learned="WHAT THE LAST TRY SHOWED"]`
 
 // limitFields are the fields that say when an improvement ends.
 var limitFields = []string{"time", "tries", "target", "endless"}

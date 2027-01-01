@@ -508,6 +508,24 @@ quadit goal check "Train level"                # check every promise again now
 - **How far it is.** A task says which promises it is to keep (`promises=1,3`), and `quadit show` prints them to whoever builds and whoever reviews it. The epic's page and `quadit epic` say of each promise whether it is not started, being built, in review, being fixed, or merged and checked at the end (`GET /epics/{ref}/goal`).
 - **The check of the whole.** Once every task of the epic is closed and merged, and every promise has one, Quadit makes a task of its own, Check the goal, for the agent that would review a change: it tries each promise on what is merged and says `quadit goal check P1 pass|fail|unchecked "TEXT" file=PATH`. The chat then reports, with each promise, what shows it and what could not be checked. What broke becomes a task, and once that is merged every promise is checked again. After three checks in a row that found something broken, the next one starts when somebody asks: Check again on the epic's page, or `quadit goal check`.
 
+## Improvements
+
+An improvement makes one number better, try by try: a page opens faster, a file gets smaller, more answers are right. Its agent changes something, Quadit measures it, and only what helped stays. Start one under Improvements in the project's menu (Improve something), or ask in the agent chat ("make search faster overnight"). It needs a project whose source is worked in worktrees.
+
+```sh
+quadit improve start SVA "Open the board faster" details="overnight, the phone matters most" agent=@ada
+quadit improve SVA-40                          # how far it is, and every try
+quadit improve limits SVA-40 tries=100         # change when it ends; endless=yes until a person stops it
+quadit improve stop SVA-40
+```
+
+- **Preparing.** The agent reads the project and proposes how to measure: a script that writes one number to the file `$QUADIT_MEASURED`, and ends with an error when something that must stay true is not (the tests pass, the results are the same). Quadit measures how it is now, five times, and asks the person on a decision: what is measured and its value, what stays true, when it stops, and which agent and model work on it. Nothing changes in the project before they press Start; Ask for changes sends it back.
+- **When it stops.** At a target, after so many tries, or after so much time the agent worked: whichever comes first, as the agent suggests from what was asked, 30 tries and 8 hours when nothing was. It also ends after 10 tries in a row that gained nothing. Run until I stop it has no limit. The limits, the agent and the model can be changed while it runs.
+- **A try.** The agent says what it changes, commits it and ends its turn. Quadit runs the approved script in a clean copy of that commit, set up by `.quadit/setup`: what the agent left uncommitted does not count, and it cannot change how it is measured. Where the number varies by itself, the try and the best version so far are measured in turns, up to five times each, and a gain counts only when it is larger than that. A try that does not count is undone.
+- **The end.** Start and best are measured once more, side by side, so that what was gained is not a guess. The result then goes the way of any finished task: [reviewed](#reviews-before-merging) if the project asks for it (once, for a number that got better by a trick or something that broke) and [merged](#merging) as the source says. One a person stopped waits for them to say Merge or Throw away. With nothing gained there is nothing to merge.
+
+An improvement is a task: its page has the agent's work, its runs, its branch and its questions. The script runs on the server's machine as the agents' programs do ([what a program, a setup and git get](#what-a-program-a-setup-and-git-get)). Other work on that machine makes a time longer, which is why the try and the best are measured in turns; for steady numbers, run fewer agents beside it.
+
 ## Projects
 
 Setting up a project is an admin's work. An agent with the admin role has its own rights with its own token, never in a run, which acts as a member at most; one with the member role asks an admin.
