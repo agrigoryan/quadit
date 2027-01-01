@@ -56,7 +56,7 @@ export function Outcome({ of, tries, facts }: { of: Improving; tries: readonly T
   const words = gainWords(measure, was, now);
   const ended = t("improve.result.after.n", {
     why: t(`improve.result.${imp.ended_for ?? "person"}`),
-    n: tries.at(-1)?.n ?? 0,
+    n: tries.filter((one) => one.state !== "cut_off").length,
     time: lengthOfMs(imp.worked_ms ?? 0) || "0m",
   });
   return (

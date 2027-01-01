@@ -387,14 +387,17 @@ var endedWords = map[string]string{
 
 // improvedWords say what imp gained, and why it ended.
 func improvedWords(imp core.Improvement, tries []core.Try) string {
-	kept := 0
+	n, kept := 0, 0 // one cut off was no try
 	for _, t := range tries {
+		if t.State != core.TryCutOff {
+			n++
+		}
 		if t.State == core.TryKept {
 			kept++
 		}
 	}
-	made := strconv.Itoa(len(tries)) + " tries"
-	if len(tries) == 1 {
+	made := strconv.Itoa(n) + " tries"
+	if n == 1 {
 		made = "1 try"
 	}
 	what := imp.Measure.What
@@ -407,8 +410,11 @@ func improvedWords(imp core.Improvement, tries []core.Try) string {
 		_, now = imp.Best(tries)
 	}
 	from, to := improve.Middle(was), improve.Middle(now)
-	return fmt.Sprintf("“%s” went from %s to %s%s in %s, %d of them kept. %s", what, improve.Amount(from, imp.Measure.Unit), improve.Amount(to, imp.Measure.Unit), share(from, to),
-		made, kept, endedWords[imp.EndedFor])
+	if n > 1 {
+		made += fmt.Sprintf(", %d of them kept", kept)
+	}
+	return fmt.Sprintf("“%s” went from %s to %s%s in %s. %s", what, improve.Amount(from, imp.Measure.Unit), improve.Amount(to, imp.Measure.Unit), share(from, to),
+		made, endedWords[imp.EndedFor])
 }
 
 // share is how far to lies from from in percent, in brackets; "" where that

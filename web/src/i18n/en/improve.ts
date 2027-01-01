@@ -114,6 +114,7 @@ export const improve = {
   "improve.state.undone": "Undone",
   "improve.state.broken": "Broke something, undone",
   "improve.state.cut_off": "Not finished",
+  "improve.noIdea": "No idea named yet",
   "improve.state.changing": "Under way",
   "improve.state.measuring": "Under way",
   "improve.broken": "Broken",

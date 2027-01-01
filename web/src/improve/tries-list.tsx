@@ -61,7 +61,7 @@ export function TriesList({ imp, measure, tries, open, onOpen }: Props) {
                 <span className="flex h-5 items-center">{MARKS[one.state]}</span>
                 <span className="text-right text-ink-3 tnum">{one.n}</span>
                 <span className={cx("min-w-0 [overflow-wrap:anywhere]", !shown && "line-clamp-2")}>
-                  {one.idea || t(`improve.state.${one.state}`)}
+                  {one.idea || t("improve.noIdea")}
                   {one.lesson && !shown && <span className="block truncate text-xs text-ink-2">{one.lesson}</span>}
                 </span>
                 <span className="text-right tnum">
