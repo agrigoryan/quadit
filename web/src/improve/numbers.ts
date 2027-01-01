@@ -46,9 +46,25 @@ export function gainWords(measure: Measure, was: number | undefined, now: number
   if (measure.unit === "%") return t(`improve.gain.${measure.better}.points`, { n: figure(by) });
   if (was === 0) return t(`improve.gain.${measure.better}.by`, { amount: amount(by, measure.unit) });
   const percent = (by / Math.abs(was)) * 100;
-  return t(`improve.gain.${measure.better}.percent`, {
-    n: figure(percent < 10 ? Number(percent.toPrecision(2)) : Math.round(percent)),
-  });
+  return t(`improve.gain.${measure.better}.percent`, { n: figure(percentRead(percent)) });
+}
+
+/** A percentage as it is read: whole, but two digits where little was gained, or hardly anything is left. */
+function percentRead(percent: number): number {
+  if (percent < 10) return Number(percent.toPrecision(2));
+  return percent > 99 && percent < 100 ? Math.min(99.9, percent) : Math.round(percent);
+}
+
+/** Values for an axis whose every step is so many times the one before: 1, 2, 5, 10, and only the tens where those are many. */
+export function marksByTimes(low: number, high: number): number[] {
+  const out: number[] = [];
+  const tens = Math.log10(high / low) > 2;
+  for (let e = Math.floor(Math.log10(low)); 10 ** e <= high; e++)
+    for (const m of tens ? [1] : [1, 2, 5]) {
+      const mark = Number((m * 10 ** e).toPrecision(3));
+      if (mark >= low && mark <= high) out.push(mark);
+    }
+  return out;
 }
 
 /** Round values for an axis that need not start at 0, all between `low` and `high`. */

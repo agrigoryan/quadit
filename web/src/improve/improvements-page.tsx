@@ -54,10 +54,12 @@ function Improvements({ project }: { project: Project }) {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex h-11 shrink-0 items-center gap-3 border-b border-line pr-2 pl-4">
-        <p className="flex-1 text-xs text-ink-2 tnum">{t("improve.count", { n: all.length })}</p>
-        {all.length > 0 && start("secondary")}
-      </header>
+      {all.length > 0 && (
+        <header className="flex h-11 shrink-0 items-center gap-3 border-b border-line pr-2 pl-4">
+          <p className="flex-1 text-xs text-ink-2 tnum">{t("improve.count", { n: all.length })}</p>
+          {start("secondary")}
+        </header>
+      )}
       {all.length === 0 ? (
         <EmptyState
           icon={<TrendingUp />}

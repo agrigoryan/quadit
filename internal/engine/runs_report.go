@@ -207,15 +207,27 @@ func (c *cx) endRun(run core.Run, end RunEnd, cutAt int64) error {
 }
 
 // answers says whether run's last message is an answer to somebody. A
-// reviewer has said what it has to say with its verdict, and a try is told
-// by what it measured; but a try's agent was also handed what its person
-// wrote meanwhile, and answers that.
+// reviewer has said what it has to say with its verdict, and an
+// improvement's agent with what it proposed and what its try measured; but
+// one that was also handed what somebody wrote answers that.
 func (r runReads) answers(run core.Run) (bool, error) {
-	if run.ReviewID != "" || run.CauseType != causeImprove {
-		return run.ReviewID == "", nil
+	if run.ReviewID != "" {
+		return false, nil
+	}
+	if run.CauseType != causeImprove {
+		if run.CauseType != core.NoteAssigned {
+			return true, nil
+		}
+		w, there, err := WorkOf(r.ctx, r.db, run.ThreadID)
+		if err != nil || !there || w.IsChat() {
+			return true, err
+		}
+		if _, improves, err := r.improving(w.ID); err != nil || !improves {
+			return true, err
+		}
 	}
 	items, err := r.lineItems([]string{core.LineOf(run)})
-	return len(items[core.LineOf(run)]) > 0, err
+	return slices.ContainsFunc(items[core.LineOf(run)], func(n core.Notification) bool { return n.Type != core.NoteAssigned }), err
 }
 
 // heldIn reads, through db at now, the run a report names, refusing it as

@@ -126,6 +126,7 @@ it("says how far a number went, in the words its unit asks for", () => {
   expect(gainWords(measure, 1000, 500)).toBe("50% lower");
   expect(gainWords({ ...measure, unit: "%", better: "higher" }, 71, 82)).toBe("11 points higher");
   expect(gainWords(measure, 1000, 1100)).toBe("");
+  expect(gainWords(measure, 688, 0.1)).toBe("99.9% lower");
 });
 
 it("lists each improvement with what it gained and what is going on, and leads to its page", () => {
@@ -189,6 +190,12 @@ it("puts the measure to its person on its page, and starts with the limits they 
       { type: "improve.approve", args: { id: "i1", limits: { endless: false, target: 800, tries: 30, minutes: 120 } } },
     ]),
   );
+});
+
+it("gives a short time in minutes", () => {
+  const short = { ...proposed, asked: { ...proposed.asked, limits: { tries: 30, minutes: 15 } } } as Improvement;
+  show("/SVA-1", { improvements: [short], tries: [], decisions: [ask] });
+  expect(screen.getByRole("textbox", { name: /minutes/ })).toHaveValue("15");
 });
 
 it("starts one that only a person stops", async () => {

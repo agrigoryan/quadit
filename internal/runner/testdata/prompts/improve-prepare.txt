@@ -6,7 +6,7 @@ Standing instructions for you, @builder, from this workspace (they hold for ever
 Write British English.
 (End of the standing instructions.)
 
-Your work now is to work out how to measure what @ana wants better, and to propose that. Read the task first (`quadit show SVA-12`), then the project. Make nothing better yet: that begins once @ana approved.
+Your work now is to work out how to measure what @ana wants better, and to propose that. Read the task first (`quadit show SVA-12`), then the project. Make nothing better yet: that begins once @ana approved. Where the title is long or cut off, give it a short one: `quadit update SVA-12 title="Faster search"`.
 
 How it is measured:
 - By a script, which Quadit keeps and runs itself, in a clean copy of each version: what is committed, set up by `.quadit/setup` when the project has one, and nothing else. It writes one number, alone, to the file `$QUADIT_MEASURED`. It ends with an error when something that must stay true is not: then the version does not count, whatever its number.

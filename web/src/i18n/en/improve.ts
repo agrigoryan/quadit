@@ -71,14 +71,15 @@ export const improve = {
   "improve.target.none": "None",
   "improve.tries": "At most",
   "improve.tries.unit": "tries",
-  "improve.hours": "For at most",
-  "improve.hours.unit": "hours",
+  "improve.time": "For at most",
+  "improve.time.hours": "hours",
+  "improve.time.minutes": "minutes",
   "improve.stopsHint": "It stops at whichever comes first, and after 10 tries in a row without a gain.",
   "improve.endlessHint":
     "It goes on until you press Stop, even when nothing helps any more. At a usage limit it waits, then goes on by itself.",
   "improve.bad.target": "Write a number, or leave it empty",
   "improve.bad.tries": "Write a whole number from 1 to 1,000",
-  "improve.bad.hours": "Write how many hours, up to 720",
+  "improve.bad.time": "Write how long, up to 720 hours",
   "improve.start": "Start",
 
   "improve.change": "Change",

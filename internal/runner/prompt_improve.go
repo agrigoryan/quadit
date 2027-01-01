@@ -44,6 +44,8 @@ func buildImprovePrompt(f promptFacts, imp seam.GrantImprove, nonce string) (str
 	}
 	fill := strings.NewReplacer("{again}", again, "{agent}", "@"+agent, "{asker}", "@"+asker, "{key}", f.Key, "{run}", f.Run,
 		"{machine}", f.Machine, "{folder}", f.Folder, "{program}", f.Program, "{nonce}", nonce)
+	// That it was given the task is what the rest of the prompt says.
+	f.Items = slices.DeleteFunc(slices.Clone(f.Items), func(it wire.Item) bool { return it.Type == core.NoteAssigned })
 	reply := improveReply
 	if len(f.Items) > 0 {
 		reply = promptReply
@@ -166,7 +168,7 @@ QUADIT-ITEMS-{nonce}`
 
 	improveInterrupted = "An earlier start of this was cut short: look at what it left (`git status`, `git log`, `quadit improve {key}`) and go on from there."
 
-	improvePrepare = "Your work now is to work out how to measure what {asker} wants better, and to propose that. Read the task first (`quadit show {key}`), then the project. Make nothing better yet: that begins once {asker} approved."
+	improvePrepare = "Your work now is to work out how to measure what {asker} wants better, and to propose that. Read the task first (`quadit show {key}`), then the project. Make nothing better yet: that begins once {asker} approved. Where the title is long or cut off, give it a short one: `quadit update {key} title=\"Faster search\"`."
 
 	improveBroken = "What you proposed could not measure the version it starts from, so {asker} was not asked yet. Find out why, and propose one that works. What went wrong:\n{facts}"
 

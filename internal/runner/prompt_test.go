@@ -286,12 +286,16 @@ func TestTheImprovementPromptsAreTheirs(t *testing.T) {
 		of  seam.GrantImprove
 		set func(p *promptFacts)
 	}{
-		"improve-prepare":        {seam.GrantImprove{Of: preparing}, func(p *promptFacts) { p.Items = []wire.Item{said}; p.Instructions = "Write British English." }},
-		"improve-prepare-broken": {seam.GrantImprove{Of: broken}, func(p *promptFacts) { p.Resuming = true }},
-		"improve-asked":          {seam.GrantImprove{Of: asked}, func(p *promptFacts) { p.Resuming, p.Items = true, []wire.Item{said} }},
-		"improve-try-first":      {seam.GrantImprove{Of: first, Tries: []core.Try{{N: 1, State: core.TryChanging}}}, func(p *promptFacts) { p.Resuming = true }},
-		"improve-try":            {seam.GrantImprove{Of: improvement(core.ImproveRunning), Tries: append(slices.Clone(tries), changing)}, func(p *promptFacts) { p.Resuming = true }},
-		"improve-try-fresh":      {seam.GrantImprove{Of: improvement(core.ImproveRunning), Tries: append(slices.Clone(tries), changing)}, func(p *promptFacts) { p.Items, p.Interrupted = []wire.Item{said}, true }},
+		"improve-prepare": {seam.GrantImprove{Of: preparing}, func(p *promptFacts) {
+			p.Items = []wire.Item{{Seq: 8, Type: core.NoteAssigned, Author: "ana"}, said}
+			p.Instructions = "Write British English."
+		}},
+		"improve-prepare-assigned": {seam.GrantImprove{Of: preparing}, func(p *promptFacts) { p.Items = []wire.Item{{Seq: 8, Type: core.NoteAssigned, Author: "ana"}} }},
+		"improve-prepare-broken":   {seam.GrantImprove{Of: broken}, func(p *promptFacts) { p.Resuming = true }},
+		"improve-asked":            {seam.GrantImprove{Of: asked}, func(p *promptFacts) { p.Resuming, p.Items = true, []wire.Item{said} }},
+		"improve-try-first":        {seam.GrantImprove{Of: first, Tries: []core.Try{{N: 1, State: core.TryChanging}}}, func(p *promptFacts) { p.Resuming = true }},
+		"improve-try":              {seam.GrantImprove{Of: improvement(core.ImproveRunning), Tries: append(slices.Clone(tries), changing)}, func(p *promptFacts) { p.Resuming = true }},
+		"improve-try-fresh":        {seam.GrantImprove{Of: improvement(core.ImproveRunning), Tries: append(slices.Clone(tries), changing)}, func(p *promptFacts) { p.Items, p.Interrupted = []wire.Item{said}, true }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			facts := promptFacts{Agent: "builder", AskedBy: "@ana", Key: "SVA-12", Run: "01a27e00-0000-7000-8000-0000000000aa", Machine: "mac", Folder: "~/devel/sva",

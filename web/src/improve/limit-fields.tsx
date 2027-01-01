@@ -3,47 +3,54 @@
 // that runs is changed.
 
 import { useState } from "react";
-import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import type { LimitArgs } from "@/types/changes.gen";
 import type { ImproveLimits } from "@/types/improve";
 import { Input } from "@/ui/input";
-import { Radio, RadioGroup } from "@/ui/radio-group";
+import { Segmented } from "@/ui/segmented";
 
 /** As they are typed. */
 interface Typed {
   endless: boolean;
   target: string;
   tries: string;
-  hours: string;
+  time: string;
+  /** What the time is in, as it was first given: a short one reads badly in hours. */
+  unit: "minutes" | "hours";
 }
 
-type Field = "target" | "tries" | "hours";
+type Field = "target" | "tries" | "time";
 /** The fields shown here, as a form's errors name them (ui/form.tsx useFieldErrors). */
-export const LIMIT_FIELDS: string[] = ["target", "tries", "hours"] satisfies Field[];
+export const LIMIT_FIELDS: string[] = ["target", "tries", "time"] satisfies Field[];
 
 const TRIES_MOST = 1000;
-const HOURS_MOST = 720;
+const MINUTES_MOST = 720 * 60;
+const MINUTES = { minutes: 1, hours: 60 };
 
-const typed = (limits: ImproveLimits): Typed => ({
-  endless: !!limits.endless,
-  target: limits.target === undefined ? "" : String(limits.target),
-  tries: String(limits.tries ?? ""),
-  hours: String(Number(((limits.minutes ?? 0) / 60).toFixed(2))),
-});
+function typed(limits: ImproveLimits): Typed {
+  const minutes = limits.minutes ?? 0;
+  const unit = minutes > 0 && minutes < 60 ? "minutes" : "hours";
+  return {
+    endless: !!limits.endless,
+    target: limits.target === undefined ? "" : String(limits.target),
+    tries: String(limits.tries ?? ""),
+    time: String(Number((minutes / MINUTES[unit]).toFixed(2))),
+    unit,
+  };
+}
 
 /** What is typed as a number: "1,500" too. */
 const number = (text: string) => (text.trim() === "" ? Number.NaN : Number(text.replaceAll(",", "")));
 
 /** What is wrong with what is typed, by field; nothing for limits that do not hold. */
-function wrong({ endless, target, tries, hours }: Typed): Partial<Record<Field, string>> {
+function wrong({ endless, target, tries, time, unit }: Typed): Partial<Record<Field, string>> {
   if (endless) return {};
   const made = number(tries);
-  const long = number(hours);
+  const long = number(time) * MINUTES[unit];
   return {
     ...(target.trim() && !Number.isFinite(number(target)) ? { target: t("improve.bad.target") } : {}),
     ...(Number.isInteger(made) && made >= 1 && made <= TRIES_MOST ? {} : { tries: t("improve.bad.tries") }),
-    ...(long > 0 && long <= HOURS_MOST ? {} : { hours: t("improve.bad.hours") }),
+    ...(long > 0 && long <= MINUTES_MOST ? {} : { time: t("improve.bad.time") }),
   };
 }
 
@@ -72,7 +79,7 @@ export function useLimits(from: ImproveLimits): LimitsTyped {
             endless: false,
             target: now.target.trim() ? number(now.target) : null,
             tries: number(now.tries),
-            minutes: Math.max(1, Math.round(number(now.hours) * 60)),
+            minutes: Math.max(1, Math.round(number(now.time) * MINUTES[now.unit])),
           },
   };
 }
@@ -90,30 +97,20 @@ export function LimitFields({ limits: { typed: now, set, errors }, unit, why, re
   const fields: { name: Field; label: string; unit: string | undefined; width: string }[] = [
     { name: "target", label: t("improve.target"), unit, width: "w-24" },
     { name: "tries", label: t("improve.tries"), unit: t("improve.tries.unit"), width: "w-20" },
-    { name: "hours", label: t("improve.hours"), unit: t("improve.hours.unit"), width: "w-20" },
+    { name: "time", label: t("improve.time"), unit: t(`improve.time.${now.unit}`), width: "w-20" },
   ];
-  const error = errors.target ?? errors.tries ?? errors.hours ?? refused.target ?? refused.tries;
+  const error = errors.target ?? errors.tries ?? errors.time ?? refused.target ?? refused.tries;
   return (
-    <div className="flex flex-col gap-3">
-      <RadioGroup
+    <div className="flex flex-col items-start gap-3">
+      <Segmented
         label={t("improve.stops")}
         value={now.endless ? "endless" : "limit"}
         onChange={(mode) => set({ endless: mode === "endless" })}
-        className="flex w-fit max-w-full items-center rounded-md bg-sunken p-0.5"
-      >
-        {(["limit", "endless"] as const).map((mode) => (
-          <Radio
-            key={mode}
-            value={mode}
-            className={cx(
-              "h-7 rounded-sm px-2.5 text-sm font-medium max-md:h-9",
-              (mode === "endless") === now.endless ? "bg-surface text-ink shadow-card" : "text-ink-2 hover:text-ink",
-            )}
-          >
-            {t(`improve.stops.${mode}`)}
-          </Radio>
-        ))}
-      </RadioGroup>
+        options={[
+          { value: "limit", label: t("improve.stops.limit") },
+          { value: "endless", label: t("improve.stops.endless") },
+        ]}
+      />
       {now.endless ? (
         <p className="max-w-prose text-sm text-ink-2">{t("improve.endlessHint")}</p>
       ) : (
@@ -123,14 +120,16 @@ export function LimitFields({ limits: { typed: now, set, errors }, unit, why, re
               <label key={field.name} className="flex flex-col gap-1 text-xs text-ink-2">
                 {field.label}
                 <span className="flex items-center gap-1.5 text-sm">
-                  <Input
-                    value={now[field.name]}
-                    inputMode="decimal"
-                    placeholder={field.name === "target" ? t("improve.target.none") : undefined}
-                    aria-invalid={!!errors[field.name]}
-                    onChange={(e) => set({ [field.name]: e.target.value })}
-                    className={cx(field.width, "tnum max-md:h-9")}
-                  />
+                  <span className={field.width}>
+                    <Input
+                      value={now[field.name]}
+                      inputMode="decimal"
+                      placeholder={field.name === "target" ? t("improve.target.none") : undefined}
+                      aria-invalid={!!errors[field.name]}
+                      onChange={(e) => set({ [field.name]: e.target.value })}
+                      className="tnum max-md:h-9"
+                    />
+                  </span>
                   {field.unit}
                 </span>
               </label>

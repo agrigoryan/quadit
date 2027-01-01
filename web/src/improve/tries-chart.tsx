@@ -7,7 +7,7 @@
 import "@/insights/viz.css";
 import { type KeyboardEvent, type PointerEvent, useState } from "react";
 import { pointsOf, type Point } from "@/improve/best-line";
-import { amount, figure, gain, marksBetween } from "@/improve/numbers";
+import { amount, figure, gain, marksBetween, marksByTimes } from "@/improve/numbers";
 import { ChartTip, numberWidth, useWidth } from "@/insights/charts/base";
 import { t } from "@/lib/i18n";
 import type { Improvement, Measure, Try } from "@/types/improve";
@@ -30,15 +30,30 @@ interface Props {
   onOpen: (n: number) => void;
 }
 
-/** From where to where the axis runs: the start, every best and the target, with air around them. */
-function span(points: Point[], measure: Measure, target: number | undefined) {
+/** How many times the smallest value the largest is for the axis to go by times: what follows a large gain is else one flat line. */
+const BY_TIMES = 10;
+
+const asIs = { to: (v: number) => v, from: (v: number) => v };
+const byTimes = { to: Math.log10, from: (v: number) => 10 ** v };
+
+/** From where to where the axis runs, and how: the start, every best and the target, with air around them. */
+function axis(points: Point[], measure: Measure, target: number | undefined) {
   const inside = [...points.map((p) => p.best), ...(target === undefined ? [] : [target])];
-  const low = Math.min(...inside);
-  const high = Math.max(...inside);
+  const least = Math.min(...inside);
+  const scale = least > 0 && Math.max(...inside) / least >= BY_TIMES ? byTimes : asIs;
+  const low = scale.to(least);
+  const high = scale.to(Math.max(...inside));
   const room = high - low || Math.abs(high) * 0.2 || 1;
   const far = room * WORSE;
   const near = room * 0.1;
-  return measure.better === "lower" ? { low: low - near, high: high + far } : { low: low - far, high: high + near };
+  const ends =
+    measure.better === "lower" ? { low: low - near, high: high + far } : { low: low - far, high: high + near };
+  const marks = (scale === asIs ? marksBetween : marksByTimes)(scale.from(ends.low), scale.from(ends.high));
+  // What lies past an end is drawn at it.
+  const up = (v: number) =>
+    (Math.min(ends.high, Math.max(ends.low, v <= 0 && scale === byTimes ? ends.low : scale.to(v))) - ends.low) /
+    (ends.high - ends.low);
+  return { marks, up };
 }
 
 function Mark({ point, x, y, r }: { point: Point; x: number; y: number; r: number }) {
@@ -71,14 +86,13 @@ export function TriesChart({ imp, measure, tries, working, onOpen }: Props) {
   if (!first || !last) return null;
 
   const target = imp.limits.endless ? undefined : imp.limits.target;
-  const { low, high } = span(points, measure, target);
-  const marks = marksBetween(low, high);
+  const { marks, up } = axis(points, measure, target);
   const gutter = Math.max(30, 10 + Math.max(...marks.map((m) => numberWidth(figure(m)))));
   const plotW = Math.max(1, width - gutter - RIGHT);
   const plotH = H - TOP - AXIS;
   const n = Math.max(ROOM, last.n + (working ? 1 : 0));
   const x = (i: number) => gutter + (i / n) * plotW;
-  const y = (v: number) => TOP + ((high - Math.min(high, Math.max(low, v))) / (high - low)) * plotH;
+  const y = (v: number) => TOP + (1 - up(v)) * plotH;
   const place = (p: Point) => y(p.value ?? p.best);
   // Hundreds of tries stand closer than a dot is wide: they are drawn smaller.
   const r = Math.min(5.5, Math.max(2.5, plotW / n / 2.4));

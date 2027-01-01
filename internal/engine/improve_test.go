@@ -227,6 +227,21 @@ func TestOnlyAPersonsWordsAreAnsweredDuringATry(t *testing.T) {
 	}
 }
 
+// What its agent proposes is put to its person as one question, not with a
+// reply beside it.
+func TestAProposalIsAllItsAgentSays(t *testing.T) {
+	t.Parallel()
+	is := improveWorld(t, testdb.SQLite(t))
+	is.start()
+	is.ok("a shorter title", is.says("task.update", M{"id": is.key, "title": "Faster board"}))
+	is.ok("propose", is.says("improve.propose", M{"what": "Time to open the board", "better": "lower", "script": "echo 1 > \"$QUADIT_MEASURED\""}))
+	is.ends(seam.Ended{State: core.RunDone, Final: "I worked out how to measure it."})
+	n, err := is.db().Count(is.ctx(), "messages", store.Eq("author_id", is.agentID()))
+	if is.ok("count", err); n != 0 {
+		t.Errorf("its agent said %d more things", n)
+	}
+}
+
 func TestAMeasureThatDoesNotWorkGoesBackToItsAgent(t *testing.T) {
 	t.Parallel()
 	is := improveWorld(t, testdb.SQLite(t))
