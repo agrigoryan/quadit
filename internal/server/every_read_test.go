@@ -1574,12 +1574,12 @@ func weeksAgo(day string) string {
 	var offset int
 	at, err := time.Parse("2006-01-02", day)
 	if _, scanErr := fmt.Sscanf(day, "<day%d>", &offset); scanErr == nil {
-		at, err = time.Now().Add(readsShift()).UTC().Truncate(24*time.Hour).AddDate(0, 0, offset), nil
+		at, err = readsStart().UTC().Truncate(24*time.Hour).AddDate(0, 0, offset), nil
 	}
 	if err != nil {
 		return day
 	}
-	today := time.Now().Add(readsShift()).UTC().Truncate(24 * time.Hour)
+	today := readsStart().UTC().Truncate(24 * time.Hour)
 	thisWeek := today.AddDate(0, 0, -((int(today.Weekday()) + 6) % 7))
 	return fmt.Sprintf("<week-%d>", int(thisWeek.Sub(at).Hours()/24/7))
 }
