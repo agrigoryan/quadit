@@ -750,8 +750,8 @@ func (r *claudeTalk) taken(id string) []Event {
 // letGo closes the input once nothing more is to come of it: the turn over,
 // no message on its way, and nothing at work in the background, whose end
 // begins another turn. A command left there may never end, and with its
-// input closed Claude Code (2.1.358) waited for one past the 10 minutes it
-// documents, out of reach: open, the agent can be asked to look at it.
+// input closed Claude Code (2.1.358) waited 30 minutes for one, out of
+// reach: open, the agent can be asked to look at it before.
 func (r *claudeTalk) letGo() {
 	if !r.over && !r.turning && len(r.said) == 0 && r.aside == 0 {
 		r.over = true
