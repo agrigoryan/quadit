@@ -108,7 +108,13 @@ func (o *Options) parseFlags(fs *flag.FlagSet, args []string) {
 
 // comingFromOld is what to do with the data of Quadit 0.12 or earlier,
 // which this version neither upgrades nor restores (store.OldestSchema).
-const comingFromOld = `upgrade it to 0.12.1 if it is older and make a backup with 0.12.1, then start with a fresh data folder and run "quadit import-old" with that backup`
+const comingFromOld = `upgrade it to 0.12.1 if it is older and make a backup with 0.12.1, then start with a fresh data folder and run "quadit import-old" with that backup; the steps, also for when 0.12.1 is already replaced: https://github.com/agrigoryan/quadit/blob/main/docs/install.md#coming-from-012-or-earlier`
+
+// exitOldData is how quadit serve ends when it refuses the data of Quadit
+// 0.12 or earlier. Starting again changes nothing, so the systemd service
+// does not (packaging/quadit.service), and the desktop app says what to do
+// (desktop/src/main/local-server.ts).
+const exitOldData = 3
 
 // comingFromUnreleased is what to do with the data of a build that was
 // never released (schema versions 39 to 51): it is not carried.
@@ -132,7 +138,7 @@ func (o *Options) Open(ctx context.Context) (store.Store, *auth.Sealer, error) {
 		st, err = sqlite.Open(ctx, path)
 	}
 	if errors.Is(err, store.ErrOldDatabase) {
-		return nil, nil, fmt.Errorf("%w: %s", err, comingFromOld)
+		return nil, nil, fmt.Errorf("%w: the data is safe, nothing in it was changed; to bring it over, %s", err, comingFromOld)
 	}
 	if errors.Is(err, store.ErrUnreleasedDatabase) {
 		return nil, nil, fmt.Errorf("%w: %s", err, comingFromUnreleased)
@@ -356,6 +362,9 @@ func Serve(args []string, version string) int {
 	st, sealer, err := o.Open(ctx)
 	if err != nil {
 		log.Error("cannot start", "err", err)
+		if errors.Is(err, store.ErrOldDatabase) {
+			return exitOldData
+		}
 		return 1
 	}
 	defer st.Close()

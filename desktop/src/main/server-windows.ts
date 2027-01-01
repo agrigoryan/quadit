@@ -64,9 +64,10 @@ import {
   type WebPreferences,
 } from "electron";
 import { AppSignIn } from "@/main/app-sign-in";
-import { ConnectionErrors } from "@/main/connection-error";
+import { ConnectionErrors, type ConnectionErrorWords } from "@/main/connection-error";
 import { giveContextMenu } from "@/main/context-menu";
 import { NoticeGate } from "@/main/notices";
+import type { Reach } from "@/main/local-server";
 import { PendingLoads } from "@/main/pending-loads";
 import { HANDOFF_HEADER } from "@/main/handoff";
 import { appPage, browserAddress, isHandoffPage, isOwnPage } from "@/main/origins";
@@ -112,7 +113,7 @@ export interface WindowsSetup {
   /** The bundled sign-in bar page for a server. */
   signInBarUrl(serverId: string): string;
   /** The bundled page saying a server's page could not be loaded, with what it says. */
-  connectionErrorUrl(words: { name: string; origin: string; reason: string }): string;
+  connectionErrorUrl(words: ConnectionErrorWords): string;
   /** Starts the browser sign-in for a server. */
   signIn(serverId: string): void;
   /** Where the pages' summaries and their answers to requests go. */
@@ -124,7 +125,7 @@ export interface WindowsSetup {
    * for a server elsewhere; for the one the app runs on this computer, once
    * it has started (ok) or failed to (not, and why).
    */
-  whenReachable(serverId: string): Promise<{ ok: true } | { ok: false; reason: string }>;
+  whenReachable(serverId: string): Promise<Reach>;
   /**
    * Signs a server's window in without a form where the app can (the
    * server on this computer, through its app key) and the window's session,
@@ -157,7 +158,7 @@ export class ServerWindows {
   private gate = new NoticeGate();
   private errors: ConnectionErrors;
   private sessions = new WeakSet<Session>();
-  private loads: PendingLoads<string, Load, { ok: true } | { ok: false; reason: string }>;
+  private loads: PendingLoads<string, Load, Reach>;
   private appSignIn: AppSignIn;
   private quitting = false;
   /** The window made for the server about to be added (cover), and the id that server is to have. */
@@ -619,12 +620,17 @@ export class ServerWindows {
   }
 
   /** A load whose wait is over: loaded when the server can be reached, and otherwise the reason shown over the window. */
-  private arrive(serverId: string, load: Load, reach: { ok: true } | { ok: false; reason: string }) {
+  private arrive(serverId: string, load: Load, reach: Reach) {
     const win = this.windows.get(serverId);
     const server = this.store.get(serverId);
     if (!win || win.isDestroyed() || !server) return;
     if (!reach.ok) {
-      this.errors.show(win, load.url, { name: server.name, origin: server.origin, reason: reach.reason });
+      this.errors.show(win, load.url, {
+        name: server.name,
+        origin: server.origin,
+        reason: reach.reason,
+        ...(reach.oldData ? { oldData: "yes" } : {}),
+      });
       return;
     }
     void win.webContents

@@ -256,6 +256,21 @@ describe("LocalServer", () => {
     expect(state.kind === "failed" && state.log.at(-1)).toBe('level=ERROR msg="database is locked"');
   });
 
+  it("says at once that the data of an earlier Quadit is safe and how it comes over, and starts nothing again", async () => {
+    const { server, clock, spawned } = setUp();
+    await server.setUp();
+    await clock.advance(0);
+    spawned.at(-1)?.process.emit("exit", 3, null);
+    await clock.advance(60_000);
+    expect(spawned).toHaveLength(1);
+    expect(server.state()).toMatchObject({
+      kind: "failed",
+      reason: expect.stringMatching(/^Your data is safe, and nothing in it was changed\./),
+      oldData: true,
+    });
+    expect(await server.whenRunning()).toMatchObject({ ok: false, oldData: true });
+  });
+
   it("gives a server that ran a good while its restarts back", async () => {
     const { server, clock, spawned } = setUp();
     await server.setUp();

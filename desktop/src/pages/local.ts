@@ -46,6 +46,8 @@ export function localDetails(view: LocalServerView): HTMLElement[] {
   const { state } = view;
   const said = describeLocal(state);
   const parts: HTMLElement[] = [make("span", said.text, said.warn ? "status warn" : "status")];
+  if (state.kind === "failed" && state.oldData)
+    parts.push(button("Open the guide", () => api.openOldDataGuide(), "primary"));
   if (state.kind === "failed" && state.log.length) {
     const log = make("pre", state.log.join("\n"), "diff");
     log.setAttribute("aria-label", "The server's last log lines");

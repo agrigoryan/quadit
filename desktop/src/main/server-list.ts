@@ -60,6 +60,9 @@ export interface ServerListSetup {
   mayStop(control: LocalEnd): Promise<boolean>;
 }
 
+/** How the data of Quadit 0.12 or earlier comes into this version, from the desktop app. */
+const OLD_DATA_GUIDE = "https://github.com/agrigoryan/quadit/blob/main/docs/install.md#from-the-desktop-app";
+
 export class ServerList {
   private win: BrowserWindow | undefined;
   private invitation: Invitation | null = null;
@@ -90,6 +93,7 @@ export class ServerList {
       },
       dismissSignInBar: (sender) => windows.dismissBar(sender),
       retryServer: (sender) => windows.retryFrom(sender),
+      openOldDataGuide: () => void shell.openExternal(OLD_DATA_GUIDE),
       summaries: (): SummaryView[] =>
         requests.summaries().flatMap(({ serverId, summary, listening }) => {
           const server = store.get(serverId);

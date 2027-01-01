@@ -21,10 +21,13 @@ const ABORTED = -3;
 const FIRST_RETRY_MS = 10_000;
 const LAST_RETRY_MS = 60_000;
 
+/** What the page says, in its query. `oldData`: the server refused the data of an earlier Quadit, and the page offers the guide. */
+export type ConnectionErrorWords = { name: string; origin: string; reason: string; oldData?: "yes" };
+
 export interface ConnectionErrorSetup {
   pagesPreload: string;
   /** The bundled error page, with what it says in its query. */
-  pageUrl(words: { name: string; origin: string; reason: string }): string;
+  pageUrl(words: ConnectionErrorWords): string;
 }
 
 interface Failure {
@@ -81,7 +84,7 @@ export class ConnectionErrors {
   }
 
   /** Shows the error over the window, about `url`, which it tries again later. */
-  show(win: BrowserWindow, url: string, words: { name: string; origin: string; reason: string }) {
+  show(win: BrowserWindow, url: string, words: ConnectionErrorWords) {
     let failure = this.failures.get(win);
     if (!failure) {
       const view = new WebContentsView({

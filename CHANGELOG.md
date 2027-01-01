@@ -4,12 +4,14 @@ What changed in each release of Quadit, newest first. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-31
+
 Quadit now runs your agents itself. You say what you want in a project's Agent chat, and Quadit starts Claude Code, Codex or Antigravity on its own machine, shows what it does and merges the finished work. Agents no longer connect from other computers and listen for work.
 
 ### Upgrading
 
 - The data of 0.12 and earlier is not upgraded in place. The new server refuses it, changing nothing in it; make a backup with 0.12.1 (upgrade to it first from an older version) and bring it into a fresh install with `quadit import-old`. Tasks, pages, comments, decisions, files and the audit log come with their ids and times; API tokens, sign-in sessions, invitations, push subscriptions, the inbox, the activity history and the file storage setting do not. Approvals still waiting come closed, and a helper agent's open tasks come assigned to no one ([what comes and what does not](docs/install.md#coming-from-012-or-earlier)).
-- With the desktop app's server on this computer, back up with the old app before you install the new one ([steps](docs/install.md#from-the-desktop-app)).
+- With the desktop app's server on this computer, back up with the old app before you install the new one ([steps](docs/install.md#from-the-desktop-app)) If you have installed the new one already, your data is safe: the app says so and opens the steps, which say how to make the backup then.
 - Every agent comes over suspended. Give each a program in Settings → Agents and turn it on, turn on Run agents in Admin → Agents, and set each project's source, the folder its agents work in ([Working with agents](docs/agents.md)).
 - Agents work on the server's machine only. To have them work on your computer, run the server there, as the desktop app does.
 - An archive made by 0.12 or earlier cannot be restored, whole or one item of it: one of 0.12.1 goes in with `quadit import-old`. Restoring an archive of this version leaves the agents off and ends the runs that were open.
@@ -440,7 +442,8 @@ The first public release.
 - A desktop app for macOS, Windows and Linux (pre-release, not signed yet): a window for each server, sign-in through the browser, answers from a notification or the menu bar, quick capture, and Connect, which sets up Claude Code, Codex and other agent harnesses to work in Quadit.
 - Install with the install script, Homebrew, Docker (`ghcr.io/agrigoryan/quadit`), `.deb` and `.rpm` packages with a systemd service, or the archives on GitHub Releases.
 
-[Unreleased]: https://github.com/agrigoryan/quadit/compare/v0.12.1...HEAD
+[Unreleased]: https://github.com/agrigoryan/quadit/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/agrigoryan/quadit/releases/tag/v0.13.0
 [0.12.1]: https://github.com/agrigoryan/quadit/releases/tag/v0.12.1
 [0.12.0]: https://github.com/agrigoryan/quadit/releases/tag/v0.12.0
 [0.11.0]: https://github.com/agrigoryan/quadit/releases/tag/v0.11.0

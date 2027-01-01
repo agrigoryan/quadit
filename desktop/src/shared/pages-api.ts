@@ -20,8 +20,12 @@ export type LocalState =
   | { kind: "stopped" }
   | { kind: "starting" }
   | { kind: "running" }
-  /** `log` is the last lines of the server's log. */
-  | { kind: "failed"; reason: string; log: string[] };
+  /**
+   * `log` is the last lines of the server's log. `oldData`: it refused the
+   * data of Quadit 0.12 or earlier, which the guide says how to bring over
+   * (openOldDataGuide).
+   */
+  | { kind: "failed"; reason: string; log: string[]; oldData?: true };
 
 export type LocalControl = "start" | "stop" | "restart";
 
@@ -103,6 +107,8 @@ export interface PagesApi {
   dismissSignInBar(): void;
   /** Loads again the server's page that the connection error it sits over is about. */
   retryServer(): void;
+  /** Opens, in the browser, the steps that bring the data of Quadit 0.12 or earlier into this version. */
+  openOldDataGuide(): void;
 
   localServer(): Promise<LocalServerView>;
   /**

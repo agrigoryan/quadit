@@ -41,6 +41,8 @@
 //     fails is stopped and shown as failed.
 //   - One that exits on its own is started again a few times, a little
 //     later each time, then shown as failed with the last lines of its log.
+//   - One that refuses the data of Quadit 0.12 or earlier says so by its
+//     exit code: it is shown as failed at once, with what to do.
 //   - It runs the agents. When the app quits, it asks the server what of
 //     theirs is under way, and pauses them (agents, quit-agents.ts): routes
 //     for the app alone, with its key and no cookies.
@@ -92,6 +94,12 @@ const STOP_LIMIT_MS = 10_000;
 const PORT_WAIT_MS = 8_000;
 /** The waits before each start again after the server exited on its own; then it is shown as failed. */
 const RESTART_DELAYS_MS = [1_000, 3_000, 10_000];
+/** How quadit serve ends when it refuses the data of Quadit 0.12 or earlier, changing nothing in it (internal/app, exitOldData). */
+const EXIT_OLD_DATA = 3;
+const OLD_DATA_WORDS =
+  "Your data is safe, and nothing in it was changed. It is from an earlier version of Quadit, which this version " +
+  "cannot open as it is: it comes over from a backup. The guide has the steps, and how to make the backup if the " +
+  "earlier version is already replaced.";
 /** A server that ran this long before it exited gets its starts again back. */
 const STEADY_MS = 60_000;
 /** The header that says a request is the app that runs the server: the app key. */
@@ -122,6 +130,9 @@ export interface AgentsNow {
 
 /** What the app asks of its server's agents: how they stand (renewing a quit pause), to pause them for a quit, or to resume them. */
 export type AgentsStep = "read" | "pause" | "resume";
+
+/** Whether the server can be reached, or why not; `oldData` as in LocalState. */
+export type Reach = { ok: true } | { ok: false; reason: string; oldData?: true };
 
 export class LocalServer {
   readonly available: boolean;
@@ -175,11 +186,11 @@ export class LocalServer {
    * another program held the port would hand that program this server's
    * sign-in.
    */
-  async whenRunning(): Promise<{ ok: true } | { ok: false; reason: string }> {
+  async whenRunning(): Promise<Reach> {
     await this.settled();
     const state = this.current;
     if (state.kind === "running") return { ok: true };
-    if (state.kind === "failed") return { ok: false, reason: state.reason };
+    if (state.kind === "failed") return { ok: false, reason: state.reason, oldData: state.oldData };
     return {
       ok: false,
       reason:
@@ -516,9 +527,17 @@ export class LocalServer {
       exitedNow();
       if (generation === this.generation) void this.exitedOnItsOwn(why, again);
     };
-    child.once("exit", (code, signal) =>
-      end(`The server stopped unexpectedly (${code !== null ? `exit code ${code}` : `signal ${signal}`}).`, true),
-    );
+    child.once("exit", (code, signal) => {
+      if (code === EXIT_OLD_DATA && generation === this.generation) {
+        // Nothing is left for `end` to do: starting it again would be refused again.
+        this.generation++;
+        end("", false);
+        this.runningSince = null;
+        this.set({ kind: "failed", reason: OLD_DATA_WORDS, log: [], oldData: true });
+        return;
+      }
+      end(`The server stopped unexpectedly (${code !== null ? `exit code ${code}` : `signal ${signal}`}).`, true);
+    });
     child.once("error", (err) => end(`The server could not be run: ${err.message}`, false));
 
     const started = clock.now();

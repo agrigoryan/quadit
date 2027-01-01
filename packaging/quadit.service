@@ -19,6 +19,8 @@ WorkingDirectory=/var/lib/quadit
 ExecStart=/usr/bin/quadit serve
 Restart=on-failure
 RestartSec=5
+# Data of 0.12 or earlier, which the log says how to bring over: starting again would not help.
+RestartPreventExitStatus=3
 # Lets --tls-domain take ports 443 and 80 without running as root.
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 NoNewPrivileges=true

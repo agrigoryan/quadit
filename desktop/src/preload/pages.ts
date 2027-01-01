@@ -54,6 +54,9 @@ const api: PagesApi = {
   retryServer() {
     void ipcRenderer.invoke(PAGES_CHANNEL + "retryServer");
   },
+  openOldDataGuide() {
+    void ipcRenderer.invoke(PAGES_CHANNEL + "openOldDataGuide");
+  },
 };
 
 contextBridge.exposeInMainWorld("quaditPages", api);

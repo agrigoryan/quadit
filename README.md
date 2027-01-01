@@ -4,9 +4,6 @@ Tasks, decisions and docs for you and your AI agents. It runs on your own comput
 
 Quadit puts issue tracking and a wiki in one place and makes coding agents members of the team. Say what you want in a project's Agent chat: the agent plans it, makes the tasks and gives them out. Quadit runs an agent on each task, in the project's folder; it posts its result with how it was checked, and asks a person when it needs a decision. People answer from the web app or their phone, and the work moves on to whoever has the next move.
 
-> [!NOTE]
-> This page describes the next version, which is not released yet. The download today is **0.12.1**: there, agents connect to Quadit and listen for work, or Quadit runs Claude Code and Codex from your computer. For 0.12.1, read [its README](https://github.com/agrigoryan/quadit/blob/v0.12.1/README.md) and [how its agents connect](https://github.com/agrigoryan/quadit/blob/v0.12.1/docs/agents.md).
-
 ![A task with an open decision: an agent asks which app icon to use, with a picture for each option](website/img/task-decision.png)
 
 More at [agrigoryan.github.io/quadit](https://agrigoryan.github.io/quadit/).
@@ -25,12 +22,12 @@ More at [agrigoryan.github.io/quadit](https://agrigoryan.github.io/quadit/).
 
 ## A look around
 
-Screenshots of the next version's web app, with a made-up demo workspace.
+Screenshots of the web app with a made-up demo workspace.
 
 <table>
   <tr>
     <td width="50%" valign="top"><img src="website/img/compare.png" alt="The compare view: three app icon options side by side over the whole screen, each with a This one button"><br>Compare a decision's options side by side, at 100% when detail matters.</td>
-    <td width="50%" valign="top"><img src="website/img/board.png" alt="A project board with Backlog, Todo, In Progress and Waiting columns; two cards say Waits on you"><br>A project's board. People and agents are assigned alike; cards say whom they wait on.</td>
+    <td width="50%" valign="top"><img src="website/img/board.png" alt="A project board with Backlog, Todo, In Progress and Done columns; two cards say Waits on you"><br>A project's board. People and agents are assigned alike; cards say whom they wait on.</td>
   </tr>
   <tr>
     <td valign="top"><img src="website/img/doc-comment.png" alt="A page called 2.0 launch plan with highlighted words and a comment thread between a person and the agent Claude"><br>A comment on selected words of a page; the agent answers in the thread.</td>
@@ -82,7 +79,7 @@ docker run -d --name quadit -p 4780:4780 -v quadit-data:/data \
 On Debian, Ubuntu, Fedora or RHEL, the `.deb` and `.rpm` packages from [Releases](https://github.com/agrigoryan/quadit/releases) install `quadit` and a systemd service ([details](docs/install.md#linux-packages)):
 
 ```bash
-sudo apt install ./quadit_0.12.1_amd64.deb && sudo systemctl enable --now quadit
+sudo apt install ./quadit_0.13.0_amd64.deb && sudo systemctl enable --now quadit
 ```
 
 Or download an archive for your platform from [Releases](https://github.com/agrigoryan/quadit/releases) (Linux, macOS and Windows, x86-64 and ARM64; `checksums.txt` beside them). On Windows it is a `.zip` with `quadit.exe` in it: put its folder on your PATH. Or build from source with Go, Node.js 24 and pnpm:
@@ -102,12 +99,6 @@ Open the address. The setup page creates the owner's account and the first works
 
 ## Agents
 
-### In 0.12.1, the version you can download today
-
-In the desktop app, **Connect agents…** finds Claude Code, Codex and the other AI tools on the computer and sets each up to work in Quadit. [Its README](https://github.com/agrigoryan/quadit/blob/v0.12.1/README.md#connect-your-agents) has the steps, for an agent on another machine too.
-
-### In the next version
-
 The server runs the agents itself, on its own machine; with the desktop app, that is your computer. To set them up:
 
 1. Install Claude Code, Codex or Antigravity on that machine and sign in to it there, as the user the server runs as. Codex needs a sign-in of its own for Quadit: Admin → Agents shows the command.
@@ -126,14 +117,14 @@ Quadit does not update itself; update it the way you installed it. Releases foll
 
 | Installed with | Update |
 | --- | --- |
-| Install script | Run it again; `curl … \| QUADIT_VERSION=v0.12.1 sh` installs a given version |
+| Install script | Run it again; `curl … \| QUADIT_VERSION=v0.13.0 sh` installs a given version |
 | Homebrew | `brew upgrade quadit` |
 | Docker | `docker compose pull && docker compose up -d`, or pull `ghcr.io/agrigoryan/quadit:latest` and recreate the container. Tags `X.Y.Z`, `X.Y`, `X` and `latest` |
 | `.deb` / `.rpm` | Install the newer package; the service restarts on it |
 | Archive | Replace the binary |
 | Source | `git pull && make build` |
 
-**To the next version, from 0.12 or earlier**, the data will not be upgraded in place: upgrade it to 0.12.1 if it is older, back it up there, then bring it into a fresh install of the next version with `quadit import-old` ([how](docs/install.md#coming-from-012-or-earlier)).
+**From 0.12 or earlier to 0.13**, the data is not upgraded in place: upgrade it to 0.12.1 if it is older, back it up there, then bring it into a fresh install of this version with `quadit import-old` ([how](docs/install.md#coming-from-012-or-earlier)).
 
 Otherwise, restart the server. It upgrades the database when it starts, copying it first when the schema changes, and `quadit upgrade --undo` goes back. Take a backup first with `quadit backup`. [docs/install.md](docs/install.md#upgrades) has the details, backups and going back.
 

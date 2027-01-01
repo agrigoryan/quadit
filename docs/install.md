@@ -1,8 +1,5 @@
 # Running Quadit
 
-> [!NOTE]
-> This page describes the next version, which is not released yet. For 0.12.1, the download today, read [the page as it was then](https://github.com/agrigoryan/quadit/blob/v0.12.1/docs/install.md).
-
 One binary serves the web app, the API and the background work. By default it keeps one SQLite file and the uploaded files in a data directory. The [README](../README.md#on-a-server) lists the ways to install it: the install script, Homebrew, Docker, a release archive (a `.zip` with `quadit.exe` for Windows), or a build from source.
 
 ## Start
@@ -81,8 +78,8 @@ The command-line client is in the image too: `docker exec quadit quadit admin �
 Each release has `.deb` and `.rpm` packages for x86-64 and ARM64. They install `/usr/bin/quadit` and a systemd service, which they do not start:
 
 ```bash
-sudo apt install ./quadit_0.12.1_amd64.deb            # Debian, Ubuntu
-sudo dnf install ./quadit-0.12.1-1.x86_64.rpm         # Fedora, RHEL
+sudo apt install ./quadit_0.13.0_amd64.deb            # Debian, Ubuntu
+sudo dnf install ./quadit-0.13.0-1.x86_64.rpm         # Fedora, RHEL
 sudoedit /etc/quadit/quadit.env                      # QUADIT_BASE_URL and any other setting
 sudo systemctl enable --now quadit
 ```
@@ -182,7 +179,7 @@ Quadit follows [Semantic Versioning](https://semver.org): releases are tagged `v
 | Installed with | Upgrade |
 | --- | --- |
 | Homebrew | `brew upgrade quadit` |
-| The install script | Run it again: it replaces the binary in place and says which version it replaced. `curl … \| QUADIT_VERSION=v0.12.1 sh` installs that version instead of the newest, older or newer than the one there |
+| The install script | Run it again: it replaces the binary in place and says which version it replaced. `curl … \| QUADIT_VERSION=v0.13.0 sh` installs that version instead of the newest, older or newer than the one there |
 | Docker | `docker pull ghcr.io/agrigoryan/quadit:latest` and recreate the container; with Compose, `docker compose pull && docker compose up -d`. Tags: `X.Y.Z`, `X.Y` (newest patch), `X` (newest minor) and `latest`; pin one of the first three to upgrade only that far |
 | `.deb` / `.rpm` | Install the newer package: `sudo apt install ./quadit_X.Y.Z_amd64.deb` or `sudo dnf install ./quadit-X.Y.Z-1.x86_64.rpm`. A running `quadit` service is restarted on the new version |
 | An archive from Releases | Download the new one, replace the binary, restart the server |
@@ -208,7 +205,7 @@ Agents are not broken by an upgrade: the API stays at `/api/v1`, and the list of
 
 Quadit 0.12 ran agents on the computers they were connected from; in this version the server runs them itself, on its own machine. The data comes over from a backup made by Quadit 0.12.1 (schema version 38), into a fresh install of this version:
 
-1. Upgrade the old install to 0.12.1 if it is older, stop its server so that nothing changes after the backup, and make a backup with it: `quadit backup --out /backups/quadit-0.12.1.tar.gz`. Keep the old data folder, its database and its file storage as they are: they stay the way back.
+1. Upgrade the old install to 0.12.1 if it is older, stop its server so that nothing changes after the backup, and make a backup with it: `quadit backup --out /backups/quadit-0.12.1.tar.gz`. Keep the old data folder, its database and its file storage as they are: they stay the way back. If this version has replaced the old one already, nothing is lost: it refuses the old data and changes nothing in it. Get 0.12.1 back for the backup, from the [0.12.1 release](https://github.com/agrigoryan/quadit/releases/tag/v0.12.1), with `curl … | QUADIT_VERSION=v0.12.1 sh` or as the image `ghcr.io/agrigoryan/quadit:0.12.1`, and install this version again after it.
 2. Install this version, and give it a new, empty data folder (`--data`), or an empty Postgres database (`--db`) and a data folder of its own. Its file storage must hold none of the old install's files: the files are written into this install's own file storage, as it is set when the import runs, and the import refuses, before writing anything, storage that already holds one of them. Keep this version's server stopped until the import is done: the import takes the data folder, and is refused while a server runs on it.
 3. Copy the old data folder's `secret.key` into the new one before anything else runs there (or set `QUADIT_SECRET` as it was set). Each value the old install sealed with its secret comes only if this install's secret opens it.
 4. See what will come over, then bring it:
