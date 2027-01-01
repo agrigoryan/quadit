@@ -162,12 +162,13 @@ export function Conversation({ chat, loading, waiting }: Props) {
     () => buildTimeline(owner, { events, earlier, comments, stored, runs, decisions }),
     [owner, events, earlier, comments, stored, runs, decisions],
   );
+  const folds = useFolds(runs);
+  const { watched } = folds;
   const members = useLookupEvenIfGone("members");
   const items = useMemo(
-    () => chatTurns(timeline, { me, isAgent: (id) => members[id]?.kind === "agent", handoffs, schedules }),
-    [timeline, me, members, handoffs, schedules],
+    () => chatTurns(timeline, { me, isAgent: (id) => members[id]?.kind === "agent", handoffs, schedules, watched }),
+    [timeline, me, members, handoffs, schedules, watched],
   );
-  const folds = useFolds(runs);
   const shared = useSharedChat(chat);
   const chatTasks = useChatTasks(chat);
   const tasks = useMemo(() => new Map(chatTasks.map((item) => [item.task.id, item])), [chatTasks]);

@@ -60,13 +60,14 @@ function turns(
   sources: Partial<TimelineSources> & { messages?: Message[] },
   handoffs: Handoff[] = [],
   schedules: Schedule[] = [],
+  watched?: ReadonlySet<string>,
 ) {
   const comments = Object.fromEntries((sources.messages ?? []).map((m) => [m.id, m]));
   const items = buildTimeline(
     { id: "c1", thread_id: "th-c1" },
     { events: [], stored: NO_ROWS, runs: [], decisions: [], comments, ...sources },
   );
-  return chatTurns(items, { me: "u1", isAgent: (id) => id.startsWith("a"), handoffs, schedules });
+  return chatTurns(items, { me: "u1", isAgent: (id) => id.startsWith("a"), handoffs, schedules, watched });
 }
 
 const tasksOf = ({ handoffs }: Pick<TurnItem, "handoffs">) =>
@@ -188,10 +189,30 @@ describe("a chat's turns", () => {
     expect(shape(turns({ messages: thread, runs: [working] }))).toEqual([
       ...["me:m1", "turn:r1", "them:b1", "me:m2", "more:r1?"],
     ]);
-    // Its time is this computer's, whose clock may be another than the server's.
+    // Its time is this computer's, until the server's comes.
     const sent = { ...message("m2", 3), created_seq: undefined } as unknown as Message;
     const items = turns({ messages: [message("m1", 1), sent], runs: [working] });
-    expect(items.at(-1)).toMatchObject({ kind: "more", turn: { more: [{ since: Infinity }] } });
+    expect(shape(items)).toEqual(["me:m1", "turn:r1", "me:m2", "more:r1?"]);
+  });
+
+  it("keeps what was said in the thread of its reply after the reply, and a thread one place to go on from", () => {
+    const messages = [
+      message("m1", 1),
+      message("m2", 3),
+      message("m3", 5, { parent_id: "m2" }),
+      message("m4", 7, { author_id: "a1", run_id: "r1" }),
+      message("m5", 8, { parent_id: "m4" }),
+    ];
+    const items = turns({ messages, runs: [run("r1", 1, { claimed_at: 2000, heard_at: 5000, ended_at: 7000 })] });
+    expect(shape(items)).toEqual(["me:m1", "turn:r1+m4", "me:m2", "me:m3", "more:r1", "me:m5"]);
+    expect(items.flatMap((i) => (i.kind === "turn" ? i.more.map((part) => part.since) : []))).toEqual([3000]);
+  });
+
+  it("ends a turn that was watched in its last part, one opened later in the last its run knew of", () => {
+    const sources = { messages: [message("m1", 1), message("m2", 3)], runs: [run("r1", 1, { claimed_at: 2000 })] };
+    const ends = (items: ChatItem[]) => items.flatMap((i) => (i.kind === "turn" ? [i.ends] : []));
+    expect(ends(turns(sources))).toEqual([0]);
+    expect(ends(turns(sources, [], [], new Set(["r1"])))).toEqual([1]);
   });
 
   it("does not go on under what a schedule posted, and keeps a schedule in the part it was made in", () => {

@@ -441,6 +441,7 @@ describe("a chat's conversation", () => {
     it.each([
       ["not begun", []],
       ["half said", [{ ...said(2, "Red it", 5000), state: "running" as const }]],
+      ["still behind other words", [said(2, "Checking the paint.", 4500)]],
     ])("says each answer once as the reply that joins them comes with the last one %s", async (how, trailing) => {
       const server = fakeTranscripts();
       const id = `r-said-${how}`;
@@ -463,7 +464,9 @@ describe("a chat's conversation", () => {
       const words = ["The floor is built.", "In red.", "Red it is."];
       await within(log()).findByText("Red it is.");
       expect(order(...words)).toEqual(words);
-      await act(async () => arrive(page([{ ...said(2, "Red it is.", 5000), rev: 3 }], { ended: true })));
+      await act(async () =>
+        arrive(page([{ ...said(trailing[0]?.state === "ok" ? 3 : 2, "Red it is.", 5000), rev: 3 }], { ended: true })),
+      );
       expect(order(...words)).toEqual(words);
       // Folded, they are one reply; opened again, each is where it was given.
       const line = () => within(log()).getByRole("button", { name: /^Worked for/ });

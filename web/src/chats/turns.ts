@@ -60,6 +60,8 @@ export interface TurnItem extends Made {
   named: boolean;
   /** The parts it goes on in, under what was said as its run worked: each an item of its own there. */
   more: TurnPart[];
+  /** The part its reply is in, 0 for where it begins: the last there is when it was watched, else the last its run knew of. */
+  ends: number;
 }
 
 export type ChatItem =
@@ -83,6 +85,8 @@ interface Whose {
   handoffs: readonly Handoff[];
   /** The chat's schedules. */
   schedules: readonly Schedule[];
+  /** The runs the reader saw at work: what they did stays under the messages it was drawn under. */
+  watched?: ReadonlySet<string>;
 }
 
 /** A message just written here has the time of this computer until the server has placed it. */
@@ -103,8 +107,13 @@ function saidMeanwhile(message: Message, run: Run): boolean {
   return meanwhile && (author_id === run.asked_by ? !schedule_id : author_id === run.agent_id && !run_id);
 }
 
-/** How many of a turn's parts come down to the last message its run knew of: its reply is in that one. */
-export const knownParts = (turn: TurnItem): number => turn.more.findLastIndex((part) => part.known) + 1;
+/** The turn whose reply an item of the chat holds, if it does. */
+const endOf = (item: ChatItem): TurnItem | undefined =>
+  item.kind === "turn" && item.ends === 0
+    ? item
+    : item.kind === "more" && item.turn.ends === item.part
+      ? item.turn
+      : undefined;
 
 /** The part of a turn that was under way at a time. */
 const partAt = (turn: TurnItem, at: number): Made => turn.more.findLast((part) => part.since <= at) ?? turn;
@@ -114,36 +123,43 @@ const newTurn = (item: Pick<TurnItem, "id"> & Partial<TurnItem>): TurnItem => ({
   newSession: false,
   named: false,
   more: [],
+  ends: 0,
   handoffs: [],
   schedules: [],
   ...item,
 });
 
 /** The timeline's items as the chat's, each run going on under what was said to it. */
-function inTurns(items: readonly TimelineItem[], { me, isAgent }: Pick<Whose, "me" | "isAgent">): ChatItem[] {
+function inTurns(
+  items: readonly TimelineItem[],
+  { me, isAgent, watched }: Pick<Whose, "me" | "isAgent" | "watched">,
+): ChatItem[] {
   const out: ChatItem[] = [];
   /** The turns of runs above that may go on further down. */
   let working: (TurnItem & { run: Run })[] = [];
-  const said = (message: Message) =>
-    out.push(
-      isAgent(message.author_id)
-        ? newTurn({ id: `message-${message.id}`, reply: message })
-        : { kind: "message", id: message.id, message, mine: message.author_id === me },
-    );
+  const asItem = (message: Message): ChatItem =>
+    isAgent(message.author_id)
+      ? newTurn({ id: `message-${message.id}`, reply: message })
+      : { kind: "message", id: message.id, message, mine: message.author_id === me };
+  /** What was said in the thread of a run's reply, by its turn: it follows the reply. */
+  const followUps = new Map<TurnItem, ChatItem[]>();
   for (const item of items) {
     switch (item.kind) {
       case "comment": {
         const thread = [item.comment, ...item.replies];
-        thread.forEach(said);
+        out.push(...thread.map(asItem));
         working = working.filter(
           ({ run }) => !isPlaced(item.comment) || item.comment.created_at <= (run.ended_at ?? Infinity),
         );
         for (const turn of working) {
-          const message = thread.findLast((one) => saidMeanwhile(one, turn.run));
+          const heard = thread.filter((one) => saidMeanwhile(one, turn.run));
+          const [message] = heard;
           if (!message) continue;
           const part = turn.more.push({
-            since: isPlaced(message) ? message.created_at : Infinity,
-            known: message.author_id === turn.run.agent_id || message.created_at <= (turn.run.heard_at ?? 0),
+            since: message.created_at,
+            known: heard.some(
+              (one) => one.author_id === turn.run.agent_id || one.created_at <= (turn.run.heard_at ?? 0),
+            ),
             handoffs: [],
             schedules: [],
           });
@@ -156,7 +172,7 @@ function inTurns(items: readonly TimelineItem[], { me, isAgent }: Pick<Whose, "m
         const turn = { ...newTurn({ id, reply: item.reply?.comment, repliedOn, newSession }), run };
         out.push(turn);
         working.push(turn);
-        item.reply?.replies.forEach(said);
+        followUps.set(turn, item.reply?.replies.map(asItem) ?? []);
         break;
       }
       case "question":
@@ -166,7 +182,12 @@ function inTurns(items: readonly TimelineItem[], { me, isAgent }: Pick<Whose, "m
         out.push({ kind: "line", id: item.id, line: item });
     }
   }
-  return out;
+  for (const turn of followUps.keys())
+    turn.ends = watched?.has(turn.run?.id ?? "") ? turn.more.length : turn.more.findLastIndex((part) => part.known) + 1;
+  return out.flatMap((item) => {
+    const turn = endOf(item);
+    return turn ? [item, ...(followUps.get(turn) ?? [])] : [item];
+  });
 }
 
 export function chatTurns(timeline: readonly TimelineItem[], { handoffs, schedules, ...whose }: Whose): ChatItem[] {
@@ -210,7 +231,7 @@ export function chatTurns(timeline: readonly TimelineItem[], { handoffs, schedul
     const made = handoff.run_id ? byRun.get(handoff.run_id) : undefined;
     const next = made ? undefined : replied.find(({ at }) => at >= handoff.created_at)?.turn;
     if (made) partAt(made, handoff.created_at).handoffs.push(handoff);
-    else if (next) (next.more[knownParts(next) - 1] ?? next).handoffs.push(handoff);
+    else if (next) (next.more[next.ends - 1] ?? next).handoffs.push(handoff);
     else later.push(handoff);
   }
   if (later.length > 0) out.push({ kind: "handoffs", id: "handoffs-later", handoffs: later });
@@ -225,8 +246,8 @@ export function chatTurns(timeline: readonly TimelineItem[], { handoffs, schedul
 function withGoals(items: ChatItem[]): ChatItem[] {
   let heard: ChatItem[] = [];
   const shown = new Set<string>();
-  /** What goes after an item, by the turn and its part. */
-  const reported = new Map<TurnItem, { part: number; goals: ChatItem[] }>();
+  /** What goes after the reply of a turn. */
+  const reported = new Map<TurnItem, ChatItem[]>();
   const out = items.flatMap((item) => {
     if (item.kind === "line" && item.line.kind === "outcome" && item.line.outcome.goal) {
       const { taskId, outcome } = item.line;
@@ -234,12 +255,11 @@ function withGoals(items: ChatItem[]): ChatItem[] {
         heard.push({ kind: "goal", id: `goal-${item.id}`, epicId: outcome.goal as string, taskId });
       shown.add(taskId);
     } else if (item.kind === "turn" && heard.length > 0 && (item.run || item.reply?.run_id)) {
-      reported.set(item, { part: knownParts(item), goals: heard });
+      reported.set(item, heard);
       heard = [];
     }
-    const turn = item.kind === "more" ? item.turn : item.kind === "turn" ? item : undefined;
-    const report = turn && reported.get(turn);
-    return report && report.part === (item.kind === "more" ? item.part : 0) ? [item, ...report.goals] : [item];
+    const turn = endOf(item);
+    return turn ? [item, ...(reported.get(turn) ?? [])] : [item];
   });
   return [...out, ...heard];
 }

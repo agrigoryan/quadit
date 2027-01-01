@@ -105,15 +105,7 @@ export function saidByReply(entries: readonly Entry[], reply: string, whole = tr
   )
     return new Set([last]);
   const answers = new Set<Entry>();
-  const begun = whole ? -1 : left.lastIndexOf(`\n\n${words}`);
-  let before = entries;
-  if (begun > 0) {
-    // The last of several answers, as far as it came: those before it are whole.
-    answers.add(last);
-    left = left.slice(0, begun).trimEnd();
-    before = entries.slice(0, entries.indexOf(last));
-  }
-  for (const entry of before.toReversed()) {
+  for (const entry of entries.toReversed()) {
     const answer = entry.kind === "text" ? entry.item.body?.trim() : "";
     if (!answer) continue;
     if (left === answer) return answers.add(entry);

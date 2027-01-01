@@ -29,7 +29,7 @@ import { ChevronRight, CirclePause, Clock, Square, X } from "lucide-react";
 import type { ChatTask } from "@/chats/data";
 import { ScheduleCard } from "@/chats/schedules";
 import { TaskCard } from "@/chats/task-card";
-import { knownParts, type Made, type TurnItem } from "@/chats/turns";
+import type { Made, TurnItem } from "@/chats/turns";
 import { retryTranscript, type TranscriptWant, useTranscript } from "@/data/run-items";
 import { useMember } from "@/data/selectors";
 import type { Dict } from "@/data/store";
@@ -136,9 +136,27 @@ interface Props {
 
 type RunProps = Props & { run: Run };
 
+/**
+ * Where a watched run's reply is while the end of its transcript is still on
+ * its way: what is left of it (`rest`) after the answers it joins that stand
+ * above, whole; and the words that have begun to say that rest, if any.
+ */
+function soFar(entries: readonly Entry[], reply: string): { answer?: Entry; rest: string } {
+  let rest = reply;
+  const last = lastWords(entries);
+  for (const entry of entries) {
+    if (entry.kind !== "text") continue;
+    const words = entry.item.body?.trim();
+    if (!words) continue;
+    if (entry.item.state !== "running" && rest.startsWith(`${words}\n\n`)) rest = rest.slice(words.length).trim();
+    else if (entry === last && rest.startsWith(words)) return { answer: entry, rest };
+  }
+  return { rest };
+}
+
 /** A run's work and what it came to, by the parts its turn goes on in: each part reads its own of it. */
 function useRunWork({ turn, run, retryable, folds }: RunProps, seen: boolean) {
-  const { more } = turn;
+  const { more, ends } = turn;
   /** The reply it made, whose words the transcript's last ones are not said twice beside. */
   const reply = turn.reply ?? turn.repliedOn?.comment;
   const shows = useTranscriptShows();
@@ -150,23 +168,19 @@ function useRunWork({ turn, run, retryable, folds }: RunProps, seen: boolean) {
   // Until the reader chooses, open when it was seen at work or went wrong: of one cut short, only while it waits for
   // the reader to continue it.
   const expanded = folds.chosen[run.id] ?? (watched || (interrupted ? retryable : troubled));
-  const known = knownParts(turn);
   // Followed while it works; an ended one is read when opened or scrolled to, for what it did and its last words:
   // those with no reply are said under a message, which may be read with its first line out of sight.
-  const wanted = expanded || seen || (!reply && known > 0);
+  const wanted = expanded || seen || (!reply && ends > 0);
   const want: TranscriptWant = live ? "live" : ended && wanted ? "once" : "none";
   const transcript = useTranscript(run.id, want);
   const whole = transcript.ended;
-  // Watched, it went on under every message, and stays so; else down to the last message it knew of: what came after
-  // waits for the next run, and the reply is above that.
-  const reach = watched ? more.length : known;
   const parts = useMemo(() => {
-    const times = more.slice(0, reach).map((part) => part.since);
+    const times = more.slice(0, ends).map((part) => part.since);
     return splitAt(transcript.items, times).map((items) => entriesOf(items, shows, ended || whole));
-  }, [transcript.items, more, reach, shows, ended, whole]);
+  }, [transcript.items, more, ends, shows, ended, whole]);
 
   const stands = watched && expanded;
-  const { drawn, words, answers } = useMemo(() => {
+  const { drawn, words } = useMemo(() => {
     const all = parts.flat();
     const last = ended ? lastWords(all) : undefined;
     const partOf = (entry: Entry) => parts.findIndex((entries) => entries.includes(entry));
@@ -174,28 +188,30 @@ function useRunWork({ turn, run, retryable, folds }: RunProps, seen: boolean) {
     // With no reply, the turn says its last words as one; not of a turn watched and open, where they stand as said.
     if (!reply) {
       if (last && !stands)
-        return { drawn: without(new Set([last])), words: { part: partOf(last), body: last.item.body }, answers: 0 };
-      const body = ended && !last ? run.summary : undefined;
-      return { drawn: parts, words: { part: reach, body }, answers: 0 };
+        return { drawn: without(new Set([last])), words: { part: partOf(last), body: last.item.body } };
+      return { drawn: parts, words: { part: ends, body: ended && !last ? run.summary : undefined } };
     }
-    // What is said as the reply is not said twice.
-    const said = ended ? saidByReply(all, reply.body, whole) : new Set<Entry>();
     const body = reply.body.trim();
-    const answered = last && said.has(last) ? last : undefined;
-    if (!stands || !answered) {
-      const part = watched && answered ? partOf(answered) : reach;
-      return { drawn: without(said), words: { part, body }, answers: said.size };
+    if (!ended) return { drawn: parts, words: { part: ends, body } };
+    // What is said as the reply is not said twice.
+    if (stands && !whole) {
+      const { answer, rest } = soFar(all, body);
+      return {
+        drawn: without(new Set(answer && [answer])),
+        words: { part: answer ? partOf(answer) : ends, body: rest },
+      };
     }
+    const said = saidByReply(all, body);
+    const answer = last && said.has(last) ? last : undefined;
+    const part = watched && answer ? partOf(answer) : ends;
+    if (!stands || !answer || said.size === 1) return { drawn: without(said), words: { part, body } };
     // Watched, each answer stands where it was given, and the reply, which joins them, says only the last.
-    const answer = answered.item.body?.trim() ?? "";
-    const since = said.size > 1 ? body.slice(body.lastIndexOf(`\n\n${answer}`) + 2) : body;
-    // The last is still on its way, when what is said so far of the reply is said and done.
-    if (!whole && answered.item.state !== "running" && since.startsWith(`${answer}\n\n`))
-      return { drawn: parts, words: { part: reach, body: since.slice(answer.length).trim() }, answers: said.size };
-    return { drawn: without(new Set([answered])), words: { part: partOf(answered), body: since }, answers: said.size };
-  }, [parts, ended, whole, watched, stands, reply, reach, run.summary]);
+    return { drawn: without(new Set([answer])), words: { part, body: answer.item.body } };
+  }, [parts, ended, whole, watched, stands, reply, ends, run.summary]);
+  /** Folding hides something: work, or that a reply of several answers was given in turns. */
+  const folding = drawn.some((entries) => entries.length > 0) || (watched && parts.flat().length > 1);
 
-  return { transcript, live, ended, interrupted, troubled, expanded, reach, drawn, words, answers };
+  return { transcript, live, ended, interrupted, troubled, expanded, drawn, words, folding };
 }
 
 type Work = ReturnType<typeof useRunWork>;
@@ -242,10 +258,10 @@ function Part({
   ...props
 }: RunProps & { part: number; work: Work; id: string; above?: ReactNode }) {
   const { turn, run, chat, shared, tasks, files } = props;
-  const { transcript, expanded, reach, drawn, words } = work;
+  const { transcript, expanded, drawn, words } = work;
   const { noted } = useNoted(props, transcript);
   const entries = drawn[part] ?? [];
-  const notes = part === reach && noted;
+  const notes = part === turn.ends && noted;
   const says = part === words.part;
   return (
     <>
@@ -264,8 +280,8 @@ function Part({
         </p>
       )}
       <MadeHere made={turn.more[part - 1] ?? turn} chat={chat} tasks={tasks} />
-      {part === reach && expanded && shared && <RunTree run={run} />}
-      {part === reach && expanded && <RunFiles run={run} />}
+      {part === turn.ends && expanded && shared && <RunTree run={run} />}
+      {part === turn.ends && expanded && <RunFiles run={run} />}
     </>
   );
 }
@@ -280,7 +296,7 @@ function RunTurn(props: RunProps) {
   const [details, setDetails] = useState(false);
   const seen = useSeen(here, !isOpenRun(run));
   const work = useRunWork(props, seen);
-  const { transcript, live, ended, interrupted, troubled, expanded, drawn, answers } = work;
+  const { transcript, live, ended, interrupted, troubled, expanded, folding } = work;
   const { waits, noted } = useNoted(props, transcript);
   const open = !ended;
   const thinking = useMemo(
@@ -298,14 +314,7 @@ function RunTurn(props: RunProps) {
   // With nothing under it, its line is words alone: work just begun, or a reply given with no steps.
   const reading = ended && transcript.state !== "ready" && transcript.state !== "none";
   const detailed = shared && !!startedAt(run);
-  const opens =
-    detailed ||
-    noted ||
-    reading ||
-    // Folded, several answers are one reply: opened, each is where it was given.
-    answers > 1 ||
-    drawn.some((entries) => entries.length > 0) ||
-    !!run.files?.length;
+  const opens = detailed || noted || reading || folding || !!run.files?.length;
   const line = cx(
     "-ml-1 flex min-w-0 items-center gap-1.5 rounded-sm px-1 py-0.5 text-left text-sm",
     troubled && !interrupted && run.state !== "stopped" ? "text-danger" : "text-ink-2",
