@@ -279,7 +279,8 @@ for (const [program, { says, done }] of Object.entries(others))
     await send(page, KEEP);
     await expect(list.getByText(KEEP)).toBeVisible();
     await agents.release(gate);
-    await expect(list.getByText(/^Worked for/)).toBeVisible({ timeout: 30_000 });
+    // One that took less than a second says no time.
+    await expect(list.getByText(/^(Worked for|Done$)/)).toBeVisible({ timeout: 30_000 });
     await expect(list.getByText("nothing else in the level had to move.")).toHaveCount(1);
 
     const frames = await measured(page);
