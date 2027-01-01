@@ -64,6 +64,10 @@ test("setup opens from the app menu with its steps in order", async ({ desktop }
     "4. Quick capture",
   ]);
   await expect(setup.getByRole("checkbox", { name: /quick capture/ })).toBeChecked();
-  await setup.getByRole("button", { name: "Done" }).click();
+  // The window may be gone before the click is answered; that it closed is asked next.
+  await setup
+    .getByRole("button", { name: "Done" })
+    .click()
+    .catch(() => {});
   await expect.poll(() => isOpen(desktop, "setup.html")).toBe(false);
 });
