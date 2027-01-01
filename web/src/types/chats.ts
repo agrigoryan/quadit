@@ -23,6 +23,9 @@ export type Chat = {
   agent_id?: string;
   /** Where the agents' context starts: what was said before it, none of them is given. */
   context_from_seq?: number;
+  /** The model and the reasoning level of the replies in it; absent, as the agent is set. */
+  model?: string;
+  effort?: string;
   created_at: number;
   created_seq: number;
   updated_seq: number;
@@ -73,6 +76,9 @@ export type Schedule = {
   created_by: string;
   body: string;
   timing: Timing;
+  /** The model and the reasoning level its messages are answered with; absent, as the chat's other replies. */
+  model?: string;
+  effort?: string;
   /** When it posts next; none while paused. In the past: it waits for an agent able to answer. */
   next_at?: number;
   paused_at?: number;
@@ -96,6 +102,10 @@ export interface HandoffOutcome {
   outcome: "done" | "cancelled" | "waiting_on_person" | "failed_twice" | "left_open" | (string & {});
   /** Who caused it (a user id): who closed it, who asked, the agent whose run ended. */
   by?: string;
+  /** The agent whose review of it passed (a user id), for "done". */
+  reviewer?: string;
+  /** The epic whose goal the task checked as a whole. */
+  goal?: string;
   /** Whom the task waits on, or the decision was asked of (a user id), for "waiting_on_person". */
   on?: string;
   assignee?: string;

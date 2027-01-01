@@ -6,6 +6,7 @@
 
 export const push = {
   "push.assigned": "{who} assigned you {title}",
+  "push.circles": "{who} stopped in {title}: agents are going in circles",
   "push.comment": "{who} commented on {title}",
   "push.decision_asked": "{who} asked you a question in {title}",
   "push.epic_changed": "{who} changed {title}",
@@ -14,8 +15,10 @@ export const push = {
   "push.mentioned": "{who} mentioned you in {title}",
   "push.not_needed": "{who} closed your question in {title} as no longer needed",
   "push.picked": "{who} answered your question in {title}",
+  "push.quiet": "{who} may be stuck in {title}",
   "push.replied": "{who} replied to you in {title}",
   "push.result": "{who} posted a result in {title}",
+  "push.review": "{who} reviewed {title}",
   "push.schedule_paused": "A schedule in {title} paused: it keeps failing",
   "push.status": "{who} changed the status of {title}",
   "push.unclear": "{who} found your answer unclear in {title}",

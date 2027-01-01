@@ -2,13 +2,19 @@
 // one actor's changes within a minute on one line, and its comments as
 // threads in their place.
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearStore, loadBootstrap } from "@/data/store";
 import type { Message, FeedEvent, Member, User, Workspace } from "@/types/core";
 import { buildActivity } from "@/insights/plan/epic-activity-model";
 
 const ann = { user_id: "u1", role: "owner", name: "Ann", kind: "person", handle: "ann" } as Member;
 const bob = { user_id: "u2", role: "member", name: "Bob", kind: "person", handle: "bob" } as Member;
+
+beforeEach(() => {
+  // The dates below are of 2026: one of another year is written with its year.
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 27, 12) });
+});
+afterEach(() => void vi.useRealTimers());
 
 beforeEach(() => {
   clearStore();

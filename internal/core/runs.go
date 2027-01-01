@@ -31,8 +31,9 @@ const (
 	// not_started
 	RunNoAsker          = "no_asker"          // the item was made by an agent outside any run: nobody it is for
 	RunNoProgram        = "no_program"        // the agent has no program chosen
-	RunCapped           = "run_cap"           // too many runs an agent asked for in the last hour (ResetsAt)
-	RunNoProgress       = "no_progress"       // the agent's last two runs on the task changed nothing
+	RunCircles          = "circles"           // agents went round and round in its line of work (Run.Root)
+	RunCapped           = "run_cap"           // of old rows alone: an hourly limit there was
+	RunNoProgress       = "no_progress"       // of old rows alone: the agent's last two runs on the task changed nothing
 	RunNoLongerAsked    = "no_longer_asked"   // when a computer took it, nothing it carried still asked anything
 	RunWorkspaceDeleted = "workspace_deleted" // its workspace went to the trash before it started
 	// failed
@@ -55,6 +56,7 @@ const (
 	WaitsNoProgram           = "no_program"            // its agent has no program chosen
 	WaitsNoLongerAsked       = "no_longer_asked"       // nothing asks it any more, or its task, project or person no longer stands: it ends without starting
 	WaitsBlocked             = "blocked"               // a task that blocks its task is not closed, or its work is not in its base yet (WaitsFor.Task)
+	WaitsGoal                = "goal"                  // nobody has agreed yet to what its task's epic must deliver
 	WaitsNoSource            = "no_source"             // its project has no source
 	WaitsSourceNotReady      = "source_not_ready"      // its project's source is not ready
 	WaitsAgentsOff           = "agents_off"            // the install's agents are turned off
@@ -88,17 +90,19 @@ const (
 // it is open; or it is closed and its work may not be in its base yet: a
 // run of it is at work (working), its live worktree holds commits not in
 // its base (not_merged), or what its worktree holds is not known
-// (not_known).
+// (not_known); or its work was merged into another branch than the one the
+// waiting task goes into, and has not reached that yet (elsewhere).
 const (
 	BlockedOpen      = "open"
 	BlockedWorking   = "working"
 	BlockedNotMerged = "not_merged"
 	BlockedNotKnown  = "not_known"
+	BlockedElsewhere = "elsewhere"
 )
 
 // BlockedCauses are every cause of a blocked wait: the web app has words
 // for each (cmd/webtypes writes them out for it).
-var BlockedCauses = []string{BlockedOpen, BlockedWorking, BlockedNotMerged, BlockedNotKnown}
+var BlockedCauses = []string{BlockedOpen, BlockedWorking, BlockedNotMerged, BlockedNotKnown, BlockedElsewhere}
 
 // RunStates are every state a run can be in; RunReasons every reason a run
 // did not start or failed; WaitsReasons every reason a requested run waits,
@@ -106,8 +110,8 @@ var BlockedCauses = []string{BlockedOpen, BlockedWorking, BlockedNotMerged, Bloc
 // app has words for each: cmd/webtypes writes them out for it.
 var (
 	RunStates    = []string{RunRequested, RunClaimed, RunRunning, RunDone, RunFailed, RunStopped, RunNotStarted}
-	RunReasons   = []string{RunNoAsker, RunNoProgram, RunCapped, RunNoProgress, RunNoLongerAsked, RunStartFailed, RunProgramError, RunIdle, RunTimeLimit, RunInterrupted, RunUsageLimit, RunNotSignedIn, RunWorkspaceDeleted}
-	WaitsReasons = []string{WaitsAgentOff, WaitsNoProgram, WaitsNoLongerAsked, WaitsBlocked, WaitsNoSource, WaitsSourceNotReady,
+	RunReasons   = []string{RunNoAsker, RunNoProgram, RunCircles, RunCapped, RunNoProgress, RunNoLongerAsked, RunStartFailed, RunProgramError, RunIdle, RunTimeLimit, RunInterrupted, RunUsageLimit, RunNotSignedIn, RunWorkspaceDeleted}
+	WaitsReasons = []string{WaitsAgentOff, WaitsNoProgram, WaitsNoLongerAsked, WaitsBlocked, WaitsGoal, WaitsNoSource, WaitsSourceNotReady,
 		WaitsSourceChanging, WaitsAgentsOff, WaitsAgentsElsewhere, WaitsQuiet, WaitsNotInstalled, WaitsNeedsAPIKeyAccount, WaitsNoAccountKey, WaitsNotSignedIn,
 		WaitsNoContainerImage, WaitsPaused,
 		WaitsWorkspaceNotAllowed, WaitsWorkspaceOff, WaitsAccountHeld, WaitsWorkspaceBusy,
@@ -155,9 +159,12 @@ type AgentSession struct {
 	Generation int             `json:"generation" db:"generation"`
 	// SeenSeq is the seq of the last message the program was given in this
 	// session: a chat's next run is told what was said after it.
-	SeenSeq    int64 `json:"-" db:"seen_seq"`
-	CreatedAt  int64 `json:"created_at" db:"created_at"`
-	UpdatedSeq int64 `json:"updated_seq" db:"updated_seq"`
+	SeenSeq int64 `json:"-" db:"seen_seq"`
+	// ReviewID is the review this conversation is, "" for the agent's own
+	// in the thread: the one its messages there go to.
+	ReviewID   string `json:"-" db:"review_id,null"`
+	CreatedAt  int64  `json:"created_at" db:"created_at"`
+	UpdatedSeq int64  `json:"updated_seq" db:"updated_seq"`
 }
 
 // Run is one turn of a conversation, for one person (AskedBy): the
@@ -176,7 +183,7 @@ type Run struct {
 	CauseSeq  int64  `json:"cause_seq,omitempty" db:"cause_seq"`
 	CauseType string `json:"cause_type,omitempty" db:"cause_type"`
 	// ByAgent says an agent's words caused it (in a run of its own): such
-	// runs count against the caps.
+	// runs may go in circles.
 	ByAgent bool `json:"by_agent" db:"by_agent"`
 	// AskedBy is the person it is for, "" only for a run that did not
 	// start for want of one (RunNoAsker).
@@ -191,11 +198,21 @@ type Run struct {
 	// Restarts is how many times in a row its work went on by itself after
 	// Quadit stopped under it: 0 for a run a person or an agent asked for.
 	Restarts int `json:"restarts,omitempty" db:"restarts"`
+	// QuietSince is since when nothing came of its agent, which Quadit asked
+	// to look at what it waits for and which did not answer; 0 while the
+	// agent is heard from. It means nothing once the run ended.
+	QuietSince int64 `json:"quiet_since,omitempty" db:"quiet_since,null"`
 	// Line is the first run of the chain of continuations this one is of,
 	// set when it is made: its own id for an ordinary run (LineOf), its
 	// predecessor's line for a continuation. What a line was asked is the
 	// items of its runs.
-	Line       string `json:"-" db:"line,null"`
+	Line string `json:"-" db:"line,null"`
+	// Root is the run its line of work goes back to: the one a person's own
+	// words started, whichever agents and tasks came between; its own id for
+	// that run. Moved says it left something new, or that its person wrote
+	// to it as it worked; of one stopped in circles, that its line went on.
+	Root       string `json:"-" db:"root,null"`
+	Moved      bool   `json:"-" db:"moved"`
 	Generation int    `json:"generation" db:"generation"` // the conversation's, when it was accepted
 	// The claim: the account it runs under and the sign-in observation it
 	// was granted at (LoginSeq), the claim's own id (each report names it),
@@ -239,6 +256,8 @@ type Run struct {
 	// then a run that ended may still hold up new work. The feed tells it
 	// only of a run stopped unconfirmed, whose readers wait to know.
 	ReapedAt int64 `json:"reaped_at,omitempty" db:"reaped_at,null"`
+	// ReviewID is the review the run carries out; "" for any other run.
+	ReviewID string `json:"review_id,omitempty" db:"review_id,null"`
 	// SessionLost says the program could not find the session the run was
 	// to resume: the session was given up.
 	SessionLost     bool  `json:"-" db:"session_lost"`
@@ -253,8 +272,7 @@ type Run struct {
 	BusyCount       int    `json:"-" db:"busy_count"`
 	StopRequestedBy string `json:"stop_requested_by,omitempty" db:"stop_requested_by,null"`
 	// ResetsAt is when a limit lifts: for usage_limit, when the program said
-	// its limit resets; for run_cap, when the hourly cap lifts (no_progress
-	// may still refuse an agent then).
+	// its limit resets.
 	ResetsAt int64 `json:"resets_at,omitempty" db:"resets_at,null"`
 	// Place is where it works in its project's source: the source's mode
 	// when it was claimed, and in a worktree source the task's branch and
@@ -446,6 +464,7 @@ type RunHead struct {
 	RetryOf         string    `db:"retry_of,null"`
 	Restarts        int       `db:"restarts"`
 	Line            string    `db:"line,null"`
+	Root            string    `db:"root,null"`
 	AccountID       string    `db:"account_id,null"`
 	LoginSeq        int64     `db:"login_seq"`
 	ClaimID         string    `db:"claim_id,null"`
@@ -463,21 +482,23 @@ type RunHead struct {
 	ReapedAt        int64     `db:"reaped_at,null"`
 	StopRequestedAt int64     `db:"stop_requested_at,null"`
 	ForcedAt        int64     `db:"forced_at,null"`
+	QuietSince      int64     `db:"quiet_since,null"`
 	NotBefore       int64     `db:"not_before,null"`
 	BusyReason      string    `db:"busy_reason,null"`
 	BusyCount       int       `db:"busy_count"`
 	Place           *RunPlace `db:"place,json"`
+	ReviewID        string    `db:"review_id,null"`
 	UpdatedSeq      int64     `db:"updated_seq"`
 }
 
 // Run is the run h is the head of, with what it said left empty.
 func (h RunHead) Run() Run {
 	return Run{ID: h.ID, WorkspaceID: h.WorkspaceID, SessionID: h.SessionID, ThreadID: h.ThreadID, AgentID: h.AgentID, ProjectID: h.ProjectID,
-		State: h.State, Reason: h.Reason, CauseSeq: h.CauseSeq, CauseType: h.CauseType, ByAgent: h.ByAgent, AskedBy: h.AskedBy, ContinuesRun: h.ContinuesRun, RetryOf: h.RetryOf, Restarts: h.Restarts, Line: h.Line,
+		State: h.State, Reason: h.Reason, CauseSeq: h.CauseSeq, CauseType: h.CauseType, ByAgent: h.ByAgent, AskedBy: h.AskedBy, ContinuesRun: h.ContinuesRun, RetryOf: h.RetryOf, Restarts: h.Restarts, Line: h.Line, Root: h.Root,
 		AccountID: h.AccountID, LoginSeq: h.LoginSeq, ClaimID: h.ClaimID, Fence: h.Fence, Binding: h.Binding, ClaimEnd: h.ClaimEnd, SessionGen: h.SessionGen,
 		Attempt: h.Attempt, Program: h.Program, RequestedAt: h.RequestedAt, ClaimedAt: h.ClaimedAt, PreparingAt: h.PreparingAt, LaunchedAt: h.LaunchedAt,
-		AcceptedAt: h.AcceptedAt, ReapedAt: h.ReapedAt, StopRequestedAt: h.StopRequestedAt, Forced: h.ForcedAt != 0, ForcedAt: h.ForcedAt,
-		NotBefore: h.NotBefore, BusyReason: h.BusyReason, BusyCount: h.BusyCount, Place: h.Place, UpdatedSeq: h.UpdatedSeq}
+		AcceptedAt: h.AcceptedAt, ReapedAt: h.ReapedAt, StopRequestedAt: h.StopRequestedAt, Forced: h.ForcedAt != 0, ForcedAt: h.ForcedAt, QuietSince: h.QuietSince,
+		NotBefore: h.NotBefore, BusyReason: h.BusyReason, BusyCount: h.BusyCount, Place: h.Place, ReviewID: h.ReviewID, UpdatedSeq: h.UpdatedSeq}
 }
 
 // LineOf is the line run is of (Run.Line): a run made before lines were

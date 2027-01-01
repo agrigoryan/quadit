@@ -180,7 +180,7 @@ func buildPrompt(f promptFacts, nonce string) (string, error) {
 	default:
 		text = promptLater
 	}
-	text = strings.Replace(text, "{rules}", askedBack(f.Items)+"{rules}", 1)
+	text = strings.Replace(text, "{rules}", askedBack(f.Items)+reviewed(f.Items)+"{rules}", 1)
 	instructions := ""
 	if s := strings.TrimSpace(f.Instructions); s != "" && !f.Resuming {
 		instructions = strings.NewReplacer("{agent}", agent).Replace(promptInstructions) + "\n" + s + "\n" + promptInstructionsEnd + "\n\n"
@@ -401,6 +401,16 @@ func askedBack(items []wire.Item) string {
 	return promptAskedBack + " "
 }
 
+// reviewed is what a prompt says when one of items is what a review of the
+// task's change found, or why a reviewed change did not merge; it ends with
+// a space, "" when none is.
+func reviewed(items []wire.Item) string {
+	if !slices.ContainsFunc(items, func(it wire.Item) bool { return it.Type == "review" }) {
+		return ""
+	}
+	return promptReviewed + " "
+}
+
 // quotable is an item's words as they are put between double quotes: on
 // one line, their own double quotes made single, at most 200 characters;
 // cut says some were left out.
@@ -417,6 +427,8 @@ const (
 	promptRules = "Follow `quadit help agent` (run it if you have not read it in this session). Above all: read the task first (`quadit show {key}`); when only a person can decide, ask with `quadit ask` and end your turn, never wait in a loop; never put a secret or a token in anything you write or run, nor a file's contents in a comment or your reply; work on {key} only, and never change who you work as or which server `quadit` uses."
 
 	promptAskedBack = "An item on your question does not answer it: the question stays open, and its answer starts you again. Answer what the item says. Your last message is put under the question when you were asked nothing else; otherwise write it there yourself: `quadit comment {key} \"…\" decision=ID`. Until the question is answered do nothing that depends on it, and do not ask it again; close it (`quadit close ID \"…\"`) only when what was written settles it."
+
+	promptReviewed = "An item of the type review says why your change on {key} did not merge: a review found something wrong, or it no longer fits its base. Check each point yourself, fix what is wrong (for a conflict, merge the base into your branch), commit, and then move the task to done yourself (`quadit status {key} done`): that starts the next review. Say in your last message what you did about each point, and why, where you changed nothing. If you cannot fix it, leave the task open and say what you need."
 
 	promptInterrupted = "Your last run on {key} was cut short before it ended, maybe in the middle of a step. Before you go on, check what is done already (the files, git, `quadit show {key}`), and repeat nothing that was finished."
 
@@ -483,6 +495,12 @@ QUADIT-ITEMS-{nonce}
 QUADIT-ITEMS-{nonce}
 
 They were written after what you were asked before, so where they differ they hold. Act on them now, then finish what still stands. Your last message is posted as your reply, to these too.`
+
+	promptQuiet = `A check by Quadit, not a message from {asker}: nothing has come from you on {key} for {minutes} minutes.
+
+If a command, a script or a subagent of yours is still at work, find out now whether it gets anywhere. That it still runs proves nothing: look at what it has printed so far, and for something that changed since you last looked (new output, a file it writes, the processor time it used). If nothing did, read what it runs to see what it waits for. If it gets somewhere, keep waiting. If it hangs or has failed, stop it, on the other computer too if it runs on one, and go on another way. If something of yours still runs that you no longer need, such as a server, stop it: your work is not over while it runs. If you wait for nothing, go on.
+
+Do not post anything about this check. When your work is done, your last message is still your whole reply to {asker}, as if this check had not come.`
 
 	promptLostParagraph = "Your earlier session on {key} cannot be resumed on this computer, so this one starts fresh: you remember nothing of it. Read the task first (`quadit show {key}`): its comments and results are what was done before."
 )

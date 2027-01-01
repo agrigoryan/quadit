@@ -27,7 +27,9 @@ import type { Claim, Resource } from "@/types/agents";
 import type { Chat, Handoff, Schedule } from "@/types/chats";
 import type { Integration, Rule, Webhook } from "@/types/automation";
 import type { BlockRow, DBProperty, DBView, Doc } from "@/types/docs";
+import type { Improvement, Try } from "@/types/improve";
 import type { Preference } from "@/types/plan";
+import type { Review } from "@/types/reviews";
 import type { Operation, Worktree } from "@/types/worktrees";
 import type { Source } from "@/types/sources";
 import type { Run } from "@/types/runs";
@@ -73,7 +75,13 @@ export interface Collections {
   runs: Dict<Run>;
   /** The worktrees of tasks the reader may read, live and ended (a task's history). */
   worktrees: Dict<Worktree>;
-  /** The merges and removals of those worktrees. */
+  /** The reviews of those tasks' changes. */
+  reviews: Dict<Review>;
+  /** Those of these tasks that make a number better, try by try. */
+  improvements: Dict<Improvement>;
+  /** What each of those tried; of one with hundreds the starting copy has the latest (improve/data.ts). */
+  tries: Dict<Try>;
+  /** What Quadit itself does in those worktrees: merges, removals, measurements. */
   operations: Dict<Operation>;
   /** The live source of each project the reader may read; a retired one leaves the copy. */
   project_sources: Dict<Source>;
@@ -120,6 +128,9 @@ export const COLLECTION_OF: Record<string, CollectionName> = {
   notification: "notifications",
   watcher: "watchers",
   run: "runs",
+  review: "reviews",
+  improvement: "improvements",
+  try: "tries",
   worktree: "worktrees",
   operation: "operations",
   project_source: "project_sources",

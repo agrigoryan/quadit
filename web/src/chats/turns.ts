@@ -52,6 +52,8 @@ export type ChatItem =
   | MessageItem
   | TurnItem
   | { kind: "line"; id: string; line: ChatLine }
+  /** What the check of a whole goal found, under the agent's report of it. */
+  | { kind: "goal"; id: string; epicId: string; taskId: string }
   | { kind: "question"; id: string; decision: Decision }
   /** Tasks handed off after the last reply: shown at the end until a reply comes. */
   | { kind: "handoffs"; id: string; handoffs: Handoff[] };
@@ -145,5 +147,25 @@ export function chatTurns(items: readonly TimelineItem[], { me, isAgent, handoff
     else later.push(handoff);
   }
   if (later.length > 0) out.push({ kind: "handoffs", id: "handoffs-later", handoffs: later });
-  return out;
+  return withGoals(out);
+}
+
+/** Puts what each check of a goal found after the turn that reports it: the first after the chat heard of the check. A check closed twice is shown once. */
+function withGoals(items: ChatItem[]): ChatItem[] {
+  const out: ChatItem[] = [];
+  let heard: ChatItem[] = [];
+  const shown = new Set<string>();
+  for (const item of items) {
+    out.push(item);
+    if (item.kind === "line" && item.line.kind === "outcome" && item.line.outcome.goal) {
+      const { taskId, outcome } = item.line;
+      if (shown.has(taskId)) continue;
+      shown.add(taskId);
+      heard.push({ kind: "goal", id: `goal-${item.id}`, epicId: outcome.goal as string, taskId });
+    } else if (item.kind === "turn" && !item.replyBelow) {
+      out.push(...heard);
+      heard = [];
+    }
+  }
+  return [...out, ...heard];
 }

@@ -13,6 +13,8 @@ interface ConfirmProps {
   body?: ReactNode;
   /** The word on the button that does it: "Remove", "Revoke". */
   confirm: string;
+  /** The word on the button that does not: "Cancel" when left out. */
+  cancel?: string;
   /** Not destructive: the button is the ordinary blue one. */
   safe?: boolean;
   /** Does it. The dialog closes when this resolves and shows the message when it throws. */
@@ -29,6 +31,7 @@ export function ConfirmDialog({
   title,
   body,
   confirm,
+  cancel: cancelWord,
   safe,
   onConfirm,
   finalFocus,
@@ -72,7 +75,7 @@ export function ConfirmDialog({
       footer={
         <>
           <Button ref={cancel} disabled={busy} onClick={() => change(false)}>
-            {t("common.cancel")}
+            {cancelWord ?? t("common.cancel")}
           </Button>
           <Button variant={safe ? "primary" : "danger"} disabled={busy} onClick={() => void run()}>
             {confirm}

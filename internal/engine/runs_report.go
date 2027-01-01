@@ -179,8 +179,12 @@ func (c *cx) endRun(run core.Run, end RunEnd, cutAt int64) error {
 		return cmpErr(err, claimLost())
 	}
 	if end.State == core.RunDone && goOn && strings.TrimSpace(end.Final) != "" {
-		if err := c.reply(run, end.Final); err != nil {
+		if answers, err := c.reads().answers(run); err != nil {
 			return err
+		} else if answers {
+			if err := c.reply(run, end.Final); err != nil {
+				return err
+			}
 		}
 	}
 	if err := c.outcomeOfRun(run); err != nil {
@@ -200,6 +204,19 @@ func (c *cx) endRun(run core.Run, end RunEnd, cutAt int64) error {
 		return c.unholdAccount(run)
 	}
 	return nil
+}
+
+// answers says whether run's last message is an answer to somebody: every
+// one the inbox asked is, but an improvement's agent's first, which only was
+// given the task.
+func (r runReads) answers(run core.Run) (bool, error) {
+	if by, there := askerOf(run); there {
+		return by.answers(r, run)
+	}
+	if run.CauseType == core.NoteAssigned {
+		return r.answersImproving(run)
+	}
+	return true, nil
 }
 
 // heldIn reads, through db at now, the run a report names, refusing it as

@@ -52,10 +52,17 @@ func rowsSource() string {
 		for i, v := range list.values {
 			words[i] = strconv.Quote(v)
 		}
-		fmt.Fprintf(&b, "\n/** %s */\nexport type %s = %s;\n", list.doc, list.name, strings.Join(words, " | "))
+		body := " " + strings.Join(words, " | ")
+		if len("export type "+list.name+" ="+body+";") > lineMost {
+			body = "\n " + body
+		}
+		fmt.Fprintf(&b, "\n/** %s */\nexport type %s =%s;\n", list.doc, list.name, body)
 	}
 	return b.String()
 }
+
+// lineMost is the longest line the web app's formatter leaves whole.
+const lineMost = 120
 
 // valueLists are the fields whose value is one of a list the server knows,
 // written as a union of the words: rows.check.ts holds the web's narrowed
@@ -75,5 +82,9 @@ var valueLists = []struct {
 	{"DiskState", "Where a worktree stands on disk: Worktree.disk (core.DiskStates).", core.DiskStates},
 	{"TreeEnd", "How a worktree ended: Worktree.end_state (core.TreeEnds).", core.TreeEnds},
 	{"MergeMode", "Whether a chat's agent merges a worktree source's finished branches by itself or asks first: ProjectSource.merge_policy (core.MergeModes).", core.MergeModes},
+	{"ReviewState", "Where a review of a task's change stands: Review.state (core.ReviewStates).", core.ReviewStates},
+	{"ReviewWhy", "Why a change is reviewed, or is not: Review.why, and a task's review standing (core.ReviewWhys).", core.ReviewWhys},
+	{"PromiseState", "How far a promise of an epic's goal is (core.PromiseStates).", core.PromiseStates},
+	{"ReviewRule", "Which changes of a project are reviewed before they merge: Project.settings.review (core.ReviewRules).", core.ReviewRules},
 	{"PushMode", "Whether it then pushes the base to origin: ProjectSource.push_policy (core.PushModes).", core.PushModes},
 }

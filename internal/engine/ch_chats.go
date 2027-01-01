@@ -1,9 +1,10 @@
-// chat.set_agent, chat.reset: a chat (core.Chat) is made with its owner, a
-// project or a person, as the owner's main one, and stays as long as the
-// owner does: what people change of it is who answers, and where the
-// agents' context starts. It has a thread like a task's: messages, runs
-// and their transcripts, decisions, files on its messages. It is never a
-// task to work on, list or plan.
+// chat.set_agent, chat.set_model, chat.reset: a chat (core.Chat) is made
+// with its owner, a project or a person, as the owner's main one, and stays
+// as long as the owner does: what people change of it is who answers, with
+// what model and reasoning level, and where the agents' context starts. It
+// has a thread like a task's: messages, runs and their transcripts,
+// decisions, files on its messages. It is never a task to work on, list or
+// plan.
 
 package engine
 
@@ -17,6 +18,7 @@ import (
 
 func init() {
 	register("chat.set_agent", core.RoleMember, chatSetAgent)
+	register("chat.set_model", core.RoleMember, chatSetModel)
 	register("chat.reset", core.RoleMember, chatReset)
 }
 
@@ -102,6 +104,31 @@ func chatSetAgent(c *cx, a chatSetAgentArgs) error {
 		return err
 	}
 	return c.passAll(ch, before)
+}
+
+type chatSetModelArgs struct {
+	ID string `json:"id" quadit:"required,handler"`
+	// Model and Effort are what the replies work with; null or default for
+	// as the agent is set, left out to stay.
+	Model  Opt[string] `json:"model"`
+	Effort Opt[string] `json:"effort"`
+}
+
+// chatSetModel sets the model and the reasoning level of the replies in a
+// chat, from the next one on.
+func chatSetModel(c *cx, a chatSetModelArgs) error {
+	ch, err := c.personsChat(a.ID)
+	if err != nil {
+		return err
+	}
+	model, effort, err := c.chosenModel(ch.AgentID, ch.Model, ch.Effort, ifSaid(a.Model), ifSaid(a.Effort))
+	if err != nil {
+		return err
+	}
+	p := newPatch()
+	p.put("model", ch.Model, model)
+	p.put("effort", ch.Effort, effort)
+	return c.saveChat(&ch, p)
 }
 
 // canChat refuses an agent that could not answer in chat ch.

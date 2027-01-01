@@ -40,9 +40,21 @@ type taskCreateArgs struct {
 	// For admins, who alone import.
 	KeepEstimate bool     `json:"keep_estimate"`
 	Labels       []string `json:"labels"`
-	DueOn        string   `json:"due_on"`
-	Rank         string   `json:"rank"`
-	Template     string   `json:"template"`
+	// Review is whether the task's change is reviewed before it merges: yes,
+	// no, or left out for as the project is set.
+	Review string `json:"review"`
+	// Model and Effort are the model and the reasoning level its assignee,
+	// an agent, works on it with, left out for as the agent is set.
+	Model  string `json:"model"`
+	Effort string `json:"effort"`
+	// MergeInto is the branch its work is merged into, left out for its
+	// project's; one that is not there yet is made with the first work.
+	MergeInto string `json:"merge_into"`
+	// Promises are the promises of its epic's goal it is to keep, by number.
+	Promises []int  `json:"promises"`
+	DueOn    string `json:"due_on"`
+	Rank     string `json:"rank"`
+	Template string `json:"template"`
 	// HandoffLimit is how many times the task may be passed from agent to
 	// agent in all; 0 is no limit.
 	HandoffLimit int `json:"handoff_limit"`
@@ -160,6 +172,15 @@ func taskCreate(c *cx, a taskCreateArgs) error {
 	if t.AskedBy, err = c.askedBy(t); err != nil {
 		return err
 	}
+	if err := c.reviewWish(&t, a.Review); err != nil {
+		return err
+	}
+	if err := c.chooseModel(&t, &a.Model, &a.Effort); err != nil {
+		return err
+	}
+	if err := c.chooseBranch(&t, a.MergeInto); err != nil {
+		return err
+	}
 	if isOutside(a.WaitingOn) {
 		// The next move is not a member's: a build, a reply, a date. The
 		// note says what the task waits for.
@@ -193,6 +214,9 @@ func taskCreate(c *cx, a taskCreateArgs) error {
 			return err
 		}
 		t.MilestoneID, t.EpicID = ms.ID, ms.EpicID
+	}
+	if t.Promises, err = c.taskPromises(t.EpicID, a.Promises); err != nil {
+		return err
 	}
 	if t.CycleID, err = c.taskCycle(project, a.Cycle); err != nil {
 		return err
@@ -352,6 +376,9 @@ func taskDelete(c *cx, a idArgs) error {
 	p.put("deleted_at", int64(0), c.at)
 	p.set["deleted_by"] = c.actor.UserID
 	if err := c.saveTask(t, p, core.EventData{Deleted: true}); err != nil {
+		return err
+	}
+	if err := c.dropImprovement(t); err != nil {
 		return err
 	}
 	// Its open runs are asked to stop, and what waits for their agents is

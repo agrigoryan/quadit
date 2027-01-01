@@ -68,6 +68,9 @@ func projectCreate(c *cx, a projectCreateArgs) error {
 		if err != nil {
 			return err
 		}
+		if err := c.reviewerOK(nil, &settings, pid); err != nil {
+			return err
+		}
 		a.Settings = &settings
 	}
 	rk, err := nextRank[core.Project](c, store.Live)
@@ -149,6 +152,11 @@ func projectUpdate(c *cx, a projectUpdateArgs) error {
 	}
 	if err := p.rank(a.Rank, &pr.Rank); err != nil {
 		return err
+	}
+	if a.Settings.Set {
+		if err := c.reviewerOK(pr.Settings, &a.Settings.V, pr.ID); err != nil {
+			return err
+		}
 	}
 	if err := projectSettings(p, a.Settings, pr); err != nil {
 		return err
@@ -256,6 +264,12 @@ func newSettings(old *core.ProjectSettings, s core.ProjectSettings) (core.Projec
 	if s.CycleDays < 0 || s.CycleDays > 90 || s.CycleStart < 0 || s.CycleStart > 6 {
 		return s, invalid("settings", "cycle_days is 1 to 90 and cycle_start is a weekday, 0 (Sunday) to 6")
 	}
+	if !slices.Contains(core.ReviewRules, s.Review) {
+		return s, oneOf("settings", "review", s.Review, core.ReviewRules)
+	}
+	if s.ReviewSmall < 0 || s.ReviewSmall > core.ReviewSmallMost {
+		return s, invalid("settings", "review_small is how many lines a small change has at most: 1 to %d", core.ReviewSmallMost)
+	}
 	s.EstimateScale = strings.ToLower(strings.TrimSpace(s.EstimateScale))
 	switch {
 	case s.EstimateScale != "" && !slices.Contains(core.EstimateScales, s.EstimateScale):
@@ -268,6 +282,25 @@ func newSettings(old *core.ProjectSettings, s core.ProjectSettings) (core.Projec
 		s.EstimateScale = core.ScalePoints
 	}
 	return s, nil
+}
+
+// reviewerOK checks the reviewer settings name, when it is another than
+// before: an agent that may read the project, kept by its id.
+func (c *cx) reviewerOK(old, s *core.ProjectSettings, projectID string) error {
+	if s.Reviewer == "" || old != nil && old.Reviewer == s.Reviewer {
+		return nil
+	}
+	m, err := c.memberRef("settings", s.Reviewer)
+	switch {
+	case err != nil:
+		return err
+	case m.Kind != core.KindAgent:
+		return invalid("settings", "@%s is a person: a reviewer is an agent", m.Handle)
+	case !m.Scope.MayRead(projectID):
+		return invalid("settings", "@%s cannot read this project, so cannot review in it", m.Handle)
+	}
+	s.Reviewer = m.UserID
+	return nil
 }
 
 // rekeyTasks gives a project's tasks, the trash included, keys under the

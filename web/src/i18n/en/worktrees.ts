@@ -43,6 +43,14 @@ export const worktrees = {
   "operation.remove.elsewhere": "Removal of an earlier machine that ran the agents, not known how it ended. Close it.",
   "operation.remove.canceled": "Removal canceled",
   "operation.remove.closed": "Removal closed by a person",
+  "operation.measure.queued": "Measurement waiting to start",
+  "operation.measure.running": "Measuring",
+  "operation.measure.failed": "Not measured",
+  "operation.measure.unresolved": "Measuring was interrupted. Close it here, and it is measured again.",
+  "operation.measure.elsewhere":
+    "Measurement of an earlier machine that ran the agents, not known how it ended. Close it.",
+  "operation.measure.canceled": "Measurement canceled",
+  "operation.measure.closed": "Measurement closed by a person",
   "operation.done.merged_pushed": "Merged into {base} and pushed to origin",
   "operation.done.merged_not_pushed": "Merged into {base}, not pushed",
   "operation.done.merged_push_unknown":
@@ -51,6 +59,7 @@ export const worktrees = {
   "operation.done.asked": "A person is asked to approve the merge",
   "operation.done.merged": "Merged into {base}",
   "operation.done.removed": "Removed",
+  "operation.done.measured": "Measured",
   // A merge's commits (result.commits), and when its push carried none (pushed_commits 0): origin held them.
   "operation.commits": "{n} commit | {n} commits",
   "operation.originHadThem": "origin had them already",
@@ -83,6 +92,7 @@ export const worktrees = {
   // Why one failed, by its reason: the server's and the machine's that runs it.
   "operation.why.interrupted": "Quadit stopped before it began. Ask again.",
   "operation.why.out_of_time": "it took too long and stopped before it changed anything",
+  "operation.why.not_reviewed": "it is reviewed before it merges, and that has not passed yet",
   "operation.why.changed_since": "the work changed since it was asked. Ask again.",
   "operation.why.source_not_ready": "the project's folder is not ready",
   "operation.why.source_busy": "the project's folder is in use",
@@ -110,6 +120,7 @@ export const worktrees = {
   "operation.why.branch_checked_out": "its branch is checked out somewhere else",
   "operation.why.checkout_changed": "the project's folder is no longer the one Quadit checked",
   "operation.why.not_on_base": "the project's folder is not on the base branch",
+  "operation.why.base_checked_out": "the branch is checked out in another folder on the computer",
   "operation.why.base_moved": "the base branch moved meanwhile",
   "operation.why.git_busy": "git is in the middle of something in the project's folder (a merge, a rebase)",
   "operation.why.head_moved": "the branch is no longer at what was asked",
@@ -120,6 +131,8 @@ export const worktrees = {
   "operation.why.branch_changed": "the branch moved or is checked out",
   "operation.why.act_failed": "git or the file system failed",
   "operation.why.not_proven": "it could not be proven gone",
+  "operation.why.cannot_measure": "it could not be measured",
+  "operation.why.not_wanted": "the improvement ended",
   "operation.why.unknown": "refused",
   "operation.canceled.by_person": "by a person",
   "operation.canceled.caller_left": "the agent that asked stopped waiting",
@@ -177,6 +190,8 @@ export const worktrees = {
   "trees.cancelLabel": "Cancel the waiting merge or removal",
   "trees.removeAgain": "Remove again",
   "trees.closeMerge": "I have looked: close it",
+  "trees.closeMeasure": "Close it",
+  "trees.closeMeasureTitle": "Close the interrupted measurement?",
   "trees.closeMergeTitle": "Close the interrupted merge?",
   "trees.closeMergeBody":
     "Quadit reads the base branch in the project's folder: if it holds the merge, this branch counts as merged; if not, it stays, and the merge can be asked again.",
@@ -233,6 +248,7 @@ export const worktrees = {
   "merge.expired": "Asked more than a day ago: it can no longer be answered. The agent asks again.",
   "merge.answer.queued": "Approved.",
   "merge.answer.declined": "Declined: not merged.",
+  "merge.answer.not_reviewed": "Approved, but it now waits for a review, which has not passed: not merged.",
   "merge.answer.changed_since": "Approved, but the work changed since it was asked: not merged. The agent asks again.",
   "merge.answer.tree_busy": "Not now: other work, a merge or a removal is using this branch. Answer again later.",
   "merge.answer.merge_unresolved":

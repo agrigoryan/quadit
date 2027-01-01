@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/agrigoryan/quadit/internal/core"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
@@ -89,12 +92,15 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 		"later": func(p *promptFacts) {
 			p.Items, p.Resuming, p.Instructions = []wire.Item{later}, true, "Not given on a resumed session."
 		},
-		"later-interrupted":        func(p *promptFacts) { p.Items, p.Resuming, p.Interrupted = []wire.Item{later}, true, true },
-		"first-again":              func(p *promptFacts) { p.Items, p.Again = []wire.Item{comment}, true },
-		"answer":                   func(p *promptFacts) { p.Items, p.Resuming = []wire.Item{picked, later}, true },
-		"unclear":                  func(p *promptFacts) { p.Items, p.Resuming = []wire.Item{unclear}, true },
-		"asked-back":               func(p *promptFacts) { p.Items, p.Resuming = []wire.Item{asksBack}, true },
-		"first-asked-back":         func(p *promptFacts) { p.Items, p.Lost = []wire.Item{asksBack}, true },
+		"later-interrupted": func(p *promptFacts) { p.Items, p.Resuming, p.Interrupted = []wire.Item{later}, true, true },
+		"first-again":       func(p *promptFacts) { p.Items, p.Again = []wire.Item{comment}, true },
+		"answer":            func(p *promptFacts) { p.Items, p.Resuming = []wire.Item{picked, later}, true },
+		"unclear":           func(p *promptFacts) { p.Items, p.Resuming = []wire.Item{unclear}, true },
+		"asked-back":        func(p *promptFacts) { p.Items, p.Resuming = []wire.Item{asksBack}, true },
+		"first-asked-back":  func(p *promptFacts) { p.Items, p.Lost = []wire.Item{asksBack}, true },
+		"review-found-something": func(p *promptFacts) {
+			p.Items, p.Resuming, p.Worktree = []wire.Item{{ID: "01a27e00-0000-7000-8000-0000000000a6", Seq: 63, Type: "review", Author: "checker", Text: "The total is wrong when a member leaves."}}, true, inWorktree
+		},
 		"continuation":             func(p *promptFacts) { p.Resuming, p.Continues = true, true },
 		"continuation-interrupted": func(p *promptFacts) { p.Resuming, p.Continues, p.Interrupted = true, true, true },
 		"continuation-noitems":     func(p *promptFacts) { p.Resuming = true },
@@ -164,6 +170,23 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 		"chat-left-open-in-place": func(p *promptFacts) {
 			p.Key, p.Items, p.Chat = "C-30", []wire.Item{leftResult, leftBare}, &promptChat{Project: "SVA", Work: work}
 		},
+		"chat-goals": func(p *promptFacts) {
+			chat := chatMain(work)
+			chat.Goals = true
+			p.Key, p.Items, p.Chat = "C-30", []wire.Item{chatAsk}, chat
+		},
+		"chat-goal-checked": func(p *promptFacts) {
+			chat, of := chatMain(work), *closed.Outcome
+			chat.Goals, of.Goal = true, "01a27e00-0000-7000-8000-0000000000e9"
+			checked := closed
+			checked.Outcome = &of
+			p.Key, p.Items, p.Resuming, p.Chat = "C-30", []wire.Item{checked}, true, chat
+		},
+		"chat-anywhere-goals": func(p *promptFacts) {
+			chat := chatAnywhere(work)
+			chat.Folders[0].Goals = true
+			p.Key, p.Folder, p.Items, p.Chat = "C-40", "~/.config/quadit/runner/chats/C-40-01a27e00-0000-7000-8000-0000000000e1", []wire.Item{chatAsk}, chat
+		},
 		"chat-mixed": func(p *promptFacts) {
 			p.Key, p.Items, p.Resuming, p.Chat = "C-30", []wire.Item{chatMore, closed, waiting}, true, chatMain(work)
 		},
@@ -210,23 +233,98 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 			facts := base
 			f(&facts)
 			got, err := buildPrompt(facts, "a1b2c3d4e5f6")
-			if err != nil {
-				t.Fatal(err)
-			}
-			path := filepath.Join("testdata", "prompts", name+".txt")
-			if *updatePrompts {
-				if err := os.WriteFile(path, []byte(got+"\n"), 0o644); err != nil {
-					t.Fatal(err)
-				}
-			}
-			want, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got+"\n" != string(want) {
-				t.Fatalf("the prompt is not %s:\n%s", path, got)
-			}
+			isGolden(t, name, got, err)
 		})
+	}
+	const head = "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b"
+	for name, rv := range map[string]struct {
+		of       seam.GrantReview
+		set      func(p *promptFacts)
+		improved *seam.GrantImprove
+	}{
+		"review-first":       {seam.GrantReview{}, func(p *promptFacts) { p.Instructions = "Write British English. {verdict} stays as it is." }, nil},
+		"review-fixes":       {seam.GrantReview{Round: 2, Since: strings.Repeat("c", 40), Found: "The total is wrong {verdict}.\n\nAdd 1 and  2: it prints\x1b 4."}, func(*promptFacts) {}, nil},
+		"review-improved":    {seam.GrantReview{}, func(*promptFacts) {}, &seam.GrantImprove{Of: improvement(core.ImproveEnded)}},
+		"review-since":       {seam.GrantReview{Since: strings.Repeat("c", 40)}, func(*promptFacts) {}, nil},
+		"review-interrupted": {seam.GrantReview{}, func(p *promptFacts) { p.Interrupted = true }, nil},
+		"review-goes-on":     {seam.GrantReview{}, func(p *promptFacts) { p.Resuming, p.Interrupted = true, true }, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			facts := base
+			facts.Agent, facts.Worktree = "checker", inWorktree
+			rv.set(&facts)
+			rv.of.Head, rv.of.Builder, rv.of.Round = head, "builder", max(rv.of.Round, 1)
+			got, err := buildReviewPrompt(facts, rv.of, rv.improved)
+			isGolden(t, name, got, err)
+		})
+	}
+}
+
+// improvement is one to open a board faster.
+func improvement(state string) core.Improvement {
+	return core.Improvement{State: state, Start: []float64{812, 790, 805}, Limits: core.ImproveLimits{Tries: 30, Minutes: 480}, BestTryID: "t1",
+		Measure: &core.Measure{What: "Time to open the board", Unit: "ms", Better: core.LowerIsBetter, Script: "#!/bin/sh\n", Always: []string{"The tests pass", "The board shows the same cards"}}}
+}
+
+func TestTheImprovementPromptsAreTheirs(t *testing.T) {
+	said := wire.Item{Seq: 9, Type: "comment", Author: "@ana", Text: "Leave the {key} sidebar alone"}
+	tries := []core.Try{
+		{ID: "t1", N: 1, State: core.TryKept, Idea: "Load the cards {asker} in one query", Lesson: "Most of it is the database", Values: []float64{610}, BestValues: []float64{801}},
+		{ID: "t2", N: 2, State: core.TryUndone, Idea: "Cache the labels", Values: []float64{612}, BestValues: []float64{608}},
+		{ID: "t3", N: 3, State: core.TryBroken, Idea: "Leave the avatars out", Note: "Measuring failed: exit 1\nthe board shows 3 cards"},
+	}
+	changing := core.Try{ID: "t4", N: 4, State: core.TryChanging}
+	preparing := improvement(core.ImprovePreparing)
+	preparing.Measure, preparing.Start = nil, nil
+	broken := preparing
+	broken.Asked = &core.ImproveAsk{Broken: "Measuring failed: exit 127\nnode: not found"}
+	asked := preparing
+	asked.State = core.ImproveAsked
+	first := improvement(core.ImproveRunning)
+	first.BestTryID = ""
+	for name, c := range map[string]struct {
+		of  seam.GrantImprove
+		set func(p *promptFacts)
+	}{
+		"improve-prepare": {seam.GrantImprove{Of: preparing}, func(p *promptFacts) {
+			p.Items = []wire.Item{{Seq: 8, Type: core.NoteAssigned, Author: "ana"}, said}
+			p.Instructions = "Write British English."
+		}},
+		"improve-prepare-assigned": {seam.GrantImprove{Of: preparing}, func(p *promptFacts) { p.Items = []wire.Item{{Seq: 8, Type: core.NoteAssigned, Author: "ana"}} }},
+		"improve-prepare-broken":   {seam.GrantImprove{Of: broken}, func(p *promptFacts) { p.Resuming = true }},
+		"improve-asked":            {seam.GrantImprove{Of: asked}, func(p *promptFacts) { p.Resuming, p.Items = true, []wire.Item{said} }},
+		"improve-try-first":        {seam.GrantImprove{Of: first, Tries: []core.Try{{N: 1, State: core.TryChanging}}}, func(p *promptFacts) { p.Resuming = true }},
+		"improve-try":              {seam.GrantImprove{Of: improvement(core.ImproveRunning), Tries: append(slices.Clone(tries), changing)}, func(p *promptFacts) { p.Resuming = true }},
+		"improve-try-fresh":        {seam.GrantImprove{Of: improvement(core.ImproveRunning), Tries: append(slices.Clone(tries), changing)}, func(p *promptFacts) { p.Items, p.Interrupted = []wire.Item{said}, true }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			facts := promptFacts{Agent: "builder", AskedBy: "@ana", Key: "SVA-12", Run: "01a27e00-0000-7000-8000-0000000000aa", Machine: "mac", Folder: "~/devel/sva",
+				Program: "Claude Code", Worktree: &promptWorktree{Branch: "quadit/SVA-12", Base: "main"}}
+			c.set(&facts)
+			got, err := buildImprovePrompt(facts, c.of, "a1b2c3d4e5f6")
+			isGolden(t, name, got, err)
+		})
+	}
+}
+
+// isGolden holds a prompt that was built to its text in testdata/prompts.
+func isGolden(t *testing.T, name, got string, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join("testdata", "prompts", name+".txt")
+	if *updatePrompts {
+		if err := os.WriteFile(path, []byte(got+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got+"\n" != string(want) {
+		t.Fatalf("the prompt is not %s:\n%s", path, got)
 	}
 }
 

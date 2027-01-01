@@ -296,17 +296,15 @@ describe("why a run did not start or failed", () => {
     ).toBeInTheDocument();
   });
 
-  it("says what to do after a cap whose time is not known", () => {
-    show(run("not_started", { reason: "run_cap", by_agent: true }));
-    expect(screen.getByText("Write to @claude here to start it now.")).toBeInTheDocument();
+  it("says that agents went in circles, and what lets them go on", () => {
+    show(run("not_started", { reason: "circles", by_agent: true }));
+    expect(screen.getByText("Not started: agents kept starting each other over and over.")).toBeInTheDocument();
+    expect(screen.getByText("If the work is worth it, Continue lets them go on.")).toBeInTheDocument();
   });
 
-  it("says when the hourly limit lifts after a cap", () => {
+  it("says that the hourly limit an older version had is gone", () => {
     show(run("not_started", { reason: "run_cap", by_agent: true, resets_at: now + 3_600_000 }));
-    expect(screen.getByText("Not started: agents started @claude too often in the last hour.")).toBeInTheDocument();
-    expect(
-      screen.getByText(/^The hourly limit lifts at .+\. Write to @claude here to start it now\.$/),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Retry starts it, or write to @claude here.")).toBeInTheDocument();
   });
 
   it("names Codex by its title, and when a usage limit resets", () => {

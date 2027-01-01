@@ -146,6 +146,9 @@ func (c *cx) carryFor(run *core.Run, l look, t Work) (carried, bool, error) {
 	if err != nil {
 		return carried{}, false, err
 	}
+	if mine, err = c.reads().notStopped(mine, l.conv.ID, rootOf(*run)); err != nil {
+		return carried{}, false, err
+	}
 	var given []core.Notification
 	if err := c.tx.List(c.ctx, &given, store.Q{Where: []store.Cond{store.Eq("run_id", run.ID)}, Order: "seq"}); err != nil {
 		return carried{}, false, err
@@ -161,7 +164,7 @@ func (c *cx) carryFor(run *core.Run, l look, t Work) (carried, bool, error) {
 	}
 	// A continuation goes on while anything its line carried still asks.
 	still := len(asking) > 0
-	if !still && run.ContinuesRun != "" {
+	if _, asked := askerOf(*run); !still && (run.ContinuesRun != "" || asked) {
 		if still, err = c.reads().asksStill(*run); err != nil {
 			return carried{}, false, err
 		}
@@ -264,7 +267,16 @@ type grantFacts struct {
 func (c *cx) grantFacts(run core.Run, l look, t Work) (grantFacts, error) {
 	var out grantFacts
 	a := l.agent
-	out.agent = seam.GrantAgent{Handle: "@" + a.Handle, Name: a.Name, Program: a.Program, Model: a.Model, Effort: a.Effort, Instructions: a.Instructions}
+	var program core.Program
+	if _, err := store.Find(c.ctx, c.tx, &program, store.Eq("program", a.Program)); err != nil {
+		return out, err
+	}
+	chosen, err := c.chosenFor(run, t)
+	if err != nil {
+		return out, err
+	}
+	model, effort := core.Works(program.Models, a, chosen...)
+	out.agent = seam.GrantAgent{Handle: "@" + a.Handle, Name: a.Name, Program: a.Program, Model: model, Effort: effort, Instructions: a.Instructions}
 	var project core.Project
 	if t.ProjectID != "" {
 		if err := c.tx.Get(c.ctx, &project, store.Eq("id", t.ProjectID)); err != nil {
@@ -272,7 +284,6 @@ func (c *cx) grantFacts(run core.Run, l look, t Work) (grantFacts, error) {
 		}
 	}
 	out.owner = wire.ClaimOwner{ID: t.ID, Key: t.Key, Title: t.Title, ProjectKey: project.Key, ProjectID: project.ID, ThreadID: string(t.ThreadID)}
-	var err error
 	if out.nextOrdinal, err = nextOrdinal(c.ctx, c.tx, run.ID); err != nil {
 		return out, err
 	}
@@ -338,7 +349,9 @@ func (c *cx) claimItems(items []core.Notification, t Work, run *core.Run) ([]Cla
 		if err := c.tx.Get(c.ctx, &of, store.Eq("id", run.RetryOf)); err != nil {
 			return nil, err
 		}
-		retried = of.State
+		if of.Reason != core.RunCircles { // that one only waited: it is asked now for the first time
+			retried = of.State
+		}
 	}
 	out := make([]ClaimItem, 0, len(items))
 	for i, n := range items {

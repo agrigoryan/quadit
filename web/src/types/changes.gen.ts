@@ -67,6 +67,11 @@ export interface Changes {
     id: string;
     agent: string;
   };
+  "chat.set_model": {
+    id: string;
+    model?: string | null;
+    effort?: string | null;
+  };
   "cycle.create": {
     id?: string;
     project: string;
@@ -138,6 +143,7 @@ export interface Changes {
     option?: unknown;
     outcome?: string;
     note?: string;
+    review?: string;
   };
   "decision.restore": {
     id: string;
@@ -248,6 +254,66 @@ export interface Changes {
     start_on?: string | null;
     target_on?: string | null;
     rank?: string | null;
+  };
+  "goal.agree": {
+    epic: string;
+    promises?: PromiseArgs[] | null;
+    left_out?: string | null;
+    review?: string | null;
+  };
+  "goal.check": {
+    epic: string;
+  };
+  "goal.propose": {
+    epic: string;
+    project?: string;
+    promises: PromiseArgs[];
+    left_out?: string;
+    chat?: string;
+    ask?: string;
+    review?: string;
+  };
+  "goal.result": {
+    promise: number;
+    verdict: string;
+    note?: string;
+    attachments?: AttachArgs[];
+  };
+  "improve.approve": {
+    id: string;
+    decision?: string;
+    limits?: LimitArgs;
+  };
+  "improve.limits": {
+    id: string;
+    limits: LimitArgs;
+  };
+  "improve.propose": {
+    task?: string;
+    what: string;
+    unit?: string;
+    better: string;
+    script: string;
+    always?: string[];
+    limits?: LimitArgs;
+    why?: string;
+  };
+  "improve.start": {
+    id?: string;
+    project: string;
+    what: string;
+    details?: string;
+    agent: string;
+    model?: string;
+    effort?: string;
+  };
+  "improve.stop": {
+    id: string;
+  };
+  "improve.try": {
+    task?: string;
+    idea: string;
+    learned?: string;
   };
   "integration.create": {
     id?: string;
@@ -514,6 +580,12 @@ export interface Changes {
     resource: string;
     user?: string;
   };
+  "review.finish": {
+    verdict: string;
+    body?: string;
+    problems?: ProblemArgs[];
+    notes?: string[];
+  };
   "rule.create": {
     id?: string;
     name?: string;
@@ -547,6 +619,8 @@ export interface Changes {
     chat: string;
     body: string;
     timing: Timing | null;
+    model?: string;
+    effort?: string;
   };
   "schedule.delete": {
     id: string;
@@ -558,6 +632,8 @@ export interface Changes {
     id: string;
     body?: string | null;
     timing?: Timing | null;
+    model?: string | null;
+    effort?: string | null;
     paused?: boolean | null;
   };
   "secret.delete": {
@@ -644,6 +720,11 @@ export interface Changes {
     estimate?: number | TShirtSize | null;
     keep_estimate?: boolean;
     labels?: string[];
+    review?: string;
+    model?: string;
+    effort?: string;
+    merge_into?: string;
+    promises?: number[];
     due_on?: string;
     rank?: string;
     template?: string;
@@ -660,6 +741,7 @@ export interface Changes {
   "task.merge": {
     task: string;
     ask?: boolean;
+    without_review?: boolean;
     request_id: string;
   };
   "task.move": {
@@ -698,6 +780,11 @@ export interface Changes {
     remove_labels?: string[];
     archived?: boolean | null;
     handoff_limit?: number | null;
+    review?: string | null;
+    model?: string | null;
+    effort?: string | null;
+    merge_into?: string | null;
+    promises?: number[] | null;
   };
   "template.create": {
     id?: string;
@@ -859,6 +946,13 @@ export interface Evidence {
   not_verified?: string;
 }
 
+export interface LimitArgs {
+  endless?: boolean | null;
+  target?: number | null;
+  tries?: number | null;
+  minutes?: number | null;
+}
+
 export interface OptionArgs {
   id?: string;
   label?: string;
@@ -875,6 +969,11 @@ export interface Preset {
   decision?: DecisionOpenArgs | null;
 }
 
+export interface ProblemArgs {
+  what?: string;
+  shown?: string;
+}
+
 export interface ProjectSettings {
   cycles?: boolean;
   cycle_days?: number;
@@ -884,6 +983,16 @@ export interface ProjectSettings {
   estimate_extended?: boolean;
   estimate_zero?: boolean;
   estimate_ignore_unestimated?: boolean;
+  review?: string;
+  review_small?: number;
+  reviewer?: string;
+  goals?: boolean;
+}
+
+export interface PromiseArgs {
+  n?: number;
+  text?: string;
+  proof?: string;
 }
 
 export interface RenameOption {

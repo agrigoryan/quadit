@@ -65,6 +65,10 @@ func TestRequiredArgumentsAreTheOnesRefused(t *testing.T) {
 		"task.create title":         "or the template's title",
 		"message.create task":       "or chat, doc, epic, block, decision or option",
 		"decision.open task":        "or chat",
+		"goal.agree promises":       "not when only its reviews are set",
+		"goal.propose project":      "only for a new epic, out of a project's chat",
+		"goal.propose chat":         "not in a chat's run",
+		"goal.result note":          "not needed of one that holds",
 		"link.set task":             "or epic",
 		"attachment.add task":       "or chat, message, decision, option or doc",
 		"decision.pick option":      "not when the outcome sends the question back",
@@ -72,6 +76,7 @@ func TestRequiredArgumentsAreTheOnesRefused(t *testing.T) {
 		"link.set url":              "only for a url link; the others need ref",
 		"secret.set value":          "only for a new secret",
 		"integration.create kind":   "integration.update reads the same arguments, where it may be left out",
+		"review.finish body":        "what must be fixed is said in problems, each with how it shows",
 		"rule.create name":          "rule.update reads the same arguments, where it may be left out",
 		"rule.create action":        "rule.update reads the same arguments, where it may be left out",
 		"rule.update id":            "rule.create reads the same arguments, where it is made up when left out",
@@ -388,7 +393,10 @@ func missingScenario(t *testing.T, st store.Store) *probes {
 	do("run.stop", M{"id": again})
 	do("session.fresh", M{"task": "SVA-1", "agent": "@artist"})
 	do("chat.set_agent", M{"id": "C-1", "agent": "@artist"})
+	do("chat.set_model", M{"id": "C-1", "effort": "high"})
 	do("chat.reset", M{"id": "C-1"})
+	do("goal.propose", M{"chat": "C-1", "epic": "Trains", "project": "SVA", "promises": []M{{"text": "The train moves"}}, "left_out": "Music"})
+	do("goal.agree", M{"epic": epic, "promises": []M{{"text": "Swords clash", "proof": "Tryout"}}, "review": "yes"})
 	weekly := do("schedule.create", M{"chat": "C-1", "body": "Plan the week", "timing": M{"kind": "daily", "time": "09:00", "days": []string{"mon"}, "zone": "Europe/Berlin"}}).Ref
 	do("schedule.update", M{"id": weekly, "body": "Plan it", "paused": true})
 	do("schedule.run", M{"id": weekly})

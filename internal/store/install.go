@@ -165,6 +165,10 @@ type Pending struct {
 	// asked waits, that no run carries and none was given: whether the run
 	// is given it is the engine's to say.
 	Awaited []core.Run
+	// Behind are the requested runs whose task waits for one that was merged:
+	// whether the work is in the waiting task's branch is the engine's to
+	// say.
+	Behind []core.Run
 	// Requests are the open host requests.
 	Requests []core.HostRequest
 	// Sources are the live sources, of workspaces not trashed, whose check

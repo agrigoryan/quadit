@@ -99,8 +99,7 @@ export function outlookWords(outlook: Outlook, agent: Member, project: string, n
     case "no_longer_asked":
       return t("comment.outlook.no_longer_asked", { agent: name });
     case "no_asker":
-    case "run_cap":
-    case "no_progress":
+    case "circles":
       return "";
     default: {
       const why = waitsWords(

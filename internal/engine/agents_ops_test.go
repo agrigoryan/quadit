@@ -483,10 +483,81 @@ func merges(t *testing.T, e *engine.Engine, st store.Store, ws string, runs map[
 		return err
 	}))
 	do("worktree.accept_loss", M{"worktree": tree.ID})
+	// A verdict is a review's run's: this one stands in for it.
+	rv := core.Review{ID: id.New(), WorkspaceID: ws, TaskID: task.ID, WorktreeID: tree.ID, Head: headH1, Round: 1, ReviewerID: run.AgentID,
+		BuilderID: run.AgentID, AskedBy: owner.UserID, Why: core.ReviewWhyAsked, State: core.ReviewAsked, CreatedAt: now, UpdatedSeq: 1}
+	reviewing := func(reviewID any) {
+		t.Helper()
+		ok("reviewing", st.Write(ctx, ws, func(tx store.Tx) error {
+			_, err := tx.Update(ctx, "runs", map[string]any{"review_id": reviewID}, store.Eq("id", run.ID))
+			return err
+		}))
+	}
+	ok("a review", st.Write(ctx, ws, func(tx store.Tx) error { return tx.Insert(ctx, rv) }))
+	reviewing(rv.ID)
+	as("merging run", "review.finish", M{"verdict": "pass", "body": "The gate opens."})
+	reviewing(nil)
 	// The chat's run ends, and its claim is let go: the agents' places are
 	// the install's.
 	ok("the end", r.End(g.Ref, seam.Ended{ID: id.New(), State: wire.StateDone, Final: "Merged.", SessionGen: g.Session.Generation}))
 	ok("the reap", r.Reaped(fence, g.Ref.ClaimID))
+
+	// What a check of a goal found is its run's to say.
+	epic := do("epic.create", M{"project": "MRG", "name": "The gate"}).Ref
+	do("goal.agree", M{"epic": epic, "promises": []M{{"text": "The gate opens"}}})
+	do("goal.check", M{"epic": epic})
+	var checked core.Epic
+	ok("the goal", db.Get(ctx, &checked, store.Eq("id", epic)))
+	var check core.Task
+	ok("its check", db.Get(ctx, &check, store.Eq("id", checked.Goal.Check.TaskID)))
+	for g = launch(t, e, st); g.Task.Key != check.Key; g = launch(t, e, st) { // the chat hears of its task meanwhile
+		ok("the chat's run", errors.Join(r.End(g.Ref, seam.Ended{ID: id.New(), State: wire.StateDone, Final: "Heard.", SessionGen: g.Session.Generation}), r.Reaped(fence, g.Ref.ClaimID)))
+	}
+	ok("its token", db.Get(ctx, &token, store.Eq("run_id", g.Ref.Run)))
+	runs["checking run"] = engine.Actor{UserID: token.UserID, Run: g.Ref.Run, Token: token.ID}
+	as("checking run", "goal.result", M{"promise": 1, "verdict": "fail", "note": "It sticks"})
+	ok("the check's end", r.End(g.Ref, seam.Ended{ID: id.New(), State: wire.StateDone, Final: "It sticks.", SessionGen: g.Session.Generation}))
+	ok("its reap", r.Reaped(fence, g.Ref.ClaimID))
+
+	// An improvement: its agent says how to measure and what it tries, in its
+	// runs; the rest is its person's.
+	better := do("improve.start", M{"project": "MRG", "what": "Make the gate open faster", "agent": "@merger"})
+	improving := func() *seam.Grant {
+		t.Helper()
+		g := launch(t, e, st)
+		for g.Task.Key != better.Key {
+			ok("another's run", errors.Join(r.End(g.Ref, seam.Ended{ID: id.New(), State: wire.StateDone, Final: "Heard.", SessionGen: g.Session.Generation}), r.Reaped(fence, g.Ref.ClaimID)))
+			g = launch(t, e, st)
+		}
+		ok("its token", db.Get(ctx, &token, store.Eq("run_id", g.Ref.Run)))
+		runs["improving run"] = engine.Actor{UserID: token.UserID, Run: g.Ref.Run, Token: token.ID}
+		return g
+	}
+	ended := func(g *seam.Grant, state string) {
+		t.Helper()
+		ok("the end", r.End(g.Ref, seam.Ended{ID: id.New(), State: state, Final: "Done.", SessionGen: g.Session.Generation}))
+		ok("the reap", r.Reaped(fence, g.Ref.ClaimID))
+	}
+	g = improving()
+	as("improving run", "improve.propose", M{"what": "Time to open", "better": "lower", "script": "echo 9 > \"$QUADIT_MEASURED\"", "always": []string{"It opens"}})
+	ended(g, core.RunDone)
+	work, err := r.Pending(fence)
+	ok("the work", err)
+	for _, q := range work.Operations {
+		if q.Kind != seam.OpMeasure {
+			continue
+		}
+		ok("start", r.Start(fence, seam.OpStart{ID: q.ID, Kind: q.Kind, Tree: q.Tree, Version: q.Version}))
+		ok("saved", r.Step(fence, q.ID, seam.StepNone, seam.StepSaved, seam.StepFacts{Saved: baseB0}))
+		ok("measured", r.Step(fence, q.ID, seam.StepSaved, seam.StepMeasured, seam.StepFacts{Measured: &seam.Measurement{Values: []float64{9, 9, 9, 9, 9}}}))
+		ok("finish", r.Finish(fence, q.ID, seam.Outcome{State: seam.OpDone, Outcome: seam.Measured}))
+	}
+	do("improve.limits", M{"id": better.Ref, "limits": M{"tries": 5}})
+	do("improve.approve", M{"id": better.Ref})
+	g = improving()
+	as("improving run", "improve.try", M{"idea": "Oil the hinges"})
+	do("improve.stop", M{"id": better.Ref})
+	ended(g, core.RunStopped)
 }
 
 // TestAnOperationsHostFactsAreItsHostReaders: the steps' facts and a
@@ -505,6 +576,24 @@ func TestAnOperationsHostFactsAreItsHostReaders(t *testing.T) {
 	if host.Inventory == nil || string(host.Inventory.Facts) != `{"untracked":[{"path":"a"}]}` || host.Steps[0].Data == nil {
 		t.Fatalf("with the host's sight: %+v", host)
 	}
+}
+
+// TestAnOperationThatLostARowIsNotRead: a merge without what was asked
+// merged says so, instead of being shown as if nothing were missing.
+func TestAnOperationThatLostARowIsNotRead(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		ms := mergeWorld(t, st)
+		res, err := ms.merge(false, id.New())
+		ms.ok("merge", err)
+		ms.ok("lose its row", st.Atomic(ms.ctx(), func(db store.DB) error {
+			_, err := db.Delete(ms.ctx(), "operation_merges", store.Eq("operation_id", res.Ref))
+			return err
+		}))
+		if f, _, err := ms.e.OperationFacts(ms.ctx(), ms.ws.ID, res.Ref); err == nil {
+			t.Fatalf("it is read as %+v", f)
+		}
+	})
 }
 
 // TestAMergeActsOnWhatItWasAskedFor (S1, S2): a merge merges into the base

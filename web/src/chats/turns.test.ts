@@ -86,6 +86,8 @@ const shape = (items: ChatItem[]) =>
         return `later[${item.handoffs.map((h) => h.id).join(",")}]`;
       case "line":
         return `line:${item.line.kind}`;
+      case "goal":
+        return `goal:${item.epicId}`;
     }
   });
 
@@ -278,5 +280,29 @@ describe("a chat's turns", () => {
       runs: [run("r1", 1)],
     });
     expect(shape(items)).toEqual(["me:m1", "turn:r1+m2", "line:outcome", "line:fresh", "me:m3"]);
+  });
+
+  it("shows what the check of a goal found once, under the first reply after it, though its task closed twice", () => {
+    const closed = (seq: number): FeedEvent => ({
+      seq,
+      at: seq * 1000,
+      actor_id: "a2",
+      change_id: `ch${seq}`,
+      type: "handoff.updated",
+      entity_type: "handoff",
+      entity_id: "h1",
+      scope_type: "chat",
+      scope_id: "c1",
+      data: { row: handoff("h1", 2), outcome: { task: "SVA-1", title: "T", outcome: "done", goal: "e1" } },
+    });
+    const items = turns({
+      events: [closed(2), closed(4)],
+      messages: [
+        message("m1", 3, { author_id: "a1", run_id: "r1" }),
+        message("m2", 5, { author_id: "a1", run_id: "r2" }),
+      ],
+      runs: [run("r1", 2), run("r2", 4)],
+    });
+    expect(shape(items).filter((s) => !s.startsWith("line"))).toEqual(["turn:r1+m1", "goal:e1", "turn:r2+m2"]);
   });
 });

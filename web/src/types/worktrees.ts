@@ -35,7 +35,7 @@ export type Worktree = Omit<Server.Worktree, "setup" | "end_state" | "disk"> & {
 /** Whether a tree is live: it has not ended. */
 export const isLive = (tree: Pick<Worktree, "end_state">) => !tree.end_state;
 
-export type OperationKind = "merge" | "remove";
+export type OperationKind = "merge" | "remove" | "measure";
 
 /** queued until the machine starts it; running; then its end. unresolved: interrupted where only a person can tell what was done. */
 export type OperationState = "queued" | "running" | "done" | "failed" | "unresolved" | "canceled" | "closed";

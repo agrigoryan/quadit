@@ -99,6 +99,59 @@ func (Antigravity) Command(spec RunSpec) []string {
 	return args
 }
 
+// ListModels starts the protocol's server in a folder of its own: opening
+// a session, which it is asked its models in, leaves a file there.
+func (Antigravity) ListModels(keeps string) []string {
+	return []string{"acp", "--gemini-dir", keeps}
+}
+
+// Models are those of a new session's settings. A session tells the levels
+// of the model it works with alone, so it is set to each in turn; nothing
+// is asked of any.
+//
+// Recorded from Antigravity 1.6.7 (2026-12-31, testdata/models/agy.jsonl).
+func (Antigravity) Models(ask Asking) ([]core.Model, error) {
+	if err := ask.call(1, "initialize", map[string]any{"protocolVersion": 1, "clientInfo": map[string]any{"name": "quadit", "title": "Quadit", "version": "1"},
+		"clientCapabilities": map[string]any{}}, &struct{}{}); err != nil {
+		return nil, err
+	}
+	var session struct {
+		ID      string      `json:"sessionId"`
+		Options []agyOption `json:"configOptions"`
+	}
+	if err := ask.call(2, "session/new", map[string]any{"cwd": ask.folder, "mcpServers": []any{}}, &session); err != nil {
+		return nil, err
+	}
+	offered, byDefault := agyChoices(session.Options, "model")
+	var models []core.Model
+	for i, m := range offered {
+		var set struct {
+			Options []agyOption `json:"configOptions"`
+		}
+		if err := ask.call(3+i, "session/set_config_option", map[string]any{"sessionId": session.ID, "configId": "model", "value": m.Value}, &set); err != nil {
+			return nil, err
+		}
+		model := core.Model{ID: m.Value, Name: m.Name, Default: m.Value == byDefault}
+		levels, _ := agyChoices(set.Options, "thought_level")
+		for _, l := range levels {
+			model.Levels = append(model.Levels, l.Value)
+		}
+		models = append(models, model)
+	}
+	return models, nil
+}
+
+// agyChoices are what a setting of the session may be, and what it is.
+func agyChoices(options []agyOption, id string) ([]agyChoice, string) {
+	for _, o := range options {
+		if o.ID == id {
+			now, _ := o.Value.(string)
+			return o.Choices, now
+		}
+	}
+	return nil, ""
+}
+
 // Env is nothing more: it is given only the runner's environment.
 func (Antigravity) Env() []string { return nil }
 
@@ -106,6 +159,9 @@ func (Antigravity) Env() []string { return nil }
 // other programs (this one passes it over, by its documentation), and a run
 // is not to be billed to it unless the pass list says so.
 func (Antigravity) Keeps(string) bool { return false }
+
+// Heartbeat is never: Antigravity prints none.
+func (Antigravity) Heartbeat([]byte) bool { return false }
 
 // Logged keeps, of a piece of the agent's words or thoughts and of an
 // answer to a request, what it is and its size: a secret said in two
@@ -128,7 +184,7 @@ func (Antigravity) Logged(line []byte) []byte {
 
 // Talk is the talk of a run of spec.
 func (Antigravity) Talk(spec RunSpec, in Input) Talk {
-	return &agyTalk{spec: spec, in: in, asked: map[string]func(agyLine) []Event{}, begun: map[string]int{}}
+	return &agyTalk{spec: spec, in: in, asked: map[string]func(agyLine) []Event{}, checks: map[string]bool{}, begun: map[string]int{}}
 }
 
 // SignedIn is the command that says whether someone is signed in.
@@ -235,6 +291,7 @@ type agyTalk struct {
 	// the last answer (the first of them may have begun before it), of all
 	// there were.
 	prompts      []string
+	checks       map[string]bool // the prompts that are checks (Message.Check)
 	unread       []string
 	calls, ended int
 	over         bool // the input was let go of
@@ -310,8 +367,15 @@ type agyTokens struct {
 
 // agyOption is a setting of the session.
 type agyOption struct {
-	ID    string `json:"id"`
-	Value any    `json:"currentValue"`
+	ID      string      `json:"id"`
+	Value   any         `json:"currentValue"`
+	Choices []agyChoice `json:"options"`
+}
+
+// agyChoice is a value a setting may have.
+type agyChoice struct {
+	Value string `json:"value"`
+	Name  string `json:"name"`
 }
 
 // agyInput is a tool's input, with the fields the talk uses.
@@ -443,6 +507,7 @@ func (r *agyTalk) started() bool { return len(r.prompts) > 0 }
 // say sends a prompt.
 func (r *agyTalk) say(m Message) {
 	r.prompts = append(r.prompts, m.ID)
+	r.checks[m.ID] = m.Check
 	r.ask("session/prompt", map[string]any{"sessionId": r.session, "prompt": []any{map[string]any{"type": "text", "text": m.Text}}}, func(l agyLine) []Event { return r.answered(m.ID, l) })
 }
 
@@ -480,10 +545,10 @@ func (r *agyTalk) answered(prompt string, l agyLine) []Event {
 		}
 		r.close()
 	} else {
-		if r.final != "" { // said whole, and nothing after it: its answer
+		if r.final != "" && !r.checks[r.prompts[0]] { // said whole, and nothing after it: its answer
 			r.answers = append(r.answers, r.final)
-			r.final = ""
 		}
+		r.final = ""
 		r.unread, r.calls = append(r.unread, r.prompts[0]), 0
 	}
 	return append(events, UsageSaid{Usage: r.usage})

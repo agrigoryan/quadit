@@ -17,6 +17,8 @@ import {
   removeLink,
   setAssignee,
   setDue,
+  setModel,
+  setReview,
   setStatus,
   toggleLabel,
   trashTasks,
@@ -212,7 +214,7 @@ describe("undoing a move to another project", () => {
       { type: "task.move", args: { id: "t2", project: "p" } },
       {
         type: "task.update",
-        args: { id: "t2", status: "todo", epic: null, milestone: null, cycle: null, labels: ["bug"] },
+        args: { id: "t2", status: "todo", epic: null, milestone: null, cycle: null, labels: ["bug"], merge_into: null },
       },
     ]);
     redo();
@@ -255,5 +257,22 @@ describe("undoing links", () => {
       args: { task: "t1", kind: "url", url: "https://example.com" },
     });
     expect(links()).toHaveLength(1);
+  });
+});
+
+describe("undo of what a task's agent works with", () => {
+  it("puts back the model, its level and the review as they were", async () => {
+    setModel(task("t2"), { model: "big", effort: "high" });
+    await settle();
+    setModel(task("t2"), { model: "small", effort: "" });
+    await settle();
+    undo();
+    await settle();
+    expect(last()).toEqual([{ type: "task.update", args: { id: "t2", model: "big", effort: "high" } }]);
+    setReview([task("t2")], "yes");
+    await settle();
+    undo();
+    await settle();
+    expect(last()).toEqual([{ type: "task.update", args: { id: "t2", review: null } }]);
   });
 });

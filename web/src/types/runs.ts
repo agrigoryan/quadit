@@ -40,6 +40,8 @@ export type Run = {
   continues_run?: string;
   /** How many times in a row its work went on by itself after Quadit stopped under it. */
   restarts?: number;
+  /** The review of the task's change it carries out (types/reviews.ts). */
+  review_id?: string;
   /** The run a person asked again (run.retry) that this one is. */
   retry_of?: string;
   generation: number;
@@ -51,12 +53,14 @@ export type Run = {
   claimed_at?: number;
   /** When the program took the prompt. */
   accepted_at?: number;
+  /** Since when nothing came of its agent, which was asked to look at what it waits for and did not answer. */
+  quiet_since?: number;
   /** When the last message the agent took while it worked was written. */
   heard_at?: number;
   ended_at?: number;
   stop_requested_at?: number;
   stop_requested_by?: string;
-  /** When a limit lifts: for a usage limit, when the program said it resets; for run_cap, when the hourly limit lifts. */
+  /** For a usage limit, when the program said it resets. */
   resets_at?: number;
   /** Where it works: the source's mode when claimed, and in a worktree the task's branch and its base once known. */
   place?: RunPlace;
@@ -118,7 +122,8 @@ export type WaitsReason = "" | (typeof waitsReasons)[number];
  * Why a task that blocks a run's task keeps it waiting (core.BlockedCauses):
  * it is open, a run of it is at work, or it is closed with its worktree
  * holding commits not in its base (not_merged) or not known to hold none
- * (not_known: being made, or not known on disk).
+ * (not_known: being made, or not known on disk), or its work is merged into
+ * another branch than the waiting task goes into and not there yet (elsewhere).
  */
 export type BlockedCause = (typeof blockedCauses)[number];
 
@@ -133,6 +138,8 @@ export interface WaitsFor {
   task?: string;
   /** blocked: why that task does. */
   cause?: BlockedCause;
+  /** blocked, elsewhere: the branch that task's work is in, and the one it is to get into. */
+  apart?: { from: string; into: string };
   until?: number;
   /** busy: how many runs the server has going, of how many at once (4.4). */
   busy?: { running: number; parallel: number };
@@ -143,16 +150,17 @@ export interface WaitsFor {
  * it starts, is queued behind its open run there, starts
  * nothing (`none`: it may not read the task; `task_closed`; `no_program`:
  * the agent has none chosen), or why its run would wait, with its facts.
- * Reasons only an agent's words meet (no_asker, run_cap, no_progress)
+ * Reasons only an agent's words meet (no_asker, circles)
  * never come to a person.
  */
 export interface Outlook {
-  outlook:
-    (typeof outlooks)[number] | Exclude<WaitsReason, ""> | Extract<RunReason, "no_asker" | "run_cap" | "no_progress">;
+  outlook: (typeof outlooks)[number] | Exclude<WaitsReason, ""> | Extract<RunReason, "no_asker" | "circles">;
   /** blocked: the key of the task that blocks it, given only to a reader of that task's project. */
   task?: string;
   /** blocked: why that task does. */
   cause?: BlockedCause;
+  /** blocked, elsewhere: the branch that task's work is in, and the one it is to get into. */
+  apart?: { from: string; into: string };
   until?: number;
   /** starts: the mode of the source it would start in, in place or in the task's own worktree. */
   mode?: SourceMode;

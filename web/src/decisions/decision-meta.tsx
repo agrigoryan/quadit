@@ -16,8 +16,12 @@ import { Markdown } from "@/ui/markdown";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/ui/menu";
 import { pick } from "@/decisions/actions";
 import { optionsOf, useMemberName, type Viewer } from "@/decisions/data";
+import { isProposal } from "@/decisions/proposals";
 import { rich, Who } from "@/decisions/who";
 import { Ago } from "@/ui/ago";
+
+/** A proposal whose asker put a newer one in its place, closing it. */
+const replaced = (d: Decision) => isProposal(d) && d.state === "not_needed" && d.decided_by === d.created_by;
 
 function StateBadge({ decision, viewer }: { decision: Decision; viewer: Viewer }) {
   const approval = decision.kind === "approval";
@@ -36,6 +40,9 @@ function StateBadge({ decision, viewer }: { decision: Decision; viewer: Viewer }
   }
   if (decision.state === "picked")
     return <Badge tone="ok">{approval ? t("decision.state.approved") : t("decision.state.picked")}</Badge>;
+  if (decision.state === "sent_back" && isProposal(decision))
+    return <Badge tone="wait">{t("decision.state.sentBack")}</Badge>;
+  if (replaced(decision)) return <Badge>{t("decision.replaced")}</Badge>;
   if (decision.state === "not_needed") return <Badge>{t("decision.state.notNeeded")}</Badge>;
   // Sent back waits on whoever asked: theirs to answer for, in the highlighter.
   return (
@@ -134,7 +141,9 @@ export function DecisionResult({ decision, viewer, onUnclear }: ResultProps) {
       </span>
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-          <span className="font-semibold">{t(`decision.outcome.${outcome}`)}</span>
+          <span className="font-semibold">
+            {sentBack && isProposal(decision) ? t("decision.askedChanges") : t(`decision.outcome.${outcome}`)}
+          </span>
           {option && <span className="text-ink-2">{option.label}</span>}
         </p>
         {decision.outcome_note && (
@@ -205,7 +214,9 @@ function NotNeeded({ decision }: { decision: Decision }) {
       <div className="min-w-0 flex-1 text-xs text-ink-2">
         <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
           {decision.decided_by
-            ? rich(t("decision.closedBy"), { name: <Who userId={decision.decided_by} capital /> })
+            ? rich(t(replaced(decision) ? "decision.replacedBy" : "decision.closedBy"), {
+                name: <Who userId={decision.decided_by} capital />,
+              })
             : t("decision.state.notNeeded")}
           {decision.decided_at && (
             <time className="text-ink-3" title={exact(decision.decided_at)}>

@@ -1,0 +1,46 @@
+// Goals: what a larger piece of work must deliver, agreed before it starts.
+export const goals = {
+  "goals.settings": "Goals and reviews",
+  "goals.first": "Agree on promises before larger work",
+  "goals.firstHint": "You approve what a goal must deliver before agents start on it.",
+
+  "goals.leftOut": "Left out:",
+  "goals.reviewEach": "Review each change before merging",
+  "goals.approve": "Approve",
+
+  "goals.promises": "Promises",
+  "goals.proven": "{done} of {n} proven",
+  "goals.approvedBy": "approved by {name}",
+  "goals.waits": "Waits for approval",
+  "goals.sentBack": "Changes were asked for",
+  "goals.changeWaits": "A changed list waits for approval",
+  "goals.agentsWork": "Agents are working.",
+  "goals.nothingWaits": "Nothing is waiting for you.",
+  "goals.checking": "Everything is merged. Every promise is being checked again on {task}.",
+  "goals.onRequest": "{n} checks in a row found something broken, so the next one starts when you ask for it.",
+  "goals.checkAgain": "Check again",
+  "goals.checkNow": "Check every promise now",
+  "goals.set": "Agree on promises…",
+  "goals.edit": "Change the promises…",
+
+  "goals.state.not_started": "Not started",
+  "goals.state.building": "Building",
+  "goals.state.in_review": "In review",
+  "goals.state.being_fixed": "Being fixed",
+  "goals.state.to_check": "Checked at the end",
+  "goals.state.proven": "Proven",
+  "goals.state.broken": "Broken",
+  "goals.state.not_checked": "Not checked",
+
+  "goals.dialog.title": "What “{name}” must deliver",
+  "goals.dialog.lead":
+    "Agents build this, and each promise is checked again when everything is merged. Saving approves the list.",
+  "goals.dialog.promise": "Promise {n}",
+  "goals.dialog.promisePlaceholder": "What will be true, in a sentence",
+  "goals.dialog.proof": "How promise {n} is shown",
+  "goals.dialog.proofPlaceholder": "Test, tryout, video",
+  "goals.dialog.remove": "Remove promise {n}",
+  "goals.dialog.add": "Add a promise",
+  "goals.dialog.leftOut": "Left out",
+  "goals.dialog.review": "Reviews",
+} as const;

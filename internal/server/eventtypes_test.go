@@ -20,6 +20,9 @@ var notForListeners = map[string]string{
 	"workspace_agents.updated": "a workspace's use of the install's agents, for its members' pages and its holder: not yet offered to webhooks and rules",
 	"operation.created":        "the agents' work on a task's worktree, for the task's readers' pages: not yet offered to webhooks and rules",
 	"operation.updated":        "the agents' work on a task's worktree, for the task's readers' pages: not yet offered to webhooks and rules",
+	"review.created":           "a review of a task's change, for the task's readers' pages: not yet offered to webhooks and rules",
+	"review.updated":           "a review of a task's change, for the task's readers' pages: not yet offered to webhooks and rules",
+	"worktree.created":         "a task's worktree on the machine that runs the agents, for the task's readers' pages: not yet offered to webhooks and rules",
 	"worktree.updated":         "a task's worktree on the machine that runs the agents, for the task's readers' pages: not yet offered to webhooks and rules",
 }
 

@@ -13,7 +13,7 @@ import (
 // Agents makes the install's agents ready to take runs of the projects
 // whose keys are given, in workspace workspaceID: the agents on, two at a
 // time; claude and codex found and signed in, each with its account; and
-// each project with a source, in place, found ready, at /src/KEY (or, that
+// each project with a source, a repository worked in in place, found ready, at /src/KEY (or, that
 // path taken by another workspace's, /src/WORKSPACE/KEY). The install's
 // rows, which every workspace of the database shares, are set ready again
 // however an earlier test left them; a project's source there already is
@@ -94,7 +94,7 @@ func Agents(t *testing.T, st store.Store, workspaceID string, projects ...string
 				path = "/src/" + workspaceID + "/" + key
 			}
 			if err := tx.Insert(ctx, core.ProjectSource{ID: id.New(), WorkspaceID: workspaceID, ProjectID: p.ID, Kind: core.SourceKindLocal, Path: path,
-				Mode: core.FolderInPlace, Rev: 1, State: core.SourceReady, Canonical: path, Identity: "1:" + p.ID, CheckedBinding: 1,
+				Mode: core.FolderInPlace, Rev: 1, State: core.SourceReady, Canonical: path, Identity: "1:" + p.ID, CommonDir: path + "/.git", CommonID: "2:" + p.ID, CheckedBinding: 1,
 				ObsSeq: 1, SeenSeq: 1, CheckedAt: 1, SetBy: p.CreatedBy, SetAt: 1}); err != nil {
 				return err
 			}

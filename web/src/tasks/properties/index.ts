@@ -14,6 +14,8 @@ import { epic } from "@/tasks/properties/epic";
 import { estimate } from "@/tasks/properties/estimate";
 import { handoffLimit } from "@/tasks/properties/handoff-limit";
 import { label } from "@/tasks/properties/label";
+import { mergeInto } from "@/tasks/properties/merge-into";
+import { model } from "@/tasks/properties/model";
 import { milestone } from "@/tasks/properties/milestone";
 import { parent } from "@/tasks/properties/parent";
 import { priority } from "@/tasks/properties/priority";
@@ -26,6 +28,7 @@ import type {
   PalettePart,
   TaskProperty,
 } from "@/tasks/properties/property";
+import { review } from "@/tasks/properties/review";
 import { status } from "@/tasks/properties/status";
 import { waiting } from "@/tasks/properties/waiting";
 
@@ -33,6 +36,7 @@ const TABLE = [
   status,
   category,
   assignee,
+  model,
   waiting,
   priority,
   label,
@@ -42,6 +46,8 @@ const TABLE = [
   estimate,
   due,
   parent,
+  mergeInto,
+  review,
   handoffLimit,
   project,
 ] as const;
@@ -69,17 +75,19 @@ export const BULK: (TaskProperty<PropertyName> & { bulk: BulkPart })[] = [
 
 /**
  * The create dialog's, in its order: the parent before the due date, where
- * the panel has them the other way round, and the estimate last, after them.
+ * the panel has them the other way round, and the estimate after them.
  */
 export const CREATE: (TaskProperty<PropertyName> & { Create: ComponentType<CreateProps> })[] = [
   status,
   assignee,
+  model,
   priority,
   label,
   epic,
   parent,
   due,
   estimate,
+  mergeInto,
 ];
 
 /**
@@ -90,6 +98,7 @@ export const CREATE: (TaskProperty<PropertyName> & { Create: ComponentType<Creat
 export const TIMELINE: TaskProperty<PropertyName>[] = [
   status,
   assignee,
+  model,
   waiting,
   handoffLimit,
   priority,
@@ -100,6 +109,8 @@ export const TIMELINE: TaskProperty<PropertyName>[] = [
   estimate,
   due,
   parent,
+  mergeInto,
+  review,
   project,
 ];
 

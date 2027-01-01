@@ -318,11 +318,23 @@ interface Choice {
   label: string;
 }
 
+/** Choices under a heading of their own. */
+interface ChoiceGroup {
+  label: string;
+  options: Choice[];
+}
+
 interface NativeSelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, "onChange" | "value"> {
   value: string;
   onChange: (value: string) => void;
-  options: Choice[];
+  options: (Choice | ChoiceGroup)[];
 }
+
+const option = (o: Choice) => (
+  <option key={o.value} value={o.value}>
+    {o.label}
+  </option>
+);
 
 /** The browser's own select, styled like the other fields: right on a phone, quick with keys. */
 export function NativeSelect({ value, onChange, options, className, ...rest }: NativeSelectProps) {
@@ -339,11 +351,15 @@ export function NativeSelect({ value, onChange, options, className, ...rest }: N
         {...field}
         {...rest}
       >
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
+        {options.map((o) =>
+          "options" in o ? (
+            <optgroup key={o.label} label={o.label}>
+              {o.options.map(option)}
+            </optgroup>
+          ) : (
+            option(o)
+          ),
+        )}
       </select>
       <ChevronDown
         className="pointer-events-none absolute top-1/2 right-2 size-3.5 -translate-y-1/2 text-ink-3"

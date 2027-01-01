@@ -17,13 +17,9 @@ import (
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
-// outcomeCap is how many runs a chat's outcomes start in capWindow; past
-// it the items wait for its next run, never dropped. claimOutcomesMost is
-// how many outcomes one claim hands; the rest make the next run.
-const (
-	outcomeCap        = 12
-	claimOutcomesMost = 20
-)
+// claimOutcomesMost is how many outcomes one claim hands; the rest make the
+// next run.
+const claimOutcomesMost = 20
 
 // outcomeOnSave is what a task's save tells the chats that handed it off,
 // and what it takes back, each condition by itself: closed (done or
@@ -53,6 +49,13 @@ func (c *cx) outcomeOnSave(t core.Task, p *patch) error {
 		}
 		switch st.Category {
 		case core.CatDone:
+			// One held for its review is told once that passed (settleDone).
+			if held, err := c.heldForReview(t); err != nil || held {
+				if err != nil {
+					return err
+				}
+				break
+			}
 			err = c.tellOutcome(t, rows, core.HandoffOutcome{Outcome: core.OutcomeDone}, nil, core.OutcomeCancelled)
 		case core.CatCanceled:
 			err = c.tellOutcome(t, rows, core.HandoffOutcome{Outcome: core.OutcomeCancelled}, nil, core.OutcomeDone)
@@ -114,12 +117,15 @@ func (c *cx) outcomeOfQuestion(t core.Task, d core.Decision) error {
 // posted a result however it ended (failed, stopped, at a limit). Each
 // outcome names the run's agent, and its branch is the run's.
 func (c *cx) outcomeOfRun(run core.Run) error {
-	if c.quiet {
+	if c.quiet || run.ReviewID != "" {
 		return nil
 	}
 	var t core.Task
 	if found, err := store.Find(c.ctx, c.tx, &t, store.Eq("thread_id", run.ThreadID)); err != nil || !found || t.DeletedAt != 0 {
 		return err // a chat's run, or a task gone: no task handed off
+	}
+	if _, under, err := c.reads().improving(t.ID); err != nil || under {
+		return err // a run of it is one try: it tells as it ends
 	}
 	rows, err := c.handoffsOn(t.ID)
 	if err != nil || len(rows) == 0 {
@@ -128,7 +134,7 @@ func (c *cx) outcomeOfRun(run core.Run) error {
 	switch {
 	case run.State == core.RunFailed && run.Reason != core.RunInterrupted:
 		var last []core.Run
-		if err := c.tx.List(c.ctx, &last, store.Q{Where: []store.Cond{store.Eq("thread_id", run.ThreadID),
+		if err := c.tx.List(c.ctx, &last, store.Q{Where: []store.Cond{store.Eq("thread_id", run.ThreadID), store.Null("review_id"),
 			store.In("state", []string{core.RunDone, core.RunFailed}), store.Ne("reason", core.RunInterrupted)}, Order: "-updated_seq", Limit: 2}); err != nil {
 			return err
 		}
@@ -153,15 +159,18 @@ func (c *cx) outcomeOfRun(run core.Run) error {
 // leftOpen reports whether task t is open and waits on no person: what a
 // chat is told as left open.
 func (c *cx) leftOpen(t core.Task) (bool, error) {
-	var st core.Status
-	if err := c.tx.Get(c.ctx, &st, store.Eq("id", t.StatusID)); err != nil {
+	if open, err := c.isOpen(t); err != nil || !open {
 		return false, err
-	}
-	if !core.OpenCategory(st.Category) {
-		return false, nil
 	}
 	person, err := c.isPerson(t.WaitingOnID)
 	return !person, err
+}
+
+// isOpen reports whether task t is neither done nor canceled.
+func (c *cx) isOpen(t core.Task) (bool, error) {
+	var st core.Status
+	err := c.tx.Get(c.ctx, &st, store.Eq("id", t.StatusID))
+	return core.OpenCategory(st.Category), err
 }
 
 // outcomeOfResult tells the chats that handed task t off of a result just
@@ -301,6 +310,13 @@ func (c *cx) tellOutcome(t core.Task, rows []core.Handoff, o core.HandoffOutcome
 	if err := c.outcomeTree(t, run, &o); err != nil {
 		return err
 	}
+	if e, err := c.checkedBy(t); err != nil {
+		return err
+	} else if e != nil && (o.Outcome == core.OutcomeDone || o.Outcome == core.OutcomeLeftOpen && len(e.Goal.Check.Results) > 0) {
+		// Left open with its verdicts said, the chat closes it itself.
+
+		o.Goal = e.ID
+	}
 	for _, h := range rows {
 		told := slices.DeleteFunc(slices.Clone(h.Told), func(o string) bool { return slices.Contains(clears, o) })
 		if slices.Contains(told, o.Outcome) {
@@ -416,8 +432,9 @@ func (c *cx) tellChat(chat core.Chat, h core.Handoff, o core.HandoffOutcome) err
 
 // wakeForOutcome is the wake rule for an outcome item n on chat: it is
 // for the hand-off's person and asks as an agent does; it waits, pending, for
-// the conversation's open run, past the chat's cap of outcome runs, and
-// while its person is not a current member (wantsOutcomeRun).
+// the conversation's open run, and while its person is not a current member
+// (decideOutcome). It is of the line of the work on the task, or begins one
+// when a person's own act made the outcome.
 func (c *cx) wakeForOutcome(agent core.Member, n *core.Notification, chat Work) (*core.Run, error) {
 	if !chat.IsChat() || chat.Chat.AgentID != agent.UserID || !agent.Scope.MayRead(chat.ProjectID) {
 		return nil, nil
@@ -431,43 +448,36 @@ func (c *cx) wakeForOutcome(agent core.Member, n *core.Notification, chat Work) 
 	if err != nil {
 		return nil, err
 	}
-	v, wait, err := c.reads().decideOutcome(agent, conv, h.AskedBy)
-	if err != nil || wait {
+	if n.Root, err = c.rootOfOutcome(h); err != nil {
 		return nil, err
 	}
-	run := c.newRun(conv, chat.ProjectID, h.AskedBy, true, n.Seq, n.Type, v)
-	if v.reason != "" {
-		n.RunID = run.ID
+	v, err := c.reads().decideOutcome(agent, conv, h.AskedBy, n.Root)
+	if err != nil || v.open || v.held {
+		return nil, err
 	}
+	run := c.newRun(conv, chat.ProjectID, h.AskedBy, n.Root, true, n.Seq, n.Type, v)
+	startedBy(n, run)
 	return &run, nil
 }
 
-// decideOutcome is what an outcome item of conversation conv, for
-// askedBy, starts: nothing yet (wait) while askedBy is not a current
-// member, while outcomeCap runs of the conversation caused by outcomes
-// were asked in the last capWindow, or capOfAgent runs an agent asked of
-// the agent in all (capReached), or while it has an open run (the clock
-// looks again: reconsiderOutcomes); a
-// not_started run for an agent with no program; else a requested run.
-func (r runReads) decideOutcome(agent core.Member, conv core.AgentSession, askedBy string) (verdict, bool, error) {
+// decideOutcome is what an outcome item of conversation conv, for askedBy,
+// in the line of work of root, starts: nothing yet (held) while askedBy is
+// not a current member (the clock looks again: reconsiderOutcomes); a
+// not_started run for an agent with no program, or a line that goes in
+// circles; nothing while it has a run open; else a requested run.
+func (r runReads) decideOutcome(agent core.Member, conv core.AgentSession, askedBy, root string) (verdict, error) {
 	current, err := r.currentMembers([]string{askedBy})
 	if err != nil || !current[askedBy] {
-		return verdict{}, true, err
+		return verdict{held: true}, err
 	}
 	if agent.Program == "" {
-		return verdict{reason: core.RunNoProgram}, false, nil
+		return verdict{reason: core.RunNoProgram}, nil
 	}
-	since, counted := store.Gte("requested_at", r.at-capWindow.Milliseconds()), store.Either(store.NotNull("claimed_at"), store.In("state", core.OpenRunStates))
-	n, err := r.db.Count(r.ctx, "runs", store.Eq("session_id", conv.ID), store.Eq("cause_type", core.NoteHandoff), since, counted)
-	if err != nil || n >= outcomeCap {
-		return verdict{}, true, err
-	}
-	// The agent's own cap holds too: an outcome's run is an agent's asking.
-	if n, err = r.db.Count(r.ctx, "runs", store.Eq("agent_id", agent.UserID), store.Eq("by_agent", true), since, counted); err != nil || n >= capOfAgent {
-		return verdict{}, true, err
+	if v, err := r.inCircles(conv, root, askedBy); err != nil || v != (verdict{}) {
+		return v, err
 	}
 	open, err := r.hasOpenRun(conv.ID)
-	return verdict{}, open, err
+	return verdict{open: open}, err
 }
 
 // waitingOutcomes are, of items, the outcomes whose person is not a
@@ -560,7 +570,7 @@ func (c *cx) outcomeFacts(items []core.Notification) (map[string]*core.HandoffOu
 		}
 		data.Outcome.Title, data.Outcome.Decision = auth.BlankTokens(data.Outcome.Title), auth.BlankTokens(data.Outcome.Decision)
 		out[n.ID] = data.Outcome
-		people = append(people, data.Outcome.By, data.Outcome.On, data.Outcome.Assignee)
+		people = append(people, data.Outcome.By, data.Outcome.On, data.Outcome.Assignee, data.Outcome.Reviewer)
 	}
 	members, err := store.ListIn[core.Member](c.ctx, c.tx, "user_id", people)
 	if err != nil {
@@ -571,7 +581,7 @@ func (c *cx) outcomeFacts(items []core.Notification) (map[string]*core.HandoffOu
 		handleOf[m.UserID] = "@" + m.Handle
 	}
 	for _, o := range out {
-		o.By, o.On, o.Assignee = handleOf[o.By], handleOf[o.On], handleOf[o.Assignee]
+		o.By, o.On, o.Assignee, o.Reviewer = handleOf[o.By], handleOf[o.On], handleOf[o.Assignee], handleOf[o.Reviewer]
 	}
 	return out, nil
 }

@@ -3,8 +3,9 @@
 // Main first becomes one when the environment says which (FAKEAGENT), so
 // a test gives the runner its own binary as the program's path.
 //
-// It answers --version and the sign-in checks (`auth status`, `login
-// status`, `login --status`) at once. Any other start is a talk on standard input and output
+// It answers --version, the sign-in checks (`auth status`, `login
+// status`, `login --status`) and the question which models it offers
+// (models.go) at once. Any other start is a talk on standard input and output
 // in the program's own protocol (talk.go): it waits for its prompt,
 // records what it was started with (FAKEAGENT_RECORD), and plays a script
 // (FAKEAGENT_SCRIPTS): the Nth start plays the Nth script, the last one
@@ -25,6 +26,8 @@
 //	FAKEAGENT_SIGNIN   when set, the program is signed in only while this
 //	                   file exists
 //	FAKEAGENT_MODEL    the model Codex says it works with, gpt-x unset
+//	FAKEAGENT_MODELS   a file of its answers to the question which models it
+//	                   offers, a line each, in place of the made-up ones
 //	FAKEAGENT_VERSION_GATE  when set, --version waits while this file exists
 //	                   (writing FILE.waiting meanwhile)
 package fakeagent
@@ -214,6 +217,8 @@ func run(which string, args []string) int {
 		return 0
 	case asksSignIn(args):
 		return signInStatus(which)
+	case asksModels(which, args):
+		return sayModels(which, os.Stdin)
 	}
 	start := claimStart(os.Getenv("FAKEAGENT_SCRIPTS"))
 	steps := script(start)

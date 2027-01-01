@@ -159,15 +159,16 @@ var runners = []func(s *Server, ctx context.Context){
 	(*Server).runSchedule, // backups.go: backups and emptying the trash, on schedule
 	(*Server).runGitHub,   // github.go: GitHub integrations, on their timer
 	func(s *Server, ctx context.Context) { s.repos.Run(ctx) }, // package reposync: repository sources, on their timer
-	(*Server).runRunsClock, // below: lapsed claims, stale runs and schedules due
+	(*Server).runRunsClock, // below: lapsed claims, stale runs, schedules due and goals to check
 }
 
 // runsClockEvery is how often the server's clock looks at runs.
 const runsClockEvery = 15 * time.Second
 
 // runRunsClock is the server's clock on runs (engine.ExpireRuns) and on
-// the schedules that ask for them (engine.PostSchedules), every
-// runsClockEvery, on every server: each of its steps is a conditional
+// the schedules and goals that ask for them (engine.PostSchedules,
+// engine.CheckGoals), and on improvements nothing is at
+// (engine.GoOnImproving), every runsClockEvery, on every server: each of its steps is a conditional
 // write, so servers sharing a database do no harm.
 func (s *Server) runRunsClock(ctx context.Context) {
 	tick := time.NewTicker(runsClockEvery)
@@ -182,6 +183,12 @@ func (s *Server) runRunsClock(ctx context.Context) {
 			}
 			if err := recovered(func() error { return s.eng.PostSchedules(ctx) }); err != nil && ctx.Err() == nil {
 				s.log.Error("posting schedules", "err", err)
+			}
+			if err := recovered(func() error { return s.eng.CheckGoals(ctx) }); err != nil && ctx.Err() == nil {
+				s.log.Error("checking goals", "err", err)
+			}
+			if err := recovered(func() error { return s.eng.GoOnImproving(ctx) }); err != nil && ctx.Err() == nil {
+				s.log.Error("going on with improvements", "err", err)
 			}
 		}
 	}

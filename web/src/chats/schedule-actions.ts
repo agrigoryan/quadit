@@ -1,5 +1,6 @@
 // What a person does to a schedule (internal/engine/ch_schedules.go).
 
+import type { ModelChoice } from "@/data/agent-models";
 import { mutate, send, sendOnce } from "@/data/mutate";
 import type { Chat, Schedule, Timing } from "@/types/chats";
 
@@ -8,21 +9,21 @@ import type { Chat, Schedule, Timing } from "@/types/chats";
  * where none is chosen yet, as a first message chooses it. Rejects with the
  * server's refusal, for the form to show.
  */
-export const addSchedule = (chat: Chat, body: string, timing: Timing, agentId?: string) =>
+export const addSchedule = (chat: Chat, body: string, timing: Timing, choice: ModelChoice, agentId?: string) =>
   mutate(
     [
       ...(!chat.agent_id && agentId
         ? [{ type: "chat.set_agent" as const, args: { id: chat.id, agent: agentId } }]
         : []),
-      { type: "schedule.create" as const, args: { chat: chat.id, body, timing } },
+      { type: "schedule.create" as const, args: { chat: chat.id, body, timing, ...choice } },
     ],
     undefined,
     { quiet: true },
   );
 
-/** Changes what a schedule says or when. Rejects with the server's refusal. */
-export const editSchedule = (schedule: Schedule, body: string, timing: Timing) =>
-  mutate({ type: "schedule.update", args: { id: schedule.id, body, timing } }, undefined, { quiet: true });
+/** Changes what a schedule says, when, or what it is answered with. Rejects with the server's refusal. */
+export const editSchedule = (schedule: Schedule, body: string, timing: Timing, choice: Partial<ModelChoice>) =>
+  mutate({ type: "schedule.update", args: { id: schedule.id, body, timing, ...choice } }, undefined, { quiet: true });
 
 export const pauseSchedule = (schedule: Schedule, paused: boolean) =>
   send({ type: "schedule.update", args: { id: schedule.id, paused } });

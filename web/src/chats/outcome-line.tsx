@@ -22,8 +22,11 @@ export function outcomeSentence(o: HandoffOutcome): string {
   const task = KEY;
   const name = nameOf(o.by);
   switch (o.outcome) {
-    case "done":
+    case "done": {
+      const reviewer = nameOf(o.reviewer);
+      if (reviewer) return t("chats.outcome.doneReviewed", { task, name: reviewer });
       return name ? t("chats.outcome.doneBy", { task, name }) : t("chats.outcome.done", { task });
+    }
     case "cancelled":
       return name ? t("chats.outcome.cancelledBy", { task, name }) : t("chats.outcome.cancelled", { task });
     case "waiting_on_person": {

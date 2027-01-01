@@ -17,6 +17,7 @@ import {
   RefreshCw,
   Settings,
   Trash2,
+  TrendingUp,
   UserRound,
   Wrench,
 } from "lucide-react";
@@ -156,6 +157,16 @@ export const DESTINATIONS: Destination[] = [
     perProject: "palette.projectCycles",
     words: "sprints",
     needs: "cycles",
+  },
+  {
+    id: "improvements",
+    group: "project",
+    key: "r",
+    label: "nav.improvements",
+    icon: <TrendingUp />,
+    path: "improvements",
+    perProject: "palette.projectImprovements",
+    words: "optimize faster experiments measure autoresearch",
   },
   {
     id: "project-docs",

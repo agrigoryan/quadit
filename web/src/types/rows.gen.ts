@@ -154,6 +154,8 @@ export interface Chat {
   number: number;
   agent_id?: string;
   context_from_seq?: number;
+  model?: string;
+  effort?: string;
   created_at: number;
   created_seq: number;
   updated_seq: number;
@@ -320,6 +322,7 @@ export interface Epic {
   start_on?: string;
   target_on?: string;
   rank: string;
+  goal?: Goal;
   created_by: string;
   created_at: number;
   updated_at: number;
@@ -367,6 +370,40 @@ export interface File {
   preview_url?: string;
 }
 
+export interface Goal {
+  promises?: GoalPromise[];
+  left_out?: string;
+  agreed_by?: string;
+  agreed_at?: number;
+  review?: string;
+  thread_id?: string;
+  asked?: GoalAsk;
+  check?: GoalCheck;
+}
+
+export interface GoalAsk {
+  promises: GoalPromise[] | null;
+  left_out?: string;
+  decision_id: string;
+  sent_back?: boolean;
+  review?: string;
+}
+
+export interface GoalCheck {
+  task_id: string;
+  round: number;
+  at: number;
+  promises?: GoalPromise[];
+  tasks?: string[];
+  results?: PromiseResult[];
+}
+
+export interface GoalPromise {
+  n: number;
+  text: string;
+  proof?: string;
+}
+
 export interface Handoff {
   id: string;
   thread_id: string;
@@ -395,6 +432,44 @@ export interface Identity {
   provider: string;
   email?: string;
   created_at: number;
+}
+
+export interface ImproveAsk {
+  measure: Measure;
+  limits: ImproveLimits;
+  why?: string;
+  broken?: string;
+  decision_id?: string;
+}
+
+export interface ImproveLimits {
+  endless?: boolean;
+  target?: number;
+  tries?: number;
+  minutes?: number;
+}
+
+export interface Improvement {
+  id: string;
+  task_id: string;
+  person_id: string;
+  state: string;
+  ended_for?: string;
+  measure?: Measure;
+  asked?: ImproveAsk;
+  limits: ImproveLimits;
+  start_head?: string;
+  start_values?: number[];
+  slowest_ms?: number;
+  end_values?: number[];
+  start_again?: number[];
+  best_try_id?: string;
+  worked_ms?: number;
+  failures?: number;
+  created_at: number;
+  started_at?: number;
+  ended_at?: number;
+  updated_seq: number;
 }
 
 export interface Integration {
@@ -460,6 +535,14 @@ export interface Label {
   description?: string;
   updated_seq: number;
   deleted_at?: number;
+}
+
+export interface Measure {
+  what: string;
+  unit?: string;
+  better: string;
+  script: string;
+  always?: string[];
 }
 
 export interface Member {
@@ -553,6 +636,15 @@ export interface Milestone {
   deleted_at?: number;
 }
 
+export interface Model {
+  id: string;
+  name: string;
+  same?: string;
+  default?: boolean;
+  older?: boolean;
+  levels?: string[];
+}
+
 export interface Notification {
   id: string;
   user_id: string;
@@ -612,6 +704,8 @@ export interface Operation {
   updated_seq: number;
 }
 
+export type OperationMeasure = Record<string, never>;
+
 export interface OperationMerge {
   operation_id: string;
   origin: string;
@@ -626,6 +720,7 @@ export interface OperationMerge {
   chat_thread_id?: string;
   run_id?: string;
   decision_id?: string;
+  unreviewed?: boolean;
 }
 
 export interface OperationStep {
@@ -675,6 +770,7 @@ export interface Program {
   program: string;
   found: boolean;
   version?: string;
+  models?: Model[];
   checked_at?: number;
 }
 
@@ -706,6 +802,10 @@ export interface ProjectSettings {
   estimate_extended?: boolean;
   estimate_zero?: boolean;
   estimate_ignore_unestimated?: boolean;
+  review?: string;
+  review_small?: number;
+  reviewer?: string;
+  goals?: boolean;
 }
 
 export interface ProjectSource {
@@ -729,6 +829,13 @@ export interface ProjectSource {
   retired_by?: string;
   retired_why?: string;
   updated_seq: number;
+}
+
+export interface PromiseResult {
+  n: number;
+  verdict: string;
+  note?: string;
+  message_id?: string;
 }
 
 export interface PushSubscription {
@@ -806,6 +913,26 @@ export interface Result {
   warnings?: string[];
 }
 
+export interface Review {
+  id: string;
+  task_id: string;
+  worktree_id: string;
+  head: string;
+  round: number;
+  reviewer_id: string;
+  builder_id: string;
+  asked_by: string;
+  why: string;
+  state: string;
+  verdict?: string;
+  message_id?: string;
+  notes?: string[];
+  reason?: string;
+  created_at: number;
+  ended_at?: number;
+  updated_seq: number;
+}
+
 export interface Rule {
   id: string;
   name: string;
@@ -850,6 +977,7 @@ export interface Run {
   continues_run?: string;
   retry_of?: string;
   restarts?: number;
+  quiet_since?: number;
   generation: number;
   attempt: number;
   program?: string;
@@ -860,6 +988,7 @@ export interface Run {
   heard_at?: number;
   ended_at?: number;
   reaped_at?: number;
+  review_id?: string;
   stop_requested_at?: number;
   stop_requested_by?: string;
   resets_at?: number;
@@ -948,6 +1077,8 @@ export interface Schedule {
   created_by: string;
   body: string;
   timing: Timing;
+  model?: string;
+  effort?: string;
   next_at?: number;
   paused_at?: number;
   paused_for?: string;
@@ -1036,10 +1167,17 @@ export interface Task {
   waiting_on_note?: string;
   waiting_outside?: boolean;
   asked_by?: string;
+  review?: string;
+  review_by?: string;
+  model?: string;
+  effort?: string;
+  model_by?: string;
+  merge_into?: string;
   parent_id?: string;
   epic_id?: string;
   milestone_id?: string;
   cycle_id?: string;
+  promises?: number[];
   estimate?: number;
   label_ids?: string[];
   lease_holder_id?: string;
@@ -1124,6 +1262,24 @@ export interface Timing {
   days?: string[];
   day?: number;
   zone?: string;
+}
+
+export interface Try {
+  id: string;
+  improvement_id: string;
+  task_id: string;
+  n: number;
+  agent_id: string;
+  state: string;
+  idea?: string;
+  lesson?: string;
+  head?: string;
+  measured?: number[];
+  best_measured?: number[];
+  note?: string;
+  created_at: number;
+  ended_at?: number;
+  updated_seq: number;
 }
 
 export interface User {
@@ -1245,6 +1401,7 @@ export interface Worktree {
   ahead: number;
   behind: number;
   dirty: number;
+  lines?: number;
   seen_at?: number;
   seen_words?: string;
   created_at: number;
@@ -1281,6 +1438,19 @@ export type TreeEnd = "merged" | "removed" | "abandoned" | "lost";
 
 /** Whether a chat's agent merges a worktree source's finished branches by itself or asks first: ProjectSource.merge_policy (core.MergeModes). */
 export type MergeMode = "auto" | "ask";
+
+/** Where a review of a task's change stands: Review.state (core.ReviewStates). */
+export type ReviewState = "asked" | "passed" | "needs_fix" | "failed" | "superseded";
+
+/** Why a change is reviewed, or is not: Review.why, and a task's review standing (core.ReviewWhys). */
+export type ReviewWhy = "asked" | "goal" | "every" | "large" | "fix" | "small" | "none";
+
+/** How far a promise of an epic's goal is (core.PromiseStates). */
+export type PromiseState =
+  "not_started" | "building" | "in_review" | "being_fixed" | "to_check" | "proven" | "broken" | "not_checked";
+
+/** Which changes of a project are reviewed before they merge: Project.settings.review (core.ReviewRules). */
+export type ReviewRule = "" | "large" | "every";
 
 /** Whether it then pushes the base to origin: ProjectSource.push_policy (core.PushModes). */
 export type PushMode = "after_merge" | "never";

@@ -1,6 +1,8 @@
 // Rows around tasks: epics, milestones, cycles, saved views and their
 // queries, watchers, inbox items, links, templates and preferences.
 
+import type { Goal } from "@/types/rows.gen";
+
 export type Epic = {
   id: string;
   thread_id: string;
@@ -20,6 +22,8 @@ export type Epic = {
   created_at: number;
   updated_at: number;
   completed_at?: number;
+  /** What it must deliver, once someone said. */
+  goal?: Goal;
   updated_seq: number;
   deleted_at?: number;
 };
@@ -114,7 +118,10 @@ export type NotificationType =
   | "not_needed"
   | "epic_changed"
   | "schedule_paused"
-  | "interrupted";
+  | "interrupted"
+  | "circles"
+  | "quiet"
+  | "review";
 
 export type Notification = {
   id: string;

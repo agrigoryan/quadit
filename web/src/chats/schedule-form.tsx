@@ -1,10 +1,12 @@
-// The form of a schedule: what Quadit posts in the chat, and when. Its
-// times are on the clock of whoever makes it, and one edited keeps its own.
+// The form of a schedule: what Quadit posts in the chat, when, and what the
+// agent answers it with. Its times are on the clock of whoever makes it, and
+// one edited keeps its own.
 
 import { useState } from "react";
 import { useAnsweringAgent } from "@/chats/chat-agent";
 import { addSchedule, editSchedule } from "@/chats/schedule-actions";
 import { dayName, WEEKDAYS } from "@/chats/schedule-words";
+import { useModelsFor, worksWith } from "@/data/agent-models";
 import { t } from "@/lib/i18n";
 import { browserZone, todayIn } from "@/lib/time";
 import type { Chat, Schedule, Timing } from "@/types/chats";
@@ -12,6 +14,7 @@ import { DateField } from "@/ui/date-picker";
 import { Checkbox, FormField, NativeSelect, refuse, useFieldErrors } from "@/ui/form";
 import { FormDialog } from "@/ui/form-dialog";
 import { Input, Textarea } from "@/ui/input";
+import { ModelPicker } from "@/ui/model-picker";
 
 const KINDS = ["daily", "every", "monthly", "once"] as const;
 
@@ -35,7 +38,10 @@ export function ScheduleForm({ chat, schedule, onClose }: Props) {
   const inHours = (was?.minutes ?? 60) % 60 === 0;
   const [unit, setUnit] = useState(inHours ? "hours" : "minutes");
   const [amount, setAmount] = useState(String((was?.minutes ?? 60) / (inHours ? 60 : 1)));
-  const errors = useFieldErrors(["body", "timing"]);
+  const models = useModelsFor(agent);
+  const [opened] = useState({ model: schedule?.model ?? "", effort: schedule?.effort ?? "" });
+  const [choice, setChoice] = useState(opened);
+  const errors = useFieldErrors(["body", "timing", "model"]);
 
   function timing(): Timing {
     switch (kind) {
@@ -55,8 +61,10 @@ export function ScheduleForm({ chat, schedule, onClose }: Props) {
 
   async function submit() {
     if (!body.trim()) refuse("body", t("chats.schedule.noBody"));
-    if (schedule) await editSchedule(schedule, body.trim(), timing());
-    else await addSchedule(chat, body.trim(), timing(), agent?.user_id);
+    // Left as it was, the choice is not sent: it may have been changed elsewhere meanwhile.
+    const chosen = choice.model !== opened.model || choice.effort !== opened.effort ? choice : {};
+    if (schedule) await editSchedule(schedule, body.trim(), timing(), chosen);
+    else await addSchedule(chat, body.trim(), timing(), choice, agent?.user_id);
     onClose();
   }
 
@@ -177,6 +185,22 @@ export function ScheduleForm({ chat, schedule, onClose }: Props) {
           </FormField>
         )}
       </div>
+      {agent && (
+        <FormField label={t("agent.model")} htmlFor="schedule-model" error={errors.fields.model}>
+          <ModelPicker
+            id="schedule-model"
+            models={models}
+            base={{
+              model: worksWith(models, agent, chat.model ?? "", "").model,
+              effort: chat.effort || agent.effort,
+            }}
+            own={t("works.ownChat")}
+            {...choice}
+            look="field"
+            onPick={setChoice}
+          />
+        </FormField>
+      )}
     </FormDialog>
   );
 }

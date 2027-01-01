@@ -283,8 +283,7 @@ func (b *batch) apply(ch Change) (*Result, error) {
 	if err := h.fn(c); err != nil {
 		return nil, err
 	}
-	// What a run's token changes counts on the run: a run that changed
-	// nothing is one the caps call no progress. Reading or archiving its
+	// What a run's token changes counts on the run (Run.Changes). Reading or archiving its
 	// inbox changes nothing of the work.
 	if b.run != nil && len(c.events) > 0 && !strings.HasPrefix(ch.Type, "notification.") {
 		if _, err := b.tx.Incr(b.ctx, "runs", "changes", 1, store.Eq("id", b.run.ID)); err != nil {

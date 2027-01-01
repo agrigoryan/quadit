@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
 )
 
@@ -26,10 +27,11 @@ type Call struct {
 	Items    *seam.ItemsWrite
 	End      *seam.Ended
 	Taken    []string
+	Since    int64 // Quiet's
 	DiskFrom seam.Disk
 	DiskTo   seam.Disk
 	Tree     seam.TreeFacts
-	Name     string // BranchTaken's name, Unprepared's reason, Observed's owner
+	Name     string // BranchTaken's name, Unprepared's reason, Observed's owner, Models' program
 	Err      error  // what the call was answered, of those Fail may fail
 	// The holder's: a source check's facts, a request's answer, a tree's
 	// facts as Observed was given them, a quarantine's row.
@@ -38,6 +40,7 @@ type Call struct {
 	Answer     *seam.Answer
 	Observed   *seam.WorktreeFacts
 	Quarantine *seam.QuarantineRow
+	Models     []core.Model // as the program listed them
 }
 
 // Engine is the fake. Its zero value is ready; set the hooks before use.
@@ -76,7 +79,7 @@ type Engine struct {
 	GiveFor func(ref seam.ClaimRef) []seam.Item
 	// Fail, when set, is asked for each call of a claim's (Abandon,
 	// Preparing, WorktreeStep, BranchTaken, History, Unprepared, Launched, Accept,
-	// Items, Give, Taken, End, Reaped, Quarantine, SourceChecked) before it is answered: an error is
+	// Items, Give, Taken, Quiet, End, Reaped, Quarantine, SourceChecked) before it is answered: an error is
 	// answered, and recorded with the call.
 	Fail func(c Call) error
 }
@@ -329,6 +332,11 @@ func (e *Engine) Taken(ref seam.ClaimRef, items []string) error {
 	return e.claimCall(ref.Fence, Call{Method: "Taken", Op: ref.ClaimID, Taken: slices.Clone(items)})
 }
 
+// Quiet records its call.
+func (e *Engine) Quiet(ref seam.ClaimRef, since int64) error {
+	return e.claimCall(ref.Fence, Call{Method: "Quiet", Op: ref.ClaimID, Since: since})
+}
+
 // End records its call.
 func (e *Engine) End(ref seam.ClaimRef, end seam.Ended) error {
 	return e.claimCall(ref.Fence, Call{Method: "End", Op: ref.ClaimID, End: &end})
@@ -418,6 +426,18 @@ func (e *Engine) ProbeBegin(f seam.Fence) (seam.ProbeRef, error) {
 func (e *Engine) Programs(ref seam.ProbeRef, _ []seam.Found) error {
 	e.record(Call{Method: "Programs"})
 	return e.fenced(ref.Fence)
+}
+
+// Models records its call; it answers seam.ErrFence for another fence.
+func (e *Engine) Models(f seam.Fence, program string, models []core.Model, _ bool) error {
+	e.record(Call{Method: "Models", Name: program, Models: models})
+	return e.fenced(f)
+}
+
+// Arrived records its call: the tree, and the branch as its name.
+func (e *Engine) Arrived(f seam.Fence, tree, branch string) error {
+	e.record(Call{Method: "Arrived", Op: tree, Name: branch})
+	return e.fenced(f)
 }
 
 // Observed records its call, and answers Disk's.

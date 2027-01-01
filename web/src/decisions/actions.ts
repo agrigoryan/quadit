@@ -18,6 +18,8 @@ export interface Answer {
   /** Left out, an option is picked as is. */
   outcome?: Outcome;
   note?: string;
+  /** On a goal agreed to: whether each change made for it is reviewed. */
+  review?: "yes" | "no";
 }
 
 /** The change that answers an open decision, and how the answer shows. The first answer stands; the server refuses a second. */
@@ -28,6 +30,7 @@ export function answering(decision: Decision, answer: Answer): Batch {
   if (answer.option) args.option = answer.option;
   if (answer.outcome) args.outcome = answer.outcome;
   if (note) args.note = note;
+  if (answer.review) args.review = answer.review;
   return {
     changes: [{ type: "decision.pick", args }],
     show: (tx) =>

@@ -23,8 +23,8 @@ const (
 	SourceAttached = "attached"
 )
 
-// Operation is a merge or a removal of a worktree, done by the holder in
-// one attempt: queued, then running through its steps (Step), then ended.
+// Operation is what Quadit itself does in a worktree, a merge, a
+// removal of it or a measurement, done by the holder in one attempt: queued, then running through its steps (Step), then ended.
 type Operation struct {
 	ID          string          `json:"id" db:"id"`
 	WorkspaceID string          `json:"-" db:"workspace_id"`
@@ -53,14 +53,18 @@ type Operation struct {
 
 // The kinds and origins of an operation.
 const (
-	OpMerge  = "merge"
-	OpRemove = "remove"
+	OpMerge   = "merge"
+	OpRemove  = "remove"
+	OpMeasure = "measure"
 
 	OpByRun      = "run"
 	OpByApproval = "approval"
 	OpByPerson   = "person"
 	OpBySystem   = "system"
 )
+
+// OpKinds are the kinds of operation.
+var OpKinds = []string{OpMerge, OpRemove, OpMeasure}
 
 // The states of an operation: open while queued, running or unresolved.
 const (
@@ -121,6 +125,8 @@ type OperationMerge struct {
 	ChatKind     string   `json:"-" db:"chat_kind"`                                  // always ThreadChat
 	RunID        string   `json:"run_id,omitempty" db:"run_id,null"`
 	DecisionID   string   `json:"decision_id,omitempty" db:"decision_id,null"`
+	// Unreviewed: a person merged it though its review had not passed.
+	Unreviewed bool `json:"unreviewed,omitempty" db:"unreviewed"`
 }
 
 // MergeApproval is a person's merge decision on a chat: the merge a run

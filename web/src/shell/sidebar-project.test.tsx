@@ -201,7 +201,15 @@ describe("a chat's row", () => {
   it("comes first among the project's pages and opens its chat; the workspace's is by the inbox", () => {
     withChats({});
     const links = within(within(nav()).getByRole("list", { name: "Savanna" })).getAllByRole("link");
-    expect(links.map((l) => l.textContent)).toEqual(["Agent chat", "Overview", "Tasks", "Timeline", "Epics", "Docs"]);
+    expect(links.map((l) => l.textContent)).toEqual([
+      "Agent chat",
+      "Overview",
+      "Tasks",
+      "Timeline",
+      "Epics",
+      "Improvements",
+      "Docs",
+    ]);
     expect(chatOf("Savanna").getAttribute("href")).toBe("/acme/p/SVA/chat");
     expect(within(chatOf("Savanna")).queryByRole("img")).toBeNull();
     expect(own().getAttribute("href")).toBe("/acme/chat");

@@ -34,6 +34,7 @@ type runFixture struct {
 	st                   store.Store
 	s                    *site
 	key, beaKey, opsKey  string
+	improved             string // the key of an improvement
 	chat                 string // the owner's chat with @alpha, which no run of the fixture's is in
 	thread               string // the thread of the task key
 	epic, cycle, doc     string
@@ -63,6 +64,8 @@ func newRunFixture(t *testing.T) *runFixture {
 	s.call(t, s.owner, "", "GET", w+"/tasks/"+f.key+"?raw=1", nil, 200, &shown)
 	f.thread = shown.Task.ThreadID
 	f.opsKey = s.change(t, s.owner, "", "task.create", M{"project": "OPS", "title": "Rotate the hidden keys"})["key"].(string)
+	f.improved = s.change(t, s.owner, "", "task.create", M{"project": "SVA", "title": "Draw the boss faster"})["key"].(string)
+	improves(t, st, f.improved, time.Now().UnixMilli())
 	f.epic = s.change(t, s.owner, "", "epic.create", M{"project": "SVA", "name": "Combat"})["ref"].(string)
 	f.cycle = s.change(t, s.owner, "", "cycle.create", M{"project": "SVA", "name": "Sprint", "starts_on": dayOffset(-1), "ends_on": dayOffset(6)})["ref"].(string)
 	f.doc = s.change(t, s.owner, "", "doc.create", M{"title": "Brief", "markdown": "# Brief\n\nDraw it.\n"})["ref"].(string)
@@ -129,15 +132,19 @@ func (f *runFixture) opens() []runRoute {
 		{"GET " + ws + "/chats/{ref}", w + "/chats/" + f.chat},
 		{"GET " + ws + "/chats/{ref}/runs", w + "/chats/" + f.chat + "/runs?ids=x"},
 		{"GET " + ws + "/chats/{ref}/run-outlook", w + "/chats/" + f.chat + "/run-outlook?agent=@alpha"},
+		{"GET " + ws + "/improvements", w + "/improvements"},
+		{"GET " + ws + "/improvements/{ref}", w + "/improvements/" + f.improved},
 		{"GET " + ws + "/decisions", w + "/decisions"},
 		{"GET " + ws + "/epics/{ref}", w + "/epics/" + f.epic},
 		{"GET " + ws + "/epics/{ref}/activity", w + "/epics/" + f.epic + "/activity"},
+		{"GET " + ws + "/epics/{ref}/goal", w + "/epics/" + f.epic + "/goal"},
 		{"GET " + ws + "/inbox", w + "/inbox"},
 		{"GET " + ws + "/search", w + "/search?q=boss"},
 		// How work goes: the dashboard, the agents, an epic's and a
 		// cycle's chart.
 		{"GET " + ws + "/dashboard", w + "/dashboard"},
 		{"GET " + ws + "/agents", w + "/agents"},
+		{"GET " + ws + "/agents/models", w + "/agents/models"},
 		{"GET " + ws + "/epics/{ref}/chart", w + "/epics/" + f.epic + "/chart"},
 		{"GET " + ws + "/cycles/{id}/chart", w + "/cycles/" + f.cycle + "/chart"},
 		// The starting copy and the lists of rows (each kind held to the

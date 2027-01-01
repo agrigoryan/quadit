@@ -357,6 +357,12 @@ var rowKinds = []rowKind{
 	}), func(*viewer) store.Q {
 		return store.Q{Where: []store.Cond{store.In("state", core.OpenRunStates)}, Order: "-requested_at,id"}
 	}, mergeRuns),
+	kindOf("reviews", onTask(func(r core.Review) string { return r.TaskID })).
+		listed("-created_at,id").copied(toEveryone(store.Q{Order: "-created_at,id", Limit: copyLatest})),
+	kindOf("improvements", onTask(func(i core.Improvement) string { return i.TaskID })).
+		listed("-created_at,id").copied(toEveryone(store.Q{Order: "-created_at,id"})).exported(store.Q{Order: "created_at,id"}),
+	kindOf("tries", onTask(func(t core.Try) string { return t.TaskID })).
+		listed("-created_at,id").copied(toEveryone(store.Q{Order: "-created_at,id", Limit: copyLatest})).exported(store.Q{Order: "created_at,id"}),
 	viewed(kindOf("worktrees", rule[core.Worktree](visibleWorktrees)).
 		listed("created_at,id").copied(toEveryone(store.Q{Order: "created_at,id"})), viewTrees),
 	viewed(kindOf("operations", rule[core.Operation](visibleOperations)).

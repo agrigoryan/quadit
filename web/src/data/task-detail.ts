@@ -14,6 +14,7 @@ import { getState, markOpened, mergeRows, onEvents, removeRow, useStore } from "
 import type { Attachment, Message, FeedEvent, Task, TaskLink, Watcher } from "@/types/core";
 import type { Chat } from "@/types/chats";
 import type { DocRef } from "@/types/docs";
+import type { ReviewStanding } from "@/types/reviews";
 import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
 
 /** One place that names the task or one of its questions, as the server sends it (detail/mentions.tsx reads these). */
@@ -63,10 +64,13 @@ interface RawTask {
   waits_for?: Record<string, WaitsFor>;
   /** The runs the reader may ask again (run.retry), by id. */
   retryable?: string[];
+  /** Whether its change is reviewed before it merges, and how far that is. None in a chat's read. */
+  review?: ReviewStanding;
 }
 
 export const taskKeys = {
   /** A task opened whole: its rows go to the store; its history and mentions are the data. */
+  details: (slug: string) => [...inWorkspace(slug), "task"] as const,
   detail: (slug: string, taskId: string) => [...inWorkspace(slug), "task", taskId] as const,
   /** A task the store does not have, looked up by key or id to put it there. */
   row: (slug: string, keyOrId: string) => [...inWorkspace(slug), "task-row", keyOrId] as const,
@@ -85,6 +89,7 @@ interface Opened {
   /** How far each message got with the agents it asks, by message id: only those that ask. */
   asks: Record<string, MessageAsk[]>;
   retryable: ReadonlySet<string>;
+  review?: ReviewStanding;
 }
 
 /** How many of a task's events one read gives: its newest, then as many earlier each time more are asked for. */
@@ -220,6 +225,7 @@ async function fetchTask(slug: string, taskId: string, signal: AbortSignal): Pro
     waitsFor: raw.waits_for ?? {},
     asks: Object.fromEntries(raw.messages.flatMap(({ id, asks }) => (asks?.length ? [[id, asks]] : []))),
     retryable: new Set(raw.retryable ?? []),
+    review: raw.review,
   };
   // The copy was replaced while this was on its way: the rows are for the old one.
   if (getState().slug !== slug) return opened;
@@ -276,13 +282,16 @@ function mergeEvents(have: FeedEvent[], more: FeedEvent[]): FeedEvent[] {
  * run waits; a claim takes the comments that waited for it; which runs may
  * be asked again), a message the agent took as it works, or a comment written, edited or deleted while one of the
  * task's runs is open or a comment of it waits for an agent (it may wait
- * for that run, or stop waiting).
+ * for that run, or stop waiting). And how the task's review stands: a
+ * review, the branch it is of, or what was said of it changed.
  */
 function readAgain(ev: FeedEvent, waits: (taskId: string) => boolean): boolean {
   if (ev.entity_type === "run")
     return (
       !!ev.data.row || !!ev.data.changes?.state || !!ev.data.changes?.heard_at || !!ev.data.changes?.stop_requested_at
     );
+  if (ev.entity_type === "review" || ev.entity_type === "worktree") return true;
+  if (ev.entity_type === "task") return !!ev.data.changes?.review || !!ev.data.changes?.review_by;
   return ev.entity_type === "message" && waits(ev.scope_id);
 }
 
@@ -346,6 +355,9 @@ onEvents((events) => {
   const slug = getState().slug;
   const touched: Record<string, FeedEvent[]> = {};
   const queued = new Set<string>();
+  // How a project reviews changes is in how each of its tasks stands.
+  if (events.some((ev) => ev.type === "project.updated"))
+    void queryClient.invalidateQueries({ queryKey: taskKeys.details(slug) });
   for (const ev of events) {
     if (ev.scope_type !== "task" && ev.scope_type !== "chat") continue;
     (touched[ev.scope_id] ??= []).push(ev);
@@ -452,4 +464,9 @@ export function useAsks(taskId: string | undefined): Record<string, MessageAsk[]
 /** The task's runs the reader may ask again (run.retry), as the server said when the task was last read. */
 export function useRetryable(taskId: string | undefined): ReadonlySet<string> {
   return useTaskQuery(taskId, false).data?.retryable ?? NO_RETRIES;
+}
+
+/** How the task's change stands with its review, as the server said when the task was last read. */
+export function useReviewStanding(taskId: string | undefined): ReviewStanding | undefined {
+  return useTaskQuery(taskId, false).data?.review;
 }

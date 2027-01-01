@@ -101,6 +101,60 @@ worktree.abandon -worktree others wrong: invalid [worktree] worktree is required
 worktree.accept_loss {}: invalid [worktree] worktree is required
 worktree.accept_loss -worktree: invalid [worktree] worktree is required
 worktree.accept_loss -worktree others wrong: invalid [worktree] worktree is required
+review.finish {}: invalid [verdict] verdict is required
+review.finish -body: invalid [body] say what you checked
+review.finish -body others wrong: invalid [verdict] unknown verdict "zz"
+review.finish -verdict: invalid [verdict] verdict is required
+review.finish -verdict others wrong: invalid [verdict] verdict is required
+epic.create {}: invalid [project] a project is required: give its key (SVA) or id
+epic.create -name: invalid [name] an epic needs a name
+epic.create -name others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
+epic.create -project: invalid [project] a project is required: give its key (SVA) or id
+epic.create -project others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
+goal.agree {}: invalid [epic] epic is required
+goal.agree -epic: invalid [epic] epic is required
+goal.agree -epic others wrong: invalid [epic] epic is required
+goal.agree -promises: invalid [promises] a goal needs at least one promise: what it must deliver
+goal.agree -promises others wrong: not_found [epic] epic "zz" does not exist in this workspace
+goal.check {}: invalid [epic] epic is required
+goal.check -epic: invalid [epic] epic is required
+goal.check -epic others wrong: invalid [epic] epic is required
+goal.result {}: invalid [promise] promise is required
+goal.result -note: invalid [note] say what is wrong with it, or why it could not be checked
+goal.result -note others wrong: invalid [promise] “The gate” has no promise P-7
+goal.result -promise: invalid [promise] promise is required
+goal.result -promise others wrong: invalid [promise] promise is required
+goal.result -verdict: invalid [verdict] verdict is required
+goal.result -verdict others wrong: invalid [verdict] verdict is required
+improve.start {}: invalid [what] what is required
+improve.start -agent: invalid [agent] say which agent works on it
+improve.start -agent others wrong: invalid [agent] say which agent works on it
+improve.start -project: invalid [project] a project is required: give its key (SVA) or id
+improve.start -project others wrong: not_found [agent] member "zz" does not exist in this workspace
+improve.start -what: invalid [what] what is required
+improve.start -what others wrong: invalid [what] what is required
+improve.propose {}: invalid [what] what is required
+improve.propose -always: ok
+improve.propose -better: invalid [better] better is required
+improve.propose -better others wrong: invalid [better] better is required
+improve.propose -script: invalid [script] script is required
+improve.propose -script others wrong: invalid [script] script is required
+improve.propose -what: invalid [what] what is required
+improve.propose -what others wrong: invalid [what] what is required
+improve.limits {}: invalid [id] id is required
+improve.limits -id: invalid [id] id is required
+improve.limits -id others wrong: invalid [id] id is required
+improve.limits -limits: invalid [limits] limits is required
+improve.limits -limits others wrong: invalid [limits] limits is required
+improve.approve {}: invalid [id] id is required
+improve.approve -id: invalid [id] id is required
+improve.approve -id others wrong: invalid [id] id is required
+improve.try {}: invalid [idea] idea is required
+improve.try -idea: invalid [idea] idea is required
+improve.try -idea others wrong: invalid [idea] idea is required
+improve.stop {}: invalid [id] a task is required: give its key (SVA-12) or id
+improve.stop -id: invalid [id] a task is required: give its key (SVA-12) or id
+improve.stop -id others wrong: invalid [id] a task is required: give its key (SVA-12) or id
 status.create {}: invalid [project] a project is required: give its key (SVA) or id
 status.create -category: invalid [category] unknown category ""
 status.create -category others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
@@ -120,11 +174,6 @@ label.update {}: invalid [id] id is required
 label.update -color: ok
 label.update -id: invalid [id] id is required
 label.update -id others wrong: invalid [id] id is required
-epic.create {}: invalid [project] a project is required: give its key (SVA) or id
-epic.create -name: invalid [name] an epic needs a name
-epic.create -name others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
-epic.create -project: invalid [project] a project is required: give its key (SVA) or id
-epic.create -project others wrong: invalid [id] "zz" is not a valid id: use a lower-case UUID, or leave it out
 epic.update {}: invalid [id] id is required
 epic.update -id: invalid [id] id is required
 epic.update -id others wrong: invalid [id] id is required
@@ -307,9 +356,23 @@ chat.set_agent -agent: not_found [agent] member "" does not exist in this worksp
 chat.set_agent -agent others wrong: invalid [id] "zz" is not a chat: use its key (C-7) or id
 chat.set_agent -id: invalid [id] "" is not a chat: use its key (C-7) or id
 chat.set_agent -id others wrong: invalid [id] "" is not a chat: use its key (C-7) or id
+chat.set_model {}: invalid [id] "" is not a chat: use its key (C-7) or id
+chat.set_model -effort: ok
+chat.set_model -id: invalid [id] "" is not a chat: use its key (C-7) or id
+chat.set_model -id others wrong: invalid [id] "" is not a chat: use its key (C-7) or id
 chat.reset {}: invalid [id] "" is not a chat: use its key (C-7) or id
 chat.reset -id: invalid [id] "" is not a chat: use its key (C-7) or id
 chat.reset -id others wrong: invalid [id] "" is not a chat: use its key (C-7) or id
+goal.propose {}: invalid [promises] promises is required
+goal.propose -chat: invalid [chat] a goal is proposed in an agent chat: say which, or write it yourself with goal.agree
+goal.propose -chat others wrong: invalid [promises] promises is required
+goal.propose -epic: invalid [epic] say which epic, by its name: one is made when there is none
+goal.propose -epic others wrong: invalid [promises] promises is required
+goal.propose -left_out: ok
+goal.propose -project: invalid [project] a project is required: give its key (SVA) or id
+goal.propose -project others wrong: invalid [promises] promises is required
+goal.propose -promises: invalid [promises] promises is required
+goal.propose -promises others wrong: invalid [promises] promises is required
 schedule.create {}: invalid [chat] chat is required
 schedule.create -body: invalid [body] a schedule needs the message it posts
 schedule.create -body others wrong: invalid [timing] timing is required

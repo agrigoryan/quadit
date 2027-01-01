@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -87,6 +89,7 @@ type timings struct {
 	idle         time.Duration // the idle watchdog, in time awake: how long a program may print nothing
 	idleStart    time.Duration // the same before the agent began on what it was given: nothing is lost by stopping it, and a person waits
 	idleInCall   time.Duration // the same while a tool or a subagent it started has not ended: a build prints nothing here
+	quiet        quietTimes    // when an agent gone quiet is asked to look (quiet.go)
 	watchdogTick time.Duration
 	ladders      system.Ladders
 	drain        time.Duration   // the pipes after the program exited
@@ -94,6 +97,9 @@ type timings struct {
 	sessionQuiet time.Duration   // a session written outside the runner more recently is not resumed yet
 	sessionCheck time.Duration
 	probeWithin  time.Duration // one probe at most
+	modelsWithin time.Duration // one program asked for its models, at most
+	modelsFirst  time.Duration // from the start until they are asked for their models: the work that waited starts first
+	modelsEvery  time.Duration // the programs are asked for their models again: one that updated itself offers others
 	setupWithin  time.Duration // a worktree's setup, at most
 	goneWithin   time.Duration // a group's hold file freed after its leader ended, at most
 	gitWithin    time.Duration // the claim's own git (0: place.GitWithin)
@@ -105,9 +111,9 @@ type timings struct {
 func defaultTimings() *timings {
 	return &timings{
 		round: 5 * time.Second, items: 400 * time.Millisecond, retryFirst: 500 * time.Millisecond, retryMost: 15 * time.Second, writesAfter: 25 * time.Second,
-		idleStart: 5 * time.Minute, idle: 30 * time.Minute, idleInCall: 6 * time.Hour, watchdogTick: 10 * time.Second, ladders: system.DefaultLadders(), drain: 5 * time.Second,
+		idleStart: 5 * time.Minute, idle: 30 * time.Minute, idleInCall: 6 * time.Hour, quiet: defaultQuiet, watchdogTick: 10 * time.Second, ladders: system.DefaultLadders(), drain: 5 * time.Second,
 		attemptWaits: []time.Duration{10 * time.Second, time.Minute}, sessionQuiet: 5 * time.Minute, sessionCheck: 30 * time.Second,
-		probeWithin: 10 * time.Second, setupWithin: 8 * time.Minute, goneWithin: 2 * time.Second,
+		probeWithin: 10 * time.Second, modelsWithin: 45 * time.Second, modelsFirst: 2 * time.Second, modelsEvery: 6 * time.Hour, setupWithin: 8 * time.Minute, goneWithin: 2 * time.Second,
 	}
 }
 
@@ -130,6 +136,7 @@ type Runner struct {
 	lose sync.Once
 
 	mu           sync.Mutex
+	reading      sync.Mutex // held while the programs are asked for their models
 	admit        bool
 	reserved     map[string]*claim // claim ids reserved: nil while its Grant is out, or being abandoned
 	stopped      map[string]bool   // claims Pending said must end (true: at once)
@@ -147,8 +154,9 @@ type Runner struct {
 	refusalsSaid map[string]time.Time // the engine's refusals said in the log, by call and reason (fence.go)
 	chores       map[string]bool      // the holder's own acts under way (a source check, an inspection, a request), by what they act on
 	choresWG     sync.WaitGroup
-	closed       bool        // admission closed for good: the runner stops
-	tools        place.Tools // git, caffeinate and Git for Windows' sh, found once
+	fetched      map[string]time.Time // when a branch that work is awaited in was last fetched (arrivals.go)
+	closed       bool                 // admission closed for good: the runner stops
+	tools        place.Tools          // git, caffeinate and Git for Windows' sh, found once
 	claims       sync.WaitGroup
 }
 
@@ -178,7 +186,7 @@ func New(d Deps) (*Runner, error) {
 	r := &Runner{d: d, t: t, log: cmp.Or(d.Logger, slog.New(slog.DiscardHandler)), locks: locks.NewTable(), env: d.Env.Vars(),
 		wake: make(chan struct{}, 1), lost: make(chan struct{}), reserved: map[string]*claim{}, stopped: map[string]bool{},
 		programs: map[string]wire.ProgramFound{}, waits: map[string]*opWait{},
-		owned: map[string]bool{}, cleanups: map[string]*cleanupBackoff{}, chores: map[string]bool{}, retainedSet: map[string]*retained{}}
+		owned: map[string]bool{}, cleanups: map[string]*cleanupBackoff{}, chores: map[string]bool{}, fetched: map[string]time.Time{}, retainedSet: map[string]*retained{}}
 	r.eng = guarded{e: d.Engine, r: r}
 	r.log = slog.New(maskedHandler{h: r.log.Handler(), mask: d.Masker.Text}) // the server's log is masked as a run's is
 	r.alive, r.kill = context.WithCancel(context.Background())
@@ -193,6 +201,7 @@ func New(d Deps) (*Runner, error) {
 const (
 	dirWork    = "work"
 	dirRemoved = "removed"
+	dirApart   = "apart" // an operation's own folder, by its id (place.MakeApart)
 	dirChats   = "chats"
 	dirClones  = "clones"
 	dirHomes   = "homes"
@@ -215,7 +224,7 @@ func (r *Runner) path(parts ...string) string {
 // for a bounded while (§4.3) before Run returns.
 func (r *Runner) Run(ctx context.Context) error {
 	defer r.shut()
-	for _, d := range []string{dirWork, dirRemoved, dirChats, dirClones, dirHomes, dirLocks, dirGroups, dirLogs, dirProbe} {
+	for _, d := range []string{dirWork, dirRemoved, dirApart, dirChats, dirClones, dirHomes, dirLocks, dirGroups, dirLogs, dirProbe} {
 		if err := os.MkdirAll(r.path(d), 0o700); err != nil {
 			return err
 		}
@@ -285,7 +294,13 @@ func (r *Runner) Run(ctx context.Context) error {
 	tick := time.NewTicker(r.t.round)
 	defer tick.Stop()
 	var grantAfter time.Time
+	modelsAfter := time.Now().Round(0).Add(r.t.modelsFirst)
 	for {
+		// The wall clock's word: a computer that slept past it asks as it wakes.
+		if now := time.Now().Round(0); now.After(modelsAfter) {
+			modelsAfter = now.Add(r.t.modelsEvery)
+			r.chore(work, "the programs' models", r.readModels) //nolint:contextcheck // work is the hold, not a request
+		}
 		r.round(ctx, work, &grantAfter)
 		select {
 		case <-ctx.Done():
@@ -398,6 +413,9 @@ func (r *Runner) round(ctx, work context.Context, grantAfter *time.Time) {
 					r.log.Warn("a tree was not observed", "tree", t.Tree, "err", err)
 				}
 			})
+		}
+		for _, a := range w.Arrivals {
+			r.chore(work, "arrival/"+a.Tree+" "+a.Branch, func(ctx context.Context) { r.checkArrival(ctx, a) })
 		}
 	}
 	r.pruneAnswers()
@@ -641,6 +659,42 @@ func (r *Runner) probe(ctx context.Context) {
 		return
 	}
 	r.fenced(r.eng.Programs(ref, found))
+}
+
+// readModels asks each program found which models it offers, all at once,
+// and tells the engine. One that does not say is as it was: the list it
+// gave last stays. One reading at a time, so that the later one is the one
+// kept. No run waits for it.
+func (r *Runner) readModels(ctx context.Context) {
+	r.reading.Lock()
+	defer r.reading.Unlock()
+	r.mu.Lock()
+	programs := slices.Collect(maps.Values(r.programs))
+	r.mu.Unlock()
+	var asked sync.WaitGroup
+	for _, found := range programs {
+		prog, ok := agent.Known(found.Program)
+		if !ok {
+			continue
+		}
+		asked.Add(1)
+		r.goSafe("a program's models", func() {
+			defer asked.Done()
+			models, signedIn, err := agent.ReadModels(ctx, prog, found.Path, agent.Prober{Env: r.probeEnv, Dir: r.path(dirProbe), Within: r.t.modelsWithin,
+				Groups: r.groups, Owner: "probe"})
+			if err == nil {
+				err = ctx.Err() // the hold may be gone since: nothing is written then
+			}
+			if err == nil {
+				err = r.eng.Models(r.d.Fence, found.Program, models, signedIn)
+				r.fenced(err)
+			}
+			if err != nil && ctx.Err() == nil {
+				r.log.Warn("a program's models were not read", "program", found.Program, "err", r.d.Masker.Text(err.Error()))
+			}
+		})
+	}
+	asked.Wait()
 }
 
 // gitRun is the runner's git, through its groups with owner and the

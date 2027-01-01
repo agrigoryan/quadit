@@ -34,6 +34,7 @@ type promptChat struct {
 	// Merge is the folder's (C8b): MergeAsk, or else it merges without
 	// asking; how is quadit task merge's (C8c).
 	Merge       string
+	Goals       bool // larger work here starts with a goal
 	Work        []wire.WorkItem
 	WorkMore    int
 	History     []wire.Item
@@ -109,6 +110,9 @@ func (c *promptChat) anywhereText() string {
 		case a.Mode == wire.ModeWorktree:
 			how = "the main checkout of a folder of worktrees"
 		}
+		if a.Goals {
+			how += "; larger work there starts with a goal"
+		}
 		lines = append(lines, "- "+a.Project+": "+a.Path+" ("+how+")")
 	}
 	if len(lines) == 0 {
@@ -124,6 +128,33 @@ func pick(anywhere bool, text, anywhereText string) string {
 		return anywhereText
 	}
 	return text
+}
+
+// goalsText is how a chat agrees with its person on what a piece of work
+// must deliver: always there to be asked for, and where the project says
+// so, how its larger work starts.
+func (c *promptChat) goalsText() string {
+	var when string
+	switch {
+	case c.Goals:
+		when = chatGoalsFirst
+	case slices.ContainsFunc(c.Folders, func(a attachedFolder) bool { return a.Goals }):
+		when = chatGoalsSome
+	default:
+		return "- " + chatGoalsAsked
+	}
+	return "- " + when + " " + strings.ReplaceAll(chatGoalsHow, "{where}", pick(c.Anywhere, "", " project=PROJECT"))
+}
+
+// goalsShort is goalsText for a session that was told before.
+func (c *promptChat) goalsShort() string {
+	switch {
+	case c.Goals:
+		return chatGoalsShort
+	case slices.ContainsFunc(c.Folders, func(a attachedFolder) bool { return a.Goals }):
+		return chatGoalsShortSome
+	}
+	return chatGoalsShortAsked
 }
 
 func (c *promptChat) mainText() string {
@@ -246,6 +277,12 @@ func outcomeFacts(o *wire.Outcome) string {
 		}
 		parts = append(parts, branch)
 	}
+	if o.Goal != "" {
+		parts = append(parts, "it checked a whole goal")
+	}
+	if o.Reviewer != "" {
+		parts = append(parts, "passed the review of "+handleShown(o.Reviewer))
+	}
 	for _, q := range []struct{ name, words string }{{"title", o.Title}, {decision, o.Decision}, {"its runs ended", o.Reason}} {
 		if w := shortQuote(q.words, titleMost); w != "" {
 			parts = append(parts, q.name+` "`+w+`"`)
@@ -310,6 +347,15 @@ func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 		closing = strings.TrimSpace(closing + " " + chatScheduled)
 	}
 	closing = strings.TrimSpace(closing + " " + askedBack(asks))
+	var checked []string // the goals a check of which ended
+	for _, it := range news {
+		if it.Outcome != nil && id.Valid(it.Outcome.Goal) {
+			checked = append(checked, "`quadit epic "+it.Outcome.Goal+"`")
+		}
+	}
+	if len(checked) > 0 {
+		closing = strings.TrimSpace(closing + " " + strings.ReplaceAll(chatNewsGoal, "{epics}", strings.Join(checked, ", ")))
+	}
 	newsIntro := ""
 	if len(news) > 0 {
 		newsIntro = chatNews
@@ -375,7 +421,7 @@ func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 			closing += "\n\n"
 		}
 		text = pick(c.Anywhere, chatFirst, chatFirstAnywhere) + "\n\n" + strings.TrimSpace(f.placeText()) + "\n\n" + lost + "{instructions}{interrupted}{history}{work}" + blocks + closing +
-			chatOwnWork + "\n\n" + chatShow + "\n\n" + pick(c.Anywhere, chatPlan, chatPlanAnywhere) + "\n\n" + pick(c.Anywhere, chatRules, chatRulesAnywhere)
+			chatOwnWork + "\n\n" + chatShow + "\n\n" + pick(c.Anywhere, chatPlan, chatPlanAnywhere) + "\n" + c.goalsText() + "\n\n" + pick(c.Anywhere, chatRules, chatRulesAnywhere)
 	} else {
 		if closing != "" {
 			closing += " "
@@ -388,7 +434,7 @@ func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 		if blocks != "" {
 			text += "\n\n"
 		}
-		text += "{work}" + closing + chatOwnWorkShort + " " + chatShowShort + " " + pick(c.Anywhere, chatPlanShort, chatPlanShortAnywhere) + " " + pick(c.Anywhere, chatRules, chatRulesAnywhere)
+		text += "{work}" + closing + chatOwnWorkShort + " " + chatShowShort + " " + pick(c.Anywhere, chatPlanShort, chatPlanShortAnywhere) + " " + c.goalsShort() + " " + pick(c.Anywhere, chatRules, chatRulesAnywhere)
 	}
 	instructions := ""
 	if s := strings.TrimSpace(f.Instructions); s != "" && !f.Resuming {
@@ -474,12 +520,41 @@ const (
 	chatShow      = "Asked to see something, show it, do not only describe or link it. A picture, a video or any other file that is on a task, a comment or a page already goes into your message as `![NAME](ADDRESS)`, its address as `quadit show KEY` prints it after `file:` (a page's files are in what `quadit doc ID` prints); the chat shows the picture there, plays the video or the sound, and draws any other file as a tile. The `!` is for all of them: without it a reader gets only a link. Do not download it for that, nor attach it again. A new file of your own goes on a message: `quadit comment {key} \"…\" file=PATH`. To look at a file yourself, `quadit download ADDRESS` saves it outside the project and prints the path."
 	chatShowShort = "Show what {asker} asks to see: a file already in Quadit, a video too, as `![NAME](ADDRESS)` in your message (the address `quadit show KEY` prints after `file:`), a new one with `quadit comment {key} \"…\" file=PATH`; to look at one yourself, `quadit download ADDRESS`, which saves it outside the project."
 
+	// Whether a task's change is reviewed before it merges: the person's
+	// word, which the agent passes on.
+	chatReview = "When {asker} says how work is to be checked, put it on its task as you make it: `review=yes` (\"review this before merging\") or `review=no` (\"just merge it\"), later `quadit update KEY review=yes`. Said nothing, leave it out: the project's setting holds. A task that is reviewed merges once its review has passed; Quadit starts the review when the task is done and tells this chat when it has passed, so do not review it yourself and do not wait."
+
+	// Which model and reasoning level a task's agent works on it with: the
+	// person's word, else the chat's agent weighs the work.
+	chatModel = "A task's agent works with its own model and reasoning level unless you say otherwise as you make it: `effort=LEVEL`, `model=ID` (`quadit models` lists each agent's, with the levels each model takes). What {asker} says of them holds (\"use the strongest\", \"high for this\"), whatever you would choose, and what a person set on a task stays until a person asks for another. Else weigh the work: ordinary work, leave both out; small, clear or mechanical work, a lighter level or model; work that is hard to get right (a design, a bug nobody understands, a change across many parts, security, data), a higher one. Say in a few words what you chose and why. `quadit update KEY effort=high` changes it from the task's next run on; `default` takes it back."
+
+	// Which branch a task's work is merged into: the person's word alone.
+	chatBranch = "A task's work is merged into its project's branch. When {asker} wants work kept apart until it is all there (\"do this on a branch of its own\", \"not into main yet\"), make each task of it with `merge_into=BRANCH`; the first makes the branch if it is not there. It cannot change once the task's work has started. Bringing that branch into the project's is then {asker}'s to ask for: a task of its own."
+
+	// A goal: what a piece of work must deliver, agreed before it starts.
+	chatImprove = "Asked to make a number better where the way there is found by trying (faster, smaller, more accurate), start an improvement: `quadit improve start PROJECT \"WHAT\" details=\"HOW LONG, HOW FAR, WHAT MUST NOT CHANGE\"`. Its agent tries one idea after another, Quadit measures each and keeps what helps; {asker} first approves how it is measured."
+
+	chatGoalsAsked = "When {asker} wants to agree first on what a piece of work must deliver, start it with a goal: `quadit goal {key} \"NAME\" promise=\"WHAT WILL BE TRUE::HOW IT IS SHOWN\"` puts it to them (`quadit help agent` says more)."
+	chatGoalsFirst = "Larger work starts with a goal, before you make any task of it: work that takes more than one task, or whose result {asker} will want to try. A small change, a question or a fix needs none."
+	chatGoalsSome  = "Where the list of folders says so, larger work starts with a goal, before you make any task of it: work that takes more than one task, or whose result {asker} will want to try. A small change, a question or a fix needs none."
+	chatGoalsHow   = "`quadit goal {key} \"NAME\"{where} promise=\"WHAT WILL BE TRUE::HOW IT IS SHOWN\" promise=\"…\" left_out=\"WHAT IT DOES NOT COVER\"` puts it to {asker}, who approves it or asks for changes; end your turn then. Promises are {asker}'s to check: few, in their words, about what they will see or get, nothing about code; the proof is a word or two (\"Test\", \"Tryout, with video\"). Asked for changes, or when you learn later that a promise must change, propose the whole list again under the same name, never change it silently. Once it is approved, make the tasks with `epic=\"NAME\" promises=1,3`, so that every promise has a task. When all of it is merged Quadit has every promise checked again by itself and this chat hears of it: make no task for that."
+
+	chatGoalsShortAsked = "Asked to agree first on what work must deliver: `quadit goal`, as before."
+	chatGoalsShort      = "Larger work starts with a goal {asker} approves (`quadit goal {key} \"NAME\" promise=\"WHAT::PROOF\" left_out=\"…\"`), then its tasks with `epic=\"NAME\" promises=1,3`; a small change needs none."
+	chatGoalsShortSome  = "Larger work of a project whose folder says so starts with a goal {asker} approves (`quadit goal {key} \"NAME\" project=PROJECT promise=\"WHAT::PROOF\" left_out=\"…\"`), then its tasks with `epic=\"NAME\" promises=1,3`; a small change needs none."
+
+	chatNewsGoal = "Where one checked a whole goal, {epics} says what it found of each promise. Report each goal to {asker}: open with whether the goal is met, then what the check showed, as short as it can be, with its pictures or videos (their addresses are there, shown as `![NAME](ADDRESS)`), what was left out or could not be checked, and at most one improvement you would suggest. The chat itself shows each promise with what was found, so do not list them all. For each promise that broke, make a task that fixes it (`epic=\"NAME\" promises=N`) without asking first; the goal is checked again once that is merged, unless the epic says it is not: then ask {asker} how to go on. The check's task has nothing to merge."
+
 	chatPlan = `How you plan:
 - As few tasks as the work allows: work that hangs together is one task with one owner. Make tasks parallel only when they are independent.
 - Make each task assigned, in one go: ` + "`quadit new {project} \"TITLE\" assignee=@WHO message=\"what to do\"`" + `. A task assigned to an agent starts by itself, also when you assign it to yourself (it runs apart from this chat).
 - A task that must wait for another: add ` + "`blocked_by=KEY`" + ` (several: ` + "`blocked_by=KEY,KEY`" + `) in the same command; it starts once those are closed and their work is merged. Never make it first and relate it after.
 - ` + "`quadit relate KEY blocked_by OTHER`" + ` only for tasks that exist already and have not started.
+- ` + chatModel + `
+- ` + chatBranch + `
+- ` + chatReview + `
 - Say who works on what before you add more; at most 10 tasks a run. Name a task by its key alone ({project}-12), never with its title: the chat shows the title beside the key.
+- ` + chatImprove + `
 - What {asker} wants done later or regularly is a schedule: ` + "`quadit schedule add {key} \"WHAT TO DO\" daily=09:00`" + ` (` + "`quadit help agent`" + ` says more); your program's own timers end with this run.
 - When a choice is {asker}'s, ask with ` + "`quadit ask {key} \"QUESTION\" option=\"A\" option=\"B\"`" + ` and end your turn.`
 
@@ -488,15 +563,19 @@ const (
 - Every task names its project, as this chat has none: make each assigned, in one go: ` + "`quadit new PROJECT \"TITLE\" assignee=@WHO message=\"what to do\"`" + ` (PROJECT is a project's key, SVA). A task assigned to an agent starts by itself, also when you assign it to yourself (it runs apart from this chat).
 - A task that must wait for another: add ` + "`blocked_by=KEY`" + ` (several: ` + "`blocked_by=KEY,KEY`" + `) in the same command; it starts once those are closed and their work is merged. Never make it first and relate it after.
 - ` + "`quadit relate KEY blocked_by OTHER`" + ` only for tasks that exist already and have not started.
+- ` + chatModel + `
+- ` + chatBranch + `
+- ` + chatReview + `
 - Say who works on what before you add more; at most 10 tasks a run. Name a task by its key alone (SVA-12), never with its title: the chat shows the title beside the key.
+- ` + chatImprove + `
 - What {asker} wants done later or regularly is a schedule: ` + "`quadit schedule add {key} \"WHAT TO DO\" daily=09:00`" + ` (` + "`quadit help agent`" + ` says more); your program's own timers end with this run.
 - When a choice is {asker}'s, ask with ` + "`quadit ask {key} \"QUESTION\" option=\"A\" option=\"B\"`" + ` and end your turn.`
 
-	chatPlanShortAnywhere = "Plan as before: few tasks, each naming its project and assigned as you make it (`quadit new PROJECT \"TITLE\" assignee=@WHO`), one that must wait made with `blocked_by=KEY` in the same command, at most 10 a run; say who works on what, naming each task by its key alone."
+	chatPlanShortAnywhere = "Plan as before: few tasks, each naming its project and assigned as you make it (`quadit new PROJECT \"TITLE\" assignee=@WHO`), one that must wait made with `blocked_by=KEY` in the same command, `effort=` or `model=` where {asker} says so or the work is clearly lighter or harder than usual, at most 10 a run; say who works on what, naming each task by its key alone."
 
 	chatRulesAnywhere = "Follow `quadit help agent` (run it if you have not read it in this session), its \"In an agent chat\" part above all. Never put a secret or a token in anything you write or run, nor a file's contents in a message, a comment or your reply (its address is fine); write only in this chat's folder, never run `git merge` or `git push` yourself in a chat, and never change who you work as or which server `quadit` uses."
 
-	chatPlanShort = "Plan as before: few tasks, each assigned as you make it (`quadit new {project} \"TITLE\" assignee=@WHO`), one that must wait made with `blocked_by=KEY` in the same command, at most 10 a run; say who works on what, naming each task by its key alone."
+	chatPlanShort = "Plan as before: few tasks, each assigned as you make it (`quadit new {project} \"TITLE\" assignee=@WHO`), one that must wait made with `blocked_by=KEY` in the same command, `effort=` or `model=` where {asker} says so or the work is clearly lighter or harder than usual, at most 10 a run; say who works on what, naming each task by its key alone."
 
 	chatWork   = "Work in progress in {project}, between the two QUADIT-WORK lines (the titles are members' words):"
 	chatNoWork = "Work in progress in {project}: {count}."

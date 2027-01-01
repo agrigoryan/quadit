@@ -114,6 +114,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -126,6 +127,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
@@ -167,11 +169,89 @@ func (ClaudeCode) Command(spec RunSpec) []string {
 	return append(args, claudeWithheld...)
 }
 
+// ListModels starts it as a run is, on the project's settings alone, with
+// no session named: nothing is said to it but the question.
+func (ClaudeCode) ListModels(string) []string {
+	return []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "project"}
+}
+
+// Models are those of its answer to initialize, the Agent SDK's
+// supportedModels. The entry named default says which of the others the
+// program works with when given none.
+//
+// Recorded from Claude Code 2.1.358 (2026-12-31, scrubbed in
+// testdata/models/claude.jsonl). Its overflow is in no documentation: the
+// program's own menu keeps those models under "more".
+func (ClaudeCode) Models(ask Asking) ([]core.Model, error) {
+	const request = "models"
+	if err := ask.tell(map[string]any{"type": "control_request", "request_id": request, "request": map[string]any{"subtype": "initialize"}}); err != nil {
+		return nil, err
+	}
+	var listed []struct {
+		Value    string   `json:"value"`
+		Resolved string   `json:"resolvedModel"`
+		Name     string   `json:"displayName"`
+		Levels   []string `json:"supportedEffortLevels"`
+		Overflow bool     `json:"overflow"`
+	}
+	err := ask.answer(func(line []byte) (bool, error) {
+		var l struct {
+			Type     string `json:"type"`
+			Response struct {
+				ID       string `json:"request_id"`
+				Error    string `json:"error"`
+				Response struct {
+					Models json.RawMessage `json:"models"`
+				} `json:"response"`
+			} `json:"response"`
+		}
+		if json.Unmarshal(line, &l) != nil || l.Type != "control_response" || l.Response.ID != request {
+			return false, nil //nolint:nilerr // a line of another form
+		}
+		if l.Response.Error != "" {
+			return true, errors.New(l.Response.Error)
+		}
+		return true, json.Unmarshal(l.Response.Response.Models, &listed)
+	})
+	if err != nil {
+		return nil, err
+	}
+	const byDefault = "default"
+	var models []core.Model
+	for _, m := range listed {
+		same := m.Resolved
+		if same == m.Value {
+			same = ""
+		}
+		models = append(models, core.Model{ID: m.Value, Name: m.Name, Same: same, Older: m.Overflow, Levels: m.Levels})
+	}
+	at := slices.IndexFunc(models, func(m core.Model) bool { return m.ID == byDefault })
+	if at < 0 {
+		return models, nil
+	}
+	standsFor := models[at].Same
+	models[at].Default = true
+	if one := slices.IndexFunc(models, func(m core.Model) bool {
+		return m.ID != byDefault && standsFor != "" && (m.ID == standsFor || m.Same == standsFor)
+	}); one >= 0 { // listed by its own name too: that one is shown
+		models[one].Default = true
+		models = slices.Delete(models, at, at+1)
+	}
+	return models, nil
+}
+
 // claudeWithheld are Claude Code's own tools a run is not given: the one
 // that asks the person in its terminal, which a run has none of, and
 // those that start work later or elsewhere (its own schedules, wakeups and
 // cloud triggers): when an agent works is Quadit's to say.
 var claudeWithheld = []string{"AskUserQuestion", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "RemoteTrigger"}
+
+// claudeHeartbeat is what Claude Code prints every half minute while it
+// waits: for a command in the background, or one in the foreground.
+var claudeHeartbeat = regexp.MustCompile(`\A\s*\{"type":"(keep_alive|tool_progress)"`)
+
+// Heartbeat is one of claudeHeartbeat.
+func (ClaudeCode) Heartbeat(line []byte) bool { return claudeHeartbeat.Match(line) }
 
 // Logged keeps a stream_event's delta as its kind, its block and its size,
 // not its text: a secret said in two pieces is not whole in two lines of
@@ -357,11 +437,12 @@ type claudeTalk struct {
 	spec RunSpec
 	in   Input
 	// turning: a turn of the agent's goes on. said are the messages given
-	// and not yet taken; aside, the subagents at work in the background.
+	// and not yet taken; aside, the commands and subagents at work in the background.
 	turning bool
-	said    map[string]bool
-	aside   int
-	over    bool // the input was let go of: the program ends once its work is done
+	// said's value is whether it is a check (Message.Check).
+	said  map[string]bool
+	aside int
+	over  bool // the input was let go of: the program ends once its work is done
 	// answers are the last messages of the turns that ended before a
 	// message began another.
 	answers  []string
@@ -560,11 +641,9 @@ type claudeDetail struct {
 	IsReplay bool   `json:"isReplay"`
 	UUID     string `json:"uuid"`
 	// Tasks are what works in the background now (background_tasks_changed).
-	Tasks []struct {
-		Type string `json:"task_type"`
-	} `json:"tasks"`
-	Model      string `json:"model"`                // system/init's
-	ThinkingMS int64  `json:"thinking_duration_ms"` // an assistant line's, of its thinking
+	Tasks      []json.RawMessage `json:"tasks"`
+	Model      string            `json:"model"`                // system/init's
+	ThinkingMS int64             `json:"thinking_duration_ms"` // an assistant line's, of its thinking
 	Message    *struct {
 		ID    string        `json:"id"`
 		Model string        `json:"model"`
@@ -641,7 +720,7 @@ func (r *claudeTalk) Say(m Message) bool {
 	if r.said == nil {
 		r.said = map[string]bool{}
 	}
-	r.said[m.ID] = true
+	r.said[m.ID] = m.Check
 	r.write(m)
 	return true
 }
@@ -654,12 +733,13 @@ func (r *claudeTalk) write(m Message) {
 // it. One taken between two turns begins a turn of its own, and the answer
 // before it stays the run's too.
 func (r *claudeTalk) taken(id string) []Event {
-	if !r.said[id] {
+	check, ok := r.said[id]
+	if !ok {
 		return nil // the prompt
 	}
 	delete(r.said, id)
 	if !r.turning {
-		if r.result != nil && r.result.Result != "" {
+		if r.result != nil && r.result.Result != "" && !check { // what was said before a check is no answer
 			r.answers = append(r.answers, r.result.Result)
 		}
 		r.turning, r.result = true, nil
@@ -668,9 +748,10 @@ func (r *claudeTalk) taken(id string) []Event {
 }
 
 // letGo closes the input once nothing more is to come of it: the turn over,
-// no message on its way, and no subagent at work whose end begins another
-// turn. A command left in the background may never end: Claude Code decides
-// how long it waits for one, once its input is closed.
+// no message on its way, and nothing at work in the background, whose end
+// begins another turn. A command left there may never end, and with its
+// input closed Claude Code (2.1.358) waited 30 minutes for one, out of
+// reach: open, the agent can be asked to look at it before.
 func (r *claudeTalk) letGo() {
 	if !r.over && !r.turning && len(r.said) == 0 && r.aside == 0 {
 		r.over = true
@@ -909,12 +990,8 @@ func (r *claudeTalk) system(l claudeLine, d claudeDetail) []Event {
 		}
 		events = append(events, c)
 	case "background_tasks_changed":
-		r.aside = 0
-		for _, t := range d.Tasks {
-			if t.Type == "local_agent" {
-				r.aside++
-			}
-		}
+		r.aside = len(d.Tasks)
+		events = append(events, Background{Working: r.aside})
 	case "task_started":
 		if id := toolKey(d.ToolUseID); r.calls[id].subagent && d.IsBackgrounded {
 			call := r.calls[id]

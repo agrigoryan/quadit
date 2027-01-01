@@ -66,7 +66,7 @@ func TestAWorkspaceChatIsGivenTheProjectsItReaches(t *testing.T) {
 		var alpha core.Member
 		sw.ok("alpha", sw.db().Get(sw.ctx(), &alpha, store.Eq("handle", "alpha")))
 		ch := sw.chatRow(sw.workspaceChat(sw.owner.ID))
-		out, err := sw.e.RunOutlook(sw.ctx(), sw.db(), alpha, sw.owner.ID, false, engine.ChatWork(ch), sw.k.now().UnixMilli())
+		out, err := sw.e.RunOutlook(sw.ctx(), sw.db(), alpha, sw.owner.ID, engine.ChatWork(ch), sw.k.now().UnixMilli())
 		sw.ok("the outlook", err)
 		if out.Outlook != engine.OutlookStarts || out.Mode != "" {
 			t.Fatalf("expected starts with empty mode when no sources exist, got %+v", out)

@@ -8,6 +8,7 @@ import { useLookupEvenIfGone, useMe, useMembers, useRows } from "@/data/selector
 import { chatAmong } from "@/data/threads";
 import type { Chat, Handoff } from "@/types/chats";
 import type { Task } from "@/types/core";
+import type { Review } from "@/types/reviews";
 import type { Run } from "@/types/runs";
 import type { Worktree } from "@/types/worktrees";
 import { useEnsureTasks } from "@/data/find-task";
@@ -46,6 +47,8 @@ export interface ChatTask {
   run: Run | undefined;
   /** Its worktree the copy holds, the newest told: what its branch holds. */
   tree: Worktree | undefined;
+  /** The latest review of its change, when it had one. */
+  review?: Review;
 }
 
 /** By what `by` gives (a task's id, a thread's), the newest of the rows `newer` prefers. */
@@ -92,15 +95,31 @@ export function useChatTasks(chat: Chat): ChatTask[] {
       ),
     [trees],
   );
+  const reviews = useRows("reviews");
+  const lastReview = useMemo(
+    () =>
+      newestBy(
+        reviews,
+        (r) => r.task_id,
+        (a, b) => a.created_at > b.created_at || (a.created_at === b.created_at && a.id > b.id),
+      ),
+    [reviews],
+  );
   return useMemo(() => {
     const out: ChatTask[] = [];
     for (const handoff of handoffs) {
       const task = tasks[handoff.task_id];
       if (!task || task.deleted_at) continue;
-      out.push({ handoff, task, run: lastRun.get(task.thread_id), tree: lastTree.get(task.id) });
+      out.push({
+        handoff,
+        task,
+        run: lastRun.get(task.thread_id),
+        tree: lastTree.get(task.id),
+        review: lastReview.get(task.id),
+      });
     }
     return out.sort((a, b) => a.handoff.created_at - b.handoff.created_at || a.task.number - b.task.number);
-  }, [handoffs, tasks, lastRun, lastTree]);
+  }, [handoffs, tasks, lastRun, lastTree, lastReview]);
 }
 
 /** The chat a task came from, when the reader has it: the first chat that handed it off. */

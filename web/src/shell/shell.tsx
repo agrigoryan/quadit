@@ -44,6 +44,10 @@ const SettingsRoutes = lazy(() => import("@/settings/routes"));
 const InsightRoutes = lazy(() => import("@/insights/routes"));
 const EpicsPage = lazy(() => import("@/insights/plan/epics-page").then((m) => ({ default: m.EpicsPage })));
 const CyclesPage = lazy(() => import("@/insights/plan/cycles-page").then((m) => ({ default: m.CyclesPage })));
+const ImprovementsPage = lazy(() =>
+  import("@/improve/improvements-page").then((m) => ({ default: m.ImprovementsPage })),
+);
+const ImprovementPage = lazy(() => import("@/improve/improvement-page").then((m) => ({ default: m.ImprovementPage })));
 const ProjectChatPage = lazy(() => import("@/chats/chat-page").then((m) => ({ default: m.ProjectChatPage })));
 const WorkspaceChatPage = lazy(() => import("@/chats/chat-page").then((m) => ({ default: m.WorkspaceChatPage })));
 const ChatPage = lazy(() => import("@/chats/chat-page").then((m) => ({ default: m.ChatPage })));
@@ -72,7 +76,7 @@ function Later({ children }: { children: ReactNode }) {
   return <Suspense fallback={<Loading />}>{children}</Suspense>;
 }
 
-/** The address of what is open, to copy: the task (in the panel or on its page), else a chat, a page of the docs, or an epic. */
+/** The address of what is open, to copy: the task (in the panel or on its page), else a chat, a page of the docs, an improvement, or an epic. */
 function linkInView(slug: string, location: Location, pagePath: string): string | undefined {
   const taskKey = matchPath("/:ws/task/:key", location.pathname)?.params.key;
   if (taskKey) return taskPath(slug, taskKey.toUpperCase());
@@ -82,7 +86,8 @@ function linkInView(slug: string, location: Location, pagePath: string): string 
   if (mainChat) return mainChat.pathnameBase;
   const docId = (matchPath("/:ws/docs/:id", pagePath) ?? matchPath("/:ws/p/:key/docs/:id", pagePath))?.params.id;
   if (docId) return docPath(slug, docId);
-  return matchPath("/:ws/p/:key/epics/:id", pagePath)?.pathnameBase;
+  return (matchPath("/:ws/p/:key/improvements/:task", pagePath) ?? matchPath("/:ws/p/:key/epics/:id", pagePath))
+    ?.pathnameBase;
 }
 
 /** One part drawn over the page. Each waits and fails by itself, so opening one never hides another. */
@@ -240,6 +245,22 @@ export function Shell() {
                     element={
                       <Later>
                         <CyclesPage />
+                      </Later>
+                    }
+                  />
+                  <Route
+                    path="p/:key/improvements"
+                    element={
+                      <Later>
+                        <ImprovementsPage />
+                      </Later>
+                    }
+                  />
+                  <Route
+                    path="p/:key/improvements/:task"
+                    element={
+                      <Later>
+                        <ImprovementPage />
                       </Later>
                     }
                   />

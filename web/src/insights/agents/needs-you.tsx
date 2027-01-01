@@ -10,6 +10,7 @@ import { type ReactNode, useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { useLookup, useMember, useOpenDecisionsByThread, useRows } from "@/data/selectors";
 import { archive } from "@/data/inbox-archive";
+import { useNow } from "@/data/live";
 import { useRetryable, useTaskDetail } from "@/data/task-detail";
 import { isChat, taskOwner, type TaskOrChat } from "@/data/threads";
 import { nameOf } from "@/decisions/data";
@@ -17,6 +18,7 @@ import { DecisionBlock } from "@/decisions/decision-block";
 import { CommentEntry } from "@/decisions/thread";
 import { createComment } from "@/detail/comment-actions";
 import { HandBack, mayMarkDone } from "@/detail/hand-back";
+import { RunStop, SilentNote } from "@/detail/transcript/run-stop";
 import { RetryButton } from "@/detail/transcript/run-block";
 import { OnLink, PageSection } from "@/insights/agents/page-section";
 import { type Needs, needsCount } from "@/insights/agents/needs";
@@ -144,7 +146,7 @@ function useFoundGood() {
   return { kept, keep: (id: string) => setIds((had) => [...had.filter((other) => other !== id), id]) };
 }
 
-/** Work cut short that waits for the reader: Continue, where the server says they may, or leave it as it is. */
+/** Work cut short, or stopped as agents went in circles, that waits for the reader: Continue, where the server says they may, or leave it as it is. */
 function Interrupted({ parent, item }: Needs["interrupted"][number]) {
   const agent = useMember(item.actor_id);
   // Its own read brings the run, and says whether the reader may.
@@ -153,7 +155,11 @@ function Interrupted({ parent, item }: Needs["interrupted"][number]) {
   const mayContinue = useRetryable(parent.row.id).has(item.entity_id ?? "");
   return (
     <div className="flex flex-col gap-1 text-sm">
-      <p>{t("agents.page.interrupted", { agent: agent ? `@${agent.handle}` : t("common.agent") })}</p>
+      <p>
+        {item.type === "circles"
+          ? t("agents.page.circles")
+          : t("agents.page.interrupted", { agent: agent ? `@${agent.handle}` : t("common.agent") })}
+      </p>
       <div className="flex flex-wrap items-center gap-2">
         {run && mayContinue && <RetryButton run={run} />}
         <Button
@@ -164,6 +170,31 @@ function Interrupted({ parent, item }: Needs["interrupted"][number]) {
           onClick={() => archive([item.id])}
         >
           {t("agents.page.leave")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Work nothing has come of for long, though its agent was asked: stop it, or let it work on. */
+function Quiet({ parent, item }: Needs["interrupted"][number]) {
+  const agent = useMember(item.actor_id);
+  const now = useNow();
+  useTaskDetail(parent.row.id); // brings the run
+  const run = useLookup("runs")[item.entity_id ?? ""];
+  return (
+    <div className="flex flex-col gap-2 text-sm">
+      {run?.quiet_since && <SilentNote agent={agent} ms={Math.max(now - run.quiet_since, 0)} />}
+      <div className="flex flex-wrap items-center gap-2">
+        {run && <RunStop run={run} />}
+        <Button
+          size="sm"
+          variant="ghost"
+          className="max-md:h-9"
+          title={t("agents.page.keepWaitingHint")}
+          onClick={() => archive([item.id])}
+        >
+          {t("agents.page.keepWaiting")}
         </Button>
       </div>
     </div>
@@ -190,7 +221,7 @@ export function NeedsYou({ needs }: { needs: Needs }) {
         ))}
         {interrupted.map((cut) => (
           <OneNeed key={cut.item.id} parent={cut.parent}>
-            <Interrupted {...cut} />
+            {cut.item.type === "quiet" ? <Quiet {...cut} /> : <Interrupted {...cut} />}
           </OneNeed>
         ))}
       </ul>

@@ -8,7 +8,7 @@
 // dialog, which also picks the project.
 
 import { useState } from "react";
-import { Bot, ChevronDown } from "lucide-react";
+import { Bot } from "lucide-react";
 import { mayBeGivenWork, useCan } from "@/data/access";
 import { errorMessage } from "@/data/api";
 import { useLive, useNow } from "@/data/live";
@@ -22,11 +22,9 @@ import type { Member, Project } from "@/types/core";
 import type { Outlook } from "@/types/runs";
 import { outlookWords } from "@/detail/run-outlook";
 import { createTask } from "@/tasks/actions";
-import { memberItems } from "@/tasks/property-picker";
-import { Avatar } from "@/ui/avatar";
+import { AgentChoice } from "@/tasks/agent-choice";
 import { Button } from "@/ui/button";
 import { MentionTextarea } from "@/ui/mention-textarea";
-import { Picker } from "@/ui/picker";
 import { Tooltip } from "@/ui/tooltip";
 
 /** How long a title made from a prompt may be. */
@@ -93,6 +91,9 @@ export interface PromptDraft {
   text: string;
   /** The agent picked; null until one is. */
   agentId: string | null;
+  /** What it works on the task with; left out, as it is set. */
+  model?: string;
+  effort?: string;
 }
 
 interface Props {
@@ -116,7 +117,7 @@ export function PromptTaskBox({ project, onMade, autoFocus, className, draft: he
   const draft = held ?? own;
   const changeDraft = onDraft ?? setOwn;
   const setDraft = (patch: Partial<PromptDraft>) => changeDraft((d) => ({ ...d, ...patch }));
-  const { text, agentId: picked } = draft;
+  const { text, agentId: picked, model = "", effort = "" } = draft;
   const [sending, setSending] = useState(false);
   // The one picked while it may still be given the task; none, if it was picked and may no longer be
   // (the person picks again: the box does not choose another for them); the first, until one is picked.
@@ -134,6 +135,8 @@ export function PromptTaskBox({ project, onMade, autoFocus, className, draft: he
         projectId: project.id,
         title: titleFromPrompt(sent),
         assigneeId: agent.user_id,
+        model,
+        effort,
         message: sent.trim(),
       });
       // Only what was sent goes: the box is locked while it is on its way.
@@ -171,19 +174,9 @@ export function PromptTaskBox({ project, onMade, autoFocus, className, draft: he
         {project && agent && text.trim() !== "" && <OutlookLine project={project} agent={agent} />}
       </div>
       <div className="flex items-center gap-1 px-1.5 pb-1.5">
-        <Picker
-          label={t("prompt.agent")}
-          placeholder={t("prompt.agent")}
-          value={agent?.user_id ?? ""}
-          items={memberItems(agents, undefined)}
-          onPick={(id) => setDraft({ agentId: id })}
-        >
-          <Button variant="ghost" size="sm" className="mr-auto min-w-0 max-md:h-9">
-            {agent && <Avatar member={agent} size="xs" />}
-            <span className="truncate">{agent ? t("prompt.for", { agent: handle }) : t("prompt.pickAgent")}</span>
-            <ChevronDown className="size-3 shrink-0 text-ink-3" aria-hidden />
-          </Button>
-        </Picker>
+        <div className="mr-auto min-w-0">
+          <AgentChoice agents={agents} agent={agent} model={model} effort={effort} onPick={setDraft} />
+        </div>
         <Tooltip label={`${MOD} Enter`}>
           <Button variant="primary" size="sm" className="max-md:h-9" disabled={!canSend} onClick={() => void send()}>
             {t("prompt.send")}

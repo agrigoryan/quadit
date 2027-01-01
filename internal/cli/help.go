@@ -9,6 +9,7 @@ orient    me                         who am I: role, scope, hand-off limit, curs
           work                       what waits on me, what is assigned, unread inbox
           layout PROJECT             statuses, labels, members, epics, the estimates it takes
           dashboard | agents         where everything stands; what each agent is doing
+          models                     the models and reasoning levels each agent has
 find      tasks [filter=value ...]   assignee=me status=todo label=art open=1 q=text sort=priority
                                      count=1 for a number, view=SLUG for a saved view
                                      estimate=5,8 or estimate=M (a T-shirt size) or estimate=none
@@ -46,10 +47,24 @@ act       new PROJECT TITLE [field=value ...]      description=- reads it from s
           unclear DECISION NOTE
           close DECISION [NOTE]      a question no longer needed: closed, kept in the history, the note says why;
                                      a merge decision is closed with decision.merge.close
+          goal C-7 NAME promise="WHAT::PROOF" ... [left_out=TEXT] [review=yes|no] [project=KEY]
+                                     what a larger piece of work must deliver, put to a person before it starts; the
+                                     same NAME again changes it (promise="P2: NEW WORDS" rewords one). Its tasks:
+                                     new KEY TITLE epic=NAME promises=1,3
+          goal check NAME            check every promise again now, on what is merged
+          goal check P1 pass|fail|unchecked [NOTE] [file=PATH ...]     by the run that checks a goal
           schedule [chat=C-7]        what Quadit posts in agent chats at set times, for the agent to do
           schedule add C-7 TEXT every=2h | daily=09:00 [days=mon,fri] | monthly=1 time=09:00 | once="2026-01-31 09:00"
-                                     zone=Europe/Berlin for another time zone than your profile's; every= is 15m or more
-          schedule edit ID [body=TEXT] [daily=... as above] | pause ID | resume ID | delete ID
+                                     zone=Europe/Berlin for another time zone than your profile's; every= is 15m or more;
+                                     model= and effort= for other than the chat's own
+          schedule edit ID [body=TEXT] [daily=... model=... as above] | pause ID | resume ID | delete ID
+          improve [KEY | project=KEY]
+                                     a number an agent makes better try by try: what is measured and how, every try
+          improve start PROJECT WHAT [agent=@WHO] [details=TEXT] [model=ID] [effort=LEVEL]
+          improve propose WHAT better=lower|higher script=FILE [unit=ms] [always=TEXT ...] [time=8h] [tries=50]
+                                     [target=200] [endless=yes] [why=TEXT]     by the agent that works on it
+          improve approve KEY | limits KEY time=... tries=... target=... endless=... | stop KEY     a person's
+          try WHAT [learned=TEXT]    what the try under way changes and why, by the agent that makes it
           attach KEY PATH ... [option=ID] | upload PATH | read [all | ID ...]
           download FILE [out=PATH] [preview=1]
                                      save a file (its id, or the address show prints) here under its
@@ -127,7 +142,19 @@ var helpTopics = map[string]string{
   link KEY page=ID             link a page to a task; the page lists the task
   link page=ID task=KEY        the same, written from the page's side
   task merge KEY               merge a task's branch into its base, and push it as the project's
-                               source says; it waits and says what it did or why not
+                               source says; it waits and says what it did or why not.
+                               A change set to be reviewed first merges once its review passed;
+                               a person can merge it before that with --without-review
+  update KEY effort=high model=ID
+                               the reasoning level and the model the task's agent works on it
+                               with from its next run on (quadit models lists them); default
+                               leaves them to the agent
+  update KEY merge_into=BRANCH the branch the task's work is merged into, in place of its project's;
+                               it is made if it is not there; default is the project's. Before
+                               the task's work starts: it starts from that branch
+  update KEY review=yes|no|default
+                               whether another agent reviews the task's change before it merges;
+                               default leaves it to the project's setting
   render KEY|doc=ID [width=390] [height=N | full=1] [theme=dark] [out=FILE]
                                a picture of how it looks to a person; full=1 takes the whole page
 `,
@@ -215,6 +242,17 @@ When only a person can decide
     else. Do nothing that depends on the question, and do not ask it again.
   - An answer that does not settle it: quadit unclear DECISION_ID "what is unclear", and end your turn.
 
+Reviews before merging
+  - Some changes are reviewed by another agent before they merge: the person said so for the task, or
+    the project is set so. quadit show KEY says it on its "review:" line. Quadit starts the review by
+    itself once the task is done; nothing merges until it has passed.
+  - A review that finds something starts you again with an item of the type review. Fix what it
+    says, commit, and move the task to done yourself (quadit status KEY done): that starts the next
+    review, which looks only at what was found and what you changed since. Say on the task, in your
+    last message, what you did about each point. A review's notes are for the person: leave them.
+  - You may ask for a review of a change you find risky: quadit update KEY review=yes. Whether one is
+    skipped is for the person to say, never for you.
+
 Handing on
   - quadit comment KEY "…" waiting_on=@who hands the task to that member; a task that waits on
     nobody is nobody's.
@@ -251,6 +289,36 @@ In an agent chat
     A task assigned to an agent with a program is asked to start (a cap or a missing program says
     why it did not); a blocked one waits for its blockers. quadit relate KEY blocks OTHER orders
     tasks made before; it does not stop a run already under way.
+  - A task's agent works with its own model and reasoning level unless its task says otherwise:
+      quadit new SVA "TITLE" assignee=@WHO effort=high model=ID message="what to do"
+    quadit models lists each agent's models and the levels each takes. What the person says of them
+    holds, whatever you would choose. Else weigh the work: leave both out for ordinary work, go
+    lighter for small and clear work, higher for work that is hard to get right. Say what you
+    chose and why. quadit update KEY effort=…|default changes it from the task's next run on.
+  - A task's work is merged into its project's branch. When the person wants work kept apart until
+    all of it is there, make each of its tasks with merge_into=BRANCH, which the first of them makes
+    if it is not there. A task that waits for one merged into another branch waits until that work
+    is in its own.
+  - When the person says how a piece of work is to be checked, put it on its task as you make it:
+    review=yes ("review this one before merging"), review=no ("just merge it"), or later quadit
+    update KEY review=yes|no. When they say nothing, leave it out: the project's setting holds.
+  - Larger work can start with a goal: what it must deliver, as promises the person can check for
+    themselves. Start it so when the person asks to agree first, or when your prompt says this
+    project does:
+      quadit goal C-7 "Train level" promise="The train moves::Tryout, with video" promise="It stops at the wall::Test" left_out="Music"
+    puts it to them and ends your turn; they approve it, or ask for changes (propose the whole list
+    again, changed, under the same name). Then make its tasks with epic="Train level" promises=1,2:
+    every promise has a task, and tasks made before the approval wait for it. A small change needs
+    no goal. What you learn later that changes a promise is proposed again, never changed silently.
+    quadit epic "Train level" says how far each promise is. When all of it is merged Quadit has
+    another agent check every promise again, and this chat hears what that found.
+  - When the person wants a number better and the way there is found by trying (faster, smaller,
+    cheaper, more accurate), that is an improvement: an agent tries one idea after another, Quadit
+    measures each, and keeps what helps.
+      quadit improve start SVA "Open the board faster" details="overnight, the phone matters most"
+    Put in details what they said of how long, how far and what must not change. Its agent works out
+    how to measure, and Quadit asks the person to approve that; until they stop it or it ends, you
+    have nothing to do for it. A single known fix is an ordinary task.
   - Say who works on what before making more. A run makes at most 10 tasks: then ask the person.
   - A choice that is the person's: a decision on the chat, one each; its answer comes back to you.
   - What the person wants done later, or again and again, is a schedule: a message Quadit posts in

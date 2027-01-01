@@ -19,6 +19,9 @@ export type ShownState =
 /** Whether a run was cut short, as Quadit stopped under it, before it was done. */
 export const isInterrupted = (run: Run): boolean => run.state === "failed" && run.reason === "interrupted";
 
+/** Whether a run did not start because agents went in circles: a person may let them go on. */
+export const isInCircles = (run: Run): boolean => run.state === "not_started" && run.reason === "circles";
+
 /** Why a run waits, while something is known to keep it from starting: not once it was taken, nor when it starts next. */
 export const waitsNow = (run: Run, told: WaitsFor | undefined): WaitsFor | undefined =>
   run.state === "requested" && told?.reason ? told : undefined;
@@ -67,11 +70,13 @@ export function workedMs(run: Run, now: number): number | null {
 const SLOW_START_MS = 60_000;
 
 /**
- * How long nothing has come of a run that should be at work, once that is
- * longer than a start takes; null otherwise. `heard`: its agent said or did
+ * How long nothing has come of a run that should be at work: once that is
+ * longer than a start takes, or once its agent, asked to look at what it
+ * waits for, did not answer; null otherwise. `heard`: its agent said or did
  * something, or that is not known yet (detail/transcript/stage.ts heardFrom).
  */
 export function silentMs(run: Run, told: WaitsFor | undefined, heard: boolean, now: number): number | null {
+  if (isOpenRun(run) && run.quiet_since) return Math.max(now - run.quiet_since, 0);
   if (!isOpenRun(run) || heard || waitsNow(run, told)) return null;
   const length = now - (startedAt(run) ?? run.requested_at);
   return length >= SLOW_START_MS ? length : null;

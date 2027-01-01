@@ -35,6 +35,7 @@ var commands = []command{
 	{names: []string{"layout"}, args: 1, usage: "layout PROJECT", run: readCommand("/projects/%s/layout")},
 	{names: []string{"dashboard"}, run: readsWithFilters("/dashboard")},
 	{names: []string{"agents"}, run: readCommand("/agents")},
+	{names: []string{"models"}, run: readCommand("/agents/models")},
 
 	// find (cmd_read.go)
 	{names: []string{"tasks", "ls"}, run: readsWithFilters("/tasks")},
@@ -63,6 +64,8 @@ var commands = []command{
 	{names: []string{"restore"}, args: 1, usage: "restore KEY", run: (*runner).changeNamed},
 	{names: []string{"task"}, args: 2, noDryRun: true, usage: mergeUsage, run: (*runner).task}, // a chat's run or a person (cmd_merge.go)
 
+	{names: []string{"review"}, args: 2, usage: reviewUsage, run: (*runner).review}, // a review's run (cmd_merge.go)
+
 	// comment on tasks and pages (cmd_comments.go)
 	{names: []string{"comment"}, args: 1, usage: "comment KEY TEXT [file=PATH ...] | comment page=PAGE_ID [block=BLOCK_ID [quote=WORDS [occurrence=N]]] TEXT [file=PATH ...] | comment epic=EPIC TEXT [file=PATH ...]", run: (*runner).comment},
 	{names: []string{"result"}, args: 2, usage: "result KEY TEXT", run: (*runner).comment},
@@ -77,8 +80,15 @@ var commands = []command{
 	{names: []string{"unclear"}, args: 2, usage: "unclear DECISION NOTE", run: (*runner).unclear},
 	{names: []string{"close"}, args: 1, usage: "close DECISION [NOTE]", run: (*runner).closeQuestion},
 
+	// goals (cmd_goal.go)
+	{names: []string{"goal"}, args: 2, usage: goalUsage, run: (*runner).goal},
+
 	// chats' schedules (cmd_schedule.go)
 	{names: []string{"schedule"}, usage: scheduleUsage, run: (*runner).schedule},
+
+	// improvements (cmd_improve.go)
+	{names: []string{"improve"}, usage: improveUsage, run: (*runner).improve},
+	{names: []string{"try"}, args: 1, usage: tryUsage, run: (*runner).try},
 
 	// files (cmd_files.go, cmd_download.go)
 	{names: []string{"attach"}, args: 2, usage: "attach KEY PATH ...", run: (*runner).attach},

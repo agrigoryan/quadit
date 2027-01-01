@@ -317,3 +317,35 @@ func findGitForTest(t *testing.T) string {
 	}
 	return p
 }
+
+// TestTreeAtEndCountsTheBranchsLines: what it adds and removes since it
+// left its base; not known when a file of it is binary, or told to be.
+func TestTreeAtEndCountsTheBranchsLines(t *testing.T) {
+	t.Parallel()
+	repo := gitRepo(t, map[string]string{"a.txt": "one\ntwo\n"})
+	git(t, repo, "branch", "-M", "main")
+	base := gitHead(t, repo)
+	git(t, repo, "checkout", "-q", "-b", "work")
+	lines := func(files map[string]string) *int {
+		t.Helper()
+		for name, body := range files {
+			if err := os.WriteFile(filepath.Join(repo, name), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		git(t, repo, "add", ".")
+		git(t, repo, "commit", "-m", "work")
+		end, err := place.TreeAtEnd(context.Background(), place.InventoryInput{Git: place.Ungrouped(place.GitRun{Exe: findGitForTest(t)}),
+			Tree: repo, Branch: "work", Env: place.GitEnv(os.Environ()), Standalone: true, BaseOID: base}, "main")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return end.Lines
+	}
+	if n := lines(map[string]string{"a.txt": "one\n2\n", "b.txt": "three\n"}); n == nil || *n != 3 {
+		t.Fatalf("lines %v, want 3", n)
+	}
+	if n := lines(map[string]string{".gitattributes": "b.txt -diff\n"}); n != nil {
+		t.Fatalf("lines %d, with a file git does not compare", *n)
+	}
+}

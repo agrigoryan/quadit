@@ -51,6 +51,9 @@ type Program interface {
 	Keeps(name string) bool
 	// Logged is what the run's log keeps of a line of its output.
 	Logged(line []byte) []byte
+	// Heartbeat is whether a line of its output says only that the program
+	// is there: one that hangs prints it as well.
+	Heartbeat(line []byte) bool
 	// Talk is the talk of one attempt with the program, writing on in.
 	Talk(spec RunSpec, in Input) Talk
 	// SignedIn is the argument list of its passive sign-in check, and
@@ -67,6 +70,12 @@ type Program interface {
 	// before its login, or a provider billed by rules not known here),
 	// and whether it decides one.
 	KeyInEnv(env []string) (string, bool)
+	// ListModels is the argument list that starts the program to be asked
+	// which models it offers, with a folder of its own to keep things in
+	// (RunSpec.Keeps), and Models asks it, in its own protocol: no session
+	// of a person's is touched and no model is called.
+	ListModels(keeps string) []string
+	Models(ask Asking) ([]core.Model, error)
 	// SignIn is the command that signs a person in, in the program's own way.
 	SignIn() []string
 	// KeyVar is the variable its API key goes in, for an account of a key.
@@ -283,6 +292,9 @@ type (
 	// Compacted is the conversation compacted, from Before tokens to
 	// After when told.
 	Compacted struct{ Before, After int64 }
+	// Background is how many commands and subagents work on beside the
+	// agent's turns now, as the program says.
+	Background struct{ Working int }
 	// UsageSaid is what the program told of its use so far, whole.
 	UsageSaid struct{ Usage wire.Usage }
 	// LimitNear is the provider warning that the account nears its usage
@@ -310,6 +322,7 @@ func (SubagentBegun) isEvent()  {}
 func (SubagentEnded) isEvent()  {}
 func (Thought) isEvent()        {}
 func (Compacted) isEvent()      {}
+func (Background) isEvent()     {}
 func (UsageSaid) isEvent()      {}
 func (LimitNear) isEvent()      {}
 func (Noticed) isEvent()        {}

@@ -139,6 +139,12 @@ func launch(t *testing.T, e *engine.Engine, st store.Store) *seam.Grant {
 	if err := r.Preparing(g.Ref); err != nil {
 		t.Fatal(err)
 	}
+	if g.Tree != nil && g.Tree.Disk == seam.DiskNone {
+		facts := seam.TreeFacts{Branch: g.Tree.Branch, BaseOID: baseB0}
+		if err := errors.Join(r.WorktreeStep(g.Ref, g.Tree.ID, seam.DiskNone, seam.DiskMaking, facts), r.WorktreeStep(g.Ref, g.Tree.ID, seam.DiskMaking, seam.DiskMade, facts)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := r.Launched(g.Ref); err != nil {
 		t.Fatal(err)
 	}
@@ -537,36 +543,28 @@ func TestTheWakeRule(t *testing.T) {
 			t.Fatalf("a second run opened on the conversation")
 		}
 
-		// 8. An agent asking in a run, past a cap: four runs on the task in
-		// an hour, or two in a row that changed nothing.
+		// 8. An agent asking in a run, in circles: twelve runs on the task in
+		// its line of work, and nothing new.
 		comp := w.ready("SVA")
 		claim := w.claim(comp)
-		w.ownRunsOf(beta, key, 4, 1)
+		w.roundsOf(beta, key, 12, claim.Run.ID)
 		if _, err := w.asRun(alpha, claim.Run.ID, "message.create", M{"task": key, "body": "@beta your turn"}); err != nil {
 			t.Fatal(err)
 		}
-		if r := w.runsOf(beta); r[len(r)-1].Reason != core.RunCapped || !r[len(r)-1].ByAgent || r[len(r)-1].AskedBy != mia {
-			t.Fatalf("past the cap on the task: %+v", r[len(r)-1])
+		if r := w.runsOf(beta); r[len(r)-1].Reason != core.RunCircles || !r[len(r)-1].ByAgent || r[len(r)-1].AskedBy != mia {
+			t.Fatalf("in circles on the task: %+v", r[len(r)-1])
 		}
-		delta := w.agent("delta")
-		w.ownRunsOf(delta, key, 2, 0)
-		if _, err := w.asRun(alpha, claim.Run.ID, "message.create", M{"task": key, "body": "@delta your turn"}); err != nil {
-			t.Fatal(err)
-		}
-		if r := w.runsOf(delta); r[len(r)-1].Reason != core.RunNoProgress {
-			t.Fatalf("after two runs that changed nothing: %+v", r[len(r)-1])
-		}
-		// A person's words are held to no cap.
+		// A person's words always start it.
 		w.do(mia, "message.create", M{"task": key, "body": "@beta please"})
 		if r := w.runsOf(beta); r[len(r)-1].State != core.RunRequested {
-			t.Fatalf("a person's words were capped: %+v", r[len(r)-1])
+			t.Fatalf("a person's words were stopped: %+v", r[len(r)-1])
 		}
 	})
 }
 
-// ownRunsOf writes n ended runs an agent asked of agent on the task key,
-// an hour's worth for the caps, each having made changes changes.
-func (w *world) ownRunsOf(agent, key string, n, changes int) {
+// roundsOf writes n ended runs an agent asked of agent on the task key, a
+// second apart, in the line of work of root.
+func (w *world) roundsOf(agent, key string, n int, root string) {
 	w.t.Helper()
 	t := w.task(key)
 	err := w.st.Write(w.ctx(), w.ws.ID, func(tx store.Tx) error {
@@ -585,7 +583,7 @@ func (w *world) ownRunsOf(agent, key string, n, changes int) {
 		for i := range n {
 			now := w.e.Now() - int64(n-i)*1000
 			if err := tx.Insert(w.ctx(), core.Run{ID: id.New(), WorkspaceID: w.ws.ID, SessionID: conv.ID, ThreadID: t.ThreadID, AgentID: agent, ProjectID: t.ProjectID,
-				State: core.RunDone, ByAgent: true, AskedBy: w.owner.ID, Attempt: 1, Changes: changes, RequestedAt: now, ClaimedAt: now, EndedAt: now}); err != nil {
+				State: core.RunDone, ByAgent: true, AskedBy: w.owner.ID, Attempt: 1, Root: root, Changes: 1, RequestedAt: now, ClaimedAt: now, EndedAt: now}); err != nil {
 				return err
 			}
 		}
@@ -662,57 +660,6 @@ func TestPendingItemsMakeTheNextRun(t *testing.T) {
 		// own asker.
 		if n := len(w.runsOf(alpha)); n != 3 {
 			t.Fatalf("a reply started a run")
-		}
-	})
-}
-
-// TestTheCapsCountAcrossComputers: two agents passing work back and forth
-// in runs on two people's computers are held to the same caps: the runs
-// count wherever they ran.
-func TestTheCapsCountAcrossComputers(t *testing.T) {
-	t.Parallel()
-	testdb.Each(t, func(t *testing.T, st store.Store) {
-		w := newWorld(t, st)
-		w.do(w.owner.ID, "project.create", M{"key": "SVA", "name": "Samurai vs Alien"})
-		alpha, beta := w.agent("alpha"), w.agent("beta")
-		key := w.do(w.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"}).Key
-		one, two := w.ready("SVA"), w.ready("SVA")
-		agents := []string{alpha, beta}
-		handles := []string{"@beta", "@alpha"}
-		computers := []host{one, two}
-		for i := 0; ; i++ {
-			comp := computers[i%2]
-			c, _ := w.grant()
-			if c == nil {
-				break
-			}
-			if i > 20 {
-				t.Fatalf("the agents went on past every cap")
-			}
-			if _, err := w.asRun(agents[i%2], c.Run.ID, "message.create", M{"task": key, "body": handles[i%2] + " your turn"}); err != nil {
-				t.Fatal(err)
-			}
-			w.finish(comp, c, "Passed on.")
-		}
-		var capped int
-		for _, agent := range agents {
-			runs := w.runsOf(agent)
-			last := runs[len(runs)-1]
-			if last.Reason == core.RunCapped {
-				capped++
-			}
-			var claimed int
-			for _, r := range runs {
-				if r.ClaimedAt != 0 && r.ByAgent {
-					claimed++
-				}
-			}
-			if claimed > 4 {
-				t.Fatalf("%d runs an agent asked for were claimed on one task", claimed)
-			}
-		}
-		if capped != 1 {
-			t.Fatalf("the run_cap stopped the passing %d times", capped)
 		}
 	})
 }

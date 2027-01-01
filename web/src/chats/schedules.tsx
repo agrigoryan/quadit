@@ -8,6 +8,7 @@ import { deleteSchedule, pauseSchedule, runSchedule } from "@/chats/schedule-act
 import { ScheduleForm } from "@/chats/schedule-form";
 import { standingOf, timesOf } from "@/chats/schedule-words";
 import { useCan } from "@/data/access";
+import { levelName, modelName, useModelsFor } from "@/data/agent-models";
 import { errorMessage } from "@/data/api";
 import { useNow } from "@/data/live";
 import { useMe, useMember, useRows } from "@/data/selectors";
@@ -38,6 +39,12 @@ function useMayChange(schedule: Schedule, chat: Chat) {
   };
 }
 
+/** The model and the level chosen for its replies, in words. */
+function useChosen({ model, effort }: Schedule, chat: Chat): string {
+  const models = useModelsFor(useMember(chat.agent_id));
+  return [model && modelName(models, model), effort && levelName(effort)].filter(Boolean).join(" ");
+}
+
 /** How its last times went: the last run failed, the last time was passed over, or when it last posted. */
 function lastOf(schedule: Schedule): string {
   const { posted_at: posted = 0, skipped_at: skipped = 0 } = schedule;
@@ -54,6 +61,7 @@ function ScheduleRow({ schedule, chat }: { schedule: Schedule; chat: Chat }) {
   const [editing, setEditing] = useState(false);
   const standing = standingOf(schedule, !!chat.agent_id, now);
   const last = lastOf(schedule);
+  const chosen = useChosen(schedule, chat);
   const paused = !!schedule.paused_at;
   return (
     <li className="flex items-start gap-2 rounded-md px-1.5 py-1.5" data-schedule={schedule.id}>
@@ -63,6 +71,7 @@ function ScheduleRow({ schedule, chat }: { schedule: Schedule; chat: Chat }) {
         </p>
         <p className="text-xs text-ink-2">
           {timesOf(schedule.timing)}
+          {chosen && ` · ${chosen}`}
           {schedule.person_id !== me.user_id && person && ` · ${t("chats.schedule.for", { name: person.name })}`}
         </p>
         <p className={cx("text-xs", standing.bad ? "text-danger" : "text-ink-3")}>{standing.text}</p>

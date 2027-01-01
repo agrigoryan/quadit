@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import { standingOf } from "@/chats/task-standing";
+import type { Review } from "@/types/reviews";
 import type { Run, RunState } from "@/types/runs";
 
 const run = (state: RunState) => ({ id: "r1", state, requested_at: 1 }) as Run;
@@ -18,6 +19,17 @@ describe("where a handed-off task is", () => {
       word: "Waiting",
       working: false,
     });
+  });
+
+  it("is in review while another agent checks its change, and being fixed once that found something", () => {
+    const reviewing = { ...run("running"), review_id: "v1" } as Run;
+    expect(standingOf({ run: reviewing, tree: undefined }, { category: "done", name: "Done" }, undefined)).toEqual({
+      word: "In review",
+      working: true,
+    });
+    const review = { id: "v1", state: "needs_fix" } as Review;
+    expect(standingOf({ run: run("running"), tree: undefined, review }, todo, undefined).word).toBe("Being fixed");
+    expect(standingOf({ run: run("done"), tree: undefined, review }, todo, undefined).word).toBe("Todo");
   });
 
   it("says when its agent's last work did not end well, and else its status", () => {

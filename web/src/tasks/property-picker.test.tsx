@@ -48,6 +48,12 @@ const task = (over: Partial<Task> = {}): Task => ({
 });
 
 beforeEach(() => {
+  // The dates below are of 2026: one of another year is written with its year.
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 27, 12) });
+});
+afterEach(() => void vi.useRealTimers());
+
+beforeEach(() => {
   sent = [];
   vi.spyOn(api, "post").mockImplementation((_path: string, body?: unknown) => {
     const changes = (body as { changes: Sent[] }).changes;

@@ -52,29 +52,35 @@ type Worktree struct {
 	Generation  int    `json:"generation" db:"generation"`
 	// Slot is the tree's number among its source's live trees, kept for its
 	// life: the lowest one free when it was made (QUADIT_SLOT).
-	Slot       int    `json:"slot" db:"slot"`
-	AgentID    string `json:"agent_id" db:"agent_id"`
-	Branch     string `json:"branch" db:"branch"`
-	Base       string `json:"base" db:"base"`
-	BaseOID    string `json:"base_oid,omitempty" db:"base_oid"`
-	Setup      string `json:"setup" db:"setup"`
-	Isolation  string `json:"isolation,omitempty" db:"isolation"` // IsolationHost, IsolationContainer
-	EndState   string `json:"end_state,omitempty" db:"end_state"`
-	Disk       string `json:"disk" db:"disk"`
-	RunHead    string `json:"run_head,omitempty" db:"run_head"`
-	RunHeadAt  int64  `json:"run_head_at,omitempty" db:"run_head_at,null"`
-	SeenHead   string `json:"seen_head,omitempty" db:"seen_head"`
-	Ahead      int    `json:"ahead" db:"ahead"`
-	Behind     int    `json:"behind" db:"behind"`
-	Dirty      int    `json:"dirty" db:"dirty"`
-	SeenAt     int64  `json:"seen_at,omitempty" db:"seen_at,null"`
-	SeenWords  string `json:"seen_words,omitempty" db:"seen_words"`
-	CreatedAt  int64  `json:"created_at" db:"created_at"`
-	OpenedAt   int64  `json:"opened_at,omitempty" db:"opened_at,null"`
-	EndedAt    int64  `json:"ended_at,omitempty" db:"ended_at,null"`
-	EndedBy    string `json:"ended_by,omitempty" db:"ended_by,null"`
-	EndWords   string `json:"end_words,omitempty" db:"end_words"`
-	UpdatedSeq int64  `json:"updated_seq" db:"updated_seq"`
+	Slot      int    `json:"slot" db:"slot"`
+	AgentID   string `json:"agent_id" db:"agent_id"`
+	Branch    string `json:"branch" db:"branch"`
+	Base      string `json:"base" db:"base"`
+	BaseOID   string `json:"base_oid,omitempty" db:"base_oid"`
+	Setup     string `json:"setup" db:"setup"`
+	Isolation string `json:"isolation,omitempty" db:"isolation"` // IsolationHost, IsolationContainer
+	EndState  string `json:"end_state,omitempty" db:"end_state"`
+	Disk      string `json:"disk" db:"disk"`
+	RunHead   string `json:"run_head,omitempty" db:"run_head"`
+	RunHeadAt int64  `json:"run_head_at,omitempty" db:"run_head_at,null"`
+	SeenHead  string `json:"seen_head,omitempty" db:"seen_head"`
+	Ahead     int    `json:"ahead" db:"ahead"`
+	Behind    int    `json:"behind" db:"behind"`
+	Dirty     int    `json:"dirty" db:"dirty"`
+	// Lines are the lines the branch adds and removes since its base, as its
+	// last run ended; nil when not known, or when it changes a binary file.
+	Lines     *int   `json:"lines,omitempty" db:"lines"`
+	SeenAt    int64  `json:"seen_at,omitempty" db:"seen_at,null"`
+	SeenWords string `json:"seen_words,omitempty" db:"seen_words"`
+	CreatedAt int64  `json:"created_at" db:"created_at"`
+	OpenedAt  int64  `json:"opened_at,omitempty" db:"opened_at,null"`
+	EndedAt   int64  `json:"ended_at,omitempty" db:"ended_at,null"`
+	EndedBy   string `json:"ended_by,omitempty" db:"ended_by,null"`
+	EndWords  string `json:"end_words,omitempty" db:"end_words"`
+	// Reached are the branches, besides its base, that its work was seen in
+	// once merged.
+	Reached    []string `json:"-" db:"reached,json"`
+	UpdatedSeq int64    `json:"updated_seq" db:"updated_seq"`
 }
 
 // Live reports whether the worktree has not ended.

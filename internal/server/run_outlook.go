@@ -38,21 +38,21 @@ func (x *c) outlookOf(projectID string, work engine.Work) error {
 
 // outlookOfAgent is outlookOf with an explicit agent reference.
 func (x *c) outlookOfAgent(projectID string, work engine.Work, agentRef string) error {
-	agent, askedBy, byAgent, asks, err := x.outlookAskerWith(projectID, agentRef)
+	agent, askedBy, asks, err := x.outlookAskerWith(projectID, agentRef)
 	if err != nil {
 		return err
 	}
 	if !asks {
 		return x.ok(engine.Outlook{Outlook: core.WaitsNoLongerAsked})
 	}
-	o, err := x.s.eng.RunOutlook(x.ctx(), x.db, agent, askedBy, byAgent, work, x.s.now().UnixMilli())
+	o, err := x.s.eng.RunOutlook(x.ctx(), x.db, agent, askedBy, work, x.s.now().UnixMilli())
 	if err != nil {
 		return err
 	}
 	// The task that blocks this one is named only to its project's
 	// readers.
 	if o.Outlook == core.WaitsBlocked && !x.canProject(o.TaskProject()) {
-		o.Task = ""
+		o.Task, o.Apart = "", nil
 	}
 	return x.ok(o)
 }
@@ -77,14 +77,14 @@ func (s *Server) handleNewTaskOutlook(x *c) error {
 	if err != nil {
 		return err
 	}
-	agent, askedBy, byAgent, asks, err := x.outlookAsker(project.ID)
+	agent, askedBy, asks, err := x.outlookAsker(project.ID)
 	if err != nil {
 		return err
 	}
 	if !asks {
 		return x.ok(engine.Outlook{Outlook: core.WaitsNoLongerAsked})
 	}
-	o, err := s.eng.NewTaskOutlook(x.ctx(), x.db, agent, askedBy, byAgent, project, s.now().UnixMilli())
+	o, err := s.eng.NewTaskOutlook(x.ctx(), x.db, agent, askedBy, project, s.now().UnixMilli())
 	if err != nil {
 		return err
 	}
@@ -95,31 +95,31 @@ func (s *Server) handleNewTaskOutlook(x *c) error {
 // project would be for: the caller, or in a run, its person. asks is false
 // when the caller may only read there, by their membership or by the
 // credential used: they ask the agent for nothing.
-func (x *c) outlookAsker(projectID string) (agent core.Member, askedBy string, byAgent, asks bool, err error) {
+func (x *c) outlookAsker(projectID string) (agent core.Member, askedBy string, asks bool, err error) {
 	return x.outlookAskerWith(projectID, x.r.URL.Query().Get("agent"))
 }
 
-func (x *c) outlookAskerWith(projectID, agentRef string) (agent core.Member, askedBy string, byAgent, asks bool, err error) {
+func (x *c) outlookAskerWith(projectID, agentRef string) (agent core.Member, askedBy string, asks bool, err error) {
 	agent, err = x.resolver(x.ctx()).Member("agent", agentRef)
 	if err != nil {
-		return agent, "", false, false, err
+		return agent, "", false, err
 	}
 	if agent.Kind != core.KindAgent || agent.SuspendedAt != 0 {
-		return agent, "", false, false, &engine.Error{Code: engine.CodeInvalid, Field: "agent", Message: "agent names an agent of this workspace"}
+		return agent, "", false, &engine.Error{Code: engine.CodeInvalid, Field: "agent", Message: "agent names an agent of this workspace"}
 	}
 	if eff := engine.Effective(x.member, x.actor); eff.ReadOnly || !eff.MayRead(projectID) || !x.member.Role.AtLeast(core.RoleMember) {
-		return agent, "", false, false, nil
+		return agent, "", false, nil
 	}
-	askedBy, byAgent = x.member.UserID, x.member.Kind == core.KindAgent
-	if byAgent {
+	askedBy = x.member.UserID
+	if x.member.Kind == core.KindAgent {
 		askedBy = ""
 		if x.actor.Run != "" {
 			var run core.Run
 			if err := x.db.Get(x.ctx(), &run, store.Eq("id", x.actor.Run)); err != nil {
-				return agent, "", false, false, err
+				return agent, "", false, err
 			}
 			askedBy = run.AskedBy
 		}
 	}
-	return agent, askedBy, byAgent, true, nil
+	return agent, askedBy, true, nil
 }

@@ -10,6 +10,7 @@ import { formatDay } from "@/lib/time";
 import type { Dict } from "@/data/store";
 import type { Message, FeedEvent, Milestone, TaskLink } from "@/types/core";
 import type { FieldChange } from "@/types/feed";
+import type { Goal } from "@/types/rows.gen";
 import { who } from "@/detail/data";
 import { commentDeletedPhrase, linkPhrase, linkRemovedPhrase } from "@/detail/timeline-phrases";
 import { epicStateName } from "@/insights/plan/stats";
@@ -39,6 +40,18 @@ const MERGE_WINDOW = 60_000;
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 const day = (v: unknown) => (typeof v === "string" && v ? formatDay(v) : "");
 
+/** What a change to the epic's goal says; nothing for what a check found, which the page shows. */
+function goalPhrase(from: Goal | null, to: Goal | null): string | null {
+  if (!to) return t("epic.activity.goalCleared");
+  if (to.agreed_at && to.agreed_at !== from?.agreed_at)
+    return t("epic.activity.goalAgreed", { n: to.promises?.length ?? 0 });
+  if (to.asked?.sent_back && !from?.asked?.sent_back) return t("epic.activity.goalSentBack");
+  if (to.asked && to.asked.decision_id !== from?.asked?.decision_id)
+    return t("epic.activity.goalProposed", { n: to.asked.promises?.length ?? 0 });
+  if (to.check && to.check.task_id !== from?.check?.task_id) return t("epic.activity.goalChecked");
+  return null;
+}
+
 /** What a change to one of the epic's own fields says; nothing for bookkeeping fields. */
 function epicPhrase(field: string, c: FieldChange): string | null {
   switch (field) {
@@ -58,6 +71,8 @@ function epicPhrase(field: string, c: FieldChange): string | null {
       return c.to ? t("epic.activity.start", { day: day(c.to) }) : t("epic.activity.startCleared");
     case "target_on":
       return c.to ? t("epic.activity.target", { day: day(c.to) }) : t("epic.activity.targetCleared");
+    case "goal":
+      return goalPhrase(c.from as Goal | null, c.to as Goal | null);
     case "color":
       return t("epic.activity.color");
     case "icon":

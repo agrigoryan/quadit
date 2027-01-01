@@ -29,7 +29,7 @@ func MergeFor(ctx context.Context, db store.DB, op core.Operation) (string, erro
 	}
 	var done []core.Run
 	if err := db.List(ctx, &done, store.Q{Where: []store.Cond{store.Eq("thread_id", t.ThreadID), store.Eq("state", core.RunDone),
-		store.Lte("ended_at", op.CreatedAt)}, Order: "-ended_at, id", Limit: 1}); err != nil || len(done) == 0 {
+		store.Null("review_id"), store.Lte("ended_at", op.CreatedAt)}, Order: "-ended_at, id", Limit: 1}); err != nil || len(done) == 0 {
 		return "", err
 	}
 	return done[0].AskedBy, nil
@@ -88,7 +88,7 @@ func (c *cx) mergeWhenDone(t core.Task, run *core.Run) error {
 		SourceID: src.ID, SourceRev: src.Rev, Branch: tree.Branch, Head: tree.RunHead, Base: tree.Base,
 		MayPush: src.PushPolicy == core.PushAfterMerge, ChatKind: core.ThreadChat}
 	ref, key := c.ref, c.key
-	err = c.insertOp(op, &m)
+	err = c.insertOp(op, m)
 	c.ref, c.key = ref, key
 	return err
 }
@@ -97,59 +97,70 @@ func (c *cx) mergeWhenDone(t core.Task, run *core.Run) error {
 // task that ended working in the tree (its own source) ended done, and
 // reported the head as it ended (run_head_at is its end). A failed run's
 // head, or an older run's under a later one that reported none, is never
-// merged by the system (S7).
+// merged by the system (S7). A reviewer's run changes nothing and counts
+// for nothing. An improvement's is its best version and no other, until a
+// run asked after it ended changed that.
 func (c *cx) headOfDone(tree core.Worktree) (bool, error) {
-	var own []core.RunSource
-	if err := c.tx.List(c.ctx, &own, store.Where(store.Eq("worktree_id", tree.ID), store.Eq("role", core.SourceOwn))); err != nil || len(own) == 0 {
+	last, there, err := c.lastIn(tree)
+	if err != nil {
 		return false, err
 	}
-	ids := make([]string, len(own))
-	for i, s := range own {
-		ids[i] = s.RunID
-	}
-	var last []core.Run
-	if err := c.tx.List(c.ctx, &last, store.Q{Where: []store.Cond{store.In("id", ids), store.In("state", core.EndedRunStates)},
-		Order: "-ended_at, -id", Limit: 1}); err != nil || len(last) == 0 {
+	imp, improves, err := c.reads().improvementOn(tree.TaskID)
+	if err != nil {
 		return false, err
 	}
-	return last[0].State == core.RunDone && last[0].EndedAt == tree.RunHeadAt, nil
+	if improves && (!there || last.RequestedAt <= imp.EndedAt || imp.EndedAt == 0) {
+		tries, err := c.reads().triesOf(imp.ID)
+		best, _ := imp.Best(tries)
+		return imp.EndedAt != 0 && imp.BestTryID != "" && tree.RunHead == best, err
+	}
+	return there && last.State == core.RunDone && last.EndedAt == tree.RunHeadAt, nil
 }
 
-// doneBySave is saveTask's caller of mergeWhenDone: a task moved to a
-// status by a change (a person marking it done, most often).
+// doneBySave is saveTask's caller of settleDone: a task moved to a status
+// by a change (a person marking it done, most often), or whether it is
+// reviewed was said.
 func (c *cx) doneBySave(t core.Task, p *patch) error {
-	to, moved := p.set["status_id"].(string)
-	if !moved || c.quiet {
+	_, moved := p.set["status_id"]
+	_, said := p.set["review"]
+	if _, by := p.set["review_by"]; !moved && !said && !by {
 		return nil
 	}
-	t.StatusID = to
-	return c.mergeWhenDone(t, nil)
+	if moved {
+		if err := c.improveClosed(t); err != nil {
+			return err
+		}
+	}
+	if t.CompletedAt != 0 && moved {
+		// Called done once more, a review that could not be carried out is
+		// tried again.
+		if err := c.reviewAgain(t); err != nil {
+			return err
+		}
+	}
+	return c.settleDone(t, nil)
 }
 
 // tellMerge says on the task's thread, in fixed words, how a merge by
 // itself ended (done or failed), as the tree's agent, and tells the person
 // its run was for. A failed one leaves the tree live: the next run of the
 // task that ends done tries again.
-func (c *cx) tellMerge(op core.Operation, why string, paths []string) error {
-	if op.Kind != core.OpMerge || (op.State != core.OpDone && op.State != core.OpFailed) {
+func (c *cx) tellMerge(op core.Operation, m core.OperationMerge, why string, paths []string) error {
+	if op.State != core.OpDone && op.State != core.OpFailed {
 		return nil
 	}
 	if op.Origin == core.OpByApproval {
-		return c.tellApproval(op, why, paths)
+		return c.tellApproval(op, m, why, paths)
 	}
 	if op.Origin != core.OpBySystem {
 		return nil
-	}
-	m, err := c.opMerge(op)
-	if err != nil {
-		return err
 	}
 	var task core.Task
 	if there, err := store.Find(c.ctx, c.tx, &task, store.Eq("id", op.TaskID), store.Live); err != nil || !there {
 		return err
 	}
 	t := TaskWork(task)
-	body := mergeWords(op, *m, t.Key, why, baseAhead(op), paths)
+	body := mergeWords(op, m, t.Key, why, baseAhead(op), paths)
 	if err := c.asOp(op); err != nil {
 		return err
 	}
@@ -167,7 +178,23 @@ func (c *cx) tellMerge(op core.Operation, why string, paths []string) error {
 	if err != nil {
 		return err
 	}
-	return c.notifyTask(asker, core.NoteComment, t, about{entity: "message", id: cm.ID, text: body})
+	if err := c.notifyTask(asker, core.NoteComment, t, about{entity: "message", id: cm.ID, text: body}); err != nil || why != "conflict" {
+		return err
+	}
+	// A reviewed change that no longer fits its base goes back to its agent,
+	// and what comes of that is reviewed again.
+	if n, err := c.tx.Count(c.ctx, "reviews", store.Eq("worktree_id", m.WorktreeID), store.Eq("head", m.Head), store.Eq("state", core.ReviewPassed)); err != nil || n == 0 {
+		return err
+	}
+	var tree core.Worktree
+	if err := c.tx.Get(c.ctx, &tree, store.Eq("id", m.WorktreeID)); err != nil {
+		return err
+	}
+	builder, person, err := c.workedBy(task, tree)
+	if err != nil {
+		return err
+	}
+	return c.sendBack(task, builder, person, cm.ID)
 }
 
 // mergeWords say how merge op of task key ended, in fixed words: a merge
@@ -209,10 +236,9 @@ func commits(n int) string {
 // chat's agent, for whoever sees the chat; an item to the agent, for the
 // person who approved, that waits for their next run there and starts
 // none; and, when it did not merge or did not push, told to that person.
-func (c *cx) tellApproval(op core.Operation, why string, paths []string) error {
-	m, err := c.opMerge(op)
-	if err != nil || m.ChatThreadID == "" {
-		return err // the chat was purged: there is nowhere to say it
+func (c *cx) tellApproval(op core.Operation, m core.OperationMerge, why string, paths []string) error {
+	if m.ChatThreadID == "" {
+		return nil // the chat was purged: there is nowhere to say it
 	}
 	var task core.Task
 	if there, err := store.Find(c.ctx, c.tx, &task, store.Eq("id", op.TaskID)); err != nil || !there {
@@ -222,7 +248,7 @@ func (c *cx) tellApproval(op core.Operation, why string, paths []string) error {
 	if there, err := store.Find(c.ctx, c.tx, &chat, store.Eq("thread_id", m.ChatThreadID)); err != nil || !there || chat.AgentID == "" {
 		return err
 	}
-	body := mergeWords(op, *m, task.Key, why, baseAhead(op), paths)
+	body := mergeWords(op, m, task.Key, why, baseAhead(op), paths)
 	actor, system, pend := c.actor, c.system, c.pendFor
 	ref, key := c.ref, c.key
 	defer func() { c.actor, c.system, c.pendFor, c.ref, c.key = actor, system, pend, ref, key }()
@@ -309,7 +335,7 @@ func mergeWhy(reason, base string, paths []string) string {
 	case "checkout_dirty":
 		return "the main checkout has changes of its own" + in
 	case "checkout_busy":
-		return "the main checkout is busy, or not on " + base
+		return "the main checkout is busy, or " + base + " is checked out in another folder"
 	case "branch_moved":
 		return "the task's branch moved after its run ended"
 	case "base_missing":
@@ -328,6 +354,8 @@ func mergeWhy(reason, base string, paths []string) string {
 		return "the project's source is not ready"
 	case "tree_busy":
 		return "a run of the task is under way"
+	case "not_reviewed":
+		return "it has not passed its review"
 	case "not_done":
 		return "the task is no longer done"
 	case "expired":

@@ -25,6 +25,7 @@ type Outlook struct {
 	Outlook string `json:"outlook"`
 	Task    string `json:"task,omitempty"`
 	Cause   string `json:"cause,omitempty"`
+	Apart   *Apart `json:"apart,omitempty"`
 	Until   int64  `json:"until,omitempty"`
 	// Mode is, when it starts, the mode of the source it would start in:
 	// in place, or in the task's own worktree.
@@ -49,9 +50,9 @@ var Outlooks = []string{OutlookStarts, OutlookQueued, OutlookNone, OutlookTaskCl
 
 // RunOutlook says what would happen at now (ms) if someone addressed
 // agent on task t, for askedBy ("" for nobody: an agent outside any run),
-// an agent asking or not, by the wake rule's rows (decide) and what the
+// by the wake rule's rows (decide) and what the
 // install's agents offer (starts.of).
-func (e *Engine) RunOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, t Work, now int64) (Outlook, error) {
+func (e *Engine) RunOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, t Work, now int64) (Outlook, error) {
 	if !agent.Scope.MayRead(t.ProjectID) || t.DeletedAt != 0 {
 		return Outlook{Outlook: OutlookNone}, nil
 	}
@@ -64,7 +65,7 @@ func (e *Engine) RunOutlook(ctx context.Context, db store.DB, agent core.Member,
 			return Outlook{Outlook: OutlookTaskClosed}, nil
 		}
 	}
-	return e.runOutlook(ctx, db, agent, askedBy, byAgent, t, true, now)
+	return e.runOutlook(ctx, db, agent, askedBy, t, true, now)
 }
 
 // NewTaskOutlook says what would happen at now (ms) if a task were made in
@@ -72,7 +73,7 @@ func (e *Engine) RunOutlook(ctx context.Context, db store.DB, agent core.Member,
 // answer for a task not yet made, which has no conversation and the
 // project's first status (task_closed when that is not open, or the
 // project is archived).
-func (e *Engine) NewTaskOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, p core.Project, now int64) (Outlook, error) {
+func (e *Engine) NewTaskOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, p core.Project, now int64) (Outlook, error) {
 	if !agent.Scope.MayRead(p.ID) || p.DeletedAt != 0 {
 		return Outlook{Outlook: OutlookNone}, nil
 	}
@@ -86,15 +87,15 @@ func (e *Engine) NewTaskOutlook(ctx context.Context, db store.DB, agent core.Mem
 		return Outlook{Outlook: OutlookTaskClosed}, err
 	}
 	t := TaskWork(core.Task{ID: id.New(), ThreadID: core.ThreadID(id.New()), WorkspaceID: p.WorkspaceID, ProjectID: p.ID, StatusID: first.ID})
-	return e.runOutlook(ctx, db, agent, askedBy, byAgent, t, false, now)
+	return e.runOutlook(ctx, db, agent, askedBy, t, false, now)
 }
 
 // runOutlook is RunOutlook past the task's own state; t is made or not.
-func (e *Engine) runOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, byAgent bool, t Work, made bool, now int64) (Outlook, error) {
+func (e *Engine) runOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, t Work, made bool, now int64) (Outlook, error) {
 	r := runReads{ctx: ctx, db: db, at: now}
 	conv := core.AgentSession{ThreadID: t.ThreadID, AgentID: agent.UserID}
 	if made {
-		if _, err := store.Find(ctx, db, &conv, store.Eq("thread_id", t.ThreadID), store.Eq("agent_id", agent.UserID)); err != nil {
+		if _, err := store.Find(ctx, db, &conv, store.Eq("thread_id", t.ThreadID), store.Eq("agent_id", agent.UserID), store.Null("review_id")); err != nil {
 			return Outlook{}, err
 		}
 	}
@@ -110,25 +111,28 @@ func (e *Engine) runOutlook(ctx context.Context, db store.DB, agent core.Member,
 		// The task would stand as it is made.
 		st.tasks[t.ThreadID] = t
 	}
+	if err := r.readGoals(&st); err != nil {
+		return Outlook{}, err
+	}
 	// Whether the asker may give the agent work comes before anything
 	// that would start or queue; a task that blocks this one, after
 	// whether a run would start at all (decide), before its queue.
 	w := st.waitsOn(run)
-	if askedBy != "" && w.Reason != "" && w.Reason != core.WaitsBlocked {
+	if askedBy != "" && w.Reason != "" && w.Reason != core.WaitsBlocked && w.Reason != core.WaitsGoal {
 		return Outlook{Outlook: w.Reason}, nil
 	}
 	v := verdict{reason: core.RunNoAsker}
 	if askedBy != "" {
 		var err error
-		if v, err = r.decide(agent, conv, askedBy, byAgent); err != nil {
+		if v, err = r.decide(agent, conv, askedBy, ""); err != nil {
 			return Outlook{}, err
 		}
 	}
 	switch {
 	case v.reason != "":
-		return Outlook{Outlook: v.reason, Until: v.lifts}, nil
-	case w.Reason == core.WaitsBlocked:
-		return Outlook{Outlook: w.Reason, Task: w.Task, Cause: w.Cause, taskProject: w.taskProject}, nil
+		return Outlook{Outlook: v.reason}, nil
+	case w.Reason == core.WaitsBlocked || w.Reason == core.WaitsGoal:
+		return Outlook{Outlook: w.Reason, Task: w.Task, Cause: w.Cause, Apart: w.Apart, taskProject: w.taskProject}, nil
 	case v.open:
 		return Outlook{Outlook: OutlookQueued}, nil
 	}
@@ -138,7 +142,7 @@ func (e *Engine) runOutlook(ctx context.Context, db store.DB, agent core.Member,
 		return Outlook{}, err
 	}
 	pl, w := facts.of(run)
-	o := Outlook{Outlook: w.Reason, Task: w.Task, Cause: w.Cause, Until: w.Until, taskProject: w.taskProject}
+	o := Outlook{Outlook: w.Reason, Task: w.Task, Cause: w.Cause, Apart: w.Apart, Until: w.Until, taskProject: w.taskProject}
 	if w.Reason == "" {
 		o.Outlook, o.Mode = OutlookStarts, pl.mode
 	}

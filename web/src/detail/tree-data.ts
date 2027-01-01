@@ -7,9 +7,11 @@
 // change come back through the feed.
 
 import { useQuery } from "@tanstack/react-query";
-import { ApiError, api, workspacePath } from "@/data/api";
+import { ApiError, api, errorMessage, workspacePath } from "@/data/api";
 import { useCan } from "@/data/access";
 import { useMe } from "@/data/selectors";
+import { askRefusalWords } from "@/insights/agents/request-words";
+import { t } from "@/lib/i18n";
 import { newId } from "@/lib/ids";
 import type { Task } from "@/types/core";
 import type { HostRequest } from "@/types/host-requests";
@@ -34,11 +36,13 @@ export const removeTree = (slug: string, id: string, confirms?: string) =>
 /**
  * Merges task `key`'s latest worktree, as a person. The answer is held until
  * the merge ends; the operation comes through the feed meanwhile.
+ * `withoutReview`: though the review it is set to have has not passed.
  */
-export const mergeTask = (slug: string, key: string) =>
+export const mergeTask = (slug: string, key: string, withoutReview: boolean) =>
   api.post<{ operation: Operation }>(workspacePath(slug, `/tasks/${encodeURIComponent(key)}/merge`), {
     request_id: newId(),
     intent: "merge",
+    ...(withoutReview ? { without_review: true } : {}),
   });
 
 /** Has the machine look at the tree again: a request. */
@@ -137,4 +141,10 @@ export function treeRefusalCode(err: unknown): "tree_busy" | "merge_unresolved" 
   if (err.code === "tree_busy" && err.reason === "merge_unresolved") return "merge_unresolved";
   if (err.code === "tree_busy" || err.code === "merge_unresolved" || err.code === "worktree_live") return err.code;
   return null;
+}
+
+/** A refusal of an act on a tree in words. */
+export function treeRefusal(err: unknown): string {
+  const code = treeRefusalCode(err);
+  return code ? t(`trees.refused.${code}`) : (askRefusalWords(err) ?? errorMessage(err));
 }

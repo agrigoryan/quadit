@@ -397,7 +397,7 @@ func (r *Runner) attachedSources(c *cx, run core.Run, facts starts) ([]attachedS
 			continue
 		}
 		if slices.ContainsFunc(facts.ops[s.ID], func(op core.Operation) bool {
-			return op.Kind == core.OpMerge && op.State == core.OpUnresolved
+			return actionKinds[op.Kind].inCheckout && op.State == core.OpUnresolved
 		}) {
 			continue
 		}
@@ -559,6 +559,12 @@ func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, account core.Ac
 	if g.Session.Plan, g.Session.Mark, err = sessionRow(l.conv); err != nil {
 		return nil, err
 	}
+	if g.Review, err = c.grantReview(run.ReviewID); err != nil {
+		return nil, err
+	}
+	if g.Improve, err = c.grantImprove(run, t); err != nil {
+		return nil, err
+	}
 	if g.Items, err = wireItems(cr.items); err != nil {
 		return nil, err
 	}
@@ -662,7 +668,7 @@ func (r *Runner) grantTree(c *cx, run core.Run, t Work, pl grantPlace, isolation
 	}
 	tree := core.Worktree{ID: pl.newTree, WorkspaceID: run.WorkspaceID, ProjectID: pl.src.ProjectID, SourceID: pl.src.ID, SourceRev: pl.src.Rev,
 		Binding: r.h.Binding(), TaskID: t.ID, Generation: generation + 1, Slot: slot, AgentID: run.AgentID, Branch: branchFor(t.Key, pl.newTree),
-		Base: cmp.Or(pl.src.Base, pl.src.BaseRef, "main"), Setup: core.SetupNone, Isolation: cmp.Or(isolation, core.IsolationHost), Disk: core.DiskNone, CreatedAt: c.at, UpdatedSeq: c.tx.NextSeq()}
+		Base: cmp.Or(t.Task.MergeInto, projectBranch(pl.src)), Setup: core.SetupNone, Isolation: cmp.Or(isolation, core.IsolationHost), Disk: core.DiskNone, CreatedAt: c.at, UpdatedSeq: c.tx.NextSeq()}
 	if err := ClaimID(c.ctx, c.tx, run.WorkspaceID, "worktree", tree.ID); err != nil {
 		return nil, err
 	}
@@ -703,6 +709,11 @@ func grantTreeOf(tree core.Worktree) *seam.GrantTree {
 func (c *cx) grantSource(s core.ProjectSource, projectKey string, main bool) (seam.GrantSource, error) {
 	gs := seam.GrantSource{ID: s.ID, Project: projectKey, Path: s.Path, FolderID: s.Identity, CommonID: s.CommonID, Common: s.CommonDir,
 		Base: s.Base, Mode: cmp.Or(s.Mode, core.FolderInPlace), Main: main, Merge: s.MergePolicy, Push: s.PushPolicy}
+	var pr core.Project
+	if err := c.tx.Get(c.ctx, &pr, store.Eq("id", s.ProjectID)); err != nil {
+		return gs, err
+	}
+	gs.Goals = pr.Settings != nil && pr.Settings.Goals
 	if s.Kind == core.SourceKindGit {
 		var sg core.SourceGit
 		if ok, err := store.Find(c.ctx, c.tx, &sg, store.Eq("source_id", s.ID)); err != nil {

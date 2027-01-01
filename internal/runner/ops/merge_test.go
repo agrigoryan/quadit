@@ -41,7 +41,7 @@ func (r *repo) commitIn(dir, name, content string) string {
 func (r *repo) merge(e *seamtest.Engine, push bool) *Merge {
 	return &Merge{
 		Engine: e, Fence: 1, Op: "op1", Git: place.Ungrouped(place.GitRun{Exe: r.exe}), Env: r.env, HooksEnv: r.env,
-		Dir: r.main, FolderID: r.id(r.main), CommonID: r.in.CommonID, Base: "main",
+		Dir: r.main, Apart: func() string { return filepath.Join(r.dir, "apart") }, FolderID: r.id(r.main), CommonID: r.in.CommonID, Base: "main",
 		Key: "T-1", Branch: r.branch, Head: r.git(r.tree, "rev-parse", "HEAD"),
 		BaseCommit: r.git(r.main, "merge-base", "main", r.branch), Tree: r.tree, Push: push,
 	}
@@ -231,7 +231,70 @@ func TestThePhysicalChecksRefuse(t *testing.T) {
 		}
 	}
 	r.git(r.main, "checkout", "-q", "-b", "other")
-	refused(ReasonNotOnBase, nil)
+	r.git(r.main, "worktree", "add", "-q", filepath.Join(r.dir, "persons"), "main")
+	refused(ReasonBaseElsewhere, nil)
+}
+
+// A base not checked out in the source's folder is merged into in a folder
+// of the merge's own: the person's keeps its branch and what is changed in
+// it, and the result is pushed as ever.
+func TestABaseNotCheckedOutIsMergedIntoApart(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	origin := r.withOrigin()
+	head := r.commitIn(r.tree, "task.txt", "task\n")
+	before := r.tip(r.main, "main")
+	r.git(r.main, "checkout", "-q", "-b", "other")
+	r.write(r.main, "base.txt", "a person's change\n")
+	r.write(r.main, "task.txt", "a person's own, not tracked\n")
+	e := &seamtest.Engine{}
+	m := r.merge(e, true)
+	out := r.runMerge(m)
+	if out.State != seam.OpDone || out.Outcome != seam.MergedPushed || !slices.Equal(e.Steps("op1"), fullMerge) {
+		t.Fatalf("%+v, steps %v", out, e.Steps("op1"))
+	}
+	result := r.tip(r.main, "main")
+	if !slices.Equal(out.Merged.Parents, []string{before, head}) || out.Merged.OID != result || r.tip(origin, "main") != result {
+		t.Fatalf("merged %+v, main at %s", out.Merged, result)
+	}
+	if on := r.git(r.main, "symbolic-ref", "--short", "HEAD"); on != "other" {
+		t.Fatalf("the person's folder is on %s", on)
+	}
+	for name, want := range map[string]string{"base.txt": "a person's change\n", "task.txt": "a person's own, not tracked\n"} {
+		if got, err := os.ReadFile(filepath.Join(r.main, name)); err != nil || string(got) != want {
+			t.Fatalf("%s is %q, %v", name, got, err)
+		}
+	}
+
+	g := m.Git.In(r.main, r.env)
+	for range 2 { // again, it is gone already
+		if err := place.RemoveApart(context.Background(), g, m.Apart()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Lstat(m.Apart()); !place.IsGone(err) || strings.Contains(r.git(r.main, "worktree", "list", "--porcelain"), m.Apart()) {
+		t.Fatalf("its folder is left: %v", err)
+	}
+}
+
+// A merge a hook refuses in its own folder leaves the base as it was.
+func TestAMergeApartAHookRefusesLeavesTheBase(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	r.commitIn(r.tree, "task.txt", "task\n")
+	r.git(r.main, "checkout", "-q", "-b", "other")
+	hook := filepath.Join(r.main, ".git", "hooks", "pre-merge-commit")
+	r.write(filepath.Dir(hook), "pre-merge-commit", "#!/bin/sh\necho no merges today >&2\nexit 1\n")
+	if err := os.Chmod(hook, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	before := r.tip(r.main, "main")
+	if out := r.runMerge(r.merge(&seamtest.Engine{}, false)); out.State != seam.OpFailed || out.Reason != seam.ReasonMergeAborted || !strings.Contains(out.Words, "no merges today") {
+		t.Fatalf("%+v", out)
+	}
+	if r.tip(r.main, "main") != before {
+		t.Fatal("the base moved")
+	}
 }
 
 // #25: a person's hook that drops the trailer: merged at once, the

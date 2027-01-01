@@ -28,6 +28,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/runner/place"
 	"github.com/agrigoryan/quadit/internal/runner/system"
 	"github.com/agrigoryan/quadit/internal/runner/wire"
@@ -86,6 +87,10 @@ type Engine interface {
 	// Taken says the program took items given while it worked: they are
 	// the run's. A replay is harmless.
 	Taken(ref ClaimRef, items []string) error
+	// Quiet says since when (unix ms) nothing came of the run's agent,
+	// which was asked to look at what it waits for and did not answer; 0,
+	// that it was heard from again. A replay is harmless.
+	Quiet(ref ClaimRef, since int64) error
 	// End is idempotent by report id.
 	End(ref ClaimRef, e Ended) error
 	// Reaped is said only when the claim's groups are verified empty and
@@ -120,10 +125,16 @@ type Engine interface {
 	ProbeBegin(fence Fence) (ProbeRef, error)
 	// Programs is the probe's result.
 	Programs(ref ProbeRef, found []Found) error
+	// Models is what a program listed when it was asked for its models,
+	// and whether it was signed in then: signed out, a program lists fewer,
+	// so that list is kept only where there is none.
+	Models(fence Fence, program string, models []core.Model, signedIn bool) error
 	// Observed is the fixed function of a tree's facts: made, none/gone
 	// (with lost), or unknown. Refused on a foreign row, and on a row
 	// owned by any claim or operation but owner.
 	Observed(fence Fence, tree string, version int64, facts WorktreeFacts, owner string) (Disk, error)
+	// Arrived says that the work of tree, merged, is in branch (Arrival).
+	Arrived(fence Fence, tree, branch string) error
 	// Start starts a queued operation, or a clean-up made here with the
 	// runner's fresh id. The guards are checked here.
 	Start(fence Fence, op OpStart) error
@@ -232,12 +243,47 @@ type Grant struct {
 	// History is what a session that starts is told of a chat, and Since what
 	// one that goes on is (Session.Resume): what was said since it was last
 	// given anything.
-	History  GrantHistory     `json:"history,omitzero"`
-	Since    GrantHistory     `json:"since,omitzero"`
-	Sources  []GrantSource    `json:"sources"`
-	Tree     *GrantTree       `json:"tree,omitempty"` // a task's worktree
-	Siblings []wire.Sibling   `json:"siblings,omitempty"`
-	Limits   map[string]int64 `json:"limits,omitempty"`
+	History  GrantHistory   `json:"history,omitzero"`
+	Since    GrantHistory   `json:"since,omitzero"`
+	Sources  []GrantSource  `json:"sources"`
+	Tree     *GrantTree     `json:"tree,omitempty"` // a task's worktree
+	Siblings []wire.Sibling `json:"siblings,omitempty"`
+	// Review is set for a run that reviews the task's change.
+	Review *GrantReview `json:"review,omitempty"`
+	// Improve is set for a run on an improvement that goes on, and for a
+	// review of what one made.
+	Improve *GrantImprove    `json:"improve,omitempty"`
+	Limits  map[string]int64 `json:"limits,omitempty"`
+}
+
+// GrantReview is the review a run carries out: the commit it is of, who
+// made it, and which review of the change it is, from 1.
+type GrantReview struct {
+	Head    string `json:"head"`
+	Builder string `json:"builder"`
+	Round   int    `json:"round"`
+	// Since is the commit an earlier review of the change was of, "" for
+	// none, and Found what it said must be fixed, "" when it passed.
+	Since string `json:"since,omitempty"`
+	Found string `json:"found,omitempty"`
+}
+
+// GrantImprove is the improvement a run works on, or whose change it
+// reviews, with every try of it so far, in order.
+type GrantImprove struct {
+	Of    core.Improvement `json:"of"`
+	Tries []core.Try       `json:"tries"`
+	// Aside says the run's agent is not the one that improves it: somebody
+	// asked it something on the task, and it makes no try.
+	Aside bool `json:"aside,omitempty"`
+}
+
+// TryNow is the try the run is to make, nil when it makes none.
+func (g *GrantImprove) TryNow() *core.Try {
+	if now := core.TryUnderWay(g.Tries); now != nil && now.State == core.TryChanging && !g.Aside && g.Of.State == core.ImproveRunning {
+		return now
+	}
+	return nil
 }
 
 // GrantHistory is a part of a chat's messages, up to the grant: the cursor
@@ -291,6 +337,7 @@ type GrantSource struct {
 	// after_merge or never.
 	Merge       string `json:"merge,omitempty"`
 	Push        string `json:"push,omitempty"`
+	Goals       bool   `json:"goals,omitempty"`     // its project agrees on goals first (ProjectSettings.Goals)
 	Subfolder   string `json:"subfolder,omitempty"` // relative subfolder for a git source, if any
 	AuthToken   string `json:"-"`                   // decrypted secret for git source fetch: masked, never serialized
 	AuthMissing bool   `json:"-"`                   // true when a configured git secret could not be loaded
@@ -375,6 +422,7 @@ type Work struct {
 	Cleanups   []DueTree   `json:"cleanups"`
 	Sources    []string    `json:"sources"` // due for a check
 	Trees      []TreeToSee `json:"trees,omitempty"`
+	Arrivals   []Arrival   `json:"arrivals,omitempty"`
 }
 
 // Request is an open host_requests row of this binding.
@@ -426,6 +474,8 @@ type QueuedOp struct {
 	// removal names.
 	Merge    *MergeAsked      `json:"merge,omitempty"`
 	Confirms *InventoryRecord `json:"confirms,omitempty"`
+	// Measure is a measurement's.
+	Measure *MeasureAsked `json:"measure,omitempty"`
 }
 
 // OpSource is the source an operation, a clean-up or an observation acts
@@ -454,6 +504,58 @@ type MergeAsked struct {
 	Earlier []EarlierMerge `json:"earlier,omitempty"` // the done merges of the same checkout and base
 }
 
+// MeasureAsked is what a measurement measures, and what becomes of it. Each
+// version is measured in a folder apart, at its very commit, prepared as a
+// worktree is; the tree itself is saved first and put in order at the end.
+type MeasureAsked struct {
+	// Keep is the name its commit is kept under, whatever becomes of it
+	// (refs/quadit/tries/<Keep>).
+	Keep string `json:"keep"`
+	// Head is the version measured, "" for what the tree holds now. What it
+	// holds is committed first either way, with Message, and kept under Keep.
+	Head    string `json:"head,omitempty"`
+	Message string `json:"message"`
+	// Beside is the version it is measured in turns with, "" for none.
+	Beside string `json:"beside,omitempty"`
+	// Start is the version it was approved on, "" before: the files added
+	// up to it belong to how it is measured, and are the same for every one.
+	Start string `json:"start,omitempty"`
+	// Try says what it is judged by: the tree is then left on Head when it is
+	// better, on Beside when it is not. Without it, each version is measured
+	// Times times, and the tree is left on Head.
+	Try   *TryAsked `json:"try,omitempty"`
+	Times int       `json:"times,omitempty"`
+	// Script measures: it works in the version's folder, writes its number to
+	// the file QUADIT_MEASURED names, and fails when something that must stay
+	// true is not. It runs at most WithinMS.
+	Script   string `json:"script"`
+	WithinMS int64  `json:"within_ms"`
+	// Found is what an attempt cut short had measured of Head already: only
+	// the tree is still to be put in order.
+	Found *Measurement `json:"found,omitempty"`
+	// Container is what the script runs in, nil for the computer itself.
+	Container *GrantContainer `json:"container,omitempty"`
+}
+
+// TryAsked is what a try is judged by.
+type TryAsked struct {
+	Better core.Better `json:"better"`
+	Best   float64     `json:"best"`  // what the best version is said to measure
+	Start  []float64   `json:"start"` // what the start measured
+}
+
+// Measurement is what was measured of one version, and of the one beside it.
+type Measurement struct {
+	Values []float64 `json:"values,omitempty"`
+	Beside []float64 `json:"beside,omitempty"`
+	// Broken is why it gave no number, in the script's last words; "" when it
+	// gave one. Same says it is the version beside it, unchanged: not measured.
+	Broken string `json:"broken,omitempty"`
+	Same   bool   `json:"same,omitempty"`
+	// SlowestMS is how long the slowest measurement took.
+	SlowestMS int64 `json:"slowest_ms,omitempty"`
+}
+
 // EarlierMerge is a done merge of the same checkout and base, as C9
 // records it: what a push may publish of it.
 type EarlierMerge struct {
@@ -472,6 +574,17 @@ type DueTree struct {
 	Source    OpSource `json:"source"`
 	Branch    string   `json:"branch"`
 	Isolation string   `json:"isolation,omitempty"`
+}
+
+// Arrival is work merged into one branch that a task waits to see in
+// another: the holder looks whether Branch holds Head, and says so once it
+// does (Arrived). The source's base is its project's branch, which a Branch
+// that is not there yet is made from.
+type Arrival struct {
+	Tree   string   `json:"tree"`
+	Source OpSource `json:"source"`
+	Head   string   `json:"head"`
+	Branch string   `json:"branch"`
 }
 
 // TreeToSee is a tree the holder observes.
@@ -577,6 +690,7 @@ const (
 	OpMerge   OpKind = "merge"
 	OpRemoval OpKind = "removal"
 	OpCleanup OpKind = "cleanup" // a removal with origin system
+	OpMeasure OpKind = "measure"
 )
 
 // OpStart starts an operation: a queued one by its id, or a clean-up
@@ -585,7 +699,7 @@ type OpStart struct {
 	ID      string `json:"id"`
 	Kind    OpKind `json:"kind"`
 	Tree    string `json:"tree"`
-	Version int64  `json:"version,omitempty"` // a clean-up's tree row version
+	Version int64  `json:"version,omitempty"` // the tree's row version it was listed at: a clean-up's is held to it
 }
 
 // StepName is a step of an operation's one attempt.
@@ -609,6 +723,10 @@ const (
 	StepMerged        StepName = "merged"
 	StepPushingBefore StepName = "pushing:before"
 	StepPushed        StepName = "pushed"
+	// Measuring. None is an act that cannot be done again: one cut short is
+	// asked again with what it found.
+	StepSaved    StepName = "saved"
+	StepMeasured StepName = "measured"
 )
 
 // IsIntent is whether the step is written before an irreversible act.
@@ -625,6 +743,8 @@ type StepFacts struct {
 	Merged    *MergeResult     `json:"merged,omitempty"`    // merged
 	Push      *PushIntent      `json:"push,omitempty"`      // pushing:before
 	Pushed    *PushResult      `json:"pushed,omitempty"`    // pushed
+	Saved     string           `json:"saved,omitempty"`     // saved: the commit measured
+	Measured  *Measurement     `json:"measured,omitempty"`  // measured
 }
 
 // InventoryRecord is a removal's inventory as the engine writes it once
@@ -712,6 +832,15 @@ const (
 	Removed           = "removed"
 )
 
+// The outcomes of a done measurement: of a try, and of versions measured to
+// be told.
+const (
+	MeasuredKept   = "kept"
+	MeasuredUndone = "undone"
+	MeasuredBroken = "broken"
+	Measured       = "measured"
+)
+
 // The reasons of a failed operation the runner gives (a refusal from
 // before the act carries its own reason).
 const (
@@ -758,6 +887,9 @@ type Outcome struct {
 	BaseAhead int        `json:"base_ahead,omitempty"`
 	Paths     []string   `json:"paths,omitempty"` // a conflict's, a dirty checkout's
 	Recovered *Recovered `json:"recovered,omitempty"`
+	// Tree is the worktree as a measurement left it, nil when it could not
+	// be read.
+	Tree *wire.Tree `json:"tree,omitempty"`
 }
 
 // QuarantineRow is a group that could not be reaped, with the places it

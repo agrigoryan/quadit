@@ -16,6 +16,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -38,10 +39,15 @@ import (
 // same however slowly the test runs (QUADIT_READS_PAUSE waits that long
 // before the reads, to show it).
 func readsClock(t *testing.T) func() time.Time {
-	start := time.Now().Add(readsShift())
+	start := readsStart()
 	var ticks atomic.Int64
 	return func() time.Time { return start.Add(time.Duration(ticks.Add(1)) * time.Millisecond) }
 }
+
+// readsStart is when the reads' clock starts, once for the whole test: a run
+// of several minutes may pass that clock's midnight, and a day named before
+// it and one named after are then not the same.
+var readsStart = sync.OnceValue(func() time.Time { return time.Now().Add(readsShift()) })
 
 // readsShift is how far the reads' clock is from the wall clock.
 func readsShift() time.Duration {
@@ -58,7 +64,7 @@ func readsShift() time.Duration {
 // clock an hour behind), and a cycle made by one and charted by the other
 // is then a day off.
 func readsDay(n int) string {
-	return time.Now().Add(readsShift()).UTC().AddDate(0, 0, n).Format("2006-01-02")
+	return readsStart().UTC().AddDate(0, 0, n).Format("2006-01-02")
 }
 
 // TestEveryReadAnswersEachCallerTheSame holds every read the server has to
@@ -580,6 +586,32 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 	for _, tree := range trees.Worktrees {
 		rw.n.name(tree.ID, "worktree "+tree.Branch)
 	}
+	// A review of the change in each: SVA-1's found something to fix,
+	// OPS-1's passed. Each is of a millisecond of its own, as they are read
+	// latest first.
+	for i, tree := range trees.Worktrees {
+		if err := st.In(laptop.ws).Get(t.Context(), &tree, store.Eq("id", tree.ID)); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().UnixMilli() + int64(i)
+		review := core.Review{ID: id.New(), WorkspaceID: laptop.ws, TaskID: tree.TaskID, WorktreeID: tree.ID, Head: tree.SeenHead, Round: 1,
+			ReviewerID: s.ownerID(t), BuilderID: s.ownerID(t), AskedBy: s.ownerID(t), Why: core.ReviewWhyAsked, State: core.ReviewPassed, Verdict: core.VerdictPass,
+			CreatedAt: at, EndedAt: at, UpdatedSeq: 1}
+		if strings.HasPrefix(tree.Branch, "quadit/SVA-1") {
+			review.State, review.Verdict, review.Notes = core.ReviewNeedsFix, core.VerdictFix, []string{"The old menu still says 2025."}
+		}
+		if err := st.In(laptop.ws).Insert(t.Context(), review); err != nil {
+			t.Fatal(err)
+		}
+		rw.n.name(review.ID, "review of "+tree.Branch)
+	}
+	for i, key := range []string{"SVA-1", "OPS-1"} { // apart in time, as they are read latest first
+		imp, tries := improves(t, st, key, time.Now().UnixMilli()+int64(i)*10)
+		rw.n.name(imp.ID, "improvement "+key)
+		for _, try := range tries {
+			rw.n.name(try.ID, fmt.Sprintf("try %d of %s", try.N, key))
+		}
+	}
 	// An operation on OPS-1's tree: the owner's removal, queued.
 	for _, tree := range trees.Worktrees {
 		if !strings.HasPrefix(tree.Branch, "quadit/OPS-1") {
@@ -898,6 +930,9 @@ func (rw *richWorkspace) reads() []read {
 		"/tasks/OPS-2/context", "/tasks/OPS-2/context?format=text", "/tasks/SVA-3/context", "/tasks/SVA-5/context", "/tasks/SVA-6/context", "/tasks/SVA-6/context?format=text",
 		"/tasks/OPS-5/context", "/tasks/SVA-999/context")...)
 
+	add(inWS("/improvements", "/improvements", "/improvements?format=text", "/improvements?project=SVA", "/improvements?project=OPS", "/improvements?project=NOPE")...)
+	add(inWS("/improvements/{ref}", "/improvements/SVA-1", "/improvements/SVA-1?format=text", "/improvements/OPS-1", "/improvements/SVA-999")...)
+
 	// Decisions and search.
 	add(inWS("/schedules", "/schedules", "/schedules?format=text", "/schedules?chat="+chat, "/schedules?chat=C-999")...)
 	add(inWS("/chats", "/chats", "/chats?format=text", "/chats?limit=1&offset=1")...)
@@ -926,7 +961,7 @@ func (rw *richWorkspace) reads() []read {
 	for _, name := range []string{"statuses", "labels", "epics", "cycles", "templates", "preferences", "webhooks", "integrations", "views", "members"} {
 		add(inWS("/list/{collection}", "/list/"+name+"?project=SVA", "/list/"+name+"?project=OPS")...)
 	}
-	for _, name := range []string{"claims", "runs", "worktrees", "operations", "relations", "attachments", "links", "labels"} {
+	for _, name := range []string{"claims", "runs", "reviews", "improvements", "tries", "worktrees", "operations", "relations", "attachments", "links", "labels"} {
 		add(inWS("/list/{collection}", "/list/"+name+"?task=SVA-1", "/list/"+name+"?task=OPS-1")...)
 	}
 	add(inWS("/list/{collection}", "/list/nope", "/list/milestones?epic="+id("epic Boss fight"), "/list/milestones?epic="+id("epic Hardening"), "/list/milestones?epic="+id("epic Scrapped"),
@@ -963,9 +998,11 @@ func (rw *richWorkspace) reads() []read {
 	add(inWS("/cycles/{id}/chart", "/cycles/"+id("cycle SVA now")+"/chart", "/cycles/"+id("cycle OPS now")+"/chart", "/cycles/"+id("cycle SVA gone")+"/chart", "/cycles/"+id("project SVA")+"/chart")...)
 	add(inWS("/epics/{ref}", "/epics/"+id("epic Boss fight"), "/epics/"+id("epic Boss fight")+"?format=text", "/epics/"+id("epic Boss fight")+"?raw=1",
 		"/epics/hardening", "/epics/Hardening?format=text", "/epics/"+id("epic Scrapped"), "/epics/Nope", "/epics/Boss%20fight?project=OPS")...)
+	add(inWS("/epics/{ref}/goal", "/epics/"+id("epic Boss fight")+"/goal", "/epics/"+id("epic Hardening")+"/goal", "/epics/"+id("epic Scrapped")+"/goal")...)
 	add(inWS("/epics/{ref}/activity", "/epics/"+id("epic Boss fight")+"/activity", "/epics/"+id("epic Hardening")+"/activity?limit=1", "/epics/"+id("epic Scrapped")+"/activity")...)
 	add(inWS("/epics/{ref}/chart", "/epics/"+id("epic Boss fight")+"/chart", "/epics/"+id("epic Hardening")+"/chart", "/epics/"+id("project SVA")+"/chart")...)
 	add(inWS("/agents", "/agents", "/agents?format=text")...)
+	add(inWS("/agents/models", "/agents/models", "/agents/models?format=text")...)
 	add(inWS("/agents/{id}/settings", "/agents/@ops/settings", "/agents/@artist/settings", "/agents/"+id("@ops")+"/settings", "/agents/@nobody/settings")...)
 
 	// Files, tokens, secrets and the rest.
@@ -1141,7 +1178,7 @@ var notRecorded = map[string]string{
 // collectionNames are the lists /list/{collection} has, in the order they
 // are asked; everyGetRouteWasCalled holds them to the ones the server has.
 var collectionNames = []string{"members", "projects", "statuses", "labels", "epics", "milestones", "cycles", "templates", "preferences", "resources", "secrets", "claims",
-	"runs", "worktrees", "operations", "project_sources", "workspace_agents", "relations", "attachments", "links", "webhooks", "deliveries", "rules", "integrations", "views", "emoji"}
+	"runs", "reviews", "improvements", "tries", "worktrees", "operations", "project_sources", "workspace_agents", "relations", "attachments", "links", "webhooks", "deliveries", "rules", "integrations", "views", "emoji"}
 
 func dayOffset(n int) string { return time.Now().UTC().AddDate(0, 0, n).Format("2006-01-02") }
 
@@ -1537,12 +1574,12 @@ func weeksAgo(day string) string {
 	var offset int
 	at, err := time.Parse("2006-01-02", day)
 	if _, scanErr := fmt.Sscanf(day, "<day%d>", &offset); scanErr == nil {
-		at, err = time.Now().Add(readsShift()).UTC().Truncate(24*time.Hour).AddDate(0, 0, offset), nil
+		at, err = readsStart().UTC().Truncate(24*time.Hour).AddDate(0, 0, offset), nil
 	}
 	if err != nil {
 		return day
 	}
-	today := time.Now().Add(readsShift()).UTC().Truncate(24 * time.Hour)
+	today := readsStart().UTC().Truncate(24 * time.Hour)
 	thisWeek := today.AddDate(0, 0, -((int(today.Weekday()) + 6) % 7))
 	return fmt.Sprintf("<week-%d>", int(thisWeek.Sub(at).Hours()/24/7))
 }

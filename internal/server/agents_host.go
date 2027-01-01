@@ -357,6 +357,8 @@ func (s *Server) handleShowAgentsHost(x *c) error {
 		Program string `json:"program"`
 		Found   bool   `json:"found"`
 		Version string `json:"version"`
+		// Models are those it offers, none while no list was read.
+		Models []core.Model `json:"models"`
 	}
 	type login struct {
 		Program   string `json:"program"`
@@ -365,7 +367,7 @@ func (s *Server) handleShowAgentsHost(x *c) error {
 	}
 	var programs []program
 	for _, p := range a.Programs {
-		programs = append(programs, program{p.Program, p.Found, p.Version})
+		programs = append(programs, program{p.Program, p.Found, p.Version, p.Models})
 	}
 	var logins []login
 	for _, l := range a.Logins {

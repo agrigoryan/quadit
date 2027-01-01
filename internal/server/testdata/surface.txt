@@ -41,6 +41,7 @@ api GET /api/v1/version
 api GET /api/v1/w/{workspace}/agents
 api GET /api/v1/w/{workspace}/agents/accounts
 api GET /api/v1/w/{workspace}/agents/host
+api GET /api/v1/w/{workspace}/agents/models
 api GET /api/v1/w/{workspace}/agents/{id}/settings
 api GET /api/v1/w/{workspace}/audit
 api GET /api/v1/w/{workspace}/bootstrap
@@ -61,10 +62,13 @@ api GET /api/v1/w/{workspace}/docs/{id}/versions/{version}
 api GET /api/v1/w/{workspace}/epics/{ref}
 api GET /api/v1/w/{workspace}/epics/{ref}/activity
 api GET /api/v1/w/{workspace}/epics/{ref}/chart
+api GET /api/v1/w/{workspace}/epics/{ref}/goal
 api GET /api/v1/w/{workspace}/events
 api GET /api/v1/w/{workspace}/events/stream
 api GET /api/v1/w/{workspace}/export
 api GET /api/v1/w/{workspace}/files/{id}
+api GET /api/v1/w/{workspace}/improvements
+api GET /api/v1/w/{workspace}/improvements/{ref}
 api GET /api/v1/w/{workspace}/inbox
 api GET /api/v1/w/{workspace}/integrations/{id}/webhook
 api GET /api/v1/w/{workspace}/invites
@@ -249,6 +253,12 @@ change chat.reset arg id
 change chat.set_agent
 change chat.set_agent arg agent
 change chat.set_agent arg id
+change chat.set_model
+change chat.set_model arg effort
+change chat.set_model arg effort optional
+change chat.set_model arg id
+change chat.set_model arg model
+change chat.set_model arg model optional
 change cycle.create
 change cycle.create arg ends_on
 change cycle.create arg id
@@ -340,6 +350,8 @@ change decision.pick arg option
 change decision.pick arg option optional
 change decision.pick arg outcome
 change decision.pick arg outcome optional
+change decision.pick arg review
+change decision.pick arg review optional
 change decision.restore
 change decision.restore arg id
 change decision.unclear
@@ -484,6 +496,79 @@ change epic.update arg state
 change epic.update arg state optional
 change epic.update arg target_on
 change epic.update arg target_on optional
+change goal.agree
+change goal.agree arg epic
+change goal.agree arg left_out
+change goal.agree arg left_out optional
+change goal.agree arg promises
+change goal.agree arg promises optional
+change goal.agree arg review
+change goal.agree arg review optional
+change goal.check
+change goal.check arg epic
+change goal.propose
+change goal.propose arg ask
+change goal.propose arg ask optional
+change goal.propose arg chat
+change goal.propose arg chat optional
+change goal.propose arg epic
+change goal.propose arg left_out
+change goal.propose arg left_out optional
+change goal.propose arg project
+change goal.propose arg project optional
+change goal.propose arg promises
+change goal.propose arg review
+change goal.propose arg review optional
+change goal.result
+change goal.result arg attachments
+change goal.result arg attachments optional
+change goal.result arg note
+change goal.result arg note optional
+change goal.result arg promise
+change goal.result arg verdict
+change improve.approve
+change improve.approve arg decision
+change improve.approve arg decision optional
+change improve.approve arg id
+change improve.approve arg limits
+change improve.approve arg limits optional
+change improve.limits
+change improve.limits arg id
+change improve.limits arg limits
+change improve.propose
+change improve.propose arg always
+change improve.propose arg always optional
+change improve.propose arg better
+change improve.propose arg limits
+change improve.propose arg limits optional
+change improve.propose arg script
+change improve.propose arg task
+change improve.propose arg task optional
+change improve.propose arg unit
+change improve.propose arg unit optional
+change improve.propose arg what
+change improve.propose arg why
+change improve.propose arg why optional
+change improve.start
+change improve.start arg agent
+change improve.start arg details
+change improve.start arg details optional
+change improve.start arg effort
+change improve.start arg effort optional
+change improve.start arg id
+change improve.start arg id optional
+change improve.start arg model
+change improve.start arg model optional
+change improve.start arg project
+change improve.start arg what
+change improve.stop
+change improve.stop arg id
+change improve.try
+change improve.try arg idea
+change improve.try arg learned
+change improve.try arg learned optional
+change improve.try arg task
+change improve.try arg task optional
 change integration.create
 change integration.create arg active
 change integration.create arg active optional
@@ -847,6 +932,14 @@ change resource.release
 change resource.release arg resource
 change resource.release arg user
 change resource.release arg user optional
+change review.finish
+change review.finish arg body
+change review.finish arg body optional
+change review.finish arg notes
+change review.finish arg notes optional
+change review.finish arg problems
+change review.finish arg problems optional
+change review.finish arg verdict
 change rule.create
 change rule.create arg action
 change rule.create arg action optional
@@ -884,8 +977,12 @@ change samples.remove
 change schedule.create
 change schedule.create arg body
 change schedule.create arg chat
+change schedule.create arg effort
+change schedule.create arg effort optional
 change schedule.create arg id
 change schedule.create arg id optional
+change schedule.create arg model
+change schedule.create arg model optional
 change schedule.create arg timing
 change schedule.delete
 change schedule.delete arg id
@@ -894,7 +991,11 @@ change schedule.run arg id
 change schedule.update
 change schedule.update arg body
 change schedule.update arg body optional
+change schedule.update arg effort
+change schedule.update arg effort optional
 change schedule.update arg id
+change schedule.update arg model
+change schedule.update arg model optional
 change schedule.update arg paused
 change schedule.update arg paused optional
 change schedule.update arg timing
@@ -1005,6 +1106,8 @@ change task.create arg description
 change task.create arg description optional
 change task.create arg due_on
 change task.create arg due_on optional
+change task.create arg effort
+change task.create arg effort optional
 change task.create arg epic
 change task.create arg epic optional
 change task.create arg estimate
@@ -1019,10 +1122,14 @@ change task.create arg labels
 change task.create arg labels optional
 change task.create arg links
 change task.create arg links optional
+change task.create arg merge_into
+change task.create arg merge_into optional
 change task.create arg message
 change task.create arg message optional
 change task.create arg milestone
 change task.create arg milestone optional
+change task.create arg model
+change task.create arg model optional
 change task.create arg number
 change task.create arg number optional
 change task.create arg parent
@@ -1031,8 +1138,12 @@ change task.create arg priority
 change task.create arg priority optional
 change task.create arg project
 change task.create arg project optional
+change task.create arg promises
+change task.create arg promises optional
 change task.create arg rank
 change task.create arg rank optional
+change task.create arg review
+change task.create arg review optional
 change task.create arg status
 change task.create arg status optional
 change task.create arg template
@@ -1050,6 +1161,8 @@ change task.merge arg ask
 change task.merge arg ask optional
 change task.merge arg request_id
 change task.merge arg task
+change task.merge arg without_review
+change task.merge arg without_review optional
 change task.move
 change task.move arg id
 change task.move arg project
@@ -1076,6 +1189,8 @@ change task.update arg description
 change task.update arg description optional
 change task.update arg due_on
 change task.update arg due_on optional
+change task.update arg effort
+change task.update arg effort optional
 change task.update arg epic
 change task.update arg epic optional
 change task.update arg estimate
@@ -1085,16 +1200,24 @@ change task.update arg handoff_limit optional
 change task.update arg id
 change task.update arg labels
 change task.update arg labels optional
+change task.update arg merge_into
+change task.update arg merge_into optional
 change task.update arg milestone
 change task.update arg milestone optional
+change task.update arg model
+change task.update arg model optional
 change task.update arg parent
 change task.update arg parent optional
 change task.update arg priority
 change task.update arg priority optional
+change task.update arg promises
+change task.update arg promises optional
 change task.update arg rank
 change task.update arg rank optional
 change task.update arg remove_labels
 change task.update arg remove_labels optional
+change task.update arg review
+change task.update arg review optional
 change task.update arg status
 change task.update arg status optional
 change task.update arg title
@@ -1259,7 +1382,9 @@ cli download
 cli emoji
 cli epic
 cli events
+cli goal
 cli import
+cli improve
 cli inbox
 cli layout
 cli link
@@ -1268,6 +1393,7 @@ cli logout
 cli ls
 cli me
 cli memory
+cli models
 cli new
 cli pick
 cli read
@@ -1281,6 +1407,7 @@ cli request
 cli resolve
 cli restore
 cli result
+cli review
 cli row
 cli rows
 cli run
@@ -1293,6 +1420,7 @@ cli status
 cli take
 cli task
 cli tasks
+cli try
 cli unclear
 cli unrelate
 cli update

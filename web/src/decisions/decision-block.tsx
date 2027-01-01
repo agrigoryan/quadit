@@ -41,6 +41,7 @@ import {
 import { NoteDialog, type NotePrompt } from "@/decisions/note-dialog";
 import { MergeApproval } from "@/decisions/merge-approval";
 import { OptionCard } from "@/decisions/option-card";
+import { PROPOSALS } from "@/decisions/proposals";
 import { QuestionFiles } from "@/decisions/question-files";
 import { ThreadBody, ThreadToggle } from "@/decisions/thread";
 
@@ -112,7 +113,10 @@ export function DecisionBlock({ decision, answerKey = false }: Props) {
 }
 
 function AskedDecision({ decision, answerKey = false }: Props) {
-  const viewer = useViewer(decision);
+  const proposal = PROPOSALS[decision.action ?? ""];
+  const reader = useViewer(decision);
+  // A proposal is asked as it was made: another one is another question.
+  const viewer = proposal ? { ...reader, canEdit: false, canReopen: false } : reader;
   const options = optionsOf(decision);
   const files = useOptionFiles(decision);
   const questionFiles = useQuestionFiles(decision);
@@ -191,6 +195,17 @@ function AskedDecision({ decision, answerKey = false }: Props) {
     });
   }
 
+  function askOtherwise() {
+    setPrompt({
+      title: t("decision.askChanges.title"),
+      label: t("decision.askChanges.label"),
+      required: t("decision.askChanges.required"),
+      submit: t("decision.askChanges.submit"),
+      tone: viewer.mine ? "move" : "primary",
+      onSubmit: (note) => pick(decision, { outcome: "declined", note }),
+    });
+  }
+
   function askUnclear() {
     setPrompt({
       title: t("decision.unclear.title"),
@@ -228,9 +243,15 @@ function AskedDecision({ decision, answerKey = false }: Props) {
       />
       <DecisionHeader decision={decision} viewer={viewer} onEdit={() => setEditing(true)} onDelete={askDelete} />
       <h3 className="mt-1.5 text-lg leading-snug font-semibold tracking-tight text-balance">{decision.question}</h3>
-      {decision.details && <Markdown text={decision.details} by="shared" className="mt-1.5 text-ink-2" />}
+      {proposal ? (
+        <div className="mt-1.5">
+          <proposal.About decision={decision} />
+        </div>
+      ) : (
+        decision.details && <Markdown text={decision.details} by="shared" className="mt-1.5 text-ink-2" />
+      )}
       <QuestionFiles files={questionFiles} />
-      {!choice && <ApprovalAction decision={decision} />}
+      {!choice && !proposal && <ApprovalAction decision={decision} />}
       <UnclearNote decision={decision} viewer={viewer} />
       <DecisionResult decision={decision} viewer={viewer} onUnclear={askUnclear} />
 
@@ -317,7 +338,12 @@ function AskedDecision({ decision, answerKey = false }: Props) {
         </div>
       ) : (
         <>
-          {viewer.canAnswer && <ApprovalControls decision={decision} viewer={viewer} />}
+          {viewer.canAnswer &&
+            (proposal ? (
+              <proposal.Answer decision={decision} viewer={viewer} onAskChanges={askOtherwise} />
+            ) : (
+              <ApprovalControls decision={decision} viewer={viewer} />
+            ))}
           <div className="mt-1.5 -ml-1.5 flex flex-wrap items-center gap-1">
             <ThreadToggle decision={decision} open={talk} onToggle={() => setTalk(!talk)} label={askBack} />
             {viewer.canClose && !closing && <CloseButton onClick={() => setClosing(true)} />}

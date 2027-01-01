@@ -8,6 +8,7 @@
 import type { Changes } from "@/types/changes.gen";
 import { t } from "@/lib/i18n";
 import { newId } from "@/lib/ids";
+import type { ModelChoice } from "@/data/agent-models";
 import { type ChangeSpec, mutate } from "@/data/mutate";
 import { type Batch, forget, remember, sendUndoable, undo } from "@/data/undo";
 import { rankBetween } from "@/lib/rank";
@@ -22,25 +23,8 @@ type Fields = Record<string, unknown>;
 
 type Update = Omit<Changes["task.update"], "id">;
 
-/** The row field each argument of task.update lands in, for those that are one plain field. */
-const FIELD_OF: Partial<Record<keyof Update, keyof Task>> = {
-  title: "title",
-  description: "description",
-  status: "status_id",
-  priority: "priority",
-  assignee: "assignee_id",
-  parent: "parent_id",
-  epic: "epic_id",
-  milestone: "milestone_id",
-  cycle: "cycle_id",
-  estimate: "estimate",
-  due_on: "due_on",
-  rank: "rank",
-  handoff_limit: "handoff_limit",
-};
-
 /** What a change is called when it is undone: "change {the status} of SVA-12". */
-type Changed = "status" | "assignee" | "waitingOn" | "priority" | "labels" | keyof typeof SIMPLE;
+type Changed = "status" | "assignee" | "waitingOn" | "priority" | "labels" | "model" | keyof typeof SIMPLE;
 const SIMPLE = {
   epic: "epic_id",
   milestone: "milestone_id",
@@ -51,7 +35,20 @@ const SIMPLE = {
   handoff_limit: "handoff_limit",
   title: "title",
   description: "description",
+  review: "review",
+  merge_into: "merge_into",
 } as const satisfies Partial<Record<keyof Update, keyof Task>>;
+
+/** The row field each argument of task.update lands in, for those that are one plain field. */
+const FIELD_OF: Partial<Record<keyof Update, keyof Task>> = {
+  ...SIMPLE,
+  model: "model",
+  effort: "effort",
+  status: "status_id",
+  priority: "priority",
+  assignee: "assignee_id",
+  rank: "rank",
+};
 
 /** The tasks an undo step names: the one's key, or how many. */
 const named = (tasks: Task[]) => (tasks.length === 1 && tasks[0] ? tasks[0].key : t("undo.tasks", { n: tasks.length }));
@@ -251,6 +248,23 @@ export const setDue = setter("due_on");
 export const setEstimate = setter("estimate");
 /** How many times the tasks may pass from agent to agent in all; null is no limit. */
 export const setHandoffLimit = setter("handoff_limit");
+/** Whether the tasks' changes are reviewed before they merge: "yes", "no", or null for as the project is set. */
+export const setReview = setter("review");
+/** The branch the tasks' work is merged into; null is their project's. */
+export const setMergeInto = setter("merge_into");
+/** The model and the reasoning level the task's agent works on it with, "" each for as the agent is set. */
+export const setModel = (task: Task, { model, effort }: ModelChoice) => {
+  const choice = { model: model || null, effort: effort || null };
+  updateAll(
+    "model",
+    [task],
+    () => choice,
+    () => choice,
+  );
+};
+/** Asks once more for a review that was not finished: a task it left open is called done again first. */
+export const askReviewAgain = (task: Task) =>
+  mutate({ type: "task.update", args: { id: task.id, status: "done", review: "yes" } }, undefined, { quiet: true });
 export const setTitle = setter("title");
 export const setDescription = setter("description");
 
@@ -318,6 +332,7 @@ export function moveToProject(tasks: Task[], projectId: string) {
         milestone: task.milestone_id ?? null,
         cycle: task.cycle_id ?? null,
         labels: task.label_ids ?? [],
+        merge_into: task.merge_into ?? null,
       },
     },
   ]);
@@ -462,6 +477,11 @@ export interface NewTask {
   description?: string;
   statusId?: string;
   assigneeId?: string;
+  /** What the agent it is assigned to works on it with; the agent's own when left out. */
+  model?: string;
+  effort?: string;
+  /** The branch its work is merged into; the project's when left out. */
+  mergeInto?: string;
   priority?: number;
   labelIds?: string[];
   epicId?: string;
@@ -521,6 +541,9 @@ function creation(input: NewTask, number: number, rank: string): Creation | null
   if (input.description?.trim()) args.description = input.description;
   if (input.statusId) args.status = input.statusId;
   if (input.assigneeId) args.assignee = input.assigneeId;
+  if (input.model) args.model = input.model;
+  if (input.effort) args.effort = input.effort;
+  if (input.mergeInto) args.merge_into = input.mergeInto;
   if (input.priority) args.priority = input.priority;
   if (input.labelIds?.length) args.labels = input.labelIds;
   if (input.epicId) args.epic = input.epicId;
@@ -545,6 +568,9 @@ function creation(input: NewTask, number: number, rank: string): Creation | null
     status_id: status?.id,
     priority: input.priority ?? 0,
     assignee_id: input.assigneeId,
+    model: input.model || undefined,
+    effort: input.effort || undefined,
+    merge_into: input.mergeInto || undefined,
     label_ids: input.labelIds?.length ? input.labelIds : undefined,
     epic_id: input.epicId,
     parent_id: input.parentId,

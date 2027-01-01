@@ -75,6 +75,16 @@ type claim struct {
 	// the session's row; planSent the version of it written.
 	plan              *wire.SessionPlan
 	planNow, planSent int
+	sign              sign // the agent's last sign of life
+	// quietSince is since when the agent is quiet though it was asked to
+	// look (unix ms), 0 while it is not; quietSent, what of it is written
+	// (quietUnknown after a write that may have failed).
+	quietSince, quietSent int64
+	// waitsOn is the agent having answered, asked in this silence: it waits
+	// for something, whether or not a call of its is open.
+	waitsOn bool
+	// aside is whether something of the agent's works on beside its turns.
+	aside bool
 }
 
 // ending is how a claim's run ends: its End, or none (the engine ended
@@ -619,6 +629,9 @@ func nonce() string {
 func (c *claim) sawEvents(events []agent.Event) {
 	accepted, took := false, false
 	c.mu.Lock()
+	if slices.ContainsFunc(events, isSign) {
+		c.sign = c.signNow()
+	}
 	for _, ev := range events {
 		switch ev := ev.(type) {
 		case agent.SessionSaid:
@@ -641,6 +654,8 @@ func (c *claim) sawEvents(events []agent.Event) {
 		case agent.Compacted:
 			// The program's own housekeeping: nothing its reader can use.
 			c.log.Line("claim", fmt.Sprintf("compacted its conversation: %d to %d tokens", ev.Before, ev.After))
+		case agent.Background:
+			c.aside = ev.Working > 0
 		case agent.UnreadableLine, agent.ToolBegun, agent.ToolEnded, agent.SubagentBegun, agent.SubagentEnded:
 			c.tools = true // the work may have had effects: not started again
 			c.sawCall(ev)
@@ -676,7 +691,7 @@ func (c *claim) silenceAllowed() time.Duration {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	switch {
-	case len(c.calls) > 0:
+	case len(c.calls) > 0 || c.aside || c.waitsOn:
 		return c.r.t.idleInCall
 	case !begun:
 		return c.r.t.idleStart
@@ -822,18 +837,11 @@ func (c *claim) reap() {
 // provenGone proves a group gone, waiting goneWithin at most for what
 // still holds its hold file to let go.
 func (c *claim) provenGone(rec system.GroupRecord) bool {
-	deadline := time.Now().Add(c.r.t.goneWithin)
-	for {
-		err := c.r.groupGone(rec)
-		if err == nil {
-			return true
-		}
-		if !time.Now().Before(deadline) {
-			c.log.Line("end", fmt.Sprintf("its group %s is not proven gone: %v", rec.ID, err))
-			return false
-		}
-		time.Sleep(c.r.t.ladders.Poll)
+	err := c.r.provenGone(rec)
+	if err != nil {
+		c.log.Line("end", fmt.Sprintf("its group %s is not proven gone: %v", rec.ID, err))
 	}
+	return err == nil
 }
 
 // held is what the claim's groups are recorded with of its locks.

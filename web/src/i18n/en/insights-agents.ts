@@ -19,6 +19,10 @@ export const agentsStrings = {
   "agents.page.sendBackHint": "Tell {name} what to change…",
   // Work cut short that waits for the reader: Continue is the run's own (transcript.continue).
   "agents.page.interrupted": "{agent} was interrupted before it finished.",
+  "agents.page.circles":
+    "Agents kept starting each other over and over, so Quadit stopped them. If the work is worth it, let them go on.",
+  "agents.page.keepWaiting": "Keep waiting",
+  "agents.page.keepWaitingHint": "Takes this off the list and lets the agent work on.",
   "agents.page.leave": "Leave it",
   "agents.page.leaveHint": "Takes this off the list. You can still continue it later.",
   "agents.page.working": "Working now",
@@ -80,6 +84,7 @@ export const agentsStrings = {
   "agents.run.cause.result": "{who} posted a result",
   "agents.run.cause.not_needed": "{who} closed its question",
   "agents.run.cause.handoff": "A task from its agent chat moved on",
+  "agents.run.cause.review": "Its change was sent back",
   "agents.run.cause.other": "Work",
   "agents.run.cause.goesOn": "Goes on where it stopped",
   "agents.run.cause.retry": "{who} asked again",
@@ -151,10 +156,13 @@ export const agentsStrings = {
   "agents.waits.blocked.working": "Waits for {key}: it is closed, and its agent is still working on it.",
   "agents.waits.blocked.not_merged": "Waits for {key}: it is closed, but its work is not merged into {base} yet.",
   "agents.waits.blocked.not_known": "Waits for {key}: it is closed, but whether its work is merged is not known yet.",
+  "agents.waits.blocked.elsewhere":
+    "Waits for {key}: its work was merged into another branch than this task goes into, and has not reached this one's yet.",
   "agents.waits.blocked.hidden": "Waits for a task you cannot see.",
   // The ways out of a wait for a closed task's work (insights/agents/blocked-wait.tsx).
   "agents.waits.mergeBranch": "Merge its branch {branch} into {base}, or remove the relation.",
   "agents.waits.mergeIt": "Merge its work into {base}, or remove the relation.",
+  "agents.waits.mergeOn": "Merge {from} into {into}, or remove the relation.",
   "agents.waits.removeRelation": "Remove the relation",
   "agents.waits.removeRelationTitle": "Stop waiting for {key}?",
   "agents.waits.removeRelationBody":
@@ -198,6 +206,7 @@ export const agentsStrings = {
     "This task's work is on the machine that ran the agents before. A project admin abandons it on the task.",
   "agents.waits.tree_lost":
     "This task's earlier work was lost, with anything not merged. A project admin accepts the loss on the task.",
+  "agents.waits.goal": "Starts once its goal is approved",
   "agents.waits.merge_unresolved":
     "A merge into {project}'s folder was interrupted. A project admin looks at the folder, then closes the merge on its task.",
   "agents.waits.theProject": "The project",
@@ -207,9 +216,11 @@ export const agentsStrings = {
   "agents.run.todo.no_asker": "Write to {agent} here to start it.",
   "agents.run.reason.no_program": "Not started: {agent} has no program chosen.",
   "agents.run.todo.no_program": "An admin chooses one in the agent's settings.",
-  "agents.run.reason.run_cap": "Not started: agents started {agent} too often in the last hour.",
-  "agents.run.todo.run_cap": "The hourly limit lifts at {time}. Write to {agent} here to start it now.",
-  "agents.run.todo.run_capUnknown": "Write to {agent} here to start it now.",
+  "agents.run.reason.circles": "Not started: agents kept starting each other over and over.",
+  "agents.run.todo.circles": "If the work is worth it, Continue lets them go on.",
+  // Of runs an older version did not start: it had an hourly limit.
+  "agents.run.reason.run_cap": "Not started: an hourly limit, which Quadit no longer has, held {agent} back.",
+  "agents.run.todo.run_cap": "Retry starts it, or write to {agent} here.",
   "agents.run.reason.no_progress": "Not started: its last two tries on this task changed nothing.",
   "agents.run.todo.no_progress": "Write to {agent} here to start it.",
   "agents.run.reason.no_longer_asked":

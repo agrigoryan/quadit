@@ -37,6 +37,9 @@ beforeEach(() => {
 const empty: TaskFields = {
   statusId: "",
   assigneeId: "",
+  model: "",
+  effort: "",
+  mergeInto: "",
   priority: 0,
   labelIds: [],
   epicId: "",

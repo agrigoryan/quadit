@@ -71,7 +71,7 @@ func decisionOpen(c *cx, a decisionOpenArgs) error {
 	if strings.TrimSpace(a.Question) == "" {
 		return invalid("question", "a decision needs a question")
 	}
-	kind, err := decisionKind(a)
+	kind, err := c.decisionKind(a)
 	if err != nil {
 		return err
 	}
@@ -105,7 +105,7 @@ func decisionOpen(c *cx, a decisionOpenArgs) error {
 
 // decisionKind is the kind of a new decision, the one given or the one its
 // options imply, checked against what that kind takes.
-func decisionKind(a decisionOpenArgs) (string, error) {
+func (c *cx) decisionKind(a decisionOpenArgs) (string, error) {
 	kind := a.Kind
 	if kind == "" {
 		kind = core.DecisionChoice
@@ -125,6 +125,9 @@ func decisionKind(a decisionOpenArgs) (string, error) {
 		if a.Action != "" {
 			if _, ok := handlers[a.Action]; !ok {
 				return "", oneOf("action", "change type", a.Action, ChangeTypes())
+			}
+			if p, is := proposals[a.Action]; is && !c.proposing {
+				return "", invalid("action", "%s is put to a person with %s, which asks for it", a.Action, p.with)
 			}
 			// The arguments of an approval's change are kept with their
 			// secrets as digests, which reach only one level: an approval
@@ -387,6 +390,9 @@ func decisionUpdate(c *cx, a decisionUpdateArgs) error {
 	if d.State != core.StateOpen {
 		return conflictErr("this decision was already answered; open a new one to ask again")
 	}
+	if p, is := proposals[d.Action]; is {
+		return p.fixed
+	}
 	p := newPatch()
 	if err := p.name("question", a.Question, &d.Question); err != nil {
 		return err
@@ -417,6 +423,10 @@ type decisionPickArgs struct {
 	Option  any    `json:"option"`
 	Outcome string `json:"outcome"`
 	Note    string `json:"note"`
+	// Review, with the approval of a goal, is whether every change made for
+	// it is reviewed before it merges: yes, no, or left out for as the
+	// project is set.
+	Review string `json:"review"`
 }
 
 // decisionPick answers a decision: an option of a choice, with or without
@@ -441,6 +451,16 @@ func decisionPick(c *cx, a decisionPickArgs) error {
 	outcome, state, err := pickOutcome(d, a, optionID)
 	if err != nil {
 		return err
+	}
+	p, proposed := proposals[d.Action]
+	if a.Review != "" && !p.reviewed {
+		return invalid("review", "review goes with the approval of a goal")
+	}
+	told := false
+	if proposed {
+		if told, err = p.answered(c, d, t, a, state == core.StatePicked); err != nil {
+			return err
+		}
 	}
 	seq := c.tx.NextSeq()
 	answer := map[string]any{"state": state, "picked_option_id": optionID, "outcome": outcome,
@@ -484,8 +504,10 @@ func decisionPick(c *cx, a decisionPickArgs) error {
 	if err != nil {
 		return err
 	}
-	if err := c.notifyTask(asker, core.NotePicked, t, about{entity: "decision", id: d.ID, text: text}); err != nil {
-		return err
+	if !told {
+		if err := c.notifyTask(asker, core.NotePicked, t, about{entity: "decision", id: d.ID, text: text}); err != nil {
+			return err
+		}
 	}
 	if _, err := c.memberRef("id", d.CreatedBy); isRefusal(err) {
 		return nil // the asker left the workspace
@@ -687,6 +709,9 @@ func decisionUnclear(c *cx, a decisionUnclearArgs) error {
 	if d.State == core.StateOpen || d.State == core.StateNotNeeded {
 		return conflictErr("this decision has no answer to find unclear")
 	}
+	if p, is := proposals[d.Action]; is {
+		return p.fixed
+	}
 	if strings.TrimSpace(a.Note) == "" {
 		return invalid("note", "say in one line what is unclear")
 	}
@@ -745,6 +770,9 @@ func decisionClose(c *cx, a decisionCloseArgs) error {
 		return nil
 	case core.StatePicked:
 		return conflictErr("this decision was already answered; it stays as it was")
+	}
+	if err := c.proposalGone(d); err != nil {
+		return err
 	}
 	waitedOn, waitNote := waitSetBy(d)
 	if err := c.closeQuestion(&d, t, strings.TrimSpace(a.Note)); err != nil {
@@ -828,8 +856,14 @@ func (c *cx) settleQuestions(t Work, states []string, askedBy string) error {
 	}
 	ref, key := c.ref, c.key
 	for i := range hanging {
+		if proposals[hanging[i].Action].outlives {
+			continue // the next proposal settles it
+		}
 		// Its event carries it whole, as an answer's does.
 		if err := c.loadOptions(&hanging[i]); err != nil {
+			return err
+		}
+		if err := c.proposalGone(hanging[i]); err != nil {
 			return err
 		}
 		if err := c.closeQuestion(&hanging[i], t, ""); err != nil {
@@ -863,6 +897,9 @@ func decisionDelete(c *cx, a idArgs) error {
 	}
 	if d.CreatedBy != c.actor.UserID && !c.actor.Role.AtLeast(core.RoleAdmin) {
 		return forbidden("only the one who asked, or an admin, can delete a decision")
+	}
+	if err := c.proposalGone(d); err != nil {
+		return err
 	}
 	if err := c.tx.Unindex(c.ctx, d.ID); err != nil {
 		return err

@@ -12,6 +12,7 @@ export const runStates = ["requested", "claimed", "running", "done", "failed", "
 export const runReasons = [
   "no_asker",
   "no_program",
+  "circles",
   "run_cap",
   "no_progress",
   "no_longer_asked",
@@ -30,6 +31,7 @@ export const waitsReasons = [
   "no_program",
   "no_longer_asked",
   "blocked",
+  "goal",
   "no_source",
   "source_not_ready",
   "source_changing",
@@ -56,6 +58,6 @@ export const waitsReasons = [
   "merge_unresolved",
 ] as const;
 
-export const blockedCauses = ["open", "working", "not_merged", "not_known"] as const;
+export const blockedCauses = ["open", "working", "not_merged", "not_known", "elsewhere"] as const;
 
 export const outlooks = ["starts", "queued", "none", "task_closed"] as const;

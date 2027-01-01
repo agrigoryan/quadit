@@ -15,10 +15,9 @@
 //  6. nobody it is for (an agent acting outside any run): a not_started
 //     run, no_asker
 //  7. the agent has no program: not_started, no_program
-//  8. an agent asked (in a run of its own) and a cap is reached: four runs
-//     of this agent on this task in an hour, twelve of it in all, or its
-//     last two runs on the task changed nothing: not_started, run_cap or
-//     no_progress
+//  8. no person asked, and the line of work goes in circles
+//     (runs_loop.go): the item stays pending, with a not_started run,
+//     circles, to say so, unless one does already
 //  9. the conversation has an open run: the item stays pending
 //  10. otherwise: a requested run
 //
@@ -33,15 +32,12 @@
 package engine
 
 import (
-	"slices"
-
 	"github.com/agrigoryan/quadit/internal/core"
-	"github.com/agrigoryan/quadit/internal/store"
 )
 
 // wakingTypes are the item types that may ask an agent to work.
 var wakingTypes = []string{core.NoteAssigned, core.NoteMentioned, core.NoteWaitingOn, core.NoteAsked, core.NotePicked, core.NoteUnclear,
-	core.NoteReplied, core.NoteComment, core.NoteResult, core.NoteNotNeeded, core.NoteHandoff}
+	core.NoteReplied, core.NoteComment, core.NoteResult, core.NoteNotNeeded, core.NoteHandoff, core.NoteReview}
 
 // wakeFor applies the rule to item n, about to be put in agent's inbox on
 // task t (t is zero for an item about no task). It marks a waking item
@@ -52,6 +48,10 @@ var wakingTypes = []string{core.NoteAssigned, core.NoteMentioned, core.NoteWaiti
 func (c *cx) wakeFor(agent core.Member, n *core.Notification, t Work) (*core.Run, error) {
 	if n.Type == core.NoteHandoff {
 		return c.wakeForOutcome(agent, n, t)
+	}
+	var err error
+	if n.Root, _, err = c.rootHere(n.ThreadID); err != nil {
+		return nil, err
 	}
 	if c.pendFor != "" {
 		n.AskedBy = c.pendFor // pending, for the conversation's next run
@@ -67,15 +67,24 @@ func (c *cx) wakeFor(agent core.Member, n *core.Notification, t Work) (*core.Run
 	if err != nil {
 		return nil, err
 	}
-	v, err := c.reads().decide(agent, conv, askedBy, byAgent)
-	if err != nil || v.open {
+	v, err := c.reads().decide(agent, conv, askedBy, n.Root)
+	if err != nil || v.open || v.held {
 		return nil, err
 	}
-	run := c.newRun(conv, t.ProjectID, askedBy, byAgent, n.Seq, n.Type, v)
-	if v.reason != "" {
+	run := c.newRun(conv, t.ProjectID, askedBy, n.Root, byAgent, n.Seq, n.Type, v)
+	startedBy(n, run)
+	return &run, nil
+}
+
+// startedBy is what item n keeps of the run it started: one that says why
+// nothing started has it attached, but for a line in circles, where it waits,
+// pending, for the line to go on; and its line, so that what is asked again
+// of a run that failed is of the same.
+func startedBy(n *core.Notification, run core.Run) {
+	n.Root = rootOf(run)
+	if run.State == core.RunNotStarted && run.Reason != core.RunCircles {
 		n.RunID = run.ID
 	}
-	return &run, nil
 }
 
 // asking is who the change's words are for, and how it is made. A
@@ -83,9 +92,12 @@ func (c *cx) wakeFor(agent core.Member, n *core.Notification, t Work) (*core.Run
 // write, and anything else the server writes in someone's name, is not
 // made in person; a run's change (its token's, or its reply) is for the
 // run's person, an agent asking; a person's own change is for them; an
-// agent acting outside any run asks for nobody.
+// agent acting outside any run asks for nobody. What a review found asks
+// for the person the change was for, as they would: its rounds bound it.
 func (c *cx) asking() (askedBy string, byAgent, inPerson bool) {
 	switch {
+	case c.asksFor != "":
+		return c.asksFor, false, true
 	case c.schedule != nil:
 		return c.schedule.PersonID, false, true
 	case c.origin != "":
@@ -120,72 +132,52 @@ func (c *cx) waking(agent core.Member, n core.Notification, t Work, inPerson boo
 }
 
 // verdict is what rows 6 to 10 say of a waking item: the reason a run
-// does not start (with, for run_cap, when the cap lifts), or open when the
-// conversation has an open run (the item waits for it), or neither when a
-// run is requested.
+// does not start, or open when the conversation has an open run (the item
+// waits for it), or held when the item waits for something else, or none of
+// them when a run is requested.
 type verdict struct {
 	reason string
-	lifts  int64 // ms
 	open   bool
+	held   bool
 }
 
 // decide is rows 6 to 10 for a waking item of conversation conv, for
-// askedBy, an agent asking or not.
-func (r runReads) decide(agent core.Member, conv core.AgentSession, askedBy string, byAgent bool) (verdict, error) {
+// askedBy, in the line of work of root ("" for a person's own words).
+func (r runReads) decide(agent core.Member, conv core.AgentSession, askedBy, root string) (verdict, error) {
 	switch {
 	case askedBy == "":
 		return verdict{reason: core.RunNoAsker}, nil
 	case agent.Program == "":
 		return verdict{reason: core.RunNoProgram}, nil
 	}
-	if byAgent {
-		if v, err := r.capReached(conv); err != nil || v.reason != "" {
-			return v, err
-		}
+	if v, err := r.inCircles(conv, root, askedBy); err != nil || v != (verdict{}) {
+		return v, err
 	}
 	open, err := r.hasOpenRun(conv.ID)
 	return verdict{open: open}, err
 }
 
-// capReached is row 8's verdict, when an agent's asking would make one run
-// too many: run_cap past capOnTask runs of the agent on the task, or
-// capOfAgent of it in all, in the last capWindow, counting only runs an
-// agent asked for that were claimed or are open, with when enough of them
-// will have left the window for one more (the most-th newest leaves it); no_progress when its last two
-// runs on the task that ended in the last capWindow were both asked by an
-// agent and changed nothing (a person's run between clears it; reading or
-// archiving the inbox is no change).
-func (r runReads) capReached(conv core.AgentSession) (verdict, error) {
-	counted := []store.Cond{store.Eq("agent_id", conv.AgentID), store.Eq("by_agent", true), store.Gte("requested_at", r.at-capWindow.Milliseconds()),
-		store.Either(store.NotNull("claimed_at"), store.In("state", core.OpenRunStates))}
-	var lifts int64
-	for _, limit := range []struct {
-		where []store.Cond
-		most  int
-	}{{append(slices.Clip(counted), store.Eq("thread_id", conv.ThreadID)), capOnTask}, {counted, capOfAgent}} {
-		// The cap holds while its most-th newest run is in the window, and
-		// lifts when that run leaves it: one read, so that runs leaving the
-		// count meanwhile cannot make it say something else.
-		var nth []core.RunHead
-		if err := r.db.List(r.ctx, &nth, store.Q{Where: limit.where, Order: "-requested_at,id", Offset: limit.most - 1, Limit: 1}); err != nil {
-			return verdict{}, err
-		}
-		// The window counts a run requested exactly capWindow ago: the cap
-		// lifts a millisecond after.
-		if len(nth) == 1 {
-			lifts = max(lifts, nth[0].RequestedAt+capWindow.Milliseconds()+1)
-		}
+// inCircles is row 8's verdict on one more run in the line of root, in
+// conversation conv for askedBy; zero while the line gets somewhere.
+func (r runReads) inCircles(conv core.AgentSession, root, askedBy string) (verdict, error) {
+	if root == "" {
+		return verdict{}, nil
 	}
-	if lifts != 0 {
-		return verdict{reason: core.RunCapped, lifts: lifts}, nil
-	}
-	var last []core.Run
-	if err := r.db.List(r.ctx, &last, store.Q{Where: []store.Cond{store.Eq("session_id", conv.ID),
-		store.In("state", core.EndedRunStates), store.Gte("ended_at", r.at-capWindow.Milliseconds())}, Order: "-ended_at,id", Limit: 2}); err != nil {
+	by, err := r.stoppedInCircles(conv.ID, root, askedBy)
+	if err != nil {
 		return verdict{}, err
 	}
-	if len(last) == 2 && !slices.ContainsFunc(last, func(r core.Run) bool { return !r.ByAgent || r.Changes > 0 }) {
-		return verdict{reason: core.RunNoProgress}, nil
+	stopped := by != ""
+	if !stopped {
+		if yes, err := r.circles(root, conv.ThreadID); err != nil || !yes {
+			return verdict{}, err
+		}
 	}
-	return verdict{}, nil
+	if open, err := r.hasOpenRun(conv.ID); err != nil || open {
+		return verdict{open: open}, err // asked again as that run ends
+	}
+	if stopped {
+		return verdict{held: true}, nil
+	}
+	return verdict{reason: core.RunCircles}, nil
 }

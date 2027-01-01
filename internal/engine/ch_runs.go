@@ -225,27 +225,49 @@ func runRetry(c *cx, a runRetryArgs) error {
 	if why != "" {
 		return conflictErr("%s", why)
 	}
-	var conv core.AgentSession
-	if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
-		return err
-	}
 	if run.Reason == core.RunInterrupted {
+		var conv core.AgentSession
+		if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
+			return err
+		}
 		next, err := c.goOnWith(conv, run, false, 0)
 		c.ref = next.ID
 		return err
 	}
-	again := c.newRun(conv, run.ProjectID, run.AskedBy, false, carried[0].Seq, carried[0].Type, verdict{})
-	again.RetryOf = run.ID
-	if err := c.openRun(again); err != nil {
+	again, err := c.askAgain(run, carried)
+	if err != nil {
 		return err
 	}
 	c.ref = again.ID
+	if run.Reason == core.RunCircles {
+		return c.personGoesOn(rootOf(run))
+	}
+	return nil
+}
+
+// askAgain opens the run that asks run again, for its person, carrying the
+// items carried: in run's line where that went in circles, which it goes on
+// with, and as the person's new words otherwise.
+func (c *cx) askAgain(run core.Run, carried []core.Notification) (core.Run, error) {
+	var conv core.AgentSession
+	if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
+		return core.Run{}, err
+	}
+	root := ""
+	if run.Reason == core.RunCircles {
+		root = rootOf(run)
+	}
+	again := c.newRun(conv, run.ProjectID, run.AskedBy, root, false, carried[0].Seq, carried[0].Type, verdict{})
+	again.RetryOf = run.ID
+	if err := c.openRun(again); err != nil {
+		return again, err
+	}
 	ids := make([]string, len(carried))
 	for i, n := range carried {
 		ids[i] = n.ID
 	}
-	_, err = store.UpdateIn(c.ctx, c.tx, "notifications", map[string]any{"run_id": again.ID}, "id", ids)
-	return err
+	_, err := store.UpdateIn(c.ctx, c.tx, "notifications", map[string]any{"run_id": again.ID}, "id", ids)
+	return again, err
 }
 
 // retryWhy is why run cannot be asked again by person asker now
@@ -264,6 +286,9 @@ func (r runReads) retryWhy(run core.Run, asker core.Member) (string, []core.Noti
 	default:
 		return "only a run that failed, was stopped or did not start is asked again", nil, nil
 	}
+	if run.ReviewID != "" {
+		return "a review is asked again on its task", nil, nil
+	}
 	if run.AskedBy != asker.UserID {
 		return "only the person who asked for this can ask it again: write to the agent instead", nil, nil
 	}
@@ -271,7 +296,17 @@ func (r runReads) retryWhy(run core.Run, asker core.Member) (string, []core.Noti
 	if err := r.db.List(r.ctx, &latest, store.Q{Where: []store.Cond{store.Eq("session_id", run.SessionID)}, Order: "-requested_at,-id", Limit: 1}); err != nil {
 		return "", nil, err
 	}
-	if len(latest) == 1 && latest[0].ID != run.ID {
+	// What stopped in circles waits, pending, whatever else ran there since,
+	// until its line goes on there.
+	last := len(latest) == 0 || latest[0].ID == run.ID
+	if run.Reason == core.RunCircles {
+		by, err := r.stoppedInCircles(run.SessionID, rootOf(run), run.AskedBy)
+		if err != nil {
+			return "", nil, err
+		}
+		last = by == run.ID
+	}
+	if !last {
 		return "a later run of the agent on this task came after it: ask again from there", nil, nil
 	}
 	if open, err := r.hasOpenRun(run.SessionID); err != nil || open {
@@ -286,6 +321,11 @@ func (r runReads) retryWhy(run core.Run, asker core.Member) (string, []core.Noti
 	}
 	if !st.goOn(run) {
 		return "the agent cannot be asked on this task now: it, the task or your access to it changed", nil, nil
+	}
+	if run.Reason == core.RunInterrupted {
+		if asks, err := r.askersAsk([]core.Run{run}, st.tasks); err != nil || asks[run.ID] {
+			return "", nil, err // it goes on: no item asks it
+		}
 	}
 	causeSeq := run.CauseSeq
 	if line := core.LineOf(run); line != run.ID {
@@ -307,10 +347,23 @@ func (r runReads) retryWhy(run core.Run, asker core.Member) (string, []core.Noti
 		}
 		line = lines[core.LineOf(run)]
 	}
+	if run.Reason == core.RunCircles {
+		var conv core.AgentSession
+		if err := r.db.Get(r.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
+			return "", nil, err
+		}
+		if line, err = r.pending(conv, run.AskedBy); err != nil {
+			return "", nil, err
+		}
+		line = slices.DeleteFunc(line, func(n core.Notification) bool { return n.Root != rootOf(run) })
+	}
 	var items []core.Notification
 	if err := r.db.List(r.ctx, &items, store.Q{Where: []store.Cond{store.Eq("user_id", run.AgentID), store.Eq("thread_id", run.ThreadID),
 		store.Either(given...)}, Order: "seq"}); err != nil {
 		return "", nil, err
+	}
+	if run.Reason == core.RunCircles {
+		items = nil // what waits of its line, and no other's
 	}
 	for _, n := range line {
 		if !slices.ContainsFunc(items, func(have core.Notification) bool { return have.ID == n.ID }) {
@@ -344,15 +397,18 @@ func (r runReads) retryWhy(run core.Run, asker core.Member) (string, []core.Noti
 
 // RunsToRetry says which of runs person asker may ask again now
 // (run.retry): by run id. Only the latest run of each conversation among
-// runs is looked at, and only one that was for asker, so it reads the
+// runs is looked at, with those stopped in circles, and only one that was for asker, so it reads the
 // same in any number of runs.
 func RunsToRetry(ctx context.Context, db store.DB, asker core.Member, runs []core.Run, now int64) (map[string]bool, error) {
 	out := map[string]bool{}
 	if asker.Kind == core.KindAgent || !asker.Role.AtLeast(core.RoleMember) || asker.Scope != nil && asker.Scope.ReadOnly {
 		return out, nil
 	}
-	latest := map[string]core.Run{}
+	latest := map[string]core.Run{} // by conversation; each stopped in circles by itself
 	for _, run := range runs {
+		if run.Reason == core.RunCircles {
+			latest[run.ID] = run
+		}
 		if had, ok := latest[run.SessionID]; !ok || run.RequestedAt > had.RequestedAt || run.RequestedAt == had.RequestedAt && run.ID > had.ID {
 			latest[run.SessionID] = run
 		}
@@ -417,7 +473,7 @@ func conversationFresh(c *cx, a conversationFreshArgs) error {
 	w := TaskWork(t)
 	c.key = w.Key
 	var conv core.AgentSession
-	there, err := store.Find(c.ctx, c.tx, &conv, store.Eq("thread_id", w.ThreadID), store.Eq("agent_id", agent.UserID))
+	there, err := store.Find(c.ctx, c.tx, &conv, store.Eq("thread_id", w.ThreadID), store.Eq("agent_id", agent.UserID), store.Null("review_id"))
 	if err != nil || !there {
 		return err
 	}

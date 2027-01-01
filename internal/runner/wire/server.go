@@ -81,6 +81,8 @@ type Outcome struct {
 	Ahead    *int   `json:"ahead"`
 	Pushed   *bool  `json:"pushed"`
 	Merged   *bool  `json:"merged"`
+	Reviewer string `json:"reviewer,omitempty"` // whose review it passed
+	Goal     string `json:"goal,omitempty"`     // the epic whose goal the task checked
 	Decision string `json:"decision"`
 	On       string `json:"on"` // the person it waits on; older servers say none
 	Reason   string `json:"reason"`
@@ -146,8 +148,11 @@ type Tree struct {
 	Ahead  int    `json:"ahead"`
 	Behind int    `json:"behind"`
 	Dirty  int    `json:"dirty"`
-	Pushed bool   `json:"pushed"`
-	Merged bool   `json:"merged"`
+	// Lines are those the branch adds and removes since it left its base,
+	// binary files not counted; nil when they could not be.
+	Lines  *int `json:"lines,omitempty"`
+	Pushed bool `json:"pushed"`
+	Merged bool `json:"merged"`
 }
 
 // PlanTask is one entry of an agent's to-do list: the program's id of it,

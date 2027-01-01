@@ -85,6 +85,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
@@ -122,6 +123,63 @@ func (Codex) Command(spec RunSpec) []string {
 // its desktop app.
 var codexWithheld = []string{"plugins", "apps", "hooks", "goals", "sleep_tool"}
 
+// ListModels starts its app server.
+func (Codex) ListModels(string) []string { return []string{"app-server"} }
+
+// codexNoLevel is what Codex lists beside its reasoning levels and is none:
+// it keeps the agent at work by itself, turn after turn, and when an agent
+// works is Quadit's to say (codexWithheld).
+const codexNoLevel = "persistent"
+
+// Models are those of its model/list, page after page, without the ones it
+// marks hidden.
+//
+// Recorded from Codex 0.180.0 (2026-12-31, testdata/models/codex.jsonl).
+func (Codex) Models(ask Asking) ([]core.Model, error) {
+	if err := ask.call(1, "initialize", map[string]any{"clientInfo": map[string]any{"name": "quadit", "title": "Quadit", "version": "1"}}, &struct{}{}); err != nil {
+		return nil, err
+	}
+	if err := ask.tell(map[string]any{"method": "initialized"}); err != nil {
+		return nil, err
+	}
+	var models []core.Model
+	params := map[string]any{}
+	for page := 2; page < 12; page++ { // ten pages: more than it has, and an end if it never says the last
+		var listed struct {
+			Data []struct {
+				Model   string `json:"model"`
+				Name    string `json:"displayName"`
+				Hidden  bool   `json:"hidden"`
+				Default bool   `json:"isDefault"`
+				Levels  []struct {
+					Level string `json:"reasoningEffort"`
+				} `json:"supportedReasoningEfforts"`
+			} `json:"data"`
+			Next string `json:"nextCursor"`
+		}
+		if err := ask.call(page, "model/list", params, &listed); err != nil {
+			return nil, err
+		}
+		for _, m := range listed.Data {
+			if m.Hidden {
+				continue
+			}
+			model := core.Model{ID: m.Model, Name: m.Name, Default: m.Default}
+			for _, l := range m.Levels {
+				if l.Level != codexNoLevel {
+					model.Levels = append(model.Levels, l.Level)
+				}
+			}
+			models = append(models, model)
+		}
+		if listed.Next == "" {
+			break
+		}
+		params["cursor"] = listed.Next
+	}
+	return models, nil
+}
+
 // Env is nothing more: Codex is given only the runner's environment.
 func (Codex) Env() []string { return nil }
 
@@ -133,6 +191,9 @@ var codexKept = []string{"CODEX_API_KEY", "CODEX_ACCESS_TOKEN"}
 func (Codex) Keeps(name string) bool {
 	return strings.HasPrefix(name, "OPENAI_") || slices.Contains(codexKept, name)
 }
+
+// Heartbeat is never: Codex prints none.
+func (Codex) Heartbeat([]byte) bool { return false }
 
 // Logged keeps, of a piece of a text or an output (a delta) and of an
 // answer to a request, what it is and its size: a secret said in two
@@ -570,7 +631,7 @@ func (r *codexTalk) pass() {
 	case !r.turning:
 		first := r.waiting[0]
 		r.waiting = r.waiting[1:]
-		if r.final != "" {
+		if r.final != "" && !first.Check { // what was said before a check is no answer
 			r.answers = append(r.answers, r.final)
 		}
 		r.final, r.finalSure, r.completed = "", false, false

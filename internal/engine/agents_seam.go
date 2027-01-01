@@ -518,6 +518,9 @@ func (r *Runner) Pending(fence seam.Fence) (seam.Work, error) {
 			w.Messages = append(w.Messages, run.ClaimID)
 		}
 	}
+	if w.Arrivals, err = r.arrivals(p.Behind); err != nil {
+		return w, seamErr(err)
+	}
 	for _, q := range p.Requests {
 		req := seam.Request{ID: q.ID, Kind: q.Kind, Args: q.Args, AskedBy: q.AskedBy, TakenFence: seam.Fence(q.TakenFence)}
 		if q.Kind == core.RequestSourceSet {
@@ -609,6 +612,26 @@ func (r *Runner) Programs(ref seam.ProbeRef, found []seam.Found) error {
 	}))
 }
 
+// Models keeps what a program listed as its models. Signed out, a program
+// lists fewer than its person has: that list never replaces one.
+func (r *Runner) Models(fence seam.Fence, program string, models []core.Model, signedIn bool) error {
+	if err := r.fenced(fence); err != nil {
+		return err
+	}
+	models = core.CleanModels(models)
+	if len(models) == 0 {
+		return nil
+	}
+	where := []store.Cond{store.Eq("program", program)}
+	if !signedIn {
+		where = append(where, store.Null("models"))
+	}
+	return seamErr(r.h.Install(r.ctx, func(db store.DB) error {
+		_, err := db.Update(r.ctx, "programs", map[string]any{"models": models}, where...)
+		return err
+	}))
+}
+
 // Quarantine writes a group that could not be reaped, with the places it
 // keeps; one open already for the record is kept as it is.
 func (r *Runner) Quarantine(fence seam.Fence, q seam.QuarantineRow) error {
@@ -689,19 +712,11 @@ func (r *Runner) Recovery(fence seam.Fence, cursor string) (seam.RecoveryPage, e
 		return page, err
 	}
 	for _, o := range p.Operations {
-		op := seam.RunningOp{ID: o.Operation.ID, Kind: opKind(o.Operation), Tree: o.Operation.WorktreeID, Source: opSource(sources[o.Operation.SourceID])}
-		if o.Operation.Kind == core.OpMerge {
-			var m core.OperationMerge
-			if err := r.e.st.In("").Get(r.ctx, &m, store.Eq("operation_id", o.Operation.ID)); err != nil {
-				return page, err
-			}
-			op.Source = mergeSource(sources[o.Operation.SourceID], m)
-			if tok, err := r.sourceGitToken(sources[o.Operation.SourceID]); err != nil {
-				op.Source.AuthMissing = true
-			} else {
-				op.Source.AuthToken = tok
-			}
+		act, err := openAction(r.ctx, r.e.st.In(""), opRecord{op: &o.Operation})
+		if err != nil {
+			return page, err
 		}
+		op := seam.RunningOp{ID: o.Operation.ID, Kind: act.kind(), Tree: o.Operation.WorktreeID, Source: act.place(r, sources[o.Operation.SourceID])}
 		for _, st := range o.Steps {
 			rec := seam.StepRecord{Name: seam.StepName(st.Step)}
 			if len(st.Data) > 0 {
@@ -739,18 +754,6 @@ func (r *Runner) sourcesByID(ids []string) (map[string]core.ProjectSource, error
 		out[s.ID] = s
 	}
 	return out, nil
-}
-
-// opKind is an operation's kind as the seam says it: a removal of the
-// system's is a clean-up.
-func opKind(o core.Operation) seam.OpKind {
-	switch {
-	case o.Kind == core.OpMerge:
-		return seam.OpMerge
-	case o.Origin == core.OpBySystem:
-		return seam.OpCleanup
-	}
-	return seam.OpRemoval
 }
 
 // opSource is a source's recorded place, as an operation acts in it.

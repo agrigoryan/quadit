@@ -1,6 +1,6 @@
 import type { ComponentProps, ReactNode } from "react";
 import { DropdownMenu as RMenu } from "radix-ui";
-import { Check } from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
 import { cx } from "@/lib/cx";
 import { Kbd } from "@/ui/kbd";
 
@@ -26,6 +26,35 @@ export function MenuContent({
         collisionPadding={8}
         className={cx(
           "z-[60] min-w-44 rounded-lg bg-surface p-1 text-ink shadow-pop outline-none animate-pop",
+          className,
+        )}
+        {...rest}
+      />
+    </RMenu.Portal>
+  );
+}
+
+export const MenuSub = RMenu.Sub;
+
+/** A row that opens a menu beside it. */
+export function MenuSubTrigger({ className, children, ...rest }: ComponentProps<typeof RMenu.SubTrigger>) {
+  return (
+    <RMenu.SubTrigger className={cx(item, "data-[state=open]:bg-hover", className)} {...rest}>
+      {children}
+      <ChevronRight aria-hidden />
+    </RMenu.SubTrigger>
+  );
+}
+
+export function MenuSubContent({ className, ...rest }: ComponentProps<typeof RMenu.SubContent>) {
+  return (
+    <RMenu.Portal>
+      <RMenu.SubContent
+        sideOffset={6}
+        alignOffset={-4}
+        collisionPadding={8}
+        className={cx(
+          "z-[60] max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-44 overflow-y-auto rounded-lg bg-surface p-1 text-ink shadow-pop outline-none animate-pop",
           className,
         )}
         {...rest}

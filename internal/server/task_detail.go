@@ -37,6 +37,21 @@ func (who *viewer) buildTaskDetail(ctx context.Context, t core.Task, maxChars in
 		return d, err
 	}
 	d.Task = tv[0]
+	review, err := engine.ReviewOf(ctx, who.db, t, who.now().UnixMilli())
+	if err != nil {
+		return d, err
+	}
+	d.Review = reviewText(review, names)
+	if review.Last != nil {
+		d.ReviewNotes = review.Last.Notes
+	}
+	d.MergeInto = t.MergeInto
+	if d.WorksWith, err = who.worksWithText(ctx, t, names); err != nil {
+		return d, err
+	}
+	if d.Promises, err = who.taskPromises(ctx, t); err != nil {
+		return d, err
+	}
 	d.Task.Description, d.Task.Truncated = truncate(d.Task.Description, maxChars)
 
 	// Its sub-tasks, in their order.
@@ -322,7 +337,6 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 	var comments []core.Message
 	var links []core.TaskLink
 	var watchers []core.Watcher
-	var runs []core.Run
 	if err := who.db.List(ctx, &comments, store.Q{Where: []store.Cond{store.Eq("thread_id", t.ThreadID), store.Live}, Order: "created_seq"}); err != nil {
 		return nil, err
 	}
@@ -332,17 +346,10 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 	if err := who.db.List(ctx, &watchers, store.Where(store.Eq("subject_type", core.ThreadTask), store.Eq("subject_id", t.ID))); err != nil {
 		return nil, err
 	}
-	// Its open runs, however many and old (each with its Stop), and the
-	// newest taskRunsShown of those that ended.
-	if err := who.db.List(ctx, &runs, store.Q{Where: []store.Cond{store.Eq("thread_id", t.ThreadID), store.In("state", core.OpenRunStates)}, Order: "-requested_at,id"}); err != nil {
+	runs, err := who.threadRuns(ctx, t.ThreadID)
+	if err != nil {
 		return nil, err
 	}
-	var ended []core.Run
-	if err := who.db.List(ctx, &ended, store.Q{Where: []store.Cond{store.Eq("thread_id", t.ThreadID), store.NotIn("state", core.OpenRunStates)}, Order: "-requested_at,id",
-		Limit: taskRunsShown}); err != nil {
-		return nil, err
-	}
-	runs = mergeRuns(runs, ended)
 	// Why each queued run waits, worked out now.
 	waits, err := who.eng.RunsWaitFor(ctx, who.db, runs, who.now().UnixMilli())
 	if err != nil {
@@ -396,7 +403,11 @@ func (who *viewer) taskRows(ctx context.Context, t core.Task) (map[string]any, e
 	if err := who.db.List(ctx, &incoming, store.Where(store.Eq("related_task_id", t.ID))); err != nil {
 		return nil, err
 	}
-	return map[string]any{"task": t, "messages": rows, "links": visibleLinks(ctx, who, links), "watchers": watchers, "attachments": atts, "runs": runs, "waits_for": waits,
+	review, err := engine.ReviewOf(ctx, who.db, t, who.now().UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"task": t, "review": review, "messages": rows, "links": visibleLinks(ctx, who, links), "watchers": watchers, "attachments": atts, "runs": runs, "waits_for": waits,
 		"retryable":    retryable,
 		"mentioned_in": mentioned, "mentions": who.seenMentioned(ctx, mentions), "relations": visibleRelations(ctx, who, append(outgoing, incoming...))}, nil
 }

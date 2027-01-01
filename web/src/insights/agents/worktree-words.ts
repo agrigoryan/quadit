@@ -9,7 +9,7 @@
 // chat's tasks (chats/chat-tasks.tsx).
 
 import { isKey, type Key, t } from "@/lib/i18n";
-import type { Operation, Worktree } from "@/types/worktrees";
+import type { Operation, OperationKind, Worktree } from "@/types/worktrees";
 import type { Run } from "@/types/runs";
 
 /** A worktree's base by its name, "its base branch" when none was told. */
@@ -80,11 +80,6 @@ function named(prefix: string, name: string, fallback: Key, words?: Record<strin
 }
 
 /**
- * How an operation stands or ended, in words: a merge into `base`, or a
- * removal. Every outcome and every refusal by its name; an interrupted one
- * says what a person does about it.
- */
-/**
  * A merge that ended done, in words: how, with how many commits it brought (and that origin had them, when its push
  * carried none), and why one that merged did not push, by the server's code.
  */
@@ -106,8 +101,20 @@ function mergedWords(op: Operation, where: { base: string }): string {
   return `${said}: ${why}`;
 }
 
+/** How each kind of operation that ended done says so. */
+const DONE_WORDS: Record<OperationKind, (op: Operation, where: { base: string }) => string> = {
+  merge: mergedWords,
+  remove: () => t("operation.done.removed"),
+  measure: () => t("operation.done.measured"),
+};
+
+/**
+ * How an operation stands or ended, in words: a merge into `base`, a
+ * removal or a measurement. Every outcome and every refusal by its name; an interrupted one
+ * says what a person does about it.
+ */
 export function operationWords(op: Operation, base?: string): string {
-  const kind = op.kind === "merge" ? "merge" : "remove";
+  const { kind } = op;
   const where = { base: baseWords(base ?? op.result?.base) };
   switch (op.state) {
     case "queued":
@@ -115,7 +122,7 @@ export function operationWords(op: Operation, base?: string): string {
     case "running":
       return t(`operation.${kind}.running`);
     case "done":
-      return op.kind === "merge" ? mergedWords(op, where) : t("operation.done.removed");
+      return DONE_WORDS[kind](op, where);
     case "failed":
       return `${t(`operation.${kind}.failed`)}: ${named("operation.why", op.outcome, "operation.why.unknown")}`;
     case "unresolved":

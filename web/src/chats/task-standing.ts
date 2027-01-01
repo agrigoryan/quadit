@@ -1,7 +1,8 @@
 // Where a task a chat handed off is, in a word or two, for its card in the
 // conversation (chats/task-card.tsx) and its row at the side
 // (chats/chat-tasks.tsx): at work or waiting while its agent is on it,
-// merged once its branch is in its base, done or canceled once closed, how
+// in review while another agent checks its change, being fixed after one that
+// found something, merged once its branch is in its base, done or canceled once closed, how
 // its agent's last work ended when that was not well, else its status.
 
 import type { ChatTask } from "@/chats/data";
@@ -18,13 +19,15 @@ export interface Standing {
 }
 
 export function standingOf(
-  { run, tree }: Pick<ChatTask, "run" | "tree">,
+  { run, tree, review }: Pick<ChatTask, "run" | "tree" | "review">,
   status: Pick<Status, "category" | "name"> | undefined,
   waits: WaitsFor | undefined,
 ): Standing {
   const still = (word: string) => ({ word, working: false });
   if (run && isOpenRun(run)) {
     const shown = shownState(run, waits);
+    if (shown === "working" && run.review_id) return { word: t("reviews.card.asked"), working: true };
+    if (shown === "working" && review?.state === "needs_fix") return { word: t("reviews.card.fixing"), working: true };
     return { word: stateWord(shown), working: shown === "working" };
   }
   if (tree?.end_state === "merged") return still(t("chats.task.merged"));

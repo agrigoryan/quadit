@@ -38,6 +38,20 @@ type taskUpdateArgs struct {
 	// HandoffLimit is how many times the task may be passed from agent to
 	// agent in all; 0 or null is no limit.
 	HandoffLimit Opt[int] `json:"handoff_limit"`
+	// Review is whether the task's change is reviewed before it merges: yes,
+	// no, or default (null) for as the project is set.
+	Review Opt[string] `json:"review"`
+	// Model and Effort are the model and the reasoning level its assignee,
+	// an agent, works on it with from its next run on; default (null) for as
+	// the agent is set.
+	Model  Opt[string] `json:"model"`
+	Effort Opt[string] `json:"effort"`
+	// MergeInto is the branch its work is merged into, from its next
+	// worktree on; default (null) for its project's.
+	MergeInto Opt[string] `json:"merge_into"`
+	// Promises are the promises of its epic's goal it is to keep, by number;
+	// none ([] or null) takes them away, as another epic does.
+	Promises Opt[[]int] `json:"promises"`
 }
 
 // taskUpdate changes a task's fields: each one given, in the order of the
@@ -63,10 +77,14 @@ func taskUpdate(c *cx, a taskUpdateArgs) error {
 		u.parent,
 		u.epic,
 		u.milestone,
+		u.promises,
 		u.cycle,
 		u.dueAndRank,
 		u.archived,
 		u.handoffLimit,
+		u.review,
+		u.model,
+		u.mergeInto,
 		u.labels,
 	}
 	for _, step := range steps {
@@ -76,6 +94,11 @@ func taskUpdate(c *cx, a taskUpdateArgs) error {
 	}
 	if err := c.saveTask(u.t, u.p, core.EventData{}); err != nil {
 		return err
+	}
+	if u.again {
+		if err := c.settleDone(u.t, nil); err != nil {
+			return err
+		}
 	}
 	if u.p.empty() {
 		return nil
@@ -99,6 +122,8 @@ type taskEdit struct {
 	p      *patch
 	// moved is the status the task goes to, when the update changes it.
 	moved *core.Status
+	// again is set when the task's review, not carried out, is asked again.
+	again bool
 }
 
 func (u *taskEdit) text() error {
@@ -265,6 +290,7 @@ func (u *taskEdit) milestone() error {
 			return err
 		}
 		p.put("epic_id", t.EpicID, ms.EpicID)
+		t.EpicID = ms.EpicID
 		mid = ms.ID
 	}
 	p.put("milestone_id", t.MilestoneID, mid)
@@ -313,6 +339,70 @@ func (u *taskEdit) handoffLimit() error {
 	}
 	u.p.setNumber("handoff_limit", u.a.HandoffLimit, &u.t.HandoffLimit)
 	return nil
+}
+
+// promises sets which promises the task keeps, once its epic is known: one
+// that went to another epic keeps none of the last one's.
+func (u *taskEdit) promises() error {
+	given := u.a.Promises
+	if !given.Set && (u.t.EpicID == u.before.EpicID || len(u.t.Promises) == 0) {
+		return nil
+	}
+	ns, err := u.c.taskPromises(u.t.EpicID, given.V)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(ns, u.t.Promises) {
+		u.p.put("promises", u.t.Promises, ns)
+	}
+	u.t.Promises = ns
+	return nil
+}
+
+// review says whether the task's change is reviewed (reviewWish). Yes, said
+// of one whose last review could not be carried out, asks another.
+func (u *taskEdit) review() error {
+	if !u.a.Review.Set {
+		return nil
+	}
+	if err := u.c.mayWriteIn(u.t.ProjectID); err != nil {
+		return err // asking again a review that failed changes no field of the task
+	}
+	before := u.t
+	if err := u.c.reviewWish(&u.t, refOf(u.a.Review)); err != nil {
+		return err
+	}
+	u.p.put("review", before.Review, u.t.Review)
+	u.p.putRef("review_by", before.ReviewBy, u.t.ReviewBy)
+	if u.t.Review != core.ReviewYes {
+		return nil
+	}
+	u.again = true
+	return u.c.reviewAgain(u.t)
+}
+
+// model says what the task's agent works on it with (chooseModel).
+func (u *taskEdit) model() error {
+	before := u.t
+	if err := u.c.chooseModel(&u.t, ifSaid(u.a.Model), ifSaid(u.a.Effort)); err != nil {
+		return err
+	}
+	u.p.put("model", before.Model, u.t.Model)
+	u.p.put("effort", before.Effort, u.t.Effort)
+	u.p.putRef("model_by", before.ModelBy, u.t.ModelBy)
+	return nil
+}
+
+// mergeInto says which branch the task's work is merged into.
+func (u *taskEdit) mergeInto() error {
+	if !u.a.MergeInto.Set {
+		return nil
+	}
+	if err := u.c.chooseBranch(&u.t, refOf(u.a.MergeInto)); err != nil || u.t.MergeInto == u.before.MergeInto {
+		return err
+	}
+	u.p.put("merge_into", u.before.MergeInto, u.t.MergeInto)
+	return u.c.branchChosen(u.t)
 }
 
 // labels sets the task's labels: the whole list when one is given, then

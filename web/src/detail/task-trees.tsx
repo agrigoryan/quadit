@@ -30,30 +30,34 @@ import {
   inspectTree,
   inventoryOf,
   mergeTask,
+  treeRefusal,
   removeTree,
-  treeRefusalCode,
   useMayMerge,
   useOperation,
   useTreeAdmin,
 } from "@/detail/tree-data";
+import { useReviewStanding } from "@/data/task-detail";
+import { askReviewAgain } from "@/tasks/actions";
 import { useWorkingIn } from "@/detail/transcript/run-place";
-import { askRefusalWords } from "@/insights/agents/request-words";
+import { mergeAnywayWords } from "@/insights/agents/review-words";
 import { baseWords, isOpenOperation, operationWords, treeWords } from "@/insights/agents/worktree-words";
 import type { Task } from "@/types/core";
 import type { HostRequest, TreeFacts } from "@/types/host-requests";
+import { waitsForReview } from "@/types/reviews";
 import { isOpenRun } from "@/types/runs";
-import { type Inventory, type InventoryCounts, isLive, type Operation, type Worktree } from "@/types/worktrees";
+import {
+  type Inventory,
+  type InventoryCounts,
+  isLive,
+  type Operation,
+  type OperationKind,
+  type Worktree,
+} from "@/types/worktrees";
 import { Button, IconButton } from "@/ui/button";
 import { ConfirmDialog } from "@/ui/confirm-dialog";
 import { FormAlert, Note } from "@/ui/form";
 import { Input } from "@/ui/input";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/ui/menu";
-
-/** A refusal of an act on a tree in words. */
-function refusal(err: unknown): string {
-  const code = treeRefusalCode(err);
-  return code ? t(`trees.refused.${code}`) : (askRefusalWords(err) ?? errorMessage(err));
-}
 
 /** The removal outcomes that wait for a person to look at what was found. */
 const AT_RISK = new Set(["needs_confirmation", "digest_changed"]);
@@ -168,13 +172,42 @@ function AtRisk({ op, tree, admin }: { op: Operation; tree: Worktree; admin: boo
         confirm={t("trees.removeAnyway")}
         onConfirm={() =>
           removeTree(slug, tree.id, inventory?.id).catch((err: unknown) => {
-            throw new Error(refusal(err));
+            throw new Error(treeRefusal(err));
           })
         }
       />
     </div>
   );
 }
+
+/** What a person does about an interrupted operation: its button, and what is asked before. */
+interface Closing {
+  label: Key;
+  title: Key;
+  body: Key;
+  /** It changes nothing on disk. */
+  safe?: boolean;
+  /** Closing it asks for the same again; any other takes the person's words on how it was settled. */
+  again?: boolean;
+}
+
+const CLOSING: Record<OperationKind, Closing> = {
+  merge: { label: "trees.closeMerge", title: "trees.closeMergeTitle", body: "trees.closeMergeBody", safe: true },
+  remove: { label: "trees.removeAgain", title: "trees.removeTitle", body: "operation.remove.unresolved", again: true },
+  measure: {
+    label: "trees.closeMeasure",
+    title: "trees.closeMeasureTitle",
+    body: "operation.measure.unresolved",
+    safe: true,
+  },
+};
+
+/** Any kind's, of an earlier machine that ran the agents. */
+const CLOSING_FOREIGN: Closing = {
+  label: "trees.closeForeign",
+  title: "trees.closeForeignTitle",
+  body: "trees.closeForeignBody",
+};
 
 /** An interrupted operation, and what a person does about it. */
 function Unresolved({ op, admin }: { op: Operation; admin: boolean }) {
@@ -184,15 +217,13 @@ function Unresolved({ op, admin }: { op: Operation; admin: boolean }) {
   const [asked, setAsked] = useState<HostRequest | undefined>();
   const request = useHostRequest(asked, undefined);
   const wordsId = useId();
-  const merge = op.kind === "merge" && !op.foreign;
-  const again = op.kind === "remove" && !op.foreign;
-  const label = t(merge ? "trees.closeMerge" : again ? "trees.removeAgain" : "trees.closeForeign");
+  const { label, title, body, safe = false, again = false } = op.foreign ? CLOSING_FOREIGN : CLOSING[op.kind];
   return (
     <>
       {admin && !request && (
         <div className="mt-1.5">
           <Button size="sm" onClick={() => setAsking(true)}>
-            {label}
+            {t(label)}
           </Button>
         </div>
       )}
@@ -205,16 +236,16 @@ function Unresolved({ op, admin }: { op: Operation; admin: boolean }) {
       <ConfirmDialog
         open={asking}
         onOpenChange={setAsking}
-        safe={merge}
-        title={t(merge ? "trees.closeMergeTitle" : again ? "trees.removeTitle" : "trees.closeForeignTitle")}
-        body={t(merge ? "trees.closeMergeBody" : again ? "operation.remove.unresolved" : "trees.closeForeignBody")}
-        confirm={label}
+        safe={safe}
+        title={t(title)}
+        body={t(body)}
+        confirm={t(label)}
         onConfirm={async () => {
           try {
             const out = await closeOperation(slug, op.id, words.trim(), again);
             if (out.request) setAsked(out.request);
           } catch (err) {
-            throw new Error(refusal(err));
+            throw new Error(treeRefusal(err));
           }
         }}
       >
@@ -243,7 +274,7 @@ function standsWords(op: Operation, base: string): string {
 
 /**
  * One of the task's trees. `mergeable`: its latest, the reader may change
- * the task, and no run of it nor merge or removal of its trees is open.
+ * the task, and no run of it (a review's aside) nor merge or removal of its trees is open.
  */
 function TreeItem({
   tree,
@@ -267,12 +298,18 @@ function TreeItem({
   const inspect = useHostRequest(inspecting, undefined);
   const [merging, setMerging] = useState(false);
   const source = useRows("project_sources").find((s) => s.id === tree.source_id);
+  const standing = useReviewStanding(task.id);
+  // Merged now, it goes without the review it is set to have.
+  const unreviewed = mergeable && waitsForReview(standing);
   const pushes = source?.push === "after_merge";
   const wordsId = useId();
   const open = ops.find(isOpenOperation);
   // The clean-up Quadit does after a merge says nothing the tree's words do not ("merged into main"): the
-  // merge before it is what is told, and who asked it. A clean-up that did not end well is told.
-  const last = open ?? ops.find((o) => !(o.origin === "system" && o.kind === "remove" && o.state === "done")) ?? ops[0];
+  // merge before it is what is told, and who asked it. Nor does a measurement: its result is on the improvement's
+  // page. One of either that did not end well is told.
+  const quiet = (o: Operation) =>
+    o.state === "done" && (o.kind === "measure" || (o.kind === "remove" && o.origin === "system"));
+  const last = open ?? ops.find((o) => !quiet(o)) ?? ops[0];
   const live = isLive(tree);
   const atRisk =
     !open &&
@@ -292,6 +329,7 @@ function TreeItem({
   const canAbandon = free && live;
   const canAccept = admin && tree.end_state === "lost" && !tree.ended_by;
   const canMerge = mergeable && !merging && live && tree.disk === "made" && !tree.foreign;
+  const reviewAgain = canMerge && unreviewed && standing?.last?.state === "failed";
   // What gets a stuck branch going again stands on the line; what is seldom wanted is in its menu.
   const mustInspect = canInspect && live && tree.disk === "unknown";
   const mustAbandon = canAbandon && tree.foreign;
@@ -307,9 +345,9 @@ function TreeItem({
     setError("");
     setMerging(true);
     try {
-      await mergeTask(slug, task.key);
+      await mergeTask(slug, task.key, unreviewed);
     } catch (err) {
-      if (!(err instanceof NetworkError)) setError(refusal(err));
+      if (!(err instanceof NetworkError)) setError(treeRefusal(err));
     } finally {
       setMerging(false);
     }
@@ -320,7 +358,7 @@ function TreeItem({
     try {
       await what();
     } catch (err) {
-      setError(refusal(err));
+      setError(treeRefusal(err));
     }
   }
 
@@ -379,7 +417,7 @@ function TreeItem({
       {inspect?.state === "open" && <p className="text-xs text-ink-3">{t("trees.waitingAnswer")}</p>}
       {inspect?.state === "done" && <p className="text-xs text-ink-2">{inspectedWords(inspect, tree)}</p>}
       <FormAlert>{error}</FormAlert>
-      {(mayCancel || canMerge || mustInspect || mustAbandon || canAccept) && (
+      {(mayCancel || canMerge || reviewAgain || mustInspect || mustAbandon || canAccept) && (
         <div className="flex flex-wrap gap-1.5">
           {canMerge && (
             <Button
@@ -388,6 +426,11 @@ function TreeItem({
               onClick={() => setAsking("merge")}
             >
               {t("trees.merge")}
+            </Button>
+          )}
+          {reviewAgain && (
+            <Button size="sm" onClick={() => void act(() => askReviewAgain(task))}>
+              {t("reviews.again")}
             </Button>
           )}
           {mayCancel && open && (
@@ -429,12 +472,17 @@ function TreeItem({
         open={asking === "merge"}
         onOpenChange={(o) => setAsking(o ? "merge" : null)}
         safe
-        title={t(pushes ? "trees.mergeTitlePush" : "trees.mergeTitle", {
-          branch: tree.branch,
-          base: baseWords(tree.base),
-        })}
-        body={t("trees.mergeBody")}
-        confirm={t("trees.merge")}
+        title={
+          unreviewed
+            ? t("reviews.merge.title", { key: task.key })
+            : t(pushes ? "trees.mergeTitlePush" : "trees.mergeTitle", {
+                branch: tree.branch,
+                base: baseWords(tree.base),
+              })
+        }
+        body={unreviewed && standing ? mergeAnywayWords(standing, who) : t("trees.mergeBody")}
+        confirm={t(unreviewed ? "reviews.merge.anyway" : "trees.merge")}
+        cancel={unreviewed ? t("reviews.merge.wait") : undefined}
         onConfirm={() => void merge()}
       />
       <ConfirmDialog
@@ -445,7 +493,7 @@ function TreeItem({
         confirm={t("trees.remove")}
         onConfirm={() =>
           removeTree(slug, tree.id).catch((err: unknown) => {
-            throw new Error(refusal(err));
+            throw new Error(treeRefusal(err));
           })
         }
       />
@@ -457,7 +505,7 @@ function TreeItem({
         confirm={t("trees.abandon")}
         onConfirm={() =>
           abandonTree(slug, tree, words.trim()).catch((err: unknown) => {
-            throw new Error(refusal(err));
+            throw new Error(treeRefusal(err));
           })
         }
       >
@@ -476,7 +524,7 @@ function TreeItem({
         confirm={t("trees.acceptLoss")}
         onConfirm={() =>
           acceptLoss(slug, tree.id).catch((err: unknown) => {
-            throw new Error(refusal(err));
+            throw new Error(treeRefusal(err));
           })
         }
       />
@@ -493,7 +541,9 @@ export function TaskTrees({ task }: { task: Task }) {
   const trees = all.filter((w) => w.task_id === task.id).sort((a, b) => b.generation - a.generation);
   if (trees.length === 0) return null;
   const ops = allOps.filter((o) => o.task_id === task.id).sort((a, b) => b.created_at - a.created_at);
-  const free = !ops.some(isOpenOperation) && !runs.some((r) => r.thread_id === task.thread_id && isOpenRun(r));
+  // A review under way does not keep a person from merging: it is given up.
+  const free =
+    !ops.some(isOpenOperation) && !runs.some((r) => r.thread_id === task.thread_id && isOpenRun(r) && !r.review_id);
   return (
     <Section title={t("trees.title", { n: trees.length })}>
       <ul className="flex flex-col divide-y divide-line">

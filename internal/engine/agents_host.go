@@ -89,7 +89,10 @@ type ProgramView struct {
 	Program string `json:"program"`
 	Found   bool   `json:"found"`
 	Version string `json:"version"`
-	Path    string `json:"path"`
+	// Models are those it offers, as it last listed them; none while no
+	// list was read.
+	Models []core.Model `json:"models"`
+	Path   string       `json:"path"`
 	// SignInCommand is what to type on that machine to sign it in.
 	SignInCommand string `json:"sign_in_command"`
 	CheckedAt     *int64 `json:"checked_at"`
@@ -219,7 +222,7 @@ func (e *Engine) ReadAgents(ctx context.Context, thisHost string, here, canHold 
 			return err
 		}
 		for _, p := range programs {
-			out.Programs = append(out.Programs, ProgramView{Program: p.Program, Found: p.Found, Version: p.Version, Path: p.Path, SignInCommand: p.SignInCommand, CheckedAt: msOrNil(p.CheckedAt)})
+			out.Programs = append(out.Programs, ProgramView{Program: p.Program, Found: p.Found, Version: p.Version, Models: append([]core.Model{}, p.Models...), Path: p.Path, SignInCommand: p.SignInCommand, CheckedAt: msOrNil(p.CheckedAt)})
 		}
 		var logins []core.HostLogin
 		if err := db.List(ctx, &logins, store.Q{Order: "program"}); err != nil {

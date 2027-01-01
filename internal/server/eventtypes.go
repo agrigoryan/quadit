@@ -29,6 +29,7 @@ var eventTypes = []string{
 	"run.created", "run.updated", "session.fresh", "resource.created", "resource.deleted", "claim.created", "claim.updated",
 	"webhook.created", "webhook.updated", "webhook.deleted", "rule.created", "rule.updated", "rule.deleted",
 	"schedule.created", "schedule.updated", "schedule.deleted",
+	"improvement.created", "improvement.updated", "try.created", "try.updated",
 	"integration.created", "integration.updated", "integration.deleted", "secret.created", "secret.updated", "secret.deleted", "source.created", "source.updated", "source.deleted",
 	"notification.created", "notification.updated", "notification.deleted",
 }

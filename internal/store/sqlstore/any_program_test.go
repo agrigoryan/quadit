@@ -2,6 +2,7 @@ package sqlstore
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -47,7 +48,7 @@ func TestAnInstallThatRanTwoProgramsGetsTheNextOne(t *testing.T) {
 			if there, err := store.Find(ctx, s, &codex, store.Eq("program", "codex")); err != nil || !there {
 				t.Fatalf("codex: there %v, %v", there, err)
 			}
-			if want := (core.Program{Program: "codex", Found: true, Version: "0.177.1", Path: "/bin/codex", ObsSeq: 7, SeenSeq: 6, CheckedAt: 5, SignInCommand: "codex login"}); codex != want {
+			if want := (core.Program{Program: "codex", Found: true, Version: "0.177.1", Path: "/bin/codex", ObsSeq: 7, SeenSeq: 6, CheckedAt: 5, SignInCommand: "codex login"}); !reflect.DeepEqual(codex, want) {
 				t.Errorf("codex is %+v, want %+v", codex, want)
 			}
 			for _, program := range core.Programs {

@@ -19,7 +19,8 @@ func TestAnOperationsStepsAndEndsNeedTheirEvidence(t *testing.T) {
 	merged := seam.StepRecord{Name: seam.StepMerged, Facts: seam.StepFacts{Merged: &seam.MergeResult{OID: result, Tree: tree, Parents: []string{base, head}}}}
 	intent := seam.StepRecord{Name: seam.StepPushingBefore, Facts: seam.StepFacts{Push: &seam.PushIntent{URL: "u", Base: "main", Expected: base, Result: result}}}
 	merge := func(last seam.StepName, steps ...seam.StepRecord) opEvidence {
-		return opEvidence{op: core.Operation{ID: "op1", Kind: core.OpMerge, Origin: core.OpByPerson, Step: string(last)}, m: m, steps: steps}
+		r := opRecord{op: &core.Operation{ID: "op1", Kind: core.OpMerge, Origin: core.OpByPerson, Step: string(last)}, steps: steps}
+		return opEvidence{opRecord: r, act: merging{opRecord: r, m: *m}}
 	}
 	steps := []struct {
 		name     string
@@ -89,7 +90,8 @@ func TestAnOperationsStepsAndEndsNeedTheirEvidence(t *testing.T) {
 	// A confirming removal acts only on the inventory confirmed.
 	own := &seam.InventoryRecord{ID: "i2", Mode: "folder", Digest: "sha256:d", FolderID: "f1"}
 	removal := func(confirms *seam.InventoryRecord) opEvidence {
-		return opEvidence{op: core.Operation{Kind: core.OpRemove, Step: string(seam.StepInspected)}, own: own, confirms: confirms}
+		r := opRecord{op: &core.Operation{Kind: core.OpRemove, Step: string(seam.StepInspected)}}
+		return opEvidence{opRecord: r, act: removing{opRecord: r, own: own, confirms: confirms}}
 	}
 	if why := removal(&seam.InventoryRecord{ID: "i1", Mode: "folder", Digest: "sha256:e", FolderID: "f1"}).stepRefusal(seam.StepInspected,
 		seam.StepRemovingBefore, seam.StepFacts{}); why == nil || why.Reason != seam.ReasonDigestChanged {
@@ -104,7 +106,8 @@ func TestAnOperationsStepsAndEndsNeedTheirEvidence(t *testing.T) {
 	}
 
 	// An inventory's id is a UUID, as every reader sees it.
-	fresh := opEvidence{op: core.Operation{Kind: core.OpRemove}}
+	r := opRecord{op: &core.Operation{Kind: core.OpRemove}}
+	fresh := opEvidence{opRecord: r, act: removing{opRecord: r}}
 	for invID, ok := range map[string]bool{id.New(): true, strings.Repeat("ab", 16): false} {
 		why := fresh.stepRefusal(seam.StepNone, seam.StepInspected, seam.StepFacts{Inventory: &seam.InventoryRecord{ID: invID, Mode: "tree", Digest: "d"}})
 		if (why == nil) != ok {
