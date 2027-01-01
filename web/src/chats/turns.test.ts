@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from "vitest";
 import { buildTimeline, type TimelineSources } from "@/detail/timeline-model";
-import { chatTurns, type ChatItem } from "@/chats/turns";
+import { chatTurns, type ChatItem, type TurnItem } from "@/chats/turns";
 import type { Handoff, Schedule } from "@/types/chats";
 import type { FeedEvent, Message } from "@/types/core";
 import type { Run } from "@/types/runs";
@@ -69,20 +69,23 @@ function turns(
   return chatTurns(items, { me: "u1", isAgent: (id) => id.startsWith("a"), handoffs, schedules });
 }
 
+const tasksOf = ({ handoffs }: Pick<TurnItem, "handoffs">) =>
+  handoffs.length ? `[${handoffs.map((h) => h.id).join(",")}]` : "";
+
 /**
- * Each item in a word: "me:m1", "them:m2", "turn:r1+m2[h1]", "turn:+m3", "line:…", "later[h2]"; a turn that goes on
- * under what was said meanwhile as "turn:r1+m4 (me:m2)[h1] (me:m3?)", "?" for a message its run did not know of.
+ * Each item in a word: "me:m1", "them:m2", "turn:r1+m2[h1]", "turn:+m3", "line:…", "later[h2]"; a turn going on under
+ * what was said meanwhile is "more:r1[h1]", "more:r1?" under a message its run did not know of.
  */
 const shape = (items: ChatItem[]): string[] =>
   items.map((item) => {
     switch (item.kind) {
       case "message":
         return `${item.mine ? "me" : "them"}:${item.message.id}`;
-      case "turn": {
-        const tasks = ({ handoffs }: Pick<typeof item, "handoffs">) =>
-          handoffs.length ? `[${handoffs.map((h) => h.id).join(",")}]` : "";
-        const more = item.more.map((part) => ` (${shape(part.after).join(" ")}${part.known ? "" : "?"})${tasks(part)}`);
-        return `turn:${item.run?.id ?? ""}${item.reply ? `+${item.reply.id}` : ""}${tasks(item)}${more.join("")}`;
+      case "turn":
+        return `turn:${item.run?.id ?? ""}${item.reply ? `+${item.reply.id}` : ""}${tasksOf(item)}`;
+      case "more": {
+        const part = item.turn.more[item.part - 1];
+        return `more:${item.turn.run?.id}${part?.known ? "" : "?"}${part ? tasksOf(part) : ""}`;
       }
       case "question":
         return `question:${item.decision.id}`;
@@ -111,13 +114,30 @@ describe("a chat's turns", () => {
       [handoff("h1", 2, "r1"), handoff("h2", 5, "r1")],
     );
     // m4 came after the last it took: it starts the next run.
-    expect(shape(items)).toEqual(["me:m1", "turn:r1+m5[h1] (me:m2) (me:m3)[h2] (me:m4?)", "turn:r2"]);
+    expect(shape(items)).toEqual([
+      "me:m1",
+      "turn:r1+m5[h1]",
+      "me:m2",
+      "more:r1",
+      "me:m3",
+      "more:r1[h2]",
+      "me:m4",
+      "more:r1?",
+      "turn:r2",
+    ]);
   });
 
   it("goes on under what its agent wrote as it worked, and not under what came before or after its work", () => {
     const working = { claimed_at: 2000, state: "running" } as const;
     const messages = [message("m1", 1), message("m2", 3), message("m3", 4, { author_id: "a1" })];
-    expect(shape(turns({ messages, runs: [run("r1", 1, working)] }))).toEqual(["me:m1", "turn:r1 (me:m2?) (turn:+m3)"]);
+    expect(shape(turns({ messages, runs: [run("r1", 1, working)] }))).toEqual([
+      "me:m1",
+      "turn:r1",
+      "me:m2",
+      "more:r1?",
+      "turn:+m3",
+      "more:r1",
+    ]);
     const over = run("r1", 1, { claimed_at: 2000, ended_at: 2500 });
     expect(shape(turns({ messages, runs: [over] }))).toEqual(["me:m1", "turn:r1", "me:m2", "turn:+m3"]);
   });
@@ -126,6 +146,52 @@ describe("a chat's turns", () => {
     const messages = [message("m1", 1), message("m2", 3, { author_id: "u2" })];
     const items = turns({ messages, runs: [run("r1", 1, { claimed_at: 2000, state: "running" })] });
     expect(shape(items)).toEqual(["me:m1", "turn:r1", "them:m2"]);
+  });
+
+  it("goes on with each of two runs under what it heard, whoever wrote between them", () => {
+    const items = turns({
+      messages: [
+        message("m1", 1),
+        message("b1", 3, { author_id: "u2" }),
+        message("m2", 4),
+        message("m3", 5, { author_id: "a1", run_id: "r1" }),
+        message("b2", 7, { author_id: "u2" }),
+        message("m4", 8, { author_id: "a1", run_id: "r2" }),
+      ],
+      runs: [
+        run("r1", 1, { claimed_at: 2000, ended_at: 5000 }),
+        run("r2", 3, { asked_by: "u2", claimed_at: 6000, ended_at: 8000, heard_at: 7000, requested_at: 5000 }),
+      ],
+    });
+    expect(shape(items)).toEqual([
+      ...["me:m1", "turn:r1+m3", "them:b1", "turn:r2+m4", "me:m2", "more:r1?", "them:b2", "more:r2"],
+    ]);
+  });
+
+  it("keeps a task no turn made where it is as the reply of a run comes, under what was said first after it", () => {
+    const messages = [message("m1", 1), message("m2", 4), message("m3", 5, { author_id: "a1" })];
+    const made = [handoff("h1", 3, "r-elsewhere")];
+    const working = run("r1", 1, { claimed_at: 2000, heard_at: 4000, state: "running" });
+    const order = ["me:m1", "turn:r1", "me:m2", "more:r1", "turn:+m3[h1]", "more:r1"];
+    expect(shape(turns({ messages, runs: [working] }, made))).toEqual(order);
+    const reply = message("m4", 8, { author_id: "a1", run_id: "r1" });
+    const replied = turns(
+      { messages: [...messages, reply], runs: [{ ...working, state: "done", ended_at: 8000 }] },
+      made,
+    );
+    expect(shape(replied)).toEqual(order.map((s) => (s === "turn:r1" ? "turn:r1+m4" : s)));
+  });
+
+  it("goes on under a reply in a thread, and under a message the server has not placed yet while it works", () => {
+    const thread = [message("m1", 1), message("b1", 3, { author_id: "u2" }), message("m2", 4, { parent_id: "b1" })];
+    const working = run("r1", 1, { claimed_at: 2000, state: "running" });
+    expect(shape(turns({ messages: thread, runs: [working] }))).toEqual([
+      ...["me:m1", "turn:r1", "them:b1", "me:m2", "more:r1?"],
+    ]);
+    // Its time is this computer's, whose clock may be another than the server's.
+    const sent = { ...message("m2", 3), created_seq: undefined } as unknown as Message;
+    const items = turns({ messages: [message("m1", 1), sent], runs: [working] });
+    expect(items.at(-1)).toMatchObject({ kind: "more", turn: { more: [{ since: Infinity }] } });
   });
 
   it("does not go on under what a schedule posted, and keeps a schedule in the part it was made in", () => {
@@ -143,7 +209,7 @@ describe("a chat's turns", () => {
       [],
       [made("s1", 2000), made("s2", 5000)],
     );
-    expect(shape(items)).toEqual(["me:m1", "turn:r1+m4 (me:m2)", "me:m3"]);
+    expect(shape(items)).toEqual(["me:m1", "turn:r1+m4", "me:m2", "more:r1", "me:m3"]);
     expect(
       items.flatMap((i) => (i.kind === "turn" ? [i, ...i.more].map((part) => part.schedules.map((s) => s.id)) : [])),
     ).toEqual([["s1"], ["s2"]]);
@@ -324,5 +390,33 @@ describe("a chat's turns", () => {
       runs: [run("r1", 2), run("r2", 4)],
     });
     expect(shape(items).filter((s) => !s.startsWith("line"))).toEqual(["turn:r1+m1", "goal:e1", "turn:r2+m2"]);
+  });
+
+  it("puts what the check of a goal found under the report of it, not under what its agent said meanwhile", () => {
+    const closed: FeedEvent = {
+      seq: 2,
+      at: 2000,
+      actor_id: "a2",
+      change_id: "ch2",
+      type: "handoff.updated",
+      entity_type: "handoff",
+      entity_id: "h1",
+      scope_type: "chat",
+      scope_id: "c1",
+      data: { row: handoff("h1", 1), outcome: { task: "SVA-1", title: "T", outcome: "done", goal: "e1" } },
+    };
+    const items = turns({
+      events: [closed],
+      messages: [
+        message("m2", 4),
+        message("m3", 5, { author_id: "a1" }),
+        message("m4", 6),
+        message("m5", 7, { author_id: "a1", run_id: "r1" }),
+      ],
+      runs: [run("r1", 2, { claimed_at: 3000, heard_at: 4000, ended_at: 7000 })],
+    });
+    expect(shape(items)).toEqual([
+      ...["line:outcome", "turn:r1+m5", "me:m2", "more:r1", "turn:+m3", "more:r1", "goal:e1", "me:m4", "more:r1?"],
+    ]);
   });
 });

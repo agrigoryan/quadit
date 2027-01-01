@@ -438,6 +438,65 @@ describe("a chat's conversation", () => {
       expect(order(...words)).toEqual(["In red.", "The floor is built.", "Red it is."]);
     });
 
+    it.each([
+      ["not begun", []],
+      ["half said", [{ ...said(2, "Red it", 5000), state: "running" as const }]],
+    ])("says each answer once as the reply that joins them comes with the last one %s", async (how, trailing) => {
+      const server = fakeTranscripts();
+      const id = `r-said-${how}`;
+      open({ runs: [working(id)], messages: asked });
+      await waitFor(() => expect(server.streams).toHaveLength(1));
+      const first = said(1, "The floor is built.", 3000);
+      act(() => server.streams[0]?.send("items", page([first, ...trailing], { ended: false })));
+      await within(log()).findByText("The floor is built.");
+      // The rest of the transcript is on its way as the run ends.
+      let arrive: (answer: unknown) => void = () => undefined;
+      const rest = new Promise((resolve) => void (arrive = resolve));
+      const get = vi.mocked(api.get).getMockImplementation();
+      vi.mocked(api.get).mockImplementation((path, ...more) =>
+        path.includes("/items") ? rest : (get?.(path, ...more) as never),
+      );
+      act(() => {
+        mergeRows("runs", [run({ id, claimed_at: 2000, heard_at: 4000 })]);
+        mergeRows("messages", [reply(id, "The floor is built.\n\nRed it is.")]);
+      });
+      const words = ["The floor is built.", "In red.", "Red it is."];
+      await within(log()).findByText("Red it is.");
+      expect(order(...words)).toEqual(words);
+      await act(async () => arrive(page([{ ...said(2, "Red it is.", 5000), rev: 3 }], { ended: true })));
+      expect(order(...words)).toEqual(words);
+      // Folded, they are one reply; opened again, each is where it was given.
+      const line = () => within(log()).getByRole("button", { name: /^Worked for/ });
+      await userEvent.click(line());
+      expect(order(...words)).toEqual(["In red.", "The floor is built.", "Red it is."]);
+      await userEvent.click(line());
+      expect(order(...words)).toEqual(words);
+    });
+
+    it("keeps what is being written on a question above it", async () => {
+      fakeTranscripts();
+      const id = "r-said-question";
+      const question = { id: "d1", thread_id: "th-c1", question: "Which red?", state: "open", options: [] };
+      open({
+        runs: [working(id)],
+        messages: [message("m1", 1)],
+        events: [
+          {
+            ...theChat(3, "decision.opened", { row: question }),
+            entity_type: "decision",
+            entity_id: "d1",
+            actor_id: "a1",
+          },
+        ],
+      });
+      act(() => mergeRows("decisions", [{ ...question, asked_by: "a1", created_at: 3000, updated_seq: 3 } as never]));
+      const card = (await within(log()).findByText("Which red?")).closest("li");
+      act(() => mergeRows("messages", [message("m2", 4, { body: "In red." })]));
+      await within(log()).findByText("In red.");
+      // The same card, with what its reader had begun in it.
+      expect(within(log()).getByText("Which red?").closest("li")).toBe(card);
+    });
+
     it("opened later, says the reply under the last message it took, above one that waited for the next run", () => {
       const later = message("m4", 6, { body: "And a door." });
       open({
