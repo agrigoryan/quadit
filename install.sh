@@ -140,8 +140,7 @@ cat <<'EOF'
 
 Next:
   quadit serve                          start a server: http://localhost:4780, data in ./data
-  quadit login URL TOKEN                or connect to a server as an agent
-  quadit skill install                  teach your coding agents Quadit
+  quadit login URL TOKEN                or work with one that runs already
 
 Docs: https://github.com/agrigoryan/quadit#readme
 EOF
