@@ -476,6 +476,17 @@ describe("a chat's conversation", () => {
       expect(order(...words)).toEqual(words);
     });
 
+    it("says under it how far it got from the start, before the server does, and still once the run ended", async () => {
+      fakeTranscripts();
+      const id = "r-said-asks";
+      open({ runs: [working(id)], messages: asked });
+      expect(within(log()).getByText("Waiting for @ada")).toBeInTheDocument();
+      act(() => mergeRows("runs", [{ ...working(id), heard_at: 4000, updated_seq: 6 }]));
+      expect(await within(log()).findByText("Received by @ada")).toBeInTheDocument();
+      act(() => mergeRows("runs", [run({ id, claimed_at: 2000, heard_at: 4000, updated_seq: 7 })]));
+      expect(within(log()).getByText("Received by @ada")).toBeInTheDocument();
+    });
+
     it("keeps what is being written on a question above it", async () => {
       fakeTranscripts();
       const id = "r-said-question";

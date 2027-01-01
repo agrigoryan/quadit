@@ -40,6 +40,8 @@ export interface Made {
 
 /** A turn going on under a message that came while its run worked. */
 export interface TurnPart extends Made {
+  /** The message's id. */
+  under: string;
   /** When the message was written: what the run began from then on is this part's. */
   since: number;
   /** The run knew of the message: it took it, or its agent wrote it. */
@@ -156,6 +158,7 @@ function inTurns(
           const [message] = heard;
           if (!message) continue;
           const part = turn.more.push({
+            under: message.id,
             since: message.created_at,
             known: heard.some(
               (one) => one.author_id === turn.run.agent_id || one.created_at <= (turn.run.heard_at ?? 0),

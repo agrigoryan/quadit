@@ -17,7 +17,7 @@ import { useChatTasks, useSharedChat } from "@/chats/data";
 import { MessageBubble } from "@/chats/message-bubble";
 import { useSchedules } from "@/chats/schedules";
 import { OutcomeThinLine } from "@/chats/outcome-line";
-import { chatTurns } from "@/chats/turns";
+import { type ChatItem, chatTurns } from "@/chats/turns";
 import { useCan } from "@/data/access";
 import { useNow } from "@/data/live";
 import { useAttachmentsOn, useLookup, useLookupEvenIfGone, useMe, useMember, useRows } from "@/data/selectors";
@@ -83,6 +83,25 @@ const NO_FILES: Attached[] = [];
 function asksToSay(asks: MessageAsk[] | undefined, message: Message, runs: readonly Run[]): MessageAsk[] | undefined {
   const starts = runs.some((run) => isOpenRun(run) && (run.claimed_at ?? Infinity) >= message.created_at);
   return starts && asks?.every((ask) => ask.state === "waiting") ? undefined : asks;
+}
+
+/**
+ * How far each message to a run seen at work got, by what the run's row
+ * says: there from the moment it is sent, where the server's own word of it
+ * (useAsks) comes later and would push down what the agent said meanwhile.
+ */
+function asksOfWatched(items: readonly ChatItem[], watched: ReadonlySet<string>, handleOf: (id: string) => string) {
+  const out: Record<string, MessageAsk[]> = {};
+  for (const item of items) {
+    if (item.kind !== "turn" || !item.run || !watched.has(item.run.id)) continue;
+    const { run } = item;
+    for (const { under, known } of item.more) {
+      if (!known && !isOpenRun(run)) continue;
+      const state = known ? "received" : run.stop_requested_at ? "next_run" : "waiting";
+      out[under] = [{ agent: handleOf(run.agent_id), state }];
+    }
+  }
+  return out;
 }
 
 interface Props {
@@ -169,6 +188,10 @@ export function Conversation({ chat, loading, waiting }: Props) {
     () => chatTurns(timeline, { me, isAgent: (id) => members[id]?.kind === "agent", handoffs, schedules, watched }),
     [timeline, me, members, handoffs, schedules, watched],
   );
+  const sent = useMemo(
+    () => asksOfWatched(items, watched, (id) => (members[id] ? `@${members[id].handle}` : t("common.agent"))),
+    [items, watched, members],
+  );
   const shared = useSharedChat(chat);
   const chatTasks = useChatTasks(chat);
   const tasks = useMemo(() => new Map(chatTasks.map((item) => [item.task.id, item])), [chatTasks]);
@@ -230,7 +253,7 @@ export function Conversation({ chat, loading, waiting }: Props) {
                           on={on}
                           files={files[item.message.id] ?? NO_FILES}
                           readOnly={readOnly}
-                          asks={asksToSay(asks[item.message.id], item.message, runs)}
+                          asks={asksToSay(asks[item.message.id] ?? sent[item.message.id], item.message, runs)}
                         />
                       </li>
                     );
