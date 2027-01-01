@@ -19,6 +19,7 @@ import { fakeTranscripts, page } from "@/test/fake-transcript";
 import { WithQuery } from "@/test/query";
 import type { Message, Decision, FeedEvent, Member, Task, User, Workspace } from "@/types/core";
 import type { Run } from "@/types/runs";
+import type { TranscriptItem } from "@/types/transcript";
 import { Timeline } from "@/detail/timeline";
 import { showTranscript, useTranscriptShows } from "@/detail/transcript/shows";
 import { TooltipProvider } from "@/ui/tooltip";
@@ -215,6 +216,100 @@ describe("the timeline", () => {
     act(() => void fireEvent.keyDown(document.body, { key: "d", code: "KeyD" }));
     const card = screen.getByRole("article", { name: "Blue or green?" });
     expect(card.contains(document.activeElement)).toBe(true);
+  });
+});
+
+describe("a comment written as the agent works", () => {
+  const asked = [comment("c1", 1), comment("c2", 4)];
+  const working = (id: string, over: Partial<Run> = {}) =>
+    run({ id, state: "running", cause_seq: 1, requested_at: 1500, claimed_at: 2000, ended_at: undefined, ...over });
+  const said = (ordinal: number, body: string, started_at: number): TranscriptItem => ({
+    ordinal,
+    rev: ordinal,
+    kind: "text",
+    state: "ok",
+    body,
+    started_at,
+  });
+  const list = () => screen.getByRole("list", { name: "" });
+  /** The words given, in the order the page has them, each as often as it does. */
+  const order = (...words: string[]) => {
+    const all = list().textContent ?? "";
+    return words
+      .flatMap((one) =>
+        [...all.matchAll(new RegExp(one.replace(/[.?]/g, "\\$&"), "g"))].map((m) => [m.index, one] as const),
+      )
+      .sort(([a], [b]) => a - b)
+      .map(([, one]) => one);
+  };
+  const reply = (id: string, body: string) => comment("reply", 9, { author_id: "a1", run_id: id, body });
+  const words = ["Comment c1", "The floor first.", "Comment c2", "Red it is."];
+
+  it("has what the agent does next under it, and its reply there when it is done", async () => {
+    const server = fakeTranscripts();
+    const id = "r-goes-on";
+    load({ comments: asked, runs: [working(id)] });
+    show();
+    await waitFor(() => expect(server.streams).toHaveLength(1));
+    const send = (items: TranscriptItem[], ended: boolean) =>
+      act(() => server.streams[0]?.send("items", page(items, { ended })));
+    send([said(1, "The floor first.", 3000), said(2, "Red it is.", 5000)], false);
+    await screen.findByText("Red it is.");
+    expect(order(...words)).toEqual(words);
+    const before = screen.getByText("Comment c2").closest("li");
+    send([], true);
+    act(() => {
+      mergeRows("runs", [working(id, { state: "done", ended_at: 9000, heard_at: 4000, updated_seq: 9 })]);
+      mergeRows("messages", [reply(id, "Red it is.")]);
+    });
+    expect(order(...words)).toEqual(words);
+    expect(screen.getByText("Comment c2").closest("li")).toBe(before);
+    expect(screen.getByText("Red it is.").closest("[id]")).toHaveAttribute("id", "comment-reply");
+  });
+
+  it("has each of several answers where it was given, and the whole reply once its work is folded", async () => {
+    const server = fakeTranscripts();
+    const id = "r-goes-on-joined";
+    load({ comments: asked, runs: [working(id)] });
+    show();
+    await waitFor(() => expect(server.streams).toHaveLength(1));
+    act(() =>
+      server.streams[0]?.send(
+        "items",
+        page([said(1, "The floor first.", 3000), said(2, "Red it is.", 5000)], { ended: true }),
+      ),
+    );
+    await screen.findByText("Red it is.");
+    act(() => {
+      mergeRows("runs", [working(id, { state: "done", ended_at: 9000, heard_at: 4000, updated_seq: 9 })]);
+      mergeRows("messages", [reply(id, "The floor first.\n\nRed it is.")]);
+    });
+    expect(order(...words)).toEqual(words);
+    fireEvent.click(screen.getByRole("button", { name: "Hide what it did" }));
+    expect(order(...words)).toEqual(["Comment c1", "Comment c2", "The floor first.", "Red it is."]);
+  });
+
+  it("opened later, has the reply under the last comment the agent took, as its own card", () => {
+    fakeTranscripts();
+    const id = "r-goes-on-later";
+    load({
+      comments: [...asked, comment("c3", 6), reply(id, "Red it is.")],
+      runs: [working(id, { state: "done", ended_at: 9000, heard_at: 4000 })],
+    });
+    show();
+    expect(order("Comment c2", "Red it is.", "Comment c3")).toEqual(["Comment c2", "Red it is.", "Comment c3"]);
+    expect(screen.queryByText("continued")).toBeNull();
+  });
+
+  it("says at once how far it got when it is for the agent, and nothing when it is not", () => {
+    fakeTranscripts();
+    load({
+      comments: [comment("c1", 1), comment("c2", 4, { body: "@ada in red" }), comment("c3", 5)],
+      runs: [working("r-asks")],
+    });
+    show();
+    expect(screen.getAllByText("Waiting for @ada")).toHaveLength(1);
+    expect(screen.getByText("Waiting for @ada").closest("li")).toHaveTextContent("in red");
   });
 });
 

@@ -14,7 +14,7 @@ import { WithQuery } from "@/test/query";
 import type { Member, Relation, Task, User, Workspace } from "@/types/core";
 import type { Run, RunState, WaitsFor } from "@/types/runs";
 import type { Worktree } from "@/types/worktrees";
-import { RunBlock } from "@/detail/transcript/run-block";
+import { RunAlone } from "@/test/run-alone";
 import { TooltipProvider } from "@/ui/tooltip";
 
 const now = Date.UTC(2026, 11, 17, 12, 0);
@@ -105,7 +105,7 @@ function show(r: Run, waits?: WaitsFor) {
     <MemoryRouter>
       <WithQuery>
         <TooltipProvider>
-          <RunBlock
+          <RunAlone
             run={r}
             newSession={false}
             waits={waits}

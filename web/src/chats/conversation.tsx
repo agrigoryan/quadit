@@ -11,13 +11,13 @@
 
 import { memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { ArrowDown } from "lucide-react";
-import { AgentTurn, TaskCards, useFolds } from "@/chats/agent-turn";
+import { AgentTurn, TaskCards } from "@/chats/agent-turn";
 import { ChatComposer } from "@/chats/chat-composer";
 import { useChatTasks, useSharedChat } from "@/chats/data";
 import { MessageBubble } from "@/chats/message-bubble";
 import { useSchedules } from "@/chats/schedules";
 import { OutcomeThinLine } from "@/chats/outcome-line";
-import { type ChatItem, chatTurns } from "@/chats/turns";
+import { chatTurns } from "@/chats/turns";
 import { useCan } from "@/data/access";
 import { useNow } from "@/data/live";
 import { useAttachmentsOn, useLookup, useLookupEvenIfGone, useMe, useMember, useRows } from "@/data/selectors";
@@ -35,8 +35,10 @@ import { nameOf } from "@/detail/data";
 import { ShowEarlier } from "@/detail/timeline";
 import { useTimelineNews } from "@/detail/timeline-announce";
 import { useStoredRows } from "@/detail/timeline-known";
+import { asksAtOnce } from "@/detail/run-parts";
 import { buildTimeline, type FreshItem, type LineItem } from "@/detail/timeline-model";
 import { useFollowBottom } from "@/detail/transcript/follow";
+import { useFolds } from "@/detail/transcript/run-work";
 import { useTranscriptShows } from "@/detail/transcript/shows";
 import { useAnswerKey } from "@/decisions/answer-key";
 import { useTaskDecisions } from "@/decisions/data";
@@ -83,25 +85,6 @@ const NO_FILES: Attached[] = [];
 function asksToSay(asks: MessageAsk[] | undefined, message: Message, runs: readonly Run[]): MessageAsk[] | undefined {
   const starts = runs.some((run) => isOpenRun(run) && (run.claimed_at ?? Infinity) >= message.created_at);
   return starts && asks?.every((ask) => ask.state === "waiting") ? undefined : asks;
-}
-
-/**
- * How far each message to a run seen at work got, by what the run's row
- * says: there from the moment it is sent, where the server's own word of it
- * (useAsks) comes later and would push down what the agent said meanwhile.
- */
-function asksOfWatched(items: readonly ChatItem[], watched: ReadonlySet<string>, handleOf: (id: string) => string) {
-  const out: Record<string, MessageAsk[]> = {};
-  for (const item of items) {
-    if (item.kind !== "turn" || !item.run || !watched.has(item.run.id)) continue;
-    const { run } = item;
-    for (const { under, known } of item.more) {
-      if (!known && !isOpenRun(run)) continue;
-      const state = known ? "received" : run.stop_requested_at ? "next_run" : "waiting";
-      out[under] = [{ agent: handleOf(run.agent_id), state }];
-    }
-  }
-  return out;
 }
 
 interface Props {
@@ -177,20 +160,20 @@ export function Conversation({ chat, loading, waiting }: Props) {
   );
   const schedules = useSchedules(chat);
   const owner = useMemo(() => ({ id: chat.id, thread_id: chat.thread_id }), [chat.id, chat.thread_id]);
-  const timeline = useMemo(
-    () => buildTimeline(owner, { events, earlier, comments, stored, runs, decisions }),
-    [owner, events, earlier, comments, stored, runs, decisions],
-  );
   const folds = useFolds(runs);
   const { watched } = folds;
+  const timeline = useMemo(
+    () => buildTimeline(owner, { events, earlier, comments, stored, runs, decisions, watched }),
+    [owner, events, earlier, comments, stored, runs, decisions, watched],
+  );
   const members = useLookupEvenIfGone("members");
   const items = useMemo(
-    () => chatTurns(timeline, { me, isAgent: (id) => members[id]?.kind === "agent", handoffs, schedules, watched }),
-    [timeline, me, members, handoffs, schedules, watched],
+    () => chatTurns(timeline, { me, isAgent: (id) => members[id]?.kind === "agent", handoffs, schedules }),
+    [timeline, me, members, handoffs, schedules],
   );
   const sent = useMemo(
-    () => asksOfWatched(items, watched, (id) => (members[id] ? `@${members[id].handle}` : t("common.agent"))),
-    [items, watched, members],
+    () => asksAtOnce(timeline, watched, (id) => (members[id] ? `@${members[id].handle}` : t("common.agent"))),
+    [timeline, watched, members],
   );
   const shared = useSharedChat(chat);
   const chatTasks = useChatTasks(chat);

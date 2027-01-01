@@ -10,37 +10,39 @@
 // agent's comment made from the run's final message) is the block's last
 // message, and the transcript's last words are left out only when they are
 // the reply's; a run with no reply shows its last words, or its summary
-// when its transcript has none. The files it changed close it. A failed,
+// when its transcript has none. Under each message said as it worked it goes
+// on in a block of its own (RunGoesOn, detail/run-parts.ts), its reply in the
+// last of them. The files it changed close it. A failed,
 // stopped or not-started run the server says may be asked again offers
 // Retry (Continue, for one cut short); the latest run of a conversation with nothing open offers, in its
 // menu, a new session.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ChevronRight, Info, MoreHorizontal, Play, RotateCcw, SquarePen } from "lucide-react";
 import { mutate } from "@/data/mutate";
 import { readTaskAgain } from "@/data/task-detail";
-import { retryTranscript, type TranscriptWant, useTranscript } from "@/data/run-items";
+import { retryTranscript } from "@/data/run-items";
 import { useMember, useRow } from "@/data/selectors";
 import { getThreadTaskOrChat, isChat, useThreadTaskOrChat } from "@/data/threads";
 import type { Dict } from "@/data/store";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { ago, exact, lengthOfMs } from "@/lib/time";
-import type { Attached, Message, Decision } from "@/types/core";
+import type { Attached, Decision } from "@/types/core";
 import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
 import { CommentCard, When } from "@/detail/comment-card";
 import type { CommentOn } from "@/detail/comment-actions";
-import type { Earlier } from "@/detail/timeline-model";
+import type { Earlier, RunBlockItem } from "@/detail/timeline-model";
 import { Entries } from "@/detail/transcript/entries";
 import { ReviewNotes } from "@/detail/transcript/review-notes";
 import { RunFacts, RunFiles } from "@/detail/transcript/run-facts";
 import { RunTree } from "@/detail/transcript/run-place";
 import { NewSessionDialog } from "@/detail/transcript/new-session";
 import { RunStop, SilentNote, StoppedNote } from "@/detail/transcript/run-stop";
+import { type Folds, useRunWork, useSeen } from "@/detail/transcript/run-work";
 import { useTranscriptShows } from "@/detail/transcript/shows";
 import { doingNow, planOf } from "@/detail/transcript/plan";
 import { heardFrom, thinkingNow } from "@/detail/transcript/stage";
-import { type Entry, entriesOf } from "@/detail/transcript/stretches";
 import { useWhatItDid } from "@/detail/transcript/what-it-did";
 import { Asked, RepliedOn, StateMark, Waits } from "@/insights/agents/run-row";
 import {
@@ -59,63 +61,6 @@ import { Button, IconButton } from "@/ui/button";
 import { Markdown } from "@/ui/markdown";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/ui/menu";
 
-/** True once the element has been on screen: an ended run's transcript is read when it is scrolled to. */
-export function useSeen(ref: React.RefObject<HTMLElement | null>, wanted: boolean): boolean {
-  const [seen, setSeen] = useState(false);
-  useEffect(() => {
-    const element = ref.current;
-    if (!wanted || seen || !element || typeof IntersectionObserver === "undefined") return;
-    const watch = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) setSeen(true);
-    });
-    watch.observe(element);
-    return () => watch.disconnect();
-  }, [ref, wanted, seen]);
-  return seen;
-}
-
-/** Bytes past which a run's final message was cut for its reply (the server keeps 64 KiB of it). */
-const REPLY_MOST = 64 * 1024;
-
-/** The agent's words among a run's entries. */
-type Words = Extract<Entry, { kind: "text" }>;
-
-/** The last words of a run, its transcript's last text, for a run that ended with no reply. */
-export const lastWords = (entries: readonly Entry[]) =>
-  entries.findLast((entry): entry is Words => entry.kind === "text");
-
-/**
- * The entries whose words the reply says, left out of the work so that they
- * are not said twice: the transcript's last words, when they are the reply's
- * once trimmed, or the reply is their start because it was cut, or (`whole`
- * false: the end of the transcript is still on its way) they are the
- * reply's start; or, in a run that answered more than once as it heard
- * messages, each of its answers, which the server joins into one reply with
- * a blank line between. None when the reply says something else.
- */
-export function saidByReply(entries: readonly Entry[], reply: string, whole = true): ReadonlySet<Entry> {
-  const last = lastWords(entries);
-  const words = last?.item.body?.trim();
-  if (!last || !words) return new Set();
-  let left = reply.trim();
-  if (
-    left === words ||
-    (!whole && left.startsWith(words)) ||
-    (left && words.startsWith(left) && new TextEncoder().encode(words).length > REPLY_MOST)
-  )
-    return new Set([last]);
-  const answers = new Set<Entry>();
-  for (const entry of entries.toReversed()) {
-    const answer = entry.kind === "text" ? entry.item.body?.trim() : "";
-    if (!answer) continue;
-    if (left === answer) return answers.add(entry);
-    if (!left.endsWith(`\n\n${answer}`)) continue;
-    answers.add(entry);
-    left = left.slice(0, -answer.length).trimEnd();
-  }
-  return new Set();
-}
-
 /** How long a run has worked or worked, in words; not of one that began under a minute ago. */
 function worked(run: Run, now: number): string | null {
   const ms = workedMs(run, now);
@@ -123,82 +68,55 @@ function worked(run: Run, now: number): string | null {
   return t(run.ended_at ? "transcript.took" : "agents.run.working", { duration: lengthOfMs(ms) });
 }
 
-const NOTHING_SAID: ReadonlySet<Entry> = new Set();
-
-interface Props {
-  run: Run;
-  /** The agent's reply, which a done run posts, with the thread under it. */
-  reply?: { comment: Message; replies: Message[] };
-  /** Its reply is on a question it asked: the question's card says it, and the block leads there. */
-  repliedOn?: { decision: Decision; comment: Message };
-  /** The reply is said further down, after what the run heard: here is its work alone. */
-  replyBelow?: boolean;
-  /** A new session of the agent's program began with this run. */
-  newSession: boolean;
-  /** The open question its agent asked on the task since, given for its newest run there. */
-  question?: Decision;
-  /** Why it waits, for a queued run. */
-  waits?: WaitsFor;
-  now: number;
+/** What a block of a run and those it goes on in are given alike. */
+interface Shared {
+  item: RunBlockItem;
+  folds: Folds;
   /** What the reply's thread needs, as the timeline gives each comment card. */
   on: CommentOn;
   readOnly: boolean;
   files: Dict<Attached[]>;
   history: Dict<Earlier[]>;
+}
+
+/** The run's work by its blocks, and whether the reader has it open: as it was seen at work, or as they chose. */
+function useBlockWork({ item, folds }: Shared, seen: boolean) {
+  const { run, more, ends } = item;
+  const watched = folds.watched.has(run.id);
+  const opened = folds.chosen[run.id] ?? watched;
+  const reply = item.reply?.comment ?? item.repliedOn?.comment;
+  const work = useRunWork({ run, reply, more, ends, watched, expanded: opened, lastApart: !opened }, seen);
+  // What it left behind closes its last block: where it was watched, not above what was read since.
+  return { ...work, opened, closes: watched ? ends : 0 };
+}
+
+interface Props extends Shared {
+  /** The open question its agent asked on the task since, given for its newest run there. */
+  question?: Decision;
+  /** Why it waits, for a queued run. */
+  waits?: WaitsFor;
+  now: number;
   /** The server says the reader may ask it again (run.retry). */
   retryable?: boolean;
   /** Its conversation may start afresh from here (session.fresh): it is the latest, and nothing of it is open. */
   fresh?: boolean;
 }
 
-export function RunBlock({
-  run,
-  reply,
-  repliedOn,
-  replyBelow,
-  newSession,
-  question,
-  waits: told,
-  now,
-  on,
-  readOnly,
-  files,
-  history,
-  retryable,
-  fresh,
-}: Props) {
+export function RunBlock({ question, waits: told, now, retryable, fresh, ...shared }: Props) {
+  const { item, folds, on, readOnly, files, history } = shared;
+  const { run, reply, repliedOn, newSession } = item;
   const agent = useMember(run.agent_id);
   const askedBy = useMember(run.asked_by);
   const task = useThreadTaskOrChat(run.thread_id);
   const shows = useTranscriptShows();
   const block = useRef<HTMLElement>(null);
-  const open = isOpenRun(run);
-  const live = run.state === "claimed" || run.state === "running";
-  const [opened, setOpened] = useState(live);
   const [details, setDetails] = useState(false);
   const [freshing, setFreshing] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
-  // Open as it starts to work; its end leaves it as the reader has it.
-  const [wasLive, setWasLive] = useState(live);
-  if (wasLive !== live) {
-    setWasLive(live);
-    if (live) setOpened(true);
-  }
-  const seen = useSeen(block, !open);
-  // Followed while it works, on screen or not: the pill and the side box hear its rows (data/run-items.ts).
-  const want: TranscriptWant = live ? "live" : !open && (opened || seen) ? "once" : "none";
-  const transcript = useTranscript(run.id, want);
-  // A transcript that has ended is said and done, whatever the run's row still says: nothing in it is still being written.
-  const said = !open || transcript.ended;
-  const all = useMemo(() => entriesOf(transcript.items, shows, said), [transcript.items, shows, said]);
-  const replyComment = reply?.comment ?? repliedOn?.comment;
-  const replied = run.state === "done" && !!replyComment;
-  const replyWords = replyComment?.body ?? "";
-  // The reply says the run's last words: they are not said twice.
-  const entries = useMemo(() => {
-    const repeated = replied ? saidByReply(all, replyWords, transcript.ended) : NOTHING_SAID;
-    return repeated.size > 0 ? all.filter((entry) => !repeated.has(entry)) : all;
-  }, [all, replied, replyWords, transcript.ended]);
+  const seen = useSeen(block, !isOpenRun(run));
+  const work = useBlockWork(shared, seen);
+  const { transcript, live, ended, opened, drawn, words, folding, closes } = work;
+  const entries = drawn[0] ?? [];
   const thinking = useMemo(
     () => thinkingNow(run, { items: transcript.items, ended: transcript.ended }),
     [run, transcript.items, transcript.ended],
@@ -224,12 +142,9 @@ export function RunBlock({
     run.state !== "requested" &&
     run.state !== "not_started" &&
     transcript.state !== "none" &&
-    !(transcript.state === "ready" && transcript.ended && entries.length === 0);
-  const ended = !open;
+    !(transcript.state === "ready" && transcript.ended && !folding);
   // What it did, on the line that opens it.
   const did = useWhatItDid(ended, transcript, shows);
-  const last = lastWords(all);
-  const words = !replied && ended && !opened ? last : undefined;
   const notes = "flex flex-col gap-0.5 text-xs text-ink-2";
   const waits = waitsNow(run, told);
   const silent = silentMs(run, told, heardFrom(run, transcript), now);
@@ -357,11 +272,11 @@ export function RunBlock({
           )}
 
           {/* There from its first words on: come later, it would push them down. */}
-          {hasWork && (ended || entries.length > 0) && (
+          {hasWork && (ended || folding) && (
             <button
               type="button"
               aria-expanded={opened}
-              onClick={() => setOpened(!opened)}
+              onClick={() => folds.choose(run.id, !opened)}
               className="-ml-1 flex w-fit items-center gap-1 rounded-sm px-1 text-left text-xs text-ink-2 hover:bg-hover hover:text-ink max-md:min-h-9"
             >
               <ChevronRight className={cx("size-3 shrink-0 transition-transform", opened && "rotate-90")} aria-hidden />
@@ -382,15 +297,13 @@ export function RunBlock({
           )}
           {opened && entries.length > 0 && <Entries entries={entries} settled={transcript.caughtUp} />}
 
-          {words?.kind === "text" && <Markdown text={words.item.body ?? ""} tight by="agent" />}
-          {/* Its summary is all there is of its last words while its transcript holds none: shown, opened or not. */}
-          {!replied && ended && !last && run.summary && <Markdown text={run.summary} tight by="agent" />}
+          {words.part === 0 && !reply && !repliedOn && words.body && <Markdown text={words.body} tight by="agent" />}
 
-          <RunTree run={run} />
-          <RunFiles run={run} />
+          {closes === 0 && <RunTree run={run} />}
+          {closes === 0 && <RunFiles run={run} />}
         </div>
 
-        {reply && !replyBelow && (
+        {reply && words.part === 0 && (
           <div className="border-t border-line">
             <CommentCard
               on={on}
@@ -399,13 +312,69 @@ export function RunBlock({
               replies={reply.replies}
               files={files}
               history={history}
+              says={words.body}
               inRun
             />
           </div>
         )}
-        {verdict && <ReviewNotes notes={review.notes} />}
+        {verdict && words.part === 0 && <ReviewNotes notes={review.notes} />}
       </article>
     </div>
+  );
+}
+
+/**
+ * A run going on under what was said as it worked: what it did since, then
+ * its reply when this is its last block. With nothing in it yet, nothing.
+ */
+export function RunGoesOn({ part, ...shared }: Shared & { part: number }) {
+  const { item, on, readOnly, files, history } = shared;
+  const { run, reply, repliedOn } = item;
+  const agent = useMember(run.agent_id);
+  const { transcript, opened, drawn, words, closes } = useBlockWork(shared, false);
+  const entries = opened ? (drawn[part] ?? []) : [];
+  const says = part === words.part;
+  const body = says && !reply && !repliedOn ? words.body : undefined;
+  return (
+    <article
+      aria-label={t("transcript.goesOnBlock", { agent: agent ? `@${agent.handle}` : t("common.agent") })}
+      className="rounded-lg border border-line"
+    >
+      {/* Laid out as the reply is, so that words with nothing above them stay where they are as they become it. */}
+      {(entries.length > 0 || body) && (
+        <div className="px-3 py-2.5">
+          <div className="flex h-6 items-center gap-2">
+            <Avatar member={agent} size="sm" />
+            <span className="min-w-0 truncate text-sm font-medium">{agent?.name ?? t("common.agent")}</span>
+            <span className="text-xs text-ink-2">{t("transcript.goesOn")}</span>
+          </div>
+          <div className="mt-1 flex flex-col gap-2.5 pl-7">
+            {entries.length > 0 && <Entries entries={entries} settled={transcript.caughtUp} />}
+            {body && <Markdown text={body} tight by="agent" />}
+          </div>
+        </div>
+      )}
+      {reply && says && (
+        <div className={cx(entries.length > 0 && "border-t border-line")}>
+          <CommentCard
+            on={on}
+            readOnly={readOnly}
+            comment={reply.comment}
+            replies={reply.replies}
+            files={files}
+            history={history}
+            says={words.body}
+            inRun
+          />
+        </div>
+      )}
+      {part === closes && (
+        <div className="flex flex-col gap-2.5 pr-3 pb-3 pl-10 empty:hidden">
+          <RunTree run={run} />
+          <RunFiles run={run} />
+        </div>
+      )}
+    </article>
   );
 }
 

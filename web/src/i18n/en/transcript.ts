@@ -5,6 +5,9 @@
 export const transcript = {
   // A run's block, named for screen readers: "@ada's work: Ann assigned it".
   "transcript.block": "{agent}'s work: {title}",
+  // On a block under a comment written as the run worked, after the agent's name.
+  "transcript.goesOn": "continued",
+  "transcript.goesOnBlock": "{agent}'s work, continued",
   "transcript.details": "Details",
   "transcript.detailsHide": "Hide details",
   "transcript.showWork": "Show what it did",

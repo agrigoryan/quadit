@@ -76,20 +76,22 @@ function timeline(sources: Partial<TimelineSources>): TimelineItem[] {
   );
 }
 
-/** Each item by what it is: "comment:c1", "run:r1", "question:d1", or a line's words. */
+/** Each item by what it is: "comment:c1", "run:r1", "on:r1" where the run goes on ("on:r1+reply" with its reply), "question:d1", or a line's words. */
 const said = (items: TimelineItem[]) =>
   items.map((item) =>
     item.kind === "comment"
       ? `comment:${item.comment.id}`
       : item.kind === "run"
         ? `run:${item.run.id}`
-        : item.kind === "question"
-          ? `question:${item.decision.id}`
-          : item.kind === "fresh"
-            ? `fresh:${item.agentId}`
-            : item.kind === "outcome"
-              ? `outcome:${item.outcome.task}:${item.outcome.outcome}`
-              : item.phrases.join(", "),
+        : item.kind === "more"
+          ? `on:${item.of.run.id}${item.part === item.of.ends && item.of.reply ? "+reply" : ""}`
+          : item.kind === "question"
+            ? `question:${item.decision.id}`
+            : item.kind === "fresh"
+              ? `fresh:${item.agentId}`
+              : item.kind === "outcome"
+                ? `outcome:${item.outcome.task}:${item.outcome.outcome}`
+                : item.phrases.join(", "),
   );
 
 beforeEach(() => {
@@ -246,17 +248,28 @@ describe("buildTimeline", () => {
       },
     };
     const at = (id: "heard" | "other") => sources.comments[id].created_at;
-    const items = timeline({ ...sources, runs: [run("r1", { asked_by: "u1", cause_seq: 10, heard_at: at("other") })] });
+    const heardOne = run("r1", { asked_by: "u1", cause_seq: 10, claimed_at: 11_000, heard_at: at("other") });
+    const items = timeline({ ...sources, runs: [heardOne] });
     expect(said(items)).toEqual([
       "comment:c1",
       "run:r1",
       "comment:heard",
-      "comment:reply",
+      "on:r1+reply",
       "comment:other",
       "comment:later",
+      "on:r1",
     ]);
-    expect(items[1]).toMatchObject({ kind: "run", replyBelow: true, reply: { comment: reply } });
-    expect(items[3]).toMatchObject({ kind: "comment", replies: [answer] });
+    expect(items[1]).toMatchObject({ kind: "run", reply: { comment: reply, replies: [answer] } });
+    // Seen at work, its reply stays where its last words were said: under the last message, heard or not.
+    expect(said(timeline({ ...sources, runs: [heardOne], watched: new Set(["r1"]) }))).toEqual([
+      "comment:c1",
+      "run:r1",
+      "comment:heard",
+      "on:r1",
+      "comment:other",
+      "comment:later",
+      "on:r1+reply",
+    ]);
   });
 
   it("puts the reply of a run after what its agent answered as it worked", () => {
@@ -274,14 +287,23 @@ describe("buildTimeline", () => {
         next: comment("next", 16, { author_id: "a1" }),
       },
     };
-    const heard = { asked_by: "u1", agent_id: "a1", cause_seq: 10, heard_at: sources.comments.heard.created_at };
+    const heard = {
+      asked_by: "u1",
+      agent_id: "a1",
+      cause_seq: 10,
+      claimed_at: 11_000,
+      heard_at: sources.comments.heard.created_at,
+      ended_at: 15_000,
+    };
     expect(said(timeline({ ...sources, runs: [run("r1", heard)] }))).toEqual([
       "comment:c1",
       "run:r1",
       "comment:heard",
+      "on:r1",
       "comment:answer",
-      "comment:reply",
+      "on:r1+reply",
       "comment:later",
+      "on:r1",
       "comment:next",
     ]);
     // The next run, asked by what was written before that answer, follows it, the reply there yet or not.
@@ -297,16 +319,17 @@ describe("buildTimeline", () => {
       ev(seq, "message.created", { entity_id: ["c1", "heard", "later", "answer", "reply"][i] }),
     );
     const next = run("r2", { asked_by: "u2", agent_id: "a1", cause_seq: 13, requested_at: 99_000 });
-    const order = ["comment:c1", "run:r1", "comment:heard", "comment:later", "comment:answer"];
+    const order = ["comment:c1", "run:r1", "comment:heard", "on:r1", "comment:later", "comment:answer"];
     const { next: _, ...replied } = between.comments;
     expect(said(timeline({ events: between.events, comments: replied, runs: [run("r1", heard), next] }))).toEqual([
       ...order,
-      "comment:reply",
+      "on:r1+reply",
       "run:r2",
     ]);
     const { reply: __, ...working } = replied;
     expect(said(timeline({ events: between.events, comments: working, runs: [run("r1", heard), next] }))).toEqual([
       ...order,
+      "on:r1",
       "run:r2",
     ]);
   });
@@ -325,7 +348,7 @@ describe("buildTimeline", () => {
     };
     const started = { asked_by: "u1", cause_seq: 10, claimed_at: sources.comments.waited.created_at + 1 };
     const items = timeline({ ...sources, runs: [run("r1", started)] });
-    expect(said(items)).toEqual(["comment:c1", "comment:waited", "run:r1", "comment:since"]);
+    expect(said(items)).toEqual(["comment:c1", "comment:waited", "run:r1", "comment:since", "on:r1"]);
     expect(items[2]).toMatchObject({ kind: "run", reply: { comment: sources.comments.reply } });
     const waiting = timeline({ ...sources, runs: [run("r1", { ...started, claimed_at: undefined })] });
     expect(said(waiting)).toEqual(["comment:c1", "run:r1", "comment:waited", "comment:since"]);

@@ -16,8 +16,8 @@ import { WithQuery } from "@/test/query";
 import type { Member, Task, User, Workspace } from "@/types/core";
 import type { Run } from "@/types/runs";
 import type { TranscriptItem } from "@/types/transcript";
-import { RunBlock } from "@/detail/transcript/run-block";
 import { showTranscript } from "@/detail/transcript/shows";
+import { RunAlone } from "@/test/run-alone";
 import { TooltipProvider } from "@/ui/tooltip";
 
 /** The length of every text react-markdown was asked to read, in order. */
@@ -106,7 +106,7 @@ describe("a long text as it is said", () => {
         <WithQuery>
           <TooltipProvider>
             <Around>
-              <RunBlock run={run} newSession={false} now={now} on={{ task }} readOnly={false} files={{}} history={{}} />
+              <RunAlone run={run} newSession={false} now={now} on={{ task }} readOnly={false} files={{}} history={{}} />
             </Around>
           </TooltipProvider>
         </WithQuery>

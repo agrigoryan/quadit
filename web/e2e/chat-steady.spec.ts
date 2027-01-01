@@ -384,3 +384,44 @@ test("a task's timeline only grows while its agent works, and its reply keeps th
   const drawn = places(frames, LAST).flatMap((at) => at ?? []);
   expect(new Set(drawn.map((d) => `${d.left} ${d.letters}`)).size, "its last words changed their look").toBe(1);
 });
+
+test("a comment written as a task's agent works stays where it is, what the agent does next and its reply under it", async ({
+  page,
+  agents,
+  project,
+  handle,
+}) => {
+  const gate = randomUUID();
+  const rest = [{ hear: true }, { quadit: ["comment", "{key}", "They stay."] }, ...work().slice(2)];
+  await agents.play([claude.init(), claude.text("m0", FIRST), agents.gate(gate), ...rest]);
+  const key = await project.newTask(ASKED, `assignee=@${handle}`);
+  await page.goto(`/${WORKSPACE.slug}/task/${key}`);
+  const activity = page.getByRole("region", { name: "Activity" });
+  await expect(activity.getByText(FIRST)).toBeVisible({ timeout: 30_000 });
+  const followed = [FIRST, KEEP, "They stay.", "The walls can stay.", LAST];
+  await measure(page, 'section[aria-label="Activity"] ol', followed);
+  const box = activity.getByRole("textbox", { name: /comment/i });
+  await box.fill(KEEP);
+  await box.press("ControlOrMeta+Enter");
+  await expect(activity.getByText(`Waiting for @${handle}`)).toBeVisible();
+  await agents.release(gate);
+  await expect(activity.getByText("Hide what it did")).toBeVisible({ timeout: 30_000 });
+  await expect(activity.getByText("Done", { exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(activity.getByText("nothing else in the level had to move.")).toHaveCount(1);
+
+  const frames = await measured(page);
+  expect(shrinks(frames), "the timeline got shorter").toEqual([]);
+  // The reply is a comment, with its own line above it: its words make room for that, and go nowhere else.
+  for (const words of followed.slice(0, -1)) expect(places(frames, words), `"${words}" moved`).toHaveLength(1);
+  const last = places(frames, LAST).flatMap((at) => at ?? []);
+  expect(new Set(last.map((d) => `${d.left} ${d.letters}`)).size, "its last words changed their look").toBe(1);
+  expect(Math.max(...last.map((d) => d.top)) - Math.min(...last.map((d) => d.top))).toBeLessThan(80);
+  const tops = followed.map((words) => frames.at(-1)?.words[words]?.[0]?.top ?? -1);
+  expect(tops).toEqual([...tops].sort((a, b) => a - b));
+
+  // Opened again: its work folded above, its reply under what it took and answered.
+  await page.reload();
+  await expect(activity.getByText(/^Ran /)).toBeVisible();
+  const said = (await activity.innerText()).replace(/\s+/g, " ");
+  expect(said).toMatch(/Keep the torches\..*They stay\..*The arena is round now/);
+});

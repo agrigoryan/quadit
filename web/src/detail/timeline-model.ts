@@ -2,8 +2,8 @@
 // short lines, its comments messages, its agents' runs blocks and its
 // questions cards, each at the place it was asked, all in the feed's order.
 // A run sits after what it was given when it started, its reply in its
-// block, or, when it heard messages as it worked, after the last of them; and a new session a person asked
-// for is a divider where they asked it. Changes one actor makes within a
+// block, and goes on under what was said as it worked (detail/run-parts.ts);
+// and a new session a person asked for is a divider where they asked it. Changes one actor makes within a
 // minute share a line. Things taken away (a comment deleted, a file or link
 // removed) are quiet lines, so the record has no holes. A long history is
 // read newest first: it starts at the first event read.
@@ -13,6 +13,7 @@ import type { Dict } from "@/data/store";
 import type { Attachment, Message, Decision, FeedEvent, Relation, TaskLink } from "@/types/core";
 import { isOpenRun, type Run } from "@/types/runs";
 import type { Handoff, HandoffOutcome } from "@/types/chats";
+import { goingOn, knewOf, type RunGoesOnItem, type RunPart } from "@/detail/run-parts";
 import { type Known, knownRows, type StoredRows } from "@/detail/timeline-known";
 import {
   answersPhrase,
@@ -63,8 +64,10 @@ export interface RunBlockItem {
   reply?: Thread;
   /** Its reply is on a question it asked, which was asked back about: the question's card says it. */
   repliedOn?: { decision: Decision; comment: Message };
-  /** The reply is said further down, after what the run heard: a comment item of its own. */
-  replyBelow?: boolean;
+  /** The parts it goes on in, under what was said as it worked: each an item of its own there. */
+  more: RunPart[];
+  /** The part its reply is in, 0 for where it begins. */
+  ends: number;
   /** The run began a new session of its agent's program: the one before it in the conversation had another. */
   newSession: boolean;
 }
@@ -99,7 +102,8 @@ export interface OutcomeItem {
   outcome: HandoffOutcome;
 }
 
-export type TimelineItem = LineItem | CommentItem | RunBlockItem | QuestionItem | FreshItem | OutcomeItem;
+export type TimelineItem =
+  LineItem | CommentItem | RunBlockItem | RunGoesOnItem | QuestionItem | FreshItem | OutcomeItem;
 
 /** What a task's timeline is made from. */
 export interface TimelineSources {
@@ -122,6 +126,8 @@ export interface TimelineSources {
   runs: Run[];
   /** The task's live questions. */
   decisions: Decision[];
+  /** The runs the reader saw at work: what they did stays under the messages it was drawn under. */
+  watched?: ReadonlySet<string>;
 }
 
 const MERGE_WINDOW = 60_000;
@@ -474,6 +480,8 @@ function runCards(
         at: run.requested_at,
         run,
         reply: replies.get(run.id),
+        more: [],
+        ends: 0,
         newSession: before !== undefined && before !== run.generation,
       };
       // Half a place on: after its cause, before whatever came next.
@@ -482,33 +490,25 @@ function runCards(
 }
 
 /**
- * The replies of runs that heard messages as they worked, each a comment
- * after the last one its run heard: what its person wrote after the run
- * started, up to heard_at. What a schedule posts in that person's name is
- * never heard so: it waits for a run of its own. What the agent itself
- * wrote meanwhile (its answer to what it heard) comes before its reply too,
- * and the next run of its session after both.
+ * Puts each run after all of the one before it in its session, which may
+ * reach further down than where that one sits: to the last message it knew
+ * of, its reply under it.
  */
-function repliesAfterWhatWasHeard(cards: RunCard[], atoms: Atom[]): Atom[] {
-  const out: Atom[] = [];
+function putAfterTheRunBefore(cards: RunCard[], atoms: Atom[]) {
   /** How far down the runs of each session reach so far. */
   const reached = new Map<string, number>();
   for (const card of cards) {
-    const { run, reply } = card.item;
+    const { run } = card.item;
     card.seq = Math.max(card.seq, reached.get(run.session_id) ?? 0);
-    const heardAt = run.heard_at;
-    if (!heardAt) continue;
-    const heard = saidAfter(run.asked_by, card.seq, atoms, (said) => !said.schedule_id && said.created_at <= heardAt);
-    if (heard.length === 0) continue;
-    const until = reply?.comment.created_at ?? run.ended_at ?? Infinity;
-    const answered = saidAfter(run.agent_id, Math.max(...heard), atoms, (said) => said.created_at <= until);
-    const last = Math.max(...heard, ...answered);
-    reached.set(run.session_id, last + 0.5);
-    if (!reply) continue;
-    card.item.replyBelow = true;
-    out.push({ kind: "comment", at: reply.comment.created_at, seq: last + 0.25, thread: reply });
+    const known = atoms.flatMap((atom) =>
+      atom.kind === "comment" &&
+      atom.seq > card.seq &&
+      [atom.thread.comment, ...atom.thread.replies].some((said) => knewOf(said, run))
+        ? [atom.seq]
+        : [],
+    );
+    if (known.length > 0) reached.set(run.session_id, Math.max(...known) + 0.5);
   }
-  return out;
 }
 
 /** Whether a comment was written at or after a place in the feed; one not yet placed (just written here) was. */
@@ -542,7 +542,7 @@ function reachesInto(atom: Atom, start: number): boolean {
 
 export function buildTimeline(owner: TimelineOwner, sources: TimelineSources): TimelineItem[] {
   const taskId = owner.id;
-  const { events, comments, stored, runs, decisions, earlier } = sources;
+  const { events, comments, stored, runs, decisions, earlier, watched } = sources;
   const withDecision = new Set(events.filter((ev) => ev.type.startsWith("decision.")).map((ev) => ev.change_id));
   const known = knownRows(events, stored);
   const questions = new Map(decisions.map((d) => [d.id, d]));
@@ -587,7 +587,8 @@ export function buildTimeline(owner: TimelineOwner, sources: TimelineSources): T
   const cards = runCards(events, points, runs, replies, atoms);
   const onQuestions = repliesOnQuestions(owner.thread_id, comments, questions);
   for (const { item } of cards) item.repliedOn = onQuestions.get(item.run.id);
-  atoms.push(...repliesAfterWhatWasHeard(cards, atoms), ...cards);
+  putAfterTheRunBefore(cards, atoms);
+  atoms.push(...cards);
   const tieOf = (atom: Atom) => (atom.kind === "run" ? atom.tie : "");
   const start = earlier ? (events[0]?.seq ?? 0) : 0;
   const shown = start > 0 ? atoms.filter((atom) => atom.seq >= start || reachesInto(atom, start)) : atoms;
@@ -657,7 +658,7 @@ export function buildTimeline(owner: TimelineOwner, sources: TimelineSources): T
       quiet: quiet || undefined,
     });
   }
-  return items;
+  return goingOn(items, watched);
 }
 
 /** An earlier wording of a comment, and when it was replaced. */

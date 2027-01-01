@@ -11,7 +11,7 @@
 //
 // What was said to the run as it worked, and what its agent answered, stand
 // where they came, and the turn goes on under each, in a part of its own
-// (chats/turns.ts): the work begun since, then the reply. One line folds
+// (detail/run-parts.ts): the work begun since, then the reply. One line folds
 // the work of all of them. Opened again later, the reply is under the last
 // message the run knew of, as anyone who reads the answer expects it.
 //
@@ -30,7 +30,7 @@ import type { ChatTask } from "@/chats/data";
 import { ScheduleCard } from "@/chats/schedules";
 import { TaskCard } from "@/chats/task-card";
 import type { Made, TurnItem } from "@/chats/turns";
-import { retryTranscript, type TranscriptWant, useTranscript } from "@/data/run-items";
+import { retryTranscript } from "@/data/run-items";
 import { useMember } from "@/data/selectors";
 import type { Dict } from "@/data/store";
 import { chatOwner } from "@/data/threads";
@@ -39,12 +39,11 @@ import { Entries } from "@/detail/transcript/entries";
 import { doingNow, planOf } from "@/detail/transcript/plan";
 import { RunFacts, RunFiles } from "@/detail/transcript/run-facts";
 import { RunTree } from "@/detail/transcript/run-place";
-import { splitAt } from "@/detail/transcript/parts";
-import { lastWords, RetryButton, saidByReply, useSeen } from "@/detail/transcript/run-block";
+import { RetryButton } from "@/detail/transcript/run-block";
 import { RunStop, SilentNote, StoppedNote } from "@/detail/transcript/run-stop";
+import { type Folds, useRunWork, useSeen } from "@/detail/transcript/run-work";
 import { useTranscriptShows } from "@/detail/transcript/shows";
 import { heardFrom, thinkingNow } from "@/detail/transcript/stage";
-import { type Entry, entriesOf } from "@/detail/transcript/stretches";
 import { useWhatItDid } from "@/detail/transcript/what-it-did";
 import { RepliedOn, Waits } from "@/insights/agents/run-row";
 import { isInCircles, isInterrupted, silentMs, startedAt, waitsNow, workedMs } from "@/insights/agents/run-state";
@@ -102,23 +101,6 @@ function FoldMark({ run, waits }: { run: Run; waits: WaitsFor | undefined }) {
   );
 }
 
-/** How the reader has the work of each run of a chat: kept for the chat, since a turn is several items of its list. */
-export interface Folds {
-  /** The runs seen at work: their words stay where they were said, and their end folds nothing under the reader's eye. */
-  watched: ReadonlySet<string>;
-  /** What the reader chose, by run: open or folded. */
-  chosen: Readonly<Record<string, boolean>>;
-  choose: (runId: string, open: boolean) => void;
-}
-
-export function useFolds(runs: readonly Run[]): Folds {
-  const [watched, setWatched] = useState<ReadonlySet<string>>(new Set());
-  const [chosen, setChosen] = useState<Readonly<Record<string, boolean>>>({});
-  const begun = runs.filter((run) => isOpenRun(run) && !watched.has(run.id));
-  if (begun.length > 0) setWatched(new Set([...watched, ...begun.map((run) => run.id)]));
-  return { watched, chosen, choose: (runId, open) => setChosen((now) => ({ ...now, [runId]: open })) };
-}
-
 interface Props {
   turn: TurnItem;
   chat: Chat;
@@ -136,85 +118,22 @@ interface Props {
 
 type RunProps = Props & { run: Run };
 
-/**
- * Where a watched run's reply is while the end of its transcript is still on
- * its way: what is left of it (`rest`) after the answers it joins that stand
- * above, whole; and the words that have begun to say that rest, if any.
- */
-function soFar(entries: readonly Entry[], reply: string): { answer?: Entry; rest: string } {
-  let rest = reply;
-  const last = lastWords(entries);
-  for (const entry of entries) {
-    if (entry.kind !== "text") continue;
-    const words = entry.item.body?.trim();
-    if (!words) continue;
-    if (entry.item.state !== "running" && rest.startsWith(`${words}\n\n`)) rest = rest.slice(words.length).trim();
-    else if (entry === last && rest.startsWith(words)) return { answer: entry, rest };
-  }
-  return { rest };
-}
-
-/** A run's work and what it came to, by the parts its turn goes on in: each part reads its own of it. */
-function useRunWork({ turn, run, retryable, folds }: RunProps, seen: boolean) {
-  const { more, ends } = turn;
-  /** The reply it made, whose words the transcript's last ones are not said twice beside. */
-  const reply = turn.reply ?? turn.repliedOn?.comment;
-  const shows = useTranscriptShows();
-  const ended = !isOpenRun(run);
-  const live = run.state === "claimed" || run.state === "running";
+/** The run's work by the parts its turn goes on in, and whether the reader has it open. */
+function useTurnWork({ turn, run, retryable, folds }: RunProps, seen: boolean) {
   const watched = folds.watched.has(run.id);
   const interrupted = isInterrupted(run);
   const troubled = run.state === "failed" || run.state === "stopped" || run.state === "not_started";
   // Until the reader chooses, open when it was seen at work or went wrong: of one cut short, only while it waits for
   // the reader to continue it.
   const expanded = folds.chosen[run.id] ?? (watched || (interrupted ? retryable : troubled));
-  // Followed while it works; an ended one is read when opened or scrolled to, for what it did and its last words:
-  // those with no reply are said under a message, which may be read with its first line out of sight.
-  const wanted = expanded || seen || (!reply && ends > 0);
-  const want: TranscriptWant = live ? "live" : ended && wanted ? "once" : "none";
-  const transcript = useTranscript(run.id, want);
-  const whole = transcript.ended;
-  const parts = useMemo(() => {
-    const times = more.slice(0, ends).map((part) => part.since);
-    return splitAt(transcript.items, times).map((items) => entriesOf(items, shows, ended || whole));
-  }, [transcript.items, more, ends, shows, ended, whole]);
-
-  const stands = watched && expanded;
-  const { drawn, words } = useMemo(() => {
-    const all = parts.flat();
-    const last = ended ? lastWords(all) : undefined;
-    const partOf = (entry: Entry) => parts.findIndex((entries) => entries.includes(entry));
-    const without = (gone: ReadonlySet<Entry>) => parts.map((entries) => entries.filter((entry) => !gone.has(entry)));
-    // With no reply, the turn says its last words as one; not of a turn watched and open, where they stand as said.
-    if (!reply) {
-      if (last && !stands)
-        return { drawn: without(new Set([last])), words: { part: partOf(last), body: last.item.body } };
-      return { drawn: parts, words: { part: ends, body: ended && !last ? run.summary : undefined } };
-    }
-    const body = reply.body.trim();
-    if (!ended) return { drawn: parts, words: { part: ends, body } };
-    // What is said as the reply is not said twice.
-    if (stands && !whole) {
-      const { answer, rest } = soFar(all, body);
-      return {
-        drawn: without(new Set(answer && [answer])),
-        words: { part: answer ? partOf(answer) : ends, body: rest },
-      };
-    }
-    const said = saidByReply(all, body);
-    const answer = last && said.has(last) ? last : undefined;
-    const part = watched && answer ? partOf(answer) : ends;
-    if (!stands || !answer || said.size === 1) return { drawn: without(said), words: { part, body } };
-    // Watched, each answer stands where it was given, and the reply, which joins them, says only the last.
-    return { drawn: without(new Set([answer])), words: { part, body: answer.item.body } };
-  }, [parts, ended, whole, watched, stands, reply, ends, run.summary]);
-  /** Folding hides something: work, or that a reply of several answers was given in turns. */
-  const folding = drawn.some((entries) => entries.length > 0) || (watched && parts.flat().length > 1);
-
-  return { transcript, live, ended, interrupted, troubled, expanded, drawn, words, folding };
+  const reply = turn.reply ?? turn.repliedOn?.comment;
+  // Its last words are said as a reply, but for a turn watched and open, where they stand as said.
+  const lastApart = !watched || !expanded;
+  const work = useRunWork({ run, reply, more: turn.more, ends: turn.ends, watched, expanded, lastApart }, seen);
+  return { ...work, interrupted, troubled, expanded };
 }
 
-type Work = ReturnType<typeof useRunWork>;
+type Work = ReturnType<typeof useTurnWork>;
 
 /** Whether the run has a state to tell under its work, or something to ask of the reader. */
 function useNoted({ run, waits: told, now, retryable }: RunProps, transcript: Work["transcript"]) {
@@ -295,7 +214,7 @@ function RunTurn(props: RunProps) {
   const body = useId();
   const [details, setDetails] = useState(false);
   const seen = useSeen(here, !isOpenRun(run));
-  const work = useRunWork(props, seen);
+  const work = useTurnWork(props, seen);
   const { transcript, live, ended, interrupted, troubled, expanded, folding } = work;
   const { waits, noted } = useNoted(props, transcript);
   const open = !ended;
@@ -396,7 +315,7 @@ function RunTurn(props: RunProps) {
 /** A run's turn going on under what was said as it worked. With nothing in it yet it leaves no gap. */
 function RunGoesOn({ part, ...props }: RunProps & { part: number }) {
   const agent = useMember(props.run.agent_id);
-  const work = useRunWork(props, false);
+  const work = useTurnWork(props, false);
   return (
     <li data-run={props.run.id} className="has-[>article:empty]:hidden">
       <TurnBlock agent={agent}>

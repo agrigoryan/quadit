@@ -143,10 +143,12 @@ interface EntryProps {
   onReply?: () => void;
   /** How far it got with the agents it asks. */
   asks?: MessageAsk[];
+  /** What of its text is shown, when the rest of it stands above. */
+  says?: string;
 }
 
 /** One comment or reply: who, when, what they wrote, and what they attached. */
-function Entry({ on, comment, files, earlier, projectId, readOnly, onReply, asks }: EntryProps) {
+function Entry({ on, comment, files, earlier, projectId, readOnly, onReply, asks, says }: EntryProps) {
   const me = useMe();
   const can = useCan();
   const author = useMember(comment.author_id);
@@ -219,7 +221,7 @@ function Entry({ on, comment, files, earlier, projectId, readOnly, onReply, asks
             }}
           />
         ) : (
-          <Markdown text={comment.body} tight by={writerOf(author)} />
+          <Markdown text={says ?? comment.body} tight by={writerOf(author)} />
         )}
         {evidence.length > 0 && (
           <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 border-l-2 border-line pl-2.5 text-xs">
@@ -281,12 +283,26 @@ interface Props {
   history?: Dict<Earlier[]>;
   /** The reply of a run, drawn inside the run's block: no frame of its own. */
   inRun?: boolean;
+  /** What of the reply's text is shown, when the rest of it stands above, in the run's work. */
+  says?: string;
+  /** How far its messages got, as known before the server says so (detail/run-parts.ts). */
+  early?: Record<string, MessageAsk[]>;
 }
 
 const NO_FILES: Attached[] = [];
 const NO_EDITS: Earlier[] = [];
 
-export const CommentCard = memo(function CommentCard({ on, readOnly, comment, replies, files, history, inRun }: Props) {
+export const CommentCard = memo(function CommentCard({
+  on,
+  readOnly,
+  comment,
+  replies,
+  files,
+  history,
+  inRun,
+  says,
+  early,
+}: Props) {
   const [replying, setReplying] = useState(false);
   const projectId = projectOf(on);
   const asks = useAsks("task" in on ? on.task.id : "chat" in on ? on.chat.id : undefined);
@@ -300,7 +316,8 @@ export const CommentCard = memo(function CommentCard({ on, readOnly, comment, re
         projectId={projectId}
         readOnly={readOnly}
         onReply={() => setReplying(true)}
-        asks={asks[comment.id]}
+        asks={asks[comment.id] ?? early?.[comment.id]}
+        says={says}
       />
       {replies.map((reply) => (
         <div key={reply.id} className="ml-7 border-t border-line">
@@ -311,7 +328,7 @@ export const CommentCard = memo(function CommentCard({ on, readOnly, comment, re
             earlier={history?.[reply.id] ?? NO_EDITS}
             projectId={projectId}
             readOnly={readOnly}
-            asks={asks[reply.id]}
+            asks={asks[reply.id] ?? early?.[reply.id]}
           />
         </div>
       ))}

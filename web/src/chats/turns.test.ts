@@ -65,9 +65,9 @@ function turns(
   const comments = Object.fromEntries((sources.messages ?? []).map((m) => [m.id, m]));
   const items = buildTimeline(
     { id: "c1", thread_id: "th-c1" },
-    { events: [], stored: NO_ROWS, runs: [], decisions: [], comments, ...sources },
+    { events: [], stored: NO_ROWS, runs: [], decisions: [], comments, watched, ...sources },
   );
-  return chatTurns(items, { me: "u1", isAgent: (id) => id.startsWith("a"), handoffs, schedules, watched });
+  return chatTurns(items, { me: "u1", isAgent: (id) => id.startsWith("a"), handoffs, schedules });
 }
 
 const tasksOf = ({ handoffs }: Pick<TurnItem, "handoffs">) =>

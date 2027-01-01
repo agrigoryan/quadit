@@ -13,20 +13,31 @@ import { joinPhrases, t } from "@/lib/i18n";
 import { useAttachmentsOn, useLookup, useMember, useOpenDecisionsByThread, useRows } from "@/data/selectors";
 import type { TaskOwner } from "@/data/threads";
 import { errorMessage } from "@/data/api";
-import { readEarlier, useEarlierHistory, useAsks, useRetryable, useRunWaits, useTaskEvents } from "@/data/task-detail";
+import {
+  type MessageAsk,
+  readEarlier,
+  useEarlierHistory,
+  useAsks,
+  useRetryable,
+  useRunWaits,
+  useTaskEvents,
+} from "@/data/task-detail";
 import { toast } from "@/lib/toast";
-import type { Decision } from "@/types/core";
+import type { Decision, Message } from "@/types/core";
 import { isOpenRun, type Run } from "@/types/runs";
 import { CommentCard, When } from "@/detail/comment-card";
 import { Composer } from "@/detail/composer";
 import { nameOf } from "@/detail/data";
+import { addressedAgents } from "@/detail/run-outlook";
+import { asksAtOnce } from "@/detail/run-parts";
 import { Section } from "@/detail/section";
 import { useTimelineNews } from "@/detail/timeline-announce";
 import { buildTimeline, commentHistory, type FreshItem, type LineItem } from "@/detail/timeline-model";
 import { useStoredRows } from "@/detail/timeline-known";
 import { useFollowBottom } from "@/detail/transcript/follow";
 import { useFreshAgents } from "@/detail/transcript/new-session";
-import { RunBlock } from "@/detail/transcript/run-block";
+import { RunBlock, RunGoesOn } from "@/detail/transcript/run-block";
+import { useFolds } from "@/detail/transcript/run-work";
 import { ShowsMenu } from "@/detail/transcript/shows-menu";
 import { useTranscriptShows } from "@/detail/transcript/shows";
 import { useAnswerKey } from "@/decisions/answer-key";
@@ -150,6 +161,12 @@ export function ShowEarlier({ taskId }: { taskId: string }) {
   );
 }
 
+/** How far the messages of a thread got, before the server says so; the same nothing while there is none, as the card is drawn again when it changes. */
+const earlyOn = (
+  { comment, replies }: { comment: Message; replies: Message[] },
+  early: Record<string, MessageAsk[]>,
+) => ([comment, ...replies].some(({ id }) => early[id]) ? early : undefined);
+
 export function Timeline({ task, loading, waiting }: Props) {
   const events = useTaskEvents(task.row.id);
   const earlier = useEarlierHistory(task.row.id);
@@ -163,10 +180,29 @@ export function Timeline({ task, loading, waiting }: Props) {
   );
   const decisions = useTaskDecisions(task.row.thread_id);
   const owner = useMemo(() => ({ id: task.row.id, thread_id: task.row.thread_id }), [task.row.id, task.row.thread_id]);
+  const folds = useFolds(runs);
+  const { watched } = folds;
   const items = useMemo(
-    () => buildTimeline(owner, { events, earlier, comments, stored, runs, decisions }),
-    [owner, events, earlier, comments, stored, runs, decisions],
+    () => buildTimeline(owner, { events, earlier, comments, stored, runs, decisions, watched }),
+    [owner, events, earlier, comments, stored, runs, decisions, watched],
   );
+  const members = useLookup("members");
+  const early = useMemo(() => {
+    const everyone = Object.values(members);
+    return asksAtOnce(
+      items,
+      watched,
+      (id) => (members[id] ? `@${members[id].handle}` : t("common.agent")),
+      ({ body, author_id, parent_id }, agentId) => {
+        const thread = Object.values(comments).filter(
+          (one) => parent_id && (one.id === parent_id || one.parent_id === parent_id),
+        );
+        return addressedAgents({ body, task, handTo: null, thread, members: everyone, me: author_id }).some(
+          (agent) => agent.user_id === agentId,
+        );
+      },
+    );
+  }, [items, watched, members, comments, task]);
   const can = useCan();
   const history = useMemo(() => commentHistory(events), [events]);
   const on = useMemo(() => ({ task: task.row }), [task]);
@@ -222,6 +258,7 @@ export function Timeline({ task, loading, waiting }: Props) {
                         replies={item.replies}
                         files={files}
                         history={history}
+                        early={earlyOn(item, early)}
                       />
                     </li>
                   );
@@ -229,11 +266,8 @@ export function Timeline({ task, loading, waiting }: Props) {
                   return (
                     <li key={item.id} data-run={item.run.id}>
                       <RunBlock
-                        run={item.run}
-                        reply={item.reply}
-                        repliedOn={item.repliedOn}
-                        replyBelow={item.replyBelow}
-                        newSession={item.newSession}
+                        item={item}
+                        folds={folds}
                         question={asked.get(item.run.id)}
                         waits={waits[item.run.id]}
                         now={now}
@@ -243,6 +277,20 @@ export function Timeline({ task, loading, waiting }: Props) {
                         history={history}
                         retryable={retryable.has(item.run.id)}
                         fresh={fresh.has(item.run.id)}
+                      />
+                    </li>
+                  );
+                case "more":
+                  return (
+                    <li key={item.id} data-run={item.of.run.id} className="hidden has-[>article>:not(:empty)]:block">
+                      <RunGoesOn
+                        item={item.of}
+                        part={item.part}
+                        folds={folds}
+                        on={on}
+                        readOnly={readOnly}
+                        files={files}
+                        history={history}
                       />
                     </li>
                   );

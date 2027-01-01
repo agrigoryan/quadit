@@ -20,8 +20,8 @@ import { WithQuery } from "@/test/query";
 import type { Message, Decision, Member, Task, User, Workspace } from "@/types/core";
 import type { Run, RunState, WaitsFor } from "@/types/runs";
 import type { TranscriptItem } from "@/types/transcript";
-import { RunBlock } from "@/detail/transcript/run-block";
 import { showTranscript } from "@/detail/transcript/shows";
+import { RunAlone } from "@/test/run-alone";
 import { TooltipProvider } from "@/ui/tooltip";
 
 const now = Date.UTC(2026, 11, 16, 12, 0);
@@ -110,7 +110,7 @@ function show(shown: Run, more: Shown = {}) {
     <MemoryRouter>
       <WithQuery>
         <TooltipProvider>
-          <RunBlock
+          <RunAlone
             run={r}
             reply={more.reply ? { comment: more.reply, replies: [] } : undefined}
             newSession={more.newSession ?? false}
@@ -502,7 +502,7 @@ describe("Stop", () => {
   function Stored() {
     const r = useRowEvenIfGone("runs", "r1");
     return r ? (
-      <RunBlock run={r} newSession={false} now={now} on={{ task }} readOnly={false} files={{}} history={{}} />
+      <RunAlone run={r} newSession={false} now={now} on={{ task }} readOnly={false} files={{}} history={{}} />
     ) : null;
   }
   const showStored = (r: Run) => {
