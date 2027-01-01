@@ -44,8 +44,9 @@ func readsClock(t *testing.T) func() time.Time {
 	return func() time.Time { return start.Add(time.Duration(ticks.Add(1)) * time.Millisecond) }
 }
 
-// readsStart is when the reads' clock starts: one moment for all who ask, as
-// a slow run of the test would otherwise begin on one day and end on the next.
+// readsStart is when the reads' clock starts, once for the whole test: a run
+// of several minutes may pass that clock's midnight, and a day named before
+// it and one named after are then not the same.
 var readsStart = sync.OnceValue(func() time.Time { return time.Now().Add(readsShift()) })
 
 // readsShift is how far the reads' clock is from the wall clock.
