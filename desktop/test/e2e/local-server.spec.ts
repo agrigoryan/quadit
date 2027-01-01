@@ -6,6 +6,7 @@
 // onboarding.spec.ts; here it is reached from the server list.
 
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
@@ -304,6 +305,46 @@ test("quit before its set-up was finished, the server on this computer offers th
     await expect(page).toHaveURL(new RegExp(`^${origin}/personal`), { timeout: 30_000 });
     const me = (await page.evaluate(async () => (await fetch("/api/v1/auth/me")).json())) as { user: { name: string } };
     expect(me.user.name).toBe("Lou Later");
+  } finally {
+    await desktop.close();
+  }
+});
+
+test("data of an earlier Quadit, which the server refuses, is said to be safe, with the way to the guide", async ({
+  run,
+}) => {
+  const data = mkdtempSync(join(tmpdir(), "quadit-desktop-app-"));
+  // The server's own answer to such data is its exit code (internal/app, exitOldData).
+  const refuses = join(mkdtempSync(join(tmpdir(), "quadit-desktop-refuses-")), "quadit");
+  writeFileSync(refuses, "#!/bin/sh\nexit 3\n");
+  chmodSync(refuses, 0o755);
+  const port = await new Promise<number>((done) => {
+    const probe = createServer().listen(0, "127.0.0.1", () => {
+      const address = probe.address();
+      probe.close(() => done(typeof address === "object" && address ? address.port : 0));
+    });
+  });
+  const origin = `http://127.0.0.1:${port}`;
+  writeFileSync(join(data, "settings.json"), JSON.stringify({ localPort: port, setupDone: true }));
+  writeFileSync(
+    join(data, "servers.json"),
+    JSON.stringify({ servers: [{ id: "0a1b2c3d4e5f", name: "This computer", origin, open: true, handoff: 1 }] }),
+  );
+  const desktop = await Desktop.launch(data, run, [], { env: serverEnv(process.env.QUADIT_OLD_DATA_TRY ?? refuses) });
+  try {
+    const error = await desktop.appPage("connection-error.html");
+    await expect(error.getByRole("heading", { name: "Your data needs to be brought over" })).toBeVisible();
+    await expect(error.getByText(/^Your data is safe, and nothing in it was changed/)).toBeVisible();
+    await expect(error.getByText("The app tries again on its own.")).toBeHidden();
+    await desktop.app.evaluate(({ shell }) => {
+      Object.assign(globalThis, { opened: [] });
+      shell.openExternal = async (url) => void (globalThis as unknown as { opened: string[] }).opened.push(url);
+    });
+    await error.getByRole("button", { name: "Open the guide" }).click();
+    await expect
+      .poll(() => desktop.app.evaluate(() => (globalThis as unknown as { opened: string[] }).opened))
+      .toEqual(["https://github.com/agrigoryan/quadit/blob/main/docs/install.md#from-the-desktop-app"]);
+    if (process.env.QUADIT_SHOT) await error.screenshot({ path: process.env.QUADIT_SHOT });
   } finally {
     await desktop.close();
   }

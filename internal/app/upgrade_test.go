@@ -70,7 +70,7 @@ func TestADataFolderOfQuadit012IsRefused(t *testing.T) {
 	t.Setenv("QUADIT_DATA", "")
 	t.Setenv("QUADIT_DB", "")
 	ctx := context.Background()
-	const says = `this is from Quadit 0.12 or earlier: upgrade it to 0.12.1 if it is older and make a backup with 0.12.1, then start with a fresh data folder and run "quadit import-old" with that backup`
+	const says = "this is from Quadit 0.12 or earlier: the data is safe, nothing in it was changed; to bring it over, " + comingFromOld
 
 	// Quadit 0.12.1's, and one of a build between it and the oldest this
 	// binary takes, which was never released.
@@ -104,6 +104,13 @@ func TestADataFolderOfQuadit012IsRefused(t *testing.T) {
 			t.Errorf("the refused database is at version %d, was %d", v, version)
 		}
 		old.Close()
+		want := 1
+		if errors.Is(refusal, store.ErrOldDatabase) {
+			want = exitOldData
+		}
+		if code := Serve([]string{"--data", dir, "--listen", "127.0.0.1:0"}, "test"); code != want {
+			t.Errorf("quadit serve on one at version %d ended with %d, want %d", version, code, want)
+		}
 	}
 
 	// The same versions holding nothing go on to the newest.
@@ -136,7 +143,7 @@ func TestADataFolderOfQuadit012IsRefused(t *testing.T) {
 		stderr := pipeAsStderr(t)
 		code := Restore([]string{filepath.Join("..", "importold", "testdata", "quadit-0.12.1.tar.gz"), "--data", t.TempDir()}, "test")
 		said := stderr()
-		if code != 1 || !strings.Contains(said, "Quadit 0.12.1 (schema version 38)") || !strings.Contains(said, "This "+says[len("this "):]) {
+		if code != 1 || !strings.Contains(said, "Quadit 0.12.1 (schema version 38)") || !strings.Contains(said, "This is from Quadit 0.12 or earlier: "+comingFromOld) {
 			t.Fatalf("exit %d: %s", code, said)
 		}
 	})
