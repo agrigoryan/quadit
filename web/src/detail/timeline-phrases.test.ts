@@ -2,11 +2,17 @@
 // (detail/timeline-phrases.ts changePhrases): names, never ids, and the
 // order the phrases are said in when one change carries several.
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { changePhrases } from "@/detail/timeline-phrases";
 import type { Changes } from "@/tasks/properties/property";
 import { clearStore, loadBootstrap } from "@/data/store";
 import type { Member, User, Workspace } from "@/types/core";
+
+beforeEach(() => {
+  // The dates below are of 2026: one of another year is written with its year.
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 27, 12) });
+});
+afterEach(() => void vi.useRealTimers());
 
 beforeEach(() => {
   clearStore();
