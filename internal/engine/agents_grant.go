@@ -397,7 +397,7 @@ func (r *Runner) attachedSources(c *cx, run core.Run, facts starts) ([]attachedS
 			continue
 		}
 		if slices.ContainsFunc(facts.ops[s.ID], func(op core.Operation) bool {
-			return op.Kind == core.OpMerge && op.State == core.OpUnresolved
+			return actionKinds[op.Kind].inCheckout && op.State == core.OpUnresolved
 		}) {
 			continue
 		}
@@ -665,7 +665,7 @@ func (r *Runner) grantTree(c *cx, run core.Run, t Work, pl grantPlace, isolation
 	}
 	tree := core.Worktree{ID: pl.newTree, WorkspaceID: run.WorkspaceID, ProjectID: pl.src.ProjectID, SourceID: pl.src.ID, SourceRev: pl.src.Rev,
 		Binding: r.h.Binding(), TaskID: t.ID, Generation: generation + 1, Slot: slot, AgentID: run.AgentID, Branch: branchFor(t.Key, pl.newTree),
-		Base: cmp.Or(pl.src.Base, pl.src.BaseRef, "main"), Setup: core.SetupNone, Isolation: cmp.Or(isolation, core.IsolationHost), Disk: core.DiskNone, CreatedAt: c.at, UpdatedSeq: c.tx.NextSeq()}
+		Base: cmp.Or(t.Task.MergeInto, projectBranch(pl.src)), Setup: core.SetupNone, Isolation: cmp.Or(isolation, core.IsolationHost), Disk: core.DiskNone, CreatedAt: c.at, UpdatedSeq: c.tx.NextSeq()}
 	if err := ClaimID(c.ctx, c.tx, run.WorkspaceID, "worktree", tree.ID); err != nil {
 		return nil, err
 	}

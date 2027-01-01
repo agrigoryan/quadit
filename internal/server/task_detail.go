@@ -42,6 +42,10 @@ func (who *viewer) buildTaskDetail(ctx context.Context, t core.Task, maxChars in
 		return d, err
 	}
 	d.Review = reviewText(review, names)
+	if review.Last != nil {
+		d.ReviewNotes = review.Last.Notes
+	}
+	d.MergeInto = t.MergeInto
 	if d.WorksWith, err = who.worksWithText(ctx, t, names); err != nil {
 		return d, err
 	}

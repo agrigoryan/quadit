@@ -39,6 +39,7 @@ const empty: TaskFields = {
   assigneeId: "",
   model: "",
   effort: "",
+  mergeInto: "",
   priority: 0,
   labelIds: [],
   epicId: "",

@@ -102,8 +102,8 @@ worktree.accept_loss {}: invalid [worktree] worktree is required
 worktree.accept_loss -worktree: invalid [worktree] worktree is required
 worktree.accept_loss -worktree others wrong: invalid [worktree] worktree is required
 review.finish {}: invalid [verdict] verdict is required
-review.finish -body: invalid [body] body is required
-review.finish -body others wrong: invalid [body] body is required
+review.finish -body: invalid [body] say what you checked
+review.finish -body others wrong: invalid [verdict] unknown verdict "zz"
 review.finish -verdict: invalid [verdict] verdict is required
 review.finish -verdict others wrong: invalid [verdict] verdict is required
 epic.create {}: invalid [project] a project is required: give its key (SVA) or id

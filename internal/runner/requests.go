@@ -424,11 +424,11 @@ func (r *Runner) readTip(ctx context.Context, args seam.OpCloseArgs) reply {
 	return done(seam.TipRead{Tip: tip, Contains: contains})
 }
 
-// leftovers are the entries of work/, removed/ and chats/: the engine
+// leftovers are the entries of work/, removed/, apart/, chats/ and clones/: the engine
 // keeps those no row names. Nothing is touched.
 func (r *Runner) leftovers() reply {
 	var out seam.Leftovers
-	for _, d := range []string{dirWork, dirRemoved, dirChats, dirClones} {
+	for _, d := range []string{dirWork, dirRemoved, dirApart, dirChats, dirClones} {
 		entries, err := os.ReadDir(r.path(d))
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {

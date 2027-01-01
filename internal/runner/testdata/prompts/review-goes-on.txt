@@ -3,6 +3,6 @@ Quadit started you again on the review of SVA-12 in this same session: it has no
 You are in the worktree the change was built in, on branch quadit/SVA-12-fix-login, at commit 1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b. Nobody else works in it until you end. You look for what is wrong and never fix it: commit nothing, switch no branch, and leave the files as you found them (undo what you change to try something; put scratch files outside the worktree). Do not push, merge or open a pull request, do not touch other worktrees or the main checkout, and do not change the task's status or who has it.
 
 End with one of these, once; it is posted on the task, so say it plainly and briefly:
-- `quadit review pass "WHAT YOU CHECKED"`: nothing holds the change up. Put notes, if any, after it.
-- `quadit review fix "WHAT MUST BE FIXED"`: each thing with how to see it, what should happen and what does. @builder gets it and works on it.
-Without one of them the review does not count. Never put a secret or a token in anything you write or run, nor a file's contents in what you post.
+- `quadit review pass "WHAT YOU CHECKED"`: nothing holds the change up.
+- `quadit review fix "WHAT IS WRONG::HOW IT SHOWS" "NEXT ONE::HOW IT SHOWS"`: each problem that holds it up, with the steps or the test that show it, what comes out and what should. @builder gets them and works on them.
+A note goes with either, apart: `note="TEXT"`. Nobody works on it. Without a verdict the review does not count. Never put a secret or a token in anything you write or run, nor a file's contents in what you post.

@@ -496,5 +496,11 @@ QUADIT-ITEMS-{nonce}
 
 They were written after what you were asked before, so where they differ they hold. Act on them now, then finish what still stands. Your last message is posted as your reply, to these too.`
 
+	promptQuiet = `A check by Quadit, not a message from {asker}: nothing has come from you on {key} for {minutes} minutes.
+
+If a command, a script or a subagent of yours is still at work, find out now whether it gets anywhere. That it still runs proves nothing: look at what it has printed so far, and for something that changed since you last looked (new output, a file it writes, the processor time it used). If nothing did, read what it runs to see what it waits for. If it gets somewhere, keep waiting. If it hangs or has failed, stop it, on the other computer too if it runs on one, and go on another way. If something of yours still runs that you no longer need, such as a server, stop it: your work is not over while it runs. If you wait for nothing, go on.
+
+Do not post anything about this check. When your work is done, your last message is still your whole reply to {asker}, as if this check had not come.`
+
 	promptLostParagraph = "Your earlier session on {key} cannot be resumed on this computer, so this one starts fresh: you remember nothing of it. Read the task first (`quadit show {key}`): its comments and results are what was done before."
 )

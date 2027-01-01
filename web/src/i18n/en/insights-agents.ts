@@ -21,6 +21,8 @@ export const agentsStrings = {
   "agents.page.interrupted": "{agent} was interrupted before it finished.",
   "agents.page.circles":
     "Agents kept starting each other over and over, so Quadit stopped them. If the work is worth it, let them go on.",
+  "agents.page.keepWaiting": "Keep waiting",
+  "agents.page.keepWaitingHint": "Takes this off the list and lets the agent work on.",
   "agents.page.leave": "Leave it",
   "agents.page.leaveHint": "Takes this off the list. You can still continue it later.",
   "agents.page.working": "Working now",
@@ -154,10 +156,13 @@ export const agentsStrings = {
   "agents.waits.blocked.working": "Waits for {key}: it is closed, and its agent is still working on it.",
   "agents.waits.blocked.not_merged": "Waits for {key}: it is closed, but its work is not merged into {base} yet.",
   "agents.waits.blocked.not_known": "Waits for {key}: it is closed, but whether its work is merged is not known yet.",
+  "agents.waits.blocked.elsewhere":
+    "Waits for {key}: its work was merged into another branch than this task goes into, and has not reached this one's yet.",
   "agents.waits.blocked.hidden": "Waits for a task you cannot see.",
   // The ways out of a wait for a closed task's work (insights/agents/blocked-wait.tsx).
   "agents.waits.mergeBranch": "Merge its branch {branch} into {base}, or remove the relation.",
   "agents.waits.mergeIt": "Merge its work into {base}, or remove the relation.",
+  "agents.waits.mergeOn": "Merge {from} into {into}, or remove the relation.",
   "agents.waits.removeRelation": "Remove the relation",
   "agents.waits.removeRelationTitle": "Stop waiting for {key}?",
   "agents.waits.removeRelationBody":

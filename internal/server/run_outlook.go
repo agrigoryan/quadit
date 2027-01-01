@@ -52,7 +52,7 @@ func (x *c) outlookOfAgent(projectID string, work engine.Work, agentRef string) 
 	// The task that blocks this one is named only to its project's
 	// readers.
 	if o.Outlook == core.WaitsBlocked && !x.canProject(o.TaskProject()) {
-		o.Task = ""
+		o.Task, o.Apart = "", nil
 	}
 	return x.ok(o)
 }

@@ -117,6 +117,24 @@ func FindBase(ctx context.Context, g GitCall, asked string) (Base, error) {
 	return b, nil
 }
 
+// ErrNoBranch is a base named that is no branch, here or at origin.
+var ErrNoBranch = errors.New("is not a branch of the repository")
+
+// OwnBranch is a base's branch here, for work to be merged into, made when
+// it is not here yet: following origin's when that has it, else new, from
+// b's commit.
+func OwnBranch(ctx context.Context, g GitCall, b Base) error {
+	if g.OK(ctx, "rev-parse", "--verify", "-q", "refs/heads/"+b.Name) {
+		return nil
+	}
+	from := []string{"--no-track", b.Name, b.Commit}
+	if theirs := "refs/remotes/origin/" + b.Name; b.Ref == theirs {
+		from = []string{"--track", b.Name, theirs}
+	}
+	_, err := g.Run(ctx, append([]string{"branch"}, from...)...)
+	return err
+}
+
 // findBaseRef is FindBase's branch, as recorded: origin's, with a remote.
 func findBaseRef(ctx context.Context, g GitCall, asked string) (Base, error) {
 	commitOf := func(ref string) (string, bool) {
@@ -136,7 +154,7 @@ func findBaseRef(ctx context.Context, g GitCall, asked string) (Base, error) {
 				return Base{Name: asked, Ref: ref, Commit: c}, nil
 			}
 		}
-		return Base{}, fmt.Errorf("the base %s is not a branch of the repository", asked)
+		return Base{}, fmt.Errorf("the base %s %w", asked, ErrNoBranch)
 	}
 	if origin {
 		names := []string{"main", "master"}
@@ -179,6 +197,32 @@ func FetchBase(ctx context.Context, g GitCall, name string) error {
 	_, err := g.Run(ctx, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--no-prune", "--no-write-fetch-head", "--no-auto-maintenance",
 		"--refmap=", "origin", "+refs/heads/"+name+":refs/remotes/origin/"+name)
 	return err
+}
+
+// StartOf is where work that goes into the branch name starts from, origin's
+// fetched first. A branch that is nowhere yet, when it is not the
+// project's, starts from where the project's is. failed hears of a fetch
+// that did not work, when what was fetched last is used.
+func StartOf(ctx context.Context, g GitCall, name, project string, failed func(name string, err error)) (Base, error) {
+	own := name != "" && project != "" && name != project
+	if name != "" && HasOrigin(ctx, g) {
+		if err := FetchBase(ctx, g, name); err != nil {
+			if ctx.Err() != nil {
+				return Base{}, err
+			}
+			// A branch of a task's own may be here alone: git says so.
+			if !own || !strings.Contains(err.Error(), "couldn't find remote ref") {
+				failed(name, err)
+			}
+		}
+	}
+	b, err := FindBase(ctx, g, name)
+	if !own || !errors.Is(err, ErrNoBranch) {
+		return b, err
+	}
+	b, err = StartOf(ctx, g, project, project, failed)
+	b.Name = name
+	return b, err
 }
 
 // urlSecrets are the user and password of a URL as git may say it.

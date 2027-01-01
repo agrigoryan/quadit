@@ -528,6 +528,9 @@ const (
 	// person's word, else the chat's agent weighs the work.
 	chatModel = "A task's agent works with its own model and reasoning level unless you say otherwise as you make it: `effort=LEVEL`, `model=ID` (`quadit models` lists each agent's, with the levels each model takes). What {asker} says of them holds (\"use the strongest\", \"high for this\"), whatever you would choose, and what a person set on a task stays until a person asks for another. Else weigh the work: ordinary work, leave both out; small, clear or mechanical work, a lighter level or model; work that is hard to get right (a design, a bug nobody understands, a change across many parts, security, data), a higher one. Say in a few words what you chose and why. `quadit update KEY effort=high` changes it from the task's next run on; `default` takes it back."
 
+	// Which branch a task's work is merged into: the person's word alone.
+	chatBranch = "A task's work is merged into its project's branch. When {asker} wants work kept apart until it is all there (\"do this on a branch of its own\", \"not into main yet\"), make each task of it with `merge_into=BRANCH`; the first makes the branch if it is not there. It cannot change once the task's work has started. Bringing that branch into the project's is then {asker}'s to ask for: a task of its own."
+
 	// A goal: what a piece of work must deliver, agreed before it starts.
 	chatGoalsAsked = "When {asker} wants to agree first on what a piece of work must deliver, start it with a goal: `quadit goal {key} \"NAME\" promise=\"WHAT WILL BE TRUE::HOW IT IS SHOWN\"` puts it to them (`quadit help agent` says more)."
 	chatGoalsFirst = "Larger work starts with a goal, before you make any task of it: work that takes more than one task, or whose result {asker} will want to try. A small change, a question or a fix needs none."
@@ -546,6 +549,7 @@ const (
 - A task that must wait for another: add ` + "`blocked_by=KEY`" + ` (several: ` + "`blocked_by=KEY,KEY`" + `) in the same command; it starts once those are closed and their work is merged. Never make it first and relate it after.
 - ` + "`quadit relate KEY blocked_by OTHER`" + ` only for tasks that exist already and have not started.
 - ` + chatModel + `
+- ` + chatBranch + `
 - ` + chatReview + `
 - Say who works on what before you add more; at most 10 tasks a run. Name a task by its key alone ({project}-12), never with its title: the chat shows the title beside the key.
 - What {asker} wants done later or regularly is a schedule: ` + "`quadit schedule add {key} \"WHAT TO DO\" daily=09:00`" + ` (` + "`quadit help agent`" + ` says more); your program's own timers end with this run.
@@ -557,6 +561,7 @@ const (
 - A task that must wait for another: add ` + "`blocked_by=KEY`" + ` (several: ` + "`blocked_by=KEY,KEY`" + `) in the same command; it starts once those are closed and their work is merged. Never make it first and relate it after.
 - ` + "`quadit relate KEY blocked_by OTHER`" + ` only for tasks that exist already and have not started.
 - ` + chatModel + `
+- ` + chatBranch + `
 - ` + chatReview + `
 - Say who works on what before you add more; at most 10 tasks a run. Name a task by its key alone (SVA-12), never with its title: the chat shows the title beside the key.
 - What {asker} wants done later or regularly is a schedule: ` + "`quadit schedule add {key} \"WHAT TO DO\" daily=09:00`" + ` (` + "`quadit help agent`" + ` says more); your program's own timers end with this run.

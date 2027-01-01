@@ -265,7 +265,10 @@ func (c *claim) makeTree(ctx context.Context, s seam.GrantSource, t *treePlace, 
 			end, _ := c.notReady(s, errors.New("configured git authentication secret could not be loaded"))
 			return end, false, false
 		}
-		b, err := c.freshBase(ctx, g, t.base, s.AuthToken)
+		b, err := c.freshBase(ctx, g, t.base, s)
+		if err == nil {
+			err = place.OwnBranch(ctx, g, b)
+		}
 		if err != nil {
 			end, _ := c.notReady(s, err)
 			return end, false, false
@@ -380,22 +383,13 @@ func deleteHeld(held []system.HeldLock, path string) []system.HeldLock {
 	return out
 }
 
-// freshBase is the base, origin's fetched first (only the base branch,
-// into its remote-tracking branch): a fetch that fails is a notice, and
-// the base as last fetched is used.
-func (c *claim) freshBase(ctx context.Context, g place.GitCall, name, authToken string) (place.Base, error) {
-	if place.HasOrigin(ctx, g) && name != "" {
-		fetch := g
-		fetch.Network = true
-		fetch.AuthToken = authToken
-		if err := place.FetchBase(ctx, fetch, name); err != nil {
-			if ctx.Err() != nil {
-				return place.Base{}, err
-			}
-			c.transcript.notice(fmt.Sprintf("Could not get the latest %s from origin, so the work starts from the last copy of it: %s", name, c.masked(place.GitWords(err))))
-		}
-	}
-	return place.FindBase(ctx, g, name)
+// freshBase is where work that goes into the branch name starts from
+// (place.StartOf): a fetch that fails is a notice.
+func (c *claim) freshBase(ctx context.Context, g place.GitCall, name string, s seam.GrantSource) (place.Base, error) {
+	g.AuthToken = s.AuthToken
+	return place.StartOf(ctx, g, name, s.Base, func(name string, err error) {
+		c.transcript.notice(fmt.Sprintf("Could not get the latest %s from origin, so the work starts from the last copy of it: %s", name, c.masked(place.GitWords(err))))
+	})
 }
 
 // atEnd is the run's worktree as it ended (place.TreeAtEnd): its

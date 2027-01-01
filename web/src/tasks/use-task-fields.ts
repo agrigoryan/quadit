@@ -17,6 +17,7 @@ export function useTaskFields(draft: NewTaskDraft, { shared = false }: { shared?
     assigneeId: draft.assigneeId ?? "",
     model: "",
     effort: "",
+    mergeInto: "",
     priority: 0,
     labelIds: draft.labelIds ?? [],
     epicId: draft.epicId ?? "",
@@ -35,8 +36,16 @@ export function useTaskFields(draft: NewTaskDraft, { shared = false }: { shared?
 
   function changeProject(id: string) {
     setProjectId(id);
-    // Status, labels, epic, parent and template belong to a project; an estimate is on its scale.
-    change({ statusId: "", labelIds: [], epicId: "", parentId: "", templateId: "", estimate: undefined });
+    // Status, labels, epic, parent, template and branch belong to a project; an estimate is on its scale.
+    change({
+      statusId: "",
+      labelIds: [],
+      epicId: "",
+      parentId: "",
+      templateId: "",
+      estimate: undefined,
+      mergeInto: "",
+    });
   }
 
   return { projectId, project: projects.find((p) => p.id === projectId), fields, change, changeProject };

@@ -25,6 +25,7 @@ type Outlook struct {
 	Outlook string `json:"outlook"`
 	Task    string `json:"task,omitempty"`
 	Cause   string `json:"cause,omitempty"`
+	Apart   *Apart `json:"apart,omitempty"`
 	Until   int64  `json:"until,omitempty"`
 	// Mode is, when it starts, the mode of the source it would start in:
 	// in place, or in the task's own worktree.
@@ -131,7 +132,7 @@ func (e *Engine) runOutlook(ctx context.Context, db store.DB, agent core.Member,
 	case v.reason != "":
 		return Outlook{Outlook: v.reason}, nil
 	case w.Reason == core.WaitsBlocked || w.Reason == core.WaitsGoal:
-		return Outlook{Outlook: w.Reason, Task: w.Task, Cause: w.Cause, taskProject: w.taskProject}, nil
+		return Outlook{Outlook: w.Reason, Task: w.Task, Cause: w.Cause, Apart: w.Apart, taskProject: w.taskProject}, nil
 	case v.open:
 		return Outlook{Outlook: OutlookQueued}, nil
 	}
@@ -141,7 +142,7 @@ func (e *Engine) runOutlook(ctx context.Context, db store.DB, agent core.Member,
 		return Outlook{}, err
 	}
 	pl, w := facts.of(run)
-	o := Outlook{Outlook: w.Reason, Task: w.Task, Cause: w.Cause, Until: w.Until, taskProject: w.taskProject}
+	o := Outlook{Outlook: w.Reason, Task: w.Task, Cause: w.Cause, Apart: w.Apart, Until: w.Until, taskProject: w.taskProject}
 	if w.Reason == "" {
 		o.Outlook, o.Mode = OutlookStarts, pl.mode
 	}

@@ -41,6 +41,11 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// startMost is how long a server may take until it is ready. A new database
+// takes every migration first, and under the race detector on a busy hosted
+// runner that is longer than 20 seconds.
+const startMost = time.Minute
+
 // TestServeStopsWhenItsInputCloses: with --stop-on-stdin-close the server
 // shuts down once its standard input closes, which is how the desktop app
 // stops it on every system, and how it ends with the app however the app
@@ -148,7 +153,7 @@ func serveApart(t *testing.T, how apart, flags ...string) *servedApart {
 			t.Logf("quadit serve said:\n%s", log.String())
 		}
 	})
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(startMost)
 	for {
 		res, err := http.Get(server.url + "/readyz")
 		if err == nil {
@@ -163,7 +168,7 @@ func serveApart(t *testing.T, how apart, flags ...string) *servedApart {
 		default:
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("quadit serve was not ready on %s within 20 s", server.url)
+			t.Fatalf("quadit serve was not ready on %s within %s", server.url, startMost)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -373,7 +378,7 @@ func startServe(t *testing.T, flags ...string) (string, <-chan int) {
 	go func() {
 		done <- Serve(append([]string{"--data", t.TempDir(), "--listen", listen, "--url", url}, flags...), "test")
 	}()
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(startMost)
 	for {
 		res, err := http.Get(url + "/readyz")
 		if err == nil {
@@ -388,7 +393,7 @@ func startServe(t *testing.T, flags ...string) (string, <-chan int) {
 		default:
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("quadit serve was not ready on %s within 20 s", url)
+			t.Fatalf("quadit serve was not ready on %s within %s", url, startMost)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}

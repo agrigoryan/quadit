@@ -25,6 +25,7 @@ export const pages = {
   "inbox.type.schedule_paused": "A schedule paused: it keeps failing",
   "inbox.type.interrupted": "{who} was interrupted",
   "inbox.type.circles": "{who} stopped: agents are going in circles",
+  "inbox.type.quiet": "{who} may be stuck",
   "inbox.unread": "Unread",
   "inbox.allRead": "Everything is read",
   "inbox.markAllRead": "Mark all read",

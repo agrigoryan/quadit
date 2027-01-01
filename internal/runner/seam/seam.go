@@ -87,6 +87,10 @@ type Engine interface {
 	// Taken says the program took items given while it worked: they are
 	// the run's. A replay is harmless.
 	Taken(ref ClaimRef, items []string) error
+	// Quiet says since when (unix ms) nothing came of the run's agent,
+	// which was asked to look at what it waits for and did not answer; 0,
+	// that it was heard from again. A replay is harmless.
+	Quiet(ref ClaimRef, since int64) error
 	// End is idempotent by report id.
 	End(ref ClaimRef, e Ended) error
 	// Reaped is said only when the claim's groups are verified empty and
@@ -129,6 +133,8 @@ type Engine interface {
 	// (with lost), or unknown. Refused on a foreign row, and on a row
 	// owned by any claim or operation but owner.
 	Observed(fence Fence, tree string, version int64, facts WorktreeFacts, owner string) (Disk, error)
+	// Arrived says that the work of tree, merged, is in branch (Arrival).
+	Arrived(fence Fence, tree, branch string) error
 	// Start starts a queued operation, or a clean-up made here with the
 	// runner's fresh id. The guards are checked here.
 	Start(fence Fence, op OpStart) error
@@ -253,6 +259,10 @@ type GrantReview struct {
 	Head    string `json:"head"`
 	Builder string `json:"builder"`
 	Round   int    `json:"round"`
+	// Since is the commit an earlier review of the change was of, "" for
+	// none, and Found what it said must be fixed, "" when it passed.
+	Since string `json:"since,omitempty"`
+	Found string `json:"found,omitempty"`
 }
 
 // GrantHistory is a part of a chat's messages, up to the grant: the cursor
@@ -391,6 +401,7 @@ type Work struct {
 	Cleanups   []DueTree   `json:"cleanups"`
 	Sources    []string    `json:"sources"` // due for a check
 	Trees      []TreeToSee `json:"trees,omitempty"`
+	Arrivals   []Arrival   `json:"arrivals,omitempty"`
 }
 
 // Request is an open host_requests row of this binding.
@@ -488,6 +499,17 @@ type DueTree struct {
 	Source    OpSource `json:"source"`
 	Branch    string   `json:"branch"`
 	Isolation string   `json:"isolation,omitempty"`
+}
+
+// Arrival is work merged into one branch that a task waits to see in
+// another: the holder looks whether Branch holds Head, and says so once it
+// does (Arrived). The source's base is its project's branch, which a Branch
+// that is not there yet is made from.
+type Arrival struct {
+	Tree   string   `json:"tree"`
+	Source OpSource `json:"source"`
+	Head   string   `json:"head"`
+	Branch string   `json:"branch"`
 }
 
 // TreeToSee is a tree the holder observes.
@@ -601,7 +623,7 @@ type OpStart struct {
 	ID      string `json:"id"`
 	Kind    OpKind `json:"kind"`
 	Tree    string `json:"tree"`
-	Version int64  `json:"version,omitempty"` // a clean-up's tree row version
+	Version int64  `json:"version,omitempty"` // the tree's row version it was listed at: a clean-up's is held to it
 }
 
 // StepName is a step of an operation's one attempt.

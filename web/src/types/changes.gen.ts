@@ -546,7 +546,9 @@ export interface Changes {
   };
   "review.finish": {
     verdict: string;
-    body: string;
+    body?: string;
+    problems?: ProblemArgs[];
+    notes?: string[];
   };
   "rule.create": {
     id?: string;
@@ -685,6 +687,7 @@ export interface Changes {
     review?: string;
     model?: string;
     effort?: string;
+    merge_into?: string;
     promises?: number[];
     due_on?: string;
     rank?: string;
@@ -744,6 +747,7 @@ export interface Changes {
     review?: string | null;
     model?: string | null;
     effort?: string | null;
+    merge_into?: string | null;
     promises?: number[] | null;
   };
   "template.create": {
@@ -920,6 +924,11 @@ export interface Preset {
   assignee?: string;
   estimate?: number | null;
   decision?: DecisionOpenArgs | null;
+}
+
+export interface ProblemArgs {
+  what?: string;
+  shown?: string;
 }
 
 export interface ProjectSettings {

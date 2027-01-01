@@ -90,17 +90,19 @@ const (
 // it is open; or it is closed and its work may not be in its base yet: a
 // run of it is at work (working), its live worktree holds commits not in
 // its base (not_merged), or what its worktree holds is not known
-// (not_known).
+// (not_known); or its work was merged into another branch than the one the
+// waiting task goes into, and has not reached that yet (elsewhere).
 const (
 	BlockedOpen      = "open"
 	BlockedWorking   = "working"
 	BlockedNotMerged = "not_merged"
 	BlockedNotKnown  = "not_known"
+	BlockedElsewhere = "elsewhere"
 )
 
 // BlockedCauses are every cause of a blocked wait: the web app has words
 // for each (cmd/webtypes writes them out for it).
-var BlockedCauses = []string{BlockedOpen, BlockedWorking, BlockedNotMerged, BlockedNotKnown}
+var BlockedCauses = []string{BlockedOpen, BlockedWorking, BlockedNotMerged, BlockedNotKnown, BlockedElsewhere}
 
 // RunStates are every state a run can be in; RunReasons every reason a run
 // did not start or failed; WaitsReasons every reason a requested run waits,
@@ -196,6 +198,10 @@ type Run struct {
 	// Restarts is how many times in a row its work went on by itself after
 	// Quadit stopped under it: 0 for a run a person or an agent asked for.
 	Restarts int `json:"restarts,omitempty" db:"restarts"`
+	// QuietSince is since when nothing came of its agent, which Quadit asked
+	// to look at what it waits for and which did not answer; 0 while the
+	// agent is heard from. It means nothing once the run ended.
+	QuietSince int64 `json:"quiet_since,omitempty" db:"quiet_since,null"`
 	// Line is the first run of the chain of continuations this one is of,
 	// set when it is made: its own id for an ordinary run (LineOf), its
 	// predecessor's line for a continuation. What a line was asked is the
@@ -476,6 +482,7 @@ type RunHead struct {
 	ReapedAt        int64     `db:"reaped_at,null"`
 	StopRequestedAt int64     `db:"stop_requested_at,null"`
 	ForcedAt        int64     `db:"forced_at,null"`
+	QuietSince      int64     `db:"quiet_since,null"`
 	NotBefore       int64     `db:"not_before,null"`
 	BusyReason      string    `db:"busy_reason,null"`
 	BusyCount       int       `db:"busy_count"`
@@ -490,7 +497,7 @@ func (h RunHead) Run() Run {
 		State: h.State, Reason: h.Reason, CauseSeq: h.CauseSeq, CauseType: h.CauseType, ByAgent: h.ByAgent, AskedBy: h.AskedBy, ContinuesRun: h.ContinuesRun, RetryOf: h.RetryOf, Restarts: h.Restarts, Line: h.Line, Root: h.Root,
 		AccountID: h.AccountID, LoginSeq: h.LoginSeq, ClaimID: h.ClaimID, Fence: h.Fence, Binding: h.Binding, ClaimEnd: h.ClaimEnd, SessionGen: h.SessionGen,
 		Attempt: h.Attempt, Program: h.Program, RequestedAt: h.RequestedAt, ClaimedAt: h.ClaimedAt, PreparingAt: h.PreparingAt, LaunchedAt: h.LaunchedAt,
-		AcceptedAt: h.AcceptedAt, ReapedAt: h.ReapedAt, StopRequestedAt: h.StopRequestedAt, Forced: h.ForcedAt != 0, ForcedAt: h.ForcedAt,
+		AcceptedAt: h.AcceptedAt, ReapedAt: h.ReapedAt, StopRequestedAt: h.StopRequestedAt, Forced: h.ForcedAt != 0, ForcedAt: h.ForcedAt, QuietSince: h.QuietSince,
 		NotBefore: h.NotBefore, BusyReason: h.BusyReason, BusyCount: h.BusyCount, Place: h.Place, ReviewID: h.ReviewID, UpdatedSeq: h.UpdatedSeq}
 }
 

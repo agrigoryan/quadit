@@ -889,6 +889,11 @@ change resource.release arg user
 change resource.release arg user optional
 change review.finish
 change review.finish arg body
+change review.finish arg body optional
+change review.finish arg notes
+change review.finish arg notes optional
+change review.finish arg problems
+change review.finish arg problems optional
 change review.finish arg verdict
 change rule.create
 change rule.create arg action
@@ -1072,6 +1077,8 @@ change task.create arg labels
 change task.create arg labels optional
 change task.create arg links
 change task.create arg links optional
+change task.create arg merge_into
+change task.create arg merge_into optional
 change task.create arg message
 change task.create arg message optional
 change task.create arg milestone
@@ -1148,6 +1155,8 @@ change task.update arg handoff_limit optional
 change task.update arg id
 change task.update arg labels
 change task.update arg labels optional
+change task.update arg merge_into
+change task.update arg merge_into optional
 change task.update arg milestone
 change task.update arg milestone optional
 change task.update arg model

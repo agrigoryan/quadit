@@ -528,7 +528,40 @@ func (c *cx) grantReview(reviewID string) (*seam.GrantReview, error) {
 	if err := c.tx.Get(c.ctx, &builder, store.Eq("user_id", rv.BuilderID)); err != nil {
 		return nil, err
 	}
-	return &seam.GrantReview{Head: rv.Head, Builder: "@" + builder.Handle, Round: rv.Round}, nil
+	g := &seam.GrantReview{Head: rv.Head, Builder: "@" + builder.Handle, Round: rv.Round}
+	before, found, err := c.reviewBefore(rv)
+	if err != nil || before.ID == "" {
+		return g, err
+	}
+	g.Since = before.Head
+	if before.State == core.ReviewNeedsFix {
+		g.Found = found
+	}
+	return g, nil
+}
+
+// reviewBefore is the last review that came to a verdict on an earlier
+// version in rv's tree, zero for none, and what its reviewer wrote: rv looks
+// only at what that one found, and what was done since. One that did not
+// count, as the branch moved under it (movedByReview), is none.
+func (c *cx) reviewBefore(rv core.Review) (core.Review, string, error) {
+	var before []core.Review
+	if err := c.tx.List(c.ctx, &before, store.Q{Where: []store.Cond{store.Eq("worktree_id", rv.WorktreeID), store.Ne("id", rv.ID),
+		store.In("state", []string{core.ReviewPassed, core.ReviewNeedsFix})}, Order: "-created_at,-id"}); err != nil {
+		return core.Review{}, "", err
+	}
+	for _, b := range before {
+		var said core.Message
+		if there, err := store.Find(c.ctx, c.tx, &said, store.Eq("id", b.MessageID)); err != nil {
+			return core.Review{}, "", err
+		} else if there && said.RunID != "" {
+			if said.DeletedAt != 0 {
+				said.Body = "What it said was deleted since: the task says what is left to do."
+			}
+			return b, said.Body, nil
+		}
+	}
+	return core.Review{}, "", nil
 }
 
 // endReview ends a review as state, for reason.
@@ -547,11 +580,70 @@ func (c *cx) saveReview(t core.Task, rv core.Review, p *patch) error {
 	})
 }
 
-// reviewFinishArgs are review.finish's: the verdict, and what the reviewer
-// writes with it.
+// problemArgs is one thing that holds a change up, and how it shows.
+type problemArgs struct {
+	What  string `json:"what"`
+	Shown string `json:"shown"`
+}
+
+// reviewFinishArgs are review.finish's: the verdict, and with pass what was
+// checked (Body), with fix what must be fixed (Problems).
 type reviewFinishArgs struct {
-	Verdict string `json:"verdict" quadit:"required"`
-	Body    string `json:"body" quadit:"required"`
+	Verdict  string        `json:"verdict" quadit:"required"`
+	Body     string        `json:"body"`
+	Problems []problemArgs `json:"problems"`
+	// Notes hold nothing up: at most a few, for whoever cares to read them.
+	Notes []string `json:"notes"`
+}
+
+// words is what the verdict says on the task. A problem holds a change up
+// only with how it shows, so that a suspicion does not.
+func (a reviewFinishArgs) words() (string, error) {
+	if a.Verdict == core.VerdictPass {
+		switch {
+		case len(a.Problems) > 0:
+			return "", invalid("problems", "a change that passes has no problem that holds it up: say fix, or leave them out")
+		case strings.TrimSpace(a.Body) == "":
+			return "", invalid("body", "say what you checked")
+		}
+		return a.Body, nil
+	}
+	if strings.TrimSpace(a.Body) != "" {
+		return "", invalid("body", "what must be fixed is said as problems, each with how it shows")
+	}
+	if len(a.Problems) == 0 {
+		return "", invalid("problems", "say each problem and how it shows (WHAT::HOW IT SHOWS); with none that you can show, the change passes")
+	}
+	out := make([]string, len(a.Problems))
+	for i, p := range a.Problems {
+		what, shown := strings.TrimSpace(p.What), strings.TrimSpace(p.Shown)
+		if what == "" || shown == "" {
+			return "", invalid("problems", "problem %d does not say how it shows (WHAT::HOW IT SHOWS): the exact steps, input or failing test, what comes out and what should. One you could not show does not hold the change up", i+1)
+		}
+		out[i] = what + "\n\n" + shown
+		if len(a.Problems) > 1 {
+			out[i] = strconv.Itoa(i+1) + ". " + strings.ReplaceAll(strings.ReplaceAll(out[i], "\n", "\n   "), "\n   \n", "\n\n")
+		}
+	}
+	return strings.Join(out, "\n\n"), nil
+}
+
+// kept are the notes as they are stored.
+func (a reviewFinishArgs) kept() ([]string, error) {
+	var out []string
+	for _, n := range a.Notes {
+		if n = strings.TrimSpace(n); n == "" {
+			continue
+		}
+		if len([]rune(n)) > core.ReviewNoteTextMost {
+			return nil, invalid("notes", "a note is one or two sentences, at most %d characters", core.ReviewNoteTextMost)
+		}
+		out = append(out, n)
+	}
+	if len(out) > core.ReviewNotesMost {
+		return nil, invalid("notes", "at most %d notes: keep those a person would want to know", core.ReviewNotesMost)
+	}
+	return out, nil
 }
 
 // reviewFinish is a reviewer's verdict on the review its run carries out:
@@ -566,8 +658,13 @@ func reviewFinish(c *cx, a reviewFinishArgs) error {
 	if !slices.Contains(verdicts, a.Verdict) {
 		return oneOf("verdict", "verdict", a.Verdict, verdicts)
 	}
-	if strings.TrimSpace(a.Body) == "" {
-		return invalid("body", "say what you checked, or what must be fixed")
+	words, err := a.words()
+	if err != nil {
+		return err
+	}
+	notes, err := a.kept()
+	if err != nil {
+		return err
 	}
 	if c.run.State != core.RunRunning || c.run.StopRequestedAt != 0 {
 		return conflictErr("the run has ended or is stopping: the verdict is not taken")
@@ -586,13 +683,14 @@ func reviewFinish(c *cx, a reviewFinishArgs) error {
 	if err := c.mayWriteIn(t.ProjectID); err != nil {
 		return err
 	}
-	mid, err := c.tellTask(t, a.Body, c.run.ID)
+	mid, err := c.tellTask(t, words, c.run.ID)
 	if err != nil {
 		return err
 	}
 	p := newPatch()
 	p.put("verdict", rv.Verdict, a.Verdict)
 	p.putRef("message_id", rv.MessageID, mid)
+	p.put("notes", rv.Notes, notes)
 	if err := c.saveReview(t, rv, p); err != nil {
 		return err
 	}

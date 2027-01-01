@@ -227,6 +227,8 @@ export type Task = {
   model?: string;
   effort?: string;
   model_by?: string;
+  /** The branch its work is merged into; absent, its project's. */
+  merge_into?: string;
   /** The promises of its epic's goal it is to keep, by their numbers. */
   promises?: number[];
   rank: string;

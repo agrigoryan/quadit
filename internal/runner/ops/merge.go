@@ -32,7 +32,8 @@ const (
 // The reasons of a merge's refusal (state failed) the runner gives.
 const (
 	ReasonCheckoutChanged = "checkout_changed"   // the toplevel's or the common dir's identity is not the source's
-	ReasonNotOnBase       = "not_on_base"        // HEAD is not the base branch
+	ReasonNotOnBase       = "not_on_base"        // HEAD left the base branch while it was merged into there
+	ReasonBaseElsewhere   = "base_checked_out"   // the base is checked out in a folder of a person's own, not the source's
 	ReasonBaseMoved       = "base_moved"         // the base tip is not base_before
 	ReasonGitBusy         = "git_busy"           // a merge, rebase, cherry-pick, revert, bisect or index lock in progress
 	ReasonCheckoutDirty   = "checkout_dirty"     // a tracked change in the checkout (H1: on a path the merge writes, raw/smudged and mode)
@@ -60,10 +61,11 @@ type Merge struct {
 	AuthToken string       // optional HTTPS token for git fetch and push (never passed to local hooks/merge)
 	Mask      func(string) string
 
-	Dir      string // the source's toplevel: the base checkout
-	FolderID string // its pinned identity
-	CommonID string // its common dir's pinned identity
-	Base     string // the base branch
+	Dir      string        // the source's toplevel: where it merges when the base is checked out there
+	Apart    func() string // where to make a folder of its own to merge in otherwise, asked once it needs one; whoever gives it removes that (place.RemoveApart)
+	FolderID string        // its pinned identity
+	CommonID string        // its common dir's pinned identity
+	Base     string        // the base branch
 
 	Key        string // the task's key, for the message
 	Branch     string // the tree's branch
@@ -86,6 +88,8 @@ type merging struct {
 	*Merge
 	stepper
 	ctx      context.Context
+	at       string // where it merges: Dir, or Apart once that is made
+	apart    bool   // the base is not checked out in Dir
 	before   string
 	preview  string
 	result   *seam.MergeResult
@@ -98,7 +102,7 @@ type merging struct {
 // Run runs the merge and gives its outcome. The error is seam.ErrFence
 // alone: the runner is no longer the holder, and nothing is finished.
 func (m *Merge) Run(ctx context.Context) (seam.Outcome, error) {
-	g := &merging{Merge: m, stepper: stepper{engine: m.Engine, fence: m.Fence, op: m.Op, stop: ctx}, ctx: ctx, reads: m.Git}
+	g := &merging{Merge: m, stepper: stepper{engine: m.Engine, fence: m.Fence, op: m.Op, stop: ctx}, ctx: ctx, at: m.Dir, reads: m.Git}
 	g.reads.Reads = &place.Reads{Most: MaxReads}
 	if g.Now == nil {
 		g.Now = time.Now
@@ -156,6 +160,9 @@ func (m *merging) run() (seam.Outcome, error) {
 	if m.spent() {
 		return failed(seam.ReasonOutOfTime, "the merge's 30 minutes are spent"), nil
 	}
+	if err := m.ownFolder(); err != nil {
+		return seam.Outcome{}, err
+	}
 	if err := m.physical(); err != nil {
 		return seam.Outcome{}, err
 	}
@@ -178,10 +185,10 @@ func (m *merging) run() (seam.Outcome, error) {
 	return m.push()
 }
 
-// git is a read of the base checkout: one of MaxReads, bounded by what
-// is left of the merge's time.
+// git is a read where it merges: one of MaxReads, bounded by what is left
+// of the merge's time.
 func (m *merging) git() place.GitCall {
-	g := m.reads.In(m.Dir, m.Env)
+	g := m.reads.In(m.at, m.Env)
 	if left := MergeTotal - m.Now().Sub(m.Started); left < cmp.Or(g.Within, place.GitWithin) {
 		g.Within = max(left, time.Millisecond)
 	}
@@ -191,7 +198,7 @@ func (m *merging) git() place.GitCall {
 // persons is the person's git: their hooks run, in their hooks'
 // environment.
 func (m *merging) persons(within time.Duration, network bool) place.GitCall {
-	g := m.Merge.Git.In(m.Dir, m.HooksEnv)
+	g := m.Merge.Git.In(m.at, m.HooksEnv)
 	g.Hooks, g.Person, g.Network, g.Within = "", true, network, within // the person's own hooks
 	return g
 }
@@ -230,27 +237,32 @@ func (m *merging) physical() error {
 	if why := place.HistoryOverridden(common); why != "" {
 		return m.refuse(ReasonUnreadable, "the repository's history cannot be proven: %s", why)
 	}
-	if head, _ := g.Line(m.ctx, "symbolic-ref", "-q", "HEAD"); head != "refs/heads/"+m.Base {
+	first := m.before == ""
+	head, _ := g.Line(m.ctx, "symbolic-ref", "-q", "HEAD")
+	switch onBase := head == "refs/heads/"+m.Base; {
+	case onBase:
+	case first:
+		m.apart = true
+	default:
 		return m.refuse(ReasonNotOnBase, "the checkout is on %s, not on %s", cmp.Or(head, "no branch"), m.Base)
 	}
 	tip, err := g.Line(m.ctx, "rev-parse", "--verify", "-q", "refs/heads/"+m.Base+"^{commit}")
 	switch {
 	case err != nil:
 		return m.refuse(ReasonUnreadable, "%s", place.GitWords(err))
-	case m.before == "":
+	case first:
 		m.before = tip
 	case tip != m.before:
 		return m.refuse(ReasonBaseMoved, "%s moved from %s to %s", m.Base, m.before, tip)
 	}
-	if busy, err := m.busy(); err != nil {
-		return m.refuse(ReasonGitBusy, "%v", err)
-	} else if busy != "" {
-		return m.refuse(ReasonGitBusy, "%s in the checkout", busy)
-	}
-	if out, err := g.Run(m.ctx, "--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=no", "--ignore-submodules=none"); err != nil {
+	if m.hasCheckout() {
+		if err := m.checkoutFree(); err != nil {
+			return err
+		}
+	} else if there, err := m.outElsewhere(m.Base, ""); err != nil {
 		return m.refuse(ReasonUnreadable, "%s", place.GitWords(err))
-	} else if len(out) > 0 {
-		return m.refuse(ReasonCheckoutDirty, "the checkout has changes to tracked files")
+	} else if there != "" {
+		return m.refuse(ReasonBaseElsewhere, "%s is checked out at %s: Quadit does not merge in a folder of yours it was not given", m.Base, there)
 	}
 	if m.Isolation == "container" {
 		// Container worktrees are --shared clones whose commits live inside m.Tree.
@@ -280,11 +292,47 @@ func (m *merging) physical() error {
 	if err != nil || at != m.Head {
 		return m.refuse(ReasonHeadMoved, "%s is not at the operation's head", m.Branch)
 	}
-	if elsewhere, err := m.outElsewhere(); err != nil {
+	if elsewhere, err := m.outElsewhere(m.Branch, m.Tree); err != nil {
 		return m.refuse(ReasonUnreadable, "%s", place.GitWords(err))
 	} else if elsewhere != "" {
 		return m.refuse(ReasonBranchElsewhere, "%s is checked out at %s", m.Branch, elsewhere)
 	}
+	return nil
+}
+
+// hasCheckout is whether where it merges has the base checked out: not
+// before its own folder is made, when the source's is on another branch.
+func (m *merging) hasCheckout() bool { return !m.apart || m.at != m.Dir }
+
+// checkoutFree is that nothing is under way in the checkout it merges in,
+// and no tracked file changed there.
+func (m *merging) checkoutFree() error {
+	if busy, err := m.busy(); err != nil {
+		return m.refuse(ReasonGitBusy, "%v", err)
+	} else if busy != "" {
+		return m.refuse(ReasonGitBusy, "%s in the checkout", busy)
+	}
+	if out, err := m.git().Run(m.ctx, "--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=no", "--ignore-submodules=none"); err != nil {
+		return m.refuse(ReasonUnreadable, "%s", place.GitWords(err))
+	} else if len(out) > 0 {
+		return m.refuse(ReasonCheckoutDirty, "the checkout has changes to tracked files")
+	}
+	return nil
+}
+
+// ownFolder makes the merge's own folder on the base, when that is not
+// checked out in the source's: the person's stays on the branch it is on.
+func (m *merging) ownFolder() error {
+	if !m.apart {
+		return nil
+	}
+	g := m.Merge.Git.In(m.Dir, m.Env)
+	g.Within = MergeWithin
+	dir := m.Apart()
+	if err := place.MakeApart(m.ctx, g, dir, m.Base); err != nil {
+		return m.refuse(ReasonUnreadable, "the folder to merge in could not be made: %s", place.GitWords(err))
+	}
+	m.at = dir
 	return nil
 }
 
@@ -316,24 +364,24 @@ func (m *merging) busy() (string, error) {
 	return "", nil
 }
 
-// outElsewhere is a worktree other than the tree's that has the branch
+// outElsewhere is a worktree other than the folder but that has the branch
 // checked out, "" none.
-func (m *merging) outElsewhere() (string, error) {
+func (m *merging) outElsewhere(branch, but string) (string, error) {
 	out, err := m.git().Run(m.ctx, "worktree", "list", "--porcelain", "-z")
 	if err != nil {
 		return "", err
 	}
-	treeID := ""
-	if m.Tree != "" {
-		treeID, _ = system.FolderIdentity(m.Tree)
+	butID := ""
+	if but != "" {
+		butID, _ = system.FolderIdentity(but)
 	}
 	var path string
 	for field := range strings.SplitSeq(string(out), "\x00") {
 		switch {
 		case strings.HasPrefix(field, "worktree "):
 			path = strings.TrimPrefix(field, "worktree ")
-		case field == "branch refs/heads/"+m.Branch:
-			if id, err := system.FolderIdentity(path); err != nil || treeID == "" || id != treeID {
+		case field == "branch refs/heads/"+branch:
+			if id, err := system.FolderIdentity(path); err != nil || butID == "" || id != butID {
 				return path, nil
 			}
 		}
@@ -374,6 +422,9 @@ func (m *merging) previewed() error {
 	}
 	out = []byte(tree)
 	m.preview = strings.TrimRight(string(out), "\x00\n")
+	if !m.hasCheckout() {
+		return nil // its own folder, new, has nothing of a person's in it
+	}
 	names, err := g.Run(m.ctx, "diff", "--no-renames", "--name-only", "-z", m.before, m.preview)
 	if err != nil {
 		return m.refuse(ReasonUnreadable, "%s", place.GitWords(err))

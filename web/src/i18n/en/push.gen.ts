@@ -15,6 +15,7 @@ export const push = {
   "push.mentioned": "{who} mentioned you in {title}",
   "push.not_needed": "{who} closed your question in {title} as no longer needed",
   "push.picked": "{who} answered your question in {title}",
+  "push.quiet": "{who} may be stuck in {title}",
   "push.replied": "{who} replied to you in {title}",
   "push.result": "{who} posted a result in {title}",
   "push.review": "{who} reviewed {title}",

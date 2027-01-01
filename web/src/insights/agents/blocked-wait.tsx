@@ -62,7 +62,7 @@ function waitedTree(trees: readonly Worktree[], blocker: Task | undefined): Work
 }
 
 /** The causes of a closed blocker whose work is waited for, and of them those where its worktree is. */
-const CLOSED = new Set(["working", "not_merged", "not_known"]);
+const CLOSED = new Set(["working", "not_merged", "not_known", "elsewhere"]);
 const IN_TREE = new Set(["not_merged", "not_known"]);
 
 /**
@@ -91,6 +91,7 @@ export function BlockedWait({ taskId, waits, wayOut = true }: { taskId: string; 
           blocker={blocker}
           tree={IN_TREE.has(cause) ? tree : undefined}
           inTree={IN_TREE.has(cause)}
+          apart={waits.apart}
           back={() => back.current}
         />
       )}
@@ -104,6 +105,7 @@ function WayOut({
   blocker,
   tree,
   inTree,
+  apart,
   back,
 }: {
   taskId: string;
@@ -112,6 +114,8 @@ function WayOut({
   tree: Worktree | undefined;
   /** Whether what is waited for is in a worktree (not a run at work). */
   inTree: boolean;
+  /** The branch its work is in, and the one the waiting task goes into, where those differ. */
+  apart: WaitsFor["apart"];
   back: () => HTMLElement | null;
 }) {
   const can = useCan();
@@ -143,6 +147,7 @@ function WayOut({
   const removable = relation && task && can.editTask(task) && can.editTask(blocker) ? { relation, task } : null;
   return (
     <>
+      {apart && <span>{fill(t("agents.waits.mergeOn"), apart)}</span>}
       {inTree && (
         <span>
           {branch ? fill(t("agents.waits.mergeBranch"), { branch, base }) : fill(t("agents.waits.mergeIt"), { base })}

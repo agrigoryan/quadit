@@ -919,6 +919,7 @@ export interface Review {
   state: string;
   verdict?: string;
   message_id?: string;
+  notes?: string[];
   reason?: string;
   created_at: number;
   ended_at?: number;
@@ -969,6 +970,7 @@ export interface Run {
   continues_run?: string;
   retry_of?: string;
   restarts?: number;
+  quiet_since?: number;
   generation: number;
   attempt: number;
   program?: string;
@@ -1163,6 +1165,7 @@ export interface Task {
   model?: string;
   effort?: string;
   model_by?: string;
+  merge_into?: string;
   parent_id?: string;
   epic_id?: string;
   milestone_id?: string;

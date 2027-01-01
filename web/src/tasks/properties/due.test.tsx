@@ -155,6 +155,7 @@ describe("the create dialog's due date", () => {
       assigneeId: "",
       model: "",
       effort: "",
+      mergeInto: "",
       priority: 0,
       labelIds: [],
       epicId: "",

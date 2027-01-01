@@ -517,9 +517,14 @@ type taskDetail struct {
 	// Review says how the task's change stands with its review, in words;
 	// "" when nobody wants it reviewed.
 	Review string `json:"review,omitempty"`
+	// ReviewNotes are what its last reviewer noted beside, which hold
+	// nothing up.
+	ReviewNotes []string `json:"review_notes,omitempty"`
 	// WorksWith says which model and reasoning level its agent works on it
 	// with, in words, when they were chosen for the task; "" when not.
 	WorksWith string `json:"works_with,omitempty"`
+	// MergeInto is the branch its work is merged into, "" for its project's.
+	MergeInto string `json:"merge_into,omitempty"`
 	// Promises says, in lines of text, which promises of its epic's goal
 	// the task is to keep, or, of a goal's check, how to report on them.
 	Promises string `json:"promises,omitempty"`
@@ -620,6 +625,12 @@ func (d taskDetail) text() string {
 	b.WriteString(strings.Join(meta, "   ") + "\n")
 	if d.Review != "" {
 		b.WriteString("review: " + d.Review + "\n")
+	}
+	if len(d.ReviewNotes) > 0 {
+		b.WriteString("review notes, for the person and nobody's work: " + strings.Join(d.ReviewNotes, " | ") + "\n")
+	}
+	if d.MergeInto != "" {
+		b.WriteString("merges into: " + d.MergeInto + "\n")
 	}
 	if d.WorksWith != "" {
 		b.WriteString("works with: " + d.WorksWith + "\n")

@@ -195,7 +195,7 @@ resource.acquire (member): id, resource (required), task, note, minutes
 resource.create (admin): id, name (required), description
 resource.delete (admin): id (required)
 resource.release (member): resource (required), user
-review.finish (member): verdict (required), body (required)
+review.finish (member): verdict (required), body, problems, notes
 rule.create (admin): id, name, active, match, action
 rule.delete (admin): id (required)
 rule.update (admin): id, name, active, match, action
@@ -217,14 +217,14 @@ source.update (admin): id, root, title, repo, branch, subdir, authority, write_m
 status.create (admin): id, project (required), name (required), category (required), color, rank
 status.delete (admin): id (required), move_to
 status.update (admin): id (required), name, category, color, rank, is_default
-task.create (member): id, project, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, keep_estimate, labels, review, model, effort, promises, due_on, rank, template, handoff_limit, number, attachments, links, blocked_by, message
+task.create (member): id, project, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, keep_estimate, labels, review, model, effort, merge_into, promises, due_on, rank, template, handoff_limit, number, attachments, links, blocked_by, message
 task.delete (member): id (required)
 task.merge (member): task (required), ask, without_review, request_id (required)
 task.move (member): id (required), project (required)
 task.release (member): id (required)
 task.restore (member): id (required)
 task.take (member): id (required), minutes
-task.update (member): id (required), base_seq, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, due_on, rank, labels, add_labels, remove_labels, archived, handoff_limit, review, model, effort, promises
+task.update (member): id (required), base_seq, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, due_on, rank, labels, add_labels, remove_labels, archived, handoff_limit, review, model, effort, merge_into, promises
 template.create (member): id, project, name (required), title, description, preset
 template.delete (member): id (required)
 template.update (member): id (required), name, title, description, preset
@@ -5031,6 +5031,9 @@ ARC-1  [Todo]  In an archived project
   }
  ],
  "review": "@aram found something to fix; the next version is reviewed again once it is handed back",
+ "review_notes": [
+  "The old menu still says 2025."
+ ],
  "seq": 343,
  "subtasks": [
   {
@@ -5090,6 +5093,7 @@ SVA-1  Boss design
 status: In Progress   priority: high   assignee: @artist   waits on: @aram (review the result)   held by: @artist
 labels: art, bug   epic: Boss fight   milestone: Alpha   hand-offs between agents: 2 at most   cycle: 1   due: <day+5>   estimate: 3 points   seq: 343
 review: @aram found something to fix; the next version is reviewed again once it is handed back
+review notes, for the person and nobody's work: The old menu still says 2025.
 ---
 Four phases.
 
@@ -5308,6 +5312,9 @@ How many phases?
    "ended_at": 1700000000000,
    "head": "1a2b3c4d",
    "id": "<review of quadit/SVA-1-boss>",
+   "notes": [
+    "The old menu still says 2025."
+   ],
    "reviewer_id": "<@aram>",
    "round": 1,
    "state": "needs_fix",
@@ -6754,6 +6761,9 @@ seq: 343
   }
  ],
  "review": "@aram found something to fix; the next version is reviewed again once it is handed back",
+ "review_notes": [
+  "The old menu still says 2025."
+ ],
  "seq": 343,
  "subtasks": [
   {
@@ -7886,6 +7896,9 @@ seq: 291
   }
  ],
  "review": "@aram found something to fix; the next version is reviewed again once it is handed back",
+ "review_notes": [
+  "The old menu still says 2025."
+ ],
  "seq": 343,
  "subtasks": [
   {
@@ -7946,6 +7959,7 @@ SVA-1  Boss design
 status: In Progress   priority: high   assignee: @artist   waits on: @aram (review the result)   held by: @artist
 labels: art, bug   epic: Boss fight   milestone: Alpha   hand-offs between agents: 2 at most   cycle: 1   due: <day+5>   estimate: 3 points   seq: 343
 review: @aram found something to fix; the next version is reviewed again once it is handed back
+review notes, for the person and nobody's work: The old menu still says 2025.
 ---
 Four phases.
 
@@ -9249,6 +9263,9 @@ data: {}
    }
   ],
   "review": "@aram found something to fix; the next version is reviewed again once it is handed back",
+  "review_notes": [
+   "The old menu still says 2025."
+  ],
   "seq": 343,
   "subtasks": [
    {
@@ -9309,6 +9326,7 @@ SVA-1  Boss design
 status: In Progress   priority: high   assignee: @artist   waits on: @aram (review the result)   held by: @artist
 labels: art, bug   epic: Boss fight   milestone: Alpha   hand-offs between agents: 2 at most   cycle: 1   due: <day+5>   estimate: 3 points   seq: 343
 review: @aram found something to fix; the next version is reviewed again once it is handed back
+review notes, for the person and nobody's work: The old menu still says 2025.
 ---
 Four phases.
 
@@ -24681,6 +24699,9 @@ seq: 343
    "ended_at": 1700000000000,
    "head": "1a2b3c4d",
    "id": "<review of quadit/SVA-1-boss>",
+   "notes": [
+    "The old menu still says 2025."
+   ],
    "reviewer_id": "<@aram>",
    "round": 1,
    "state": "needs_fix",
@@ -27350,6 +27371,9 @@ seq: 343
    "ended_at": 1700000000000,
    "head": "1a2b3c4d",
    "id": "<review of quadit/SVA-1-boss>",
+   "notes": [
+    "The old menu still says 2025."
+   ],
    "reviewer_id": "<@aram>",
    "round": 1,
    "state": "needs_fix",
@@ -32250,6 +32274,9 @@ done  id=<run done>
    "ended_at": 1700000000000,
    "head": "1a2b3c4d",
    "id": "<review of quadit/SVA-1-boss>",
+   "notes": [
+    "The old menu still says 2025."
+   ],
    "reviewer_id": "<@aram>",
    "round": 1,
    "state": "needs_fix",
@@ -32294,6 +32321,9 @@ needs_fix  task=<task SVA-1>  id=<review of quadit/SVA-1-boss>
    "ended_at": 1700000000000,
    "head": "1a2b3c4d",
    "id": "<review of quadit/SVA-1-boss>",
+   "notes": [
+    "The old menu still says 2025."
+   ],
    "reviewer_id": "<@aram>",
    "round": 1,
    "state": "needs_fix",
@@ -34471,6 +34501,9 @@ nothing
    "ended_at": 1700000000000,
    "head": "1a2b3c4d",
    "id": "<review of quadit/SVA-1-boss>",
+   "notes": [
+    "The old menu still says 2025."
+   ],
    "reviewer_id": "<@aram>",
    "round": 1,
    "state": "needs_fix",

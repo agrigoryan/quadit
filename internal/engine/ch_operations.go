@@ -9,6 +9,7 @@ package engine
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -229,14 +230,14 @@ func taskMerge(c *cx, a taskMergeArgs) error {
 	if err := c.treeOpen(tree.ID); err != nil {
 		return err
 	}
-	no, err := c.opGuard(op, &m, binding)
+	no, err := c.opGuard(op, merging{opRecord: opRecord{op: &op}, m: m}, seam.StepNone, binding)
 	if err != nil {
 		return err
 	}
 	if no != nil {
 		return opRefused(no)
 	}
-	return c.insertOp(op, &m)
+	return c.insertOp(op, m)
 }
 
 // liveSource is a source by id, if it is live.
@@ -246,21 +247,28 @@ func (c *cx) liveSource(id string) (core.ProjectSource, bool, error) {
 	return s, there, err
 }
 
-// insertOp writes a new queued operation, and its merge's row.
-func (c *cx) insertOp(op core.Operation, m *core.OperationMerge) error {
+// insertOp writes a new queued operation, with its action's own rows, and
+// makes it the change's answer.
+func (c *cx) insertOp(op core.Operation, own ...any) error {
 	if err := ClaimID(c.ctx, c.tx, c.ws, "operation", op.ID); err != nil {
 		return err
 	}
-	op.UpdatedSeq = c.tx.NextSeq()
-	if err := c.tx.Insert(c.ctx, op); err != nil {
-		return err
+	c.answerOp(op)
+	return c.addOp(op, own...)
+}
+
+// addOp writes a new operation, of a kind there is and an origin the kind
+// has, with its action's own rows.
+func (c *cx) addOp(op core.Operation, own ...any) error {
+	if !slices.Contains(actionKinds[op.Kind].origins, op.Origin) {
+		return fmt.Errorf("no operation %q of origin %q", op.Kind, op.Origin)
 	}
-	if m != nil {
-		if err := c.tx.Insert(c.ctx, *m); err != nil {
+	op.UpdatedSeq = c.tx.NextSeq()
+	for _, row := range append([]any{op}, own...) {
+		if err := c.tx.Insert(c.ctx, row); err != nil {
 			return err
 		}
 	}
-	c.answerOp(op)
 	return c.opChanged(op.ID, true)
 }
 
@@ -369,14 +377,13 @@ func worktreeRemove(c *cx, a worktreeRemoveArgs) error {
 		}
 		return err
 	}
-	if no, err := c.removalGuard(tree); err != nil || no != nil {
-		if no != nil {
-			return opRefused(no)
-		}
-		return err
-	}
 	op := core.Operation{ID: id.New(), WorkspaceID: c.ws, Kind: core.OpRemove, Origin: core.OpByPerson, SourceID: tree.SourceID, WorktreeID: tree.ID,
 		TaskID: tree.TaskID, Binding: binding, State: core.OpQueued, AskedBy: c.actor.UserID, RequestID: a.RequestID, Intent: intent, CreatedAt: c.at}
+	if no, err := c.opGuard(op, removing{opRecord: opRecord{op: &op}}, seam.StepNone, binding); err != nil {
+		return err
+	} else if no != nil {
+		return opRefused(no)
+	}
 	if a.Confirms != "" {
 		var inv core.Inventory
 		if there, err := store.Find(c.ctx, c.tx, &inv, store.Eq("id", a.Confirms), store.Eq("worktree_id", tree.ID)); err != nil || !there {
@@ -387,7 +394,7 @@ func worktreeRemove(c *cx, a worktreeRemoveArgs) error {
 		}
 		op.InventoryID = inv.ID
 	}
-	return c.insertOp(op, nil)
+	return c.insertOp(op)
 }
 
 type worktreeAbandonArgs struct {
@@ -495,10 +502,11 @@ func operationCancel(c *cx, a idArgs) error {
 		store.Eq("state", core.OpQueued)); err != nil {
 		return err
 	}
-	if m, err := c.opMerge(op); err != nil || m == nil || !m.Unreviewed {
+	act, err := openAction(c.ctx, c.tx, opRecord{op: &op})
+	if err != nil {
 		return err
 	}
-	return c.reviewAfterMerge(op.TaskID)
+	return act.canceled(c, op.Outcome)
 }
 
 type operationCloseArgs struct {
@@ -511,9 +519,7 @@ type operationCloseArgs struct {
 
 // operationClose is a project admin's close of an unresolved or foreign
 // operation (3.7): a foreign one is closed by its row alone; an unresolved
-// removal of this binding is asked again (closed, and a new removal
-// queued); an unresolved merge of this binding goes to the holder as an
-// op_close request, which reads the base tip (Key "request").
+// one of this binding as its action closes it.
 func operationClose(c *cx, a operationCloseArgs) error {
 	op, err := c.opFor(a.ID)
 	if err != nil {
@@ -541,26 +547,12 @@ func operationClose(c *cx, a operationCloseArgs) error {
 			store.In("state", core.OpenOpStates))
 	case op.State != core.OpUnresolved:
 		return conflictErr("the operation is %s: only an unresolved or another machine's operation is closed", op.State)
-	case op.Kind == core.OpRemove:
-		return worktreeRemove(c, worktreeRemoveArgs{Worktree: op.WorktreeID, RequestID: cmpStr(a.RequestID, id.New())})
 	}
-	var m core.OperationMerge
-	if err := c.tx.Get(c.ctx, &m, store.Eq("operation_id", op.ID)); err != nil {
-		return err
-	}
-	var src core.ProjectSource
-	if err := c.tx.Get(c.ctx, &src, store.Eq("id", op.SourceID)); err != nil {
-		return err
-	}
-	// An op_close names its workspace, not its project (only a source's
-	// requests do: the host_requests CHECK).
-	q, err := askHost(c.ctx, c.tx, c.at, c.actor.UserID, c.ws, "", core.RequestOpClose,
-		seam.OpCloseArgs{Op: op.ID, Source: mergeSource(src, m), Head: m.Head})
+	act, err := openAction(c.ctx, c.tx, opRecord{op: &op})
 	if err != nil {
 		return err
 	}
-	c.ref, c.key = q.ID, "request"
-	return nil
+	return act.close(c, a)
 }
 
 func cmpStr(a, b string) string {
@@ -704,7 +696,7 @@ func decisionMergePick(c *cx, a decisionMergePickArgs) error {
 		m := core.OperationMerge{OperationID: op.ID, Kind: core.OpMerge, Origin: core.OpByApproval, WorkspaceID: c.ws, WorktreeID: l.WorktreeID,
 			SourceID: l.SourceID, SourceRev: l.SourceRev, Branch: l.Branch, Head: l.Head, Base: l.Base, MayPush: l.MayPush,
 			ChatThreadID: core.ThreadID(l.ThreadID), ChatKind: core.ThreadChat, DecisionID: d.ID}
-		no, err := c.opGuard(op, &m, binding)
+		no, err := c.opGuard(op, merging{opRecord: opRecord{op: &op}, m: m}, seam.StepNone, binding)
 		if err != nil {
 			return err
 		}
@@ -725,7 +717,7 @@ func decisionMergePick(c *cx, a decisionMergePickArgs) error {
 		switch {
 		case no == nil:
 			answer = "queued"
-			if err := c.insertOp(op, &m); err != nil {
+			if err := c.insertOp(op, m); err != nil {
 				return err
 			}
 			queued = &op

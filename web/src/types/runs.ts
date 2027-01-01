@@ -53,6 +53,8 @@ export type Run = {
   claimed_at?: number;
   /** When the program took the prompt. */
   accepted_at?: number;
+  /** Since when nothing came of its agent, which was asked to look at what it waits for and did not answer. */
+  quiet_since?: number;
   /** When the last message the agent took while it worked was written. */
   heard_at?: number;
   ended_at?: number;
@@ -120,7 +122,8 @@ export type WaitsReason = "" | (typeof waitsReasons)[number];
  * Why a task that blocks a run's task keeps it waiting (core.BlockedCauses):
  * it is open, a run of it is at work, or it is closed with its worktree
  * holding commits not in its base (not_merged) or not known to hold none
- * (not_known: being made, or not known on disk).
+ * (not_known: being made, or not known on disk), or its work is merged into
+ * another branch than the waiting task goes into and not there yet (elsewhere).
  */
 export type BlockedCause = (typeof blockedCauses)[number];
 
@@ -135,6 +138,8 @@ export interface WaitsFor {
   task?: string;
   /** blocked: why that task does. */
   cause?: BlockedCause;
+  /** blocked, elsewhere: the branch that task's work is in, and the one it is to get into. */
+  apart?: { from: string; into: string };
   until?: number;
   /** busy: how many runs the server has going, of how many at once (4.4). */
   busy?: { running: number; parallel: number };
@@ -154,6 +159,8 @@ export interface Outlook {
   task?: string;
   /** blocked: why that task does. */
   cause?: BlockedCause;
+  /** blocked, elsewhere: the branch that task's work is in, and the one it is to get into. */
+  apart?: { from: string; into: string };
   until?: number;
   /** starts: the mode of the source it would start in, in place or in the task's own worktree. */
   mode?: SourceMode;

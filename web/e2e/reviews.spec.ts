@@ -60,7 +60,12 @@ test("a change goes to another agent first, back to the builder, and in once it 
   await agents.play(
     builds("coins.txt", 3, "The coins are in."),
     claudeSays("Trying it.", "Sent back.", agents.gate(`${gate}-1`), {
-      quadit: ["review", "fix", "The coins are never counted."],
+      quadit: [
+        "review",
+        "fix",
+        "The coins are never counted.::Run it: it prints nothing.",
+        "note=The old menu still says 2025.",
+      ],
     }),
     [agents.gate(`${gate}-2`), ...builds("count.txt", 2, "They are counted now.")],
     claudeSays("Trying it again.", "Good.", { quadit: ["review", "pass", "Counted 3 coins."] }),
@@ -76,6 +81,10 @@ test("a change goes to another agent first, back to the builder, and in once it 
 
   await expect(first.getByText("Needs a fix", { exact: true })).toBeVisible({ timeout: 45_000 });
   await expect(first.getByText("The coins are never counted.")).toBeVisible();
+  const note = first.getByText("The old menu still says 2025.");
+  await expect(note).toBeHidden();
+  await first.getByRole("button", { name: "1 note, nothing to do" }).click();
+  await expect(note).toBeVisible();
   await expect(row).toContainText("Needs a fix");
   await expect(block(page, handle, "Its change was sent back")).toBeVisible({ timeout: 45_000 });
   await agents.release(`${gate}-2`);

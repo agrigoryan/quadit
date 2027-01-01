@@ -30,6 +30,13 @@ const (
 // before a person is asked.
 const ReviewRounds = 3
 
+// The most a reviewer notes beside what holds a change up: more would be a
+// second review nobody asked for.
+const (
+	ReviewNotesMost    = 3
+	ReviewNoteTextMost = 300
+)
+
 // SmallLines is how many lines a small change of the project has at most.
 func (s *ProjectSettings) SmallLines() int {
 	if s == nil || s.ReviewSmall == 0 {
@@ -101,10 +108,12 @@ type Review struct {
 	State       string `json:"state" db:"state"`
 	// Verdict is what the reviewer said, taken as its run ends: until then
 	// the review is still asked.
-	Verdict    string `json:"verdict,omitempty" db:"verdict"`
-	MessageID  string `json:"message_id,omitempty" db:"message_id,null"` // what it wrote
-	Reason     string `json:"reason,omitempty" db:"reason"`
-	CreatedAt  int64  `json:"created_at" db:"created_at"`
-	EndedAt    int64  `json:"ended_at,omitempty" db:"ended_at,null"`
-	UpdatedSeq int64  `json:"updated_seq" db:"updated_seq"`
+	Verdict   string `json:"verdict,omitempty" db:"verdict"`
+	MessageID string `json:"message_id,omitempty" db:"message_id,null"` // what it wrote
+	// Notes hold nothing up and are nobody's work: a person may read them.
+	Notes      []string `json:"notes,omitempty" db:"notes,json"`
+	Reason     string   `json:"reason,omitempty" db:"reason"`
+	CreatedAt  int64    `json:"created_at" db:"created_at"`
+	EndedAt    int64    `json:"ended_at,omitempty" db:"ended_at,null"`
+	UpdatedSeq int64    `json:"updated_seq" db:"updated_seq"`
 }

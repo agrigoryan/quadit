@@ -55,3 +55,12 @@ describe("where a run is", () => {
     expect(stillHeld(run({ ...stopped, claimed_at: undefined }), 60_000)).toBe(false);
   });
 });
+
+describe("a run whose agent went quiet", () => {
+  it("says since when, though its agent was heard before, until it ends", () => {
+    const quiet = run({ state: "running", claimed_at: 1, quiet_since: 1000 });
+    expect(silentMs(quiet, undefined, true, 61_000)).toBe(60_000);
+    expect(silentMs({ ...quiet, state: "done" }, undefined, true, 61_000)).toBeNull();
+    expect(silentMs({ ...quiet, quiet_since: 0 }, undefined, true, 61_000)).toBeNull();
+  });
+});

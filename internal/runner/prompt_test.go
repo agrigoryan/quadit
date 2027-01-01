@@ -236,19 +236,21 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 	}
 	const head = "1a2b3c4d5e6f1a2b3c4d5e6f1a2b3c4d5e6f1a2b"
 	for name, rv := range map[string]struct {
-		round int
-		set   func(p *promptFacts)
+		of  seam.GrantReview
+		set func(p *promptFacts)
 	}{
-		"review-first":       {1, func(p *promptFacts) { p.Instructions = "Write British English. {verdict} stays as it is." }},
-		"review-again":       {2, func(*promptFacts) {}},
-		"review-interrupted": {1, func(p *promptFacts) { p.Interrupted = true }},
-		"review-goes-on":     {1, func(p *promptFacts) { p.Resuming, p.Interrupted = true, true }},
+		"review-first":       {seam.GrantReview{}, func(p *promptFacts) { p.Instructions = "Write British English. {verdict} stays as it is." }},
+		"review-fixes":       {seam.GrantReview{Round: 2, Since: strings.Repeat("c", 40), Found: "The total is wrong {verdict}.\n\nAdd 1 and  2: it prints\x1b 4."}, func(*promptFacts) {}},
+		"review-since":       {seam.GrantReview{Since: strings.Repeat("c", 40)}, func(*promptFacts) {}},
+		"review-interrupted": {seam.GrantReview{}, func(p *promptFacts) { p.Interrupted = true }},
+		"review-goes-on":     {seam.GrantReview{}, func(p *promptFacts) { p.Resuming, p.Interrupted = true, true }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			facts := base
 			facts.Agent, facts.Worktree = "checker", inWorktree
 			rv.set(&facts)
-			got, err := buildReviewPrompt(facts, seam.GrantReview{Head: head, Builder: "builder", Round: rv.round})
+			rv.of.Head, rv.of.Builder, rv.of.Round = head, "builder", max(rv.of.Round, 1)
+			got, err := buildReviewPrompt(facts, rv.of)
 			isGolden(t, name, got, err)
 		})
 	}

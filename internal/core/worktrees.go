@@ -69,15 +69,18 @@ type Worktree struct {
 	Dirty     int    `json:"dirty" db:"dirty"`
 	// Lines are the lines the branch adds and removes since its base, as its
 	// last run ended; nil when not known, or when it changes a binary file.
-	Lines      *int   `json:"lines,omitempty" db:"lines"`
-	SeenAt     int64  `json:"seen_at,omitempty" db:"seen_at,null"`
-	SeenWords  string `json:"seen_words,omitempty" db:"seen_words"`
-	CreatedAt  int64  `json:"created_at" db:"created_at"`
-	OpenedAt   int64  `json:"opened_at,omitempty" db:"opened_at,null"`
-	EndedAt    int64  `json:"ended_at,omitempty" db:"ended_at,null"`
-	EndedBy    string `json:"ended_by,omitempty" db:"ended_by,null"`
-	EndWords   string `json:"end_words,omitempty" db:"end_words"`
-	UpdatedSeq int64  `json:"updated_seq" db:"updated_seq"`
+	Lines     *int   `json:"lines,omitempty" db:"lines"`
+	SeenAt    int64  `json:"seen_at,omitempty" db:"seen_at,null"`
+	SeenWords string `json:"seen_words,omitempty" db:"seen_words"`
+	CreatedAt int64  `json:"created_at" db:"created_at"`
+	OpenedAt  int64  `json:"opened_at,omitempty" db:"opened_at,null"`
+	EndedAt   int64  `json:"ended_at,omitempty" db:"ended_at,null"`
+	EndedBy   string `json:"ended_by,omitempty" db:"ended_by,null"`
+	EndWords  string `json:"end_words,omitempty" db:"end_words"`
+	// Reached are the branches, besides its base, that its work was seen in
+	// once merged.
+	Reached    []string `json:"-" db:"reached,json"`
+	UpdatedSeq int64    `json:"updated_seq" db:"updated_seq"`
 }
 
 // Live reports whether the worktree has not ended.

@@ -111,6 +111,7 @@ export const worktrees = {
   "operation.why.branch_checked_out": "its branch is checked out somewhere else",
   "operation.why.checkout_changed": "the project's folder is no longer the one Quadit checked",
   "operation.why.not_on_base": "the project's folder is not on the base branch",
+  "operation.why.base_checked_out": "the branch is checked out in another folder on the computer",
   "operation.why.base_moved": "the base branch moved meanwhile",
   "operation.why.git_busy": "git is in the middle of something in the project's folder (a merge, a rebase)",
   "operation.why.head_moved": "the branch is no longer at what was asked",

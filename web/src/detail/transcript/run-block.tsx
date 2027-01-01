@@ -32,6 +32,7 @@ import { CommentCard, When } from "@/detail/comment-card";
 import type { CommentOn } from "@/detail/comment-actions";
 import type { Earlier } from "@/detail/timeline-model";
 import { Entries } from "@/detail/transcript/entries";
+import { ReviewNotes } from "@/detail/transcript/review-notes";
 import { RunFacts, RunFiles } from "@/detail/transcript/run-facts";
 import { RunTree } from "@/detail/transcript/run-place";
 import { NewSessionDialog } from "@/detail/transcript/new-session";
@@ -216,7 +217,7 @@ export function RunBlock({
   const reason = run.state === "failed" || run.state === "not_started" ? reasonWords(run, agent) : null;
   // Its verdict counts once taken: not when the review was stopped, or given up, after it.
   const taken = review?.state === "passed" || review?.state === "needs_fix";
-  const verdict = taken && review.message_id === reply?.comment.id && review.verdict;
+  const verdict = taken && reply?.comment.run_id === run.id && review.verdict;
   const took = worked(run, now);
   // Nothing to open: a run that never started, or one whose transcript the server does not keep.
   const hasWork =
@@ -402,6 +403,7 @@ export function RunBlock({
             />
           </div>
         )}
+        {verdict && <ReviewNotes notes={review.notes} />}
       </article>
     </div>
   );

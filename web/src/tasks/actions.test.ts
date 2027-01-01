@@ -214,7 +214,7 @@ describe("undoing a move to another project", () => {
       { type: "task.move", args: { id: "t2", project: "p" } },
       {
         type: "task.update",
-        args: { id: "t2", status: "todo", epic: null, milestone: null, cycle: null, labels: ["bug"] },
+        args: { id: "t2", status: "todo", epic: null, milestone: null, cycle: null, labels: ["bug"], merge_into: null },
       },
     ]);
     redo();

@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -70,7 +71,12 @@ func (rs *reviewScene) verdict(verdict, body, head string) {
 	}
 	run := rs.run(rs.g.Ref.Run)
 	if verdict != "" {
-		_, err := rs.asRun(run.AgentID, run.ID, "review.finish", M{"verdict": verdict, "body": body})
+		args := M{"verdict": verdict, "body": body}
+		if verdict == core.VerdictFix {
+			what, shown, _ := strings.Cut(body, "::")
+			args = M{"verdict": verdict, "problems": []M{{"what": what, "shown": shown}}}
+		}
+		_, err := rs.asRun(run.AgentID, run.ID, "review.finish", args)
 		rs.ok("the verdict", err)
 	}
 	rs.ok("end", rs.r.End(rs.g.Ref, seam.Ended{ID: id.New(), State: core.RunDone, Final: "Reviewed.", Tree: &wire.Tree{Head: head}, SessionGen: rs.g.Session.Generation}))
@@ -221,12 +227,13 @@ func TestWhatAReviewFindsGoesBackToTheBuilder(t *testing.T) {
 		rs := reviewWorld(t, st, M{"review": "large"})
 		rs.status("Done")
 		rs.built(headH1, 90)
+		const found = "The boss has no head.\n\nDraw it: the neck ends in nothing."
 		for round := 1; round <= core.ReviewRounds; round++ {
 			rs.start()
-			if rs.g.Review == nil || rs.g.Review.Round != round {
+			if rs.g.Review == nil || rs.g.Review.Round != round || (rs.g.Review.Since == "") != (round == 1) || round > 1 && rs.g.Review.Found != found {
 				t.Fatalf("round %d: %+v", round, rs.g.Review)
 			}
-			rs.verdict("fix", "The boss has no head.", headH1)
+			rs.verdict("fix", "The boss has no head.::Draw it: the neck ends in nothing.", headH1)
 			if rv := rs.last(); rv.State != core.ReviewNeedsFix {
 				t.Fatalf("round %d: %+v", round, rv)
 			}
@@ -238,7 +245,7 @@ func TestWhatAReviewFindsGoesBackToTheBuilder(t *testing.T) {
 			}
 			rs.start()
 			if g := rs.g; g.Agent.Handle != "@alpha" || g.Review != nil || len(g.Items) != 1 || g.Items[0].Type != core.NoteReview ||
-				g.Items[0].Author != "@beta" || g.Items[0].Text != "The boss has no head." || g.AskedBy != "@aram" {
+				g.Items[0].Author != "@beta" || g.Items[0].Text != found || g.AskedBy != "@aram" {
 				t.Fatalf("round %d, back to the builder: %+v", round, g)
 			}
 			rs.status("Done")
@@ -284,7 +291,7 @@ func TestAResultHandedBackIsReviewed(t *testing.T) {
 			t.Fatalf("not reviewed: %+v", rv)
 		}
 		rs.start()
-		rs.verdict("fix", "No head.", headH1)
+		rs.verdict("fix", "No head.::Try it.", headH1)
 		if task := rs.task(rs.key); task.WaitingOnID != "" {
 			t.Fatalf("still the person's move: %+v", task)
 		}
@@ -513,6 +520,53 @@ func TestAReviewedChangeThatNoLongerFitsGoesBack(t *testing.T) {
 		if g := rs.g; g.Agent.Handle != "@alpha" || g.Review != nil || len(g.Items) != 1 || !strings.Contains(g.Items[0].Text, "boss.go") {
 			t.Fatalf("back to the builder: %+v", g)
 		}
+		rs.status("Done")
+		rs.built(headH2, 7)
+		rs.start()
+		if rv := rs.g.Review; rv == nil || rv.Head != headH2 || rv.Since != headH1 || rv.Found != "" {
+			t.Fatalf("what was done since is reviewed, and no more: %+v", rv)
+		}
+	})
+}
+
+// TestAVerdictShowsWhatItHoldsUp: a problem holds a change up only with how
+// it shows; notes are few, kept beside the verdict's words, and the builder
+// is not given them.
+func TestAVerdictShowsWhatItHoldsUp(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		rs := reviewWorld(t, st, M{"review": "every"})
+		rs.status("Done")
+		rs.built(headH1, 5)
+		rs.start()
+		run := rs.run(rs.g.Ref.Run)
+		try := func(args M) error {
+			_, err := rs.asRun(run.AgentID, run.ID, "review.finish", args)
+			return err
+		}
+		head := M{"what": "The boss has no head.", "shown": "Draw it."}
+		for name, args := range map[string]M{
+			"no problem":       {"verdict": "fix"},
+			"one not shown":    {"verdict": "fix", "problems": []M{head, {"what": "The sword might bend.", "shown": " "}}},
+			"words of its own": {"verdict": "fix", "body": "Redo it.", "problems": []M{head}},
+			"passed with one":  {"verdict": "pass", "body": "Good.", "problems": []M{head}},
+			"nothing checked":  {"verdict": "pass"},
+			"too many notes":   {"verdict": "pass", "body": "Good.", "notes": []string{"a", "b", "c", "d"}},
+			"a note too long":  {"verdict": "pass", "body": "Good.", "notes": []string{strings.Repeat("a", core.ReviewNoteTextMost+1)}},
+		} {
+			if err := try(args); err == nil {
+				t.Errorf("%s: taken", name)
+			}
+		}
+		rs.ok("two problems", try(M{"verdict": "fix", "problems": []M{head, {"what": "It has three arms.", "shown": "Count them:\n3"}}, "notes": []string{"The sky is grey.", " "}}))
+		rs.verdict("", "", headH1)
+		if rv := rs.last(); rv.State != core.ReviewNeedsFix || !slices.Equal(rv.Notes, []string{"The sky is grey."}) {
+			t.Fatalf("the review: %+v", rv)
+		}
+		rs.start()
+		if got := rs.g.Items[0].Text; got != "1. The boss has no head.\n\n   Draw it.\n\n2. It has three arms.\n\n   Count them:\n   3" {
+			t.Fatalf("given to the builder: %q", got)
+		}
 	})
 }
 
@@ -614,7 +668,7 @@ func TestOnceReviewedEveryVersionIs(t *testing.T) {
 		rs.status("Done")
 		rs.built(headH1, 90)
 		rs.start()
-		rs.verdict("fix", "It loses the score.", headH1)
+		rs.verdict("fix", "It loses the score.::Try it.", headH1)
 		rs.start()
 		rs.status("Done")
 		rs.built(headH2, 5)

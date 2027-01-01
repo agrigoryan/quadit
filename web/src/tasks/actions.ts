@@ -36,6 +36,7 @@ const SIMPLE = {
   title: "title",
   description: "description",
   review: "review",
+  merge_into: "merge_into",
 } as const satisfies Partial<Record<keyof Update, keyof Task>>;
 
 /** The row field each argument of task.update lands in, for those that are one plain field. */
@@ -249,6 +250,8 @@ export const setEstimate = setter("estimate");
 export const setHandoffLimit = setter("handoff_limit");
 /** Whether the tasks' changes are reviewed before they merge: "yes", "no", or null for as the project is set. */
 export const setReview = setter("review");
+/** The branch the tasks' work is merged into; null is their project's. */
+export const setMergeInto = setter("merge_into");
 /** The model and the reasoning level the task's agent works on it with, "" each for as the agent is set. */
 export const setModel = (task: Task, { model, effort }: ModelChoice) => {
   const choice = { model: model || null, effort: effort || null };
@@ -329,6 +332,7 @@ export function moveToProject(tasks: Task[], projectId: string) {
         milestone: task.milestone_id ?? null,
         cycle: task.cycle_id ?? null,
         labels: task.label_ids ?? [],
+        merge_into: task.merge_into ?? null,
       },
     },
   ]);
@@ -476,6 +480,8 @@ export interface NewTask {
   /** What the agent it is assigned to works on it with; the agent's own when left out. */
   model?: string;
   effort?: string;
+  /** The branch its work is merged into; the project's when left out. */
+  mergeInto?: string;
   priority?: number;
   labelIds?: string[];
   epicId?: string;
@@ -537,6 +543,7 @@ function creation(input: NewTask, number: number, rank: string): Creation | null
   if (input.assigneeId) args.assignee = input.assigneeId;
   if (input.model) args.model = input.model;
   if (input.effort) args.effort = input.effort;
+  if (input.mergeInto) args.merge_into = input.mergeInto;
   if (input.priority) args.priority = input.priority;
   if (input.labelIds?.length) args.labels = input.labelIds;
   if (input.epicId) args.epic = input.epicId;
@@ -563,6 +570,7 @@ function creation(input: NewTask, number: number, rank: string): Creation | null
     assignee_id: input.assigneeId,
     model: input.model || undefined,
     effort: input.effort || undefined,
+    merge_into: input.mergeInto || undefined,
     label_ids: input.labelIds?.length ? input.labelIds : undefined,
     epic_id: input.epicId,
     parent_id: input.parentId,

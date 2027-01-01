@@ -20,11 +20,9 @@ import (
 
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/locks"
-	"github.com/agrigoryan/quadit/internal/runner/ops"
 	"github.com/agrigoryan/quadit/internal/runner/place"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/runner/system"
-	"github.com/agrigoryan/quadit/internal/runner/wire"
 )
 
 // opLockWait is how long an operation's first lock may be waited for
@@ -162,8 +160,9 @@ func (r *Runner) dispatch(work context.Context, queued []seam.QueuedOp, due []se
 		if r.own(q.ID) {
 			r.goSafe("clean-up "+q.ID, func() {
 				defer r.disown(q.ID)
-				defer r.cleaned(d.Tree)
-				r.runOp(work, q)
+				done := false
+				defer func() { r.cleaned(d.Tree, done) }()
+				done = r.runOp(work, q)
 			})
 		}
 	}
@@ -188,7 +187,7 @@ func (r *Runner) cleanupDue(tree string) bool {
 
 // cleaned ends a clean-up's run for tree: done, its backoff goes; not,
 // it doubles.
-func (r *Runner) cleaned(tree string) {
+func (r *Runner) cleaned(tree string, done bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	b := r.cleanups[tree]
@@ -196,7 +195,7 @@ func (r *Runner) cleaned(tree string) {
 		return
 	}
 	b.running = false
-	if b.done {
+	if done {
 		delete(r.cleanups, tree)
 		return
 	}
@@ -204,33 +203,42 @@ func (r *Runner) cleaned(tree string) {
 	b.after = r.d.Clock.Now().Add(b.wait)
 }
 
-// cleanupBackoff is a tree's clean-ups: one running, the last one done,
-// and when the next may start.
+// cleanupBackoff is a tree's clean-ups: one running, and when the next may
+// start.
 type cleanupBackoff struct {
-	running, done bool
-	wait          time.Duration
-	after         time.Time
+	running bool
+	wait    time.Duration
+	after   time.Time
 }
 
 // opRun is an operation the dispatcher runs.
 type opRun struct {
 	r      *Runner
 	q      seam.QueuedOp
+	action action
 	writes context.Context
-	holds  []*locks.Hold // the repository's first, then the rest (lock)
-	lent   *locks.Hold   // a chat's checkout references, lent to a merge it asked
+	after  context.Context // its letting go, in this round or a later one: no stop ends it
+	holds  []*locks.Hold   // the repository's first, then the rest (lock)
+	lent   *locks.Hold     // a claim's checkout references, lent to what it asked
 	held   []system.HeldLock
+	apart  bool // it asked where to make a folder of its own (ownFolder)
 }
 
 func (o *opRun) owner() string { return "op/" + o.q.ID }
 
-// runOp runs q: its locks, Start, its steps, Finish, its locks let go.
-func (r *Runner) runOp(work context.Context, q seam.QueuedOp) {
+// runOp runs q: its locks, Start, its steps, Finish, its locks let go. It
+// says whether q ended done.
+func (r *Runner) runOp(work context.Context, q seam.QueuedOp) (done bool) {
+	action, there := actions[q.Kind]
+	if !there {
+		r.log.Error("an operation is of no kind there is: it stays queued", "op", q.ID, "kind", q.Kind)
+		return false
+	}
 	writes, cancel := context.WithCancel(context.WithoutCancel(work))
 	defer cancel()
 	stopWrites := context.AfterFunc(work, func() { time.AfterFunc(r.t.writesAfter, cancel) })
 	defer stopWrites()
-	o := &opRun{r: r, q: q, writes: writes}
+	o := &opRun{r: r, q: q, action: action, writes: writes, after: context.WithoutCancel(work)}
 	if err := o.lock(work); err != nil {
 		// Busy, or its place not the one recorded: nothing started, it
 		// stays queued and is tried again (a clean-up: after its backoff).
@@ -239,7 +247,7 @@ func (r *Runner) runOp(work context.Context, q seam.QueuedOp) {
 			level = slog.LevelDebug // it may be so every round while a chat works
 		}
 		r.log.Log(work, level, "an operation did not take its locks: it stays queued", "op", q.ID, "err", err)
-		return
+		return false
 	}
 	kept := false // its locks stay held: something of it may still run
 	defer func() {
@@ -247,24 +255,21 @@ func (r *Runner) runOp(work context.Context, q seam.QueuedOp) {
 			o.release()
 		}
 	}()
-	start := seam.OpStart{ID: q.ID, Kind: q.Kind, Tree: q.Tree}
-	if q.Kind == seam.OpCleanup {
-		start.Version = q.Version
-	}
+	start := seam.OpStart{ID: q.ID, Kind: q.Kind, Tree: q.Tree, Version: q.Version}
 	err := r.retry(writes, "start", func() error { return r.eng.Start(r.d.Fence, start) })
 	if refusal, refused := seam.AsRefused(err); refused {
 		// The guards refused it: the engine ends it with the refusal.
 		r.answer(q.ID, seam.Outcome{State: seam.OpFailed, Reason: refusal.Reason, Words: refusal.Words}, nil)
-		return
+		return false
 	}
 	if err != nil {
 		// Not known to have started: the next pass classifies it.
-		return
+		return false
 	}
-	out, err := o.act(work)
+	out, err := action.run(work, o, r.gitRun(o.owner(), o.held))
 	if errors.Is(err, seam.ErrFence) {
 		r.failStop()
-		return
+		return false
 	}
 	out.Words = r.d.Masker.Text(out.Words) // a git's or a hook's words may carry a secret
 	// Its groups proven gone before anything of it is let go; one that is
@@ -276,68 +281,18 @@ func (r *Runner) runOp(work context.Context, q seam.QueuedOp) {
 		r.retain(k)
 	}
 	if r.holdLost() {
-		return
+		return false
 	}
 	err = r.retry(writes, "finish", func() error { return r.eng.Finish(r.d.Fence, q.ID, out) })
 	if r.holdLost() {
-		return
+		return false
 	}
 	if err != nil {
 		r.log.Warn("an operation's finish was not written: the next pass classifies it", "op", q.ID, "err", err)
-		return
-	}
-	if q.Kind == seam.OpCleanup && out.State == seam.OpDone {
-		r.mu.Lock()
-		if b := r.cleanups[q.Tree]; b != nil {
-			b.done = true
-		}
-		r.mu.Unlock()
+		return false
 	}
 	r.answer(q.ID, out, nil)
-}
-
-// act runs the operation's one attempt.
-func (o *opRun) act(ctx context.Context) (seam.Outcome, error) {
-	r, q := o.r, o.q
-	git := r.gitRun(o.owner(), o.held)
-	switch q.Kind {
-	case seam.OpMerge:
-		if q.Merge == nil || q.Source.Common == "" {
-			return seam.Outcome{State: seam.OpFailed, Reason: ops.ReasonUnreadable, Words: "the merge names no head, or its folder is no repository"}, nil
-		}
-		tree := ""
-		if dir := r.path(dirWork, q.Tree); dirThere(dir) {
-			tree = dir
-		}
-		if q.Source.AuthMissing {
-			return seam.Outcome{State: seam.OpFailed, Reason: ops.ReasonUnreadable, Words: "configured git authentication secret could not be loaded"}, nil
-		}
-		if q.Source.AuthToken != "" {
-			if err := r.registerGitToken(q.Source.AuthToken); err != nil {
-				return seam.Outcome{State: seam.OpFailed, Reason: ops.ReasonUnreadable, Words: "git credentials could not be masked"}, nil //nolint:nilerr // operation fails with Outcome rather than fence error
-			}
-		}
-		m := &ops.Merge{
-			Engine: r.eng, Fence: r.d.Fence, Op: q.ID,
-			Git: git, Env: r.env, HooksEnv: place.ScriptEnv(r.env, nil, r.d.Quadit), AuthToken: q.Source.AuthToken, Mask: r.d.Masker.Text,
-			Dir: q.Source.Path, FolderID: q.Source.FolderID, CommonID: q.Source.CommonID, Base: q.Source.Base,
-			Key: q.Merge.Key, Branch: q.Branch, Head: q.Merge.Head, BaseCommit: q.BaseOID, Tree: tree, Isolation: q.Isolation,
-			Push: q.Source.Push == wire.PushAfterMerge, Ask: q.Merge.Ask, Earlier: q.Merge.Earlier,
-			Started: r.d.Clock.Now(), Now: r.d.Clock.Now,
-		}
-		return m.Run(ctx)
-	case seam.OpRemoval, seam.OpCleanup:
-		rm := &ops.Removal{Engine: r.eng, Fence: r.d.Fence, Op: q.ID, In: o.inspectInput(git), Made: q.Made, Confirms: q.Confirms}
-		return rm.Run(ctx)
-	}
-	return seam.Outcome{State: seam.OpFailed, Reason: ops.ReasonUnreadable, Words: "no operation of kind " + string(q.Kind)}, nil
-}
-
-// inspectInput is the tree's inspection input, for a removal.
-func (o *opRun) inspectInput(git place.GitRun) place.InspectInput {
-	r, q := o.r, o.q
-	return place.InspectInput{Git: git, ID: q.Tree, WorkDir: r.path(dirWork), WorkID: r.workID, RemovedDir: r.path(dirRemoved), RemovedID: r.removedID,
-		Common: q.Source.Common, CommonID: q.Source.CommonID, Branch: q.Branch, Isolation: q.Isolation, Env: place.GitEnv(r.env)}
+	return out.State == seam.OpDone
 }
 
 // lock takes the operation's locks in §6.2's order, or none of them. Only
@@ -345,9 +300,10 @@ func (o *opRun) inspectInput(git place.GitRun) place.InspectInput {
 // held while waiting: an operation that kept its repository's lock while
 // it waited for a checkout would hold up the chat working there, whose
 // own merge needs that lock. Busy, it is read again from Pending and
-// tried in a later round. A merge asked by a chat that holds turn(main)
-// takes its own references on the chat's turn(main) and presence(main);
-// any other takes them.
+// tried in a later round. Which it takes besides the repository's, its
+// action says (needs). One asked by a claim that holds turn(main) takes its
+// own references on the claim's turn(main) and presence(main); any other
+// takes them.
 func (o *opRun) lock(ctx context.Context) error {
 	r, q := o.r, o.q
 	check := opSourceCheck(q.Source)
@@ -385,8 +341,7 @@ func (o *opRun) lock(ctx context.Context) error {
 			treeTurn, treePresence = locks.Turn(treeAdmin), locks.Presence(treeAdmin)
 		}
 	}
-	switch q.Kind {
-	case seam.OpMerge:
+	if o.action.needs.checkout {
 		mainGit, err := r.gitRun(o.owner(), held).In(q.Source.Path, r.env).Line(ctx, "rev-parse", "--absolute-git-dir")
 		if err != nil {
 			o.release()
@@ -394,21 +349,19 @@ func (o *opRun) lock(ctx context.Context) error {
 			return err
 		}
 		turn, presence := locks.Turn(mainGit), locks.Presence(mainGit)
-		if lent := r.lendChat(q, turn, presence); lent != nil {
+		if lent := o.borrow(turn, presence); lent != nil {
 			o.lent = lent
 		} else {
 			wants = append(wants, locks.Want{Path: turn, Mode: locks.Exclusive, Check: check}, locks.Want{Path: presence, Mode: locks.Shared})
 		}
 		held = append(held, system.HeldLock{Path: turn, Mode: system.LockExclusive, Place: src}, system.HeldLock{Path: presence, Mode: system.LockShared, Place: src})
-		if treeTurn != "" {
-			wants = append(wants, locks.Want{Path: treeTurn, Mode: locks.Exclusive})
-			held = append(held, system.HeldLock{Path: treeTurn, Mode: system.LockExclusive, Place: wt})
-		}
-	default:
-		if treeTurn != "" {
-			wants = append(wants, locks.Want{Path: treeTurn, Mode: locks.Exclusive}, locks.Want{Path: treePresence, Mode: locks.Exclusive})
-			held = append(held, system.HeldLock{Path: treeTurn, Mode: system.LockExclusive, Place: wt},
-				system.HeldLock{Path: treePresence, Mode: system.LockExclusive, Place: wt})
+	}
+	if treeTurn != "" {
+		wants = append(wants, locks.Want{Path: treeTurn, Mode: locks.Exclusive})
+		held = append(held, system.HeldLock{Path: treeTurn, Mode: system.LockExclusive, Place: wt})
+		if o.action.needs.treeAlone {
+			wants = append(wants, locks.Want{Path: treePresence, Mode: locks.Exclusive})
+			held = append(held, system.HeldLock{Path: treePresence, Mode: system.LockExclusive, Place: wt})
 		}
 	}
 	if len(wants) == 0 {
@@ -425,13 +378,37 @@ func (o *opRun) lock(ctx context.Context) error {
 	return nil
 }
 
-// release lets go of the operation's references.
+// ownFolder is where the operation makes a folder of its own, which its
+// release removes.
+func (o *opRun) ownFolder() string {
+	o.apart = true
+	return o.r.path(dirApart, o.q.ID)
+}
+
+// release removes the operation's own folder, if it made one, and lets go of
+// its references.
 func (o *opRun) release() {
+	if o.apart {
+		o.r.removeApart(o.after, o.q.ID, o.q.Source)
+	}
 	for _, h := range slices.Backward(o.holds) {
 		h.Release()
 	}
 	if o.lent != nil {
 		o.lent.Release()
+	}
+}
+
+// removeApart removes the folder operation op made for itself, if it did:
+// once it ended, or found left by a holder that stopped. One that stays is
+// among the leftovers.
+func (r *Runner) removeApart(ctx context.Context, op string, src seam.OpSource) {
+	dir := r.path(dirApart, op)
+	if src.Common == "" {
+		return
+	}
+	if err := place.RemoveApart(ctx, r.gitRun("op/"+op, nil).In(src.Path, place.GitEnv(r.env)), dir); err != nil {
+		r.log.Warn("an operation's own folder was not removed", "op", op, "folder", dir, "err", err)
 	}
 }
 
@@ -471,15 +448,15 @@ func (r *Runner) adminOf(tree, common string) (string, error) {
 	return "", nil
 }
 
-// lendChat is the asking chat's references on turn and presence, lent to
-// the merge, when that chat's claim runs here and holds them.
-func (r *Runner) lendChat(q seam.QueuedOp, turn, presence string) *locks.Hold {
-	if q.Merge == nil || q.Merge.Chat == "" {
+// borrow is a claim's references on turn and presence, lent to the
+// operation, when its action names one that runs here and holds them.
+func (o *opRun) borrow(turn, presence string) *locks.Hold {
+	if o.action.lender == nil {
 		return nil
 	}
-	r.mu.Lock()
-	c := r.reserved[q.Merge.Chat]
-	r.mu.Unlock()
+	o.r.mu.Lock()
+	c := o.r.reserved[o.action.lender(o.q)]
+	o.r.mu.Unlock()
 	if c == nil {
 		return nil
 	}
