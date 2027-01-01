@@ -542,7 +542,7 @@ func (c *claim) vars() *agent.RunVars {
 	if c.g.Tree != nil {
 		slot = strconv.Itoa(c.g.Tree.Slot)
 	}
-	return &agent.RunVars{URL: c.r.d.RunURL, Workspace: c.g.Workspace, Token: c.g.Token, Run: c.ref.Run, Slot: slot}
+	return &agent.RunVars{URL: c.r.d.RunURL, Workspace: c.g.Workspace, Token: c.g.Token, Run: c.ref.Run, Slot: slot, Quadit: c.r.d.Quadit}
 }
 
 // programEnv is the environment of the run's program (§10): for an api_key

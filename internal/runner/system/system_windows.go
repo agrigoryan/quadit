@@ -533,3 +533,20 @@ func GitGroup(*exec.Cmd) {}
 // OpenNoWait is no flag on Windows: it has no pipe or device to wait on
 // in a folder.
 const OpenNoWait = 0
+
+// become is the system's part of Become: Windows cannot turn a process
+// into another, so program runs under this one, which ends as it does.
+func become(program string) {
+	cmd := exec.Command(program, os.Args[1:]...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	err := cmd.Run()
+	if cmd.ProcessState == nil {
+		return // it did not start
+	}
+	if code := cmd.ProcessState.ExitCode(); err != nil && code > 0 {
+		os.Exit(code)
+	} else if err != nil {
+		os.Exit(1)
+	}
+	os.Exit(0)
+}

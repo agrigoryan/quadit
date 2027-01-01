@@ -2,7 +2,10 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -53,5 +56,44 @@ func TestTheInstallSideIsToldApart(t *testing.T) {
 		if got := installSide(c.args); got != c.install {
 			t.Errorf("%v: install side = %v, want %v", c.args, got, c.install)
 		}
+	}
+}
+
+// In a run, a quadit of another version has the server's own do what it
+// was asked, and does it itself when that one is not there; a person's
+// shell is never handed over.
+func TestARunsQuaditIsTheServersOwn(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	build := func(version string) string {
+		t.Helper()
+		out := filepath.Join(dir, version)
+		if runtime.GOOS == "windows" {
+			out += ".exe"
+		}
+		if said, err := exec.Command("go", "build", "-ldflags", "-X main.version="+version, "-o", out, ".").CombinedOutput(); err != nil {
+			t.Fatalf("build: %v\n%s", err, said)
+		}
+		return out
+	}
+	servers, installed := build("servers"), build("installed")
+	for _, c := range []struct {
+		name, run, bin, want string
+	}{
+		{"in a run", "r1", servers, "quadit servers "},
+		{"the server's own", "r1", installed, "quadit installed "},
+		{"gone", "r1", filepath.Join(dir, "gone"), "quadit installed "},
+		{"no run", "", servers, "quadit installed "},
+	} {
+		cmd := exec.Command(installed, "version")
+		cmd.Env = append(os.Environ(), "QUADIT_RUN="+c.run, "QUADIT_BIN="+c.bin)
+		if said, err := cmd.CombinedOutput(); err != nil || !strings.HasPrefix(string(said), c.want) {
+			t.Errorf("%s: %q, %v", c.name, said, err)
+		}
+	}
+	cmd := exec.Command(installed, "serve") // refused in a run, with its own exit code
+	cmd.Env = append(os.Environ(), "QUADIT_RUN=r1", "QUADIT_BIN="+servers)
+	if err := cmd.Run(); cmd.ProcessState.ExitCode() != 2 {
+		t.Errorf("its exit code: %v", err)
 	}
 }
