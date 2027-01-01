@@ -2,7 +2,7 @@
 // its message box, the agent in the project's settings too. What is picked
 // counts from now on, for everyone in the chat.
 
-import { chooseForChat } from "@/chats/actions";
+import { setChatAgent, setChatModel } from "@/chats/actions";
 import { useCan } from "@/data/access";
 import { t } from "@/lib/i18n";
 import { AgentChoice, AgentPicker } from "@/tasks/agent-choice";
@@ -33,13 +33,7 @@ function useChoice(chat: Chat) {
 /** The agent that answers, by name; to pick another for one who may. */
 export function ChatAgentPicker({ chat }: { chat: Chat }) {
   const readOnly = !useCan().keepChat(chat);
-  return (
-    <AgentPicker
-      {...useChoice(chat)}
-      readOnly={readOnly}
-      onPick={(agentId) => chooseForChat(chat, { agentId, model: "", effort: "" })}
-    />
-  );
+  return <AgentPicker {...useChoice(chat)} readOnly={readOnly} onPick={(agentId) => setChatAgent(chat, agentId)} />;
 }
 
 interface Props {
@@ -61,9 +55,11 @@ export function ChatAgentChoice({ chat, open, onOpenChange, onPicked }: Props) {
       effort={chat.effort ?? ""}
       open={open}
       onOpenChange={onOpenChange}
-      onPick={(picked) => {
-        chooseForChat(chat, picked);
-        if (picked.agentId !== choice.agent?.user_id) onPicked(picked.agentId);
+      onPick={({ agentId, ...works }) => {
+        // The one shown may be the only one there is, not chosen yet.
+        setChatAgent(chat, agentId);
+        if (agentId === choice.agent?.user_id) setChatModel(chat, works);
+        else onPicked(agentId);
       }}
     />
   );

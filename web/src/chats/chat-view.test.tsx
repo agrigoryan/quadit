@@ -540,6 +540,19 @@ describe("who answers in a chat", () => {
     expect(screen.getByRole("button", { name: "Agent that answers here: @cody" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Model: .*High/ })).toBeNull();
   });
+
+  it("picked again keeps its model; the only one there is, picked, is then chosen, with what was set before", async () => {
+    const sent = posts();
+    const pick = async () => {
+      await userEvent.click(screen.getByRole("button", { name: "Agent that answers here: @ada" }));
+      await userEvent.click(await screen.findByRole("option", { name: /Ada/ }));
+    };
+    open({ chat: fakeChat({ effort: "high" }) });
+    await pick();
+    open({ chat: fakeChat({ agent_id: undefined, effort: "high" }), members: [mia, ada] });
+    await pick();
+    await waitFor(() => expect(sent).toEqual([{ type: "chat.set_agent", args: { id: "c1", agent: "a1" } }]));
+  });
 });
 
 describe("a chat's context reset", () => {

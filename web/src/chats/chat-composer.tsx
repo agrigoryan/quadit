@@ -12,7 +12,7 @@
 
 import { useRef, useState } from "react";
 import { ArrowUp, AtSign, Square } from "lucide-react";
-import { chooseForChat } from "@/chats/actions";
+import { setChatAgent } from "@/chats/actions";
 import { runOfThread } from "@/chats/marks";
 import { ChatAgentChoice, useAnsweringAgent } from "@/chats/chat-agent";
 import { useCan } from "@/data/access";
@@ -86,8 +86,7 @@ export function ChatComposer({ chat }: { chat: Chat }) {
     if (!canSend) return;
     if (!agent) return setPicking("send");
     // The only agent there is needs no picking; what is chosen here is remembered.
-    if (!chat.agent_id)
-      chooseForChat(chat, { agentId: agent.user_id, model: chat.model ?? "", effort: chat.effort ?? "" });
+    setChatAgent(chat, agent.user_id);
     post(agent.user_id, stops);
   }
 

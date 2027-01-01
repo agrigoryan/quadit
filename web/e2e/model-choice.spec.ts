@@ -76,11 +76,11 @@ test("a chat's replies and a schedule's have a model and a level of their own", 
   await agents.cli(
     "do",
     "agent.create",
-    JSON.stringify({ name: "Other", handle: other, program: "claude", effort: "low" }),
+    JSON.stringify({ name: `Next ${other}`, handle: other, program: "claude", effort: "low" }),
   );
   const answers = (who: string) => page.getByRole("button", { name: `Agent that answers here: @${who}` });
   await answers(handle).click();
-  await page.getByRole("option", { name: /^Other/ }).click();
+  await page.getByRole("option", { name: new RegExp(`^Next ${other}`) }).click();
   await expect(answers(other)).toBeVisible();
   await expect(page.getByRole("button", { name: "Model: Opus Low" })).toBeVisible();
   await agents.cli("do", "chat.set_agent", JSON.stringify({ id: key, agent: `@${handle}` }));

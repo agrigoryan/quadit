@@ -47,7 +47,7 @@ export function AgentPicker({
       {agent && sameName && <span className="shrink-0 font-normal text-ink-3">{programName(agent.program)}</span>}
     </>
   );
-  if (readOnly) return <span className="flex h-7 min-w-0 items-center gap-1.5 px-2 text-xs font-medium">{shown}</span>;
+  if (readOnly) return <span className="flex h-7 min-w-0 items-center gap-1.5 text-xs font-medium">{shown}</span>;
   return (
     <Picker
       label={label}
@@ -86,6 +86,8 @@ interface Props extends AgentProps, ModelChoice {
   onPick: (choice: AgentChosen) => void;
 }
 
+const NONE: ModelChoice = { model: "", effort: "" };
+
 export function AgentChoice({ model, effort, onPick, ...who }: Props) {
   const { agent } = who;
   const models = useModelsFor(agent);
@@ -93,10 +95,8 @@ export function AgentChoice({ model, effort, onPick, ...who }: Props) {
     <div className="flex min-w-0 items-center gap-1 max-md:flex-wrap">
       <AgentPicker
         {...who}
-        onPick={(agentId) => {
-          // The same one again keeps the model chosen for it.
-          if (agentId !== agent?.user_id) onPick({ agentId, model: "", effort: "" });
-        }}
+        // The same one again keeps the model chosen for it.
+        onPick={(agentId) => onPick({ agentId, ...(agentId === agent?.user_id ? { model, effort } : NONE) })}
       />
       {agent && (
         <ModelPicker

@@ -11,12 +11,14 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { PanelRight } from "lucide-react";
 import { Link, Navigate, useLocation, useParams } from "react-router";
+import { ChatAgentPicker } from "@/chats/chat-agent";
 import { ChatTasks } from "@/chats/chat-tasks";
 import { Conversation } from "@/chats/conversation";
 import { useChatTasks, useMainChat } from "@/chats/data";
 import { markChatSeen } from "@/chats/marks";
 import { ResetContext } from "@/chats/reset-context";
 import { ChatSchedules } from "@/chats/schedules";
+import { useCan } from "@/data/access";
 import { useChatNames } from "@/data/chat-name";
 import { useFindTask } from "@/data/find-task";
 import { useReadWhenSeen } from "@/data/inbox-read";
@@ -80,6 +82,7 @@ function FinishedWork({ chat }: { chat: Chat }) {
 
 function ChatSide({ chat }: { chat: Chat }) {
   const tasksPath = useTasksPath();
+  const can = useCan();
   const project = useLookupEvenIfGone("projects")[chat.project_id ?? ""];
   return (
     <div className="flex flex-col gap-4 px-4 py-4 md:px-6 lg:px-5">
@@ -89,6 +92,12 @@ function ChatSide({ chat }: { chat: Chat }) {
           <Link to={tasksPath(project)} className="truncate hover:underline">
             {project.name}
           </Link>
+        </Fact>
+      )}
+      {!can.keepChat(chat) && (
+        // For others the message box names it, and lets them pick another.
+        <Fact label={t("common.agent")}>
+          <ChatAgentPicker chat={chat} />
         </Fact>
       )}
       <AtWork chat={chat} />

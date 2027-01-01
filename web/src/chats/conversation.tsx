@@ -1,4 +1,4 @@
-// A chat's conversation, filling its page between the header and the message
+// A chat's conversation, filling its page above the message
 // box docked at its foot: people's messages as bubbles, each turn of its
 // agent as one block (chats/agent-turn.tsx) with the tasks it made under
 // it, its questions as cards, and what happened around it (a task of it
