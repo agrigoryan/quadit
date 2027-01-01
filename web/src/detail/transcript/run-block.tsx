@@ -85,9 +85,17 @@ function useBlockWork({ item, folds }: Shared, seen: boolean) {
   const watched = folds.watched.has(run.id);
   const opened = folds.chosen[run.id] ?? watched;
   const reply = item.reply?.comment ?? item.repliedOn?.comment;
-  const work = useRunWork({ run, reply, more, ends, watched, expanded: opened, lastApart: !opened }, seen);
+  const onQuestion = !item.reply && !!item.repliedOn;
+  const work = useRunWork({ run, reply, onQuestion, more, ends, watched, expanded: opened, lastApart: !opened }, seen);
   // What it left behind closes its last block: where it was watched, not above what was read since.
   return { ...work, opened, closes: watched ? ends : 0 };
+}
+
+/** The review a run made, and its verdict once taken: not when the review was stopped, or given up, after it. */
+function useVerdict({ run, reply }: RunBlockItem) {
+  const review = useRow("reviews", run.review_id);
+  const taken = review?.state === "passed" || review?.state === "needs_fix";
+  return { review, verdict: taken && reply?.comment.run_id === run.id ? review.verdict : undefined };
 }
 
 interface Props extends Shared {
@@ -129,13 +137,10 @@ export function RunBlock({ question, waits: told, now, retryable, fresh, ...shar
   const doing = useMemo(() => doingNow(plan), [plan]);
 
   const handle = agent ? `@${agent.handle}` : t("common.agent");
-  const review = useRow("reviews", run.review_id);
+  const { review, verdict } = useVerdict(item);
   const title = review && review.round > 1 ? t("reviews.runAgain") : runTitle(run, askedBy);
   const shown = run.state === "done" && question ? "awaiting" : shownState(run, told);
   const reason = run.state === "failed" || run.state === "not_started" ? reasonWords(run, agent) : null;
-  // Its verdict counts once taken: not when the review was stopped, or given up, after it.
-  const taken = review?.state === "passed" || review?.state === "needs_fix";
-  const verdict = taken && reply?.comment.run_id === run.id && review.verdict;
   const took = worked(run, now);
   // Nothing to open: a run that never started, or one whose transcript the server does not keep.
   const hasWork =
@@ -317,7 +322,7 @@ export function RunBlock({ question, waits: told, now, retryable, fresh, ...shar
             />
           </div>
         )}
-        {verdict && words.part === 0 && <ReviewNotes notes={review.notes} />}
+        {verdict && words.part === 0 && <ReviewNotes notes={review?.notes} />}
       </article>
     </div>
   );
@@ -332,6 +337,7 @@ export function RunGoesOn({ part, ...shared }: Shared & { part: number }) {
   const { run, reply, repliedOn } = item;
   const agent = useMember(run.agent_id);
   const { transcript, opened, drawn, words, closes } = useBlockWork(shared, false);
+  const { review, verdict } = useVerdict(item);
   const entries = opened ? (drawn[part] ?? []) : [];
   const says = part === words.part;
   const body = says && !reply && !repliedOn ? words.body : undefined;
@@ -368,6 +374,7 @@ export function RunGoesOn({ part, ...shared }: Shared & { part: number }) {
           />
         </div>
       )}
+      {says && verdict && <ReviewNotes notes={review?.notes} />}
       {part === closes && (
         <div className="flex flex-col gap-2.5 pr-3 pb-3 pl-10 empty:hidden">
           <RunTree run={run} />

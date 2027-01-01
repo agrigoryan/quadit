@@ -37,7 +37,7 @@ const isPlaced = (message: Message) => (message as { created_seq?: number }).cre
  * the person's name, nor another person's words: those wait for a run of
  * their own.
  */
-function saidMeanwhile(message: Message, run: Run): boolean {
+export function saidMeanwhile(message: Message, run: Run): boolean {
   const { author_id, created_at, run_id, schedule_id } = message;
   if (!run.claimed_at) return false;
   const meanwhile = isPlaced(message)
@@ -90,7 +90,8 @@ export function goingOn(items: readonly TimelineItem[], watched?: ReadonlySet<st
  * How far each message to a run seen at work got, by what the run's row
  * says: there from the moment it is sent, where the server's own word of it
  * (useAsks) comes later and would push down what the agent said meanwhile.
- * `asks`: whether a message is for the run's agent at all.
+ * `asks`: whether a message is for the run's agent at all. Of one edited
+ * since, only the server knows what the agent was told.
  */
 export function asksAtOnce(
   items: readonly TimelineItem[],
@@ -103,7 +104,13 @@ export function asksAtOnce(
     if (item.kind !== "run" || !watched.has(item.run.id)) continue;
     const { run } = item;
     for (const { under, known } of item.more) {
-      if (under.author_id === run.agent_id || (!known && !isOpenRun(run)) || !asks(under, run.agent_id)) continue;
+      if (
+        under.author_id === run.agent_id ||
+        under.edited_at ||
+        (!known && !isOpenRun(run)) ||
+        !asks(under, run.agent_id)
+      )
+        continue;
       const state = known ? "received" : run.stop_requested_at ? "next_run" : "waiting";
       (out[under.id] ??= []).push({ agent: handleOf(run.agent_id), state });
     }

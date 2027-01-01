@@ -334,6 +334,33 @@ describe("buildTimeline", () => {
     ]);
   });
 
+  it("puts the next run after all of one seen at work, a message it did not hear among it", () => {
+    const sources = {
+      events: [10, 12, 14].map((seq, i) => ev(seq, "message.created", { entity_id: ["c1", "other", "late"][i] })),
+      comments: { c1: comment("c1", 10), other: comment("other", 12, { author_id: "u2" }), late: comment("late", 14) },
+      runs: [
+        run("r1", { asked_by: "u1", cause_seq: 10, claimed_at: 11_000, ended_at: 15_000 }),
+        run("r2", { asked_by: "u2", cause_seq: 12, requested_at: 12_000, state: "requested" }),
+      ],
+    };
+    expect(said(timeline(sources))).toEqual([
+      "comment:c1",
+      "run:r1",
+      "comment:other",
+      "run:r2",
+      "comment:late",
+      "on:r1",
+    ]);
+    expect(said(timeline({ ...sources, watched: new Set(["r1"]) }))).toEqual([
+      "comment:c1",
+      "run:r1",
+      "comment:other",
+      "comment:late",
+      "on:r1",
+      "run:r2",
+    ]);
+  });
+
   it("puts a run after all its person had written when it started, and where it was asked until then", () => {
     const sources = {
       events: [10, 12, 14, 15].map((seq, i) =>

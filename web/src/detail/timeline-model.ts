@@ -13,7 +13,7 @@ import type { Dict } from "@/data/store";
 import type { Attachment, Message, Decision, FeedEvent, Relation, TaskLink } from "@/types/core";
 import { isOpenRun, type Run } from "@/types/runs";
 import type { Handoff, HandoffOutcome } from "@/types/chats";
-import { goingOn, knewOf, type RunGoesOnItem, type RunPart } from "@/detail/run-parts";
+import { goingOn, knewOf, type RunGoesOnItem, type RunPart, saidMeanwhile } from "@/detail/run-parts";
 import { type Known, knownRows, type StoredRows } from "@/detail/timeline-known";
 import {
   answersPhrase,
@@ -492,22 +492,23 @@ function runCards(
 /**
  * Puts each run after all of the one before it in its session, which may
  * reach further down than where that one sits: to the last message it knew
- * of, its reply under it.
+ * of, its reply under it; or, seen at work, to the last written meanwhile.
  */
-function putAfterTheRunBefore(cards: RunCard[], atoms: Atom[]) {
+function putAfterTheRunBefore(cards: RunCard[], atoms: Atom[], watched?: ReadonlySet<string>) {
   /** How far down the runs of each session reach so far. */
   const reached = new Map<string, number>();
   for (const card of cards) {
     const { run } = card.item;
     card.seq = Math.max(card.seq, reached.get(run.session_id) ?? 0);
-    const known = atoms.flatMap((atom) =>
+    const goesUnder = watched?.has(run.id) ? saidMeanwhile : knewOf;
+    const under = atoms.flatMap((atom) =>
       atom.kind === "comment" &&
       atom.seq > card.seq &&
-      [atom.thread.comment, ...atom.thread.replies].some((said) => knewOf(said, run))
+      [atom.thread.comment, ...atom.thread.replies].some((said) => goesUnder(said, run))
         ? [atom.seq]
         : [],
     );
-    if (known.length > 0) reached.set(run.session_id, Math.max(...known) + 0.5);
+    if (under.length > 0) reached.set(run.session_id, Math.max(...under) + 0.5);
   }
 }
 
@@ -587,7 +588,7 @@ export function buildTimeline(owner: TimelineOwner, sources: TimelineSources): T
   const cards = runCards(events, points, runs, replies, atoms);
   const onQuestions = repliesOnQuestions(owner.thread_id, comments, questions);
   for (const { item } of cards) item.repliedOn = onQuestions.get(item.run.id);
-  putAfterTheRunBefore(cards, atoms);
+  putAfterTheRunBefore(cards, atoms, watched);
   atoms.push(...cards);
   const tieOf = (atom: Atom) => (atom.kind === "run" ? atom.tie : "");
   const start = earlier ? (events[0]?.seq ?? 0) : 0;

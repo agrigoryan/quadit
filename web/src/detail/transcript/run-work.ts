@@ -108,6 +108,8 @@ interface Parted {
   run: Run;
   /** The reply it made, whose words the transcript's last ones are not said twice beside. */
   reply: Message | undefined;
+  /** The reply is on a question, whose card says all of it: none of it is said here. */
+  onQuestion: boolean;
   more: readonly RunPart[];
   ends: number;
   /** The reader saw it at work. */
@@ -119,7 +121,10 @@ interface Parted {
 }
 
 /** A run's work and what it came to, by its parts: each part reads its own of it. `seen`: it has been on screen. */
-export function useRunWork({ run, reply, more, ends, watched, expanded, lastApart }: Parted, seen: boolean) {
+export function useRunWork(
+  { run, reply, onQuestion, more, ends, watched, expanded, lastApart }: Parted,
+  seen: boolean,
+) {
   const shows = useTranscriptShows();
   const ended = !isOpenRun(run);
   const live = run.state === "claimed" || run.state === "running";
@@ -134,7 +139,7 @@ export function useRunWork({ run, reply, more, ends, watched, expanded, lastApar
     return splitAt(transcript.items, times).map((items) => entriesOf(items, shows, ended || whole));
   }, [transcript.items, more, ends, shows, ended, whole]);
 
-  const stands = watched && expanded;
+  const stands = watched && expanded && !onQuestion;
   const { drawn, words } = useMemo(() => {
     const all = parts.flat();
     const last = ended ? lastWords(all) : undefined;

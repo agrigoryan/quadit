@@ -129,7 +129,9 @@ function useTurnWork({ turn, run, retryable, folds }: RunProps, seen: boolean) {
   const reply = turn.reply ?? turn.repliedOn?.comment;
   // Its last words are said as a reply, but for a turn watched and open, where they stand as said.
   const lastApart = !watched || !expanded;
-  const work = useRunWork({ run, reply, more: turn.more, ends: turn.ends, watched, expanded, lastApart }, seen);
+  const { more, ends } = turn;
+  const onQuestion = !turn.reply && !!turn.repliedOn;
+  const work = useRunWork({ run, reply, onQuestion, more, ends, watched, expanded, lastApart }, seen);
   return { ...work, interrupted, troubled, expanded };
 }
 

@@ -301,6 +301,58 @@ describe("a comment written as the agent works", () => {
     expect(screen.queryByText("continued")).toBeNull();
   });
 
+  it("has a review's notes with its reply, under what the reviewer wrote before it", () => {
+    fakeTranscripts();
+    const id = "r-goes-on-review";
+    load({
+      comments: [
+        comment("c1", 1),
+        comment("progress", 4, { author_id: "a1" }),
+        comment("reply", 9, { author_id: "a1", run_id: id, body: "It holds." }),
+      ],
+      runs: [working(id, { state: "done", ended_at: 9000, review_id: "v1" })],
+    });
+    const notes = ["The door could be wider."];
+    act(() =>
+      mergeRows("reviews", [
+        { id: "v1", task_id: "t1", round: 1, state: "passed", verdict: "pass", notes, updated_seq: 9 } as never,
+      ]),
+    );
+    show();
+    expect(order("Comment progress", "It holds.")).toEqual(["Comment progress", "It holds."]);
+    const last = screen.getByText("It holds.").closest("li") as HTMLElement;
+    fireEvent.click(within(last).getByRole("button", { name: /note/i }));
+    expect(within(last).getByText("The door could be wider.")).toBeInTheDocument();
+  });
+
+  it("repeats nothing of a reply its question's card says", async () => {
+    const server = fakeTranscripts();
+    const id = "r-goes-on-question";
+    load({ comments: asked, runs: [working(id)], decisions: [question] });
+    show();
+    await waitFor(() => expect(server.streams).toHaveLength(1));
+    const both = [said(1, "Blue is calm.", 3000), said(2, "Green is not.", 5000)];
+    act(() => server.streams[0]?.send("items", page(both, { ended: true })));
+    await screen.findByText("Green is not.");
+    act(() => {
+      mergeRows("runs", [working(id, { state: "done", ended_at: 9000, updated_seq: 9 })]);
+      mergeRows("messages", [
+        comment("reply", 9, { author_id: "a1", run_id: id, decision_id: "d1", body: "Blue is calm.\n\nGreen is not." }),
+      ]);
+    });
+    // The card says it, folded or not: here it is said no second time.
+    for (const words of ["Blue is calm.", "Green is not."])
+      expect((document.body.textContent ?? "").split(words).length - 1, words).toBeLessThanOrEqual(1);
+  });
+
+  it("leaves it to the server how far an edited one got", () => {
+    fakeTranscripts();
+    const edited = comment("c2", 4, { body: "@ada in red", edited_at: 5000 });
+    load({ comments: [comment("c1", 1), edited], runs: [working("r-edited")] });
+    show();
+    expect(screen.queryByText("Waiting for @ada")).toBeNull();
+  });
+
   it("says at once how far it got when it is for the agent, and nothing when it is not", () => {
     fakeTranscripts();
     load({
