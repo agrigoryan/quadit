@@ -286,7 +286,7 @@ func (r *Runner) Run(ctx context.Context) error {
 			return r.ended()
 		}
 	}
-	r.probe(ctx)
+	_ = r.probe(ctx) // not told, its programs are asked for again with Check again
 	if ctx.Err() != nil {
 		return r.ended()
 	}

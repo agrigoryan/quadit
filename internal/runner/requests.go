@@ -88,7 +88,9 @@ func (r *Runner) serveRequest(ctx context.Context, q seam.Request) {
 func (r *Runner) act(ctx context.Context, q seam.Request, hold **locks.Hold) reply {
 	switch q.Kind {
 	case seam.RequestProbe:
-		r.probe(ctx)
+		if r.probe(ctx) != nil {
+			return refused(seam.AnswerInterrupted, nil)
+		}
 		r.readModels(ctx)
 		return done(struct{}{})
 	case seam.RequestLeftovers:
