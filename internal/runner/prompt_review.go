@@ -14,8 +14,9 @@ import (
 )
 
 // buildReviewPrompt is the prompt of a review's run. A review session is
-// resumed only to go on with the same review.
-func buildReviewPrompt(f promptFacts, rv seam.GrantReview) (string, error) {
+// resumed only to go on with the same review. imp is the improvement whose
+// change it is, nil for any other.
+func buildReviewPrompt(f promptFacts, rv seam.GrantReview, imp *seam.GrantImprove) (string, error) {
 	agent, asker, builder := strings.TrimPrefix(f.Agent, "@"), strings.TrimPrefix(f.AskedBy, "@"), strings.TrimPrefix(rv.Builder, "@")
 	w := f.Worktree
 	if !handleForm.MatchString(agent) || !handleForm.MatchString(asker) || !handleForm.MatchString(builder) || !wire.TaskKeyForm.MatchString(f.Key) ||
@@ -23,7 +24,7 @@ func buildReviewPrompt(f promptFacts, rv seam.GrantReview) (string, error) {
 		!place.ValidBase(strings.TrimPrefix(w.Base, "origin/")) {
 		return "", errPromptFacts
 	}
-	text, instructions, interrupted, how, found := reviewFirst, "", "", reviewAll, ""
+	text, instructions, interrupted, how, found, measure := reviewFirst, "", "", reviewAll, "", ""
 	if f.Resuming {
 		text = reviewGoOn
 	} else if s := strings.TrimSpace(f.Instructions); s != "" {
@@ -37,13 +38,16 @@ func buildReviewPrompt(f promptFacts, rv seam.GrantReview) (string, error) {
 		how, found = reviewFixes, foundBefore(rv.Found)
 	case rv.Since != "":
 		how = reviewSince
+	case imp != nil && imp.Of.Measure != nil:
+		how, measure = reviewImproved, measureText(*imp.Of.Measure)
 	}
 	fill := strings.NewReplacer("{agent}", "@"+agent, "{asker}", "@"+asker, "{builder}", "@"+builder, "{key}", f.Key, "{run}", f.Run,
 		"{machine}", f.Machine, "{folder}", f.Folder, "{branch}", w.Branch, "{base}", w.Base, "{head}", rv.Head, "{since}", rv.Since,
 		"{interrupted}", interrupted, "{how}", how, "{verdict}", reviewVerdict, "{care}", reviewCare)
 	// Twice, for the parts that name facts themselves; the instructions, an
-	// admin's words, and what the last review found are put in last.
-	prompt := strings.NewReplacer("{instructions}", instructions, "{found}", found).Replace(fill.Replace(fill.Replace(text)))
+	// admin's words, what the last review found and what an improvement
+	// measures are put in last.
+	prompt := strings.NewReplacer("{instructions}", instructions, "{found}", found, "{measure}", measure).Replace(fill.Replace(fill.Replace(text)))
 	if len(prompt) > maxPrompt {
 		return "", errPromptTooLong
 	}
@@ -95,6 +99,13 @@ const (
 
 	reviewAll = "- Read the task first (`quadit show {key}`): what was asked, by {asker} and others, is what the change must do. Promises it lists are what the person was told they will get: say of each, by its number, whether it holds, and one that does not holds the change up. Then read the change: `git diff {base}...{head}`.\n" +
 		"- Do not take the author's word: run the project's own checks, and try what the change is for, with the awkward cases the author may have missed."
+
+	// What an improvement made is looked at once, at its end, and for two
+	// things only: each try was measured already.
+	reviewImproved = "- This change makes a number better. An agent made it try by try; Quadit measured every version, on its own, and kept what helped, so do not judge whether the gain is worth it or how it was made. Read what is measured and every try first: `quadit improve {key}`. Then the change: `git diff {base}...{head}`.\n" +
+		"{measure}\n" +
+		"- Look for two things. That it cheats: the number is better and what it stands for is not, because the change knows when it is measured, leaves out work that is needed, puts the cost where it is not measured, or weakens a test, a check or the data measured with. And that it broke something: what must stay true does not, or something that worked before no longer does.\n" +
+		"- Do not take the author's word: run the project's own checks, and use what was changed the way a person would, outside of the measurement."
 
 	reviewFixes = "- An earlier version of this change, {since}, was reviewed already, and what was found is below. Do not review the change again: check that each of those is fixed, by doing what showed it, or that the reason {builder} gives on the task for leaving it holds, and that what was done since (`git diff {since} {head}`) breaks nothing. What came in from {base} with a merge is not the author's. The task is in `quadit show {key}`.\n" +
 		"- Hold the change up only for one of those that is still there, or for something that what was done since does wrong. Anything older was there to be seen the first time: at most it is a note.\n" +

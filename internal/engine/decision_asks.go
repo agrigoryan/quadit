@@ -13,13 +13,8 @@ import (
 )
 
 // proposals are the proposals there are, by the change their decision asks
-// to approve (Decision.Action). It is filled in init, as its functions
-// reach the changes that read it.
-var proposals map[string]proposal
-
-func init() {
-	proposals = map[string]proposal{goalAgree: goalProposal, improveApprove: improveProposal}
-}
+// to approve (Decision.Action). Each is registered beside that change.
+var proposals = map[string]proposal{}
 
 // proposal is what holds of every decision a kind of proposal asks.
 type proposal struct {

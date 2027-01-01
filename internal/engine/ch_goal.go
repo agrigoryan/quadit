@@ -22,6 +22,7 @@ const goalAgree = "goal.agree"
 func init() {
 	register("goal.propose", core.RoleMember, goalPropose)
 	register(goalAgree, core.RoleMember, goalAgreed)
+	proposals[goalAgree] = goalProposal
 	register("goal.check", core.RoleMember, goalCheckAsked)
 	register("goal.result", core.RoleMember, goalResult)
 }

@@ -91,7 +91,7 @@ func (m *Measuring) failure(ctx context.Context, err error) (seam.Outcome, error
 		return seam.Outcome{}, stop
 	}
 	if ctx.Err() != nil {
-		return failed(seam.ReasonInterrupted, "the holder stopped while it measured"), nil
+		return failed(seam.ReasonInterrupted, "the holder stopped while it measured"), nil //nolint:nilerr // the outcome says it
 	}
 	return failed(ReasonUnreadable, place.GitWords(err)), nil
 }

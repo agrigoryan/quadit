@@ -127,8 +127,8 @@ goal.result -promise others wrong: invalid [promise] promise is required
 goal.result -verdict: invalid [verdict] verdict is required
 goal.result -verdict others wrong: invalid [verdict] verdict is required
 improve.start {}: invalid [what] what is required
-improve.start -agent: invalid [agent] agent is required
-improve.start -agent others wrong: invalid [agent] agent is required
+improve.start -agent: invalid [agent] say which agent works on it
+improve.start -agent others wrong: invalid [agent] say which agent works on it
 improve.start -project: invalid [project] a project is required: give its key (SVA) or id
 improve.start -project others wrong: not_found [agent] member "zz" does not exist in this workspace
 improve.start -what: invalid [what] what is required

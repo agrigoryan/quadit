@@ -79,8 +79,9 @@ func (s *Server) opView(x *c, f engine.OpFacts) (engine.OperationView, bool, err
 // operationSights are what a reader of the task sees besides of an
 // operation, by its kind.
 var operationSights = map[string]func(s *Server, x *c, f engine.OpFacts) (engine.OperationSight, error){
-	core.OpMerge:  (*Server).mergeSight,
-	core.OpRemove: (*Server).removalSight,
+	core.OpMerge:   (*Server).mergeSight,
+	core.OpRemove:  (*Server).removalSight,
+	core.OpMeasure: (*Server).measureSight,
 }
 
 // asPerson says the caller is a person, not an agent nor a run's token.
@@ -127,6 +128,12 @@ func (s *Server) mergeSight(x *c, f engine.OpFacts) (engine.OperationSight, erro
 func (s *Server) removalSight(x *c, f engine.OpFacts) (engine.OperationSight, error) {
 	admin := x.asPerson() && x.projectAdmin(f.ProjectID)
 	return engine.OperationSight{Diagnostics: admin, Host: admin}, nil
+}
+
+// measureSight: what an improvement measured is on its tries, for every
+// reader; what the host found as it did is the project's admins'.
+func (s *Server) measureSight(x *c, f engine.OpFacts) (engine.OperationSight, error) {
+	return s.removalSight(x, f)
 }
 
 // operation reads an operation the caller may read, or not found.

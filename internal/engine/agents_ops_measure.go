@@ -118,7 +118,7 @@ func (a measuring) queued(p *pendingRead, q *seam.QueuedOp) error {
 	if err != nil {
 		return err
 	}
-	best, values := bestOf(imp, tries)
+	best, values := imp.Best(tries)
 	m := &seam.MeasureAsked{Keep: a.of.ImprovementID, Message: "Before improving", WithinMS: max(leastWithin.Milliseconds(), withinTimes*imp.SlowestMS)}
 	switch a.of.Of {
 	case core.MeasureStart:

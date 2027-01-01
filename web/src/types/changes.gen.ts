@@ -279,6 +279,41 @@ export interface Changes {
     note?: string;
     attachments?: AttachArgs[];
   };
+  "improve.approve": {
+    id: string;
+    limits?: LimitArgs;
+  };
+  "improve.limits": {
+    id: string;
+    limits: LimitArgs;
+  };
+  "improve.propose": {
+    task?: string;
+    what: string;
+    unit?: string;
+    better: string;
+    script: string;
+    always?: string[];
+    limits?: LimitArgs;
+    why?: string;
+  };
+  "improve.start": {
+    id?: string;
+    project: string;
+    what: string;
+    details?: string;
+    agent: string;
+    model?: string;
+    effort?: string;
+  };
+  "improve.stop": {
+    id: string;
+  };
+  "improve.try": {
+    task?: string;
+    idea: string;
+    learned?: string;
+  };
   "integration.create": {
     id?: string;
     kind?: string;
@@ -908,6 +943,13 @@ export interface Evidence {
   checked?: string;
   measured?: string;
   not_verified?: string;
+}
+
+export interface LimitArgs {
+  endless?: boolean | null;
+  target?: number | null;
+  tries?: number | null;
+  minutes?: number | null;
 }
 
 export interface OptionArgs {

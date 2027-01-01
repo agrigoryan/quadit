@@ -86,6 +86,10 @@ var commands = []command{
 	// chats' schedules (cmd_schedule.go)
 	{names: []string{"schedule"}, usage: scheduleUsage, run: (*runner).schedule},
 
+	// improvements (cmd_improve.go)
+	{names: []string{"improve"}, usage: improveUsage, run: (*runner).improve},
+	{names: []string{"try"}, args: 1, usage: tryUsage, run: (*runner).try},
+
 	// files (cmd_files.go, cmd_download.go)
 	{names: []string{"attach"}, args: 2, usage: "attach KEY PATH ...", run: (*runner).attach},
 	{names: []string{"upload"}, args: 1, usage: "upload PATH", run: (*runner).upload},

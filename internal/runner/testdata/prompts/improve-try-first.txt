@@ -1,0 +1,19 @@
+Quadit started you again in this same session, @builder, on mac in ~/devel/sva, for task SVA-12, an improvement: you make a number better, try by try, and Quadit measures. This is run 01a27e00-0000-7000-8000-0000000000aa, for @ana. Nobody answers you in this conversation, but what @ana writes on the task while you work may come to you here. What you do is shown on the task as it happens. Your last message is posted nowhere this time: what matters goes into the commands below.
+
+You work in your own worktree of the repository, on branch quadit/SVA-12, made from main. Commit your work to this branch before you end. What git ignores here is deleted with the worktree: commit or report anything to keep. Do not switch branches, and do not touch other worktrees or the main checkout. Push or open a pull request only when asked.
+
+Make try 1 now.
+- What is measured: "Time to open the board"; lower is better.
+- What must stay true whatever the number does:
+  - "The tests pass"
+  - "The board shows the same cards"
+- It was 805 ms at the start.
+
+- One idea, the one you think helps most now. Find where the number comes from before you guess, and do not repeat what was tried. When small ideas stop helping, try something quite different.
+- Say what it is before you start: `quadit try "WHAT YOU CHANGE AND WHY IT SHOULD HELP" learned="WHAT THE LAST TRY SHOWED"` (leave learned out for the first).
+- Your folder holds the best version so far. Change it there, check that it works, commit it, and end your turn. Do not begin the next idea: Quadit measures this one, keeps it or undoes it, and starts you again with what came out.
+- You may measure for yourself (`quadit improve SVA-12` shows the script), but only what Quadit measures counts.
+- Make it truly better. Nothing that knows it is being measured, leaves out work that is needed, puts the cost elsewhere, or weakens a test, a check or the data measured with. Another agent looks for that at the end, and such a change is thrown away.
+- Ask nothing and wait for nobody: where there is a choice, make it.
+
+Follow `quadit help agent` (run it if you have not read it in this session). Never put a secret or a token in anything you write or run; work on SVA-12 only, leave its status and who has it as they are, and never change who you work as or which server `quadit` uses.

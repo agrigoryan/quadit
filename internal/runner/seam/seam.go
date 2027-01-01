@@ -249,8 +249,11 @@ type Grant struct {
 	Tree     *GrantTree     `json:"tree,omitempty"` // a task's worktree
 	Siblings []wire.Sibling `json:"siblings,omitempty"`
 	// Review is set for a run that reviews the task's change.
-	Review *GrantReview     `json:"review,omitempty"`
-	Limits map[string]int64 `json:"limits,omitempty"`
+	Review *GrantReview `json:"review,omitempty"`
+	// Improve is set for a run on an improvement that goes on, and for a
+	// review of what one made.
+	Improve *GrantImprove    `json:"improve,omitempty"`
+	Limits  map[string]int64 `json:"limits,omitempty"`
 }
 
 // GrantReview is the review a run carries out: the commit it is of, who
@@ -263,6 +266,21 @@ type GrantReview struct {
 	// none, and Found what it said must be fixed, "" when it passed.
 	Since string `json:"since,omitempty"`
 	Found string `json:"found,omitempty"`
+}
+
+// GrantImprove is the improvement a run works on, or whose change it
+// reviews, with every try of it so far, in order.
+type GrantImprove struct {
+	Of    core.Improvement `json:"of"`
+	Tries []core.Try       `json:"tries"`
+}
+
+// TryNow is the try the run is to make, nil when it makes none.
+func (g *GrantImprove) TryNow() *core.Try {
+	if n := len(g.Tries); n > 0 && g.Of.State == core.ImproveRunning && g.Tries[n-1].State == core.TryChanging {
+		return &g.Tries[n-1]
+	}
+	return nil
 }
 
 // GrantHistory is a part of a chat's messages, up to the grant: the cursor

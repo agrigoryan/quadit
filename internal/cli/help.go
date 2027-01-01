@@ -58,6 +58,13 @@ act       new PROJECT TITLE [field=value ...]      description=- reads it from s
                                      zone=Europe/Berlin for another time zone than your profile's; every= is 15m or more;
                                      model= and effort= for other than the chat's own
           schedule edit ID [body=TEXT] [daily=... model=... as above] | pause ID | resume ID | delete ID
+          improve [KEY | project=KEY]
+                                     a number an agent makes better try by try: what is measured and how, every try
+          improve start PROJECT WHAT [agent=@WHO] [details=TEXT] [model=ID] [effort=LEVEL]
+          improve propose WHAT better=lower|higher script=FILE [unit=ms] [always=TEXT ...] [time=8h] [tries=50]
+                                     [target=200] [endless=yes] [why=TEXT]     by the agent that works on it
+          improve approve KEY | limits KEY time=... tries=... target=... endless=... | stop KEY     a person's
+          try WHAT [learned=TEXT]    what the try under way changes and why, by the agent that makes it
           attach KEY PATH ... [option=ID] | upload PATH | read [all | ID ...]
           download FILE [out=PATH] [preview=1]
                                      save a file (its id, or the address show prints) here under its
@@ -305,6 +312,13 @@ In an agent chat
     no goal. What you learn later that changes a promise is proposed again, never changed silently.
     quadit epic "Train level" says how far each promise is. When all of it is merged Quadit has
     another agent check every promise again, and this chat hears what that found.
+  - When the person wants a number better and the way there is found by trying (faster, smaller,
+    cheaper, more accurate), that is an improvement: an agent tries one idea after another, Quadit
+    measures each, and keeps what helps.
+      quadit improve start SVA "Open the board faster" details="overnight, the phone matters most"
+    Put in details what they said of how long, how far and what must not change. Its agent works out
+    how to measure, and Quadit asks the person to approve that; until they stop it or it ends, you
+    have nothing to do for it. A single known fix is an ordinary task.
   - Say who works on what before making more. A run makes at most 10 tasks: then ask the person.
   - A choice that is the person's: a decision on the chat, one each; its answer comes back to you.
   - What the person wants done later, or again and again, is a schedule: a message Quadit posts in

@@ -138,6 +138,17 @@ type Improvement struct {
 	UpdatedSeq int64 `json:"updated_seq" db:"updated_seq"`
 }
 
+// Best is the best version so far, by tries: its commit and what it
+// measured; the start's while nothing was kept.
+func (i Improvement) Best(tries []Try) (head string, values []float64) {
+	for _, t := range tries {
+		if t.ID == i.BestTryID {
+			return t.Head, t.Values
+		}
+	}
+	return i.StartHead, i.Start
+}
+
 // Measure is what an improvement measures, and how. Quadit keeps the script
 // and runs it: the agent that makes the tries cannot change it.
 type Measure struct {

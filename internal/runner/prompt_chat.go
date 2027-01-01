@@ -532,6 +532,8 @@ const (
 	chatBranch = "A task's work is merged into its project's branch. When {asker} wants work kept apart until it is all there (\"do this on a branch of its own\", \"not into main yet\"), make each task of it with `merge_into=BRANCH`; the first makes the branch if it is not there. It cannot change once the task's work has started. Bringing that branch into the project's is then {asker}'s to ask for: a task of its own."
 
 	// A goal: what a piece of work must deliver, agreed before it starts.
+	chatImprove = "Asked to make a number better where the way there is found by trying (faster, smaller, more accurate), start an improvement: `quadit improve start PROJECT \"WHAT\" details=\"HOW LONG, HOW FAR, WHAT MUST NOT CHANGE\"`. Its agent tries one idea after another, Quadit measures each and keeps what helps; {asker} first approves how it is measured."
+
 	chatGoalsAsked = "When {asker} wants to agree first on what a piece of work must deliver, start it with a goal: `quadit goal {key} \"NAME\" promise=\"WHAT WILL BE TRUE::HOW IT IS SHOWN\"` puts it to them (`quadit help agent` says more)."
 	chatGoalsFirst = "Larger work starts with a goal, before you make any task of it: work that takes more than one task, or whose result {asker} will want to try. A small change, a question or a fix needs none."
 	chatGoalsSome  = "Where the list of folders says so, larger work starts with a goal, before you make any task of it: work that takes more than one task, or whose result {asker} will want to try. A small change, a question or a fix needs none."
@@ -552,6 +554,7 @@ const (
 - ` + chatBranch + `
 - ` + chatReview + `
 - Say who works on what before you add more; at most 10 tasks a run. Name a task by its key alone ({project}-12), never with its title: the chat shows the title beside the key.
+- ` + chatImprove + `
 - What {asker} wants done later or regularly is a schedule: ` + "`quadit schedule add {key} \"WHAT TO DO\" daily=09:00`" + ` (` + "`quadit help agent`" + ` says more); your program's own timers end with this run.
 - When a choice is {asker}'s, ask with ` + "`quadit ask {key} \"QUESTION\" option=\"A\" option=\"B\"`" + ` and end your turn.`
 
@@ -564,6 +567,7 @@ const (
 - ` + chatBranch + `
 - ` + chatReview + `
 - Say who works on what before you add more; at most 10 tasks a run. Name a task by its key alone (SVA-12), never with its title: the chat shows the title beside the key.
+- ` + chatImprove + `
 - What {asker} wants done later or regularly is a schedule: ` + "`quadit schedule add {key} \"WHAT TO DO\" daily=09:00`" + ` (` + "`quadit help agent`" + ` says more); your program's own timers end with this run.
 - When a choice is {asker}'s, ask with ` + "`quadit ask {key} \"QUESTION\" option=\"A\" option=\"B\"`" + ` and end your turn.`
 

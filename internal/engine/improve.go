@@ -24,6 +24,7 @@ import (
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/improve"
+	"github.com/agrigoryan/quadit/internal/runner/seam"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -63,20 +64,9 @@ func (r runReads) triesOf(improvementID string) ([]core.Try, error) {
 	return tries, err
 }
 
-// bestOf is the best version of an improvement so far: its commit and what
-// it measured.
-func bestOf(imp core.Improvement, tries []core.Try) (head string, values []float64) {
-	for _, t := range tries {
-		if t.ID == imp.BestTryID {
-			return t.Head, t.Values
-		}
-	}
-	return imp.StartHead, imp.Start
-}
-
 // progressOf is how far an improvement is, by its tries.
 func progressOf(imp core.Improvement, tries []core.Try) core.ImproveProgress {
-	_, best := bestOf(imp, tries)
+	_, best := imp.Best(tries)
 	p := core.ImproveProgress{Best: improve.Middle(best), WorkedMS: imp.WorkedMS}
 	for _, t := range tries {
 		switch {
@@ -120,6 +110,21 @@ func (r runReads) improvementsAsk(runs []core.Run, works map[core.ThreadID]Work)
 		out[run.ID] = w.Task != nil && w.AssigneeID == run.AgentID && slices.ContainsFunc(imps, func(i core.Improvement) bool { return i.TaskID == w.ID && wantsRun(i) })
 	}
 	return out, nil
+}
+
+// grantImprove is what run, on t, is told of the improvement t is; nil for
+// none, and for one that ended, which is a task like any other then: only a
+// review is told of it still.
+func (c *cx) grantImprove(run *core.Run, t Work) (*seam.GrantImprove, error) {
+	if t.IsChat() {
+		return nil, nil
+	}
+	imp, there, err := c.reads().improvementOn(t.ID)
+	if err != nil || !there || imp.Measure == nil && run.ReviewID != "" || imp.State == core.ImproveEnded && run.ReviewID == "" {
+		return nil, err
+	}
+	tries, err := c.reads().triesOf(imp.ID)
+	return &seam.GrantImprove{Of: imp, Tries: tries}, err
 }
 
 // improveStep is the one thing an improvement does next.
@@ -361,25 +366,16 @@ func improvedWords(imp core.Improvement, tries []core.Try) string {
 	}
 	what := imp.Measure.What
 	if kept == 0 {
-		return fmt.Sprintf("Nothing made “%s” better in %s: it stays at %s. %s", what, made, amount(improve.Middle(imp.Start), imp.Measure.Unit), endedWords[imp.EndedFor])
+		return fmt.Sprintf("Nothing made “%s” better in %s: it stays at %s. %s", what, made, improve.Amount(improve.Middle(imp.Start), imp.Measure.Unit), endedWords[imp.EndedFor])
 	}
 	was, now := imp.StartAgain, imp.End
 	if len(now) == 0 {
 		was = imp.Start
-		_, now = bestOf(imp, tries)
+		_, now = imp.Best(tries)
 	}
 	from, to := improve.Middle(was), improve.Middle(now)
-	return fmt.Sprintf("“%s” went from %s to %s%s in %s, %d of them kept. %s", what, amount(from, imp.Measure.Unit), amount(to, imp.Measure.Unit), share(from, to),
+	return fmt.Sprintf("“%s” went from %s to %s%s in %s, %d of them kept. %s", what, improve.Amount(from, imp.Measure.Unit), improve.Amount(to, imp.Measure.Unit), share(from, to),
 		made, kept, endedWords[imp.EndedFor])
-}
-
-// amount is a number as it is read, with its unit.
-func amount(v float64, unit string) string {
-	digits := 0
-	if a := math.Abs(v); a < 1000 && a != math.Trunc(a) {
-		digits = 2 - min(int(math.Floor(math.Log10(max(a, 1e-6)))), 2)
-	}
-	return strings.TrimSpace(strconv.FormatFloat(v, 'f', digits, 64) + " " + unit)
 }
 
 // share is how far to lies from from in percent, in brackets; "" where that
@@ -582,7 +578,7 @@ func (c *cx) askMeasure(imp core.Improvement, t core.Task) error {
 func measureText(imp core.Improvement) string {
 	m, l := imp.Asked.Measure, imp.Asked.Limits
 	var b strings.Builder
-	fmt.Fprintf(&b, "It measures %s now; %s is better.\n", amount(improve.Middle(imp.Start), m.Unit), m.Better)
+	fmt.Fprintf(&b, "It measures %s now; %s is better.\n", improve.Amount(improve.Middle(imp.Start), m.Unit), m.Better)
 	if len(m.Always) > 0 {
 		b.WriteString("\nWhatever is tried, this stays true:\n")
 		for _, s := range m.Always {
@@ -595,7 +591,7 @@ func measureText(imp core.Improvement) string {
 	default:
 		fmt.Fprintf(&b, "\nIt makes at most %d tries and works at most %s", l.Tries, worded(l.Minutes))
 		if l.Target != nil {
-			b.WriteString(", or ends once it measures " + amount(*l.Target, m.Unit))
+			b.WriteString(", or ends once it measures " + improve.Amount(*l.Target, m.Unit))
 		}
 		b.WriteString(".")
 	}

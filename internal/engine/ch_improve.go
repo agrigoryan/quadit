@@ -21,6 +21,7 @@ func init() {
 	register("improve.start", core.RoleMember, improveStart)
 	register("improve.propose", core.RoleMember, improvePropose)
 	register(improveApprove, core.RoleMember, improveApproved)
+	proposals[improveApprove] = improveProposal
 	register("improve.limits", core.RoleMember, improveLimits)
 	register("improve.try", core.RoleMember, improveTry)
 	register("improve.stop", core.RoleMember, improveStop)
@@ -49,9 +50,9 @@ type improveStartArgs struct {
 	Project string `json:"project" quadit:"required,handler"`
 	What    string `json:"what" quadit:"required"`
 	Details string `json:"details"`
-	// Agent is who works on it, with Model and Effort when they are not the
+	// Agent is who works on it, in a run the run's own when left out, with Model and Effort when they are not the
 	// agent's own.
-	Agent  string `json:"agent" quadit:"required"`
+	Agent  string `json:"agent" quadit:"required,handler"`
 	Model  string `json:"model"`
 	Effort string `json:"effort"`
 }
@@ -62,6 +63,12 @@ func improveStart(c *cx, a improveStartArgs) error {
 	person, err := c.improvesFor()
 	if err != nil {
 		return err
+	}
+	if a.Agent == "" && c.run != nil {
+		a.Agent = c.run.AgentID
+	}
+	if a.Agent == "" {
+		return invalid("agent", "say which agent works on it")
 	}
 	agent, err := c.memberRef("agent", a.Agent)
 	if err != nil {

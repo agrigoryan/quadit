@@ -604,6 +604,13 @@ func newRichWorkspace(t *testing.T, s *site, st store.Store) *richWorkspace {
 		}
 		rw.n.name(review.ID, "review of "+tree.Branch)
 	}
+	for i, key := range []string{"SVA-1", "OPS-1"} { // apart in time, as they are read latest first
+		imp, tries := improves(t, st, key, time.Now().UnixMilli()+int64(i)*10)
+		rw.n.name(imp.ID, "improvement "+key)
+		for _, try := range tries {
+			rw.n.name(try.ID, fmt.Sprintf("try %d of %s", try.N, key))
+		}
+	}
 	// An operation on OPS-1's tree: the owner's removal, queued.
 	for _, tree := range trees.Worktrees {
 		if !strings.HasPrefix(tree.Branch, "quadit/OPS-1") {
@@ -921,6 +928,9 @@ func (rw *richWorkspace) reads() []read {
 	add(inWS("/tasks/{ref}/context", "/tasks/SVA-1/context", "/tasks/SVA-1/context?format=text", "/tasks/SVA-2/context", "/tasks/SVA-2/context?format=text",
 		"/tasks/OPS-2/context", "/tasks/OPS-2/context?format=text", "/tasks/SVA-3/context", "/tasks/SVA-5/context", "/tasks/SVA-6/context", "/tasks/SVA-6/context?format=text",
 		"/tasks/OPS-5/context", "/tasks/SVA-999/context")...)
+
+	add(inWS("/improvements", "/improvements", "/improvements?format=text", "/improvements?project=SVA", "/improvements?project=OPS", "/improvements?project=NOPE")...)
+	add(inWS("/improvements/{ref}", "/improvements/SVA-1", "/improvements/SVA-1?format=text", "/improvements/OPS-1", "/improvements/SVA-999")...)
 
 	// Decisions and search.
 	add(inWS("/schedules", "/schedules", "/schedules?format=text", "/schedules?chat="+chat, "/schedules?chat=C-999")...)

@@ -67,6 +67,8 @@ api GET /api/v1/w/{workspace}/events
 api GET /api/v1/w/{workspace}/events/stream
 api GET /api/v1/w/{workspace}/export
 api GET /api/v1/w/{workspace}/files/{id}
+api GET /api/v1/w/{workspace}/improvements
+api GET /api/v1/w/{workspace}/improvements/{ref}
 api GET /api/v1/w/{workspace}/inbox
 api GET /api/v1/w/{workspace}/integrations/{id}/webhook
 api GET /api/v1/w/{workspace}/invites
@@ -524,6 +526,47 @@ change goal.result arg note
 change goal.result arg note optional
 change goal.result arg promise
 change goal.result arg verdict
+change improve.approve
+change improve.approve arg id
+change improve.approve arg limits
+change improve.approve arg limits optional
+change improve.limits
+change improve.limits arg id
+change improve.limits arg limits
+change improve.propose
+change improve.propose arg always
+change improve.propose arg always optional
+change improve.propose arg better
+change improve.propose arg limits
+change improve.propose arg limits optional
+change improve.propose arg script
+change improve.propose arg task
+change improve.propose arg task optional
+change improve.propose arg unit
+change improve.propose arg unit optional
+change improve.propose arg what
+change improve.propose arg why
+change improve.propose arg why optional
+change improve.start
+change improve.start arg agent
+change improve.start arg details
+change improve.start arg details optional
+change improve.start arg effort
+change improve.start arg effort optional
+change improve.start arg id
+change improve.start arg id optional
+change improve.start arg model
+change improve.start arg model optional
+change improve.start arg project
+change improve.start arg what
+change improve.stop
+change improve.stop arg id
+change improve.try
+change improve.try arg idea
+change improve.try arg learned
+change improve.try arg learned optional
+change improve.try arg task
+change improve.try arg task optional
 change integration.create
 change integration.create arg active
 change integration.create arg active optional
@@ -1339,6 +1382,7 @@ cli epic
 cli events
 cli goal
 cli import
+cli improve
 cli inbox
 cli layout
 cli link
@@ -1374,6 +1418,7 @@ cli status
 cli take
 cli task
 cli tasks
+cli try
 cli unclear
 cli unrelate
 cli update

@@ -438,7 +438,8 @@ export interface ImproveAsk {
   measure: Measure;
   limits: ImproveLimits;
   why?: string;
-  decision_id: string;
+  broken?: string;
+  decision_id?: string;
 }
 
 export interface ImproveLimits {
@@ -458,9 +459,13 @@ export interface Improvement {
   asked?: ImproveAsk;
   limits: ImproveLimits;
   start_head?: string;
-  start?: number[];
+  start_values?: number[];
+  slowest_ms?: number;
+  end_values?: number[];
+  start_again?: number[];
   best_try_id?: string;
   worked_ms?: number;
+  failures?: number;
   created_at: number;
   started_at?: number;
   ended_at?: number;
@@ -698,6 +703,8 @@ export interface Operation {
   ended_at?: number;
   updated_seq: number;
 }
+
+export type OperationMeasure = Record<string, never>;
 
 export interface OperationMerge {
   operation_id: string;
@@ -1267,8 +1274,8 @@ export interface Try {
   idea?: string;
   lesson?: string;
   head?: string;
-  values?: number[];
-  best_values?: number[];
+  measured?: number[];
+  best_measured?: number[];
   note?: string;
   created_at: number;
   ended_at?: number;
