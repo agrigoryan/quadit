@@ -16,6 +16,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -38,10 +39,15 @@ import (
 // same however slowly the test runs (QUADIT_READS_PAUSE waits that long
 // before the reads, to show it).
 func readsClock(t *testing.T) func() time.Time {
-	start := time.Now().Add(readsShift())
+	start := readsStart()
 	var ticks atomic.Int64
 	return func() time.Time { return start.Add(time.Duration(ticks.Add(1)) * time.Millisecond) }
 }
+
+// readsStart is when the reads' clock starts, once for the whole test: a run
+// of several minutes may pass that clock's midnight, and a day named before
+// it and one named after are then not the same.
+var readsStart = sync.OnceValue(func() time.Time { return time.Now().Add(readsShift()) })
 
 // readsShift is how far the reads' clock is from the wall clock.
 func readsShift() time.Duration {
@@ -58,7 +64,7 @@ func readsShift() time.Duration {
 // clock an hour behind), and a cycle made by one and charted by the other
 // is then a day off.
 func readsDay(n int) string {
-	return time.Now().Add(readsShift()).UTC().AddDate(0, 0, n).Format("2006-01-02")
+	return readsStart().UTC().AddDate(0, 0, n).Format("2006-01-02")
 }
 
 // TestEveryReadAnswersEachCallerTheSame holds every read the server has to
@@ -1558,12 +1564,12 @@ func weeksAgo(day string) string {
 	var offset int
 	at, err := time.Parse("2006-01-02", day)
 	if _, scanErr := fmt.Sscanf(day, "<day%d>", &offset); scanErr == nil {
-		at, err = time.Now().Add(readsShift()).UTC().Truncate(24*time.Hour).AddDate(0, 0, offset), nil
+		at, err = readsStart().UTC().Truncate(24*time.Hour).AddDate(0, 0, offset), nil
 	}
 	if err != nil {
 		return day
 	}
-	today := time.Now().Add(readsShift()).UTC().Truncate(24 * time.Hour)
+	today := readsStart().UTC().Truncate(24 * time.Hour)
 	thisWeek := today.AddDate(0, 0, -((int(today.Weekday()) + 6) % 7))
 	return fmt.Sprintf("<week-%d>", int(thisWeek.Sub(at).Hours()/24/7))
 }
