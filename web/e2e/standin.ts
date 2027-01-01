@@ -45,7 +45,7 @@ export interface Step {
  * Builds the stand-in into `dir` (bin/fakeagent when CI built it already),
  * and makes `dir`/bin with claude, codex and agy in it, each the stand-in as that
  * program, playing `dir`/scripts.json; `more` is what else it reads of the
- * environment. Gives that bin folder.
+ * environment, {program} in it filled in. Gives that bin folder.
  */
 export async function standInPath(dir: string, more: Record<string, string> = {}): Promise<string> {
   const built = join(TOP, "bin", "fakeagent");
@@ -61,7 +61,7 @@ export async function standInPath(dir: string, more: Record<string, string> = {}
       `FAKEAGENT=${program}`,
       `FAKEAGENT_SCRIPTS=${JSON.stringify(join(dir, "scripts.json"))}`,
       `FAKEAGENT_RECORD=${JSON.stringify(join(dir, "record.jsonl"))}`,
-      ...Object.entries(more).map(([name, value]) => `${name}=${JSON.stringify(value)}`),
+      ...Object.entries(more).map(([name, value]) => `${name}=${JSON.stringify(value.replace("{program}", program))}`),
     ];
     // The runner gives a program only the variables it keeps: the stand-in's own come from here.
     await writeFile(join(bin, program), `#!/bin/sh\n${env.join(" ")} exec ${JSON.stringify(binary)} "$@"\n`);

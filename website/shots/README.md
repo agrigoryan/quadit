@@ -8,6 +8,7 @@ Everything in `website/img/` is a screenshot of the real app, taken from a demo 
 | `art/` | The decision's option pictures (three app icons), made for this workspace with the image generation of the Codex CLI. Original; nothing copied |
 | `server.ts` | What `capture.ts` and `video.ts` share: starts `bin/quadit` on a free port with a new, empty data directory and the agents' stand-in programs, runs `seed.sh`, and signs a browser in as the owner: the app's dark theme, device pixel ratio 2, desktop 1440×900 and phone 390×844 |
 | `stage.ts` | The agents at work: turns them on, gives the projects a git repository, and plays their day. Quadit runs them as it runs any agent, but the program it starts is the stand-in of the end-to-end tests (`web/e2e/standin.ts`), which plays what each agent says and does here. A script goes to whichever agent starts next, so the stage waits for one start before it asks for another |
+| `evening.ts` | Two stories played last, for a screen each: a goal agreed on, built and checked, and an improvement on its ninth try. Quadit merges, checks and measures as it always does; what it measures is a number each try writes into a file, and the hours worked are set afterwards |
 | `programs.ts` | What an agent says and does, in the output of each program: Claude Code, Codex, Antigravity |
 | `capture.ts` | Takes the screenshots into `raw/` (ignored by git) |
 | `optimize.sh` | Turns `raw/*.png` into `website/img/`: AVIF and WebP at full and half size for `srcset`, and a PNG at half size as the fallback. Screens only the repository's README shows (the inbox) get the PNG alone |
@@ -24,7 +25,7 @@ From the repository's root, with Go, pnpm, Node 24 or later and ImageMagick 7:
 ```bash
 make build                                   # the binary capture.ts runs
 cd web && pnpm exec playwright install chromium && cd ..   # once
-node website/shots/capture.ts                # raw/*.png, about half a minute
+node website/shots/capture.ts                # raw/*.png, about four minutes
 website/shots/optimize.sh                    # website/img/
 node website/shots/video.ts                  # website/video/hero-app*, about two minutes
 node website/shots/video.ts --drift          # website/video/hero-app-drift*

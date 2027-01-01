@@ -14,7 +14,8 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { Browser, Page } from "@playwright/test";
 import { WS, chromium, here, signedIn, startAndSeed } from "./server.ts";
-import { openStage, playTheDay } from "./stage.ts";
+import { playTheGoal, playTheImprovement } from "./evening.ts";
+import { type Stage, openStage, playTheDay } from "./stage.ts";
 
 const OUT = join(here, "raw");
 
@@ -25,10 +26,12 @@ async function main() {
   const browser = await chromium.launch();
   try {
     const context = await signedIn(browser, url);
-    await playTheDay(await openStage(context.request, server));
-    await context.close();
+    const stage = await openStage(context.request, server);
+    await playTheDay(stage);
     await desktopShots(browser, url);
     await phoneShots(browser, url);
+    await eveningShots(browser, url, stage, server.dir);
+    await context.close();
   } finally {
     await browser.close();
     await stop();
@@ -123,6 +126,22 @@ async function desktopShots(browser: Browser, url: string) {
   await page.goto(`/${WS}/inbox`);
   await page.getByRole("main").getByText(/TDW-\d/).first().waitFor();
   await shot(page, "inbox"); // for the README only
+
+  await context.close();
+}
+
+async function eveningShots(browser: Browser, url: string, stage: Stage, dir: string) {
+  const context = await signedIn(browser, url);
+  const page = await context.newPage();
+
+  await playTheGoal(stage, page);
+  await page.getByText("The press kit is ready.").waitFor();
+  await shot(page, "goal");
+
+  const key = await playTheImprovement(stage, dir);
+  await page.goto(`/${WS}/p/TDW/improvements/${key}`);
+  await page.getByText("Try 9: Load the moon phases after the first frame").waitFor();
+  await shot(page, "improve");
 
   await context.close();
 }

@@ -96,6 +96,9 @@ export async function openStage(owner: APIRequestContext, { url, dir, standIn }:
   return stage;
 }
 
+/** What a year of tides takes to open, in milliseconds: the number the improvement of evening.ts makes lower. */
+export const OPENS = "bench/open-year.ms";
+
 /** The demo project's code: enough of it for the agents to work on. */
 async function repository(dir: string) {
   await mkdir(join(dir, "Tidewell/Chart"), { recursive: true });
@@ -106,6 +109,8 @@ async function repository(dir: string) {
   await writeFile(join(dir, "README.md"), "# Tidewell\n");
   await writeFile(join(dir, "Tidewell/Chart/TideChart.swift"), "struct TideChart {}\n");
   await writeFile(join(dir, "RELEASE_NOTES.md"), "# Beta 2\n");
+  await mkdir(join(dir, "bench"));
+  await writeFile(join(dir, OPENS), "840\n");
   await git("add", ".");
   await git("commit", "-q", "-m", "Tidewell");
 }

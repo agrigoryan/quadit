@@ -52,6 +52,8 @@
         <li><a href="#watch">Follow the work</a></li>
         <li><a href="#back">When it comes back to you</a></li>
         <li><a href="#merge">Where the changes go</a></li>
+        <li><a href="#check">Agree first, check before it counts</a></li>
+        <li><a href="#improve">Make a number better</a></li>
         <li><a href="#schedules">Work on a schedule</a></li>
         <li><a href="#stops">When Quadit stops</a></li>
         <li><a href="#stuck">When nothing happens</a></li>
@@ -69,7 +71,7 @@
       <ol>
         <li><strong>Install the program.</strong> Put Claude Code, Codex or Antigravity on that computer and sign in to it there. It also needs git 2.29 or later.</li>
         <li><strong>Turn on Run agents</strong> in Admin → Agents. The page shows which programs it found and whether each is signed in. If one isn't, it gives you the command to run in a terminal. Codex needs a sign-in of its own for Quadit, once. If your server uses Postgres, start it with <code>--run-agents</code>.</li>
-        <li><strong>Add an agent</strong> in Settings → Agents: a name, a handle such as <code>@claude</code>, and its program. You can also choose the model, write instructions for it, and limit it to some projects.</li>
+        <li><strong>Add an agent</strong> in Settings → Agents: a name, a handle such as <code>@claude</code>, and its program. You can also choose its model and reasoning level, write instructions for it, and limit it to some projects. A task, a chat or a schedule can have a model of its own.</li>
         <li><strong>Set the project's folder</strong> in Settings → Projects → your project → Source. Pick a folder on that computer, or give the address of a git repository for Quadit to clone.</li>
       </ol>
       <p>An agent works with your rights on that computer, or with those of the user the server runs as. It can read and change what that user can, other folders too, and what is written in a task can steer it. Give a project only a folder you would trust its agents with. On a server, an admin can have agents run <a href="https://github.com/agrigoryan/quadit/blob/main/docs/agents.md#several-workspaces-on-one-install">in containers</a> instead.</p>
@@ -123,6 +125,36 @@
       </div>
       <p>With a branch for each task, you choose whether finished work merges by itself or a person is asked first, and whether Quadit then pushes to origin. It merges by itself and pushes unless you change that. A repository that Quadit cloned is always pushed after a merge.</p>
 
+      <p>To keep a larger piece of work apart until all of it is there, have its tasks go into another branch: choose it under <strong>Merges into</strong> on each task, or ask for it in the chat.</p>
+
+      <h2 id="check">Agree first, check before it counts</h2>
+      <p>Both of these are optional. Ask for them in the chat when you want them, or turn them on for a project in its settings, under <strong>Goals and reviews</strong>.</p>
+      <h3>Agree on a goal</h3>
+      <dl class="says">
+        <div>
+          <dt>We need a press kit before the launch. Agree with me first on what it must have.</dt>
+          <dd>The agent writes a few promises, each with how it will be shown, such as a test or a video. You approve them or ask for changes, and the work starts after that.</dd>
+        </div>
+      </dl>
+      <p>The epic's page shows how far each promise is. Once everything is merged, each one is tried again and the chat shows what was found. What is broken becomes a task, and is checked again when it is fixed.</p>
+      <h3>Review a change before it merges</h3>
+      <p>Another agent looks at a task's change first. A problem holds the change up only if the reviewer can show it; it then goes straight back to the agent that built it. You can have every change reviewed, every one except small ones, or only when you ask. You can always merge without waiting.</p>
+
+      <h2 id="improve">Make a number better</h2>
+      <p>Use an improvement when the way there has to be found by trying: a page that should open faster, a file that should be smaller. The project needs a branch for each task. Choose <strong>Improvements</strong> in the project's menu, or ask in the chat:</p>
+      <dl class="says">
+        <div>
+          <dt>The board opens slowly. Make it faster overnight.</dt>
+          <dd>The agent looks for a way to measure it, and asks you before it begins.</dd>
+        </div>
+      </dl>
+      <ol>
+        <li>The agent works out how to measure it. Quadit measures how it is now and shows you the number, what must stay true, and when it will stop. Nothing changes until you press <strong>Start</strong>.</li>
+        <li>The agent tries one idea at a time. Quadit measures each, keeps it if it helps and undoes it if it doesn't. The chart shows every try.</li>
+        <li>It stops at the target, after so many tries or hours, or when ten tries in a row gained nothing. You can also let it run until you stop it.</li>
+        <li>At the end Quadit measures the start and the best version once more, side by side. What was gained is then merged like any finished task. If you stopped it yourself, you say whether to merge it.</li>
+      </ol>
+
       <h2 id="schedules">Work on a schedule</h2>
       <p>Ask for it in the chat, or add it yourself under <strong>Schedules</strong> at the chat's side:</p>
       <dl class="says">
@@ -146,6 +178,7 @@
         <li><strong>Another task blocks this one.</strong> It starts when that one is done.</li>
         <li><strong>Others are working.</strong> Up to 10 agents work at once unless an admin changes it. In a folder without branches, one does.</li>
         <li><strong>The comment was for someone else.</strong> One that mentions a person doesn't start the task's agent. Mention the agent as well.</li>
+        <li><strong>The agent has gone quiet.</strong> A command it waits for may hang. After 15 minutes without a sign, Quadit asks the agent to look at it. If the agent doesn't answer, Needs you says that it may be stuck, and you can stop it or keep waiting.</li>
       </ul>
       <p>For everything else, such as API keys, containers, limits and the commands agents use, see <a href="https://github.com/agrigoryan/quadit/blob/main/docs/agents.md">Working with agents</a> on GitHub.</p>
     </article>
