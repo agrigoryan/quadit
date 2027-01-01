@@ -21,6 +21,7 @@ import {
 } from "@/settings/agents/agent-form";
 import { StateBadge } from "@/settings/agents/agents";
 import { type AgentMember } from "@/settings/agents/data";
+import { ProgramNotice, UnlessNotReady } from "@/insights/agents/sign-in";
 import { useAgentStates } from "@/data/agent-states";
 import { AgentTokens } from "@/settings/agents/tokens";
 import { useSettingsBase } from "@/settings/base";
@@ -137,13 +138,17 @@ function AgentBody({ agent, instructions }: { agent: AgentMember; instructions?:
       lead={
         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span>@{agent.handle}</span>
-          <StateBadge state={state} />
+          <UnlessNotReady agent={agent}>
+            <StateBadge state={state} />
+          </UnlessNotReady>
           {!!agent.suspended_at && <Badge tone="wait">{t("agents.suspended")}</Badge>}
         </span>
       }
       actions={<Avatar member={agent} size="lg" />}
     >
       {!agent.program && <Note tone="wait">{admin ? t("agent.noProgramHint") : t("agent.noProgramAsk")}</Note>}
+
+      <ProgramNotice agent={agent} />
 
       <Section title={t("agent.status")}>
         <Card className="flex flex-wrap gap-x-6 gap-y-1.5 text-sm">

@@ -64,6 +64,8 @@ type Engine struct {
 	GrantFor func(claimID string) (*seam.Grant, seam.Wait, error)
 	// Work, when set, answers Pending; nil: nothing pending.
 	Work func() seam.Work
+	// Setup is the setup ProbeBegin answers.
+	Setup string
 	// Disk, when set, answers Observed; nil: DiskUnknown.
 	Disk func(tree string, facts seam.WorktreeFacts) seam.Disk
 	// SourceFor, when set, answers SourceBegin with the place recorded;
@@ -419,7 +421,7 @@ func (e *Engine) SourceChecked(ref seam.SourceRef, facts seam.SourceFacts) error
 // ProbeBegin records its call; it answers seam.ErrFence for another fence.
 func (e *Engine) ProbeBegin(f seam.Fence) (seam.ProbeRef, error) {
 	e.record(Call{Method: "ProbeBegin"})
-	return seam.ProbeRef{Fence: f, Observation: 1}, e.fenced(f)
+	return seam.ProbeRef{Fence: f, Observation: 1, Setup: e.Setup}, e.fenced(f)
 }
 
 // Programs records its call; it answers seam.ErrFence for another fence.

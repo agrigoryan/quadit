@@ -25,6 +25,10 @@
 //	                   each SIGINT it passes over one more ({"signal": …})
 //	FAKEAGENT_SIGNIN   when set, the program is signed in only while this
 //	                   file exists
+//	                   file exists; its own sign-in makes it
+//	FAKEAGENT_BROWSER  when set, its own sign-in waits until this file exists,
+//	                   as one waits for a person in their browser (writing
+//	                   FILE.waiting, with its environment, meanwhile)
 //	FAKEAGENT_MODEL    the model Codex says it works with, gpt-x unset
 //	FAKEAGENT_MODELS   a file of its answers to the question which models it
 //	                   offers, a line each, in place of the made-up ones
@@ -43,6 +47,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -217,6 +222,8 @@ func run(which string, args []string) int {
 		return 0
 	case asksSignIn(args):
 		return signInStatus(which)
+	case slices.Equal(args, []string{"login"}), slices.Equal(args, []string{"auth", "login"}):
+		return signIn()
 	case asksModels(which, args):
 		return sayModels(which, os.Stdin)
 	}
@@ -528,6 +535,24 @@ func Records(path string) []Record {
 func inJSON(s string) string {
 	raw, _ := json.Marshal(s) // a string always marshals
 	return string(raw[1 : len(raw)-1])
+}
+
+// signIn is the program's own sign-in, finished by a person in their
+// browser: FAKEAGENT_BROWSER made.
+func signIn() int {
+	if browser := os.Getenv("FAKEAGENT_BROWSER"); browser != "" {
+		_ = os.WriteFile(browser+".waiting", []byte(strings.Join(os.Environ(), "\n")), 0o600) // the test's barrier
+		for {
+			if _, err := os.Stat(browser); err == nil {
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	if err := os.WriteFile(os.Getenv("FAKEAGENT_SIGNIN"), nil, 0o600); err != nil {
+		return 1
+	}
+	return 0
 }
 
 // signInStatus answers `claude auth status`, `codex login status` and `agy

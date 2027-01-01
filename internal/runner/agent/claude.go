@@ -143,12 +143,15 @@ func (ClaudeCode) Title() string { return "Claude Code" }
 // Command is the program's arguments for the run of spec, in print mode
 // with a stream of JSON both ways: the prompt and what is said to it while
 // it works are lines of its input, each printed again as it takes it
-// (--replay-user-messages). Of the settings only the project's are read:
-// the person's own CLAUDE.md, skills, plugins and connectors are not the
-// run's.
+// (--replay-user-messages). In the clean setup only the project's settings
+// are read: the person's own CLAUDE.md, skills, plugins and connectors are
+// not the run's.
 func (ClaudeCode) Command(spec RunSpec) []string {
 	args := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-		"--replay-user-messages", "--setting-sources", "project"}
+		"--replay-user-messages"}
+	if spec.Setup != core.SetupPersonal {
+		args = append(args, "--setting-sources", "project")
+	}
 	if spec.Resume != "" {
 		args = append(args, "--resume", spec.Resume)
 	} else {
@@ -285,12 +288,16 @@ func (ClaudeCode) Logged(line []byte) []byte {
 
 // Env turns the task tools on (TaskCreate, TaskUpdate, …): the plan. Set
 // by the runner on purpose: its reader makes the run's to-do list of
-// them. Its own memory of a folder is off: it is kept in the person's home,
-// for their sessions. So are the connectors of the person's account, which
-// are no setting: without this they join a run once they have connected,
-// seen from its second turn on (Claude Code 2.1.348).
-func (ClaudeCode) Env() []string {
-	return []string{"CLAUDE_CODE_ENABLE_TODO_TOOLS=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "ENABLE_CLAUDEAI_MCP_SERVERS=false"}
+// them. In the clean setup its own memory of a folder is off: it is kept in
+// the person's home, for their sessions. So are the connectors of the
+// person's account, which are no setting: without this they join a run once
+// they have connected, seen from its second turn on (Claude Code 2.1.348).
+func (ClaudeCode) Env(setup string) []string {
+	env := []string{"CLAUDE_CODE_ENABLE_TODO_TOOLS=1"}
+	if setup != core.SetupPersonal {
+		env = append(env, "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "ENABLE_CLAUDEAI_MCP_SERVERS=false")
+	}
+	return env
 }
 
 // Keeps Anthropic's own (ANTHROPIC_), CLAUDE_CONFIG_DIR as the server has
@@ -313,9 +320,9 @@ func (ClaudeCode) SignedIn() []string { return []string{"auth", "status"} }
 // SignIn is Claude Code's own sign-in, in the browser.
 func (ClaudeCode) SignIn() []string { return []string{"auth", "login"} }
 
-// Folder is Claude Code's settings folder, the person's own: its flags and
-// variables (Command, Env) leave their setup out of a run, so their sign-in
-// serves.
+// Folder is Claude Code's settings folder, the person's own in both setups:
+// its flags and variables (Command, Env) leave their setup out of a clean
+// run, so their sign-in serves.
 func (ClaudeCode) Folder() Folder { return Folder{Variable: "CLAUDE_CONFIG_DIR", Name: ".claude"} }
 
 // KeyVar is the variable Claude Code reads an API key from.

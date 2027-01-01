@@ -1,6 +1,7 @@
 import { useMemo, useRef } from "react";
 import { Link } from "react-router";
 import { FirstProjectNudge } from "@/auth/first-run";
+import { FirstAgents } from "@/insights/agents/first-agents";
 import { cx } from "@/lib/cx";
 import { formatNumber, t } from "@/lib/i18n";
 import {
@@ -104,6 +105,7 @@ export function MyWorkPage() {
   return (
     <div ref={scroller} className="h-full overflow-y-auto pb-10" style={keyStyle}>
       <FirstProjectNudge />
+      <FirstAgents />
       <section aria-labelledby="mywork-waiting">
         <header className="flex min-h-12 flex-wrap items-center gap-x-2.5 border-b border-line px-4 pt-3 pb-2">
           <h2 id="mywork-waiting" className="text-base font-semibold">

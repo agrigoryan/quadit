@@ -4,6 +4,16 @@ What changed in each release of Quadit, newest first. The format follows [Keep a
 
 ## [Unreleased]
 
+### Added
+
+- A Sign in button for Claude Code, Codex and Antigravity: on the agent's page and settings, on work that waits for it, and in Admin → Agents. The program's own sign-in opens in the browser of the computer that runs Quadit, Quadit notices when it is done, and the waiting work starts by itself ([programs and sign-ins](docs/agents.md#programs-and-sign-ins)).
+- A choice of how agents are set up, in Admin → Agents. The clean setup, recommended and as before, leaves your personal settings out. My own setup lets agents work as the programs do when you use them yourself, with the sign-in, settings, instructions, plugins and connected tools you already have.
+- On a new install, My work shows which of the programs are installed and signed in.
+
+### Fixed
+
+- An agent whose program is not signed in no longer shows as Idle: its page says what is missing.
+
 ## [0.13.0] - 2026-12-31
 
 Quadit now runs your agents itself. You say what you want in a project's Agent chat, and Quadit starts Claude Code, Codex or Antigravity on its own machine, shows what it does and merges the finished work. Agents no longer connect from other computers and listen for work.

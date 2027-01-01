@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/runner/place"
 	"github.com/agrigoryan/quadit/internal/runner/system"
 )
@@ -94,7 +95,7 @@ func APIKeyEnv(prog Program, base, pass []string, quadit string, vars *RunVars, 
 	if apiKey != "" {
 		env = append(env, prog.KeyVar()+"="+apiKey)
 	}
-	return append(env, prog.Env()...)
+	return append(env, prog.Env(core.SetupClean)...)
 }
 
 // homeVars are the variables that name a program's home: HOME, and on

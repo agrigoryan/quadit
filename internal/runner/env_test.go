@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/runner/agent"
 	"github.com/agrigoryan/quadit/internal/runner/place"
 	"github.com/agrigoryan/quadit/internal/runner/seam"
@@ -149,7 +150,7 @@ func TestEachProgramKeepsItsOwnFolder(t *testing.T) {
 			case prog.Name() == "claude" && set:
 				want["CLAUDE_CONFIG_DIR"] = "/elsewhere/claude"
 			}
-			for what, got := range map[string][]string{"run": c.programEnv(), "probe": r.probeEnv(prog)} {
+			for what, got := range map[string][]string{"run": c.programEnv(), "probe": r.probeEnv(core.SetupClean)(prog)} {
 				for name, dir := range want {
 					if have := valueOf(got, name); have != dir || dir == "" && slices.ContainsFunc(got, func(kv string) bool { return strings.HasPrefix(kv, name+"=") }) {
 						t.Errorf("%s %s (set %v): %s=%q, want %q", prog.Name(), what, set, name, have, dir)
@@ -250,17 +251,20 @@ func TestAProgramGetsItsOwnProvidersVariablesAlone(t *testing.T) {
 		want []string
 	}{
 		{agent.ClaudeCode{}, nil, []string{"PATH", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_USE_BEDROCK", "USER"}},
-		{agent.Codex{}, nil, []string{"PATH", "OPENAI_API_KEY", "OPENAI_BASE_URL", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "USER"}},
+		{agent.Codex{}, nil, []string{"PATH", "OPENAI_API_KEY", "OPENAI_BASE_URL", "CODEX_HOME", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "USER"}},
 		{agent.ClaudeCode{}, []string{"OPENAI_API_KEY", "CLAUDE_EFFORT"}, []string{"PATH", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "OPENAI_API_KEY",
 			"CLAUDE_CONFIG_DIR", "CLAUDE_EFFORT", "CLAUDE_CODE_USE_BEDROCK", "USER"}},
 		{agent.Codex{}, []string{"ANTHROPIC_*", "CODEX_SANDBOX"}, []string{"PATH", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "OPENAI_API_KEY", "OPENAI_BASE_URL",
-			"CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "CODEX_SANDBOX", "USER"}},
+			"CODEX_HOME", "CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "CODEX_SANDBOX", "USER"}},
 	} {
 		if got := names(agent.ProgramEnv(c.prog, server, c.pass, "", nil)); !slices.Equal(got, c.want) {
 			t.Errorf("%s passed %q gets %v", c.prog.Name(), c.pass, got)
 		}
 	}
-	if got := (agent.ClaudeCode{}).Env(); !slices.Equal(got, []string{"CLAUDE_CODE_ENABLE_TODO_TOOLS=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "ENABLE_CLAUDEAI_MCP_SERVERS=false"}) {
+	if got := (agent.ClaudeCode{}).Env(core.SetupPersonal); !slices.Equal(got, []string{"CLAUDE_CODE_ENABLE_TODO_TOOLS=1"}) {
+		t.Fatalf("Claude Code's own switches in the personal setup: %q", got)
+	}
+	if got := (agent.ClaudeCode{}).Env(core.SetupClean); !slices.Equal(got, []string{"CLAUDE_CODE_ENABLE_TODO_TOOLS=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "ENABLE_CLAUDEAI_MCP_SERVERS=false"}) {
 		t.Fatalf("Claude Code's own switches: %q", got)
 	}
 }

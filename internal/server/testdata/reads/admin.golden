@@ -549,20 +549,24 @@ surface: 8.0 (within 8.x nothing is removed or renamed)
 === GET /api/v1/w/games/agents/host
 200
 {
+ "can_sign_in": false,
  "enabled": true,
  "logins": [
   {
    "held_until": null,
+   "looking": false,
    "program": "agy",
    "signed_in": true
   },
   {
    "held_until": null,
+   "looking": false,
    "program": "claude",
    "signed_in": true
   },
   {
    "held_until": null,
+   "looking": false,
    "program": "codex",
    "signed_in": true
   }
@@ -571,24 +575,28 @@ surface: 8.0 (within 8.x nothing is removed or renamed)
  "paused": false,
  "programs": [
   {
+   "checked_at": 1,
    "found": true,
    "models": [],
    "program": "agy",
    "version": "1.0"
   },
   {
+   "checked_at": 1,
    "found": true,
    "models": [],
    "program": "claude",
    "version": "1.0"
   },
   {
+   "checked_at": 1,
    "found": true,
    "models": [],
    "program": "codex",
    "version": "1.0"
   }
  ],
+ "setup": "clean",
  "where": "agents_elsewhere"
 }
 

@@ -10,7 +10,6 @@
 import { useState } from "react";
 import { Check, ChevronRight, CircleHelp, CirclePause, Clock, type LucideIcon, Minus, Square, X } from "lucide-react";
 import { Link } from "react-router";
-import { useSession } from "@/auth/session";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { useChatNames } from "@/data/chat-name";
@@ -21,6 +20,7 @@ import type { Decision, Member } from "@/types/core";
 import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
 import { RunStop, StoppedNote } from "@/detail/transcript/run-stop";
 import { revealDecision } from "@/insights/decisions/reveal";
+import { ProgramWayOut } from "@/insights/agents/sign-in";
 import { programName, reasonWords, runTitle, stateWord, waitsWords } from "@/insights/agents/run-words";
 import { type ShownState, shownState, startedAt, stillHeld, waitsNow, workedMs } from "@/insights/agents/run-state";
 import { chatPath, useParentLink, useTaskLink } from "@/nav/task-link";
@@ -126,22 +126,13 @@ export function Waits({
   return (
     <span className="text-ink-2">
       {words}
-      {(waits.reason === "not_signed_in" || waits.reason === "not_installed") && <ProgramWayOut />}
+      {agent?.program && (waits.reason === "not_signed_in" || waits.reason === "not_installed") && (
+        <>
+          {" "}
+          <ProgramWayOut program={agent.program} state={waits.reason === "not_signed_in" ? "signed_out" : "missing"} />
+        </>
+      )}
     </span>
-  );
-}
-
-/** What gets a program ready where Quadit runs agents: an install admin's to do, on the page that says how. */
-function ProgramWayOut() {
-  const installAdmin = useSession((s) => !!s.user?.is_admin);
-  if (!installAdmin) return <> {t("agents.waits.adminFixes")}</>;
-  return (
-    <>
-      {" "}
-      <Link to="/admin/agents" className="text-accent-text underline-offset-2 hover:underline">
-        {t("agents.waits.fixIt")}
-      </Link>
-    </>
   );
 }
 

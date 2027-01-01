@@ -303,6 +303,7 @@ type GrantAgent struct {
 	Effort       string `json:"effort"`
 	Instructions string `json:"instructions"`
 	Home         string `json:"home"`                 // explicit home override, if any
+	Setup        string `json:"setup"`                // whose settings its program works with (core.Setups)
 	AccountID    string `json:"account_id,omitempty"` // non-empty for an api_key account (<data>/agents/homes/<id>)
 	APIKey       string `json:"-"`                    // api_key account secret: masked, never written or serialized
 }
@@ -446,6 +447,7 @@ const (
 	RequestLeftovers       = "leftovers"
 	RequestTreeInspect     = "tree_inspect"
 	RequestOpClose         = "op_close"
+	RequestSignIn          = "sign_in"
 )
 
 // Ending is an unreaped claim of this binding that must end.
@@ -680,6 +682,9 @@ type SourceFacts struct {
 type ProbeRef struct {
 	Fence       Fence `json:"fence"`
 	Observation int64 `json:"observation"`
+	// Setup is the setup the programs are to be probed in (core.Setups):
+	// what was found in another is not this one's.
+	Setup string `json:"setup"`
 }
 
 // OpKind is what an operation is.

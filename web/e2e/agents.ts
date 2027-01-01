@@ -62,11 +62,13 @@ export interface SourceOptions {
 
 export const test = base.extend<
   { project: SourcedProject; handle: string; source: SourceOptions },
-  { agents: AgentsServer }
+  { agents: AgentsServer; standInEnv: Record<string, string> }
 >({
+  // What else the stand-in reads (standin.ts), such as where its sign-in is kept.
+  standInEnv: [{}, { option: true, scope: "worker" }],
   agents: [
-    async ({}, use, workerInfo) => {
-      const server = await startAgentsServer();
+    async ({ standInEnv }, use, workerInfo) => {
+      const server = await startAgentsServer(standInEnv);
       try {
         await use(server.agents);
       } finally {
@@ -126,10 +128,12 @@ async function newRepository(dir: string) {
 }
 
 /** A server with the stand-in on its PATH, set up, its agents on. */
-async function startAgentsServer(): Promise<{ server: Server; agents: AgentsServer }> {
+async function startAgentsServer(
+  standInEnv: Record<string, string>,
+): Promise<{ server: Server; agents: AgentsServer }> {
   // With no link in its way (macOS's /var is one): a source's folder must be as the system names it.
   const standIn = await realpath(await mkdtemp(join(tmpdir(), "quadit-e2e-standin-")));
-  const server = await startServer("127.0.0.1", { pathFirst: await standInPath(standIn) });
+  const server = await startServer("127.0.0.1", { pathFirst: await standInPath(standIn, standInEnv) });
   const owner = await request.newContext({ baseURL: server.url });
   const headers = fromOwnPage(server.url);
   const setUp = await owner.post("/api/v1/auth/setup", {

@@ -2,6 +2,7 @@
 // takes, as the programs themselves list them on the machine that runs the
 // agents (GET /agents/host, internal/core/models.go).
 
+import { type AgentsHost, HOST_PATH } from "@/data/agents-host";
 import { liveKey, useLastRead, useLive } from "@/data/live";
 import { queryClient } from "@/data/query";
 import { useStore } from "@/data/store";
@@ -23,10 +24,6 @@ export interface AgentModel {
   levels?: string[];
 }
 
-interface HostRead {
-  programs: { program: Program; found: boolean; models: AgentModel[] }[] | null;
-}
-
 /** The reasoning levels the programs know, the lightest first (core.levelOrder). */
 const LEVELS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
 export const levelName = (level: string) => tMaybe(`agent.effort.${level}`, level);
@@ -38,11 +35,10 @@ const COMMON_LEVELS = ["low", "medium", "high"];
  * when no list is known (the program is not there, or was never asked).
  */
 export function useAgentModels(program: Program | ""): AgentModel[] | undefined {
-  const path = "/agents/host";
-  const last = useLastRead<HostRead>(path)?.programs?.find((p) => p.program === program);
+  const last = useLastRead<AgentsHost>(HOST_PATH)?.programs?.find((p) => p.program === program);
   // A program there that has given no list may be about to: it is asked as the server starts.
   const awaited = !!last?.found && last.models.length === 0;
-  const host = useLive<HostRead>(program ? path : null, { only: [], everyMs: awaited ? 5000 : undefined });
+  const host = useLive<AgentsHost>(program ? HOST_PATH : null, { only: [], everyMs: awaited ? 5000 : undefined });
   if (!program) return [];
   if (host.data) return host.data.programs?.find((p) => p.program === program)?.models ?? [];
   return host.error ? [] : undefined;
@@ -50,7 +46,7 @@ export function useAgentModels(program: Program | ""): AgentModel[] | undefined 
 
 /** A model's name for the timeline, from the list last read; its id until one was. */
 export function lastKnownName(id: string): string {
-  const host = queryClient.getQueryData<HostRead>(liveKey(useStore.getState().slug, "/agents/host"));
+  const host = queryClient.getQueryData<AgentsHost>(liveKey(useStore.getState().slug, HOST_PATH));
   return modelName(host?.programs?.flatMap((p) => p.models) ?? [], id);
 }
 

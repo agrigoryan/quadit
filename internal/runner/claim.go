@@ -311,8 +311,8 @@ func (c *claim) live(ctx context.Context) ending {
 		}
 		c.prog, c.path = prog, found.Path
 	}
-	if dir, made := c.programFolder(); made {
-		if err := agent.Furnish(prog, dir); err != nil {
+	if g.Agent.APIKey != "" || prog.Folder().Own {
+		if err := agent.Furnish(prog, c.madeFolder()); err != nil {
 			return failed(wire.ReasonStartFailed, fmt.Sprintf("Quadit could not make the folder %s keeps its settings in, so it did not start.", prog.Title()), err.Error())
 		}
 	}
@@ -494,7 +494,7 @@ func (c *claim) attempts(ctx context.Context, resume string) ending {
 			return failed(wire.ReasonStartFailed, err.Error(), err.Error())
 		}
 		specFolder, specDirs := c.place.folder, c.place.dirs()
-		keeps, _ := c.programFolder()
+		keeps := c.madeFolder()
 		if g.Container != nil {
 			_, relSub := c.containerWorkRoot()
 			specFolder = system.ContainerWorkPath(relSub)
@@ -502,7 +502,7 @@ func (c *claim) attempts(ctx context.Context, resume string) ending {
 			keeps = path.Join(system.ContainerHomeDir, c.prog.Folder().Name)
 		}
 		spec := agent.RunSpec{Resume: resume, Title: c.key, Model: g.Agent.Model, Effort: g.Agent.Effort, Folder: specFolder, Dirs: specDirs, Now: r.d.Clock.Now, Mask: c.masked,
-			APIKey: agent.APIKeyIn(c.prog, c.programEnv()), Keeps: keeps}
+			APIKey: agent.APIKeyIn(c.prog, c.programEnv()), Setup: g.Agent.Setup, Keeps: keeps}
 		if resume != "" && g.Session.Plan != nil {
 			spec.Plan = g.Session.Plan.Tasks // the program's list goes on in its session
 		}
@@ -865,8 +865,7 @@ func (c *claim) sessionFolder() string {
 
 // sessionFile is the file the program keeps session in, if found.
 func (c *claim) sessionFile(session string) (string, bool) {
-	dir, _ := c.programFolder()
-	return c.prog.SessionFile(dir, session, c.sessionFolder())
+	return c.prog.SessionFile(c.programFolder(), session, c.sessionFolder())
 }
 
 // sessionMark is the session's file as the run leaves it, for its row;

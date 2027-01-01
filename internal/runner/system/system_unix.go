@@ -41,6 +41,9 @@ func ProgramCommand(ctx context.Context, path string, args []string) (*exec.Cmd,
 	return exec.CommandContext(ctx, path, args...), nil
 }
 
+// NoWindow keeps cmd from opening a window of its own: here none does.
+func NoWindow(*exec.Cmd) {}
+
 // CanStartIn says whether the program at path can be started in folder:
 // on macOS and Linux it always can.
 func CanStartIn(string, string) error { return nil }

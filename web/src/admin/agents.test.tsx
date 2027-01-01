@@ -203,6 +203,21 @@ describe("where agents run", () => {
   });
 });
 
+describe("whose setup the agents work with", () => {
+  it("says what each means, and is saved as it is picked", async () => {
+    open(base({ setup: "clean" }));
+    const clean = await screen.findByRole("radio", { name: "Clean setup" });
+    expect(clean).toBeChecked();
+    expect(clean).toHaveAccessibleDescription(/only what you tell them in Quadit/);
+    const own = screen.getByRole("radio", { name: "My own setup" });
+    expect(own).toHaveAccessibleDescription(/the sign-in you already have/);
+    server.patch(PATH, base({ setup: "personal" }));
+    fireEvent.click(own);
+    await waitFor(() => expect(own).toBeChecked());
+    expect(server.requests).toContain(`PATCH ${PATH}`);
+  });
+});
+
 describe("programs and sign-ins", () => {
   it("says each program as found, its version and its sign-in, and how to sign in", async () => {
     open();
@@ -244,9 +259,35 @@ describe("programs and sign-ins", () => {
       }),
     );
     expect(await screen.findByText(command)).toBeInTheDocument();
-    expect(screen.getByText(/^Codex needs a sign-in of its own for Quadit, once/)).toBeInTheDocument();
+    expect(screen.getByText(/^Codex is not signed in. To sign it in, run this in a terminal/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign in to Codex" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy: Sign in to Codex" })).toBeInTheDocument();
     expect(screen.queryByText(/auth login/)).not.toBeInTheDocument();
+  });
+
+  it("signs it in with a button at the computer that runs the agents, with no command to type", async () => {
+    const command = "/usr/local/bin/codex login";
+    open(
+      base({
+        setup: "clean",
+        can_sign_in: true,
+        programs: base().programs.map((p) =>
+          p.program === "codex" ? { ...p, found: true, sign_in_command: command } : p,
+        ),
+      }),
+    );
+    server.post(`${PATH}/sign-in`, { request: request({ kind: "sign_in" }) });
+    fireEvent.click(await screen.findByRole("button", { name: "Sign in to Codex" }));
+    expect(await screen.findByText(/^Finish signing in in your browser/)).toBeInTheDocument();
+    expect(screen.getByText(/^With the clean setup, a program may need its own sign-in/)).toBeInTheDocument();
+    expect(screen.queryByText(command)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign in to Claude Code" })).not.toBeInTheDocument();
+  });
+
+  it("says that it looks, right after another setup, not that nobody is signed in", async () => {
+    open(base({ logins: base().logins.map((l) => ({ ...l, signed_in: false, looking: true })) }));
+    expect(await screen.findByText("Checking…")).toBeInTheDocument();
+    expect(screen.queryByText("Not signed in")).not.toBeInTheDocument();
   });
 
   it("asks for no sign-in to a program that is not installed", async () => {

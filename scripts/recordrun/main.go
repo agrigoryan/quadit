@@ -29,6 +29,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/agent"
 )
@@ -52,13 +53,14 @@ func main() {
 	keeps := flag.String("keeps", "", "the program's own folder for it")
 	prompt := flag.String("prompt", "", "the prompt")
 	resume := flag.String("resume", "", "the session to go on in")
+	setup := flag.String("setup", core.SetupClean, "clean or personal")
 	model := flag.String("model", "", "the model")
 	out := flag.String("out", "", "the file its lines go to")
 	var says []string
 	flag.Func("say", "WORD=TEXT: say TEXT once a line holds WORD", func(s string) error { says = append(says, s); return nil })
 	flag.Parse()
 	p, ok := agent.Known(*program)
-	if !ok || *folder == "" || (p.Folder().Own && *keeps == "") || *prompt == "" || *out == "" {
+	if !ok || *folder == "" || (agent.OwnFolder(p, *setup) && *keeps == "") || *prompt == "" || *out == "" {
 		flag.Usage()
 		os.Exit(2)
 	}
@@ -70,7 +72,7 @@ func main() {
 		}
 		*keeps = at
 	}
-	spec := agent.RunSpec{Folder: *folder, Keeps: *keeps, Session: id.New(), Resume: *resume, Model: *model, Title: "Recording", Now: time.Now}
+	spec := agent.RunSpec{Folder: *folder, Setup: *setup, Keeps: *keeps, Session: id.New(), Resume: *resume, Model: *model, Title: "Recording", Now: time.Now}
 	if err := record(context.Background(), p, spec, *prompt, says, *out); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -79,12 +81,12 @@ func main() {
 
 func record(ctx context.Context, p agent.Program, spec agent.RunSpec, prompt string, says []string, out string) error {
 	cmd := exec.CommandContext(ctx, p.Name(), p.Command(spec)...)
-	cmd.Dir, cmd.Env, cmd.Stderr = spec.Folder, append(os.Environ(), p.Env()...), os.Stderr
+	cmd.Dir, cmd.Env, cmd.Stderr = spec.Folder, append(os.Environ(), p.Env(spec.Setup)...), os.Stderr
 	if spec.Keeps != "" {
 		if err := agent.Furnish(p, spec.Keeps); err != nil {
 			return err
 		}
-		if name := p.Folder().Variable; name != "" {
+		if name := p.Folder().Variable; name != "" && agent.OwnFolder(p, spec.Setup) {
 			cmd.Env = append(cmd.Env, name+"="+spec.Keeps)
 		}
 	}

@@ -370,6 +370,62 @@ func TestAnInstallOlderThanAProgramRunsIt(t *testing.T) {
 	})
 }
 
+// TestAnotherSetupAsksWhoIsSignedInAgain: whose settings the programs work
+// with is the install admin's to choose; another choice forgets who was
+// signed in, has the host look, and passes over what was begun before it,
+// so nothing starts until the program is seen signed in there.
+func TestAnotherSetupAsksWhoIsSignedInAgain(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		sw.k.pass(engine.HoldQuiet + time.Second)
+		look := func(signedIn bool) seam.ProbeRef {
+			t.Helper()
+			ref, err := sw.r.ProbeBegin(sw.fence())
+			sw.ok("probe", err)
+			sw.ok("programs", sw.r.Programs(ref, []seam.Found{{Program: core.ProgramClaude, Version: "2.0", SignedIn: signedIn, Path: "/bin/claude"}}))
+			return ref
+		}
+		probes := func() int {
+			t.Helper()
+			asked, err := sw.st.Install().Requests(sw.ctx(), 20)
+			sw.ok("requests", err)
+			return len(slices.DeleteFunc(asked, func(q core.HostRequest) bool { return q.Kind != core.RequestProbe }))
+		}
+		if ref := look(true); ref.Setup != core.SetupClean {
+			t.Fatalf("a new install's setup is %q", ref.Setup)
+		}
+		before, err := sw.r.ProbeBegin(sw.fence())
+		sw.ok("probe", err)
+		clean, personal, wrong := core.SetupClean, core.SetupPersonal, "mine"
+		sw.ok("the same", sw.e.SetAgents(sw.ctx(), sw.owner.ID, engine.AgentsChange{Setup: &clean}))
+		if n := probes(); n != 0 {
+			t.Fatalf("looked at %d times for the same setup", n)
+		}
+		if err := sw.e.SetAgents(sw.ctx(), sw.owner.ID, engine.AgentsChange{Setup: &wrong}); err == nil {
+			t.Fatal("a setup not known was taken")
+		}
+		sw.ok("another", sw.e.SetAgents(sw.ctx(), sw.owner.ID, engine.AgentsChange{Setup: &personal}))
+		if n := probes(); n != 1 {
+			t.Fatalf("asked the host %d times to look", n)
+		}
+		read, err := sw.e.ReadAgents(sw.ctx(), "", true, true)
+		sw.ok("read", err)
+		if slices.ContainsFunc(read.Logins, func(l engine.LoginView) bool { return l.SignedIn || !l.Looking }) {
+			t.Fatalf("while it looks: %+v", read.Logins)
+		}
+		sw.ok("the one begun before", sw.r.Programs(before, []seam.Found{{Program: core.ProgramClaude, Version: "2.0", SignedIn: true, Path: "/bin/claude"}}))
+		sw.do(sw.owner.ID, "task.create", M{"project": "SVA", "title": "Draw the boss", "assignee": "@alpha"})
+		sw.noGrant()
+		if ref := look(true); ref.Setup != core.SetupPersonal {
+			t.Fatalf("probed in %q", ref.Setup)
+		}
+		if g := sw.grant(); g.Agent.Setup != core.SetupPersonal {
+			t.Fatalf("granted in %q", g.Agent.Setup)
+		}
+	})
+}
+
 // TestTheHolderReportsWhatItFinds: a probe's programs are written under
 // its observation and an older one's are not; a group that could not be
 // reaped is quarantined once, keeps its source from grants, and goes when

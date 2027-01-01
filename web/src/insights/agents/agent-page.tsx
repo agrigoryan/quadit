@@ -15,6 +15,7 @@ import { mutate, send } from "@/data/mutate";
 import { useLiveTasks, useLookup, useMembers, useProjects } from "@/data/selectors";
 import { NeedsYou } from "@/insights/agents/needs-you";
 import { PageSection } from "@/insights/agents/page-section";
+import { ProgramNotice } from "@/insights/agents/sign-in";
 import { NO_NEEDS, useNeeds } from "@/insights/agents/needs";
 import { useRuns } from "@/insights/agents/run-data";
 import { RecentlyFinished, UpNext, useOpenRuns, WorkingNow } from "@/insights/agents/run-sections";
@@ -158,6 +159,7 @@ function Agent({ agent }: { agent: Member }) {
         </Link>
       </header>
       <div>
+        <ProgramNotice agent={agent} className="border-b border-line px-4 py-3" />
         <NeedsYou needs={needs} />
         <WorkingNow open={open} now={now} />
         <UpNext open={open} agent={agent} now={now} />

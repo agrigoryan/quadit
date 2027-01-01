@@ -24,6 +24,8 @@ import {
 } from "@/admin/agents-data";
 import { useHostRequest } from "@/data/host-request";
 import { HostSection } from "@/admin/agents-host";
+import { SetupSection } from "@/admin/agents-setup";
+import { SignIn } from "@/insights/agents/sign-in";
 import { InstallAccountsSection } from "@/admin/agents-accounts";
 import { WorkspacesSection } from "@/admin/agents-workspaces";
 import { LeftoversSection, QuarantineSection, RequestsSection } from "@/admin/agents-held";
@@ -193,7 +195,7 @@ function ProgramsSection({ data, now }: { data: AgentsAdmin; now: number }) {
   );
   const checking = ask.isPending || probe?.state === "open";
   const signedOut = data.programs.filter(
-    (p) => p.found && data.logins.some((l) => l.program === p.program && !l.signed_in),
+    (p) => p.found && data.logins.some((l) => l.program === p.program && !l.looking && !l.signed_in),
   );
   return (
     <Section
@@ -240,10 +242,14 @@ function ProgramsSection({ data, now }: { data: AgentsAdmin; now: number }) {
                     ) : (
                       p.checked_at && <Badge tone="danger">{t("admin.agents.program.missing")}</Badge>
                     )}
-                    {p.found && login && (
+                    {p.found && login?.looking && <Badge>{t("admin.agents.checking")}</Badge>}
+                    {p.found && login && !login.looking && (
                       <Badge tone={login.signed_in ? "ok" : "wait"}>
                         {t(login.signed_in ? "admin.agents.login.signedIn" : "admin.agents.login.signedOut")}
                       </Badge>
+                    )}
+                    {data.can_sign_in && p.found && login && !login.looking && !login.signed_in && (
+                      <SignIn program={p.program} />
                     )}
                   </>
                 }
@@ -251,13 +257,15 @@ function ProgramsSection({ data, now }: { data: AgentsAdmin; now: number }) {
             );
           })}
         </Rows>
-        {signedOut.map((p) => {
+        {signedOut.length > 0 && data.setup === "clean" && (
+          <p className="text-sm text-ink-2">{t("agents.signIn.whyOwn")}</p>
+        )}
+        {/* From another computer a sign-in cannot open in the reader's browser: it is typed there. */}
+        {(data.can_sign_in ? [] : signedOut).map((p) => {
           const program = programName(p.program);
           return (
             <div key={p.program} className="flex flex-col gap-1.5">
-              <p className="text-sm text-ink-2">
-                {t(p.program === "codex" ? "admin.agents.login.howCodex" : "admin.agents.login.how", { program })}
-              </p>
+              <p className="text-sm text-ink-2">{t("admin.agents.login.how", { program })}</p>
               {p.sign_in_command && (
                 <CopyField label={t("admin.agents.login.command", { program })} value={p.sign_in_command} multiline />
               )}
@@ -289,6 +297,7 @@ export function AgentsPage() {
       <LoadGate of={agents}>
         {(data) => (
           <>
+            <SetupSection data={data} />
             <SettingsSection data={data} />
             <WorkspacesSection />
             <HostSection hold={data.hold} canHold={data.can_hold} now={now} />

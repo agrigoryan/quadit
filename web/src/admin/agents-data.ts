@@ -10,6 +10,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { adminKeys } from "@/admin/data";
 import { api } from "@/data/api";
+import type { AgentSetup } from "@/data/agents-host";
 import { queryClient } from "@/data/query";
 import type { Program } from "@/types/core";
 import type { HostRequest } from "@/types/host-requests";
@@ -46,6 +47,8 @@ export interface HostLogin {
   account_id: string;
   program: Program;
   signed_in: boolean;
+  /** Not known to be signed in because the host has yet to look, or looks again. */
+  looking?: boolean;
   checked_at?: number | null;
   held_until?: number | null;
   held_reason?: "usage_limit" | null;
@@ -116,6 +119,10 @@ export interface AgentsAdmin {
   continue_interrupted?: boolean;
   /** Execution isolation mode: host process or Docker/OCI container. */
   isolation?: "host" | "container";
+  /** Whose settings the programs work with. */
+  setup?: AgentSetup;
+  /** Whether a sign-in started from here opens in the reader's own browser: an install admin's, at the computer that runs the agents. */
+  can_sign_in?: boolean;
   /** Default container image used when isolation === "container" (accounts may override). */
   container_image?: string;
   /** The names (NAME* for those starting so) of the variables of the server's own environment its agents' programs are given (--agents-pass-env). */
@@ -130,6 +137,7 @@ export type AgentsChange = Partial<
     | "paused"
     | "new_workspaces_allowed"
     | "continue_interrupted"
+    | "setup"
     | "isolation"
     | "container_image"
   >

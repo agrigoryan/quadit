@@ -37,13 +37,16 @@ type Program interface {
 	// program chooses) or a resumed one (spec.Resume, a canonical UUID). The
 	// prompt is never an argument: it goes on standard input (Talk). What a
 	// person set up for themselves on the computer (their own instructions,
-	// skills, plugins and connectors) is left out as far as the program can;
-	// what the project's folder holds for the program is kept. Always an
-	// argument list, never a shell's line.
+	// skills, plugins and connectors) is left out in the clean setup and
+	// theirs to count in the personal one (spec.Setup); what the project's
+	// folder holds for the program is kept in both, and what is Quadit's to
+	// say (when an agent works) is withheld in both. Always an argument
+	// list, never a shell's line.
 	Command(spec RunSpec) []string
-	// Env is what a run's environment adds for the program: switches its
-	// reader reads the output of.
-	Env() []string
+	// Env is what a run's environment adds for the program in setup:
+	// switches its reader reads the output of, and those that leave a
+	// person's own setup out of a clean one.
+	Env(setup string) []string
 	// Keeps is whether the variable name (EnvName) of the server's
 	// environment is of this program's own provider and reaches it
 	// unasked: another provider's, or a name of its family not named
@@ -96,12 +99,19 @@ type Folder struct {
 	Variable string
 	// Name is what the folder is called in a home (".codex").
 	Name string
-	// Own says that Quadit gives the host's runs one of its own, not the
-	// person's.
+	// Own says that in the clean setup Quadit gives the host's runs one of
+	// its own, not the person's (OwnFolder).
 	Own bool
 	// Files are what Quadit writes in a folder it made, by their path in
 	// it (Furnish).
 	Files map[string]string
+}
+
+// OwnFolder says that prog works in a folder of Quadit's own under the
+// host's sign-in, and is signed in there: in the clean setup, a program
+// that cannot leave a person's setup out of their own folder.
+func OwnFolder(prog Program, setup string) bool {
+	return setup != core.SetupPersonal && prog.Folder().Own
 }
 
 // Furnish makes dir as prog's folder, with what Quadit writes in it: a
@@ -189,7 +199,12 @@ type RunSpec struct {
 	// APIKey is the key it works with, "" for the program's own sign-in:
 	// for a program that is told it rather than reading it (KeyVar).
 	APIKey string
-	Keeps  string // the program's folder, for one told it on its command line (Folder.Variable)
+	// Setup is whose settings it works with (core.Setups).
+	Setup string
+	// Keeps is the folder Quadit made for the program, with Folder's Files
+	// in it: where it keeps its things in the clean setup, for one told it
+	// on its command line; in the personal one the Files alone are of use.
+	Keeps  string
 	Folder string // the folder it works in
 	// Dirs are further folders it may read and write: the project folders
 	// open to a workspace chat.

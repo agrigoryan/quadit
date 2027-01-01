@@ -29,7 +29,7 @@ func TestThePostgresPoolTruncatesBetweenTests(t *testing.T) {
 	}
 	t.Run("first", func(t *testing.T) {
 		st := Postgres(t)
-		if err := st.Insert(context.Background(), core.AgentSettings{ID: 1, Enabled: true, Isolation: core.IsolationHost, UpdatedAt: 1}); err != nil {
+		if err := st.Insert(context.Background(), core.AgentSettings{ID: 1, Enabled: true, Isolation: core.IsolationHost, Setup: core.SetupClean, UpdatedAt: 1}); err != nil {
 			t.Fatal(err)
 		}
 	})

@@ -528,6 +528,9 @@ func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, account core.Ac
 	if account.Kind == core.AccountAPIKey {
 		facts.agent.AccountID = account.ID
 		facts.agent.APIKey = apiKey
+		facts.agent.Setup = core.SetupClean
+	} else {
+		facts.agent.Setup = o.settings.Setup
 	}
 	var container *seam.GrantContainer
 	if o.settings.Isolation == core.IsolationContainer {

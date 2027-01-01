@@ -10,6 +10,7 @@ export type HostRequestKind =
   | "source_clear"
   | "source_repin"
   | "probe"
+  | "sign_in"
   | "quarantine_clear"
   | "leftovers"
   | "tree_inspect"
@@ -92,6 +93,8 @@ export interface TreeFacts {
  * (seam.TipRead). Anything else is not read.
  */
 export interface HostRequestAnswer extends Partial<InUse> {
+  /** A done `sign_in`'s: whether the program is signed in now. */
+  signed_in?: boolean;
   folders?: Leftover[];
   words?: string;
   processes?: HeldProcess[];

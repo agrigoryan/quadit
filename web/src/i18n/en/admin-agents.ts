@@ -94,6 +94,19 @@ export const adminAgentsStrings = {
   "admin.agents.here.hold_changed":
     "The agents moved since this page read them. Look at where they run now, then try again.",
 
+  "admin.agents.setup": "How agents are set up",
+  "admin.agents.setupLead":
+    "Agents work through Claude Code, Codex and Antigravity, the programs on the computer that runs Quadit. If you also use these programs yourself, choose whether agents get your settings too.",
+  "admin.agents.setup.recommended": "Recommended",
+  "admin.agents.setup.clean": "Clean setup",
+  "admin.agents.setup.cleanWhat":
+    "Agents know only what you tell them in Quadit and what is in the project. Your personal instructions, plugins and connected tools stay out of their work, so nothing unexpected gets in. A program may ask you to sign in once more, just for Quadit.",
+  "admin.agents.setup.personal": "My own setup",
+  "admin.agents.setup.personalWhat":
+    "Agents work just as these programs do when you use them yourself: with the sign-in you already have, your settings, your instructions, your plugins and your connected tools. All of these can change what an agent does.",
+  "admin.agents.setup.switching":
+    "You can switch at any time. An agent at work finishes the way it started. After a switch, some agents start their next conversation fresh.",
+
   "admin.agents.programs": "Programs and sign-ins",
   "admin.agents.programsLead": "As last found on the machine that runs the agents.",
   "admin.agents.passEnv": "Also given to the programs:",
@@ -112,9 +125,7 @@ export const adminAgentsStrings = {
   "admin.agents.login.held": "Held until {time}, after a usage limit",
   "admin.agents.login.streak": "{n} usage limit in a row | {n} usage limits in a row",
   "admin.agents.login.how":
-    "{program} is not signed in. Run this in a terminal on that machine, as the user Quadit runs as, then check again.",
-  "admin.agents.login.howCodex":
-    "{program} needs a sign-in of its own for Quadit, once: its runs use a folder of Quadit's, so your own {program} settings stay out of them. Run this in a terminal on that machine, as the user Quadit runs as, then check again.",
+    "{program} is not signed in. To sign it in, run this in a terminal on the computer that runs Quadit, as the same user, then check again. With Quadit open on that computer, there is a Sign in button here instead.",
   "admin.agents.login.command": "Sign in to {program}",
 
   "admin.agents.accounts": "API-key accounts",
@@ -155,6 +166,7 @@ export const adminAgentsStrings = {
   "admin.agents.request.kind.source_clear": "Remove a project's folder",
   "admin.agents.request.kind.source_repin": "Take a project's folder as it is now",
   "admin.agents.request.kind.probe": "Check the programs",
+  "admin.agents.request.kind.sign_in": "Sign in to a program",
   "admin.agents.request.kind.quarantine_clear": "Clear what is held",
   "admin.agents.request.kind.leftovers": "List leftover folders",
   "admin.agents.request.kind.tree_inspect": "Look at a task's branch again",

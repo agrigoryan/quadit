@@ -63,7 +63,9 @@ func TestTheOperationsOfAnInstallStayAsTheyWereForAnyAction(t *testing.T) {
 				return nil
 			}
 			must(s.MigrateTo(ctx, anyActionSchema-1))
+			must(run(`ALTER TABLE agent_settings ADD COLUMN setup TEXT`)) // today's first rows carry it (columnsAddedSince)
 			installRows(t, s)
+			must(run(`ALTER TABLE agent_settings DROP COLUMN setup`))
 			must(run(operationsBefore))
 			tables := map[string]string{"operations": "id", "operation_steps": "operation_id, n", "operation_merges": "operation_id", "inventories": "id"}
 			before := map[string][][]string{}

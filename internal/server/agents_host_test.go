@@ -136,6 +136,59 @@ func TestTheAgentsAreReadAndSetByTheInstallAdmin(t *testing.T) {
 	})
 }
 
+// TestAProgramIsSignedInFromItsOwnComputer: an install admin at the computer
+// that runs the agents starts a program's sign-in there; from elsewhere, or
+// as anyone else, none is started.
+func TestAProgramIsSignedInFromItsOwnComputer(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		const signIn = "/api/v1/admin/agents/sign-in"
+		a := &hostHere{host: id.New()}
+		s := newSiteWith(t, st, func(cfg *server.Config) { cfg.Agents = a })
+		a.e = s.srv.Engine
+		can := func() (admin, member bool) {
+			t.Helper()
+			var out struct {
+				Can   bool   `json:"can_sign_in"`
+				Setup string `json:"setup"`
+			}
+			s.call(t, s.owner, "", "GET", "/api/v1/admin/agents", nil, 200, &out)
+			admin = out.Can
+			s.call(t, s.owner, "", "GET", w+"/agents/host", nil, 200, &out)
+			if out.Setup != core.SetupClean {
+				t.Fatalf("the setup: %q", out.Setup)
+			}
+			return admin, out.Can
+		}
+		if admin, member := can(); admin || member {
+			t.Fatal("a sign-in can be started where no agents run")
+		}
+		s.call(t, s.owner, "", "POST", "/api/v1/admin/agents/here", M{"understood": true, "seen": M{"host_id": nil, "fence": 0}}, 200, nil)
+		t.Cleanup(func() { a.h.Close() })
+		if admin, member := can(); !admin || !member {
+			t.Fatal("the owner at the computer cannot start a sign-in")
+		}
+		bea, _ := s.invitedPerson(t)
+		var host struct {
+			Can bool `json:"can_sign_in"`
+		}
+		s.call(t, bea, "", "GET", w+"/agents/host", nil, 200, &host)
+		s.call(t, bea, "", "POST", signIn, M{"program": "codex"}, 403, nil)
+		if host.Can {
+			t.Error("a member is told they can start a sign-in")
+		}
+		s.call(t, s.owner, "", "POST", signIn, M{"program": "gemini"}, 400, nil)
+		var asked struct {
+			Request engine.HostRequestView `json:"request"`
+		}
+		woken := a.woken.Load()
+		s.call(t, s.owner, "", "POST", signIn, M{"program": "codex"}, 202, &asked)
+		if asked.Request.Kind != core.RequestSignIn || asked.Request.State != core.RequestOpen || a.woken.Load() == woken {
+			t.Fatalf("the request: %+v", asked.Request)
+		}
+	})
+}
+
 // TestTheAppPausesTheAgentsToQuit: only the app that runs the server,
 // with its key, reads what is under way and pauses the agents while it
 // asks about quitting; the pause stops a new run's grant and ends with

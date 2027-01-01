@@ -70,6 +70,7 @@ export interface AgentSettings {
   continue_interrupted: boolean;
   isolation: string;
   container_image?: string;
+  setup: string;
   updated_at: number;
   updated_by?: string;
 }

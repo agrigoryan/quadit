@@ -82,6 +82,7 @@ const (
 	RequestLeftovers       = "leftovers"
 	RequestTreeInspect     = "tree_inspect"
 	RequestOpClose         = "op_close"
+	RequestSignIn          = "sign_in"
 )
 
 // SourceRequests are the kinds that change a project's source: one is

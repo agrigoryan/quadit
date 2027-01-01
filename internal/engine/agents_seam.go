@@ -547,8 +547,8 @@ func (r *Runner) Pending(fence seam.Fence) (seam.Work, error) {
 	return w, seamErr(r.pendingOps(p, &w))
 }
 
-// ProbeBegin is an observation number for a program probe (3.3): every
-// program's and sign-in's obs_seq grows to it.
+// ProbeBegin is an observation number for a program probe (3.3), and the
+// setup in force for it: every program's and sign-in's obs_seq grows to it.
 func (r *Runner) ProbeBegin(fence seam.Fence) (seam.ProbeRef, error) {
 	ref := seam.ProbeRef{Fence: fence}
 	if err := r.fenced(fence); err != nil {
@@ -575,7 +575,15 @@ func (r *Runner) ProbeBegin(fence seam.Fence) (seam.ProbeRef, error) {
 		if _, err := db.Update(r.ctx, "programs", map[string]any{"obs_seq": obs}, store.Lt("obs_seq", obs)); err != nil {
 			return err
 		}
-		_, err := db.Update(r.ctx, "host_logins", map[string]any{"obs_seq": obs}, store.Lt("obs_seq", obs))
+		if _, err := db.Update(r.ctx, "host_logins", map[string]any{"obs_seq": obs}, store.Lt("obs_seq", obs)); err != nil {
+			return err
+		}
+		// Read once the sign-ins are this observation's: another setup
+		// chosen meanwhile writes them too, later, and this one is then
+		// passed over (forgetSignIns).
+		var settings core.AgentSettings
+		_, err := store.Find(r.ctx, db, &settings, store.Eq("id", 1))
+		ref.Setup = settings.Setup
 		return err
 	})
 	return ref, seamErr(err)

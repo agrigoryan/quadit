@@ -65,7 +65,7 @@ func TestCodexIsOpenedWithNothingOfThePersons(t *testing.T) {
 	}
 	p := in.params()
 	config, _ := json.Marshal(p["config"])
-	if want := `{"model_reasoning_effort":"high","skills":{"config":[{"enabled":false,"path":"/Users/ann/.agents/skills/rex/SKILL.md"}]}}`; p["cwd"] != "/p/game" || string(config) != want {
+	if want := `{"model_reasoning_effort":"high","projects":{"/p/game":{"trust_level":"trusted"}},"skills":{"config":[{"enabled":false,"path":"/Users/ann/.agents/skills/rex/SKILL.md"}]}}`; p["cwd"] != "/p/game" || string(config) != want {
 		t.Fatalf("the thread: %v, %s", p, config)
 	}
 	talk.Line([]byte(`{"id":4,"result":{"thread":{"id":"` + codexThread + `"},"model":"gpt-x"}}`))

@@ -115,6 +115,7 @@ api POST /api/v1/admin/agents/check
 api POST /api/v1/admin/agents/here
 api POST /api/v1/admin/agents/leftovers
 api POST /api/v1/admin/agents/quarantine/{id}/clear
+api POST /api/v1/admin/agents/sign-in
 api POST /api/v1/admin/backups
 api POST /api/v1/admin/backups/{id}/restore-item
 api POST /api/v1/admin/mail/test

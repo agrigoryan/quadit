@@ -37,19 +37,32 @@ func (s *Server) appAgentsRoutes() []route {
 	}
 }
 
-// fromTheApp refuses a request that is not the app's from this machine.
+// fromTheApp refuses a request that is not the app's from this machine, not
+// through a proxy (A10): a loopback peer that is a trusted proxy may speak
+// for someone else.
 func (s *Server) fromTheApp(x *c) error {
-	host, _, err := net.SplitHostPort(x.r.RemoteAddr)
-	if err != nil {
-		host = x.r.RemoteAddr
-	}
-	// Not through a proxy (A10): a loopback peer that is a trusted proxy,
-	// or a request a proxy forwarded, is someone else's.
-	forwarded := x.r.Header.Get("Forwarded") != "" || x.r.Header.Get("X-Forwarded-For") != ""
-	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() || forwarded || s.isTrustedProxy(host) || !s.isTheApp(x.r) {
+	if !fromThisComputer(x.r) || s.isTrustedProxy(peer(x.r)) || !s.isTheApp(x.r) {
 		return errNotFound("an app that runs this server")
 	}
 	return nil
+}
+
+// fromThisComputer says that who asks seems to be at the computer this
+// server runs on: a loopback peer whose request no proxy says it forwards.
+// A proxy on this computer that says nothing is taken for its person, so
+// it guards nothing that must not be theirs.
+func fromThisComputer(r *http.Request) bool {
+	ip := net.ParseIP(peer(r))
+	return ip != nil && ip.IsLoopback() && r.Header.Get("Forwarded") == "" && r.Header.Get("X-Forwarded-For") == ""
+}
+
+// peer is the address that connected.
+func peer(r *http.Request) string {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
 }
 
 // appAgents is the desktop's read.

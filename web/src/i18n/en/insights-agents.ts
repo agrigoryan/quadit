@@ -169,6 +169,32 @@ export const agentsStrings = {
     "{key} will no longer block {task}, and {task} is tried again without {key}'s work. Undo puts the relation back, but does not stop work begun meanwhile.",
   "agents.waits.not_installed": "{program} isn't installed where Quadit runs agents.",
   "agents.waits.not_signed_in": "{program} is not signed in where Quadit runs agents.",
+  "agents.signIn": "Sign in",
+  "agents.signIn.to": "Sign in to {program}",
+  "agents.signIn.again": "Open the sign-in again",
+  "agents.signIn.open": "Finish signing in in your browser. Quadit notices by itself when you are done.",
+  "agents.signIn.unfinished": "The sign-in was not finished. Try again when you are ready.",
+  "agents.signIn.whyOwn":
+    "With the clean setup, a program may need its own sign-in for Quadit, even if you already use it yourself. You do this once.",
+  "agents.signIn.useMine": "Or use your own setup",
+  "agents.program.notReady": "Not ready to work",
+  "agents.program.signedOut":
+    "{program} is not signed in, so {agent} cannot start work yet. Once it is, waiting work starts by itself.",
+  "agents.program.missing":
+    "{program} is not installed on the computer that runs Quadit, so {agent} cannot start work yet.",
+  "agents.program.state.ready": "Ready",
+  "agents.program.state.signed_out": "Not signed in",
+  "agents.program.state.missing": "Not installed",
+  "agents.program.state.looking": "Checking…",
+  "agents.first.title": "Get your agents ready",
+  "agents.first.lead":
+    "Agents do their work with these programs, on the computer that runs Quadit. You need at least one of them.",
+  "agents.first.leadReady":
+    "Agents do their work with these programs, on the computer that runs Quadit. One is enough, and you can add others later.",
+  "agents.first.off": "Agents are off. Turn them on, and they start the work you give them.",
+  "agents.first.turnOn": "Turn on agents",
+  "agents.first.settings": "How agents are set up",
+  "agents.first.away": "Not now",
   "agents.waits.fixIt": "Fix it in Admin → Agents",
   "agents.waits.adminFixes": "An install admin fixes that, and the agent then starts by itself.",
   "agents.waits.no_account_key":

@@ -59,6 +59,17 @@ type HeldProcess struct {
 	Command string `json:"command"`
 }
 
+// SignInArgs are a sign_in's: the program to sign in.
+type SignInArgs struct {
+	Program string `json:"program"`
+}
+
+// SignInDone is a sign_in's answer: whether the program was signed in once
+// its own sign-in had ended.
+type SignInDone struct {
+	SignedIn bool `json:"signed_in"`
+}
+
 // TreeArgs are a tree_inspect's.
 type TreeArgs struct {
 	Tree      string   `json:"tree"`

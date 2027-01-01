@@ -6,6 +6,7 @@ import { useCan } from "@/data/access";
 import { useMembers } from "@/data/selectors";
 import { CreateAgentDialog } from "@/settings/agents/agent-create";
 import { type AgentMember } from "@/settings/agents/data";
+import { UnlessNotReady } from "@/insights/agents/sign-in";
 import { useAgentStates } from "@/data/agent-states";
 import type { AgentState } from "@/types/dashboard";
 import { useSettingsBase } from "@/settings/base";
@@ -81,7 +82,9 @@ export function AgentsPage() {
                     {a.role === "admin" && <Badge>{t("role.admin")}</Badge>}
                     {!!a.suspended_at && <Badge tone="wait">{t("agents.suspended")}</Badge>}
                     {!a.program && <Badge tone="wait">{t("agents.noProgram")}</Badge>}
-                    <StateBadge state={states.data?.[a.user_id]} />
+                    <UnlessNotReady agent={a}>
+                      <StateBadge state={states.data?.[a.user_id]} />
+                    </UnlessNotReady>
                   </span>
                   <span className="block truncate text-xs text-ink-3">
                     @{a.handle}

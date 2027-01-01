@@ -32,6 +32,21 @@ const (
 // IsolationModes are the supported values of AgentSettings.Isolation.
 var IsolationModes = []string{IsolationHost, IsolationContainer}
 
+// Setups: whose settings the agents' programs work with under the host's
+// own sign-ins (AgentSettings.Setup). Clean: what Quadit gives them and the
+// project's folder holds, nothing a person set up for themselves. Personal:
+// each program as it is in the terminal of whoever uses the computer, in its
+// normal folder. An api_key account works clean always.
+const (
+	SetupClean    = "clean"
+	SetupPersonal = "personal"
+	// SetupDefault is the one a new install begins with.
+	SetupDefault = SetupClean
+)
+
+// Setups are the values of AgentSettings.Setup.
+var Setups = []string{SetupClean, SetupPersonal}
+
 // Account kinds: a host_login uses the host machine's own CLI sign-in; an
 // api_key runs with an isolated home directory and its own API key.
 const (
@@ -122,6 +137,7 @@ type AgentSettings struct {
 	ContinueInterrupted bool   `json:"continue_interrupted" db:"continue_interrupted"`
 	Isolation           string `json:"isolation" db:"isolation"` // IsolationHost, IsolationContainer
 	ContainerImage      string `json:"container_image,omitempty" db:"container_image"`
+	Setup               string `json:"setup" db:"setup"` // SetupClean, SetupPersonal
 	UpdatedAt           int64  `json:"updated_at" db:"updated_at"`
 	UpdatedBy           string `json:"updated_by,omitempty" db:"updated_by,null"`
 }

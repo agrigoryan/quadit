@@ -105,6 +105,13 @@ func (r *Runner) answerBody(db store.DB, q core.HostRequest, a seam.Answer) (sta
 		}
 		body, err := json.Marshal(seen)
 		return a.State, "", body, err
+	case core.RequestSignIn:
+		var in seam.SignInDone
+		if !readsAs(a.Body, &in) {
+			return bad()
+		}
+		body, err := json.Marshal(in)
+		return a.State, "", body, err
 	case core.RequestLeftovers:
 		var left seam.Leftovers
 		if !readsAs(a.Body, &left) {

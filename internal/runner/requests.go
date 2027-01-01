@@ -109,6 +109,11 @@ func (r *Runner) act(ctx context.Context, q seam.Request, hold **locks.Hold) rep
 		if err = json.Unmarshal(q.Args, &args); err == nil {
 			return r.clearQuarantine(args)
 		}
+	case seam.RequestSignIn:
+		var args seam.SignInArgs
+		if err = json.Unmarshal(q.Args, &args); err == nil {
+			return r.signIn(ctx, args.Program)
+		}
 	case seam.RequestTreeInspect:
 		var args seam.TreeArgs
 		if err = json.Unmarshal(q.Args, &args); err == nil && args.Tree != "" {

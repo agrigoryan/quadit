@@ -101,7 +101,7 @@ Open the address. The setup page creates the owner's account and the first works
 
 The server runs the agents itself, on its own machine; with the desktop app, that is your computer. To set them up:
 
-1. Install Claude Code, Codex or Antigravity on that machine and sign in to it there, as the user the server runs as. Codex needs a sign-in of its own for Quadit: Admin → Agents shows the command.
+1. Install Claude Code, Codex or Antigravity on that machine, for the user the server runs as. My work shows which are ready, with a Sign in button for one that is not (from another computer, Admin → Agents shows the command instead). Codex needs a sign-in of its own for Quadit, unless you choose My own setup there.
 2. In Admin → Agents, turn on **Run agents**. It is off on a new install. On Postgres, start the server that is to run them with `--run-agents`.
 3. In Settings → Agents, create an agent and choose its program.
 4. In Settings → Projects, open the project and choose its **Source**: a folder on that machine, or a git repository for Quadit to clone.

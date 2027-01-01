@@ -12,6 +12,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/engine"
@@ -42,7 +43,7 @@ func (s *Server) agentsHostRoutes() []route {
 	const w = "/api/v1/w/{ws}"
 	return []route{
 		{"GET /api/v1/admin/agents", s.signedIn(s.installAdmin(s.handleShowAgents)), "The install's agents: on or off, how many at once, paused, which machine holds them, its programs and sign-ins, what is open, quarantines and recent requests to the host.", "", "install"},
-		{"PATCH /api/v1/admin/agents", s.signedIn(s.installAdmin(s.handleUpdateAgents)), "Change the install's agents: {enabled?, parallel?, paused?, new_workspaces_allowed?, continue_interrupted?}. Answers as GET.", "", "install"},
+		{"PATCH /api/v1/admin/agents", s.signedIn(s.installAdmin(s.handleUpdateAgents)), "Change the install's agents: {enabled?, parallel?, paused?, new_workspaces_allowed?, continue_interrupted?, setup?: clean or personal}. Another setup has the programs looked at again. Answers as GET.", "", "install"},
 		{"GET /api/v1/admin/agents/workspaces", s.signedIn(s.installAdmin(s.handleListAgentWorkspaces)), "Every workspace's grant of the install's agents: allowed, ceiling, roots, enabled, parallel, runs under way and sources outside roots.", "", "install"},
 		{"PATCH /api/v1/admin/agents/workspaces/{id}", s.signedIn(s.installAdmin(s.handleUpdateAgentWorkspace)), "Change one workspace's agent grant: {allowed?, ceiling?, roots?}. Answers with the updated grant row.", "", "install"},
 		{"POST /api/v1/admin/agents/accounts", s.signedIn(s.installAdmin(s.handleCreateInstallAccount)), "Add an install-level API-key account for a program: {program, name, api_key}. Answers 201 with the account (never the key).", "", "install"},
@@ -50,8 +51,9 @@ func (s *Server) agentsHostRoutes() []route {
 		{"DELETE /api/v1/admin/agents/accounts/{id}", s.signedIn(s.installAdmin(s.handleDeleteInstallAccount)), "Remove an install-level API-key account; refused 409 in_use while any agent uses it.", "", "install"},
 		{"POST /api/v1/admin/agents/here", s.signedIn(s.installAdmin(s.handleRunAgentsHere)), "Run the agents on this server's machine: {understood: true, seen: {host_id, fence}}. 409 holder_alive while the old holder's connection lives, hold_changed when the hold moved since it was seen.", "", "install"},
 		{"POST /api/v1/admin/agents/check", s.signedIn(s.installAdmin(s.handleCheckAgents)), "Ask the machine that runs the agents to look for its programs again: 202 {request}.", "", "install"},
+		{"POST /api/v1/admin/agents/sign-in", s.signedIn(s.installAdmin(s.handleSignProgramIn)), "Start a program's own sign-in on the machine that runs the agents, for a person at that machine to finish in their browser: {program}. 202 {request}, answered once it ended: {signed_in}.", "", "install"},
 		{"GET /api/v1/host-requests/{id}", s.signedIn(s.handleShowHostRequest), "One request to the machine that runs the agents: for its asker, an install admin, and a project's admins for a project's request.", "", "install"},
-		{"GET " + w + "/agents/host", s.workspaceMember(s.handleShowAgentsHost), "The install's agents as a member sees them: on, paused, how many at once, programs and sign-ins. No paths.", "", "orient"},
+		{"GET " + w + "/agents/host", s.workspaceMember(s.handleShowAgentsHost), "The install's agents as a member sees them: on, paused, how many at once, programs and sign-ins, and whether the caller can start a sign-in from here. No paths.", "", "orient"},
 		{"GET " + w + "/agents/accounts", s.workspaceMember(s.handleListWorkspaceAccounts), "API-key accounts usable by agents in this workspace (workspace-owned and install-level). Never returns key values.", "", "orient"},
 		{"POST " + w + "/agents/accounts", s.workspaceMember(s.handleCreateWorkspaceAccount), "Add a workspace-owned API-key account for a program: {program, name, api_key}. Workspace person admins with full access only.", "", "admin"},
 		{"PATCH " + w + "/agents/accounts/{id}", s.workspaceMember(s.handleUpdateWorkspaceAccount), "Rename a workspace-owned API-key account or rotate its key: {name?, api_key?}. Workspace person admins with full access only.", "", "admin"},
@@ -97,6 +99,7 @@ func (s *Server) handleShowAgents(x *c) error {
 	if err != nil {
 		return err
 	}
+	out.CanSignIn = s.canSignIn(x)
 	out.PassEnv = append([]string{}, s.cfg.AgentsPassEnv...) // a list, empty or not
 	return x.ok(out)
 }
@@ -296,6 +299,33 @@ func (s *Server) handleCheckAgents(x *c) error {
 	return x.json(http.StatusAccepted, map[string]any{"request": engine.ViewRequest(q)})
 }
 
+// canSignIn says that a program's sign-in started now would open in the
+// caller's own browser: they may start one, and are at the computer whose
+// programs they are.
+func (s *Server) canSignIn(x *c) bool {
+	return x.isInstallAdmin() && s.agentsHost().Holding() && fromThisComputer(x.r)
+}
+
+func (s *Server) handleSignProgramIn(x *c) error {
+	var args seam.SignInArgs
+	if err := x.body(&args); err != nil {
+		return err
+	}
+	if !slices.Contains(core.Programs, args.Program) {
+		return errBad("give the program to sign in: %s", strings.Join(core.Programs, ", "))
+	}
+	if !s.canSignIn(x) {
+		return errForbidden("a program is signed in from a browser on the computer that runs the agents: open Quadit there, or type its sign-in command in a terminal there")
+	}
+	q, err := s.eng.AskHost(x.ctx(), x.user.ID, core.RequestSignIn, args)
+	if err != nil {
+		return err
+	}
+	s.audit(x.r, "", x.user, "agents.sign_in.started", "agents", "", args)
+	s.agentsHost().Wake() // a person waits for it
+	return x.json(http.StatusAccepted, map[string]any{"request": engine.ViewRequest(q)})
+}
+
 // handleShowHostRequest answers a request to its asker, an install admin,
 // and, for a project's, an admin of its workspace who reaches the project.
 func (s *Server) handleShowHostRequest(x *c) error {
@@ -359,19 +389,22 @@ func (s *Server) handleShowAgentsHost(x *c) error {
 		Version string `json:"version"`
 		// Models are those it offers, none while no list was read.
 		Models []core.Model `json:"models"`
+		// CheckedAt is null until it was looked for.
+		CheckedAt *int64 `json:"checked_at"`
 	}
 	type login struct {
 		Program   string `json:"program"`
 		SignedIn  bool   `json:"signed_in"`
 		HeldUntil *int64 `json:"held_until"`
+		Looking   bool   `json:"looking"`
 	}
 	var programs []program
 	for _, p := range a.Programs {
-		programs = append(programs, program{p.Program, p.Found, p.Version, p.Models})
+		programs = append(programs, program{p.Program, p.Found, p.Version, p.Models, p.CheckedAt})
 	}
 	var logins []login
 	for _, l := range a.Logins {
-		logins = append(logins, login{l.Program, l.SignedIn, l.HeldUntil})
+		logins = append(logins, login{l.Program, l.SignedIn, l.HeldUntil, l.Looking})
 	}
 	// Where the agents run, as a member may know it: here, on another
 	// machine (agents_elsewhere), or nowhere yet.
@@ -384,7 +417,7 @@ func (s *Server) handleShowAgentsHost(x *c) error {
 		where = engine.CodeAgentsElsewhere
 	}
 	return x.ok(map[string]any{"enabled": a.Enabled, "paused": a.Paused, "parallel": a.Parallel, "programs": programs, "logins": logins,
-		"where": where})
+		"where": where, "setup": a.Setup, "can_sign_in": s.canSignIn(x)})
 }
 
 // sourceProject is the project of a source route, readable by the caller.

@@ -78,6 +78,14 @@ func ProgramCommand(ctx context.Context, path string, args []string) (*exec.Cmd,
 	return cmd, nil
 }
 
+// NoWindow keeps cmd from opening a console window of its own.
+func NoWindow(cmd *exec.Cmd) {
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NO_WINDOW
+}
+
 // CanStartIn refuses a .cmd or .bat program in a network folder
 // (\\server\share\…): cmd.exe cannot have such a folder as its current
 // one, and starts in the Windows folder instead (Microsoft's KB 156276), so

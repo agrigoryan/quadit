@@ -52,21 +52,25 @@ const requestsShown = 20
 
 // AgentsAdmin is GET /admin/agents (4.1).
 type AgentsAdmin struct {
-	Enabled              bool              `json:"enabled"`
-	CanHold              bool              `json:"can_hold"`
-	Parallel             int               `json:"parallel"`
-	Paused               bool              `json:"paused"`
-	NewWorkspacesAllowed bool              `json:"new_workspaces_allowed"`
-	ContinueInterrupted  bool              `json:"continue_interrupted"`
-	Isolation            string            `json:"isolation"`
-	ContainerImage       string            `json:"container_image,omitempty"`
-	Hold                 HoldView          `json:"hold"`
-	Programs             []ProgramView     `json:"programs"`
-	Logins               []LoginView       `json:"logins"`
-	Accounts             []AccountView     `json:"accounts"`
-	Open                 OpenCounts        `json:"open"`
-	Quarantine           []QuarantineView  `json:"quarantine"`
-	Requests             []HostRequestView `json:"requests"`
+	Enabled              bool          `json:"enabled"`
+	CanHold              bool          `json:"can_hold"`
+	Parallel             int           `json:"parallel"`
+	Paused               bool          `json:"paused"`
+	NewWorkspacesAllowed bool          `json:"new_workspaces_allowed"`
+	ContinueInterrupted  bool          `json:"continue_interrupted"`
+	Setup                string        `json:"setup"` // core.Setups
+	Isolation            string        `json:"isolation"`
+	ContainerImage       string        `json:"container_image,omitempty"`
+	Hold                 HoldView      `json:"hold"`
+	Programs             []ProgramView `json:"programs"`
+	Logins               []LoginView   `json:"logins"`
+	// CanSignIn: the reader can start a program's sign-in, and its page
+	// opens in their own browser (the server's to say).
+	CanSignIn  bool              `json:"can_sign_in"`
+	Accounts   []AccountView     `json:"accounts"`
+	Open       OpenCounts        `json:"open"`
+	Quarantine []QuarantineView  `json:"quarantine"`
+	Requests   []HostRequestView `json:"requests"`
 	// PassEnv are the names this server passes its agents' programs
 	// (--agents-pass-env), the server's to say; never the values.
 	PassEnv  []string           `json:"pass_env"`
@@ -100,9 +104,12 @@ type ProgramView struct {
 
 // LoginView is a program's sign-in on the host, with its account's hold.
 type LoginView struct {
-	AccountID   string  `json:"account_id"`
-	Program     string  `json:"program"`
-	SignedIn    bool    `json:"signed_in"`
+	AccountID string `json:"account_id"`
+	Program   string `json:"program"`
+	SignedIn  bool   `json:"signed_in"`
+	// Looking says that nobody is known to be signed in because the host
+	// has yet to look, or is looking again, as after another setup.
+	Looking     bool    `json:"looking"`
 	CheckedAt   *int64  `json:"checked_at"`
 	HeldUntil   *int64  `json:"held_until"`
 	HeldReason  *string `json:"held_reason"`
@@ -209,7 +216,7 @@ func (e *Engine) ReadAgents(ctx context.Context, thisHost string, here, canHold 
 			return err
 		}
 		out = AgentsAdmin{Enabled: settings.Enabled, CanHold: canHold, Parallel: settings.AtOnce(), Paused: settings.Paused,
-			NewWorkspacesAllowed: settings.NewWorkspacesAllowed, ContinueInterrupted: settings.ContinueInterrupted, Isolation: cmp.Or(settings.Isolation, core.IsolationHost),
+			NewWorkspacesAllowed: settings.NewWorkspacesAllowed, ContinueInterrupted: settings.ContinueInterrupted, Setup: cmp.Or(settings.Setup, core.SetupDefault), Isolation: cmp.Or(settings.Isolation, core.IsolationHost),
 			ContainerImage: settings.ContainerImage, Settings: settings,
 			Programs: []ProgramView{}, Logins: []LoginView{}, Accounts: []AccountView{}, Quarantine: []QuarantineView{}, Requests: []HostRequestView{},
 			Hold: HoldView{ThisHost: thisHost, Fence: hold.Fence, Binding: hold.Binding, TakenAt: msOrNil(hold.TakenAt), BoundAt: msOrNil(hold.BoundAt),
@@ -270,6 +277,10 @@ func (e *Engine) ReadAgents(ctx context.Context, thisHost string, here, canHold 
 		for _, q := range reqs {
 			out.Requests = append(out.Requests, ViewRequest(asOf(q, hold.Binding)))
 		}
+		looking := slices.ContainsFunc(out.Requests, func(q HostRequestView) bool { return q.Kind == core.RequestProbe && q.State == core.RequestOpen })
+		for i, l := range out.Logins {
+			out.Logins[i].Looking = !l.SignedIn && (looking || l.CheckedAt == nil)
+		}
 		return err
 	}()
 	return out, err
@@ -283,6 +294,7 @@ type AgentsChange struct {
 	Paused               *bool   `json:"paused"`
 	NewWorkspacesAllowed *bool   `json:"new_workspaces_allowed"`
 	ContinueInterrupted  *bool   `json:"continue_interrupted"`
+	Setup                *string `json:"setup"`
 	Isolation            *string `json:"isolation"`
 	ContainerImage       *string `json:"container_image"`
 }
@@ -323,6 +335,12 @@ func (e *Engine) SetAgents(ctx context.Context, by string, ch AgentsChange) erro
 		}
 		set["parallel"] = *ch.Parallel
 	}
+	if ch.Setup != nil {
+		if !slices.Contains(core.Setups, *ch.Setup) {
+			return oneOf("setup", "setup", *ch.Setup, core.Setups)
+		}
+		set["setup"] = *ch.Setup
+	}
 	if ch.Isolation != nil {
 		iso := strings.TrimSpace(*ch.Isolation)
 		if !slices.Contains(core.IsolationModes, iso) {
@@ -338,15 +356,49 @@ func (e *Engine) SetAgents(ctx context.Context, by string, ch AgentsChange) erro
 		set["container_image"] = img
 	}
 	if len(set) == 2 {
-		return invalid("", "send enabled, parallel, paused, new_workspaces_allowed, continue_interrupted, isolation or container_image")
+		return invalid("", "send enabled, parallel, paused, new_workspaces_allowed, continue_interrupted, setup, isolation or container_image")
 	}
 	return e.st.Atomic(ctx, func(db store.DB) error {
-		n, err := db.Update(ctx, "agent_settings", set, store.Eq("id", 1))
-		if err == nil && n == 0 {
-			err = errors.New("the agents' settings are not there: the server makes them at its start")
+		// Told by the write itself whether the setup is another: of two
+		// changes at once, on two servers, each sees what the other left.
+		another := int64(0)
+		if ch.Setup != nil {
+			var err error
+			if another, err = db.Update(ctx, "agent_settings", map[string]any{"setup": *ch.Setup}, store.Eq("id", 1), store.Ne("setup", *ch.Setup)); err != nil {
+				return err
+			}
 		}
-		return err
+		if n, err := db.Update(ctx, "agent_settings", set, store.Eq("id", 1)); err != nil || n == 0 {
+			return cmp.Or(err, errors.New("the agents' settings are not there: the server makes them at its start"))
+		}
+		if another == 0 {
+			return nil
+		}
+		return e.forgetSignIns(ctx, db, by)
 	})
+}
+
+// forgetSignIns is for another setup in force: what was seen of the
+// programs' sign-ins was of the one before, so none counts until the host
+// looked again, which it is asked to, as by. What a probe or a run begun
+// before still has to say is of an earlier observation, and passed over.
+func (e *Engine) forgetSignIns(ctx context.Context, db store.DB, by string) error {
+	now := e.now().UnixMilli()
+	var logins []core.HostLogin
+	if err := db.List(ctx, &logins, store.Q{}); err != nil {
+		return err
+	}
+	for _, l := range logins {
+		if _, err := db.Update(ctx, "host_logins", map[string]any{"signed_in": false, "sign_in": core.SignInUnknown, "obs_seq": l.ObsSeq + 1,
+			"signed_seq": l.ObsSeq + 1, "signed_phase": core.SignedByProbe, "checked_at": now}, store.Eq("account_id", l.AccountID)); err != nil {
+			return err
+		}
+	}
+	_, err := askHost(ctx, db, now, by, "", "", core.RequestProbe, struct{}{})
+	if refusal := new(Error); errors.As(err, &refusal) && refusal.Code == CodeAgentsUnbound {
+		return nil // no host yet: the first looks as it starts
+	}
+	return err
 }
 
 // HostRequest reads one request to the host, as it stands (asOf).

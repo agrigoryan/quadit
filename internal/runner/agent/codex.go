@@ -39,11 +39,15 @@
 // reasoning item a thinking item, its words never read; the turn's plan;
 // the thread's sums of tokens over its every process, its model and window.
 //
-// Nothing of the person's own setup reaches a run: Codex works in a folder
-// of Quadit's own (Folder), so ~/.codex with its settings, connected tools
-// and AGENTS.md is never read, and its sign-in there is one made for Quadit;
-// the person's skills, which it takes from ~/.agents, are switched off one
-// by one as the thread starts; plugins, connected apps and hooks by flag.
+// In the clean setup nothing of the person's own reaches a run: Codex works
+// in a folder of Quadit's own (Folder), so ~/.codex with its settings,
+// connected tools and AGENTS.md is never read, and its sign-in there is one
+// made for Quadit; the person's skills, which it takes from ~/.agents, are
+// switched off one by one as the thread starts; plugins, connected apps and
+// hooks by flag. In the personal setup it works in the person's folder with
+// all of these, and writes no setting there: that the run's folder is
+// trusted, which Codex would keep in config.toml, is said with each thread
+// (open; seen in Codex 0.180.0).
 //
 // Verified against real output of Codex 0.177.1 (2026-12-29, scrubbed in
 // testdata/programs/codex-recorded-*.jsonl): a run with a command and two
@@ -100,13 +104,17 @@ func (Codex) Name() string { return "codex" }
 func (Codex) Title() string { return "Codex" }
 
 // Command is the app server's, with what is not a run's off
-// (codexWithheld): what else a run is started with goes in the talk. A further folder
+// (codexWithheld, and codexPersonal in the clean setup): what else a run is started with goes in the talk. A further folder
 // (RunSpec.Dirs) is not given: the runner starts Codex with its sandbox
 // off, so it may write anywhere already; the prompt names the folders. A
 // key is kept in the process alone, never in a sign-in file.
 func (Codex) Command(spec RunSpec) []string {
 	args := []string{"app-server"}
-	for _, feature := range codexWithheld {
+	withheld := codexWithheld
+	if spec.Setup != core.SetupPersonal {
+		withheld = append(slices.Clone(codexPersonal), withheld...)
+	}
+	for _, feature := range withheld {
 		args = append(args, "--disable", feature)
 	}
 	if spec.APIKey != "" {
@@ -115,13 +123,16 @@ func (Codex) Command(spec RunSpec) []string {
 	return args
 }
 
-// codexWithheld are the features of Codex that a run goes without: those
-// that bring in a person's own setup, and those that keep work going by
-// themselves (goals, which start turn after turn; its clock's sleep, up to
-// twelve hours in a run that holds its place): when work starts, and that
-// it goes on later, is Quadit's. Codex has no schedules of its own but in
-// its desktop app.
-var codexWithheld = []string{"plugins", "apps", "hooks", "goals", "sleep_tool"}
+// codexPersonal are the features of Codex that bring in a person's own
+// setup: a clean run goes without.
+var codexPersonal = []string{"plugins", "apps", "hooks"}
+
+// codexWithheld are the features of Codex that every run goes without:
+// those that keep work going by themselves (goals, which start turn after
+// turn; its clock's sleep, up to twelve hours in a run that holds its
+// place): when work starts, and that it goes on later, is Quadit's. Codex
+// has no schedules of its own but in its desktop app.
+var codexWithheld = []string{"goals", "sleep_tool"}
 
 // ListModels starts its app server.
 func (Codex) ListModels(string) []string { return []string{"app-server"} }
@@ -181,11 +192,12 @@ func (Codex) Models(ask Asking) ([]core.Model, error) {
 }
 
 // Env is nothing more: Codex is given only the runner's environment.
-func (Codex) Env() []string { return nil }
+func (Codex) Env(string) []string { return nil }
 
 // codexKept are the CODEX_ names Codex documents that a run keeps: its
-// own key and token.
-var codexKept = []string{"CODEX_API_KEY", "CODEX_ACCESS_TOKEN"}
+// own key and token, and the person's folder when it is not the usual one
+// (a clean run's folder is said after it, and counts).
+var codexKept = []string{"CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "CODEX_HOME"}
 
 // Keeps OpenAI's own (OPENAI_) and codexKept.
 func (Codex) Keeps(name string) bool {
@@ -227,9 +239,10 @@ func (Codex) SignedIn() []string { return []string{"login", "status"} }
 // SignIn is Codex's own sign-in, in the browser.
 func (Codex) SignIn() []string { return []string{"login"} }
 
-// Folder is Codex's home, one of Quadit's own: Codex has no switch that
-// leaves a person's settings, connected tools and AGENTS.md out of a run,
-// and keeps its sign-in in the same folder, so there is one to sign in to.
+// Folder is Codex's home, one of Quadit's own in the clean setup: Codex's app
+// server has no switch that leaves a person's settings, connected tools and
+// AGENTS.md out of a run, and keeps its sign-in in the same folder, so there
+// is one to sign in to.
 func (Codex) Folder() Folder { return Folder{Variable: "CODEX_HOME", Name: ".codex", Own: true} }
 
 // KeyVar is the variable Codex documents for an API key. The app server
@@ -503,17 +516,22 @@ func (r *codexTalk) need(answered func(result json.RawMessage) []Event) func(cod
 }
 
 // Begin says who asks, signs in with the key when there is one, and reads
-// the skills there are; the prompt follows once the thread is open.
+// the skills there are when the person's are to be left out; the prompt
+// follows once the thread is open.
 func (r *codexTalk) Begin(prompt Message) {
 	r.prompt, r.turning = prompt, true
 	r.ask("initialize", map[string]any{"clientInfo": map[string]any{"name": "quadit", "title": "Quadit", "version": "1"}}, r.need(func(json.RawMessage) []Event { return nil }))
 	writeJSON(r.in, map[string]any{"method": "initialized"})
+	next := r.readSkills
+	if r.spec.Setup == core.SetupPersonal {
+		next = func() { r.open(nil) }
+	}
 	if r.spec.APIKey == "" {
-		r.readSkills()
+		next()
 		return
 	}
 	r.ask("account/login/start", map[string]any{"type": "apiKey", "apiKey": r.spec.APIKey}, r.need(func(json.RawMessage) []Event {
-		r.readSkills()
+		next()
 		return nil
 	}))
 }
@@ -532,13 +550,16 @@ func (r *codexTalk) readSkills() {
 	}))
 }
 
-// open opens the run's thread, new or resumed, with the person's skills
-// off. The approvals and the sandbox are off too: nobody is there to
-// approve, and what a run may reach is Quadit's to say. Told the folder,
-// Codex takes it as trusted, which it writes in its own folder: so the
-// project's settings (.codex) count.
+// open opens the run's thread, new or resumed, with skillsOff off. The
+// approvals and the sandbox are off too: nobody is there to approve, and
+// what a run may reach is Quadit's to say. The folder is said to be trusted,
+// so the project's settings (.codex) count: told the folder alone, Codex
+// takes it as trusted too, and writes that down among its settings.
 func (r *codexTalk) open(skillsOff []any) {
-	config := map[string]any{"skills": map[string]any{"config": skillsOff}}
+	config := map[string]any{"projects": map[string]any{r.spec.Folder: map[string]any{"trust_level": "trusted"}}}
+	if len(skillsOff) > 0 {
+		config["skills"] = map[string]any{"config": skillsOff}
+	}
 	if r.spec.Effort != "" {
 		config["model_reasoning_effort"] = r.spec.Effort
 	}

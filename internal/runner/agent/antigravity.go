@@ -37,13 +37,15 @@
 // agent's list of steps; its use of tokens, summed over the run's prompts.
 // What a subagent does is not told, nor when it ends: it is a tool's call.
 //
-// Nothing of the person's own setup reaches a run: the program works in a
-// folder of Quadit's own (--gemini-dir), so ~/.gemini with its settings,
-// rules, skills, memories, plugins and connected tools is never read. The
-// person's sign-in is not kept there but in the system's keychain, so it
-// serves. Its own scheduler, its questions to a person, its swarms and its
-// workflows are refused by a hook in that folder (agyFiles): when an agent
-// works is Quadit's to say.
+// In the clean setup nothing of the person's own reaches a run: the program
+// works in a folder of Quadit's own (--gemini-dir), so ~/.gemini with its
+// settings, rules, skills, memories, plugins and connected tools is never
+// read. The person's sign-in is not kept there but in the system's keychain,
+// so it serves. In the personal setup it works in ~/.gemini. Its own
+// scheduler, its questions to a person, its swarms and its workflows are
+// refused in both by a hook of Quadit's (agyFiles), which the personal setup
+// reads in a further folder, so that nothing is written in the person's:
+// when an agent works is Quadit's to say.
 //
 // Verified against real output of Antigravity 1.6.5 (2026-12-29, scrubbed
 // in testdata/programs/agy-recorded-*.jsonl): a run with its list, commands
@@ -92,7 +94,12 @@ func (Antigravity) Title() string { return "Antigravity" }
 // It asks nobody's leave: nobody is there to give it, and what a run may
 // reach is Quadit's to say.
 func (Antigravity) Command(spec RunSpec) []string {
-	args := []string{"acp", "--process-per-session", "--dangerously-skip-permissions", "--gemini-dir", spec.Keeps}
+	args := []string{"acp", "--process-per-session", "--dangerously-skip-permissions"}
+	if spec.Setup == core.SetupPersonal {
+		args = append(args, "--add-dir", filepath.Join(spec.Keeps, agyGuard))
+	} else {
+		args = append(args, "--gemini-dir", spec.Keeps)
+	}
 	for _, dir := range spec.Dirs {
 		args = append(args, "--add-dir", dir)
 	}
@@ -153,7 +160,7 @@ func agyChoices(options []agyOption, id string) ([]agyChoice, string) {
 }
 
 // Env is nothing more: it is given only the runner's environment.
-func (Antigravity) Env() []string { return nil }
+func (Antigravity) Env(string) []string { return nil }
 
 // Keeps nothing unasked: a GEMINI_API_KEY in a person's shell is there for
 // other programs (this one passes it over, by its documentation), and a run
@@ -197,18 +204,31 @@ func (Antigravity) SignIn() []string { return []string{"login"} }
 // work with one (authenticate).
 func (Antigravity) KeyVar() string { return "GEMINI_API_KEY" }
 
-// Folder is Antigravity's, one of Quadit's own, named on its command line:
-// it reads no variable for it.
+// Folder is Antigravity's, one of Quadit's own in the clean setup, named on
+// its command line: it reads no variable for it.
 func (Antigravity) Folder() Folder { return Folder{Name: ".gemini", Own: true, Files: agyFiles} }
 
-// agyFiles are what Quadit writes in Antigravity's folder: the hook that
-// refuses the tools a run is not given. The refusal is a file, printed by
-// whichever of a POSIX shell's and Windows' commands is there, so nothing
-// of it is quoted for a shell.
+// agyGuard is the folder in Quadit's that the personal setup gives a run
+// beside its own, for the hook in it.
+const agyGuard = "guard"
+
+// agyHook refuses the tools a run is not given. The refusal is a file,
+// printed by whichever of a POSIX shell's and Windows' commands is there, so
+// nothing of it is quoted for a shell.
+const (
+	agyHook = `{"quadit":{"PreToolUse":[{"matcher":"schedule|ask_question|swarm|run_workflow",` +
+		`"hooks":[{"type":"command","command":"cat quadit-refusal.json || type quadit-refusal.json","timeout":10}]}]}}` + "\n"
+	agyRefusal = `{"decision":"deny","reason":"Not in a Quadit run."}` + "\n"
+)
+
+// agyFiles are what Quadit writes in Antigravity's folder: the hook, where
+// it is read as the folder's own, and where it is read as a further folder's
+// (agyGuard).
 var agyFiles = map[string]string{
-	"config/hooks.json": `{"quadit":{"PreToolUse":[{"matcher":"schedule|ask_question|swarm|run_workflow",` +
-		`"hooks":[{"type":"command","command":"cat quadit-refusal.json || type quadit-refusal.json","timeout":10}]}]}}` + "\n",
-	"config/quadit-refusal.json": `{"decision":"deny","reason":"Not in a Quadit run."}` + "\n",
+	"config/hooks.json":                       agyHook,
+	"config/quadit-refusal.json":              agyRefusal,
+	agyGuard + "/.agents/hooks.json":          agyHook,
+	agyGuard + "/.agents/quadit-refusal.json": agyRefusal,
 }
 
 // agySignedOut is what `agy login --status` says when nobody is signed in.

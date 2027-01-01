@@ -456,6 +456,11 @@ func TestTheCommandsAreArgumentLists(t *testing.T) {
 			" --model opus --effort high --permission-mode bypassPermissions --disallowedTools AskUserQuestion CronCreate CronDelete CronList ScheduleWakeup RemoteTrigger"},
 		{agent.Codex{}, agent.RunSpec{Resume: session, Model: "gpt-x", Effort: "low"}, "app-server --disable plugins --disable apps --disable hooks --disable goals --disable sleep_tool"},
 		{agent.Codex{}, agent.RunSpec{APIKey: "sk-x"}, "app-server --disable plugins --disable apps --disable hooks --disable goals --disable sleep_tool -c cli_auth_credentials_store=ephemeral"},
+		// In the personal setup the person's own count, and when an agent works stays Quadit's to say.
+		{agent.ClaudeCode{}, agent.RunSpec{Setup: core.SetupPersonal, Resume: session}, "-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --replay-user-messages --resume " + session + " --permission-mode bypassPermissions --disallowedTools AskUserQuestion CronCreate CronDelete CronList ScheduleWakeup RemoteTrigger"},
+		{agent.Codex{}, agent.RunSpec{Setup: core.SetupPersonal}, "app-server --disable goals --disable sleep_tool"},
+		{agent.Antigravity{}, agent.RunSpec{Setup: core.SetupClean, Keeps: "/q/agy"}, "acp --process-per-session --dangerously-skip-permissions --gemini-dir /q/agy"},
+		{agent.Antigravity{}, agent.RunSpec{Setup: core.SetupPersonal, Keeps: "/q/agy"}, "acp --process-per-session --dangerously-skip-permissions --add-dir " + filepath.FromSlash("/q/agy/guard")},
 	} {
 		if got := strings.Join(c.p.Command(c.spec), " "); got != c.want {
 			t.Fatalf("%s: %s\nwant %s", c.p.Name(), got, c.want)

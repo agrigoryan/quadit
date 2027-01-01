@@ -98,6 +98,7 @@ type timings struct {
 	sessionCheck time.Duration
 	probeWithin  time.Duration // one probe at most
 	modelsWithin time.Duration // one program asked for its models, at most
+	signInWithin time.Duration // a person's sign-in in their browser, at most
 	modelsFirst  time.Duration // from the start until they are asked for their models: the work that waited starts first
 	modelsEvery  time.Duration // the programs are asked for their models again: one that updated itself offers others
 	setupWithin  time.Duration // a worktree's setup, at most
@@ -113,7 +114,7 @@ func defaultTimings() *timings {
 		round: 5 * time.Second, items: 400 * time.Millisecond, retryFirst: 500 * time.Millisecond, retryMost: 15 * time.Second, writesAfter: 25 * time.Second,
 		idleStart: 5 * time.Minute, idle: 30 * time.Minute, idleInCall: 6 * time.Hour, quiet: defaultQuiet, watchdogTick: 10 * time.Second, ladders: system.DefaultLadders(), drain: 5 * time.Second,
 		attemptWaits: []time.Duration{10 * time.Second, time.Minute}, sessionQuiet: 5 * time.Minute, sessionCheck: 30 * time.Second,
-		probeWithin: 10 * time.Second, modelsWithin: 45 * time.Second, modelsFirst: 2 * time.Second, modelsEvery: 6 * time.Hour, setupWithin: 8 * time.Minute, goneWithin: 2 * time.Second,
+		probeWithin: 10 * time.Second, modelsWithin: 45 * time.Second, signInWithin: 10 * time.Minute, modelsFirst: 2 * time.Second, modelsEvery: 6 * time.Hour, setupWithin: 8 * time.Minute, goneWithin: 2 * time.Second,
 	}
 }
 
@@ -137,10 +138,13 @@ type Runner struct {
 
 	mu           sync.Mutex
 	reading      sync.Mutex // held while the programs are asked for their models
+	probing      sync.Mutex // one probe of the programs at a time
 	admit        bool
-	reserved     map[string]*claim // claim ids reserved: nil while its Grant is out, or being abandoned
-	stopped      map[string]bool   // claims Pending said must end (true: at once)
-	programs     map[string]wire.ProgramFound
+	reserved     map[string]*claim            // claim ids reserved: nil while its Grant is out, or being abandoned
+	stopped      map[string]bool              // claims Pending said must end (true: at once)
+	programs     map[string]wire.ProgramFound // as last probed
+	setup        string                       // the setup they were probed in
+	signIns      map[string]*signIn           // the sign-in under way, by program
 	waits        map[string]*opWait
 	owned        map[string]bool            // the operations the dispatcher owns, from registration to Finish
 	cleanups     map[string]*cleanupBackoff // by tree
@@ -184,7 +188,7 @@ func New(d Deps) (*Runner, error) {
 		t = defaultTimings()
 	}
 	r := &Runner{d: d, t: t, log: cmp.Or(d.Logger, slog.New(slog.DiscardHandler)), locks: locks.NewTable(), env: d.Env.Vars(),
-		wake: make(chan struct{}, 1), lost: make(chan struct{}), reserved: map[string]*claim{}, stopped: map[string]bool{},
+		wake: make(chan struct{}, 1), lost: make(chan struct{}), reserved: map[string]*claim{}, stopped: map[string]bool{}, signIns: map[string]*signIn{},
 		programs: map[string]wire.ProgramFound{}, waits: map[string]*opWait{},
 		owned: map[string]bool{}, cleanups: map[string]*cleanupBackoff{}, chores: map[string]bool{}, fetched: map[string]time.Time{}, retainedSet: map[string]*retained{}}
 	r.eng = guarded{e: d.Engine, r: r}
@@ -231,7 +235,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 	for _, name := range agent.KnownNames() {
 		prog, _ := agent.Known(name)
-		if prog.Folder().Own { // there to be signed in to before any run
+		if prog.Folder().Own { // there, in the clean setup, to be signed in to before any run
 			if err := agent.Furnish(prog, r.ownFolder(prog)); err != nil {
 				return err
 			}
@@ -642,23 +646,34 @@ func (r *Runner) goSafe(what string, f func()) {
 	}()
 }
 
-// probe finds the agent programs and probes each, in probe/ (§2.2), and
-// tells the engine what it found.
-func (r *Runner) probe(ctx context.Context) {
-	found := agent.FindPrograms(ctx, r.d.Programs, agent.Prober{Env: r.probeEnv, Failed: func(program string, err error) {
-		r.log.Warn("a program's probe failed", "program", program, "err", err)
-	}, Dir: r.path(dirProbe), Within: r.t.probeWithin, Groups: r.groups, Owner: "probe"})
+// prober probes programs in setup, each for at most within, in probe/ (§2.2).
+func (r *Runner) prober(setup string, within time.Duration) agent.Prober {
+	return agent.Prober{Env: r.probeEnv(setup), Dir: r.path(dirProbe), Within: within, Groups: r.groups, Owner: "probe",
+		Failed: func(program string, err error) {
+			r.log.Warn("a program's probe failed", "program", program, "err", err)
+		}}
+}
+
+// probe finds the agent programs and probes each in the setup in force,
+// and tells the engine what it found. One at a time, so that the later one
+// is the one kept here too.
+func (r *Runner) probe(ctx context.Context) error {
+	r.probing.Lock()
+	defer r.probing.Unlock()
+	ref, err := r.eng.ProbeBegin(r.d.Fence)
+	if r.fenced(err) || err != nil {
+		return err
+	}
+	found := agent.FindPrograms(ctx, r.d.Programs, r.prober(ref.Setup, r.t.probeWithin))
 	r.mu.Lock()
-	r.programs = map[string]wire.ProgramFound{}
+	r.setup, r.programs = ref.Setup, map[string]wire.ProgramFound{}
 	for _, p := range found {
 		r.programs[p.Program] = p
 	}
 	r.mu.Unlock()
-	ref, err := r.eng.ProbeBegin(r.d.Fence)
-	if r.fenced(err) || err != nil {
-		return
-	}
-	r.fenced(r.eng.Programs(ref, found))
+	err = r.eng.Programs(ref, found)
+	r.fenced(err)
+	return err
 }
 
 // readModels asks each program found which models it offers, all at once,
@@ -669,7 +684,7 @@ func (r *Runner) readModels(ctx context.Context) {
 	r.reading.Lock()
 	defer r.reading.Unlock()
 	r.mu.Lock()
-	programs := slices.Collect(maps.Values(r.programs))
+	programs, setup := slices.Collect(maps.Values(r.programs)), r.setup
 	r.mu.Unlock()
 	var asked sync.WaitGroup
 	for _, found := range programs {
@@ -680,8 +695,7 @@ func (r *Runner) readModels(ctx context.Context) {
 		asked.Add(1)
 		r.goSafe("a program's models", func() {
 			defer asked.Done()
-			models, signedIn, err := agent.ReadModels(ctx, prog, found.Path, agent.Prober{Env: r.probeEnv, Dir: r.path(dirProbe), Within: r.t.modelsWithin,
-				Groups: r.groups, Owner: "probe"})
+			models, signedIn, err := agent.ReadModels(ctx, prog, found.Path, r.prober(setup, r.t.modelsWithin))
 			if err == nil {
 				err = ctx.Err() // the hold may be gone since: nothing is written then
 			}

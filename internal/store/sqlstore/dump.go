@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/store"
 )
 
@@ -75,6 +76,7 @@ var loadDefaults = map[string]any{
 	"accounts.kind":                       "host_login",
 	"agent_settings.isolation":            "host",
 	"agent_settings.continue_interrupted": true,
+	"agent_settings.setup":                core.SetupClean, // as the agents worked before there was a choice
 	"project_sources.kind":                "local",
 	"worktrees.isolation":                 "host",
 }

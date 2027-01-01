@@ -553,40 +553,47 @@ func (c *claim) programEnv() []string {
 	if c.g.Agent.APIKey != "" {
 		return agent.APIKeyEnv(c.prog, r.env, r.d.PassEnv, r.d.Quadit, c.vars(), c.home, c.g.Agent.APIKey)
 	}
-	return append(r.hostEnv(c.prog, c.vars(), c.home), c.prog.Env()...)
+	return append(r.hostEnv(c.prog, c.g.Agent.Setup, c.vars(), c.home), c.prog.Env(c.g.Agent.Setup)...)
 }
 
-// hostEnv is the environment of prog working under the host's sign-in:
-// its home, and its folder in Quadit's own when it is given one.
-func (r *Runner) hostEnv(prog agent.Program, vars *agent.RunVars, home string) []string {
+// hostEnv is the environment of prog working under the host's sign-in in
+// setup: its home, and its folder in Quadit's own when it is given one.
+func (r *Runner) hostEnv(prog agent.Program, setup string, vars *agent.RunVars, home string) []string {
 	env := agent.WithHome(agent.ProgramEnv(prog, r.env, r.d.PassEnv, r.d.Quadit, vars), home)
-	if prog.Folder().Own {
+	if agent.OwnFolder(prog, setup) {
 		return agent.InFolder(prog, env, r.ownFolder(prog))
 	}
 	return env // it finds its folder as it would in the person's shell
 }
 
-// ownFolder is where prog keeps its settings, sign-in and sessions when it
-// is given a folder of Quadit's own: homes/<program>, beside the accounts'.
+// ownFolder is Quadit's own folder for prog: homes/<program>, beside the
+// accounts'. One that is given it (agent.OwnFolder) keeps its settings,
+// sign-in and sessions there.
 func (r *Runner) ownFolder(prog agent.Program) string { return r.path(dirHomes, prog.Name()) }
 
 // programFolder is where the run's program keeps its settings, sign-in and
-// sessions, and whether Quadit made it: in the account's home for an
-// api_key account, the one of Quadit's own, or the person's.
-func (c *claim) programFolder() (dir string, made bool) {
-	switch f := c.prog.Folder(); {
-	case c.g.Agent.APIKey != "":
-		return filepath.Join(c.home, f.Name), true
-	case f.Own:
-		return c.r.ownFolder(c.prog), true
+// sessions: in the account's home for an api_key account, in Quadit's own
+// folder, or in the person's.
+func (c *claim) programFolder() string {
+	if c.g.Agent.APIKey != "" || agent.OwnFolder(c.prog, c.g.Agent.Setup) {
+		return c.madeFolder()
 	}
-	return agent.FolderIn(c.prog, c.r.hostEnv(c.prog, nil, c.home), c.home), false
+	return agent.FolderIn(c.prog, c.r.hostEnv(c.prog, c.g.Agent.Setup, nil, c.home), c.home)
 }
 
-// probeEnv is the environment prog is probed in: its program's, of no
-// run, with the runner's home.
-func (r *Runner) probeEnv(prog agent.Program) []string {
-	return r.hostEnv(prog, nil, r.d.Home)
+// madeFolder is the folder Quadit made for the run's program: in the
+// account's home for an api_key account, else its own.
+func (c *claim) madeFolder() string {
+	if c.g.Agent.APIKey != "" {
+		return filepath.Join(c.home, c.prog.Folder().Name)
+	}
+	return c.r.ownFolder(c.prog)
+}
+
+// probeEnv is the environment each program is probed in, in setup: its
+// own, of no run, with the runner's home.
+func (r *Runner) probeEnv(setup string) func(agent.Program) []string {
+	return func(prog agent.Program) []string { return r.hostEnv(prog, setup, nil, r.d.Home) }
 }
 
 // scriptEnv is the environment of a worktree's setup (§10): the base as

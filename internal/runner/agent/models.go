@@ -35,7 +35,7 @@ func listModels(ctx context.Context, prog Program, path string, p Prober) ([]cor
 	}
 	defer func() { _ = os.RemoveAll(keeps) }() // made here, and only for this
 	base := p.Env
-	p.Env = func(prog Program) []string { return append(base(prog), prog.Env()...) } // as a run's, so that a person's own setup stays out
+	p.Env = func(prog Program) []string { return append(base(prog), prog.Env(core.SetupClean)...) } // in either setup: a question starts none of a person's own hooks or tools
 	// Pipes of the system's, which the program holds itself: what it said
 	// is read whole after it ended, and nothing here copies in between.
 	inRead, inWrite, err := os.Pipe()
