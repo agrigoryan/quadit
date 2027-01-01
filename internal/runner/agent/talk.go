@@ -39,7 +39,12 @@ type Talk interface {
 // again: a program says it again when it takes the message, and Claude Code
 // passes over one whose id its session already has, saying it took it and
 // doing nothing (2.1.348).
-type Message struct{ ID, Text string }
+type Message struct {
+	ID, Text string
+	// Check says it is Quadit's own word on what the agent waits for, not a
+	// person's: what the agent said before it, waiting, is no answer.
+	Check bool
+}
 
 // Input is a program's standard input as a Talk writes it. Neither call
 // waits for the program to read.

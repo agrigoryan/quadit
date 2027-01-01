@@ -45,6 +45,10 @@ const (
 	// NoteCircles tells the person a run was for that agents go in circles
 	// there, so it did not start and waits for them.
 	NoteCircles = "circles"
+	// NoteQuiet tells the person a run is for that nothing has come of its
+	// agent for long, though Quadit asked it to look (Run.QuietSince): it
+	// may hang. It is taken back once the agent is heard from.
+	NoteQuiet = "quiet"
 	// NoteReview tells the agent that made a change what its review found
 	// that must be fixed, or that it no longer merges: the words are the
 	// message's.
@@ -75,6 +79,7 @@ var NoteHeadlines = map[string]string{
 	NoteSchedulePaused: "A schedule in {title} paused: it keeps failing",
 	NoteInterrupted:    "{who} was interrupted in {title}",
 	NoteCircles:        "{who} stopped in {title}: agents are going in circles",
+	NoteQuiet:          "{who} may be stuck in {title}",
 	NoteReview:         "{who} reviewed {title}",
 }
 

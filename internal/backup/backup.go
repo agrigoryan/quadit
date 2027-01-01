@@ -308,6 +308,7 @@ func interrupt(row map[string]any, now int64) bool {
 		row["state"], row["reason"], row["ended_at"], row["claim_end"] = core.RunFailed, core.RunInterrupted, now, ""
 		// A busy backoff is of an open run alone (the runs CHECK).
 		row["not_before"], row["busy_reason"] = nil, nil
+		row["quiet_since"] = nil
 		if str(row, "claim_id") != "" && row["reaped_at"] == nil {
 			row["reaped_at"] = now
 		}
@@ -894,6 +895,9 @@ func load(ctx context.Context, l store.Loader, schema int, name string, body io.
 				}
 			case "notifications":
 				settle(row, interrupted)
+				if str(row, "type") == core.NoteQuiet && row["archived_at"] == nil {
+					row["archived_at"], row["read_at"] = now, now // its run ended (interrupt)
+				}
 			case "programs":
 				// Unobserved: the restored install's host probes its own.
 				row["found"], row["version"], row["path"], row["checked_at"], row["seen_seq"], row["models"] = false, "", "", nil, 0, nil

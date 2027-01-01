@@ -21,6 +21,8 @@ export const agentsStrings = {
   "agents.page.interrupted": "{agent} was interrupted before it finished.",
   "agents.page.circles":
     "Agents kept starting each other over and over, so Quadit stopped them. If the work is worth it, let them go on.",
+  "agents.page.keepWaiting": "Keep waiting",
+  "agents.page.keepWaitingHint": "Takes this off the list and lets the agent work on.",
   "agents.page.leave": "Leave it",
   "agents.page.leaveHint": "Takes this off the list. You can still continue it later.",
   "agents.page.working": "Working now",

@@ -41,6 +41,10 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+// serveWithin is how long a server may take to be ready, its database made
+// by every migration, and to stop: generous, for a busy machine.
+const serveWithin = time.Minute
+
 // TestServeStopsWhenItsInputCloses: with --stop-on-stdin-close the server
 // shuts down once its standard input closes, which is how the desktop app
 // stops it on every system, and how it ends with the app however the app
@@ -148,7 +152,7 @@ func serveApart(t *testing.T, how apart, flags ...string) *servedApart {
 			t.Logf("quadit serve said:\n%s", log.String())
 		}
 	})
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(serveWithin)
 	for {
 		res, err := http.Get(server.url + "/readyz")
 		if err == nil {
@@ -163,7 +167,7 @@ func serveApart(t *testing.T, how apart, flags ...string) *servedApart {
 		default:
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("quadit serve was not ready on %s within 20 s", server.url)
+			t.Fatalf("quadit serve was not ready on %s within %s", server.url, serveWithin)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -373,7 +377,7 @@ func startServe(t *testing.T, flags ...string) (string, <-chan int) {
 	go func() {
 		done <- Serve(append([]string{"--data", t.TempDir(), "--listen", listen, "--url", url}, flags...), "test")
 	}()
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(serveWithin)
 	for {
 		res, err := http.Get(url + "/readyz")
 		if err == nil {
@@ -388,7 +392,7 @@ func startServe(t *testing.T, flags ...string) (string, <-chan int) {
 		default:
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("quadit serve was not ready on %s within 20 s", url)
+			t.Fatalf("quadit serve was not ready on %s within %s", url, serveWithin)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -412,8 +416,8 @@ func waitForExit(t *testing.T, done <-chan int) int {
 	select {
 	case code := <-done:
 		return code
-	case <-time.After(20 * time.Second):
-		t.Fatal("quadit serve did not stop within 20 s")
+	case <-time.After(serveWithin):
+		t.Fatalf("quadit serve did not stop within %s", serveWithin)
 		return 0
 	}
 }

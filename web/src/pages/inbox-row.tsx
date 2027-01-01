@@ -55,6 +55,7 @@ const icons: Record<NotificationType, LucideIcon | null> = {
   schedule_paused: Clock,
   interrupted: CirclePause,
   circles: CirclePause,
+  quiet: Hourglass,
   review: ClipboardCheck,
 };
 

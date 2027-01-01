@@ -710,6 +710,8 @@ func TestAProgramSilentBeforeItBeganIsStoppedSooner(t *testing.T) {
 	run := w.request(w.grant("SVA-12"))
 	w.serve()
 	w.ready(t)
+	// Heard first: what is read after the clock moved counts from then.
+	w.waitFor(t, "its first line read", func() bool { return strings.Contains(w.said(), "out {") })
 	w.clock.holdAwake()
 	w.clock.advance(w.times.idleStart)
 	if end := w.waitEnd(t, run); end.State != wire.StateFailed || end.Reason != wire.ReasonIdle {

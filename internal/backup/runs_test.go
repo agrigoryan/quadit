@@ -129,6 +129,13 @@ func TestARestoreBringsBackNoRunUnderWay(t *testing.T) {
 			store.In("state", []string{core.RunRequested, core.RunClaimed}), store.Null("launched_at")); err != nil || n == 0 {
 			t.Fatalf("a run in its backoff: %d %v", n, err)
 		}
+		// An agent at work gone quiet, and its person told.
+		if n, err := src.Update(ctx, "runs", M{"quiet_since": 5}, store.In("state", core.OpenRunStates)); err != nil || n == 0 {
+			t.Fatalf("a quiet run: %d %v", n, err)
+		}
+		if n, err := src.Update(ctx, "notifications", M{"type": core.NoteQuiet, "archived_at": nil}, store.NotNull("asked_by")); err != nil || n == 0 {
+			t.Fatalf("told of it: %d %v", n, err)
+		}
 		// The host's own: a request to it, which no archive holds.
 		if _, err := e.AskHost(ctx, owner.ID, core.RequestLeftovers, struct{}{}); err != nil {
 			t.Fatal(err)
@@ -166,6 +173,15 @@ func TestARestoreBringsBackNoRunUnderWay(t *testing.T) {
 			// left pending for a later run to deliver.
 			if n, err := db.Count(ctx, "notifications", store.Null("run_id"), store.NotNull("asked_by")); err != nil || n != 0 {
 				t.Errorf("pending items after a full restore: %d (%v)", n, err)
+			}
+			for table, still := range map[string]store.Cond{"runs": store.NotNull("quiet_since"), "notifications": store.Null("archived_at")} {
+				conds := []store.Cond{still}
+				if table == "notifications" {
+					conds = append(conds, store.Eq("type", core.NoteQuiet))
+				}
+				if n, err := db.Count(ctx, table, conds...); err != nil || n != 0 {
+					t.Errorf("%s that say an agent is quiet after a full restore: %d (%v)", table, n, err)
+				}
 			}
 			transcripts(t, db, 6, 3)
 			sameTranscripts(t, src.In(ws.ID), db)

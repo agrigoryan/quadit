@@ -150,6 +150,13 @@ func (g guarded) Taken(ref seam.ClaimRef, items []string) error {
 	return g.seenAs("Taken", g.e.Taken(ref, items))
 }
 
+func (g guarded) Quiet(ref seam.ClaimRef, since int64) error {
+	if err := g.lost(); err != nil {
+		return err
+	}
+	return g.seenAs("Quiet", g.e.Quiet(ref, since))
+}
+
 func (g guarded) End(ref seam.ClaimRef, e seam.Ended) error {
 	if err := g.lost(); err != nil {
 		return err

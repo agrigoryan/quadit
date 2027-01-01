@@ -27,6 +27,7 @@ type Call struct {
 	Items    *seam.ItemsWrite
 	End      *seam.Ended
 	Taken    []string
+	Since    int64 // Quiet's
 	DiskFrom seam.Disk
 	DiskTo   seam.Disk
 	Tree     seam.TreeFacts
@@ -78,7 +79,7 @@ type Engine struct {
 	GiveFor func(ref seam.ClaimRef) []seam.Item
 	// Fail, when set, is asked for each call of a claim's (Abandon,
 	// Preparing, WorktreeStep, BranchTaken, History, Unprepared, Launched, Accept,
-	// Items, Give, Taken, End, Reaped, Quarantine, SourceChecked) before it is answered: an error is
+	// Items, Give, Taken, Quiet, End, Reaped, Quarantine, SourceChecked) before it is answered: an error is
 	// answered, and recorded with the call.
 	Fail func(c Call) error
 }
@@ -329,6 +330,11 @@ func (e *Engine) Give(ref seam.ClaimRef) ([]seam.Item, error) {
 // Taken records its call.
 func (e *Engine) Taken(ref seam.ClaimRef, items []string) error {
 	return e.claimCall(ref.Fence, Call{Method: "Taken", Op: ref.ClaimID, Taken: slices.Clone(items)})
+}
+
+// Quiet records its call.
+func (e *Engine) Quiet(ref seam.ClaimRef, since int64) error {
+	return e.claimCall(ref.Fence, Call{Method: "Quiet", Op: ref.ClaimID, Since: since})
 }
 
 // End records its call.

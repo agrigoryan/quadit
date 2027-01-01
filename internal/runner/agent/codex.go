@@ -192,6 +192,9 @@ func (Codex) Keeps(name string) bool {
 	return strings.HasPrefix(name, "OPENAI_") || slices.Contains(codexKept, name)
 }
 
+// Heartbeat is never: Codex prints none.
+func (Codex) Heartbeat([]byte) bool { return false }
+
 // Logged keeps, of a piece of a text or an output (a delta) and of an
 // answer to a request, what it is and its size: a secret said in two
 // pieces is not whole in two lines of the log (the whole item's line,
@@ -628,7 +631,7 @@ func (r *codexTalk) pass() {
 	case !r.turning:
 		first := r.waiting[0]
 		r.waiting = r.waiting[1:]
-		if r.final != "" {
+		if r.final != "" && !first.Check { // what was said before a check is no answer
 			r.answers = append(r.answers, r.final)
 		}
 		r.final, r.finalSure, r.completed = "", false, false

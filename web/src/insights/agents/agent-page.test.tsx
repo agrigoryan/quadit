@@ -198,6 +198,30 @@ describe("an agent's page", () => {
     expect(screen.getByRole("textbox", { name: "Comment on The dragon…" })).toHaveValue("Does it");
   });
 
+  it("says that work may be stuck, to stop it or let it work on", async () => {
+    const quiet = run("r1", "th-t2", "running", { claimed_at: 1, quiet_since: Date.now() - 25 * 60_000 });
+    const told = {
+      id: "n1",
+      user_id: "u1",
+      type: "quiet",
+      entity_id: "r1",
+      actor_id: "a1",
+      thread_id: "th-t2",
+      created_at: 2,
+    } as Notification;
+    const sent = server();
+    show(mia, { runs: [quiet], notifications: [told] });
+    const needs = screen.getByRole("region", { name: "Needs you" });
+    expect(needs).toHaveTextContent(/SVA-2.*Nothing from @ada for 25\s?m/);
+    await userEvent.click(within(needs).getByRole("button", { name: /^Stop/ }));
+    await waitFor(() => expect(sent).toContainEqual({ type: "run.stop", args: { id: "r1" } }));
+    await userEvent.click(within(needs).getByRole("button", { name: "Keep waiting" }));
+    await waitFor(() =>
+      expect(sent).toContainEqual({ type: "notification.read", args: { ids: ["n1"], archive: true } }),
+    );
+    expect(screen.queryByRole("region", { name: "Needs you" })).toBeNull();
+  });
+
   describe("work cut short that waits", () => {
     const cut = run("r1", "th-t2", "failed", { reason: "interrupted", ended_at: 2 });
     const told = {
