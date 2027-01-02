@@ -155,8 +155,8 @@ func AsksOf(ctx context.Context, db store.DB, t Work, now int64) (map[string][]A
 	if err != nil {
 		return nil, err
 	}
-	var working []core.Run
-	if err := db.List(ctx, &working, store.Where(store.Eq("thread_id", t.ThreadID), store.In("state", []string{core.RunClaimed, core.RunRunning}))); err != nil {
+	working, err := r.working(t)
+	if err != nil {
 		return nil, err
 	}
 	at := map[string]core.Run{} // the run each agent works in
@@ -182,12 +182,33 @@ func AsksOf(ctx context.Context, db store.DB, t Work, now int64) (map[string][]A
 	if err != nil {
 		return nil, err
 	}
+	messages := make([]string, len(taken))
+	for i, n := range taken {
+		messages[i] = n.EntityID
+	}
+	edited, err := store.ListIn[core.Message](ctx, db, "id", messages, store.NotNull("edited_at"))
+	if err != nil {
+		return nil, err
+	}
+	editedAt := map[string]int64{}
+	for _, m := range edited {
+		editedAt[m.ID] = m.EditedAt
+	}
 	for _, n := range taken {
-		if n.GivenAt >= at[n.UserID].ClaimedAt { // not one an earlier run was given, that this one began with
+		// Not one an earlier run was given, that this one began with; nor one
+		// that says something else since, which this one never got.
+		if n.GivenAt >= at[n.UserID].ClaimedAt && n.GivenAt >= editedAt[n.EntityID] {
 			add(n, AskReceived)
 		}
 	}
 	return out, nil
+}
+
+// working are the runs at work on t.
+func (r runReads) working(t Work) ([]core.Run, error) {
+	var runs []core.Run
+	err := r.db.List(r.ctx, &runs, store.Where(store.Eq("thread_id", t.ThreadID), store.In("state", []string{core.RunClaimed, core.RunRunning})))
+	return runs, err
 }
 
 // Taken makes items given to a run under way the run's: its program took

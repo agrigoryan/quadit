@@ -319,8 +319,8 @@ func TestAGoalIsCheckedOnceItsWorkIsMerged(t *testing.T) {
 			}
 			g.k.pass(time.Second)
 			fix := g.do(g.mia, "task.create", M{"project": "SVA", "title": "Fix the wall", "epic": epic, "promises": []int{2}}).Key
-			if _, s := g.standing(epic); s != "proven building" {
-				t.Fatalf("its fix begun: %s", s)
+			if st, s := g.standing(epic); s != "proven building" || st.Promises[1].Last == nil || st.Promises[1].Last.Note != "It goes through the wall" {
+				t.Fatalf("its fix begun: %s, %+v", s, st)
 			}
 			g.do(g.mia, "task.update", M{"id": fix, "status": "Done"})
 			if _, s := g.standing(epic); s != "proven to_check" {

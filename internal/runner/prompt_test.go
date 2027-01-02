@@ -107,12 +107,12 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 		"continuation-items":       func(p *promptFacts) { p.Items, p.Resuming, p.Continues = []wire.Item{later}, true, true },
 		"first-retry": func(p *promptFacts) {
 			retry := comment
-			retry.Type = "retry_failed"
+			retry.Retried = "failed"
 			p.Items = []wire.Item{retry, later}
 		},
 		"later-retry": func(p *promptFacts) {
 			retry := later
-			retry.Type = "retry_stopped"
+			retry.Retried = "stopped"
 			p.Items, p.Resuming = []wire.Item{retry}, true
 		},
 		"worktree-first": func(p *promptFacts) {
@@ -126,7 +126,7 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 		},
 		"worktree-retry": func(p *promptFacts) {
 			retry := comment
-			retry.Type = "retry_failed"
+			retry.Retried = "failed"
 			p.Items, p.Worktree = []wire.Item{retry}, inWorktree
 		},
 		"chat-first": func(p *promptFacts) {

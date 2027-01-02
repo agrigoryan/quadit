@@ -151,7 +151,7 @@ func TestAnImprovementGoesTryByTryAndMergesItsBest(t *testing.T) {
 		if imp = is.now(); imp.State != core.ImproveRunning || imp.Limits.Tries != 2 || imp.Limits.Minutes != 480 || imp.Measure == nil || imp.Asked != nil {
 			t.Fatalf("approved: %+v", imp)
 		}
-		if task := is.task(is.key); task.WaitingOnID != is.agentID() || task.StartedAt == 0 {
+		if task := is.task(is.key); task.WaitingOnID != "" || task.StartedAt == 0 {
 			t.Errorf("approved, its task is %+v", task)
 		}
 		is.tried(commit(5), seam.MeasuredKept, 700)
@@ -240,6 +240,23 @@ func TestAProposalIsAllItsAgentSays(t *testing.T) {
 	if is.ok("count", err); n != 0 {
 		t.Errorf("its agent said %d more things", n)
 	}
+}
+
+// TestApprovedItWaitsOnNobody: not on the one who proposed how to measure
+// either, whose task it may no longer be.
+func TestApprovedItWaitsOnNobody(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		is := improveWorld(t, st)
+		is.agent("gamma")
+		is.proposes(M{"tries": 10, "minutes": 480})
+		is.measured(baseB0, seam.Measured, seam.Measurement{Values: []float64{1000, 1000, 1000, 1000, 1000}, SlowestMS: 40_000})
+		is.do(is.owner.ID, "task.update", M{"id": is.key, "assignee": "@gamma"})
+		is.do(is.owner.ID, "improve.approve", M{"id": is.id})
+		if task := is.task(is.key); task.WaitingOnID != "" {
+			t.Fatalf("it waits on @%s", is.member(task.WaitingOnID).Handle)
+		}
+	})
 }
 
 func TestAMeasureThatDoesNotWorkGoesBackToItsAgent(t *testing.T) {

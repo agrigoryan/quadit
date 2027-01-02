@@ -374,6 +374,11 @@ func (c *cx) askReview(t core.Task, st ReviewStanding) error {
 		}
 	}
 	return c.aside(func() error {
+		// A chat told that it was done, before anyone wanted it reviewed, is
+		// told again once the review passes.
+		if err := c.untell(t.ID, core.OutcomeDone); err != nil {
+			return err
+		}
 		if err := ClaimID(c.ctx, c.tx, c.ws, "review", rv.ID); err != nil {
 			return err
 		}
@@ -716,7 +721,9 @@ func (c *cx) tellTask(t core.Task, body, runID string) (string, error) {
 
 // afterRun is what follows for a task once run, of it, ended and its tree
 // is written: a reviewer's verdict taken, or the task settled if it is done.
-func (c *cx) afterRun(run core.Run) error {
+// workedMS is how long it worked, as its runner says; 0 for one that ended
+// without a word of its runner.
+func (c *cx) afterRun(run core.Run, workedMS int64) error {
 	if c.quiet || c.settling {
 		return nil
 	}
@@ -727,7 +734,7 @@ func (c *cx) afterRun(run core.Run) error {
 	if run.ReviewID != "" {
 		return c.reviewEnded(t, run)
 	}
-	if taken, err := c.improveRunEnded(t, run); err != nil || taken {
+	if taken, err := c.improveRunEnded(t, run, workedMS); err != nil || taken {
 		return err
 	}
 	if run.State != core.RunDone {

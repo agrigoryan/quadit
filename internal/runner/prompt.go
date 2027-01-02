@@ -18,6 +18,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/place"
 	"github.com/agrigoryan/quadit/internal/runner/wire"
@@ -133,9 +134,9 @@ var errPromptTooLong = errors.New("the prompt would be longer than Quadit gives 
 // form: nothing is started.
 var errPromptFacts = errors.New("the agent, the person the run is for, the task or chat, or the run is not of the form Quadit gives them, so nothing is started")
 
-// retried is how the run a retry asks again ended, by its cause's type
-// (the server's retry_ and that run's state), in words for the prompt.
-var retried = map[string]string{"retry_failed": "failed", "retry_stopped": "was stopped", "retry_not_started": "did not start"}
+// retried is how the run a retry asks again ended (Item.Retried), in words
+// for the prompt.
+var retried = map[string]string{core.RunFailed: "failed", core.RunStopped: "was stopped", core.RunNotStarted: "did not start"}
 
 // buildPrompt is the prompt of a run, with nonce between the items' lines.
 func buildPrompt(f promptFacts, nonce string) (string, error) {
@@ -185,7 +186,7 @@ func buildPrompt(f promptFacts, nonce string) (string, error) {
 	if s := strings.TrimSpace(f.Instructions); s != "" && !f.Resuming {
 		instructions = strings.NewReplacer("{agent}", agent).Replace(promptInstructions) + "\n" + s + "\n" + promptInstructionsEnd + "\n\n"
 	}
-	interrupted := f.interruptedText(head)
+	interrupted := f.interruptedText()
 	place := f.placeText()
 	if place != "" {
 		place += " "
@@ -219,12 +220,14 @@ func buildPrompt(f promptFacts, nonce string) (string, error) {
 // not to take up something new.
 func (f promptFacts) goesOn() bool { return f.Continues || len(f.Items) == 0 }
 
-// interruptedText is what the prompt says of a retry (by its cause, head),
+// interruptedText is what the prompt says of a retry (by its cause, first),
 // of how the last run ended short, and of an earlier start of the same run.
-func (f promptFacts) interruptedText(head wire.Item) string {
+func (f promptFacts) interruptedText() string {
 	text := ""
-	if how := retried[head.Type]; how != "" {
-		text = strings.Replace(promptRetry, "{how}", how, 1) + " "
+	if len(f.Items) > 0 {
+		if how := retried[f.Items[0].Retried]; how != "" {
+			text = strings.Replace(promptRetry, "{how}", how, 1) + " "
+		}
 	}
 	switch {
 	case f.Interrupted:

@@ -60,7 +60,8 @@ func (r *Runner) signIn(ctx context.Context, program string) reply {
 		return refused(seam.AnswerInterrupted, nil)
 	}
 	found, _ = r.program(program)
-	a := done(seam.SignInDone{SignedIn: found.SignedIn})
-	a.after = func() { r.readModels(ctx) } // signed in, it offers more
-	return a
+	if found.SignedIn {
+		r.readModels(ctx) // it offers more now, and who signed it in chooses from that next
+	}
+	return done(seam.SignInDone{SignedIn: found.SignedIn})
 }

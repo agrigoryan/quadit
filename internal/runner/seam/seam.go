@@ -464,6 +464,7 @@ type QueuedOp struct {
 	ID      string   `json:"id"`
 	Kind    OpKind   `json:"kind"`
 	Tree    string   `json:"tree"`
+	Slot    int      `json:"slot"`    // the tree's (GrantTree.Slot)
 	Version int64    `json:"version"` // the tree row's
 	Source  OpSource `json:"source"`
 	Branch  string   `json:"branch"`             // the tree's branch
@@ -510,6 +511,7 @@ type MergeAsked struct {
 // version is measured in a folder apart, at its very commit, prepared as a
 // worktree is; the tree itself is saved first and put in order at the end.
 type MeasureAsked struct {
+	Key string `json:"key"` // the task's key, as its worktree's setup is told it
 	// Keep is the name its commit is kept under, whatever becomes of it
 	// (refs/quadit/tries/<Keep>).
 	Keep string `json:"keep"`
@@ -895,6 +897,8 @@ type Outcome struct {
 	// Tree is the worktree as a measurement left it, nil when it could not
 	// be read.
 	Tree *wire.Tree `json:"tree,omitempty"`
+	// WorkedMS is how long it took, the time the computer slept left out.
+	WorkedMS int64 `json:"worked_ms,omitempty"`
 }
 
 // QuarantineRow is a group that could not be reaped, with the places it

@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/agrigoryan/quadit/internal/core"
 	"github.com/agrigoryan/quadit/internal/id"
 	"github.com/agrigoryan/quadit/internal/runner/agent"
 	"github.com/agrigoryan/quadit/internal/runner/locks"
@@ -698,6 +699,11 @@ func (r *Runner) readModels(ctx context.Context) {
 			models, signedIn, err := agent.ReadModels(ctx, prog, found.Path, r.prober(setup, r.t.modelsWithin))
 			if err == nil {
 				err = ctx.Err() // the hold may be gone since: nothing is written then
+			}
+			if setup == core.SetupPersonal {
+				// What the program calls its default is not what the person's own
+				// settings have it work with.
+				models = core.WithoutDefault(models)
 			}
 			if err == nil {
 				err = r.eng.Models(r.d.Fence, found.Program, models, signedIn)

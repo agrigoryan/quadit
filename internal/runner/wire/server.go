@@ -114,6 +114,9 @@ type Item struct {
 	// Given says it was given to the agent while an earlier run of it
 	// worked, whose program never said that it took it.
 	Given bool `json:"given,omitempty"`
+	// Retried is, on the first item of a run that asks another again, the
+	// state that one ended in.
+	Retried string `json:"retried,omitempty"`
 }
 
 // Accepted says the program took the prompt.
@@ -203,6 +206,9 @@ type Ended struct {
 	// SessionGen is the session generation the grant gave: Plan and Mark
 	// are of that generation alone.
 	SessionGen int `json:"session_gen"`
+	// WorkedMS is how long its program was there, the time the computer
+	// slept left out; 0 for one that never started.
+	WorkedMS int64 `json:"worked_ms,omitempty"`
 }
 
 // FileChange is a file that changed in a run's folder, by its path in the

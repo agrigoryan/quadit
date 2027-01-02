@@ -17,7 +17,7 @@ import (
 // script writes, and has been 100 so far.
 func tryOf(t *testing.T, src seam.OpSource, tree, branch, script string) seam.QueuedOp {
 	return seam.QueuedOp{ID: id.New(), Kind: seam.OpMeasure, Tree: tree, Version: 3, Source: src, Branch: branch, Made: true,
-		Measure: &seam.MeasureAsked{Keep: "t1", Message: "Try 1", Beside: gitOut(t, src.Path, "rev-parse", "main"), Script: "#!/bin/sh\n" + script, WithinMS: 10_000,
+		Slot: 3, Measure: &seam.MeasureAsked{Key: "SVA-12", Keep: "t1", Message: "Try 1", Beside: gitOut(t, src.Path, "rev-parse", "main"), Script: "#!/bin/sh\n" + script, WithinMS: 10_000,
 			Try: &seam.TryAsked{Better: core.LowerIsBetter, Best: 100, Start: []float64{100, 100, 100, 100, 100}}}}
 }
 
@@ -46,7 +46,7 @@ func TestATryIsMeasuredInAFolderOfItsOwnSetUpAsTheTasks(t *testing.T) {
 	write(t, filepath.Join(src.Path, ".worktreeinclude"), "secret.txt\n")
 	write(t, filepath.Join(src.Path, "secret.txt"), "9")
 	write(t, filepath.Join(dir, ".gitignore"), "secret.txt\nbuilt.txt\n")
-	write(t, filepath.Join(dir, ".quadit", "setup"), "#!/bin/sh\ncp secret.txt built.txt\n")
+	write(t, filepath.Join(dir, ".quadit", "setup"), "#!/bin/sh\ntest \"$QUADIT_TASK $QUADIT_SLOT\" = \"SVA-12 3\" && cp secret.txt built.txt\n")
 	if err := os.Chmod(filepath.Join(dir, ".quadit", "setup"), 0o755); err != nil {
 		t.Fatal(err)
 	}

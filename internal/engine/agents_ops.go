@@ -137,7 +137,7 @@ func (r *Runner) pendingOps(p store.Pending, w *seam.Work) error {
 		if err != nil {
 			return err
 		}
-		q := seam.QueuedOp{ID: o.ID, Kind: act.kind(), Tree: o.WorktreeID, Version: tree.UpdatedSeq, Source: act.place(r, sources[o.SourceID]),
+		q := seam.QueuedOp{ID: o.ID, Kind: act.kind(), Tree: o.WorktreeID, Slot: tree.Slot, Version: tree.UpdatedSeq, Source: act.place(r, sources[o.SourceID]),
 			Branch: tree.Branch, BaseOID: tree.BaseOID, Made: tree.OpenedAt != 0, Isolation: cmp.Or(tree.Isolation, core.IsolationHost)}
 		if err := act.queued(read, &q); err != nil {
 			return err

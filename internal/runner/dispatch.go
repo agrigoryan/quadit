@@ -267,12 +267,14 @@ func (r *Runner) runOp(work context.Context, q seam.QueuedOp) (done bool) {
 		// Not known to have started: the next pass classifies it.
 		return false
 	}
+	began := r.d.Clock.Awake()
 	out, err := action.run(work, o, r.gitRun(o.owner(), o.held))
 	if errors.Is(err, seam.ErrFence) {
 		r.failStop()
 		return false
 	}
 	out.Words = r.d.Masker.Text(out.Words) // a git's or a hook's words may carry a secret
+	out.WorkedMS = (r.d.Clock.Awake() - began).Milliseconds()
 	// Its groups proven gone before anything of it is let go; one that is
 	// not is quarantined first, and the locks stay held here until a
 	// later round proves it gone (retain.go).

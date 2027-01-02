@@ -3,6 +3,7 @@ package ops
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -420,6 +421,33 @@ func TestAPushWouldPublishOnlyTheMergesCommits(t *testing.T) {
 	}
 	if r2.tip(origin2, "main") == r2.tip(r2.main, "main") {
 		t.Fatal("pushed")
+	}
+}
+
+// However many merges came before, pushed or not, each is told from a
+// person's commits.
+func TestAPushTellsTheMergesApartHoweverMany(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	origin := r.withOrigin()
+	var earlier []EarlierMerge
+	for i := range 40 {
+		r.commitIn(r.tree, "task.txt", fmt.Sprintf("task %d\n", i))
+		e := EarlierMerge{BaseCommit: r.git(r.main, "merge-base", "main", r.branch), Before: r.tip(r.main, "main"), Head: r.tip(r.tree, "HEAD"), MergeCommit: true}
+		r.git(r.main, "merge", "-q", "--no-ff", "-m", "merge", e.Head)
+		e.Result = r.tip(r.main, "main")
+		earlier = append(earlier, e)
+	}
+	for _, when := range []string{"none of them pushed", "all of them pushed"} {
+		r.commitIn(r.tree, "task.txt", when+"\n")
+		m := r.merge(&seamtest.Engine{}, true)
+		m.Earlier = earlier
+		if out := r.runMerge(m); out.Outcome != seam.MergedPushed {
+			t.Fatalf("%s: %+v", when, out)
+		}
+		if r.tip(origin, "main") != r.tip(r.main, "main") {
+			t.Fatalf("%s: not at origin", when)
+		}
 	}
 }
 

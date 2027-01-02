@@ -779,7 +779,7 @@ func eventReview(t *testing.T, r *Runner, fence seam.Fence, st store.Store, ws s
 	end := func(g *seam.Grant) {
 		t.Helper()
 		lines := 30
-		ok("end", r.End(g.Ref, seam.Ended{ID: id.New(), State: core.RunDone, Final: "Done.", SessionGen: g.Session.Generation,
+		ok("end", r.End(g.Ref, seam.Ended{ID: id.New(), State: core.RunDone, WorkedMS: 3000, Final: "Done.", SessionGen: g.Session.Generation,
 			Tree: &wire.Tree{Head: strings.Repeat("4", 40), Ahead: 1, Lines: &lines}}))
 		ok("reaped", r.Reaped(fence, g.Ref.ClaimID))
 	}
@@ -819,7 +819,7 @@ func eventReview(t *testing.T, r *Runner, fence seam.Fence, st store.Store, ws s
 			ok("the measurement", errors.Join(r.Start(fence, seam.OpStart{ID: q.ID, Kind: q.Kind, Tree: q.Tree, Version: q.Version}),
 				r.Step(fence, q.ID, seam.StepNone, seam.StepSaved, seam.StepFacts{Saved: head}),
 				r.Step(fence, q.ID, seam.StepSaved, seam.StepMeasured, seam.StepFacts{Measured: &found}),
-				r.Finish(fence, q.ID, seam.Outcome{State: seam.OpDone, Outcome: outcome, Tree: &wire.Tree{Head: head, Ahead: 1, Lines: &lines}})))
+				r.Finish(fence, q.ID, seam.Outcome{State: seam.OpDone, WorkedMS: 4000, Outcome: outcome, Tree: &wire.Tree{Head: head, Ahead: 1, Lines: &lines}})))
 			return
 		}
 		t.Fatal("nothing is to be measured")
@@ -838,6 +838,6 @@ func eventReview(t *testing.T, r *Runner, fence seam.Fence, st store.Store, ws s
 	g, improver = start()
 	byRun(improver, "improve.try", M{"idea": "Two pipes", "learned": "Width helps"})
 	byRun(person, "improve.stop", M{"id": better.Ref})
-	ok("end", errors.Join(r.End(g.Ref, seam.Ended{ID: id.New(), State: core.RunStopped, SessionGen: g.Session.Generation}), r.Reaped(fence, g.Ref.ClaimID)))
+	ok("end", errors.Join(r.End(g.Ref, seam.Ended{ID: id.New(), State: core.RunStopped, WorkedMS: 3000, SessionGen: g.Session.Generation}), r.Reaped(fence, g.Ref.ClaimID)))
 	measured(best, seam.Measured, seam.Measurement{Values: []float64{6}, Beside: []float64{9}})
 }

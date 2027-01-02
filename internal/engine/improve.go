@@ -530,15 +530,16 @@ func (c *cx) improveRun(imp core.Improvement, t core.Task, _ improveStep) error 
 }
 
 // improveRunEnded is what follows once run, of task t, ended, when t is an
-// improvement under way: taken says nothing else is to follow.
-func (c *cx) improveRunEnded(t core.Task, run core.Run) (taken bool, err error) {
+// improvement under way: workedMS is how long it worked, and taken says
+// nothing else is to follow.
+func (c *cx) improveRunEnded(t core.Task, run core.Run, workedMS int64) (taken bool, err error) {
 	imp, there, err := c.reads().improving(t.ID)
 	if err != nil || !there {
 		return false, err
 	}
 	p := newPatch()
-	if imp.State == core.ImproveRunning && run.LaunchedAt != 0 {
-		p.put("worked_ms", imp.WorkedMS, imp.WorkedMS+max(run.EndedAt-run.LaunchedAt, 0))
+	if imp.State == core.ImproveRunning {
+		p.put("worked_ms", imp.WorkedMS, imp.WorkedMS+workedMS)
 	}
 	// A limit that lifts, a stop and a cut are no failures of its agent's.
 	if run.AgentID == t.AssigneeID && run.State == core.RunFailed && run.StopRequestedAt == 0 && run.Reason != core.RunInterrupted && run.Reason != core.RunUsageLimit && run.Reason != core.RunNotSignedIn {

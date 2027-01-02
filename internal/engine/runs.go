@@ -487,7 +487,8 @@ var ownTypes = []string{core.NoteHandoff, core.NoteReview, core.NoteComment}
 // is not in the trash (a task's first message aside: the assignment or the
 // hand-off it came with asks without it), and one that mentioned the agent
 // still does (an
-// edit that takes the mention out takes the ask with it). Whether the task is open is asked of the
+// edit that takes the mention out takes the ask with it; but what is
+// written in a chat asks its agent, named or not). Whether the task is open is asked of the
 // run, not of the item (asking): a task closed and opened again asks again.
 func (f askFacts) asks(n core.Notification, agentID string, t Work) bool {
 	switch {
@@ -499,7 +500,7 @@ func (f askFacts) asks(n core.Notification, agentID string, t Work) bool {
 	case n.Type == core.NotePicked && !f.stands[n.EntityID]:
 	case n.Type == core.NoteWaitingOn && (n.EntityType == "resource" || t.WaitingOnID != agentID):
 	case n.EntityType == "message" && !f.live[n.EntityID] && n.Type != core.NoteAssigned && n.Type != core.NoteWaitingOn:
-	case n.Type == core.NoteMentioned && n.EntityType == "message" && !f.mentions[n.EntityID+"|"+agentID]:
+	case n.Type == core.NoteMentioned && n.EntityType == "message" && !t.IsChat() && !f.mentions[n.EntityID+"|"+agentID]:
 	default:
 		return true
 	}
@@ -731,7 +732,7 @@ func (c *cx) end(run *core.Run, from []string, e ending) (ended bool, err error)
 	if ended, err = c.endAndGoOn(run, from, e); err != nil || !ended || e.tellLater || e.askedAgain || e.last {
 		return ended, err
 	}
-	return true, c.afterRun(*run)
+	return true, c.afterRun(*run, 0)
 }
 
 // endAndGoOn is end short of what follows for its task (afterRun).

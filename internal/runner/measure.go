@@ -175,8 +175,8 @@ func (b *bench) script(ctx context.Context, dir, rel string, within time.Duratio
 			program: path.Join(seen, rel), home: home, objects: filepath.Join(o.q.Source.Common, "objects")}
 	}
 	s := scriptRun{file: filepath.Join(dir, filepath.FromSlash(rel)), dir: dir, within: within, owner: o.owner(), container: in,
-		env: append(agent.WithHome(place.ScriptEnv(r.env, r.d.PassEnv, r.d.Quadit), home),
-			"QUADIT_WORKTREE="+dir, "QUADIT_MAIN_CHECKOUT="+o.q.Source.Path, "QUADIT_MEASURED="+joinSeen(seen, measuredFile, in != nil)),
+		env: append(append(agent.WithHome(place.ScriptEnv(r.env, r.d.PassEnv, r.d.Quadit), home),
+			treeVars(o.q.Measure.Key, dir, o.q.Source.Path, o.q.Slot)...), "QUADIT_MEASURED="+joinSeen(seen, measuredFile, in != nil)),
 		locks: o.held, folders: []system.GroupFolder{{Path: dir, Place: system.Place{Source: o.q.Source.ID, Tree: o.q.Tree}}}}
 	for _, h := range o.holds {
 		for _, l := range o.held {

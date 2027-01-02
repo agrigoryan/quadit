@@ -69,6 +69,9 @@ type ClaimItem struct {
 	// Given says an earlier run was handed it while it worked and never
 	// said that it took it.
 	Given bool `json:"given,omitempty"`
+	// Retried is how the run ended that this one asks again (RetryOf), on
+	// its cause, the first item; "" when it asks nothing again.
+	Retried string `json:"retried,omitempty"`
 }
 
 // look is what a claim and a read need besides the run: its agent as it
@@ -307,8 +310,8 @@ func (c *cx) grantFacts(run core.Run, l look, t Work) (grantFacts, error) {
 // claimItems is items as a claim hands them, in their order: who made
 // each, and its words, a comment's as it is now (handedText), any other's
 // its inbox snippet, tokens blanked out of both. The cause of a run that
-// asks another again (RetryOf), first, has the type retry_ and the state
-// that run ended in: its prompt says so.
+// asks another again (RetryOf), first, says the state that run ended in
+// (Retried).
 func (c *cx) claimItems(items []core.Notification, t Work, run *core.Run) ([]ClaimItem, error) {
 	var actors, commentIDs []string
 	for _, n := range items {
@@ -371,8 +374,8 @@ func (c *cx) claimItems(items []core.Notification, t Work, run *core.Run) ([]Cla
 			item.Decision = n.EntityID
 		}
 		item.Outcome = facts[n.ID]
-		if i == 0 && retried != "" {
-			item.Type = "retry_" + retried
+		if i == 0 {
+			item.Retried = retried
 		}
 		out = append(out, item)
 	}

@@ -523,7 +523,7 @@ func (c *claim) setUp(prep context.Context, t *treePlace) (ending, bool) {
 // until prep ends.
 func (c *claim) runSetup(prep context.Context, t *treePlace, setup string) (string, error) {
 	s := scriptRun{file: setup, dir: t.path, within: c.r.t.setupWithin, owner: c.owner(),
-		env:     append(c.scriptEnv(), "QUADIT_TASK="+c.g.Task.Key, "QUADIT_WORKTREE="+t.path, "QUADIT_MAIN_CHECKOUT="+c.place.main.Path),
+		env:     append(c.scriptEnv(), treeVars(c.g.Task.Key, t.path, c.place.main.Path, c.g.Tree.Slot)...),
 		inherit: c.place.files(), locks: c.held(), folders: c.place.folders(), started: c.addGroup, force: c.forceAsked}
 	if c.g.Container != nil {
 		s.container = &scriptContainer{name: "quadit-setup-" + c.ref.ClaimID, image: c.g.Container.Image,
@@ -533,6 +533,12 @@ func (c *claim) runSetup(prep context.Context, t *treePlace, setup string) (stri
 		}
 	}
 	return c.r.runScript(prep, s)
+}
+
+// treeVars are what a script run in a task's worktree, or in a copy of a
+// version of it, is told of it (docs/agents.md, .quadit/setup).
+func treeVars(task, dir, mainCheckout string, slot int) []string {
+	return []string{"QUADIT_TASK=" + task, "QUADIT_WORKTREE=" + dir, "QUADIT_MAIN_CHECKOUT=" + mainCheckout, "QUADIT_SLOT=" + strconv.Itoa(slot)}
 }
 
 // vars are the run's variables: what its program and its setup are

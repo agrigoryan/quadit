@@ -600,15 +600,22 @@ func (c *cx) askMerge(op core.Operation, m core.OperationMerge) (decision, why s
 	return d.ID, "", c.putQuestion(d, t)
 }
 
-// mergeAbroad says a merge decision on a chat is about a task of another
-// project than the chat's (a chat of no project: any task's).
+// mergeAbroad says a merge decision on a chat is about a task that not all
+// the chat's readers may read: one of another project than the chat's (a
+// chat of no project: any task's), or, in a person's own chat, of a project
+// that person does not reach.
 func mergeAbroad(ctx context.Context, db store.DB, chatThread core.ThreadID, taskProject string) (bool, error) {
 	var chat core.Chat
 	there, err := store.Find(ctx, db, &chat, store.Eq("thread_id", chatThread))
 	if err != nil || !there {
 		return there, err
 	}
-	return chat.ProjectID != taskProject, nil
+	if chat.PersonID == "" {
+		return chat.ProjectID != taskProject, nil
+	}
+	var reader core.Member
+	there, err = store.Find(ctx, db, &reader, store.Eq("user_id", chat.PersonID), store.Null("removed_at"))
+	return !there || !reader.Scope.MayRead(taskProject), err
 }
 
 func shortOID(oid string) string { return oid[:min(len(oid), 12)] }

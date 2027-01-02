@@ -440,7 +440,7 @@ func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 	if s := strings.TrimSpace(f.Instructions); s != "" && !f.Resuming {
 		instructions = strings.NewReplacer("{agent}", agent).Replace(promptInstructions) + "\n" + s + "\n" + promptInstructionsEnd + "\n\n"
 	}
-	parts := strings.NewReplacer("{interrupted}", f.interruptedText(head), "{reply}", chatReply)
+	parts := strings.NewReplacer("{interrupted}", f.interruptedText(), "{reply}", chatReply)
 	filled := parts.Replace(text)
 	work, history, base := c.workText(nonce), "", "the base"
 	if c.Main && place.ValidBase(c.Base) {

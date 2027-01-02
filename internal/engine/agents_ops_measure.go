@@ -134,7 +134,11 @@ func (a measuring) queued(p *pendingRead, q *seam.QueuedOp) error {
 		return err
 	}
 	best, values := imp.Best(tries)
-	m := &seam.MeasureAsked{Keep: a.of.ImprovementID, Message: "Before improving", WithinMS: max(leastWithin.Milliseconds(), withinTimes*imp.SlowestMS)}
+	var t core.Task
+	if err := p.db.Get(r.ctx, &t, store.Eq("id", a.op.TaskID)); err != nil {
+		return err
+	}
+	m := &seam.MeasureAsked{Key: t.Key, Keep: a.of.ImprovementID, Message: "Before improving", WithinMS: max(leastWithin.Milliseconds(), withinTimes*imp.SlowestMS)}
 	switch a.of.Of {
 	case core.MeasureStart:
 		if imp.Asked != nil {
@@ -280,8 +284,8 @@ func (a measuring) ended(c *cx, o seam.Outcome, tree core.Worktree) error {
 	}
 	return a.over(c, func(imp *core.Improvement, t core.Task) error {
 		p := newPatch()
-		if imp.State == core.ImproveRunning && a.op.StartedAt != 0 {
-			p.put("worked_ms", imp.WorkedMS, imp.WorkedMS+max(c.at-a.op.StartedAt, 0))
+		if imp.State == core.ImproveRunning {
+			p.put("worked_ms", imp.WorkedMS, imp.WorkedMS+o.WorkedMS)
 		}
 		if o.State != seam.OpDone {
 			// One cut short as Quadit stopped is asked again at once.

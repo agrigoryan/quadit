@@ -101,5 +101,28 @@ func TestAMergeAskedOnAChatOfAnotherProjectSaysNothingOfIt(t *testing.T) {
 		if m := asked[0].Merge; m == nil || m.TaskKey != "" || m.Branch != "" || m.Head != "" || m.Base != "" {
 			t.Fatalf("the decision's tuple: %+v", m)
 		}
+
+		// In a person's own chat only they read it: it says what it asks,
+		// while they reach the project.
+		own := func() string {
+			ms.ok("its tuple", engine.FillMerges(ms.ctx(), ms.db(), asked))
+			return asked[0].Merge.TaskKey
+		}
+		bea := ms.person("bea")
+		var has core.Chat // a person has one: this one takes its place
+		ms.ok("bea's own", ms.db().Get(ms.ctx(), &has, store.Eq("person_id", bea)))
+		_, err = ms.db().Delete(ms.ctx(), "chats", store.Eq("id", has.ID))
+		ms.ok("without it", err)
+		_, err = ms.db().Delete(ms.ctx(), "threads", store.Eq("id", has.ThreadID))
+		ms.ok("without its thread", err)
+		ms.install("chats", map[string]any{"person_id": bea, "project_id": nil}, store.Eq("thread_id", asked[0].ThreadID))
+		ms.install("threads", map[string]any{"project_id": nil}, store.Eq("id", asked[0].ThreadID))
+		if got := own(); got != ms.key {
+			t.Fatalf("their own chat's merge is of %q", got)
+		}
+		ms.install("members", map[string]any{"scope": &core.Scope{Projects: []string{ms.projectID("SVA")}}}, store.Eq("user_id", bea))
+		if got := own(); got != "" {
+			t.Fatalf("told of a task of a project they do not reach: %q", got)
+		}
 	})
 }

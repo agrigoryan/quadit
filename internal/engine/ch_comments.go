@@ -1010,8 +1010,11 @@ func (c *cx) warnTaken(cm core.Message) error {
 		return err
 	}
 	var items []core.Notification
-	if err := c.tx.List(c.ctx, &items, store.Where(store.Eq("entity_type", "message"), store.Eq("entity_id", cm.ID), store.NotNull("asked_by"),
-		store.NotNull("run_id"))); err != nil || len(items) == 0 {
+	if err := c.tx.List(c.ctx, &items, store.Where(store.Eq("entity_type", "message"), store.Eq("entity_id", cm.ID), store.NotNull("asked_by"))); err != nil || len(items) == 0 {
+		return err
+	}
+	given, err := c.givenNow(t, items)
+	if err != nil {
 		return err
 	}
 	queued, err := c.reads().queued(t, store.Eq("entity_id", cm.ID))
@@ -1020,13 +1023,15 @@ func (c *cx) warnTaken(cm core.Message) error {
 	}
 	var runIDs []string
 	for _, n := range items {
-		runIDs = append(runIDs, n.RunID)
+		if n.RunID != "" {
+			runIDs = append(runIDs, n.RunID)
+		}
 	}
 	runs, err := store.ListIn[core.RunHead](c.ctx, c.tx, "id", runIDs, store.NotNull("claimed_at"))
 	if err != nil {
 		return err
 	}
-	var took []string
+	took := given
 	for _, run := range runs {
 		if !slices.Contains(queued[cm.ID], run.AgentID) && !slices.Contains(took, run.AgentID) {
 			took = append(took, run.AgentID)
@@ -1046,6 +1051,24 @@ func (c *cx) warnTaken(cm core.Message) error {
 	slices.Sort(handles)
 	c.warn("taken: %s had taken this comment, as it was, before this edit; the edit does not reach them: send what changed in a new comment", strings.Join(handles, ", "))
 	return nil
+}
+
+// givenNow are the agents at work on t that were given one of items as they
+// work and whose program has not said yet that it took it.
+func (c *cx) givenNow(t Work, items []core.Notification) ([]string, error) {
+	working, err := c.reads().working(t)
+	if err != nil {
+		return nil, err
+	}
+	var agents []string
+	for _, run := range working {
+		if slices.ContainsFunc(items, func(n core.Notification) bool {
+			return n.UserID == run.AgentID && n.RunID == "" && n.GivenAt != 0 && n.GivenAt >= run.ClaimedAt
+		}) {
+			agents = append(agents, run.AgentID)
+		}
+	}
+	return agents, nil
 }
 
 // commentDelete moves a comment to the trash, and takes away what it

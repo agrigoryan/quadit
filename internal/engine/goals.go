@@ -28,7 +28,13 @@ type PromiseStanding struct {
 	// left out, oldest first.
 	Tasks  []string            `json:"tasks,omitempty"`
 	Result *core.PromiseResult `json:"result,omitempty"` // what the last check found, while it stands
+	// Last is what the last check found, though work for it began or was
+	// merged since.
+	Last *core.PromiseResult `json:"last,omitempty"`
 }
+
+// FoundStates are the states a check's verdicts put a promise in.
+var FoundStates = map[string]string{core.PromisePass: core.PromiseProven, core.PromiseFail: core.PromiseBroken, core.PromiseUnchecked: core.PromiseNotChecked}
 
 // GoalStanding is how far an epic's goal is.
 type GoalStanding struct {
@@ -95,16 +101,16 @@ func (r runReads) goalOf(e core.Epic) (*GoalStanding, error) {
 			ps.State = furthest(ps.State, steps[t.ID], len(ps.Tasks) == 1)
 			since = since || check != nil && (t.CompletedAt > check.At || !slices.Contains(check.Tasks, t.ID))
 		}
-		if check != nil && !out.Checking && ps.State == core.PromiseToCheck {
-			i := slices.IndexFunc(check.Results, func(res core.PromiseResult) bool { return res.N == p.N })
+		if check != nil && !out.Checking {
+			if i := slices.IndexFunc(check.Results, func(res core.PromiseResult) bool { return res.N == p.N }); i >= 0 {
+				ps.Last = &check.Results[i]
+			}
 			switch {
-			case since:
-			case i < 0 && check.Round != 0: // the check ended without a word on it
+			case since || ps.State != core.PromiseToCheck:
+			case ps.Last != nil:
+				ps.Result, ps.State = ps.Last, FoundStates[ps.Last.Verdict]
+			case check.Round != 0: // the check ended without a word on it
 				ps.State = core.PromiseNotChecked
-			case i >= 0:
-				ps.Result = &check.Results[i]
-				ps.State = map[string]string{core.PromisePass: core.PromiseProven, core.PromiseFail: core.PromiseBroken,
-					core.PromiseUnchecked: core.PromiseNotChecked}[ps.Result.Verdict]
 			}
 		}
 		switch ps.State {
@@ -281,9 +287,13 @@ func (c *cx) checkGoal(e core.Epic, in []string) (bool, error) {
 		return false, err
 	}
 	g := *e.Goal
-	about := "Everything made for this goal is merged. Check each promise again on the whole:\n\n" + quoted(goalText(g.Promises, ""))
+	branch, err := c.goalBranch(in)
+	if err != nil {
+		return false, err
+	}
+	about := "Check each promise of this goal again, on everything merged for it:\n\n" + quoted(goalText(g.Promises, ""))
 	if err := c.applyNested("task.create", map[string]any{"project": pr.ID, "title": quoted("Check the goal “" + e.Name + "”"), "epic": e.ID,
-		"assignee": agent, "description": about}); err != nil {
+		"assignee": agent, "description": about, "merge_into": branch}); err != nil {
 		return false, err
 	}
 	var t core.Task
@@ -301,6 +311,20 @@ func (c *cx) checkGoal(e core.Epic, in []string) (bool, error) {
 		}
 		return c.chatOfCheck(e, t)
 	})
+}
+
+// goalBranch is the branch a goal is checked on: the one all the work of the
+// tasks in was merged into, "" for the project's.
+func (c *cx) goalBranch(in []string) (string, error) {
+	merged, err := store.ListIn[core.Worktree](c.ctx, c.tx, "task_id", in, store.Eq("end_state", core.TreeMerged))
+	if err != nil || len(merged) == 0 {
+		return "", err
+	}
+	branch := merged[0].Base
+	if slices.ContainsFunc(merged, func(w core.Worktree) bool { return w.Base != branch }) {
+		return "", nil // what was merged apart is in the project's branch by now, or is not all there
+	}
+	return branch, nil
 }
 
 // quoted is a person's or an agent's text as Quadit repeats it: whoever it

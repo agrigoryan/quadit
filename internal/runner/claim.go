@@ -56,8 +56,9 @@ type claim struct {
 	stopOnce       sync.Once
 	forceOnce      sync.Once
 	supersededOnce sync.Once
-	faulted        atomic.Bool // a panic recovered in one of its goroutines: it ends failed internal
-	launched       bool        // Launched committed: the gate may open
+	faulted        atomic.Bool   // a panic recovered in one of its goroutines: it ends failed internal
+	launched       bool          // Launched committed: the gate may open
+	launchedAt     time.Duration // when it did, in time awake
 
 	mu      sync.Mutex
 	groups  []system.GroupRecord // its groups not yet removed
@@ -739,6 +740,9 @@ func (c *claim) finish(end ending) {
 	} else if !end.none && !r.holdLost() {
 		e := end.end
 		e.ID = id.New()
+		if c.launched {
+			e.WorkedMS = (r.d.Clock.Awake() - c.launchedAt).Milliseconds()
+		}
 		e.Final = agent.CutText(c.masked(e.Final), agent.MaxFinal)
 		if e.Usage = c.transcript.usageNow(); e.Usage != nil {
 			e.Model = e.Usage.Model

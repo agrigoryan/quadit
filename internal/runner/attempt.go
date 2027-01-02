@@ -169,7 +169,7 @@ func (c *claim) attempt(ctx context.Context, spec agent.RunSpec, prompt string, 
 			}
 			return agent.Outcome{Kind: agent.OutcomeFailed, Detail: err.Error()}, endedRefused, err
 		}
-		c.launched = true
+		c.launched, c.launchedAt = true, r.d.Clock.Awake()
 	}
 	if end := c.endNow(); end != endedItself {
 		abandon()

@@ -362,7 +362,7 @@ func (r *Runner) End(ref seam.ClaimRef, e seam.Ended) error {
 			}
 		}
 		// Its task done: reviewed, or merged by itself (C19ai).
-		if err := c.afterRun(*run); err != nil {
+		if err := c.afterRun(*run, e.WorkedMS); err != nil {
 			return err
 		}
 		if moved {

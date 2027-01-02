@@ -757,8 +757,9 @@ func (m *merging) where() (url, code, words string) {
 // commits no merge made (base_ahead): read to one past the most, and each
 // commit a done merge's (C8d):
 // in its base_commit..head and its before..result, or its own merge
-// commit, for each merge whose result is in this result's history, this
-// one included.
+// commit, for each merge whose result it would publish, this one included:
+// what an earlier one brought is at origin with it. As those may be
+// many, the reads are counted anew for them.
 func (m *merging) ranged(expected, result string) (carried, ahead int, code, why string) {
 	most := cmp.Or(m.MaxRange, MaxRange)
 	g := m.git()
@@ -779,15 +780,11 @@ func (m *merging) ranged(expected, result string) (carried, ahead int, code, why
 		return set, err
 	}
 	merges := append(slices.Clone(m.Earlier), EarlierMerge{BaseCommit: m.BaseCommit, Before: m.before, Head: m.Head, Result: result, MergeCommit: true})
+	merges = slices.DeleteFunc(merges, func(e EarlierMerge) bool { return e.BaseCommit == "" || !slices.Contains(commits, e.Result) })
+	m.reads.Reads = &place.Reads{Most: MaxReads + 2*len(merges)}
+	g = m.git()
 	ours := map[string]bool{}
 	for _, e := range merges {
-		in, err := g.Ancestor(m.ctx, e.Result, result)
-		if err != nil {
-			return 0, 0, seam.NotPushedUnreadable, "what it would publish cannot be read: " + place.GitWords(err)
-		}
-		if e.BaseCommit == "" || !in {
-			continue
-		}
 		made, err := revs(e.BaseCommit, e.Head)
 		if err != nil {
 			return 0, 0, seam.NotPushedUnreadable, "what it would publish cannot be read: " + place.GitWords(err)

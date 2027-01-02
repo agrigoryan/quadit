@@ -62,7 +62,7 @@ func TestARunThatCameToNothingIsAskedAgain(t *testing.T) {
 		}
 		w.refused(engine.CodeConflict, w.owner.ID, "run.retry", M{"id": latest.ID}) // one is open again
 		claim := w.claim(comp)
-		if claim.Run.ID != retried.ID || len(claim.Items) == 0 || claim.Items[0].Seq != latest.CauseSeq || claim.Items[0].Type != "retry_stopped" {
+		if claim.Run.ID != retried.ID || len(claim.Items) == 0 || claim.Items[0].Seq != latest.CauseSeq || claim.Items[0].Type != latest.CauseType || claim.Items[0].Retried != core.RunStopped {
 			t.Fatalf("the retried run carries: %s, %+v", seen(claim), claim.Items)
 		}
 
@@ -110,7 +110,7 @@ func TestARunThatFailedBeforeItsProgramTookThePromptGivesItsItemsBack(t *testing
 		}
 		retried := w.do(w.owner.ID, "run.retry", M{"id": c.Run.ID}).Ref
 		again := w.claim(comp)
-		if again.Run.ID != retried || len(again.Items) != 2 || again.Items[0].Seq != c.Items[0].Seq || again.Items[0].Type != "retry_failed" ||
+		if again.Run.ID != retried || len(again.Items) != 2 || again.Items[0].Seq != c.Items[0].Seq || again.Items[0].Type != core.NoteAssigned || again.Items[0].Retried != core.RunFailed ||
 			again.Items[1].Type != core.NoteComment && again.Items[1].Type != core.NoteMentioned {
 			t.Fatalf("the retry of a run that failed unstarted: %s", seen(again))
 		}

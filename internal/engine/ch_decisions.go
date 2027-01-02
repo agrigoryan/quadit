@@ -519,6 +519,9 @@ func decisionPick(c *cx, a decisionPickArgs) error {
 		store.Eq("asked_id", c.actor.UserID)); err != nil || n > 0 {
 		return err
 	}
+	if told { // what was approved is under way: nobody is waited for
+		return c.waitOn(t, "", "")
+	}
 	return c.waitOn(t, d.CreatedBy, "answered: "+snippet(text, 80))
 }
 

@@ -22,7 +22,10 @@ type improvementView struct {
 	Project string `json:"project"`
 	Agent   string `json:"agent,omitempty"`
 	Person  string `json:"person"`
-	// Best is what the best version measures, nil before the start was.
+	// From is what the start measures and Best what the best version does,
+	// nil before the start was measured: once it ended, both as they were
+	// measured side by side at the end.
+	From  *float64 `json:"from,omitempty"`
 	Best  *float64 `json:"best,omitempty"`
 	Tried int      `json:"tried"` // how many tries were begun
 	Kept  int      `json:"kept"`
@@ -125,9 +128,14 @@ func (who *viewer) improvementViews(ctx context.Context, rows []core.Improvement
 			}
 		}
 		v.Tried = len(mine)
-		if _, values := r.Best(mine); len(values) > 0 {
-			best := improve.Middle(values)
-			v.Best = &best
+		start := r.Start
+		_, best := r.Best(mine)
+		if len(r.End) > 0 && len(r.StartAgain) > 0 {
+			start, best = r.StartAgain, r.End
+		}
+		if len(start) > 0 && len(best) > 0 {
+			from, to := improve.Middle(start), improve.Middle(best)
+			v.From, v.Best = &from, &to
 		}
 		views = append(views, v)
 	}
@@ -144,7 +152,7 @@ var improvementStates = map[string]string{
 func improvementLine(v improvementView) string {
 	line := fmt.Sprintf("%s  %s  [%s]", v.Key, oneLine(v.Title, 100), improvementStates[v.State])
 	if v.Measure != nil && v.Best != nil {
-		line += fmt.Sprintf("  %s -> %s", improve.Amount(improve.Middle(v.Start), v.Measure.Unit), improve.Amount(*v.Best, v.Measure.Unit))
+		line += fmt.Sprintf("  %s -> %s", improve.Amount(*v.From, v.Measure.Unit), improve.Amount(*v.Best, v.Measure.Unit))
 	}
 	if v.Tried > 0 {
 		line += fmt.Sprintf("  %d tries, %d kept", v.Tried, v.Kept)

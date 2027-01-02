@@ -261,6 +261,40 @@ func TestAMessageSaysHowFarItGot(t *testing.T) {
 	})
 }
 
+// TestAnEditOfWhatAnAgentAtWorkWasGivenIsSaidNotToReachIt: from the moment
+// it is given, and what the agent got is not said of the new words.
+func TestAnEditOfWhatAnAgentAtWorkWasGivenIsSaidNotToReachIt(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := held(t, st, "SVA")
+		g, key := sw.atWork()
+		msg := sw.say(key, "Draw it red.")
+		taken := func(body string) bool {
+			sw.k.pass(time.Second)
+			return slices.ContainsFunc(sw.do(sw.owner.ID, "message.update", M{"id": msg, "body": body}).Warnings, func(w string) bool {
+				return strings.HasPrefix(w, "taken: @alpha")
+			})
+		}
+		if taken("Draw it green.") {
+			t.Fatal("warned while it only waits")
+		}
+		items := sw.give(g)
+		if len(items) != 1 || items[0].Text != "Draw it green." {
+			t.Fatalf("given %+v", items)
+		}
+		if !taken("Draw it blue.") {
+			t.Fatal("given as it was, and its writer was not told")
+		}
+		sw.ok("taken", sw.r.Taken(g.Ref, []string{items[0].ID}))
+		if got := sw.asks(key); len(got) != 0 {
+			t.Fatalf("the new words are said to have been received: %v", got)
+		}
+		if !taken("Draw it black.") {
+			t.Fatal("taken as it was, and its writer was not told")
+		}
+	})
+}
+
 // TestWhatWasHeardAtWorkIsNotToldAgain: a chat's message its agent took as
 // it worked is in its session: the run after, which goes on in it for
 // another person, is told what else was said, not that; a session that
@@ -289,7 +323,9 @@ func TestWhatWasHeardAtWorkIsNotToldAgain(t *testing.T) {
 		if err := w.agents().Taken(first.Ref, []string{items[0].ID}); err != nil {
 			t.Fatal(err)
 		}
-		say(w.owner.ID, "How is it going?")
+		// Whoever writes in a chat asks its agent, whether they name it or not.
+		named := w.do(w.owner.ID, "message.create", M{"chat": o.chat, "body": "@alpha how is it going?"}).Ref
+		w.do(w.owner.ID, "message.update", M{"id": named, "body": "How is it going?"})
 		w.finish2(o.r, first, "Drawn, in red.")
 
 		second := o.claimOf(o.chat)

@@ -44,6 +44,16 @@ type promiseView struct {
 	Note  string   `json:"note,omitempty"` // what the last check found
 	// Files show it.
 	Files []attachmentView `json:"files,omitempty"`
+	// Last is what the last check found, though work for it began or was
+	// merged since, which State, Note and Files go by.
+	Last *promiseFound `json:"last,omitempty"`
+}
+
+// promiseFound is what a check found of a promise.
+type promiseFound struct {
+	State string           `json:"state"` // proven, broken or not_checked
+	Note  string           `json:"note,omitempty"`
+	Files []attachmentView `json:"files,omitempty"`
 }
 
 // goalView reads the goal of epic; nil when it has none.
@@ -76,8 +86,8 @@ func (who *viewer) goalView(ctx context.Context, epic core.Epic) (*goalView, err
 	var shown []string
 	for _, p := range st.Promises {
 		ids = append(ids, p.Tasks...)
-		if p.Result != nil && p.Result.MessageID != "" {
-			shown = append(shown, p.Result.MessageID)
+		if p.Last != nil && p.Last.MessageID != "" {
+			shown = append(shown, p.Last.MessageID)
 		}
 	}
 	tasks, err := store.ListIn[core.Task](ctx, who.db, "id", ids, store.Eq("project_id", epic.ProjectID), store.Live)
@@ -104,8 +114,11 @@ func (who *viewer) goalView(ctx context.Context, epic core.Epic) (*goalView, err
 				v.Tasks = append(v.Tasks, key)
 			}
 		}
+		if l := p.Last; l != nil {
+			v.Last = &promiseFound{State: engine.FoundStates[l.Verdict], Note: l.Note, Files: files[l.MessageID]}
+		}
 		if p.Result != nil {
-			v.Note, v.Files = p.Result.Note, files[p.Result.MessageID]
+			v.Note, v.Files = v.Last.Note, v.Last.Files
 		}
 		out.Promises = append(out.Promises, v)
 	}
