@@ -41,7 +41,7 @@ type taskUpdateArgs struct {
 	// Review is whether the task's change is reviewed before it merges: yes,
 	// no, or default (null) for as the project is set.
 	Review Opt[string] `json:"review"`
-	// Model and Effort are the model and the reasoning level its assignee,
+	// Program, Model and Effort are the provider, the model and the level its assignee,
 	// an agent, works on it with from its next run on; default (null) for as
 	// the agent is set.
 	Program Opt[string] `json:"program"`

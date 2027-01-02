@@ -75,7 +75,6 @@ export const agentStrings = {
   "agent.run": "How it works",
   "agent.runLead": "The program behind this agent, and what it is told.",
   "agent.program": "Program",
-  "agent.programChoose": "Choose a program",
   "agent.programNeeded": "Choose this agent's program",
   "agent.account": "Account",
   "agent.accountDefault": "The install's sign-in",
