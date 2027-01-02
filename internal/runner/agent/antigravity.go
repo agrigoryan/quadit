@@ -67,6 +67,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -74,6 +75,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/agrigoryan/quadit/internal/core"
@@ -146,6 +148,67 @@ func (Antigravity) Models(ask Asking) ([]core.Model, error) {
 		models = append(models, model)
 	}
 	return models, nil
+}
+
+// AskPlan is its usage command, there from 1.5.22 on: an earlier version
+// would take the word for a prompt.
+func (Antigravity) AskPlan(version string) ([]string, bool) {
+	return []string{"usage", "--output-format", "json"}, atLeast(version, 1, 5, 22)
+}
+
+// Plan is what that command prints, which starts no conversation: the
+// limits of each group of models. One whose number it does not know is left
+// out.
+//
+// Recorded from Antigravity 1.6.7 (2027-01-01, testdata/plans/agy.jsonl).
+func (Antigravity) Plan(ask Asking) ([]core.PlanLimit, error) {
+	limits := []core.PlanLimit{}
+	err := ask.answer(func(line []byte) (bool, error) {
+		var l struct {
+			Status  string `json:"status"`
+			Error   string `json:"error"`
+			Command struct {
+				Data *struct {
+					Groups []struct {
+						Name    string `json:"name"`
+						Buckets []struct {
+							Window   string    `json:"window"`
+							Left     *float64  `json:"remaining_fraction"`
+							ResetsAt time.Time `json:"reset_time"`
+						} `json:"buckets"`
+					} `json:"groups"`
+				} `json:"data"`
+			} `json:"command"`
+		}
+		if json.Unmarshal(line, &l) != nil || l.Status == "" {
+			return false, nil //nolint:nilerr // a line of another form
+		}
+		if l.Command.Data == nil {
+			return true, errors.New(cmp.Or(l.Error, "its answer has no limits: "+l.Status))
+		}
+		for _, g := range l.Command.Data.Groups {
+			for _, b := range g.Buckets {
+				if b.Left == nil {
+					continue
+				}
+				limit := core.PlanLimit{Of: g.Name, Used: 100 * (1 - *b.Left)}
+				if length, err := time.ParseDuration(b.Window); err == nil {
+					limit.Minutes = int(length.Minutes())
+				} else if b.Window == "weekly" {
+					limit.Minutes = 7 * 24 * 60
+				}
+				if !b.ResetsAt.IsZero() {
+					limit.ResetsAt = b.ResetsAt.UnixMilli()
+				}
+				limits = append(limits, limit)
+			}
+		}
+		return true, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return limits, nil
 }
 
 // agyChoices are what a setting of the session may be, and what it is.

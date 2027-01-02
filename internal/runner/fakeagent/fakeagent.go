@@ -32,6 +32,8 @@
 //	FAKEAGENT_MODEL    the model Codex says it works with, gpt-x unset
 //	FAKEAGENT_MODELS   a file of its answers to the question which models it
 //	                   offers, a line each, in place of the made-up ones
+//	FAKEAGENT_PLAN     a file of its answer to the question how much of its
+//	                   plan is used, in place of the made-up one
 //	FAKEAGENT_VERSION_GATE  when set, --version waits while this file exists
 //	                   (writing FILE.waiting meanwhile)
 package fakeagent
@@ -224,6 +226,8 @@ func run(which string, args []string) int {
 		return signInStatus(which)
 	case slices.Equal(args, []string{"login"}), slices.Equal(args, []string{"auth", "login"}):
 		return signIn()
+	case asksPlan(which, args):
+		return sayPlan(which, os.Stdin)
 	case asksModels(which, args):
 		return sayModels(which, os.Stdin)
 	}

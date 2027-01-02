@@ -286,6 +286,76 @@ func (ClaudeCode) Logged(line []byte) []byte {
 	return fmt.Appendf(nil, `{"type":"stream_event","event":{"type":"content_block_delta","index":%d,"delta":{"type":%s,"bytes":%d}}}`, l.Event.Index, quoted, size)
 }
 
+// AskPlan starts it as to list its models, with no session kept. From
+// 2.1.273 on, its answer to /usage has the numbers as fields.
+func (c ClaudeCode) AskPlan(version string) ([]string, bool) {
+	return append(c.ListModels(""), "--no-session-persistence"), atLeast(version, 2, 1, 273)
+}
+
+// Plan is the usage_report of its own /usage, which the program answers
+// itself: no turn is taken and nothing is billed.
+//
+// The form is the Agent SDK's SDKUsageReport, called experimental there.
+// Recorded from Claude Code 2.1.358 (2027-01-01, scrubbed in
+// testdata/plans/claude.jsonl).
+func (ClaudeCode) Plan(ask Asking) ([]core.PlanLimit, error) {
+	if err := ask.tell(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": "/usage"}}); err != nil {
+		return nil, err
+	}
+	type named struct {
+		Name string `json:"display_name"`
+	}
+	var listed *[]struct {
+		Group    string    `json:"group"`
+		Used     float64   `json:"percent"`
+		ResetsAt time.Time `json:"resets_at"`
+		Scope    struct {
+			Model   named `json:"model"`
+			Surface named `json:"surface"`
+		} `json:"scope"`
+	}
+	err := ask.answer(func(line []byte) (bool, error) {
+		var l struct {
+			Type   string          `json:"type"`
+			Report json.RawMessage `json:"usage_report"`
+		}
+		if json.Unmarshal(line, &l) != nil || l.Type != "result" && len(l.Report) == 0 {
+			return false, nil //nolint:nilerr // a line of another form
+		}
+		if len(l.Report) == 0 {
+			return true, errors.New("its answer has no usage report")
+		}
+		var report struct {
+			Plan struct {
+				Limits json.RawMessage `json:"limits"`
+			} `json:"rate_limits"`
+		}
+		if err := json.Unmarshal(l.Report, &report); err != nil {
+			return true, err
+		}
+		if len(report.Plan.Limits) == 0 {
+			return true, errors.New("it could not get its plan's limits")
+		}
+		return true, json.Unmarshal(report.Plan.Limits, &listed)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if listed == nil {
+		return nil, errors.New("it could not get its plan's limits")
+	}
+	windows := map[string]int{"session": 5 * 60, "weekly": 7 * 24 * 60} // one of another name: its length is not known
+	limits := []core.PlanLimit{}
+	for _, l := range *listed {
+		limit := core.PlanLimit{Of: cmp.Or(l.Scope.Model.Name, l.Scope.Surface.Name), Minutes: windows[l.Group], Used: l.Used}
+		if !l.ResetsAt.IsZero() {
+			limit.ResetsAt = l.ResetsAt.UnixMilli()
+		}
+		limits = append(limits, limit)
+	}
+	return limits, nil
+}
+
 // Env turns the task tools on (TaskCreate, TaskUpdate, …): the plan. Set
 // by the runner on purpose: its reader makes the run's to-do list of
 // them. In the clean setup its own memory of a folder is off: it is kept in

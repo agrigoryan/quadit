@@ -61,7 +61,8 @@ func (r *Runner) signIn(ctx context.Context, program string) reply {
 	}
 	found, _ = r.program(program)
 	if found.SignedIn {
-		r.readModels(ctx) // it offers more now, and who signed it in chooses from that next
+		r.readModels(ctx)        // it offers more now, and who signed it in chooses from that next
+		r.readPlan(ctx, program) // it may be another person's plan now
 	}
 	return done(seam.SignInDone{SignedIn: found.SignedIn})
 }

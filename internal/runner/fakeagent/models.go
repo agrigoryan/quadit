@@ -72,6 +72,8 @@ func sayModels(which string, in io.Reader) int {
 			}
 			say(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "success", "request_id": l.Request, "response": map[string]any{"models": said}}})
 		case len(l.ID) == 0:
+		case l.Method == codexPlan:
+			sayMadeUpPlan(which)
 		case l.Method == "model/list":
 			var said []map[string]any
 			for i, m := range models {

@@ -390,6 +390,7 @@ func (e *Engine) forgetSignIns(ctx context.Context, db store.DB, by string) erro
 	}
 	for _, l := range logins {
 		if _, err := db.Update(ctx, "host_logins", map[string]any{"signed_in": false, "sign_in": core.SignInUnknown, "obs_seq": l.ObsSeq + 1,
+			"plan_limits": nil, "plan_read_at": nil, "plan_asked_at": nil, "plan_wanted_at": nil,
 			"signed_seq": l.ObsSeq + 1, "signed_phase": core.SignedByProbe, "checked_at": now}, store.Eq("account_id", l.AccountID)); err != nil {
 			return err
 		}

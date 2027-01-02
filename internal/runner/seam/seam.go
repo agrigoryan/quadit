@@ -129,6 +129,11 @@ type Engine interface {
 	// and whether it was signed in then: signed out, a program lists fewer,
 	// so that list is kept only where there is none.
 	Models(fence Fence, program string, models []core.Model, signedIn bool) error
+	// PlanRead is what a program said of its plan's limits when it was
+	// asked in setup, nil when it did not say: then the last ones stay.
+	// Passed over once another setup is in force: its sign-in may be
+	// another.
+	PlanRead(fence Fence, program, setup string, limits []core.PlanLimit) error
 	// Observed is the fixed function of a tree's facts: made, none/gone
 	// (with lost), or unknown. Refused on a foreign row, and on a row
 	// owned by any claim or operation but owner.
@@ -417,6 +422,7 @@ type TreeFacts struct {
 // Work is what Pending lists.
 type Work struct {
 	Requests   []Request   `json:"requests"`
+	Plans      []string    `json:"plans,omitempty"` // the programs to ask how much of their plan is used
 	Ending     []Ending    `json:"ending"`
 	Messages   []string    `json:"messages,omitempty"` // the claims whose agent works and has messages waiting (Give)
 	Operations []QueuedOp  `json:"operations"`

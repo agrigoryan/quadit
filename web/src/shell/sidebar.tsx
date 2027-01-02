@@ -13,6 +13,7 @@ import { WorkspaceSwitcher } from "@/shell/workspace-switcher";
 import { IconButton } from "@/ui/button";
 import { SidebarProject } from "@/shell/sidebar-project";
 import { ChatNavItem } from "@/chats/chat-nav-item";
+import { PlanUsage } from "@/insights/agents/plan-usage";
 import { SidebarAgents } from "@/insights/agents/sidebar-agents";
 
 // What the sidebar lists is the table in shell/destinations.tsx; this file only lays it out.
@@ -130,6 +131,7 @@ function SidebarBody({ collapsed }: { collapsed: boolean }) {
       </div>
 
       <div className={cx("flex shrink-0 flex-col gap-px border-t border-line p-2", collapsed && "items-center")}>
+        <PlanUsage collapsed={collapsed} />
         <Places group="foot" slug={slug} collapsed={collapsed} />
       </div>
     </nav>

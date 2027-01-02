@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path"
@@ -79,6 +80,12 @@ type Program interface {
 	// of a person's is touched and no model is called.
 	ListModels(keeps string) []string
 	Models(ask Asking) ([]core.Model, error)
+	// AskPlan is the argument list that starts the program to be asked how
+	// much of its person's plan is used, and whether its version can be asked
+	// that without any of the plan being spent. Plan asks it, in its own way:
+	// every limit of the plan, none for a sign-in of no such limits.
+	AskPlan(version string) ([]string, bool)
+	Plan(ask Asking) ([]core.PlanLimit, error)
 	// SignIn is the command that signs a person in, in the program's own way.
 	SignIn() []string
 	// KeyVar is the variable its API key goes in, for an account of a key.
@@ -585,6 +592,16 @@ func NextTimeOfDay(text, zone string, now time.Time) (time.Time, bool) {
 		next = next.AddDate(0, 0, 1)
 	}
 	return next, true
+}
+
+// atLeast says whether version, as ProgramVersion gives it, is major.minor.patch
+// or later; no for one that cannot be read.
+func atLeast(version string, major, minor, patch int) bool {
+	var is [3]int
+	if _, err := fmt.Sscanf(version, "%d.%d.%d", &is[0], &is[1], &is[2]); err != nil {
+		return false
+	}
+	return slices.Compare(is[:], []int{major, minor, patch}) >= 0
 }
 
 // versionForm finds a program's version in what --version prints

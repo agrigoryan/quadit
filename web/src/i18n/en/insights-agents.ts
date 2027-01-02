@@ -144,6 +144,21 @@ export const agentsStrings = {
   "run.program.codex": "Codex",
   "run.program.agy": "Antigravity",
 
+  // How much of each provider's plan is used.
+  "plans.title": "Plan usage",
+  "plans.percent": "{n}%",
+  "plans.week": "Week",
+  "plans.weekShort": "wk",
+  "plans.days": "{n} day | {n} days",
+  "plans.hours": "{n} hour | {n} hours",
+  "plans.limit": "Limit",
+  "plans.resets": "resets {when}",
+  "plans.old": "{ago} ago",
+  "plans.reading": "Reading…",
+  "plans.signedOut": "Not signed in",
+  "plans.none": "No limits to show",
+  "plans.unknown": "It did not say how much is used",
+
   // Why a queued run waits (core.Waits*): about the person it is for, "you" when that is me.
   "agents.waits.next": "It starts next.",
   "agents.waits.agent_off": "{agent} is suspended or no longer in the workspace, so nothing starts it.",

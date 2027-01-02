@@ -41,6 +41,7 @@ type Call struct {
 	Observed   *seam.WorktreeFacts
 	Quarantine *seam.QuarantineRow
 	Models     []core.Model // as the program listed them
+	Limits     []core.PlanLimit
 }
 
 // Engine is the fake. Its zero value is ready; set the hooks before use.
@@ -433,6 +434,12 @@ func (e *Engine) Programs(ref seam.ProbeRef, _ []seam.Found) error {
 // Models records its call; it answers seam.ErrFence for another fence.
 func (e *Engine) Models(f seam.Fence, program string, models []core.Model, _ bool) error {
 	e.record(Call{Method: "Models", Name: program, Models: models})
+	return e.fenced(f)
+}
+
+// PlanRead records its call; it answers seam.ErrFence for another fence.
+func (e *Engine) PlanRead(f seam.Fence, program, _ string, limits []core.PlanLimit) error {
+	e.record(Call{Method: "PlanRead", Name: program, Limits: limits})
 	return e.fenced(f)
 }
 

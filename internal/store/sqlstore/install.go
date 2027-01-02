@@ -319,6 +319,10 @@ func (in install) Pending(ctx context.Context, binding int64, lapse store.Lapse)
 		binding, core.RequestOpen); err != nil {
 		return p, err
 	}
+	if p.Plans, err = list[core.HostLogin](ctx, in, "", `FROM host_logins WHERE signed_in AND sign_in <> ?
+		AND plan_wanted_at IS NOT NULL AND (plan_asked_at IS NULL OR plan_asked_at < plan_wanted_at) ORDER BY program`, core.SignInAPIKey); err != nil {
+		return p, err
+	}
 	if p.Sources, err = list[core.ProjectSource](ctx, in, "s", `FROM project_sources s JOIN workspaces w ON w.id = s.workspace_id
 		WHERE s.retired_at IS NULL AND w.deleted_at IS NULL AND (s.checked_binding <> ? OR s.answered_seq < s.asked_seq)
 		ORDER BY s.set_at, s.id`, binding); err != nil {

@@ -171,6 +171,8 @@ type Pending struct {
 	Behind []core.Run
 	// Requests are the open host requests.
 	Requests []core.HostRequest
+	// Plans are the sign-ins whose plan's numbers somebody waits for.
+	Plans []core.HostLogin
 	// Sources are the live sources, of workspaces not trashed, whose check
 	// is due: never checked under this binding, or asked again since.
 	Sources []core.ProjectSource

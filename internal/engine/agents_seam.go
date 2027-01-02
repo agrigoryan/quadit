@@ -536,6 +536,9 @@ func (r *Runner) Pending(fence seam.Fence) (seam.Work, error) {
 		}
 		w.Requests = append(w.Requests, req)
 	}
+	for _, l := range p.Plans {
+		w.Plans = append(w.Plans, l.Program)
+	}
 	for _, s := range p.Sources {
 		w.Sources = append(w.Sources, s.ID)
 	}
@@ -636,6 +639,26 @@ func (r *Runner) Models(fence seam.Fence, program string, models []core.Model, s
 	}
 	return seamErr(r.h.Install(r.ctx, func(db store.DB) error {
 		_, err := db.Update(r.ctx, "programs", map[string]any{"models": models}, where...)
+		return err
+	}))
+}
+
+// PlanRead keeps what a program said of its plan's limits (seam.Engine).
+func (r *Runner) PlanRead(fence seam.Fence, program, setup string, limits []core.PlanLimit) error {
+	if err := r.fenced(fence); err != nil {
+		return err
+	}
+	now := r.now()
+	set := map[string]any{"plan_asked_at": now}
+	if limits != nil {
+		set["plan_limits"], set["plan_read_at"] = core.CleanPlanLimits(limits), now
+	}
+	return seamErr(r.h.Install(r.ctx, func(db store.DB) error {
+		var settings core.AgentSettings
+		if there, err := store.Find(r.ctx, db, &settings, store.Eq("id", 1)); err != nil || there && settings.Setup != setup {
+			return err
+		}
+		_, err := db.Update(r.ctx, "host_logins", set, store.Eq("program", program))
 		return err
 	}))
 }

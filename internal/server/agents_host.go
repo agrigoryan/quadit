@@ -54,6 +54,7 @@ func (s *Server) agentsHostRoutes() []route {
 		{"POST /api/v1/admin/agents/sign-in", s.signedIn(s.installAdmin(s.handleSignProgramIn)), "Start a program's own sign-in on the machine that runs the agents, for a person at that machine to finish in their browser: {program}. 202 {request}, answered once it ended: {signed_in}.", "", "install"},
 		{"GET /api/v1/host-requests/{id}", s.signedIn(s.handleShowHostRequest), "One request to the machine that runs the agents: for its asker, an install admin, and a project's admins for a project's request.", "", "install"},
 		{"GET " + w + "/agents/host", s.workspaceMember(s.handleShowAgentsHost), "The install's agents as a member sees them: on, paused, how many at once, programs and sign-ins, and whether the caller can start a sign-in from here. No paths.", "", "orient"},
+		{"GET " + w + "/agents/plans", s.workspaceMember(s.handleShowPlans), "How much of the plan behind each program's sign-in is used: its limits in percent, when each resets, and when they were read. Numbers older than five minutes are read anew, for the next call to find (reading).", "", "orient"},
 		{"GET " + w + "/agents/accounts", s.workspaceMember(s.handleListWorkspaceAccounts), "API-key accounts usable by agents in this workspace (workspace-owned and install-level). Never returns key values.", "", "orient"},
 		{"POST " + w + "/agents/accounts", s.workspaceMember(s.handleCreateWorkspaceAccount), "Add a workspace-owned API-key account for a program: {program, name, api_key}. Workspace person admins with full access only.", "", "admin"},
 		{"PATCH " + w + "/agents/accounts/{id}", s.workspaceMember(s.handleUpdateWorkspaceAccount), "Rename a workspace-owned API-key account or rotate its key: {name?, api_key?}. Workspace person admins with full access only.", "", "admin"},
@@ -418,6 +419,17 @@ func (s *Server) handleShowAgentsHost(x *c) error {
 	}
 	return x.ok(map[string]any{"enabled": a.Enabled, "paused": a.Paused, "parallel": a.Parallel, "programs": programs, "logins": logins,
 		"where": where, "setup": a.Setup, "can_sign_in": s.canSignIn(x)})
+}
+
+func (s *Server) handleShowPlans(x *c) error {
+	plans, asked, err := s.eng.ReadPlans(x.ctx())
+	if err != nil {
+		return err
+	}
+	if asked {
+		s.agentsHost().Wake()
+	}
+	return x.ok(map[string]any{"plans": plans})
 }
 
 // sourceProject is the project of a source route, readable by the caller.

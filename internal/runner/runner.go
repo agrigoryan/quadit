@@ -99,6 +99,7 @@ type timings struct {
 	sessionCheck time.Duration
 	probeWithin  time.Duration // one probe at most
 	modelsWithin time.Duration // one program asked for its models, at most
+	planWithin   time.Duration // one program asked how much of its plan is used, at most
 	signInWithin time.Duration // a person's sign-in in their browser, at most
 	modelsFirst  time.Duration // from the start until they are asked for their models: the work that waited starts first
 	modelsEvery  time.Duration // the programs are asked for their models again: one that updated itself offers others
@@ -115,7 +116,7 @@ func defaultTimings() *timings {
 		round: 5 * time.Second, items: 400 * time.Millisecond, retryFirst: 500 * time.Millisecond, retryMost: 15 * time.Second, writesAfter: 25 * time.Second,
 		idleStart: 5 * time.Minute, idle: 30 * time.Minute, idleInCall: 6 * time.Hour, quiet: defaultQuiet, watchdogTick: 10 * time.Second, ladders: system.DefaultLadders(), drain: 5 * time.Second,
 		attemptWaits: []time.Duration{10 * time.Second, time.Minute}, sessionQuiet: 5 * time.Minute, sessionCheck: 30 * time.Second,
-		probeWithin: 10 * time.Second, modelsWithin: 45 * time.Second, signInWithin: 10 * time.Minute, modelsFirst: 2 * time.Second, modelsEvery: 6 * time.Hour, setupWithin: 8 * time.Minute, goneWithin: 2 * time.Second,
+		probeWithin: 10 * time.Second, modelsWithin: 45 * time.Second, planWithin: 30 * time.Second, signInWithin: 10 * time.Minute, modelsFirst: 2 * time.Second, modelsEvery: 6 * time.Hour, setupWithin: 8 * time.Minute, goneWithin: 2 * time.Second,
 	}
 }
 
@@ -408,6 +409,9 @@ func (r *Runner) round(ctx, work context.Context, grantAfter *time.Time) {
 		}
 		for _, q := range w.Requests {
 			r.chore(work, "request/"+q.ID, func(ctx context.Context) { r.serveRequest(ctx, q) })
+		}
+		for _, p := range w.Plans {
+			r.chore(work, "plan/"+p, func(ctx context.Context) { r.readPlan(ctx, p) })
 		}
 		for _, s := range w.Sources {
 			r.chore(work, "source/"+s, func(ctx context.Context) { r.checkSource(ctx, s) })
@@ -715,6 +719,27 @@ func (r *Runner) readModels(ctx context.Context) {
 		})
 	}
 	asked.Wait()
+}
+
+// readPlan asks a program how much of its plan is used, and tells the
+// engine: that it did not say, too, so that it is not asked at once again.
+func (r *Runner) readPlan(ctx context.Context, program string) {
+	r.mu.Lock()
+	found, there := r.programs[program]
+	setup := r.setup
+	r.mu.Unlock()
+	prog, known := agent.Known(program)
+	if !there || !known {
+		return // not looked for yet: asked once it was found
+	}
+	limits, err := agent.ReadPlan(ctx, prog, found.Path, found.Version, r.prober(setup, r.t.planWithin))
+	if ctx.Err() != nil {
+		return
+	}
+	if err != nil {
+		r.log.Warn("how much of a plan is used was not read", "program", program, "err", r.d.Masker.Text(err.Error()))
+	}
+	r.fenced(r.eng.PlanRead(r.d.Fence, program, setup, limits))
 }
 
 // gitRun is the runner's git, through its groups with owner and the

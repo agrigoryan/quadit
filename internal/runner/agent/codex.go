@@ -79,6 +79,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -147,10 +148,7 @@ const codexNoLevel = "persistent"
 //
 // Recorded from Codex 0.180.0 (2026-12-31, testdata/models/codex.jsonl).
 func (Codex) Models(ask Asking) ([]core.Model, error) {
-	if err := ask.call(1, "initialize", map[string]any{"clientInfo": map[string]any{"name": "quadit", "title": "Quadit", "version": "1"}}, &struct{}{}); err != nil {
-		return nil, err
-	}
-	if err := ask.tell(map[string]any{"method": "initialized"}); err != nil {
+	if err := codexHello(ask); err != nil {
 		return nil, err
 	}
 	var models []core.Model
@@ -189,6 +187,58 @@ func (Codex) Models(ask Asking) ([]core.Model, error) {
 		params["cursor"] = listed.Next
 	}
 	return models, nil
+}
+
+// codexHello opens the app server's talk, as request 1.
+func codexHello(ask Asking) error {
+	if err := ask.call(1, "initialize", map[string]any{"clientInfo": map[string]any{"name": "quadit", "title": "Quadit", "version": "1"}}, &struct{}{}); err != nil {
+		return err
+	}
+	return ask.tell(map[string]any{"method": "initialized"})
+}
+
+// AskPlan starts its app server; one that does not know the question
+// refuses it.
+func (Codex) AskPlan(string) ([]string, bool) { return []string{"app-server"}, true }
+
+// Plan is its account/rateLimits/read: the plan's own limits first, then
+// those it meters apart, by name.
+//
+// Recorded from Codex 0.180.0 (2027-01-01, scrubbed in testdata/plans/codex.jsonl).
+func (Codex) Plan(ask Asking) ([]core.PlanLimit, error) {
+	if err := codexHello(ask); err != nil {
+		return nil, err
+	}
+	type window struct {
+		Used     float64 `json:"usedPercent"`
+		Minutes  int     `json:"windowDurationMins"`
+		ResetsAt int64   `json:"resetsAt"` // seconds
+	}
+	type metered struct {
+		Name      string  `json:"limitName"`
+		Primary   *window `json:"primary"`
+		Secondary *window `json:"secondary"`
+	}
+	var said struct {
+		Own metered            `json:"rateLimits"`
+		All map[string]metered `json:"rateLimitsByLimitId"`
+	}
+	if err := ask.call(2, "account/rateLimits/read", nil, &said); err != nil {
+		return nil, err
+	}
+	all := slices.SortedFunc(maps.Values(said.All), func(a, b metered) int { return cmp.Compare(a.Name, b.Name) })
+	if len(all) == 0 {
+		all = []metered{said.Own}
+	}
+	limits := []core.PlanLimit{}
+	for _, m := range all {
+		for _, w := range []*window{m.Primary, m.Secondary} {
+			if w != nil {
+				limits = append(limits, core.PlanLimit{Of: m.Name, Minutes: w.Minutes, Used: w.Used, ResetsAt: w.ResetsAt * 1000})
+			}
+		}
+	}
+	return limits, nil
 }
 
 // Env is nothing more: Codex is given only the runner's environment.

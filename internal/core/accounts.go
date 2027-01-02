@@ -106,6 +106,14 @@ type HostLogin struct {
 	SignedSeq   int64  `json:"-" db:"signed_seq"`
 	SignedPhase int    `json:"-" db:"signed_phase"`
 	CheckedAt   int64  `json:"checked_at,omitempty" db:"checked_at,null"`
+	// PlanLimits are how much of its plan is used, as the program told it
+	// at PlanReadAt; an answer that did not come leaves the last one.
+	// PlanAskedAt is when it was last asked, PlanWantedAt when somebody
+	// last looked at numbers no longer fresh.
+	PlanLimits   []PlanLimit `json:"-" db:"plan_limits,json"`
+	PlanReadAt   int64       `json:"-" db:"plan_read_at,null"`
+	PlanAskedAt  int64       `json:"-" db:"plan_asked_at,null"`
+	PlanWantedAt int64       `json:"-" db:"plan_wanted_at,null"`
 }
 
 // How a program is signed in on the host (HostLogin.SignIn).

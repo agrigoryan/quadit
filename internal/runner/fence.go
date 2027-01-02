@@ -237,6 +237,13 @@ func (g guarded) Models(fence seam.Fence, program string, models []core.Model, s
 	return g.seenAs("Models", g.e.Models(fence, program, models, signedIn))
 }
 
+func (g guarded) PlanRead(fence seam.Fence, program, setup string, limits []core.PlanLimit) error {
+	if err := g.lost(); err != nil {
+		return err
+	}
+	return g.seenAs("PlanRead", g.e.PlanRead(fence, program, setup, limits))
+}
+
 func (g guarded) Observed(fence seam.Fence, tree string, version int64, facts seam.WorktreeFacts, owner string) (seam.Disk, error) {
 	if err := g.lost(); err != nil {
 		return "", err
