@@ -8,6 +8,7 @@
 
 import { type FormEvent, useRef, useState } from "react";
 import { Link2 } from "lucide-react";
+import { choiceOf } from "@/data/agent-models";
 import { errorMessage } from "@/data/api";
 import { readyFiles, uploadWaiting, type WaitingFile } from "@/data/comment-files";
 import { cx } from "@/lib/cx";
@@ -191,6 +192,7 @@ function SingleDialog({
       ...fields,
       statusId: fields.statusId || undefined,
       assigneeId: fields.assigneeId || undefined,
+      choice: choiceOf(fields),
       epicId: fields.epicId || undefined,
       parentId: fields.parentId || undefined,
       cycleId: draft.cycleId,

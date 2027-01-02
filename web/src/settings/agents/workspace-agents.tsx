@@ -8,16 +8,18 @@ import { type FormEvent, useState } from "react";
 import { errorMessage } from "@/data/api";
 import { useCan } from "@/data/access";
 import { mutate } from "@/data/mutate";
-import { useMe, useRow, useWorkspaceId } from "@/data/selectors";
+import { useProviders } from "@/data/agent-models";
+import { useMe } from "@/data/selectors";
+import { maySetWorkspaceAgents, setAtLimit, useWorkspaceAgents } from "@/data/workspace-agents";
+import { programName } from "@/insights/agents/run-words";
 import { t } from "@/lib/i18n";
 import { NumberField } from "@/admin/setting-form";
+import type { Program } from "@/types/core";
 import type { WorkspaceAgents } from "@/types/workspace-agents";
 import { Button } from "@/ui/button";
-import { FormAlert, FormFoot, Note, SwitchRow } from "@/ui/form";
+import { ProviderMark } from "@/ui/provider-mark";
+import { FormAlert, FormFoot, NativeSelect, Note, SwitchRow } from "@/ui/form";
 import { Card, Rows, Section } from "@/ui/page-layout";
-
-/** The workspace's row; none from a server before the workspace agents. */
-export const useWorkspaceAgents = (): WorkspaceAgents | undefined => useRow("workspace_agents", useWorkspaceId());
 
 /** Whether a number typed for the runs at once may be sent: empty (the ceiling), or 1 up to the ceiling when there is one. */
 export function parallelWrong(value: number | undefined, ceiling: number | null): string {
@@ -100,13 +102,54 @@ function Folders({ roots }: { roots: string[] }) {
   );
 }
 
+/** For each provider there is, what becomes of its work while it is at its usage limit. */
+function AtLimits({ row }: { row: WorkspaceAgents }) {
+  const providers = useProviders();
+  const [refused, setRefused] = useState("");
+  const here = providers.filter((p) => p.waits !== "missing" || row.at_limit?.[p.program]);
+  if (here.length < 2) return null;
+  const set = (program: Program, to: string) => {
+    setRefused("");
+    setAtLimit(row, program, to as Program | "").catch((err: unknown) => setRefused(errorMessage(err)));
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <h4 className="text-sm text-ink">{t("agents.ws.atLimit")}</h4>
+      {here.map(({ program }) => {
+        const provider = programName(program);
+        return (
+          <div key={program} className="flex items-center gap-2 text-sm">
+            <ProviderMark program={program} />
+            <span className="min-w-0 flex-1 truncate">{provider}</span>
+            <NativeSelect
+              aria-label={t("agents.ws.atLimitOf", { provider })}
+              value={row.at_limit?.[program] ?? ""}
+              onChange={(to) => set(program, to)}
+              options={[
+                { value: "", label: t("agents.ws.atLimitWait") },
+                ...here
+                  .filter((other) => other.program !== program)
+                  .map((other) => ({
+                    value: other.program,
+                    label: t("agents.goOnWith", { provider: programName(other.program) }),
+                  })),
+              ]}
+              className="w-56 max-md:w-44"
+            />
+          </div>
+        );
+      })}
+      <p className="text-xs text-ink-3">{t("agents.ws.atLimitHint")}</p>
+      <FormAlert>{refused}</FormAlert>
+    </div>
+  );
+}
+
 /** The section on the workspace's Agents page; nothing when the server sends no row. */
 export function WorkspaceAgentsSection() {
   const row = useWorkspaceAgents();
   const me = useMe();
-  // A workspace admin who is a person without project limits changes it;
-  // an agent or a project-limited admin never does.
-  const admin = useCan().administer && me.kind !== "agent" && (me.scope?.projects?.length ?? 0) === 0;
+  const admin = maySetWorkspaceAgents(useCan(), me);
   const [refused, setRefused] = useState("");
   if (!row) return null;
   if (!row.allowed) {
@@ -149,6 +192,7 @@ export function WorkspaceAgentsSection() {
         ) : (
           <p className="text-sm text-ink-2">{t("agents.ws.limit", { n: row.limit })}</p>
         )}
+        {admin && <AtLimits row={row} />}
         {admin && row.roots && <Folders roots={row.roots} />}
       </div>
     </Section>

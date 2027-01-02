@@ -19,7 +19,7 @@ import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
 import { toast } from "@/lib/toast";
 import { useTaskNav } from "@/nav/task-link";
-import type { Member, Project } from "@/types/core";
+import type { Member, Program, Project } from "@/types/core";
 import type { Outlook } from "@/types/runs";
 import { outlookWords } from "@/detail/run-outlook";
 import { createTask } from "@/tasks/actions";
@@ -65,13 +65,16 @@ export function useAgentsFor(projectId: string | undefined): Member[] {
  * What making the task for the agent would do now, in words; nothing while
  * the server has not said.
  */
-export function OutlookLine({ project, agent }: { project: Project; agent: Member }) {
+export function OutlookLine({ project, agent, program }: { project: Project; agent: Member; program?: Program | "" }) {
   const now = useNow();
   // Read again as runs and members change, and on a beat: the agents' host changing is no event.
-  const { data } = useLive<Outlook>(`/projects/${project.key}/run-outlook?agent=@${agent.handle}`, {
-    only: ["run", "member", "project"],
-    everyMs: 30_000,
-  });
+  const { data } = useLive<Outlook>(
+    `/projects/${project.key}/run-outlook?agent=@${agent.handle}${program ? `&program=${program}` : ""}`,
+    {
+      only: ["run", "member", "project"],
+      everyMs: 30_000,
+    },
+  );
   // A task not made yet is not closed: its project is archived, or a new task there would start in a closed status.
   const words = !data
     ? ""
@@ -170,7 +173,9 @@ export function PromptTaskBox({ project, onMade, autoFocus, className, draft: he
         className="block min-h-16 px-3 pt-2.5 pb-1 text-sm leading-[1.375rem]"
       />
       <div aria-live="polite" className="flex flex-col gap-0.5 px-3 pb-1 text-xs text-ink-2 empty:hidden">
-        {project && agent && text.trim() !== "" && <OutlookLine project={project} agent={agent} />}
+        {project && agent && text.trim() !== "" && (
+          <OutlookLine project={project} agent={agent} program={choice.program} />
+        )}
       </div>
       <div className="flex items-center gap-1 px-1.5 pb-1.5">
         <div className="mr-auto min-w-0">

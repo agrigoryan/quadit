@@ -40,6 +40,7 @@ import { doingNow, planOf } from "@/detail/transcript/plan";
 import { RunFacts, RunFiles } from "@/detail/transcript/run-facts";
 import { RunTree } from "@/detail/transcript/run-place";
 import { RetryButton } from "@/detail/transcript/run-block";
+import { SessionLine } from "@/detail/transcript/session-line";
 import { RunStop, SilentNote, StoppedNote } from "@/detail/transcript/run-stop";
 import { type Folds, useRunWork, useSeen } from "@/detail/transcript/run-work";
 import { useTranscriptShows } from "@/detail/transcript/shows";
@@ -362,15 +363,11 @@ const TurnBlock = ({ agent, children }: { agent: Member | undefined; children: R
 function TurnHead({ turn, agent }: { turn: TurnItem; agent: Member | undefined }) {
   return (
     <>
-      {turn.newSession && turn.run && (
-        <p className="flex items-center gap-2 text-xs text-ink-3">
-          <span aria-hidden className="h-px flex-1 bg-line" />
-          <span className="shrink-0">
-            {t("transcript.newSession", { agent: agent ? `@${agent.handle}` : t("common.agent") })}
-          </span>
-          <span aria-hidden className="h-px flex-1 bg-line" />
-        </p>
-      )}
+      <SessionLine
+        agent={agent ? `@${agent.handle}` : t("common.agent")}
+        newSession={turn.newSession}
+        turnedTo={turn.turnedTo}
+      />
       {turn.named && (
         <p className="flex items-center gap-1.5 text-xs font-medium text-ink">
           <Avatar member={agent} size="xs" />

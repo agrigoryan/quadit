@@ -22,8 +22,8 @@ interface Props {
 export function ModelFields({ draft, set, errors, disabled }: Props) {
   const [typing, setTyping] = useState(false);
   const choice: ModelChoice = { program: draft.program, model: draft.model.trim(), effort: draft.effort };
-  // What is chosen here is the agent's own: there is nothing behind it but the provider.
-  const agent: AgentRuns = { program: draft.program || undefined, account_id: draft.accountId || undefined };
+  // What is chosen here is the agent's own setting, a model its provider does not list as well.
+  const agent: AgentRuns = { ...choice, program: draft.program || undefined, account_id: draft.accountId || undefined };
   const providers = useProviders(agent);
   const models = modelsOn(providers, choice.program);
   // A model named by hand is passed to the provider as it is.

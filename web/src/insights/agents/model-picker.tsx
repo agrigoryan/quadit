@@ -313,7 +313,10 @@ function Choices({
           </Beside>
         )}
       </div>
-      <Beside label={own ?? t("agent.modelOwn", { provider: programName(viewed) })} className="border-t border-line p-1">
+      <Beside
+        label={own ?? t("agent.modelOwn", { provider: programName(viewed) })}
+        className="border-t border-line p-1"
+      >
         <button
           type="button"
           aria-pressed={nothingChosen}

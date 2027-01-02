@@ -4,9 +4,11 @@
 // the admins' switch and runs at once within the ceiling, the folders to
 // admins alone, and the sentence when the install's admin has not allowed it.
 
+import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { clearOutbox } from "@/data/mutate";
+import { queryClient } from "@/data/query";
 import { clearStore, getState, loadBootstrap } from "@/data/store";
 import { WorkspaceAgentsSection, parallelWrong } from "@/settings/agents/workspace-agents";
 import { type FakeServer, fakeServer, refuse } from "@/test/fake-server";
@@ -39,6 +41,8 @@ beforeAll(() => {
 
 beforeEach(() => {
   server = fakeServer();
+  queryClient.clear();
+  server.get("/api/v1/w/acme/agents/host", { programs: [] });
 });
 
 afterEach(() => {
@@ -49,7 +53,11 @@ afterEach(() => {
 function show(me: Member, rows: WorkspaceAgents[]) {
   clearStore();
   loadBootstrap("acme", { seq: 1, me, user: { id: "u1" } as User, workspace, members: [me], workspace_agents: rows });
-  render(<WorkspaceAgentsSection />);
+  render(
+    <QueryClientProvider client={queryClient}>
+      <WorkspaceAgentsSection />
+    </QueryClientProvider>,
+  );
 }
 
 function accept() {
@@ -119,6 +127,35 @@ describe("the workspace's agents", () => {
     cleanup();
     show(admin, [row({ roots: [] })]);
     expect(screen.getByText("None: only an install admin can set a project's folder.")).toBeInTheDocument();
+  });
+
+  it("sets which provider goes on with the work of one at its usage limit, of those there are", async () => {
+    const at = { checked_at: 1, found: true, models: [] };
+    server.get("/api/v1/w/acme/agents/host", {
+      where: "here",
+      programs: [
+        { program: "claude", ...at },
+        { program: "codex", ...at },
+        { program: "agy", ...at, found: false },
+      ],
+      logins: ["claude", "codex", "agy"].map((program) => ({ program, signed_in: true })),
+    });
+    show(admin, [row({ at_limit: { codex: "claude" }, roots: [] })]);
+    const sent = accept();
+    await waitFor(() => expect(screen.queryByLabelText("When Antigravity is at its usage limit")).toBeNull());
+    expect(screen.getByLabelText("When Codex is at its usage limit")).toHaveValue("claude");
+    const claude = screen.getByLabelText("When Claude Code is at its usage limit");
+    expect(claude).toHaveDisplayValue("Wait until it resets");
+    fireEvent.change(claude, { target: { value: "codex" } });
+    await waitFor(() =>
+      expect(sent).toEqual([
+        expect.objectContaining({ type: "workspace.agents.set", args: { at_limit: { claude: "codex" } } }),
+      ]),
+    );
+    expect(getState().collections.workspace_agents.w?.at_limit).toEqual({ codex: "claude", claude: "codex" });
+    fireEvent.change(claude, { target: { value: "" } });
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(getState().collections.workspace_agents.w?.at_limit).toEqual({ codex: "claude" });
   });
 
   it("shows a member the switch it cannot flip and the runs at once in force, and no folders", () => {

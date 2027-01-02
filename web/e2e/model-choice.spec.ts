@@ -1,17 +1,19 @@
-// The model and the reasoning level work is done with, chosen with the one
-// picker (ui/model-picker.tsx) for a task as it is made and on its page,
-// for a chat and for a schedule: the stand-in program is started with them.
+// The provider, the model and the reasoning level work is done with, chosen
+// with the one picker (insights/agents/model-picker.tsx) for a task as it is
+// made and on its page, for a chat and for a schedule: the stand-in program
+// is started with them. And another provider that goes on with a
+// conversation: picked, or offered at a usage limit.
 
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { type AgentsServer, expect, test } from "./agents";
 import { chatOf, WORKSPACE } from "./run";
-import { claudeSays } from "./standin";
+import { claude, claudeSays, type Step } from "./standin";
 
-/** Picks a model's level in the open list by the keyboard, as "Haiku", "High". */
+/** Picks a model and then its level in the open picker, as "Haiku", "High"; the level closes it. */
 async function level(page: Page, model: string, level: string) {
-  await page.getByRole("menuitem", { name: new RegExp(`^${model}`) }).press("ArrowRight");
-  await page.getByRole("menuitemradio", { name: level, exact: true }).press("Enter");
+  await page.getByRole("option", { name: new RegExp(`^${model}`) }).click();
+  await page.getByRole("group", { name: "Reasoning level" }).getByRole("button", { name: level, exact: true }).click();
 }
 
 /** What the program's starts since play were given, as "haiku high". */
@@ -45,7 +47,7 @@ test("a task is made with a model and a level of its own, which its page shows a
   await page.goto(`/${WORKSPACE.slug}/task/${project.key}-1`);
   await expect(page.getByText("Chosen by")).toBeVisible();
   await page.getByRole("button", { name: "Model: Haiku High" }).click();
-  await page.getByRole("menuitem", { name: /^Agent's default/ }).click();
+  await page.getByRole("button", { name: /^Agent's default/ }).click();
   await expect(page.getByRole("button", { name: "Model: Opus" })).toBeVisible();
   await expect(page.getByText("Chosen by")).toHaveCount(0);
 });
@@ -61,10 +63,8 @@ test("a chat's replies and a schedule's have a model and a level of their own", 
   await agents.cli("do", "chat.set_agent", JSON.stringify({ id: key, agent: `@${handle}` }));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/${WORKSPACE.slug}/p/${project.key}/chat`);
-  // On a phone the levels take the list's place.
   await page.getByRole("button", { name: "Model: Opus" }).click();
-  await page.getByRole("menuitem", { name: /^Opus/ }).click();
-  await page.getByRole("menuitemradio", { name: "Max", exact: true }).click();
+  await level(page, "Opus", "Max");
   await expect(page.getByRole("button", { name: "Model: Opus Max" })).toBeVisible();
   await page.locator("[data-comment-box]").fill("How is it going?");
   await page.getByRole("button", { name: "Send" }).click();
@@ -102,4 +102,78 @@ test("a chat's replies and a schedule's have a model and a level of their own", 
   await list.getByRole("button", { name: "Schedule actions" }).click();
   await page.getByRole("menuitem", { name: "Run now" }).click();
   await expect.poll(() => worked(agents), { timeout: 30_000 }).toEqual(["opus max", "haiku low"]);
+});
+
+/** A turn of Codex that ends with `reply`. */
+const codexSays = (reply: string): Step[] => [
+  {
+    out: JSON.stringify({
+      method: "item/completed",
+      params: {
+        threadId: "{session}",
+        turnId: "turn-1",
+        item: { id: "i1", type: "agentMessage", phase: "final_answer", text: reply },
+      },
+    }),
+  },
+  {
+    out: JSON.stringify({
+      method: "turn/completed",
+      params: { threadId: "{session}", turn: { id: "turn-1", status: "completed" } },
+    }),
+  },
+  { closed: true },
+];
+
+test("a chat goes on with another provider, at its usage limit and by choice, and back where it was", async ({
+  page,
+  agents,
+  project,
+  handle,
+}) => {
+  await agents.play(
+    claudeSays("Looking.", "Claude's plan."),
+    [
+      claude.init(),
+      {
+        out: JSON.stringify({
+          type: "rate_limit_event",
+          rate_limit_info: {
+            status: "rejected",
+            resetsAt: Math.floor(Date.now() / 1000) + 3600,
+            rateLimitType: "five_hour",
+          },
+          session_id: "{session}",
+        }),
+      },
+      {
+        out: JSON.stringify({
+          type: "result",
+          subtype: "success",
+          is_error: true,
+          result: "You've hit your limit",
+          session_id: "{session}",
+        }),
+      },
+      { exit: 1 },
+    ],
+    codexSays("Codex's gate."),
+  );
+  const key = await chatOf(page, project.key);
+  await agents.cli("do", "chat.set_agent", JSON.stringify({ id: key, agent: `@${handle}` }));
+  await page.goto(`/${WORKSPACE.slug}/p/${project.key}/chat`);
+  const ask = async (what: string) => {
+    await page.locator("[data-comment-box]").fill(what);
+    await page.getByRole("button", { name: "Send" }).click();
+  };
+  await ask("Plan the boss");
+  await expect(page.getByText("Claude's plan.")).toBeVisible({ timeout: 30_000 });
+  await ask("And the gate?");
+  await page.getByRole("button", { name: "Continue with Codex" }).click({ timeout: 30_000 });
+  await expect(page.getByText("Codex's gate.")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText(`@${handle} works with Codex from here`)).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Model: GPT/ })).toBeVisible();
+  const [first, , codex] = (await agents.starts()).filter((s) => s.argv);
+  expect(codex?.stdin).toContain("Claude's plan."); // what was said before, told to the one that was not there
+  expect(first?.argv).toContain("--session-id");
 });

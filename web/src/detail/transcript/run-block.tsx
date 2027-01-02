@@ -38,6 +38,7 @@ import { ReviewNotes } from "@/detail/transcript/review-notes";
 import { RunFacts, RunFiles } from "@/detail/transcript/run-facts";
 import { RunTree } from "@/detail/transcript/run-place";
 import { NewSessionDialog } from "@/detail/transcript/new-session";
+import { SessionLine } from "@/detail/transcript/session-line";
 import { RunStop, SilentNote, StoppedNote } from "@/detail/transcript/run-stop";
 import { type Folds, useRunWork, useSeen } from "@/detail/transcript/run-work";
 import { useTranscriptShows } from "@/detail/transcript/shows";
@@ -113,7 +114,7 @@ interface Props extends Shared {
 
 export function RunBlock({ question, waits: told, now, retryable, fresh, ...shared }: Props) {
   const { item, folds, on, readOnly, files, history } = shared;
-  const { run, reply, repliedOn, newSession } = item;
+  const { run, reply, repliedOn, newSession, turnedTo } = item;
   const agent = useMember(run.agent_id);
   const askedBy = useMember(run.asked_by);
   const task = useThreadTaskOrChat(run.thread_id);
@@ -158,13 +159,7 @@ export function RunBlock({ question, waits: told, now, retryable, fresh, ...shar
 
   return (
     <div className="flex flex-col gap-2.5">
-      {newSession && (
-        <p className="flex items-center gap-2 text-xs text-ink-3">
-          <span aria-hidden className="h-px flex-1 bg-line" />
-          <span className="shrink-0">{t("transcript.newSession", { agent: handle })}</span>
-          <span aria-hidden className="h-px flex-1 bg-line" />
-        </p>
-      )}
+      <SessionLine agent={handle} newSession={newSession} turnedTo={turnedTo} />
       <article
         ref={block}
         aria-label={t("transcript.block", { agent: handle, title })}

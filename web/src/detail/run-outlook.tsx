@@ -104,7 +104,7 @@ export function outlookWords(outlook: Outlook, agent: Member, project: string, n
     default: {
       const why = waitsWords(
         { ...outlook, reason: outlook.outlook },
-        { person: null, agent: name, program: programName(agent.program), project },
+        { person: null, agent: name, program: programName(outlook.program ?? agent.program), project },
         now,
       );
       return why && `${t("comment.outlook.waits", { agent: name })} ${why}`;

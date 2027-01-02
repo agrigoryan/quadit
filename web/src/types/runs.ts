@@ -4,6 +4,7 @@
 // and what addressing an agent would do now (engine.Outlook). The words
 // each can hold are generated from the server (types/runs.gen.ts).
 
+import type { Program } from "@/types/core";
 import type { NotificationType } from "@/types/plan";
 import type { blockedCauses, outlooks, runReasons, runStates, waitsReasons } from "@/types/runs.gen";
 import type { SourceMode } from "@/types/sources";
@@ -140,7 +141,11 @@ export interface WaitsFor {
   cause?: BlockedCause;
   /** blocked, elsewhere: the branch that task's work is in, and the one it is to get into. */
   apart?: { from: string; into: string };
+  /** What keeps it is on the machine that runs the agents: the provider it is to be made with. */
+  program?: Program;
   until?: number;
+  /** account_held: the providers it would go on with at once, were one chosen for its task or its chat. */
+  goes_on_with?: Program[];
   /** busy: how many runs the server has going, of how many at once (4.4). */
   busy?: { running: number; parallel: number };
 }
@@ -161,6 +166,8 @@ export interface Outlook {
   cause?: BlockedCause;
   /** blocked, elsewhere: the branch that task's work is in, and the one it is to get into. */
   apart?: { from: string; into: string };
+  /** The provider its run would be made with, where the machine that runs the agents keeps it. */
+  program?: Program;
   until?: number;
   /** starts: the mode of the source it would start in, in place or in the task's own worktree. */
   mode?: SourceMode;

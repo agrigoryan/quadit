@@ -26,6 +26,8 @@ type Outlook struct {
 	Task    string `json:"task,omitempty"`
 	Cause   string `json:"cause,omitempty"`
 	Apart   *Apart `json:"apart,omitempty"`
+	// Program is the one its run would be made with, where the install keeps it.
+	Program string `json:"program,omitempty"`
 	Until   int64  `json:"until,omitempty"`
 	// Mode is, when it starts, the mode of the source it would start in:
 	// in place, or in the task's own worktree.
@@ -144,7 +146,7 @@ func (e *Engine) runOutlook(ctx context.Context, db store.DB, agent core.Member,
 	}
 	facts.settle()
 	pl, w := facts.of(run)
-	o := Outlook{Outlook: w.Reason, Task: w.Task, Cause: w.Cause, Apart: w.Apart, Until: w.Until, taskProject: w.taskProject}
+	o := Outlook{Outlook: w.Reason, Task: w.Task, Cause: w.Cause, Apart: w.Apart, Program: w.Program, Until: w.Until, taskProject: w.taskProject}
 	if w.Reason == "" {
 		o.Outlook, o.Mode = OutlookStarts, pl.mode
 	}

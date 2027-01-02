@@ -162,6 +162,14 @@ func TestWorkAtALimitGoesOnWithAnotherProgram(t *testing.T) {
 		g, key := sw.atWork()
 		sw.finished(g, seam.Ended{State: core.RunFailed, Reason: core.RunUsageLimit, SessionGen: 1})
 		sw.noGrant()
+		if w := sw.waitsFor(key); w.Reason != core.WaitsAccountHeld || w.Program != core.ProgramClaude || !slices.Contains(w.GoesOnWith, core.ProgramCodex) || slices.Contains(w.GoesOnWith, core.ProgramClaude) {
+			t.Errorf("it waits: %+v", w)
+		}
+		sw.limited(core.ProgramCodex)
+		if w := sw.waitsFor(key); slices.Contains(w.GoesOnWith, core.ProgramCodex) {
+			t.Errorf("with both at their limit it waits: %+v", w)
+		}
+		sw.install("accounts", map[string]any{"held_until": nil, "held_reason": nil}, store.Eq("program", core.ProgramCodex))
 		sw.do(sw.owner.ID, "task.update", M{"id": key, "program": "codex"})
 		on := sw.turn("Done.")
 		if on.Agent.Program != core.ProgramCodex || on.Session.Resume || !on.Session.Turned || !slices.Contains(texts(on.Items), "Draw it.") {
@@ -205,4 +213,14 @@ func TestTheWorkspacesProgramForALimit(t *testing.T) {
 		sw.say(key, "Go on")
 		sw.noGrant()
 	})
+}
+
+// waitsFor is why the requested run on the task with key waits.
+func (sw *seamWorld) waitsFor(key string) engine.WaitsFor {
+	sw.t.Helper()
+	var run core.Run
+	sw.ok("the run waiting", sw.db().Get(sw.ctx(), &run, store.Eq("thread_id", sw.task(key).ThreadID), store.Eq("state", core.RunRequested)))
+	waits, err := sw.e.RunsWaitFor(sw.ctx(), sw.db(), []core.Run{run}, sw.e.Now())
+	sw.ok("waits", err)
+	return waits[run.ID]
 }

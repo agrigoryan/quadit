@@ -17,6 +17,7 @@ export const transcript = {
   "transcript.readStuck": "the server's answer could not be followed",
   "transcript.showEarlier": "Show earlier ({n})",
   "transcript.newSession": "{agent} started afresh: it does not remember what is above",
+  "transcript.turnedTo": "{agent} works with {provider} from here",
   "transcript.took": "took {duration}",
   // Nothing has come of it for longer than a start takes.
   "transcript.silent": "Nothing from {agent} for {duration}, longer than usual. You can stop it and ask again.",
