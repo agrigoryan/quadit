@@ -1,16 +1,17 @@
-// The model and the reasoning level a task's agent works on it with, chosen
+// The provider, the model and the reasoning level a task's agent works on it with, chosen
 // for this task alone; nothing chosen, the agent's own. Whoever chose them
 // (a person, or the agent that made the task) is named, and so is what comes
-// of a choice the agent's program does not take as it is.
+// of a choice that is not taken as it is.
 
-import { lastKnownName, levelName, useModelsFor } from "@/data/agent-models";
+import { choiceOf, lastKnownName, levelName, useProviders, worksWith } from "@/data/agent-models";
 import { useMember } from "@/data/selectors";
 import { who } from "@/detail/data";
+import { choiceNote, ModelPicker } from "@/insights/agents/model-picker";
+import { programName } from "@/insights/agents/run-words";
 import { t } from "@/lib/i18n";
 import { setModel } from "@/tasks/actions";
 import { PropRow } from "@/tasks/properties/panel-row";
 import { asText, type CreateProps, type PanelProps, type TaskProperty } from "@/tasks/properties/property";
-import { choiceNote, ModelPicker } from "@/ui/model-picker";
 
 /** The task's assignee, when that is an agent with a program. */
 function useTaskAgent(assigneeId: string | undefined) {
@@ -20,11 +21,11 @@ function useTaskAgent(assigneeId: string | undefined) {
 
 function Row({ task, readOnly, takeControl }: PanelProps) {
   const agent = useTaskAgent(task.assignee_id);
-  const models = useModelsFor(agent);
+  const providers = useProviders(agent);
   if (!agent) return null;
-  const choice = { model: task.model ?? "", effort: task.effort ?? "" };
+  const choice = choiceOf(task);
   const after = [
-    choiceNote(models, agent, choice, agent.name),
+    choiceNote(providers, worksWith(providers, agent, choice), choice),
     task.model_by && t("works.chosenBy", { who: who(task.model_by) }),
   ]
     .filter(Boolean)
@@ -33,10 +34,10 @@ function Row({ task, readOnly, takeControl }: PanelProps) {
     <PropRow label={t("prop.model")}>
       <ModelPicker
         ref={takeControl}
-        models={models}
-        base={agent}
+        providers={providers}
+        agent={agent}
         own={t("works.own")}
-        {...choice}
+        choice={choice}
         look="row"
         disabled={readOnly}
         onPick={(picked) => setModel(task, picked)}
@@ -48,15 +49,14 @@ function Row({ task, readOnly, takeControl }: PanelProps) {
 
 function Create({ value, onChange }: CreateProps) {
   const agent = useTaskAgent(value.assigneeId);
-  const models = useModelsFor(agent);
+  const providers = useProviders(agent);
   if (!agent) return null;
   return (
     <ModelPicker
-      models={models}
-      base={agent}
+      providers={providers}
+      agent={agent}
       own={t("works.own")}
-      model={value.model}
-      effort={value.effort}
+      choice={choiceOf(value)}
       look="pill"
       onPick={onChange}
     />
@@ -69,6 +69,11 @@ export const model = {
   Panel: Row,
   Create,
   timeline: [
+    {
+      field: "program",
+      say: (c) =>
+        c.to ? t("timeline.provider", { provider: programName(asText(c.to)) }) : t("timeline.providerCleared"),
+    },
     {
       field: "model",
       say: (c) => (c.to ? t("timeline.model", { model: lastKnownName(asText(c.to)) }) : t("timeline.modelCleared")),

@@ -69,6 +69,7 @@ export interface Changes {
   };
   "chat.set_model": {
     id: string;
+    program?: string | null;
     model?: string | null;
     effort?: string | null;
   };
@@ -304,6 +305,7 @@ export interface Changes {
     what: string;
     details?: string;
     agent: string;
+    program?: string;
     model?: string;
     effort?: string;
   };
@@ -619,6 +621,7 @@ export interface Changes {
     chat: string;
     body: string;
     timing: Timing | null;
+    program?: string;
     model?: string;
     effort?: string;
   };
@@ -632,6 +635,7 @@ export interface Changes {
     id: string;
     body?: string | null;
     timing?: Timing | null;
+    program?: string | null;
     model?: string | null;
     effort?: string | null;
     paused?: boolean | null;
@@ -721,6 +725,7 @@ export interface Changes {
     keep_estimate?: boolean;
     labels?: string[];
     review?: string;
+    program?: string;
     model?: string;
     effort?: string;
     merge_into?: string;
@@ -781,6 +786,7 @@ export interface Changes {
     archived?: boolean | null;
     handoff_limit?: number | null;
     review?: string | null;
+    program?: string | null;
     model?: string | null;
     effort?: string | null;
     merge_into?: string | null;
@@ -862,6 +868,7 @@ export interface Changes {
   "workspace.agents.set": {
     enabled?: boolean | null;
     parallel?: number | null;
+    at_limit?: Record<string, string>;
   };
   "workspace.delete": {
     confirm: string;

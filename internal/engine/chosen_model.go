@@ -1,7 +1,7 @@
-// The model and the reasoning level chosen for one piece of work, where that
-// is not what its agent is set to: a task, the replies in a chat, those to
-// a schedule's messages. They count from the next run (grantFacts,
-// core.Works).
+// The program, the model and the reasoning level chosen for one piece of
+// work, where that is not what its agent is set to: a task, the replies in a
+// chat, those to a schedule's messages. They count from the next run
+// (core.Works).
 
 package engine
 
@@ -38,108 +38,176 @@ func levelNamed(said string) (string, error) {
 	return level, nil
 }
 
-// chosenModel is the model and the level chosen for work of agentID's, given
-// those chosen before and what is said of each now, nil for one not said. A
-// level the model does not take is kept, and lowered as a run starts.
-func (c *cx) chosenModel(agentID, model, effort string, sayModel, sayEffort *string) (string, string, error) {
+// saidChoice is what a change says of the program, the model and the level
+// of some work, nil for each it does not say.
+type saidChoice struct{ program, model, effort *string }
+
+// choose is what is chosen for work of agentID's, given what was before and
+// what is said now. A model said without a program is of the one
+// chosen before, else the agent's own; another program leaves the model
+// before behind. A level the model does not take is kept, and lowered as a
+// run starts.
+func (c *cx) choose(agentID string, before core.ModelChoice, said saidChoice) (core.ModelChoice, error) {
+	now := before
 	var err error
-	if sayEffort != nil {
-		if effort, err = levelNamed(*sayEffort); err != nil {
-			return "", "", err
+	if said.effort != nil {
+		if now.Effort, err = levelNamed(*said.effort); err != nil {
+			return before, err
 		}
 	}
-	if sayModel != nil {
-		if model, err = c.modelNamed(agentID, model, strings.TrimSpace(*sayModel)); err != nil {
-			return "", "", err
+	if said.program != nil {
+		now.Program = strings.ToLower(strings.TrimSpace(*said.program))
+		if now.Program == asSet {
+			now.Program = ""
+		}
+		if now.Program != "" && !slices.Contains(core.Programs, now.Program) {
+			return before, oneOf("program", "program", now.Program, append(slices.Clone(core.Programs), asSet))
+		}
+		if now.Program != before.Program {
+			now.Model = ""
 		}
 	}
-	return model, effort, nil
+	if said.model == nil {
+		return now, nil
+	}
+	own, err := c.programOf(agentID)
+	if err != nil {
+		return before, err
+	}
+	name := strings.TrimSpace(*said.model)
+	if name == "" || strings.EqualFold(name, asSet) {
+		now.Model = ""
+		if said.program == nil && now.Program == own {
+			now.Program = "" // it came with the model
+		}
+		return now, nil
+	}
+	if now.Program = cmp.Or(now.Program, own); now.Program == "" {
+		return before, invalid("model", "a model is one of a program's: say which with program=, or first assign the task to an agent, or pick who answers in the chat")
+	}
+	if name == before.Model && now.Program == before.Program {
+		now.Model = name // it stays, offered or not
+		return now, nil
+	}
+	now.Model, err = c.modelNamed(now.Program, name)
+	return now, err
 }
 
-// chooseModel applies what is said of the model and the level t's agent
-// works on it with. An agent working by itself does not change
-// what another chose: that may have been a person's word, passed on.
-func (c *cx) chooseModel(t *core.Task, model, effort *string) error {
-	before := *t
-	var err error
-	if t.Model, t.Effort, err = c.chosenModel(t.AssigneeID, t.Model, t.Effort, model, effort); err != nil {
-		return err
+// programOf is the program agentID is set to, "" for no agent.
+func (c *cx) programOf(agentID string) (string, error) {
+	var agent core.Member
+	if agentID == "" {
+		return "", nil
 	}
-	if t.Model == before.Model && t.Effort == before.Effort {
-		return nil
+	_, err := store.Find(c.ctx, c.tx, &agent, store.Eq("user_id", agentID))
+	return agent.Program, err
+}
+
+// modelNamed is the id of the model of program said.
+func (c *cx) modelNamed(program, said string) (string, error) {
+	var p core.Program
+	if _, err := store.Find(c.ctx, c.tx, &p, store.Eq("program", program)); err != nil {
+		return "", err
+	}
+	if len(p.Models) == 0 {
+		return "", invalid("model", "%s has not said yet which models it has: leave the model out", program)
+	}
+	m, ok := core.ModelNamed(p.Models, said)
+	if !ok {
+		ids := []string{asSet}
+		for _, m := range p.Models {
+			ids = append(ids, m.ID)
+		}
+		return "", oneOf("model", "model of "+program, said, ids)
+	}
+	return m.ID, nil
+}
+
+// chooseFor applies what is said of what t's agent works on it with. An
+// agent working by itself does not change what another chose: that may have
+// been a person's word, passed on.
+func (c *cx) chooseFor(t *core.Task, said saidChoice) error {
+	before := *t
+	now, err := c.choose(t.AssigneeID, t.Chosen(), said)
+	if err != nil || now == before.Chosen() {
+		return err
 	}
 	if _, persons, err := c.personsWord(); err != nil {
 		return err
 	} else if !persons && before.ModelBy != "" && before.ModelBy != c.actor.UserID {
 		return forbidden("someone else chose the model and the reasoning level of %s: a person changes them, or an agent a person asks in a chat", cmp.Or(t.Key, "this task"))
 	}
-	t.ModelBy = c.actor.UserID
-	if t.Model == "" && t.Effort == "" {
+	t.Program, t.Model, t.Effort, t.ModelBy = now.Program, now.Model, now.Effort, c.actor.UserID
+	if now == (core.ModelChoice{}) {
 		t.ModelBy = ""
 	}
 	return nil
 }
 
-// modelNamed is the id of the model said, one agentID's program offers; ""
-// for asSet. The one chosen before stays, offered or not.
-func (c *cx) modelNamed(agentID, before, said string) (string, error) {
-	switch {
-	case said == "" || strings.EqualFold(said, asSet):
-		return "", nil
-	case said == before:
-		return said, nil
-	}
-	var agent core.Member
-	if agentID != "" {
-		if _, err := store.Find(c.ctx, c.tx, &agent, store.Eq("user_id", agentID)); err != nil {
-			return "", err
-		}
-	}
-	if agent.Program == "" {
-		return "", invalid("model", "a model is chosen for the agent that does the work: assign the task to one, or pick who answers in the chat, first")
-	}
-	var program core.Program
-	if _, err := store.Find(c.ctx, c.tx, &program, store.Eq("program", agent.Program)); err != nil {
-		return "", err
-	}
-	if len(program.Models) == 0 {
-		return "", invalid("model", "@%s's program has not said yet which models it has: leave the model out", agent.Handle)
-	}
-	m, ok := core.ModelNamed(program.Models, said)
-	if !ok {
-		ids := []string{asSet}
-		for _, m := range program.Models {
-			ids = append(ids, m.ID)
-		}
-		return "", oneOf("model", "model of @"+agent.Handle, said, ids)
-	}
-	return m.ID, nil
-}
-
-// chosenFor is what was chosen for what run is of, the nearest first
-// (core.Works): a task's for its assignee's own work on it; a schedule's
-// for the replies to it alone, then its chat's. A review of the task, or
-// another agent asked something there, works as that agent is set.
-func (c *cx) chosenFor(run core.Run, w Work) ([]core.ModelChoice, error) {
+// chosenIn is what was chosen for what run is of, w, the nearest first
+// (core.Works): a task's for its assignee's own work on it; for a reply in
+// a chat, what was for the schedule it answers alone, then the chat's. A
+// review of the task, or another agent asked something there, works as that
+// agent is set.
+func chosenIn(run core.Run, w Work, schedule core.Schedule) []core.ModelChoice {
 	switch {
 	case w.Chat != nil:
-		chats := core.ModelChoice{Model: w.Chat.Model, Effort: w.Chat.Effort}
-		s, err := c.scheduleAlone(run)
-		return []core.ModelChoice{{Model: s.Model, Effort: s.Effort}, chats}, err
+		return []core.ModelChoice{schedule.Chosen(), w.Chat.Chosen()}
 	case w.Task != nil && run.ReviewID == "" && run.AgentID == w.Task.AssigneeID:
-		return []core.ModelChoice{{Model: w.Task.Model, Effort: w.Task.Effort}}, nil
+		return []core.ModelChoice{w.Task.Chosen()}
 	}
-	return nil, nil
+	return nil
+}
+
+// readChosen is what was chosen for each of runs (chosenIn), by run; works
+// are what they are of.
+func (r runReads) readChosen(runs []core.Run, works map[core.ThreadID]Work) (map[string][]core.ModelChoice, error) {
+	var chats []core.ChatID
+	for _, run := range runs {
+		if w := works[run.ThreadID]; w.Chat != nil {
+			chats = append(chats, w.Chat.ID)
+		}
+	}
+	schedules, err := store.ListIn[core.Schedule](r.ctx, r.db, "chat_id", chats)
+	if err != nil {
+		return nil, err
+	}
+	// Which schedule a run answers is asked only where one chose something.
+	choosing := map[core.ChatID]bool{}
+	for _, s := range schedules {
+		if s.Chosen() != (core.ModelChoice{}) {
+			choosing[s.ChatID] = true
+		}
+	}
+	out := make(map[string][]core.ModelChoice, len(runs))
+	for _, run := range runs {
+		w := works[run.ThreadID]
+		var s core.Schedule
+		if w.Chat != nil && choosing[w.Chat.ID] {
+			if s, err = r.scheduleAlone(run); err != nil {
+				return nil, err
+			}
+		}
+		out[run.ID] = chosenIn(run, w, s)
+	}
+	return out, nil
+}
+
+// chosenProgram is the program run was chosen to be made with, as agent and
+// its work are now.
+func (r runReads) chosenProgram(run core.Run, agent core.Member, w Work) (string, error) {
+	chosen, err := r.readChosen([]core.Run{run}, map[core.ThreadID]Work{run.ThreadID: w})
+	return core.Works(nil, agent, chosen[run.ID]...).Program, err
 }
 
 // scheduleAlone is the schedule whose message run answers, the last to post
 // of several; none once a person's own words are among what it answers.
-func (c *cx) scheduleAlone(run core.Run) (core.Schedule, error) {
+func (r runReads) scheduleAlone(run core.Run) (core.Schedule, error) {
 	var s core.Schedule
-	ids, asked, err := c.schedulesOf(run)
+	ids, asked, err := r.schedulesOf(run)
 	if err != nil || asked || len(ids) == 0 {
 		return s, err
 	}
-	_, err = store.Find(c.ctx, c.tx, &s, store.Eq("id", ids[len(ids)-1]))
+	_, err = store.Find(r.ctx, r.db, &s, store.Eq("id", ids[len(ids)-1]))
 	return s, err
 }

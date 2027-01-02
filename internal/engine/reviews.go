@@ -339,7 +339,7 @@ func (c *cx) tellDone(t core.Task, st ReviewStanding) error {
 // done now. With no agent to review it, that person is asked.
 func (c *cx) askReview(t core.Task, st ReviewStanding) error {
 	tree := st.tree
-	builder, asker, err := c.workedBy(t, tree)
+	builder, built, asker, err := c.workedBy(t, tree)
 	if err != nil || builder == "" {
 		return err
 	}
@@ -356,7 +356,7 @@ func (c *cx) askReview(t core.Task, st ReviewStanding) error {
 	if !may {
 		return nil
 	}
-	reviewer, err := c.chooseReviewer(t, builder)
+	reviewer, err := c.chooseReviewer(t, builder, built)
 	if err != nil {
 		return err
 	}
@@ -406,17 +406,17 @@ func (c *cx) askReview(t core.Task, st ReviewStanding) error {
 	})
 }
 
-// workedBy is the agent that last worked in tree, and the person it was
-// for: who a review's findings go back to.
-func (c *cx) workedBy(t core.Task, tree core.Worktree) (agent, person string, err error) {
+// workedBy is the agent that last worked in tree, with which program, and
+// the person it was for: who a review's findings go back to.
+func (c *cx) workedBy(t core.Task, tree core.Worktree) (agent, program, person string, err error) {
 	last, there, err := c.lastIn(tree)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	if !there {
-		return tree.AgentID, t.AskedBy, nil
+		return tree.AgentID, "", t.AskedBy, nil
 	}
-	return last.AgentID, cmp.Or(last.AskedBy, t.AskedBy), nil
+	return last.AgentID, last.Program, cmp.Or(last.AskedBy, t.AskedBy), nil
 }
 
 // lastIn is the last run that ended working in tree as its own source, a
@@ -438,20 +438,21 @@ func (c *cx) lastIn(tree core.Worktree) (core.Run, bool, error) {
 	return last[0], true, nil
 }
 
-// chooseReviewer is who reviews a change of builder's in t's project: the
-// agent the project names, while it can work there; else one that runs
-// another program than the builder's, which sees what the builder's misses;
-// else another agent; else the builder itself, whose review starts with nothing of its own work
+// chooseReviewer is who reviews a change builder made with program built
+// ("" for the one it is set to) in t's project: the agent the project names,
+// while it can work there; else one that runs another program, which sees
+// what that one misses, builder itself the last of them; else another agent;
+// else the builder itself, whose review starts with nothing of its own work
 // in mind. "" when none of them can work there now.
-func (c *cx) chooseReviewer(t core.Task, builder string) (string, error) {
+func (c *cx) chooseReviewer(t core.Task, builder, built string) (string, error) {
 	var pr core.Project
 	if err := c.tx.Get(c.ctx, &pr, store.Eq("id", t.ProjectID)); err != nil {
 		return "", err
 	}
-	return c.e.reviewerFor(c.reads(), pr, builder)
+	return c.e.reviewerFor(c.reads(), pr, builder, built)
 }
 
-func (e *Engine) reviewerFor(r runReads, pr core.Project, builder string) (string, error) {
+func (e *Engine) reviewerFor(r runReads, pr core.Project, builder, built string) (string, error) {
 	var agents []core.Member
 	if err := r.db.List(r.ctx, &agents, store.Q{Where: []store.Cond{store.Eq("kind", core.KindAgent), store.Null("removed_at"), store.Null("suspended_at")},
 		Order: "created_at,user_id"}); err != nil {
@@ -462,30 +463,27 @@ func (e *Engine) reviewerFor(r runReads, pr core.Project, builder string) (strin
 	if err != nil {
 		return "", err
 	}
-	able := func(a core.Member) bool {
-		_, signedIn := o.accountFor(a)
-		return signedIn && (o.programs[a.Program].Found || o.settings.Isolation == core.IsolationContainer)
-	}
-	programOf := ""
 	for _, a := range agents {
 		if a.UserID == builder {
-			programOf = a.Program
+			built = cmp.Or(built, a.Program)
 		}
 	}
-	var other, same, itself string
+	var other, itsOther, same, itself string
 	for _, a := range agents {
 		switch {
 		case pr.Settings != nil && a.UserID == pr.Settings.Reviewer:
 			return a.UserID, nil // chosen: it waits for its sign-in, as any run does
+		case a.UserID == builder && a.Program != built && o.able(a, a.Program):
+			itsOther = a.UserID
 		case a.UserID == builder:
 			itself = a.UserID
-		case other == "" && a.Program != programOf && able(a):
+		case other == "" && a.Program != built && o.able(a, a.Program):
 			other = a.UserID
-		case same == "" && a.Program == programOf && able(a):
+		case same == "" && a.Program == built && o.able(a, a.Program):
 			same = a.UserID
 		}
 	}
-	return cmp.Or(other, same, itself), nil
+	return cmp.Or(other, itsOther, same, itself), nil
 }
 
 // openReview is the review of t under way, if there is one.

@@ -155,6 +155,7 @@ export interface Chat {
   number: number;
   agent_id?: string;
   context_from_seq?: number;
+  program?: string;
   model?: string;
   effort?: string;
   created_at: number;
@@ -740,6 +741,15 @@ export interface Option {
   rank: string;
 }
 
+export interface ParkedSession {
+  session_id: string;
+  thread_id: string;
+  program: string;
+  native_session: string;
+  folder: string;
+  binding: number;
+}
+
 export interface Passkey {
   id: string;
   user_id: string;
@@ -1078,6 +1088,7 @@ export interface Schedule {
   created_by: string;
   body: string;
   timing: Timing;
+  program?: string;
   model?: string;
   effort?: string;
   next_at?: number;
@@ -1170,6 +1181,7 @@ export interface Task {
   asked_by?: string;
   review?: string;
   review_by?: string;
+  program?: string;
   model?: string;
   effort?: string;
   model_by?: string;
@@ -1377,6 +1389,7 @@ export interface WorkspaceAgents {
   roots: string[] | null;
   enabled: boolean;
   parallel?: number | null;
+  at_limit: Record<string, string> | null;
   updated_seq: number;
 }
 

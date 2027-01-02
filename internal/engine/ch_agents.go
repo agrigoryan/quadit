@@ -239,6 +239,9 @@ func agentUpdate(c *cx, a agentUpdateArgs) error {
 			return err
 		}
 		for _, conv := range convs {
+			if _, err := c.tx.Delete(c.ctx, "parked_sessions", store.Eq("session_id", conv.ID)); err != nil {
+				return err
+			}
 			if _, err := c.tx.Update(c.ctx, "agent_sessions", map[string]any{
 				"native_session": "",
 				"session_state":  core.SessionNone,

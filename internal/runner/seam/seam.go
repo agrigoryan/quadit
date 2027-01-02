@@ -316,6 +316,9 @@ type GrantSession struct {
 	// Lost: the agent had a session here it does not go on in, and not since
 	// a person reset the context, who wants it to know nothing of before.
 	Lost bool `json:"lost"`
+	// Turned: the agent last worked here with another program, so what it
+	// did then is in no session of this one's.
+	Turned bool `json:"turned,omitempty"`
 	// Plan and Mark are the session's row: its to-do list and its file as
 	// its last run left them.
 	Plan *wire.SessionPlan `json:"plan,omitempty"`

@@ -839,6 +839,24 @@ func TestWhoReviews(t *testing.T) {
 	})
 }
 
+// TestTheProgramThatBuiltDecidesWhoReviews: a change made with another
+// program than its agent's own is reviewed by one with a third, or that
+// agent with its own, not by an agent with the program that made it.
+func TestTheProgramThatBuiltDecidesWhoReviews(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		rs := reviewWorld(t, st, M{"review": "every"})
+		if _, err := rs.db().Update(rs.ctx(), "runs", map[string]any{"program": core.ProgramCodex}, store.Eq("id", rs.g.Ref.Run)); err != nil {
+			t.Fatal(err)
+		}
+		rs.status("Done")
+		rs.built(headH1, 5)
+		if rv := rs.last(); rs.member(rv.ReviewerID).Handle != "alpha" {
+			t.Fatalf("reviewed by @%s", rs.member(rv.ReviewerID).Handle)
+		}
+	})
+}
+
 // handedOff gives the task to a chat that hears how it goes, and returns
 // what it was told: each time the task was done.
 func (rs *reviewScene) handedOff() func() []*core.HandoffOutcome {

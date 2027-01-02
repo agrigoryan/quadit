@@ -66,6 +66,7 @@ var columnsAddedSince = map[int][]string{
 	75: {"runs quiet_since BIGINT"},
 	76: {"tasks merge_into TEXT", "worktrees reached JSONB"},
 	78: {"agent_settings setup TEXT"},
+	79: {"tasks program TEXT", "chats program TEXT", "workspace_agents at_limit JSONB"},
 }
 
 // tablesAddedSince are the tables today's engine reads or writes on a

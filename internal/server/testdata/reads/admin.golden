@@ -118,7 +118,7 @@ attachment.remove (member): id (required)
 attachment.restore (member): id (required)
 chat.reset (member): id (required)
 chat.set_agent (member): id (required), agent (required)
-chat.set_model (member): id (required), model, effort
+chat.set_model (member): id (required), program, model, effort
 cycle.create (member): id, project (required), name, starts_on (required), ends_on (required)
 cycle.delete (member): id (required)
 cycle.restore (member): id (required)
@@ -157,7 +157,7 @@ goal.result (member): promise (required), verdict (required), note, attachments
 improve.approve (member): id (required), decision, limits
 improve.limits (member): id (required), limits (required)
 improve.propose (member): task, what (required), unit, better (required), script (required), always, limits, why
-improve.start (member): id, project (required), what (required), details, agent (required), model, effort
+improve.start (member): id, project (required), what (required), details, agent (required), program, model, effort
 improve.stop (member): id (required)
 improve.try (member): task, idea (required), learned
 integration.create (admin): id, kind, name, project, config, secret, active
@@ -209,10 +209,10 @@ run.retry (member): id (required)
 run.stop (member): id (required), force
 samples.add (admin): agent
 samples.remove (admin): 
-schedule.create (member): id, chat (required), body (required), timing (required), model, effort
+schedule.create (member): id, chat (required), body (required), timing (required), program, model, effort
 schedule.delete (member): id (required)
 schedule.run (member): id (required)
-schedule.update (member): id (required), body, timing, model, effort, paused
+schedule.update (member): id (required), body, timing, program, model, effort, paused
 secret.delete (admin): id (required)
 secret.send (member): name (required), method, url, headers, body, body_base64
 secret.set (admin): id, name (required), description, value, hosts, agents, env
@@ -223,14 +223,14 @@ source.update (admin): id, root, title, repo, branch, subdir, authority, write_m
 status.create (admin): id, project (required), name (required), category (required), color, rank
 status.delete (admin): id (required), move_to
 status.update (admin): id (required), name, category, color, rank, is_default
-task.create (member): id, project, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, keep_estimate, labels, review, model, effort, merge_into, promises, due_on, rank, template, handoff_limit, number, attachments, links, blocked_by, message
+task.create (member): id, project, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, keep_estimate, labels, review, program, model, effort, merge_into, promises, due_on, rank, template, handoff_limit, number, attachments, links, blocked_by, message
 task.delete (member): id (required)
 task.merge (member): task (required), ask, without_review, request_id (required)
 task.move (member): id (required), project (required)
 task.release (member): id (required)
 task.restore (member): id (required)
 task.take (member): id (required), minutes
-task.update (member): id (required), base_seq, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, due_on, rank, labels, add_labels, remove_labels, archived, handoff_limit, review, model, effort, merge_into, promises
+task.update (member): id (required), base_seq, title, description, status, priority, assignee, waiting_on, waiting_on_note, parent, epic, milestone, cycle, estimate, due_on, rank, labels, add_labels, remove_labels, archived, handoff_limit, review, program, model, effort, merge_into, promises
 template.create (member): id, project, name (required), title, description, preset
 template.delete (member): id (required)
 template.update (member): id (required), name, title, description, preset
@@ -241,7 +241,7 @@ watch.set (member): type, subject (required), watching, user
 webhook.create (admin): id, name, url (required), secret, event_types, project, for, active
 webhook.delete (admin): id (required)
 webhook.update (admin): id (required), name, url, secret, event_types, project, for, active
-workspace.agents.set (admin): enabled, parallel
+workspace.agents.set (admin): enabled, parallel, at_limit
 workspace.delete (owner): confirm (required)
 workspace.update (admin): name, icon, settings
 worktree.abandon (admin): worktree (required), expect (required), words
@@ -26408,6 +26408,7 @@ seq: 343
  "workspace_agents": [
   {
    "allowed": true,
+   "at_limit": {},
    "ceiling": null,
    "enabled": true,
    "limit": 10,
@@ -29098,6 +29099,7 @@ seq: 343
  "workspace_agents": [
   {
    "allowed": true,
+   "at_limit": {},
    "ceiling": null,
    "enabled": true,
    "limit": 10,
@@ -33643,6 +33645,7 @@ local  ready  id=<id #174>
  "workspace_agents": [
   {
    "allowed": true,
+   "at_limit": {},
    "ceiling": null,
    "enabled": true,
    "limit": 10,
@@ -33664,6 +33667,7 @@ local  ready  id=<id #174>
  "workspace_agents": [
   {
    "allowed": true,
+   "at_limit": {},
    "ceiling": null,
    "enabled": true,
    "limit": 10,
@@ -41812,7 +41816,15 @@ OPS-2  [Todo]  Back up nightly  @ops
  "programs": [
   {
    "models": [],
+   "program": "agy"
+  },
+  {
+   "models": [],
    "program": "claude"
+  },
+  {
+   "models": [],
+   "program": "codex"
   }
  ]
 }
@@ -41822,7 +41834,13 @@ OPS-2  [Todo]  Back up nightly  @ops
 @artist  claude  model: default  effort: default
 @ops  claude  model: default  effort: default
 
-claude, model=ID with the effort= each takes, the lightest first:
+program=agy, model=ID with the effort= each takes, the lightest first:
+  not known yet: leave the model out
+
+program=claude, model=ID with the effort= each takes, the lightest first:
+  not known yet: leave the model out
+
+program=codex, model=ID with the effort= each takes, the lightest first:
   not known yet: leave the model out
 
 === GET /api/v1/w/games/agents/@ops/settings

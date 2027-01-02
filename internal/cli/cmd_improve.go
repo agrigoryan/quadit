@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const improveUsage = `improve [KEY | project=KEY] | improve start PROJECT WHAT [agent=@WHO] [details=TEXT] [model=ID] [effort=LEVEL]
+const improveUsage = `improve [KEY | project=KEY] | improve start PROJECT WHAT [agent=@WHO] [details=TEXT] [program=NAME] [model=ID] [effort=LEVEL]
   | improve propose WHAT better=lower|higher script=FILE [unit=ms] [always=TEXT ...] [LIMITS] [why=TEXT] | improve approve KEY [LIMITS] | improve limits KEY LIMITS | improve stop KEY
   LIMITS are any of time=8h, tries=50, target=200 (target=none for none), or endless=yes`
 

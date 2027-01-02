@@ -129,22 +129,53 @@ func placeMode(chat bool, mode string) string {
 	return mode
 }
 
-// accountFor resolves the account an agent uses and whether it is ready to run.
-// An explicit account_id uses that account (an api_key account does not require
-// the host login to be signed in); otherwise it uses the program's host_login.
-func (o offer) accountFor(agent core.Member) (core.Account, bool) {
-	if agent.AccountID != "" {
+// accountFor resolves the account agent works with program on and whether it
+// is ready to run. An account of its own is for its own program: an api_key
+// one does not require the host login to be signed in. Any other is the
+// program's host_login.
+func (o offer) accountFor(agent core.Member, program string) (core.Account, bool) {
+	if agent.AccountID != "" && program == agent.Program {
 		acc, ok := o.accountsByID[agent.AccountID]
-		if !ok || acc.Program != agent.Program {
+		if !ok || acc.Program != program {
 			return core.Account{}, false
 		}
 		if acc.Kind == core.AccountAPIKey {
 			return acc, o.keyed[acc.ID]
 		}
-		return acc, o.logins[agent.Program].SignedIn
+		return acc, o.logins[program].SignedIn
 	}
-	acc := o.accounts[agent.Program]
-	return acc, o.logins[agent.Program].SignedIn && acc.ID != ""
+	acc := o.accounts[program]
+	return acc, o.logins[program].SignedIn && acc.ID != ""
+}
+
+// able says whether agent could work with program here: it is there, and
+// signed in.
+func (o offer) able(agent core.Member, program string) bool {
+	acc, ready := o.accountFor(agent, program)
+	if o.settings.Isolation == core.IsolationContainer {
+		return ready && acc.Kind == core.AccountAPIKey
+	}
+	return ready && o.programs[program].Found
+}
+
+// worksWith is what a run of agent's works with at now, chosen for it what
+// chosen says (core.Works): while its program is at its usage limit, the one
+// the workspace has go on then (WorkspaceAgents.AtLimit), if that could.
+func (o offer) worksWith(agent core.Member, chosen []core.ModelChoice, now int64) core.ModelChoice {
+	models := make(map[string][]core.Model, len(o.programs))
+	for name, p := range o.programs {
+		models[name] = p.Models
+	}
+	works := core.Works(models, agent, chosen...)
+	held := func(program string) bool {
+		acc, _ := o.accountFor(agent, program)
+		return acc.HeldUntil > now
+	}
+	to := o.wsAgents.AtLimit[works.Program]
+	if to == "" || !held(works.Program) || held(to) || !o.able(agent, to) {
+		return works
+	}
+	return core.Works(models, agent, append([]core.ModelChoice{{Program: to}}, chosen...)...)
 }
 
 // startPlace is where a run would work: its project's source and how it
@@ -254,9 +285,6 @@ type starts struct {
 func (e *Engine) readStarts(r runReads, runs []core.Run) (starts, error) {
 	s := starts{now: r.at}
 	var err error
-	if s.looks, err = r.readLooks(runs); err != nil {
-		return s, err
-	}
 	if s.st, err = r.readStanding(runs); err != nil {
 		return s, err
 	}
@@ -269,8 +297,22 @@ func (e *Engine) readStarts(r runReads, runs []core.Run) (starts, error) {
 	if s.asking, err = r.asksStillAll(runs); err != nil {
 		return s, err
 	}
-	s.offer, err = e.readOffer(r, slices.Collect(maps.Values(s.st.tasks)))
-	return s, err
+	if s.offer, err = e.readOffer(r, slices.Collect(maps.Values(s.st.tasks))); err != nil {
+		return s, err
+	}
+	if s.looks, err = r.readLooks(runs, s.st.tasks); err != nil {
+		return s, err
+	}
+	s.settle()
+	return s, nil
+}
+
+// settle says what each run works with, by what the install offers now.
+func (s starts) settle() {
+	for id, l := range s.looks {
+		l.works = s.worksWith(l.agent, l.chosen, s.now)
+		s.looks[id] = l
+	}
 }
 
 // of says where run would start now, or, its reason not "", what keeps it
@@ -297,10 +339,10 @@ func (s starts) of(run core.Run) (startPlace, WaitsFor) {
 // waitsOnInstall is what of the install, short of its place, keeps run,
 // whose agent and session are l, from starting.
 func (s starts) waitsOnInstall(run core.Run, l look) WaitsFor {
-	program := l.agent.Program
+	program := l.works.Program
 	ownFolder := l.chat && run.ProjectID == ""
 	src, sourced := s.sources[run.ProjectID]
-	acc, ready := s.accountFor(l.agent)
+	acc, ready := s.accountFor(l.agent, program)
 	contained := s.settings.Isolation == core.IsolationContainer
 	full, wsFull := s.full()
 	why := func(reason string) WaitsFor { return WaitsFor{Reason: reason} }

@@ -2,12 +2,12 @@
 // takes, as the programs themselves list them on the machine that runs the
 // agents (GET /agents/host, internal/core/models.go).
 
-import { type AgentsHost, HOST_PATH } from "@/data/agents-host";
+import { type AgentsHost, HOST_PATH, programState } from "@/data/agents-host";
 import { liveKey, useLastRead, useLive } from "@/data/live";
 import { queryClient } from "@/data/query";
 import { useStore } from "@/data/store";
 import { tMaybe } from "@/lib/i18n";
-import type { Member, Program } from "@/types/core";
+import { type Member, type Program, PROGRAMS } from "@/types/core";
 
 /** A model a program offers (core.Model). */
 export interface AgentModel {
@@ -30,19 +30,42 @@ export const levelName = (level: string) => tMaybe(`agent.effort.${level}`, leve
 /** Those to choose from while no list is known. */
 const COMMON_LEVELS = ["low", "medium", "high"];
 
-/**
- * The models `program` offers: undefined while they are being read, none
- * when no list is known (the program is not there, or was never asked).
- */
-export function useAgentModels(program: Program | ""): AgentModel[] | undefined {
-  const last = useLastRead<AgentsHost>(HOST_PATH)?.programs?.find((p) => p.program === program);
-  // A program there that has given no list may be about to: it is asked as the server starts.
-  const awaited = !!last?.found && last.models.length === 0;
-  const host = useLive<AgentsHost>(program ? HOST_PATH : null, { only: [], everyMs: awaited ? 5000 : undefined });
-  if (!program) return [];
-  if (host.data) return host.data.programs?.find((p) => p.program === program)?.models ?? [];
-  return host.error ? [] : undefined;
+/** One of the programs agents run on, as people pick it: its models, and whether work on it can start now. */
+export interface Provider {
+  program: Program;
+  models: AgentModel[];
+  /** What keeps its work waiting; "" for nothing known. */
+  waits: "" | "missing" | "signed_out" | "held";
+  /** held: when its usage limit resets. */
+  until?: number;
 }
+
+/** What one agent is set to work with. */
+export type AgentRuns = Pick<Member, "program" | "account_id" | "model" | "effort">;
+
+/**
+ * What agents can run on, for `agent` when one is given: one with an
+ * account of its own on a provider has another default model there, and
+ * waits on another sign-in and limit than the machine's.
+ */
+export function useProviders(agent?: AgentRuns): Provider[] {
+  const last = useLastRead<AgentsHost>(HOST_PATH);
+  // A program there that has given no list may be about to: it is asked as the server starts.
+  const awaited = !!last?.programs?.some((p) => p.found && p.models.length === 0);
+  const host = useLive<AgentsHost>(HOST_PATH, { only: [], everyMs: awaited ? 5000 : undefined }).data ?? last;
+  return PROGRAMS.map((program) => {
+    const models = host?.programs?.find((p) => p.program === program)?.models ?? [];
+    if (agent?.account_id && agent.program === program) return { program, models: withoutDefault(models), waits: "" };
+    const until = host?.logins?.find((l) => l.program === program)?.held_until ?? 0;
+    const state = programState(host, program);
+    if (state === "missing" || state === "signed_out") return { program, models, waits: state };
+    return until > Date.now() ? { program, models, waits: "held", until } : { program, models, waits: "" };
+  });
+}
+
+/** The models `program` offers, of those of `providers`. */
+export const modelsOn = (providers: Provider[], program: Program | "" | undefined): AgentModel[] =>
+  providers.find((p) => p.program === program)?.models ?? [];
 
 /** A model's name for the timeline, from the list last read; its id until one was. */
 export function lastKnownName(id: string): string {
@@ -50,46 +73,50 @@ export function lastKnownName(id: string): string {
   return modelName(host?.programs?.flatMap((p) => p.models) ?? [], id);
 }
 
-/** Those for one agent, which may have an account of its own. */
-export function useModelsFor(agent: Member | undefined): AgentModel[] {
-  const models = useAgentModels(agent?.program ?? "") ?? [];
-  return agent?.account_id ? withoutDefault(models) : models;
-}
-
-/** A model and a reasoning level chosen together, "" each for nothing chosen. */
+/** A provider, a model of it and a reasoning level chosen together, "" each for nothing chosen. A model is never chosen without its provider. */
 export interface ModelChoice {
+  program: Program | "";
   model: string;
   effort: string;
 }
 
+export const NOTHING_CHOSEN: ModelChoice = { program: "", model: "", effort: "" };
+
+/** What was chosen for a task, a chat or a schedule, as its row has it. */
+export const choiceOf = (
+  row: { program?: Program | ""; model?: string; effort?: string } | undefined,
+): ModelChoice => ({
+  program: row?.program ?? "",
+  model: row?.model ?? "",
+  effort: row?.effort ?? "",
+});
+
+export const sameChoice = (a: ModelChoice, b: ModelChoice) =>
+  a.program === b.program && a.model === b.model && a.effort === b.effort;
+
 /**
- * What the work is done with where `model` and `effort` were chosen for it:
- * core.Works. `base` is what holds where nothing was: how the agent is set,
- * or the chat of a schedule. "" is the program's own.
+ * What work of `agent` is done with, `chosen` being what was chosen for it,
+ * the nearest to the work first: core.Works. "" is the provider's own.
  */
-export function worksWith(
-  models: AgentModel[],
-  base: Partial<ModelChoice>,
-  model: string,
-  effort: string,
-): ModelChoice {
-  const works = model && modelOf(models, model) ? model : (base.model ?? "");
-  return { model: works, effort: levelKept(models, works, effort || (base.effort ?? "")) };
+export function worksWith(providers: Provider[], agent: AgentRuns, ...chosen: ModelChoice[]): ModelChoice {
+  const program = chosen.find((c) => c.program)?.program || agent.program || "";
+  const models = modelsOn(providers, program);
+  // A choice for another provider says nothing about this one.
+  const here = chosen.filter((c) => !c.program || c.program === program);
+  const own = agent.program === program ? agent : {};
+  const model = here.find((c) => c.model && modelOf(models, c.model))?.model ?? own.model ?? "";
+  const effort = here.find((c) => c.effort)?.effort ?? own.effort ?? "";
+  return { program, model, effort: levelKept(models, model, effort) };
 }
 
 /** A model by its name; by its id where it is not in the list, and "" where the program's own is not known. */
 export const modelName = (models: AgentModel[], id: string) => modelOf(models, id)?.name ?? id;
 
-/** A company whose models the programs offer. */
-export type Maker = "anthropic" | "google" | "openai";
-
-/** Who makes a model, told by its id: a program may offer other makers' too. */
-export function makerOf(models: AgentModel[], id: string): Maker | undefined {
-  const words = `${id} ${modelOf(models, id)?.id ?? ""} ${modelOf(models, id)?.name ?? ""}`.toLowerCase();
-  if (/claude|opus|sonnet|haiku|fable/.test(words)) return "anthropic";
-  if (/gpt|codex/.test(words)) return "openai";
-  if (/gemini/.test(words)) return "google";
-  return undefined;
+/** A choice in words: "GPT-6.3-Astra High", and the provider where its own model is not known. */
+export function choiceWords(providers: Provider[], { program, model, effort }: ModelChoice): string {
+  const name =
+    modelName(modelsOn(providers, program), model) || (program ? tMaybe(`run.program.${program}`, program) : "");
+  return [name, effort && levelName(effort)].filter(Boolean).join(" ");
 }
 
 /** The model an agent set to `id` works with; undefined for one that is not in the list. */

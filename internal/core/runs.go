@@ -167,6 +167,22 @@ type AgentSession struct {
 	UpdatedSeq int64  `json:"updated_seq" db:"updated_seq"`
 }
 
+// ParkedSession is a session a conversation has with another program than
+// the one it goes on with now (AgentSession), its fields as they are there:
+// it is gone on in when its program is chosen again.
+type ParkedSession struct {
+	SessionID     string          `json:"session_id" db:"session_id"`
+	WorkspaceID   string          `json:"-" db:"workspace_id"`
+	ThreadID      ThreadID        `json:"thread_id" db:"thread_id"`
+	Program       string          `json:"program" db:"program"`
+	NativeSession string          `json:"native_session" db:"native_session"`
+	Folder        string          `json:"folder" db:"folder"`
+	Binding       int64           `json:"binding" db:"binding"`
+	FileMark      string          `json:"-" db:"file_mark"`
+	Plan          json.RawMessage `json:"-" db:"plan,json"`
+	SeenSeq       int64           `json:"-" db:"seen_seq"`
+}
+
 // Run is one turn of a conversation, for one person (AskedBy): the
 // inbox items it carries are attached to it (Notification.RunID).
 type Run struct {

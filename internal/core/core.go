@@ -355,9 +355,10 @@ type Task struct {
 	// ReviewBy is who said it (a person, or an agent that asked for one).
 	Review   string `json:"review,omitempty" db:"review"`
 	ReviewBy string `json:"review_by,omitempty" db:"review_by,null"`
-	// Model and Effort are the model and the reasoning level its assignee, an
-	// agent, works on it with, chosen for this task alone: "" as the agent is
-	// set (Works). ModelBy is who chose either last.
+	// Program, Model and Effort are what its assignee, an agent, works on it
+	// with, chosen for this task alone: "" each as the agent is set (Works).
+	// ModelBy is who chose any of them last.
+	Program string `json:"program,omitempty" db:"program"`
 	Model   string `json:"model,omitempty" db:"model"`
 	Effort  string `json:"effort,omitempty" db:"effort"`
 	ModelBy string `json:"model_by,omitempty" db:"model_by,null"`

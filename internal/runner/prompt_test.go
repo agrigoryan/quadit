@@ -87,7 +87,11 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 			p.Items = []wire.Item{comment, later}
 			p.Instructions = "Write British English.\nRun `make test` before you say you are done. {key} stays as it is."
 		},
-		"first-lost":      func(p *promptFacts) { p.Items, p.Lost, p.Interrupted = []wire.Item{comment}, true, true },
+		"first-lost":   func(p *promptFacts) { p.Items, p.Lost, p.Interrupted = []wire.Item{comment}, true, true },
+		"first-turned": func(p *promptFacts) { p.Items, p.Lost, p.Turned = []wire.Item{comment}, true, true },
+		"later-turned": func(p *promptFacts) {
+			p.Items, p.Resuming, p.Turned = []wire.Item{later}, true, true
+		},
 		"first-continues": func(p *promptFacts) { p.Continues, p.Lost = true, true },
 		"later": func(p *promptFacts) {
 			p.Items, p.Resuming, p.Instructions = []wire.Item{later}, true, "Not given on a resumed session."
@@ -138,6 +142,12 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 		},
 		"chat-later": func(p *promptFacts) {
 			p.Key, p.Items, p.Resuming, p.Chat = "C-30", []wire.Item{chatMore}, true, chatMain(work)
+		},
+		"chat-first-turned": func(p *promptFacts) {
+			p.Key, p.Items, p.Lost, p.Turned, p.Chat = "C-30", []wire.Item{chatMore}, true, true, &promptChat{Project: "SVA", History: history}
+		},
+		"chat-later-turned": func(p *promptFacts) {
+			p.Key, p.Items, p.Resuming, p.Turned, p.Chat = "C-30", []wire.Item{chatMore}, true, true, &promptChat{Project: "SVA", History: history}
 		},
 		"chat-scheduled": func(p *promptFacts) {
 			scheduled := chatMore

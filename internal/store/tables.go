@@ -74,6 +74,7 @@ var tables = []*Table{
 	table[core.Improvement]("improvements", "improvement", inWorkspace),
 	table[core.Try]("tries", "try", inWorkspace),
 	table[core.AgentSession]("agent_sessions", "agent session", inWorkspace),
+	table[core.ParkedSession]("parked_sessions", "parked session", inWorkspace),
 	table[core.Run]("runs", "run", inWorkspace),
 	table[core.RunSource]("run_sources", "run's source", inWorkspace),
 	table[core.RunItem]("run_items", "transcript item", inWorkspace),

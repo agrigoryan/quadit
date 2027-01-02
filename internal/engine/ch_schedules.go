@@ -29,10 +29,11 @@ type scheduleCreateArgs struct {
 	Chat   string       `json:"chat" quadit:"required"`
 	Body   string       `json:"body" quadit:"required,handler"`
 	Timing *core.Timing `json:"timing" quadit:"required"`
-	// Model and Effort are what its messages are answered with; as the
+	// Program, Model and Effort are what its messages are answered with; as the
 	// chat's other replies when left out.
-	Model  string `json:"model"`
-	Effort string `json:"effort"`
+	Program string `json:"program"`
+	Model   string `json:"model"`
+	Effort  string `json:"effort"`
 }
 
 // scheduleCreate adds a schedule to a chat, for the person who makes it or
@@ -77,9 +78,11 @@ func scheduleCreate(c *cx, a scheduleCreateArgs) error {
 	if s.NextAt, err = c.firstTime(s.Timing); err != nil {
 		return err
 	}
-	if s.Model, s.Effort, err = c.chosenModel(ch.AgentID, "", "", &a.Model, &a.Effort); err != nil {
+	with, err := c.choose(ch.AgentID, core.ModelChoice{}, saidChoice{&a.Program, &a.Model, &a.Effort})
+	if err != nil {
 		return err
 	}
+	s.Program, s.Model, s.Effort = with.Program, with.Model, with.Effort
 	seq := c.tx.NextSeq()
 	s.UpdatedSeq = seq
 	if err := c.tx.Insert(c.ctx, s); err != nil {
@@ -92,18 +95,19 @@ type scheduleUpdateArgs struct {
 	ID     string       `json:"id" quadit:"required"`
 	Body   Opt[string]  `json:"body"`
 	Timing *core.Timing `json:"timing"`
-	// Model and Effort are what its messages are answered with; null or
+	// Program, Model and Effort are what its messages are answered with; null or
 	// default for as the chat's other replies.
-	Model  Opt[string] `json:"model"`
-	Effort Opt[string] `json:"effort"`
-	Paused Opt[bool]   `json:"paused"`
+	Program Opt[string] `json:"program"`
+	Model   Opt[string] `json:"model"`
+	Effort  Opt[string] `json:"effort"`
+	Paused  Opt[bool]   `json:"paused"`
 }
 
 // scheduleUpdate changes what is given of a schedule. One resumed, or
 // given new times, goes on from now: what it missed meanwhile is not
 // posted.
 func scheduleUpdate(c *cx, a scheduleUpdateArgs) error {
-	words := a.Body.Set || a.Timing != nil || a.Model.Set || a.Effort.Set
+	words := a.Body.Set || a.Timing != nil || a.Program.Set || a.Model.Set || a.Effort.Set
 	s, ch, err := c.scheduleToChange(a.ID, words)
 	if err != nil {
 		return err
@@ -123,12 +127,13 @@ func scheduleUpdate(c *cx, a scheduleUpdateArgs) error {
 		}
 		p.put("timing", s.Timing, timing)
 	}
-	model, effort, err := c.chosenModel(ch.AgentID, s.Model, s.Effort, ifSaid(a.Model), ifSaid(a.Effort))
+	with, err := c.choose(ch.AgentID, s.Chosen(), saidChoice{ifSaid(a.Program), ifSaid(a.Model), ifSaid(a.Effort)})
 	if err != nil {
 		return err
 	}
-	p.put("model", s.Model, model)
-	p.put("effort", s.Effort, effort)
+	p.put("program", s.Program, with.Program)
+	p.put("model", s.Model, with.Model)
+	p.put("effort", s.Effort, with.Effort)
 	paused := s.PausedAt != 0
 	if a.Paused.Set {
 		paused = a.Paused.V
@@ -247,7 +252,7 @@ func (c *cx) startedBy() (ids []string, asked bool, err error) {
 	if c.run == nil {
 		return nil, true, nil
 	}
-	return c.schedulesOf(*c.run)
+	return c.reads().schedulesOf(*c.run)
 }
 
 // scheduleBody is the text of a schedule's message.

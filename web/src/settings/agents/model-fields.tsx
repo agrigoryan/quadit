@@ -1,17 +1,16 @@
-// An agent's model and reasoning level, chosen from what its program
-// offers. A saved model or level that is no longer offered stays chosen and
-// says so. A model can always be named by hand, for one the list leaves out.
+// What an agent works on: a provider, a model of it and a reasoning level.
+// A saved model or level that is no longer offered stays chosen and says
+// so. A model can always be named by hand, for one the list leaves out.
 
 import { useState } from "react";
-import { modelOf, useAgentModels, withoutDefault } from "@/data/agent-models";
+import { type AgentRuns, type ModelChoice, modelOf, modelsOn, useProviders, worksWith } from "@/data/agent-models";
+import { choiceNote, ModelPicker } from "@/insights/agents/model-picker";
 import { t } from "@/lib/i18n";
 import type { AgentDraft } from "@/settings/agents/agent-form";
 import { type FieldErrors, FormField } from "@/ui/form";
 import { Input } from "@/ui/input";
-import { choiceNote, ModelPicker } from "@/ui/model-picker";
 
 const MODEL_MOST = 100;
-const NONE_SET = {};
 
 interface Props {
   draft: AgentDraft;
@@ -21,35 +20,42 @@ interface Props {
 }
 
 export function ModelFields({ draft, set, errors, disabled }: Props) {
-  const offered = useAgentModels(draft.program);
   const [typing, setTyping] = useState(false);
-  const models = draft.accountId ? withoutDefault(offered ?? []) : (offered ?? []);
-  const model = draft.model.trim();
-  // A model named by hand is passed to the program as it is.
-  const known = !model || !!modelOf(models, model);
-  const note = known ? choiceNote(models, NONE_SET, { model, effort: draft.effort }, "") : "";
+  const choice: ModelChoice = { program: draft.program, model: draft.model.trim(), effort: draft.effort };
+  // What is chosen here is the agent's own: there is nothing behind it but the provider.
+  const agent: AgentRuns = { program: draft.program || undefined, account_id: draft.accountId || undefined };
+  const providers = useProviders(agent);
+  const models = modelsOn(providers, choice.program);
+  // A model named by hand is passed to the provider as it is.
+  const known = !choice.model || !!modelOf(models, choice.model);
+  const note = known ? choiceNote(providers, worksWith(providers, agent, choice), choice) : "";
+
+  // An account is one provider's: another starts with the machine's sign-in.
+  const pick = (picked: ModelChoice) => set({ ...picked, ...(picked.program !== draft.program && { accountId: "" }) });
+
   return (
-    <div className="flex min-w-0 flex-col gap-3.5 sm:col-span-2">
+    <div className="flex min-w-0 flex-col gap-3.5">
       <FormField
         label={t("agent.model")}
         htmlFor="agent-model"
         hint={note || undefined}
-        error={errors.fields.model || errors.fields.effort}
+        error={errors.fields.program || errors.fields.model || errors.fields.effort}
       >
         <ModelPicker
           id="agent-model"
-          models={models}
-          base={NONE_SET}
-          own={t("agent.modelDefault")}
-          model={model}
-          effort={draft.effort}
+          providers={providers}
+          agent={agent}
+          choice={choice}
           look="field"
-          disabled={disabled || !draft.program || !offered}
-          onPick={(choice) => {
-            if (choice.model !== model) setTyping(false);
-            set(choice);
+          disabled={disabled}
+          onPick={(picked) => {
+            if (picked.model !== choice.model) setTyping(false);
+            pick(picked);
           }}
-          onOther={() => setTyping(true)}
+          onOther={(program) => {
+            if (program !== draft.program) pick({ program, model: "", effort: "" });
+            setTyping(true);
+          }}
         />
       </FormField>
       {typing && (

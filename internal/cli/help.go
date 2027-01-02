@@ -56,11 +56,11 @@ act       new PROJECT TITLE [field=value ...]      description=- reads it from s
           schedule [chat=C-7]        what Quadit posts in agent chats at set times, for the agent to do
           schedule add C-7 TEXT every=2h | daily=09:00 [days=mon,fri] | monthly=1 time=09:00 | once="2026-01-31 09:00"
                                      zone=Europe/Berlin for another time zone than your profile's; every= is 15m or more;
-                                     model= and effort= for other than the chat's own
+                                     program=, model= and effort= for other than the chat's own
           schedule edit ID [body=TEXT] [daily=... model=... as above] | pause ID | resume ID | delete ID
           improve [KEY | project=KEY]
                                      a number an agent makes better try by try: what is measured and how, every try
-          improve start PROJECT WHAT [agent=@WHO] [details=TEXT] [model=ID] [effort=LEVEL]
+          improve start PROJECT WHAT [agent=@WHO] [details=TEXT] [program=NAME] [model=ID] [effort=LEVEL]
           improve propose WHAT better=lower|higher script=FILE [unit=ms] [always=TEXT ...] [time=8h] [tries=50]
                                      [target=200] [endless=yes] [why=TEXT]     by the agent that works on it
           improve approve KEY | limits KEY time=... tries=... target=... endless=... | stop KEY     a person's
@@ -145,10 +145,10 @@ var helpTopics = map[string]string{
                                source says; it waits and says what it did or why not.
                                A change set to be reviewed first merges once its review passed;
                                a person can merge it before that with --without-review
-  update KEY effort=high model=ID
-                               the reasoning level and the model the task's agent works on it
-                               with from its next run on (quadit models lists them); default
-                               leaves them to the agent
+  update KEY effort=high model=ID program=NAME
+                               the reasoning level, the model and the program the task's agent
+                               works on it with from its next run on (quadit models lists
+                               them); default leaves them to the agent
   update KEY merge_into=BRANCH the branch the task's work is merged into, in place of its project's;
                                it is made if it is not there; default is the project's. Before
                                the task's work starts: it starts from that branch
@@ -291,7 +291,8 @@ In an agent chat
     tasks made before; it does not stop a run already under way.
   - A task's agent works with its own model and reasoning level unless its task says otherwise:
       quadit new SVA "TITLE" assignee=@WHO effort=high model=ID message="what to do"
-    quadit models lists each agent's models and the levels each takes. What the person says of them
+    quadit models lists each agent's models and the levels each takes. program=NAME has it done with
+    another program than the agent's own, when the person asks for one. What the person says of them
     holds, whatever you would choose. Else weigh the work: leave both out for ordinary work, go
     lighter for small and clear work, higher for work that is hard to get right. Say what you
     chose and why. quadit update KEY effort=…|default changes it from the task's next run on.

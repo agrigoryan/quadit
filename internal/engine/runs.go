@@ -908,49 +908,47 @@ func (c *cx) openContinuation(conv core.AgentSession, run core.Run) error {
 	if err := c.openRun(run); err != nil {
 		return err
 	}
-	tied, err := c.tied(conv, run.ProjectID)
+	program, tied, err := c.tied(conv, run)
 	if err != nil || tied {
 		return err
 	}
-	return c.afresh(&run)
+	return c.afresh(&run, program)
 }
 
 // tied says whether conversation conv's session can still be resumed for
-// project projectID, by the resume rule (resumable) but its binding, which
-// the grant asks: the place a run of it would work in now is the one the
-// session was made in (source:<id> of the project's live source, or
-// tree:<id> of its task's live tree there), for the agent's program now.
-func (c *cx) tied(conv core.AgentSession, projectID string) (bool, error) {
-	if conv.SessionState != core.SessionOK {
-		return false, nil
-	}
+// run, by the resume rule (resumable) but its binding, which the grant
+// asks: the place run would work in now is the one the session was made in
+// (source:<id> of the project's live source, or tree:<id> of its task's
+// live tree there), for the program it is to be made with now, which it
+// says too.
+func (c *cx) tied(conv core.AgentSession, run core.Run) (program string, tied bool, err error) {
 	var agent core.Member
-	if tied, err := store.Find(c.ctx, c.tx, &agent, store.Eq("user_id", conv.AgentID)); err != nil || !tied {
-		return false, err
+	if there, err := store.Find(c.ctx, c.tx, &agent, store.Eq("user_id", conv.AgentID)); err != nil || !there {
+		return conv.Program, false, err
 	}
 	t, err := c.work(conv.ThreadID)
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
-	if projectID == "" {
-		if !t.IsChat() {
-			return false, nil
-		}
-		return resumable(conv, "chat:"+string(conv.ThreadID), agent.Program, conv.Binding), nil
+	if program, err = c.reads().chosenProgram(run, agent, t); err != nil || conv.SessionState != core.SessionOK {
+		return program, false, err
+	}
+	if run.ProjectID == "" {
+		return program, t.IsChat() && resumable(conv, "chat:"+string(conv.ThreadID), program, conv.Binding), nil
 	}
 	var src core.ProjectSource
-	if tied, err := store.Find(c.ctx, c.tx, &src, store.Eq("project_id", projectID), store.Null("retired_at")); err != nil || !tied {
-		return false, err
+	if there, err := store.Find(c.ctx, c.tx, &src, store.Eq("project_id", run.ProjectID), store.Null("retired_at")); err != nil || !there {
+		return program, false, err
 	}
 	folder := "source:" + src.ID
 	if placeMode(t.IsChat(), src.Mode) == core.FolderWorktree {
 		var tree core.Worktree
 		if live, err := store.Find(c.ctx, c.tx, &tree, store.Eq("task_id", t.ID), store.Eq("source_id", src.ID), store.Eq("end_state", "")); err != nil || !live {
-			return false, err
+			return program, false, err
 		}
 		folder = "tree:" + tree.ID
 	}
-	return resumable(conv, folder, agent.Program, conv.Binding), nil
+	return program, resumable(conv, folder, program, conv.Binding), nil
 }
 
 // afreshIfUntied starts afresh (afresh) a requested run that was to go on
@@ -964,11 +962,11 @@ func (c *cx) afreshIfUntied(run *core.Run) error {
 	if err := c.tx.Get(c.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
 		return err
 	}
-	tied, err := c.tied(conv, run.ProjectID)
+	program, tied, err := c.tied(conv, *run)
 	if err != nil || tied {
 		return err
 	}
-	return c.afresh(run)
+	return c.afresh(run, program)
 }
 
 // revokeRunToken revokes a run's token, at once.

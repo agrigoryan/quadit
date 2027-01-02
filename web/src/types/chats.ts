@@ -5,6 +5,8 @@
 // (`thread_id`). The tasks made or given out from it are its hand-offs
 // (`handoffs`).
 
+import type { Program } from "@/types/core";
+
 /** A chat (core.Chat). */
 export type Chat = {
   id: string;
@@ -23,7 +25,8 @@ export type Chat = {
   agent_id?: string;
   /** Where the agents' context starts: what was said before it, none of them is given. */
   context_from_seq?: number;
-  /** The model and the reasoning level of the replies in it; absent, as the agent is set. */
+  /** The provider, the model and the reasoning level of the replies in it; absent, as the agent is set. */
+  program?: Program;
   model?: string;
   effort?: string;
   created_at: number;
@@ -76,7 +79,8 @@ export type Schedule = {
   created_by: string;
   body: string;
   timing: Timing;
-  /** The model and the reasoning level its messages are answered with; absent, as the chat's other replies. */
+  /** The provider, the model and the reasoning level its messages are answered with; absent, as the chat's other replies. */
+  program?: Program;
   model?: string;
   effort?: string;
   /** When it posts next; none while paused. In the past: it waits for an agent able to answer. */

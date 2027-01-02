@@ -260,6 +260,8 @@ change chat.set_model arg effort optional
 change chat.set_model arg id
 change chat.set_model arg model
 change chat.set_model arg model optional
+change chat.set_model arg program
+change chat.set_model arg program optional
 change cycle.create
 change cycle.create arg ends_on
 change cycle.create arg id
@@ -560,6 +562,8 @@ change improve.start arg id
 change improve.start arg id optional
 change improve.start arg model
 change improve.start arg model optional
+change improve.start arg program
+change improve.start arg program optional
 change improve.start arg project
 change improve.start arg what
 change improve.stop
@@ -984,6 +988,8 @@ change schedule.create arg id
 change schedule.create arg id optional
 change schedule.create arg model
 change schedule.create arg model optional
+change schedule.create arg program
+change schedule.create arg program optional
 change schedule.create arg timing
 change schedule.delete
 change schedule.delete arg id
@@ -999,6 +1005,8 @@ change schedule.update arg model
 change schedule.update arg model optional
 change schedule.update arg paused
 change schedule.update arg paused optional
+change schedule.update arg program
+change schedule.update arg program optional
 change schedule.update arg timing
 change schedule.update arg timing optional
 change secret.delete
@@ -1137,6 +1145,8 @@ change task.create arg parent
 change task.create arg parent optional
 change task.create arg priority
 change task.create arg priority optional
+change task.create arg program
+change task.create arg program optional
 change task.create arg project
 change task.create arg project optional
 change task.create arg promises
@@ -1211,6 +1221,8 @@ change task.update arg parent
 change task.update arg parent optional
 change task.update arg priority
 change task.update arg priority optional
+change task.update arg program
+change task.update arg program optional
 change task.update arg promises
 change task.update arg promises optional
 change task.update arg rank
@@ -1334,6 +1346,8 @@ change webhook.update arg secret optional
 change webhook.update arg url
 change webhook.update arg url optional
 change workspace.agents.set
+change workspace.agents.set arg at_limit
+change workspace.agents.set arg at_limit optional
 change workspace.agents.set arg enabled
 change workspace.agents.set arg enabled optional
 change workspace.agents.set arg parallel

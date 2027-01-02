@@ -338,6 +338,9 @@ func (r *Runner) answerSource(c *cx, q core.HostRequest, a seam.Answer) error {
 		if err := c.giveUpSession(store.In("folder", folders)); err != nil {
 			return err
 		}
+		if _, err := c.tx.Delete(c.ctx, "parked_sessions", store.In("folder", folders)); err != nil {
+			return err
+		}
 	}
 	if q.Kind != core.RequestSourceClear {
 		askID := ""

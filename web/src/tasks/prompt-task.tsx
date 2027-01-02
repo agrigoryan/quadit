@@ -10,6 +10,7 @@
 import { useState } from "react";
 import { Bot } from "lucide-react";
 import { mayBeGivenWork, useCan } from "@/data/access";
+import { type ModelChoice, NOTHING_CHOSEN } from "@/data/agent-models";
 import { errorMessage } from "@/data/api";
 import { useLive, useNow } from "@/data/live";
 import { useMembers } from "@/data/selectors";
@@ -92,8 +93,7 @@ export interface PromptDraft {
   /** The agent picked; null until one is. */
   agentId: string | null;
   /** What it works on the task with; left out, as it is set. */
-  model?: string;
-  effort?: string;
+  choice?: ModelChoice;
 }
 
 interface Props {
@@ -117,7 +117,7 @@ export function PromptTaskBox({ project, onMade, autoFocus, className, draft: he
   const draft = held ?? own;
   const changeDraft = onDraft ?? setOwn;
   const setDraft = (patch: Partial<PromptDraft>) => changeDraft((d) => ({ ...d, ...patch }));
-  const { text, agentId: picked, model = "", effort = "" } = draft;
+  const { text, agentId: picked, choice = NOTHING_CHOSEN } = draft;
   const [sending, setSending] = useState(false);
   // The one picked while it may still be given the task; none, if it was picked and may no longer be
   // (the person picks again: the box does not choose another for them); the first, until one is picked.
@@ -135,8 +135,7 @@ export function PromptTaskBox({ project, onMade, autoFocus, className, draft: he
         projectId: project.id,
         title: titleFromPrompt(sent),
         assigneeId: agent.user_id,
-        model,
-        effort,
+        choice,
         message: sent.trim(),
       });
       // Only what was sent goes: the box is locked while it is on its way.
@@ -175,7 +174,12 @@ export function PromptTaskBox({ project, onMade, autoFocus, className, draft: he
       </div>
       <div className="flex items-center gap-1 px-1.5 pb-1.5">
         <div className="mr-auto min-w-0">
-          <AgentChoice agents={agents} agent={agent} model={model} effort={effort} onPick={setDraft} />
+          <AgentChoice
+            agents={agents}
+            agent={agent}
+            choice={choice}
+            onPick={({ agentId, ...choice }) => setDraft({ agentId, choice })}
+          />
         </div>
         <Tooltip label={`${MOD} Enter`}>
           <Button variant="primary" size="sm" className="max-md:h-9" disabled={!canSend} onClick={() => void send()}>

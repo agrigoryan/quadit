@@ -14,7 +14,7 @@ import (
 
 const scheduleUsage = `schedule [add CHAT TEXT WHEN | edit ID [body=TEXT] [WHEN] | pause ID | resume ID | delete ID]
   WHEN is one of every=2h, daily=09:00 [days=mon,fri], monthly=1 time=09:00, once="2026-01-31 09:00", with zone=Europe/Berlin
-  model=ID and effort=LEVEL say what it is answered with (quadit models lists them)`
+  program=NAME, model=ID and effort=LEVEL say what it is answered with (quadit models lists them)`
 
 // schedule lists the schedules of the chats one reads, or makes, changes,
 // pauses, resumes or deletes one.

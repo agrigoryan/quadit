@@ -72,8 +72,8 @@ func (e *Engine) RunOutlook(ctx context.Context, db store.DB, agent core.Member,
 // project p for agent, for askedBy as RunOutlook has it: RunOutlook's
 // answer for a task not yet made, which has no conversation and the
 // project's first status (task_closed when that is not open, or the
-// project is archived).
-func (e *Engine) NewTaskOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, p core.Project, now int64) (Outlook, error) {
+// project is archived). with is what was chosen for it to be worked on with.
+func (e *Engine) NewTaskOutlook(ctx context.Context, db store.DB, agent core.Member, askedBy string, p core.Project, with core.ModelChoice, now int64) (Outlook, error) {
 	if !agent.Scope.MayRead(p.ID) || p.DeletedAt != 0 {
 		return Outlook{Outlook: OutlookNone}, nil
 	}
@@ -86,7 +86,8 @@ func (e *Engine) NewTaskOutlook(ctx context.Context, db store.DB, agent core.Mem
 	if err != nil || !core.OpenCategory(first.Category) {
 		return Outlook{Outlook: OutlookTaskClosed}, err
 	}
-	t := TaskWork(core.Task{ID: id.New(), ThreadID: core.ThreadID(id.New()), WorkspaceID: p.WorkspaceID, ProjectID: p.ID, StatusID: first.ID})
+	t := TaskWork(core.Task{ID: id.New(), ThreadID: core.ThreadID(id.New()), WorkspaceID: p.WorkspaceID, ProjectID: p.ID, StatusID: first.ID,
+		AssigneeID: agent.UserID, Program: with.Program, Model: with.Model, Effort: with.Effort})
 	return e.runOutlook(ctx, db, agent, askedBy, t, false, now)
 }
 
@@ -136,11 +137,12 @@ func (e *Engine) runOutlook(ctx context.Context, db store.DB, agent core.Member,
 	case v.open:
 		return Outlook{Outlook: OutlookQueued}, nil
 	}
-	facts := starts{now: r.at, looks: map[string]look{run.ID: {agent: agent, conv: conv, chat: t.IsChat()}}, st: st,
+	facts := starts{now: r.at, looks: map[string]look{run.ID: {agent: agent, conv: conv, chat: t.IsChat(), chosen: chosenIn(run, t, core.Schedule{})}}, st: st,
 		asking: map[string]bool{run.ID: true}} // what would be written asks, by the time it is sent
 	if facts.offer, err = e.readOffer(r, slices.Collect(maps.Values(st.tasks))); err != nil {
 		return Outlook{}, err
 	}
+	facts.settle()
 	pl, w := facts.of(run)
 	o := Outlook{Outlook: w.Reason, Task: w.Task, Cause: w.Cause, Apart: w.Apart, Until: w.Until, taskProject: w.taskProject}
 	if w.Reason == "" {

@@ -38,6 +38,7 @@ type promptFacts struct {
 	Resuming       bool        // the conversation's session is resumed
 	Continues      bool        // the run goes on with one that stopped at a usage limit or a sign-in, or was cut short
 	Lost           bool        // the conversation had a session this one cannot resume: it starts fresh
+	Turned         bool        // the agent last worked here with another program: that is in no session of this one's
 	Interrupted    bool        // the conversation's last run was cut short
 	Again          bool        // an earlier start of this same run was handed out before (its attempt above 1)
 	// Worktree is the run's own worktree, in a folder of worktree mode;
@@ -165,7 +166,11 @@ func buildPrompt(f promptFacts, nonce string) (string, error) {
 	case !f.Resuming:
 		text = promptFirst
 		if f.Lost {
-			text = strings.Replace(text, "{instructions}", promptLostParagraph+"\n\n{instructions}", 1)
+			lost := promptLostParagraph
+			if f.Turned {
+				lost = promptTurnedFresh
+			}
+			text = strings.Replace(text, "{instructions}", lost+"\n\n{instructions}", 1)
 		}
 		if len(f.Items) == 0 {
 			firstItems = promptFirstNoItems
@@ -220,10 +225,17 @@ func buildPrompt(f promptFacts, nonce string) (string, error) {
 // not to take up something new.
 func (f promptFacts) goesOn() bool { return f.Continues || len(f.Items) == 0 }
 
-// interruptedText is what the prompt says of a retry (by its cause, first),
-// of how the last run ended short, and of an earlier start of the same run.
+// interruptedText is what the prompt says of what was done with another
+// program since this session, of a retry (by its cause, first), of how the
+// last run ended short, and of an earlier start of the same run.
 func (f promptFacts) interruptedText() string {
 	text := ""
+	switch {
+	case f.Turned && f.Resuming && f.Chat != nil:
+		text = chatTurned + " "
+	case f.Turned && f.Resuming:
+		text = promptTurned + " "
+	}
 	if len(f.Items) > 0 {
 		if how := retried[f.Items[0].Retried]; how != "" {
 			text = strings.Replace(promptRetry, "{how}", how, 1) + " "
@@ -504,6 +516,10 @@ They were written after what you were asked before, so where they differ they ho
 If a command, a script or a subagent of yours is still at work, find out now whether it gets anywhere. That it still runs proves nothing: look at what it has printed so far, and for something that changed since you last looked (new output, a file it writes, the processor time it used). If nothing did, read what it runs to see what it waits for. If it gets somewhere, keep waiting. If it hangs or has failed, stop it, on the other computer too if it runs on one, and go on another way. If something of yours still runs that you no longer need, such as a server, stop it: your work is not over while it runs. If you wait for nothing, go on.
 
 Do not post anything about this check. When your work is done, your last message is still your whole reply to {asker}, as if this check had not come.`
+
+	promptTurned = "Since your last run in this session you worked on {key} with another program, and none of that is in this session. See what was done since before you go on: the task's newest comments (`quadit show {key}`), git and the files."
+
+	promptTurnedFresh = "You worked on {key} before with another program, so this session starts without any of it: you remember nothing of it. Read the task first (`quadit show {key}`): its comments and results are what was done before."
 
 	promptLostParagraph = "Your earlier session on {key} cannot be resumed on this computer, so this one starts fresh: you remember nothing of it. Read the task first (`quadit show {key}`): its comments and results are what was done before."
 )

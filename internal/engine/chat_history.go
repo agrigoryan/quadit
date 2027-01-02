@@ -24,7 +24,7 @@ import (
 
 // historyAt is a cursor in a chat's messages: those from (seq, msgID) on, up
 // to maxSeq, the feed's position at the grant. goesOn is a session that
-// goes on: it knows what its own agent said, so that is left out.
+// goes on: it knows what its own agent said in it, so that is left out.
 type historyAt struct {
 	maxSeq, seq int64
 	msgID       string
@@ -53,30 +53,25 @@ func parseHistoryAt(cursor string) (historyAt, error) {
 	return historyAt{maxSeq: maxSeq, seq: seq, msgID: parts[2], goesOn: parts[3] == "g"}, nil
 }
 
-// said selects the messages of the conversation in chat a run of agent
-// agentID may be told, questions and what is said on them aside.
-func said(chat core.Chat, agentID string, goesOn bool) []store.Cond {
-	conds := []store.Cond{store.Eq("thread_id", chat.ThreadID), store.Null("decision_id"), store.Live}
-	if goesOn {
-		conds = append(conds, store.Ne("author_id", agentID))
-	}
-	return conds
+// said selects the messages of the conversation in chat a run may be told,
+// questions and what is said on them aside.
+func said(chat core.Chat) []store.Cond {
+	return []store.Cond{store.Eq("thread_id", chat.ThreadID), store.Null("decision_id"), store.Live}
 }
 
 // historyFor is what run is told of chat: the latest claimHistoryMost of
 // its messages said after seq after and since the context was reset, not
-// handed as items; to a session that goes on, others' alone, and none it
-// was given as it worked.
+// handed as items; to a session that goes on, none it knows (knownTo).
 func (c *cx) historyFor(run core.Run, chat core.Chat, after int64, goesOn bool, handed []core.Notification) (seam.GrantHistory, error) {
 	var none seam.GrantHistory
-	conds := append(said(chat, run.AgentID, goesOn), store.Gt("created_seq", max(after, chat.ContextFromSeq)))
+	conds := append(said(chat), store.Gt("created_seq", max(after, chat.ContextFromSeq)))
 	told := handedMessages(handed)
 	if goesOn {
-		heard, err := heardAtWork(c.ctx, c.tx, run, after)
+		knows, err := knownTo(c.ctx, c.tx, run, after)
 		if err != nil {
 			return none, err
 		}
-		maps.Copy(told, heard)
+		maps.Copy(told, knows)
 	}
 	var latest []core.Message
 	if err := c.tx.List(c.ctx, &latest, store.Q{Where: conds, Order: "-created_seq,id", Limit: claimHistoryMost + len(told) + 1}); err != nil {
@@ -102,14 +97,43 @@ func handedMessages(items []core.Notification) map[string]bool {
 	return out
 }
 
-// heardAtWork are the messages after seq after that runs of run's agent on
-// its thread were given as they worked, and took (Taken): the session that
-// goes on in run has them.
-func heardAtWork(ctx context.Context, db store.DB, run core.Run, after int64) (map[string]bool, error) {
-	var items []core.Notification
-	err := db.List(ctx, &items, store.Where(store.Eq("thread_id", run.ThreadID), store.Eq("user_id", run.AgentID),
-		store.NotNull("given_at"), store.NotNull("run_id"), store.Gt("seq", after)))
-	return handedMessages(items), err
+// knownTo are the messages after seq after that the session going on in run
+// has: what its agent said in it, and what it was given as it worked and
+// took (Taken). What the agent said or heard with another program is not
+// among them: that was in another session.
+func knownTo(ctx context.Context, db store.DB, run core.Run, after int64) (map[string]bool, error) {
+	var own []core.Message
+	if err := db.List(ctx, &own, store.Where(store.Eq("thread_id", run.ThreadID), store.Eq("author_id", run.AgentID), store.Gt("created_seq", after), store.Live)); err != nil {
+		return nil, err
+	}
+	var given []core.Notification
+	if err := db.List(ctx, &given, store.Where(store.Eq("thread_id", run.ThreadID), store.Eq("user_id", run.AgentID),
+		store.NotNull("given_at"), store.NotNull("run_id"), store.Gt("seq", after))); err != nil {
+		return nil, err
+	}
+	var runIDs []string
+	for _, m := range own {
+		runIDs = append(runIDs, m.RunID)
+	}
+	for _, n := range given {
+		runIDs = append(runIDs, n.RunID)
+	}
+	slices.Sort(runIDs)
+	runs, err := store.ListIn[core.RunHead](ctx, db, "id", slices.Compact(runIDs))
+	if err != nil {
+		return nil, err
+	}
+	elsewhere := map[string]bool{}
+	for _, h := range runs {
+		elsewhere[h.ID] = h.Program != "" && h.Program != run.Program
+	}
+	knows := handedMessages(slices.DeleteFunc(given, func(n core.Notification) bool { return elsewhere[n.RunID] }))
+	for _, m := range own {
+		if !elsewhere[m.RunID] {
+			knows[m.ID] = true
+		}
+	}
+	return knows, nil
 }
 
 // historyRead is how many messages a History page reads at once.
@@ -144,14 +168,14 @@ func (r *Runner) History(ref seam.ClaimRef, cursor string, maxBytes int) (seam.H
 	}
 	told := handedMessages(items)
 	if at.goesOn {
-		heard, err := heardAtWork(r.ctx, db, run, at.seq-1)
+		knows, err := knownTo(r.ctx, db, run, at.seq-1)
 		if err != nil {
 			return page, err
 		}
-		maps.Copy(told, heard)
+		maps.Copy(told, knows)
 	}
 	var comments []core.Message
-	if err := db.List(r.ctx, &comments, store.Q{Where: append(said(chat, run.AgentID, at.goesOn),
+	if err := db.List(r.ctx, &comments, store.Q{Where: append(said(chat),
 		store.Gte("created_seq", at.seq), store.Lte("created_seq", at.maxSeq)), Order: "created_seq,id", Limit: historyRead + 1}); err != nil {
 		return page, err
 	}

@@ -45,8 +45,9 @@ type taskCreateArgs struct {
 	Review string `json:"review"`
 	// Model and Effort are the model and the reasoning level its assignee,
 	// an agent, works on it with, left out for as the agent is set.
-	Model  string `json:"model"`
-	Effort string `json:"effort"`
+	Program string `json:"program"`
+	Model   string `json:"model"`
+	Effort  string `json:"effort"`
 	// MergeInto is the branch its work is merged into, left out for its
 	// project's; one that is not there yet is made with the first work.
 	MergeInto string `json:"merge_into"`
@@ -175,7 +176,7 @@ func taskCreate(c *cx, a taskCreateArgs) error {
 	if err := c.reviewWish(&t, a.Review); err != nil {
 		return err
 	}
-	if err := c.chooseModel(&t, &a.Model, &a.Effort); err != nil {
+	if err := c.chooseFor(&t, saidChoice{&a.Program, &a.Model, &a.Effort}); err != nil {
 		return err
 	}
 	if err := c.chooseBranch(&t, a.MergeInto); err != nil {

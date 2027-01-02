@@ -482,10 +482,11 @@ func conversationFresh(c *cx, a conversationFreshArgs) error {
 		return cmpErr(err, conflictErr("@%s is at work on %s: stop it first, then start a new session", agent.Handle, w.Key))
 	}
 	// A session already given up, or never made, has nothing to give up.
-	if conv.SessionState == core.SessionNone && conv.NativeSession == "" {
-		return nil
+	parked, err := c.tx.Count(c.ctx, "parked_sessions", store.Eq("session_id", conv.ID))
+	if err != nil || parked == 0 && conv.SessionState == core.SessionNone && conv.NativeSession == "" {
+		return err
 	}
-	if err := c.giveUpSession(store.Eq("id", conv.ID)); err != nil {
+	if err := c.forgetSessions(store.Eq("id", conv.ID)); err != nil {
 		return err
 	}
 	return c.emit(event{seq: c.tx.NextSeq(), typ: "session.fresh", entity: "session", entityID: conv.ID, place: w.place(),

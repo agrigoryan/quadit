@@ -88,27 +88,52 @@ func ModelNamed(models []Model, name string) (Model, bool) {
 	return Model{}, false
 }
 
-// ModelChoice is a model and a reasoning level chosen for some work, ""
-// each for nothing chosen.
-type ModelChoice struct{ Model, Effort string }
+// ModelChoice is what was chosen for some work to be done with: a program,
+// a model of it and a reasoning level, "" each for nothing chosen. A model
+// is always one of a program, so it is never chosen without.
+type ModelChoice struct{ Program, Model, Effort string }
 
-// Works is the model and the reasoning level a run works with: each the
-// first that was chosen of chosen, the nearest to the work first (a
-// schedule's, then its chat's), else what agent is set to. A model its
-// program does not offer was chosen for another agent, or is offered no
-// more, and does not count. The level is one the model takes (LevelFor).
-func Works(models []Model, agent Member, chosen ...ModelChoice) (model, effort string) {
-	if agent.AccountID != "" {
-		models = WithoutDefault(models)
+// Chosen is what was chosen for t alone.
+func (t Task) Chosen() ModelChoice { return ModelChoice{t.Program, t.Model, t.Effort} }
+
+// Chosen is what was chosen for the replies in c.
+func (c Chat) Chosen() ModelChoice { return ModelChoice{c.Program, c.Model, c.Effort} }
+
+// Chosen is what was chosen for the replies to s.
+func (s Schedule) Chosen() ModelChoice { return ModelChoice{s.Program, s.Model, s.Effort} }
+
+// Works is what a run works with, in full: its program, its model and its
+// reasoning level, "" for the program's own. Each is the first that was
+// chosen of chosen, the nearest to the work first (a schedule's, then its
+// chat's), else what agent is set to. What was chosen for another program
+// than the one it comes to does not count, nor does a model that program
+// offers no more; a level chosen without a program is for any. The level
+// is one the model takes (LevelFor).
+func Works(models map[string][]Model, agent Member, chosen ...ModelChoice) ModelChoice {
+	var w ModelChoice
+	for _, c := range chosen {
+		w.Program = cmp.Or(w.Program, c.Program)
+	}
+	w.Program = cmp.Or(w.Program, agent.Program)
+	offers := models[w.Program]
+	own := w.Program == agent.Program
+	if own && agent.AccountID != "" {
+		offers = WithoutDefault(offers)
 	}
 	for _, c := range chosen {
-		if model == "" && c.Model != "" && offered(models, c.Model) >= 0 {
-			model = c.Model
+		if c.Program != "" && c.Program != w.Program {
+			continue
 		}
-		effort = cmp.Or(effort, c.Effort)
+		if w.Model == "" && c.Model != "" && offered(offers, c.Model) >= 0 {
+			w.Model = c.Model
+		}
+		w.Effort = cmp.Or(w.Effort, c.Effort)
 	}
-	model = cmp.Or(model, agent.Model)
-	return model, LevelFor(models, model, cmp.Or(effort, agent.Effort))
+	if own {
+		w.Model, w.Effort = cmp.Or(w.Model, agent.Model), cmp.Or(w.Effort, agent.Effort)
+	}
+	w.Effort = LevelFor(offers, w.Model, w.Effort)
+	return w
 }
 
 // Levels are the reasoning levels the programs know, the lightest first.

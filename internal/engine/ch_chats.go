@@ -103,6 +103,7 @@ func chatSetAgent(c *cx, a chatSetAgentArgs) error {
 	p.putRef("agent_id", before, agent.UserID)
 	if before != "" {
 		// What the replies work with was chosen for the agent before.
+		p.put("program", ch.Program, "")
 		p.put("model", ch.Model, "")
 		p.put("effort", ch.Effort, "")
 	}
@@ -114,26 +115,28 @@ func chatSetAgent(c *cx, a chatSetAgentArgs) error {
 
 type chatSetModelArgs struct {
 	ID string `json:"id" quadit:"required,handler"`
-	// Model and Effort are what the replies work with; null or default for
-	// as the agent is set, left out to stay.
-	Model  Opt[string] `json:"model"`
-	Effort Opt[string] `json:"effort"`
+	// Program, Model and Effort are what the replies work with; null or
+	// default for as the agent is set, left out to stay.
+	Program Opt[string] `json:"program"`
+	Model   Opt[string] `json:"model"`
+	Effort  Opt[string] `json:"effort"`
 }
 
-// chatSetModel sets the model and the reasoning level of the replies in a
-// chat, from the next one on.
+// chatSetModel sets the program, the model and the reasoning level of the
+// replies in a chat, from the next one on.
 func chatSetModel(c *cx, a chatSetModelArgs) error {
 	ch, err := c.personsChat(a.ID)
 	if err != nil {
 		return err
 	}
-	model, effort, err := c.chosenModel(ch.AgentID, ch.Model, ch.Effort, ifSaid(a.Model), ifSaid(a.Effort))
+	with, err := c.choose(ch.AgentID, ch.Chosen(), saidChoice{ifSaid(a.Program), ifSaid(a.Model), ifSaid(a.Effort)})
 	if err != nil {
 		return err
 	}
 	p := newPatch()
-	p.put("model", ch.Model, model)
-	p.put("effort", ch.Effort, effort)
+	p.put("program", ch.Program, with.Program)
+	p.put("model", ch.Model, with.Model)
+	p.put("effort", ch.Effort, with.Effort)
 	return c.saveChat(&ch, p)
 }
 
@@ -174,7 +177,7 @@ func chatReset(c *cx, a chatResetArgs) error {
 	if open > 0 {
 		return conflictErr("a reply is in progress in %s or waits to start: stop it, or wait for it to end, and reset the context then", ch.Key())
 	}
-	if err := c.giveUpSession(store.Eq("thread_id", ch.ThreadID)); err != nil {
+	if err := c.forgetSessions(store.Eq("thread_id", ch.ThreadID)); err != nil {
 		return err
 	}
 	if err := c.waitsNoMore(ch.ThreadID, ""); err != nil {

@@ -1,6 +1,6 @@
 workspace.update {}: ok
 workspace.update -name: ok
-workspace.agents.set {}: invalid [] send enabled or parallel
+workspace.agents.set {}: invalid [] send enabled, parallel or at_limit
 workspace.agents.set -enabled: ok
 workspace.agents.set -parallel: ok
 agent.create {}: invalid [name] an agent needs a name

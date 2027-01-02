@@ -2,7 +2,7 @@
 
 import { t } from "@/lib/i18n";
 import { useProjects } from "@/data/selectors";
-import { type Program, PROGRAMS } from "@/types/core";
+import { type Program } from "@/types/core";
 import { useWorkspaceAccounts } from "@/settings/agents/workspace-accounts";
 import { ASKS_FIRST, AsksBefore } from "@/settings/agents/asks-before";
 import { type AgentMember, toLimit } from "@/settings/agents/data";
@@ -228,22 +228,7 @@ export function AgentRunFields({ draft, set, errors, disabled, instructions = tr
   const matchingAccounts = (accounts ?? []).filter((a) => a.program === draft.program);
   return (
     <div className="flex flex-col gap-3.5">
-      <div className="grid gap-3.5 sm:grid-cols-3">
-        <FormField label={t("agent.program")} htmlFor="agent-program" error={errors.fields.program}>
-          <NativeSelect
-            id="agent-program"
-            value={draft.program}
-            // A model and its levels are the program's: another has its own.
-            onChange={(v) => set({ program: v as Program, accountId: "", model: "", effort: "" })}
-            disabled={disabled}
-            options={[
-              ...(draft.program ? [] : [{ value: "", label: t("agent.programChoose") }]),
-              ...PROGRAMS.map((p) => ({ value: p, label: t(`program.${p}`) })),
-            ]}
-          />
-        </FormField>
-        <ModelFields draft={draft} set={set} errors={errors} disabled={disabled} />
-      </div>
+      <ModelFields draft={draft} set={set} errors={errors} disabled={disabled} />
       {draft.program && (matchingAccounts.length > 0 || draft.accountId) && (
         <FormField
           label={t("agent.account")}

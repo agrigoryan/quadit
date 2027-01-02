@@ -8,6 +8,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"path/filepath"
 	"strings"
 
@@ -21,14 +22,17 @@ import (
 // once, the install admin's grant, and the limit in force. Roots go to its
 // admins who are persons alone.
 type WorkspaceAgentsView struct {
-	WorkspaceID string    `json:"workspace_id"`
-	Enabled     bool      `json:"enabled"`
-	Parallel    *int      `json:"parallel"`
-	Allowed     bool      `json:"allowed"`
-	Ceiling     *int      `json:"ceiling"`
-	Limit       int       `json:"limit"`
-	Roots       *[]string `json:"roots,omitempty"`
-	UpdatedSeq  int64     `json:"updated_seq"`
+	WorkspaceID string `json:"workspace_id"`
+	Enabled     bool   `json:"enabled"`
+	Parallel    *int   `json:"parallel"`
+	Allowed     bool   `json:"allowed"`
+	Ceiling     *int   `json:"ceiling"`
+	Limit       int    `json:"limit"`
+	// AtLimit is, by program, the one that goes on while it is at its usage
+	// limit (core.WorkspaceAgents.AtLimit).
+	AtLimit    map[string]string `json:"at_limit"`
+	Roots      *[]string         `json:"roots,omitempty"`
+	UpdatedSeq int64             `json:"updated_seq"`
 }
 
 // ViewWorkspaceAgents is w as a member sees it under an install whose limit
@@ -45,7 +49,11 @@ func ViewWorkspaceAgents(w core.WorkspaceAgents, installParallel int, admin bool
 		Allowed:     w.Allowed,
 		Ceiling:     w.Ceiling,
 		Limit:       w.Limit(installParallel),
+		AtLimit:     w.AtLimit,
 		UpdatedSeq:  w.UpdatedSeq,
+	}
+	if v.AtLimit == nil {
+		v.AtLimit = map[string]string{}
 	}
 	if admin {
 		roots := make([]string, len(w.Roots))
@@ -344,12 +352,16 @@ func (e *Engine) SetWorkspaceGrant(ctx context.Context, workspaceID, by, dataDir
 type workspaceAgentsSetArgs struct {
 	Enabled  *bool    `json:"enabled"`
 	Parallel Opt[int] `json:"parallel"`
+	// AtLimit says, for each program it names, which one goes on with the
+	// work while that is at its usage limit, "" for none: the work waits. A
+	// program left out stays as it is.
+	AtLimit map[string]string `json:"at_limit"`
 }
 
 // workspaceAgentsSet is workspace.agents.set: a workspace admin who is a
-// person turns agents on or off for this workspace and sets its own
+// person turns agents on or off for this workspace, sets its own
 // runs-at-once limit (at most its ceiling, or the install's limit when the
-// ceiling is null).
+// ceiling is null) and which program goes on for one at its usage limit.
 func workspaceAgentsSet(c *cx, a workspaceAgentsSetArgs) error {
 	if !c.system && (c.run != nil || c.actor.Kind != core.KindPerson || !c.actor.Role.AtLeast(core.RoleAdmin)) {
 		return forbidden("changing a workspace's agents is for a person who is an admin of the workspace")
@@ -357,8 +369,8 @@ func workspaceAgentsSet(c *cx, a workspaceAgentsSetArgs) error {
 	if !c.system && (c.scope.Projects != nil || (c.actor.Scope != nil && c.actor.Scope.Projects != nil)) {
 		return forbidden("changing a workspace's agents needs full workspace access")
 	}
-	if a.Enabled == nil && !a.Parallel.Set {
-		return invalid("", "send enabled or parallel")
+	if a.Enabled == nil && !a.Parallel.Set && len(a.AtLimit) == 0 {
+		return invalid("", "send enabled, parallel or at_limit")
 	}
 	var wa core.WorkspaceAgents
 	if err := c.tx.Get(c.ctx, &wa, store.Eq("workspace_id", c.ws)); err != nil {
@@ -385,6 +397,33 @@ func workspaceAgentsSet(c *cx, a workspaceAgentsSetArgs) error {
 			}
 			set["parallel"] = a.Parallel.V
 		}
+	}
+	if len(a.AtLimit) > 0 {
+		next := maps.Clone(wa.AtLimit)
+		if next == nil {
+			next = map[string]string{}
+		}
+		for program, to := range a.AtLimit {
+			if err := checkProgram(program); err != nil {
+				return err
+			}
+			delete(next, program)
+			if to == "" {
+				continue
+			}
+			if err := checkProgram(to); err != nil {
+				return err
+			}
+			if to == program {
+				return invalid("at_limit", "%s cannot go on for itself: name another program, or none for the work to wait", program)
+			}
+			next[program] = to
+		}
+		raw, err := json.Marshal(next)
+		if err != nil {
+			return err
+		}
+		set["at_limit"] = json.RawMessage(raw)
 	}
 	seq := c.tx.NextSeq()
 	set["updated_seq"] = seq

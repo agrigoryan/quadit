@@ -175,27 +175,43 @@ func (c *cx) lastOf(s core.Schedule, ch core.Chat) (open bool, left *core.Notifi
 	return len(runs) > 0, &waiting[0], nil
 }
 
-// schedulesOf is the schedules whose messages run's line was given, and
-// whether a person's own words were among what it was given: not what a
+// schedulesOf is the schedules whose messages run's line was given, or is
+// to be as it is claimed (carryFor), and whether a person's own words were
+// among them: not what a
 // schedule posted, nor news of a task handed off, nor what was taken back
 // before the run could read it.
-func (c *cx) schedulesOf(run core.Run) (ids []string, asked bool, err error) {
+func (r runReads) schedulesOf(run core.Run) (ids []string, asked bool, err error) {
 	line := core.LineOf(run)
-	items, err := c.reads().lineItems([]string{line})
+	byLine, err := r.lineItems([]string{line})
 	if err != nil {
 		return nil, false, err
 	}
-	unsaid, err := c.reads().unsaid(items[line])
+	items := byLine[line]
+	if run.State == core.RunRequested {
+		var conv core.AgentSession
+		if err := r.db.Get(r.ctx, &conv, store.Eq("id", run.SessionID)); err != nil {
+			return nil, false, err
+		}
+		waiting, err := r.pending(conv, run.AskedBy)
+		if err != nil {
+			return nil, false, err
+		}
+		if waiting, err = r.notStopped(waiting, conv.ID, rootOf(run)); err != nil {
+			return nil, false, err
+		}
+		items = append(items, waiting...)
+	}
+	unsaid, err := r.unsaid(items)
 	if err != nil {
 		return nil, false, err
 	}
 	var messageIDs []string
-	for _, n := range items[line] {
+	for _, n := range items {
 		if n.EntityType == "message" {
 			messageIDs = append(messageIDs, n.EntityID)
 		}
 	}
-	messages, err := store.ListIn[core.Message](c.ctx, c.tx, "id", messageIDs, store.Live)
+	messages, err := store.ListIn[core.Message](r.ctx, r.db, "id", messageIDs, store.Live)
 	if err != nil {
 		return nil, false, err
 	}
@@ -207,7 +223,7 @@ func (c *cx) schedulesOf(run core.Run) (ids []string, asked bool, err error) {
 			ids = append(slices.DeleteFunc(ids, func(id string) bool { return id == m.ScheduleID }), m.ScheduleID)
 		}
 	}
-	asked = slices.ContainsFunc(items[line], func(n core.Notification) bool {
+	asked = slices.ContainsFunc(items, func(n core.Notification) bool {
 		return !unsaid[n.ID] && (n.EntityType != "message" || there[n.EntityID])
 	})
 	return ids, asked, nil
@@ -223,7 +239,7 @@ func (c *cx) scheduleRunEnded(run core.Run) error {
 	if !failed && run.State != core.RunDone {
 		return nil
 	}
-	ids, _, err := c.schedulesOf(run)
+	ids, _, err := c.reads().schedulesOf(run)
 	if err != nil || len(ids) == 0 {
 		return err
 	}
