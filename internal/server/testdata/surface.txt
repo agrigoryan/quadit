@@ -42,6 +42,7 @@ api GET /api/v1/w/{workspace}/agents
 api GET /api/v1/w/{workspace}/agents/accounts
 api GET /api/v1/w/{workspace}/agents/host
 api GET /api/v1/w/{workspace}/agents/models
+api GET /api/v1/w/{workspace}/agents/plans
 api GET /api/v1/w/{workspace}/agents/{id}/settings
 api GET /api/v1/w/{workspace}/audit
 api GET /api/v1/w/{workspace}/bootstrap

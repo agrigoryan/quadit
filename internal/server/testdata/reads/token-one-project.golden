@@ -559,6 +559,34 @@ surface: 8.0 (within 8.x nothing is removed or renamed)
  "where": "agents_elsewhere"
 }
 
+=== GET /api/v1/w/games/agents/plans
+200
+{
+ "plans": [
+  {
+   "limits": null,
+   "program": "agy",
+   "read_at": null,
+   "reading": true,
+   "signed_in": true
+  },
+  {
+   "limits": null,
+   "program": "claude",
+   "read_at": null,
+   "reading": true,
+   "signed_in": true
+  },
+  {
+   "limits": null,
+   "program": "codex",
+   "read_at": null,
+   "reading": true,
+   "signed_in": true
+  }
+ ]
+}
+
 === GET /api/v1/w/games/agents/accounts
 200
 []

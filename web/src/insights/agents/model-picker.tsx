@@ -24,6 +24,7 @@ import {
   sameChoice,
   worksWith,
 } from "@/data/agent-models";
+import { ProviderPlan } from "@/insights/agents/plan-usage";
 import { programName } from "@/insights/agents/run-words";
 import { ProgramWayOut } from "@/insights/agents/sign-in";
 import { cx } from "@/lib/cx";
@@ -253,6 +254,7 @@ function Choices({
           ) : (
             <>
               {provider?.waits && <Waits provider={provider} />}
+              <ProviderPlan program={viewed} />
               {works.model && here && !modelOf(models, works.model) && (
                 <p className={cx(rowClass, "text-ink-2")}>
                   <span className="min-w-0 flex-1 truncate">{t("agent.modelUnlisted", { model: works.model })}</span>
@@ -313,7 +315,10 @@ function Choices({
           </Beside>
         )}
       </div>
-      <Beside label={own ?? t("agent.modelOwn", { provider: programName(viewed) })} className="border-t border-line p-1">
+      <Beside
+        label={own ?? t("agent.modelOwn", { provider: programName(viewed) })}
+        className="border-t border-line p-1"
+      >
         <button
           type="button"
           aria-pressed={nothingChosen}

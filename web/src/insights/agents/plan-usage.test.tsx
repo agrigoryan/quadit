@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/data/api";
 import type { Plan } from "@/data/plans";
 import { queryClient } from "@/data/query";
-import { PlanUsage } from "@/insights/agents/plan-usage";
+import { PlanUsage, ProviderPlan } from "@/insights/agents/plan-usage";
 import { WithQuery } from "@/test/query";
 import { TooltipProvider } from "@/ui/tooltip";
 
@@ -21,13 +21,11 @@ const plan = (over: Partial<Plan>): Plan => ({
   ...over,
 });
 
-async function show(plans: Plan[]) {
+async function show(plans: Plan[], what = <PlanUsage collapsed={false} />) {
   const get = vi.spyOn(api, "get").mockResolvedValue({ plans });
   render(
     <WithQuery>
-      <TooltipProvider>
-        <PlanUsage collapsed={false} />
-      </TooltipProvider>
+      <TooltipProvider>{what}</TooltipProvider>
     </WithQuery>,
   );
   await vi.waitFor(() => expect(get).toHaveBeenCalled());
@@ -70,5 +68,16 @@ describe("the plan usage", () => {
   it("shows nothing while no number is known", async () => {
     await show([plan({ reading: true }), plan({ program: "codex", signed_in: false })]);
     expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("tells where a provider is chosen the nearest limit of each thing its plan counts apart", async () => {
+    const limits = [
+      { of: "Gemini Models", minutes: WEEK, used: 2 },
+      { of: "Gemini Models", minutes: 300, used: 8 },
+      { of: "Claude and GPT models", minutes: WEEK, used: 40 },
+    ];
+    await show([plan({ program: "agy", read_at: Date.now(), limits })], <ProviderPlan program="agy" />);
+    const rows = (await screen.findAllByRole("listitem")).map((row) => row.textContent);
+    expect(rows).toEqual(["Week · Claude and GPT models40%", "5 hours · Gemini Models8%"]);
   });
 });

@@ -4,6 +4,10 @@ What changed in each release of Quadit, newest first. The format follows [Keep a
 
 ## [Unreleased]
 
+### Added
+
+- How much of each provider's plan is used: a line at the foot of the sidebar with the most used limit of Claude Code, Codex and Antigravity, which opens the list of all their limits and when each resets, and the same in the model picker. Each program tells it by itself, at no cost to the plan, and only while somebody looks.
+
 ### Fixed
 
 - Merged work is pushed to origin again after many merges: from about 15 to 22 on, Quadit could no longer tell them from your own commits and stopped pushing.

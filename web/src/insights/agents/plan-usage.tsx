@@ -1,11 +1,12 @@
 // How much of each provider's plan is used: a line at the foot of the
 // sidebar, each provider's mark with its most used limit, which opens the
-// list of every limit and when it resets. Nothing is there while no number
+// list of every limit and when it resets; and the nearest limits of one
+// provider, for where a provider is chosen. Nothing is there while no number
 // is known.
 
 import { Gauge } from "lucide-react";
 import { useNow } from "@/data/live";
-import { nearestLimit, oldSince, type Plan, type PlanLimit, usePlans } from "@/data/plans";
+import { nearestLimit, nearestLimits, oldSince, type Plan, type PlanLimit, usePlans } from "@/data/plans";
 import { cx } from "@/lib/cx";
 import { t, tMaybe } from "@/lib/i18n";
 import { ago, exact, localDay, timeOfDay, weekdayName } from "@/lib/time";
@@ -82,19 +83,23 @@ function noLimitsWords(plan: Plan): string {
   return plan.read_at ? t("plans.none") : t("plans.unknown");
 }
 
-function PlanSection({ plan, now }: { plan: Plan; now: number }) {
+const Age = ({ plan, now }: { plan: Plan; now: number }) => {
   const old = oldSince(plan, now);
+  return old ? (
+    <span className="text-xs text-ink-3" title={exact(old)}>
+      {t("plans.old", { ago: ago(old, now) })}
+    </span>
+  ) : null;
+};
+
+function PlanSection({ plan, now }: { plan: Plan; now: number }) {
   const name = providerName(plan.program);
   return (
     <section aria-label={name}>
       <div className="flex items-center gap-2 text-sm">
         <ProviderMark program={plan.program} />
         <h3 className="min-w-0 flex-1 truncate font-medium">{name}</h3>
-        {!!old && (
-          <span className="text-xs text-ink-3" title={exact(old)}>
-            {t("plans.old", { ago: ago(old, now) })}
-          </span>
-        )}
+        <Age plan={plan} now={now} />
       </div>
       {plan.limits?.length ? (
         <ul className="mt-2 flex flex-col gap-2.5">
@@ -105,6 +110,24 @@ function PlanSection({ plan, now }: { plan: Plan; now: number }) {
       ) : (
         <p className="mt-1 text-xs text-ink-3">{noLimitsWords(plan)}</p>
       )}
+    </section>
+  );
+}
+
+/** The nearest limits of one provider's plan, above its models where one is chosen. */
+export function ProviderPlan({ program }: { program: Program }) {
+  const plan = usePlans().find((p) => p.program === program);
+  const now = useNow();
+  const limits = plan ? nearestLimits(plan) : [];
+  if (!plan || limits.length === 0) return null;
+  return (
+    <section aria-label={t("plans.title")} className="mb-1 border-b border-line px-2 pt-1 pb-2.5">
+      <ul className="flex flex-col gap-2">
+        {limits.map((limit) => (
+          <LimitRow key={limit.of ?? ""} limit={limit} now={now} />
+        ))}
+      </ul>
+      <Age plan={plan} now={now} />
     </section>
   );
 }

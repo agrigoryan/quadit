@@ -45,8 +45,14 @@ export function usePlans(): Plan[] {
 }
 
 /** The limit that ends the work first as things stand: the one most used, of equal ones the shortest. */
-export function nearestLimit(plan: Plan): PlanLimit | undefined {
-  return plan.limits?.toSorted((a, b) => b.used - a.used || (a.minutes ?? Infinity) - (b.minutes ?? Infinity))[0];
+export const nearestLimit = (plan: Plan): PlanLimit | undefined => nearestLimits(plan)[0];
+
+/** The same for each thing the plan counts apart, as one for some models: the most used first. */
+export function nearestLimits(plan: Plan): PlanLimit[] {
+  const sorted = (plan.limits ?? []).toSorted(
+    (a, b) => b.used - a.used || (a.minutes ?? Infinity) - (b.minutes ?? Infinity),
+  );
+  return sorted.filter((limit, i) => sorted.findIndex((l) => l.of === limit.of) === i);
 }
 
 /** When the numbers were read, where that is too long ago to take them as today's; else undefined. */
