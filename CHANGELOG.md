@@ -4,9 +4,15 @@ What changed in each release of Quadit, newest first. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.14.1] - 2027-01-01
+
 ### Changed
 
 - A step that failed and that the agent got past no longer stands out in red in an Agent chat or on a task's page. It stays folded with the rest of the work, with a gray "1 failed" that opens to the command, its output and its exit code. Red, with the step already open, is kept for the failed step a run broke off at.
+
+### Fixed
+
+- The last steps of an agent's work no longer go missing from the page as it ends.
 
 ## [0.14.0] - 2027-01-01
 
@@ -462,7 +468,8 @@ The first public release.
 - A desktop app for macOS, Windows and Linux (pre-release, not signed yet): a window for each server, sign-in through the browser, answers from a notification or the menu bar, quick capture, and Connect, which sets up Claude Code, Codex and other agent harnesses to work in Quadit.
 - Install with the install script, Homebrew, Docker (`ghcr.io/agrigoryan/quadit`), `.deb` and `.rpm` packages with a systemd service, or the archives on GitHub Releases.
 
-[Unreleased]: https://github.com/agrigoryan/quadit/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/agrigoryan/quadit/compare/v0.14.1...HEAD
+[0.14.1]: https://github.com/agrigoryan/quadit/releases/tag/v0.14.1
 [0.14.0]: https://github.com/agrigoryan/quadit/releases/tag/v0.14.0
 [0.13.0]: https://github.com/agrigoryan/quadit/releases/tag/v0.13.0
 [0.12.1]: https://github.com/agrigoryan/quadit/releases/tag/v0.12.1
