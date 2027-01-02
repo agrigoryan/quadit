@@ -4,6 +4,8 @@ What changed in each release of Quadit, newest first. The format follows [Keep a
 
 ## [Unreleased]
 
+## [0.14.0] - 2027-01-01
+
 ### Added
 
 - A Sign in button for Claude Code, Codex and Antigravity: on the agent's page and settings, on work that waits for it, and in Admin → Agents. The program's own sign-in opens in the browser of the computer that runs Quadit, Quadit notices when it is done, and the waiting work starts by itself ([programs and sign-ins](docs/agents.md#programs-and-sign-ins)).
@@ -16,7 +18,7 @@ What changed in each release of Quadit, newest first. The format follows [Keep a
 - In an Agent chat and on a task's page, what an agent does after you write to it shows under your message as it happens. Its reply no longer jumps there from above when it finishes.
 - A finished change that conflicts with the base goes back to the agent that made it also when a chat's agent merges it, when a person approved the merge, and when nobody reviewed it. Before, nobody was asked to work the conflict out, and the work stayed unmerged ([merging](docs/agents.md#merging)).
 - An Agent chat no longer reports a finished task twice, as it did when the task had waited on a person just before, and no longer says that a goal's final check waits on you while it is still under way.
-- An agent's `quadit` commands use the version of the server that started it also when the program's shell finds another installed one first, from this version on.
+- An agent's `quadit` commands use the version of the server that started it also when the program's shell finds another installed one first. The other one must be 0.14.0 or later too.
 
 ## [0.13.0] - 2026-12-31
 
@@ -456,7 +458,8 @@ The first public release.
 - A desktop app for macOS, Windows and Linux (pre-release, not signed yet): a window for each server, sign-in through the browser, answers from a notification or the menu bar, quick capture, and Connect, which sets up Claude Code, Codex and other agent harnesses to work in Quadit.
 - Install with the install script, Homebrew, Docker (`ghcr.io/agrigoryan/quadit`), `.deb` and `.rpm` packages with a systemd service, or the archives on GitHub Releases.
 
-[Unreleased]: https://github.com/agrigoryan/quadit/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/agrigoryan/quadit/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/agrigoryan/quadit/releases/tag/v0.14.0
 [0.13.0]: https://github.com/agrigoryan/quadit/releases/tag/v0.13.0
 [0.12.1]: https://github.com/agrigoryan/quadit/releases/tag/v0.12.1
 [0.12.0]: https://github.com/agrigoryan/quadit/releases/tag/v0.12.0
