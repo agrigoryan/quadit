@@ -4,6 +4,21 @@ What changed in each release of Quadit, newest first. The format follows [Keep a
 
 ## [Unreleased]
 
+### Fixed
+
+- Merged work is pushed to origin again after many merges: from about 15 to 22 on, Quadit could no longer tell them from your own commits and stopped pushing.
+- A merge you start that does not go through says which files it is about, a conflict's above all.
+- The approval of a merge asked in your own chat of the workspace can be answered there.
+- A goal's last check looks at the branch its tasks were merged into, where that is not the project's. Its report in the chat keeps what the check found while what broke is being fixed, and a check you ask for early no longer says that everything is merged.
+- An Agent chat hears that a task is done also when its review was asked for after it was called done.
+- Editing a message that an agent at work was given already says, in a chat too and for the message its work began with, that the edit does not reach it, and offers to send it as a new message. In a chat, taking the agent's name out of a waiting message no longer drops the message.
+- Retrying work that was about the news of a handed-off task tells the agent that news again.
+- Improvements: a comma can be the decimal one in the limits; the time a computer sleeps no longer counts as worked; measuring gets `QUADIT_TASK` and `QUADIT_SLOT` as a task's setup does; an older improvement shows its tries; each try is compared with what the best version measured beside it; `quadit improve` says what was measured at the end; and once approved, it no longer waits on the agent that proposed the measure.
+- With My own setup, Quadit no longer names a default model that may not be yours. After a sign-in, the models it brings are there at once.
+- An agent whose program is not signed in no longer shows as Idle on the Agents page, the dashboard and a project's page. A refused API key is called that, not a missing sign-in.
+- Signing out forgets comments you had started to write.
+- "Jump to latest" shows also after you opened a step. A `.ts` file in a message is no longer shown as a video.
+
 ## [0.14.1] - 2027-01-01
 
 ### Changed

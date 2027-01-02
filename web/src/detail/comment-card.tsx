@@ -8,7 +8,7 @@ import { MoreHorizontal, Pencil, Reply, Trash2 } from "lucide-react";
 import { useCan } from "@/data/access";
 import { type MessageAsk, useAsks } from "@/data/task-detail";
 import { MOD } from "@/hooks/hotkeys";
-import { joinPhrases, t } from "@/lib/i18n";
+import { t } from "@/lib/i18n";
 import { useMe, useMember } from "@/data/selectors";
 import { cx } from "@/lib/cx";
 import type { Dict } from "@/data/store";
@@ -16,8 +16,9 @@ import { exact } from "@/lib/time";
 import type { Attached, Message } from "@/types/core";
 import { caretToEnd } from "@/detail/caret-to-end";
 import { chatOwner, taskOwner } from "@/data/threads";
-import { type CommentOn, createComment, deleteComment, projectOf, updateComment } from "@/detail/comment-actions";
-import { MessageAsks, waitingFor } from "@/detail/message-asks";
+import { type CommentOn, createComment, deleteComment, projectOf } from "@/detail/comment-actions";
+import { LateEdit, useEdit } from "@/detail/late-edit";
+import { MessageAsks } from "@/detail/message-asks";
 import type { Earlier } from "@/detail/timeline-model";
 import { RunOutlooks } from "@/detail/run-outlook";
 import { Avatar } from "@/ui/avatar";
@@ -152,15 +153,7 @@ function Entry({ on, comment, files, earlier, projectId, readOnly, onReply, asks
   const me = useMe();
   const can = useCan();
   const author = useMember(comment.author_id);
-  const [editing, setEditing] = useState(false);
-  // The agents it waited for when the edit began: a run may take it, as it was, before the edit is saved.
-  const [waitedFor, setWaitedFor] = useState<string[]>([]);
-  const [late, setLate] = useState<{ agents: string[]; body: string } | null>(null);
-  const edit = () => {
-    setWaitedFor(waitingFor(asks));
-    setLate(null);
-    setEditing(true);
-  };
+  const edit = useEdit(comment, asks);
   const mine = comment.author_id === me.user_id;
   // The server lets only the author edit a comment, and the author or an admin delete it.
   const canDelete = can.editMadeBy(comment.author_id, projectId);
@@ -191,7 +184,7 @@ function Entry({ on, comment, files, earlier, projectId, readOnly, onReply, asks
             </MenuTrigger>
             <MenuContent align="end">
               {mine && (
-                <MenuItem icon={<Pencil />} onSelect={edit}>
+                <MenuItem icon={<Pencil />} onSelect={edit.begin}>
                   {t("common.edit")}
                 </MenuItem>
               )}
@@ -204,21 +197,14 @@ function Entry({ on, comment, files, earlier, projectId, readOnly, onReply, asks
       </div>
 
       <div className="mt-1 pl-7">
-        {editing ? (
+        {edit.editing ? (
           <SmallComposer
             label={t("comment.editLabel")}
             projectId={projectId}
             initial={comment.body}
             submitLabel={t("common.save")}
-            onCancel={() => setEditing(false)}
-            onSubmit={(body) => {
-              const agents = waitedFor;
-              if (body !== comment.body)
-                void updateComment(comment, body).then((taken) => {
-                  if (taken && agents.length > 0) setLate({ agents, body });
-                });
-              setEditing(false);
-            }}
+            onCancel={edit.cancel}
+            onSubmit={edit.save}
           />
         ) : (
           <Markdown text={says ?? comment.body} tight by={writerOf(author)} />
@@ -234,33 +220,22 @@ function Entry({ on, comment, files, earlier, projectId, readOnly, onReply, asks
           </dl>
         )}
         <FileGrid files={files} small className="mt-2" />
-        {late && !editing && (
-          <output className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-2">
-            <span>{t("comment.takenBeforeEdit", { agents: joinPhrases(late.agents) })}</span>
-            {!readOnly && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-6 px-1.5 max-md:h-9"
-                onClick={() => {
-                  createComment({ on, body: late.body, parentId: comment.parent_id });
-                  setLate(null);
-                }}
-              >
-                {t("comment.sendAsNew")}
-              </Button>
-            )}
-            <Button variant="ghost" size="sm" className="h-6 px-1.5 max-md:h-9" onClick={() => setLate(null)}>
-              {t("common.dismiss")}
-            </Button>
-          </output>
+        {edit.late && (
+          <LateEdit
+            on={on}
+            message={comment}
+            late={edit.late}
+            readOnly={readOnly}
+            onDone={edit.dismiss}
+            className="mt-1.5"
+          />
         )}
-        {!editing && (
+        {!edit.editing && (
           <MessageAsks
             // Another text is another message to the agents: what was said of the one before is not said of it.
             key={comment.edited_at ?? 0}
             asks={asks}
-            onEdit={!readOnly && mine ? edit : undefined}
+            onEdit={!readOnly && mine ? edit.begin : undefined}
             onDelete={!readOnly && canDelete ? () => deleteComment(comment) : undefined}
             className="mt-1.5"
           />

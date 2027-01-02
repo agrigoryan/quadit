@@ -4,14 +4,15 @@
 // edited and deleted from the menu beside it, and one that asks the agent
 // says how far it got (detail/message-asks.tsx).
 
-import { memo, useState } from "react";
+import { memo } from "react";
 import { Clock, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import type { MessageItem } from "@/chats/turns";
 import { useCan } from "@/data/access";
 import { useMember } from "@/data/selectors";
 import type { MessageAsk } from "@/data/task-detail";
-import { type CommentOn, deleteComment, projectOf, updateComment } from "@/detail/comment-actions";
+import { type CommentOn, deleteComment, projectOf } from "@/detail/comment-actions";
 import { SmallComposer, When } from "@/detail/comment-card";
+import { LateEdit, useEdit } from "@/detail/late-edit";
 import { MessageAsks } from "@/detail/message-asks";
 import { cx } from "@/lib/cx";
 import { t } from "@/lib/i18n";
@@ -35,7 +36,8 @@ export const MessageBubble = memo(function MessageBubble({ item, on, files, read
   const { message, mine } = item;
   const author = useMember(message.author_id);
   const can = useCan();
-  const [editing, setEditing] = useState(false);
+  const edit = useEdit(message, asks);
+  const { editing } = edit;
   const canDelete = !readOnly && can.editMadeBy(message.author_id, projectOf(on));
   const name = author?.name ?? t("common.someone");
   const time = (
@@ -56,7 +58,7 @@ export const MessageBubble = memo(function MessageBubble({ item, on, files, read
       </MenuTrigger>
       <MenuContent align={mine ? "end" : "start"}>
         {mine && (
-          <MenuItem icon={<Pencil />} onSelect={() => setEditing(true)}>
+          <MenuItem icon={<Pencil />} onSelect={edit.begin}>
             {t("common.edit")}
           </MenuItem>
         )}
@@ -97,11 +99,8 @@ export const MessageBubble = memo(function MessageBubble({ item, on, files, read
               projectId={projectOf(on)}
               initial={message.body}
               submitLabel={t("common.save")}
-              onCancel={() => setEditing(false)}
-              onSubmit={(body) => {
-                if (body !== message.body) void updateComment(message, body);
-                setEditing(false);
-              }}
+              onCancel={edit.cancel}
+              onSubmit={edit.save}
             />
           ) : (
             <Markdown text={message.body} by={writerOf(author)} className="text-ink" />
@@ -122,12 +121,22 @@ export const MessageBubble = memo(function MessageBubble({ item, on, files, read
           {mine && time}
         </div>
       )}
+      {edit.late && (
+        <LateEdit
+          on={on}
+          message={message}
+          late={edit.late}
+          readOnly={readOnly}
+          onDone={edit.dismiss}
+          className="px-1"
+        />
+      )}
       {!editing && (
         <MessageAsks
           // Another text is another message to the agents: what was said of the one before is not said of it.
           key={message.edited_at ?? 0}
           asks={asks}
-          onEdit={!readOnly && mine ? () => setEditing(true) : undefined}
+          onEdit={!readOnly && mine ? edit.begin : undefined}
           onDelete={canDelete ? () => deleteComment(message) : undefined}
           className="px-1"
         />

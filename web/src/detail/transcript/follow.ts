@@ -89,7 +89,7 @@ export function useFollowBottom(
       if (!latest.current.ready) return;
       if (following.current && !paused.current && !holding.current && !selecting(box))
         scroller.scrollTop = scroller.scrollHeight;
-      else if (!following.current) {
+      else if (!following.current || paused.current) {
         setAway(!atBottom(scroller));
         if (isNews) setBehind(true);
       }

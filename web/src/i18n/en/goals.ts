@@ -16,7 +16,7 @@ export const goals = {
   "goals.changeWaits": "A changed list waits for approval",
   "goals.agentsWork": "Agents are working.",
   "goals.nothingWaits": "Nothing is waiting for you.",
-  "goals.checking": "Everything is merged. Every promise is being checked again on {task}.",
+  "goals.checking": "Every promise is being checked again on {task}.",
   "goals.onRequest": "{n} checks in a row found something broken, so the next one starts when you ask for it.",
   "goals.checkAgain": "Check again",
   "goals.checkNow": "Check every promise now",

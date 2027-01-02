@@ -1,6 +1,6 @@
 import { FileText, Music, Play } from "lucide-react";
 import { cx } from "@/lib/cx";
-import { fileSize, isAudio, isImage, isVideo } from "@/data/files";
+import { fileSize, isAudio, isImage, shownAs } from "@/data/files";
 import type { FileRow } from "@/types/core";
 
 interface ThumbProps {
@@ -30,7 +30,7 @@ export function MediaThumb({ file, className, contain }: ThumbProps) {
       />
     );
   }
-  if (isVideo(file)) {
+  if (shownAs(file) === "video") {
     return (
       <span className={cx("relative block overflow-hidden bg-sunken", className)}>
         {file.preview_url ? (

@@ -28,6 +28,9 @@ export function editDraft(taskId: string, change: (draft: Draft) => Draft) {
   useDrafts.setState((s) => ({ drafts: { ...s.drafts, [taskId]: change(s.drafts[taskId] ?? EMPTY_DRAFT) } }));
 }
 
+/** Forgets every draft: they are the person's who wrote them. */
+export const clearDrafts = () => useDrafts.setState({ drafts: {} });
+
 /** Uploads files into a task's draft; each shows as a chip that fills in when it lands. */
 export function addDraftFiles(taskId: string, files: File[]) {
   uploadWaiting(files, (change) => editDraft(taskId, (d) => ({ ...d, files: change(d.files) })));
@@ -116,18 +119,19 @@ export function createComment({
 const TAKEN = "taken:";
 
 /**
- * Edits a comment. Resolves true when the server said an agent's run had
- * already taken it as it was, so the edit does not reach that agent; false
+ * Edits a comment. Resolves with the agents, by @handle, whose run had
+ * already taken it as it was, so that the edit does not reach them; none
  * otherwise, a refusal included (already said).
  */
-export async function updateComment(comment: Message, body: string): Promise<boolean> {
+export async function updateComment(comment: Message, body: string): Promise<string[]> {
   try {
     const results = await mutate({ type: "message.update", args: { id: comment.id, body } }, (tx) =>
       tx.patch("messages", comment.id, { body, edited_at: Date.now() }),
     );
-    return results.some((r) => r.warnings?.some((w) => w.startsWith(TAKEN)));
+    const warning = results.flatMap((r) => r.warnings ?? []).find((w) => w.startsWith(TAKEN));
+    return warning?.match(/@[a-z0-9_-]+/g) ?? [];
   } catch {
-    return false;
+    return [];
   }
 }
 

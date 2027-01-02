@@ -123,8 +123,13 @@ export function operationWords(op: Operation, base?: string): string {
       return t(`operation.${kind}.running`);
     case "done":
       return DONE_WORDS[kind](op, where);
-    case "failed":
-      return `${t(`operation.${kind}.failed`)}: ${named("operation.why", op.outcome, "operation.why.unknown")}`;
+    case "failed": {
+      // What was found says more than how it ended: which, where there are words for it, and the files it is about.
+      const found = op.result?.why ?? "";
+      const why = named("operation.why", isKey(`operation.why.${found}`) ? found : op.outcome, "operation.why.unknown");
+      const paths = (op.result?.paths ?? []).join(", ");
+      return `${t(`operation.${kind}.failed`)}: ${why}${paths && ` (${paths})`}`;
+    }
     case "unresolved":
       // Stranded: an earlier machine's, which Quadit no longer hears from.
       return op.foreign || op.result?.why === "agents_moved"

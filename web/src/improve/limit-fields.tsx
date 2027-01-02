@@ -39,8 +39,15 @@ function typed(limits: ImproveLimits): Typed {
   };
 }
 
-/** What is typed as a number: "1,500" too. */
-const number = (text: string) => (text.trim() === "" ? Number.NaN : Number(text.replaceAll(",", "")));
+const THOUSANDS = /^-?[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/;
+
+/** What is typed as a number: "1,500" too, and "1,5" as it is written where the comma is the decimal one. */
+const number = (text: string) => {
+  const typed = text.trim();
+  return typed === ""
+    ? Number.NaN
+    : Number(THOUSANDS.test(typed) ? typed.replaceAll(",", "") : typed.replace(",", "."));
+};
 
 /** What is wrong with what is typed, by field; nothing for limits that do not hold. */
 function wrong({ endless, target, tries, time, unit }: Typed): Partial<Record<Field, string>> {

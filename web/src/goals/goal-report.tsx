@@ -24,8 +24,10 @@ export function GoalReport({ epicId, taskId }: { epicId: string; taskId: string 
   const last = epic?.goal?.check?.task_id === taskId;
   const goal = useGoal(last ? epicId : undefined);
   if (!last || !epic || !goal || !project || goal.checking) return null;
-  const proven = provenOf(goal);
-  const all = proven === goal.promises.length;
+  // The report stays what the check found while what broke is being fixed.
+  const promises = goal.promises.map((p) => ({ ...p, ...p.last }));
+  const proven = provenOf(promises);
+  const all = proven === promises.length;
   return (
     <section aria-label={epic.name} className="rounded-lg border border-line px-3 pt-2.5 pb-3">
       <div className="mb-1 flex items-center justify-between gap-3 border-b border-line pb-2">
@@ -35,16 +37,16 @@ export function GoalReport({ epicId, taskId }: { epicId: string; taskId: string 
         >
           {epic.name}
         </Link>
-        <Badge tone={all ? "ok" : "neutral"}>{t("goals.proven", { done: proven, n: goal.promises.length })}</Badge>
+        <Badge tone={all ? "ok" : "neutral"}>{t("goals.proven", { done: proven, n: promises.length })}</Badge>
       </div>
       <PromiseList
-        promises={goal.promises}
+        promises={promises}
         leftOut={goal.left_out}
         mark={(p) => <Mark state={p.state} />}
         aside={(p) => (p.state === "proven" ? p.proof : <PromiseBadge state={p.state} />)}
         under={(p) => p.state !== "proven" && p.note && <p className="mt-0.5 text-xs text-ink-2">{p.note}</p>}
       />
-      <FileGrid files={goal.promises.flatMap(filesOf)} className="mt-3" />
+      <FileGrid files={promises.flatMap(filesOf)} className="mt-3" />
     </section>
   );
 }

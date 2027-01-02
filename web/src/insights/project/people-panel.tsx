@@ -6,6 +6,7 @@ import { useMemo } from "react";
 import { Link } from "react-router";
 import { t } from "@/lib/i18n";
 import { useLiveTasks, useLookup, useSlug } from "@/data/selectors";
+import { UnlessNotReady } from "@/insights/agents/sign-in";
 import { AgentStateChip } from "@/insights/ui/agent-state";
 import { Panel, PanelEmpty } from "@/insights/ui/panel";
 import { isOpenCategory, type Member, type Project } from "@/types/core";
@@ -61,7 +62,11 @@ function Row({ worker }: { worker: Worker }) {
       <span className="min-w-0 truncate font-medium">{member.name}</span>
       {worker.lead && <span className="shrink-0 text-xs text-ink-3">{t("project.home.lead")}</span>}
       <span className="flex-1" />
-      {agent && <AgentStateChip state={agent.state} />}
+      {agent && (
+        <UnlessNotReady agent={member}>
+          <AgentStateChip state={agent.state} />
+        </UnlessNotReady>
+      )}
       {!agent && (
         <span className="shrink-0 text-xs text-ink-3 tnum">
           {worker.open > 0 ? t("project.home.openTasks", { n: worker.open }) : t("project.home.noOpenTasks")}

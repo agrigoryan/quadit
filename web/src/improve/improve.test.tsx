@@ -185,11 +185,11 @@ it("puts the measure to its person on its page, and starts with the limits they 
   expect(hours).toHaveValue("8");
   fireEvent.change(hours, { target: { value: "0" } });
   expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
-  fireEvent.change(hours, { target: { value: "2" } });
+  fireEvent.change(hours, { target: { value: "1,5" } });
   fireEvent.click(screen.getByRole("button", { name: "Start" }));
   await waitFor(() =>
     expect(sent).toMatchObject([
-      { type: "improve.approve", args: { id: "i1", limits: { endless: false, target: 800, tries: 30, minutes: 120 } } },
+      { type: "improve.approve", args: { id: "i1", limits: { endless: false, target: 800, tries: 30, minutes: 90 } } },
     ]),
   );
 });
@@ -231,6 +231,13 @@ it("steps through the tries on the chart with the arrow keys, and opens one with
   fireEvent.keyDown(chart, { key: "Enter" });
   const list = within(screen.getByRole("region", { name: "Tries" }));
   expect(list.getByRole("button", { expanded: true })).toHaveTextContent("Cache it");
+});
+
+it("reads the tries of one whose tries the copy does not hold, each against what the best measured beside it", async () => {
+  const old = { ...ended, id: "y1", n: 1, state: "undone", measured: [500], best_measured: [1500] } as Try;
+  server.get("/api/v1/w/acme/improvements/SVA-1", { tries: [old] });
+  show("/SVA-1", { tries: [] });
+  expect(await screen.findByText("−1,000")).toBeInTheDocument();
 });
 
 it("says the best version where the copy holds only the later tries", () => {

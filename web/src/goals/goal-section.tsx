@@ -95,7 +95,7 @@ export function GoalSection({ epic, tasks, readOnly }: { epic: Epic; tasks: read
             <p className="text-xs text-ink-3">
               {agreedAt ? (
                 <>
-                  {t("goals.proven", { done: provenOf(goal), n: goal.promises.length })}
+                  {t("goals.proven", { done: provenOf(goal.promises), n: goal.promises.length })}
                   {" · "}
                   {t("goals.approvedBy", {
                     name: by?.user_id === me.user_id ? t("common.you") : nameOf(by, t("common.someone")),

@@ -152,6 +152,13 @@ it("reports the last check in the chat, and nothing for an earlier one", async (
   expect(card.getByText("1 of 2 proven")).toBeInTheDocument();
   expect(card.getByText("An old save crashes")).toBeInTheDocument();
   cleanup();
+  // What broke is being fixed: the report stays what the check found.
+  const last = { state: "broken", note: "An old save crashes" };
+  server.get(GOAL, { goal: { ...found, promises: [found.promises[0], { ...promises[1], state: "building", last }] } });
+  show(<GoalReport epicId="e1" taskId="t9" />, agreed);
+  expect(await screen.findByText("An old save crashes")).toBeInTheDocument();
+  expect(screen.getByText("Broken")).toBeInTheDocument();
+  cleanup();
   const { container } = show(<GoalReport epicId="e1" taskId="t8" />, agreed);
   expect(container).toBeEmptyDOMElement();
 });

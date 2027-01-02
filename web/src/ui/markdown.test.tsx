@@ -172,6 +172,8 @@ describe("images, by who wrote them", () => {
     };
     fireEvent.click(await tile("notes.md", "text/markdown"));
     expect(opened).toHaveBeenCalledOnce();
+    // What the server's table calls a .ts file.
+    expect((await tile("main.ts", "video/mp2t")).tagName).not.toBe("VIDEO");
     const pdf = await tile("brief.pdf", "application/pdf");
     expect(pdf).toHaveAttribute("target", "_blank");
     expect(pdf).not.toHaveAttribute("download");

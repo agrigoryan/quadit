@@ -140,6 +140,10 @@ describe("operationWords", () => {
     expect(operationWords(op({ state: "failed", outcome: "conflict" }))).toBe(
       "Not merged: it conflicts with the base branch",
     );
+    const found = { why: "conflict", paths: ["README.md", "main.go"] };
+    expect(operationWords(op({ state: "failed", outcome: "merge_aborted", result: found }))).toBe(
+      "Not merged: it conflicts with the base branch (README.md, main.go)",
+    );
     expect(operationWords(op({ state: "failed", outcome: "git_busy" }))).toMatch(/^Not merged: git is in the middle/);
     expect(operationWords(op({ kind: "remove", state: "failed", outcome: "needs_confirmation" }))).toMatch(
       /^Not removed: something there is not saved elsewhere/,

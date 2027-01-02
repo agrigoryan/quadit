@@ -81,11 +81,13 @@ export function waitsWords(waits: WaitsFor, about: RunAbout, _now: number): stri
  * there is nothing to do); null for a reason this app has no words for.
  */
 export function reasonWords(run: Run, agent: Member | undefined): { why: string; todo: string } | null {
-  const why = `agents.run.reason.${run.reason}`;
-  if (!run.reason || !isKey(why)) return null;
+  // An agent with an API key of its own signs in nowhere: its key was refused.
+  const reason = run.reason === "not_signed_in" && agent?.account_id ? "key_refused" : run.reason;
+  const why = `agents.run.reason.${reason}`;
+  if (!reason || !isKey(why)) return null;
   // A limit whose time is not known (an older row, a program that did not say) has words without one.
   const untimed = run.reason === "usage_limit" && !run.resets_at;
-  const todo = `agents.run.todo.${run.reason}${untimed ? "Unknown" : ""}`;
+  const todo = `agents.run.todo.${reason}${untimed ? "Unknown" : ""}`;
   const words = {
     agent: agent ? `@${agent.handle}` : t("common.agent"),
     program: programName(run.program || agent?.program),

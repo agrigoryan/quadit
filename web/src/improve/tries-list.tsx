@@ -47,7 +47,8 @@ export function TriesList({ imp, measure, tries, open, onOpen }: Props) {
       <ol className="flex flex-col divide-y divide-line/70">
         {rows.map((one) => {
           const value = middle(one.measured);
-          const best = bestBefore(imp, tries, one.n);
+          // Measured beside it, at the same time, where it was.
+          const best = middle(one.best_measured) ?? bestBefore(imp, tries, one.n);
           const by = value !== undefined && best !== undefined ? changed(measure, best, value) : undefined;
           const shown = open === one.n;
           return (

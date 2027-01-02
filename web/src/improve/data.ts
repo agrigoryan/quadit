@@ -57,14 +57,14 @@ export function useTriesHeld(): Readonly<Record<string, Try[]>> {
 
 const NONE: Try[] = [];
 
-/** Every try of an improvement, in order: the copy's, and where it does not hold the first ones, the server's. */
+/** Every try of an improvement, in order: the copy's, and where it does not hold the first ones, or none, the server's. */
 export function useTries(imp: Improvement, task: Task): Try[] {
   const held = useTriesHeld()[imp.id] ?? NONE;
-  const whole = (held[0]?.n ?? 1) === 1;
+  const whole = held[0]?.n === 1;
   const { data } = useLive<{ tries: Try[] }>(whole ? null : `/improvements/${task.key}`, { only: [] });
   return useMemo(() => {
     if (whole || !data) return held;
-    const from = held[0]?.n ?? 1;
+    const from = held[0]?.n ?? Number.POSITIVE_INFINITY;
     return [...data.tries.filter((one) => one.n < from), ...held];
   }, [whole, data, held]);
 }

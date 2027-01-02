@@ -35,7 +35,7 @@ import { ProjectGlyph } from "@/ui/project-glyph";
 export function AgentPage() {
   const handle = useParams().handle?.replace(/^@/, "");
   const agent = useMembers().find((m) => m.kind === "agent" && m.handle === handle);
-  return agent ? <Agent agent={agent} /> : <NotFoundPage />;
+  return agent ? <Agent key={agent.user_id} agent={agent} /> : <NotFoundPage />;
 }
 
 /** Turning it off (suspending it) and on again, for an admin: what its settings do, here too. */

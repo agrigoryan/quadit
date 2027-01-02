@@ -44,6 +44,11 @@ describe("the words for every run the server can send", () => {
     },
   );
 
+  it("says that an agent's own key was refused, not that a program is to be signed in", () => {
+    const run = { id: "r1", agent_id: "a1", state: "failed", reason: "not_signed_in", program: "claude" } as Run;
+    expect(reasonWords(run, { ...agent, account_id: "k1" })?.why).toMatch(/API key/);
+  });
+
   it.each(["", ...waitsReasons] as const)("says why a queued run waits for %s", (reason) => {
     expect(waitsWords({ reason }, about, 0)).toBeTruthy();
     expect(waitsWords({ reason }, { ...about, person: "Bea" }, 0)).toBeTruthy();

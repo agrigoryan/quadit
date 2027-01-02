@@ -18,14 +18,19 @@ interface ShownFile {
   preview?: string;
 }
 
-/** A promise and how far it is. */
-export interface PromiseStanding extends GoalPromise {
+/** What a check found of a promise, and the files that show it. */
+interface PromiseFound {
   state: PromiseState;
-  /** The keys of the tasks that are to keep it. */
-  tasks?: string[];
-  /** What the last check found, and the files that show it. */
   note?: string;
   files?: ShownFile[];
+}
+
+/** A promise and how far it is; its note and files are the last check's, while that stands. */
+export interface PromiseStanding extends GoalPromise, PromiseFound {
+  /** The keys of the tasks that are to keep it. */
+  tasks?: string[];
+  /** What the last check found, though work for it began or was merged since. */
+  last?: PromiseFound;
 }
 
 /** GET /epics/{id}/goal (goalView). */
@@ -50,7 +55,7 @@ export function useGoal(epicId: string | undefined): GoalStanding | undefined {
   return data?.goal ?? undefined;
 }
 
-export const provenOf = (goal: GoalStanding) => goal.promises.filter((p) => p.state === "proven").length;
+export const provenOf = (promises: readonly PromiseStanding[]) => promises.filter((p) => p.state === "proven").length;
 
 /** The files that show a promise, as the app's file tiles take them. */
 export const filesOf = (promise: PromiseStanding): Attached[] =>

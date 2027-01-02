@@ -6,6 +6,7 @@ import { useLookupEvenIfGone, useSlug, useTaskByKeyEvenIfGone } from "@/data/sel
 import type { Member } from "@/types/core";
 import { useMembersByHandle } from "@/insights/members-by-handle";
 import type { AgentState } from "@/types/dashboard";
+import { UnlessNotReady } from "@/insights/agents/sign-in";
 import { AgentStateChip } from "@/insights/ui/agent-state";
 import { Panel, PanelEmpty } from "@/insights/ui/panel";
 import { useTaskLink } from "@/nav/task-link";
@@ -48,7 +49,13 @@ function Row({ agent, member }: { agent: AgentState; member: Member | undefined 
       <div className="flex min-w-0 items-center gap-2 text-sm">
         <Avatar member={member} size="md" />
         <span className="shrink-0 font-medium">{agent.name}</span>
-        <AgentStateChip state={agent.state} />
+        {member ? (
+          <UnlessNotReady agent={member}>
+            <AgentStateChip state={agent.state} />
+          </UnlessNotReady>
+        ) : (
+          <AgentStateChip state={agent.state} />
+        )}
         <span className="min-w-0 flex-1 truncate">
           <Doing agent={agent} />
         </span>

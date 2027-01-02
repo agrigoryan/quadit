@@ -1,6 +1,6 @@
 import { useContext } from "react";
 import { cx } from "@/lib/cx";
-import { isAudio, isImage, isVideo } from "@/data/files";
+import { isImage, shownAs } from "@/data/files";
 import { t } from "@/lib/i18n";
 import type { FileRow } from "@/types/core";
 import { FileTile, tile } from "@/ui/file-tile";
@@ -17,11 +17,13 @@ const MOST_REM = 26;
  */
 export function FileInText({ file, alt }: { file: FileRow; alt?: string }) {
   const open = useContext(OpenFile);
-  if (isAudio(file))
+  const shown = shownAs(file);
+  if (shown === "audio")
     return (
       <audio src={file.url} controls preload="metadata" aria-label={alt || file.name} className="w-96 max-w-full" />
     );
-  if (!isImage(file) && !isVideo(file))
+  // A drawing opens as its source, and stands in a text as the picture it is.
+  if (!isImage(file) && shown !== "video")
     return (
       <span className={cx("inline-block w-40 max-w-full align-top", tile)}>
         <FileTile file={file} onOpen={open} />
@@ -32,7 +34,7 @@ export function FileInText({ file, alt }: { file: FileRow; alt?: string }) {
     width && height
       ? { width: `min(${width}px, ${(MOST_REM * width) / height}rem)`, aspectRatio: `${width} / ${height}` }
       : { maxHeight: `${MOST_REM}rem` };
-  if (isVideo(file))
+  if (shown === "video")
     return (
       <video
         src={file.url}

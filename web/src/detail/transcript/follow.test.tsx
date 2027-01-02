@@ -59,7 +59,11 @@ function Harness({ ready, news, resizes }: { ready: boolean; news: number; resiz
   return (
     <div data-task-page>
       <div data-task-scroll ref={measured}>
-        <div ref={attach} />
+        <div ref={attach}>
+          <button type="button" aria-expanded="false">
+            A step
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -81,6 +85,19 @@ describe("following the bottom", () => {
     rerender(<Harness ready news={0} />);
     expect(box.top).toBe(bottom());
     expect(follow().away).toBe(false);
+  });
+
+  it("holds still after a row is opened, and offers the way to what came", () => {
+    const { rerender } = render(<Harness ready news={0} />);
+    scrollTo(bottom());
+    const at = box.top;
+    act(
+      () => void document.querySelector("[aria-expanded]")?.dispatchEvent(new MouseEvent("click", { bubbles: true })),
+    );
+    box.height = 1600;
+    rerender(<Harness ready news={1} />);
+    expect(box.top).toBe(at);
+    expect(follow()).toMatchObject({ away: true, behind: true });
   });
 
   it("keeps at the bottom as activity comes while the reader is there", () => {

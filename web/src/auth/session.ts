@@ -9,6 +9,7 @@ import { clearOutbox } from "@/data/mutate";
 import { clearUndo } from "@/data/undo";
 import { clearStore } from "@/data/store";
 import { stopSync } from "@/data/sync";
+import { clearDrafts } from "@/detail/comment-actions";
 import { takeAccountTranscript } from "@/detail/transcript/shows";
 import { adoptAccountTheme, applyTheme, type ThemeChoice } from "@/lib/theme";
 import { browserZone } from "@/lib/time";
@@ -44,6 +45,7 @@ function signedOut() {
   clearStore();
   // What was being written is the person's who signed out, not the next one's here.
   clearCommentDrafts();
+  clearDrafts();
   useSession.setState({ status: "out", user: null, workspaces: [] });
 }
 

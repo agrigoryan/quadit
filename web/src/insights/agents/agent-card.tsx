@@ -17,6 +17,7 @@ import { isChat, type TaskOrChat, taskOwner, useThreadTaskOrChat } from "@/data/
 import { count } from "@/lib/amounts";
 import type { AgentState } from "@/types/dashboard";
 import type { Claim } from "@/types/agents";
+import { UnlessNotReady } from "@/insights/agents/sign-in";
 import { AgentStateChip } from "@/insights/ui/agent-state";
 import { Badge } from "@/ui/badge";
 import type { AgentWork } from "@/insights/agents/agent-data";
@@ -259,7 +260,11 @@ export function AgentCard({ member, state, work, runs, waitsFor, resourceNames, 
 
       {/* What it works on, below the line. */}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line pt-3 text-xs text-ink-3">
-        {state && <AgentStateChip state={state.state} />}
+        {state && (
+          <UnlessNotReady agent={member}>
+            <AgentStateChip state={state.state} />
+          </UnlessNotReady>
+        )}
         {/* Said only from the server's reading: none comes for a suspended agent. */}
         {state && (
           <span className="min-w-0 truncate" title={seen ? exact(seen) : undefined}>

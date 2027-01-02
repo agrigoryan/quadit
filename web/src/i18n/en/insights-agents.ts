@@ -268,7 +268,9 @@ export const agentsStrings = {
   "agents.run.todo.usage_limit": "It goes on by itself after {time}.",
   "agents.run.todo.usage_limitUnknown": "It goes on by itself once the limit resets.",
   "agents.run.reason.not_signed_in": "{program} is not signed in where Quadit runs agents.",
+  "agents.run.reason.key_refused": "{program} did not take {agent}'s API key.",
   "agents.run.todo.not_signed_in": "An install admin signs {program} in there, and it goes on by itself.",
+  "agents.run.todo.key_refused": "An install admin puts in a key that works, and it goes on by itself.",
 
   "taskwork.code": "Code",
   "taskwork.kind.branch": "Branch",

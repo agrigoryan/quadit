@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/data/api";
 import { clearOutbox } from "@/data/mutate";
 import { queryClient } from "@/data/query";
-import { clearStore, loadBootstrap } from "@/data/store";
+import { applyEvents, clearStore, loadBootstrap } from "@/data/store";
 import { type MessageAsk, taskKeys } from "@/data/task-detail";
 import { CommentCard } from "@/detail/comment-card";
 import { WithQuery } from "@/test/query";
@@ -146,6 +146,21 @@ describe("a message that asks an agent", () => {
       ]),
     );
     expect(screen.queryByText(/took this message as it was/)).toBeNull();
+  });
+
+  it("says it too of the message the work under way began with", async () => {
+    vi.spyOn(api, "post").mockResolvedValue({
+      results: [{ warnings: ["taken: @claude had taken this comment, as it was, before this edit"] }],
+    });
+    asked({});
+    const row = { id: "r1", thread_id: "th1", agent_id: "a1", state: "running" };
+    applyEvents([{ seq: 2, type: "run.created", entity_type: "run", entity_id: "r1", data: { row } } as never], true);
+    show({ author_id: "u1", body: "And red." });
+    fireEvent.keyDown(screen.getByRole("button", { name: "Comment options" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Edit your comment" }), { target: { value: "And blue." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/^@claude took this message as it was/)).toBeInTheDocument();
   });
 
   it("says nothing of an edit the server took with no warning", async () => {
