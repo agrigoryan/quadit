@@ -52,7 +52,7 @@ export interface TranscriptPage {
 
 /**
  * How much of an agent's work a person sees: everything; its words with
- * successful tool work only counted (`quiet`); or only its words, its
- * questions and its errors (`messages`).
+ * its work only counted, opening to what failed (`quiet`); or only its
+ * words, its questions and what failed (`messages`).
  */
 export type TranscriptShows = "all" | "quiet" | "messages";

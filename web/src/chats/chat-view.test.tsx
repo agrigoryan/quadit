@@ -609,6 +609,23 @@ describe("a chat's conversation", () => {
     expect(fold).toHaveAttribute("aria-expanded", "true");
   });
 
+  it("keeps a failed step a quiet count, red and open only where the run broke off", async () => {
+    const items: TranscriptItem[] = [
+      { ordinal: 1, rev: 1, kind: "tool", tool: "Bash", title: "grep boss", state: "failed", body: "no such file" },
+      { ordinal: 2, rev: 2, kind: "tool", tool: "Bash", title: "go test", state: "failed", body: "FAIL" },
+    ];
+    open({ runs: [run({ state: "failed", reason: "program_error" })], messages: [message("m1", 1)], items });
+    expect(await screen.findByText("FAIL")).toBeInTheDocument();
+    expect(screen.queryByText("grep boss")).toBeNull();
+    open({
+      runs: [run({ id: "r-limit", state: "failed", reason: "usage_limit" })],
+      messages: [message("m1", 1)],
+      items,
+    });
+    expect(await screen.findByText("2 failed")).not.toHaveClass("text-danger");
+    expect(screen.queryByText("FAIL")).toBeNull();
+  });
+
   it("says Waiting, or that a usage limit was reached, only when something is known to keep it", () => {
     const req = run({ state: "requested", claimed_at: undefined, ended_at: undefined });
     expect(foldWords(req, 1000, false)).toBe("Working");

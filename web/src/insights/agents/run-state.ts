@@ -19,6 +19,13 @@ export type ShownState =
 /** Whether a run was cut short, as Quadit stopped under it, before it was done. */
 export const isInterrupted = (run: Run): boolean => run.state === "failed" && run.reason === "interrupted";
 
+/**
+ * Whether a run broke off in the middle of its work, its program failing:
+ * what it was doing then is worth a look. Any other end has a cause outside
+ * the work (a person's stop, a limit, a sign-in), which its reason says.
+ */
+export const brokeOff = (run: Run): boolean => run.state === "failed" && run.reason === "program_error";
+
 /** Whether a run did not start because agents went in circles: a person may let them go on. */
 export const isInCircles = (run: Run): boolean => run.state === "not_started" && run.reason === "circles";
 

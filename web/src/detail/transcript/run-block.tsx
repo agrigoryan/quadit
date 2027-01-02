@@ -6,7 +6,7 @@
 // one failed or did not start, how one was stopped. Then, live while it
 // works, the agent's words and its work folded per stretch
 // (detail/transcript/entries.tsx); an ended run is its line and its reply
-// until opened, and is read when opened or scrolled to. The reply (the
+// until opened, but for one that broke off, open at where it did, and is read when opened or scrolled to. The reply (the
 // agent's comment made from the run's final message) is the block's last
 // message, and the transcript's last words are left out only when they are
 // the reply's; a run with no reply shows its last words, or its summary
@@ -46,6 +46,7 @@ import { heardFrom, thinkingNow } from "@/detail/transcript/stage";
 import { useWhatItDid } from "@/detail/transcript/what-it-did";
 import { Asked, RepliedOn, StateMark, Waits } from "@/insights/agents/run-row";
 import {
+  brokeOff,
   isInCircles,
   isInterrupted,
   shownState,
@@ -79,11 +80,11 @@ interface Shared {
   history: Dict<Earlier[]>;
 }
 
-/** The run's work by its blocks, and whether the reader has it open: as it was seen at work, or as they chose. */
+/** The run's work by its blocks, and whether the reader has it open: as it was seen at work or broke off, or as they chose. */
 function useBlockWork({ item, folds }: Shared, seen: boolean) {
   const { run, more, ends } = item;
   const watched = folds.watched.has(run.id);
-  const opened = folds.chosen[run.id] ?? watched;
+  const opened = folds.chosen[run.id] ?? (watched || brokeOff(run));
   const reply = item.reply?.comment ?? item.repliedOn?.comment;
   const onQuestion = !item.reply && !!item.repliedOn;
   const work = useRunWork({ run, reply, onQuestion, more, ends, watched, expanded: opened, lastApart: !opened }, seen);

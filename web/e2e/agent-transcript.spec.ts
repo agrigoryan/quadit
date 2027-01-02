@@ -73,13 +73,15 @@ test("a working run's transcript shows live in its block, folded per stretch, re
   await expect(block.getByText("go test ./...")).toBeVisible();
   await agents.release(gate);
 
-  // It ends with its last words, said once; a failed call shows without a click; the rest is folded
-  // into one line that opens.
+  // It ends with its last words, said once; its work is folded into one line that opens, a failed call
+  // the agent got past among it.
   await expect(block.getByText("Done", { exact: true })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("The boss hits harder now.")).toHaveCount(1);
   await expect(block.getByText("Note 244.", { exact: true })).toBeVisible();
+  await expect(block.getByText("vet: boss.go:3")).toHaveCount(0);
+  await block.getByRole("button", { name: /^Ran 2 commands and edited a file.*1 failed/ }).click();
+  await block.getByRole("button", { name: /go vet/ }).click();
   await expect(block.getByText("vet: boss.go:3")).toBeVisible();
-  await block.getByRole("button", { name: /^Ran 2 commands and edited a file/ }).click();
   await block.getByRole("button", { name: /boss\.go/ }).click();
   await expect(block.getByLabel("Changes to boss.go").getByText("+hp := 20")).toBeVisible();
   await expect(block.getByRole("region", { name: "Changed a file" })).toBeVisible();
@@ -101,7 +103,7 @@ test("a working run's transcript shows live in its block, folded per stretch, re
   while (await earlier.count()) await earlier.click();
   await expect(block.getByText("tests", { exact: true })).toBeVisible();
   await expect(block.getByText("Note 5.", { exact: true })).toBeVisible();
-  await expect(block.getByText("vet: boss.go:3")).toBeVisible();
+  await expect(block.getByText("1 failed", { exact: true })).toBeVisible();
 
   // The next run: Stop, which the program passes over, then Force stop with its confirm.
   await page.getByRole("textbox", { name: "New comment" }).fill(`@${handle} once more`);

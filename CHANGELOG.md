@@ -4,6 +4,10 @@ What changed in each release of Quadit, newest first. The format follows [Keep a
 
 ## [Unreleased]
 
+### Changed
+
+- A step that failed and that the agent got past no longer stands out in red in an Agent chat or on a task's page. It stays folded with the rest of the work, with a gray "1 failed" that opens to the command, its output and its exit code. Red, with the step already open, is kept for the failed step a run broke off at.
+
 ## [0.14.0] - 2027-01-01
 
 ### Added

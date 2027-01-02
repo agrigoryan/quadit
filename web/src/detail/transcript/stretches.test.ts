@@ -1,12 +1,20 @@
 // What a run's transcript reads as (detail/transcript/stretches.ts): words
 // on their own, the work between two of them folded into one stretch with
-// its count in words, subagents with their own entries, what failed and
-// what runs standing outside the fold, and the person's setting deciding how
+// its count in words, subagents with their own entries, what failed
+// counted, where the run broke off standing outside the fold, and the person's setting deciding how
 // much shows.
 
 import { describe, expect, it } from "vitest";
 import type { TranscriptItem } from "@/types/transcript";
-import { countWords, type Entry, entriesOf, type Stretch, workKind, workWords } from "@/detail/transcript/stretches";
+import {
+  brokeOffAt,
+  countWords,
+  type Entry,
+  entriesOf,
+  type Stretch,
+  workKind,
+  workWords,
+} from "@/detail/transcript/stretches";
 
 let next = 0;
 const item = (over: Partial<TranscriptItem>): TranscriptItem => {
@@ -74,13 +82,13 @@ describe("entriesOf", () => {
     expect(kinds(entries)).toEqual(["text", "work"]);
   });
 
-  it("keeps what failed standing outside the fold, counts the failures, and names the newest call that runs on the line", () => {
+  it("keeps what failed in the fold, counted, and names the newest call that runs on the line", () => {
     next = 0;
     const failed = bash("go test", { state: "failed", meta: { exit: 1 } });
     const running = bash("go vet", { state: "running" });
     const stretch = stretches(entriesOf([bash("ls", { state: "running" }), failed, running], "all"))[0];
-    expect(stretch?.standing.map((r) => r.item)).toEqual([failed]);
-    expect(stretch?.count).toMatchObject({ failed: 1 });
+    expect(stretch?.standing).toEqual([]);
+    expect(stretch?.failed).toBe(1);
     expect(stretch?.now?.item).toBe(running);
   });
 
@@ -101,14 +109,14 @@ describe("entriesOf", () => {
     expect(stretches(entries)[0]?.count?.counts).toEqual({ command: 2 });
   });
 
-  it("only counts the work that went well when quiet, and does not open it", () => {
+  it("only counts the work when quiet, and opens to what failed alone", () => {
     next = 0;
     const failed = bash("go test", { state: "failed" });
     const stretch = stretches(
       entriesOf([bash("ls"), item({ kind: "thinking", meta: { ms: 2000 } }), failed], "quiet"),
     )[0];
-    expect(stretch?.rows).toEqual([]);
-    expect(stretch?.standing.map((r) => r.item)).toEqual([failed]);
+    expect(stretch?.rows.map((r) => r.item)).toEqual([failed]);
+    expect(stretch?.standing).toEqual([]);
     expect(stretch?.count?.counts).toEqual({ command: 2, thinking: 1 });
   });
 
@@ -120,7 +128,7 @@ describe("entriesOf", () => {
       "messages",
     );
     expect(kinds(entries)).toEqual(["text", "work", "text"]);
-    expect(stretches(entries)[0]).toMatchObject({ count: null, rows: [], standing: [{ item: failed }] });
+    expect(stretches(entries)[0]).toMatchObject({ count: null, failed: 1, rows: [{ item: failed }], standing: [] });
   });
 });
 
@@ -167,14 +175,15 @@ describe("what must not hide", () => {
   };
 
   it.each(["all", "quiet", "messages"] as const)(
-    "stands a subagent with a failure inside for it in %s, its failure standing inside it",
+    "opens to a subagent with a failure inside in %s, and the subagent to its failure",
     (shows) => {
       const [stretch] = stretches(entriesOf(subagentWithFailure(), shows));
-      const [row] = stretch?.standing ?? [];
+      const [row] = stretch?.rows ?? [];
       expect(row).toMatchObject({ kind: "subagent", failed: true });
       if (row?.kind !== "subagent") throw new Error("not a subagent");
-      expect(stretches(row.entries)[0]?.standing.map((r) => r.item.body)).toEqual(["FAIL"]);
-      if (shows !== "messages") expect(stretch?.count?.failed).toBe(1);
+      expect(stretches(row.entries)[0]?.rows.map((r) => r.item.body)).toEqual(["FAIL"]);
+      expect(stretch?.failed).toBe(1);
+      expect(stretch?.standing).toEqual([]);
     },
   );
 
@@ -195,7 +204,7 @@ describe("what must not hide", () => {
     const [live] = stretches(entriesOf(items, "all"));
     expect(live?.now?.item).toBe(items[0]);
     expect(live?.standing).toEqual([]);
-    const [ended] = stretches(entriesOf(items, "all", true));
+    const [ended] = stretches(entriesOf(items, "all", { ended: true }));
     expect(ended?.now).toBeUndefined();
     expect(ended?.standing[0]?.unfinished).toBe(true);
   });
@@ -227,7 +236,7 @@ describe("what must not hide", () => {
     const said = text("I'll look", { state: "running" });
     const grown = { ...said, rev: 9, body: "I'll look at the tests." };
     const once = (items: TranscriptItem[], ended = false) =>
-      entriesOf(items, "all", ended).filter((e) => e.kind === "text");
+      entriesOf(items, "all", { ended }).filter((e) => e.kind === "text");
     expect(once([said])).toMatchObject([{ key: `t${said.ordinal}`, writing: true }]);
     expect(once([grown])).toMatchObject([{ key: `t${said.ordinal}`, writing: true }]);
     expect(once([{ ...grown, state: "ok" }])).toMatchObject([{ key: `t${said.ordinal}`, writing: false }]);
@@ -240,6 +249,45 @@ describe("what must not hide", () => {
     next = 0;
     expect(workKind(item({ tool: "constructor" }))).toBe("other");
     expect(workKind(item({ tool: "toString" }))).toBe("other");
+  });
+});
+
+describe("brokeOffAt", () => {
+  const at = (items: TranscriptItem[]) => [...brokeOffAt(items)].sort((a, b) => a - b);
+
+  it("is the last call when that failed, whatever was said after it, and not one the agent got past", () => {
+    next = 0;
+    const first = bash("go test", { state: "failed" });
+    const last = bash("go vet", { state: "failed" });
+    expect(at([first, text("Again."), last, text("I cannot go on."), item({ kind: "notice" })])).toEqual([
+      last.ordinal,
+    ]);
+    expect(at([first, bash("ls")])).toEqual([]);
+    // One still running was cut, and failed at nothing.
+    expect(at([first, bash("sleep 9", { state: "running" })])).toEqual([]);
+    expect(at([text("Hello.")])).toEqual([]);
+  });
+
+  it("is inside a subagent that gave no answer, and not inside one that did", () => {
+    next = 0;
+    const sub = item({ kind: "subagent", tool: "Task", state: "running" });
+    const inner = bash("go test", { parent: sub.ordinal, state: "failed" });
+    expect(at([sub, inner])).toEqual([sub.ordinal, inner.ordinal]);
+    expect(at([{ ...sub, state: "ok" }, inner])).toEqual([]);
+    expect(
+      at([
+        { ...sub, state: "failed" },
+        { ...inner, state: "ok" },
+      ]),
+    ).toEqual([sub.ordinal]);
+  });
+
+  it.each(["all", "quiet", "messages"] as const)("stands outside the fold in %s, alone", (shows) => {
+    next = 0;
+    const items = [bash("go test", { state: "failed" }), bash("ls"), bash("go vet", { state: "failed" })];
+    const [stretch] = stretches(entriesOf(items, shows, { ended: true, brokeOff: brokeOffAt(items) }));
+    expect(stretch?.standing.map((r) => r.item.title)).toEqual(["go vet"]);
+    expect(stretch?.failed).toBe(2);
   });
 });
 

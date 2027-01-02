@@ -3,7 +3,7 @@
 // what it draws): its line in every state; under it why it waits, how it
 // starts, why it failed, how it was stopped; live, the agent's words and
 // its work folded per stretch, with commands' output, edits' diffs and what
-// failed standing out; ended, its line and reply until opened, read once
+// failed a quiet count, red and open only where the run broke off; ended, its line and reply until opened, read once
 // then; a server with no transcript said by nothing; the files it changed;
 // its facts; Stop, Force stop and the three ways a stop reads; a long run
 // newest first; and the setting for how much shows.
@@ -273,7 +273,7 @@ describe("a working run", () => {
     expect(within(diff).getByText("-hp := 10")).toBeInTheDocument();
   });
 
-  it("shows a call still running, and one that failed with its output, without a click", async () => {
+  it("names a call still running, and keeps one that failed a quiet count that opens to its output", async () => {
     show(run("running"));
     await waitFor(() => expect(server.streams).toHaveLength(1));
     act(() =>
@@ -289,11 +289,15 @@ describe("a working run", () => {
         ),
       ),
     );
-    expect(await screen.findByText("vet: bad")).toBeInTheDocument();
+    expect(await screen.findByText("go test")).toBeInTheDocument();
+    expect(screen.getByText("1 failed")).not.toHaveClass("text-danger");
+    expect(screen.queryByText("go vet")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /1 failed/ }));
     expect(screen.getByText("exit 2")).toBeInTheDocument();
-    expect(screen.getByText("go test")).toBeInTheDocument();
-    expect(screen.getByText("1 failed")).toBeInTheDocument();
-    expect(screen.queryByText("ls")).toBeNull();
+    expect(screen.queryByLabelText("Failed")).toBeNull();
+    expect(screen.queryByText("vet: bad")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /go vet/ }));
+    expect(screen.getByText("vet: bad")).toBeInTheDocument();
   });
 
   it("opens a subagent's row to its own words and work", async () => {
@@ -916,23 +920,27 @@ describe("how much shows", () => {
       { ended: false },
     );
 
-  it("only counts the work that went well when quiet", async () => {
+  it("only counts the work when quiet, and opens to what failed", async () => {
     showTranscript("quiet");
     show(run("running"));
     await waitFor(() => expect(server.streams).toHaveLength(1));
     act(() => server.streams[0]?.send("items", work()));
-    expect(await screen.findByText("Ran 2 commands")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Ran 2 commands/ })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: /Ran 2 commands/ }));
+    expect(screen.queryByText("ls")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /go test/ }));
     expect(screen.getByText("FAIL")).toBeInTheDocument();
   });
 
-  it("shows only the agent's words and what failed for messages only", async () => {
+  it("shows only the agent's words, and a line that opens to what failed, for messages only", async () => {
     showTranscript("messages");
     show(run("running"));
     await waitFor(() => expect(server.streams).toHaveLength(1));
     act(() => server.streams[0]?.send("items", work()));
     expect(await screen.findByText("Fixed.")).toBeInTheDocument();
     expect(screen.queryByText(/Ran/)).toBeNull();
+    expect(screen.queryByText("go test")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "1 failed" }));
+    fireEvent.click(screen.getByRole("button", { name: /go test/ }));
     expect(screen.getByText("FAIL")).toBeInTheDocument();
   });
 });
@@ -943,20 +951,48 @@ describe("what the block keeps in view", () => {
     for (const p of pages) act(() => server.streams[0]?.send("items", p));
   };
 
-  it("opens a command that fails while watched, and leaves it closed once the reader closes it", async () => {
-    show(run("running"));
-    const go = (state: TranscriptItem["state"], rev: number, body?: string) =>
-      page([{ ordinal: 1, rev, kind: "tool", tool: "Bash", title: "go test", state, body }], { ended: false });
-    await sendLive(go("running", 1));
-    expect(await screen.findByText("go test")).toBeInTheDocument();
-    act(() => server.streams[0]?.send("items", go("failed", 2, "FAIL boss_test.go")));
+  const vetThenTest = () => [
+    item({ tool: "Bash", title: "go vet", state: "failed", body: "vet: bad", meta: { exit: 2 } }),
+    item({ tool: "Bash", title: "go test", state: "failed", body: "FAIL boss_test.go", meta: { exit: 1 } }),
+  ];
+
+  it("opens the failed command a watched run broke off at once it ends, and leaves it closed once the reader closes it", async () => {
+    const view = show(run("running"));
+    await sendLive(page(vetThenTest(), { ended: false }));
+    expect(await screen.findByText("2 failed")).not.toHaveClass("text-danger");
+    expect(screen.queryByText("go test")).toBeNull();
+    // The run's end is heard before its stream's: the rest is read.
+    server.read(`${ITEMS}?after=2`, page([], { rev: 2 }));
+    view.rerender(run("failed", { reason: "program_error" }));
     expect(await screen.findByText("FAIL boss_test.go")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /go test/ }));
+    expect(screen.getByText("2 failed")).toHaveClass("text-danger");
+    expect(screen.getByLabelText("Failed")).toBeInTheDocument();
+    expect(screen.queryByText("go vet")).toBeNull();
+    const row = screen.getByRole("button", { name: /go test/ });
+    fireEvent.click(row);
     expect(screen.queryByText("FAIL boss_test.go")).toBeNull();
-    act(() => server.streams[0]?.send("items", go("failed", 3, "FAIL boss_test.go again")));
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: /go test/ })).toHaveAttribute("aria-expanded", "false"),
-    );
+    view.rerender(run("failed", { reason: "program_error", reaped_at: now }));
+    expect(screen.getByRole("button", { name: /go test/ })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("is open at the failed command of a run that broke off before it was looked at", async () => {
+    server.read(`${ITEMS}?after=0`, page(vetThenTest()));
+    show(run("failed", { reason: "program_error" }));
+    expect(await screen.findByText("FAIL boss_test.go")).toBeInTheDocument();
+    expect(screen.queryByText("vet: bad")).toBeNull();
+  });
+
+  it.each([
+    run("failed", { reason: "usage_limit" }),
+    run("failed", { reason: "interrupted" }),
+    run("stopped", { stop_requested_by: "u1" }),
+    run("done"),
+  ])("blames no step of a run that ended $state $reason", async (ended) => {
+    server.read(`${ITEMS}?after=0`, page(vetThenTest()));
+    show(ended);
+    fireEvent.click(screen.getByRole("button", { name: "Show what it did" }));
+    expect(await screen.findByText("2 failed")).not.toHaveClass("text-danger");
+    expect(screen.queryByText("go test")).toBeNull();
   });
 
   it("keeps the transcript's last words when they are not the reply's", async () => {
@@ -1025,6 +1061,7 @@ describe("what the block keeps in view", () => {
       ),
     );
     fireEvent.click(await screen.findByRole("button", { name: /Ran a command/ }));
+    fireEvent.click(screen.getByRole("button", { name: /TestBoss/ }));
     expect(screen.getByText("A call with no name")).toBeInTheDocument();
     expect(screen.getAllByText(command).length).toBeGreaterThanOrEqual(2);
   });
@@ -1032,6 +1069,8 @@ describe("what the block keeps in view", () => {
   it("lets the keyboard reach a command's output, whose arrows scroll it and do not reach the page", async () => {
     show(run("running"));
     await sendLive(page([item({ tool: "Bash", title: "ls", state: "failed", body: "a\nb\nc" })], { ended: false }));
+    fireEvent.click(await screen.findByRole("button", { name: /Ran a command/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^ls/ }));
     const output = await screen.findByLabelText("Output of ls");
     expect(output).toHaveAttribute("tabindex", "0");
     const page_ = vi.fn();

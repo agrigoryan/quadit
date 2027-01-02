@@ -3,8 +3,8 @@
 // that counts it and opens to its rows: a command with the end of its
 // output, an edit with its diff, a read or a search by what it was, a
 // subagent that opens to its own words and work. The call a stretch is at
-// is named on its line, and what failed stands outside the fold; a call that
-// fails while watched opens. While a run works its entries only grow:
+// is named on its line. A failed call the agent got past is a quiet row like
+// the others; the one its run broke off at is red, outside the fold and open. While a run works its entries only grow:
 // nothing drawn is taken away again, so what is above and below keeps its
 // place. A long list shows its newest part first, the rest behind "Show
 // earlier". Output and diffs scroll in boxes the keyboard can reach. Images
@@ -37,7 +37,14 @@ import type { TranscriptItem } from "@/types/transcript";
 import { Diff } from "@/detail/transcript/diff";
 import { settleTail, splitGrowing } from "@/detail/transcript/growing";
 import { scrollBox } from "@/detail/transcript/scroll-box";
-import { countWords, type Entry, type Stretch, type WorkKind, type WorkRow } from "@/detail/transcript/stretches";
+import {
+  countWords,
+  type Entry,
+  failedIn,
+  type Stretch,
+  type WorkKind,
+  type WorkRow,
+} from "@/detail/transcript/stretches";
 import { Markdown, MarkdownParts } from "@/ui/markdown";
 import { PlanCard } from "@/detail/transcript/plan-card";
 import { WorkingMark } from "@/ui/working-mark";
@@ -95,7 +102,7 @@ const icons: Record<WorkKind, LucideIcon> = {
   other: Wrench,
 };
 
-/** A row's state as a mark: the working mark while it runs, a cross when it failed, nothing when it went well; one still running when its run ended did not finish. */
+/** A row's state as a mark: the working mark while it runs, a cross when its run broke off at it, nothing when the agent went on from it; one still running when its run ended did not finish. */
 function StateMark({ row }: { row: WorkRow }) {
   const { item } = row;
   if (row.unfinished)
@@ -107,7 +114,7 @@ function StateMark({ row }: { row: WorkRow }) {
     );
   if (item.state === "running")
     return <WorkingMark className="size-3.5 text-accent-text" label={t("transcript.running")} />;
-  if (item.state === "failed")
+  if (row.brokeOff && item.state === "failed")
     return <X className="size-3.5 shrink-0 text-danger" aria-label={t("transcript.failed")} />;
   return null;
 }
@@ -151,9 +158,21 @@ function namedRow(row: WorkRow): string {
 /** Whether a row's title is a command or a path: monospace. */
 const isMono = (row: WorkRow) => row.kind === "tool" && ["command", "edit", "read", "search"].includes(row.work);
 
-/** The facts at the end of a row's line: lines an edit added and removed, a failed command's exit code, how long it took. */
-function RowFacts({ item }: { item: TranscriptItem }) {
-  const { added, removed, exit, ms } = item.meta ?? {};
+/** That a row failed, in the words of its facts: a command's exit code, or how many calls failed inside a subagent that went well. */
+function failedWords(row: WorkRow): string {
+  const { item } = row;
+  if (item.state !== "failed")
+    return row.kind === "subagent" && row.failed ? t("transcript.failedCount", { n: failedIn(row.entries) }) : "";
+  if (item.meta?.exit) return t("transcript.exit", { n: item.meta.exit });
+  // Where its run broke off, its mark says it.
+  return row.brokeOff ? "" : t("transcript.failed");
+}
+
+/** The facts at the end of a row's line: lines an edit added and removed, that it failed, how long it took. */
+function RowFacts({ row }: { row: WorkRow }) {
+  const { item } = row;
+  const { added, removed, ms } = item.meta ?? {};
+  const failed = failedWords(row);
   return (
     <span className="ml-auto flex shrink-0 items-center gap-2 pl-2 text-xs tnum text-ink-2">
       {(added !== undefined || removed !== undefined) && (
@@ -161,7 +180,7 @@ function RowFacts({ item }: { item: TranscriptItem }) {
           <span className="text-ok">+{added ?? 0}</span> <span className="text-danger">−{removed ?? 0}</span>
         </span>
       )}
-      {item.state === "failed" && exit !== undefined && exit !== 0 && <span>{t("transcript.exit", { n: exit })}</span>}
+      {failed && <span>{failed}</span>}
       {(ms ?? 0) > 0 && item.state !== "running" && <span className="max-md:hidden">{lengthOfMs(ms ?? 0)}</span>}
     </span>
   );
@@ -227,36 +246,36 @@ const opens = (row: WorkRow) =>
 const sameRow = (a: { row: WorkRow }, b: { row: WorkRow }) =>
   a.row.item === b.row.item &&
   a.row.unfinished === b.row.unfinished &&
-  a.row.failed === b.row.failed &&
+  a.row.brokeOff === b.row.brokeOff &&
   b.row.kind !== "subagent";
 
 /**
- * One piece of work: its line, and what it gave back when opened. One that
- * failed (or holds a failure) starts open, and one that fails while watched
- * opens then; closed by the reader after that, it stays closed.
+ * One piece of work: its line, and what it gave back when opened. The one
+ * its run broke off at starts open, or opens as the run ends while watched;
+ * closed by the reader after that, it stays closed.
  */
 const Row = memo(function Row({ row }: { row: WorkRow }) {
   const { item } = row;
-  const [open, setOpen] = useState(row.failed);
-  const [failed, setFailed] = useState(row.failed);
-  if (failed !== row.failed) {
-    setFailed(row.failed);
-    if (row.failed) setOpen(true);
+  const [open, setOpen] = useState(row.brokeOff);
+  const [brokeOff, setBrokeOff] = useState(row.brokeOff);
+  if (brokeOff !== row.brokeOff) {
+    setBrokeOff(row.brokeOff);
+    if (row.brokeOff) setOpen(true);
   }
   const kind: WorkKind = row.kind === "tool" ? row.work : row.kind;
-  const Icon = item.kind === "tool" && item.state === "failed" ? TriangleAlert : icons[kind];
+  const Icon = item.kind === "tool" && row.brokeOff ? TriangleAlert : icons[kind];
   const title = rowTitle(row);
   const line = (
     <>
-      <Icon className={cx("size-3.5 shrink-0", row.failed ? "text-danger" : "text-ink-3")} aria-hidden />
+      <Icon className={cx("size-3.5 shrink-0", row.brokeOff ? "text-danger" : "text-ink-3")} aria-hidden />
       <span
-        className={cx("min-w-0 truncate", isMono(row) && "font-mono text-xs", row.failed && "text-ink")}
+        className={cx("min-w-0 truncate", isMono(row) && "font-mono text-xs", row.brokeOff && "text-ink")}
         title={title}
       >
         {row.kind === "thinking" && item.state === "running" && !row.unfinished ? <ThinkingNow item={item} /> : title}
       </span>
       <StateMark row={row} />
-      <RowFacts item={item} />
+      <RowFacts row={row} />
     </>
   );
   const look =
@@ -319,18 +338,20 @@ function AtNow({ row }: { row: WorkRow }) {
   );
 }
 
-/** A stretch of work: its count and what it is at, which opens to its rows where the setting lets it; what failed stands under it. */
+/** A stretch of work: its count, how many of it failed and what it is at, which opens to its rows; where its run broke off stands under it. */
 function StretchView({ stretch }: { stretch: Stretch }) {
   const [open, setOpen] = useState(false);
-  const { count, rows, standing, now } = stretch;
+  const { count, failed, rows, standing, now } = stretch;
   // A thinking with no other work beside it is said by what it is at alone.
   const counted = !(now?.kind === "thinking" && count && Object.keys(count.counts).length === 1);
   const canOpen = rows.length > 0;
-  const words = count && (
+  const words = (count || failed > 0) && (
     <>
-      {counted && <span className="min-w-0 shrink-0 truncate max-md:shrink">{countWords(count)}</span>}
-      {count.failed > 0 && (
-        <span className="shrink-0 text-danger">{t("transcript.failedCount", { n: count.failed })}</span>
+      {counted && count && <span className="min-w-0 shrink-0 truncate max-md:shrink">{countWords(count)}</span>}
+      {failed > 0 && (
+        <span className={cx("shrink-0", standing.some((row) => row.brokeOff) && "text-danger")}>
+          {t("transcript.failedCount", { n: failed })}
+        </span>
       )}
       {now && (
         <>

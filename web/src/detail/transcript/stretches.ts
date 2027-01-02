@@ -4,13 +4,14 @@
 // names the call it is at, on that same line: a call that begins and ends
 // moves nothing. A
 // subagent is one row of its stretch that opens to its own words and work,
-// folded the same way. A failed call, and one that did not finish, stand
-// outside the fold; a subagent with a failure inside it stands as failed, so that
-// the failure is one click away in every setting. A call still running when
-// its run ended did not finish, and says so. How much shows follows the
-// person's setting: everything; the counts only, with what failed or runs
-// (`quiet`); or only the words and what failed, the runner's failed notices
-// among it (`messages`). The run's plan is a card of its own at its place in
+// folded the same way. A failed call the agent got past is work like any
+// other: the line counts it and opens to it, in every setting. What stands
+// outside the fold is what the run ended on: the failed call it broke off at
+// (brokeOffAt), and a call still running when its run ended, which did not
+// finish and says so. How much shows follows the person's setting:
+// everything; the counts only, which open to what failed (`quiet`); or only
+// the words and how many calls failed, the runner's failed notices among
+// them (`messages`). The run's plan is a card of its own at its place in
 // every setting, never counted as work. An item of a kind this page does
 // not know is a neutral line, never counted as work.
 
@@ -75,6 +76,8 @@ export function workKind(item: TranscriptItem): WorkKind {
 interface RowFacts {
   /** It failed, or (a subagent) something inside it did. */
   failed: boolean;
+  /** Its run broke off at it, or (a subagent) at something inside it. */
+  brokeOff: boolean;
   /** It was still running when its run ended. */
   unfinished: boolean;
 }
@@ -94,17 +97,18 @@ export interface WorkCount {
   others: string[];
   /** How long it thought, in all. */
   thoughtMs: number;
-  failed: number;
 }
 
 export interface Stretch {
   kind: "work";
   key: string;
-  /** Its count; null where the setting shows only what failed. */
+  /** Its count; null where the setting tells only what failed. */
   count: WorkCount | null;
-  /** Every row, in order, for when it is opened; empty where the setting does not open it. */
+  /** How many of its rows failed. */
+  failed: number;
+  /** What it opens to, in order: every row, or only what failed where the setting shows no more. */
   rows: WorkRow[];
-  /** The rows shown while it is folded: what failed, and (outside `messages`) what did not finish. One that stands stays. */
+  /** The rows shown while it is folded: where the run broke off, and (outside `messages`) what did not finish. */
   standing: WorkRow[];
   /** What it is at: the newest of its calls still running. */
   now?: WorkRow;
@@ -153,10 +157,8 @@ function countOf(rows: WorkRow[]): WorkCount {
   const files: Partial<Record<WorkKind, Set<string>>> = {};
   const others = new Set<string>();
   let thoughtMs = 0;
-  let failed = 0;
   for (const row of rows) {
     const { item } = row;
-    if (row.failed) failed++;
     if (row.kind === "thinking") {
       thoughtMs += Math.max(0, item.meta?.ms ?? 0);
       counts.thinking = (counts.thinking ?? 0) + 1;
@@ -173,28 +175,63 @@ function countOf(rows: WorkRow[]): WorkCount {
     }
     if (kind === "other") others.add(item.tool || item.title || "");
   }
-  return { counts, others: [...others], thoughtMs, failed };
+  return { counts, others: [...others], thoughtMs };
+}
+
+const NOWHERE: ReadonlySet<number> = new Set();
+
+/**
+ * Where a run that broke off (run-state.ts brokeOff) did, by ordinal: its
+ * last call, when that failed, and inside a subagent that gave no answer,
+ * the last of its calls too. None when its last call went well: what failed
+ * before it, the agent got past.
+ */
+export function brokeOffAt(items: readonly TranscriptItem[]): ReadonlySet<number> {
+  const tree = byParent(items);
+  const at = new Set<number>();
+  const look = (parent: number | null): boolean => {
+    const last = tree.get(parent)?.findLast((item) => item.kind === "tool" || item.kind === "subagent");
+    if (!last || last.state === "ok") return false;
+    const inside = last.kind === "subagent" && look(last.ordinal);
+    if (!inside && last.state !== "failed") return false;
+    at.add(last.ordinal);
+    return true;
+  };
+  look(null);
+  return at;
+}
+
+/** How a run ended, for what its items read as. */
+interface Ending {
+  /** It ended: what still runs in it did not finish. */
+  ended?: boolean;
+  /** The calls it broke off at (brokeOffAt). */
+  brokeOff?: ReadonlySet<number>;
 }
 
 /**
- * A run's items, or a subagent's, as entries: texts and notices each on
- * their own, the work between them as stretches. `ended`: the run ended,
- * and what still runs in it did not finish.
+ * A run's items, or a part of them, as entries: texts and notices each on
+ * their own, the work between them as stretches.
  */
-export function entriesOf(items: readonly TranscriptItem[], shows: TranscriptShows, ended = false): Entry[] {
-  return fold(byParent(items), null, shows, ended);
+export function entriesOf(
+  items: readonly TranscriptItem[],
+  shows: TranscriptShows,
+  { ended = false, brokeOff = NOWHERE }: Ending = {},
+): Entry[] {
+  return fold(byParent(items), null, shows, { ended, brokeOff });
 }
 
-/** Whether a subagent's entries hold a failure, at any depth. */
-const failedIn = (entries: Entry[]): boolean =>
-  entries.some((entry) => entry.kind === "work" && entry.standing.some((row) => row.failed));
+/** How many calls failed in a subagent's entries; one of a subagent of its own counts as that subagent. */
+export const failedIn = (entries: readonly Entry[]): number =>
+  entries.reduce((n, entry) => n + (entry.kind === "work" ? entry.failed : 0), 0);
 
 function fold(
   tree: Map<number | null, TranscriptItem[]>,
   parent: number | null,
   shows: TranscriptShows,
-  ended: boolean,
+  ending: Required<Ending>,
 ): Entry[] {
+  const { ended, brokeOff } = ending;
   const out: Entry[] = [];
   let work: WorkRow[] = [];
   const close = () => {
@@ -205,7 +242,11 @@ function fold(
   };
   for (const item of tree.get(parent) ?? []) {
     if (isCompaction(item)) continue;
-    const facts = { failed: item.state === "failed", unfinished: ended && item.state === "running" };
+    const facts = {
+      failed: item.state === "failed",
+      brokeOff: brokeOff.has(item.ordinal),
+      unfinished: ended && item.state === "running",
+    };
     if (item.kind === "text") {
       close();
       // Still being said, unless its run ended: then its words are as far as they went.
@@ -221,9 +262,9 @@ function fold(
       close();
       if (shows !== "messages" || item.state === "failed") out.push({ kind: "unknown", key: `u${item.ordinal}`, item });
     } else if (item.kind === "subagent") {
-      // A failure inside stands in every setting (each stretch's standing rows hold its failures): so does the subagent.
-      const entries = fold(tree, item.ordinal, shows, ended);
-      work.push({ ...facts, failed: facts.failed || failedIn(entries), kind: "subagent", item, entries });
+      // A failure inside can be reached in every setting: so can the subagent, as one that failed.
+      const entries = fold(tree, item.ordinal, shows, ending);
+      work.push({ ...facts, failed: facts.failed || failedIn(entries) > 0, kind: "subagent", item, entries });
     } else if (item.kind === "thinking") {
       work.push({ ...facts, kind: "thinking", item });
     } else {
@@ -237,11 +278,22 @@ function fold(
 function stretchOf(rows: WorkRow[], shows: TranscriptShows): Stretch | null {
   const key = `w${rows[0]?.item.ordinal ?? 0}`;
   const failed = rows.filter((row) => row.failed);
-  if (shows === "messages")
-    return failed.length ? { kind: "work", key, count: null, rows: [], standing: failed } : null;
-  const standing = rows.filter((row) => row.failed || row.unfinished);
+  if (shows === "messages") {
+    if (failed.length === 0) return null;
+    const standing = failed.filter((row) => row.brokeOff);
+    return { kind: "work", key, count: null, failed: failed.length, rows: failed, standing };
+  }
+  const standing = rows.filter((row) => row.brokeOff || row.unfinished);
   const now = rows.findLast((row) => row.item.state === "running" && !row.unfinished);
-  return { kind: "work", key, count: countOf(rows), rows: shows === "all" ? rows : [], standing, now };
+  return {
+    kind: "work",
+    key,
+    count: countOf(rows),
+    failed: failed.length,
+    rows: shows === "all" ? rows : failed,
+    standing,
+    now,
+  };
 }
 
 const upperFirst = (text: string) => text.charAt(0).toLocaleUpperCase() + text.slice(1);
@@ -277,10 +329,10 @@ export function countWords(count: WorkCount): string {
  */
 export function workWords(items: readonly TranscriptItem[], shows: TranscriptShows): string {
   if (shows === "messages") return "";
-  const rows = entriesOf(items, "all", true).flatMap((entry) => (entry.kind === "work" ? entry.rows : []));
+  const rows = entriesOf(items, "all", { ended: true }).flatMap((entry) => (entry.kind === "work" ? entry.rows : []));
   if (!rows.some((row) => row.kind !== "thinking")) return "";
-  const count = countOf(rows);
-  return [countWords(count), count.failed > 0 ? t("transcript.failedCount", { n: count.failed }) : ""]
+  const failed = rows.filter((row) => row.failed).length;
+  return [countWords(countOf(rows)), failed > 0 ? t("transcript.failedCount", { n: failed }) : ""]
     .filter(Boolean)
     .join(" · ");
 }

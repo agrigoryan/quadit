@@ -8,7 +8,8 @@ import { type TranscriptWant, useTranscript } from "@/data/run-items";
 import type { RunPart } from "@/detail/run-parts";
 import { splitAt } from "@/detail/transcript/parts";
 import { useTranscriptShows } from "@/detail/transcript/shows";
-import { type Entry, entriesOf } from "@/detail/transcript/stretches";
+import { brokeOffAt, type Entry, entriesOf } from "@/detail/transcript/stretches";
+import { brokeOff } from "@/insights/agents/run-state";
 import type { Message } from "@/types/core";
 import { isOpenRun, type Run } from "@/types/runs";
 
@@ -134,10 +135,13 @@ export function useRunWork(
   const want: TranscriptWant = live ? "live" : ended && wanted ? "once" : "none";
   const transcript = useTranscript(run.id, want);
   const whole = transcript.ended;
+  // Known once all of it is read: until then, what failed may have been got past.
+  const broke = whole && brokeOff(run);
   const parts = useMemo(() => {
     const times = more.slice(0, ends).map((part) => part.since);
-    return splitAt(transcript.items, times).map((items) => entriesOf(items, shows, ended || whole));
-  }, [transcript.items, more, ends, shows, ended, whole]);
+    const ending = { ended: ended || whole, brokeOff: broke ? brokeOffAt(transcript.items) : undefined };
+    return splitAt(transcript.items, times).map((items) => entriesOf(items, shows, ending));
+  }, [transcript.items, more, ends, shows, ended, whole, broke]);
 
   const stands = watched && expanded && !onQuestion;
   const { drawn, words } = useMemo(() => {
