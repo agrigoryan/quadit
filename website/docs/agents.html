@@ -69,11 +69,23 @@
       <h2 id="set-up">Turn on your agents</h2>
       <p>Agents work on the computer that runs Quadit. With the desktop app set up on your computer, that is your computer. With a server, it is the server.</p>
       <ol>
-        <li><strong>Install the program.</strong> Put Claude Code, Codex or Antigravity on that computer and sign in to it there. It also needs git 2.29 or later.</li>
-        <li><strong>Turn on Run agents</strong> in Admin → Agents. The page shows which programs it found and whether each is signed in. If one isn't, it gives you the command to run in a terminal. Codex needs a sign-in of its own for Quadit, once. If your server uses Postgres, start it with <code>--run-agents</code>.</li>
+        <li><strong>Install the program.</strong> Put Claude Code, Codex or Antigravity on that computer. It also needs git 2.29 or later.</li>
+        <li><strong>Turn on Run agents</strong> in Admin → Agents. The page shows which programs it found and whether each is signed in. If one isn't, press <strong>Sign in</strong> there, which opens the program's own sign-in. If you have Quadit open from another computer, the page shows the command to run on that computer instead. If your server uses Postgres, start it with <code>--run-agents</code>.</li>
         <li><strong>Add an agent</strong> in Settings → Agents: a name, a handle such as <code>@claude</code>, and its program. You can also choose its model and reasoning level, write instructions for it, and limit it to some projects. A task, a chat or a schedule can have a model of its own.</li>
         <li><strong>Set the project's folder</strong> in Settings → Projects → your project → Source. Pick a folder on that computer, or give the address of a git repository for Quadit to clone.</li>
       </ol>
+      <h3>How agents are set up</h3>
+      <p>Admin → Agents also has a choice of how agents are set up, one for all three programs:</p>
+      <div class="who">
+        <div>
+          <h3>Clean setup</h3>
+          <div><p>Recommended, and what you start with. Agents know only what you tell them in Quadit and what is in the project. Your personal instructions, plugins and connected tools stay out. Codex needs to be signed in once more, just for Quadit.</p></div>
+        </div>
+        <div>
+          <h3>My own setup</h3>
+          <div><p>Agents work as the programs do when you use them yourself, with the sign-in, settings, instructions, plugins and connected tools you already have. All of these can change what an agent does.</p></div>
+        </div>
+      </div>
       <p>An agent works with your rights on that computer, or with those of the user the server runs as. It can read and change what that user can, other folders too, and what is written in a task can steer it. Give a project only a folder you would trust its agents with. On a server, an admin can have agents run <a href="https://github.com/agrigoryan/quadit/blob/main/docs/agents.md#several-workspaces-on-one-install">in containers</a> instead.</p>
 
       <h2 id="chat">Say what you want in the Agent chat</h2>
@@ -173,7 +185,7 @@
       <p>Look at the agent's work on the task or in the chat first. While it waits, it says why. The usual reasons:</p>
       <ul>
         <li><strong>Agents are off or paused.</strong> An admin turns them on in Admin → Agents.</li>
-        <li><strong>The program is not installed or not signed in.</strong> Admin → Agents shows the command. Run it on the computer that runs Quadit, then press <strong>Check again</strong>.</li>
+        <li><strong>The program is not installed or not signed in.</strong> After you install it, press <strong>Check again</strong> in Admin → Agents. To sign in, press <strong>Sign in</strong> there or on the agent's page. From another computer, Admin → Agents shows a command instead: run it on the computer that runs Quadit, then press Check again.</li>
         <li><strong>The project has no folder, or it isn't ready.</strong> The project's Source says what is wrong with it.</li>
         <li><strong>Another task blocks this one.</strong> It starts when that one is done.</li>
         <li><strong>Others are working.</strong> Up to 10 agents work at once unless an admin changes it. In a folder without branches, one does.</li>
