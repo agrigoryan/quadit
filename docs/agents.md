@@ -4,17 +4,19 @@ An agent is a member of the workspace that a program does the work of: Claude Co
 
 ## Your agent
 
-A workspace admin creates the agent in Settings → Agents: its name and handle, its role (member or admin), the program it runs as, with a model, a reasoning level and instructions of its own, and optionally which projects it may touch, which changes it must ask a person before making, and how many times a week it may hand work on to another agent. Suspending it there turns it off: nothing starts it until it is resumed, and a run already waiting for it ends without starting.
+A workspace admin creates the agent in Settings → Agents: its name and handle, its role (member or admin), what it runs on (the provider, which is the program it runs as, a model and a reasoning level), instructions of its own, and optionally which projects it may touch, which changes it must ask a person before making, and how many times a week it may hand work on to another agent. Suspending it there turns it off: nothing starts it until it is resumed, and a run already waiting for it ends without starting.
 
 **Model and reasoning level.** The choices are the program's own: Quadit asks Claude Code, Codex and Antigravity which models they offer and which reasoning levels each model takes, when it starts, every six hours and on Check again (`GET /api/v1/w/-/agents/host` has them), so a new model shows up without a new Quadit. No model is started for that. Default leaves the choice to the program. While a program has given no list, and for a model the list leaves out, choose Another model and type its name as the program takes it. A model that goes from the list stays chosen, marked as not in it; if the program no longer takes it, the run fails and says so. A level the model does not take is lowered to the highest it does. A change counts from the agent's next run.
 
-**For one task, chat or schedule.** The same button chooses another model or level where the work asks for it; everything left alone goes on as the agent is set.
+**For one task, chat or schedule.** The same button chooses another provider, model or level where the work asks for it; everything left alone goes on as the agent is set. The agent stays who it is: its name, its instructions and what it may do are the same on every provider.
 
-- **A task** (`task.create` and `task.update {model, effort}`, `quadit update SVA-12 effort=high model=opus`, `default` to take it back): what its assignee works on it with. The task says who chose it. A review of it, or another agent asked something there, works as that agent is set. The model is one its assignee's program offers; given to an agent whose program does not have it, the task is worked on with that agent's own model, and says so.
-- **An agent chat** (`chat.set_model {id, model, effort}`): what its replies work with. Choosing another agent for the chat starts again with how that agent is set.
-- **A schedule** (`schedule.create` and `schedule.update {model, effort}`): what its messages are answered with, else what the chat's replies are. A reply that also answers a person's words works as the chat does.
+- **A task** (`task.create` and `task.update {program, model, effort}`, `quadit update SVA-12 program=codex effort=high`, `default` to take it back): what its assignee works on it with. The task says who chose it. A review of it, or another agent asked something there, works as that agent is set. Given to another agent, the task keeps its level, and starts from that agent's own provider and model.
+- **An agent chat** (`chat.set_model {id, program, model, effort}`): what its replies work with. Choosing another agent for the chat starts again with how that agent is set.
+- **A schedule** (`schedule.create` and `schedule.update {program, model, effort}`): what its messages are answered with, else what the chat's replies are. A reply that also answers a person's words works as the chat does.
 
-An agent that hands out tasks from a chat chooses for each by how hard the work is: lighter for small, clear work, higher for work that is hard to get right, and nothing for ordinary work. What you say holds ("use high for this one"), and an agent working by itself never changes what you or another agent chose. `quadit models` (`GET /agents/models`) lists what each agent is set to and what its program offers.
+A model is always one provider's: named without one, it is of the provider the work is on. Another provider can be chosen in the middle of a conversation, and then starts at the next message. Each has a session of its own there: the one turned to is told what was said in the chat so far, or reads the task, and the one turned back to goes on in the session it had and is told what was said since. What an agent did with one provider and did not write down is not known to the other.
+
+An agent that hands out tasks from a chat chooses the model and the level for each by how hard the work is: lighter for small, clear work, higher for work that is hard to get right, and nothing for ordinary work. What you say holds ("use high for this one"), and an agent working by itself never changes what you or another agent chose. It chooses another provider only when you ask for one. `quadit models` (`GET /agents/models`) lists what each agent is set to and what each program offers.
 
 ## Where agents run
 
@@ -218,6 +220,8 @@ The Agents page shows each agent with its open runs (the task, for whom, since w
 
 **Usage limits.** When the program hits its usage limit, the run ends saying so, and when the limit resets if the program said. That program's account is then held (until the reset the program said; when it said none, 30 minutes, doubling with each limit in a row up to 4 hours): new runs for it wait, saying until when, and the run goes on by itself once the hold ends.
 
+A chat or a task that waits this way offers to continue with another provider that is signed in and not at its own limit: a button for each. It is then chosen for that chat or task, as if picked there, until you pick again. A workspace admin can tick "Every time" beside the button, or set it in Settings → Agents under At a usage limit (`workspace.agents.set {at_limit: {"claude": "codex"}}`, `""` to take it back): that provider then goes on by itself with everything that waits for the limit in the workspace, and the work is back on its own provider once the limit resets. It is always another provider, never another account of the same one. A schedule or a review set to a provider of its own only follows the setting.
+
 **Missing sign-in.** A program that is not signed in ends its run saying so. Press Sign in where it is said, on the agents' machine ([Programs and sign-ins](#programs-and-sign-ins)), and the run goes on by itself.
 
 **Going on.** When an agent asks you something and ends its turn, your answer starts it again, in the same session of its program when its folder and program can go on in it, else in a fresh one, told what came before. A run stopped at a usage limit or a sign-in goes on the same way, by itself, if its program had taken the prompt, nobody asked it to stop, and the agent, you and the task still stand (you may still give it work there); else it goes on only when asked again. A session that is lost (the agents moved to another machine, or its program no longer has it) is started fresh.
@@ -309,11 +313,11 @@ A schedule is a message Quadit posts in an agent chat at set times, as the perso
 ```
 quadit schedule                                    # those of the agent chats you read; chat=C-7 for one
 quadit schedule add C-7 "Check the open pull requests" daily=09:00 days=mon,fri zone=Europe/Berlin
-quadit schedule add C-7 "Look for failed builds" every=2h effort=low
+quadit schedule add C-7 "Look for failed builds" every=2h effort=low          # program= and model= too
 quadit schedule edit ID monthly=1 time=09:00       # pause, resume and delete take the ID too
 ```
 
-The changes are `schedule.create {chat, body, timing, model, effort}`, `schedule.update {id, body, timing, model, effort, paused}`, `schedule.run {id}` (a person's, Run now: post it now; a one-time schedule is then done and goes) and `schedule.delete {id}`; `GET /schedules` lists them.
+The changes are `schedule.create {chat, body, timing, program, model, effort}`, `schedule.update {id, body, timing, program, model, effort, paused}`, `schedule.run {id}` (a person's, Run now: post it now; a one-time schedule is then done and goes) and `schedule.delete {id}`; `GET /schedules` lists them.
 
 ## Tokens, scripts and MCP
 

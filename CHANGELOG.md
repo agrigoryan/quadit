@@ -4,6 +4,12 @@ What changed in each release of Quadit, newest first. The format follows [Keep a
 
 ## [Unreleased]
 
+### Added
+
+- One button chooses what work runs on: the provider (Claude Code, Codex or Antigravity), its model and the reasoning level, for an agent, a task, a chat, a schedule and an improvement. It has a search over every provider's models, and says which provider is not signed in or is at its limit ([for one task, chat or schedule](docs/agents.md#your-agent)).
+- Another provider can take over in the middle of a chat or a task, and the first one can go on later where it was. Each is told what was said while the other answered.
+- At a usage limit, a waiting chat or task offers to continue with another provider. A workspace admin can have that happen by itself every time, in Settings → Agents.
+
 ### Fixed
 
 - Merged work is pushed to origin again after many merges: from about 15 to 22 on, Quadit could no longer tell them from your own commits and stopped pushing.
