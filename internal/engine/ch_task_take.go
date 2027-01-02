@@ -62,9 +62,12 @@ func taskTake(c *cx, a taskTakeArgs) error {
 	p.put("lease_until", t.LeaseUntil, c.at+int64(a.Minutes)*msPerMinute)
 	newAssignee := ""
 	if t.AssigneeID != c.actor.UserID {
+		before := t
 		p.put("assignee_id", t.AssigneeID, c.actor.UserID)
 		t.AssigneeID = c.actor.UserID
 		newAssignee = c.actor.UserID
+		leaveChoice(&t, before.AssigneeID)
+		putChoice(p, before, &t)
 		if c.actor.Kind != core.KindAgent {
 			p.put("asked_by", t.AskedBy, "") // a person holds it now
 			t.AskedBy = ""

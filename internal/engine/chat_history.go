@@ -118,8 +118,7 @@ func knownTo(ctx context.Context, db store.DB, run core.Run, after int64) (map[s
 	for _, n := range given {
 		runIDs = append(runIDs, n.RunID)
 	}
-	slices.Sort(runIDs)
-	runs, err := store.ListIn[core.RunHead](ctx, db, "id", slices.Compact(runIDs))
+	runs, err := store.ListIn[core.RunHead](ctx, db, "id", runIDs)
 	if err != nil {
 		return nil, err
 	}

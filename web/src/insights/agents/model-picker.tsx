@@ -273,7 +273,24 @@ function Choices({
                 </Command.Item>
               )}
               {models.length === 0 && provider?.waits !== "missing" && (
-                <p className="px-2 py-1.5 text-sm text-ink-3">{t("agent.modelNone")}</p>
+                <>
+                  <p className="px-2 py-1.5 text-sm text-ink-3">{t("agent.modelNone")}</p>
+                  {own !== undefined && (
+                    <Command.Item
+                      value="provider"
+                      onSelect={() => {
+                        pick({ program: viewed, model: "", effort: choice.effort });
+                        close();
+                      }}
+                      className={cx(rowClass, "data-[selected=true]:bg-hover")}
+                    >
+                      <span className="min-w-0 flex-1 truncate">
+                        {t("agent.modelOwn", { provider: programName(viewed) })}
+                      </span>
+                      {here && !works.model && <Chosen />}
+                    </Command.Item>
+                  )}
+                </>
               )}
               {onOther && (
                 <Command.Item

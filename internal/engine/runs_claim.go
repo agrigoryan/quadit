@@ -477,6 +477,13 @@ func (c *cx) afresh(run *core.Run, program string) error {
 	return err
 }
 
+// noSession are the columns of conv once it has no session of its program,
+// under its next generation.
+func (c *cx) noSession(conv core.AgentSession) map[string]any {
+	return map[string]any{"native_session": "", "session_state": core.SessionNone, "program": "", "folder": "", "binding": nil,
+		"file_mark": "", "plan": nil, "seen_seq": 0, "generation": conv.Generation + 1, "updated_seq": c.tx.Seq()}
+}
+
 // giveUpSession makes the conversations where selects give up their
 // program's session: the next run of each starts a new one.
 //
@@ -492,8 +499,7 @@ func (c *cx) giveUpSession(where ...store.Cond) error {
 		if conv.NativeSession == "" && conv.SessionState == core.SessionNone && conv.Folder == "" {
 			continue
 		}
-		if _, err := c.tx.Update(c.ctx, "agent_sessions", map[string]any{"native_session": "", "session_state": core.SessionNone, "program": "",
-			"folder": "", "binding": nil, "file_mark": "", "plan": nil, "seen_seq": 0, "generation": conv.Generation + 1, "updated_seq": c.tx.Seq()},
+		if _, err := c.tx.Update(c.ctx, "agent_sessions", c.noSession(conv),
 			store.Eq("id", conv.ID), store.Eq("generation", conv.Generation)); err != nil {
 			return err
 		}
@@ -549,8 +555,7 @@ func (c *cx) turnTo(conv core.AgentSession, program string) (core.AgentSession, 
 	} else if !there {
 		return conv, nil
 	}
-	set := map[string]any{"native_session": "", "session_state": core.SessionNone, "program": "", "folder": "", "binding": nil, "file_mark": "",
-		"plan": nil, "seen_seq": 0, "generation": conv.Generation + 1, "updated_seq": c.tx.Seq()}
+	set := c.noSession(conv)
 	if there {
 		set["native_session"], set["session_state"], set["program"] = back.NativeSession, core.SessionOK, back.Program
 		set["folder"], set["binding"], set["file_mark"], set["seen_seq"] = back.Folder, back.Binding, back.FileMark, back.SeenSeq

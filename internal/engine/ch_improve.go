@@ -50,7 +50,7 @@ type improveStartArgs struct {
 	Project string `json:"project" quadit:"required,handler"`
 	What    string `json:"what" quadit:"required"`
 	Details string `json:"details"`
-	// Agent is who works on it, in a run the run's own when left out, with Model and Effort when they are not the
+	// Agent is who works on it, in a run the run's own when left out, with Program, Model and Effort when they are not the
 	// agent's own.
 	Agent   string `json:"agent" quadit:"required,handler"`
 	Program string `json:"program"`

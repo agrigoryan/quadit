@@ -42,12 +42,12 @@ func levelNamed(said string) (string, error) {
 // of some work, nil for each it does not say.
 type saidChoice struct{ program, model, effort *string }
 
-// choose is what is chosen for work of agentID's, given what was before and
-// what is said now. A model said without a program is of the one
-// chosen before, else the agent's own; another program leaves the model
-// before behind. A level the model does not take is kept, and lowered as a
-// run starts.
-func (c *cx) choose(agentID string, before core.ModelChoice, said saidChoice) (core.ModelChoice, error) {
+// choose is what is chosen for some work, given what was before and what is
+// said now; own is the program the work is done with while it chooses none.
+// A model said without a program is of the one chosen before, else of own;
+// another program leaves the model before behind. A level the model does not
+// take is kept, and lowered as a run starts.
+func (c *cx) choose(own string, before core.ModelChoice, said saidChoice) (core.ModelChoice, error) {
 	now := before
 	var err error
 	if said.effort != nil {
@@ -69,10 +69,6 @@ func (c *cx) choose(agentID string, before core.ModelChoice, said saidChoice) (c
 	}
 	if said.model == nil {
 		return now, nil
-	}
-	own, err := c.programOf(agentID)
-	if err != nil {
-		return before, err
 	}
 	name := strings.TrimSpace(*said.model)
 	if name == "" || strings.EqualFold(name, asSet) {
@@ -128,7 +124,11 @@ func (c *cx) modelNamed(program, said string) (string, error) {
 // been a person's word, passed on.
 func (c *cx) chooseFor(t *core.Task, said saidChoice) error {
 	before := *t
-	now, err := c.choose(t.AssigneeID, t.Chosen(), said)
+	own, err := c.programOf(t.AssigneeID)
+	if err != nil {
+		return err
+	}
+	now, err := c.choose(own, t.Chosen(), said)
 	if err != nil || now == before.Chosen() {
 		return err
 	}
@@ -142,6 +142,28 @@ func (c *cx) chooseFor(t *core.Task, said saidChoice) error {
 		t.ModelBy = ""
 	}
 	return nil
+}
+
+// leaveChoice takes from t, given to another agent than was before, the
+// program and the model chosen for that one's work: the other works as it is
+// set. A level holds for any, and so does what was chosen while nobody had
+// the task.
+func leaveChoice(t *core.Task, was string) {
+	if was != "" && t.AssigneeID != was {
+		t.Program, t.Model = "", ""
+	}
+}
+
+// putChoice writes what is chosen for t where it is not as before; chosen
+// by nobody once nothing is.
+func putChoice(p *patch, before core.Task, t *core.Task) {
+	if t.Chosen() == (core.ModelChoice{}) {
+		t.ModelBy = ""
+	}
+	p.put("program", before.Program, t.Program)
+	p.put("model", before.Model, t.Model)
+	p.put("effort", before.Effort, t.Effort)
+	p.putRef("model_by", before.ModelBy, t.ModelBy)
 }
 
 // chosenIn is what was chosen for what run is of, w, the nearest first
@@ -191,13 +213,6 @@ func (r runReads) readChosen(runs []core.Run, works map[core.ThreadID]Work) (map
 		out[run.ID] = chosenIn(run, w, s)
 	}
 	return out, nil
-}
-
-// chosenProgram is the program run was chosen to be made with, as agent and
-// its work are now.
-func (r runReads) chosenProgram(run core.Run, agent core.Member, w Work) (string, error) {
-	chosen, err := r.readChosen([]core.Run{run}, map[core.ThreadID]Work{run.ThreadID: w})
-	return core.Works(nil, agent, chosen[run.ID]...).Program, err
 }
 
 // scheduleAlone is the schedule whose message run answers, the last to post

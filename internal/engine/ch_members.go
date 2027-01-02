@@ -408,8 +408,12 @@ func memberRemove(c *cx, a memberRefArgs) error {
 	}
 	return c.eachTask(store.TaskFilter{AssigneeIDs: []string{m.UserID}, Open: true}, func(t core.Task) error {
 		tp := newPatch()
-		tp.put("assignee_id", t.AssigneeID, "")
-		return c.saveOther(t, tp, core.EventData{})
+		before := t
+		t.AssigneeID = ""
+		tp.put("assignee_id", before.AssigneeID, "")
+		leaveChoice(&t, before.AssigneeID)
+		putChoice(tp, before, &t)
+		return c.saveOther(before, tp, core.EventData{})
 	})
 }
 

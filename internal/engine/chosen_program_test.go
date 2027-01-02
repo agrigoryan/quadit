@@ -101,6 +101,26 @@ func TestATaskIsDoneWithTheProgramChosen(t *testing.T) {
 		if task := sw.task(key); task.Program != "" || task.Model != "" || task.Effort != "high" {
 			t.Errorf("handed to another agent, it is for %q %q %q", task.Program, task.Model, task.Effort)
 		}
+		// Nor does an agent that takes it work with what was chosen for the one before.
+		sw.do(me, "task.update", M{"id": key, "program": "codex", "model": "luna", "effort": "default"})
+		gamma := sw.agent("gamma")
+		// One working by itself does not choose against a person by taking the task over in the same change.
+		sw.refused(engine.CodeForbidden, gamma, "task.update", M{"id": key, "assignee": "@gamma", "program": "agy"})
+		sw.do(gamma, "task.take", M{"id": key})
+		if task := sw.task(key); task.AssigneeID != gamma || task.Chosen() != (core.ModelChoice{}) || task.ModelBy != "" {
+			t.Errorf("taken by another agent, it is for %+v by %q", task.Chosen(), task.ModelBy)
+		}
+		sw.do(me, "task.update", M{"id": key, "program": "codex"})
+		sw.do(me, "member.remove", M{"id": "@gamma"})
+		if task := sw.task(key); task.AssigneeID != "" || task.Program != "" {
+			t.Errorf("its agent gone, it is for %q of %q", task.Program, task.AssigneeID)
+		}
+		// What is chosen while nobody has it holds for whoever is given it.
+		sw.do(me, "task.update", M{"id": key, "program": "codex"})
+		sw.do(me, "task.update", M{"id": key, "assignee": "@beta"})
+		if task := sw.task(key); task.Program != core.ProgramCodex {
+			t.Errorf("chosen before it was given to anyone, it is for %q", task.Program)
+		}
 	})
 }
 
@@ -174,6 +194,53 @@ func TestWorkAtALimitGoesOnWithAnotherProgram(t *testing.T) {
 		on := sw.turn("Done.")
 		if on.Agent.Program != core.ProgramCodex || on.Session.Resume || !on.Session.Turned || !slices.Contains(texts(on.Items), "Draw it.") {
 			t.Errorf("went on with %s, %+v, asked %q", on.Agent.Program, on.Session, texts(on.Items))
+		}
+	})
+}
+
+// TestAScheduleChoosesOfItsChatsProgram: a model named alone for a schedule
+// is one of what the chat's replies are made with, and taking a model back
+// leaves another program chosen for it.
+func TestAScheduleChoosesOfItsChatsProgram(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := programWorld(t, st)
+		me := sw.owner.ID
+		chat := sw.mainChat("SVA")
+		sw.chat(me, "@alpha", "Plan the boss")
+		sw.turn("A plan.")
+		sw.do(me, "chat.set_model", M{"id": chat, "program": "codex"})
+		sid := sw.do(me, "schedule.create", M{"chat": chat, "body": "Look.", "timing": M{"kind": "every", "minutes": 60}, "model": "luna"}).Ref
+		check := func(want core.ModelChoice) {
+			t.Helper()
+			var s core.Schedule
+			sw.ok("schedule", sw.db().Get(sw.ctx(), &s, store.Eq("id", sid)))
+			if s.Chosen() != want {
+				t.Errorf("the schedule is for %+v, not %+v", s.Chosen(), want)
+			}
+		}
+		check(core.ModelChoice{Program: "codex", Model: "luna"})
+		sw.do(me, "schedule.update", M{"id": sid, "program": "claude", "model": "big"})
+		sw.do(me, "schedule.update", M{"id": sid, "model": nil})
+		check(core.ModelChoice{Program: "claude"})
+	})
+}
+
+// TestWorkOfTheProgramForALimitGoesOnInItsSession: work cut short while
+// another program did it at a limit goes on where that one was.
+func TestWorkOfTheProgramForALimitGoesOnInItsSession(t *testing.T) {
+	t.Parallel()
+	testdb.Each(t, func(t *testing.T, st store.Store) {
+		sw := programWorld(t, st)
+		sw.do(sw.owner.ID, "workspace.agents.set", M{"at_limit": M{"claude": "codex"}})
+		sw.limited(core.ProgramClaude)
+		g, _ := sw.atWork()
+		if g.Agent.Program != core.ProgramCodex {
+			t.Fatalf("at the limit it works with %s", g.Agent.Program)
+		}
+		sw.quit(g)
+		if on := sw.grant(); on.Agent.Program != core.ProgramCodex || !on.Session.Resume || sw.run(on.Ref.Run).ContinuesRun == "" {
+			t.Errorf("went on with %s, %+v, continuing %q", on.Agent.Program, on.Session, sw.run(on.Ref.Run).ContinuesRun)
 		}
 	})
 }

@@ -242,17 +242,7 @@ func agentUpdate(c *cx, a agentUpdateArgs) error {
 			if _, err := c.tx.Delete(c.ctx, "parked_sessions", store.Eq("session_id", conv.ID)); err != nil {
 				return err
 			}
-			if _, err := c.tx.Update(c.ctx, "agent_sessions", map[string]any{
-				"native_session": "",
-				"session_state":  core.SessionNone,
-				"program":        "",
-				"folder":         "",
-				"binding":        nil,
-				"file_mark":      "",
-				"plan":           nil,
-				"generation":     conv.Generation + 1,
-				"updated_seq":    c.tx.Seq(),
-			}, store.Eq("id", conv.ID), store.Eq("generation", conv.Generation)); err != nil {
+			if _, err := c.tx.Update(c.ctx, "agent_sessions", c.noSession(conv), store.Eq("id", conv.ID), store.Eq("generation", conv.Generation)); err != nil {
 				return err
 			}
 		}

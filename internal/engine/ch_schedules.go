@@ -78,7 +78,11 @@ func scheduleCreate(c *cx, a scheduleCreateArgs) error {
 	if s.NextAt, err = c.firstTime(s.Timing); err != nil {
 		return err
 	}
-	with, err := c.choose(ch.AgentID, core.ModelChoice{}, saidChoice{&a.Program, &a.Model, &a.Effort})
+	own, err := c.chatProgram(ch)
+	if err != nil {
+		return err
+	}
+	with, err := c.choose(own, core.ModelChoice{}, saidChoice{&a.Program, &a.Model, &a.Effort})
 	if err != nil {
 		return err
 	}
@@ -127,7 +131,11 @@ func scheduleUpdate(c *cx, a scheduleUpdateArgs) error {
 		}
 		p.put("timing", s.Timing, timing)
 	}
-	with, err := c.choose(ch.AgentID, s.Chosen(), saidChoice{ifSaid(a.Program), ifSaid(a.Model), ifSaid(a.Effort)})
+	own, err := c.chatProgram(ch)
+	if err != nil {
+		return err
+	}
+	with, err := c.choose(own, s.Chosen(), saidChoice{ifSaid(a.Program), ifSaid(a.Model), ifSaid(a.Effort)})
 	if err != nil {
 		return err
 	}
@@ -253,6 +261,15 @@ func (c *cx) startedBy() (ids []string, asked bool, err error) {
 		return nil, true, nil
 	}
 	return c.reads().schedulesOf(*c.run)
+}
+
+// chatProgram is the program ch's replies are made with: a schedule in it
+// that chooses none is answered with that one.
+func (c *cx) chatProgram(ch core.Chat) (string, error) {
+	if ch.Program != "" {
+		return ch.Program, nil
+	}
+	return c.programOf(ch.AgentID)
 }
 
 // scheduleBody is the text of a schedule's message.

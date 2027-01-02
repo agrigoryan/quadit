@@ -41,7 +41,7 @@ type taskUpdateArgs struct {
 	// Review is whether the task's change is reviewed before it merges: yes,
 	// no, or default (null) for as the project is set.
 	Review Opt[string] `json:"review"`
-	// Model and Effort are the model and the reasoning level its assignee,
+	// Program, Model and Effort are the provider, the model and the level its assignee,
 	// an agent, works on it with from its next run on; default (null) for as
 	// the agent is set.
 	Program Opt[string] `json:"program"`
@@ -382,24 +382,14 @@ func (u *taskEdit) review() error {
 	return u.c.reviewAgain(u.t)
 }
 
-// model says what the task's agent works on it with (chooseFor). A program
-// and its model were chosen for the agent before: another that is given the
-// task works as it is set, unless it is said now; a level holds for any.
+// model says what the task's agent works on it with (chooseFor); another
+// that is given the task, as it is set, unless it is said now (leaveChoice).
 func (u *taskEdit) model() error {
-	before := u.before
-	if u.t.AssigneeID != before.AssigneeID {
-		u.t.Program, u.t.Model = "", ""
-		if u.t.Effort == "" {
-			u.t.ModelBy = ""
-		}
-	}
+	leaveChoice(&u.t, u.before.AssigneeID)
 	if err := u.c.chooseFor(&u.t, saidChoice{ifSaid(u.a.Program), ifSaid(u.a.Model), ifSaid(u.a.Effort)}); err != nil {
 		return err
 	}
-	u.p.put("program", before.Program, u.t.Program)
-	u.p.put("model", before.Model, u.t.Model)
-	u.p.put("effort", before.Effort, u.t.Effort)
-	u.p.putRef("model_by", before.ModelBy, u.t.ModelBy)
+	putChoice(u.p, u.before, &u.t)
 	return nil
 }
 

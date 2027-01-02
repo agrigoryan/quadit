@@ -43,7 +43,7 @@ type taskCreateArgs struct {
 	// Review is whether the task's change is reviewed before it merges: yes,
 	// no, or left out for as the project is set.
 	Review string `json:"review"`
-	// Model and Effort are the model and the reasoning level its assignee,
+	// Program, Model and Effort are the provider, the model and the level its assignee,
 	// an agent, works on it with, left out for as the agent is set.
 	Program string `json:"program"`
 	Model   string `json:"model"`
