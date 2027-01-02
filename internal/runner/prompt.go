@@ -226,7 +226,7 @@ func buildPrompt(f promptFacts, nonce string) (string, error) {
 func (f promptFacts) goesOn() bool { return f.Continues || len(f.Items) == 0 }
 
 // interruptedText is what the prompt says of what was done with another
-// program since this session, of a retry (by its cause, first), of how the
+// program since this session, of a retry (by its cause), of how the
 // last run ended short, and of an earlier start of the same run.
 func (f promptFacts) interruptedText() string {
 	text := ""
@@ -238,7 +238,7 @@ func (f promptFacts) interruptedText() string {
 	}
 	if len(f.Items) > 0 {
 		if how := retried[f.Items[0].Retried]; how != "" {
-			text = strings.Replace(promptRetry, "{how}", how, 1) + " "
+			text += strings.Replace(promptRetry, "{how}", how, 1) + " "
 		}
 	}
 	switch {

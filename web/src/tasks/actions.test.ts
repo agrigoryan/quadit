@@ -112,6 +112,21 @@ describe("undoing a change to tasks", () => {
     expect(requests).toEqual([]);
   });
 
+  it("brings back the provider and the model that were for who had the task", async () => {
+    setModel(task("t2"), { program: "codex", model: "luna", effort: "high" });
+    setAssignee([task("t2")], "u9");
+    await settle();
+    expect(task("t2")).toMatchObject({ assignee_id: "u9", effort: "high" });
+    expect([task("t2").program, task("t2").model]).toEqual([undefined, undefined]);
+    expect(last()).toEqual([{ type: "task.update", args: { id: "t2", assignee: "u9" } }]);
+    undo();
+    await settle();
+    expect(task("t2")).toMatchObject({ assignee_id: "u2", program: "codex", model: "luna" });
+    expect(last()).toEqual([
+      { type: "task.update", args: { id: "t2", assignee: "u2", program: "codex", model: "luna" } },
+    ]);
+  });
+
   it("brings back who a task waited on when its closing is undone", async () => {
     setStatus([task("t2")], "done");
     expect(task("t2").waiting_on_id ?? null).toBeNull();

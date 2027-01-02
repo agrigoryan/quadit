@@ -60,6 +60,13 @@ const waitOf = (task: Task): Update => ({
   waiting_on_note: task.waiting_on_note ?? "",
 });
 
+/** True when `args` gives the task to another: the server takes back the provider and the model chosen for who had it. */
+const leavesChoice = (task: Task, args: Update) =>
+  args.assignee !== undefined &&
+  !!task.assignee_id &&
+  args.assignee !== task.assignee_id &&
+  !!(task.program || task.model);
+
 /** The task.update that puts back what `args` changes, on the task as it stands before them. */
 function opposite(task: Task, args: Update): Update {
   const row = task as unknown as Fields;
@@ -72,13 +79,15 @@ function opposite(task: Task, args: Update): Update {
     else if (arg === "remove_labels") back.add_labels = args.remove_labels;
     else if (arg === "waiting_on" || arg === "waiting_on_note") Object.assign(back, waitOf(task));
   }
+  if (leavesChoice(task, args)) Object.assign(back, { program: task.program ?? null, model: task.model ?? null });
   // Closing a task ends its wait: opening it again brings the wait back.
   if (args.status && (task.waiting_on_id || task.waiting_outside)) Object.assign(back, waitOf(task));
   return back;
 }
 
 /** One task.update on one task, there and back: the change, what it shows, and the same for its opposite. */
-function there(task: Task, args: Update, local: Fields) {
+function there(task: Task, args: Update, shown: Fields) {
+  const local = leavesChoice(task, args) ? { ...shown, program: null, model: null } : shown;
   const row = task as unknown as Fields;
   const before: Fields = {};
   for (const field of Object.keys(local)) before[field] = row[field] ?? null;

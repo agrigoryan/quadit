@@ -129,7 +129,11 @@ func chatSetModel(c *cx, a chatSetModelArgs) error {
 	if err != nil {
 		return err
 	}
-	with, err := c.choose(ch.AgentID, ch.Chosen(), saidChoice{ifSaid(a.Program), ifSaid(a.Model), ifSaid(a.Effort)})
+	own, err := c.programOf(ch.AgentID)
+	if err != nil {
+		return err
+	}
+	with, err := c.choose(own, ch.Chosen(), saidChoice{ifSaid(a.Program), ifSaid(a.Model), ifSaid(a.Effort)})
 	if err != nil {
 		return err
 	}

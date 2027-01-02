@@ -106,7 +106,9 @@ function Folders({ roots }: { roots: string[] }) {
 function AtLimits({ row }: { row: WorkspaceAgents }) {
   const providers = useProviders();
   const [refused, setRefused] = useState("");
-  const here = providers.filter((p) => p.waits !== "missing" || row.at_limit?.[p.program]);
+  // One that is gone stays while a rule names it, so that the rule can be taken back.
+  const named = Object.entries(row.at_limit ?? {}).flat();
+  const here = providers.filter((p) => p.waits !== "missing" || named.includes(p.program));
   if (here.length < 2) return null;
   const set = (program: Program, to: string) => {
     setRefused("");

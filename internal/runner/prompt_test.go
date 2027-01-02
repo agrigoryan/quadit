@@ -128,6 +128,11 @@ func TestThePromptsAreTheirGoldenTexts(t *testing.T) {
 			local.BaseAhead = 3
 			p.Items, p.Worktree = []wire.Item{comment}, &local
 		},
+		"later-turned-retry": func(p *promptFacts) {
+			retry := later
+			retry.Retried = "failed"
+			p.Items, p.Resuming, p.Turned = []wire.Item{retry}, true, true
+		},
 		"worktree-retry": func(p *promptFacts) {
 			retry := comment
 			retry.Retried = "failed"

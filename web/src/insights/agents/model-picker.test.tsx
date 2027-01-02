@@ -157,6 +157,16 @@ describe("ModelPicker", () => {
   });
 });
 
+describe("a provider with no list of its models", () => {
+  it("is chosen with its own default", () => {
+    show();
+    open();
+    turnTo("Antigravity");
+    fireEvent.click(option("Antigravity's default"));
+    expect(picked).toHaveBeenLastCalledWith({ program: "agy", model: "", effort: "" });
+  });
+});
+
 describe("worksWith", () => {
   it("takes the nearest choice, and of another provider nothing but that", () => {
     const chat = { program: "claude", model: "big", effort: "max" } as const;

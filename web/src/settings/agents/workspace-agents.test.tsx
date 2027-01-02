@@ -158,6 +158,18 @@ describe("the workspace's agents", () => {
     expect(getState().collections.workspace_agents.w?.at_limit).toEqual({ codex: "claude" });
   });
 
+  it("keeps a rule in sight while the provider it names is gone, to take it back", async () => {
+    const program = (name: string, found: boolean) => ({ program: name, checked_at: 1, found, models: [] });
+    server.get("/api/v1/w/acme/agents/host", {
+      where: "here",
+      programs: [program("claude", true), program("codex", false), program("agy", false)],
+      logins: ["claude", "codex", "agy"].map((name) => ({ program: name, signed_in: name === "claude" })),
+    });
+    show(admin, [row({ at_limit: { claude: "codex" }, roots: [] })]);
+    await waitFor(() => expect(screen.queryByLabelText("When Antigravity is at its usage limit")).toBeNull());
+    expect(screen.getByLabelText("When Claude Code is at its usage limit")).toHaveValue("codex");
+  });
+
   it("shows a member the switch it cannot flip and the runs at once in force, and no folders", () => {
     show(member, [row({ limit: 3 })]);
     expect(screen.getByRole("switch", { name: /^Run agents in this workspace/ })).toBeDisabled();
