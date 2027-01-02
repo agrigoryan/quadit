@@ -1,4 +1,4 @@
-// How much of each provider's plan is used: a line at the foot of the
+// How much of each provider's plan is used: a line at the very bottom of the
 // sidebar, each provider's mark with its most used limit, which opens the
 // list of every limit and when it resets; and the nearest limits of one
 // provider, for where a provider is chosen. Nothing is there while no number
@@ -139,7 +139,7 @@ function PlanShort({ plan, limit, now }: { plan: Plan; limit: PlanLimit; now: nu
       <ProviderMark program={plan.program} className="size-3" />
       <span className="sr-only">{providerName(plan.program)}</span>
       <span className={cx("tnum", nearness(limit).text)}>{percent(limit)}</span>
-      <span className="text-ink-3">{windowShort(limit)}</span>
+      <span className="-ml-0.5 text-ink-3">{windowShort(limit)}</span>
     </span>
   );
 }
@@ -154,23 +154,25 @@ export function PlanUsage({ collapsed }: { collapsed: boolean }) {
   if (known.length === 0) return null;
   return (
     <Popover>
-      <PopoverTrigger asChild>
-        {collapsed ? (
-          <IconButton label={t("plans.title")}>
-            <Gauge className="size-4" />
-          </IconButton>
-        ) : (
-          <button
-            type="button"
-            className="flex min-h-7 w-full flex-wrap items-center gap-x-2.5 rounded-md px-2 py-1 text-2xs text-ink-2 transition-colors hover:bg-press/60 hover:text-ink aria-expanded:bg-press/60"
-          >
-            <span className="sr-only">{t("plans.title")}</span>
-            {known.map(({ plan, limit }) => (
-              <PlanShort key={plan.program} plan={plan} limit={limit} now={now} />
-            ))}
-          </button>
-        )}
-      </PopoverTrigger>
+      <div className={cx("flex shrink-0 border-t border-line px-2 py-1", collapsed && "justify-center")}>
+        <PopoverTrigger asChild>
+          {collapsed ? (
+            <IconButton label={t("plans.title")}>
+              <Gauge className="size-4" />
+            </IconButton>
+          ) : (
+            <button
+              type="button"
+              className="flex min-h-6 w-full flex-wrap items-center gap-x-1.5 rounded-md pr-1 pl-2 text-2xs text-ink-2 transition-colors hover:bg-press/60 hover:text-ink aria-expanded:bg-press/60 max-md:min-h-9"
+            >
+              <span className="sr-only">{t("plans.title")}</span>
+              {known.map(({ plan, limit }) => (
+                <PlanShort key={plan.program} plan={plan} limit={limit} now={now} />
+              ))}
+            </button>
+          )}
+        </PopoverTrigger>
+      </div>
       <PopoverContent side="top" aria-label={t("plans.title")} className="w-80 p-3">
         <h2 className="mb-3 text-xs font-medium text-ink-3">{t("plans.title")}</h2>
         <div className="flex flex-col gap-4">

@@ -219,6 +219,8 @@ export const agentsStrings = {
   "agents.waits.no_container_image":
     "Agents run in containers here, and no container image is set for this account or the install.",
   "agents.waits.account_held": "{program} reached its usage limit. It goes on at {time}.",
+  "agents.goOnWith": "Continue with {provider}",
+  "agents.goOnAlways": "Every time {provider} is at its limit",
   "agents.waits.busy": "Quadit is running as many agents as it takes at once.",
   "agents.waits.busyCount": "Quadit is running {running} agents, as many as it takes at once ({parallel}).",
   // Why a run waits on the project's folder or the machine that runs the agents (runners design v3.2, 3.4).

@@ -3,7 +3,7 @@
 // agents (GET /agents/host, internal/core/models.go).
 
 import { type AgentsHost, HOST_PATH, programState } from "@/data/agents-host";
-import { liveKey, useLastRead, useLive } from "@/data/live";
+import { liveKey, useLastRead, useLive, useNow } from "@/data/live";
 import { queryClient } from "@/data/query";
 import { useStore } from "@/data/store";
 import { tMaybe } from "@/lib/i18n";
@@ -49,6 +49,7 @@ export type AgentRuns = Pick<Member, "program" | "account_id" | "model" | "effor
  * waits on another sign-in and limit than the machine's.
  */
 export function useProviders(agent?: AgentRuns): Provider[] {
+  const now = useNow();
   const last = useLastRead<AgentsHost>(HOST_PATH);
   // A program there that has given no list may be about to: it is asked as the server starts.
   const awaited = !!last?.programs?.some((p) => p.found && p.models.length === 0);
@@ -59,7 +60,7 @@ export function useProviders(agent?: AgentRuns): Provider[] {
     const until = host?.logins?.find((l) => l.program === program)?.held_until ?? 0;
     const state = programState(host, program);
     if (state === "missing" || state === "signed_out") return { program, models, waits: state };
-    return until > Date.now() ? { program, models, waits: "held", until } : { program, models, waits: "" };
+    return until > now ? { program, models, waits: "held", until } : { program, models, waits: "" };
   });
 }
 

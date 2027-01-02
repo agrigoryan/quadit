@@ -70,6 +70,8 @@ export interface RunBlockItem {
   ends: number;
   /** The run began a new session of its agent's program: the one before it in the conversation had another. */
   newSession: boolean;
+  /** The run is made with another provider than the one before it in the conversation: this one. */
+  turnedTo?: string;
 }
 
 interface QuestionItem {
@@ -455,6 +457,7 @@ function runCards(
     if (ev.type === "session.fresh") freshAt.set(ev.entity_id, [...(freshAt.get(ev.entity_id) ?? []), ev.seq]);
   }
   const lastGeneration = new Map<string, number>();
+  const lastProgram = new Map<string, string>();
   /** Where the last run accepted in each session was asked. */
   const lastSeq = new Map<string, number>();
   return [...runs]
@@ -469,7 +472,11 @@ function runCards(
       const asked =
         accepted && [...resets, ...(freshAt.get(run.session_id) ?? [])].some((at) => at > since && at < seq + 0.5);
       const before = accepted && !asked ? lastGeneration.get(run.session_id) : undefined;
+      // Each provider has a session of its own in the conversation.
+      const provider = accepted ? lastProgram.get(run.session_id) : undefined;
+      const turned = !!provider && !!run.program && provider !== run.program;
       if (accepted) {
+        if (run.program) lastProgram.set(run.session_id, run.program);
         lastGeneration.set(run.session_id, run.generation);
         lastSeq.set(run.session_id, seq);
       }
@@ -482,7 +489,8 @@ function runCards(
         reply: replies.get(run.id),
         more: [],
         ends: 0,
-        newSession: before !== undefined && before !== run.generation,
+        newSession: !turned && before !== undefined && before !== run.generation,
+        ...(turned && { turnedTo: run.program }),
       };
       // Half a place on: after its cause, before whatever came next.
       return { kind: "run", at: run.requested_at, seq: seq + 0.5, tie, item };

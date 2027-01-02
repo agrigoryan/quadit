@@ -8,7 +8,7 @@
 import { useSession } from "@/auth/session";
 import { ApiError } from "@/data/api";
 import { t } from "@/lib/i18n";
-import { useWorkspaceAgents } from "@/settings/agents/workspace-agents";
+import { useWorkspaceAgents } from "@/data/workspace-agents";
 
 /** The folders the person may use: null for any (an install admin, or a server before the workspace agents). */
 export function useFolderRoots(): string[] | null {

@@ -262,13 +262,15 @@ describe("undoing links", () => {
 
 describe("undo of what a task's agent works with", () => {
   it("puts back the model, its level and the review as they were", async () => {
-    setModel(task("t2"), { model: "big", effort: "high" });
+    setModel(task("t2"), { program: "claude", model: "big", effort: "high" });
     await settle();
-    setModel(task("t2"), { model: "small", effort: "" });
+    setModel(task("t2"), { program: "claude", model: "small", effort: "" });
     await settle();
     undo();
     await settle();
-    expect(last()).toEqual([{ type: "task.update", args: { id: "t2", model: "big", effort: "high" } }]);
+    expect(last()).toEqual([
+      { type: "task.update", args: { id: "t2", program: "claude", model: "big", effort: "high" } },
+    ]);
     setReview([task("t2")], "yes");
     await settle();
     undo();

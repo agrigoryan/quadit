@@ -85,17 +85,17 @@ test("New agent asks which program it runs as, and its settings show it", async 
   // No program is chosen for it: Create says so and makes nothing.
   await dialog.getByRole("button", { name: "Create agent" }).click();
   await expect(dialog.getByText("Choose this agent's program")).toBeVisible();
-  await dialog.getByLabel("Program").selectOption("Codex");
   // The choices are what the program itself offers, and the levels its model takes.
   await dialog.getByLabel("Model").click();
-  await page.getByRole("menuitem", { name: /^GPT Mini/ }).press("ArrowRight");
-  await expect(page.getByRole("menuitemradio")).toHaveText(["Default", "Low", "Medium"]);
-  await page.getByRole("menuitemradio", { name: "Medium" }).press("Enter");
+  await page.getByRole("button", { name: "Codex", exact: true }).click();
+  await page.getByRole("option", { name: /^GPT Mini/ }).click();
+  const levels = page.getByRole("group", { name: "Reasoning level" });
+  await expect(levels.getByRole("button")).toHaveText(["Default", "Low", "Medium"]);
+  await levels.getByRole("button", { name: "Medium" }).click();
   await dialog.getByLabel("Instructions").fill("Review **every** change.");
   await dialog.getByRole("button", { name: "Create agent" }).click();
 
   await expect(page).toHaveURL(`/${WORKSPACE.slug}/settings/agents/reviewer-${tag}`);
-  await expect(page.getByLabel("Program")).toHaveValue("codex");
   await expect(page.getByLabel("Model")).toHaveAccessibleName("Model: GPT Mini Medium");
   await expect(page.getByLabel("Instructions")).toHaveValue("Review **every** change.");
 

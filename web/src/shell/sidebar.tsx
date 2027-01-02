@@ -131,9 +131,9 @@ function SidebarBody({ collapsed }: { collapsed: boolean }) {
       </div>
 
       <div className={cx("flex shrink-0 flex-col gap-px border-t border-line p-2", collapsed && "items-center")}>
-        <PlanUsage collapsed={collapsed} />
         <Places group="foot" slug={slug} collapsed={collapsed} />
       </div>
+      <PlanUsage collapsed={collapsed} />
     </nav>
   );
 }

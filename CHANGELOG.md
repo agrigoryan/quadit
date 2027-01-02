@@ -6,7 +6,10 @@ What changed in each release of Quadit, newest first. The format follows [Keep a
 
 ### Added
 
-- How much of each provider's plan is used: a line at the foot of the sidebar with the most used limit of Claude Code, Codex and Antigravity, which opens the list of all their limits and when each resets, and the same in the model picker. Each program tells it by itself, at no cost to the plan, and only while somebody looks.
+- One button chooses what work runs on: the provider (Claude Code, Codex or Antigravity), its model and the reasoning level, for an agent, a task, a chat, a schedule and an improvement. It has a search over every provider's models, and says which provider is not signed in or is at its limit ([for one task, chat or schedule](docs/agents.md#your-agent)).
+- Another provider can take over in the middle of a chat or a task, and the first one can go on later where it was. Each is told what was said while the other answered.
+- At a usage limit, a waiting chat or task offers to continue with another provider. A workspace admin can have that happen by itself every time, in Settings → Agents.
+- How much of each provider's plan is used: a line at the very bottom of the sidebar with the most used limit of Claude Code, Codex and Antigravity, which opens the list of all their limits and when each resets, and the same in the model picker. Each program tells it by itself, at no cost to the plan, and only while somebody looks.
 
 ### Fixed
 

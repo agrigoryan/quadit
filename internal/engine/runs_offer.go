@@ -345,7 +345,7 @@ func (s starts) waitsOnInstall(run core.Run, l look) WaitsFor {
 	acc, ready := s.accountFor(l.agent, program)
 	contained := s.settings.Isolation == core.IsolationContainer
 	full, wsFull := s.full()
-	why := func(reason string) WaitsFor { return WaitsFor{Reason: reason} }
+	why := func(reason string) WaitsFor { return WaitsFor{Reason: reason, Program: program} }
 	switch {
 	case !ownFolder && !sourced:
 		return why(core.WaitsNoSource)
@@ -372,13 +372,31 @@ func (s starts) waitsOnInstall(run core.Run, l look) WaitsFor {
 	case workspaceWhy(s.wsAgents) != "":
 		return why(workspaceWhy(s.wsAgents))
 	case acc.HeldUntil > s.now:
-		return WaitsFor{Reason: core.WaitsAccountHeld, Until: acc.HeldUntil}
+		return WaitsFor{Reason: core.WaitsAccountHeld, Program: program, Until: acc.HeldUntil, GoesOnWith: s.goesOnWith(l)}
 	case wsFull:
 		return WaitsFor{Reason: core.WaitsWorkspaceBusy, Busy: &Busy{Running: s.wsOpen, Parallel: s.wsAgents.Limit(s.settings.AtOnce())}}
 	case full:
 		return WaitsFor{Reason: core.WaitsBusy, Busy: &Busy{Running: s.open, Parallel: s.settings.AtOnce()}}
 	}
 	return WaitsFor{}
+}
+
+// goesOnWith are the programs a run whose agent is l's could go on with
+// now, were one chosen for its task or its chat; none where such a choice
+// says nothing of it (chosenIn).
+func (s starts) goesOnWith(l look) []string {
+	n := len(l.chosen)
+	if n == 0 || slices.ContainsFunc(l.chosen[:n-1], func(nearer core.ModelChoice) bool { return nearer.Program != "" }) {
+		return nil
+	}
+	var on []string
+	for _, program := range core.Programs {
+		acc, _ := s.accountFor(l.agent, program)
+		if program != l.works.Program && acc.HeldUntil <= s.now && s.able(l.agent, program) {
+			on = append(on, program)
+		}
+	}
+	return on
 }
 
 // readOffer reads what the install offers the runs of the workspace r's
@@ -541,7 +559,8 @@ func mayWorkIn(m core.Member, projectID string) bool {
 // WaitsFor is why a requested run waits: the reason (one of core.Waits*),
 // or "" when the agents can take it at their next claim; blocked, the key
 // of the task that blocks its task and why it does (Cause, one of
-// core.BlockedCauses); and until when its account is held (account_held).
+// core.BlockedCauses); what of the install keeps it, the program it is to
+// be made with; and until when that one's account is held (account_held).
 // The blocking task's key is for that task's project's readers alone: a
 // read shows it only to them (TaskProject).
 type WaitsFor struct {
@@ -550,7 +569,13 @@ type WaitsFor struct {
 	Cause  string `json:"cause,omitempty"`
 	// Apart is, for a cause elsewhere, where the work is and is to get.
 	Apart *Apart `json:"apart,omitempty"`
-	Until int64  `json:"until,omitempty"`
+	// Program is, for what the install keeps it for, the one it is to be
+	// made with.
+	Program string `json:"program,omitempty"`
+	Until   int64  `json:"until,omitempty"`
+	// GoesOnWith are, for account_held, the programs it would go on with at
+	// once were one chosen for its task or its chat.
+	GoesOnWith []string `json:"goes_on_with,omitempty"`
 	// Busy is, for busy, how many runs are open and how many the agents
 	// take at once.
 	Busy        *Busy `json:"busy,omitempty"`

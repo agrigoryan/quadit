@@ -3,6 +3,8 @@
 // /api/v1/admin/agents/workspaces), and its patch shape. The change
 // workspace.agents.set is generated in changes.gen.ts.
 
+import type { Program } from "@/types/core";
+
 /**
  * A workspace's use of the install's agents, as every member reads it (row
  * kind workspace_agents, engine.WorkspaceAgentsView): its own switch and runs
@@ -21,6 +23,8 @@ export type WorkspaceAgents = {
   ceiling: number | null;
   /** The runs at once in force: the least of its own, the ceiling and the install's. */
   limit: number;
+  /** By provider, the one that goes on with its work while it is at its usage limit; not in it: the work waits. */
+  at_limit?: Partial<Record<Program, Program>>;
   /** The folders its admins may point projects into; empty: only an install admin sets a project's folder. */
   roots?: string[];
   updated_seq?: number;

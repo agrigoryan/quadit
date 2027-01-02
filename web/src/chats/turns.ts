@@ -52,6 +52,8 @@ export interface TurnItem extends Made {
   repliedOn?: RunBlockItem["repliedOn"];
   /** The run began a new session of its agent's program. */
   newSession: boolean;
+  /** The run is made with another provider than the one before it: this one. */
+  turnedTo?: string;
   /** Another agent than the turn before it: the turn says whose it is. */
   named: boolean;
   /** The parts it goes on in, under what was said as its run worked: each an item of its own there. */
@@ -119,9 +121,9 @@ function inTurns(items: readonly TimelineItem[], { me, isAgent }: Pick<Whose, "m
       case "comment":
         return [item.comment, ...item.replies].map(asItem);
       case "run": {
-        const { id, run, repliedOn, newSession, ends } = item;
+        const { id, run, repliedOn, newSession, turnedTo, ends } = item;
         const more = item.more.map((part) => ({ ...part, handoffs: [], schedules: [] }));
-        const turn = newTurn({ id, run, reply: item.reply?.comment, repliedOn, newSession, more, ends });
+        const turn = newTurn({ id, run, reply: item.reply?.comment, repliedOn, newSession, turnedTo, more, ends });
         turnOf.set(run, turn);
         followUps.set(turn, item.reply?.replies.map(asItem) ?? []);
         return [turn];

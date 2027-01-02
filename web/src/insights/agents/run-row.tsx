@@ -20,6 +20,7 @@ import type { Decision, Member } from "@/types/core";
 import { isOpenRun, type Run, type WaitsFor } from "@/types/runs";
 import { RunStop, StoppedNote } from "@/detail/transcript/run-stop";
 import { revealDecision } from "@/insights/decisions/reveal";
+import { GoOnWith } from "@/insights/agents/go-on-with";
 import { ProgramWayOut } from "@/insights/agents/sign-in";
 import { programName, reasonWords, runTitle, stateWord, waitsWords } from "@/insights/agents/run-words";
 import { type ShownState, shownState, startedAt, stillHeld, waitsNow, workedMs } from "@/insights/agents/run-state";
@@ -104,7 +105,7 @@ export function Waits({
   waits: WaitsFor;
   agent: Member | undefined;
   now: number;
-  /** A blocked run's way out shown with it: on its task's page, not on the Agents page. */
+  /** The way out of it shown with it, where the reader has one (a blocked run's, another provider at a limit): on its task's page, not on the Agents page. */
   wayOut?: boolean;
 }) {
   const me = useMe();
@@ -112,13 +113,14 @@ export function Waits({
   const project = useLookup("projects")[run.project_id];
   const mine = run.asked_by === me.user_id;
   const taskId = useThreadTask(run.thread_id)?.id;
+  const program = waits.program ?? agent?.program;
   if (waits.reason === "blocked") return <BlockedWait taskId={taskId ?? ""} waits={waits} wayOut={wayOut} />;
   const words = waitsWords(
     waits,
     {
       person: mine ? null : (person?.name ?? t("agents.run.someone")),
       agent: agent ? `@${agent.handle}` : t("common.agent"),
-      program: programName(agent?.program),
+      program: programName(program),
       project: project?.key ?? "",
     },
     now,
@@ -126,12 +128,13 @@ export function Waits({
   return (
     <span className="text-ink-2">
       {words}
-      {agent?.program && (waits.reason === "not_signed_in" || waits.reason === "not_installed") && (
+      {program && (waits.reason === "not_signed_in" || waits.reason === "not_installed") && (
         <>
           {" "}
-          <ProgramWayOut program={agent.program} state={waits.reason === "not_signed_in" ? "signed_out" : "missing"} />
+          <ProgramWayOut program={program} state={waits.reason === "not_signed_in" ? "signed_out" : "missing"} />
         </>
       )}
+      {wayOut && waits.reason === "account_held" && <GoOnWith run={run} waits={waits} />}
     </span>
   );
 }

@@ -405,6 +405,20 @@ describe("buildTimeline", () => {
     ]);
   });
 
+  it("says where its agent goes on with another provider, and back, in place of a new session", () => {
+    const items = timeline({
+      runs: [
+        run("r1", { requested_at: 1000, generation: 1, accepted_at: 1100, program: "claude" }),
+        run("r2", { requested_at: 2000, generation: 2, accepted_at: 2100, program: "codex" }),
+        run("r3", { requested_at: 3000, generation: 2, accepted_at: 3100, program: "codex" }),
+        run("r4", { requested_at: 4000, generation: 3, accepted_at: 4100, program: "claude" }),
+      ],
+    });
+    const runs = items.filter((item) => item.kind === "run");
+    expect(runs.map((item) => item.turnedTo)).toEqual([undefined, "codex", undefined, "claude"]);
+    expect(runs.some((item) => item.newSession)).toBe(false);
+  });
+
   it("puts a retry where it was asked again, after a new session asked since, and says no new session twice", () => {
     const items = timeline({
       events: [

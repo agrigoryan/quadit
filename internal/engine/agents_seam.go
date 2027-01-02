@@ -649,7 +649,8 @@ func (r *Runner) PlanRead(fence seam.Fence, program, setup string, limits []core
 		return err
 	}
 	now := r.now()
-	set := map[string]any{"plan_asked_at": now}
+	// The look is answered, also where the server that took it has its clock ahead.
+	set := map[string]any{"plan_asked_at": now, "plan_wanted_at": 0}
 	if limits != nil {
 		set["plan_limits"], set["plan_read_at"] = core.CleanPlanLimits(limits), now
 	}

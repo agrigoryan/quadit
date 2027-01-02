@@ -153,6 +153,7 @@ describe("the create dialog's due date", () => {
     const fields: TaskFields = {
       statusId: "s1",
       assigneeId: "",
+      program: "",
       model: "",
       effort: "",
       mergeInto: "",
