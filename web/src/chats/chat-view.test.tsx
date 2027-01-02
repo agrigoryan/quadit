@@ -623,6 +623,7 @@ describe("a chat's conversation", () => {
       items,
     });
     expect(await screen.findByText("2 failed")).not.toHaveClass("text-danger");
+    expect(screen.getByText("Ran 2 commands · 2 failed")).toHaveClass("text-ink-2");
     expect(screen.queryByText("FAIL")).toBeNull();
   });
 

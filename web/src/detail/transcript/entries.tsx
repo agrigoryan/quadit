@@ -344,14 +344,14 @@ function StretchView({ stretch }: { stretch: Stretch }) {
   const { count, failed, rows, standing, now } = stretch;
   // A thinking with no other work beside it is said by what it is at alone.
   const counted = !(now?.kind === "thinking" && count && Object.keys(count.counts).length === 1);
-  const canOpen = rows.length > 0;
+  const canOpen = rows.some((row) => !standing.includes(row));
+  // Red when every failure it counts is where the run broke off: one the agent got past is not blamed.
+  const broke = failed > 0 && standing.filter((row) => row.brokeOff).length === failed;
   const words = (count || failed > 0) && (
     <>
       {counted && count && <span className="min-w-0 shrink-0 truncate max-md:shrink">{countWords(count)}</span>}
       {failed > 0 && (
-        <span className={cx("shrink-0", standing.some((row) => row.brokeOff) && "text-danger")}>
-          {t("transcript.failedCount", { n: failed })}
-        </span>
+        <span className={cx("shrink-0", broke && "text-danger")}>{t("transcript.failedCount", { n: failed })}</span>
       )}
       {now && (
         <>

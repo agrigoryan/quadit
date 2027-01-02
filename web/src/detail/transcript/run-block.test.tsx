@@ -965,7 +965,8 @@ describe("what the block keeps in view", () => {
     server.read(`${ITEMS}?after=2`, page([], { rev: 2 }));
     view.rerender(run("failed", { reason: "program_error" }));
     expect(await screen.findByText("FAIL boss_test.go")).toBeInTheDocument();
-    expect(screen.getByText("2 failed")).toHaveClass("text-danger");
+    // The step is red; the count, which holds one the agent got past, is not.
+    expect(screen.getByText("2 failed")).not.toHaveClass("text-danger");
     expect(screen.getByLabelText("Failed")).toBeInTheDocument();
     expect(screen.queryByText("go vet")).toBeNull();
     const row = screen.getByRole("button", { name: /go test/ });
@@ -980,6 +981,13 @@ describe("what the block keeps in view", () => {
     show(run("failed", { reason: "program_error" }));
     expect(await screen.findByText("FAIL boss_test.go")).toBeInTheDocument();
     expect(screen.queryByText("vet: bad")).toBeNull();
+  });
+
+  it("has nothing more to open where the one call it made is where the run broke off", async () => {
+    server.read(`${ITEMS}?after=0`, page(vetThenTest().slice(1)));
+    show(run("failed", { reason: "program_error" }));
+    expect(await screen.findByText("1 failed")).toHaveClass("text-danger");
+    expect(screen.queryByRole("button", { name: /Ran a command/ })).toBeNull();
   });
 
   it.each([

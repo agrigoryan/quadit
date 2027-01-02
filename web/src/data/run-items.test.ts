@@ -236,6 +236,21 @@ describe("useTranscript", () => {
     expect(streams).toHaveLength(1);
   });
 
+  it("keeps what the stream brought just before the read of the run's end, drawn or not", async () => {
+    // No frame comes before the read does.
+    vi.stubGlobal("requestAnimationFrame", () => 1);
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    const { read, streams } = fakeTranscripts();
+    read(`${BASE}?after=2`, page([], { rev: 2 }));
+    const hook = show("live");
+    await waitFor(() => expect(streams).toHaveLength(1));
+    act(() => streams[0]?.send("items", page([item(1), item(2)], { ended: false })));
+    await new Promise((r) => setTimeout(r, 20));
+    hook.rerender({ w: "once" });
+    await waitFor(() => expect(hook.result.current.ended).toBe(true));
+    expect(hook.result.current.items.map((i) => i.ordinal)).toEqual([1, 2]);
+  });
+
   it("closes the stream when the run is no longer wanted live (its claim was lost)", async () => {
     const { streams } = fakeTranscripts();
     const hook = show("live");

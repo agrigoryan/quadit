@@ -212,6 +212,8 @@ function take(entry: Entry, page: TranscriptPage, live: boolean) {
     });
     if (changed.length === 0) for (const listener of [...entry.listeners]) listener();
   } else {
+    // What the stream brought and is not drawn yet goes in first: these are put in with it.
+    flush(entry);
     publish(entry, { ...shown, items: changed.length ? merged(entry.shown.items, changed) : entry.shown.items });
   }
 }

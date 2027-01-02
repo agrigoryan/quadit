@@ -106,7 +106,7 @@ export interface Stretch {
   count: WorkCount | null;
   /** How many of its rows failed. */
   failed: number;
-  /** What it opens to, in order: every row, or only what failed where the setting shows no more. */
+  /** What it opens to, in order: every row, or only what failed or did not finish where the setting shows no more. */
   rows: WorkRow[];
   /** The rows shown while it is folded: where the run broke off, and (outside `messages`) what did not finish. */
   standing: WorkRow[];
@@ -284,13 +284,14 @@ function stretchOf(rows: WorkRow[], shows: TranscriptShows): Stretch | null {
     return { kind: "work", key, count: null, failed: failed.length, rows: failed, standing };
   }
   const standing = rows.filter((row) => row.brokeOff || row.unfinished);
+  const missed = rows.filter((row) => row.failed || row.unfinished);
   const now = rows.findLast((row) => row.item.state === "running" && !row.unfinished);
   return {
     kind: "work",
     key,
     count: countOf(rows),
     failed: failed.length,
-    rows: shows === "all" ? rows : failed,
+    rows: shows === "all" ? rows : missed,
     standing,
     now,
   };

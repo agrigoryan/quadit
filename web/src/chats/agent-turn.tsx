@@ -230,20 +230,29 @@ function RunTurn(props: RunProps) {
   );
   const doing = doingNow(plan);
   const did = useWhatItDid(ended, transcript, shows);
-  const words = [foldWords(run, now, thinking, waits), did].filter(Boolean).join(" · ");
 
   // With nothing under it, its line is words alone: work just begun, or a reply given with no steps.
   const reading = ended && transcript.state !== "ready" && transcript.state !== "none";
   const detailed = shared && !!startedAt(run);
   const opens = detailed || noted || reading || folding || !!run.files?.length;
+  const wrong = troubled && !interrupted && run.state !== "stopped";
   const line = cx(
     "-ml-1 flex min-w-0 items-center gap-1.5 rounded-sm px-1 py-0.5 text-left text-sm",
-    troubled && !interrupted && run.state !== "stopped" ? "text-danger" : "text-ink-2",
+    wrong ? "text-danger" : "text-ink-2",
   );
   const saying = (
     <>
       {/* On a phone what it did may take a second line: it is what the line is there to say. */}
-      <span className={did ? "min-w-0" : "truncate"}>{words}</span>
+      <span className={did ? "min-w-0" : "truncate"}>
+        {foldWords(run, now, thinking, waits)}
+        {/* Red says that the run failed, not what it did before. */}
+        {did && (
+          <>
+            {" · "}
+            <span className={cx(wrong && "text-ink-2")}>{did}</span>
+          </>
+        )}
+      </span>
       {doing && (
         <span className="truncate text-ink">
           <span aria-hidden> · </span>
