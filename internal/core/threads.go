@@ -139,8 +139,9 @@ type Chat struct {
 	// ContextFromSeq is where the context was last reset: no agent is given
 	// what was said before it. 0 when it never was.
 	ContextFromSeq int64 `json:"context_from_seq,omitempty" db:"context_from_seq"`
-	// Model and Effort are the model and the reasoning level of the replies
-	// here, "" each as the agent is set (Works).
+	// Program, Model and Effort are what the replies here are made with, ""
+	// each as the agent is set (Works).
+	Program     string `json:"program,omitempty" db:"program"`
 	Model       string `json:"model,omitempty" db:"model"`
 	Effort      string `json:"effort,omitempty" db:"effort"`
 	CreatedAt   int64  `json:"created_at" db:"created_at"`

@@ -7,6 +7,7 @@
 // a due date is not grouped by, so it has no grouping.
 
 import type { ComponentType, ReactNode } from "react";
+import type { ModelChoice } from "@/data/agent-models";
 import type { Key } from "@/lib/i18n";
 import { getRowEvenIfGone } from "@/data/selectors";
 import type { Collections } from "@/data/store";
@@ -207,12 +208,9 @@ export interface BulkPart {
 }
 
 /** What the create dialog collects besides the title and description. */
-export interface TaskFields {
+export interface TaskFields extends ModelChoice {
   statusId: string;
   assigneeId: string;
-  /** What the agent it is assigned to works on it with; "" for the agent's own. */
-  model: string;
-  effort: string;
   /** The branch its work is merged into; "" for the project's. */
   mergeInto: string;
   priority: number;

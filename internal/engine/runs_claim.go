@@ -75,15 +75,19 @@ type ClaimItem struct {
 }
 
 // look is what a claim and a read need besides the run: its agent as it
-// is now, its session, and whether that is a chat's.
+// is now, its session, whether that is a chat's, what was chosen for it to
+// be made with (chosenIn) and what it comes to (starts.settle).
 type look struct {
-	agent core.Member
-	conv  core.AgentSession
-	chat  bool
+	agent  core.Member
+	conv   core.AgentSession
+	chat   bool
+	chosen []core.ModelChoice
+	works  core.ModelChoice
 }
 
-// readLooks reads the agents and conversations of runs, by run.
-func (r runReads) readLooks(runs []core.Run) (map[string]look, error) {
+// readLooks reads the agents and conversations of runs, whose work is
+// works, by run.
+func (r runReads) readLooks(runs []core.Run, works map[core.ThreadID]Work) (map[string]look, error) {
 	out := map[string]look{}
 	if len(runs) == 0 {
 		return out, nil
@@ -102,6 +106,10 @@ func (r runReads) readLooks(runs []core.Run) (map[string]look, error) {
 	for _, th := range threads {
 		chat[th.ID] = th.Kind == core.ThreadChat
 	}
+	chosen, err := r.readChosen(runs, works)
+	if err != nil {
+		return nil, err
+	}
 	agents, err := store.ListIn[core.Member](r.ctx, r.db, "user_id", agentIDs)
 	if err != nil {
 		return nil, err
@@ -119,7 +127,7 @@ func (r runReads) readLooks(runs []core.Run) (map[string]look, error) {
 		convOf[cv.ID] = cv
 	}
 	for _, run := range runs {
-		out[run.ID] = look{agent: agentOf[run.AgentID], conv: convOf[run.SessionID], chat: chat[run.ThreadID]}
+		out[run.ID] = look{agent: agentOf[run.AgentID], conv: convOf[run.SessionID], chat: chat[run.ThreadID], chosen: chosen[run.ID]}
 	}
 	return out, nil
 }
@@ -270,16 +278,7 @@ type grantFacts struct {
 func (c *cx) grantFacts(run core.Run, l look, t Work) (grantFacts, error) {
 	var out grantFacts
 	a := l.agent
-	var program core.Program
-	if _, err := store.Find(c.ctx, c.tx, &program, store.Eq("program", a.Program)); err != nil {
-		return out, err
-	}
-	chosen, err := c.chosenFor(run, t)
-	if err != nil {
-		return out, err
-	}
-	model, effort := core.Works(program.Models, a, chosen...)
-	out.agent = seam.GrantAgent{Handle: "@" + a.Handle, Name: a.Name, Program: a.Program, Model: model, Effort: effort, Instructions: a.Instructions}
+	out.agent = seam.GrantAgent{Handle: "@" + a.Handle, Name: a.Name, Program: l.works.Program, Model: l.works.Model, Effort: l.works.Effort, Instructions: a.Instructions}
 	var project core.Project
 	if t.ProjectID != "" {
 		if err := c.tx.Get(c.ctx, &project, store.Eq("id", t.ProjectID)); err != nil {
@@ -287,6 +286,7 @@ func (c *cx) grantFacts(run core.Run, l look, t Work) (grantFacts, error) {
 		}
 	}
 	out.owner = wire.ClaimOwner{ID: t.ID, Key: t.Key, Title: t.Title, ProjectKey: project.Key, ProjectID: project.ID, ThreadID: string(t.ThreadID)}
+	var err error
 	if out.nextOrdinal, err = nextOrdinal(c.ctx, c.tx, run.ID); err != nil {
 		return out, err
 	}
@@ -433,14 +433,16 @@ func resumable(conv core.AgentSession, folder, program string, binding int64) bo
 }
 
 // afresh makes a requested run that was to continue another in its
-// session an ordinary request, its own line: it carries what every run of
+// session an ordinary request, to be made with program, its own line: it carries what every run of
 // its line carried, back to the first, with the first's cause, and its
 // claim says the last run was cut short. A continuation whose session cannot be resumed (another
 // binding, the session lost, the program or source changed) goes on so,
 // never silently and never with nothing to say. Its conversation gives up
 // that session in the same write (giveUpSession): what the session was
-// told is the fresh run's to tell again, never resumed beside it.
-func (c *cx) afresh(run *core.Run) error {
+// told is the fresh run's to tell again, never resumed beside it. The
+// session of another program is set aside instead, as the run is granted
+// (turnTo).
+func (c *cx) afresh(run *core.Run, program string) error {
 	line := core.LineOf(*run)
 	items, err := c.reads().lineItems([]string{line})
 	if err != nil {
@@ -462,7 +464,7 @@ func (c *cx) afresh(run *core.Run) error {
 	if moved, err := c.move(run, []string{core.RunRequested}, p); err != nil || !moved {
 		return err
 	}
-	if err := c.giveUpSession(store.Eq("id", run.SessionID)); err != nil {
+	if err := c.giveUpSession(store.Eq("id", run.SessionID), store.Eq("program", program)); err != nil {
 		return err
 	}
 	var ids []string
@@ -497,6 +499,78 @@ func (c *cx) giveUpSession(where ...store.Cond) error {
 		}
 	}
 	return nil
+}
+
+// forgetSessions makes the conversations where selects give up every session
+// they have, with whatever program.
+func (c *cx) forgetSessions(where ...store.Cond) error {
+	if err := c.giveUpSession(where...); err != nil {
+		return err
+	}
+	var convs []core.AgentSession
+	if err := c.tx.List(c.ctx, &convs, store.Where(where...)); err != nil {
+		return err
+	}
+	ids := make([]string, len(convs))
+	for i, conv := range convs {
+		ids[i] = conv.ID
+	}
+	for _, chunk := range store.Chunks(ids) {
+		if _, err := c.tx.Delete(c.ctx, "parked_sessions", store.In("session_id", chunk)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// turnTo makes the session of conversation conv the one it has with program:
+// the session of another is parked, and the one parked for program, if there
+// is one, is gone on in from where it was left. Its generation grows, as
+// giveUpSession's does.
+func (c *cx) turnTo(conv core.AgentSession, program string) (core.AgentSession, error) {
+	if conv.Program == program {
+		return conv, nil
+	}
+	var back core.ParkedSession
+	there, err := store.Find(c.ctx, c.tx, &back, store.Eq("session_id", conv.ID), store.Eq("program", program))
+	if err != nil {
+		return conv, err
+	}
+	if there {
+		if _, err := c.tx.Delete(c.ctx, "parked_sessions", store.Eq("session_id", conv.ID), store.Eq("program", program)); err != nil {
+			return conv, err
+		}
+	}
+	if conv.SessionState == core.SessionOK {
+		if err := c.tx.Insert(c.ctx, core.ParkedSession{SessionID: conv.ID, WorkspaceID: conv.WorkspaceID, ThreadID: conv.ThreadID, Program: conv.Program,
+			NativeSession: conv.NativeSession, Folder: conv.Folder, Binding: conv.Binding, FileMark: conv.FileMark, Plan: conv.Plan, SeenSeq: conv.SeenSeq}); err != nil {
+			return conv, err
+		}
+	} else if !there {
+		return conv, nil
+	}
+	set := map[string]any{"native_session": "", "session_state": core.SessionNone, "program": "", "folder": "", "binding": nil, "file_mark": "",
+		"plan": nil, "seen_seq": 0, "generation": conv.Generation + 1, "updated_seq": c.tx.Seq()}
+	if there {
+		set["native_session"], set["session_state"], set["program"] = back.NativeSession, core.SessionOK, back.Program
+		set["folder"], set["binding"], set["file_mark"], set["seen_seq"] = back.Folder, back.Binding, back.FileMark, back.SeenSeq
+		if back.Plan != nil {
+			set["plan"] = back.Plan
+		}
+	}
+	if _, err := c.tx.Update(c.ctx, "agent_sessions", set, store.Eq("id", conv.ID), store.Eq("generation", conv.Generation)); err != nil {
+		return conv, err
+	}
+	err = c.tx.Get(c.ctx, &conv, store.Eq("id", conv.ID))
+	return conv, err
+}
+
+// turned says whether conversation conv last worked with another program
+// than program: what was done then is in no session of this one.
+func (c *cx) turned(conv core.AgentSession, program string) (bool, error) {
+	var last []core.Run
+	err := c.tx.List(c.ctx, &last, store.Q{Where: []store.Cond{store.Eq("session_id", conv.ID), store.NotNull("accepted_at")}, Order: "-accepted_at,-id", Limit: 1})
+	return len(last) > 0 && last[0].Program != "" && last[0].Program != program, err
 }
 
 // boolRank orders false before true.

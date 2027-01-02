@@ -223,7 +223,8 @@ export type Task = {
   /** Whether its change is reviewed before it merges, as review_by said; absent, as its project is set. */
   review?: string;
   review_by?: string;
-  /** The model and the reasoning level its agent works on it with, as model_by chose; absent, as the agent is set. */
+  /** The provider, the model and the reasoning level its agent works on it with, as model_by chose; absent, as the agent is set. */
+  program?: Program;
   model?: string;
   effort?: string;
   model_by?: string;

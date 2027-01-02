@@ -341,7 +341,7 @@ func (r *Runner) tryGrant(c *cx, run core.Run, facts starts, claimID string) (*s
 	}
 	// The account, read again under its lock: a run's end may have held it
 	// meanwhile.
-	account, _ := facts.accountFor(l.agent)
+	account, _ := facts.accountFor(l.agent, l.works.Program)
 	account, err := c.tx.Install().LockAccount(c.ctx, account.ID)
 	if err != nil || account.HeldUntil > c.at || account.RemovedAt != 0 {
 		return nil, err
@@ -363,9 +363,9 @@ func (r *Runner) tryGrant(c *cx, run core.Run, facts starts, claimID string) (*s
 	}
 	// A continuation that cannot go on in its session here starts afresh,
 	// as an ordinary request with what it carried.
-	if run.ContinuesRun != "" && !resumable(l.conv, pl.folder, l.agent.Program, r.h.Binding()) {
+	if run.ContinuesRun != "" && !resumable(l.conv, pl.folder, l.works.Program, r.h.Binding()) {
 		c.actor = l.agent
-		if err := c.afresh(&run); err != nil {
+		if err := c.afresh(&run, l.works.Program); err != nil {
 			return nil, err
 		}
 		if err := c.tx.Get(c.ctx, &l.conv, store.Eq("id", run.SessionID)); err != nil {
@@ -440,7 +440,7 @@ func branchFor(key, treeID string) string {
 // claim, its tree and run_sources, its token; nil when nothing it carries
 // still asks, and it ended.
 func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, account core.Account, pl grantPlace, claimID string) (*seam.Grant, error) {
-	program, fence, binding := l.agent.Program, r.h.Fence(), r.h.Binding()
+	program, fence, binding := l.works.Program, r.h.Fence(), r.h.Binding()
 	c.actor = l.agent
 	t, err := c.work(run.ThreadID)
 	if err != nil {
@@ -450,8 +450,11 @@ func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, account core.Ac
 	if err != nil || !still {
 		return nil, err
 	}
-	// Invalidations first: a session that cannot be resumed here is given
-	// up, and the claim goes on from the generation after.
+	// The session first: the one with this program, and one that cannot be
+	// resumed here is given up; the claim goes on from the generation after.
+	if l.conv, err = c.turnTo(l.conv, program); err != nil {
+		return nil, err
+	}
 	if !resumable(l.conv, pl.folder, program, binding) {
 		if err := c.giveUpSession(store.Eq("id", l.conv.ID)); err != nil {
 			return nil, err
@@ -601,6 +604,9 @@ func (r *Runner) grantRun(c *cx, run *core.Run, l look, o offer, account core.Ac
 		}
 	}
 	if g.Session.Lost, err = c.lostSession(l.conv, resume, t); err != nil {
+		return nil, err
+	}
+	if g.Session.Turned, err = c.turned(l.conv, program); err != nil {
 		return nil, err
 	}
 	if t.IsChat() {

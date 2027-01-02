@@ -414,6 +414,8 @@ func buildChatPrompt(f promptFacts, nonce string) (string, error) {
 		switch {
 		case f.Lost && len(c.History) == 0:
 			lost = chatLostNoHistory + "\n\n"
+		case f.Lost && f.Turned:
+			lost = chatTurnedFresh + "\n\n"
 		case f.Lost:
 			lost = chatLostParagraph + "\n\n"
 		}
@@ -526,7 +528,7 @@ const (
 
 	// Which model and reasoning level a task's agent works on it with: the
 	// person's word, else the chat's agent weighs the work.
-	chatModel = "A task's agent works with its own model and reasoning level unless you say otherwise as you make it: `effort=LEVEL`, `model=ID` (`quadit models` lists each agent's, with the levels each model takes). What {asker} says of them holds (\"use the strongest\", \"high for this\"), whatever you would choose, and what a person set on a task stays until a person asks for another. Else weigh the work: ordinary work, leave both out; small, clear or mechanical work, a lighter level or model; work that is hard to get right (a design, a bug nobody understands, a change across many parts, security, data), a higher one. Say in a few words what you chose and why. `quadit update KEY effort=high` changes it from the task's next run on; `default` takes it back."
+	chatModel = "A task's agent works with its own model and reasoning level unless you say otherwise as you make it: `effort=LEVEL`, `model=ID` (`quadit models` lists each agent's, with the levels each model takes), and `program=NAME` for another program than the agent's own, when {asker} asks for one (\"have Codex do this one\"). What {asker} says of them holds (\"use the strongest\", \"high for this\"), whatever you would choose, and what a person set on a task stays until a person asks for another. Else weigh the work: ordinary work, leave both out; small, clear or mechanical work, a lighter level or model; work that is hard to get right (a design, a bug nobody understands, a change across many parts, security, data), a higher one. Say in a few words what you chose and why. `quadit update KEY effort=high` changes it from the task's next run on; `default` takes it back."
 
 	// Which branch a task's work is merged into: the person's word alone.
 	chatBranch = "A task's work is merged into its project's branch. When {asker} wants work kept apart until it is all there (\"do this on a branch of its own\", \"not into main yet\"), make each task of it with `merge_into=BRANCH`; the first makes the branch if it is not there. It cannot change once the task's work has started. Bringing that branch into the project's is then {asker}'s to ask for: a task of its own."
@@ -615,6 +617,8 @@ const (
 
 	chatNewsNotOfItsForm = "news not of the form Quadit gives it: read it in the chat (`quadit show {key}`)"
 
+	chatTurned        = "Since your last run in this session you answered here with another program: what you said then is among the messages below, and what you did then is not in this session."
+	chatTurnedFresh   = "You answered in this chat before with another program, so this session starts without any of it: you remember nothing of it but what this prompt says."
 	chatLostParagraph = "Your earlier session in this chat cannot be resumed on this computer, so this one starts fresh: you remember nothing of it but what this prompt says."
 	chatLostNoHistory = "Your earlier session in this chat cannot be resumed on this computer, so this one starts fresh, and the conversation so far is not in it: read it first (`quadit show {key}`) before you act on what is new."
 

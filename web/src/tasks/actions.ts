@@ -8,7 +8,7 @@
 import type { Changes } from "@/types/changes.gen";
 import { t } from "@/lib/i18n";
 import { newId } from "@/lib/ids";
-import type { ModelChoice } from "@/data/agent-models";
+import { type ModelChoice, NOTHING_CHOSEN } from "@/data/agent-models";
 import { type ChangeSpec, mutate } from "@/data/mutate";
 import { type Batch, forget, remember, sendUndoable, undo } from "@/data/undo";
 import { rankBetween } from "@/lib/rank";
@@ -42,6 +42,7 @@ const SIMPLE = {
 /** The row field each argument of task.update lands in, for those that are one plain field. */
 const FIELD_OF: Partial<Record<keyof Update, keyof Task>> = {
   ...SIMPLE,
+  program: "program",
   model: "model",
   effort: "effort",
   status: "status_id",
@@ -252,9 +253,9 @@ export const setHandoffLimit = setter("handoff_limit");
 export const setReview = setter("review");
 /** The branch the tasks' work is merged into; null is their project's. */
 export const setMergeInto = setter("merge_into");
-/** The model and the reasoning level the task's agent works on it with, "" each for as the agent is set. */
-export const setModel = (task: Task, { model, effort }: ModelChoice) => {
-  const choice = { model: model || null, effort: effort || null };
+/** The provider, the model and the reasoning level the task's agent works on it with, "" each for as the agent is set. */
+export const setModel = (task: Task, { program, model, effort }: ModelChoice) => {
+  const choice = { program: program || null, model: model || null, effort: effort || null };
   updateAll(
     "model",
     [task],
@@ -478,8 +479,7 @@ export interface NewTask {
   statusId?: string;
   assigneeId?: string;
   /** What the agent it is assigned to works on it with; the agent's own when left out. */
-  model?: string;
-  effort?: string;
+  choice?: ModelChoice;
   /** The branch its work is merged into; the project's when left out. */
   mergeInto?: string;
   priority?: number;
@@ -541,8 +541,10 @@ function creation(input: NewTask, number: number, rank: string): Creation | null
   if (input.description?.trim()) args.description = input.description;
   if (input.statusId) args.status = input.statusId;
   if (input.assigneeId) args.assignee = input.assigneeId;
-  if (input.model) args.model = input.model;
-  if (input.effort) args.effort = input.effort;
+  const { program, model, effort } = input.choice ?? NOTHING_CHOSEN;
+  if (program) args.program = program;
+  if (model) args.model = model;
+  if (effort) args.effort = effort;
   if (input.mergeInto) args.merge_into = input.mergeInto;
   if (input.priority) args.priority = input.priority;
   if (input.labelIds?.length) args.labels = input.labelIds;
@@ -568,8 +570,9 @@ function creation(input: NewTask, number: number, rank: string): Creation | null
     status_id: status?.id,
     priority: input.priority ?? 0,
     assignee_id: input.assigneeId,
-    model: input.model || undefined,
-    effort: input.effort || undefined,
+    program: program || undefined,
+    model: model || undefined,
+    effort: effort || undefined,
     merge_into: input.mergeInto || undefined,
     label_ids: input.labelIds?.length ? input.labelIds : undefined,
     epic_id: input.epicId,

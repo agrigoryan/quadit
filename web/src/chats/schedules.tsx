@@ -8,7 +8,7 @@ import { deleteSchedule, pauseSchedule, runSchedule } from "@/chats/schedule-act
 import { ScheduleForm } from "@/chats/schedule-form";
 import { standingOf, timesOf } from "@/chats/schedule-words";
 import { useCan } from "@/data/access";
-import { levelName, modelName, modelOf, useModelsFor } from "@/data/agent-models";
+import { choiceOf, choiceWords, useProviders, worksWith } from "@/data/agent-models";
 import { errorMessage } from "@/data/api";
 import { useNow } from "@/data/live";
 import { useMe, useMember, useRows } from "@/data/selectors";
@@ -39,12 +39,13 @@ function useMayChange(schedule: Schedule, chat: Chat) {
   };
 }
 
-/** The model and the level chosen for its replies, in words. */
-function useChosen({ model, effort }: Schedule, chat: Chat): string {
-  const models = useModelsFor(useMember(chat.agent_id));
-  // One chosen for another agent, which this one does not have, is not what it works with.
-  const has = model && (models.length === 0 || modelOf(models, model));
-  return [has && modelName(models, model), effort && levelName(effort)].filter(Boolean).join(" ");
+/** What its replies are made with, in words, where that is chosen for it: a model it can't have is not what it works with. */
+function useChosen(schedule: Schedule, chat: Chat): string {
+  const agent = useMember(chat.agent_id);
+  const providers = useProviders(agent);
+  const choice = choiceOf(schedule);
+  if (!agent || !(choice.program || choice.effort)) return "";
+  return choiceWords(providers, worksWith(providers, agent, choice, choiceOf(chat)));
 }
 
 /** How its last times went: the last run failed, the last time was passed over, or when it last posted. */

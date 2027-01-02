@@ -278,11 +278,11 @@ func (c *cx) checkGoal(e core.Epic, in []string) (bool, error) {
 	if err := c.tx.List(c.ctx, &last, store.Q{Where: []store.Cond{store.Eq("epic_id", e.ID), store.NotNull("completed_at"), store.Live}, Order: "-completed_at,id", Limit: 1}); err != nil {
 		return false, err
 	}
-	builder := ""
+	builder, built := "", ""
 	if len(last) > 0 {
-		builder = last[0].AssigneeID
+		builder, built = last[0].AssigneeID, last[0].Program
 	}
-	agent, err := c.e.reviewerFor(c.reads(), pr, builder)
+	agent, err := c.e.reviewerFor(c.reads(), pr, builder, built)
 	if err != nil || agent == "" {
 		return false, err
 	}

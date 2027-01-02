@@ -28,6 +28,7 @@ var notRowKinds = map[string]string{
 	"operation_measures": "not read out yet: what an operation that measures is about, whose result is on the try or the improvement",
 	"merge_approvals":    "not read out yet: a merge decision's ask, read with its decision",
 	"agent_sessions":     "never read out: what a grant gives the agents of the program's session (engine.Runner.Grant)",
+	"parked_sessions":    "never read out: the sessions of the programs a conversation is not with now, which a grant gives back (engine.Runner.Grant)",
 	"run_items":          "GET /runs/{id}/items and its stream, to whoever may read the run's task",
 	"run_transcripts":    "GET /runs/{id}/items and its stream, with the run's items",
 	"entity_ids":         "never read out: enforces workspace-wide unique entity ids across kinds and purges (R2)",

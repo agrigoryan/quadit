@@ -20,10 +20,11 @@ type Schedule struct {
 	CreatedBy string `json:"created_by" db:"created_by"`
 	Body      string `json:"body" db:"body"`
 	Timing    Timing `json:"timing" db:"timing,json"`
-	// Model and Effort are what its messages are answered with, "" each as
-	// the chat's other replies.
-	Model  string `json:"model,omitempty" db:"model"`
-	Effort string `json:"effort,omitempty" db:"effort"`
+	// Program, Model and Effort are what its messages are answered with, ""
+	// each as the chat's other replies.
+	Program string `json:"program,omitempty" db:"program"`
+	Model   string `json:"model,omitempty" db:"model"`
+	Effort  string `json:"effort,omitempty" db:"effort"`
 	// NextAt is when it posts next, 0 while it is paused.
 	NextAt   int64 `json:"next_at,omitempty" db:"next_at,null"`
 	PausedAt int64 `json:"paused_at,omitempty" db:"paused_at,null"`

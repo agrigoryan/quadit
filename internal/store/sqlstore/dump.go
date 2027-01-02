@@ -219,7 +219,7 @@ func (c conn) BindPastLoaded(ctx context.Context, now int64) error {
 		return err
 	}
 	var most int64
-	for _, col := range []string{"agent_hold.binding", "worktrees.binding", "operations.binding", "inventories.binding", "agent_sessions.binding",
+	for _, col := range []string{"agent_hold.binding", "worktrees.binding", "operations.binding", "inventories.binding", "agent_sessions.binding", "parked_sessions.binding",
 		"runs.binding", "project_sources.checked_binding"} {
 		table, column, _ := strings.Cut(col, ".")
 		var n int64

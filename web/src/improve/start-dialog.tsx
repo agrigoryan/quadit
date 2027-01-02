@@ -4,6 +4,7 @@
 
 import { useState } from "react";
 import { useNavigate } from "react-router";
+import { NOTHING_CHOSEN } from "@/data/agent-models";
 import { useSlug } from "@/data/selectors";
 import { startImproving } from "@/improve/data";
 import { improvementPath } from "@/insights/paths";
@@ -20,7 +21,7 @@ export function StartDialog({ project, onClose }: { project: Project; onClose: (
   const navigate = useNavigate();
   const agents = useAgentsFor(project.id);
   const [text, setText] = useState("");
-  const [chosen, setChosen] = useState<AgentChosen>({ agentId: agents[0]?.user_id ?? "", model: "", effort: "" });
+  const [chosen, setChosen] = useState<AgentChosen>({ agentId: agents[0]?.user_id ?? "", ...NOTHING_CHOSEN });
   const agent = agents.find((a) => a.user_id === chosen.agentId);
   const errors = useFieldErrors(["text"]);
 
@@ -32,6 +33,7 @@ export function StartDialog({ project, onClose }: { project: Project; onClose: (
       what,
       details: said === what ? "" : said,
       agent: chosen.agentId,
+      program: chosen.program,
       model: chosen.model,
       effort: chosen.effort,
     });
@@ -60,7 +62,7 @@ export function StartDialog({ project, onClose }: { project: Project; onClose: (
           className="block min-h-20 px-3 pt-2.5 pb-1 text-sm leading-[1.375rem]"
         />
         <div className="px-1.5 pb-1.5">
-          <AgentChoice agents={agents} agent={agent} model={chosen.model} effort={chosen.effort} onPick={setChosen} />
+          <AgentChoice agents={agents} agent={agent} choice={chosen} onPick={setChosen} />
         </div>
       </div>
       <p className="text-xs text-ink-2">{t("improve.dialog.hint")}</p>

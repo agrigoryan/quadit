@@ -2,6 +2,7 @@
 // what model works on it. Asked as one is approved, and changed while it runs.
 
 import { useState } from "react";
+import { choiceOf } from "@/data/agent-models";
 import type { Improving, ImproveSettings } from "@/improve/data";
 import { LimitFields, type LimitsTyped, useLimits } from "@/improve/limit-fields";
 import { AgentChoice, type AgentChosen } from "@/tasks/agent-choice";
@@ -22,8 +23,7 @@ export function useSettings({ task }: Improving, from: ImproveLimits): SettingsT
   const limits = useLimits(from);
   const [chosen, setChosen] = useState<AgentChosen>({
     agentId: task.assignee_id ?? "",
-    model: task.model ?? "",
-    effort: task.effort ?? "",
+    ...choiceOf(task),
   });
   const there = useAgentsFor(task.project_id).some((a) => a.user_id === chosen.agentId);
   const settings = limits.args && there ? { limits: limits.args, agent: chosen } : undefined;
@@ -46,7 +46,7 @@ export function SettingsFields({ of: { projectId, limits, chosen, setChosen }, u
     <>
       <LimitFields limits={limits} unit={unit} why={why} refused={refused} />
       <div className="-ml-2">
-        <AgentChoice agents={agents} agent={agent} model={chosen.model} effort={chosen.effort} onPick={setChosen} />
+        <AgentChoice agents={agents} agent={agent} choice={chosen} onPick={setChosen} />
       </div>
     </>
   );

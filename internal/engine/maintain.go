@@ -584,7 +584,8 @@ func (run *purge) thread(th core.ThreadID) ([]string, error) {
 			return nil, err
 		}
 	}
-	err := run.delete(rowsIn("decisions", store.Eq("thread_id", th)), rowsIn("runs", store.Eq("thread_id", th)), rowsIn("agent_sessions", store.Eq("thread_id", th)))
+	err := run.delete(rowsIn("decisions", store.Eq("thread_id", th)), rowsIn("runs", store.Eq("thread_id", th)),
+		rowsIn("parked_sessions", store.Eq("thread_id", th)), rowsIn("agent_sessions", store.Eq("thread_id", th)))
 	return said, err
 }
 

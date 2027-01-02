@@ -26,7 +26,7 @@ export interface AgentsHost {
   /** Where they run: "none" before any server took them. */
   where?: string;
   programs: HostProgram[] | null;
-  logins?: { program: Program; signed_in: boolean; looking?: boolean }[] | null;
+  logins?: { program: Program; signed_in: boolean; looking?: boolean; held_until?: number | null }[] | null;
 }
 
 export const HOST_PATH = "/agents/host";

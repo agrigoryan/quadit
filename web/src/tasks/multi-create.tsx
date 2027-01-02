@@ -4,6 +4,7 @@
 
 import { useMemo, useState } from "react";
 import { useCan } from "@/data/access";
+import { choiceOf } from "@/data/agent-models";
 import { errorMessage } from "@/data/api";
 import { MOD } from "@/hooks/hotkeys";
 import { t } from "@/lib/i18n";
@@ -59,8 +60,7 @@ export function MultiCreateDialog({ draft, onSingle }: Props) {
           projectId: project.id,
           statusId: fields.statusId || undefined,
           assigneeId: fields.assigneeId || undefined,
-          model: fields.model,
-          effort: fields.effort,
+          choice: choiceOf(fields),
           mergeInto: fields.mergeInto,
           priority: fields.priority || undefined,
           labelIds: fields.labelIds,

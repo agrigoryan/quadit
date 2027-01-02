@@ -258,7 +258,7 @@ func (c *cx) nextTry(imp core.Improvement, t core.Task, next improveStep) error 
 		return err
 	}
 	if next.try.N > 1 && (next.try.N-1)%freshTries == 0 {
-		if err := c.giveUpSession(store.Eq("thread_id", t.ThreadID), store.Eq("agent_id", t.AssigneeID), store.Null("review_id")); err != nil {
+		if err := c.forgetSessions(store.Eq("thread_id", t.ThreadID), store.Eq("agent_id", t.AssigneeID), store.Null("review_id")); err != nil {
 			return err
 		}
 	}

@@ -1,16 +1,16 @@
-// Which agent does a piece of work or answers, and with what model and
-// reasoning level: two small buttons side by side, in the box the work is
+// Which agent does a piece of work or answers, and with what provider, model
+// and reasoning level: two small buttons side by side, in the box the work is
 // asked in, in a chat's message box and wherever else the two are chosen
 // together.
 
 import { ChevronDown } from "lucide-react";
-import { type ModelChoice, useModelsFor } from "@/data/agent-models";
+import { type ModelChoice, NOTHING_CHOSEN, useProviders } from "@/data/agent-models";
+import { ModelPicker } from "@/insights/agents/model-picker";
 import { programName } from "@/insights/agents/run-words";
 import { t } from "@/lib/i18n";
 import type { Member } from "@/types/core";
 import { Avatar } from "@/ui/avatar";
 import { Button } from "@/ui/button";
-import { ModelPicker } from "@/ui/model-picker";
 import { Picker } from "@/ui/picker";
 
 interface AgentProps {
@@ -81,32 +81,30 @@ export interface AgentChosen extends ModelChoice {
   agentId: string;
 }
 
-interface Props extends AgentProps, ModelChoice {
-  /** Another agent comes with no model chosen: one is chosen for an agent. */
+interface Props extends AgentProps {
+  choice: ModelChoice;
+  /** Another agent comes with nothing chosen: it starts as it is set. */
   onPick: (choice: AgentChosen) => void;
 }
 
-const NONE: ModelChoice = { model: "", effort: "" };
-
-export function AgentChoice({ model, effort, onPick, ...who }: Props) {
+export function AgentChoice({ choice, onPick, ...who }: Props) {
   const { agent } = who;
-  const models = useModelsFor(agent);
+  const providers = useProviders(agent);
   return (
     <div className="flex min-w-0 items-center gap-1 max-md:flex-wrap">
       <AgentPicker
         {...who}
         // The same one again keeps the model chosen for it.
-        onPick={(agentId) => onPick({ agentId, ...(agentId === agent?.user_id ? { model, effort } : NONE) })}
+        onPick={(agentId) => onPick({ agentId, ...(agentId === agent?.user_id ? choice : NOTHING_CHOSEN) })}
       />
       {agent && (
         <ModelPicker
-          models={models}
-          base={agent}
+          providers={providers}
+          agent={agent}
           own={t("works.own")}
-          model={model}
-          effort={effort}
+          choice={choice}
           look="bare"
-          onPick={(choice) => onPick({ ...choice, agentId: agent.user_id })}
+          onPick={(picked) => onPick({ ...picked, agentId: agent.user_id })}
         />
       )}
     </div>

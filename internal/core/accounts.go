@@ -177,8 +177,11 @@ type WorkspaceAgents struct {
 	Enabled bool `json:"enabled" db:"enabled"`
 	// Parallel is its admins' runs at once, at most the ceiling; nil: the
 	// ceiling.
-	Parallel   *int  `json:"parallel" db:"parallel"`
-	UpdatedSeq int64 `json:"updated_seq" db:"updated_seq"`
+	Parallel *int `json:"parallel" db:"parallel"`
+	// AtLimit is, by program, the one that goes on with its work while it is
+	// at its usage limit, as its admins set it; none: the work waits.
+	AtLimit    map[string]string `json:"at_limit" db:"at_limit,json"`
+	UpdatedSeq int64             `json:"updated_seq" db:"updated_seq"`
 }
 
 // Limit is the number of runs at once in force for the workspace, of an

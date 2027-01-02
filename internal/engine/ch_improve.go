@@ -52,9 +52,10 @@ type improveStartArgs struct {
 	Details string `json:"details"`
 	// Agent is who works on it, in a run the run's own when left out, with Model and Effort when they are not the
 	// agent's own.
-	Agent  string `json:"agent" quadit:"required,handler"`
-	Model  string `json:"model"`
-	Effort string `json:"effort"`
+	Agent   string `json:"agent" quadit:"required,handler"`
+	Program string `json:"program"`
+	Model   string `json:"model"`
+	Effort  string `json:"effort"`
 }
 
 // improveStart makes the task of a new improvement and gives it to its
@@ -93,7 +94,7 @@ func improveStart(c *cx, a improveStartArgs) error {
 		return err
 	}
 	if err := c.applyNested("task.create", map[string]any{"project": project.ID, "title": a.What, "description": a.Details, "assignee": agent.UserID,
-		"model": a.Model, "effort": a.Effort}); err != nil {
+		"program": a.Program, "model": a.Model, "effort": a.Effort}); err != nil {
 		return err
 	}
 	var t core.Task

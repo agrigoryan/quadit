@@ -220,7 +220,7 @@ func (c *cx) conflicted(op core.Operation, m core.OperationMerge, paths []string
 			return err
 		}
 	}
-	builder, person, err := c.workedBy(task, tree)
+	builder, _, person, err := c.workedBy(task, tree)
 	if err != nil {
 		return err
 	}

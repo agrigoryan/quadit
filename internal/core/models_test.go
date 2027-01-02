@@ -56,25 +56,35 @@ func TestAnAccountsDefaultIsNotKnown(t *testing.T) {
 	}
 }
 
-// What a run works with is the nearest choice there is; a model that is not
-// offered (any more) leaves it to the next one out.
+// What a run works with is the nearest choice there is: of one program, the
+// one chosen or the agent's own, whose model is not taken for another's.
 func TestTheNearestChoiceCounts(t *testing.T) {
 	t.Parallel()
 	models := []Model{{ID: "big", Name: "Big One", Levels: []string{"low", "high", "max"}}, {ID: "mid", Levels: []string{"low", "high"}}}
-	agent := Member{Model: "mid", Effort: "max"}
+	offers := map[string][]Model{ProgramClaude: models, ProgramCodex: {{ID: "astra", Default: true, Levels: []string{"low", "high"}}, {ID: "big", Levels: []string{"low"}}}}
+	agent := Member{Program: ProgramClaude, Model: "mid", Effort: "max"}
 	for _, c := range []struct {
-		schedule, chat ModelChoice
-		model, effort  string
+		schedule, chat, want ModelChoice
 	}{
-		{ModelChoice{}, ModelChoice{}, "mid", "high"},
-		{ModelChoice{}, ModelChoice{Model: "big"}, "big", "max"},
-		{ModelChoice{Effort: "low"}, ModelChoice{Model: "big", Effort: "high"}, "big", "low"},
-		{ModelChoice{Model: "gone"}, ModelChoice{Model: "big"}, "big", "max"},
-		{ModelChoice{Model: "gone"}, ModelChoice{Model: "gone"}, "mid", "high"},
+		{ModelChoice{}, ModelChoice{}, ModelChoice{"claude", "mid", "high"}},
+		{ModelChoice{}, ModelChoice{"claude", "big", ""}, ModelChoice{"claude", "big", "max"}},
+		{ModelChoice{"", "", "low"}, ModelChoice{"claude", "big", "high"}, ModelChoice{"claude", "big", "low"}},
+		{ModelChoice{"claude", "gone", ""}, ModelChoice{"claude", "big", ""}, ModelChoice{"claude", "big", "max"}},
+		{ModelChoice{"claude", "gone", ""}, ModelChoice{"claude", "gone", ""}, ModelChoice{"claude", "mid", "high"}},
+		// Another program: nothing of the agent's own, nor of a choice for its own.
+		{ModelChoice{}, ModelChoice{"codex", "", ""}, ModelChoice{"codex", "", ""}},
+		{ModelChoice{"codex", "", ""}, ModelChoice{"claude", "big", "max"}, ModelChoice{"codex", "", ""}},
+		{ModelChoice{"codex", "big", ""}, ModelChoice{"", "", "high"}, ModelChoice{"codex", "big", "low"}},
+		{ModelChoice{"claude", "", ""}, ModelChoice{"codex", "astra", "low"}, ModelChoice{"claude", "mid", "high"}},
 	} {
-		if model, effort := Works(models, agent, c.schedule, c.chat); model != c.model || effort != c.effort {
-			t.Errorf("%+v over %+v: %s %s", c.schedule, c.chat, model, effort)
+		if got := Works(offers, agent, c.schedule, c.chat); got != c.want {
+			t.Errorf("%+v over %+v: %+v, want %+v", c.schedule, c.chat, got, c.want)
 		}
+	}
+	// An account of its own is for its own program: only there is the default not known.
+	agent.AccountID = "a"
+	if got := Works(offers, agent, ModelChoice{"codex", "", "max"}); got.Effort != "high" {
+		t.Errorf("another program's default: %+v", got)
 	}
 	if m, ok := ModelNamed(models, "big one"); !ok || m.ID != "big" {
 		t.Errorf("by its name: %+v", m)

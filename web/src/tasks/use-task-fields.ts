@@ -3,6 +3,7 @@
 // old one.
 
 import { useState } from "react";
+import { NOTHING_CHOSEN } from "@/data/agent-models";
 import type { TaskFields } from "@/tasks/properties/property";
 import { useCreatableProjects } from "@/tasks/data";
 import type { NewTaskDraft } from "@/tasks/draft";
@@ -15,8 +16,7 @@ export function useTaskFields(draft: NewTaskDraft, { shared = false }: { shared?
   const [fields, setFields] = useState<TaskFields>({
     statusId: draft.statusId ?? "",
     assigneeId: draft.assigneeId ?? "",
-    model: "",
-    effort: "",
+    ...NOTHING_CHOSEN,
     mergeInto: "",
     priority: 0,
     labelIds: draft.labelIds ?? [],
@@ -26,11 +26,11 @@ export function useTaskFields(draft: NewTaskDraft, { shared = false }: { shared?
     templateId: "",
   });
 
-  // A model is one of the agent's it was chosen for.
+  // What was chosen for one agent is not for another, which starts as it is set.
   const change = (patch: Partial<TaskFields>) =>
     setFields((f) => ({
       ...f,
-      ...(patch.assigneeId !== undefined && patch.assigneeId !== f.assigneeId && { model: "" }),
+      ...(patch.assigneeId !== undefined && patch.assigneeId !== f.assigneeId && NOTHING_CHOSEN),
       ...patch,
     }));
 

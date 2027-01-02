@@ -3,7 +3,7 @@
 // review and merge are the task's own.
 
 import { useMemo } from "react";
-import type { ModelChoice } from "@/data/agent-models";
+import { choiceOf, type ModelChoice, sameChoice } from "@/data/agent-models";
 import { useLive } from "@/data/live";
 import { type ChangeSpec, mutate, sendOnce } from "@/data/mutate";
 import { useLookup, useOpenDecisionsByThread, useRows } from "@/data/selectors";
@@ -157,10 +157,14 @@ export function useStanding(): (of: Improving) => Facts {
 
 /** The change that gives the task of an improvement another agent or model; none where nothing differs. */
 function toAgent(task: Task, chosen: ModelChoice & { agentId: string }): ChangeSpec<"task.update">[] {
-  const same =
-    task.assignee_id === chosen.agentId && (task.model ?? "") === chosen.model && (task.effort ?? "") === chosen.effort;
-  if (same) return [];
-  const args = { id: task.id, assignee: chosen.agentId, model: chosen.model || null, effort: chosen.effort || null };
+  if (task.assignee_id === chosen.agentId && sameChoice(choiceOf(task), chosen)) return [];
+  const args = {
+    id: task.id,
+    assignee: chosen.agentId,
+    program: chosen.program || null,
+    model: chosen.model || null,
+    effort: chosen.effort || null,
+  };
   return [{ type: "task.update", args }];
 }
 

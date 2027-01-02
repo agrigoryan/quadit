@@ -36,7 +36,7 @@ func (c *claim) unmaskedPrompt(resume string, lostHere bool) (string, error) {
 	g := c.g
 	f := promptFacts{Agent: g.Agent.Handle, AskedBy: g.AskedBy, Key: c.key, Run: c.ref.Run, Machine: c.r.d.Machine,
 		Folder: c.place.label, Program: c.prog.Title(), Items: g.Items, Instructions: g.Agent.Instructions, Resuming: resume != "",
-		ItemsLeft: g.ItemsLeft, Continues: g.ContinuesRun != "", Lost: resume == "" && (lostHere || g.Session.Lost), Interrupted: g.Interrupted,
+		ItemsLeft: g.ItemsLeft, Continues: g.ContinuesRun != "", Lost: resume == "" && (lostHere || g.Session.Lost), Interrupted: g.Interrupted, Turned: g.Session.Turned,
 		Again: g.Attempt > 1}
 	if t := c.place.tree; t != nil {
 		f.Worktree = &promptWorktree{Branch: t.branch, Base: t.base, Siblings: g.Siblings}

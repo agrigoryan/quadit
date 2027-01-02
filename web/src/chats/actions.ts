@@ -1,30 +1,28 @@
 // What a person does to a chat: says who answers in it (chat.set_agent) and
-// with what model and reasoning level (chat.set_model), and starts the
+// with what provider, model and reasoning level (chat.set_model), and starts the
 // agents' context afresh (chat.reset). Messages are sent as comments are
 // (detail/comment-actions.ts).
 
-import type { ModelChoice } from "@/data/agent-models";
+import { type ModelChoice, NOTHING_CHOSEN, sameChoice, choiceOf } from "@/data/agent-models";
 import { send, sendOnce } from "@/data/mutate";
 import type { Chat } from "@/types/chats";
 
 /**
  * Makes an agent the one that answers in a chat from now on; shown at once.
- * In another's place it starts with no model chosen, as the server has it.
+ * In another's place it starts with nothing chosen, as the server has it.
  */
 export function setChatAgent(chat: Chat, agentId: string) {
   if (agentId === chat.agent_id) return;
-  const fresh = chat.agent_id ? { model: "", effort: "" } : {};
+  const fresh = chat.agent_id ? NOTHING_CHOSEN : {};
   send({ type: "chat.set_agent", args: { id: chat.id, agent: agentId } }, (tx) =>
     tx.patch("chats", chat.id, { agent_id: agentId, ...fresh }),
   );
 }
 
 /** Sets what the replies of the chat's agent work with from the next one on, "" each for as the agent is set; shown at once. */
-export function setChatModel(chat: Chat, { model, effort }: ModelChoice) {
-  if (model === (chat.model ?? "") && effort === (chat.effort ?? "")) return;
-  send({ type: "chat.set_model", args: { id: chat.id, model, effort } }, (tx) =>
-    tx.patch("chats", chat.id, { model, effort }),
-  );
+export function setChatModel(chat: Chat, choice: ModelChoice) {
+  if (sameChoice(choice, choiceOf(chat))) return;
+  send({ type: "chat.set_model", args: { id: chat.id, ...choice } }, (tx) => tx.patch("chats", chat.id, { ...choice }));
 }
 
 /**

@@ -6,7 +6,8 @@ import { useState } from "react";
 import { useAnsweringAgent } from "@/chats/chat-agent";
 import { addSchedule, editSchedule } from "@/chats/schedule-actions";
 import { dayName, WEEKDAYS } from "@/chats/schedule-words";
-import { useModelsFor, worksWith } from "@/data/agent-models";
+import { choiceOf, sameChoice, useProviders } from "@/data/agent-models";
+import { ModelPicker } from "@/insights/agents/model-picker";
 import { t } from "@/lib/i18n";
 import { browserZone, todayIn } from "@/lib/time";
 import type { Chat, Schedule, Timing } from "@/types/chats";
@@ -14,7 +15,6 @@ import { DateField } from "@/ui/date-picker";
 import { Checkbox, FormField, NativeSelect, refuse, useFieldErrors } from "@/ui/form";
 import { FormDialog } from "@/ui/form-dialog";
 import { Input, Textarea } from "@/ui/input";
-import { ModelPicker } from "@/ui/model-picker";
 
 const KINDS = ["daily", "every", "monthly", "once"] as const;
 
@@ -38,8 +38,8 @@ export function ScheduleForm({ chat, schedule, onClose }: Props) {
   const inHours = (was?.minutes ?? 60) % 60 === 0;
   const [unit, setUnit] = useState(inHours ? "hours" : "minutes");
   const [amount, setAmount] = useState(String((was?.minutes ?? 60) / (inHours ? 60 : 1)));
-  const models = useModelsFor(agent);
-  const [opened] = useState({ model: schedule?.model ?? "", effort: schedule?.effort ?? "" });
+  const providers = useProviders(agent);
+  const [opened] = useState(choiceOf(schedule));
   const [choice, setChoice] = useState(opened);
   const errors = useFieldErrors(["body", "timing", "model"]);
 
@@ -62,7 +62,7 @@ export function ScheduleForm({ chat, schedule, onClose }: Props) {
   async function submit() {
     if (!body.trim()) refuse("body", t("chats.schedule.noBody"));
     // Left as it was, the choice is not sent: it may have been changed elsewhere meanwhile.
-    const chosen = choice.model !== opened.model || choice.effort !== opened.effort ? choice : {};
+    const chosen = sameChoice(choice, opened) ? undefined : choice;
     if (schedule) await editSchedule(schedule, body.trim(), timing(), chosen);
     else await addSchedule(chat, body.trim(), timing(), choice, agent?.user_id);
     onClose();
@@ -189,13 +189,11 @@ export function ScheduleForm({ chat, schedule, onClose }: Props) {
         <FormField label={t("agent.model")} htmlFor="schedule-model" error={errors.fields.model}>
           <ModelPicker
             id="schedule-model"
-            models={models}
-            base={{
-              model: worksWith(models, agent, chat.model ?? "", "").model,
-              effort: chat.effort || agent.effort,
-            }}
+            providers={providers}
+            agent={agent}
+            outer={choiceOf(chat)}
             own={t("works.ownChat")}
-            {...choice}
+            choice={choice}
             look="field"
             onPick={setChoice}
           />

@@ -122,7 +122,7 @@ func taskMove(c *cx, a taskMoveArgs) error {
 // it, as the stop left it; so does what an earlier move let go.
 func (c *cx) moveRuns(t core.Task) error {
 	// The sessions are of the thread, whose project followed the task's.
-	if err := c.giveUpSession(store.Eq("thread_id", t.ThreadID)); err != nil {
+	if err := c.forgetSessions(store.Eq("thread_id", t.ThreadID)); err != nil {
 		return err
 	}
 	var open []core.Run

@@ -1,9 +1,10 @@
-// Who answers in a chat, and with what model and reasoning level: chosen in
-// its message box, the agent in the project's settings too. What is picked
+// Who answers in a chat, and with what provider, model and reasoning level:
+// chosen in its message box, the agent in the project's settings too. What is picked
 // counts from now on, for everyone in the chat.
 
 import { setChatAgent, setChatModel } from "@/chats/actions";
 import { useCan } from "@/data/access";
+import { choiceOf } from "@/data/agent-models";
 import { t } from "@/lib/i18n";
 import { AgentChoice, AgentPicker } from "@/tasks/agent-choice";
 import { useAgentsFor } from "@/tasks/prompt-task";
@@ -51,8 +52,7 @@ export function ChatAgentChoice({ chat, open, onOpenChange, onPicked }: Props) {
   return (
     <AgentChoice
       {...choice}
-      model={chat.model ?? ""}
-      effort={chat.effort ?? ""}
+      choice={choiceOf(chat)}
       open={open}
       onOpenChange={onOpenChange}
       onPick={({ agentId, ...works }) => {
